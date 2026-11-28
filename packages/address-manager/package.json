@@ -1,6 +1,6 @@
 {
   "name": "@trading-model/address-manager",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "DNS address resolution client",
   "license": "ISC",
   "type": "commonjs",
