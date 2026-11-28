@@ -442,11 +442,12 @@ cmd_smoke_test() {
     # Up to 12 answers, 5 s apart: one slow Redis connect just after the rollout is not a
     # failed release (run 43367462523), and Redis now rolls last, right before this test:
     # its Sentinel clients need time to resolve the master again (run 43634583251).
+    # Each answer within 5 s: a NetworkPolicy drop otherwise waits out the TCP connect (~2 min, issue #3070).
     local code="" try
     for try in $(seq 1 12); do
       # node, not curl: the service images (node alpine) ship no curl.
       code=$(kubectl exec -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
-        node -e 'const f=require("fs"),d="/run/spire/svid/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
+        node -e 'const f=require("fs"),d="/run/spire/svid/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false,timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
       [[ "$code" == "200" || "$try" -eq 12 ]] && break
       sleep 5
     done
@@ -563,11 +564,11 @@ alert_names() {
 release_checks_once() {
   local strict="$1" key code critical fresh
 
-  key="$(kubectl get secret -n "$NAMESPACE" trading-model-secrets -o jsonpath='{.data.AUTH_TOKENS}' | base64 -d | cut -d, -f1)"
-  # A key is name:scopes:secret (ADR-0059): the secret is after the last colon.
-  key="${key##*:}"
+  # Dedicated Secret (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY): the secret part of a
+  # gateway API key, so deploy-app need not read trading-model-secrets (issue #2791).
+  key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
   if [[ -z "$key" ]]; then
-    err "  ✗ no gateway API key in Secret trading-model-secrets (AUTH_TOKENS)"
+    err "  ✗ no gateway API key in Secret gateway-canary-key (GATEWAY_CANARY_KEY)"
     return 1
   fi
   # The key goes through stdin, never on a command line or in a log.
@@ -621,14 +622,12 @@ release_checks_once() {
   # Alerts already firing before the deploy (deploy.yml records them in
   # VERIFY_BASELINE_FILE) are reported, not blocking: a rollback cannot clear them.
   if [[ -n "$critical" && -s "${VERIFY_BASELINE_FILE:-}" ]]; then
-    local before baseline
-    # `run` names the backup job (daily/incremental) that saw the alert, not its
-    # target: compare without it on both sides, every other label still counts.
-    baseline="$(jq -cS 'del(.run)' "$VERIFY_BASELINE_FILE")" || return 1
+    local before same='([.alertname, .job]) as $k | any($b[]; [.alertname, .job] == $k)'
+    # Same alertname + job = same alert: other labels (instance, pod, run...) change between runs.
     critical="$(jq -cS 'del(.run)' <<<"$critical")" || return 1
-    before="$(grep -xFf <(printf '%s\n' "$baseline") <<<"$critical" | alert_names)"
+    before="$(jq -c --slurpfile b "$VERIFY_BASELINE_FILE" "select($same)" <<<"$critical" | alert_names)" || return 1
     [[ -n "$before" ]] && log "  - firing before the deploy, not blocking: ${before}"
-    critical="$(grep -vxFf <(printf '%s\n' "$baseline") <<<"$critical" || true)"
+    critical="$(jq -c --slurpfile b "$VERIFY_BASELINE_FILE" "select($same | not)" <<<"$critical")" || return 1
   fi
   if [[ -n "$critical" ]]; then
     err "  ✗ critical alert(s) firing: $(alert_names <<<"$critical")"

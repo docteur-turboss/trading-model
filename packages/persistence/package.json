@@ -11,14 +11,13 @@
     "./redis-config": "./dist/redis-config.js",
     "./redis-connection-manager": "./dist/redis-connection-manager.js",
     "./redis-env": "./dist/redis-env.js",
-    "./redis-readiness": "./dist/redis-readiness.js",
-    "./redis-key-builder": "./dist/redis-key-builder.js"
+    "./redis-readiness": "./dist/redis-readiness.js"
   },
   "dependencies": {
     "@trading-model/common": "*",
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.0",
     "mongodb": "^7.9.1",
     "zod": "^4.6.7"
   },

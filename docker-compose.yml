@@ -29,6 +29,24 @@ x-logging: &default-logging
     max-size: 10m
     max-file: "3"
 
+x-spiffe-helper: &spiffe-helper
+  logging: *default-logging
+  image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+  restart: unless-stopped
+  network_mode: none
+  command: ["-config", "/etc/spiffe-helper/helper.conf"]
+  depends_on:
+    spire-agent:
+      condition: service_healthy
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  tmpfs:
+    - /tmp
+
 x-message-env: &message-env
   <<: *core-env
 
@@ -94,13 +112,12 @@ services:
     container_name: trading-redis
     restart: unless-stopped
     mem_limit: 512m
-    # Snapshots (RDB) always; the append-only file is per environment:
-    # dev leaves it off, a compose host running staging/production sets
-    # REDIS_APPENDONLY=yes like the K8s StatefulSet (deploy/k8s/infra/redis.yaml).
+    # Snapshots (RDB) always, append-only file on by default (journal survives a restart);
+    # REDIS_APPENDONLY=no turns it off for a disposable stack.
     command:
       - redis-server
       - --appendonly
-      - ${REDIS_APPENDONLY:-no}
+      - ${REDIS_APPENDONLY:-yes}
       # A full Redis refuses writes (a publish fails visibly) instead of evicting journal entries (ADR-0073).
       # 384mb = 75 % of mem_limit: room for the AOF rewrite fork, so Redis refuses writes before an OOM kill.
       - --maxmemory
@@ -117,7 +134,7 @@ services:
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
 
   # ---------------------------------------------------------------------------
@@ -125,7 +142,7 @@ services:
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    image: mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
     container_name: trading-mysql
     stop_grace_period: 2m
     restart: unless-stopped
@@ -188,7 +205,7 @@ services:
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_USER: ${MYSQL_USER:-root}
-      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
     networks:
       - data-net
@@ -284,6 +301,7 @@ services:
     # Waits for the running scrape cycle, then hands the collector lease over (ADR-0057).
     stop_grace_period: 1m
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/financial-scraper:${IMAGE_TAG:-latest}
     container_name: trading-scraper
     restart: unless-stopped
@@ -343,6 +361,7 @@ services:
   # ---------------------------------------------------------------------------
   trader-trainer:
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/trader-trainer:${IMAGE_TAG:-latest}
     container_name: trading-trainer
     stop_grace_period: 2m
@@ -378,6 +397,7 @@ services:
       TRAINER_FITNESS_TYPE: ${TRAINER_FITNESS_TYPE:-total_pnl}
       FEATURE_RISK_ADJUSTED_FITNESS: ${FEATURE_RISK_ADJUSTED_FITNESS:-true}
       FEATURE_ACTION_SPACE_GENE: ${FEATURE_ACTION_SPACE_GENE:-false}
+      FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
       # Model artifacts (ADR-0022)
@@ -404,6 +424,7 @@ services:
   # ---------------------------------------------------------------------------
   api-gateway:
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/api-gateway:${IMAGE_TAG:-latest}
     container_name: trading-gateway
     restart: unless-stopped
@@ -441,6 +462,7 @@ services:
   # ---------------------------------------------------------------------------
   audit-logger:
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/audit-logger:${IMAGE_TAG:-latest}
     container_name: trading-audit
     restart: unless-stopped
@@ -480,6 +502,7 @@ services:
   # ---------------------------------------------------------------------------
   model-evaluator:
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/model-evaluator:${IMAGE_TAG:-latest}
     container_name: trading-model-evaluator
     restart: unless-stopped
@@ -517,6 +540,7 @@ services:
   # ---------------------------------------------------------------------------
   risk-execution:
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/risk-execution:${IMAGE_TAG:-latest}
     container_name: trading-risk-execution
     restart: unless-stopped
@@ -548,12 +572,15 @@ services:
     depends_on:
       spiffe-helper-risk:
         condition: service_started
+      redis:
+        condition: service_healthy
 
   # ---------------------------------------------------------------------------
   #  Decision Consumer — paper decisions of the promoted models, intents to risk-execution (ADR-0049 option C, ADR-0088)
   # ---------------------------------------------------------------------------
   decision-consumer:
     logging: *default-logging
+    <<: *hardening
     image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/decision-consumer:${IMAGE_TAG:-latest}
     container_name: trading-decision-consumer
     restart: unless-stopped
@@ -578,6 +605,8 @@ services:
     depends_on:
       spiffe-helper-decision:
         condition: service_started
+      redis:
+        condition: service_healthy
 
   # ---------------------------------------------------------------------------
   #  SPIFFE Helpers — spiffe-helper sidecars (ADR-0011)
@@ -588,155 +617,85 @@ services:
   #  to the agent socket: no network, so a service restart cannot strand them.
   # ---------------------------------------------------------------------------
   spiffe-helper-scraper:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-scraper
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-scraper:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-trainer:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-trainer
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-trainer:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-gateway:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-gateway
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-gateway:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-audit:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-audit
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-audit:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-evaluator:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-evaluator
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-evaluator:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-risk:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-risk
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-risk:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-decision:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-decision
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-decision:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
 
   spiffe-helper-edge:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-edge
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-edge:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-prometheus:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-prometheus
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-prometheus:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   spiffe-helper-blackbox:
-    logging: *default-logging
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    <<: *spiffe-helper
     container_name: trading-helper-blackbox
-    restart: unless-stopped
-    network_mode: none
-    command: ["-config", "/etc/spiffe-helper/helper.conf"]
     volumes:
       - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
       - spire-agent-sockets:/run/spire/agent-sockets:ro
       - svid-blackbox:/run/spire/svid
-    depends_on:
-      spire-agent:
-        condition: service_healthy
 
   # ---------------------------------------------------------------------------
   #  Edge proxy — external entry point to the api-gateway (ADR-0018)
@@ -814,7 +773,7 @@ services:
   # creates it. Idempotent: runs at every `up`.
   mysql-exporter-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    image: mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
     container_name: trading-mysql-exporter-user
     restart: "no"
     environment:
@@ -871,7 +830,7 @@ services:
   # Compose Redis has no ACL (single dev node): no exporter user.
   redis-exporter:
     logging: *default-logging
-    image: oliver006/redis_exporter:v1.98.0@sha256:2b68665248d909bb25de9d175c648932a8c358ba143e5dbed1eb48f91cc9d2e1
+    image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
     container_name: trading-redis-exporter
     restart: unless-stopped
     mem_limit: 128m
@@ -924,7 +883,7 @@ services:
 
   grafana:
     logging: *default-logging
-    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     container_name: trading-grafana
     restart: unless-stopped
     mem_limit: 1g

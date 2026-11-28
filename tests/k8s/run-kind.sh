@@ -18,7 +18,8 @@
 # signed images pulled from this registry instead of built; needs cosign; CI
 # sets both to the last stable tag with published images),
 # KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
-# the data StatefulSets partitioned, issue #1066, e.g. with KIND_PREVIOUS_REF=v3.1.0-rc.1).
+# the data StatefulSets partitioned, issue #1066, e.g. with KIND_PREVIOUS_REF=v3.1.0-rc.1),
+# KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
 # Needs docker, git, kubectl, node, jq.
 #
 # `all` deletes the cluster when it ends: a forgotten cluster keeps the whole
@@ -175,7 +176,7 @@ previous_checkout() {
 # resolves them in the registry. `kind load` imports images under their tag
 # only: a reference by digest is added, so pods pinned by digest find them.
 node_digests() {
-	local node="${CLUSTER}-control-plane" img ref digest
+	local node="${CLUSTER}-control-plane" img ref digest n
 	for img in $IMAGES${2:+ $2}; do
 		ref="ghcr.io/trading-model/$img"
 		digest="$(docker exec "$node" ctr -n k8s.io images ls "name==$ref:$1" | awk 'NR == 2 {print $3}')"
@@ -183,7 +184,9 @@ node_digests() {
 			log "$ref:$1 is not in the kind node"
 			return 1
 		}
-		docker exec "$node" ctr -n k8s.io images tag --force "$ref:$1" "$ref@$digest" >/dev/null
+		for n in $("$KIND" get nodes --name "$CLUSTER"); do # every node: a pod may land on a worker (KIND_NODES=3)
+			docker exec "$n" ctr -n k8s.io images tag --force "$ref:$1" "$ref@$digest" >/dev/null
+		done
 		echo "$img $digest"
 	done
 }
@@ -267,7 +270,10 @@ cluster() {
 		log "cluster $CLUSTER already exists"
 	else
 		# A failed create (kindest/node pull) leaves a half-made cluster: drop it between attempts.
-		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s' "$KIND" "$CLUSTER"
+		# KIND_NODES=3: the group that proves the production topology (tests/k8s/kind-three-nodes.yaml, #2657).
+		local config=()
+		[ "${KIND_NODES:-1}" != 3 ] || { config=(--config "$ROOT/tests/k8s/kind-three-nodes.yaml"); mkdir -p /tmp/kind-rwx; }
+		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s "${@:2}"' "$KIND" "$CLUSTER" "${config[@]}"
 	fi
 	# Prerequisite of mysql-tls.yaml (ADR-0060), as on a real cluster (deploy/staging-local/bootstrap.sh).
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
@@ -786,9 +792,63 @@ upgrade() {
 		log "  min(mysql_up)=$(prometheus_value 'min(mysql_up)') min(redis_up)=$(prometheus_value 'min(redis_up)') min(mongodb_up)=$(prometheus_value 'min(mongodb_up)')"
 		return 1
 	}
+	if [ "${KIND_FULL_ROLLBACK:-1}" = 0 ]; then
+		log "full rollback skipped (KIND_FULL_ROLLBACK=0)"
+	else
+		full_rollback || return 1
+	fi
 	log "OK: upgrade N-1 → N, forced failure and rollback, migrate-down 1 and up in $((SECONDS - started)) s"
 	[ -z "${GITHUB_STEP_SUMMARY:-}" ] ||
 		echo "Upgrade N-1 → N with forced failure and rollback: $((SECONDS - started)) s" >>"$GITHUB_STEP_SUMMARY"
+}
+
+# deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a schema
+# N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
+# whole with no migration, and NetworkPolicies and CronJobs are N-1's. Ends back on N.
+# wait, smoke-test and forget come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
+# N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse, and N's forget
+# deletes discovery-server, N-1's probe point (issue #3070). N-1's smoke-test has no probe
+# timeout before #3070: bounded here, so a silent drop fails in 5 min, not at the job timeout.
+full_rollback() {
+	local drift unknown migrations_before out
+	log "full rollback N → N-1 (deploy.yml rollback=true)"
+	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
+	if release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" 2>/dev/null; then
+		log "schema-check accepted a live schema newer than N-1"
+		return 1
+	fi
+	mysql_root "DELETE FROM financial_scraper._migrations WHERE id = '999_unknown_to_n1'" || return 1
+	unknown="$(comm -23 <(applied_migrations | cut -f1 | sort) <(ls "$PREVIOUS/scripts/migrations" | sed -n 's/\.up\.sql$//p' | sort) | wc -l)"
+	[ "$unknown" = 0 ] || deploy_script migrate-down "$unknown"
+	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" || return 1
+	migrations_before="$(applied_migrations)"
+	out="$WORK/full-rollback.log"
+	{
+		release_script record "$NS" "$WORK/revisions" &&
+			release_script release-replicas "$NS" &&
+			# N-1 predates podManagementPolicy: Parallel (immutable): as release-replicas does for the other way round.
+			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan --timeout=120s; } &&
+			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
+			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
+			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh wait "$NS") &&
+			release_script redis-last "$NS" <"$WORK/app.yaml" &&
+			(cd "$PREVIOUS" && use_kube && K8S_NAMESPACE="$NS" SMOKE_SKIP="model-evaluator risk-execution decision-consumer" timeout 300 bash deploy/k8s/scripts/deploy-k8s.sh smoke-test ||
+				{ [ $? != 124 ] || log "N-1 smoke test still running after 300 s: stopped"; false; }) &&
+			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh forget "$NS")
+	} 2>&1 | tee "$out"
+	[ "${PIPESTATUS[0]}" = 0 ] || return 1
+	! grep -qi 'db-migrate\|migrations applied' "$out" && [ "$(applied_migrations)" = "$migrations_before" ] || {
+		log "the full rollback ran a migration"
+		return 1
+	}
+	# $WORK/app.yaml is N-1's render: any NetworkPolicy or CronJob still differing from it stayed on N.
+	drift="$($K diff -f "$WORK/app.yaml" 2>/dev/null | grep -E '^diff .*(NetworkPolicy|CronJob).' || true)"
+	[ -z "$drift" ] || {
+		log "NetworkPolicies or CronJobs not back on N-1: $drift"
+		return 1
+	}
+	log "  N-1 applied whole, no migration run; back to N"
+	release "$WORK/digests-current"
 }
 
 # MySQL's clock (UTC, millisecond), the reference of collection_gap.
@@ -889,6 +949,7 @@ verify_network() {
 	verify_mysql_tls
 	verify_redis_tls
 	verify_bus
+	[ "${KIND_NODES:-1}" != 3 ] || verify_ha
 
 	log "external path: edge-proxy → api-gateway → trader-trainer"
 	$K -n "$NS" port-forward svc/edge-proxy 18449:8080 >/dev/null 2>&1 &
@@ -902,6 +963,72 @@ verify_network() {
 	}
 	wait_for 120 "curl -sf -o /dev/null -H 'x-api-key: $API_KEY' $url"
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
+}
+
+# Production topology on 3 nodes (KIND_NODES=3, ci-render.mjs CI_RENDER_HA): Redis master + 2
+# replicas on 3 nodes, a journal write held by a replica (WAIT 1, JOURNAL_MIN_REPLICAS=1), a
+# Sentinel failover, a rolling restart of a 3-replica Deployment that never drops below 2 ready.
+verify_ha() {
+	log "Redis HA: 3 pods on 3 nodes, WAIT 1, Sentinel failover"
+	# After the upgrade and rollback drills (Redis at 1 pod there): release N again with the HA patches of ci-render.mjs.
+	local redis="$K -n $NS exec redis-sentinel-0 -c sentinel --" tls="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
+	sentinel() {
+		$redis sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $tls -p 26380 --raw SENTINEL $*"
+	}
+	# Scale first, without a template change: the HA render rolls redis-0 (the master) seconds after the
+	# replicas are Ready, before the sentinels know them and each other, and no failover can follow.
+	$K -n "$NS" scale statefulset/redis statefulset/redis-sentinel --replicas=3 || return 1
+	$K -n "$NS" rollout status statefulset/redis --timeout=300s || return 1
+	$K -n "$NS" rollout status statefulset/redis-sentinel --timeout=300s || return 1
+	wait_for 120 '[ "$(sentinel replicas mymaster | grep -c "^ip$")" -ge 2 ] && sentinel ckquorum mymaster | grep -q "3 usable"' || return 1
+	CI_RENDER_HA=1 apply_release "$ROOT" "$WORK/digests-current" || return 1
+	release_script redis-last "$NS" <"$WORK/app.yaml" || {
+		$K -n "$NS" get pod,pvc -o wide || true
+		$K -n "$NS" get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -20 || true
+		$K -n "$NS" logs redis-0 -c redis --tail=30 || true
+		$K -n "$NS" logs redis-0 -c redis --previous --tail=30 || true
+		for s in 0 1 2; do $K -n "$NS" logs "redis-sentinel-$s" -c sentinel --tail=25 || true; done
+		sentinel masters || true
+		sentinel replicas mymaster || true
+		return 1
+	}
+	[ "$($K -n "$NS" get pod -l app.kubernetes.io/component=redis -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | wc -l)" -eq 3 ] || {
+		log "the 3 Redis pods are not on 3 nodes"
+		return 1
+	}
+	master() {
+		local ip
+		ip="$($redis sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $tls -p 26380 --raw SENTINEL get-master-addr-by-name mymaster" | head -n 1)"
+		$K -n "$NS" get pod -l app.kubernetes.io/component=redis -o jsonpath="{range .items[?(@.status.podIP==\"$ip\")]}{.metadata.name}{end}"
+	}
+	local old new
+	old="$(master)"
+	[ -n "$old" ] || { log "Sentinel names no Redis master"; return 1; }
+	# message-manager's ACL user: HSET under its prefix, then the replicas that hold it.
+	# shortcut: that user is kept one release only (redis-ha.sh, expand/contract); move the probe to a bus user when it goes.
+	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_MESSAGE_MANAGER_PASSWORD redis-cli $tls -p 6380 --user message-manager --raw \"\$@\"; }; c HSET trading-model:message-manager:ha-probe a 1 >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
+		log "WAIT 1 on $old: no replica acknowledged"
+		return 1
+	}
+	$K -n "$NS" delete pod "$old" --wait=false
+	wait_for 180 '[ -n "$(master)" ] && [ "$(master)" != "'"$old"'" ]' || { log "Sentinel did not elect another master than $old"; return 1; }
+	new="$(master)"
+	$K -n "$NS" rollout status statefulset/redis --timeout=300s
+	log "  master $old -> $new, 3 pods back"
+
+	# api-gateway: HPA in production (no HPA in CI, so back to 1 replica after), spread DoNotSchedule on 3 nodes.
+	log "rolling restart of api-gateway (3 replicas): at least 2 ready throughout"
+	$K -n "$NS" scale deployment/api-gateway --replicas=3
+	$K -n "$NS" rollout status deployment/api-gateway --timeout=300s
+	$K -n "$NS" rollout restart deployment/api-gateway
+	local low=3 ready
+	until $K -n "$NS" rollout status deployment/api-gateway --timeout=5s >/dev/null 2>&1; do
+		ready="$($K -n "$NS" get deployment api-gateway -o jsonpath='{.status.readyReplicas}')"
+		[ "${ready:-0}" -ge "$low" ] || low="${ready:-0}"
+	done
+	[ "$low" -ge 2 ] || { log "api-gateway fell to $low ready pods during the rolling restart"; return 1; }
+	log "  never below $low ready pods"
+	$K -n "$NS" scale deployment/api-gateway --replicas=1
 }
 
 verify_observability() {
@@ -1163,7 +1290,12 @@ verify_bus() {
 	log "bus: BusConsumer of model-evaluator, audit-dlq in audit-logger"
 	wait_for 120 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO CONSUMERS $key model-evaluator' | grep -q '^model-evaluator-'"
 	# Release N-1 workers may have read the entry first: assert on the group (read, nothing pending, no lag), not on this pod's counter.
-	wait_for 600 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'"
+	wait_for 600 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
+		$K -n "$NS" exec redis-0 -c redis -- sh -c "REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key" 2>&1 | tail -40
+		$K -n "$NS" get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
+		$K -n "$NS" logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
+		return 1
+	}
 	$K -n "$NS" exec deploy/audit-logger -c audit-logger -- node services/audit-logger/dist/application/dlq-cli.js kind list training.model.published
 }
 
@@ -1198,6 +1330,8 @@ verify_mysql_tls() {
 
 # Runs deploy-k8s.sh against the kind cluster, as deploy.yml does.
 deploy_script() {
+	# As the "Configure gateway canary key" step of deploy.yml: written by the admin, read by deploy-app (issue #2791).
+	$K -n "$NS" create secret generic gateway-canary-key --from-literal=GATEWAY_CANARY_KEY="$API_KEY" --dry-run=client -o yaml | $K apply -f - >/dev/null
 	(cd "$ROOT" && use_kube &&
 		K8S_NAMESPACE="$NS" bash deploy/k8s/scripts/deploy-k8s.sh "$@")
 }

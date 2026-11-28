@@ -265,7 +265,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 		count: number,
 		blockMs?: number
 	): Promise<JournalEntry[]> {
-		let reply: [stream: string, entries: StreamReply] | null;
+		let reply: [stream: string, entries: StreamReply][] | null;
 		try {
 			reply = (await this._reader(group, blockMs).call(
 				"XREADGROUP",
@@ -283,8 +283,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 			await this._recoverNoGroup(err, group);
 			return [];
 		}
-		// ioredis `call` hands one stream back as [name, entries], not [[name, entries]].
-		return this._parse(group, reply?.[1] ?? null, () => 1);
+		return this._parse(group, reply?.[0]?.[1] ?? null, () => 1);
 	}
 
 	async claimDue(
@@ -417,7 +416,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 			}
 		}
 		const now = this._now();
-		// One group per task: its three reads stay ordered, groups overlap.
+		// One group per task: its two reads stay ordered, groups overlap.
 		const results = await Promise.all(
 			groups.map(async (group): Promise<JournalGroupLag | undefined> => {
 				const info = infos.get(`${group.topic}|${group.service}`);
