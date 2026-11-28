@@ -704,7 +704,7 @@ services:
   # ---------------------------------------------------------------------------
   edge-proxy:
     logging: *default-logging
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7  # nginx 1.31.9-alpine
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
     container_name: trading-edge
     restart: unless-stopped
     mem_limit: 128m
@@ -860,7 +860,7 @@ services:
 
   alertmanager:
     logging: *default-logging
-    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     container_name: trading-alertmanager
     restart: unless-stopped
     mem_limit: 256m
@@ -980,7 +980,7 @@ services:
   # Remaining limit: /networks lists every network of the daemon (names only).
   docker-socket-proxy:
     logging: *default-logging
-    image: nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7  # nginx 1.31.9-alpine
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
     container_name: trading-docker-socket-proxy
     restart: unless-stopped
     # Root to read the root-owned socket; SETGID only for nginx's worker initgroups.
