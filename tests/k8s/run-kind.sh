@@ -410,14 +410,27 @@ previous_mongo_root() {
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
 }
 
-# Fresh N-1 with TLS-only MongoDB (v3.4.0+, #2320): mongo-audit-users starts with the apply,
-# before mongod has its certificate and replica set, and its 6 retries (~10 min) can run out:
-# no user, audit-logger stays at 503 (PR #3100). Rerun it once the primary is up, if not done.
-previous_mongo_users() {
-	$K -n "$NS" get job mongo-audit-users >/dev/null 2>&1 || return 0
-	[ "$($K -n "$NS" get job mongo-audit-users -o jsonpath='{.status.succeeded}')" != 1 ] || return 0
-	wait_for 600 "mongo_primary mongodb-audit"
-	log "release N-1: mongo-audit-users rerun now that the replica set has a primary"
+# N-1 v3.4.0 (#2320): its mongodb-bootstrap probes the other members without --tls, so on an
+# empty cluster pod 0 never initiates the replica set (no primary, no user, audit-logger at 503,
+# PR #3100; fixed in the manifest after v3.4.0). Do what the sidecar should, then rerun the users Job.
+# Remove once no N-1 carries the bug.
+previous_mongo_rs() {
+	local m="mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt"
+	grep -q 'mongosh --quiet "mongodb://\$SET-1' "$PREVIOUS/deploy/k8s/infra/mongo-audit.yaml" || return 0
+	wait_for 300 "$K -n $NS exec mongo-audit-0 -c mongodb -- $m --eval 'db.hello().ok'"
+	if [ -z "$($K -n "$NS" exec mongo-audit-0 -c mongodb -- $m --eval 'print(db.hello().setName || "")')" ]; then
+		log "release N-1 cannot initiate the mongo-audit replica set (#2320): initiated by the harness"
+		$K -n "$NS" exec mongo-audit-0 -c mongodb -- $m --eval \
+			'rs.initiate({ _id: "rs0-audit", members: [{ _id: 0, host: "mongo-audit-0.mongo-audit-headless:27017" }] })'
+	fi
+	wait_for 300 "mongo_primary mongodb-audit"
+	$K -n "$NS" exec mongo-audit-0 -c mongodb -- sh -c "$m --eval '
+		try {
+			db.getSiblingDB(\"admin\").createUser({ user: \"root\", pwd: process.env.MONGO_ROOT_PASSWORD, roles: [{ role: \"root\", db: \"admin\" }] });
+		} catch (e) {
+			if (e.codeName !== \"Unauthorized\") throw e;
+		}'"
+	[ "$($K -n "$NS" get job mongo-audit-users -o jsonpath='{.status.succeeded}' 2>/dev/null)" != 1 ] || return 0
 	$K -n "$NS" delete job mongo-audit-users --ignore-not-found
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
 	$K -n "$NS" wait --for=condition=complete job/mongo-audit-users --timeout=300s
@@ -449,7 +462,7 @@ deploy() {
 	certs="$($K -n "$NS" get certificate -o name | grep -vE '/(api|grafana)-trading-model-tls$' || true)"
 	[ -z "$certs" ] || $K -n "$NS" wait --for=condition=Ready $certs --timeout=300s
 	previous_mongo_root
-	previous_mongo_users
+	previous_mongo_rs
 	$K -n "$NS" create configmap binance-stub \
 		--from-file=server.mjs="$ROOT/tests/e2e/binance-stub/server.mjs" \
 		--dry-run=client -o yaml | $K apply -f -
