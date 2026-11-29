@@ -54,12 +54,12 @@ async function loadSector(
 	weights: Uint8Array,
 	window: NonNullable<ModelManifest["replay"]>,
 	signal: AbortSignal
-): Promise<SectorInput> {
+): Promise<SectorInput | undefined> {
 	const components = (manifest.components ?? []).flatMap(
 		({ symbol, version }) => (symbol ? [{ symbol, version }] : [])
 	);
 	if (components.length === 0) {
-		throw new Error("no-components");
+		return undefined;
 	}
 	const analysts = await Promise.all(
 		components.map(async ({ symbol, version }) => {
@@ -112,45 +112,39 @@ async function replayComposition(
 			reason: `unsupported-interval: ${window.intervalMs} ms`,
 		};
 	}
-	try {
-		const sectors =
-			manifest.role === "allocator"
-				? await Promise.all(
-						(manifest.components ?? []).map(async ({ symbol, version }) => {
-							if (!symbol) {
-								throw new Error("no-components");
-							}
-							const [sector, sectorWeights] = await Promise.all([
-								deps.trainer.manifest(symbol, version, signal),
-								deps.trainer.weights(symbol, version, signal),
-							]);
-							verifyModel({
-								model: { symbol, version },
-								manifest: sector,
-								weights: sectorWeights.bytes,
-								headerSha256: sectorWeights.sha256,
-							});
-							return loadSector(
-								deps,
-								sector,
-								sectorWeights.bytes,
-								window,
-								signal
-							);
-						})
-					)
-				: [await loadSector(deps, manifest, weights, window, signal)];
-		if (sectors.length === 0) {
-			throw new Error("no-components");
-		}
-		signal.throwIfAborted();
-		return compositionOutcome(manifest, weights, sectors);
-	} catch (err) {
-		if (err instanceof Error && err.message === "no-components") {
-			return { replay: "failed", reason: "no-components" };
-		}
-		throw err;
+	const sectors =
+		manifest.role === "allocator"
+			? await Promise.all(
+					(manifest.components ?? []).map(async ({ symbol, version }) => {
+						if (!symbol) {
+							return;
+						}
+						const [sector, sectorWeights] = await Promise.all([
+							deps.trainer.manifest(symbol, version, signal),
+							deps.trainer.weights(symbol, version, signal),
+						]);
+						verifyModel({
+							model: { symbol, version },
+							manifest: sector,
+							weights: sectorWeights.bytes,
+							headerSha256: sectorWeights.sha256,
+						});
+						return loadSector(
+							deps,
+							sector,
+							sectorWeights.bytes,
+							window,
+							signal
+						);
+					})
+				)
+			: [await loadSector(deps, manifest, weights, window, signal)];
+	const loaded = sectors.filter((sector) => sector !== undefined);
+	if (loaded.length === 0 || loaded.length !== sectors.length) {
+		return { replay: "failed", reason: "no-components" };
 	}
+	signal.throwIfAborted();
+	return compositionOutcome(manifest, weights, loaded);
 }
 
 /** Reads the window of the manifest, never later than `to`, and replays the model on it. */

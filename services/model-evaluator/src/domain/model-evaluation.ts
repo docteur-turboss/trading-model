@@ -1,5 +1,6 @@
 import { normalizeError } from "@trading-model/common/utils/errors";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import {
 	KEY_PART,
 	type ModelManifest,
@@ -127,7 +128,8 @@ export function compositionOutcome(
 								weights: toFloats(weights),
 							},
 							limits: {
-								maxExposureFraction: limits?.maxExposureFraction ?? 1,
+								maxExposureFraction:
+									limits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
 								maxConcentration: limits?.maxConcentration ?? 1,
 							},
 						}

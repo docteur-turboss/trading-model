@@ -176,13 +176,28 @@ export const allocatorInputDim = (sectors: number): number =>
 /**
  * Sector shares of the equity from the allocator's raw outputs (one per
  * sector, then cash): softmax, each share clipped to the concentration limit,
- * the total scaled to the exposure limit. Holds whatever the network says.
+ * the total scaled to the exposure limit. Holds for any finite output; throws
+ * on a non-finite output or a limit outside [0, 1].
  */
 export function clipAllocation(
 	outputs: ArrayLike<number>,
 	limits: AllocatorLimits
 ): number[] {
 	const raw = Array.from(outputs);
+	const { maxExposureFraction: exposure, maxConcentration: concentration } =
+		limits;
+	if (
+		!(
+			raw.every(Number.isFinite) &&
+			raw.length > 1 &&
+			exposure >= 0 &&
+			exposure <= 1 &&
+			concentration >= 0 &&
+			concentration <= 1
+		)
+	) {
+		throw new Error("allocator output or limits are not finite shares");
+	}
 	const top = Math.max(...raw);
 	const exps = raw.map((value) => Math.exp(value - top));
 	const total = exps.reduce((sum, value) => sum + value, 0);
@@ -279,6 +294,9 @@ export function replaySectors(input: {
 		},
 		assets.map((asset) => asset.symbol)
 	);
+	const starts = sectors.map((_, idx) =>
+		sectors.slice(0, idx).reduce((sum, item) => sum + item.assets.length, 0)
+	);
 	const curve: number[] = [];
 	for (const ts of timestamps) {
 		const steps = stepsOf.map((map) => map.get(ts) as CandleStep);
@@ -297,10 +315,11 @@ export function replaySectors(input: {
 			padded.set(market.subarray(0, network.inputDim));
 			return toAssetSignal(engine.forward(padded).output);
 		});
-		let offset = 0;
 		const decided = sectors.map((sector, idx) => {
-			const own = signals.slice(offset, offset + sector.assets.length);
-			offset += own.length;
+			const own = signals.slice(
+				starts[idx],
+				starts[idx] + sector.assets.length
+			);
 			const pooled = poolSignals(own, sector.pooling);
 			return {
 				pooled,
@@ -355,16 +374,4 @@ export function replaySectors(input: {
 		...segmentRatios(new EpisodeScores(curve), barsPerYear(marks) ?? 1, marks),
 		...wallet.costsPaid,
 	};
-}
-
-/** One sector: the replay of step 4. */
-export function replaySector(input: {
-	assets: Parameters<typeof replaySectors>[0]["sectors"][number]["assets"];
-	manager: SectorNetwork;
-	pooling: PoolingMode;
-	testFrom: number;
-	simulator: SimulatorParams;
-}): ReturnType<typeof replaySectors> {
-	const { testFrom, simulator, ...sector } = input;
-	return replaySectors({ sectors: [sector], testFrom, simulator });
 }

@@ -9,7 +9,6 @@ import {
 	managerInputDim,
 	type PoolingMode,
 	poolSignals,
-	replaySector,
 	replaySectors,
 	SIGNAL_DIM,
 	sectorDecision,
@@ -57,6 +56,19 @@ function network(inputDim: number, outputDim: number, seed: number) {
 		),
 	};
 }
+
+const replaySector = ({
+	assets,
+	manager,
+	pooling,
+	...rest
+}: {
+	assets: Parameters<typeof replaySectors>[0]["sectors"][number]["assets"];
+	manager: ReturnType<typeof network>;
+	pooling: PoolingMode;
+	testFrom: number;
+	simulator: typeof SIMULATOR;
+}) => replaySectors({ sectors: [{ assets, manager, pooling }], ...rest });
 
 const run = (pooling: PoolingMode, assets = 3) =>
 	replaySector({
@@ -131,6 +143,22 @@ describe("sector replay (ADR-0076 step 4)", () => {
 				testFrom: T0 + 1e9,
 			})
 		).toThrow("fewer than 2 bars");
+	});
+
+	it("refuses a non-finite allocator output or a limit outside [0, 1]", () => {
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 0.3 };
+		for (const out of [
+			[Number.NaN, 0, 0],
+			[Number.POSITIVE_INFINITY, 0, 0],
+		]) {
+			expect(() => clipAllocation(out, limits)).toThrow("not finite");
+		}
+		expect(() =>
+			clipAllocation([0, 0, 0], { ...limits, maxConcentration: -1 })
+		).toThrow("not finite");
+		expect(() =>
+			clipAllocation([0, 0, 0], { ...limits, maxExposureFraction: Number.NaN })
+		).toThrow("not finite");
 	});
 
 	it("clips any allocator output to the concentration and exposure limits", () => {

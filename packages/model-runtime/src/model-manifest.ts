@@ -103,9 +103,9 @@ export const ModelManifestSchema = z.object({
 	/** Constraint the policy learned under; absent on older manifests (DEFAULT_MAX_EXPOSURE_FRACTION). */
 	riskLimits: z
 		.object({
-			maxExposureFraction: z.number(),
+			maxExposureFraction: z.number().min(0).max(1),
 			/** ADR-0076 step 5: largest share of the equity in one sector, an allocator input; absent: no limit. */
-			maxConcentration: z.number().optional(),
+			maxConcentration: z.number().min(0).max(1).optional(),
 		})
 		.optional(),
 	metrics: ModelMetricsSchema,
