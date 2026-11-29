@@ -1,6 +1,6 @@
 {
   "name": "model-evaluator",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "Offline evaluation consumer of trained models: verifies and replays each published model and records one evaluation per (symbol, version)",
   "license": "ISC",
   "type": "commonjs",
@@ -26,7 +26,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.10",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",

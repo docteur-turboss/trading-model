@@ -1,6 +1,6 @@
 {
   "name": "trader-trainer",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "Autonomous agents that train to trade on a currency pair",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -45,7 +45,7 @@
     "@jest/globals": "^30.5.2",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.10",
     "jest": "^30.5.2",
     "jest-environment-node": "^30.5.2",
     "ts-jest": "^29.4.15",
