@@ -410,6 +410,19 @@ previous_mongo_root() {
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
 }
 
+# Fresh N-1 with TLS-only MongoDB (v3.4.0+, #2320): mongo-audit-users starts with the apply,
+# before mongod has its certificate and replica set, and its 6 retries (~10 min) can run out:
+# no user, audit-logger stays at 503 (PR #3100). Rerun it once the primary is up, if not done.
+previous_mongo_users() {
+	$K -n "$NS" get job mongo-audit-users >/dev/null 2>&1 || return 0
+	[ "$($K -n "$NS" get job mongo-audit-users -o jsonpath='{.status.succeeded}')" != 1 ] || return 0
+	wait_for 600 "mongo_primary mongodb-audit"
+	log "release N-1: mongo-audit-users rerun now that the replica set has a primary"
+	$K -n "$NS" delete job mongo-audit-users --ignore-not-found
+	apply_release "$PREVIOUS" "$WORK/digests-previous"
+	$K -n "$NS" wait --for=condition=complete job/mongo-audit-users --timeout=300s
+}
+
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
 	log "release N-1: node agents (SPIRE agent, SPIFFE CSI driver, promtail)"
@@ -436,6 +449,7 @@ deploy() {
 	certs="$($K -n "$NS" get certificate -o name | grep -vE '/(api|grafana)-trading-model-tls$' || true)"
 	[ -z "$certs" ] || $K -n "$NS" wait --for=condition=Ready $certs --timeout=300s
 	previous_mongo_root
+	previous_mongo_users
 	$K -n "$NS" create configmap binance-stub \
 		--from-file=server.mjs="$ROOT/tests/e2e/binance-stub/server.mjs" \
 		--dry-run=client -o yaml | $K apply -f -
