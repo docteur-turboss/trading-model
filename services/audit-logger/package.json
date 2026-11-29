@@ -1,6 +1,6 @@
 {
   "name": "audit-logger",
-  "version": "3.2.1",
+  "version": "3.4.0",
   "description": "Complete and immutable tracing of all decisions, transactions, and errors",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -33,7 +33,7 @@
     "dev": "ts-node src/application/index.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1175.0",
+    "@aws-sdk/client-s3": "^3.1178.0",
     "@trading-model/address-manager": "*",
     "@trading-model/broker-message": "*",
     "@trading-model/common": "*",
@@ -50,7 +50,7 @@
     "@jest/globals": "^30.5.2",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
