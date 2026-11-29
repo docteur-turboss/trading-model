@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { AGENT_STATE_DIM } from "../src/agent/agent-state";
-import { decisionBars, playEpisode } from "../src/agent/decision-events";
+import { playEpisode } from "../src/agent/decision-events";
 import { FEATURE_DIM } from "../src/feature-vector-codec";
 import { ActivationType, NormalisationType } from "../src/neural-network/type";
 import {
@@ -157,25 +157,46 @@ describe("decideOnLastBar (ADR-0087)", () => {
 			);
 			// The every-bar weights only hold on these last bars.
 			expect(moves.length > 0).toBe(variant === "on-event");
+			// A model already long holds its target on a bar where it does not trade.
+			expect(
+				answers.some(
+					(answer, idx) =>
+						idx > 0 &&
+						answer?.position !== 0 &&
+						answer?.position === answers[idx - 1]?.position
+				)
+			).toBe(true);
 		}
 	);
 
-	it.each([
-		[2, 500],
-		[3, 501],
-	])(
-		"decides every frameSkip %i bars in absolute time over a sliding window of %i candles",
-		(frameSkip, size) => {
-			for (let end = candles.length; end > candles.length - 40; end--) {
-				const steps = candles.slice(end - size, end).map((candle) => ({
-					timestamp: candle.timestamp,
-				}));
-				for (const index of decisionBars(steps as never, { frameSkip })) {
-					expect(Math.round(steps[index].timestamp / 60_000) % frameSkip).toBe(
-						0
-					);
+	it.each([3, 4])(
+		"changes position only on a frameSkip %i decision bar or the next one, in absolute time",
+		(frameSkip) => {
+			const { genome: base, weights: every } = genome("every-bar");
+			const g: PolicyGenome = { ...base, rl: { horizon: { frameSkip } } };
+			const weights = every.map((_, idx) => Math.sin(idx * 1.1) * 5);
+			let moves = 0;
+			// Window starts of every parity, growing one bar at a time from the same start.
+			for (let start = 0; start < frameSkip; start++) {
+				let previous: number | undefined;
+				for (let end = start + 100; end < start + 200; end++) {
+					const answer = decideOnLastBar({
+						genome: g,
+						weights,
+						simulator: SIMULATOR,
+						candles: candles.slice(start, end),
+					});
+					if (previous !== undefined && answer?.position !== previous) {
+						moves++;
+						// An order fills on the bar after the decision.
+						expect([0, 1]).toContain(
+							Math.round(candles[end - 1].timestamp / 60_000) % frameSkip
+						);
+					}
+					previous = answer?.position;
 				}
 			}
+			expect(moves).toBeGreaterThan(0);
 		}
 	);
 
