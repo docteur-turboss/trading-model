@@ -44,8 +44,6 @@ API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS
 SERVICES="$(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$ROOT/deploy/k8s/services/kustomization.yaml" | grep -vx edge-proxy | tr '\n' ' ')" # edge-proxy is not a first-party image
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES spire-tools backup-tools db-migrate"
-# Services only release N-1 runs (retired by #1244 and #1241): built for N-1 only; drop once N-1 is the release after.
-RETIRED="discovery-server message-manager dlq-service"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
 # Release N-1 checkout, image digests, recorded revisions: kept between the
 # steps of the CI job, removed by `delete`.
@@ -58,9 +56,8 @@ export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"
 export MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-kind-ci}"
-export DLQ_AUTH_HMAC_SECRET="${DLQ_AUTH_HMAC_SECRET:-kind-ci-dlq-hmac-0123456789abcdefghij}"
-# compose interpolates these (ADR-0067) even for `build` (N-1 still has MONGO_DLQ_PASSWORD)
-for v in MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_DLQ_PASSWORD; do
+# compose interpolates these (ADR-0067) even for `build`
+for v in MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD; do
 	export "$v=${!v:-kind-ci}"
 done
 
@@ -158,12 +155,6 @@ previous_checkout() {
 	mkdir -p "$WORK"
 	git -C "$ROOT" worktree add --detach "$PREVIOUS" "$PREVIOUS_REF" >/dev/null
 	local file
-	# Only what N-1 still runs: a retired service it predates or already dropped is not built.
-	local svc kept=""
-	for svc in $RETIRED; do
-		if grep -q "^  $svc:" "$PREVIOUS/docker-compose.yml"; then kept="$kept $svc"; fi
-	done
-	RETIRED="${kept# }"
 	for file in "$PREVIOUS"/deploy/k8s/config/*.properties; do
 		printf '\nKIND_RELEASE_MARKER=previous\n' >>"$file"
 	done
@@ -200,7 +191,7 @@ pull_previous_images() {
 	local img ref digest repo="${GITHUB_REPOSITORY:-docteur-turboss/trading-model}" missing=""
 	local released=" $(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml" | tr '\n' ' ') spire-tools backup-tools "
 	[ ! -f "$PREVIOUS/deploy/migrate/Dockerfile" ] || released="${released}db-migrate "
-	for img in $IMAGES $RETIRED; do
+	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
 			continue
@@ -234,17 +225,17 @@ images() {
 		pull_previous_images
 	else
 		log "building the images of release N-1"
-		build_images "$PREVIOUS" previous "$RETIRED"
+		build_images "$PREVIOUS" previous
 	fi
 	# Same sources build the same image: a label keeps N-1 digests apart from N.
-	for img in $IMAGES $RETIRED; do
+	for img in $IMAGES; do
 		echo "FROM ghcr.io/trading-model/$img:previous" |
 			docker build -q --label trading-model.kind-release=previous -t "ghcr.io/trading-model/$img:previous" - >/dev/null
 	done
 	log "  release N-1 images built in $((SECONDS - started)) s"
 	log "building the images of release N (this checkout)"
 	build_images "$ROOT" latest
-	local images="" ; for img in $RETIRED; do images="$images ghcr.io/trading-model/$img:previous"; done
+	local images=""
 	for img in $IMAGES; do images="$images ghcr.io/trading-model/$img:latest ghcr.io/trading-model/$img:previous"; done
 	# One archive for every cluster job (ci.yml `k8s-images`): built once, loaded by `load`.
 	log "saving the images to $IMAGE_ARCHIVE"
@@ -261,7 +252,7 @@ load() {
 	# Also into the docker daemon: the drills run `docker run` on backup-tools:latest.
 	docker load -i "$IMAGE_ARCHIVE" >/dev/null
 	"$KIND" load image-archive --name "$CLUSTER" "$IMAGE_ARCHIVE"
-	node_digests previous "$RETIRED" >"$WORK/digests-previous"
+	node_digests previous >"$WORK/digests-previous"
 	node_digests latest >"$WORK/digests-current"
 }
 
@@ -1031,9 +1022,8 @@ verify_ha() {
 	local old new
 	old="$(master)"
 	[ -n "$old" ] || { log "Sentinel names no Redis master"; return 1; }
-	# message-manager's ACL user: HSET under its prefix, then the replicas that hold it.
-	# shortcut: that user is kept one release only (redis-ha.sh, expand/contract); move the probe to a bus user when it goes.
-	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_MESSAGE_MANAGER_PASSWORD redis-cli $tls -p 6380 --user message-manager --raw \"\$@\"; }; c HSET trading-model:message-manager:ha-probe a 1 >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
+	# A bus user's SADD (idempotent member), then the replicas that hold it.
+	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $tls -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'audit.heartbeat|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
 		log "WAIT 1 on $old: no replica acknowledged"
 		return 1
 	}
