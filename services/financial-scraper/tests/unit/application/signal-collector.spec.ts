@@ -109,6 +109,7 @@ function collector(): SignalCollector {
 			findForAsset: jest.fn<(...args: any[]) => any>(),
 			newestBySource: jest.fn<(...args: any[]) => any>(),
 		},
+		documents: { save: jest.fn<(...args: any[]) => any>() },
 		now: () => clock,
 		sleep,
 	});
