@@ -94,8 +94,7 @@ spec:
               ALTER USER IF EXISTS 'scraper'@'%' $(rq scraper);
               ALTER USER IF EXISTS 'root'@'%' $(rq root);
               EOSQL
-              # A rollback (relax_mysql in deploy-release.sh) lifts it at runtime on every member
-              # without restarting mysqld: put it back on the redeploy of release N.
+              # Make sure every member enforces it (set at runtime, not only by mysql.cnf).
               # Members that do not exist (kind runs fewer replicas) have no DNS record: skip them.
               for h in mysql-0 mysql-1 mysql-2; do
                 getent hosts "$h.mysql-headless" >/dev/null || continue
@@ -125,7 +124,7 @@ spec:
               CREATE USER IF NOT EXISTS 'retention'@'%' IDENTIFIED BY '${rpw}';
               ALTER USER 'retention'@'%' IDENTIFIED BY '${rpw}' $(rq retention);
               EOSQL
-              for t in market_candles market_trades market_tickers market_order_books signals; do
+              for t in market_candles market_trades market_tickers market_order_books signals signal_documents; do
                 if [ "$(mysql -h mysql-primary -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='financial_scraper' AND table_name='$t'")" = 1 ]; then
                   mysql -h mysql-primary -u root -e "GRANT SELECT, DELETE ON financial_scraper.$t TO 'retention'@'%'"
                 else

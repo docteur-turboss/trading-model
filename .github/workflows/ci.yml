@@ -2,21 +2,20 @@ name: CI
 
 on:
   pull_request:
-    # edited: a corrected or degraded PR title is checked again (it becomes the squash message).
+    # edited: only the pr-title job runs (gate and security skip it, so every other job is skipped).
     types: [opened, synchronize, reopened, edited]
   # Merge commits to main get verified too, not only at release time.
   # development: the push of a PR merge made by GitHub is skipped (its PR already ran pull_request,
   # see the job conditions); a direct push, any other committer, gets its own run.
   push:
     branches: [main, development]
-  # release.yml runs the whole CI on the tagged commit before pushing images.
-  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # edited has its own group: a title or body edit never cancels the run testing the commit (#3066).
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
   # Only a newer commit of the same PR cancels a run: every push (merge to development or main,
   # release tag; github.event_name is the caller's in a called workflow) runs to the end.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,13 +24,18 @@ jobs:
   # Decides once which jobs run (a skipped gate skips every job that needs it) and whether the
   # k8s jobs are worth running: always, except on a pull request touching nothing they deploy or test.
   gate:
-    # release.yml runs the CI on the tag; skip the push-to-main run of the same release commit.
-    if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name != 'push' || (!startsWith(github.event.head_commit.message, ':rocket:(release)') && !(github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-latest
+    # The release PR already ran the CI (release.yml no longer replays it at the tag): skip the push-to-main run of the release commit.
+    if: ${{ github.event.action != 'edited' && (github.event_name != 'push' || (!startsWith(github.event.head_commit.message, ':rocket:(release)') && !(github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub'))) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       k8s: ${{ steps.changes.outputs.k8s }}
     steps:
+      # The free CI minutes hold only while the repository is public; a private one is allowed, not silent.
+      - if: ${{ github.event.repository.private }}
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: echo "::warning::Repository private=$PRIVATE, Actions minutes are billed (docs/deployment/KUBERNETES.md)"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -47,17 +51,17 @@ jobs:
           # deploy/: manifests, tool images, migrate; tests/k8s/: the kind runner; scripts/: the deploy, migration,
           # backup/restore (incl. verify-restore-k8s.sh) and sealed-secrets scripts the jobs call; tests/backup/: audit-chain.js and
           # drill-timings.sh of the restore drill (same filter as the drill step); tests/e2e/binance-stub/: the stub run-kind.sh
-          # loads in the cluster; services/*/Dockerfile: the images kind builds;
+          # loads in the cluster; Dockerfile: the images kind builds;
           # ci.yml: this job definition. services/*/src and packages/*/src alone: unit/e2e jobs cover them.
           if [ "$EVENT" = pull_request ] && ! git diff --name-only "$BASE...$GITHUB_SHA" |
-            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(deploy-|backup|restore|migrat|fetch-offsite|retention|sealed-secrets|split-cluster)|tests/(backup|e2e/binance-stub)/|services/[^/]+/Dockerfile$|.github/workflows/ci.yml$)'; then
+            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(deploy-|backup|restore|migrat|fetch-offsite|retention|sealed-secrets|split-cluster)|tests/(backup|e2e/binance-stub)/|Dockerfile$|.github/workflows/ci.yml$)'; then
             k8s=false
           fi
           echo "k8s=$k8s" >> "$GITHUB_OUTPUT"
 
   lint:
     needs: gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,12 +77,6 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      # The PR title becomes the squash message: release.mjs reads its gitmoji. Dependabot titles ("Bump x") have none.
-      - name: PR title follows commitlint
-        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$TITLE" | bunx --no commitlint --config commitlint.config.mjs
       - run: bun run deps:check
       - run: bun run deps:third-party
       - run: bun run api:check
@@ -98,15 +96,42 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+      # Warning level: the info/style notes (SC2015, SC2016, SC1091) are idioms the scripts use on purpose (#2751).
+      - name: Shell scripts (shellcheck, warnings and errors)
+        run: git ls-files 'scripts/*.sh' 'deploy/**/*.sh' | xargs shellcheck -S warning
       # actionlint accepts arithmetic in timeout-minutes; GitHub refuses the file (run without jobs, #2111).
       - name: No arithmetic in timeout-minutes expressions
         run: |
           if grep -hE '^\s*timeout-minutes:.*\$\{\{' .github/workflows/*.yml | sed -E "s/'[^']*'//g" | grep -E '[*+/%]|[0-9] - | - [0-9]'; then exit 1; fi
 
+  pr-title:
+    if: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # reads the title at run time
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      # The PR title becomes the squash message: release.mjs reads its gitmoji. Dependabot titles ("Bump x") have none.
+      # Title read at run time, not from the event: a re-run replays the original payload, so a PR renamed after
+      # its run (Dependabot title fixed by an agent) stayed red on every re-run (#2543).
+      - name: PR title follows commitlint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title | bunx --no commitlint --config commitlint.config.mjs
   security:
-    # Not in pre-push: bun audit needs the network, gitleaks the full history (release tags only; PRs scan their commits).
-    if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name != 'push' || (!startsWith(github.event.head_commit.message, ':rocket:(release)') && !(github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-latest
+    # Not in pre-push: bun audit needs the network, gitleaks the full history (every push, PR merge to development
+    # included, so a leak or a broken allowlist shows before the release tag; PRs scan their commits).
+    if: ${{ github.event.action != 'edited' && (github.event_name != 'push' || !startsWith(github.event.head_commit.message, ':rocket:(release)')) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,17 +143,18 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun audit --audit-level=high
-      # The action only scans the commits of the event; a release tag scans the whole history.
+      # The action only scans the commits of the event; a push (branch or release tag) scans the whole history.
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: gitleaks full history (release tag)
-        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+          GITLEAKS_VERSION: 8.30.1 # same as the tag scan below; the action default (8.24.3) ignores [[allowlists]]
+      - name: gitleaks full history
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
-          v=8.24.3
+          v=8.30.1
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${v}/gitleaks_${v}_linux_x64.tar.gz"
-          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --log-opts=--all -c .gitleaks.toml --redact .
 
@@ -136,7 +162,7 @@ jobs:
     needs: gate
     # Also on the merge push to development (gate skipped, see its if), like test.
     if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,7 +186,7 @@ jobs:
     needs: gate
     # Also on the merge push to development (gate skipped, see its if): two green PRs can still break the unit tests together.
     if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,7 +206,7 @@ jobs:
 
   db-integration:
     needs: gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,7 +227,7 @@ jobs:
 
   observability:
     needs: gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -222,11 +248,16 @@ jobs:
       # silent) on the scenarios of tests/alerts/alerting.test.yml.
       - name: Alert rule tests
         run: bash tests/alerts/run.sh
+      # Pinned Grafana image on an existing volume (Loki without uid), issue #2414.
+      - name: Grafana upgrade on an existing database
+        run: bash tests/observability/grafana-upgrade.test.sh
 
   # The k8s job only deploys staging: production is checked by rendering.
   k8s-overlays:
     needs: gate
-    runs-on: ubuntu-latest
+    # Also on the merge push to development (gate skipped, see its if), like test: a green PR can break it once merged.
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -262,12 +293,14 @@ jobs:
         run: bash tests/k8s/run-migrations.test.sh
       - name: Test the release steps (deploy-release.sh)
         run: bash tests/k8s/deploy-release.test.sh
+      - name: Test the risk-admin operator script (JSON escaping, scope)
+        run: bash tests/ops/risk-admin.test.sh
 
   contract:
     needs: gate
     # Also on the merge push to development (gate skipped, see its if), like test.
     if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,7 +341,7 @@ jobs:
 
   e2e:
     needs: gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       # Compose names the images <project>-<service>; the bake step below tags them the same way.
@@ -321,9 +354,6 @@ jobs:
       MONGO_EXPORTER_PASSWORD: ci-mongo-exporter
       MONGO_BACKUP_PASSWORD: ci-mongo-backup
       MONGO_AUDIT_PASSWORD: ci-mongo-audit
-      MONGO_DLQ_PASSWORD: ci-mongo-dlq
-      DLQ_AUTH_HMAC_SECRET: test-hmac-secret-for-e2e-0123456789
-      DLQ_ALLOWED_SERVICES: message-manager,admin,e2e-test-runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -370,8 +400,8 @@ jobs:
         run: >-
           docker compose -f docker-compose.yml -f docker-compose.build.yml -f tests/e2e/docker-compose.e2e.yml
           up -d --wait --wait-timeout 600
-          discovery-server message-manager financial-scraper trader-trainer
-          api-gateway audit-logger dlq-service model-evaluator risk-execution decision-consumer edge-proxy
+          financial-scraper trader-trainer
+          api-gateway audit-logger model-evaluator risk-execution decision-consumer edge-proxy
       # Issue #844: no container of the started stack may publish on every interface.
       - name: "No port published on 0.0.0.0 or ::"
         run: |
@@ -415,7 +445,7 @@ jobs:
           name: zap-baseline-report
           path: zap-out/zap-report.html
           if-no-files-found: warn
-      # Last: restarts message-manager and discovery to check the mesh heals.
+      # Last: restarts the scraper to check the mesh heals.
       - name: Resilience (service restarts)
         run: bun run test:e2e -- resilience
       - name: Dump service logs
@@ -429,28 +459,59 @@ jobs:
   # overlay on kind (node agents, overlay, migrations, as deploy.yml does), run
   # deploy.yml's smoke test and canary gate, and check SPIRE identities, the
   # data flow, the external path and observability.
-  # Images of release N-1 and N, built once for the three k8s groups (run-kind.sh images).
+  # Images of release N-1 (pulled) and N (built), saved once for the three k8s groups (run-kind.sh images).
   k8s-images:
     needs: gate
     # The merge push to development skips gate (see its if): kind, typecheck, test and contract still run there, the other jobs stay skipped.
     if: ${{ !cancelled() && (needs.gate.outputs.k8s == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # Release N-1 = main (last release plus any hotfix): every PR tests the real upgrade path.
-      # On push to main and on the release run (workflow_call on the tag), N-1 = N: no upgrade tested there.
-      KIND_PREVIOUS_REF: origin/main
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      previous: ${{ steps.previous.outputs.tag }}
+      registry: ${{ steps.previous.outputs.registry }}
     steps:
-      # Full history: release N-1 (KIND_PREVIOUS_REF) is built from it.
+      # Full history and tags: release N-1 is the last stable tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Fetch the N-1 reference (${{ env.KIND_PREVIOUS_REF }})
-        run: git fetch --no-tags origin "+refs/heads/${KIND_PREVIOUS_REF#origin/}:refs/remotes/${KIND_PREVIOUS_REF}"
-      - name: Build the images (release N-1 and N)
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Release N-1 = the last stable tag with published images (manifests of its tag, its signed images),
+      # what production can run: a broken main no longer fails every PR, a release that failed before
+      # publishing (v3.2.0) is skipped. HEAD^1: on a release tag, the one before.
+      - name: Resolve release N-1 (last stable tag with published images)
+        id: previous
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          registry="${IMAGE_REGISTRY:-ghcr.io/$OWNER}"
+          registry="${registry,,}"
+          for tag in $(git tag --merged HEAD^1 --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); do
+            if err=$(docker manifest inspect "$registry/api-gateway:${tag#v}" 2>&1 >/dev/null); then
+              { echo "tag=$tag"; echo "registry=$registry"; } >> "$GITHUB_OUTPUT"
+              echo "Release N-1: $tag ($registry)"
+              exit 0
+            fi
+            echo "::warning::Release N-1: $tag skipped, no image $registry/api-gateway:${tag#v} ($err)"
+          done
+          echo "::error::Release N-1: no stable tag merged in HEAD^1 has published images in $registry"
+          exit 1
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Pull release N-1, build release N
         env:
           KIND_IMAGE_ARCHIVE: ${{ runner.temp }}/kind-images.tar
+          KIND_PREVIOUS_REF: ${{ steps.previous.outputs.tag }}
+          KIND_PREVIOUS_REGISTRY: ${{ steps.previous.outputs.registry }}
         run: bash tests/k8s/run-kind.sh images
       - name: Upload the images
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -462,11 +523,11 @@ jobs:
     needs: [gate, k8s-images]
     if: ${{ !cancelled() && needs.k8s-images.result == 'success' }}
     name: k8s (${{ matrix.group }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # One job per group of checks (run-kind.sh verify_group): each deploys N-1, upgrades to N,
     # then runs its own checks. fail-fast off: a red group does not hide the others.
-    # Not measured per group yet: first runs decide the timeout (the single job was 30 min measured, 48 min on PR #460).
-    timeout-minutes: 45
+    # backup runs the restore drill: 29-30 min on 3 recent runs, 37 min in run 45464740056 (audit 2026-11-24), so 45 left 8 min.
+    timeout-minutes: ${{ matrix.group == 'backup' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -475,6 +536,10 @@ jobs:
       KIND_VERSION: v0.27.0
       KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
       KIND: ./kind
+      # The network group runs on 3 nodes with the production Redis HA and spread patches (#2657, run-kind.sh verify_ha).
+      KIND_NODES: ${{ matrix.group == 'network' && '3' || '1' }}
+      # Full rollback N → N-1 and back (deploy.yml rollback=true, ~4 min): the backup group only, the one with 60 min (#3070).
+      KIND_FULL_ROLLBACK: ${{ matrix.group == 'backup' && '1' || '0' }}
       # Restore drill timings (tests/backup/drill-timings.sh): JSON uploaded
       # below, table in the job summary. RESTORE_DRILL_BUDGET_SECONDS (default
       # 1200 s, about 5 times the 252 s of the first CI run; disaster to checks) and RESTORE_DRILL_BUDGET_MODE (fail or
@@ -482,17 +547,18 @@ jobs:
       # and not representative of production, the RTO is judged in
       # docs/compliance/dr-exercise-log.md.
       DRILL_TIMINGS_FILE: ${{ github.workspace }}/restore-drill-timings.json
-      # Release N-1 = main (last release plus any hotfix): every PR tests the real upgrade path.
-      # On push to main and on the release run (workflow_call on the tag), N-1 = N: no upgrade tested there.
-      KIND_PREVIOUS_REF: origin/main
+      # Release N-1 resolved by k8s-images: its tag (manifests) and the registry of its images.
+      KIND_PREVIOUS_REF: ${{ needs.k8s-images.outputs.previous }}
+      KIND_PREVIOUS_REGISTRY: ${{ needs.k8s-images.outputs.registry }}
+    permissions:
+      contents: read
+      packages: read
     steps:
-      # Full history: N-1 (KIND_PREVIOUS_REF), built and deployed first.
+      # Full history and tags: N-1's manifests come from its tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Fetch the N-1 reference (${{ env.KIND_PREVIOUS_REF }})
-        run: git fetch --no-tags origin "+refs/heads/${KIND_PREVIOUS_REF#origin/}:refs/remotes/${KIND_PREVIOUS_REF}"
       - name: Install kind
         run: |
           # GitHub Releases answers 504 now and then (issue #660): retry, checksum still checked.
@@ -518,6 +584,16 @@ jobs:
           name: kind-images
           path: ${{ runner.temp }}
       # A re-run of this job alone after the 1-day retention finds no artifact (issue #1675): build the images here.
+      - name: Log in to GitHub Container Registry (artifact expired)
+        if: ${{ steps.download-images.outcome == 'failure' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install cosign (artifact expired)
+        if: ${{ steps.download-images.outcome == 'failure' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Build the images (artifact expired)
         if: ${{ steps.download-images.outcome == 'failure' }}
         env:
@@ -544,7 +620,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # A failing git diff must run the drill, never skip it.
             changed=$(git diff --name-only HEAD^1 HEAD) || changed='?'
-            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|sealed-secrets|fetch-offsite|retention|migrat)|deploy/(backup|mongo|spire|compose/spire|k8s/jobs|k8s/spire|k8s/scripts|migrate)/|deploy/k8s/infra/(mongo|mysql)|services/(audit-logger|dlq-service)/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
+            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|sealed-secrets|fetch-offsite|retention|migrat)|deploy/(backup|mongo|spire|compose/spire|k8s/jobs|k8s/spire|k8s/scripts|migrate)/|deploy/k8s/infra/(mongo|mysql)|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -564,18 +640,106 @@ jobs:
         if: failure()
         run: bash tests/k8s/run-kind.sh dump
 
+  # Release PR only (development -> main): the overlay really deployed in staging (staging-local, partitioned
+  # data StatefulSets), from the release running there (repository variable STAGING_RELEASE_VERSION, e.g. v3.2.2,
+  # to update after each staging deploy; issue #3013). Not in k8s-result: advisory until it proves stable.
+  k8s-staging-local:
+    needs: gate
+    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'development' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    env:
+      KIND_VERSION: v0.27.0
+      KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
+      KIND: ./kind
+      KIND_OVERLAY: staging-local
+      KIND_PREVIOUS_REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+    steps:
+      # N-1 = the version staging runs (issue #3022): the orchestrator's marker <!-- staging-deployed: vX.Y.Z -->
+      # in the PR body, else the repository variable STAGING_RELEASE_VERSION. The body is the one of the event
+      # (opened or synchronize; an edit alone runs no job, a re-run keeps the old body): a new marker needs a push.
+      - name: Resolve the staging release
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          FALLBACK: ${{ vars.STAGING_RELEASE_VERSION }}
+        run: |
+          tag="$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*<!-- staging-deployed: (v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?) -->.*/\1/p' | head -1)"
+          tag="${tag:-$FALLBACK}"
+          test -n "$tag" || { echo "::error::No staging-deployed marker in the PR body and STAGING_RELEASE_VERSION is empty"; exit 1; }
+          echo "KIND_PREVIOUS_REF=$tag" >> "$GITHUB_ENV"
+          echo "Staging release (N-1): $tag"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install kind
+        run: |
+          curl -fsSLo kind --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  kind" | sha256sum -c -
+          chmod +x kind
+      - name: Unload the runner's mysqld AppArmor profile
+        run: |
+          if [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld || true
+          fi
+      - name: Create the cluster
+        run: bash tests/k8s/run-kind.sh cluster
+      - name: Pull release N-1, build release N
+        run: bash tests/k8s/run-kind.sh images
+      - name: Load the images into kind
+        run: bash tests/k8s/run-kind.sh load
+      - name: Deploy release N-1 (staging-local overlay)
+        run: bash tests/k8s/run-kind.sh deploy
+      - name: Upgrade N-1 to N, forced failure and rollback
+        run: bash tests/k8s/run-kind.sh upgrade
+      - name: Smoke test (deploy.yml gate)
+        run: bash tests/k8s/run-kind.sh smoke
+      - name: Dump cluster state
+        if: failure()
+        run: bash tests/k8s/run-kind.sh dump
+
   # The one check the development and main rulesets require, so it aggregates every job of this
   # workflow: a red or cancelled job fails it, a skipped one (gate, k8s=false) does not. Keep the
   # name: renaming it breaks the rulesets. A skipped k8s matrix reports "k8s (${{ matrix.group }})",
   # never "k8s (network)", so a required matrix name would wait forever on a PR the gate spares from kind.
   k8s-result:
-    needs: [gate, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s]
+    needs: [gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      checks: read # edited: reads the k8s-result of the runs that tested this commit
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "gate, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s: $RESULTS"
+          echo "gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s: $RESULTS"
           case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+      # An edited run tests nothing (gate skipped), but its k8s-result is the newest check of the commit, the one
+      # the rulesets read: it carries the verdict of the latest run whose gate ran, and fails while none has
+      # finished (that run's own k8s-result, newer, then replaces it). Without this an edit turned a red PR green (#3066).
+      - name: Verdict of the last tested run (edited)
+        if: ${{ github.event.action == 'edited' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # --slurp refuses --jq: jq reads the pages instead.
+          verdict=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?filter=all&per_page=100" | jq -r '
+            [.[].check_runs[] | select(.name == "gate" or .name == "k8s-result")
+              | .run = (.details_url | capture("/runs/(?<id>[0-9]+)/").id)] as $c
+            | [$c[] | select(.name == "gate" and .conclusion != "skipped") | .run] as $tested
+            | [$c[] | select(.name == "k8s-result" and (.run | IN($tested[])))] | sort_by(.started_at) | last | .conclusion // "none"')
+          echo "k8s-result of the last tested run of $SHA: $verdict"
+          [ "$verdict" = success ]

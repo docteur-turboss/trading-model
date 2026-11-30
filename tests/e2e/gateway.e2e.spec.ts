@@ -30,19 +30,7 @@ describe("API Gateway E2E", () => {
 		expect(status).toBe(200);
 	});
 
-	it("still serves the deprecated discovery registry in release N (ADR-0072)", async () => {
-		const { status, body } = await externalRequest(
-			"/v1/discovery-server/services",
-			{ headers: AUTH }
-		);
-		expect(status).toBe(200);
-		expect(JSON.parse(body)).toEqual(
-			expect.arrayContaining(["financial-scraper"])
-		);
-	});
-
-	it("routes a canonical service name to its legacy registration name", async () => {
-		// financial-scraper registers under its canonical name.
+	it("routes a canonical service name", async () => {
 		const { status, body } = await externalRequest(
 			"/v2/financial-scraper/candles/symbols/BTCUSDT",
 			{ headers: AUTH }
@@ -82,18 +70,22 @@ describe("API Gateway E2E", () => {
 		expect(JSON.parse(body).sources[0]).toHaveProperty("termsUrl");
 	});
 
+	// Service-to-service routes of scripts/api-contract.mjs SERVICE_TO_SERVICE, none in PUBLIC_ROUTES.
 	it.each([
-		["/v1/discovery-server/register", "POST"],
-		["/v1/discovery-server/heartbeat", "POST"],
-		["/v1/message-manager/message", "POST"],
-		["/v1/message-manager/subscribe", "DELETE"],
+		["/v1/risk-execution/intents", "POST"],
+		["/v1/risk-execution/positions/BTCUSDT", "GET"],
+		["/v1/trader-trainer/models/BTCUSDT/1/weights", "GET"],
+		["/v2/financial-scraper/candles/latest", "GET"],
 	])("does not lend its identity to %s (%s)", async (path, method) => {
 		// The gateway calls services with its own SVID: service-to-service
 		// routes stay out of reach of API clients.
 		const { status } = await externalRequest(path, {
 			method,
 			headers: AUTH,
-			body: { serviceName: "api-gateway", ip: "10.0.0.9", port: 22 },
+			// fetch refuses a body on GET.
+			...(method === "GET"
+				? {}
+				: { body: { serviceName: "api-gateway", ip: "10.0.0.9", port: 22 } }),
 		});
 		expect(status).toBe(404);
 	});

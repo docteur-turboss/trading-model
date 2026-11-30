@@ -47,16 +47,13 @@ trading-model/
 │   ├── validation/           # Zod schemas, DTOs, env validation
 │   ├── crypto/               # Hashing, signature, crypto primitives
 │   ├── jobs/                 # Worker protocol, orphan recovery
-│   ├── address-manager/      # Service discovery client
+│   ├── address-manager/      # DNS service resolution client
 │   └── broker-message/       # Message bus protocol types
 ├── services/     # microservices (kebab-case directory names)
-│   ├── discovery-server/
-│   ├── message-manager/
 │   ├── financial-scraper/
 │   ├── trader-trainer/      # bun name: trader-trainer
 │   ├── api-gateway/
-│   ├── audit-logger/
-│   └── dlq-service/
+│   └── audit-logger/
 ├── deploy/       # K8s manifests + nginx configs
 ├── docs/         # Centralized documentation
 └── scripts/      # Automation scripts
@@ -66,7 +63,7 @@ trading-model/
 
 | Element               | Convention           | Example                |
 | --------------------- | -------------------- | ---------------------- |
-| Directories           | kebab-case           | `discovery-server/`    |
+| Directories           | kebab-case           | `audit-logger/`        |
 | Files                 | kebab-case           | `address-manager.ts`   |
 | Classes & Types       | PascalCase           | `class AddressManager` |
 | Variables & Functions | camelCase            | `const addressManager` |
@@ -93,7 +90,7 @@ File naming: `kebab-case` descriptive names; `.controller.ts`/`.service.ts`/`.re
 
 - **Framework**: Jest with `ts-jest` (every workspace)
 - **Convention**: Single `.spec.ts` suffix
-- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `broker-message` 75%, `message-manager` and `dlq-service` 79%)
+- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `broker-message` 75%)
 - **Structure**: Tests mirror source under `tests/unit/`, `tests/integration/`, `tests/e2e/`
 
 ---
@@ -175,8 +172,8 @@ See [`docs/standards/pr-standards.md`](../standards/pr-standards.md) for the tem
 
 ### 10. Release
 
-1. Merge `development` into `main` via a pull request (or `git checkout main && git merge development`).
-2. Run `bun run release:publish`: it bumps versions, writes the CHANGELOG, tags `vX.Y.Z` and pushes the tag. The tag triggers the **Release** workflow (full CI, then the images).
+1. On `development`, run `bun run release:publish`: it bumps versions, writes the CHANGELOG and pushes the branch `release/vX.Y.Z`.
+2. Merge that branch into `main` via a pull request and into `development` (merge commit), then run `bun run release:tag` on `main`: it tags `vX.Y.Z` and pushes the tag. The tag triggers the **Release** workflow (full CI, then the images).
 
 Details, flags and workflow jobs: [release.md](release.md).
 
@@ -242,8 +239,7 @@ git push -u origin feature/my-feature
 
 # Release (maintainer)
 git checkout main && git pull
-git merge development
-bun run release:publish   # tag vX.Y.Z → Release workflow, see release.md
+bun run release:tag       # on main after the release PR: tag vX.Y.Z → Release workflow, see release.md
 ```
 
 ---

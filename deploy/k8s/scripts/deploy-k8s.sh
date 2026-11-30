@@ -93,7 +93,7 @@ cmd_apply() {
     kustomize_build "${K8S_DIR}/node-agents" | kubectl apply -f -
     log "Applying all Trading Model manifests..."
     # Immutable pod template: recreated (idempotent) by the apply (issue #727).
-    kubectl delete job -n "$NAMESPACE" mongo-audit-users mongo-dlq-users --ignore-not-found
+    kubectl delete job -n "$NAMESPACE" mongo-audit-users --ignore-not-found
     kustomize_build "${K8S_DIR}/" | kubectl apply -f -
   fi
 
@@ -184,9 +184,8 @@ cmd_migrate_down() {
 
 # Services without request metrics: their canary gate can only check readiness.
 # Declared here (comma-separated) so the exemption is explicit and logged.
-# Set for services that get no steady traffic (dlq-service: only dead letters and
-# admin calls): "no signal" there is not a failure. Services with traffic keep the
-# rule "no signal is a failure".
+# Set for services that get no steady traffic: "no signal" there is not a failure.
+# Services with traffic keep the rule "no signal is a failure".
 CANARY_READINESS_ONLY="${CANARY_READINESS_ONLY:-}"
 
 # Sums http_requests_total from a /metrics payload on stdin and prints
@@ -331,7 +330,7 @@ canary_check() {
   local total_reqs=0 error_reqs=0 pod metrics reqs errs
   for pod in $(kubectl get pods -n "$NAMESPACE" -l "app.kubernetes.io/component=${service},track=canary" -o name); do
     if ! metrics=$(kubectl exec -n "$NAMESPACE" "$pod" -c "$service" -- \
-        curl -sfk --cert /run/spire/svid/svid.pem --key /run/spire/svid/svid_key.pem \
+        node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' \
         https://localhost:3000/metrics 2>/dev/null); then
       abort_canary "$canary_name" "Canary pod ${pod#pod/} did not serve /metrics."
     fi
@@ -443,10 +442,12 @@ cmd_smoke_test() {
     # Up to 12 answers, 5 s apart: one slow Redis connect just after the rollout is not a
     # failed release (run 43367462523), and Redis now rolls last, right before this test:
     # its Sentinel clients need time to resolve the master again (run 43634583251).
+    # Each answer within 5 s: a NetworkPolicy drop otherwise waits out the TCP connect (~2 min, issue #3070).
     local code="" try
     for try in $(seq 1 12); do
-      code=$(kubectl exec -n "$NAMESPACE" deployment/discovery-server -c discovery-server -- \
-        curl -sk --cert /run/spire/svid/svid.pem --key /run/spire/svid/svid_key.pem "$url" -o /dev/null -w '%{http_code}' 2>/dev/null || true)
+      # node, not curl: the service images (node alpine) ship no curl.
+      code=$(kubectl exec -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
+        node -e 'const f=require("fs"),d="/run/spire/svid/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false,timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
       [[ "$code" == "200" || "$try" -eq 12 ]] && break
       sleep 5
     done
@@ -454,6 +455,23 @@ cmd_smoke_test() {
       log "  ✓ $name is healthy"
     else
       err "  ✗ $name is NOT healthy"
+      failed=$((failed + 1))
+    fi
+  done
+
+  # Every Redis node must know each bus user (redis-ha.sh bus_user): a node on an older template
+  # lacks the newer ones while every readiness probe stays green (issue #2882).
+  # shortcut: clear port only (REDIS_TLS_MODE optional); add --tls with the required step (ADR-0047).
+  local users="" user pod
+  for user in $(sed -n 's/^\tbus_user \([a-z-]*\) .*/\1/p' "$K8S_DIR/infra/redis-ha.sh"); do
+    [[ " ${SMOKE_SKIP:-} " == *" $user "* ]] || users+=" $user"
+  done
+  for pod in $(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=redis -o name); do
+    # shellcheck disable=SC2016,SC2086 # expanded in the pod; one argument per user
+    if kubectl exec -n "$NAMESPACE" "$pod" -c redis -- sh -c 'for u; do eval "p=\${REDIS_$(echo "$u" | tr a-z- A-Z_)_PASSWORD:-}"; [ "$(REDISCLI_AUTH="$p" redis-cli --user "$u" PING 2>&1)" = PONG ] || { echo "bus user $u refused"; exit 1; }; done' sh $users; then
+      log "  ✓ ${pod#pod/} accepts the bus users:$users"
+    else
+      err "  ✗ ${pod#pod/} refuses a bus user: restart it on the current template (redis-last)"
       failed=$((failed + 1))
     fi
   done
@@ -478,7 +496,7 @@ cmd_verify_market_data() {
   log "Waiting up to ${timeout}s for the collector to persist candles..."
   while [[ "$SECONDS" -lt "$deadline" ]]; do
     if metrics="$(kubectl exec -n "$NAMESPACE" deployment/financial-scraper-collector -c financial-scraper-collector -- \
-        curl -sSk --cert /run/spire/svid/svid.pem --key /run/spire/svid/svid_key.pem \
+        node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' \
         https://localhost:3000/metrics 2>&1)"; then
       persisted="$(printf '%s\n' "$metrics" | awk '/^fs_candles_persisted_total/ {s += $NF} END {print s + 0}')"
       last_err="no fs_candles_persisted_total candle yet (0 persisted)"
@@ -531,7 +549,7 @@ critical_alerts() {
 # own SVID, from its pod); empty when off or unreachable.
 risk_global_reason() {
   kubectl exec -n "$NAMESPACE" deployment/risk-execution -c risk-execution -- \
-    curl -sfk --cert /run/spire/svid/svid.pem --key /run/spire/svid/svid_key.pem https://localhost:3000/admin/status \
+    node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' https://localhost:3000/admin/status \
     | jq -r '.killSwitch.global // empty' || true
 }
 
@@ -546,17 +564,17 @@ alert_names() {
 release_checks_once() {
   local strict="$1" key code critical fresh
 
-  key="$(kubectl get secret -n "$NAMESPACE" trading-model-secrets -o jsonpath='{.data.AUTH_TOKENS}' | base64 -d | cut -d, -f1)"
-  # A key is name:scopes:secret (ADR-0059): the secret is after the last colon.
-  key="${key##*:}"
+  # Dedicated Secret (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY): the secret part of a
+  # gateway API key, so deploy-app need not read trading-model-secrets (issue #2791).
+  key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
   if [[ -z "$key" ]]; then
-    err "  ✗ no gateway API key in Secret trading-model-secrets (AUTH_TOKENS)"
+    err "  ✗ no gateway API key in Secret gateway-canary-key (GATEWAY_CANARY_KEY)"
     return 1
   fi
-  # The key goes through stdin (curl -H @-), never on a command line or in a log.
+  # The key goes through stdin, never on a command line or in a log.
   local path="/v1/trader-trainer/training-status"
-  code="$(printf 'x-api-key: %s\n' "$key" | kubectl exec -i -n "$NAMESPACE" deployment/discovery-server -c discovery-server -- \
-    curl -s -o /dev/null -w '%{http_code}' -H @- "http://edge-proxy:8080${path}")" || code="000"
+  code="$(printf '%s' "$key" | kubectl exec -i -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
+    node -e 'let k="";process.stdin.on("data",d=>k+=d).on("end",()=>require("http").get(process.argv[1],{headers:{"x-api-key":k}},r=>{console.log(r.statusCode);r.resume()}).on("error",()=>console.log("000")))' "http://edge-proxy:8080${path}")" || code="000"
   if [[ "$code" != "200" ]]; then
     err "  ✗ GET ${path} through edge-proxy answered ${code}, expected 200"
     return 1
@@ -604,10 +622,12 @@ release_checks_once() {
   # Alerts already firing before the deploy (deploy.yml records them in
   # VERIFY_BASELINE_FILE) are reported, not blocking: a rollback cannot clear them.
   if [[ -n "$critical" && -s "${VERIFY_BASELINE_FILE:-}" ]]; then
-    local before
-    before="$(grep -xFf "$VERIFY_BASELINE_FILE" <<<"$critical" | alert_names)"
+    local before same='([.alertname, .job]) as $k | any($b[]; [.alertname, .job] == $k)'
+    # Same alertname + job = same alert: other labels (instance, pod, run...) change between runs.
+    critical="$(jq -cS 'del(.run)' <<<"$critical")" || return 1
+    before="$(jq -c --slurpfile b "$VERIFY_BASELINE_FILE" "select($same)" <<<"$critical" | alert_names)" || return 1
     [[ -n "$before" ]] && log "  - firing before the deploy, not blocking: ${before}"
-    critical="$(grep -vxFf "$VERIFY_BASELINE_FILE" <<<"$critical" || true)"
+    critical="$(jq -c --slurpfile b "$VERIFY_BASELINE_FILE" "select($same | not)" <<<"$critical")" || return 1
   fi
   if [[ -n "$critical" ]]; then
     err "  ✗ critical alert(s) firing: $(alert_names <<<"$critical")"

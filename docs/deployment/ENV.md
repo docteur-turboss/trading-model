@@ -4,14 +4,11 @@ Service abbreviation legend:
 
 | Abbr. | Service                                                                                             |
 | ----- | --------------------------------------------------------------------------------------------------- |
-| All   | All services (discovery-server, message-manager, financial-scraper, trader-trainer, etc.)           |
-| DS    | discovery-server                                                                                    |
-| MM    | message-manager                                                                                     |
+| All   | All services (financial-scraper, trader-trainer, etc.)           |
 | FS    | financial-scraper                                                                                   |
 | TT    | trader-trainer                                                                                      |
 | GW    | api-gateway                                                                                         |
 | AL    | audit-logger                                                                                        |
-| DLQ   | dlq-service                                                                                         |
 | ME    | model-evaluator                                                                                     |
 | RX    | risk-execution                                                                                      |
 | DCN   | decision-consumer                                                                                   |
@@ -37,26 +34,19 @@ Defined in `@trading-model/http` (`config/env` — `BaseEnvSchema`), validated a
 
 ---
 
-## Address Manager — registered services
+## Address Manager
 
-Used by services that register with the discovery-server.
+Used by services that resolve other services (DNS).
 
 Defined in `@trading-model/address-manager` (`config/address-manager-env` — `AddressManagerEnvSchema`), validated at startup via `application/services/validate-env`.
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
-| `APP_NAME`                        | string | _varies_                        | **yes**  | Logical application name                         | MM, FS, TT, AL, DLQ |
-| `APP_VERSION`                     | string | `1.0.0`                         | no       | Version registered in discovery: its major is the gateway prefix `/v<major>` (FS: `2.0.0`, the others 1.x) | MM, FS, TT, AL, DLQ |
-| `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (discovery; `build_info` label)  | MM, FS, TT, AL, DLQ, GW, DS |
-| `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | MM, FS, TT, AL, DLQ |
-| `CACHE_TTL_MS`                    | number | `30000`                         | no       | In-memory cache TTL                              | MM, FS, TT, AL, DLQ |
-| `SERVICE_PING_TIMEOUT_MS`         | number | `2000`                          | no       | Timeout for health check pings                   | MM, FS, TT, AL, DLQ |
-| `TOKEN_REFRESH_INTERVAL_MS`       | number | `60000`                         | no       | Auth token refresh interval                      | MM, FS, TT, AL, DLQ |
-| `TTL_REFRESH_INTERVAL_MS`         | number | `15000`                         | no       | Service lease TTL refresh interval               | MM, FS, TT, AL, DLQ |
-| `ADDRESS_MANAGER_URL`             | URL    | `https://discovery-server:3000` | **yes**  | Discovery server base URL                        | MM, FS, TT, AL, DLQ |
-| `DISCOVERY_TIMEOUT_MS`            | number | `5000`                          | no       | Timeout of the calls to the discovery server     | MM, FS, TT, AL, DLQ |
-| `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | MM, FS, TT, AL, DLQ |
-| `MESSAGE_CALLBACK_PATH`           | string | `message`                       | no       | Callback path for incoming messages              | MM, FS, TT, AL, DLQ |
+| `APP_NAME`                        | string | _varies_                        | **yes**  | Logical application name                         | FS, TT, AL |
+| `APP_VERSION`                     | string | `1.0.0`                         | no       | Application version: its major is the gateway prefix `/v<major>` (FS: `2.0.0`, the others 1.x) | FS, TT, AL |
+| `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (`build_info` label)  | FS, TT, AL, GW |
+| `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL |
+| `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | FS, TT, AL |
 
 ---
 
@@ -66,26 +56,15 @@ Defined in `@trading-model/persistence/redis-env` (`RedisEnvSchema`) and turned 
 
 | Variable                     | Type   | Default    | Required | Description                                                               | Services                |
 | ---------------------------- | ------ | ---------- | -------- | ------------------------------------------------------------------------- | ----------------------- |
-| `REDIS_SENTINELS`            | string | —          | no       | Sentinels as `host:port,host:port` (IP or DNS name); takes precedence over `REDIS_URL` | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_SENTINEL_MASTER_NAME` | string | `mymaster` | no       | Master group name the sentinels monitor (only with `REDIS_SENTINELS`)     | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: `discovery`, `message-manager`, `dlq-service`, ADR-0047; bus users `audit-logger`, `trader-trainer`, `model-evaluator`, ADR-0073; only with `REDIS_SENTINELS`) | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_PASSWORD`             | string | —          | no       | Password of that user (only with `REDIS_SENTINELS`; with `REDIS_URL` put it in the URL). K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_SENTINEL_PASSWORD`    | string | —          | no       | Password the sentinels require (K8s: key `REDIS_INTERNAL_PASSWORD` of `trading-model-secrets`) | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis and the sentinels, needs `REDIS_TLS_CA` (release N+1, ADR-0047, `docs/deployment/REDIS_TLS.md`) | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | DS, MM, DLQ, AL, TT, ME |
-| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | DS, MM, DLQ, AL, TT, ME |
-| `BUS_TRANSPORT` | `library` \| `http` | — | no | Bus transport (ADR-0073, `BusEnvSchema`): `library` = Redis Streams in process, refuses to start without `REDIS_URL` / `REDIS_SENTINELS`; `http` = message-manager, Redis settings ignored; unset = `library` when Redis is set (N-1 rule). Set by every deployment | AL, TT, ME |
-
----
-
-## Discovery Server
-
-| Variable                      | Type   | Default          | Required | Description                        | Services |
-| ----------------------------- | ------ | ---------------- | -------- | ---------------------------------- | -------- |
-| `CLEANUP_SERVICE_INTERVAL_MS` | number | `600000` (10min) | no       | Interval for expired lease cleanup | DS       |
-| `SIGNING_SECRET`              | string | —                | **yes** in production | HMAC secret of the instance tokens (in production: at least 32 characters, no `change-me`; start refused otherwise); shared by the replicas, stable across restarts (random per process otherwise) | DS |
-| `REDIS_URL`                   | string | —                | **yes** in production (or `REDIS_SENTINELS`) | Redis URL for distributed registry; in memory otherwise (outside production) | DS       |
-| `ALLOWED_REGISTRATION_CIDRS`  | string | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8` | no (must not be empty in production) | Comma-separated CIDRs allowed to register. Empty: the check is off; in production the service refuses to start | DS |
+| `REDIS_URL`                  | string | —          | no       | Redis URL (compose, dev): used when `REDIS_SENTINELS` is unset; the bus refuses to start without one of them | AL, FS, TT, ME, RX, DCN |
+| `REDIS_SENTINELS`            | string | —          | no       | Sentinels as `host:port,host:port` (IP or DNS name); takes precedence over `REDIS_URL` | AL, FS, TT, ME, RX, DCN |
+| `REDIS_SENTINEL_MASTER_NAME` | string | `mymaster` | no       | Master group name the sentinels monitor (only with `REDIS_SENTINELS`)     | AL, FS, TT, ME, RX, DCN |
+| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047; only with `REDIS_SENTINELS`) | AL, FS, TT, ME, RX, DCN |
+| `REDIS_PASSWORD`             | string | —          | no       | Password of that user (only with `REDIS_SENTINELS`; with `REDIS_URL` put it in the URL). K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, FS, TT, ME, RX, DCN |
+| `REDIS_SENTINEL_PASSWORD`    | string | —          | no       | Password the sentinels require (K8s: key `REDIS_INTERNAL_PASSWORD` of `trading-model-secrets`) | AL, FS, TT, ME, RX, DCN |
+| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis and the sentinels, needs `REDIS_TLS_CA` (release N+1, ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, FS, TT, ME, RX, DCN |
+| `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, FS, TT, ME, RX, DCN |
+| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | AL, FS, TT, ME, RX, DCN |
 
 ---
 
@@ -109,8 +88,9 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `RATE_LIMIT_MAX`      | number | `100`                            | no       | Max requests per window, per pod: effective limit per client = value x replicas (HPA 2-8), i.e. 200 to 800 per 60 s by default (ADR-0047) | GW       |
 | `CACHE_TTL_MS`        | number | `30000`                          | no       | Cache TTL for proxied responses | GW       |
 | `AUTH_TOKEN_HEADER`   | string | `x-api-key`                      | no       | Header name for auth token      | GW       |
-| `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2:secret` (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `dlq:write`, `risk:admin`; secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
+| `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2:secret` (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `audit:read` (audit routes), `risk:admin` (engage), `risk:rearm` (re-arm; implied by `risk:admin` for one release); secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
 | `PROXY_TIMEOUT_MS`    | number | `10000`                          | no       | Proxy total deadline (ms)       | GW       |
+| `PROXY_MAX_CONCURRENT` | number | `16` | no | Proxied requests in flight at once; past it 503 + `Retry-After: 1` (buffered answers up to `PROXY_MAX_RESPONSE_BYTES` each) | GW |
 | `PROXY_MAX_RESPONSE_BYTES` | number | `8388608` (8 MiB)    | no       | Largest upstream answer the gateway buffers; past it the upstream request is cut and the client gets 502 `Upstream response too large` (ADR-0054) | GW |
 | `ALLOWED_PROXY_CIDRS` | string | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8` | no (must not be empty in production) | Comma-separated CIDRs the resolved proxy target IP must be in. Empty: target IP check off; in production the gateway refuses to start | GW |
 
@@ -141,6 +121,7 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `TRAINER_FITNESS_TYPE`            | enum         | `total_pnl`       | no       | GA scalar fitness: `total_pnl`, `sharpe`, `sortino`, `calmar`, `composite` (ADR-0025) | TT       |
 | `FEATURE_RISK_ADJUSTED_FITNESS`   | boolean      | `true`            | no       | Feature flag (ADR-0039): `false` forces fitness `total_pnl` whatever `TRAINER_FITNESS_TYPE` says. Invalid value: refused at startup | TT       |
 | `FEATURE_ACTION_SPACE_GENE`        | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076): `true` lets the GA mutate the action set (partial order sizes, recorded as `actions` in the manifest); `false`: `sell_hold_buy`, never mutated | TT       |
+| `FEATURE_TOPOLOGY_GENES`           | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 3): `true` bounds the depth (1 to 4 hidden layers) and layer width (8 to 128 neurons) the GA evolves per symbol; `false`: unbounded as before | TT       |
 | `FEATURE_EVENT_DRIVEN_DECISIONS`   | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 §5): `true` makes the agent decide on market events (price move, volume) instead of every bar; network gets a 33rd input `BarsSinceDecision`. `false`: genome and manifest unchanged. Invalid value: refused at startup | TT       |
 | `TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION` | int | `0` | no | ADR-0076 step 1, read only with `FEATURE_SHARED_TRUNK`: symbols each generation trains and evaluates on, a rotating subset of the group (k in [1, number of symbols], refused above; `0`: `max(1, floor(N / 3))`; k = N: every symbol every generation) | TT       |
 | `TRAINER_SEED_OFFSET`             | int          | `0`               | no       | Added to the default PRNG seeds: same value and same data give the same run (A/B measures, ADR-0030) | TT       |
@@ -180,11 +161,11 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 
 ## Decision Consumer
 
-ADR-0089. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §1, §5, §6).
+ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §1, §5, §6).
 
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
-| `PROMOTED_MODELS` | string | _(empty)_ | no | Models promoted by hand, `symbol@version` separated by commas, one version per symbol (ADR-0049 §1.4). Empty: nothing decides. A promoted model that is not `admissible` (ADR-0069) decides nothing | DCN |
+| `PROMOTED_MODELS` | string | _(empty)_ | no | Models promoted by hand, `symbol@version` separated by commas, one version per symbol (ADR-0087 §2). Empty: nothing decides. A promoted model that is not `admissible` (ADR-0069) decides nothing | DCN |
 | `DECISION_TICK_MS` | number | `10000` | no | Period of the pass over the promoted models; each decides once per closed bar of its manifest interval (1 min or 1 day) | DCN |
 | `DECISION_WINDOW_BARS` | number | `500` | no | Bars of the window a decision is computed on (at least 50): features normalise from its first bar | DCN |
 
@@ -219,13 +200,13 @@ ADR-0089. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 
 ---
 
-## Message Manager
+## Message bus (library, ADR-0073)
 
-No database: subscriptions in Redis (`REDIS_SENTINELS` / `REDIS_URL`), accepted messages in a Redis Streams journal (`REDIS_URL` / `REDIS_SENTINELS` required in production, AOF on), dead letters in dlq-service ([ADR-0048](../adr/0048-durable-message-journal-in-redis-streams.md)).
+No broker service: every service that publishes or consumes links the library and talks to Redis (`REDIS_SENTINELS` / `REDIS_URL`, required: the service refuses to start without them), accepted messages in a Redis Streams journal (AOF on), dead letters in dead streams ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)).
 
 | Variable                  | Type   | Default                     | Required             | Description                                                                 | Services |
 | ------------------------- | ------ | --------------------------- | -------------------- | --------------------------------------------------------------------------- | -------- |
-| `JOURNAL_MIN_REPLICAS`    | number | `0`                         | no                   | Redis replicas that must hold an accepted message before the publisher gets its 202 (`WAIT`); 0 on a single node (compose, K8s staging), 1 in K8s production (Sentinel) | MM, AL, TT, ME |
+| `JOURNAL_MIN_REPLICAS`    | number | `0`                         | no                   | Redis replicas that must hold an accepted message before the publish resolves (`WAIT`); 0 on a single node (compose, K8s staging), 1 in K8s production (Sentinel) | AL, TT, ME, RX |
 
 ---
 
@@ -265,18 +246,16 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 
 ## MongoDB users (ADR-0067)
 
-One user per client, created by `deploy/mongo/users.js` (K8s Jobs `mongo-dlq-users` / `mongo-audit-users`, compose `mongo-users`). K8s: keys of Secret `trading-model-secrets`, all checked by `deploy.yml`. Compose: `.env` (characters `[A-Za-z0-9_.-]`, all required).
+One user per client, created by `deploy/mongo/users.js` (K8s Job `mongo-audit-users`, compose `mongo-users`). K8s: keys of Secret `trading-model-secrets`, all checked by `deploy.yml`. Compose: `.env` (characters `[A-Za-z0-9_.-]`, all required).
 
 | Variable | Type | Default | Required | Description | Services |
 | -------- | ---- | ------- | -------- | ----------- | -------- |
-| `MONGO_USERNAME` | string | — | no | MongoDB user of the service (`audit-logger`, `dlq-service`); unset: no authentication (dev). Set together with `MONGO_PASSWORD` | AL, DLQ |
-| `MONGO_PASSWORD` | string | — | no | Its password (Secret key `MONGO_AUDIT_PASSWORD` / `MONGO_DLQ_PASSWORD`); the URI then carries `authSource=admin` and no credentials | AL, DLQ |
+| `MONGO_USERNAME` | string | — | no | MongoDB user of the service (`audit-logger`); unset: no authentication (dev). Set together with `MONGO_PASSWORD` | AL |
+| `MONGO_PASSWORD` | string | — | no | Its password (Secret key `MONGO_AUDIT_PASSWORD`); the URI then carries `authSource=admin` and no credentials | AL |
 | `MONGO_ROOT_PASSWORD` | string | — | **yes** | User `root`: restore, user administration | mongo pods, `mongo-users` |
 | `MONGO_BACKUP_PASSWORD` | string | — | **yes** | User `backup`: dumps and oplog archives | mongo pods, `mongo-users` |
 | `MONGO_AUDIT_PASSWORD` | string | — | **yes** | User `audit-logger` | audit-logger, `mongo-users` |
-| `MONGO_DLQ_PASSWORD` | string | — | **yes** | User `dlq-service` | dlq-service, `mongo-users` |
 | `MONGO_AUDIT_KEYFILE` | string (6 to 1024 base64 characters) | — | **yes** in K8s | Internal authentication key of `mongo-audit` | mongo-audit pods |
-| `MONGO_DLQ_KEYFILE` | string (same) | — | **yes** in K8s | Internal authentication key of `mongo-dlq` | mongo-dlq pods |
 
 ---
 
@@ -296,7 +275,7 @@ One user per client, created by `deploy/mongo/users.js` (K8s Jobs `mongo-dlq-use
 
 ## MongoDB pool — audit-logger
 
-Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no pool size. Only audit-logger depends on it: dlq-service fixes its pool at 10 and ignores the variable.
+Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no pool size. Only audit-logger depends on it.
 
 | Variable          | Type   | Default | Required | Description                  | Services |
 | ----------------- | ------ | ------- | -------- | ---------------------------- | -------- |
@@ -304,23 +283,16 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 
 ---
 
-## DLQ Service — MongoDB + Redis
+## DLQ import (release N+1 of ADR-0073, one-off)
 
-| Variable                     | Type    | Default                              | Required | Description                          | Services |
-| ---------------------------- | ------- | ------------------------------------ | -------- | ------------------------------------ | -------- |
-| `MONGO_URI`                  | string  | `mongodb://localhost:27017`          | no       | MongoDB connection URI               | DLQ      |
-| `MONGO_DB`                   | string  | `dlq`                                | no       | MongoDB database name                | DLQ      |
-| `MONGO_COLLECTION`           | string  | `dlq_entries`                        | no       | MongoDB collection name              | DLQ      |
-| `MAX_ENTRIES`                | number  | `100000`                             | no       | Maximum stored DLQ entries           | DLQ      |
-| `DLQ_RETRY_MAX_ATTEMPTS`     | number  | `5`                                  | no       | Max retry attempts for replay        | DLQ      |
-| `MESSAGE_MANAGER_URL`        | URL     | —                                    | no       | Message manager URL for replay       | DLQ      |
-| `DLQ_AUTH_HMAC_SECRET`       | string  | —                                    | no       | HMAC secret for auth (min 32 chars in production) | DLQ      |
-| `DLQ_ALLOWED_SERVICES`       | string  | `message-manager,admin`              | no       | Callers allowed to sign requests (`admin`: operator scripts such as `examples/manage-dlq.sh`) | DLQ      |
-| `DLQ_PRUNE_INTERVAL_MS`      | number  | `60000`                              | no       | Interval for pruning expired entries | DLQ      |
-| `DLQ_AUTO_RETRY_ENABLED`     | boolean | `false` (no profile enables it, ADR-0073)| no       | Replay eligible entries automatically| DLQ      |
-| `DLQ_AUTO_RETRY_INTERVAL_MS` | number  | `30000`                              | no       | Interval between auto-retry attempts | DLQ      |
-| `DLQ_AUTO_RETRY_LIMIT`       | number  | `50`                                 | no       | Max auto-retry attempts per entry    | DLQ      |
-| `REDIS_URL`                  | string  | —                                    | no       | Redis URL of the `dlq:queue` list (the rate limiter is in memory, ADR-0047) | DLQ      |
+Read only by `dlq-cli import-mongo` of audit-logger, run once against the old `mongo-dlq` ([release runbook](../contributing/release.md#one-off-mongodb-dlq-import)); the CLI subcommand goes in the release after.
+
+| Variable | Type | Default | Required | Description | Services |
+| -------- | ---- | ------- | -------- | ----------- | -------- |
+| `MONGO_DLQ_URI` | string | — | for `import-mongo` | MongoDB URI of the old `mongo-dlq` replica set | AL (CLI) |
+| `MONGO_DLQ_USERNAME` | string | — | no | User `dlq-service` of that replica set | AL (CLI) |
+| `MONGO_DLQ_PASSWORD` | string | — | no | Its password (old Secret key `MONGO_DLQ_PASSWORD`) | AL (CLI) |
+| `MONGO_DLQ_DB` | string | `dlq` | no | Database holding `dlq_entries` | AL (CLI) |
 
 ---
 
@@ -328,13 +300,10 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 
 | Variable              | Type   | Default                 | Description                        | Services |
 | --------------------- | ------ | ----------------------- | ---------------------------------- | -------- |
-| `DISCOVERY_PORT`      | number | `8443`                  | Host port for discovery-server     | DC       |
-| `MESSAGE_PORT`        | number | `8444`                  | Host port for message-manager      | DC       |
 | `SCRAPER_PORT`        | number | `8445`                  | Host port for financial-scraper    | DC       |
 | `TRAINER_PORT`        | number | `8446`                  | Host port for trader-trainer       | DC       |
 | `GATEWAY_PORT`        | number | `8448`                  | Host port for api-gateway          | DC       |
 | `AUDIT_PORT`          | number | `8450`                  | Host port for audit-logger         | DC       |
-| `DLQ_PORT`            | number | `8452`                  | Host port for dlq-service          | DC       |
 | `EDGE_PORT`           | number | `8449`                  | Host port for edge-proxy (HTTP)    | DC       |
 | `EDGE_LIMIT_KEY_INC`  | path   | `./deploy/edge-proxy/edge-limit-key.inc` | Edge rate-limit key file; `edge-limit-key.off.inc` disables the limit for k6 load runs | DC |
 | `MYSQL_ROOT_PASSWORD` | string | (required)              | MySQL root password                | DC       |
@@ -352,7 +321,7 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 | `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; required in production K8s (ADR-0063) | DC, K8s |
 | `GRAFANA_ROOT_URL` | string | `http://localhost:3000/` (compose) | Public Grafana URL, base of the OIDC `redirect_uri`; K8s: `https://grafana.<host>/` of the ingress (ADR-0063) | DC, K8s |
 | `MYSQL_EXPORTER_PASSWORD` | string | (required)          | Password of the read-only MySQL user `exporter` of mysqld-exporter (ADR-0056) | DC |
-| `MONGO_ROOT_PASSWORD`, `MONGO_EXPORTER_PASSWORD`, `MONGO_BACKUP_PASSWORD`, `MONGO_AUDIT_PASSWORD`, `MONGO_DLQ_PASSWORD` | string | (required) | MongoDB users (ADR-0067), see "MongoDB users" above | DC |
+| `MONGO_ROOT_PASSWORD`, `MONGO_EXPORTER_PASSWORD`, `MONGO_BACKUP_PASSWORD`, `MONGO_AUDIT_PASSWORD` | string | (required) | MongoDB users (ADR-0067), see "MongoDB users" above | DC |
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
 | `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
@@ -365,7 +334,8 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 
 | Variable | Type | Default | Description |
 | -------- | ---- | ------- | ----------- |
-| `BACKUP_S3_SECONDARY_BUCKET` (+ `_REGION`, `_ENDPOINT`, `_PROVIDER`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`) | `s3://bucket/prefix` + store settings | unset | Optional second off-site backup bucket at another provider: when set, `upload_offsite` sends it every file sent to `BACKUP_S3_BUCKET` (same tiers, metric `component="offsite-secondary"`), and `deploy.yml` checks it like the first (`scripts/backup-bucket-check.sh`). GitHub environment variables / secrets of the same names; `deploy.yml` writes them to the Secret `trading-model-backup-s3`. Unset: nothing changes |
+| `BACKUP_S3_SECONDARY_BUCKET` (+ `_REGION`, `_ENDPOINT`, `_PROVIDER`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`) | `s3://bucket/prefix` + store settings | unset | Second off-site backup bucket at another provider: when set, `upload_offsite` sends it every file sent to `BACKUP_S3_BUCKET` (same tiers, metric `component="offsite-secondary"`), and `deploy.yml` checks it like the first (`scripts/backup-bucket-check.sh`). GitHub environment variables / secrets of the same names; `deploy.yml` writes them to the Secret `trading-model-backup-s3`. Unset: production deploy fails (`scripts/backup-config-check.sh`), warning elsewhere |
+| `BACKUP_S3_SECONDARY_CHECK` | `warn` | unset | `warn` turns the production error of `scripts/backup-config-check.sh` for a missing second off-site bucket into a warning (emergency deploy); remove it once `BACKUP_S3_SECONDARY_BUCKET` is set. GitHub environment variable |
 | `BACKUP_S3_ALLOWED_REGIONS` | space-separated list | EU regions of AWS (`eu-*`), Scaleway (`fr-par nl-ams pl-waw`), OVH (`gra sbg rbx par`) | Regions the off-site backup bucket may be in. `deploy.yml` runs `scripts/backup-bucket-check.sh`: a bucket elsewhere, or whose region cannot be read, is an error in production and a warning elsewhere (`BACKUP_S3_IMMUTABILITY_CHECK=warn` downgrades both). GDPR art. 44, `docs/compliance/third-party-dpas.md` |
 
 ---
@@ -395,7 +365,6 @@ APP_VERSION=1.0.0
 INSTANCE_ID=instance-1
 
 # Port mapping (host : container)
-DISCOVERY_PORT=8443
 MESSAGE_PORT=8444
 SCRAPER_PORT=8445
 TRAINER_PORT=8446
@@ -413,7 +382,6 @@ MONGO_ROOT_PASSWORD=change-me-mongo-root-password
 MONGO_EXPORTER_PASSWORD=change-me-mongo-exporter-password
 MONGO_BACKUP_PASSWORD=change-me-mongo-backup-password
 MONGO_AUDIT_PASSWORD=change-me-mongo-audit-password
-MONGO_DLQ_PASSWORD=change-me-mongo-dlq-password
 MYSQL_DATABASE=financial_scraper
 
 # Trader-Trainer
@@ -439,7 +407,7 @@ TRAINER_FITNESS_TYPE=total_pnl
 TRAINER_OBSERVE_POSITION=true
 
 # API Gateway auth
-AUTH_TOKENS=ops-alice:read+dlq:write:token1,grafana:read:token2
+AUTH_TOKENS=ops-alice:read:token1,grafana:read:token2
 ```
 
 > **Never commit the `.env` file.** It is in `.gitignore`. Use `.env.example` as a template.

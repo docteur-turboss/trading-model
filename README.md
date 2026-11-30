@@ -13,7 +13,7 @@ docker compose up -d
 
 Before the first `docker compose up`, replace the example secrets of `.env` with your own: the list is in [Quick Start, Step 0](docs/getting-started/quickstart.md#step-0-create-env).
 
-The Compose stack runs with `NODE_ENV=production` by default: without these values the gateway and discovery-server refuse to start.
+The Compose stack runs with `NODE_ENV=production` by default: without these values the gateway refuses to start.
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it. See [SETUP.md](docs/deployment/SETUP.md#local-development-setup).
 
@@ -39,13 +39,10 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Service                 | Port | Purpose                                                        |
 | ----------------------- | ---- | -------------------------------------------------------------- |
-| `discovery-server`      | 8443 | Service registry with TTL-based lease management + HMAC tokens |
-| `message-manager`       | 8444 | Topic-based pub/sub broker with DLQ routing                    |
-| `financial-scraper`     | 8445 | Binance market data ingestion (candles, trades, order books)   |
+| `financial-scraper`     | 8445 | Market data (Binance) and public signal ingestion              |
 | `trader-trainer`        | 8446 | GA + DQN agent evolution engine                                |
 | `api-gateway`           | 8448 | Single external entry point: auth, rate-limit, cache, proxy    |
 | `audit-logger`          | 8450 | Immutable event traceability (hash-chained audit trail)        |
-| `dlq-service`           | 8452 | Dead letter storage and replay (retired in N+1, ADR-0073)        |
 | `edge-proxy`            | 8449 | nginx: external HTTP entry, `/v1` → api-gateway over mTLS      |
 | `risk-execution`        | 8454 | Order flow owner of ADR-0064: pre-trade checks, kill switch, lifecycle, simulated broker (paper only, no live adapter) |
 | `model-evaluator`       | 8453 | Offline check of trained models on each `training.model.published` (ADR-0049); records one evaluation per model, never promotes |
@@ -58,12 +55,12 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, retry-policy. Zero dependencies |
 | `@trading-model/contracts` | Shared runtime-free contracts: events, message envelope, service registry, `http-status`/`http-headers`, `LoggerPort` registry |
 | `@trading-model/reliability` | Circuit breaker, circuit-state machine, heartbeat, leader lease |
-| `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer and model-evaluator |
+| `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `http` |
 | `@trading-model/common` | Residual shared infra: `AppError`/`ErrorCodes`, retry/backoff, SPIFFE identity, TLS path config, cache abstractions, shared Zod schemas |
 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
 | `@trading-model/http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
 | `@trading-model/crypto` | Hashing, request signing, token generation, secure randomness |
-| `@trading-model/address-manager` | Service discovery client with health-checking and token rotation |
+| `@trading-model/address-manager` | DNS service resolution client |
 | `@trading-model/broker-message` | Inter-service messaging SDK with typed event subscriptions |
 
 ### Workload identity
@@ -91,7 +88,7 @@ bun run commit               # Interactive gitmoji commit CLI
 
 - **Docker Compose:** `docker compose up -d` (all 20+ containers with health-check ordering)
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SealedSecrets)
-- **Backup:** Daily CronJob → MongoDB (dlq + audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
+- **Backup:** Daily CronJob → MongoDB (audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SealedSecrets (SealedSecret → controller decrypts → standard Secret)
 - **Probes:** `startupProbe` (90s window) + `livenessProbe` + `readinessProbe` on all services
 - **Identity/mTLS:** SPIRE Server + Agent (K8s PSAT / Docker attestor) issuing SVIDs to `spiffe-helper` sidecars (ADR-0011)
@@ -118,11 +115,11 @@ The pre-push git hook is `.husky/pre-push`.
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
 - **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL TLS is required in K8s; MongoDB and Redis/Sentinel accept TLS and still accept clear text until their contract step; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
-- **Secrets:** SealedSecrets + HMAC-signed requests to dlq-service (`@trading-model/crypto`), rotation via `scripts/rotate-secrets.sh`
+- **Secrets:** SealedSecrets + HMAC-signed requests (`@trading-model/crypto`), rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring
 
-- **Dashboards:** 4 Grafana dashboards (SLO, services, message-manager, trader-trainer)
+- **Dashboards:** Grafana dashboards (SLO, services, trader-trainer, risk-execution)
 - **Alerts:** Prometheus rules in `deploy/k8s/infra/config/alerting.yml` (SLO burn rates + operational, shared by compose and K8s), checked by `scripts/observability-gate.mjs` and unit-tested with promtool (`tests/alerts`) → Alertmanager → Slack/Pushover, with a `Watchdog` dead man's switch ([Alerting](docs/operations/ALERTING.md))
 - **Traces:** OpenTelemetry → OTLP Collector → Jaeger (every service instrumented)
 - **Logs:** structured JSON → Promtail → Loki

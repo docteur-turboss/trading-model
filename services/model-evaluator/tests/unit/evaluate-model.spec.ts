@@ -19,12 +19,13 @@ import {
 } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { DAY_MS } from "@trading-model/model-runtime/features/feature-builder";
+import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
 import { FileEvaluationStore } from "../../src/adapters/outbound/file-evaluation-store";
 import { createEvaluateModel } from "../../src/application/evaluate-model";
 import { MODEL_REPLAY_SHARPE_GAP } from "../../src/config/metrics";
 import {
-	ModelManifest,
+	type EvaluationRecord,
 	PublishedModel,
 } from "../../src/domain/model-evaluation";
 
@@ -94,6 +95,16 @@ jest.mock("@trading-model/model-runtime/replay", () => ({
 		buyAndHoldSharpe: 1,
 	})),
 }));
+jest.mock("@trading-model/model-runtime/sector-replay", () => ({
+	replaySector: jest.fn(() => ({
+		sharpe: 2,
+		sortino: 2,
+		calmar: 2,
+		buyAndHoldSharpe: 0,
+		feesPaid: 1,
+		executionCostPaid: 1,
+	})),
+}));
 const EVENT = { symbol: "BTCUSDT", version: MANIFEST.version, sha256: SHA };
 
 describe("evaluate a published model", () => {
@@ -118,6 +129,50 @@ describe("evaluate a published model", () => {
 		});
 		return { evaluate, calls };
 	};
+
+	it("replays a sector over its analysts, and records its ratios", async () => {
+		const bar = (timestamp: number) =>
+			({ timestamp, closeTimestamp: timestamp + 59_999 }) as CandleData;
+		const run = async (candles: CandleData[]) => {
+			const read: string[] = [];
+			const records: EvaluationRecord[] = [];
+			const evaluate = createEvaluateModel({
+				store: {
+					has: async () => false,
+					create: async (record) => records.push(record) > 0,
+				},
+				scraper: {
+					candles: async (symbol) => {
+						read.push(symbol);
+						return candles;
+					},
+				},
+				trainer: {
+					manifest: async (symbol, version) =>
+						symbol === "sector-tech"
+							? ({
+									...MANIFEST,
+									symbol,
+									version,
+									role: "sector",
+									components: [
+										{ symbol: "BTCUSDT", version: MANIFEST.version },
+									],
+									replay: WINDOW,
+								} as ModelManifest)
+							: MANIFEST,
+					weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				},
+			});
+			await evaluate({ ...EVENT, symbol: "sector-tech" } as PublishedModel);
+			return { read, record: records[0] };
+		};
+
+		const { read, record } = await run([bar(0), bar(60_000)]);
+		expect(read).toEqual(["BTCUSDT"]);
+		expect(record).toMatchObject({ symbol: "sector-tech", replay: "done" });
+		MODEL_REPLAY_SHARPE_GAP.reset();
+	});
 
 	it("hands the bus abort signal to the manifest, the weights and the candles", async () => {
 		const seen: (AbortSignal | undefined)[] = [];
@@ -373,7 +428,7 @@ describe("evaluate a published model", () => {
 				weights: async () => ({ bytes: BYTES, sha256: SHA }),
 			},
 		});
-		await expect(other(EVENT)).rejects.toThrow(/not the published/);
+		await expect(other(EVENT)).rejects.toThrow(/not the expected/);
 		const short = createEvaluateModel({
 			store: new FileEvaluationStore(dir),
 			scraper: NO_CANDLES,
@@ -410,6 +465,27 @@ describe("evaluate a published model", () => {
 		await expect(
 			store.create({ symbol: "BTCUSDT" } as never)
 		).rejects.toThrow();
+	});
+
+	it("publishes no final file when the sync fails", async () => {
+		const fsp =
+			jest.requireActual<typeof import("node:fs/promises")>("node:fs/promises");
+		const open = fsp.open;
+		jest.spyOn(fsp, "open").mockImplementationOnce((async (...a: any[]) => {
+			const handle = await (open as any)(...a);
+			handle.sync = async () => {
+				throw new Error("EIO");
+			};
+			return handle;
+		}) as never);
+		await expect(
+			new FileEvaluationStore(dir).create({
+				symbol: "BTCUSDT",
+				version: "v1",
+			} as never)
+		).rejects.toThrow("EIO");
+		expect(await readdir(join(dir, "BTCUSDT"))).toEqual([]);
+		jest.restoreAllMocks();
 	});
 
 	it("creates once under concurrency and ignores orphan temporaries", async () => {

@@ -11,7 +11,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 **Key characteristics:**
 
 - Backend microservices (Node.js/TypeScript/Express)
-- Event-driven architecture (message-manager: HTTP push broker, durable Redis Streams journal 24 h, ADR-0048)
+- Event-driven architecture (bus library in each service, durable Redis Streams journal 24 h, ADR-0048, ADR-0073)
 - mTLS via SPIFFE/SPIRE workload identity (ADR-0011)
 - Self-hosted databases (MongoDB, MySQL, Redis)
 
@@ -54,25 +54,16 @@ The trading-model platform is a microservices-based algorithmic trading research
 | **Severity**    | Negligible                                                                                                                   |
 | **Mitigations** | Data transferred is strictly market data (symbols, prices, volumes). No personal identifiers. See third-party DPA assessment |
 
-### Risk 4: Insufficient Audit Trail Retention
-
-| Dimension       | Assessment                                                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Likelihood**  | Low — current TTL is 1827 days (5 years)                                                                                          |
-| **Impact**      | Low — financial regulation requires 5 years, currently met                                                                        |
-| **Severity**    | Acceptable                                                                                                                        |
-| **Mitigations** | AUDIT_RETENTION_DAYS defaults to 1827 days (5 years) in code. TTL index auto-expires documents. See action item #1 (completed)   |
-
 ## 4. Data Protection by Design Measures
 
 | Measure                          | Status         | Details                                                |
 | -------------------------------- | -------------- | ------------------------------------------------------ |
 | Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs truncate IPs; context fields sanitized before MongoDB persistence |
-| TLS 1.3 mTLS between services    | ⚠️ Partial     | Service-to-service HTTP only. MongoDB (`preferTLS`) and Redis (`REDIS_TLS_MODE=optional`) offer TLS but do not yet require it; `requireTLS` / `required` follow in #1580 (ADR-0047, ADR-0060); NetworkPolicies and per-service credentials protect it meanwhile; MySQL is TLS with client certificates and `require` (#767) |
+| TLS 1.3 mTLS between services    | ⚠️ Partial     | Service-to-service HTTP only. MongoDB requires TLS and authentication (`requireTLS`); Redis (`REDIS_TLS_MODE=optional`) offers TLS but does not yet require it, `required` follows (#1580, ADR-0047); NetworkPolicies and per-service credentials protect it meanwhile; MySQL is TLS with client certificates and `require` (#767) |
 | Storage & backup encryption      | ✅ Implemented | LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`); every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
 | Append-only audit trail          | ✅ Implemented | MongoDB with correlation IDs + gap detection           |
-| Automatic TTL-based retention    | ⚠️ Partial     | MongoDB TTL indexes (1827 days audit, 30 days DLQ), Loki 31 days, Prometheus 30 days, backups 30 days. MySQL market data 1827 days via `db-retention` (action #2, ADR-0051), message journal 24 h |
+| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days, backups 30 days. MySQL market data 1827 days via `db-retention` (action #2, ADR-0051), message journal 24 h |
 | RBAC service isolation           | ✅ Implemented | K8s ServiceAccounts, Network Policies                  |
 
 ## 5. DPIA Action Items

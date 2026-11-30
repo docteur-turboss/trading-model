@@ -1,6 +1,9 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { createHandlers } from "../../src/adapters/inbound/handlers";
-import type { RiskExecution } from "../../src/application/risk-execution";
+import {
+	RearmRefusedError,
+	type RiskExecution,
+} from "../../src/application/risk-execution";
 
 const as = (service: string) =>
 	({
@@ -32,6 +35,10 @@ function build() {
 		})),
 		engage: jest.fn<(...args: any[]) => any>(async () => undefined),
 		rearm: jest.fn<(...args: any[]) => any>(async () => undefined),
+		reduce: jest.fn<(...args: any[]) => any>(async () => ({
+			status: "filled",
+			clientOrderId: "rx-reduce-1",
+		})),
 	};
 	const metrics = jest.fn<(outcome: string) => void>();
 	return {
@@ -94,6 +101,21 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			(await h.adminEngage(input(engage), viaGateway("alice"))).status
 		).toBe(200);
 		expect(risk.engage).toHaveBeenCalledWith({ scope: "global" }, "x", "alice");
+		const reduce = { symbol: "BTCUSDT", quantity: 0.1 };
+		expect(
+			(await h.adminReduce(input(reduce), as("decision-consumer"))).status
+		).toBe(403);
+		expect((await h.adminReduce(input(reduce), viaGateway())).status).toBe(403);
+		expect(risk.reduce).not.toHaveBeenCalled();
+		expect(
+			(await h.adminReduce(input(reduce), viaGateway("alice"))).status
+		).toBe(200);
+		expect(risk.reduce).toHaveBeenCalledWith(
+			"BTCUSDT",
+			0.1,
+			"alice",
+			undefined
+		);
 	});
 
 	it("a symbol scope needs a symbol, and a refused re-arming is a 403", async () => {
@@ -106,13 +128,17 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			400
 		);
 		risk.rearm.mockRejectedValueOnce(
-			new Error("Only the owner re-arms after the drawdown stop")
+			new RearmRefusedError("Only the owner re-arms after the drawdown stop")
 		);
 		const refused = await h.adminRearm(
 			input({ ...noSymbol, scope: "global" }),
 			viaGateway("op")
 		);
 		expect(refused.status).toBe(403);
+		risk.rearm.mockRejectedValueOnce(new Error("disk full"));
+		await expect(
+			h.adminRearm(input({ ...noSymbol, scope: "global" }), viaGateway("op"))
+		).rejects.toThrow("disk full");
 		expect(
 			(
 				await h.adminRearm(

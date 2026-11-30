@@ -20,13 +20,12 @@
     "./primitives/time-ids": "./dist/primitives/time-ids.js",
     "./service-identity": "./dist/service-identity.js",
     "./service-instance-name": "./dist/service-instance-name.js",
-    "./token-validation": "./dist/token-validation.js",
     "./topic-binding": "./dist/topic-binding.js"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3"

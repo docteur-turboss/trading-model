@@ -2,13 +2,13 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ResponseProtocol } from "@trading-model/http/response-protocol";
 import express from "express";
-import { ScraperSignalHistory } from "../../packages/http/src/signals/scraper-signal-history";
+import { ScraperSignalHistory } from "../../packages/model-runtime/src/signals/scraper-signal-history";
 import { FINANCIAL_ROUTES } from "../../services/financial-scraper/src/adapters/inbound/http/routes";
 import { MySqlSignalStore } from "../../services/financial-scraper/src/adapters/outbound/persistence/signal-store";
 
 /**
  * Signal contract: trader-trainer's `ScraperSignalHistory` → financial-scraper's
- * `GET /signals/assets/:assetId`. The real adapter reads over HTTP from the
+ * `GET /v2/signals/assets/:assetId`. The real adapter reads over HTTP from the
  * real route; only the MySQL store and the mTLS client are replaced (the
  * client keeps its schema check).
  */

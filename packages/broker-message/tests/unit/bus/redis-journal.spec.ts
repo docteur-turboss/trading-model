@@ -39,6 +39,40 @@ const wire = (message: Message) => JSON.parse(JSON.stringify(message));
 const stored = (message: Message) => ["message", JSON.stringify(message)];
 
 describe("RedisMessageJournal", () => {
+	it("should remove only idle consumers with nothing pending", async () => {
+		const row = (name: string, pending: number, idle: number) => [
+			"name",
+			name,
+			"pending",
+			pending,
+			"idle",
+			idle,
+		];
+		const { redis, journal } = setup(async (name) =>
+			name === "XINFO"
+				? [
+						row("dead", 0, 9e6),
+						row("busy", 2, 9e6),
+						row("me", 0, 9e6),
+						row("new", 0, 1),
+					]
+				: "OK"
+		);
+
+		await journal.pruneConsumers(GROUP, "me", 600_000);
+
+		const deletes = redis.call.mock.calls.filter(([name]) => name === "XGROUP");
+		expect(deletes).toEqual([
+			[
+				"XGROUP",
+				"DELCONSUMER",
+				"p:journal:test.topic",
+				"trader-trainer",
+				"dead",
+			],
+		]);
+	});
+
 	it("should create the group of each service before writing the message, trimming old entries", async () => {
 		const { redis, journal } = setup();
 		const message = createMockMessage("payload");
@@ -248,6 +282,29 @@ describe("RedisMessageJournal", () => {
 		expect(redis.call).toHaveBeenCalledWith("WAIT", "1", "2000");
 	});
 
+	it("should cover concurrent appends with one WAIT, resolving each only after it, and refuse them all together", async () => {
+		let answer = 1;
+		const { journal, redis } = setup(
+			async (command) =>
+				command === "WAIT" ? answer : command === "XADD" ? "9-0" : "OK",
+			1
+		);
+		const append = () =>
+			journal.append(createMockMessage("payload"), ["trader-trainer"]);
+
+		await Promise.all(Array.from({ length: 5 }, append));
+		const waits = () =>
+			redis.call.mock.calls.filter(([command]) => command === "WAIT").length;
+		expect(waits()).toBe(1);
+
+		answer = 0;
+		const refused = await Promise.allSettled(Array.from({ length: 5 }, append));
+		expect(refused.every((r) => r.status === "rejected")).toBe(true);
+		expect(waits()).toBe(2);
+		const xdels = redis.call.mock.calls.filter(([c]) => c === "XDEL").length;
+		expect(xdels).toBe(5);
+	});
+
 	it("should list the registered groups", async () => {
 		await expect(setup().journal.groups()).resolves.toEqual([GROUP]);
 	});
@@ -277,8 +334,10 @@ describe("RedisMessageJournal", () => {
 		const { journal, redis } = setup(async (command) =>
 			command === "XREADGROUP"
 				? [
-						"p:journal:test.topic",
-						[["1-0", [...stored(message), "only", "audit-logger"]]],
+						[
+							"p:journal:test.topic",
+							[["1-0", [...stored(message), "only", "audit-logger"]]],
+						],
 					]
 				: "OK"
 		);
@@ -295,8 +354,7 @@ describe("RedisMessageJournal", () => {
 	it("should read new entries as first deliveries", async () => {
 		const message = createMockMessage("payload");
 		const { journal, redis } = setup(async () => [
-			"p:journal:test.topic",
-			[["1-0", stored(message)]],
+			["p:journal:test.topic", [["1-0", stored(message)]]],
 		]);
 
 		const entries = await journal.readNew(GROUP, "replica-1", 5);

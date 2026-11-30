@@ -13,16 +13,14 @@ Depends on `common`, `primitives`, `contracts` plus `ioredis` and `mongodb`. Not
 | `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`, `parseRedisNodes`, `RedisEnv` | Builds the connection from `REDIS_SENTINELS` or `REDIS_URL` |
 | `@trading-model/persistence/redis-connection-manager` | `createRedisClient`, `RedisConnectionConfig` | Redis client creation |
 | `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`, `MongoConnectionConfig` | MongoDB client lifecycle |
-| `@trading-model/persistence/redis-key-builder` | `buildRedisKey`, `extendRedisKey`, `RedisKeyBuilder` | Prefixed keys (never `KEYS`) |
 | `@trading-model/persistence/store-adapter.interface` | store adapter port | Redis / in-memory stores behind one interface |
 
 ## Example
 
 ```typescript
 import { redisConnectionFromEnv } from "@trading-model/persistence/redis-env";
-import { buildRedisKey } from "@trading-model/persistence/redis-key-builder";
 ```
 
 ## See also
 
-[AGENTS.md](../../AGENTS.md) "Databases & migrations", [ADR-0023](../adr/0023-discovery-registry-in-redis.md), [common.md](./common.md).
+[AGENTS.md](../../AGENTS.md) "Databases & migrations", [common.md](./common.md).

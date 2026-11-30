@@ -1,13 +1,12 @@
 {
   "name": "@trading-model/reliability",
   "version": "1.0.0",
-  "description": "Reliability primitives (circuit breaker, heartbeat interfaces, leader lease) extracted from @trading-model/common",
+  "description": "Reliability primitives (circuit breaker, leader lease) extracted from @trading-model/common",
   "license": "ISC",
   "type": "commonjs",
   "exports": {
     "./circuit-breaker": "./dist/circuit-breaker.js",
     "./circuit-state-machine": "./dist/circuit-state-machine.js",
-    "./heartbeat-sender.port": "./dist/heartbeat-sender.port.js",
     "./kubernetes-lease": "./dist/kubernetes-lease.js",
     "./leadership": "./dist/leadership.js"
   },
@@ -19,7 +18,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3"

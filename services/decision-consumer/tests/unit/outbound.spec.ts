@@ -7,12 +7,12 @@ jest.mock("@trading-model/http/http-client", () => ({
 }));
 jest.mock("../../src/config/address-manager", () => ({
 	FIND_A_SERVICE: async () => ({ host: "risk", port: 3000 }),
-	AddressManager: {},
 }));
+jest.mock("../../src/infrastructure/config/env", () => ({ ENV: {} }));
 const postIndirect = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/broker-message/create-message-manager", () => ({
-	createMessageManager: () => ({
-		messageManager: { post: { indirect: postIndirect } },
+	createServiceBusClient: () => ({
+		publish: postIndirect,
 	}),
 }));
 
@@ -35,6 +35,10 @@ describe("RiskClient", () => {
 		const result = await new RiskClient({} as never).send(INTENT);
 		expect(result.status).toBe("accepted");
 		expect(post.mock.calls[0][0]).toBe("https://risk:3000/intents");
+		expect(post.mock.calls[0][2]).toMatchObject({
+			retryCount: 0,
+			timeoutMs: 5_000,
+		});
 	});
 
 	it("reads the real position from /positions/:symbol", async () => {
@@ -55,12 +59,8 @@ describe("RiskClient", () => {
 });
 
 describe("PromotionAudit", () => {
-	it("posts risk.promotion.loaded through message-manager", async () => {
-		await new PromotionAudit(
-			{} as never,
-			"i" as never,
-			"message"
-		).promotionLoaded({
+	it("posts risk.promotion.loaded on the bus", async () => {
+		await new PromotionAudit("i" as never).promotionLoaded({
 			symbol: "BTCUSDT",
 			version: "v1",
 			sha256: "a".repeat(64),

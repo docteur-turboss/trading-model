@@ -35,7 +35,7 @@ Common issues grouped by category. For per-service debugging, see the [runbooks]
 
 | Symptom                            | Likely cause                              | Fix                                                                           |
 | ---------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| `Authentication failed` (audit-logger, dlq-service) | Volume created before authentication (ADR-0067) | `docker compose down -v`, or use the localhost exception (see the `mongo` service) |
+| `Authentication failed` (audit-logger) | Volume created before authentication (ADR-0067) | `docker compose down -v`, or use the localhost exception (see the `mongo` service) |
 | Connection refused                 | Mongo not healthy yet                     | Wait for health check to pass                                                 |
 | Data not persisted                 | Named volume removed                      | Use `docker compose down` (keeps volumes) instead of `docker compose down -v` |
 | `mongosh` not found in container   | Mongo 7 uses `mongosh` instead of `mongo` | The health check already uses `mongosh`; verify image is `mongo:7`            |
@@ -78,7 +78,7 @@ Common issues grouped by category. For per-service debugging, see the [runbooks]
 
 | Symptom                                     | Likely cause               | Fix                                                                                     |
 | ------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------- |
-| `curl -k` (no `--cert`) to a service `/ping` fails | Expected: no client SVID   | Services only accept SPIFFE mTLS clients. Use `docker exec trading-discovery node -e "$SVID_GET" https://localhost:3000/ping`, or the gateway through `http://localhost:8449/v1/...` |
+| `curl -k` (no `--cert`) to a service `/ping` fails | Expected: no client SVID   | Services only accept SPIFFE mTLS clients. Use `docker exec trading-message node -e "$SVID_GET" https://localhost:3000/ping`, or the gateway through `http://localhost:8449/v1/...` |
 | Connection refused on all ports             | Docker not running         | Start Docker Desktop or the Docker daemon                                               |
 | DNS resolution fails inside containers      | Docker DNS config          | Edit `/etc/docker/daemon.json`: `{ "dns": ["1.1.1.1", "8.8.8.8"] }` then restart Docker |
 

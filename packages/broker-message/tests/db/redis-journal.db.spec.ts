@@ -135,6 +135,18 @@ describe("RedisMessageJournal — real Redis", () => {
 		expect(await replica().xlen(stream())).toBe(0);
 	});
 
+	it("should keep a refused entry when the caller resends the same messageId", async () => {
+		await expect(
+			journalOn(replica(), 1).append(
+				createMockMessage("m1"),
+				[GROUP.service],
+				undefined,
+				true
+			)
+		).rejects.toThrow("held by 0 of 1 replicas");
+		expect(await replica().xlen(stream())).toBe(1);
+	});
+
 	it("should drop a pending entry trimmed from the stream, whatever the Redis version", async () => {
 		const journal = journalOn(replica());
 		await journal.append(createMockMessage("m1"), [GROUP.service]);
@@ -173,6 +185,25 @@ describe("RedisMessageJournal blocking reads — real Redis", () => {
 `);
 		expect(latencyMs).toBeLessThan(500);
 		journal.close();
+	});
+
+	it("should remove a dead consumer with nothing pending and keep one holding an entry", async () => {
+		const journal = journalOn(replica());
+		await journal.register(GROUP);
+		await journal.append(createMockMessage("m1"), [GROUP.service]);
+		await journal.append(createMockMessage("m2"), [GROUP.service]);
+		await journal.readNew(GROUP, "busy", 1);
+		const [done] = await journal.readNew(GROUP, "dead", 1);
+		await journal.ack(GROUP, done?.id as string);
+		await journal.pruneConsumers(GROUP, "me", 0);
+
+		const rows = (await replica().call(
+			"XINFO",
+			"CONSUMERS",
+			stream(),
+			GROUP.service
+		)) as unknown[][];
+		expect(rows.map((row) => row[1])).toEqual(["busy"]);
 	});
 
 	it("should create the group again when Redis lost it", async () => {

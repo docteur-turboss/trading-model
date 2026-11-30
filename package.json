@@ -1,6 +1,6 @@
 {
   "name": "trading-model",
-  "version": "3.1.0",
+  "version": "3.4.1",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -13,6 +13,7 @@
     "commit": "bun scripts/commit.mjs",
     "release": "bun scripts/release.mjs",
     "release:publish": "bun scripts/release.mjs --publish",
+    "release:tag": "bun scripts/release.mjs --tag",
     "release:test": "node --test tests/release/release.test.mjs",
     "lint": "bunx @biomejs/biome check .",
     "lint:fix": "bunx @biomejs/biome check . --write",
@@ -44,17 +45,17 @@
     "prepare": "husky"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@commitlint/cli": "^21.2.4",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/jest-runner": "10.1.1",
     "@stryker-mutator/typescript-checker": "10.1.1",
-    "@testcontainers/mongodb": "^12.2.1",
-    "@testcontainers/mysql": "^12.2.1",
-    "@testcontainers/redis": "^12.2.1",
+    "@testcontainers/mongodb": "^12.2.2",
+    "@testcontainers/mysql": "^12.2.2",
+    "@testcontainers/redis": "^12.2.2",
     "husky": "^9.1.7",
-    "knip": "6.46.1",
-    "testcontainers": "^12.2.1",
+    "knip": "6.48.0",
+    "testcontainers": "^12.2.2",
     "typedoc": "^0.28.20",
     "typescript": "^6.0.3"
   },

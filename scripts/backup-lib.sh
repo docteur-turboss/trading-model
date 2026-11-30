@@ -704,6 +704,26 @@ _upload_offsite_to() {
 	fi
 }
 
+# write_offsite_size: total bytes of the primary off-site bucket as
+# backup_offsite_bytes (alert BackupOffsiteBucketLarge). Listing only: works with
+# the no-delete credentials (ADR-0033). A failed listing publishes nothing, so
+# the alert stays silent instead of firing on a wrong value.
+write_offsite_size() {
+	[ -n "$_METRICS_TMP" ] && command -v rclone >/dev/null || return 0
+	local json bytes
+	if ! json="$(RCLONE_S3_ENV_AUTH=true rclone size --json "$(offsite_remote "${BACKUP_S3_BUCKET%/}")")"; then
+		warn "Cannot size the off-site bucket: backup_offsite_bytes not published"
+		return 0
+	fi
+	bytes="$(sed -nE 's/.*"bytes":([0-9]+).*/\1/p' <<<"$json")"
+	[ -n "$bytes" ] || return 0
+	if [ -n "${BACKUP_RUN:-}" ]; then
+		echo "backup_offsite_bytes{run=\"${BACKUP_RUN}\"} ${bytes}" >>"$_METRICS_TMP"
+	else
+		echo "backup_offsite_bytes ${bytes}" >>"$_METRICS_TMP"
+	fi
+}
+
 upload_offsite() {
 	if [ -z "${BACKUP_S3_BUCKET:-}" ]; then
 		if [ "${BACKUP_REQUIRE_OFFSITE:-false}" = true ]; then
@@ -713,6 +733,7 @@ upload_offsite() {
 		return 0
 	fi
 	_upload_offsite_to "$BACKUP_S3_BUCKET" offsite
+	write_offsite_size
 	[ -n "${BACKUP_S3_SECONDARY_BUCKET:-}" ] || return 0
 	# Optional second bucket at another provider (ADR-0033): its own credentials
 	# and endpoint, swapped in a subshell; a failure there is counted here.
@@ -1014,12 +1035,20 @@ component_pods() {
 		-o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true
 }
 
+# The audit replica set is the only MongoDB store: component `mongodb` stays an
+# alias of `mongodb-audit` (older CronJobs and runbooks name it). Prints the
+# comma list `$1` with the alias replaced and duplicates dropped.
+normalize_components() {
+	printf '%s' "$1" | tr ',' '
+' | sed 's/^mongodb$/mongodb-audit/' | awk '!seen[$0]++' | paste -sd, -
+}
+
 # The writable primary of the MongoDB replica set labelled `$1`: dumps read
 # a consistent oplog from it and restores can only write there.
 mongo_primary() {
 	local pod
 	for pod in $(component_pods "$1"); do
-		if [ "$(kubectl_exec_probe "${pod}" -- mongosh --quiet --eval 'db.hello().isWritablePrimary')" = "true" ]; then
+		if [ "$(kubectl_exec_probe "${pod}" -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval 'db.hello().isWritablePrimary')" = "true" ]; then
 			echo "${pod}"
 			return 0
 		fi
@@ -1050,13 +1079,13 @@ mongo_tool() {
 	# mongosh: the password is read from the pod env inside --eval ($4), never in argv
 	if [ "$1" = mongosh ]; then
 		kubectl_exec ${flags[@]+"${flags[@]}"} "${pod}" -c mongodb -- mongosh --quiet \
-			--eval "db.getSiblingDB('admin').auth('$user', process.env.$var); $4"
+			--tls --tlsCAFile /keyfile/ca.crt --eval "db.getSiblingDB('admin').auth('$user', process.env.$var); $4"
 		return
 	fi
 	kubectl_exec ${flags[@]+"${flags[@]}"} "${pod}" -c mongodb -- sh -c \
 		"PWD_VAR=\$2; $MONGO_PWD_CFG"'
 u=$1; shift 2
-"$@" --config "$d/c.yml" --username "$u" --authenticationDatabase admin' sh "$user" "$var" "$@"
+"$@" --ssl --sslCAFile /keyfile/ca.crt --config "$d/c.yml" --username "$u" --authenticationDatabase admin' sh "$user" "$var" "$@"
 }
 
 # Oplog point (`seconds.increment`) of the newest (`-1`) or oldest (`1`)
@@ -1103,6 +1132,7 @@ MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM informat
 # empty instance matches `_migrations` and never touches live rows.
 MYSQL_CORE_EXCLUDED_TABLES="financial_scraper.market_trades financial_scraper.market_candles financial_scraper.market_order_books"
 # shellcheck disable=SC2086 # one --ignore-table per table
+# shellcheck disable=SC2034 # expanded by the scripts that source this library
 MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES) && echo 'USE \`financial_scraper\`;' && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
 
 # Filter of the core dump: CREATE TABLE IF NOT EXISTS, so the structure of an
@@ -1308,7 +1338,7 @@ oplog_break() {
 	echo "$at"
 }
 
-# Stamp of the newest daily dump of store `$1` (mysql, mongodb, mongodb-audit)
+# Stamp of the newest daily dump of store `$1` (mysql, mongodb-audit)
 # that carries a PITR starting point, read from the file names.
 newest_pitr_dump() {
 	local path

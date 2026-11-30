@@ -12,9 +12,6 @@ services:
   migrate:
     container_name: !reset null
     ports: !reset []
-  discovery-server:
-    container_name: !reset null
-    ports: !reset []
   spire-server:
     container_name: !reset null
     ports: !reset []
@@ -22,9 +19,6 @@ services:
     container_name: !reset null
     ports: !reset []
   spire-agent:
-    container_name: !reset null
-    ports: !reset []
-  message-manager:
     container_name: !reset null
     ports: !reset []
   financial-scraper:
@@ -39,13 +33,6 @@ services:
   audit-logger:
     container_name: !reset null
     ports: !reset []
-  dlq-service:
-    container_name: !reset null
-    ports: !reset []
-  spiffe-helper-discovery:
-    container_name: !reset null
-    ports: !reset []
-  spiffe-helper-message:
     container_name: !reset null
     ports: !reset []
   spiffe-helper-scraper:
@@ -58,9 +45,6 @@ services:
     container_name: !reset null
     ports: !reset []
   spiffe-helper-audit:
-    container_name: !reset null
-    ports: !reset []
-  spiffe-helper-dlq:
     container_name: !reset null
     ports: !reset []
   spiffe-helper-edge:

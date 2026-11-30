@@ -30,10 +30,7 @@
 					"api-gateway",
 					"audit-logger",
 					"decision-consumer",
-					"discovery-server",
-					"dlq-service",
 					"financial-scraper",
-					"message-manager",
 					"model-evaluator",
 					"risk-execution",
 					"trader-trainer"
@@ -268,6 +265,10 @@
 					"string",
 					"null"
 				]
+			},
+			"actor": {
+				"type": "string",
+				"minLength": 1
 			}
 		},
 		"required": [
@@ -348,6 +349,9 @@
 			},
 			"admissible": {
 				"type": "boolean"
+			},
+			"minSharpe": {
+				"type": "number"
 			},
 			"gaControl": {
 				"type": "object",

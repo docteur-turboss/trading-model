@@ -19,7 +19,9 @@ import {
 import type { DeadStreams } from "./dead-streams";
 import {
 	classifyDeliveryError,
+	DlqReason,
 	ErrorActionType,
+	MAX_RETRIES,
 } from "./delivery-error-classifier";
 import { extractDeliveryParams } from "./delivery-metadata-extractor";
 import type { JournalEntry, JournalGroup } from "./journal.port";
@@ -37,13 +39,15 @@ const BATCH = 100;
 /** A blocking read ends after this long without entry, so the loop sees a stop. */
 const BLOCK_MS = 1000;
 const CLAIM_EVERY_MS = 2000;
+/** A consumer with nothing pending and silent this long is a dead replica: removed from the group. */
+const CONSUMER_IDLE_MS = 10 * 60_000;
 /** Between two reads of the backlog: a few Redis calls per topic, never per message. */
 const LAG_EVERY_MS = 15_000;
 
 export interface BusConsumerOptions {
 	journal: RedisMessageJournal;
 	deadStreams: DeadStreams;
-	/** Consumer group: the subscriber service, shared with message-manager's workers. */
+	/** Consumer group: the subscriber service, one group per service. */
 	service: string;
 	/** Name of this replica in the group. */
 	consumer?: string;
@@ -61,7 +65,7 @@ export interface BusConsumerOptions {
 /**
  * In-process consumer of the journal (ADR-0073): one loop per topic,
  * `XREADGROUP` for new entries, `XPENDING` + `XCLAIM` for retries that are
- * due (same backoff and limits as message-manager), `XACK` on success.
+ * due (backoff and limits of ADR-0048), `XACK` on success.
  * Replicas of a service share the group: one of them gets each entry.
  */
 export class BusConsumer {
@@ -152,6 +156,19 @@ export class BusConsumer {
 					const claim = Date.now() - lastClaim >= CLAIM_EVERY_MS;
 					if (claim) {
 						lastClaim = Date.now();
+						// Housekeeping must not stop delivery (e.g. NOPERM before the ACL ships).
+						try {
+							await journal.pruneConsumers(
+								group,
+								this._consumer,
+								CONSUMER_IDLE_MS
+							);
+						} catch (err) {
+							getLogger().warn("Bus consumer prune failed", {
+								context: { topic: group.topic, service: group.service },
+								error: normalizeError(err),
+							});
+						}
 					}
 					const entries = claim
 						? await journal.claimDue(
@@ -202,20 +219,29 @@ export class BusConsumer {
 			service: group.service,
 			entryId: entry.id,
 		};
+		const deadLetter = async (reason: string): Promise<void> => {
+			const id = await deadStreams.deadLetter(
+				group,
+				entry.id,
+				entry.message,
+				reason,
+				entry.deliveries
+			);
+			MESSAGES_DLQ_TOTAL.inc({ topic: group.topic, reason });
+			onDeadLetter?.(group, entry.message, reason, id);
+		};
 		try {
 			const publisher = entry.message?.metadata?.publisher?.serviceName;
 			if (typeof publisher !== "string") {
 				const reason =
 					"invalid envelope: metadata.publisher.serviceName missing";
-				const id = await deadStreams.deadLetter(
-					group,
-					entry.id,
-					entry.message,
-					reason,
-					entry.deliveries
-				);
-				MESSAGES_DLQ_TOTAL.inc({ topic: group.topic, reason });
-				onDeadLetter?.(group, entry.message, reason, id);
+				await deadLetter(reason);
+				return;
+			}
+			// Only a crash gets here past the limit: the classifier below never saw those deliveries.
+			if (entry.deliveries > MAX_RETRIES) {
+				const reason = DlqReason.MaxRetriesExceeded;
+				await deadLetter(reason);
 				return;
 			}
 			if (!isExpectedPublisher(group.topic, publisher)) {
@@ -259,17 +285,7 @@ export class BusConsumer {
 					extractDeliveryParams(entry.message)
 				);
 				if (action.action === ErrorActionType.DLQ) {
-					const id = await deadStreams.deadLetter(
-						group,
-						entry.id,
-						entry.message,
-						action.reason,
-						entry.deliveries
-					);
-					MESSAGES_DLQ_TOTAL.inc({ topic: group.topic, reason: action.reason });
-					onDeadLetter?.(group, entry.message, action.reason, id);
-				} else if (action.action === ErrorActionType.SWALLOW) {
-					await journal.ack(group, entry.id);
+					await deadLetter(action.reason);
 				}
 				// RETRY: left pending, due again after the backoff.
 				return;

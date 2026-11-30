@@ -17,24 +17,13 @@ Some concerns are genuinely cross-cutting and have no single owning domain: the 
 > - HTTP middleware, HTTP client, logging system → `@trading-model/http`
 > - Distributed worker protocol & orphan recovery → `@trading-model/jobs` (removed by ADR-0029: no producer, no worker)
 
-`common` depends on `@trading-model/primitives` and `@trading-model/contracts` (plus external `zod`, `express`). It has **no** dependency on `http`, `validation` or `crypto`.
+`common` depends on `@trading-model/primitives` and `@trading-model/contracts` (plus external `zod`, `express`). It has **no** dependency on `http` or `crypto`.
 
 ## Package Map Post-Split
 
 The monorepo has shared packages under the `@trading-model/*` scope. Build order is topological (base → derived); there are **no cyclic dependencies**. `primitives` and `contracts` are the foundations and must never import higher-layer packages such as `http`.
 
-| # | Package | Role | Dependencies |
-|---|---------|------|--------------|
-| 1 | `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, service-identity, topic-binding. **Zero deps.** | — |
-| 2 | `@trading-model/contracts` | Shared contracts: event/market-data types, http-status, http-headers, `LoggerPort` registry (setLogger/getLogger) | primitives |
-| 3 | `@trading-model/reliability` | Circuit-breaker, circuit-state-machine, heartbeat interfaces | primitives, contracts |
-| 4 | `@trading-model/common` | Residual shared infra: `AppError`/`ErrorCodes`, retry/backoff, SPIFFE, TLS config, cache, sanitize, shared schemas | primitives, contracts |
-| 5 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator (ADR-0066); moved out of the trainer | primitives, contracts, common |
-| 6 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders (absorbed `redis-config`) | common, primitives, contracts (+ ioredis, mongodb) |
-| 7 | `@trading-model/http` | HTTP middleware, HTTP client, concrete logging pipeline, secure HTTPS server factory, TLS watcher/loader, bootstrap & shutdown, signal handling, telemetry | primitives, contracts, common, reliability |
-| 9 | `@trading-model/crypto` | Hashing, request signing, token generation, secure randomness | primitives, contracts, common, validation |
-| 10 | `@trading-model/address-manager` | Service discovery client, token manager, service cache with health checking, load balancing | primitives, contracts, common, persistence, http, reliability, validation |
-| 11 | `@trading-model/broker-message` | Inter-service messaging SDK: message-manager client, event emitter, controller/routes | primitives, contracts, address-manager, common, http, validation |
+Roles and build order: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain). Dependencies of each package: its `package.json`, checked by `bun run deps:check` (ADR-0016); graph in [Architecture Standards](../standards/architecture-standards.md).
 
 ## What Remains in `common`
 
@@ -43,8 +32,6 @@ The monorepo has shared packages under the `@trading-model/*` scope. Build order
 | File | Purpose |
 |------|---------|
 | `services.types.ts` | Re-exports `ServiceInstanceName`, `ALL_SERVICE_NAMES`, `parseServiceName` (canonical definitions live in `@trading-model/primitives/service-instance-name`) |
-| `delivery-mode.types.ts` | `DeliveryMode` enum: `AtMostOnce`, `AtLeastOnce`, `ExactlyOnce` |
-| `event.types.ts` | **Deprecated** facade — re-exports per-context types from `@trading-model/contracts`. Import directly from `contracts` for new code (see [Event Types](#event-types)) |
 | `db-connection-config.ts` | `createDbConfigFromEnv()` — builds `DbConnectionConfig` from `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_NAME` |
 | `tls-paths.ts` | `TlsPaths`, `TlsEnvVars`, `TlsConfig`, `TlsPemBundle`, Zod `TlsEnvVarsSchema`, and helpers (`buildTlsFromEnv`, `resolveSecureContextOptions`, …) |
 | `workload-identity.ts` | SPIFFE workload-identity primitives (ADR-0011): trust domain, SPIFFE ID scheme, canonical service identities, `parseSpiffeId`, `extractServiceName` |
@@ -62,7 +49,6 @@ The monorepo has shared packages under the `@trading-model/*` scope. Build order
 | `cache.ts` | `SyncCachePort<T>` — cache abstraction (get/set/delete/clear/has/invalidate with TTL) |
 | `sanitize.ts` | `sanitizeForLog()` — strips PEM blocks and secrets before logging |
 | `safe-stringify.ts` | Cycle-safe JSON stringification |
-| `deterministic-stringify.ts` | Deterministic JSON serialization for cryptographic signing (recursively sorts object keys) |
 | `anonymize-ip.ts` | IP anonymization for privacy-safe logging |
 | `comma-separated.ts` | Parse comma-separated env strings into arrays |
 | `timer-handle.ts` | Timer handle abstraction (clear-safe timers) |
@@ -119,7 +105,7 @@ The combined helpers live in `@trading-model/contracts/event-map`:
 ## Service Types & Delivery Modes
 
 - **Service names**: `@trading-model/common/config/services.types` (re-exports `ServiceInstanceName` from `@trading-model/primitives/service-instance-name`)
-- **Delivery modes**: `@trading-model/common/config/delivery-mode.types` — `DeliveryMode.AT_MOST_ONCE | AT_LEAST_ONCE | EXACTLY_ONCE`
+- **Delivery modes**: `@trading-model/contracts` (`packages/contracts/src/delivery-mode.ts`)
 
 ## SPIFFE Workload Identity
 
@@ -137,11 +123,10 @@ Provides the platform's SPIFFE trust domain, ID scheme, canonical service identi
 
 ```ts
 import { sleep } from '@trading-model/common/utils/sleep';
-import { deterministicStringify } from '@trading-model/common/utils/deterministic-stringify';
 import { sanitizeForLog } from '@trading-model/common/utils/sanitize';
 ```
 
-`deterministicStringify` produces deterministic JSON for cryptographic signing (recursively sorts object keys; preserves array order; handles primitives, nulls, nested objects). `sanitizeForLog` strips PEM blocks and secrets before logging.
+`sanitizeForLog` strips PEM blocks and secrets before logging.
 
 ## Moved-Out Modules (Where They Are Now)
 

@@ -7,7 +7,7 @@ import {
 	SourceId,
 } from "@trading-model/contracts/wire/signals";
 import { z } from "zod";
-import { _field } from "./cron-period";
+import { parseCronField } from "./cron-period";
 
 /** §1.3: how a source is fetched. A protocol enters this list with its worker (`createProtocolWorkers`). */
 export const Protocol = z.enum(["rest_api"]);
@@ -162,9 +162,36 @@ export const Source = z.strictObject({
 	maxAgeSeconds: z.number().positive().optional(),
 	/** Prior trust in the source, copied into the confidence of its signals. */
 	reliabilityScore: z.number().min(0).max(1),
+	/** The source restates past values (split-adjusted prices): a replayed key overwrites the stored value instead of keeping the first. */
+	restated: z.boolean().optional(),
 	/** §1.3: the (asset type, dimension) pairs the source can feed. */
 	covers: z.array(Coverage).min(1),
 	accessPolicy: AccessPolicy,
+	/**
+	 * History request of `signal-backfill`: `url` holds `{from}` and `{to}` (YYYY-MM-DD,
+	 * inclusive) and the asset holes of a template; `pageDays` is the widest window one request may cover.
+	 * Absent: the source cannot be backfilled.
+	 */
+	history: z
+		.strictObject({
+			url: z
+				.string()
+				.startsWith("https://")
+				.refine(
+					(url) =>
+						url.includes("{from}") &&
+						url.includes("{to}") &&
+						!/\{/.test(
+							url
+								.replace(/\{asset\.(ticker|isin|alias\.[a-z][a-z0-9_]*)\}/g, "")
+								.replace(/\{(from|to)\}/g, "")
+						) &&
+						!/^https:\/\/[^/?#]*\{/.test(url),
+					"history url needs {from} and {to}, no other hole than asset ones, none in the host"
+				),
+			pageDays: z.number().int().positive(),
+		})
+		.optional(),
 	requests: z.array(SourceRequest).min(1),
 });
 export type Source = z.infer<typeof Source>;
@@ -183,9 +210,9 @@ export function dailyRequests(source: {
 	const [seconds = "0", minute = "*", hour = "*"] =
 		fields.length === 6 ? fields : ["0", ...fields];
 	const sizes = [
-		_field(seconds, 0, 59),
-		_field(minute, 0, 59),
-		_field(hour, 0, 23),
+		parseCronField(seconds, 0, 59),
+		parseCronField(minute, 0, 59),
+		parseCronField(hour, 0, 23),
 	].map((values) => values?.size ?? 0);
 	return sizes.reduce(
 		(product, size) => product * size,

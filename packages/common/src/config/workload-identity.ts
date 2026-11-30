@@ -12,9 +12,6 @@ import { ServiceId } from "@trading-model/primitives/primitives/general-ids";
 
 export const TRUST_DOMAIN = "trading-model.local" as const;
 
-/** Namespace embedded in platform SPIFFE IDs when none is supplied. */
-export const DEFAULT_NAMESPACE = "trading-model" as const;
-
 export const SPIFFE_URI_SCHEME = "spiffe://" as const;
 export const SPIFFE_PATH_SEGMENT_NAMESPACE = "ns" as const;
 export const SPIFFE_PATH_SEGMENT_SERVICE_ACCOUNT = "sa" as const;
@@ -24,36 +21,19 @@ export const PLATFORM_SERVICES = [
 	"api-gateway",
 	"audit-logger",
 	"decision-consumer",
-	"discovery-server",
-	"dlq-service",
 	"edge-proxy",
 	"financial-scraper",
-	"message-manager",
 	"model-evaluator",
 	"risk-execution",
 	"trader-trainer",
 ] as const;
 
 /**
- * Aliases still emitted by legacy discovery/compose registration names so the
- * identity layer can map them onto their canonical SPIFFE service name during
- * the ADR-0011 migration.
- */
-export const LEGACY_SERVICE_NAME_ALIASES: Readonly<Record<string, string>> = {
-	"audit-logger-service": "audit-logger",
-	"discovery-service": "discovery-server",
-	"financial-scraper-service": "financial-scraper",
-	"message-delivery-service": "message-manager",
-	"trader-training-service": "trader-trainer",
-};
-
-/**
- * Normalizes a raw service identity segment onto the canonical SPIFFE service
- * name (applies legacy aliases). Unknown names pass through unchanged.
+ * Brands a raw service identity segment as a `ServiceId`. Unknown names pass
+ * through unchanged.
  */
 export function normalizeServiceName(service: string | ServiceId): ServiceId {
-	const raw = String(service);
-	return ServiceId.of(LEGACY_SERVICE_NAME_ALIASES[raw] ?? raw);
+	return ServiceId.of(String(service));
 }
 
 /** True when the identity string is a syntactically valid SPIFFE ID. */
@@ -106,11 +86,6 @@ export function parseSpiffeId(identity: string): ParsedSpiffeId | null {
 		parsed.serviceAccount = path[path.length - 1];
 	}
 	return parsed;
-}
-
-/** Extracts the canonical service name from a SPIFFE ID, or null. */
-export function serviceNameFromSpiffeId(identity: string): ServiceId | null {
-	return parseSpiffeId(identity)?.serviceName ?? null;
 }
 
 /**

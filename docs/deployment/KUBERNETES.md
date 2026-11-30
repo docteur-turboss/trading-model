@@ -19,11 +19,12 @@ This guide covers deploying the Trading Model platform on Kubernetes. The K8s ma
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
   the HPAs own scaling, on CPU), `sealedsecrets.bitnami.com` (production), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
+- metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
   refuses, listing what is missing, before the first apply
 - A CNI that enforces NetworkPolicies
 - Production with 2 nodes or more: reopen [ADR-0085](../adr/0085-single-mysql-and-spire-server-pods-accepted.md)
-  (option B: `minAvailable: 1` on `mysql-pdb` and `spire-server-pdb` in the production overlay)
+  (option B: `minAvailable: 1` on `spire-server-pdb` in the production overlay; `mysql-pdb` already blocks drains, ADR-0092)
 - One environment per cluster: the node agents (SPIRE agent, promtail) serve a
   single application namespace
 - Self-hosted nodes: data disk encrypted with LUKS2 + Clevis/Tang
@@ -74,17 +75,20 @@ bash deploy/k8s/scripts/run-migrations.sh trading-model-staging
 ### Staging secrets, PDBs and access (issue #417)
 
 - **Secrets:** staging reads a SealedSecret (`overlays/staging/sealed-secrets.yaml`, placeholders `AgCHANGE_ME` in git). Until a human seals it on the staging cluster with `OVERLAY=staging bash scripts/init-sealed-secrets.sh` (then commits the file), `deploy.yml` refuses to deploy staging ("placeholder SealedSecrets"). The CI `k8s` job replaces it with a Secret of public test values (`tests/k8s/ci-render.mjs`): kind has no controller.
-- **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: `minAvailable: 2` would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699): `maxUnavailable: 1` would stop the only pod before its replacement is ready. `tests/k8s/check-overlays.mjs` fails on a Deployment that can run one pod with an effective `maxUnavailable` above 0.
+- **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: `minAvailable: 2`, or the `maxUnavailable: 0` of `mysql-pdb` and `risk-execution-pdb` (ADR-0092), would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699): `maxUnavailable: 1` would stop the only pod before its replacement is ready. `tests/k8s/check-overlays.mjs` fails on a Deployment that can run one pod with an effective `maxUnavailable` above 0.
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
-The CI `k8s` job runs the same sequence on kind for release N-1 (the commit
-before: the PR's base branch), upgrades it to N through the release steps of
+The CI `k8s` job runs the same sequence on kind for release N-1 (the last stable
+tag: its manifests and its signed release images), upgrades it to N through the release steps of
 `deploy.yml` (`deploy/k8s/scripts/deploy-release.sh`: images pinned by digest,
 migrations, rollout, rollback), first with a forced failure that must roll every
 Deployment back to N-1, and runs `migrate-down 1` then the migrations again; then the two gates of
 `deploy.yml` (`deploy-k8s.sh smoke-test`, and the canary on api-gateway with
 traffic through edge-proxy, which must also fail without traffic), and checks
-the stack (`tests/k8s/run-kind.sh`). The `deploy.yml` workflow runs these steps (migrations go before the rollout,
+the stack (`tests/k8s/run-kind.sh`). On the release PR (`development` to `main`), the advisory job
+`k8s-staging-local` runs the same upgrade with the `staging-local` overlay from the version staging runs:
+the PR body marker `<!-- staging-deployed: vX.Y.Z -->`, else the variable `STAGING_RELEASE_VERSION`
+(the body is read when the PR is opened or pushed, not on an edit). The `deploy.yml` workflow runs these steps (migrations go before the rollout,
 or right after the overlay on a first deploy, when MySQL does not exist yet).
 
 > **Public API path:** the nginx ingress controller (installed outside this
@@ -99,7 +103,7 @@ or right after the overlay on a first deploy, when MySQL does not exist yet).
 > ConfigMap `ingress-nginx-controller` set `disable-access-log: "true"` (the
 > default format logs full caller IP, User-Agent and Referer to the node, with a
 > retention and access nobody controls; `deploy/staging-local/bootstrap.sh
-> prereqs` does it) and leave `use-forwarded-headers` unset, so the controller
+> prereqs` does it; `check-prereqs.sh` fails a production deploy otherwise) and leave `use-forwarded-headers` unset, so the controller
 > overwrites any `X-Forwarded-For` sent by the caller. The edge-proxy trusts that
 > header only from the pod CIDR of each overlay (`realip.inc` next to its
 > `kustomization.yaml`, merged into ConfigMap `edge-proxy-nginx`; set the
@@ -145,7 +149,7 @@ bash scripts/init-sealed-secrets.sh
 
 See [Sealed Secrets guide](sealed-secrets.md) for detailed setup, key rotation, and migration instructions.
 
-Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it. The former `secret-rotation` CronJob only restarted two Deployments and held write rights on every Secret (issue #424). `kubectl apply` without `--prune` does not remove it: `deploy.yml` deletes it after applying the overlay. On a cluster deployed by hand, delete it once (add `-n <namespace>`):
+Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it. The former `secret-rotation` CronJob only restarted two Deployments and held write rights on every Secret (issue #424). The CronJob no longer exists since v3.1.0 and no deployment removes it. On a cluster older than that, delete it once by hand (add `-n <namespace>`):
 
 ```bash
 kubectl delete cronjob/secret-rotation role/secret-rotator-role \
@@ -227,12 +231,9 @@ HPAs are configured in `deploy/k8s/config/<service>-autoscaling.yaml` (`trader-t
 
 | Service               | Min | Max | Metric                           |
 | --------------------- | --- | --- | -------------------------------- |
-| discovery-server      | 3   | 10  | CPU 70%, Memory 75%              |
-| message-manager       | 3   | 12  | CPU 65%, Memory 70%, Queue depth |
 | api-gateway           | 2   | 8   | CPU 70%, Memory 75%              |
 | financial-scraper     | 2   | 6   | CPU 70%, Memory 75%              |
 | audit-logger          | 2   | 5   | CPU 70%                          |
-| dlq-service           | 2   | 4   | CPU 70%                          |
 | edge-proxy            | 2   | 5   | CPU 70%                          |
 
 ### Manual scaling
@@ -255,8 +256,8 @@ beyond it fails with `exceeded quota`; raise it with any change to the figures b
 
 | Scenario    | CPU requests | Memory requests | CPU limits | Memory limits |
 | ----------- | ------------ | --------------- | ---------- | ------------- |
-| HPA minimum | 5.6 vCPU     | 10.2 GiB        | 26.0 vCPU  | 34.2 GiB      |
-| HPA maximum | 9.7 vCPU     | 15.8 GiB        | 42.3 vCPU  | 45.5 GiB      |
+| HPA minimum | 5.2 vCPU     | 11.5 GiB        | 26.0 vCPU  | 34.2 GiB      |
+| HPA maximum | 9.3 vCPU     | 17.1 GiB        | 42.3 vCPU  | 45.5 GiB      |
 
 Limits are rarely all reached; size nodes on the requests.
 
@@ -297,11 +298,12 @@ current stack, and the S3 price is a list price, not a quote.
 | Server (*estimate*, sized on the current stack) | 4 000 € over 36 months | 111.11 |
 | Electricity (upper bound) | 1 000 W at high load × 730 h = 730 kWh × 0.25 €/kWh | 182.50 |
 | Off-site backup and audit anchor buckets, S3 Object Lock (*estimate*) | ≤ 100 GB stored (staging holds 5.8 GB on 2026-11-23) × about 0.007-0.015 €/GB (Backblaze B2 6.95 $/TB, Scaleway Multi-AZ about 0.0146 €/GB) | ≤ 2 |
-| **Total** | | **about 296** |
+| AI agents (Claude Max subscription: orchestrator sessions, reviews, audits) | flat subscription, owner, 2026-11-26; 1 170 PRs merged 2026-10-26 to 2026-11-25, about 0.09 € per merged PR; the orchestrator weekly cap of 1 100 $ is at API list price and is not billed | 100 |
+| **Total** | | **about 396** |
 
 Allocated capital of the first live tier: 10 000 USDT (`RISK_ALLOCATED_CAPITAL`),
 about 9 000 € at 1 USDT ≈ 0.90 € (*estimate*). Minimal return to pay the
-infrastructure: 296 / 9 000 ≈ **3.3 % per month** net of fees, about 47 % per
+infrastructure and the AI agents: 396 / 9 000 ≈ **4.4 % per month** net of fees, about 68 % per
 year compounded. The electricity line is an upper bound (1 000 W is the high
 load, not the average): measure the average draw to lower it. The threshold
 falls in proportion to the capital, and more symbols share the same fixed cost.
@@ -312,7 +314,7 @@ The other external dependencies are free under the conditions below.
 
 | Dependency | Free only if | Where |
 | ---------- | ------------ | ----- |
-| GitHub Actions (CI, about 3×10^5 job-minutes per month, measured on 2026-11-22 over 1000 runs (±50 %); re-measure: `gh run list --limit 1000 --json databaseId,createdAt`, then sum the job durations of `gh run view <id> --json jobs`) | the repository stays **public**; private repositories bill minutes | `.github/workflows/` |
+| GitHub Actions (CI, about 1.2×10^5 job-minutes over the 7 days 2026-11-19 to 2026-11-25 (3436 of 3456 runs summed, 20 unreadable), 5×10^5 per month extrapolated; re-measure: `gh run list --limit 1000 --json databaseId,createdAt`, then sum the job durations of `gh run view <id> --json jobs`) | the repository stays **public**; private repositories bill minutes | `.github/workflows/` |
 | GHCR images (`ghcr.io/<owner>`) | the packages stay public | `release.yml` |
 | Data sources | each `accessPolicy.terms` is `public-domain` or `attribution` | `services/financial-scraper/src/config/signal-registry.json`, ADR-0036 |
 | Off-site backup bucket (S3, Object Lock) | never: paid storage, provider not chosen | [BACKUP_DR.md](BACKUP_DR.md), ADR-0033 |
@@ -327,7 +329,7 @@ The other external dependencies are free under the conditions below.
 - 20Gi PVC (`data-mysql-0`)
 - Retention: CronJob `db-retention` purges market data and signals older than `RETENTION_DAYS` as MySQL user `retention` (key `MYSQL_RETENTION_PASSWORD` of `trading-model-secrets`, to seal before the first production deploy; `db-migrate-user` runs again after the migrations to grant it per table). Operation: [BACKUP_DR.md](BACKUP_DR.md#retention-job), ADR-0051
 - Schema from the `db-migrate` Job (`run-migrations.sh`), the same migrations as compose: no second copy of the schema. The Job runs the released `db-migrate` image (`deploy/migrate`: `migrate.mjs`, `scripts/migrations`, `mysql2` locked by its `bun.lock`; pinned by digest by `deploy.yml`): nothing is installed at run time. It connects as the MySQL user `migrator` (DDL/DML on `financial_scraper` only, password `MYSQL_MIGRATE_PASSWORD`), created or updated on every deploy by the idempotent Job `db-migrate-user` (the only one that reads `MYSQL_ROOT_PASSWORD`; works on a database initialised before the user existed). The password must match `[A-Za-z0-9_.@%+=-]`
-- PodDisruptionBudget: maxUnavailable 1 (one pod accepted by ADR-0085, RTO 4 h of `BACKUP_DR.md`: `minAvailable` would block `kubectl drain`)
+- PodDisruptionBudget: maxUnavailable 0, an exception to the non-blocking PDBs of #917 ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md), also on `risk-execution-pdb`): a drain is refused until the operator forces it ([runbook](../operations/runbooks/runbook-database-failover.md#loss-of-mysql-0-pod-or-node)); staging keeps maxUnavailable 1
 
 ### MongoDB (Replica Set)
 

@@ -20,13 +20,21 @@
 #   deploy-release.sh without-redis <namespace> < app-scope.yaml
 #       Prints the render on stdin without the Redis StatefulSets once they
 #       exist (all of it on a first deploy); the caller pipes it to kubectl apply.
+#   deploy-release.sh prepull <namespace> < app-scope.yaml
+#       Before the apply: pulls image N of the Recreate Deployments (RECREATE_DEPLOYMENTS) onto
+#       the node of their current pod, through a throwaway pod. A failure only warns.
 #   deploy-release.sh redis-last <namespace> < app-scope.yaml
 #       After `wait`: waits for certificate/redis-tls, then applies the Redis
 #       StatefulSets of the render on stdin and waits for their rollout. Redis
 #       restarts under the pods of this release only: those of a release older
 #       than issue #1112 lose the registry when Redis restarts under them (ADR-0045,
 #       issue #1156). Clients of this release run against the previous Redis meanwhile
+<<<<<<< HEAD
 #       (REDIS_TLS_MODE=required, same ACL users).
+=======
+#       (REDIS_TLS_MODE=optional, same ACL users). A partitioned redis-0 on an older
+#       template (staging-local) is then replaced through a Sentinel failover (issue #2882).
+>>>>>>> origin/development
 #   deploy-release.sh dry-run <namespace> <node-agents-dir> < rendered.yaml
 #       Preflight (issue #805): `kubectl apply --dry-run=server` of the render
 #       on stdin, cluster scope + node agents with CLUSTER_KUBECONFIG, the rest
@@ -42,6 +50,15 @@
 #       API server (300s); forgets the recorded revisions on success.
 #   deploy-release.sh forget <namespace>
 #       Deletes configmap/deploy-revisions: the release deployed.
+#   deploy-release.sh pre-migrate-backup <namespace> <job> <environment>
+#       MySQL dump from the db-backup CronJob before the migrations, waited for
+#       (fails on a failed dump). Outside production: no off-site copy, own metrics file.
+#   deploy-release.sh schema-check <namespace> <migrations-dir>
+#       Rollback input of deploy.yml: fails, naming them, when the live schema has applied migrations
+#       this checkout (the ref redeployed) lacks. Never migrates down. No MySQL: passes.
+#   deploy-release.sh prune-network-policies <namespace> < app-scope.yaml
+#       Rollback input of deploy.yml: deletes the NetworkPolicies (part-of trading-model) the
+#       rendered release lacks, e.g. N's default-deny-all, which cuts N-1 pods off DNS.
 #
 # GRAFANA_ALLOWED_CIDRS: comma-separated CIDRs; `render` sets them as whitelist-source-range of grafana-ingress (issue #1630).
 # DEPLOY_TIMEOUT_FACTOR: integer the wait and rollback timeouts are multiplied
@@ -64,8 +81,11 @@ STATEFULSETS="redis redis-sentinel"
 
 REVISIONS_CM=deploy-revisions
 
+# Single-replica Deployments with strategy Recreate (ADR-0064, ADR-0049).
+RECREATE_DEPLOYMENTS="risk-execution model-evaluator"
+
 # Finished init Jobs `release-replicas` deletes before the apply (immutable pod template).
-INIT_JOBS="mongo-audit-users mongo-dlq-users"
+INIT_JOBS="mongo-audit-users"
 
 # Documents of the render on stdin that are (keep=1) or are not (keep=0) a Redis StatefulSet.
 redis_statefulsets() {
@@ -88,14 +108,127 @@ redis_last() {
 	# The pods mount Secret redis-tls (ADR-0047), issued from the Certificate the overlay
 	# just applied: from a release without Redis TLS they would stay in ContainerCreating (issue #1138).
 	kubectl wait --for=condition=Ready certificate/redis-tls -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
+	redis_unswap "$ns" || return 1
 	redis_statefulsets 1 | kubectl apply -f - || return 1
 	for sts in $STATEFULSETS; do
 		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	done
+	redis_swap "$ns"
+}
+
+# redis-cli in container $3 of Redis pod $2, with the password of its start script (redis-ha.sh).
+# shortcut: clear ports only (REDIS_TLS_MODE optional); add --tls with the required step (ADR-0047).
+redis_cli() {
+	local ns="$1" pod="$2" container="$3"
+	shift 3
+	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --raw "$@"' sh "$@"
+}
+
+repl_offset() {
+	redis_cli "$1" "$2" redis --user ha INFO replication | sed -n 's/^master_repl_offset:\([0-9]*\).*/\1/p'
+}
+
+# Makes Redis pod $2 the master once it is a synced replica. The old master holds writes (CLIENT
+# PAUSE WRITE) until the replica has them all, the sentinel promotes it (SENTINEL FAILOVER), the old
+# master turns replica and resumes: a held write gets READONLY and is published again, none is lost
+# (ADR-0090). Only an old master whose `ha` user predates ADR-0090 (NOPERM) fails over unpaused: a
+# write it takes before the clients follow the switch (failoverDetector) is lost.
+failover_to() {
+	local ns="$1" pod="$2" old="redis-$((1 - ${2#redis-}))" ip paused="" waited=0 offset
+	ip=$(kubectl get pod "$pod" -n "$ns" -o jsonpath='{.status.podIP}') || return 1
+	until [ "$(redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL get-master-addr-by-name mymaster | head -n 1)" = "$ip" ]; do
+		# Writes are held 30 passes at most.
+		if [ "$waited" -ge $((300 * FACTOR)) ] || { [ -n "$paused" ] && [ $((waited - paused)) -ge 30 ]; }; then
+			echo "::error::The sentinel did not make $pod the Redis master in $waited s"
+			[ -z "$paused" ] || redis_cli "$ns" "$old" redis --user ha CLIENT UNPAUSE >/dev/null
+			return 1
+		fi
+		# Paused only once the sentinel can promote: replica linked and listed (else NOGOODSLAVE).
+		if redis_cli "$ns" "$pod" redis --user ha INFO replication | grep '^master_link_status:up' >/dev/null &&
+			redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL replicas mymaster | grep -x "$ip" >/dev/null; then
+			# Re-armed each pass; expires by itself if this run dies. Any other answer: next pass.
+			case "$(redis_cli "$ns" "$old" redis --user ha CLIENT PAUSE 30000 WRITE 2>&1)" in
+			OK)
+				paused=${paused:-$waited}
+				offset=$(repl_offset "$ns" "$pod")
+				[ -n "$offset" ] && [ "$offset" = "$(repl_offset "$ns" "$old")" ] &&
+					redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL FAILOVER mymaster
+				;;
+			*NOPERM*) redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL FAILOVER mymaster ;;
+			esac
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	[ -n "$paused" ] || return 0
+	redis_cli "$ns" "$old" redis --user ha REPLICAOF "$ip" 6379 >/dev/null &&
+		redis_cli "$ns" "$old" redis --user ha CLIENT UNPAUSE >/dev/null
+}
+
+# staging-local holds its single redis-0 by `partition: 1`: it keeps the template, so the ACL users,
+# of an older release (issue #2882). Replaced without stopping the master: redis-1 joins on the new
+# template, takes the master role, redis-0 is updated as its replica and takes the role back.
+redis_swap() {
+	local ns="$1" part replicas upd t="--timeout=$((300 * FACTOR))s"
+	read -r part replicas upd <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision}')"
+	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
+		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
+	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
+	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
+		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
+		failover_to "$ns" redis-1 &&
+		kubectl patch statefulset redis -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
+		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
+		redis_unswap "$ns" &&
+		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
+		# The sentinel would keep the IPs of the replaced pods in its replica list.
+		redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL RESET mymaster >/dev/null
+}
+
+# Ends a swap (annotation trading-model/redis-swap), also one a stopped run left with the master on
+# redis-1: the apply or a rollout undo would restart it first, and one sentinel (quorum 2) never
+# fails over by itself. redis-0 takes the master role back, then one pod and `partition: 1`.
+redis_unswap() {
+	[ "$(kubectl get statefulset redis -n "$1" --ignore-not-found -o jsonpath='{.metadata.annotations.trading-model/redis-swap}')" = 1 ] || return 0
+	failover_to "$1" redis-0 &&
+		kubectl patch statefulset redis -n "$1" -p '{"metadata":{"annotations":{"trading-model/redis-swap":null}},"spec":{"replicas":1,"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+}
+
+# Image N is pulled on the node that runs the current pod (restricted profile), so the Recreate
+# pause (old pod stopped, new one not started) does not include the pull (issue #2849).
+prepull() {
+	local ns="$1" render dep image node pod manifest
+	render="$(cat)"
+	for dep in $RECREATE_DEPLOYMENTS; do
+		image=$(awk -v n="$dep" '/image:/ && $NF ~ ("/" n "[@:]") {print $NF; exit}' <<<"$render")
+		node=$(kubectl get pods -n "$ns" -l "app.kubernetes.io/component=$dep" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null) || node=""
+		[ -n "$image" ] && [ -n "$node" ] || continue
+		pod="prepull-$dep"
+		manifest="apiVersion: v1
+kind: Pod
+metadata: {name: $pod}
+spec:
+  nodeName: $node
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: pull
+      image: $image
+      imagePullPolicy: Always
+      command: [node, -e, \"0\"]
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}"
+		echo "Pre-pulling $image on $node"
+		if ! { kubectl apply -n "$ns" -f - <<<"$manifest" &&
+			kubectl wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$pod" -n "$ns" --timeout="$((600 * FACTOR))s"; }; then
+			echo "::warning::Pre-pull of $image for $dep failed: the pod of release N pulls it itself"
+		fi
+		kubectl delete pod "$pod" -n "$ns" --ignore-not-found --wait=false || true
+	done
 }
 
 usage() {
-	echo "usage: $0 without-redis <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns>" >&2
+	echo "usage: $0 without-redis <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
 	exit 64
 }
 
@@ -132,6 +265,10 @@ record() {
 
 forget() {
 	kubectl delete configmap "$REVISIONS_CM" -n "$1" --ignore-not-found
+	# discovery-server (retired, ADR-0072): the apply no longer carries it. Removed only after a
+	# good release: pods of release N need it to be Ready, so a rollback to N must still find it.
+	kubectl delete deployment/discovery-server service/discovery-server hpa/discovery-server-hpa pdb/discovery-server-pdb networkpolicy/discovery-server-network-policy serviceaccount/discovery-server -n "$1" --ignore-not-found
+	kubectl delete vpa/discovery-server-vpa -n "$1" --ignore-not-found 2>/dev/null || true
 }
 
 # Deployments driven by an HPA carry no spec.replicas in the overlay. A
@@ -142,12 +279,6 @@ forget() {
 # and on a first deploy (no HPA yet).
 release_replicas() {
 	local ns="$1" ann='kubectl.kubernetes.io/last-applied-configuration' dep last
-	# Retired HPAs: apply never prunes, and a live one would keep scaling its
-	# Deployment. trader-trainer is a singleton (ADR-0044, issue #501);
-	# audit-logger runs 2 fixed pods (one lease holder writes, issue #1395).
-	kubectl delete hpa/trader-trainer-hpa hpa/audit-logger-hpa -n "$ns" --ignore-not-found
-	# Retired redis-cert-cache (unused, unauthenticated; issue #1993).
-	kubectl delete deployment/redis-cert-cache service/redis-cert -n "$ns" --ignore-not-found
 	# A Job's pod template is immutable: apply fails on a finished init Job
 	# whose template changed (labels, issues #727 and #771). All are idempotent and
 	# run again from the overlay.
@@ -271,7 +402,7 @@ diagnose() {
 }
 
 # A Recreate Deployment starts its new pod only once the old one is gone, and
-# a draining pod may use its whole grace (collector and message-manager: 360 s
+# a draining pod may use its whole grace (collector: 360 s
 # for in-flight publishes). The grace is added to each wait, or a healthy
 # release whose drain outlasts the timeout would be rolled back (PR #460).
 # Base timeout (180 s) measured in kind run 42498902230: forward rollout of the upgrade, slowest
@@ -305,39 +436,6 @@ wait_rollout() {
 	done
 }
 
-# Back to the revision recorded before the overlay: its pod template names
-# the image digest and the hashed ConfigMaps of release N, which are still in
-# the namespace (never pruned), so configuration comes back with the image
-# (issue #410). Only Deployments and the Redis StatefulSets (first in the
-# file) are rolled back: docs/deployment/DEPLOY.md lists what is not. Every deployment is tried: one without a previous
-# revision (first deploy) must not leave the others on the failed release.
-# Every undo is issued before any wait, as apply does: a Redis server rolled
-# back alone restarts while the sentinels still name its old pod IP, waits for
-# that dead master and fails its startup probe (PR #579).
-# Release N makes MySQL refuse plain connections (require_secure_transport=ON,
-# users bound to a client certificate, issue #767). The mysql StatefulSet is
-# not rolled back, so pods of release N-1 (plain, no certificate) would never
-# turn ready (readiness runs SELECT 1): lift both through the local socket,
-# which TLS rules do not touch, before the undo. A mysqld restart re-applies
-# the ON of mysql.cnf; the next deploy binds the users again.
-# Only `scraper` (financial-scraper and its collector, the Deployments that
-# come back to N-1) is released: `exporter` (sidecar of the mysql pod) and
-# `retention` (CronJob) are not rolled back and keep their certificate, `migrator`
-# only runs in release N Jobs, and no N-1 pod connects as root over the network.
-relax_mysql() {
-	local ns="$1" pod
-	# Not the label alone: Job pods carry it too (no mysql container).
-	for pod in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=mysql -o name | grep -E "/mysql-[0-9]+$"); do
-		kubectl exec -n "$ns" "$pod" -c mysql -- sh -c '
-			m() { MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "$1"; }
-			m "SET GLOBAL require_secure_transport=OFF"
-			# Only the writable member can alter users (replicated to the others).
-			if [ "$(m "SELECT @@super_read_only")" = 0 ]; then
-				m "ALTER USER IF EXISTS \"scraper\"@\"%\" REQUIRE NONE"
-			fi' || return 1
-	done
-}
-
 # An OrderedReady StatefulSet waits for a pod of the failed revision to turn
 # ready before replacing it, which a stuck pod never does (Kubernetes "forced
 # rollback"). Once the controller has seen the undo, delete the pods that are
@@ -368,8 +466,17 @@ resync_last_applied() {
 	[ -z "$new" ] || kubectl annotate deployment "$dep" -n "$ns" --overwrite "$ann=$new"
 }
 
+# Back to the revision recorded before the overlay: its pod template names
+# the image digest and the hashed ConfigMaps of release N, which are still in
+# the namespace (never pruned), so configuration comes back with the image
+# (issue #410). Only Deployments and the Redis StatefulSets (first in the
+# file) are rolled back: docs/deployment/DEPLOY.md lists what is not. Every deployment is tried: one without a previous
+# revision (first deploy) must not leave the others on the failed release.
+# Every undo is issued before any wait, as apply does: a Redis server rolled
+# back alone restarts while the sentinels still name its old pod IP, waits for
+# that dead master and fails its startup probe (PR #579).
 rollback() {
-	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0
+	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes
 	# The apply may have failed because the API server went down (run 43665338171): wait for it.
 	until kubectl get deployments -n "$ns" >/dev/null; do
 		[ "$waited" -lt $((300 * FACTOR)) ] || {
@@ -379,13 +486,13 @@ rollback() {
 		sleep 10
 		waited=$((waited + 10))
 	done
-	if relax_mysql "$ns"; then
-		echo "::warning::MySQL TLS relaxed by the rollback: redeploy release N to restore it (alert MySQLSecureTransportOff)"
-	else
-		echo "::error::Could not lift the MySQL TLS requirement: pods of the previous release cannot connect"
+	redis_unswap "$ns" || {
+		echo "::error::redis-0 did not take the master role back from redis-1: Redis left as is, not rolled back"
 		failed=1
-	fi
+		unswapped=no
+	}
 	while read -r dep rev; do
+		[[ $dep == statefulset/redis && $unswapped == no ]] && continue
 		target="$dep"
 		[[ $dep == */* ]] || target="deployment/$dep"
 		if [ "$rev" = none ]; then
@@ -423,16 +530,68 @@ rollback() {
 	return "$failed"
 }
 
+# A destructive migration cannot be undone by migrate-down or the rollback: this dump is the restore point.
+# The Job runs the CronJob template of release N-1 (not applied yet): outside production its off-site
+# copy may not work with this cluster's store (region fix of #2336, issue #2724), so it stays local.
+pre_migrate_backup() {
+	local ns="$1" job="$2" env="$3" filter=.
+	if ! kubectl get statefulset mysql -n "$ns" >/dev/null 2>&1; then
+		echo "First deploy: MySQL not there yet, no backup"
+		return 0
+	fi
+	# The job needs the age recipients and the off-site Secret (BACKUP_REQUIRE_*): production
+	# was checked before; elsewhere a missing one skips the backup instead of blocking the deploy.
+	if [ "$env" != production ] && ! { kubectl get configmap backup-encryption -n "$ns" &&
+		kubectl get secret trading-model-backup-s3 -n "$ns"; } >/dev/null 2>&1; then
+		echo "::warning::$env has no backup-encryption ConfigMap or trading-model-backup-s3 Secret: pre-migration backup skipped"
+		return 0
+	fi
+	# An env entry wins over envFrom; METRICS_FILE keeps the daily job's metrics.
+	[ "$env" = production ] || filter='{BACKUP_S3_BUCKET: "", BACKUP_REQUIRE_OFFSITE: "false", METRICS_FILE: "/tmp/premigrate.prom"} as $o
+		| .spec.template.spec.containers |= map(if .name == "backup"
+			then .env = [(.env // [])[] | select($o[.name] == null)] + [$o | to_entries[] | {name: .key, value}] else . end)'
+	kubectl create job "$job" --from=cronjob/db-backup -n "$ns" --dry-run=client -o json |
+		sed 's/--components [a-z,]*/--components mysql/' | jq "$filter" |
+		kubectl apply -n "$ns" -f - || return 1
+	bash "$(dirname "$0")/wait-job.sh" "$ns" "$job" 1800 || return 1
+	{
+		echo "MySQL backup finished at $(date -u +%Y-%m-%dT%H:%M:%SZ) (job $job): restore point for restore-k8s.sh --until"
+		[ "$env" = production ] || echo "$env: this restore point is local only (volume backup-data), not copied off-site"
+	} >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+
+schema_check() {
+	local ns="$1" dir="$2" applied unknown
+	kubectl get statefulset mysql -n "$ns" >/dev/null 2>&1 || return 0
+	applied=$(kubectl exec mysql-0 -n "$ns" -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations"') || return 1
+	unknown=$(comm -23 <(tr -d '\r' <<<"$applied" | sort) <(cd "$dir" && ls | sed -n 's/\.up\.sql$//p' | sort))
+	[ -z "$unknown" ] || {
+		echo "::error::rollback refused: the live schema is newer than this release, it does not know: $(tr '\n' ' ' <<<"$unknown")(migrations are never undone automatically)" >&2
+		return 1
+	}
+}
+
+prune_network_policies() {
+	local ns="$1" keep
+	keep=$(kubectl apply --dry-run=client --output=name -f - | grep '^networkpolicy' | sort) || return 1
+	comm -13 <(echo "$keep") <(kubectl get networkpolicies -n "$ns" -l app.kubernetes.io/part-of=trading-model --output=name | sort) |
+		xargs -r kubectl delete -n "$ns"
+}
+
 case "${1:-}" in
 deployments) echo $DEPLOYMENTS ;;
+pre-migrate-backup) [ $# -eq 4 ] || usage; pre_migrate_backup "$2" "$3" "$4" ;;
 record) [ $# -eq 3 ] || usage; record "$2" "$3" ;;
 release-replicas) [ $# -eq 2 ] || usage; release_replicas "$2" ;;
 render) [ $# -ge 4 ] && [ $# -le 5 ] || usage; render "$2" "$3" "$4" "${5:-}" ;;
 without-redis) [ $# -eq 2 ] || usage; without_redis "$2" ;;
 redis-last) [ $# -eq 2 ] || usage; redis_last "$2" ;;
+prepull) [ $# -eq 2 ] || usage; prepull "$2" ;;
 dry-run) [ $# -eq 3 ] || usage; dry_run "$2" "$3" ;;
 wait) [ $# -ge 2 ] || usage; wait_rollout "$2" "${3:-180s}" ;;
 rollback) [ $# -eq 3 ] || usage; rollback "$2" "$3" ;;
+schema-check) [ $# -eq 3 ] || usage; schema_check "$2" "$3" ;;
+prune-network-policies) [ $# -eq 2 ] || usage; prune_network_policies "$2" ;;
 forget) [ $# -eq 2 ] || usage; forget "$2" ;;
 *) usage ;;
 esac

@@ -105,16 +105,19 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_DISCOVERY_PASSWORD
+            # Kept one release for the N-1 message-manager / dlq-service pods (ADR-0040); removed in N+1.
             - name: REDIS_MESSAGE_MANAGER_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_MESSAGE_MANAGER_PASSWORD
+                  optional: true
             - name: REDIS_DLQ_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_DLQ_PASSWORD
+                  optional: true
             # Bus users (redis-ha.sh bus_user, ADR-0073): absent key = user not created.
             - name: REDIS_AUDIT_LOGGER_PASSWORD
               valueFrom:
@@ -133,6 +136,18 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_MODEL_EVALUATOR_PASSWORD
+                  optional: true
+            - name: REDIS_RISK_EXECUTION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: REDIS_RISK_EXECUTION_PASSWORD
+                  optional: true
+            - name: REDIS_DECISION_CONSUMER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: REDIS_DECISION_CONSUMER_PASSWORD
                   optional: true
             # ACL user of the exporter sidecar (redis-ha.sh exporter_user).
             - name: REDIS_EXPORTER_PASSWORD
@@ -207,7 +222,7 @@ spec:
         # Exporter of this node (issue #601, ADR-0056), as ACL user `exporter`:
         # INFO and read-only commands, no key, no CONFIG GET (masterauth).
         - name: redis-exporter
-          image: oliver006/redis_exporter:v1.97.0@sha256:f5f903fbe77571d455ede0453b084d6840bc62fc105efac001034421cab83b99
+          image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
           env:
             - name: REDIS_ADDR
               value: rediss://127.0.0.1:6380
@@ -433,7 +448,7 @@ spec:
         # Exporter of this sentinel (issue #601, ADR-0056), as ACL user `exporter`:
         # INFO and read-only commands, no key, no CONFIG GET (masterauth).
         - name: redis-exporter
-          image: oliver006/redis_exporter:v1.97.0@sha256:f5f903fbe77571d455ede0453b084d6840bc62fc105efac001034421cab83b99
+          image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
           env:
             - name: REDIS_ADDR
               value: rediss://127.0.0.1:26380
@@ -532,11 +547,14 @@ spec:
                 operator: In
                 values:
                   - discovery-server
-                  - message-manager
-                  - dlq-service
                   - audit-logger
                   - trader-trainer
+                  - risk-execution
+                  - decision-consumer
                   - model-evaluator
+                  # N-1 pods, kept one release (ADR-0040); removed in N+1.
+                  - message-manager
+                  - dlq-service
                   - redis
                   - redis-sentinel
       ports:

@@ -126,6 +126,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 	>();
 	private readonly _readers = new Map<string, BlockingBusRedis>();
 	private _writer: Promise<BlockingBusRedis> | undefined;
+	private _batch: Promise<number> | undefined;
 
 	constructor(private readonly _deps: RedisMessageJournalDeps) {
 		this._now = _deps.now ?? Date.now;
@@ -162,7 +163,8 @@ export class RedisMessageJournal implements MessageJournalPort {
 	async append(
 		message: Message,
 		services: readonly string[],
-		onlyFor?: string
+		onlyFor?: string,
+		keepOnRefusal = false
 	): Promise<void> {
 		const { topic } = message.metadata;
 		// Re-register on every append: a replica may have retired a group since, and a stream Redis lost
@@ -186,19 +188,38 @@ export class RedisMessageJournal implements MessageJournalPort {
 		)) as string;
 		const required = this._deps.minReplicas ?? 0;
 		if (required > 0) {
-			const replicated = await writer.call(
-				"WAIT",
-				String(required),
-				String(WAIT_REPLICAS_TIMEOUT_MS)
-			);
-			if (Number(replicated) < required) {
-				// The publisher will send again under a new messageId: drop this entry so it is not delivered twice.
-				await writer.call("XDEL", this.stream(topic), entryId);
-				throw messageManagerError(
-					`Message not accepted: journal write held by ${replicated} of ${required} replicas`
+			const replicated = await this._waitBatch(writer, required);
+			if (replicated < required) {
+				if (!keepOnRefusal) {
+					// The publisher sends again under a new messageId: drop this entry so it is not delivered twice.
+					await writer.call("XDEL", this.stream(topic), entryId);
+				}
+				throw Object.assign(
+					messageManagerError(
+						`Message not accepted: journal write held by ${replicated} of ${required} replicas`
+					),
+					{ waitRefused: true }
 				);
 			}
 		}
+	}
+
+	/**
+	 * One `WAIT` for every `XADD` answered in the same tick: it covers all the entries written before it
+	 * on this connection. The batch closes when the `WAIT` is sent, so a later `XADD` opens the next one.
+	 * A refused or failed `WAIT` reaches every caller of the batch.
+	 */
+	private _waitBatch(
+		writer: Pick<BlockingBusRedis, "call">,
+		required: number
+	): Promise<number> {
+		this._batch ??= Promise.resolve().then(() => {
+			this._batch = undefined;
+			return writer
+				.call("WAIT", String(required), String(WAIT_REPLICAS_TIMEOUT_MS))
+				.then(Number);
+		});
+		return this._batch;
 	}
 
 	/** True when a consumer group reads the topic (cached 1 s): without one a message would reach nobody. */
@@ -244,7 +265,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 		count: number,
 		blockMs?: number
 	): Promise<JournalEntry[]> {
-		let reply: [stream: string, entries: StreamReply] | null;
+		let reply: [stream: string, entries: StreamReply][] | null;
 		try {
 			reply = (await this._reader(group, blockMs).call(
 				"XREADGROUP",
@@ -262,8 +283,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 			await this._recoverNoGroup(err, group);
 			return [];
 		}
-		// ioredis `call` hands one stream back as [name, entries], not [[name, entries]].
-		return this._parse(group, reply?.[1] ?? null, () => 1);
+		return this._parse(group, reply?.[0]?.[1] ?? null, () => 1);
 	}
 
 	async claimDue(
@@ -332,6 +352,44 @@ export class RedisMessageJournal implements MessageJournalPort {
 			.sort((x1, x2) => order.indexOf(x1.id) - order.indexOf(x2.id));
 	}
 
+	/** Removes the group's consumers (dead replicas) with nothing pending and idle for `idleMs`, except `keep`. */
+	async pruneConsumers(
+		group: JournalGroup,
+		keep: string,
+		idleMs: number
+	): Promise<void> {
+		const stream = this.stream(group.topic);
+		let rows: unknown[][];
+		try {
+			rows = (await this._deps.redis.call(
+				"XINFO",
+				"CONSUMERS",
+				stream,
+				group.service
+			)) as unknown[][];
+		} catch (err) {
+			await this._recoverNoGroup(err, group);
+			return;
+		}
+		for (const row of rows) {
+			const info = toRecord(row);
+			const name = String(info.name);
+			if (
+				name !== keep &&
+				Number(info.pending) === 0 &&
+				Number(info.idle) >= idleMs
+			) {
+				await this._deps.redis.call(
+					"XGROUP",
+					"DELCONSUMER",
+					stream,
+					group.service,
+					name
+				);
+			}
+		}
+	}
+
 	/** Lag of the groups of `service` only when given: a bus user has no right on other services' streams. */
 	async lag(service?: string): Promise<JournalGroupLag[]> {
 		const groups = (await this.groups()).filter(
@@ -358,7 +416,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 			}
 		}
 		const now = this._now();
-		// One group per task: its three reads stay ordered, groups overlap.
+		// One group per task: its two reads stay ordered, groups overlap.
 		const results = await Promise.all(
 			groups.map(async (group): Promise<JournalGroupLag | undefined> => {
 				const info = infos.get(`${group.topic}|${group.service}`);

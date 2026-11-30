@@ -21,16 +21,13 @@ trading-model/
 │   ├── address-manager/     # @trading-model/address-manager
 │   └── broker-message/      # @trading-model/broker-message
 ├── services/           # Microservices
-│   ├── discovery-server/
-│   ├── message-manager/
 │   ├── financial-scraper/
 │   ├── trader-trainer/
 │   ├── api-gateway/
 │   ├── audit-logger/
 │   ├── model-evaluator/
 │   ├── risk-execution/
-│   ├── decision-consumer/
-│   └── dlq-service/
+│   └── decision-consumer/
 ├── .github/workflows/  # CI/CD
 ├── docs/               # Centralized documentation
 ├── scripts/            # Utilities (commit, release, migrations)
@@ -62,7 +59,7 @@ All developers contributing to the codebase. Every architectural decision aims t
 | API          | Express.js                                           |
 | Frontend     | None for now (ADR-0018)                              |
 | Security     | mTLS (all services)                                  |
-| Database     | MongoDB (audit-logger, dlq-service), MySQL (financial-scraper), SQLite (SPIRE datastore, ADR-0065), Redis (discovery registry, message-manager subscriptions, dlq-service) |
+| Database     | MongoDB (audit-logger), MySQL (financial-scraper), SQLite (SPIRE datastore, ADR-0065), Redis (message bus journal and dead streams) |
 | Validation   | Zod                                                  |
 | Scheduling   | node-cron                                            |
 | Formatting   | Biome                                                |
@@ -82,13 +79,10 @@ Services and their `@trading-model/*` dependencies (the `dependencies` of each `
 | --- | --- |
 | api-gateway | common, contracts, http, primitives |
 | audit-logger | address-manager, broker-message, common, contracts, http, persistence, primitives |
-| discovery-server | common, contracts, crypto, http, persistence, primitives |
-| dlq-service | address-manager, broker-message, common, contracts, crypto, http, persistence, primitives, reliability |
 | model-evaluator | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| risk-execution | address-manager, broker-message, common, contracts, http, model-runtime, primitives |
-| decision-consumer | address-manager, broker-message, common, contracts, http, model-runtime, primitives |
+| risk-execution | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
+| decision-consumer | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
 | financial-scraper | address-manager, common, contracts, crypto, http, persistence, primitives, reliability |
-| message-manager | address-manager, broker-message, common, contracts, http, persistence, primitives, reliability |
 | trader-trainer | address-manager, broker-message, common, contracts, crypto, http, model-runtime, persistence, primitives, reliability |
 
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.
@@ -101,7 +95,6 @@ There is no frontend workspace: `admin-interface` was removed until a new one is
   consumed via `spiffe-helper` sidecars. The former in-house CA and
   `certificate-client` were decommissioned.
 - No service trusts another without explicit certificate/bundle validation.
-- The Discovery-Server issues and rotates HMAC tokens.
 - Live trading will be gated by risk limits, capital exposure constraints, and fail-safe mechanisms (planned).
 
 ## Service Conventions
@@ -112,12 +105,9 @@ Each service exposes an HTTPS server with mTLS enabled. The internal container p
 
 | Service           | Host port (dev) | Container port | Notes         |
 | ----------------- | --------------- | -------------- | ------------- |
-| discovery-server  | 8443            | 3000           |               |
-| message-manager   | 8444            | 3000           |               |
 | financial-scraper | 8445            | 3000           |               |
 | trader-trainer    | 8446            | 3000           |               |
 | audit-logger      | 8450            | 3000           |               |
-| dlq-service       | 8452            | 3000           |               |
 | model-evaluator   | 8453            | 3000           |               |
 | risk-execution    | 8454            | 3000           |               |
 | decision-consumer | none            | 3000           | no host port  |
@@ -164,27 +154,25 @@ Rules:
 - `index.ts` and `server.ts` are the **only** files of `application/` allowed to touch adapters/infrastructure, and only for startup concerns. They obtain their collaborators from `config/container.ts` and never `new` an adapter themselves.
 - Every other file of `application/` depends on ports only.
 - **Ports**: type `XxxPort` (never an `I` prefix), file `xxx.port.ts` (never `-port.ts` / `.ports.ts`), located in `domain/ports/` (several ports of one concern may share a file; a small service may use a single `domain/ports.ts`). MySQL schemas: `xxx.schema.ts`.
-- Containers take environment values **as parameters** (`createDiscoveryApp(ENV)`, `createScrapeScheduler(ENV)`) rather than importing `ENV`, so they can be imported by tests without environment validation.
+- Containers take environment values **as parameters** (`createMessageManagerApp(ENV)`, `createScrapeScheduler(ENV)`) rather than importing `ENV`, so they can be imported by tests without environment validation.
 
 ### Entry Point (`src/application/index.ts`)
 
 ```typescript
 import { createBootstrap } from '@trading-model/http/bootstrap';
-import { createDiscoveryApp } from '../config/container';
+import { createMessageManagerApp } from '../config/container';
 import { ENV } from '../infrastructure/config/env';
 import { createServer } from './server';
 
-const { registry, leaseManager, redisClient } = createDiscoveryApp(ENV);
+const { store, redisClient } = createMessageManagerApp(ENV);
 
 createBootstrap({
-  name: 'Discovery',
-  createServer: () => createServer(registry),
+  name: 'MessageManager',
+  createServer: () => createServer(store),
   onStart: async () => {
     await redisClient?.connect();
-    leaseManager.start();
   },
   onStop: () => {
-    leaseManager.stop();
     redisClient?.disconnect();
   },
 });
@@ -195,17 +183,15 @@ createBootstrap({
 ```typescript
 import { ServiceId } from '@trading-model/primitives/primitives';
 import { createServiceServer } from '@trading-model/http/service-server-factory';
-import { heartbeatRoutes } from '../adapters/inbound/heartbeat.routes';
-import { registryRoutes } from '../adapters/inbound/register.routes';
+import { messageRoutes } from '../adapters/inbound/message.routes';
 import { env } from '../config/env';
 
 export function createServer() {
   return createServiceServer({
     env,
-    serviceId: ServiceId.of('discovery-server'),
+    serviceId: ServiceId.of('trader-trainer'),
     routes: app => {
-      app.use('/', registryRoutes());
-      app.use('/', heartbeatRoutes());
+      app.use('/', messageRoutes());
     },
   });
 }
@@ -250,4 +236,4 @@ See [How to Add a New Service](../contributing/adding-a-service.md) for a step-b
 ## Known Technical Debt
 
 1. **Legacy path aliases**: Some service tsconfigs still define `paths` aliases (`config/*`, `infra/*`, `clients/*`, `job/*`, `types/*`, `utils/*`) that should be replaced with `node16` resolution.
-2. **Transitional re-export shims**: Some refactor-introduced barrel files (`export * from`) preserve old import paths while modules move to the new architectural layers. This notably includes `http/src/infrastructure/logger.ts` (re-exporting the logger pipeline now living in `http/src/application/services/logger.ts` — 100+ consumers still import the legacy sub-path). The `common` split (ADR-0007, extended 2026-10) used **hard migration** — no re-export shims were retained in `common`.
+2. **Transitional re-export shims**: Some refactor-introduced barrel files (`export * from`) preserve old import paths while modules move to the new architectural layers. The `common` split (ADR-0007, extended 2026-10) used **hard migration** — no re-export shims were retained in `common`.

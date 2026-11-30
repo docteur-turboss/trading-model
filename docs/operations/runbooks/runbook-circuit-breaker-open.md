@@ -3,13 +3,12 @@
 **Alert:** `HttpCircuitBreakerRejecting` (warning):
 `sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0` for 10 minutes.
 
-The address-manager breaker per target instance (alert `CircuitBreakerOpen`)
-is gone: services reach each other by DNS name since ADR-0072, so there is no
-instance to pick or skip.
+The address-manager breaker per target instance is gone: services reach each
+other by DNS name since ADR-0072, so there is no instance to pick or skip.
 
 ## Symptom
 
-The shared HTTP client has its own breaker (per hostname and per service). Each
+The shared HTTP client has one breaker per target (its service name, or its hostname when the call names no service). Each
 call it refuses increments `http_circuit_breaker_rejections_total{target,kind}`;
 a sustained rate fires `HttpCircuitBreakerRejecting` (warning). The caller
 (`job`) fails its calls to `target` fast instead of waiting on a failing

@@ -4,7 +4,6 @@ import {
 	containerHealth,
 	externalRequest,
 	GATEWAY_API_KEY,
-	metric,
 	persistedCandles,
 	eventually as poll,
 } from "./helpers";
@@ -53,37 +52,15 @@ describe("Resilience E2E", () => {
 		}
 	});
 
-	it("keeps accepting heartbeats across a discovery restart", async () => {
-		await restart("trading-discovery");
-
-		// Instance tokens live in Redis, shared by every replica: they survive
-		// the restart. A client whose token is lost anyway re-registers on its
-		// first rejected heartbeat instead of after three failures.
-		const accepted = await eventually("heartbeats accepted again", () => {
-			const ok = metric(
-				"https://discovery-server:3000/metrics",
-				/^http_requests_total\{method="POST",path="\/heartbeat",status="200"\} (\S+)$/m
-			);
-			return ok >= 3 ? ok : undefined;
-		});
-		const rejected = metric(
-			"https://discovery-server:3000/metrics",
-			/^http_requests_total\{method="POST",path="\/heartbeat",status="401"\} (\S+)$/m
-		);
-		expect(accepted).toBeGreaterThanOrEqual(3);
-		// At most one rejected heartbeat per registered service (5 of them).
-		expect(rejected).toBeLessThanOrEqual(5);
-	});
-
 	// The scraper persists before publishing (publish cursor): neither a bus
 	// outage nor a scraper restart during it may stop the persistence. The stub
 	// closes one candle a minute.
 	it(
-		"keeps persisting candles during a message-manager outage, across a scraper restart",
+		"keeps persisting candles during a bus outage (Redis down), across a scraper restart",
 		async () => {
 			const before = persistedCandles("BTCUSDT");
 
-			execFileSync("docker", ["stop", "trading-message"], { stdio: "ignore" });
+			execFileSync("docker", ["stop", "trading-redis"], { stdio: "ignore" });
 			try {
 				await eventually("a candle persisted while the bus is down", () =>
 					persistedCandles("BTCUSDT") > before ? true : undefined
@@ -94,11 +71,11 @@ describe("Resilience E2E", () => {
 					persistedCandles("BTCUSDT") > afterRestart ? true : undefined
 				);
 			} finally {
-				execFileSync("docker", ["start", "trading-message"], {
+				execFileSync("docker", ["start", "trading-redis"], {
 					stdio: "ignore",
 				});
-				await eventually("trading-message healthy", () =>
-					containerHealth("trading-message") === "healthy" ? true : undefined
+				await eventually("trading-redis healthy", () =>
+					containerHealth("trading-redis") === "healthy" ? true : undefined
 				);
 			}
 		},

@@ -69,6 +69,16 @@ function _holeValue(asset: Asset, hole: string): string | undefined {
 		: undefined;
 }
 
+/** Fills the asset holes of a URL (URL-encoded); undefined when the asset lacks one. */
+export function fillAssetHoles(url: string, asset: Asset): string | undefined {
+	const holes = [...url.matchAll(HOLE)].map((match) => match[1] as string);
+	return holes.some((hole) => _holeValue(asset, hole) === undefined)
+		? undefined
+		: url.replace(HOLE, (_, hole: string) =>
+				encodeURIComponent(_holeValue(asset, hole) as string)
+			);
+}
+
 /** Unfolds the templates of a source into requests; every problem goes to `problems`. */
 function _expandTemplates(
 	source: { id: string; templates: readonly SourceTemplate[] },
@@ -93,7 +103,7 @@ function _expandTemplates(
 			problems.push(`${where}: selector matches no asset`);
 		}
 		const holes = [...template.url.matchAll(HOLE)].map((match) => match[1]);
-		const stray = /\{(?!date-\d)/.test(template.url.replace(HOLE, ""));
+		const stray = /\{(?!date-\d|year\})/.test(template.url.replace(HOLE, ""));
 		// A hole in the host would let an asset value pick the host.
 		if (stray || /^https:\/\/[^/?#]*\{/.test(template.url)) {
 			problems.push(`${where}: unknown or misplaced hole in ${template.url}`);

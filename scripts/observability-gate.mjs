@@ -29,22 +29,12 @@
 //  Run: bun scripts/observability-gate.mjs
 // =============================================================================
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { WORKSPACE_ROOTS, walk as walkFiles } from "./lib/fs.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const SERVICES = [
-  "discovery-server",
-  "message-manager",
-  "financial-scraper",
-  "trader-trainer",
-  "api-gateway",
-  "audit-logger",
-  "dlq-service",
-  "model-evaluator",
-  "risk-execution",
-];
+const SERVICES = readdirSync(join(ROOT, "services"));
 
 const METRIC_DEF_RE =
   /export\s+const\s+([A-Z0-9_]+)\s*=\s*new\s+(?:promClient\.)?(Counter|Gauge|Histogram|Summary)\b/g;
@@ -68,10 +58,10 @@ for (const service of SERVICES) {
     const content = readFileSync(f, "utf-8");
     return content.includes('"/metrics"') && content.includes("metricsHandler");
   });
-  if (!hasMetricsRoute) {
-    errors.push(`${service}: /metrics route with metricsHandler not found`);
-  } else {
+  if (hasMetricsRoute) {
     info.push(`${service}: /metrics route present`);
+  } else {
+    errors.push(`${service}: /metrics route with metricsHandler not found`);
   }
 
   const definitionFiles = files.filter((f) => f.endsWith("/metrics.ts"));
@@ -231,7 +221,7 @@ const INFRA_EXPORTER_JOBS = {
   node_: "node-exporter",
   mysql_: "mysql",
   redis_: "redis",
-  mongodb_: "mongo-dlq",
+  mongodb_: "mongo-audit",
 };
 const k8sPrometheus = k8sConfigFile("prometheus.yml") + k8sConfigFile("kubelet-scrape.yml");
 for (const [prefix, job] of Object.entries(INFRA_EXPORTER_JOBS)) {
@@ -321,6 +311,13 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
       }
     }
   }
+  // A rule without a promtool case lets a renamed label pass CI.
+  const promtoolCases = readFileSync(join(ROOT, "tests", "alerts", "alerting.test.yml"), "utf-8");
+  for (const name of composeRules.keys()) {
+    if (name !== "Watchdog" && !new RegExp(`alertname:\\s*${name}\\s*$`, "m").test(promtoolCases)) {
+      errors.push(`Alert ${name}: no case in tests/alerts/alerting.test.yml (add an alert_rule_test with alertname: ${name})`);
+    }
+  }
   info.push(`${composeRules.size} alert rules, all on emitted metrics, each with a runbook in the repository`);
 }
 
@@ -379,7 +376,9 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   const dashboardFiles = (dir) => readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
   /** Collects every `expr` of a dashboard (nested rows included) with its panel title. */
   const queries = (node, panel, out) => {
-    if (Array.isArray(node)) node.forEach((child) => queries(child, panel, out));
+    if (Array.isArray(node)) {
+      for (const child of node) queries(child, panel, out);
+    }
     else if (node && typeof node === "object") {
       const title = typeof node.title === "string" ? node.title : panel;
       if (typeof node.expr === "string") out.push({ panel, expr: node.expr });
@@ -406,8 +405,16 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   const composeServices = new Set(
     Object.keys(Bun.YAML.parse(readFileSync(join(ROOT, "docker-compose.yml"), "utf-8")).services ?? {})
   );
-  const composeDatasources = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "grafana-datasources.yml"), "utf-8")).datasources ?? [];
-  for (const ds of composeDatasources) {
+  // A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
+  const checkUidDeleted = (file, parsed) => {
+    const deleted = new Set((parsed.deleteDatasources ?? []).map((d) => d.name));
+    for (const ds of parsed.datasources ?? []) {
+      if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${file}): has a uid but is missing from deleteDatasources`);
+    }
+  };
+  const composeProvisioning = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "grafana-datasources.yml"), "utf-8"));
+  checkUidDeleted("observability/grafana-datasources.yml", composeProvisioning);
+  for (const ds of composeProvisioning.datasources ?? []) {
     if (!composeServices.has(hostOf(ds.url))) {
       errors.push(`Datasource ${ds.name} (observability/grafana-datasources.yml): ${ds.url} names no service of docker-compose.yml`);
     }
@@ -419,7 +426,9 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
       if (parsed?.kind === "Service") k8sServices.add(parsed.metadata?.name);
     }
   }
-  for (const ds of Bun.YAML.parse(k8sConfigFile("datasources.yml")).datasources ?? []) {
+  const k8sProvisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
+  checkUidDeleted("deploy/k8s/infra/config/datasources.yml", k8sProvisioning);
+  for (const ds of k8sProvisioning.datasources ?? []) {
     if (!k8sServices.has(hostOf(ds.url))) {
       errors.push(`Datasource ${ds.name} (deploy/k8s/infra/config/datasources.yml): ${ds.url} names no Service of deploy/k8s/infra`);
     }
