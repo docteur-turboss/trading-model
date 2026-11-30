@@ -284,6 +284,17 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await expect(
 			first("audit-logger", "XINFO", "GROUPS", journalKey)
 		).resolves.not.toMatch(/^NOPERM/);
+		// The operator removes a retired group and its registration, nothing else.
+		const operator = async (...args: string[]) =>
+			(await cliAs(master, "operator", PASSWORDS.internal, ...args))[0];
+		await expect(operator("XGROUP", "DESTROY", journalKey, "g")).resolves.toBe(
+			"1"
+		);
+		await expect(
+			operator("SREM", "trading-model:message-manager:journal-groups", "x")
+		).resolves.toMatch(/^\d+$/);
+		await expect(operator("GET", journalKey)).resolves.toMatch(/^NOPERM/);
+		await first("audit-logger", "XGROUP", "CREATE", journalKey, "g", "0");
 		await expect(
 			first("audit-logger", "XPENDING", journalKey, "g")
 		).resolves.not.toMatch(/^NOPERM/);
