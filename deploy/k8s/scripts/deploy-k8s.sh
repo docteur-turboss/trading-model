@@ -424,6 +424,30 @@ cmd_canary_cleanup() {
   fi
 }
 
+CANARY_API_PATH="/v1/trader-trainer/training-status"
+
+# Authenticated GET of CANARY_API_PATH through edge-proxy with the key of Secret gateway-canary-key
+# (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY: the secret part of a gateway API key,
+# so deploy-app need not read trading-model-secrets, issue #2791). Prints the key on success
+# (verify-release reuses it); logs go to stderr. Shared by smoke-test and verify-release.
+canary_api_check() {
+  local key code
+  key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
+  if [[ -z "$key" ]]; then
+    err "  ✗ no gateway API key in Secret gateway-canary-key (GATEWAY_CANARY_KEY)"
+    return 1
+  fi
+  # The key goes through stdin, never on a command line or in a log.
+  code="$(printf '%s' "$key" | kubectl exec -i -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
+    node -e 'let k="";process.stdin.on("data",d=>k+=d).on("end",()=>require("http").get(process.argv[1],{headers:{"x-api-key":k}},r=>{console.log(r.statusCode);r.resume()}).on("error",()=>console.log("000")))' "http://edge-proxy:8080${CANARY_API_PATH}")" || code="000"
+  if [[ "$code" != "200" ]]; then
+    err "  ✗ GET ${CANARY_API_PATH} through edge-proxy with the key of Secret gateway-canary-key answered ${code}, expected 200"
+    return 1
+  fi
+  log "  ✓ API through edge-proxy: 200" >&2
+  printf '%s' "$key"
+}
+
 cmd_smoke_test() {
   log "Running smoke tests..."
 
@@ -475,6 +499,8 @@ cmd_smoke_test() {
       failed=$((failed + 1))
     fi
   done
+
+  canary_api_check >/dev/null || failed=$((failed + 1))
 
   if [[ "$failed" -eq 0 ]]; then
     log "All smoke tests passed!"
@@ -564,22 +590,8 @@ alert_names() {
 release_checks_once() {
   local strict="$1" key code critical fresh
 
-  # Dedicated Secret (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY): the secret part of a
-  # gateway API key, so deploy-app need not read trading-model-secrets (issue #2791).
-  key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
-  if [[ -z "$key" ]]; then
-    err "  ✗ no gateway API key in Secret gateway-canary-key (GATEWAY_CANARY_KEY)"
-    return 1
-  fi
-  # The key goes through stdin, never on a command line or in a log.
-  local path="/v1/trader-trainer/training-status"
-  code="$(printf '%s' "$key" | kubectl exec -i -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
-    node -e 'let k="";process.stdin.on("data",d=>k+=d).on("end",()=>require("http").get(process.argv[1],{headers:{"x-api-key":k}},r=>{console.log(r.statusCode);r.resume()}).on("error",()=>console.log("000")))' "http://edge-proxy:8080${path}")" || code="000"
-  if [[ "$code" != "200" ]]; then
-    err "  ✗ GET ${path} through edge-proxy answered ${code}, expected 200"
-    return 1
-  fi
-  log "  ✓ API through edge-proxy: 200"
+  key="$(canary_api_check)" || return 1
+  local path="$CANARY_API_PATH"
 
   # Optional: the real ingress host, once defined (VERIFY_EXTERNAL_URL=https://host).
   if [[ -n "${VERIFY_EXTERNAL_URL:-}" ]]; then

@@ -1,3 +1,12 @@
+## [3.4.2] - 2026-11-30
+
+### Root
+
+#### Chore
+
+- a062b00 **k8s:** resceller la clé API ops de staging-local avec le scope read seul (#3125)
+
+
 ## [3.4.1] - 2026-11-29
 
 ### @trading-model/http (1.4.1 → 1.4.2)

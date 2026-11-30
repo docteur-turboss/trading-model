@@ -235,11 +235,25 @@ usage() {
 # after a rollback that could not finish (API server down) must return to N-1, not
 # to the half-applied N it now finds (issue #1192). Delete it after a manual fix.
 record() {
-	local ns="$1" file="$2" dep rev sts cr
+	local ns="$1" file="$2" dep rev sts cr target stale=0
 	kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.data.revisions}' >"$file" || return 1
 	if [ -s "$file" ]; then
 		echo "Revisions recorded by an unfinished deploy (configmap/$REVISIONS_CM):"
 		cat "$file"
+		# A partial rollback renumbers what it undid (run 46323355137): such a record no longer leads back to N-1.
+		while read -r dep rev; do
+			[ "$rev" != none ] || continue
+			target="$dep"
+			[[ $dep == */* ]] || target="deployment/$dep"
+			kubectl rollout history "$target" -n "$ns" --revision="$rev" >/dev/null || {
+				echo "::error::Revision $rev of $dep is no longer in its history"
+				stale=1
+			}
+		done <"$file"
+		[ "$stale" = 0 ] || {
+			echo "::error::Stale configmap/$REVISIONS_CM: check the cluster, then run '$0 forget $ns'"
+			return 1
+		}
 		return
 	fi
 	{
@@ -472,7 +486,7 @@ resync_last_applied() {
 # back alone restarts while the sentinels still name its old pod IP, waits for
 # that dead master and fails its startup probe (PR #579).
 rollback() {
-	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes
+	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes created recorded
 	# The apply may have failed because the API server went down (run 43665338171): wait for it.
 	until kubectl get deployments -n "$ns" >/dev/null; do
 		[ "$waited" -lt $((300 * FACTOR)) ] || {
@@ -487,11 +501,15 @@ rollback() {
 		failed=1
 		unswapped=no
 	}
+	recorded=$(kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') || recorded=""
 	while read -r dep rev; do
 		[[ $dep == statefulset/redis && $unswapped == no ]] && continue
 		target="$dep"
 		[[ $dep == */* ]] || target="deployment/$dep"
-		if [ "$rev" = none ]; then
+		if [ "$rev" = none ] && created=$(kubectl get "$target" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') &&
+			[ -n "$created" ] && [ -n "$recorded" ] && [[ $created < $recorded ]]; then
+			echo "::warning::$dep was created at $created, before the record ($recorded): not removed"
+		elif [ "$rev" = none ]; then
 			# Created by this release: no N-1 revision to go back to, so remove it (the next apply recreates it).
 			kubectl delete "$target" -n "$ns" --ignore-not-found || {
 				echo "::error::Could not remove $dep: it did not exist before this deploy"

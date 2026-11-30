@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand/contract for SQL), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (OpenAPI generated from Zod)
-**Verified by:** `bun run contracts:check` (snapshot up to date and comparator tests), `scripts/schema-compat.test.mjs`, manual review 2026-11-09 (ci.yml job contract: oasdiff and contracts:compat against the last release tag)
+**Verified by:** `bun run contracts:check` (snapshot up to date and comparator tests), `scripts/schema-compat.test.mjs`, manual review 2026-11-09 (ci.yml job test: oasdiff and contracts:compat against the last release tag)
 
 ## Context
 
