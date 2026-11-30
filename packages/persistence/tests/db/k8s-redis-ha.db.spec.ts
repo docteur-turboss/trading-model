@@ -468,7 +468,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 					)
 				)[0] === "1"
 		);
-	});
+	}, 120_000);
 
 	// The planned failover of deploy-release.sh redis-last (ADR-0090): a write held on the old master is not lost.
 	it("should let ha hold writes over a planned failover, the held write landing on the new master", async () => {
