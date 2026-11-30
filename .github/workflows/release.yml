@@ -25,9 +25,15 @@ on:
 permissions:
   contents: read
 
+# One release at a time: two close tags must not race for :latest.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   version:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -146,6 +152,7 @@ jobs:
   sign:
     needs: [version, approve]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -184,6 +191,7 @@ jobs:
   verify-images:
     needs: [version, sign]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: read
