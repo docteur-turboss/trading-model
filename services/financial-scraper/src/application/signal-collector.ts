@@ -15,6 +15,7 @@ import {
 	SIGNAL_SOURCES,
 } from "../config/metrics";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
+import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
 	HttpStatusError,
 	InvalidPayloadError,
@@ -144,6 +145,8 @@ export interface SignalCollectorDeps {
 	workers: Readonly<Record<Protocol, ProtocolWorker>>;
 	adapters: ReadonlyMap<string, SourceAdapter>;
 	store: SignalStorePort;
+	/** Written by document adapters (rss, next PR of ADR-0084). */
+	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
 }

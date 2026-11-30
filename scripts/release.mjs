@@ -196,9 +196,9 @@ const TYPE_ORDER = [
 ];
 
 function parseArgs() {
-  const args = { dryRun: false, bump: null, version: null, publish: false, prerelease: null };
+  const args = { dryRun: false, bump: null, version: null, publish: false, prepare: false, tag: false, prerelease: null };
   const argv = process.argv.slice(2);
-  const BOOLEAN_FLAGS = { '--dry-run': 'dryRun', '--publish': 'publish' };
+  const BOOLEAN_FLAGS = { '--dry-run': 'dryRun', '--publish': 'publish', '--prepare': 'prepare', '--tag': 'tag' };
   const VALUE_FLAGS = { '--bump': 'bump', '--version': 'version', '--prerelease': 'prerelease' };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
@@ -230,6 +230,10 @@ function parseArgs() {
     console.error('  --publish cannot be combined with --version (it would merge and publish nothing).');
     process.exit(1);
   }
+  if (args.prepare && (args.publish || args.version || args.dryRun)) {
+    console.error('  --prepare cannot be combined with --publish, --version or --dry-run.');
+    process.exit(1);
+  }
   if (args.bump && !['major', 'minor', 'patch'].includes(args.bump)) {
     console.error(`  Invalid bump type: "${args.bump}". Use major, minor, or patch.`);
     process.exit(1);
@@ -241,25 +245,60 @@ function parseArgs() {
   return args;
 }
 
-function handlePublishMerge(args) {
-  if (!args.publish || args.dryRun) return;
+function requirePublishBranch(args) {
+  if (!(args.publish || args.prepare || args.tag) || args.dryRun) return;
+  const flag = args.tag ? '--tag' : args.prepare ? '--prepare' : '--publish';
   const branch = run('git rev-parse --abbrev-ref HEAD');
-  if (branch !== 'main') {
-    console.error(`  --publish requires being on main branch (currently on ${branch}).\n`);
+  const ok = args.tag ? branch === 'main' : args.prepare ? branch.startsWith('release/') : branch === 'development';
+  if (!ok) {
+    const want = args.tag ? 'main' : args.prepare ? 'a release/* branch' : 'development';
+    console.error(`  ${flag} requires being on ${want} (currently on ${branch}).\n`);
     process.exit(1);
   }
   // publishRelease runs `git add -A`: a dirty tree would end up in the release commit.
   if (runOrDie('git status --porcelain')) {
-    console.error('  --publish requires a clean working tree (commit or remove your changes).\n');
+    console.error(`  ${flag} requires a clean working tree (commit or remove your changes).\n`);
     process.exit(1);
   }
-  console.log('\n  → Merging development into main...');
-  const mergeOut = run('git merge development --no-edit');
-  if (mergeOut === '' && run('git diff --name-only --diff-filter=U')) {
-    console.error('  ✖ Merge conflicts detected. Resolve them and retry.\n');
-    process.exit(1);
+  if (args.prepare) mergeMainIntoRelease();
+}
+
+/**
+ * --prepare: merges main into the release/* branch (made from development). The last tag, on the version
+ * commit of the previous release, becomes reachable and CHANGELOG.md / package.json start from main's, so the PR to main has no
+ * conflict. Conflicts on those files are settled here (development's content and deletions, main's version
+ * and CHANGELOG); any other conflict stops the release.
+ */
+function mergeMainIntoRelease() {
+  run('git fetch origin main --quiet'); // no-op without a remote
+  const ref = run('git rev-parse --verify --quiet origin/main') ? 'origin/main' : 'main';
+  console.log(`\n  → Merging ${ref} into the release branch...`);
+  run(`git merge ${ref} --no-ff --no-verify -m ":twisted_rightwards_arrows:(release): fusionner main"`);
+  for (const file of run('git diff --name-only --diff-filter=U').split('\n').filter(Boolean)) {
+    if (file === 'CHANGELOG.md') {
+      runOrDie(`git checkout --theirs -- "${file}"`);
+    } else if (file.endsWith('package.json')) {
+      const ours = run(`git show ":2:${file}"`);
+      const theirs = run(`git show ":3:${file}"`);
+      if (!ours) {
+        runOrDie(`git rm -q -- "${file}"`); // workspace deleted on development
+        continue;
+      }
+      const pkg = JSON.parse(ours);
+      if (theirs) pkg.version = JSON.parse(theirs).version;
+      writeFileSync(join(ROOT, file), `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
+    } else {
+      run('git merge --abort');
+      console.error(
+        `  ✖ Merge conflict on ${file}: was the previous release PR squashed? It must be merged with a merge commit.\n`,
+      );
+      process.exit(1);
+    }
+    runOrDie(`git add -- "${file}"`);
   }
-  console.log('  ✓ Merged development into main\n');
+  if (run('git rev-parse -q --verify MERGE_HEAD')) runOrDie('git commit --no-verify --no-edit');
+  runOrDie(`git merge-base --is-ancestor ${ref} HEAD`);
+  console.log(`  ✓ Merged ${ref}\n`);
 }
 
 function collectCommits(args, lastTag) {
@@ -398,30 +437,58 @@ function printSummary(bumps, oldRootVer, newVersion, rootBump, dryRun) {
   console.log(`  Root: ${oldRootVer} → ${newVersion} (${rootBump})\n`);
 }
 
+/** Commits the version on `release/vX.Y.Z` (cut from development) and pushes that branch; main and the tag come after the PR merge (`--tag`). */
 function publishRelease(newVersion, args) {
-  if (!args.publish || args.dryRun) return;
-  console.log('\n  ── Publishing release ──\n');
-  console.log('  → Staging files...');
+  if (!(args.publish || args.prepare) || args.dryRun) return;
+  console.log(`\n  ── ${args.prepare ? 'Preparing' : 'Publishing'} release ──\n`);
+  const branch = `release/v${newVersion}`;
+  if (args.publish) runOrDie(`git switch -c ${branch}`);
   runOrDie('git add -A');
   const commitMsg = `:rocket:(release): v${newVersion}`;
-  console.log(`  → Committing: ${commitMsg}`);
+  console.log(`  → Committing on ${branch}: ${commitMsg}`);
   runOrDie(`git commit --no-verify -m "${commitMsg}"`);
-  console.log(`  → Tagging v${newVersion}...`);
-  runOrDie(`git tag -a v${newVersion} -m "${commitMsg}"`);
-  console.log('  → Pushing commits and tags...');
-  runOrDie('git push --follow-tags');
-  if (!runOrDie(`git ls-remote --tags origin v${newVersion}`)) {
-    console.error(`\n  ✗ Tag v${newVersion} is not on origin after the push.`);
+  if (args.prepare) {
+    console.log(`version=v${newVersion}`); // last line, read by the orchestrator
+    return;
+  }
+  runOrDie(`git push -u origin ${branch}`);
+  console.log(`  ✓ ${branch} pushed. Merge it into main (PR) and into development (merge commit), then on main: bun run release:tag\n`);
+}
+
+/**
+ * Tags the version commit of `release/vX.Y.Z` (not the merge commit of main: development receives the branch, so only that
+ * commit is reachable from both, which `lastStableTag` needs). Refuses a main that is not origin/main, and a squashed PR.
+ */
+function tagRelease() {
+  const tag = `v${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version}`;
+  runOrDie('git fetch origin main --quiet');
+  if (runOrDie('git rev-parse HEAD') !== runOrDie('git rev-parse origin/main')) {
+    console.error('  ✗ HEAD is not origin/main: run `git pull --ff-only` first.\n');
     process.exit(1);
   }
-  console.log(`  ✓ Release v${newVersion} published.\n`);
+  const sha = runOrDie(`git log -1 --format=%H --fixed-strings --grep=":rocket:(release): ${tag}" HEAD`);
+  if (!sha) {
+    console.error(`  ✗ No version commit of ${tag} in main: merge the release PR with a merge commit (not squash).\n`);
+    process.exit(1);
+  }
+  runOrDie(`git tag -a ${tag} -m ":rocket:(release): ${tag}" ${sha}`);
+  runOrDie(`git push origin ${tag}`);
+  if (!runOrDie(`git ls-remote --tags origin ${tag}`)) {
+    console.error(`\n  ✗ Tag ${tag} is not on origin after the push.`);
+    process.exit(1);
+  }
+  console.log(`  ✓ Release ${tag} published.\n`);
 }
 
 function main() {
   const args = parseArgs();
   if (args.dryRun) console.log('\n  ⚠️  DRY RUN — no files will be modified\n');
 
-  handlePublishMerge(args);
+  requirePublishBranch(args);
+  if (args.tag) {
+    if (!args.dryRun) tagRelease();
+    return;
+  }
 
   const stableTag = lastStableTag();
   const allCommits = collectCommits(args, stableTag);

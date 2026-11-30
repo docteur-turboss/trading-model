@@ -6,10 +6,12 @@ import {
 } from "@trading-model/model-runtime/model-manifest";
 import { MODEL_REPLAY_SHARPE_GAP } from "../config/metrics";
 import {
+	compositionOutcome,
 	type EvaluationRecord,
 	type PublishedModel,
 	type ReplayOutcome,
 	replayOutcome,
+	type SectorInput,
 	toRecord,
 } from "../domain/model-evaluation";
 
@@ -44,6 +46,106 @@ interface Scraper {
 
 /** Whole evaluation, under the bus handler deadline (85 s) so it stops before its redelivery starts. */
 const EVALUATION_BUDGET_MS = 75_000;
+
+/** Reads a sector's analysts (manifests, weights, candles) for the window (ADR-0076 §3). */
+async function loadSector(
+	deps: { trainer: Trainer; scraper: Scraper },
+	manifest: ModelManifest,
+	weights: Uint8Array,
+	window: NonNullable<ModelManifest["replay"]>,
+	signal: AbortSignal
+): Promise<SectorInput | undefined> {
+	const components = (manifest.components ?? []).flatMap(
+		({ symbol, version }) => (symbol ? [{ symbol, version }] : [])
+	);
+	if (components.length === 0) {
+		return undefined;
+	}
+	const analysts = await Promise.all(
+		components.map(async ({ symbol, version }) => {
+			const [analyst, analystWeights, candles] = await Promise.all([
+				deps.trainer.manifest(symbol, version, signal),
+				deps.trainer.weights(symbol, version, signal),
+				deps.scraper.candles(
+					symbol,
+					window.from,
+					window.to,
+					window.intervalMs,
+					signal
+				),
+			]);
+			verifyModel({
+				model: { symbol, version },
+				manifest: analyst,
+				weights: analystWeights.bytes,
+				headerSha256: analystWeights.sha256,
+			});
+			return {
+				symbol,
+				genome: analyst.genome,
+				weights: analystWeights.bytes,
+				candles,
+			};
+		})
+	);
+	return {
+		manager: { genome: manifest.genome, weights },
+		pooling: manifest.pooling,
+		analysts,
+	};
+}
+
+/** Replays a sector, or an allocator over its sectors: lower levels are read first (ADR-0076 §7). */
+async function replayComposition(
+	deps: { trainer: Trainer; scraper: Scraper },
+	manifest: ModelManifest,
+	weights: Uint8Array,
+	signal: AbortSignal
+): Promise<ReplayOutcome> {
+	const window = manifest.replay;
+	if (!window) {
+		return { replay: "failed", reason: "no-window" };
+	}
+	if (!isSupportedInterval(window.intervalMs)) {
+		return {
+			replay: "failed",
+			reason: `unsupported-interval: ${window.intervalMs} ms`,
+		};
+	}
+	const sectors =
+		manifest.role === "allocator"
+			? await Promise.all(
+					(manifest.components ?? []).map(async ({ symbol, version }) => {
+						if (!symbol) {
+							return;
+						}
+						const [sector, sectorWeights] = await Promise.all([
+							deps.trainer.manifest(symbol, version, signal),
+							deps.trainer.weights(symbol, version, signal),
+						]);
+						verifyModel({
+							model: { symbol, version },
+							manifest: sector,
+							weights: sectorWeights.bytes,
+							headerSha256: sectorWeights.sha256,
+						});
+						return loadSector(
+							deps,
+							sector,
+							sectorWeights.bytes,
+							window,
+							signal
+						);
+					})
+				)
+			: [await loadSector(deps, manifest, weights, window, signal)];
+	const loaded = sectors.filter((sector) => sector !== undefined);
+	if (loaded.length === 0 || loaded.length !== sectors.length) {
+		return { replay: "failed", reason: "no-components" };
+	}
+	signal.throwIfAborted();
+	return compositionOutcome(manifest, weights, loaded);
+}
 
 /** Reads the window of the manifest, never later than `to`, and replays the model on it. */
 async function replay(
@@ -121,7 +223,10 @@ export function createEvaluateModel(deps: {
 			weights: weights.bytes,
 			headerSha256: weights.sha256,
 		});
-		const outcome = await replay(deps.scraper, manifest, weights.bytes, signal);
+		const outcome =
+			manifest.role === "sector" || manifest.role === "allocator"
+				? await replayComposition(deps, manifest, weights.bytes, signal)
+				: await replay(deps.scraper, manifest, weights.bytes, signal);
 		const published = manifest.admission?.criteria?.sharpe;
 		if (outcome.replay === "done" && published !== undefined) {
 			MODEL_REPLAY_SHARPE_GAP.set(

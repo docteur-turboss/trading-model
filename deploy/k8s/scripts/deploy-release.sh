@@ -49,6 +49,12 @@
 #   deploy-release.sh pre-migrate-backup <namespace> <job> <environment>
 #       MySQL dump from the db-backup CronJob before the migrations, waited for
 #       (fails on a failed dump). Outside production: no off-site copy, own metrics file.
+#   deploy-release.sh schema-check <namespace> <migrations-dir>
+#       Rollback input of deploy.yml: fails, naming them, when the live schema has applied migrations
+#       this checkout (the ref redeployed) lacks. Never migrates down. No MySQL: passes.
+#   deploy-release.sh prune-network-policies <namespace> < app-scope.yaml
+#       Rollback input of deploy.yml: deletes the NetworkPolicies (part-of trading-model) the
+#       rendered release lacks, e.g. N's default-deny-all, which cuts N-1 pods off DNS.
 #
 # GRAFANA_ALLOWED_CIDRS: comma-separated CIDRs; `render` sets them as whitelist-source-range of grafana-ingress (issue #1630).
 # DEPLOY_TIMEOUT_FACTOR: integer the wait and rollback timeouts are multiplied
@@ -218,7 +224,7 @@ spec:
 }
 
 usage() {
-	echo "usage: $0 without-redis <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env>" >&2
+	echo "usage: $0 without-redis <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
 	exit 64
 }
 
@@ -229,11 +235,25 @@ usage() {
 # after a rollback that could not finish (API server down) must return to N-1, not
 # to the half-applied N it now finds (issue #1192). Delete it after a manual fix.
 record() {
-	local ns="$1" file="$2" dep rev sts cr
+	local ns="$1" file="$2" dep rev sts cr target stale=0
 	kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.data.revisions}' >"$file" || return 1
 	if [ -s "$file" ]; then
 		echo "Revisions recorded by an unfinished deploy (configmap/$REVISIONS_CM):"
 		cat "$file"
+		# A partial rollback renumbers what it undid (run 46323355137): such a record no longer leads back to N-1.
+		while read -r dep rev; do
+			[ "$rev" != none ] || continue
+			target="$dep"
+			[[ $dep == */* ]] || target="deployment/$dep"
+			kubectl rollout history "$target" -n "$ns" --revision="$rev" >/dev/null || {
+				echo "::error::Revision $rev of $dep is no longer in its history"
+				stale=1
+			}
+		done <"$file"
+		[ "$stale" = 0 ] || {
+			echo "::error::Stale configmap/$REVISIONS_CM: check the cluster, then run '$0 forget $ns'"
+			return 1
+		}
 		return
 	fi
 	{
@@ -466,7 +486,7 @@ resync_last_applied() {
 # back alone restarts while the sentinels still name its old pod IP, waits for
 # that dead master and fails its startup probe (PR #579).
 rollback() {
-	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes
+	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes created recorded
 	# The apply may have failed because the API server went down (run 43665338171): wait for it.
 	until kubectl get deployments -n "$ns" >/dev/null; do
 		[ "$waited" -lt $((300 * FACTOR)) ] || {
@@ -481,11 +501,15 @@ rollback() {
 		failed=1
 		unswapped=no
 	}
+	recorded=$(kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') || recorded=""
 	while read -r dep rev; do
 		[[ $dep == statefulset/redis && $unswapped == no ]] && continue
 		target="$dep"
 		[[ $dep == */* ]] || target="deployment/$dep"
-		if [ "$rev" = none ]; then
+		if [ "$rev" = none ] && created=$(kubectl get "$target" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') &&
+			[ -n "$created" ] && [ -n "$recorded" ] && [[ $created < $recorded ]]; then
+			echo "::warning::$dep was created at $created, before the record ($recorded): not removed"
+		elif [ "$rev" = none ]; then
 			# Created by this release: no N-1 revision to go back to, so remove it (the next apply recreates it).
 			kubectl delete "$target" -n "$ns" --ignore-not-found || {
 				echo "::error::Could not remove $dep: it did not exist before this deploy"
@@ -550,6 +574,24 @@ pre_migrate_backup() {
 	} >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
+schema_check() {
+	local ns="$1" dir="$2" applied unknown
+	kubectl get statefulset mysql -n "$ns" >/dev/null 2>&1 || return 0
+	applied=$(kubectl exec mysql-0 -n "$ns" -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations"') || return 1
+	unknown=$(comm -23 <(tr -d '\r' <<<"$applied" | sort) <(cd "$dir" && ls | sed -n 's/\.up\.sql$//p' | sort))
+	[ -z "$unknown" ] || {
+		echo "::error::rollback refused: the live schema is newer than this release, it does not know: $(tr '\n' ' ' <<<"$unknown")(migrations are never undone automatically)" >&2
+		return 1
+	}
+}
+
+prune_network_policies() {
+	local ns="$1" keep
+	keep=$(kubectl apply --dry-run=client --output=name -f - | grep '^networkpolicy' | sort) || return 1
+	comm -13 <(echo "$keep") <(kubectl get networkpolicies -n "$ns" -l app.kubernetes.io/part-of=trading-model --output=name | sort) |
+		xargs -r kubectl delete -n "$ns"
+}
+
 case "${1:-}" in
 deployments) echo $DEPLOYMENTS ;;
 pre-migrate-backup) [ $# -eq 4 ] || usage; pre_migrate_backup "$2" "$3" "$4" ;;
@@ -562,6 +604,8 @@ prepull) [ $# -eq 2 ] || usage; prepull "$2" ;;
 dry-run) [ $# -eq 3 ] || usage; dry_run "$2" "$3" ;;
 wait) [ $# -ge 2 ] || usage; wait_rollout "$2" "${3:-180s}" ;;
 rollback) [ $# -eq 3 ] || usage; rollback "$2" "$3" ;;
+schema-check) [ $# -eq 3 ] || usage; schema_check "$2" "$3" ;;
+prune-network-policies) [ $# -eq 2 ] || usage; prune_network_policies "$2" ;;
 forget) [ $# -eq 2 ] || usage; forget "$2" ;;
 *) usage ;;
 esac

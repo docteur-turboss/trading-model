@@ -20,6 +20,7 @@ Open the **Actions** tab → **Deploy** → **Run workflow**, then select:
 | `environment` | `staging` or `production` |
 | `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prerelease `v1.2.3-rc.1` or `1.2.3-rc.1` too). Staging also accepts `latest` (the highest stable release); production refuses anything but a release, before the cluster is reached. Resolved to image digests before anything is applied |
 | `canary` | Run canary + smoke test with automatic rollback on failure |
+| `rollback` | Full rollback: `image_tag` is the previous release; applies the whole overlay of that tag and waits, smoke and verify-release as an upgrade, with no backup, migration or canary. Refused when the live schema has migrations that tag lacks (run `migrate-down` first, never automatic). Deployments get annotation `trading-model.dev/rollback-of` |
 | `preflight_only` | Run every prerequisite guard and a server-side dry-run of the apply, change nothing: see [Preflight](#preflight) |
 
 ### Preflight
@@ -104,8 +105,9 @@ branch rule anyone with write access can push a branch whose workflow names the
 environment and prints its secrets):
 
 - `staging` (`KUBECONFIG_STAGING_*`, `BACKUP_S3_*`, `AUDIT_ANCHOR_*`): "Selected
-  branches and tags" with exactly the branches `development` and `main` and the
-  tag rule `v*` (the release deploys its tag).
+  branches and tags" with exactly the branches `development`, `main` and
+  `release/*` (the orchestrator runs `preflight_only` from the release branch
+  before its merge) and the tag rule `v*` (the release deploys its tag).
   A required reviewer is advised, not checked.
 - `release` (approval of `release.yml` before any image is published or signed): a required
   reviewer and the tag rule `v*`. "Prevent self-review" stays off while the owner pushes
@@ -222,7 +224,9 @@ revision it ran before the overlay (`rollout undo --to-revision`, see
 previous image even when both deploys used `latest`. Those revisions stay in
 ConfigMap `deploy-revisions` until a deploy or a rollback succeeds, so a re-run
 after an unfinished rollback still returns to them; delete it after repairing the
-cluster by hand.
+cluster by hand (`deploy-release.sh forget <ns>`). A re-run refuses a record whose
+revisions left the history (partial rollback), and the rollback never removes a
+resource recorded `none` but created before the record.
 
 Two cases:
 
@@ -307,8 +311,8 @@ canary or a real rollout (the preflight never starts a pod).
 ### Each production release
 
 1. Fill the `Controller` and `Contact` fields of the [data processing register](../compliance/data-processing-register.md) (Art. 30(1)(a); first production deploy only, see "Before the first production deploy" above)
-2. `bun run release:publish` (on `main`) bumps the versions, writes the CHANGELOG and pushes the tag `vX.Y.Z` ([release.md](../contributing/release.md))
-3. `release.yml` runs the whole CI on the tag, then publishes the images to `ghcr.io/<owner>` as `X.Y.Z`, and as `latest` when it is the highest stable release; its last job, `verify-images`, fails if `deploy.yml` cannot resolve one of them.
+2. `bun run release:publish` (on `development`) bumps the versions and writes the CHANGELOG on `release/vX.Y.Z`; after its PR is merged into `main`, `bun run release:tag` pushes the tag `vX.Y.Z` ([release.md](../contributing/release.md))
+3. `release.yml` takes the digests scanned by the newest `release-candidate.yml` run of the tag's tree (no CI replay), then publishes those digests to `ghcr.io/<owner>` as `X.Y.Z`, and as `latest` when it is the highest stable release; its last job, `verify-images`, fails if `deploy.yml` cannot resolve one of them.
 4. The `Deploy` workflow is run against the `production` environment (canary enabled for staged rollout)
 
 ### Upgrading from 3.0.x: rewrite the Redis AOF first
@@ -407,7 +411,9 @@ What the rollback restores:
   the namespace: nothing prunes them, so every ReplicaSet revision finds its
   own. A configuration change alone also rolls the Deployments that read it.
 
-What it does not restore (still at N+1 after a rollback):
+The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS.
+
+What the automatic rollback does not restore (still at N+1):
 
 - the other Deployments (`spire-server`, whose `spire-entries` sidecar runs the
   `spire-tools` image of the release, and the infrastructure ones);
@@ -474,15 +480,14 @@ and is never printed), at least one candle persisted in the last 15 min
 step and triggers "Rollback on failure". Market data may be missing until the first pass
 that sees it, but must be present on the last pass and never disappear after. A critical
 alert already firing before the deploy does not fail the gate in staging: the step "Record
-critical alerts firing before the deploy", before any cluster change, lists them with all
-their labels (`deploy-k8s.sh firing-critical`) into `VERIFY_BASELINE_FILE`, and
+critical alerts firing before the deploy", before any cluster change, lists them
+(`deploy-k8s.sh firing-critical`) into `VERIFY_BASELINE_FILE`, and
 `verify-release` only reports them, since a rollback cannot clear them (e.g. a backup alert
-waiting for a production-only fix). An alert that differs by any label (another instance,
-service, symbol...) still fails, except `run` (which backup job saw it), ignored on both sides. In production that step refuses to start the deploy while a
+waiting for a production-only fix). Same `alertname` + same `job` = same alert, whatever the other labels; another `alertname` or another `job` still fails. In production that step refuses to start the deploy while a
 critical alert fires; a hotfix meant to clear it runs with the `workflow_dispatch` input
 `allow_firing_alerts` (default `false`): the step then logs the alerts and `github.actor` as
 a warning and production uses the baseline as staging does. An alert of the baseline that resolves then fires again during the
-deploy with the same labels stays reported only. Staging skips the market-data
+deploy with the same `alertname` and `job` stays reported only. Staging skips the market-data
 check and ignores `MarketDataStale` (`VERIFY_REQUIRE_FRESH_DATA=false`, set by `deploy.yml`):
 there, missing market data only warns (`Verify market data resumed`).
 
