@@ -11,7 +11,7 @@ Sentinel announces one port per master, the one of `sentinel monitor`. With `tls
 | `optional` | N (this one) | clear text `6379` / `26379` and TLS `6380` / `26380`; replication and Sentinel in clear text, Sentinel announces `6379` | know TLS (`REDIS_TLS_CA`) but stay in clear text |
 | `required` | N+1 | `port 0`, `tls-replication yes`, Sentinel `port 0` and `tls-port`, `sentinel monitor … 6380` | `REDIS_TLS_MODE=required`, `REDIS_SENTINELS` on `26380` |
 
-Until N+1 the client traffic of Redis stays in clear text, so the `docs/compliance/*` line is **not** corrected yet (issue #930 stays open for it).
+`required` is active (issue #2529): clear ports are closed and every client uses TLS. The `docs/compliance/*` Redis line is corrected with the MongoDB `requireTLS` step.
 
 ## What exists
 

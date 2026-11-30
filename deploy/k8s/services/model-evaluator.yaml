@@ -256,9 +256,9 @@ spec:
       ports:
         - port: 3000
           protocol: TCP
-        - port: 6379
+        - port: 6380
           protocol: TCP
-        - port: 26379
+        - port: 26380
           protocol: TCP
 ---
 apiVersion: v1
