@@ -100,11 +100,6 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_INTERNAL_PASSWORD
-            - name: REDIS_DISCOVERY_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trading-model-secrets
-                  key: REDIS_DISCOVERY_PASSWORD
             # Kept one release for the N-1 message-manager / dlq-service pods (ADR-0040); removed in N+1.
             - name: REDIS_MESSAGE_MANAGER_PASSWORD
               valueFrom:
@@ -546,7 +541,6 @@ spec:
               - key: app.kubernetes.io/component
                 operator: In
                 values:
-                  - discovery-server
                   - audit-logger
                   - trader-trainer
                   - risk-execution

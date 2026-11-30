@@ -43,7 +43,6 @@ metadata:
 type: Opaque
 stringData:
   AUTH_TOKENS: dev:${process.env.CI_RENDER_SCOPES ?? "read+dlq:write+risk:admin"}:dev-token-0123456789abcdef0123456789abcdef
-  SIGNING_SECRET: dev-signing-0123456789abcdef0123456789abcdef
   SERVICE_BOOTSTRAP_TOKEN: dev-bootstrap-change-me
   MYSQL_ROOT_PASSWORD: dev-mysql-root
   MYSQL_PASSWORD: dev-mysql
@@ -60,7 +59,6 @@ stringData:
   MONGO_DLQ_KEYFILE: devMongoDlqKeyfile0123456789abcdefghijkl
   GRAFANA_PASSWORD: dev-grafana
   REDIS_INTERNAL_PASSWORD: dev-redis-internal-password
-  REDIS_DISCOVERY_PASSWORD: dev-redis-discovery-password
   REDIS_AUDIT_LOGGER_PASSWORD: dev-redis-audit-logger-password
   REDIS_RISK_EXECUTION_PASSWORD: dev-redis-risk-execution-password
   REDIS_DECISION_CONSUMER_PASSWORD: dev-redis-decision-consumer-password

@@ -174,7 +174,6 @@ acl_args() {
 	print_args +role +info +multi +exec +slaveof +replicaof +subscribe +publish
 	# client|pause: writes held on the old master of a planned failover (deploy-release.sh, ADR-0090).
 	print_args "+config|rewrite" "+client|setname" "+client|kill" "+script|kill" "+client|pause" "+client|unpause"
-	service_user discovery "${REDIS_DISCOVERY_PASSWORD:-}" "trading-model:discovery:*" +get +set +del +mget +sadd +srem +smembers +sismember +scard +eval +evalsha "+script|load"
 	# Kept one release (expand/contract, ADR-0040): N-1 pods still publish through message-manager during the rollout; removed in N+1.
 	service_user message-manager "${REDIS_MESSAGE_MANAGER_PASSWORD:-}" "trading-model:message-manager:*" +hset +hgetall +hdel +pexpire +sadd +srem +smembers +exists +xadd +xdel +xlen +xreadgroup +xpending +xclaim +xack +xgroup +xinfo +xrange +wait
 	service_user dlq-service "${REDIS_DLQ_PASSWORD:-}" "dlq:queue" +llen +lpush +lrange +ltrim +eval +evalsha "+script|load"
