@@ -82,7 +82,7 @@ beforeEach(() => {
 	decideOnLastBar.mockReturnValue({
 		barTimestamp: BAR,
 		price: 60_000,
-		order: { side: "buy", quantity: 0.012345678912 },
+		position: 0.017345678912,
 	});
 });
 
@@ -159,7 +159,7 @@ describe("decision tick", () => {
 		decideOnLastBar.mockReturnValue({
 			barTimestamp: BAR,
 			price: 60_000,
-			order: { side: "sell", quantity: 0.012 },
+			position: 0,
 		});
 		const { tick, risk } = build();
 		await tick();
@@ -174,6 +174,11 @@ describe("decision tick", () => {
 
 	it("bounds a buy by the room left under the exposure cap", async () => {
 		// cap = 1_000_000 x 0.1 / 60_000 = 1.667 coin; 1.66 already held
+		decideOnLastBar.mockReturnValue({
+			barTimestamp: BAR,
+			price: 60_000,
+			position: 3,
+		});
 		const { tick, risk } = build();
 		risk.position.mockResolvedValue(1.66);
 		await tick();
@@ -217,7 +222,7 @@ describe("decision tick", () => {
 		decideOnLastBar.mockReturnValue({
 			barTimestamp: BAR + 60_000,
 			price: 1,
-			order: { side: "sell", quantity: 1 },
+			position: 0,
 		});
 		setNow(NOW + 60_000);
 		await tick();
@@ -249,7 +254,11 @@ describe("decision tick", () => {
 			clientOrderId: "o2",
 		});
 		await tick();
-		decideOnLastBar.mockReturnValue({ barTimestamp: BAR + 60_000, price: 1 });
+		decideOnLastBar.mockReturnValue({
+			barTimestamp: BAR + 60_000,
+			price: 1,
+			position: 0.005,
+		});
 		setNow(NOW + 60_000);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
@@ -266,6 +275,75 @@ describe("decision tick", () => {
 				}),
 			])
 		);
+	});
+
+	const target = (barTimestamp: number, position = 0.5) =>
+		decideOnLastBar.mockReturnValue({ barTimestamp, price: 60_000, position });
+
+	it("sends the full gap again on the next bar after a rejected order", async () => {
+		target(BAR);
+		const { tick, risk, setNow } = build();
+		risk.position.mockResolvedValue(0);
+		risk.send.mockResolvedValueOnce({
+			status: "rejected",
+			reason: "price_band",
+			clientOrderId: "o1",
+		});
+		await tick();
+		target(BAR + 60_000);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(2);
+		expect(risk.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.5 })
+		);
+	});
+
+	it("catches up the gap after a skipped pass (missing-bar)", async () => {
+		target(BAR - 60_000);
+		const { tick, risk, setNow } = build();
+		risk.position.mockResolvedValue(0.1);
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		target(BAR + 60_000);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(1);
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.4 })
+		);
+	});
+
+	it("sends only the remaining gap after a restart with a partial position", async () => {
+		target(BAR);
+		const first = build();
+		first.risk.position.mockResolvedValue(0);
+		await first.tick();
+		expect(first.risk.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ quantity: 0.5 })
+		);
+		// New tick: nothing remembered, the real position is half filled.
+		const restarted = build();
+		restarted.risk.position.mockResolvedValue(0.25);
+		await restarted.tick();
+		expect(restarted.risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.25 })
+		);
+	});
+
+	it("buys up to the target for a model already long in its window, then holds", async () => {
+		target(BAR);
+		const { tick, risk, setNow } = build();
+		risk.position.mockResolvedValue(0);
+		await tick();
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.5 })
+		);
+		risk.position.mockResolvedValue(0.5);
+		target(BAR + 60_000);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(1);
 	});
 
 	it("decides nothing when the last bar is not in yet, and retries", async () => {
