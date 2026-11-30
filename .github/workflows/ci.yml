@@ -16,8 +16,9 @@ permissions:
 concurrency:
   # edited has its own group: a title or body edit never cancels the run testing the commit (#3066).
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
-  # Only a newer commit of the same PR cancels a run: every push (merge to development or main,
-  # release tag; github.event_name is the caller's in a called workflow) runs to the end.
+  # Only a newer commit of the same PR cancels a run, but GitHub keeps one pending run per group: on a push
+  # (github.event_name is the caller's in a called workflow) a run still queued is replaced by the next one,
+  # so development is tested in batches of merges; k8s-result lists the commits a verdict covers.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -720,12 +721,31 @@ jobs:
     timeout-minutes: 5
     permissions:
       checks: read # edited: reads the k8s-result of the runs that tested this commit
+      actions: read # push to development: finds the last run that ran kind
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s: $RESULTS"
           case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+      # Batched merges: names the commits since the last run that ran kind (its k8s-images succeeded). Informative:
+      # never fails the job (no such run, compare error).
+      - name: Commits covered by this verdict (push to development)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' && needs.k8s-images.result == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          base=
+          while read -r id sha; do
+            [ "$sha" != "$GITHUB_SHA" ] || continue
+            ok=$(gh api "$api/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.name == "k8s-images" and .conclusion == "success")] | length')
+            if [ "$ok" != 0 ]; then base=$sha; break; fi
+          done < <(gh api "$api/actions/workflows/ci.yml/runs?branch=development&event=push&status=success&per_page=30" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          [ -n "$base" ] || { echo "No earlier verdict found, covered commits not listed"; exit 0; }
+          covered=$(gh api "$api/compare/$base...$GITHUB_SHA" --jq '[.commits[].sha[0:9]] | join(" ")')
+          [ -z "$covered" ] || echo "Verdict covers (since $base): $covered" | tee -a "$GITHUB_STEP_SUMMARY"
       # An edited run tests nothing (gate skipped), but its k8s-result is the newest check of the commit, the one
       # the rulesets read: it carries the verdict of the latest run whose gate ran, and fails while none has
       # finished (that run's own k8s-result, newer, then replaces it). Without this an edit turned a red PR green (#3066).
