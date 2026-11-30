@@ -1045,8 +1045,12 @@ paths:
                         properties:
                           maxExposureFraction:
                             type: "number"
+                            minimum: 0
+                            maximum: 1
                           maxConcentration:
                             type: "number"
+                            minimum: 0
+                            maximum: 1
                         required:
                           - "maxExposureFraction"
                         additionalProperties: false
@@ -1147,6 +1151,7 @@ paths:
                         enum:
                           - "mean"
                           - "mean+max"
+                          - "attention"
                       replay:
                         type: "object"
                         properties:
