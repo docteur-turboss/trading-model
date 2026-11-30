@@ -249,6 +249,12 @@ spec:
                   if (!rs.conf().members.some((m) => m.host === process.env.SELF)) rs.add(process.env.SELF);'; do sleep 5; done
               fi
               exec sleep infinity
+          # Only the CA (no keyfile, no server key): without it every mongosh above fails on
+          # ENOENT and the wait loop spins silently, so a new cluster is never initiated (#2320).
+          volumeMounts:
+            - name: mongo-ca
+              mountPath: /keyfile
+              readOnly: true
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false

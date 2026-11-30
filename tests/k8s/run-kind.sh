@@ -410,13 +410,13 @@ previous_mongo_root() {
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
 }
 
-# N-1 v3.4.0 (#2320): its mongodb-bootstrap probes the other members without --tls, so on an
-# empty cluster pod 0 never initiates the replica set (no primary, no user, audit-logger at 503,
-# PR #3100; fixed in the manifest after v3.4.0). Do what the sidecar should, then rerun the users Job.
-# Remove once no N-1 carries the bug.
+# N-1 v3.4.0 / v3.4.1 (#2320): their mongodb-bootstrap mounts no volume, so its mongosh calls
+# fail on a missing /keyfile/ca.crt and pod 0 never initiates the replica set of an empty cluster
+# (no primary, no user, audit-logger at 503; fixed in the manifest after v3.4.1). Do what the
+# sidecar should, then rerun the users Job. Remove once no N-1 carries the bug.
 previous_mongo_rs() {
 	local m="mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt"
-	grep -q 'mongosh --quiet "mongodb://\$SET-1' "$PREVIOUS/deploy/k8s/infra/mongo-audit.yaml" || return 0
+	[ -z "$($K -n "$NS" get sts mongo-audit -o jsonpath='{.spec.template.spec.containers[?(@.name=="mongodb-bootstrap")].volumeMounts}')" ] || return 0
 	wait_for 300 "$K -n $NS exec mongo-audit-0 -c mongodb -- $m --eval 'db.hello().ok'"
 	if [ -z "$($K -n "$NS" exec mongo-audit-0 -c mongodb -- $m --eval 'print(db.hello().setName || "")')" ]; then
 		log "release N-1 cannot initiate the mongo-audit replica set (#2320): initiated by the harness"
@@ -2009,6 +2009,8 @@ dump() {
 	for pod in mongo-audit-0; do
 		echo "===== $pod"
 		$K -n "$NS" logs "$pod" -c mongodb --tail=40 2>&1 | cut -c1-300 || true
+		echo "----- $pod mongodb-bootstrap"
+		$K -n "$NS" logs "$pod" -c mongodb-bootstrap --tail=40 2>&1 | cut -c1-300 || true
 		$K -n "$NS" exec "$pod" -c mongodb -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval 'JSON.stringify(rs.status())' 2>&1 | cut -c1-600 || true
 	done
 	echo "===== loki-0 (loki), promtail warnings, loki labels"
