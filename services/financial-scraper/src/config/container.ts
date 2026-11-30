@@ -15,6 +15,7 @@ import {
 } from "../adapters/outbound/persistence/schema/candles.schema";
 import { insertOrderBook } from "../adapters/outbound/persistence/schema/order-book.schema";
 import { insertTicker } from "../adapters/outbound/persistence/schema/ticker24h.schema";
+import { MySqlSignalDocumentStore } from "../adapters/outbound/persistence/signal-document-store";
 import { MySqlSignalStore } from "../adapters/outbound/persistence/signal-store";
 import { createProtocolWorkers } from "../adapters/outbound/signal-sources/protocol-workers";
 import { SOURCE_ADAPTERS } from "../adapters/outbound/signal-sources/source-adapters";
@@ -215,6 +216,7 @@ export function createSignalScheduler(
 		workers: createProtocolWorkers(signalUserAgent(contact)),
 		adapters: SOURCE_ADAPTERS,
 		store: MySqlSignalStore,
+		documents: MySqlSignalDocumentStore,
 		now: Date.now,
 		sleep,
 	});

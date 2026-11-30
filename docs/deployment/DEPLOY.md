@@ -105,8 +105,9 @@ branch rule anyone with write access can push a branch whose workflow names the
 environment and prints its secrets):
 
 - `staging` (`KUBECONFIG_STAGING_*`, `BACKUP_S3_*`, `AUDIT_ANCHOR_*`): "Selected
-  branches and tags" with exactly the branches `development` and `main` and the
-  tag rule `v*` (the release deploys its tag).
+  branches and tags" with exactly the branches `development`, `main` and
+  `release/*` (the orchestrator runs `preflight_only` from the release branch
+  before its merge) and the tag rule `v*` (the release deploys its tag).
   A required reviewer is advised, not checked.
 - `release` (approval of `release.yml` before any image is published or signed): a required
   reviewer and the tag rule `v*`. "Prevent self-review" stays off while the owner pushes
@@ -223,7 +224,9 @@ revision it ran before the overlay (`rollout undo --to-revision`, see
 previous image even when both deploys used `latest`. Those revisions stay in
 ConfigMap `deploy-revisions` until a deploy or a rollback succeeds, so a re-run
 after an unfinished rollback still returns to them; delete it after repairing the
-cluster by hand.
+cluster by hand (`deploy-release.sh forget <ns>`). A re-run refuses a record whose
+revisions left the history (partial rollback), and the rollback never removes a
+resource recorded `none` but created before the record.
 
 Two cases:
 
@@ -408,7 +411,7 @@ What the rollback restores:
   the namespace: nothing prunes them, so every ReplicaSet revision finds its
   own. A configuration change alone also rolls the Deployments that read it.
 
-The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`): N's `default-deny-all` would cut N-1 pods off DNS.
+The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS.
 
 What the automatic rollback does not restore (still at N+1):
 

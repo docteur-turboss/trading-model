@@ -194,6 +194,9 @@ async function _main(): Promise<number> {
 	const { MySqlSignalStore } = await import(
 		"../adapters/outbound/persistence/signal-store.js"
 	);
+	const { MySqlSignalDocumentStore } = await import(
+		"../adapters/outbound/persistence/signal-document-store.js"
+	);
 	const { createProtocolWorkers } = await import(
 		"../adapters/outbound/signal-sources/protocol-workers.js"
 	);
@@ -217,6 +220,7 @@ async function _main(): Promise<number> {
 				),
 				adapters: SOURCE_ADAPTERS,
 				store: MySqlSignalStore,
+				documents: MySqlSignalDocumentStore,
 				now: Date.now,
 				sleep,
 			}),

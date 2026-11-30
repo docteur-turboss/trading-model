@@ -17,8 +17,8 @@ The compose stack keeps `http://localhost:8449` (edge-proxy). It is deployed by 
 
 ## Selection in deploy.yml
 
-- Environment `staging`: deployment limited to the branches `development` and `main`
-  and the tags `v*` (Settings → Environments → "Selected branches and tags", no other
+- Environment `staging`: deployment limited to the branches `development`, `main` and
+  `release/*` (preflight of the release branch) and the tags `v*` (Settings → Environments → "Selected branches and tags", no other
   rule; the release deploys its tag, `--ref vX.Y.Z`). It
   holds `KUBECONFIG_STAGING_*`, `BACKUP_S3_*` and `AUDIT_ANCHOR_*`: without the rule
   a branch pushed by anyone with write access can print them (issue #847).
@@ -289,7 +289,7 @@ bash deploy/k8s/scripts/run-migrations.sh "$NS" user-only
 Check that model-evaluator reads its topic in process:
 
 ```bash
-kubectl -n "$NS" exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=$REDIS_MESSAGE_MANAGER_PASSWORD redis-cli --user message-manager XINFO CONSUMERS trading-model:message-manager:journal:training.model.published model-evaluator' | grep '^model-evaluator-'
+kubectl -n "$NS" exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=$REDIS_AUDIT_LOGGER_PASSWORD redis-cli --user audit-logger XINFO CONSUMERS trading-model:message-manager:journal:training.model.published model-evaluator' | grep '^model-evaluator-'
 ```
 
 ## Recreate pause (risk-execution, model-evaluator)
@@ -372,7 +372,7 @@ start it before a deploy: `deploy.yml` fails on the self-hosted runner otherwise
   (`init-sealed-secrets.sh`) and commit.
 - A release that adds a key to `trading-model-secrets` (3.1.0:
   `MYSQL_EXPORTER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`; the seven `MONGO_*` keys of
-  ADR-0067: five passwords and `MONGO_AUDIT_KEYFILE` / `MONGO_DLQ_KEYFILE`,
+  ADR-0067: four passwords and `MONGO_AUDIT_KEYFILE`,
   `openssl rand -hex 64`) must add it here too,
   or "Check sealed secrets" stops the deploy on the `staging` placeholder. Seal
   only the new keys into the existing file, never `init-sealed-secrets.sh`
