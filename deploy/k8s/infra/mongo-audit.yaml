@@ -229,7 +229,9 @@ spec:
               SET="${HOSTNAME%-*}"
               export SELF="$HOSTNAME.$SET-headless:27017"
               # Pod 0 joins too when pod 1 already holds the set (pod 0 rebuilt): never a second set.
-              if [ "${HOSTNAME##*-}" = 0 ] && ! mongosh --quiet "mongodb://$SET-1.$SET-headless:27017/?directConnection=true&serverSelectionTimeoutMS=3000" --eval 'db.hello().setName' 2>/dev/null | grep -q .; then
+              # TLS like every client, and the exact set name: mongosh prints a connection error on
+              # stdout, which `grep -q .` took for a set, so an empty cluster was never initiated (PR #3100).
+              if [ "${HOSTNAME##*-}" = 0 ] && ! mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt "mongodb://$SET-1.$SET-headless:27017/?directConnection=true&serverSelectionTimeoutMS=3000" --eval 'print(db.hello().setName || "")' 2>/dev/null | grep -qx "$REPLICA_SET"; then
                 $M --eval 'if (!db.hello().setName) rs.initiate({ _id: process.env.REPLICA_SET, members: [{ _id: 0, host: process.env.SELF }] })' || exit 1
                 until $M --eval 'db.hello().isWritablePrimary' | grep -qx true; do sleep 2; done
                 # The localhost exception allows createUser and nothing else (reading
@@ -242,7 +244,7 @@ spec:
                     if (e.codeName !== "Unauthorized" && e.codeName !== "Location51003" && e.code !== 51003) throw e;
                   }' || exit 1
               else
-                until mongosh --quiet "mongodb://$SET-0.$SET-headless:27017,$SELF/admin?replicaSet=$REPLICA_SET" --eval '
+                until mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt "mongodb://$SET-0.$SET-headless:27017,$SELF/admin?replicaSet=$REPLICA_SET" --eval '
                   db.auth("root", process.env.MONGO_ROOT_PASSWORD);
                   if (!rs.conf().members.some((m) => m.host === process.env.SELF)) rs.add(process.env.SELF);'; do sleep 5; done
               fi

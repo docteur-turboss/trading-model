@@ -18,7 +18,8 @@
 # signed images pulled from this registry instead of built; needs cosign; CI
 # sets both to the last stable tag with published images),
 # KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
-# the data StatefulSets partitioned, issue #1066, e.g. with KIND_PREVIOUS_REF=v3.1.0-rc.1).
+# the data StatefulSets partitioned, issue #1066, e.g. with KIND_PREVIOUS_REF=v3.1.0-rc.1),
+# KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
 # Needs docker, git, kubectl, node, jq.
 #
 # `all` deletes the cluster when it ends: a forgotten cluster keeps the whole
@@ -409,6 +410,32 @@ previous_mongo_root() {
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
 }
 
+# N-1 v3.4.0 (#2320): its mongodb-bootstrap probes the other members without --tls, so on an
+# empty cluster pod 0 never initiates the replica set (no primary, no user, audit-logger at 503,
+# PR #3100; fixed in the manifest after v3.4.0). Do what the sidecar should, then rerun the users Job.
+# Remove once no N-1 carries the bug.
+previous_mongo_rs() {
+	local m="mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt"
+	grep -q 'mongosh --quiet "mongodb://\$SET-1' "$PREVIOUS/deploy/k8s/infra/mongo-audit.yaml" || return 0
+	wait_for 300 "$K -n $NS exec mongo-audit-0 -c mongodb -- $m --eval 'db.hello().ok'"
+	if [ -z "$($K -n "$NS" exec mongo-audit-0 -c mongodb -- $m --eval 'print(db.hello().setName || "")')" ]; then
+		log "release N-1 cannot initiate the mongo-audit replica set (#2320): initiated by the harness"
+		$K -n "$NS" exec mongo-audit-0 -c mongodb -- $m --eval \
+			'rs.initiate({ _id: "rs0-audit", members: [{ _id: 0, host: "mongo-audit-0.mongo-audit-headless:27017" }] })'
+	fi
+	wait_for 300 "mongo_primary mongodb-audit"
+	$K -n "$NS" exec mongo-audit-0 -c mongodb -- sh -c "$m --eval '
+		try {
+			db.getSiblingDB(\"admin\").createUser({ user: \"root\", pwd: process.env.MONGO_ROOT_PASSWORD, roles: [{ role: \"root\", db: \"admin\" }] });
+		} catch (e) {
+			if (e.codeName !== \"Unauthorized\") throw e;
+		}'"
+	[ "$($K -n "$NS" get job mongo-audit-users -o jsonpath='{.status.succeeded}' 2>/dev/null)" != 1 ] || return 0
+	$K -n "$NS" delete job mongo-audit-users --ignore-not-found
+	apply_release "$PREVIOUS" "$WORK/digests-previous"
+	$K -n "$NS" wait --for=condition=complete job/mongo-audit-users --timeout=300s
+}
+
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
 	log "release N-1: node agents (SPIRE agent, SPIFFE CSI driver, promtail)"
@@ -435,6 +462,7 @@ deploy() {
 	certs="$($K -n "$NS" get certificate -o name | grep -vE '/(api|grafana)-trading-model-tls$' || true)"
 	[ -z "$certs" ] || $K -n "$NS" wait --for=condition=Ready $certs --timeout=300s
 	previous_mongo_root
+	previous_mongo_rs
 	$K -n "$NS" create configmap binance-stub \
 		--from-file=server.mjs="$ROOT/tests/e2e/binance-stub/server.mjs" \
 		--dry-run=client -o yaml | $K apply -f -
@@ -791,8 +819,12 @@ upgrade() {
 		log "  min(mysql_up)=$(prometheus_value 'min(mysql_up)') min(redis_up)=$(prometheus_value 'min(redis_up)') min(mongodb_up)=$(prometheus_value 'min(mongodb_up)')"
 		return 1
 	}
-	full_rollback || return 1
-	log "OK: upgrade N-1 → N, forced failure and rollback, migrate-down 1 and up, full rollback in $((SECONDS - started)) s"
+	if [ "${KIND_FULL_ROLLBACK:-1}" = 0 ]; then
+		log "full rollback skipped (KIND_FULL_ROLLBACK=0)"
+	else
+		full_rollback || return 1
+	fi
+	log "OK: upgrade N-1 → N, forced failure and rollback, migrate-down 1 and up in $((SECONDS - started)) s"
 	[ -z "${GITHUB_STEP_SUMMARY:-}" ] ||
 		echo "Upgrade N-1 → N with forced failure and rollback: $((SECONDS - started)) s" >>"$GITHUB_STEP_SUMMARY"
 }
@@ -800,6 +832,10 @@ upgrade() {
 # deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a schema
 # N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
 # whole with no migration, and NetworkPolicies and CronJobs are N-1's. Ends back on N.
+# wait, smoke-test and forget come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
+# N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse, and N's forget
+# deletes discovery-server, N-1's probe point (issue #3070). N-1's smoke-test has no probe
+# timeout before #3070: bounded here, so a silent drop fails in 5 min, not at the job timeout.
 full_rollback() {
 	local drift unknown migrations_before out
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
@@ -818,13 +854,14 @@ full_rollback() {
 		release_script record "$NS" "$WORK/revisions" &&
 			release_script release-replicas "$NS" &&
 			# N-1 predates podManagementPolicy: Parallel (immutable): as release-replicas does for the other way round.
-			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan; } &&
+			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan --timeout=120s; } &&
 			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
-			release_script wait "$NS" &&
+			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh wait "$NS") &&
 			release_script redis-last "$NS" <"$WORK/app.yaml" &&
-			SMOKE_SKIP="model-evaluator risk-execution decision-consumer" deploy_script smoke-test &&
-			release_script forget "$NS"
+			(cd "$PREVIOUS" && use_kube && K8S_NAMESPACE="$NS" SMOKE_SKIP="model-evaluator risk-execution decision-consumer" timeout 300 bash deploy/k8s/scripts/deploy-k8s.sh smoke-test ||
+				{ [ $? != 124 ] || log "N-1 smoke test still running after 300 s: stopped"; false; }) &&
+			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh forget "$NS")
 	} 2>&1 | tee "$out"
 	[ "${PIPESTATUS[0]}" = 0 ] || return 1
 	! grep -qi 'db-migrate\|migrations applied' "$out" && [ "$(applied_migrations)" = "$migrations_before" ] || {

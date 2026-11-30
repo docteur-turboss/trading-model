@@ -1,3 +1,403 @@
+## [3.4.1] - 2026-11-29
+
+### @trading-model/http (1.4.1 → 1.4.2)
+
+#### Refactor
+
+- 303a96a **http:** fusionner les specs mTLS dans un seul fichier (#2988)
+- d7b9aa2 **http:** retirer les options de bootstrap et de readiness sans appelant (#2982)
+
+### @trading-model/broker-message (1.3.4 → 1.3.5)
+
+#### Refactor
+
+- 559e75f **broker:** écrire le bloc dead-letter de BusConsumer une seule fois (#2861) (#2980)
+- 4776d7c **broker:** retirer les casts as never du journal Redis (#2755) (#2947)
+- f064a2b **broker:** renommer le client du bus en BusClient (subscribe, publish, stop) et supprimer l'enveloppe createMessageManager (#2752) (#2943)
+
+### @trading-model/crypto (1.0.2 → 1.0.3)
+
+#### Refactor
+
+- 3df99fe **crypto:** retirer generateRandomStr et les membres CryptoAlg sans appelant (#2860) (#2979)
+
+### @trading-model/common (1.3.4 → 1.3.5)
+
+#### Fix
+
+- bf2e27a **common:** supprimer LEGACY_SERVICE_NAME_ALIASES (#2945)
+
+### @trading-model/address-manager (1.3.3 → 1.3.4)
+
+#### Fix
+
+- ba97df3 **address-manager:** retirer la route /status et ADDRESS_MANAGER_ROUTES (#2933)
+
+### Root
+
+#### Feat
+
+- 3ef99a1 **staging:** ajouter bootstrap.sh rebuild pour reconstruire le staging local à neuf (#3038)
+- de98c1e **release:** ajouter release.mjs --prepare, commit de version sur une branche release/* sans merge, tag ni push (#3028)
+- f8476ac **risk-execution:** réduire une position sous kill switch par la route opérateur POST /v1/admin/reduce (#3007)
+- 9490b6d **scripts:** publier la taille du bucket hors site et alerter au-delà de 100 GB (#2841) (#2972)
+
+#### Fix
+
+- 748c549 **k8s:** bloquer l'éviction volontaire de mysql-0 et risk-execution par un PDB maxUnavailable 0 (#3009)
+- 2041a29 **k8s:** comparer la ligne de base d'alertes de verify sur alertname et job (#3033)
+- 444e7c3 **k8s:** retirer le PDB trader-trainer et les initialDelaySeconds de liveness sans effet (#2992)
+- e00eebd **github-actions:** ne plus faire échouer la résolution des services quand IMAGES finit par un outil (#3068)
+- 8f06e8e **github-actions:** rollback=true lance schema-check et prune-network-policies depuis la révision du workflow (#3073)
+- 4a45768 **persistence:** retirer l'export redis-key-builder et findPaginated, defaultConfig du circuit (#2864) (#2984)
+- e35793e **scripts:** ignorer un dossier de service sans package.json dans reachability.mjs (#2757) (#2948)
+- 7c9ca4f **docker:** activer l'AOF Redis par défaut et attendre Redis healthy avant le bus (#2828) (#2966)
+
+#### Perf
+
+- 7ec120b **k8s:** sonder les services en httpGet sur un port de santé en clair et alerter sur le working set et le throttling CPU (#3001)
+
+#### Refactor
+
+- a35bc90 **risk-execution:** inliner run-tick, partager la garde admin et l'annulation broker (#2856) (#2975)
+- 981f935 **risk-execution:** outbox d'audit de risque en classe RiskOutbox injectée dans application (#2760) (#2952)
+- df697df **risk-execution:** extraire la purge des ordres finaux et la règle du kill switch en fonctions pures du domaine (#2949)
+- 72e6edc **model-runtime:** retirer NormalizeParams mort et deux copies de DAY_MS (#2862) (#2981)
+- f8823b1 **primitives:** retirer les exports d'identité utilisés seulement par les specs (#2855) (#2974)
+- c14f59e **contracts:** retirer les modes de livraison AtMostOnce et ExactlyOnce inutilisés (#2946)
+
+#### Docs
+
+- 60ff7d8 **github-actions:** corriger le commentaire de release-candidate.yml, la PR de release est fusionnée par commit de merge (#3039)
+- 44e4b8e **docs:** chiffrer le coût des agents IA dans l'inventaire des dépendances externes (#2844) (#3027)
+- 48a6c27 **docs:** accepter la pause Recreate de risk-execution et garder un seul écrivain par une règle statique (#2879) (#3008)
+- ef9b6cd **docs:** dire que le second bucket hors site est exigé en production et renvoyer à #1148 (#3004)
+- fed72da **docs:** corriger quatre commentaires faux (#2851) (#2993)
+- cd69a2a **docs:** supprimer les huit ADR remplacés dont le successeur est appliqué (#2996) (#2997)
+- a1361be **docs:** aligner cinq commentaires et chiffres sur le code (#2703) (#2986)
+- a87dc23 **docs:** retirer l'affirmation 24 h et les références DORA contraignantes de la conformité (#2897) (#2983)
+- 171ca45 **docs:** authentifier les redis-cli des runbooks Redis et corriger les références périmées (#2915)
+- ae82d5b **docs:** procédure de demande d'exercice des droits et mise en balance des activités 6 et 8 (#2768) (#2953)
+- fa798ef **docs:** corriger rotation, sécurité physique, table d'identités et DPIA périmés (#2765) (#2950)
+- b87d8de **docs:** corriger ou supprimer les références à des fichiers absents (#2941)
+- 0f45207 **observability:** retirer « event loop blocked » du titre du panneau genome evaluation (#2995)
+- d119468 **multiple:** corriger trois commentaires TLS et event loop périmés (#2720) (#2987)
+
+#### Test
+
+- 9f2e5bd **observability:** ajouter les cas promtool des cinq alertes sans test et échouer le gate sans cas (#2934)
+- 7859fee **tests:** couvrir deploy-release.sh dans check-deploy-commands (#2746) (#2940)
+
+#### Chore
+
+- 66beefd Bump grafana/grafana in /deploy/k8s/infra (#3081)
+- 413f3e3 Bump @biomejs/biome from 2.6.8 to 2.6.9 (#3075)
+- 454249d Bump @aws-sdk/client-s3 from 3.1176.0 to 3.1177.0 (#3078)
+- a734455 Bump sigstore/cosign-installer from 4.1.3 to 4.1.4 (#3076)
+- e4cb11c Bump @types/node from 26.6.6 to 26.6.10 (#3077)
+- b4e9a38 Bump otel/opentelemetry-collector-contrib (#3080)
+- eb81de3 Bump prom/alertmanager in /deploy/k8s/infra (#3082)
+- 3036b16 Bump prom/alertmanager from v0.35.0 to v0.35.1 (#3083)
+- 7e49395 Bump grafana/grafana from 13.3.1 to 13.3.2 (#3085)
+- 714329a Bump oliver006/redis_exporter from v1.98.0 to v1.99.0 (#3048)
+- db9fb0c **k8s:** accepter twelvedata-daily-prices dans staging-local, sinon financial-scraper refuse de démarrer (#3099)
+- 905e27d **k8s:** aligner la requête mémoire de Jaeger sur son GOMEMLIMIT et baisser la requête CPU du trainer (#2846) (#2973)
+- 57d1e36 **deps:** bump nginx from 1.31.9-alpine to 1.31.10-alpine (#3084)
+- f160e90 **deps:** bump nginx de 1.31.9-alpine à 1.31.10-alpine (#3079)
+- 4813600 **deps:** Bump mysql from 8.4.13 to 8.4.13 (#3051)
+- a7deaf1 **deps:** Bump @aws-sdk/client-s3 from 3.1175.0 to 3.1176.0 (#3054)
+- 62ddd02 **deps:** Bump ioredis from 6.0.0 to 6.1.0 (#3050)
+- 11b2f6a **deps:** cooldown de 3 jours sur les écosystèmes bun et github-actions (#2795) (#2956)
+- 855e03d **release:** écrire le commit de version sur release/vX.Y.Z au lieu de main (#3035)
+- 761985d **observability:** couvrir decision-consumer dans ServiceTargetsMissing, le gate et Service Health, alerter sur une passe en échec (#2876)
+- fcf04d0 **observability:** ne plus inhiber les warnings Risk* quand KillSwitchEngaged tire (#2935)
+- 4c1d28e **observability:** alerter sur l'échec de db-index-build et le lag de boucle de chaque service (#2931)
+- 3917cac **docker:** ancre YAML unique pour les blocs spiffe-helper (#2970)
+
+#### Ci
+
+- 987193b **k8s:** débloquer les jobs kind annulés par le rollback complet (#3071)
+- 1133d8a **github-actions:** réparer k8s-overlays (stub kubectl de pre-migrate-backup) et le lancer sur le push de merge vers development (#3065)
+- b099aff **github-actions:** rollback complet par deploy.yml (entrée rollback=true) (#3037)
+- 66674af **github-actions:** faire partir le job kind staging-local de la version de staging lue dans le corps de la PR de release (#3029)
+- 4b65cd4 **github-actions:** construire et scanner les images de release avant le tag, les promouvoir au tag (#3032)
+- cda6a5e **github-actions:** job kind staging-local sur la PR de release (#3034)
+- 932f6dc **github-actions:** exécuter le groupe kind network sur 3 nœuds avec Redis HA et spread de production (#2669)
+- 961d04b **github-actions:** ne relancer que le contrôle du titre sur édition de PR (#2845) (#2971)
+- 9fa2477 **github-actions:** lancer tests/ops/risk-admin.test.sh dans k8s-overlays (#2936)
+- bfd4000 **scripts:** lint les scripts mjs/cjs avec Biome et shellcheck des .sh dans le job lint (#2751) (#2942)
+
+#### Security
+
+- 8511a20 **k8s:** limiter la lecture des Secrets du rôle deploy-app aux Secrets nommés (#2900)
+- f8538b4 **github-actions:** limiter l'allowlist du ciphertext SealedSecret de gitleaks aux manifestes SealedSecret (#2794) (#2954)
+- ea749ab **release:** signer le digest enregistré par le scan candidat et documenter le flux release/* vers main (#3030)
+- ff8e01c **observability:** masquer remote_addr du logger context de Grafana dans promtail (#2766) (#2951)
+- d3f4e74 **docker:** ancre x-hardening (cap_drop ALL, no-new-privileges, read_only) sur les services applicatifs (#2799) (#2960)
+- 336be26 **docker:** ne plus livrer de mots de passe changeme par défaut dans .env.example et examples (#2796) (#2957)
+- b49d18e **contracts:** refuser un topic absent de EVENT_PUBLISHERS (#2959)
+
+#### Other
+
+- ce7af93 **observability:** ramener la cible de disponibilité à 99 % sur 30 jours (#2735) (#3000)
+
+
+## [3.4.0] - 2026-11-28
+
+### @trading-model/http (1.4.0 → 1.4.1)
+
+#### Refactor
+
+- 303a96a **http:** fusionner les specs mTLS dans un seul fichier (#2988)
+- d7b9aa2 **http:** retirer les options de bootstrap et de readiness sans appelant (#2982)
+
+### @trading-model/broker-message (1.3.3 → 1.3.4)
+
+#### Refactor
+
+- 559e75f **broker:** écrire le bloc dead-letter de BusConsumer une seule fois (#2861) (#2980)
+- 4776d7c **broker:** retirer les casts as never du journal Redis (#2755) (#2947)
+- f064a2b **broker:** renommer le client du bus en BusClient (subscribe, publish, stop) et supprimer l'enveloppe createMessageManager (#2752) (#2943)
+
+### @trading-model/crypto (1.0.1 → 1.0.2)
+
+#### Refactor
+
+- 3df99fe **crypto:** retirer generateRandomStr et les membres CryptoAlg sans appelant (#2860) (#2979)
+
+### @trading-model/common (1.3.3 → 1.3.4)
+
+#### Fix
+
+- bf2e27a **common:** supprimer LEGACY_SERVICE_NAME_ALIASES (#2945)
+
+### @trading-model/address-manager (1.3.2 → 1.3.3)
+
+#### Fix
+
+- ba97df3 **address-manager:** retirer la route /status et ADDRESS_MANAGER_ROUTES (#2933)
+
+### Root
+
+#### Feat
+
+- 3ef99a1 **staging:** ajouter bootstrap.sh rebuild pour reconstruire le staging local à neuf (#3038)
+- de98c1e **release:** ajouter release.mjs --prepare, commit de version sur une branche release/* sans merge, tag ni push (#3028)
+- f8476ac **risk-execution:** réduire une position sous kill switch par la route opérateur POST /v1/admin/reduce (#3007)
+- 9490b6d **scripts:** publier la taille du bucket hors site et alerter au-delà de 100 GB (#2841) (#2972)
+
+#### Fix
+
+- e00eebd **github-actions:** ne plus faire échouer la résolution des services quand IMAGES finit par un outil (#3068)
+- 8f06e8e **github-actions:** rollback=true lance schema-check et prune-network-policies depuis la révision du workflow (#3073)
+- 748c549 **k8s:** bloquer l'éviction volontaire de mysql-0 et risk-execution par un PDB maxUnavailable 0 (#3009)
+- 2041a29 **k8s:** comparer la ligne de base d'alertes de verify sur alertname et job (#3033)
+- 444e7c3 **k8s:** retirer le PDB trader-trainer et les initialDelaySeconds de liveness sans effet (#2992)
+- 4a45768 **persistence:** retirer l'export redis-key-builder et findPaginated, defaultConfig du circuit (#2864) (#2984)
+- e35793e **scripts:** ignorer un dossier de service sans package.json dans reachability.mjs (#2757) (#2948)
+- 7c9ca4f **docker:** activer l'AOF Redis par défaut et attendre Redis healthy avant le bus (#2828) (#2966)
+
+#### Perf
+
+- 7ec120b **k8s:** sonder les services en httpGet sur un port de santé en clair et alerter sur le working set et le throttling CPU (#3001)
+
+#### Refactor
+
+- a35bc90 **risk-execution:** inliner run-tick, partager la garde admin et l'annulation broker (#2856) (#2975)
+- 981f935 **risk-execution:** outbox d'audit de risque en classe RiskOutbox injectée dans application (#2760) (#2952)
+- df697df **risk-execution:** extraire la purge des ordres finaux et la règle du kill switch en fonctions pures du domaine (#2949)
+- 72e6edc **model-runtime:** retirer NormalizeParams mort et deux copies de DAY_MS (#2862) (#2981)
+- f8823b1 **primitives:** retirer les exports d'identité utilisés seulement par les specs (#2855) (#2974)
+- c14f59e **contracts:** retirer les modes de livraison AtMostOnce et ExactlyOnce inutilisés (#2946)
+
+#### Docs
+
+- 60ff7d8 **github-actions:** corriger le commentaire de release-candidate.yml, la PR de release est fusionnée par commit de merge (#3039)
+- 44e4b8e **docs:** chiffrer le coût des agents IA dans l'inventaire des dépendances externes (#2844) (#3027)
+- 48a6c27 **docs:** accepter la pause Recreate de risk-execution et garder un seul écrivain par une règle statique (#2879) (#3008)
+- ef9b6cd **docs:** dire que le second bucket hors site est exigé en production et renvoyer à #1148 (#3004)
+- fed72da **docs:** corriger quatre commentaires faux (#2851) (#2993)
+- cd69a2a **docs:** supprimer les huit ADR remplacés dont le successeur est appliqué (#2996) (#2997)
+- a1361be **docs:** aligner cinq commentaires et chiffres sur le code (#2703) (#2986)
+- a87dc23 **docs:** retirer l'affirmation 24 h et les références DORA contraignantes de la conformité (#2897) (#2983)
+- 171ca45 **docs:** authentifier les redis-cli des runbooks Redis et corriger les références périmées (#2915)
+- ae82d5b **docs:** procédure de demande d'exercice des droits et mise en balance des activités 6 et 8 (#2768) (#2953)
+- fa798ef **docs:** corriger rotation, sécurité physique, table d'identités et DPIA périmés (#2765) (#2950)
+- b87d8de **docs:** corriger ou supprimer les références à des fichiers absents (#2941)
+- 0f45207 **observability:** retirer « event loop blocked » du titre du panneau genome evaluation (#2995)
+- d119468 **multiple:** corriger trois commentaires TLS et event loop périmés (#2720) (#2987)
+
+#### Test
+
+- 9f2e5bd **observability:** ajouter les cas promtool des cinq alertes sans test et échouer le gate sans cas (#2934)
+- 7859fee **tests:** couvrir deploy-release.sh dans check-deploy-commands (#2746) (#2940)
+
+#### Chore
+
+- 7e49395 Bump grafana/grafana from 13.3.1 to 13.3.2 (#3085)
+- 714329a Bump oliver006/redis_exporter from v1.98.0 to v1.99.0 (#3048)
+- 905e27d **k8s:** aligner la requête mémoire de Jaeger sur son GOMEMLIMIT et baisser la requête CPU du trainer (#2846) (#2973)
+- 4813600 **deps:** Bump mysql from 8.4.13 to 8.4.13 (#3051)
+- a7deaf1 **deps:** Bump @aws-sdk/client-s3 from 3.1175.0 to 3.1176.0 (#3054)
+- 62ddd02 **deps:** Bump ioredis from 6.0.0 to 6.1.0 (#3050)
+- 11b2f6a **deps:** cooldown de 3 jours sur les écosystèmes bun et github-actions (#2795) (#2956)
+- 855e03d **release:** écrire le commit de version sur release/vX.Y.Z au lieu de main (#3035)
+- 761985d **observability:** couvrir decision-consumer dans ServiceTargetsMissing, le gate et Service Health, alerter sur une passe en échec (#2876)
+- fcf04d0 **observability:** ne plus inhiber les warnings Risk* quand KillSwitchEngaged tire (#2935)
+- 4c1d28e **observability:** alerter sur l'échec de db-index-build et le lag de boucle de chaque service (#2931)
+- 3917cac **docker:** ancre YAML unique pour les blocs spiffe-helper (#2970)
+
+#### Ci
+
+- 1133d8a **github-actions:** réparer k8s-overlays (stub kubectl de pre-migrate-backup) et le lancer sur le push de merge vers development (#3065)
+- b099aff **github-actions:** rollback complet par deploy.yml (entrée rollback=true) (#3037)
+- 66674af **github-actions:** faire partir le job kind staging-local de la version de staging lue dans le corps de la PR de release (#3029)
+- 4b65cd4 **github-actions:** construire et scanner les images de release avant le tag, les promouvoir au tag (#3032)
+- cda6a5e **github-actions:** job kind staging-local sur la PR de release (#3034)
+- 932f6dc **github-actions:** exécuter le groupe kind network sur 3 nœuds avec Redis HA et spread de production (#2669)
+- 961d04b **github-actions:** ne relancer que le contrôle du titre sur édition de PR (#2845) (#2971)
+- 9fa2477 **github-actions:** lancer tests/ops/risk-admin.test.sh dans k8s-overlays (#2936)
+- 987193b **k8s:** débloquer les jobs kind annulés par le rollback complet (#3071)
+- bfd4000 **scripts:** lint les scripts mjs/cjs avec Biome et shellcheck des .sh dans le job lint (#2751) (#2942)
+
+#### Security
+
+- f8538b4 **github-actions:** limiter l'allowlist du ciphertext SealedSecret de gitleaks aux manifestes SealedSecret (#2794) (#2954)
+- 8511a20 **k8s:** limiter la lecture des Secrets du rôle deploy-app aux Secrets nommés (#2900)
+- ea749ab **release:** signer le digest enregistré par le scan candidat et documenter le flux release/* vers main (#3030)
+- ff8e01c **observability:** masquer remote_addr du logger context de Grafana dans promtail (#2766) (#2951)
+- d3f4e74 **docker:** ancre x-hardening (cap_drop ALL, no-new-privileges, read_only) sur les services applicatifs (#2799) (#2960)
+- 336be26 **docker:** ne plus livrer de mots de passe changeme par défaut dans .env.example et examples (#2796) (#2957)
+- b49d18e **contracts:** refuser un topic absent de EVENT_PUBLISHERS (#2959)
+
+#### Other
+
+- ce7af93 **observability:** ramener la cible de disponibilité à 99 % sur 30 jours (#2735) (#3000)
+
+
+## [3.3.0] - 2026-11-27
+
+### @trading-model/http (1.3.1 → 1.4.0)
+
+#### Feat
+
+- 78605fd **http:** compter les lignes de log par niveau et alerter sur un pic d'erreurs (#2877)
+
+#### Fix
+
+- bead4a0 **http:** fermer les sockets keep-alive inactifs avant le serveur et activer keep-alive pour le bail K8s (#2930)
+- ff9e765 **http:** baser la readiness du SVID sur l'expiration et celle de l'edge sur la gateway (#2824) (#2913)
+- 8e40f25 **http:** compter chaque tentative échouée dans le circuit et ne pas retenter un 429 (#2869)
+
+#### Perf
+
+- 40be12b **http:** ne plus créer un span OpenTelemetry par middleware Express (#2873)
+
+#### Refactor
+
+- ccab7c2 **http:** déplacer les clients scraper/trainer et signals vers model-runtime (#2685)
+
+### @trading-model/broker-message (1.3.2 → 1.3.3)
+
+#### Fix
+
+- 59db87a **broker:** acquitter et ignorer une entrée de topic inconnu (#2928)
+- c203be5 **broker:** compter dans mm_messages_unrouted_total les messages jetés par la bibliothèque du bus (#2865)
+- 9eb9055 **broker:** garder l'entrée du journal et son messageId quand WAIT refuse une publication (#2838)
+
+#### Perf
+
+- 2e91ef9 **broker:** couvrir les XADD concurrents du journal par un seul WAIT (#2870)
+
+### Root
+
+#### Feat
+
+- 8727c7e **scripts:** tourner les utilisateurs MySQL migrator, retention et exporter avec rotate-secrets.sh (#2902)
+- 086b4e9 **risk-execution:** exporter l'équité et le drawdown, alerter à 70 % de la limite (#2806) (#2905)
+- 5324d57 **risk-execution:** exposer la profondeur et les pertes de l'outbox d'audit en métriques et alertes (#2875)
+
+#### Fix
+
+- af8bbf2 **scripts:** autoriser release/* dans l'environnement staging pour le préflight de la branche de release
+- 228c142 **k8s:** installer metrics-server dans bootstrap.sh prereqs de staging-local et documenter les étapes admin de v3.2.2 (#2926)
+- dbf8866 **k8s:** ajouter un startupProbe à Prometheus et retirer sa boucle SIGHUP (#2914)
+- 6c453f1 **k8s:** écrire l'access log d'edge-proxy sur stdout sans volume non borné (#2823) (#2912)
+- 016d551 **k8s:** défaut ephemeral-storage dans la LimitRange et marge de tas pour les sondes exec (#2820) (#2909)
+- bfab34a **k8s:** remplacer sans coupure le redis-0 partitionné de staging-local par bascule Sentinel (#2886)
+- 8b7b0cc **github-actions:** contrôler Object Lock et région du second bucket lu dans le Secret (#2710)
+- f8906bc **multiple:** passer des budgets d'arrêt explicites à model-evaluator, au collecteur du scraper et à audit-logger (#2822) (#2911)
+- b4387b6 **multiple:** retire message-manager, dlq-service and mongo-dlq now the bus runs in process (ADR-0073 release N+1) (#1451)
+- 179bd3e **risk-execution:** passer au jour suivant après la lecture des prix, différé si les marques sont périmées (#2819) (#2908)
+- c51905a **risk-execution:** lire le prix de référence sur l'intervalle du modèle et le périmer en barres (#2903)
+- e14768d **risk-execution:** répondre 403 au réarmement seulement pour un refus métier et persister avant d'émettre kill_switch.rearmed (#2894)
+- e3e69c1 **risk-execution:** plafonner l'exposition globale à 10 % comme la politique de risque et aligner le défaut du trainer (#2840)
+- b90687e **risk-execution:** envoyer tout ordre sans cours limité au bord de la bande de prix du service (#2815)
+- f928d30 **observability:** pointer les panneaux SLO sur les recording rules slo: (#2878)
+- 88835da **model-runtime:** marquer la PnL à la dernière barre, drawdown depuis 0, erreur sur Q-values non finies (#2839)
+- 7689f7c **model-runtime:** réduire un achat au plafond d'exposition au prix de fill au lieu de le refuser (#2771)
+- d2a1560 **model-runtime:** ancrer les barres de décision frameSkip sur le temps absolu (#2687) (#2761)
+
+#### Perf
+
+- 0afa938 **k8s:** pré-tirer les images N des Deployments Recreate avant l'apply (#2866)
+
+#### Refactor
+
+- 0ad1352 **scripts:** refuser la restauration sans image d'aide épinglée et retirer le cas redis mort (#2611)
+- bb3dbc1 **k8s:** lancer smoke-test et verify-release depuis api-gateway (#2672)
+- 84f0978 **github-actions:** dériver les matrices de release.yml de deploy.yml IMAGES (#2675)
+- 56d3816 **docker:** construire les images de service depuis un seul Dockerfile (ARG SERVICE) et une seule version de Bun (#2812)
+- 2046efa **docker:** remplacer les copies de la sonde HTTPS SVID par /app/probe.js (#2681)
+- 84e955f **model-runtime:** garder un seul défaut d'exposition et une seule copie de verifyModel et de la sélection du manifeste (#2762)
+
+#### Docs
+
+- 5f2e192 **observability:** fonder le SLI de fraîcheur sur fs_candles_persisted_total et retirer la section Burn Rate Alerts de slo.md (#2887)
+- f7d03c3 **docs:** ajouter IdP OIDC, Cloudflare, GitHub et GHCR à l'évaluation des tiers (#2769) (#2898)
+- 78e05cf **docs:** ajouter MiCA titre VI à la matrice réglementaire et corriger MAR, DORA, AMF et admission (#2895)
+- f4a9c53 **operations:** corriger les consignes fausses d'astreinte et des runbooks risk-execution et deployment-failure (#2635) (#2647)
+
+#### Test
+
+- 59b43cd **risk-execution:** tester le refus live et readModelFile, mesurer src/config en couverture (#2893)
+- b16acbd **risk-execution:** vérifier les effets exacts de applyFill, rollDay, limitBreaches et reconciliationDiffs (#2779)
+
+#### Chore
+
+- 76a514f Bump spiffe/spiffe-csi-driver in /deploy/k8s/node-agents (#2780)
+- 4473729 Bump @testcontainers/redis from 12.2.1 to 12.2.2 (#2773)
+- af3ebfd Bump @testcontainers/mysql from 12.2.1 to 12.2.2 (#2774)
+- 90a5e1f Bump oven/bun from 1.4.4 to 1.4.5 in /deploy/migrate (#2778)
+- 6550760 **observability:** sonder le /ping de l'edge-proxy avec le blackbox exporter (#2731) (#2888)
+
+#### Ci
+
+- 8132b5b **k8s:** échouer check-prereqs.sh sans APIService v1beta1.metrics.k8s.io (#2899)
+- b44a348 **k8s:** refuser en production un ingress controller dont l'access log n'est pas désactivé (#2763) (#2896)
+- c261d78 **github-actions:** avertir si le dépôt devient privé et citer la mesure de minutes CI sur 7 jours (#2843) (#2918)
+- f7ad7b9 **github-actions:** muter decision-consumer et étendre model-runtime-env à replay.ts et agent/ (#2742) (#2892)
+- bdf0d70 **github-actions:** lancer le shard de mutation risk-execution-domain sur push development (#2890)
+- 8e1b937 **github-actions:** scanner les images de release avec Trivy hors des tags (#2834)
+- 3439409 **github-actions:** relever le timeout du groupe k8s backup à 60 min (#2682)
+
+#### Security
+
+- 296209c **scripts:** passer RISK_ADMIN_KEY à curl par descripteur dans risk-admin.sh (#2686)
+- 3175155 **k8s:** readOnlyRootFilesystem sur loki et les jobs de deploy/k8s/jobs (#2800) (#2932)
+- d42db43 **k8s:** imposer un spread DoNotSchedule à Redis, Sentinel et mongo-audit en production (#2821) (#2910)
+- 3ce5b41 **risk-execution:** borner la perte cumulée par un plancher absolu d'équité (#2906)
+- 1ea16a8 **docker:** ne jamais tirer trading-model/spire-agent depuis Docker Hub (#2792) (#2901)
+- 5b407ba **docker:** vérifier le certificat serveur de la sonde avec le bundle SPIRE (#2850)
+- cf1d80b **docker:** construire db-migrate sur oven/bun alpine, sans les paquets Debian dont les CVE bloquent le scan de release (#2837)
+
+#### Other
+
+- 6067405 **github-actions:** remettre l'allowlist du spec dlq-client de message-manager pour le scan de l'historique (#2881) (#2884)
+- e888d20 **github-actions:** remettre l'allowlist du spec dlq-client de message-manager pour le scan de l'historique (#2881) (#2884)
+- 3a50e0a **observability:** alerter sur les compteurs de perte du bus, du trainer et de la chaîne d'audit (#2889)
+
+
 ## [3.2.1] - 2026-11-25
 
 ### @trading-model/broker-message (1.3.1 → 1.3.2)
