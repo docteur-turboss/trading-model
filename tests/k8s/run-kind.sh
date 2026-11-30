@@ -2011,6 +2011,9 @@ dump() {
 		$K -n "$NS" logs "$pod" -c mongodb --tail=40 2>&1 | cut -c1-300 || true
 		echo "----- $pod mongodb-bootstrap"
 		$K -n "$NS" logs "$pod" -c mongodb-bootstrap --tail=40 2>&1 | cut -c1-300 || true
+		# Which step a silent bootstrap is stuck on, and how the probe of member 1 answers.
+		$K -n "$NS" exec "$pod" -c mongodb-bootstrap -- sh -c 'for p in /proc/[0-9]*; do tr "\0" " " <"$p/cmdline" 2>/dev/null | cut -c1-250; echo; done | grep -v "^$"' 2>&1 || true
+		$K -n "$NS" exec "$pod" -c mongodb-bootstrap -- sh -c 'date +%T; mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt "mongodb://mongo-audit-1.mongo-audit-headless:27017/?directConnection=true&serverSelectionTimeoutMS=3000" --eval "print(db.hello().setName || \"\")"; echo "rc=$?"; date +%T; mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --host 127.0.0.1 --port 27017 --eval "db.hello().ok"; echo "rc=$?"; date +%T' 2>&1 | cut -c1-300 || true
 		$K -n "$NS" exec "$pod" -c mongodb -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval 'JSON.stringify(rs.status())' 2>&1 | cut -c1-600 || true
 	done
 	echo "===== loki-0 (loki), promtail warnings, loki labels"
