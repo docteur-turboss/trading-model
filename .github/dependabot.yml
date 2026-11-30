@@ -24,12 +24,22 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      github-actions:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/"
     target-branch: "development"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/backup"
@@ -40,18 +50,33 @@ updates:
       # Stay on MySQL 8.4 LTS like K8s: later majors are innovation releases, volumes cannot downgrade (#1767).
       - dependency-name: "mysql"
         update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/spire"
     target-branch: "development"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/migrate"
     target-branch: "development"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "bun"
     directory: "/deploy/migrate"
@@ -85,12 +110,22 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "mysql"
         update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/k8s/services"
     target-branch: "development"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/deploy/k8s/node-agents"
@@ -100,6 +135,11 @@ updates:
     ignore:
       # Keep the spire-agents one release behind the spire server (v3.1.0-rc.4): bump by hand.
       - dependency-name: "ghcr.io/spiffe/spire-agent"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: "docker-compose"
     directory: "/deploy/staging-local"
