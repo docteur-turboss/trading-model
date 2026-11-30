@@ -255,8 +255,10 @@ export function replaySectors(input: {
 	const { sectors, allocator, simulator } = input;
 	for (const sector of sectors) {
 		const managerNet = sector.manager.genome.network;
-		if (managerNet.inputDim !==
-			managerInputDim(sector.pooling, sector.attention?.heads)) {
+		if (
+			managerNet.inputDim !==
+			managerInputDim(sector.pooling, sector.attention?.heads)
+		) {
 			throw new Error("manager input size does not match the pooling mode");
 		}
 		if (managerNet.outputDim !== MANAGER_OUTPUT_DIM) {
