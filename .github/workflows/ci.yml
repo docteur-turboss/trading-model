@@ -641,12 +641,12 @@ jobs:
         if: failure()
         run: bash tests/k8s/run-kind.sh dump
 
-  # Release PR only (development -> main): the overlay really deployed in staging (staging-local, partitioned
+  # Release PR only (release/vX.Y.Z -> main): the overlay really deployed in staging (staging-local, partitioned
   # data StatefulSets), from the release running there (repository variable STAGING_RELEASE_VERSION, e.g. v3.2.2,
   # to update after each staging deploy; issue #3013). Not in k8s-result: advisory until it proves stable.
   k8s-staging-local:
     needs: gate
-    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'development' }}
+    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
