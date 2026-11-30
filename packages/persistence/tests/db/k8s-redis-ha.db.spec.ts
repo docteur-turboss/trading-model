@@ -149,17 +149,15 @@ async function eventually(
 }
 
 /** Commands fail fast while Redis is unreachable (issue #1740): a write during a failover is retried. */
-async function setDuringFailover(client: Redis, key: string): Promise<string> {
-	let result = "";
+async function setDuringFailover(client: Redis, key: string): Promise<void> {
 	await eventually(async () => {
 		try {
-			result = (await client.hset(key, "f", "1")) as string;
+			await client.hset(key, "f", "1");
 			return true;
 		} catch {
 			return false;
 		}
 	}, FAILOVER_DEADLINE_MS);
-	return result;
 }
 
 // The scenario runs in order: each step starts from the previous one's topology.
@@ -259,7 +257,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 
 		await expect(
 			first("message-manager", "HSET", `${MM_KEY}:own`, "f", "1")
-		).resolves.toBe("OK");
+		).resolves.toBe("1");
 		await expect(
 			first("message-manager", "HSET", "other:key", "f", "1")
 		).resolves.toMatch(/^NOPERM/);
@@ -443,7 +441,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 		const started = Date.now();
 		await expect(
 			setDuringFailover(client, `${MM_KEY}:after-failover`)
-		).resolves.toBe("OK");
+		).resolves.toBeUndefined();
 		expect(Date.now() - started).toBeLessThan(FAILOVER_DEADLINE_MS);
 		await expect(client.hgetall(`${MM_KEY}:before-failover`)).resolves.toEqual({
 			f: "1",
@@ -485,7 +483,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await cli(old, "REPLICAOF", await masterIp(), String(REDIS_PORT));
 		await expect(cli(old, "CLIENT", "UNPAUSE")).resolves.toEqual(["OK"]);
 
-		await expect(held).resolves.toBe("OK");
+		await expect(held).resolves.toBeUndefined();
 		await expect(
 			asService(await masterNode(), "message-manager", "HGETALL", key)
 		).resolves.toEqual(["f", "1"]);
@@ -529,7 +527,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 		// lack of fresh replica INFO, and Sentinel retries after 2x the timeout.
 		await expect(
 			setDuringFailover(client, `${MM_KEY}:second-failover`)
-		).resolves.toBe("OK");
+		).resolves.toBeUndefined();
 		// The other sentinels learn of the switch from the one that failed over.
 		await eventually(async () => (await masterIp()) !== ipOf(master));
 	}, 120_000);
