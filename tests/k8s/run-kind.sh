@@ -1135,11 +1135,13 @@ verify_traces() {
 	TRACE_ID="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 	wait_for 30 'curl -s -o /dev/null http://localhost:18451/ && curl -s -o /dev/null http://localhost:18686/' || result=1
 	# ci-render.mjs samples 100 % and the sent traceparent is sampled: all requests join one trace.
+	# The query keys a new api-gateway cache entry (CACHE_TTL_MS 30 s): the smoke step that just ran
+	# GETs the same path, and a cached answer never reaches trader-trainer (issue #3139).
 	if [ "$result" = 0 ]; then
 		codes="$(for _ in $(seq 30); do
 			curl -s -o /dev/null -w '%{http_code}\n' -H "x-api-key: $API_KEY" \
 				-H "traceparent: 00-$TRACE_ID-00f067aa0ba902b7-01" \
-				http://localhost:18451/v1/trader-trainer/training-status
+				"http://localhost:18451/v1/trader-trainer/training-status?trace=$TRACE_ID"
 		done | sort | uniq -c | tr '\n' ' ')"
 	fi
 	# Batch exporter (5 s), tail_sampling decision_wait (10 s) then collector batch (1 s): a few polls at most.
