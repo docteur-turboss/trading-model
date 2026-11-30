@@ -1,5 +1,5 @@
 /** A document behind a text signal (ADR-0084): no body, no party or author name. */
-export interface SignalDocument {
+interface SignalDocument {
 	/** sha256 of source and feed item id or URL. */
 	id: string;
 	sourceId: string;
