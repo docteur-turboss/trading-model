@@ -22,9 +22,9 @@ Never edit a past entry: add a correction under it.
   `restore-drill-timings-kind`, file
   `restore-drill-timings.json`). They are **not** logged one by one here. Log
   one when the timings change the picture: a budget exceeded, a step that
-  doubled, a trend worth a decision. The market-data dumps are not purged
-  (data retention is a separate work item), so `restore_mysql` and
-  `fetch_offsite` should be read as a trend, run after run.
+  doubled, a trend worth a decision. `restore_mysql` and `fetch_offsite`
+  should be read as a trend, run after run (market data is purged by
+  `db-retention`, ADR-0051).
 
 What the drills measure, their steps and budget: [BACKUP_DR.md](../deployment/BACKUP_DR.md#backup-verification-cicd).
 
@@ -92,8 +92,7 @@ kind (seconds):
 
 - **RTO gap:** none. 252 s against the 4 h data-store RTO of
   [BACKUP_DR.md](../deployment/BACKUP_DR.md). Not representative: kind on a
-  shared runner, a few MB of data, no real off-site latency, and the market-data
-  dump is not purged, so `restore_mysql` and `fetch_offsite` will grow. The
+  shared runner, a few MB of data, no real off-site latency, and `restore_mysql` and `fetch_offsite` would grow with real data. The
   largest step is `restore_spire` (60 s).
 - **RPO gap:** not measured by this drill beyond the instant restored to.
 - **Deviations:** none.
