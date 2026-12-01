@@ -492,7 +492,7 @@ cmd_smoke_test() {
   done
   for pod in $(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=redis -o name); do
     # shellcheck disable=SC2016,SC2086 # expanded in the pod; one argument per user
-    if kubectl exec -n "$NAMESPACE" "$pod" -c redis -- sh -c 'for u; do eval "p=\${REDIS_$(echo "$u" | tr a-z- A-Z_)_PASSWORD:-}"; [ "$(REDISCLI_AUTH="$p" redis-cli --user "$u" PING 2>&1)" = PONG ] || { echo "bus user $u refused"; exit 1; }; done' sh $users; then
+    if kubectl exec -n "$NAMESPACE" "$pod" -c redis -- sh -c 'for u; do eval "p=\${REDIS_$(echo "$u" | tr a-z- A-Z_)_PASSWORD:-}"; [ "$(REDISCLI_AUTH="$p" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user "$u" PING 2>&1)" = PONG ] || { echo "bus user $u refused"; exit 1; }; done' sh $users; then
       log "  ✓ ${pod#pod/} accepts the bus users:$users"
     else
       err "  ✗ ${pod#pod/} refuses a bus user: restart it on the current template (redis-last)"

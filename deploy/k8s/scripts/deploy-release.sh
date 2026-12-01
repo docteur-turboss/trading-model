@@ -117,6 +117,8 @@ redis_last() {
 redis_cli() {
 	local ns="$1" pod="$2" container="$3"
 	shift 3
+	# Redis listens in TLS on 6380 only (port 0), the sentinel calls pass -p 26380.
+	[ "$container" != redis ] || set -- -p 6380 "$@"
 	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis --raw "$@"' sh "$@"
 }
 
