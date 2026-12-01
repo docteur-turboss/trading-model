@@ -109,9 +109,9 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `FEATURE_INPUT_MASK_GENE`         | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0082): `true` lets the GA evolve a mask over the input groups (candle, window, one per signal metric); `false`: no mask, genome and manifest as before | TT       |
 | `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before | TT       |
 | `TRAINER_INPUT_MASK_PROTECT_CANDLE` | boolean    | `false`           | no       | `true` keeps the candle group active in every mask the GA evolves (ADR-0082); read only with `FEATURE_INPUT_MASK_GENE` | TT       |
-| `TRAINER_DATA_WINDOW`             | number       | `500`             | no       | Data window size (inputs per step)   | TT       |
+| `TRAINER_DATA_WINDOW`             | number       | `145000`          | no       | Candles kept per symbol (1m bars: about 100 days); with `TRAINER_TEST_SPLIT` it must leave 43 230 test bars for an admission verdict (ADR-0069) | TT       |
 | `TRAINER_VALIDATION_SPLIT`        | number (]0, 1[) | `0.15`            | no       | Fraction of the steps left after the test cut, used for validation (selection) | TT       |
-| `TRAINER_TEST_SPLIT`              | number (]0, 1[) | `0.15`            | no       | Newest fraction of the steps never used by training nor selection; published metrics come from it (ADR-0068) | TT       |
+| `TRAINER_TEST_SPLIT`              | number (]0, 1[) | `0.3`             | no       | Newest fraction of the steps never used by training nor selection; published metrics come from it (ADR-0068) | TT       |
 | `TRAINER_GENERATIONS`             | number       | `50`              | no       | Number of GA generations             | TT       |
 | `TRAINER_POPULATION_SIZE`         | number       | `20`              | no       | GA population size                   | TT       |
 | `TRAINER_TIME_BUDGET_MS`          | number       | `300000` (5min)   | no       | Max training time per run            | TT       |
@@ -381,9 +381,9 @@ FEATURE_SIGNAL_INPUTS=false
 FEATURE_INPUT_MASK_GENE=false
 FEATURE_SHARED_TRUNK=false
 TRAINER_INPUT_MASK_PROTECT_CANDLE=false
-TRAINER_DATA_WINDOW=500
+TRAINER_DATA_WINDOW=145000
 TRAINER_VALIDATION_SPLIT=0.15
-TRAINER_TEST_SPLIT=0.15
+TRAINER_TEST_SPLIT=0.3
 TRAINER_GENERATIONS=50
 TRAINER_POPULATION_SIZE=20
 TRAINER_TIME_BUDGET_MS=300000

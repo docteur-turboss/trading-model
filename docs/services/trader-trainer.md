@@ -169,7 +169,7 @@ The trader-trainer implements a **self-adaptive multi-objective genetic algorith
 | Variable              | Description                                     |
 | --------------------- | ----------------------------------------------- |
 | `TRAINER_SYMBOLS`     | Symbols to trade (comma-separated)              |
-| `TRAINER_DATA_WINDOW` | Historical data window                          |
+| `TRAINER_DATA_WINDOW` | Candles kept per symbol (145000 1m bars)        |
 | `TRAINER_*`           | Generations, population size, time budget, etc. |
 | `TRAINER_MODEL_DIR`   | Model artifacts directory (`/data/checkpoints/models`) |
 | `TRAINER_MODEL_RETENTION` | Versions kept per symbol (default 20)        |

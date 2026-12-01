@@ -66,10 +66,10 @@ const TRAINER_ENV_SHAPE = {
 	TRAINER_MODEL_RETENTION: z.coerce.number().int().min(1).default(20),
 	/** Services allowed to download model weights; empty: nobody. */
 	MODEL_DOWNLOAD_CALLERS: z.string().default(""),
-	TRAINER_DATA_WINDOW: z.coerce.number().int().positive().default(500),
+	TRAINER_DATA_WINDOW: z.coerce.number().int().positive().default(145000),
 	TRAINER_VALIDATION_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
 	/** Newest fraction never used by training nor selection; published metrics come from it (ADR-0068). */
-	TRAINER_TEST_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
+	TRAINER_TEST_SPLIT: z.coerce.number().gt(0).lt(1).default(0.3),
 	TRAINER_WALK_FORWARD_FOLDS: z.coerce.number().int().min(1).max(20).default(1),
 	TRAINER_GENERATIONS: z.coerce.number().int().positive().default(50),
 	TRAINER_POPULATION_SIZE: z.coerce.number().int().positive().default(20),
