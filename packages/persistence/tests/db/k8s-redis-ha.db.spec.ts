@@ -26,7 +26,6 @@ const FAILOVER_DEADLINE_MS = 20_000;
 // ACL passwords, as the redis-credentials Secret gives them to the pods.
 const PASSWORDS = {
 	internal: "internal-pw",
-	discovery: "discovery-pw",
 	"audit-logger": "audit-pw",
 	"trader-trainer": "trainer-pw",
 	"model-evaluator": "evaluator-pw",
@@ -34,10 +33,11 @@ const PASSWORDS = {
 	"decision-consumer": "decision-pw",
 	exporter: "exporter-pw",
 };
-const DISCOVERY_KEY = "trading-model:discovery:spec";
+// Journal streams of topics audit-logger both publishes and subscribes: the only generic write its ACL allows.
+const journal = (topic: string) =>
+	`trading-model:message-manager:journal:${topic}`;
 const HA_ENV = {
 	REDIS_INTERNAL_PASSWORD: PASSWORDS.internal,
-	REDIS_DISCOVERY_PASSWORD: PASSWORDS.discovery,
 	REDIS_AUDIT_LOGGER_PASSWORD: PASSWORDS["audit-logger"],
 	REDIS_TRADER_TRAINER_PASSWORD: PASSWORDS["trader-trainer"],
 	REDIS_MODEL_EVALUATOR_PASSWORD: PASSWORDS["model-evaluator"],
@@ -149,17 +149,15 @@ async function eventually(
 }
 
 /** Commands fail fast while Redis is unreachable (issue #1740): a write during a failover is retried. */
-async function setDuringFailover(client: Redis, key: string): Promise<string> {
-	let result = "";
+async function setDuringFailover(client: Redis, key: string): Promise<void> {
 	await eventually(async () => {
 		try {
-			result = (await client.set(key, "1")) as string;
+			await client.xadd(key, "*", "f", "1");
 			return true;
 		} catch {
 			return false;
 		}
 	}, FAILOVER_DEADLINE_MS);
-	return result;
 }
 
 // The scenario runs in order: each step starts from the previous one's topology.
@@ -203,8 +201,8 @@ describe("K8s Redis HA start script — real failovers", () => {
 			REDIS_SENTINELS: sentinels
 				.map((s) => `localhost:${s.getMappedPort(SENTINEL_PORT)}`)
 				.join(","),
-			REDIS_USERNAME: "discovery",
-			REDIS_PASSWORD: PASSWORDS.discovery,
+			REDIS_USERNAME: "audit-logger",
+			REDIS_PASSWORD: PASSWORDS["audit-logger"],
 			REDIS_SENTINEL_PASSWORD: PASSWORDS.internal,
 		}) as RedisConnectionConfig;
 		client = createRedisClient(connection, { natMap });
@@ -235,15 +233,15 @@ describe("K8s Redis HA start script — real failovers", () => {
 			);
 		}
 
-		await client.set(`${DISCOVERY_KEY}:before-failover`, "1");
+		await client.xadd(journal("audit.heartbeat"), "*", "f", "1");
 		await eventually(
 			async () =>
 				(
 					await asService(
 						redis[1],
-						"discovery",
-						"GET",
-						`${DISCOVERY_KEY}:before-failover`
+						"audit-logger",
+						"XLEN",
+						journal("audit.heartbeat")
 					)
 				)[0] === "1"
 		);
@@ -251,19 +249,17 @@ describe("K8s Redis HA start script — real failovers", () => {
 
 	it("should keep each service on its own key prefix and commands", async () => {
 		const master = await masterNode();
-		const first = async (
-			service: "discovery" | "audit-logger",
-			...args: string[]
-		) => (await asService(master, service, ...args))[0];
-		const foreign = `${DISCOVERY_KEY}:before-failover`;
+		const first = async (service: "audit-logger", ...args: string[]) =>
+			(await asService(master, service, ...args))[0];
+		const foreign = journal("audit.heartbeat");
 
 		await expect(
-			first("discovery", "SET", `${DISCOVERY_KEY}:own`, "1")
-		).resolves.toBe("OK");
-		await expect(first("discovery", "SET", "other:key", "1")).resolves.toMatch(
-			/^NOPERM/
-		);
-		await expect(first("discovery", "FLUSHALL")).resolves.toMatch(/^NOPERM/);
+			first("audit-logger", "XADD", journal("audit.heartbeat"), "*", "f", "1")
+		).resolves.toMatch(/^\d+-\d+$/);
+		await expect(
+			first("audit-logger", "XADD", "other:key", "*", "f", "1")
+		).resolves.toMatch(/^NOPERM/);
+		await expect(first("audit-logger", "FLUSHALL")).resolves.toMatch(/^NOPERM/);
 		await expect(first("audit-logger", "GET", foreign)).resolves.toMatch(
 			/^NOPERM/
 		);
@@ -412,7 +408,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 		);
 		await expect(exporter(master, "SLOWLOG", "LEN")).resolves.toMatch(/^\d+$/);
 		await expect(
-			exporter(master, "GET", `${DISCOVERY_KEY}:before-failover`)
+			exporter(master, "GET", journal("audit.heartbeat"))
 		).resolves.toMatch(/^NOPERM/);
 		// CONFIG GET would hand out masterauth, the internal password.
 		await expect(
@@ -451,33 +447,35 @@ describe("K8s Redis HA start script — real failovers", () => {
 
 		const started = Date.now();
 		await expect(
-			setDuringFailover(client, `${DISCOVERY_KEY}:after-failover`)
-		).resolves.toBe("OK");
+			setDuringFailover(client, journal("audit.gap.detected"))
+		).resolves.toBeUndefined();
 		expect(Date.now() - started).toBeLessThan(FAILOVER_DEADLINE_MS);
-		await expect(client.get(`${DISCOVERY_KEY}:before-failover`)).resolves.toBe(
-			"1"
-		);
+		await expect(
+			client.xlen(journal("audit.heartbeat"))
+		).resolves.toBeGreaterThan(0);
 
 		redis[0] = await startRedis(network, 0);
 		mapNode(redis[0]);
 		await eventually(async () => (await role(redis[0])) === "slave");
 		await eventually(
 			async () =>
-				(
-					await asService(
-						redis[0],
-						"discovery",
-						"GET",
-						`${DISCOVERY_KEY}:after-failover`
-					)
-				)[0] === "1"
+				Number(
+					(
+						await asService(
+							redis[0],
+							"audit-logger",
+							"XLEN",
+							journal("audit.gap.detected")
+						)
+					)[0]
+				) >= 1
 		);
 	});
 
 	// The planned failover of deploy-release.sh redis-last (ADR-0090): a write held on the old master is not lost.
 	it("should let ha hold writes over a planned failover, the held write landing on the new master", async () => {
 		const old = await masterNode();
-		const key = `${DISCOVERY_KEY}:held`;
+		const key = journal("dlq.entry.added");
 		await expect(
 			cli(old, "CLIENT", "PAUSE", "30000", "WRITE")
 		).resolves.toEqual(["OK"]);
@@ -494,10 +492,14 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await cli(old, "REPLICAOF", await masterIp(), String(REDIS_PORT));
 		await expect(cli(old, "CLIENT", "UNPAUSE")).resolves.toEqual(["OK"]);
 
-		await expect(held).resolves.toBe("OK");
-		await expect(
-			asService(await masterNode(), "discovery", "GET", key)
-		).resolves.toEqual(["1"]);
+		await expect(held).resolves.toBeUndefined();
+		const [len] = await asService(
+			await masterNode(),
+			"audit-logger",
+			"XLEN",
+			key
+		);
+		expect(Number(len)).toBeGreaterThanOrEqual(1);
 		await eventually(async () => (await role(old)) === "slave");
 	}, 120_000);
 
@@ -537,8 +539,8 @@ describe("K8s Redis HA start script — real failovers", () => {
 		// No deadline here: under load a first attempt can still abort for
 		// lack of fresh replica INFO, and Sentinel retries after 2x the timeout.
 		await expect(
-			setDuringFailover(client, `${DISCOVERY_KEY}:second-failover`)
-		).resolves.toBe("OK");
+			setDuringFailover(client, journal("dlq.replay.completed"))
+		).resolves.toBeUndefined();
 		// The other sentinels learn of the switch from the one that failed over.
 		await eventually(async () => (await masterIp()) !== ipOf(master));
 	}, 120_000);
@@ -583,7 +585,15 @@ describe("K8s Redis HA start script — cold start", () => {
 		await cli(pods[1], "REPLICAOF", "NO", "ONE");
 		await cli(pods[0], "REPLICAOF", "redis-1", String(REDIS_PORT));
 		await eventually(async () => (await role(pods[0])) === "slave");
-		await asService(pods[1], "discovery", "SET", `${DISCOVERY_KEY}:cold`, "1");
+		await asService(
+			pods[1],
+			"audit-logger",
+			"XADD",
+			journal("dlq.entries.deleted"),
+			"*",
+			"f",
+			"1"
+		);
 		const marked = async (pod: StartedTestContainer) =>
 			(await pod.exec(["test", "-e", "/data/was-master"])).exitCode === 0;
 		await eventually(
@@ -598,7 +608,12 @@ describe("K8s Redis HA start script — cold start", () => {
 		await eventually(
 			async () =>
 				(
-					await asService(pods[0], "discovery", "GET", `${DISCOVERY_KEY}:cold`)
+					await asService(
+						pods[0],
+						"audit-logger",
+						"XLEN",
+						journal("dlq.entries.deleted")
+					)
 				)[0] === "1",
 			60_000
 		);
@@ -622,12 +637,27 @@ describe("K8s Redis HA start script — cold start", () => {
 			.withStartupTimeout(120_000)
 			.start();
 		pods.push(pod);
-		await asService(pod, "discovery", "SET", `${DISCOVERY_KEY}:nomarker`, "1");
+		await asService(
+			pod,
+			"audit-logger",
+			"XADD",
+			journal("dlq.entries.deleted"),
+			"*",
+			"f",
+			"1"
+		);
 		await pod.exec(["rm", "-f", "/data/was-master"]);
 		await pod.restart();
 		await eventually(async () => (await role(pod)) === "master", 60_000);
 		expect(
-			(await asService(pod, "discovery", "GET", `${DISCOVERY_KEY}:nomarker`))[0]
+			(
+				await asService(
+					pod,
+					"audit-logger",
+					"XLEN",
+					journal("dlq.entries.deleted")
+				)
+			)[0]
 		).toBe("1");
 	}, 180_000);
 });
