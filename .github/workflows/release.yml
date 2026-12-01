@@ -258,7 +258,7 @@ jobs:
           node scripts/release.mjs --notes "$GITHUB_REF_NAME" > notes.md
           flags=()
           [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
-          [ "$LATEST" = true ] && flags+=(--latest)
+          [ "$LATEST" = true ] && flags+=(--latest) || flags+=(--latest=false)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" --notes-file notes.md "${flags[@]}"
           else
