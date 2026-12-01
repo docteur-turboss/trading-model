@@ -14,12 +14,13 @@ permissions:
   contents: read
 
 concurrency:
-  # edited has its own group: a title or body edit never cancels the run testing the commit (#3066).
+  # edited has its own group: a title or body edit never cancels the run testing the commit (#3066), and an edited
+  # run (it waits for the tested run, up to ~50 min) is never cancelled by a newer edit: a cancelled k8s-result would stay in the rollup (#3168).
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
   # Only a newer commit of the same PR cancels a run, but GitHub keeps one pending run per group: on a push
   # (github.event_name is the caller's in a called workflow) a run still queued is replaced by the next one,
   # so development is tested in batches of merges; k8s-result lists the commits a verdict covers.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' }}
 
 jobs:
   # Decides once which jobs run (a skipped gate skips every job that needs it) and whether the
@@ -682,7 +683,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # --slurp refuses --jq: jq reads the pages instead.
-          for _ in $(seq 55); do
+          for _ in $(seq 50); do
             verdict=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?filter=all&per_page=100" | jq -r '
               [.[].check_runs[] | select(.name == "gate" or .name == "k8s-result")
                 | .run = (.details_url | capture("/runs/(?<id>[0-9]+)/").id)] as $c
