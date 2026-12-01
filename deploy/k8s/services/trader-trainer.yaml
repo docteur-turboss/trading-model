@@ -143,6 +143,8 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_INTERNAL_PASSWORD
+            - name: NODE_OPTIONS
+              value: --max-old-space-size=1536
             - name: INSTANCE_ID
               valueFrom:
                 fieldRef:
