@@ -100,11 +100,6 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_INTERNAL_PASSWORD
-            - name: REDIS_DISCOVERY_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trading-model-secrets
-                  key: REDIS_DISCOVERY_PASSWORD
             # Bus users (redis-ha.sh bus_user, ADR-0073): absent key = user not created.
             - name: REDIS_AUDIT_LOGGER_PASSWORD
               valueFrom:
@@ -533,7 +528,6 @@ spec:
               - key: app.kubernetes.io/component
                 operator: In
                 values:
-                  - discovery-server
                   - audit-logger
                   - trader-trainer
                   - risk-execution

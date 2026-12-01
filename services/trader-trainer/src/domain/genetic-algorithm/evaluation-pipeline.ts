@@ -101,8 +101,8 @@ export function evaluateGenomeAllWindows(
 	objectives: { avgPnl: number; sharpe: number; negFlops: number };
 }> {
 	const t0 = Date.now();
-	const episodePnl: number[] = [];
-	const pnlCurve: number[] = [];
+	let episodePnl: number[] = [];
+	let pnlCurve: number[] = [];
 	let failed = false;
 
 	let currentGenome = genome;
@@ -116,8 +116,9 @@ export function evaluateGenomeAllWindows(
 			rng
 		);
 		currentGenome = result.updatedGenome;
-		episodePnl.push(...result.episodePnl);
-		pnlCurve.push(...result.pnlCurve);
+		// concat, not push(...): a spread of 100k+ values overflows the call stack
+		episodePnl = episodePnl.concat(result.episodePnl);
+		pnlCurve = pnlCurve.concat(result.pnlCurve);
 		failed ||= result.failed;
 	}
 

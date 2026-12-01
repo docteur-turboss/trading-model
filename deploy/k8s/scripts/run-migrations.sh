@@ -79,7 +79,7 @@ apply_new_sealed_keys() {
   live=$(live_keys) || exit 1
   file=$(file_keys) || exit 1
   # The controller rewrites Secret.data from this file: a key of the live Secret
-  # absent from encryptedData would be erased (MYSQL_ROOT_PASSWORD, SIGNING_SECRET...).
+  # absent from encryptedData would be erased (MYSQL_ROOT_PASSWORD...).
   # RETIRED_SECRET_KEYS (space-separated): keys no release mounts any more, whose
   # removal is intended (ADR-0040 contract step, docs/deployment/sealed-secrets.md).
   gone=$(keys_not_in "$live" "$file")
