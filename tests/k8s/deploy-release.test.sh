@@ -253,6 +253,8 @@ STUB_NO_PROMOTE=1 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT"
 rm "$WORK/bin/sleep"
 STUB_NO_REDIS=1 bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" | cmp -s - "$WORK/app.yaml" &&
 	ok "without-redis keeps the Redis StatefulSets on a first deploy" || ko "without-redis dropped documents on a first deploy"
+REDIS_WITH_RELEASE=true bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" | cmp -s - "$WORK/app.yaml" &&
+	ok "REDIS_WITH_RELEASE keeps the Redis StatefulSets in the overlay" || ko "REDIS_WITH_RELEASE dropped the Redis StatefulSets"
 
 # pre-migrate-backup (issue #2724): the Job of the db-backup CronJob, off-site only in production.
 cat >"$WORK/job.json" <<'JSON'

@@ -19,7 +19,7 @@
 #       ("<image> <sha256:...>" per line); the caller pipes it to kubectl apply.
 #   deploy-release.sh without-redis <namespace> < app-scope.yaml
 #       Prints the render on stdin without the Redis StatefulSets once they
-#       exist (all of it on a first deploy); the caller pipes it to kubectl apply.
+#       exist (all of it on a first deploy or with REDIS_WITH_RELEASE=true); the caller pipes it to kubectl apply.
 #   deploy-release.sh prepull <namespace> < app-scope.yaml
 #       Before the apply: pulls image N of the Recreate Deployments (RECREATE_DEPLOYMENTS) onto
 #       the node of their current pod, through a throwaway pod. A failure only warns.
@@ -96,7 +96,8 @@ redis_statefulsets() {
 }
 
 without_redis() {
-	if kubectl get statefulset redis -n "$1" >/dev/null 2>&1; then redis_statefulsets 0; else cat; fi
+	# REDIS_WITH_RELEASE=true: Redis `required` cuts N-1 clients (clear text), so it rolls with the Deployments (issue #2529).
+	if [ "${REDIS_WITH_RELEASE:-}" != true ] && kubectl get statefulset redis -n "$1" >/dev/null 2>&1; then redis_statefulsets 0; else cat; fi
 }
 
 redis_last() {

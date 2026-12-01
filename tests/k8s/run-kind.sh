@@ -383,7 +383,7 @@ apply_release() {
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
 	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
 	# Redis last, as deploy.yml: `release` applies it after the rollout (issue #1156).
-	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" without-redis "$NS" <"$WORK/app.yaml" |
+	REDIS_WITH_RELEASE=true KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" without-redis "$NS" <"$WORK/app.yaml" |
 		kubectl --kubeconfig "$WORK/app.kubeconfig" apply -f -
 }
 
