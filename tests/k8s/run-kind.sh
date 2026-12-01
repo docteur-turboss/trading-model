@@ -1239,8 +1239,8 @@ tcp_probe() {
 # NetworkPolicy, not from the image or the name.
 verify_db_ingress() {
 	local target host label
-	log "MySQL 3306, Redis 6379 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26379:audit-logger api-gateway:3000:edge-proxy; do
+	log "MySQL 3306, Redis 26380 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
+	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26380:audit-logger api-gateway:3000:edge-proxy; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || {

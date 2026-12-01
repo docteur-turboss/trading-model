@@ -114,11 +114,10 @@ redis_last() {
 }
 
 # redis-cli in container $3 of Redis pod $2, with the password of its start script (redis-ha.sh).
-# shortcut: clear ports only (REDIS_TLS_MODE optional); add --tls with the required step (ADR-0047).
 redis_cli() {
 	local ns="$1" pod="$2" container="$3"
 	shift 3
-	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --raw "$@"' sh "$@"
+	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis --raw "$@"' sh "$@"
 }
 
 repl_offset() {
@@ -133,7 +132,7 @@ repl_offset() {
 failover_to() {
 	local ns="$1" pod="$2" old="redis-$((1 - ${2#redis-}))" ip paused="" waited=0 offset
 	ip=$(kubectl get pod "$pod" -n "$ns" -o jsonpath='{.status.podIP}') || return 1
-	until [ "$(redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL get-master-addr-by-name mymaster | head -n 1)" = "$ip" ]; do
+	until [ "$(redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL get-master-addr-by-name mymaster | head -n 1)" = "$ip" ]; do
 		# Writes are held 30 passes at most.
 		if [ "$waited" -ge $((300 * FACTOR)) ] || { [ -n "$paused" ] && [ $((waited - paused)) -ge 30 ]; }; then
 			echo "::error::The sentinel did not make $pod the Redis master in $waited s"
@@ -142,23 +141,23 @@ failover_to() {
 		fi
 		# Paused only once the sentinel can promote: replica linked and listed (else NOGOODSLAVE).
 		if redis_cli "$ns" "$pod" redis --user ha INFO replication | grep '^master_link_status:up' >/dev/null &&
-			redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL replicas mymaster | grep -x "$ip" >/dev/null; then
+			redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL replicas mymaster | grep -x "$ip" >/dev/null; then
 			# Re-armed each pass; expires by itself if this run dies. Any other answer: next pass.
 			case "$(redis_cli "$ns" "$old" redis --user ha CLIENT PAUSE 30000 WRITE 2>&1)" in
 			OK)
 				paused=${paused:-$waited}
 				offset=$(repl_offset "$ns" "$pod")
 				[ -n "$offset" ] && [ "$offset" = "$(repl_offset "$ns" "$old")" ] &&
-					redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL FAILOVER mymaster
+					redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL FAILOVER mymaster
 				;;
-			*NOPERM*) redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL FAILOVER mymaster ;;
+			*NOPERM*) redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL FAILOVER mymaster ;;
 			esac
 		fi
 		sleep 1
 		waited=$((waited + 1))
 	done
 	[ -n "$paused" ] || return 0
-	redis_cli "$ns" "$old" redis --user ha REPLICAOF "$ip" 6379 >/dev/null &&
+	redis_cli "$ns" "$old" redis --user ha REPLICAOF "$ip" 6380 >/dev/null &&
 		redis_cli "$ns" "$old" redis --user ha CLIENT UNPAUSE >/dev/null
 }
 
@@ -179,7 +178,7 @@ redis_swap() {
 		redis_unswap "$ns" &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
 		# The sentinel would keep the IPs of the replaced pods in its replica list.
-		redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL RESET mymaster >/dev/null
+		redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL RESET mymaster >/dev/null
 }
 
 # Ends a swap (annotation trading-model/redis-swap), also one a stopped run left with the master on
