@@ -186,7 +186,7 @@ bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
 printf 'statefulset/redis 3\n' >"$WORK/revs"
 : >"$WORK/log"
 STUB_PODS='redis-0 redis-abc False\nredis-1 redis-new True\nredis-2 redis-new False\nredis-3 redis-new\n' bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
-	grep -qx "delete pod redis-2 redis-3 -n ns" "$WORK/log" &&
+	grep -qx "delete pod redis-2 redis-3 -n ns --ignore-not-found" "$WORK/log" &&
 	[ "$(grep -n 'delete pod' "$WORK/log" | cut -d: -f1)" -lt "$(grep -n 'rollout status statefulset/redis ' "$WORK/log" | cut -d: -f1)" ] &&
 	ok "rollback deletes the not-ready pods of the failed revision only, before waiting" || ko "stuck pods: $(cat "$WORK/log")"
 

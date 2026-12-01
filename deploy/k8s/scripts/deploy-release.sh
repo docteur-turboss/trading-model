@@ -462,7 +462,7 @@ replace_stuck_pods() {
 		return 1
 	pods=$(awk -v upd="$upd" '$2 != upd && $3 != "True" {print $1}' <<<"$pods")
 	# shellcheck disable=SC2086
-	[ -z "$pods" ] || kubectl delete pod $pods -n "$ns"
+	[ -z "$pods" ] || kubectl delete pod $pods -n "$ns" --ignore-not-found
 }
 
 # `rollout undo` restores the pod template but not last-applied-configuration: the next
