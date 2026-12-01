@@ -526,7 +526,7 @@ Without `METRICS_FILE` it publishes no metric (the script runs in the container)
 `backup-k8s.sh` writes `/backups/metrics/backup.prom`,
 `backup-incremental-k8s.sh` writes `/backups/metrics/backup-incremental.prom`
 (every series labelled `run="incremental"`; components `mysql-binlog`,
-`mongodb-oplog`, `mongodb-audit-oplog`). `backup-metrics-exporter` serves both
+`mongodb-audit-oplog`). `backup-metrics-exporter` serves both
 and Prometheus scrapes them (job `backup-metrics`).
 
 | Alert                     | Fires when                                                                   |
