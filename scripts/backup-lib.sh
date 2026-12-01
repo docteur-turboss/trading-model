@@ -802,7 +802,7 @@ RETENTION_LONG_COMPONENTS="${RETENTION_LONG_COMPONENTS:-mongodb-audit mysql-core
 
 # awk program shared by gfs_plan and offsite_tiers. Input: paths relative to
 # BACKUP_DIR, one per line. Fills files[path] = TS, comp[path] = manifest key
-# (`mongodb/<TS>/<label>.*` → label, `redis/<c>_<TS>.*` → redis:<c>, else the
+# (`mongodb/<TS>/<label>.*` → label, else the
 # directory), manifest[TS] for each run manifest, mpath[path] = TS, and
 # untimed[path] for a name without `%Y-%m-%d_%H%M%S` timestamp. A PITR
 # starting point (`*.pitr[.age]`, ADR-0031) goes to pitr[path] = TS and
@@ -830,7 +830,6 @@ _GFS_AWK='
 	function component(p,   part, c) {
 		split(p, part, "/")
 		if (part[1] == "mongodb") { c = part[3]; sub(/\..*$/, "", c); return c }
-		if (part[1] == "redis") { c = part[2]; sub(/_[0-9][0-9][0-9][0-9]-.*$/, "", c); return "redis:" c }
 		return part[1]
 	}
 	BEGIN { n = split(long, l, " "); for (i = 1; i <= n; i++) islong[l[i]] = 1 }

@@ -95,7 +95,7 @@ backup_run() {
 			;;
 		spire)
 			mkdir -p "$BACKUP_DIR/spire"
-			write_dump spire "$BACKUP_DIR/spire/keys_$ts.json.age" plain "{\"keys\": \"$ts\"}"
+			write_dump spire "$BACKUP_DIR/spire/data_$ts.tar.age" plain "spire tar $ts"
 			;;
 		spire-tar)
 			# Since ADR-0065: SQLite datastore + CA keys in one tar.
@@ -162,7 +162,7 @@ manifests/manifest_${GOOD}.json.age
 mongodb/${GOOD}/mongodb-audit.archive.gz.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
 risk/risk_${GOOD}.tar.gz.age
-spire/keys_${GOOD}.json.age"
+spire/data_${GOOD}.tar.age"
 actual="$(cd "$DEST" 2>/dev/null && find . -type f | sed 's|^\./||' | sort)"
 if [ "$actual" = "$expected" ]; then
 	pass "the newest complete run (${GOOD}) and its manifest are fetched, not ${BROKEN} (a dump missing) nor ${NOMANIFEST} (no manifest)"
@@ -256,7 +256,7 @@ expected="$(printf '%s\n' "checkpoints/checkpoints_${GOOD}.tar.gz.age" \
 	"mongodb/${GOOD}/mongodb-audit.archive.gz.age" "mongodb/${GOOD}/mongodb-audit.pitr.age" \
 	"manifests/manifest_${GOOD}.json.age" \
 	"mysql/financial_scraper_${GOOD}.pitr.age" "mysql/financial_scraper_${GOOD}.sql.gz.age" \
-	"risk/risk_${GOOD}.tar.gz.age" "spire/keys_${GOOD}.json.age"; echo "$ARCHIVES_AFTER")"
+	"risk/risk_${GOOD}.tar.gz.age" "spire/data_${GOOD}.tar.age"; echo "$ARCHIVES_AFTER")"
 expected="$(sort <<<"$expected" | grep .)"
 if fetch --dest "$WORK/fetched-pitr" --pitr &&
 	[ "$(cd "$WORK/fetched-pitr" && find . -type f | sed 's|^\./||' | sort)" = "$expected" ] &&
