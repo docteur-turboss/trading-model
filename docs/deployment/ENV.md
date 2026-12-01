@@ -283,19 +283,6 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 
 ---
 
-## DLQ import (release N+1 of ADR-0073, one-off)
-
-Read only by `dlq-cli import-mongo` of audit-logger, run once against the old `mongo-dlq` ([release runbook](../contributing/release.md#one-off-mongodb-dlq-import)); the CLI subcommand goes in the release after.
-
-| Variable | Type | Default | Required | Description | Services |
-| -------- | ---- | ------- | -------- | ----------- | -------- |
-| `MONGO_DLQ_URI` | string | — | for `import-mongo` | MongoDB URI of the old `mongo-dlq` replica set | AL (CLI) |
-| `MONGO_DLQ_USERNAME` | string | — | no | User `dlq-service` of that replica set | AL (CLI) |
-| `MONGO_DLQ_PASSWORD` | string | — | no | Its password (old Secret key `MONGO_DLQ_PASSWORD`) | AL (CLI) |
-| `MONGO_DLQ_DB` | string | `dlq` | no | Database holding `dlq_entries` | AL (CLI) |
-
----
-
 ## Docker Compose (`.env` file on host)
 
 | Variable              | Type   | Default                 | Description                        | Services |

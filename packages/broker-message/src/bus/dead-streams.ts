@@ -144,7 +144,6 @@ export class DeadStreams {
 	}
 
 	async length(topic: string): Promise<number> {
-		// XINFO STREAM, not XLEN: the N-1 message-manager ACL grants +xinfo only.
 		try {
 			const flat = (await this._journal.redis.call(
 				"XINFO",

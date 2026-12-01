@@ -43,6 +43,11 @@ cat >"$WORK/bin/kubectl" <<'STUB'
 # Revisions: $STUB_REVS "dep=rev" (absent: no Deployment). Undo of $STUB_UNDO_FAILS fails.
 # Grace periods: $STUB_GRACE "dep=seconds" (absent: none in the template).
 echo "$*" >>"$STUB_LOG"
+# Stale record (issue #3134): ConfigMap $STUB_CM created at $STUB_CM_TS, resources created at $STUB_CREATED
+# "kind/name=time", revisions of $STUB_NO_HISTORY gone from the history.
+if [ "$1" = get ] && [ "$2" = configmap ]; then [[ $* == *creationTimestamp* ]] && printf '%s' "${STUB_CM_TS:-}" || printf '%b' "${STUB_CM:-}"; exit 0; fi
+if [ "$1" = get ] && [[ $* == *creationTimestamp* ]]; then for pair in ${STUB_CREATED:-}; do [ "${pair%%=*}" = "$2" ] && printf '%s' "${pair#*=}"; done; exit 0; fi
+if [ "$1" = rollout ] && [ "$2" = history ]; then [ "$3" != "${STUB_NO_HISTORY:-}" ]; exit; fi
 # Rollback prune (issue #3021): the render holds networkpolicy/keep, the live ones are $STUB_NETPOL.
 [ "$1" = apply ] && [[ $* == *--dry-run=client* ]] && { cat >/dev/null; echo networkpolicy/keep; exit 0; }
 [ "$1" = get ] && [ "$2" = networkpolicies ] && { printf 'networkpolicy/%s
@@ -145,6 +150,19 @@ out="$(STUB_UNDO_FAILS=trader-trainer bash "$SCRIPT" rollback ns "$WORK/revs" 2>
 	ko "rollback succeeded with a failed undo and a new Deployment" ||
 	{ grep -q "deployment/api-gateway" "$WORK/log" && grep -q "delete deployment/edge-proxy -n ns" "$WORK/log" &&
 		ok "rollback fails on a failed undo, deletes a new Deployment, still tries every Deployment" || ko "rollback: $out"; }
+
+: >"$WORK/log"
+out="$(STUB_CM_TS=2026-11-29T10:00:00Z STUB_CREATED="deployment/edge-proxy=2026-11-28T09:00:00Z" bash "$SCRIPT" rollback ns "$WORK/revs" 2>&1)" &&
+	! grep -q "delete deployment/edge-proxy" "$WORK/log" && [[ $out == *"edge-proxy was created at 2026-11-28T09:00:00Z, before the record"* ]] &&
+	ok "rollback keeps a Deployment recorded none but created before the record" || ko "rollback stale none: $out"
+
+out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
+	grep -q "rollout history deployment/api-gateway -n ns --revision=7" "$WORK/log" &&
+	ok "record reuses an unfinished deploy's record whose revisions all exist (issue #1192)" || ko "record reuse: $out"
+out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' STUB_NO_HISTORY=deployment/api-gateway bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
+	ko "record reused a record whose revision is gone" ||
+	{ [[ $out == *"Revision 7 of api-gateway is no longer in its history"* && $out == *forget* ]] &&
+		ok "record refuses a stale record and asks for forget" || ko "record stale: $out"; }
 
 printf 'trader-trainer 4
 api-gateway 7
