@@ -65,7 +65,7 @@ export interface BusConsumerOptions {
 /**
  * In-process consumer of the journal (ADR-0073): one loop per topic,
  * `XREADGROUP` for new entries, `XPENDING` + `XCLAIM` for retries that are
- * due (backoff and limits of ADR-0048), `XACK` on success.
+ * due (backoff and limits of ADR-0073), `XACK` on success.
  * Replicas of a service share the group: one of them gets each entry.
  */
 export class BusConsumer {
