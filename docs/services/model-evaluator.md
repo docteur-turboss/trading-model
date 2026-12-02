@@ -11,8 +11,8 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 
 1. The bus delivers `training.model.published` to the in-process consumer of the service (at-least-once).
 2. A record already stored for `(symbol, version)`: answer `duplicate`, nothing is read.
-3. Reads the manifest, then the weights, from the versioned model routes of trader-trainer, over mTLS (its own SPIFFE identity, listed in `MODEL_DOWNLOAD_CALLERS` and in the trainer ACL).
-4. The sha256 of the weights must equal the manifest, the event and `x-model-sha256`, and the length must match the manifest. Otherwise the delivery fails (retries, then the dead stream) and nothing is recorded.
+3. Reads the manifest, then the weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)). Only when the volume has no copy does it call the versioned model routes of trader-trainer, over mTLS (its own SPIFFE identity, listed in `MODEL_DOWNLOAD_CALLERS` and in the trainer ACL).
+4. The sha256 of the weights must equal the manifest, the event and, on the HTTP fallback, `x-model-sha256`, and the length must match the manifest. Otherwise the delivery fails (retries, then the dead stream) and nothing is recorded.
 5. Replay (ADR-0079): reads the one-minute candles of the manifest window, `from` to `to` and never later, from financial-scraper, and plays the model greedily (epsilon 0) with `@trading-model/model-runtime/replay` over the test steps. The record gets `replay: "done"` with `metrics` (`policy: "greedy"`, Sharpe, Sortino, Calmar, buy and hold Sharpe of the test segment), or `replay: "failed"` with a `reason`: `no-window`, `missing-candles`, `replay-error: ...` (for example a model with signal inputs, which the candles do not carry). A candle read error records nothing: the delivery fails and the bus retries it.
 6. The record is created exclusively (`wx`) in `EVALUATIONS_DIR/<symbol>/<version>.json`: a redelivery never overwrites it.
 
@@ -21,14 +21,32 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 | Dependency | Type |
 | --- | --- |
 | Redis (bus journal) | Consumption of `training.model.published` |
-| trader-trainer | Manifest and weights (service-to-service) |
+| PVC `trainer-checkpoints-pvc` (read-only) | Manifest and weights |
+| trader-trainer | Manifest and weights when the volume has no copy (service-to-service) |
 | financial-scraper | Candles of the replay window (candles of a symbol, `/v2/candles/symbols/<symbol>`) |
 | PVC `model-evaluations-pvc` | Evaluation records (one replica, `Recreate`) |
 
 ## Configuration
 
-`EVALUATIONS_DIR` (see [ENV.md](../deployment/ENV.md)) and the common variables.
+`EVALUATIONS_DIR`, `TRAINER_MODEL_DIR` (trader-trainer artifact volume, default `/data/checkpoints/models`, mounted read-only, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)): see [ENV.md](../deployment/ENV.md), plus the common variables.
+
+## Events
+
+Routes: [event-routes.ts](../../packages/contracts/src/event-routes.ts).
+
+| Direction | Topic | Peer | When |
+| --- | --- | --- | --- |
+| In | `training.model.published` | from trader-trainer | each stored model |
+| Out | `dlq.entry.added` | audit-logger | published by the bus library, not by service code, when a delivery goes to the dead stream |
 
 ## Metrics
 
-`model_evaluations_total{outcome="recorded|duplicate"}`; `model_replay_sharpe_gap{symbol}`: replayed minus published (`admission.criteria.sharpe`) test Sharpe of the newest replayed model; no alert: the trainer measures with 5 % exploration, the replay greedy, so a gap is expected.
+| Metric | Content | Alert and runbook |
+| --- | --- | --- |
+| `model_evaluations_total{outcome="recorded\|duplicate"}` | published models handled | no alert of its own, [runbook](../operations/runbooks/runbook-trainer.md#model-evaluator) |
+| `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | none: the trainer measures with 5 % exploration, the replay is greedy, so a gap is expected |
+| `mm_messages_delivered_total{topic,status}`, `mm_messages_dlq_total{topic,reason}` | bus deliveries and dead letters | [`MessageDeliveryLowSuccessRate`](../operations/runbooks/runbook-message-bus-outage.md) |
+| `mm_journal_pending_entries{topic,service}`, `mm_journal_oldest_pending_age_seconds{topic,service}` | backlog of the subscription | [`JournalBacklogOld`](../operations/runbooks/runbook-message-bus-outage.md#3-backlog-of-a-subscriber) |
+| `bus_dead_letters{topic}` | entries waiting in the dead stream | [`BusDeadLetters`](../operations/runbooks/runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost) |
+| `mm_journal_trimmed_pending_total{topic,service}` | events lost without a dead letter: trimmed before delivery | [`JournalEntriesTrimmed`](../operations/runbooks/runbook-message-bus-outage.md#5-journal-entries-trimmed-before-delivery) |
+| `bus_publisher_rejected_total{topic,publisher}`, `mm_journal_unreadable_total{topic,service}` | events dropped without a dead letter: publisher not allowed, entry not JSON | [`BusPublisherRejected`, `BusJournalUnreadable`](../operations/runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected) |

@@ -22,9 +22,9 @@ NS=trading-model
 kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0'
 
-# 2. Is the target healthy? (mTLS only: probe it from its own pod, with its SVID)
+# 2. Is the target healthy? (probe it from its own pod)
 kubectl exec -n $NS deployment/<target service> -c <target service> -- \
-  node -e "$SVID_GET" https://localhost:3000/health/ready
+  wget -qO- http://localhost:3001/health/ready
 
 # 3. Why the caller's calls fail: timeouts, TLS refusals, 5xx
 kubectl -n $NS logs deploy/<caller job> --tail=200 | grep -iE "circuit|timeout|ECONN|certificate|50[234]"
