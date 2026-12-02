@@ -8,7 +8,6 @@
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
-    "@trading-model/crypto": "*",
     "@trading-model/http": "*",
     "@trading-model/model-runtime": "*",
     "@trading-model/primitives": "*",

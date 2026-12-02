@@ -1,10 +1,10 @@
+import { createHash } from "node:crypto";
 import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
 	SIGNAL_SCHEMA_VERSION,
 	Signal,
 } from "@trading-model/contracts/wire/signals";
-import { sha256Hex } from "@trading-model/crypto/node-crypto";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
 	SIGNAL_LAST_SUCCESS,
@@ -175,7 +175,9 @@ export function signalId(
 	metric: string,
 	key: string
 ): string {
-	return sha256Hex(JSON.stringify([sourceId, subject, metric, key]));
+	return createHash("sha256")
+		.update(JSON.stringify([sourceId, subject, metric, key]))
+		.digest("hex");
 }
 
 /**

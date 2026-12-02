@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import { Price } from "@trading-model/primitives/primitives";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
 import { lamarckianUpdate } from "../../../../src/domain/genetic-algorithm/evaluation-utils";

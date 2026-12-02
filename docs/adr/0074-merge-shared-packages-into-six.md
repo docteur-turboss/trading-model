@@ -18,13 +18,12 @@ Target map (who consumes what):
 | `primitives` + `contracts` | `contracts` stays; `validation/wire` (`dlq-entry`, `service-instance`, `contract-shape`), `service-resolver.types` | wire DTOs are shared contracts (ADR-0016) |
 | `runtime-http` | `http`, `server-utils`, logger | every service uses them together; `server-utils` only depends on `http` |
 | `persistence` | `redis-env` schema and parsing | one owner for the Redis env |
-| `crypto` | unchanged | used by 5 services, depends on nothing above it |
-| `model-runtime` | `http/model-api`, `http/signals` (data clients) | consumers of the forward pass are also the consumers of these clients; `http` stays pure transport |
+| `model-runtime` | `http/model-api`, `http/signals` (data clients), `crypto` PRNG | consumers of the forward pass are also the consumers of these clients; `http` stays pure transport |
 | `messaging-client` | `broker-message`, reduced `address-manager` | same consumers; after the discovery-server DNS routing decision |
 
 `common` and `reliability` are spread over these packages; `validation` shrinks to `validate-env` then disappears. Each env schema moves to the package or service that reads it. No catch-all package is created.
 
-Order, one PR each: (1) `server-utils` into `http` (done with this ADR), (2) `validation` dispersal and `redis-env` (done: `validate-env` and the base env schema moved to `http`, the wire DTOs and `brand` to `contracts`), (2b) done: the scraper/trainer clients and signal history (`model-api/`, `signals/`) moved from `http` to `model-runtime`, so `http` no longer depends on it and is built before it; (3) logger and rename to `runtime-http`: postponed after #1241/#1244; (4) `reliability`/`common` placement: postponed after #1241/#1244; (5) `messaging-client`: postponed after #1241/#1244 (depends on the discovery-server decision). Each PR cleans every `dist/`, regenerates `bun.lock`, and updates AGENTS.md (list and build order), root `build`, `knip.json`, Dockerfiles and `scripts/jest-workspace-mapper.cjs` when needed.
+Order, one PR each: (1) `server-utils` into `http` (done with this ADR), (2) `validation` dispersal and `redis-env` (done: `validate-env` and the base env schema moved to `http`, the wire DTOs and `brand` to `contracts`), (2b) done: the scraper/trainer clients and signal history (`model-api/`, `signals/`) moved from `http` to `model-runtime`, so `http` no longer depends on it and is built before it; (2c) done: `crypto` removed (2 consumers, 25 lines): the seeded PRNG moved to `model-runtime`, `financial-scraper` calls `node:crypto` directly, so the target is five packages; (3) logger and rename to `runtime-http`: postponed after #1241/#1244; (4) `reliability`/`common` placement: postponed after #1241/#1244; (5) `messaging-client`: postponed after #1241/#1244 (depends on the discovery-server decision). Each PR cleans every `dist/`, regenerates `bun.lock`, and updates AGENTS.md (list and build order), root `build`, `knip.json`, Dockerfiles and `scripts/jest-workspace-mapper.cjs` when needed.
 
 ## Consequences
 

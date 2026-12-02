@@ -56,8 +56,8 @@ Services and their `@trading-model/*` dependencies (the `dependencies` of each `
 | model-evaluator | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
 | risk-execution | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
 | decision-consumer | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| financial-scraper | address-manager, common, contracts, crypto, http, persistence, primitives, reliability |
-| trader-trainer | address-manager, broker-message, common, contracts, crypto, http, model-runtime, persistence, primitives, reliability |
+| financial-scraper | address-manager, common, contracts, http, persistence, primitives, reliability |
+| trader-trainer | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives, reliability |
 
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.
 
@@ -198,7 +198,7 @@ Each package declares its exports via the `exports` field in `package.json`. Ent
 
 > Post-split (2026-10), `common` no longer exports `middleware/`, `worker/`, `recovery/`, `reliability/`, `domain/`, `crl/`, `persistence/`, `http-headers`, `http-status` or `contracts/`. Those live in `@trading-model/primitives`, `@trading-model/contracts`, `@trading-model/reliability`, `@trading-model/persistence` and `@trading-model/http` respectively (`worker/` and `recovery/` went to `@trading-model/jobs`, removed by ADR-0029). Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
-**@trading-model/crypto**, **@trading-model/address-manager** and **@trading-model/broker-message** (simplified exports):
+**@trading-model/address-manager** and **@trading-model/broker-message** (simplified exports):
 
 ```json
 {

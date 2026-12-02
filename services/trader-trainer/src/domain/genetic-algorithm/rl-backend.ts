@@ -1,7 +1,7 @@
-import { makePRNG } from "@trading-model/crypto/prng";
 import { barsSinceInput } from "@trading-model/model-runtime/agent/decision-events";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	policyAgentConfig,
 	policyNetworkConfig,

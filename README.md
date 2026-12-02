@@ -59,7 +59,6 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | `@trading-model/common` | Residual shared infra: `AppError`/`ErrorCodes`, retry/backoff, SPIFFE identity, TLS path config, cache abstractions, shared Zod schemas |
 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
 | `@trading-model/http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
-| `@trading-model/crypto` | Hashing, request signing, token generation, secure randomness |
 | `@trading-model/address-manager` | DNS service resolution client |
 | `@trading-model/broker-message` | Inter-service messaging SDK with typed event subscriptions |
 
@@ -115,7 +114,7 @@ The pre-push git hook is `.husky/pre-push`.
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
 - **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL TLS is required in K8s; MongoDB and Redis/Sentinel accept TLS and still accept clear text until their contract step; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
-- **Secrets:** SealedSecrets + HMAC-signed requests (`@trading-model/crypto`), rotation via `scripts/rotate-secrets.sh`
+- **Secrets:** SealedSecrets, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring
 
