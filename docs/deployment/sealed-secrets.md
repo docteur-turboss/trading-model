@@ -47,7 +47,8 @@ it (`CONTROLLER_NAMESPACE`, default `sealed-secrets`).
 cluster's controller key into
 `deploy/k8s/secrets/trading-model-sealed-secrets.yaml` (commit it);
 `deploy.yml` refuses to deploy production while a placeholder
-(`AgCHANGE_ME...`) is left. By hand:
+(`AgCHANGE_ME...`) is left. It draws new values for every key: never run it on a
+cluster whose databases are already initialised. By hand:
 
 ```bash
 # Create a temporary plaintext secret file (NOT committed to git)

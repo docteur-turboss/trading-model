@@ -560,17 +560,15 @@ Manual decryption: `age -d -i backup-key.txt <file>.age`.
 
 Check the key on the backup first:
 `bash scripts/verify-backup-key.sh --identity <key file> --dir <backup dir>`.
-The run manifests are encrypted too, so the restore scripts need
-`BACKUP_AGE_IDENTITY` to choose a backup, even for `--dry-run`. They accept
-encrypted and plaintext files alike and stream the decrypted data into the
-database; plaintext only touches a temporary file (mode 600) for the SPIRE and
-`risk` files, which need a file copy. `--until` on `mysql` runs
-`mysqlbinlog` where the script runs: the `backup-tools` image or a
-workstation that has it.
+The restore scripts accept encrypted and plaintext files alike and stream the
+decrypted data into the database. Decrypted data is written to a temporary file
+in two cases: the SPIRE and `risk` files (mode 600, a file copy is needed) and
+the MongoDB oplog replayed by `--until` (private directory of the primary).
 
-Without `--timestamp`, each component comes from the last run that backed it
-up successfully according to its manifest, after a checksum check
-([Run manifest](#run-manifest)).
+Without `--timestamp`, one run is restored for every requested component: the
+newest whose manifest lists all of them (none: exit 1).
+`--allow-mixed-runs` takes each component from its own newest run
+([Selection rule](#run-manifest)).
 
 Both restore scripts exit 1 if any step fails. Stop the writers first
 (`kubectl scale deployment --replicas=0` for financial-scraper,
@@ -757,10 +755,8 @@ After a targeted deletion (one collection, a few documents), do not restore the
 whole replica set: that overwrites every healthy write made since the dump.
 
 ```bash
-# One collection, in place: only audit-logger.audit_events is dropped and restored
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events'
-# Same collection into a scratch database restore_<TS>_audit-logger, original untouched
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events' --into-scratch
+# One collection into a scratch database restore_<TS>_audit, original untouched
+bash scripts/restore-k8s.sh --components mongodb --ns 'audit.audit_events' --into-scratch
 ```
 
 - `--ns <db.coll|db.*>` is repeatable (`--nsInclude`); `--drop` only touches the
