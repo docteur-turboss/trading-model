@@ -93,8 +93,8 @@ kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error
 ```
 
 - `503` on `/health/ready` or every route: a dependency is down (readiness
-  check names it in the response body, which `wget` drops on a 503: read it in the pod with
-  `node -e 'fetch("http://localhost:3001/health/ready").then(r=>r.text()).then(console.log)'`).
+  check names it in the response body, which `wget` drops on a 503: read it with
+  `kubectl -n $NS exec deploy/$JOB -c $JOB -- node -e 'fetch("http://localhost:3001/health/ready").then(r=>r.text()).then(console.log)'`).
 - `502` / `504` from api-gateway: the target service is down or slow
   (`ServiceDown`, `SLOLatencyFastBurn` on that job).
 - `500` on one route: a bug; the log line carries the stack.

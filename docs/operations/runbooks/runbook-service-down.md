@@ -93,6 +93,8 @@ kubectl exec -n trading-model deployment/<service> -- \
 kubectl rollout restart deployment/<service> -n trading-model
 ```
 
+The port 3001 health check below does not use TLS: also check that the logs show no new TLS error.
+
 ## Recovery Verification
 
 After applying the fix, verify:

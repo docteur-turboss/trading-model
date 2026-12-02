@@ -59,7 +59,6 @@ Common issues grouped by category. For per-service debugging, see the [runbooks]
 | --------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------ |
 | `ECONNREFUSED` on startup         | SVID not written yet / SPIRE not ready| Check `docker compose logs spiffe-helper-<svc>` and `spire-agent`; wait for entries |
 | Certificate errors in logs        | Stale SVID or missing bundle          | `docker compose restart <svc>` to re-fetch the SVID via `spiffe-helper`         |
-| `wget` health check fails         | Self-signed SVID not trusted          | Expected: the health check uses `node -e` (skip server verify) with the container SVID as client certificate (`cert` / `key` read from `/run/spire/svid/`); without it the mTLS handshake is refused |
 | `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | mTLS misconfiguration                 | Verify the service CA bundle (`bundle.pem`) matches the SPIRE trust domain      |
 | SVID renewal failed               | SPIRE agent attestation problem       | Check `docker compose logs spire-agent`; redeploy the release with the `deploy-compose.yml` workflow (it runs `spire-bootstrap` before `spire-agent`: fresh token and bundle; the agent drops an expired cached SVID itself)      |
 
