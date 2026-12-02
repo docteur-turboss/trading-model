@@ -86,7 +86,7 @@ bun run commit               # Interactive gitmoji commit CLI
 
 ## Deployment
 
-- **Docker Compose:** `docker compose up -d` (all 20+ containers with health-check ordering)
+- **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); the long-running stack is deployed from a release tag by the `deploy-compose.yml` workflow ([DEPLOY.md](docs/deployment/DEPLOY.md#local-deployment-development))
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SealedSecrets)
 - **Backup:** Daily CronJob → MongoDB (audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SealedSecrets (SealedSecret → controller decrypts → standard Secret)
