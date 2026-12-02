@@ -8,7 +8,7 @@ Depends **only on `@trading-model/primitives`**. Never import `common`, `http` o
 
 ## Main exports
 
-Subpath imports (`@trading-model/contracts/<file>`; `exports` maps `./*` to `dist/*.js`). Most used by services:
+Subpath imports (`@trading-model/contracts/<file>`, one per entry of `exports` in `packages/contracts/package.json`). Most used by services:
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|

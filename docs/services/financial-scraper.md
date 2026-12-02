@@ -9,7 +9,7 @@ Market data collection service from Binance, with MySQL persistence and REST API
 | Service name     | `financial-scraper`                                                                                    |
 | Port (host)      | `8445`                                                                                                         |
 | Port (container) | `3000`                                                                                                         |
-| Dependencies     | `@trading-model/common`, `@trading-model/address-manager`, `@trading-model/broker-message`, MySQL, Binance API |
+| Dependencies     | [`package.json`](../../services/financial-scraper/package.json), MySQL, Binance API |
 
 ## REST Endpoints
 
