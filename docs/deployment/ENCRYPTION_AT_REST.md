@@ -205,12 +205,8 @@ Monday 07:00 UTC, and on demand from the Actions tab). It runs
 image. Set up the GitHub environment `backup-key-check` once
 (Settings → Environments):
 
-- **Protect the environment before storing the escrow key** (issue #847):
-  deployment branches limited to `main` (selected branches, no other rule).
-  Without it, anyone with write access can push a branch whose workflow prints
-  the key. The job `check-environment` of the workflow checks it with
-  `ENVIRONMENT_READ_TOKEN` and refuses to run `verify-escrow-key` otherwise.
-  No required reviewer: it would hold the weekly scheduled run (ADR-0034).
+- Protect the environment **before** storing the escrow key:
+  [DEPLOY.md, Prerequisites (secrets)](DEPLOY.md#prerequisites-secrets).
 - Secret `BACKUP_ESCROW_AGE_IDENTITY`: the whole content of
   `escrow-key.txt` (the `AGE-SECRET-KEY-1…` line, comments allowed).
 - Secrets `BACKUP_S3_READ_ACCESS_KEY_ID` / `BACKUP_S3_READ_SECRET_ACCESS_KEY`:
@@ -327,19 +323,7 @@ kubectl -n trading-model create secret generic trading-model-backup-s3 \
 
 ### Restore
 
-```bash
-BACKUP_AGE_IDENTITY=~/backup-key.txt BACKUP_DIR=./backups bash scripts/restore-k8s.sh
-```
-
-The run manifests (`manifests/manifest_<date>.json.age`) are encrypted too:
-the restore scripts need `BACKUP_AGE_IDENTITY` to choose a backup, even for
-`--dry-run`. The restore scripts accept encrypted and plaintext files alike and stream the
-decrypted data into the database (the plaintext only touches a temporary
-file, mode 600, for Redis and the SPIRE files, which need a file copy). Manual decryption:
-
-```bash
-age -d -i backup-key.txt financial_scraper_<date>.sql.gz.age | gunzip | less
-```
+[BACKUP_DR.md, Restore Procedures](BACKUP_DR.md#restore-procedures).
 
 ### Monitoring
 
