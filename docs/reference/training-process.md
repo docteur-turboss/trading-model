@@ -31,7 +31,7 @@ The scan is round-robin: every eligible symbol gets its turn, and a symbol whose
 For each symbol, `getAllWindows()`:
 
 1. Calls `buildMarketSteps()` to convert raw market data into `MarketStep[]`
-   - Each step contains: `price`, `features` (18-dim Float32Array), `timestamp`
+   - Each step contains: `price`, `features` (Float32Array of `FEATURE_DIM` values), `timestamp`
    - **Point in time** (ADR-0030): a candle's features read only what was known at its close: the candles closed by then, and normalisation statistics of those candles only. Later data never changes an earlier step. Only the candles feed the features (ADR-0078): a new pod and an old one build the same steps
 2. Cuts off the newest steps as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068), then splits the rest into train/validation sets (`TRAINER_VALIDATION_SPLIT`)
 

@@ -18,7 +18,7 @@ A time-series validation technique essential for financial applications. Unlike 
 |---- Training ----|-- Validation (selection) --|-- Test (newest) --|
 ```
 
-The agent trains on the training window via Q-learning, and fitness is computed **only on the held-out validation window**. The newest steps (`TRAINER_TEST_SPLIT`) are cut off first and read by neither: the published metrics come from them (ADR-0068). `TRAINER_VALIDATION_SPLIT` then divides the rest. This prevents overfitting to historical patterns and provides a realistic estimate of out-of-sample performance.
+The agent trains on the training window via Q-learning, and fitness is computed **only on the held-out validation window**. The newest steps (`TRAINER_TEST_SPLIT`) are cut off first and read by neither: the published metrics come from them (ADR-0068). `TRAINER_VALIDATION_SPLIT` then divides the rest (with `TRAINER_WALK_FORWARD_FOLDS` ≥ 2, the rest is cut into folds instead). This prevents overfitting to historical patterns and provides a realistic estimate of out-of-sample performance.
 
 ## Feature Engineering
 
