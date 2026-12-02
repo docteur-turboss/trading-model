@@ -3,7 +3,7 @@ import {
 	AGENT_STATE_FIELDS,
 } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
-import { signalFieldNames } from "../signal-features";
+import { signalFieldNames } from "@trading-model/model-runtime/features/signal-features";
 
 /** Inputs of the trading network (model artifacts, ADR-0022, ADR-0025); `signalKeys`: ADR-0081. */
 export function networkInputLayout(signalKeys: readonly string[] = []): {

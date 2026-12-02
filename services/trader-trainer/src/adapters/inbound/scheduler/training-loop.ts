@@ -3,6 +3,7 @@ import { TimerHandle } from "@trading-model/common/utils/timer-handle";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { Dimension } from "@trading-model/contracts/wire/signals";
 import { runJob } from "@trading-model/http/correlation-id";
+import { signalKey } from "@trading-model/model-runtime/features/signal-features";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { Trainer } from "../../../application/trainer";
 import {
@@ -19,7 +20,6 @@ import {
 } from "../../../domain/market-data-types";
 import type { CandleHistoryPort } from "../../../domain/ports/candle-history.port";
 import type { SignalHistoryPort } from "../../../domain/ports/signal-history.port";
-import { signalKey } from "../../../domain/signal-features";
 
 interface TrainingLoopConfig {
 	symbols: TradingSymbol[];
