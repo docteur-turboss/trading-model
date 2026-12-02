@@ -539,6 +539,12 @@ probe_failure_report() {
 _release_under_probe() {
 	local stop="$WORK/probe.stop" out="$WORK/probe.count" max="${PROBE_MAX_FAILURES:-0}" pid gap_pid start rc=0 began svc pod
 	local requests failures row candles gap need
+	# Issue #2529, accepted cut (owner, 2026-12-02): when Redis goes optional (N-1) → required (N),
+	# N-1 pods lose Redis and leave the endpoints before N is ready; a few 503 allowed, this crossing only.
+	if [ -z "${PROBE_MAX_FAILURES:-}" ] && grep -A1 'name: REDIS_TLS_MODE' "$PREVIOUS/deploy/k8s/infra/redis.yaml" 2>/dev/null | grep -q 'value: optional' &&
+		grep -A1 'name: REDIS_TLS_MODE' "$ROOT/deploy/k8s/infra/redis.yaml" | grep -q 'value: required'; then
+		max=5
+	fi
 	rm -f "$stop" "$out" "$out.err"
 	echo "0 0" >"$out"
 	probe_wait_ready || return 1
