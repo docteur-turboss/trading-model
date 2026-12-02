@@ -38,60 +38,11 @@ kubectl patch deployment -n trading-model <service-name> -p \
   '{"spec":{"template":{"spec":{"containers":[{"name":"<service>","resources":{"limits":{"memory":"<new-limit>"}}}]}}}}'
 ```
 
-### 2. CrashLoopBackOff
+### 2. Other causes
 
-**Symptoms:** Pod starts then crashes repeatedly  
-**Check:** `kubectl logs -n trading-model deployment/<service-name> --tail=50 --previous`  
-**Fix:**
-
-- If config error: check ConfigMap values, fix and redeploy
-- If code error: rollback deployment
-
-```bash
-kubectl rollout undo -n trading-model deployment/<service-name>
-```
-
-### 3. ImagePullBackOff
-
-**Symptoms:** Pod stuck in `ImagePullBackOff`  
-**Check:** `kubectl describe pod -n trading-model <pod> | grep "Failed to pull image"`  
-**Fix:**
-
-```bash
-# Verify image exists in GHCR
-# Check imagePullSecrets
-kubectl get secret -n trading-model ghcr-secret
-# If missing, recreate:
-kubectl create secret docker-registry -n trading-model ghcr-secret \
-  --docker-server=ghcr.io \
-  --docker-username=<user> \
-  --docker-password=<token>
-```
-
-### 4. Pending (unschedulable)
-
-**Symptoms:** Pod stuck in `Pending`  
-**Check:** `kubectl describe pod -n trading-model <pod> | grep -A5 Events`  
-**Fix:**
-
-- Insufficient resources: add nodes or reduce requests
-- PVC pending: check storage class availability
-- Node selector mismatch: fix labels/selectors
-
-### 5. TLS Certificate Expired
-
-**Symptoms:** Service starts but health check fails, mTLS handshake errors  
-**Check:** Service logs show TLS errors  
-**Fix:**
-
-```bash
-# Check SVID expiry (SPIRE-issued, 4h TTL, ADR-0065)
-kubectl exec -n trading-model deployment/<service> -- \
-  openssl x509 -in /run/spire/svid/svid.pem -noout -dates
-
-# Re-issue: restart the spiffe-helper sidecar (it re-fetches the SVID from SPIRE)
-kubectl rollout restart deployment/<service> -n trading-model
-```
+- `CrashLoopBackOff`: [runbook-infrastructure#kubepodcrashlooping](runbook-infrastructure.md#kubepodcrashlooping).
+- `Pending`, `ImagePullBackOff` (wrong tag or registry access): [runbook-infrastructure#kubepodpending](runbook-infrastructure.md#kubepodpending).
+- mTLS handshake errors, SVID expired: [runbook-certificate-expiry](runbook-certificate-expiry.md).
 
 ## Recovery Verification
 
@@ -115,13 +66,12 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 
 If the service does not recover within 15 minutes:
 
-1. Escalate to Engineering Manager
-2. Consider full incident response process
-3. In severe cases, route traffic away from affected service
+1. Open an incident ([incident-response.md](../incident-response.md))
+2. In severe cases, route traffic away from affected service
 
 ## No scrape target
 
-**Alert:** `ServiceTargetsMissing` (critical, 5 min). Fires when a job has no `up` series, so `ServiceDown` (`up == 0`) stays silent. Covers the 9 application services; the two alerts never fire together for a job (series absent vs series at 0). `financial-scraper-collector` (K8s only) is covered by `CollectorNoLeader` and `MarketDataStale`.
+**Alert:** `ServiceTargetsMissing` (critical, 5 min). Fires when a job has no `up` series, so `ServiceDown` (`up == 0`) stays silent. Covers the 7 application services; the two alerts never fire together for a job (series absent vs series at 0). `financial-scraper-collector` (K8s only) is covered by `CollectorNoLeader` and `MarketDataStale`.
 
 ```bash
 kubectl get deploy,pods -n trading-model -l app.kubernetes.io/component=<job>   # replicas 0? Pending?

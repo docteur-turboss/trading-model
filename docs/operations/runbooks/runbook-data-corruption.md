@@ -7,7 +7,7 @@
 
 - Financial scraper returns inconsistent market data
 - Audit logger shows gap in event sequence
-- DLQ messages have unparseable payloads
+- Dead letters with unparseable payloads ([runbook-message-bus-outage#4](runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost))
 - MySQL checksum mismatch
 - MongoDB replica set inconsistency
 
@@ -48,10 +48,7 @@ kubectl exec -n trading-model mongo-audit-0 -c mongodb -- \
   mongodump --db audit --out /tmp/dump_audit_$(date +%Y%m%d_%H%M%S)
 
 # Redis dump (last RDB snapshot: no ACL user may run SAVE)
-# Any pod of the Redis HA group can be master: find the current one
-REDIS_MASTER=$(for p in redis-0 redis-1 redis-2; do
-  [ "$(kubectl exec -n trading-model "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --user ha --raw ROLE' | head -n 1)" = master ] && echo "$p"
-done)
+# $REDIS_MASTER: see runbook-database-failover.md, Redis Failover
 kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- cat /data/dump.rdb > redis-dump.rdb
 ```
 
@@ -92,27 +89,10 @@ BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-ke
 - `--ns` and `--into-scratch` do not exist for MySQL. To recover a few rows,
   restore on a staging cluster and copy them by hand.
 
-**MongoDB DLQ** (component `mongodb`, database `dlq`):
-
-```bash
-# One collection, in place; the audit trail is left alone
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --components mongodb --ns 'dlq.dlq_entries'
-# Same collection into the scratch database restore_<TS>_dlq, original untouched
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --components mongodb --ns 'dlq.dlq_entries' --into-scratch
-```
-
-- `--ns` data is as of the start of the dump, and `--until` is refused with
-  it. Never use `--until` with `mongodb` for a DLQ problem: it also rewinds the
-  audit trail.
-- Use `--into-scratch` when only some documents are corrupted: compare, copy
-  the healthy ones back, then drop the scratch databases. Details:
-  [BACKUP_DR.md, Restoring part of MongoDB](../../deployment/BACKUP_DR.md#restoring-part-of-mongodb---ns---into-scratch).
 **MongoDB audit trail** (`mongo-audit`, hash chain anchored in S3, ADR-0027):
 never edit `audit_events` / `audit_chain_state` by hand and never restore part
 of `audit.*` in place (`restore-k8s.sh` refuses it). Use `--into-scratch` to
-inspect, or restore the whole replica set with `--components mongodb-audit`
+inspect ([BACKUP_DR.md, Restoring part of MongoDB](../../deployment/BACKUP_DR.md#restoring-part-of-mongodb---ns---into-scratch)), or restore the whole replica set with `--components mongodb-audit`
 (with or without `--until`). The events written after the restored point are
 lost: `AuditChainBroken` fires, then acknowledge the loss with
 `chain-cli.js acknowledge-loss` as in

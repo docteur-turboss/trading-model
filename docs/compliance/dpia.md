@@ -62,8 +62,8 @@ The trading-model platform is a microservices-based algorithmic trading research
 | TLS 1.3 mTLS between services    | ⚠️ Partial     | Service-to-service HTTP only. MongoDB requires TLS and authentication (`requireTLS`); Redis (`REDIS_TLS_MODE=optional`) offers TLS but does not yet require it, `required` follows (#1580, ADR-0047); NetworkPolicies and per-service credentials protect it meanwhile; MySQL is TLS with client certificates and `require` (#767) |
 | Storage & backup encryption      | ✅ Implemented | LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`); every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
-| Append-only audit trail          | ✅ Implemented | MongoDB with correlation IDs + gap detection           |
-| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days, backups 30 days. MySQL market data 1827 days via `db-retention` (action #2, ADR-0051), message journal 24 h |
+| Append-only audit trail          | ✅ Implemented | MongoDB hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
+| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days, backups 30 days daily (long tiers: [Data Retention Policy](data-retention-policy.md)). MySQL market data 1827 days via `db-retention` (action #2, ADR-0051), message journal 24 h |
 | RBAC service isolation           | ✅ Implemented | K8s ServiceAccounts, Network Policies                  |
 
 ## 5. DPIA Action Items

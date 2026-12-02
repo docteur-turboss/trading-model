@@ -14,6 +14,7 @@ The bus is a library in each service over the shared Redis ([ADR-0073](../../adr
 An outage affects:
 
 - audit-logger (receives no events: gap in the audit trail)
+- model-evaluator (receives no `training.model.published`: new models are not evaluated)
 
 ## Detection
 
@@ -26,14 +27,10 @@ An outage affects:
 
 ## Initial Triage
 
-```bash
-# 1. Redis. Any pod of the HA group can be master: find it
-REDIS_MASTER=$(for p in redis-0 redis-1 redis-2; do
-  [ "$(kubectl exec -n trading-model "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --user ha --raw ROLE' | head -n 1)" = master ] && echo "$p"
-done)
-kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --user ha ping'
+1. Redis master and sentinels: [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
+2. Logs of the publisher or subscriber:
 
-# 2. Logs of the publisher or subscriber
+```bash
 kubectl logs -n trading-model deployment/<service> --tail=50
 ```
 
@@ -42,14 +39,7 @@ kubectl logs -n trading-model deployment/<service> --tail=50
 ### 1. Redis down
 
 **Symptoms:** publishers and subscribers log Redis errors, readiness fails on `redis`.  
-**Fix:**
-
-```bash
-# Sentinel status: is a master elected?
-kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli -p 26379 sentinel master mymaster'
-# If the master is stuck, delete it: sentinel promotes a replica
-kubectl delete pod -n trading-model "$REDIS_MASTER"
-```
+**Fix:** [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
 
 Consumers reconnect on their own once Redis answers. Publishes refused meanwhile fail at the publisher, which logs them.
 

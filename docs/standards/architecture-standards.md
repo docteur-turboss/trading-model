@@ -6,34 +6,7 @@ Ensure consistency, maintainability, and scalability across the entire trading-m
 
 ## How
 
-The project follows a monorepo structure with **bun workspaces**. All shared components live in `packages/` and all microservices in `services/`.
-
-```
-trading-model/
-├── packages/           # Shared libraries (bun workspace)
-│   ├── primitives/          # @trading-model/primitives
-│   ├── contracts/           # @trading-model/contracts
-│   ├── reliability/         # @trading-model/reliability
-│   ├── common/              # @trading-model/common
-│   ├── http/                # @trading-model/http
-│   ├── persistence/         # @trading-model/persistence
-│   ├── model-runtime/       # @trading-model/model-runtime
-│   ├── crypto/              # @trading-model/crypto
-│   ├── address-manager/     # @trading-model/address-manager
-│   └── broker-message/      # @trading-model/broker-message
-├── services/           # Microservices
-│   ├── financial-scraper/
-│   ├── trader-trainer/
-│   ├── api-gateway/
-│   ├── audit-logger/
-│   ├── model-evaluator/
-│   ├── risk-execution/
-│   └── decision-consumer/
-├── .github/workflows/  # CI/CD
-├── docs/               # Centralized documentation
-├── scripts/            # Utilities (commit, release, migrations)
-└── biome.json           # Root Biome config
-```
+The project is a monorepo with **bun workspaces**: shared libraries in `packages/` (`@trading-model/*`), microservices in `services/`. Package and service list: [AGENTS.md](../../AGENTS.md#monorepo-layout).
 
 ### Where
 
@@ -74,23 +47,11 @@ The graph is not kept by hand: each `package.json` is the source. `bun run deps:
 
 > **Dependency direction:** `@trading-model/primitives` and `@trading-model/contracts` are the foundation layers and depend on nothing higher in the chain — they must never import `http` or any upper-layer package. `@trading-model/common` sits just above them and has **no** dependency on `@trading-model/http`. The concrete logger lives in `@trading-model/http`; `@trading-model/contracts` exposes a `LoggerPort` registry (`@trading-model/contracts/logger-registry`) that http populates at import time — breaking what was previously a real `common ↔ http` cycle.
 
-Services and their `@trading-model/*` dependencies (the `dependencies` of each `package.json`, checked by `bun run deps:check`; the trader-trainer directory is the package `trader-trainer`):
-
-| Service | Dependencies |
-| --- | --- |
-| api-gateway | common, contracts, http, primitives |
-| audit-logger | address-manager, broker-message, common, contracts, http, persistence, primitives |
-| model-evaluator | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| risk-execution | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| decision-consumer | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| financial-scraper | address-manager, common, contracts, crypto, http, persistence, primitives, reliability |
-| trader-trainer | address-manager, broker-message, common, contracts, crypto, http, model-runtime, persistence, primitives, reliability |
-
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.
 
 ## Workload Identity & Security Model
 
-- All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database client traffic is not encrypted (ADR-0060).
+- All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, MongoDB `requireTLS` ADR-0060 / ADR-0067, Redis ADR-0047: `REDIS_TLS_MODE=optional`, clear-text port still open until the `required` step).
 - Workload identity is provided by **SPIFFE/SPIRE** (ADR-0011): each workload is
   attested and issued short-lived X.509-SVIDs (with a `spiffe://` URI SAN),
   consumed via `spiffe-helper` sidecars. The former in-house CA and
@@ -134,8 +95,6 @@ services/<name>/
 │   ├── integration/
 │   ├── fixtures/
 │   └── helpers/
-├── docs/                  # Service-specific documentation
-├── Dockerfile
 ├── package.json
 ├── tsconfig.json
 └── jest.config.js
@@ -244,5 +203,5 @@ See [How to Add a New Service](../contributing/adding-a-service.md) for a step-b
 
 ## Known Technical Debt
 
-1. **Legacy path aliases**: Some service tsconfigs still define `paths` aliases (`config/*`, `infra/*`, `clients/*`, `job/*`, `types/*`, `utils/*`) that should be replaced with `node16` resolution.
+1. **Legacy path alias**: the `api-gateway` and `financial-scraper` tsconfigs still define a `config/*` `paths` alias that should be replaced with `node16` resolution.
 2. **Transitional re-export shims**: Some refactor-introduced barrel files (`export * from`) preserve old import paths while modules move to the new architectural layers. The `common` split (ADR-0007, extended 2026-10) used **hard migration** — no re-export shims were retained in `common`.
