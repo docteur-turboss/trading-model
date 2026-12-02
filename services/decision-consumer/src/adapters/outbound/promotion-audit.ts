@@ -35,7 +35,10 @@ export class PromotionAudit {
 				serviceName: ServiceId.of(ServiceInstanceName.DecisionConsumerService),
 			}
 		)
-			.setDelivery({ mode: DeliveryMode.AtLeastOnce })
+			.setDelivery({
+				mode: DeliveryMode.AtLeastOnce,
+				requireSubscriber: true,
+			})
 			.toJSON();
 		await this._messages.publish(fields, metadata);
 	}
