@@ -252,12 +252,11 @@ trading-edge       nginx@sha256:814a8e88df97…                              Up 
 Individual health checks:
 
 ```bash
-# Services only accept SPIFFE mTLS clients (ADR-0011): probe them from inside
-# their container, with its SVID (what the compose healthcheck does)
-for c in trading-message trading-scraper trading-trainer \
-         trading-gateway trading-audit trading-dlq; do
+# Probe from inside each container, on the plain-HTTP port 3001 (ADR-0091)
+for c in trading-scraper trading-trainer trading-gateway trading-audit \
+         trading-model-evaluator trading-risk-execution trading-decision-consumer; do
   printf '%s: ' "$c"
-  docker exec "$c" node -e "$SVID_GET" https://localhost:3000/ping; echo
+  docker exec "$c" wget -qO- http://localhost:3001/ping; echo
 done
 curl -s http://localhost:8449/ping      # Edge proxy (HTTP)
 ```

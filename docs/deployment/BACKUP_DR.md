@@ -558,9 +558,17 @@ Encrypted backups (`*.age`) need the age private key:
 `BACKUP_AGE_IDENTITY=~/backup-key.txt` in front of any restore command below.
 Manual decryption: `age -d -i backup-key.txt <file>.age`.
 
-Without `--timestamp`, each component comes from the last run that backed it
-up successfully according to its manifest, after a checksum check
-([Run manifest](#run-manifest)).
+Check the key on the backup first:
+`bash scripts/verify-backup-key.sh --identity <key file> --dir <backup dir>`.
+The restore scripts accept encrypted and plaintext files alike and stream the
+decrypted data into the database. Decrypted data is written to a temporary file
+in two cases: the SPIRE and `risk` files (mode 600, a file copy is needed) and
+the MongoDB oplog replayed by `--until` (private directory of the primary).
+
+Without `--timestamp`, one run is restored for every requested component: the
+newest whose manifest lists all of them (none: exit 1).
+`--allow-mixed-runs` takes each component from its own newest run
+([Selection rule](#run-manifest)).
 
 Both restore scripts exit 1 if any step fails. Stop the writers first
 (`kubectl scale deployment --replicas=0` for financial-scraper,
@@ -747,10 +755,8 @@ After a targeted deletion (one collection, a few documents), do not restore the
 whole replica set: that overwrites every healthy write made since the dump.
 
 ```bash
-# One collection, in place: only audit-logger.audit_events is dropped and restored
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events'
-# Same collection into a scratch database restore_<TS>_audit-logger, original untouched
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events' --into-scratch
+# One collection into a scratch database restore_<TS>_audit, original untouched
+bash scripts/restore-k8s.sh --components mongodb-audit --ns 'audit.audit_events' --into-scratch
 ```
 
 - `--ns <db.coll|db.*>` is repeatable (`--nsInclude`); `--drop` only touches the
@@ -760,7 +766,8 @@ bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events
   cannot rename it); without `--ns` it
   restores every namespace there. Copy the documents back by hand, then drop the
   scratch databases.
-- Only with `--components mongodb` or `mongodb-audit`; refused with `--until`.
+- Only with `--components mongodb-audit` (the `mongodb` alias is refused with
+  these options); refused with `--until`.
 - **Oplog choice:** `mongorestore` refuses `--oplogReplay` with `--nsInclude`,
   so a selective restore omits it: data is as of the start of the dump, not its
   end. The full-replica-set restore keeps `--oplogReplay`, which refuses
@@ -811,9 +818,7 @@ operator key, or the escrow key from the safe if it is lost
 ([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
 
 1. Provision replacement hosts and install Kubernetes. Restore the
-   SealedSecrets controller keys **before** the manifests are deployed, or no
-   SealedSecret decrypts: `bash scripts/restore-sealed-secrets-key.sh --identity <key file>`,
-   then `bash scripts/install-sealed-secrets.sh`
+   SealedSecrets controller keys **before** the manifests are deployed
    ([sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
    Then deploy the manifests from git (`deploy.yml`) and re-arm the key backup
    of the new cluster (step 9 of [Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region))
@@ -854,9 +859,9 @@ fails on an altered audit event. Then the service checks:
 # Check the API answers (edge-proxy → gateway → trader-trainer)
 curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <AUTH_TOKENS value>"
 
-# Check core service health (mTLS via SPIRE SVIDs, run inside a service container)
+# Check core service health (plain-HTTP probe port, run inside a service container)
 for svc in api-gateway; do
-  docker compose exec -T "$svc" node -e "$SVID_GET" https://localhost:3000/ping
+  docker compose exec -T "$svc" wget -qO- http://localhost:3001/ping
 done
 ```
 
@@ -902,20 +907,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    class. Check `kubectl get nodes` and `kubectl get storageclass`.
 
 2. **SealedSecrets controller and keys.** Do this **before** any manifest is
-   applied, or no SealedSecret of `deploy/k8s/secrets/` decrypts:
-
-   ```bash
-   export BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=...
-   bash scripts/restore-sealed-secrets-key.sh --identity ~/backup-key.txt
-   bash scripts/install-sealed-secrets.sh
-   ```
-
-   Details and failure modes:
-   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
-   If no key backup can be fetched, the new controller generates its own key
-   pair: reseal every secret against it with `bash scripts/init-sealed-secrets.sh`
-   and commit `deploy/k8s/secrets`
-   ([sealed-secrets.md](sealed-secrets.md#2-encrypt-your-production-secrets)).
+   applied: [sealed-secrets.md, Restore the controller keys in a new cluster](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
 
 3. **Access to the buckets from the new region.** The off-site backup bucket
    and the audit anchor bucket are S3 or S3-compatible. Their data is only
@@ -1006,10 +998,9 @@ credentials of the cloud account (not the ones stored in the cluster);
    host with a gateway key. Tell clients that pin the old address or keep IP
    allow-lists.
 
-9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys
-   (`bash scripts/backup-sealed-secrets-key.sh`) and create the identity of
-   the daily workflow again (`bash scripts/sealed-secrets-backup-identity.sh
-   | gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup`).
+9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys and
+   create the identity of the daily workflow again (last two commands of
+   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
    Check that the next `db-backup` and `db-backup-incremental` runs succeed
    and copy off-site. Set the bucket lifecycle rules only if the bucket is
    new ([DEPLOY.md](DEPLOY.md#prerequisites-off-site-backup-bucket)).

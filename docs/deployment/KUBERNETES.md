@@ -131,23 +131,8 @@ or right after the overlay on a first deploy, when MySQL does not exist yet).
 
 ### 2. Configure secrets
 
-Edit `deploy/k8s/secrets/` to set production values, then:
-
-```bash
-# Apply secrets (or use SealedSecrets/SOPS for production)
-kubectl apply -k deploy/k8s/secrets/
-```
-
-For production, use SealedSecrets or an external secrets operator:
-
-```bash
-# Seals every production secret with the cluster's controller key (writes
-# deploy/k8s/secrets/*-sealed.yaml; commit them). deploy.yml refuses to deploy
-# production while a placeholder (AgCHANGE_ME...) is left.
-bash scripts/init-sealed-secrets.sh
-```
-
-See [Sealed Secrets guide](sealed-secrets.md) for detailed setup, key rotation, and migration instructions.
+See the [Sealed Secrets guide](sealed-secrets.md) (sealing, key backup,
+rotation).
 
 Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it. The former `secret-rotation` CronJob only restarted two Deployments and held write rights on every Secret (issue #424). The CronJob no longer exists since v3.1.0 and no deployment removes it. On a cluster older than that, delete it once by hand (add `-n <namespace>`):
 
@@ -210,18 +195,8 @@ Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local developm
 
 ### Rollback
 
-```bash
-# Rollback to previous version
-kubectl rollout undo -n trading-model deployment/<service-name>
-
-# Rollback to specific revision
-kubectl rollout history -n trading-model deployment/<service-name>
-kubectl rollout undo -n trading-model deployment/<service-name> --to-revision=<revision>
-```
-
-Several services or the schema: runbook
-[Deployment Failure](../operations/runbooks/runbook-deployment-failure.md#full-cluster-rollback-multi-service-deployment)
-and [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
+[DEPLOY.md, Rollback](DEPLOY.md#rollback); schema:
+[Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
 
 ## Scaling
 

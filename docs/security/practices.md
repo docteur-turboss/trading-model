@@ -19,9 +19,11 @@ Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>
 
 - `api-gateway`
 - `audit-logger`
+- `decision-consumer`
 - `edge-proxy`
 - `financial-scraper`
 - `model-evaluator`
+- `risk-execution`
 - `trader-trainer`
 
 ### mTLS Configuration in the Service
@@ -69,6 +71,10 @@ export const config = envSchema.parse(process.env);
 | **GitHub Secrets** for CI/CD | `GITHUB_TOKEN` (no PAT) for GHCR        |
 | **Sensitive variables**      | API keys, certificates, tokens, DB URLs |
 
+Docker Compose overrides, with example values: [`.env.example`](../../.env.example). The gateway API keys are `GATEWAY_AUTH_TOKENS` there (`AUTH_TOKENS` inside the api-gateway container).
+
+The gateway accepts the token as `x-api-key: <token>` or `Authorization: Bearer <token>`. Tokens are compared as SHA-256 digests with `timingSafeEqual`; the client identity (rate-limit key) is derived from the digest, never from the raw token. Key format and the other variables: [ENV.md](../deployment/ENV.md).
+
 ### .env Files Excluded (all in .gitignore)
 
 ```
@@ -76,26 +82,6 @@ export const config = envSchema.parse(process.env);
 .env.local
 .env.*.local
 ```
-
-### Example .env.example (committed, fake values)
-
-```env
-# App
-NODE_ENV=development
-PORT=3000
-LOG_LEVEL=info
-
-# TLS (SPIRE SVIDs in Docker/K8s)
-TLS_KEY_PATH=/run/spire/svid/svid_key.pem
-TLS_CERT_PATH=/run/spire/svid/svid.pem
-TLS_CA_PATH=/run/spire/svid/bundle.pem
-
-# Gateway auth (api-gateway)
-AUTH_TOKENS=ops:read+audit:read:<secret>
-AUTH_TOKEN_HEADER=x-api-key
-```
-
-The gateway accepts the token as `x-api-key: <token>` or `Authorization: Bearer <token>`. Tokens are compared as SHA-256 digests with `timingSafeEqual`; the client identity (rate-limit key) is derived from the digest, never from the raw token. Key format and the other variables: [ENV.md](../deployment/ENV.md).
 
 ## Dependencies
 
