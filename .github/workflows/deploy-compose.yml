@@ -137,7 +137,9 @@ jobs:
               printf '  %s:\n    image: trading-model-rollback/%s:prev\n' "$svc" "$svc" >> "$RUNNER_TEMP/prev.yml"
             fi
           done
-          docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' trading-message > "$RUNNER_TEMP/prev.dir" || true
+          dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' trading-gateway) || dir=""
+          [ -n "$dir" ] || echo "::warning::No working_dir label on trading-gateway: a failed deploy will not be rolled back"
+          echo "$dir" > "$RUNNER_TEMP/prev.dir"
 
       - name: Deploy
         shell: bash
