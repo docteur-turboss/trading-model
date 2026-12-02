@@ -1193,8 +1193,6 @@ tests:
     input_series:
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
         values: '0x59 3600x140'
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-oplog",run="incremental"}'
-        values: '0+60x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
         values: '0+60x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
@@ -1215,13 +1213,11 @@ tests:
         alertname: BackupIncrementalMissing
         exp_alerts: []
 
-  # The audit oplog is not reported at all (component dropped from the job).
+  # mysql-binlog is not reported at all (component dropped from the job); mongodb-audit-oplog is.
   - name: an incremental component that never reports fires after 2 h
     interval: 1m
     input_series:
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
-        values: '0+60x200'
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-oplog",run="incremental"}'
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
         values: '0+60x200'
     alert_rule_test:
       - eval_time: 110m
@@ -1230,10 +1226,10 @@ tests:
       - eval_time: 130m
         alertname: BackupIncrementalMissing
         exp_alerts:
-          - exp_labels: {severity: warning, component: mongodb-audit-oplog, run: incremental}
+          - exp_labels: {severity: warning, component: mysql-binlog, run: incremental}
             exp_annotations:
-              summary: 'A binlog or oplog is no longer archived: mongodb-audit-oplog'
-              description: 'db-backup-incremental reported nothing for mongodb-audit-oplog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
+              summary: 'A binlog or oplog is no longer archived: mysql-binlog'
+              description: 'db-backup-incremental reported nothing for mysql-binlog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
   # The risk-execution state stops being backed up.

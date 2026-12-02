@@ -2,8 +2,7 @@
 
 What each database does when a pod, a node or a volume is lost, and how to
 bring it back. Restores always go through the encrypted backups (`*.age`) and
-`scripts/restore-k8s.sh`; the full procedure is in
-[BACKUP_DR.md, Restore Procedures](../../deployment/BACKUP_DR.md#restore-procedures).
+`scripts/restore-k8s.sh` ([Before any restore](#before-any-restore)).
 Never restore a plaintext dump by hand, never point a service at another
 database host.
 
@@ -16,47 +15,13 @@ database host.
 
 ## Before any restore
 
-- You need an age private key that decrypts the backups (operator key, or the
-  escrow key from the safe:
-  [Key custody](../../deployment/ENCRYPTION_AT_REST.md#key-custody)). Check it
-  on the backup first: `bash scripts/verify-backup-key.sh --identity <key file> --dir <backup dir>`.
-- `restore-k8s.sh` needs namespace admin rights (exec into the databases,
-  scale the SPIRE server, create a helper pod).
-- Stop the writers of the database you restore: a restore next to live
-  writers collides with their inserts, and a point-in-time replay fails on a
-  duplicate key.
-- Point-in-time recovery (RPO 1 h, last 72 h, ADR-0031): add
-  `--until <instant>` (state just before it). The script checks the dump,
-  checksums and archive chain of every component first and touches nothing
-  (exit 1) on a gap or archives that stop before the instant.
-- Where the restore runs. The commands of this runbook are written for the
-  workstation case below (`BACKUP_DIR=./restore`); `BACKUP_DIR` defaults to
-  `/backups`, which only exists in a pod that mounts `backup-data`.
-  - **Workstation** (default here): fetch a run, still encrypted, from the
-    off-site bucket with `scripts/fetch-offsite.sh` (add `--pitr` for
-    `--until`) into `./restore`, then run `restore-k8s.sh` with
-    `BACKUP_DIR=./restore`
-    ([BACKUP_DR.md, From the off-site bucket](../../deployment/BACKUP_DR.md#from-the-off-site-bucket)).
-    This is also the only way once the volume or the cluster is lost.
-  - **In the cluster, next to `backup-data`**: a `backup-tools` pod mounting
-    it at `/backups`, the key passed on stdin with `kubectl exec -i … < ~/backup-key.txt`
-    and the same `restore-k8s.sh` options. No manifest ships for this pod
-    ([BACKUP_DR.md, Kubernetes](../../deployment/BACKUP_DR.md#kubernetes-1)).
-- `--until` on `mysql` replays the binlogs with `mysqlbinlog`, which the
-  script runs locally: run it from the `backup-tools` image or a workstation
-  with `mysqlbinlog` installed (the script refuses otherwise, before touching
-  any data).
-
-```bash
-# Off-site: credentials of the Secret trading-model-backup-s3
-bash scripts/fetch-offsite.sh --dest ./restore --pitr
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --until 2026-11-03T13:45:00Z --components <components>
-```
-
-`fetch-offsite.sh` prints the `restore-k8s.sh` command for the run it fetched.
-Without `--until`, `restore-k8s.sh` takes the newest run whose manifest lists
-each component (checksum verified), or the run given by `--timestamp`.
+Follow [BACKUP_DR.md, Restore Procedures](../../deployment/BACKUP_DR.md#restore-procedures)
+(age key and its check, admin rights, writers stopped, where the restore runs,
+`--until`). The commands of this runbook assume the workstation case: a run
+fetched with `bash scripts/fetch-offsite.sh --dest ./restore` (add `--pitr`
+for `--until`, see
+[From the off-site bucket](../../deployment/BACKUP_DR.md#from-the-off-site-bucket)),
+then `BACKUP_DIR=./restore`.
 
 ## MySQL
 

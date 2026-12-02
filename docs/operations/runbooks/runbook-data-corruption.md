@@ -62,62 +62,25 @@ encrypted disk and delete them once the investigation is closed.
 
 Backups are age-encrypted (`*.age`), chosen from the run manifest and restored
 only by `scripts/restore-k8s.sh`. Never restore a plaintext dump by hand
-(`mysql < file.sql`, `mongorestore` on a directory). Prerequisites (age key,
-workstation or in-cluster, `mysqlbinlog` for `--until`) and the fetch of a run
-from the off-site bucket with `scripts/fetch-offsite.sh`:
-[runbook-database-failover.md, Before any restore](runbook-database-failover.md#before-any-restore) and
-[BACKUP_DR.md, Restore Procedures](../../deployment/BACKUP_DR.md#restore-procedures).
-Variables below as in those documents: `BACKUP_DIR=./restore`,
-`K8S_NAMESPACE=trading-model`, `BACKUP_AGE_IDENTITY=~/backup-key.txt`.
+(`mysql < file.sql`, `mongorestore` on a directory). Prerequisites and fetch:
+[runbook-database-failover.md, Before any restore](runbook-database-failover.md#before-any-restore).
 
 **Pick the instant.** Corruption has a start: restore the state just before it
 with `--until <instant>` (UTC, the instant itself excluded). It needs the
 archives of the last 72 h (ADR-0031). Older than that, no `--until`: use the
 newest daily run taken before the corruption with `--timestamp <TS>`.
 
-**MySQL** (`financial_scraper`, plus the frozen `spire` schema of the releases
-before ADR-0065; the whole instance is restored, never one table):
+Then, with the writers stopped (step 1):
 
-```bash
-bash scripts/fetch-offsite.sh --dest ./restore --pitr
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --until 2026-11-03T13:45:00Z --components mysql
-```
-
-- Writers must be stopped (step 1).
-- SPIRE is a component of its own (`--components spire`: datastore and CA keys
-  of one run, ADR-0065), unrelated to a MySQL corruption. Details and the
-  empty-volume case:
-  [runbook-database-failover.md, MySQL volume lost or corrupted](runbook-database-failover.md#mysql-volume-lost-or-corrupted-restore).
-- `--ns` and `--into-scratch` do not exist for MySQL. To recover a few rows,
+- **MySQL** (the whole instance, never one table):
+  [MySQL volume lost or corrupted](runbook-database-failover.md#mysql-volume-lost-or-corrupted-restore).
+  `--ns` and `--into-scratch` do not exist for MySQL: to recover a few rows,
   restore on a staging cluster and copy them by hand.
-
-**MongoDB DLQ** (component `mongodb`, database `dlq`):
-
-```bash
-# One collection, in place; the audit trail is left alone
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --components mongodb --ns 'dlq.dlq_entries'
-# Same collection into the scratch database restore_<TS>_dlq, original untouched
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --components mongodb --ns 'dlq.dlq_entries' --into-scratch
-```
-
-- `--ns` data is as of the start of the dump, and `--until` is refused with
-  it. Never use `--until` with `mongodb` for a DLQ problem: it also rewinds the
-  audit trail.
-- Use `--into-scratch` when only some documents are corrupted: compare, copy
-  the healthy ones back, then drop the scratch databases. Details:
-  [BACKUP_DR.md, Restoring part of MongoDB](../../deployment/BACKUP_DR.md#restoring-part-of-mongodb---ns---into-scratch).
-**MongoDB audit trail** (`mongo-audit`, hash chain anchored in S3, ADR-0027):
-never edit `audit_events` / `audit_chain_state` by hand and never restore part
-of `audit.*` in place (`restore-k8s.sh` refuses it). Use `--into-scratch` to
-inspect, or restore the whole replica set with `--components mongodb-audit`
-(with or without `--until`). The events written after the restored point are
-lost: `AuditChainBroken` fires, then acknowledge the loss with
-`chain-cli.js acknowledge-loss` as in
-[runbook-audit-chain-broken.md, After a restore from an older backup](runbook-audit-chain-broken.md#after-a-restore-from-an-older-backup).
-Procedure: [runbook-database-failover.md, Full data loss: audit trail](runbook-database-failover.md#full-data-loss-audit-trail-mongo-audit).
+- **MongoDB audit trail**:
+  [Full data loss: audit trail](runbook-database-failover.md#full-data-loss-audit-trail-mongo-audit).
+  Some documents only:
+  [Restoring part of MongoDB](../../deployment/BACKUP_DR.md#restoring-part-of-mongodb---ns---into-scratch)
+  (never `audit.*` in place).
 
 **Verify and resume:**
 
