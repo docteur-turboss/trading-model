@@ -1,6 +1,5 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
-import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
-import type { MarketStep } from "./genetic-algorithm/genome";
+import { FeatureVector } from "../feature-vector";
 
 /** Inputs per metric: value, age, confidence (ADR-0081). */
 const SIGNAL_INPUTS_PER_METRIC = 3;
@@ -73,7 +72,7 @@ export interface SignalNorm {
 
 /** Mean and deviation of each key's known values over `train` only. */
 export function signalNorms(
-	train: readonly MarketStep[],
+	train: readonly { features: FeatureVector }[],
 	keys: readonly string[]
 ): Record<string, SignalNorm> {
 	const norms: Record<string, SignalNorm> = {};
@@ -92,11 +91,11 @@ export function signalNorms(
 }
 
 /** A copy of `steps` with each value input centred and scaled by `norms`, clamped; unknown values become 0. */
-export function applySignalNorms(
-	steps: readonly MarketStep[],
+export function applySignalNorms<Step extends { features: FeatureVector }>(
+	steps: readonly Step[],
 	keys: readonly string[],
 	norms: Record<string, SignalNorm>
-): MarketStep[] {
+): Step[] {
 	return steps.map((step) => {
 		const features = new FeatureVector(step.features.toFloat32Array());
 		keys.forEach((key, index) => {

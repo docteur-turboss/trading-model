@@ -4,17 +4,17 @@ import {
 	contiguousCandles,
 	FEATURE_LOOKBACK,
 } from "@trading-model/model-runtime/features/feature-builder";
-import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
-import type { WindowSet } from "../genetic-algorithm/generation-types";
-import type { MarketStep } from "../genetic-algorithm/genome";
-import type { SymbolState, TradingSymbol } from "../market-data-types";
 import {
 	applySignalNorms,
 	asOfSignalInputs,
 	type SignalNorm,
 	signalKey,
 	signalNorms,
-} from "../signal-features";
+} from "@trading-model/model-runtime/features/signal-features";
+import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
+import type { WindowSet } from "../genetic-algorithm/generation-types";
+import type { MarketStep } from "../genetic-algorithm/genome";
+import type { SymbolState, TradingSymbol } from "../market-data-types";
 import type { MarketDataContext } from "./market-data-context";
 
 export { contiguousCandles };
