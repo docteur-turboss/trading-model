@@ -859,9 +859,9 @@ fails on an altered audit event. Then the service checks:
 # Check the API answers (edge-proxy → gateway → trader-trainer)
 curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <AUTH_TOKENS value>"
 
-# Check core service health (mTLS via SPIRE SVIDs, run inside a service container)
+# Check core service health (plain-HTTP probe port, run inside a service container)
 for svc in api-gateway; do
-  docker compose exec -T "$svc" node -e "$SVID_GET" https://localhost:3000/ping
+  docker compose exec -T "$svc" wget -qO- http://localhost:3001/ping
 done
 ```
 

@@ -440,7 +440,7 @@ deletes it (the next deploy recreates it).
 By hand, per service (also when GHCR or Sigstore is unavailable and the
 workflow fails at `Resolve image digests` / `Verify image signatures`; images
 stay cached on the nodes). `kubectl set image` would only change the image and
-keep the new configuration. `SVID_GET` and each service's `<route>`:
+keep the new configuration. Each service's `<route>`:
 [on-call.md](../operations/on-call.md#health-check-endpoints).
 
 ```bash
@@ -449,7 +449,7 @@ kubectl rollout history -n trading-model deployment/<service-name>
 kubectl rollout undo -n trading-model deployment/<service-name>
 kubectl rollout status -n trading-model deployment/<service-name>
 kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
-  node -e "$SVID_GET" https://localhost:3000/<route>
+  wget -qO- http://localhost:3001/<route>
 ```
 
 The canary (`deploy-k8s.sh canary`) copies the running pod template, so it runs
