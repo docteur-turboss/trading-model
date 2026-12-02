@@ -8,7 +8,7 @@ JSDoc explains **why** and **what**, not **how**. The code itself is the how. Ty
 
 | Category                            | When                                    | Example                                                             |
 | ----------------------------------- | --------------------------------------- | ------------------------------------------------------------------- |
-| **Exported functions / public API** | Always                                  | `/** Parse a JWT token and return its payload. */`                  |
+| **Exported functions / public API** | Always                                  | `/** Parses a JWT token and returns its payload. */`                  |
 | **Complex internal logic**          | When the algorithm isn't obvious        | `/** Uses bisect to find the insertion index in a sorted array. */` |
 | **Non-trivial side effects**        | Always                                  | `/** Clears the cache and writes a tombstone file to disk. */`      |
 | **Magic constants / numbers**       | Why that value                          | `/** 300000 = 5 min budget for GA training */`                      |
@@ -35,15 +35,15 @@ JSDoc explains **why** and **what**, not **how**. The code itself is the how. Ty
  * Short sentence starting with a capital letter and ending with a period.
  * Second sentence if needed. No blank line before params.
  *
- * @param paramName - Description starting with lowercase (dash separator).
- * @returns Description starting with lowercase.
+ * @param paramName - Description (dash separator).
+ * @returns Description.
  * @throws Description of when this throws.
  */
 ```
 
 ### Rules
 
-- **One line** if the description fits: `/** Parse a JWT and return the payload. */`
+- **One line** if the description fits: `/** Parses a JWT and returns the payload. */`
 - **Verb form**: 3rd person singular present tense (Returns, Parses, Validates, Creates)
 - **No `@param` type** — TypeScript already provides it
 - **No `@returns` type** — TypeScript already provides it
@@ -58,13 +58,13 @@ JSDoc explains **why** and **what**, not **how**. The code itself is the how. Ty
 ### Good
 
 ```typescript
-/** Fetch candle data from Binance for the given symbol and interval. */
+/** Fetches candle data from Binance for the given symbol and interval. */
 export async function fetchCandles(symbol: string, interval: string): Promise<Candle[]> {
 ```
 
 ```typescript
 /**
- * Subscribe a service to a topic of the message bus.
+ * Subscribes a service to a topic of the message bus.
  * Creates the service's consumer group on the topic stream in Redis.
  *
  * @param subscription - Topic and service to subscribe.
@@ -76,7 +76,7 @@ export async function subscribe(subscription: Subscription): Promise<Subscriptio
 
 ```typescript
 /**
- * Decay the learning rate over time using a cosine schedule.
+ * Decays the learning rate over time using a cosine schedule.
  *
  * @param step - Current training step (0-indexed).
  * @param totalSteps - Total steps in the schedule.

@@ -4,7 +4,7 @@ Express middleware (mTLS identity and authorization, correlation id, ACL), respo
 
 ## Dependency rule
 
-Depends on `primitives`, `contracts`, `common`, `reliability` (+ `express`, `zod`, `prom-client`, `helmet`, OpenTelemetry API and SDK).
+Depends on `primitives`, `contracts`, `common`, `reliability` (+ `express`, `zod`, `prom-client`, `helmet`, OpenTelemetry API and SDK). `model-runtime` and the services depend on it, so it must not import them.
 
 ## Main exports
 

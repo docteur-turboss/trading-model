@@ -52,11 +52,11 @@ This register documents the processing activities of the trading-model platform,
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | **Purpose**              | Hash-chained audit trail of service events, decisions and errors, for traceability                               |
 | **Data categories**      | Service event metadata (publisher identity, message ID, topic, correlation ID, timestamp), payload snapshots     |
-| **Personal data**        | None, except the API key name in `actor` of `dlq.*` events (activity 8)                                          |
+| **Personal data**        | None, except the operator pseudonym in `actor` of `dlq.*` events (activity 8)                                          |
 | **Recipients**           | Internal: operators (read-only, via api-gateway), compliance (MongoDB queries)                                   |
 | **Transfers outside EU** | None                                                                                                             |
 | **Retention period**     | 1827 days (5 years): `AUDIT_RETENTION_DAYS`, TTL index on the `ttl` field set at insert                          |
-| **Technical measures**   | Append-only hash chain, gap detection, LUKS2 data disks, age-encrypted backups                                   |
+| **Technical measures**   | Append-only hash chain verified every 15 min and anchored (ADR-0027), LUKS2 data disks, age-encrypted backups                                   |
 | **System**               | audit-logger → MongoDB (`audit_events`)                                                                          |
 
 ## Processing Activity 4: Workload Identity (SPIRE SVIDs)
@@ -118,15 +118,15 @@ This register documents the processing activities of the trading-model platform,
 
 | Field                    | Value                                                                                                              |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| **Purpose**              | Authenticate operators to Grafana and attribute DLQ deletions and replays to a key (ADR-0063, ADR-0059)            |
-| **Data categories**      | Grafana account created at first OIDC login (scopes `openid email profile`: e-mail, name, login); Grafana login log lines (logger `context`: login; the remote address is masked by a promtail `replace` stage before Loki, ADR-0063 §6); API key name as `actor` of `dlq.*` audit events and of `kill_switch.*` risk events (risk-execution) |
+| **Purpose**              | Authenticate operators to Grafana and attribute DLQ deletions and replays, and kill switch actions, to an operator (ADR-0063, ADR-0059, ADR-0073)            |
+| **Data categories**      | Grafana account created at first OIDC login (scopes `openid email profile`: e-mail, name, login); Grafana login log lines (logger `context`: login; the remote address is masked by a promtail `replace` stage before Loki, ADR-0063 §6); operator pseudonym as `actor` of `dlq.*` audit events (`<operator>` argument of the audit-logger `dlq-cli`) and API key name as `actor` of `kill_switch.*` risk events (risk-execution) |
 | **Data subjects**        | Operators                                                                                                          |
 | **Legal basis**          | Legitimate interest (Art. 6(1)(f)): security and traceability of operator actions                                  |
 | **Balancing test (Art. 5(2))** | Interest: know who did what on Grafana, DLQ and kill switch. Necessity: an account is needed to log in; `actor` is a pseudonym and the mapping stays outside the system. Reasonable expectations: operators know their actions are attributed, and the [privacy notice](privacy-notice.md) says so |
 | **Recipients**           | Internal: operators (Grafana/Loki, audit trail via api-gateway). No third party besides the OIDC identity provider |
 | **Transfers outside EU** | None from the platform; the identity provider's region is the operator's choice: see its sheet in `third-party-dpas.md` |
 | **Retention period**     | Grafana accounts (PVC `grafana-data`): deleted when the operator leaves, at the latest at the quarterly Grafana account review. Login logs: 31 days (Loki). `actor`: 1827 days in the immutable audit chain; before delivery, in `risk-event-outbox.json` of the risk-execution PVC (up to 1000 events, removed once the bus accepts them) (Art. 17(3)(b) when a record-keeping obligation applies, otherwise (e)) |
-| **Technical measures**   | Key names must be pseudonyms (`op-01`, ADR-0059); the mapping to a person is kept outside the system, so erasing an operator means destroying its mapping row, never touching the chain. Viewer role by default, `GRAFANA_OIDC_ALLOWED_DOMAINS` |
+| **Technical measures**   | Key names and the `dlq-cli` `<operator>` must be pseudonyms (`op-01`, ADR-0059); the mapping to a person is kept outside the system, so erasing an operator means destroying its mapping row, never touching the chain. Viewer role by default, `GRAFANA_OIDC_ALLOWED_DOMAINS` |
 | **System**               | Grafana (`grafana-data`), Promtail → Loki, audit-logger → MongoDB                                    |
 
 ---

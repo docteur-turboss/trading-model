@@ -9,31 +9,12 @@ Pull requests are the primary quality control checkpoint of the project. A well-
 | Branch        | Usage                                           |
 | ------------- | ----------------------------------------------- |
 | `development` | Integration branch for feature branches         |
-| `main`        | Release branch — merges from `development` only |
+| `main`        | Release branch — PR from `release/vX.Y.Z`, merged with a merge commit, never squashed ([Release](../contributing/release.md)) |
 
 - **Feature branches** (feature, fix, refactor, etc.) must merge into `development`
-- **Releases** are merged from `development` to `main`
-- **Hotfixes** may merge directly to `main` in emergencies, then be cherry-picked to `development`
+- **Hotfixes** branch from `main` as `hotfix/*` and merge directly to `main`
 
-## Branch Naming
-
-```
-feature/<description>
-fix/<description>
-refactor/<description>
-docs/<description>
-chore/<description>
-```
-
-Examples:
-
-```
-feature/token-refresh-mechanism
-fix/missing-fields-scraper
-refactor/extract-validation-logic
-docs/api-endpoints-messages
-chore/update-typescript-6
-```
+Branch names: [Workflow](../contributing/workflow.md#branch-strategy).
 
 ## PR Template
 
@@ -41,19 +22,11 @@ A PR template exists at `.github/PULL_REQUEST_TEMPLATE.md`. GitHub uses this tem
 
 ## Required Checks
 
-Before a PR can be merged, it must pass all of the following checks:
-
-| Check     | Command                 | Trigger   |
-| --------- | ----------------------- | --------- |
-| **Lint**  | `bun run lint`          | Push / PR |
-| **Build** | `bun run build`         | Push / PR |
-| **Test**  | `bun run test:coverage` | Push / PR |
-
-These checks run automatically via GitHub Actions in `.github/workflows/ci.yml`.
+The rulesets of `development` and `main` require one status check: `k8s-result`, which aggregates the jobs of `.github/workflows/ci.yml` (see [CI/CD](../ci-cd/README.md)).
 
 ## Review
 
-- **At least 1 approval required** to merge
+- **No approval is required** by the rulesets; the review criteria below still apply
 - Reviewers must verify:
   - Compliance with project standards (naming, structure, style)
   - Test coverage

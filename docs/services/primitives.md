@@ -31,4 +31,4 @@ const id: Subject = Subject.of("alice");
 
 ## See also
 
-[common.md](./common.md#package-map-post-split) (package map), [ADR-0007](../adr/0007-common-package-split.md), ADR-0016.
+Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain), [ADR-0007](../adr/0007-common-package-split.md), ADR-0016.

@@ -6,10 +6,7 @@ Operational checklist. Severity levels (L1 to L4), the response lifecycle, roles
 
 ### 1. Detection
 
-- Automated alert from Prometheus/Alertmanager
-- User report through support channel
-- Monitoring dashboard anomaly
-- Manual observation
+Sources: [policy §3.1](../compliance/incident-response-policy.md#31-detection).
 
 ### 2. Triage (first 5 minutes)
 
@@ -35,12 +32,9 @@ Is there a known cause? → Recent deploy / config change / upstream outage
   - Prometheus alert resolves
   - E2E smoke tests pass
 
-### 5. Post-Mortem (policy §3.5)
+### 5. Post-Mortem
 
-- Root cause analysis
-- Timeline of events
-- What went well / what went wrong
-- Action items with owners and deadlines
+Content and deadline: [policy §3.5](../compliance/incident-response-policy.md#35-post-mortem).
 
 ## Escalation Matrix
 

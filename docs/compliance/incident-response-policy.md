@@ -33,8 +33,8 @@ Detection → Triage → Containment → Eradication → Recovery → Post-Morte
 | Detection Method | Tools | Description |
 |---|---|---|
 | **Automated alerts** | Prometheus + Alertmanager, Grafana | Anomaly detection, threshold-based alerts (CPU, memory, error rates) |
-| **Health checks** | Kubernetes liveness/readiness probes, service health endpoints | `/health` endpoint on every service |
-| **Audit gap detection** | Audit-logger | Missing heartbeat events trigger gap detection |
+| **Health checks** | Kubernetes liveness/readiness probes, service health endpoints | `/ping` and `/health/ready` on every service ([on-call](../operations/on-call.md#health-check-endpoints)) |
+| **Audit chain verification** | Audit-logger | Hash chain verified every 15 min, alert `AuditChainBroken` ([runbook-audit-chain-broken](../operations/runbooks/runbook-audit-chain-broken.md)) |
 | **SVID rotation / trust bundle update** | SPIRE + spiffe-helper sidecars | SVID rotation propagates via the Workload API |
 | **Log monitoring** | Loki + Promtail | Structured log aggregation and querying |
 
@@ -55,7 +55,7 @@ Upon incident detection, the maintainer shall:
 | **SVID / trust compromise** | Re-register workloads via SPIRE, rotate trust bundle. Scale compromised instance to zero. Rotate affected keys |
 | **Service misconfiguration** | Rollback to last known good configuration. Halt deployment pipeline |
 | **Data integrity issue** | Stop affected service. Restore from backup. Initiate data validation |
-| **Unauthorised access** | Revoke all session tokens. Rotate affected credentials. Isolate service network |
+| **Unauthorised access** | Revoke the API key (`AUTH_TOKENS`). Rotate affected credentials. Isolate service network |
 | **DoS / resource exhaustion** | Scale up. Enable rate limiting. Block offending source IPs |
 
 ### 3.4 Eradication & Recovery
@@ -90,7 +90,7 @@ Within 5 business days of L1-L2 incidents, a post-mortem document shall be produ
 
 For incidents requiring regulatory notification, the following information must be collected:
 
-1. Incident correlation ID (from audit-logger)
+1. Incident reference (incident log)
 2. Description of the incident (nature, scope, duration)
 3. Categories of data potentially affected
 4. Estimated number of records affected (if any)
@@ -113,30 +113,15 @@ For incidents requiring regulatory notification, the following information must 
 
 ## 7. Incident Logging
 
-All incidents are logged with the audit-logger for traceability and compliance:
-
-```json
-{
-  "correlationId": "inc-20260615-001",
-  "eventType": "INCIDENT_DETECTED",
-  "severity": "HIGH",
-  "affectedService": "audit-logger",
-  "summary": "SVID renewal failure for audit-logger",
-  "detectedAt": "2026-06-15T10:30:00Z",
-  "containedAt": "2026-06-15T10:45:00Z",
-  "resolvedAt": "2026-06-15T11:00:00Z",
-  "actionTaken": "SPIRE entry reconciled and spiffe-helper restarted. Root cause: SPIRE agent connectivity issue."
-}
-```
+Each incident is written in the maintainer's incident log (detection, containment and resolution times, actions taken); a personal data breach also goes in the [breach register](breach-register.md). The audit-logger has no incident event.
 
 ## 8. Testing & Exercises
 
 | Exercise Type | Frequency | Participants |
 |---|---|---|
 | **Tabletop exercise** | Annual | Maintainer (single role) |
-| **Automated chaos testing** | Quarterly | CI/CD pipeline injects controlled failures |
-| **Full recovery drill** | Annual | Complete platform recovery from backup |
-| **Certificate expiry simulation** | Annual | Verify SVID auto-rotation and alerting |
+
+Recovery drills and certificate expiry simulation: [Business Continuity Policy §7](business-continuity-policy.md#7-plan-maintenance--testing).
 
 ## 9. Cross-References
 
@@ -144,6 +129,6 @@ All incidents are logged with the audit-logger for traceability and compliance:
 |---|---|
 | [Business Continuity Policy](business-continuity-policy.md) | Extended outage procedures, RTO/RPO targets |
 | [Information Security Policy](information-security-policy.md) §11 | Security incident escalation |
-| `docs/operations/runbook-*.md` | Technical runbooks by incident type |
+| `docs/operations/runbooks/runbook-*.md` | Technical runbooks by incident type |
 | `docs/operations/incident-response.md` | Operations-level incident response detail |
 | [Data Retention Policy](data-retention-policy.md) | Evidence preservation during investigations |

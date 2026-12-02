@@ -26,35 +26,14 @@ The hooks and the workflow are the source of truth; this page does not copy them
 
 - **0 Biome errors** — No tolerance in CI
 - **Warnings** — Tolerated short-term but must trend toward 0
-- Linting covers all `.ts`, `.js`, `.mjs`, `.cjs` files
-- Test files (`.spec.ts`) and fixtures are excluded from linting
+- Linting covers `.ts`, `.tsx`, `.mjs`, `.cjs` files (`files.includes` of `biome.json`)
+- `tests/**` is linted with relaxed rules (`overrides` of `biome.json`)
 
 ```bash
 bun run lint  # bunx @biomejs/biome check .
 ```
 
-### Biome Configuration
-
-Configuration at root `biome.json`:
-
-```json
-{
-  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "assist": { "enabled": true, "actions": { "source": { "recommended": true } } },
-  "linter": {
-    "enabled": true,
-    "rules": { "preset": "recommended" }
-  },
-  "formatter": {
-    "indentStyle": "tab",
-    "indentWidth": 2,
-    "lineWidth": 80,
-    "lineEnding": "lf"
-  }
-}
-```
-
-Import order is enforced via Biome's source assist actions (`assist.actions.source.organizeImports`). See `biome.json` for the full rule set.
+Configuration and highlights: [Code Style](./code-style.md#biome).
 
 ## Test Coverage
 
@@ -62,26 +41,7 @@ See [Testing Standards](./testing-standards.md) for the complete test coverage t
 
 ## TypeScript Strict
 
-All modules use strict TypeScript configuration:
-
-```json
-{
-  "compilerOptions": {
-    "strict": true,
-    "noImplicitAny": true,
-    "strictNullChecks": true,
-    "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true
-  }
-}
-```
-
-Strict rules enabled:
-
-- **`strict: true`** — Enables all strict checks
-- **`noImplicitAny`** — Forbids implicit `any` types
-- **`strictNullChecks`** — `null` and `undefined` must be handled explicitly
-- **`forceConsistentCasingInFileNames`** — Case consistency in imports
+Shared compiler options (`strict`, target es2020, `forceConsistentCasingInFileNames`) live in the root `tsconfig.base.json`; per-workspace module settings: [AGENTS.md](../../AGENTS.md#typescript).
 
 ## Dependencies
 

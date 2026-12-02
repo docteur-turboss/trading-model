@@ -79,44 +79,11 @@ This command runs `scripts/commit.mjs` which provides a console UI for:
 
 ## Automatic Validation (commitlint + Husky)
 
-A `commit-msg` Husky hook validates the commit message via commitlint. The configuration expects the gitmoji format.
-
-Configured Husky hooks:
-
-- **pre-commit**: biome (lint-staged)
-- **commit-msg**: message validation via commitlint
-- **pre-push**: tests + build
+A `commit-msg` Husky hook validates the commit message via commitlint. The configuration expects the gitmoji format. Other hooks: see [Quality Gates](./quality-gates.md#quality-gates).
 
 ## Workflow Integration
 
-```
-dev  ──→ commit ──→ push ──→ PR ──→ merge ──→ beta deploy
-        bun run     git push  (auto      dev
-        commit                 lint
-                               build
-                               test)
-
-main ←── merge dev ────→ tag ──→ stable deploy
-              (if OK)     bun run
-                          release
-```
-
-Commands for a full cycle:
-
-```bash
-# ── Dev ──────────────────────────────────────────────────
-git checkout development && git pull
-git checkout -b feat/my-thing
-bun install --frozen-lockfile && bun run build && bun run test
-# ... code ...
-bun run commit                        # interactive conventional commit
-git push -u origin feat/my-thing      # push → CI runs, open PR
-
-# ── Maintainer ────────────────────────────────────────────
-# Merge PR on GitHub into development, validate beta, cut the release branch with
-# `bun run release:publish` (bump, release notes), merge it to main, then `bun run release:tag`
-# (tag vX.Y.Z, push): the tag starts the Release workflow. See docs/contributing/release.md.
-```
+Branch, commit, push, PR and release steps: [Workflow](../contributing/workflow.md#full-cycle).
 
 ## Examples
 
