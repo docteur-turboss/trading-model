@@ -68,7 +68,6 @@ Complete procedure to add a bare Linux server running the development Compose st
 ```bash
 sudo hostnamectl set-hostname trading-<role>-<number>
 # Examples:
-#   trading-message-1
 #   trading-scraper-2
 #   trading-trainer-3
 ```
@@ -233,32 +232,8 @@ watch docker compose ps
 ### 8. Verification
 
 ```bash
-docker compose ps
-```
-
-Expected:
-
-```
-NAME               IMAGE                                                   STATUS
-trading-mongo      mongo:7                                                 Up (healthy)
-trading-mysql      mysql:8                                                 Up (healthy)
-trading-scraper    ghcr.io/trading-model/financial-scraper:latest          Up (healthy)
-trading-trainer    ghcr.io/trading-model/trader-trainer:latest             Up (healthy)
-trading-gateway    ghcr.io/trading-model/api-gateway:latest                Up (healthy)
-trading-audit      ghcr.io/trading-model/audit-logger:latest               Up (healthy)
-trading-edge       nginx@sha256:814a8e88df97…                              Up (healthy)
-```
-
-Individual health checks:
-
-```bash
-# Probe from inside each container, on the plain-HTTP port 3001 (ADR-0091)
-for c in trading-scraper trading-trainer trading-gateway trading-audit \
-         trading-model-evaluator trading-risk-execution trading-decision-consumer; do
-  printf '%s: ' "$c"
-  docker exec "$c" wget -qO- http://localhost:3001/ping; echo
-done
-curl -s http://localhost:8449/ping      # Edge proxy (HTTP)
+docker compose ps                  # no container restarting or unhealthy
+curl -s http://localhost:8449/ping  # edge-proxy
 ```
 
 Call a public route (through edge-proxy → gateway):
