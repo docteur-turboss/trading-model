@@ -70,7 +70,7 @@ No longer collected or read since issue #2693 (it held a sample of 100 trades pe
 
 | Column | Type | Constraints | Description |
 | ------ | ---- | ----------- | ----------- |
-| `id` | `INT` | `AUTO_INCREMENT` | Surrogate key |
+| `id` | `BIGINT UNSIGNED` | `AUTO_INCREMENT` | Surrogate key (migration 012; was `INT`) |
 | `symbol` | `VARCHAR(32)` | `NOT NULL`, `PK` | Trading pair / ticker |
 | `market` | `VARCHAR(16)` | `NOT NULL`, `PK` | Market type |
 | `source` | `VARCHAR(32)` | `NOT NULL`, `PK` | Data provider |
@@ -84,7 +84,7 @@ No longer collected or read since issue #2693 (it held a sample of 100 trades pe
 
 ```sql
 CREATE TABLE `market_trades` (
-    `id`          INT NOT NULL AUTO_INCREMENT,
+    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `symbol`      VARCHAR(32) NOT NULL,
     `market`      VARCHAR(16) NOT NULL,
     `source`      VARCHAR(32) NOT NULL,
@@ -94,6 +94,7 @@ CREATE TABLE `market_trades` (
     `side`        ENUM('buy', 'sell') NOT NULL,
     `timestamp`   DATETIME(3) NOT NULL,
     PRIMARY KEY (`symbol`, `market`, `source`, `trade_id`, `timestamp`),
+    INDEX `idx_trades_id` (`id`),
     INDEX `idx_trades_timestamp` (`timestamp` ASC),
     INDEX `idx_trades_symbol` (`symbol` ASC) VISIBLE
 ) ENGINE=InnoDB;
@@ -153,7 +154,7 @@ interface TickerData extends BaseMarketData {
 
 ### `market_order_books` — order book depth snapshots
 
-Migration 008, ADR-0053. One row per depth snapshot the collector fetched (100 bids + 100 asks per symbol, once a minute), kept for historical replay. No API route reads it; the trainer gets order books on the bus. Purged by `db-retention` on `timestamp` after `RETENTION_ORDER_BOOKS_DAYS` (180 in K8s, ADR-0053).
+Migration 008, ADR-0053. One row per depth snapshot the collector fetched (100 bids + 100 asks per symbol, once a minute), kept for historical replay. No API route reads it; the trainer does not use order books (ADR-0078). Purged by `db-retention` on `timestamp` after `RETENTION_ORDER_BOOKS_DAYS` (180 in K8s, ADR-0053).
 
 | Column | Type | Constraints | Description |
 | ------ | ---- | ----------- | ----------- |
@@ -186,6 +187,26 @@ Migration 006, ADR-0036. One observation about an asset, a whole sector or an ec
 
 **Constraint:** `chk_signals_one_subject`, exactly one of `asset_id`, `sector` and `area`. **Indexes:** `(asset_id, observed_at)`, `(sector, observed_at)` and `(area, observed_at)`, the three parts of `GET /signals/assets/:assetId`, and `(observed_at)` (migration 010) for the retention purge. `009` down deletes the area rows.
 
+### `signal_documents` — documents behind text signals
+
+Migration 014, ADR-0084. One row per feed document: no body, no party or author name. Purged by `db-retention` on `first_seen_at` after 90 days.
+
+| Column | Type | Constraints | Description |
+| ------ | ---- | ----------- | ----------- |
+| `id` | `CHAR(64)` | `NOT NULL`, `PK` | sha256 of source and feed item id or URL |
+| `source_id` | `VARCHAR(64)` | `NOT NULL` | Registry source |
+| `url` | `VARCHAR(2048)` | `NOT NULL` | Document URL |
+| `title` | `VARCHAR(512)` | `NOT NULL` | Document title |
+| `published_at` | `DATETIME(3)` | `NULL` | Publication time given by the feed |
+| `first_seen_at` | `DATETIME(3)` | `NOT NULL`, default `CURRENT_TIMESTAMP(3)` | First collection |
+| `content_hash` | `CHAR(64)` | `NOT NULL` | Hash of the content |
+| `language` | `VARCHAR(16)` | `NULL` | Document language |
+| `enrichment_tool` | `VARCHAR(64)` | `NULL` | Enrichment tool |
+| `enrichment_version` | `VARCHAR(32)` | `NULL` | Its version |
+| `enrichment_result` | `JSON` | `NULL` | Its result |
+
+**Index:** `idx_signal_documents_first_seen` (`first_seen_at`).
+
 ### Shared base interface
 
 ```ts
@@ -199,7 +220,7 @@ interface BaseMarketData {
 
 ## Index Conventions
 
-- All tables have a visible index on `timestamp` (`INVISIBLE` until migration `007_make_timestamp_indexes_visible`), so `timestamp` range queries use it
+- The `market_*` tables have a visible index on `timestamp` (`INVISIBLE` until migration `007_make_timestamp_indexes_visible`), so `timestamp` range queries use it
 - `market_candles`, `market_trades` and `market_tickers` have `(symbol, timestamp, id)` (`idx_*_symbol_ts`, built by `migrate.mjs index-build`, ADR-0088) for the paged symbol reads; it replaces `idx_*_symbol`, which the DDL above still shows (baseline 0000)
 
 ## Entity Types Not Yet Persisted

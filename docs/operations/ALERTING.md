@@ -38,14 +38,12 @@ Slack is down: configure that external check to notify someone directly
 
 ## Alerts on the alerting path
 
-| Alert | Catches |
-| --- | --- |
-| `Watchdog` | the whole pipeline (through the external dead man's switch) |
-| `AlertmanagerNotificationsFailing` | a receiver that rejects notifications (wrong webhook, missing Pushover key): at least 50 % of an integration's attempts failed over 15 min. One transient failure (DNS timeout) retried by the next send does not fire; an integration with no traffic does not fire |
-| `PrometheusRuleEvaluationFailures` | a rule that cannot be evaluated |
-| `ServiceDown` | a scrape target that is down, Alertmanager and Prometheus included |
-| `EdgeProxyProbeFailing` | the edge-proxy `/ping` probe fails (it has no `up` series, so `ServiceDown` cannot see it) |
-| `ServiceTargetsMissing` | an application service with no `up` series at all (0 replicas, Pending pods, broken scrape config), which `up == 0` cannot see |
+- `Watchdog`: the whole pipeline (through the external dead man's switch)
+- `AlertmanagerNotificationsFailing`: a receiver that rejects notifications (wrong webhook, missing Pushover key): at least 50 % of an integration's attempts failed over 15 min. One transient failure (DNS timeout) retried by the next send does not fire; an integration with no traffic does not fire
+- `PrometheusRuleEvaluationFailures`: a rule that cannot be evaluated
+- `ServiceDown`: a scrape target that is down, Alertmanager and Prometheus included
+- `EdgeProxyProbeFailing`: the edge-proxy `/ping` probe fails (it has no `up` series, so `ServiceDown` cannot see it)
+- `ServiceTargetsMissing`: an application service with no `up` series at all (0 replicas, Pending pods, broken scrape config), which `up == 0` cannot see
 
 Dead man's switch margin: `Watchdog` is re-sent every minute (`repeat_interval: 1m`), so an isolated failed send is made up the next minute. Configure the heartbeat service with a 1 min period and a grace period of at least 10 min, or one transient failure pages as a false positive.
 
@@ -60,10 +58,8 @@ than 744 h (31 days), Jaeger keeps traces 72 h on its PVC (Badger), and the
 OTel collector refuses data (`memory_limiter`) before an OOM kill. Observability
 data is not backed up (`BACKUP_DR.md`).
 
-| Alert | Fires when | What to do |
-| --- | --- | --- |
-| `LokiPushFailing` | Loki answers 5xx on push or discards samples for 10 min | `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`) |
-| `LokiRetentionStale` | the compactor has not applied retention for 3 h | `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run |
+- `LokiPushFailing`: Loki answers 5xx on push or discards samples for 10 min. Do: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
+- `LokiRetentionStale`: the compactor has not applied retention for 3 h. Do: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run
 
 `LokiRetentionStale` has no `absent()` twin: if Loki is down or the compactor
 metric disappears, the expression is empty and the alert stays silent. A down
@@ -104,7 +100,7 @@ file absent from the repository, or on an anchor that matches no heading.
 | `SLOAvailabilityFastBurn` | critical | [runbook-latency-and-errors#higherrorrate](runbooks/runbook-latency-and-errors.md#higherrorrate) |
 | `SLOAvailabilitySlowBurn` | warning | [runbook-latency-and-errors#higherrorrate](runbooks/runbook-latency-and-errors.md#higherrorrate) |
 | `SLOLatencyFastBurn` | critical | [runbook-latency-and-errors#slolatencyfastburn](runbooks/runbook-latency-and-errors.md#slolatencyfastburn) |
-| `SLOLatencySlowBurn` | warning | [runbook-latency-and-errors#slolatencyfastburn](runbooks/runbook-latency-and-errors.md#slolatencyfastburn) |
+| `SLOLatencySlowBurn` | warning | [runbook-latency-and-errors#which-alert-tells-what](runbooks/runbook-latency-and-errors.md#which-alert-tells-what) |
 | `SLOErrorBudgetLow` | warning | [runbook-latency-and-errors#slo-error-budget-low](runbooks/runbook-latency-and-errors.md#slo-error-budget-low) |
 | `ServiceDown` | critical | [runbook-service-down](runbooks/runbook-service-down.md) |
 | `EdgeProxyProbeFailing` | critical | [runbook-service-down#edge-proxy-probe-failing](runbooks/runbook-service-down.md#edge-proxy-probe-failing) |

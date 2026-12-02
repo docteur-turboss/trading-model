@@ -165,7 +165,7 @@ async function replay(
 			reason: `unsupported-interval: ${intervalMs} ms`,
 		};
 	}
-	// A read error propagates: the delivery fails and the bus retries it (ADR-0019).
+	// A read error propagates: the delivery fails and the bus retries it (ADR-0073).
 	const candles = await scraper.candles(
 		manifest.symbol,
 		window.from,
@@ -187,7 +187,7 @@ async function replay(
 /**
  * Handles one `training.model.published` delivery (at-least-once): idempotent
  * on `(symbol, version)`, nothing is recorded for weights that fail the
- * checks (the delivery fails and goes through the bus retries, ADR-0019).
+ * checks (the delivery fails and goes through the bus retries, ADR-0073).
  */
 export function createEvaluateModel(deps: {
 	store: Store;

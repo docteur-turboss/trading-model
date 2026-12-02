@@ -4,10 +4,10 @@ import { AssetType } from "@trading-model/contracts/wire/signals";
 import { BaseEnvSchema } from "@trading-model/http/config/env";
 import { featureFlag } from "@trading-model/http/config/feature-flags";
 import { validateEnv } from "@trading-model/http/config/validate-env";
+import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { z } from "zod";
 import { FitnessType } from "../../domain/genetic-algorithm/genome-control";
-import { SIGNAL_KEY_PATTERN } from "../../domain/signal-features";
 
 const COST_RATE = z.number().min(0).max(0.1);
 /** Overrides of `DEFAULT_ASSET_COSTS`, by asset type. */
