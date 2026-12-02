@@ -34,7 +34,7 @@ All access to trading-model platform resources shall be authenticated, authorise
 | Layer | Mechanism | Implementation |
 |---|---|---|
 | **Service-level ACL** | `mtls-authorization.ts` — maps caller SPIFFE ID → permitted targets | `@trading-model/http/mtls-authorization.ts` |
-| **Rate limiting** | Per-service rate limits | `express-rate-limit` — configurable per route |
+| **Rate limiting** | Rate limits on external calls | `express-rate-limit`, api-gateway only |
 | **Network policy** | K8s NetworkPolicies / Docker Compose network isolation | `deploy/` manifests, `docker-compose.yml` networks |
 
 ## 3. Service Identity Management
@@ -76,7 +76,7 @@ The default ACL maps each target service to the callers allowed to reach it. Its
 In the event of SPIRE unavailability:
 
 1. Restart the `spire-server` / `spire-agent` stack and let the `spire-entries` sidecar of the server pod reconcile the entries to re-issue SVIDs
-2. Document the override in the audit-logger with reason and timestamp
+2. Write the override in the incident log with reason and timestamp
 3. Rotate SVIDs once SPIRE is stable
 4. Initiate incident response procedure
 
@@ -90,7 +90,6 @@ The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity p
 |---|---|---|
 | ACL audit | Annual | Verify service-to-service ACL mappings match current architecture |
 | SVID audit | Continuous | All SVIDs auto-rotated (4h TTL, ADR-0065); expired SVIDs rejected |
-| Token audit | Annual | Verify HMAC token rotation and revocation procedures |
 | Emergency access log review | Quarterly | Review break-glass incidents for compliance |
 | Grafana account review | Quarterly | List Grafana users (Administration > Users): remove leavers, keep Admin to named operators, check `GRAFANA_PASSWORD` was rotated after any break-glass use. Logins are in Loki (logger `context`). Delete the account of each leaver (register activity 8) |
 | API key review | Quarterly | List the names and scopes of `AUTH_TOKENS`: remove keys nobody owns, check every name is a pseudonym (ADR-0059), rewrite old-format keys (bare secret, ADR-0059) |

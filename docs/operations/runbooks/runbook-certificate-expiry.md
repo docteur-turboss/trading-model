@@ -34,17 +34,17 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
 kubectl rollout status -n trading-model deployment/spire-server --timeout=60s
 kubectl get pods -n trading-model-node -l app.kubernetes.io/component=spire-agent
 
-# 2. Check the SVID the workload currently presents
-kubectl exec -n trading-model deployment/audit-logger -- \
-  openssl x509 -in /run/spire/svid/svid.pem -noout -enddate
+# 2. Check the SVID the workload currently presents (no openssl CLI in service images)
+kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
+  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/run/spire/svid/svid.pem")).validTo)'
 
 # 3. Force SVID re-fetch by restarting the spiffe-helper sidecar (or the pod)
 kubectl rollout restart -n trading-model deployment/audit-logger
 kubectl rollout status -n trading-model deployment/audit-logger
 
 # 4. Verify the renewed SVID
-kubectl exec -n trading-model deployment/audit-logger -- \
-  openssl x509 -in /run/spire/svid/svid.pem -noout -enddate
+kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
+  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/run/spire/svid/svid.pem")).validTo)'
 ```
 
 ### Full trust bundle renewal (SPIRE root CA):

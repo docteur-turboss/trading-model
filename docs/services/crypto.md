@@ -1,24 +1,24 @@
-# @trading-model/crypto — Cryptographic Primitives
+# @trading-model/crypto — Hashing and Seeded PRNG
 
-Hashing and request signing (`X-Signature`, `X-Timestamp`, `X-Service-Name`). Node `crypto` calls live in `node-crypto`.
+SHA-256 digests and a seeded pseudo-random generator, used by `financial-scraper` and `trader-trainer`.
 
 ## Dependency rule
 
-Depends on `primitives`, `contracts`, `common`. Never import `http` or `validation`.
+No dependency, internal or external (Node `crypto` only). Never import another `@trading-model/*` package.
 
 ## Main exports
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
-| `@trading-model/crypto/node-crypto` | `sha256Hex` | SHA-256 digests |
-| `@trading-model/crypto/constants/crypto-constants` | `CryptoAlg` | Algorithm names |
+| `@trading-model/crypto/node-crypto` | `sha256Hex` | SHA-256 hex digest |
+| `@trading-model/crypto/prng` | `makePRNG` | Seeded PRNG: same seed, same sequence (reproducible training) |
 
 ## Example
 
 ```typescript
-import { generateInstanceToken } from "@trading-model/crypto/token-service";
+import { sha256Hex } from "@trading-model/crypto/node-crypto";
 ```
 
 ## See also
 
-[Security](../security/README.md), [common.md](./common.md).
+[Security](../security/README.md).

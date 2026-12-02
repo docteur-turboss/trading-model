@@ -4,7 +4,7 @@ Connection managers, client factories, store adapters and key builders for Redis
 
 ## Dependency rule
 
-Depends on `common`, `primitives`, `contracts` plus `ioredis` and `mongodb`. Nothing above it (`http`, `validation`, …) may be imported.
+Depends on `common`, `primitives`, `contracts` plus `ioredis` and `mongodb`. Nothing above it (`http`, …) may be imported.
 
 ## Main exports
 
