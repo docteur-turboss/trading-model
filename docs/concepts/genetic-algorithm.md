@@ -33,25 +33,17 @@ A set of genomes that evolves over generations. A typical population starts with
 
 ### Fitness Function
 
-A metric evaluating how well a genome performs, computed on the wallet PnL of the validation window (not on the shaped training reward). One type is chosen per run with `TRAINER_FITNESS_TYPE` (ADR-0025):
-
-| Type | Formula | Use case |
-| ---- | ------- | -------- |
-| Total P&L | `mean(episode PnL)` | Simple profit maximization |
-| Sharpe ratio | `mean / std` of the bar PnL curve | Risk-adjusted returns |
-| Sortino ratio | `mean / downside deviation` of the bar PnL curve | Downside-risk focus |
-| Calmar ratio | `mean / max drawdown` of the bar PnL curve | Drawdown-averse |
-| Composite | `0.4·mean + 0.3·sharpe + 0.3·sortino` of the curve | Balanced optimization |
+A metric evaluating how well a genome performs, computed on the wallet PnL of the validation window (not on the shaped training reward). One type is chosen per run with `TRAINER_FITNESS_TYPE`: total P&L, or a Sharpe, Sortino, Calmar or composite ratio of the bar PnL curve ([formulas](../reference/genetic-algorithm.md#fitness-computation-evaluation-utilsts-adr-0025)).
 
 The fitness drives parent selection, stagnation and the choice of the published genome among the Pareto front; the front itself is ranked on several objectives (mean PnL, Sharpe, FLOPs), so it keeps every trade-off.
 
-A complexity penalty discourages overly large networks: `adjusted_fitness = fitness - |fitness| × 0.15 × complexity_penalty`.
+A complexity penalty discourages overly large networks.
 
 ## Evolutionary Operators
 
 ### Selection
 
-Selects parents for reproduction by **tournament**: pick k=3 random individuals (with replacement) and return the fittest.
+Selects parents for reproduction by **tournament**: pick a few random individuals and return the fittest.
 
 ### Crossover
 
@@ -103,14 +95,7 @@ Three competing objectives are optimized:
 
 ## Adaptive Control
 
-GA meta-parameters adjust dynamically based on stagnation:
-
-| Condition | Adjustment |
-| --------- | ---------- |
-| Stagnation > 5 generations | Increase population (up to 80) |
-| Improving | Decrease population (down to 8) |
-| Stagnation > 8 | Increase elitism (up to 0.3) |
-| Stagnation > 6 | More episodes per evaluation |
+GA meta-parameters (population size, elitism, episodes per evaluation) adjust dynamically based on stagnation: [thresholds](../reference/genetic-algorithm.md#8-adaptive-control).
 
 ## Lamarckian Inheritance
 

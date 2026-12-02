@@ -83,13 +83,7 @@ describe("configureApp", () => {
 		expect(response.statusCode).toBe(404);
 	});
 
-	it("should set trust proxy when enabled", () => {
-		const app = configureApp({ trustProxy: true });
-
-		expect(app.get("trust proxy")).toBe("loopback");
-	});
-
-	it("should not set trust proxy when disabled", () => {
+	it("should not trust a proxy", () => {
 		const app = configureApp();
 
 		expect(app.get("trust proxy")).toBeFalsy();

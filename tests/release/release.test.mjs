@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -78,7 +78,8 @@ test('second prerelease: rc.2 after tag v3.1.0-rc.1, same base, no double bump o
   assert.equal(version('.'), '3.1.0-rc.1');
   assert.equal(version('services/svc'), '3.1.0-rc.1');
   assert.equal(version('packages/common'), '1.1.0');
-  assert.match(readFileSync(join(repo, 'CHANGELOG.md'), 'utf-8'), /^## \[3\.1\.0-rc\.1\]/);
+  assert.match(out, /^## \[3\.1\.0-rc\.1\]/m);
+  assert.equal(existsSync(join(repo, 'CHANGELOG.md')), false, 'no CHANGELOG.md is written (#3172)');
   commit(':rocket:(release): v3.1.0-rc.1');
   git('tag', '-a', 'v3.1.0-rc.1', '-m', 'v3.1.0-rc.1');
   commit(':bug:(common): fix the feature');
@@ -185,8 +186,10 @@ test('--prepare, two cycles without merging main back into development: new vers
     git('checkout', '-q', '-B', branch, 'development');
     const { status, out } = release('--prepare');
     assert.equal(status, 0, out);
+    lastOut = out;
     return out.trim().split('\n').at(-1).slice('version='.length);
   };
+  let lastOut = '';
   git('checkout', '-q', '-B', 'development', 'main');
   writeJson('services/old/package.json', { name: 'old', version: '3.0.0' });
   commit(':sparkles:(docs): feat A');
@@ -201,7 +204,7 @@ test('--prepare, two cycles without merging main back into development: new vers
   const second = prepareFromDevelopment('release/second');
   const [, major, minor, patch] = first.match(/^v(\d+)\.(\d+)\.(\d+)$/).map(Number);
   assert.equal(second, `v${major}.${minor}.${patch + 1}`);
-  const section = readFileSync(join(repo, 'CHANGELOG.md'), 'utf-8').split('\n## [')[0];
+  const section = lastOut.slice(lastOut.indexOf('## ['));
   assert.match(section, /fix B/);
   assert.doesNotMatch(section, /feat A/);
   assert.equal(version('.'), second.slice(1));
@@ -234,6 +237,23 @@ test('--tag refuses off main; full flow: publish, merge into main and developmen
   } finally {
     rmSync(remote, { recursive: true, force: true });
   }
+});
+
+test('--prepare deletes CHANGELOG.md when main changed it and development removed it (#3172)', () => {
+  initRepo();
+  writeFileSync(join(repo, 'CHANGELOG.md'), '## [3.0.0]\n');
+  commit(':memo:(docs): changelog');
+  git('branch', '-f', 'development', 'main');
+  writeFileSync(join(repo, 'CHANGELOG.md'), '## [3.0.1]\n## [3.0.0]\n');
+  commit(':memo:(docs): hotfix entry on main');
+  git('checkout', '-q', 'development');
+  git('rm', '-q', 'CHANGELOG.md');
+  git('commit', '--no-verify', '-q', '-m', ':fire:(release): remove CHANGELOG.md');
+  git('checkout', '-q', '-b', 'release/next');
+  const { status, out } = release('--prepare');
+  assert.equal(status, 0, out);
+  assert.equal(existsSync(join(repo, 'CHANGELOG.md')), false);
+  git('merge-base', '--is-ancestor', 'main', 'HEAD'); // throws if main was not merged
 });
 
 test('--notes <tag>: styled notes from the previous stable tag, base of a prerelease too, nothing written', () => {

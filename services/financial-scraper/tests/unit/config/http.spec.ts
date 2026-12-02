@@ -151,6 +151,26 @@ describe("createHttpClient", () => {
 		);
 	});
 
+	it.each([408, 502])("retries on %i", async (status) => {
+		createHttpClient("https://api.example.com");
+		const axiosMock = jest.requireMock("axios") as {
+			create: jest.Mock<(...args: any[]) => any>;
+		};
+		const instance = axiosMock.create.mock.results.at(-1)?.value as jest.Mock<
+			(...args: any[]) => any
+		>;
+		instance.mockClear();
+		jest.useFakeTimers();
+		const promise = mockResponseRejectedHandler!({
+			config: { retryCount: 0 },
+			response: { status },
+		});
+		jest.advanceTimersByTime(10_000);
+		await promise;
+		jest.useRealTimers();
+		expect(instance).toHaveBeenCalledTimes(1);
+	});
+
 	it("response rejected interceptor should not retry on 400", async () => {
 		createHttpClient("https://api.example.com");
 

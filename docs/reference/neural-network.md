@@ -139,13 +139,13 @@ Mean squared error: `mean((t - o)²)`, gradient `2 (o - t) / n`. Output and targ
 
 ### Weight Initializers (`initializers.ts`)
 
-| Initializer | Distribution       | When to use              |
-| ----------- | ------------------ | ------------------------ |
-| **Zeros**   | 0                  | Biases only              |
-| **Random**  | `U(-0.5, 0.5)`     | Simple networks          |
-| **He**      | `N(0, √(2/fanIn))` | ReLU activations         |
-| **Xavier**  | `N(0, √(1/fanIn))` | Tanh/Sigmoid activations |
-| **LeCun**   | `N(0, √(1/fanIn))` | LeCun-style              |
+| Initializer | Distribution              | When to use              |
+| ----------- | ------------------------- | ------------------------ |
+| **Zeros**   | 0                         | Biases only              |
+| **Random**  | `U(-1, 1)`                | Simple networks          |
+| **He**      | `N(0, √(2/fanIn))`        | ReLU activations         |
+| **Xavier**  | `U(±√(6/(fanIn+fanOut)))` | Tanh/Sigmoid activations |
+| **LeCun**   | `N(0, √(1/fanIn))`        | LeCun-style              |
 
 ---
 

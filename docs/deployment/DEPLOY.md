@@ -224,9 +224,11 @@ revision it ran before the overlay (`rollout undo --to-revision`, see
 previous image even when both deploys used `latest`. Those revisions stay in
 ConfigMap `deploy-revisions` until a deploy or a rollback succeeds, so a re-run
 after an unfinished rollback still returns to them; delete it after repairing the
-cluster by hand (`deploy-release.sh forget <ns>`). A re-run refuses a record whose
-revisions left the history (partial rollback), and the rollback never removes a
-resource recorded `none` but created before the record.
+cluster by hand (`deploy-release.sh forget <ns>`). An undo renumbers the revision it
+returns to: a failed rollback writes the new numbers of what it undid into the
+ConfigMap. A re-run refuses a record whose revisions left the history (that write
+failed), and the rollback never removes a resource recorded `none` but created
+before the record.
 
 Two cases:
 
@@ -311,7 +313,7 @@ canary or a real rollout (the preflight never starts a pod).
 ### Each production release
 
 1. Fill the `Controller` and `Contact` fields of the [data processing register](../compliance/data-processing-register.md) (Art. 30(1)(a); first production deploy only, see "Before the first production deploy" above)
-2. `bun run release:publish` (on `development`) bumps the versions and writes the CHANGELOG on `release/vX.Y.Z`; after its PR is merged into `main`, `bun run release:tag` pushes the tag `vX.Y.Z` ([release.md](../contributing/release.md))
+2. `bun run release:publish` (on `development`) bumps the versions on `release/vX.Y.Z` and prints the release notes; after its PR is merged into `main`, `bun run release:tag` pushes the tag `vX.Y.Z` ([release.md](../contributing/release.md))
 3. `release.yml` takes the digests scanned by the newest `release-candidate.yml` run of the tag's tree (no CI replay), then publishes those digests to `ghcr.io/<owner>` as `X.Y.Z`, and as `latest` when it is the highest stable release; its last job, `verify-images`, fails if `deploy.yml` cannot resolve one of them.
 4. The `Deploy` workflow is run against the `production` environment (canary enabled for staged rollout)
 

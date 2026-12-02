@@ -32,7 +32,8 @@ function _onStopOnce(options: BootstrapOptions): (() => unknown) | undefined {
 	return onStop;
 }
 
-const DEFAULT_CLOSE_TIMEOUT_MS = DurationMs.of(5000);
+/** How long in-flight requests may take to finish. */
+const CLOSE_TIMEOUT_MS = DurationMs.of(5000);
 /** Server close (5 s) + onStop (3 s) stay below the shortest grace, 10 s (edge-proxy). */
 const DEFAULT_ON_STOP_TIMEOUT_MS = DurationMs.of(3000);
 /** Whole shutdown for a service without its own budget. */
@@ -75,7 +76,7 @@ export async function gracefulShutdown(
 		if (server) {
 			await withTimeout(
 				server.close(),
-				options.shutdown?.closeTimeoutMs ?? DEFAULT_CLOSE_TIMEOUT_MS,
+				CLOSE_TIMEOUT_MS,
 				"Server close timed out"
 			);
 			getLogger().info("HTTP server closed");

@@ -30,16 +30,7 @@ The network depth (number of hidden layers) and width (neurons per layer) define
 
 ### Activation Functions
 
-Activations introduce non-linearity — without them, deep networks would collapse into a single linear transformation.
-
-| Function | Range | Characteristics |
-| -------- | ----- | --------------- |
-| **ReLU** | [0, ∞) | Fast, avoids vanishing gradient, default for hidden layers |
-| **Sigmoid** | (0, 1) | Smooth, used for binary output |
-| **Tanh** | (-1, 1) | Zero-centered, mitigates vanishing gradient vs sigmoid |
-| **GELU** | ≈(-0.5, ∞) | Transformer-style, smooth ReLU variant |
-| **ELU** | (-α, ∞) | Smooth ReLU alternative with negative values |
-| **LeakyReLU** | (-∞, ∞) | Avoids dead neurons (small negative slope) |
+Activations introduce non-linearity — without them, deep networks would collapse into a single linear transformation. ReLU is the default for hidden layers: [available functions](../reference/neural-network.md#activation-functions-activationts).
 
 ### Loss Functions
 
@@ -105,13 +96,7 @@ The platform uses a discrete action space with three actions:
 
 ## Weight Initialization
 
-Proper initialization prevents vanishing or exploding gradients:
-
-| Initializer | Distribution | Best for |
-| ----------- | ------------ | -------- |
-| **He** | `N(0, √(2/fanIn))` | ReLU activations |
-| **Xavier** | `N(0, √(1/fanIn))` | Tanh/Sigmoid activations |
-| **LeCun** | `N(0, √(1/fanIn))` | LeCun-style |
+Proper initialization prevents vanishing or exploding gradients; the right distribution depends on the activation: [initializers](../reference/neural-network.md#weight-initializers-initializersts).
 
 ## Input Normalization
 

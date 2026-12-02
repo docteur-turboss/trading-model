@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Verified by:** `tests/alerts/alerting.test.yml`, `packages/http/tests/unit/config/http-retry.spec.ts`, `services/financial-scraper/tests/unit/config/http.spec.ts`, `services/financial-scraper/tests/unit/application/worker-orchestrator.spec.ts`, `services/trader-trainer/tests/unit/adapters/inbound/scheduler/training-loop.spec.ts`
+**Verified by:** `tests/alerts/alerting.test.yml`, `services/financial-scraper/tests/unit/config/http.spec.ts`, `services/financial-scraper/tests/unit/application/worker-orchestrator.spec.ts`, `services/trader-trainer/tests/unit/adapters/inbound/scheduler/training-loop.spec.ts`
 
 ## Context
 
@@ -20,7 +20,7 @@ The 13.09 audit (Décision 6) relayed a draft mentioning the closure of Binance 
 
 1. **Binance stays the market data source**, through its public API only. No Binance account, no API key, no non-EU entity: an account is not needed to read public data, and routing through a foreign entity would only add legal exposure.
 2. **A geo-block alerts by itself**: `BinanceRestrictedLocation` (critical) fires on the first 451 (`fs_binance_requests_total{status="451"}`), separately from the generic staleness alerts.
-3. **The scraper never retries 403 or 418** (`isRetryableStatusPermissive`, `@trading-model/http`). 451 was already not retried. 5xx, 429, 408 and network errors are still retried with exponential backoff.
+3. **The scraper never retries 403 or 418** (`services/financial-scraper/src/config/http.ts`). 451 was already not retried. 5xx, 429, 408 and network errors are still retried with exponential backoff.
 4. **Ranked fallbacks**, applied in this order when the decision is re-examined:
    1. `BINANCE_BASE_URL=https://data-api.binance.vision`: same API and payloads, configuration change only. The scraper NetworkPolicy already allows egress to any public address on 443. *Amended by [ADR-0077](./0077-rank-the-market-data-source-terms.md) (issue #2129): inadmissible for trading, its terms forbid live trading; the scraper refuses to start with it in production.*
    2. A MiCA-licensed exchange public API (Kraken, then Bitstamp): a second adapter implementing `MarketDataSourcePort` (Decision 6). *Amended by [ADR-0077](./0077-rank-the-market-data-source-terms.md) (Proposed): Bitstamp first, then Kraken.*

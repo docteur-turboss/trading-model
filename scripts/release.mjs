@@ -277,9 +277,9 @@ function requirePublishBranch(args) {
 
 /**
  * --prepare: merges main into the release/* branch (made from development). The last tag, on the version
- * commit of the previous release, becomes reachable and CHANGELOG.md / package.json start from main's, so the PR to main has no
- * conflict. Conflicts on those files are settled here (development's content and deletions, main's version
- * and CHANGELOG); any other conflict stops the release.
+ * commit of the previous release, becomes reachable and the package.json files start from main's, so the PR to main has no
+ * conflict. Conflicts on those files are settled here (development's content and deletions, main's version);
+ * CHANGELOG.md, removed (#3172), is deleted; any other conflict stops the release.
  */
 function mergeMainIntoRelease() {
   run('git fetch origin main --quiet'); // no-op without a remote
@@ -288,8 +288,10 @@ function mergeMainIntoRelease() {
   run(`git merge ${ref} --no-ff --no-verify -m ":twisted_rightwards_arrows:(release): fusionner main"`);
   for (const file of run('git diff --name-only --diff-filter=U').split('\n').filter(Boolean)) {
     if (file === 'CHANGELOG.md') {
-      runOrDie(`git checkout --theirs -- "${file}"`);
-    } else if (file.endsWith('package.json')) {
+      runOrDie(`git rm -q -- "${file}"`); // removed (#3172): main may still change it until the next release
+      continue;
+    }
+    if (file.endsWith('package.json')) {
       const ours = run(`git show ":2:${file}"`);
       const theirs = run(`git show ":3:${file}"`);
       if (!ours) {
@@ -438,32 +440,26 @@ function writeChangelogSection(entries, header) {
   return section;
 }
 
-function buildChangelog(bumps, scoped, unscoped, newVersion, dryRun) {
+/** Release notes from the gitmoji commits: printed for the GitHub release body (CHANGELOG.md was removed, #3172). */
+function buildReleaseNotes(bumps, scoped, unscoped, newVersion) {
   const date = new Date().toISOString().slice(0, 10);
-  let changelog = `## [${newVersion}] - ${date}\n\n`;
+  let notes = `## [${newVersion}] - ${date}
+
+`;
   for (const b of bumps) {
-    changelog += writeChangelogSection(scoped[b.scope], `${b.pkg} (${b.oldVersion} → ${b.newVersion})`);
+    notes += writeChangelogSection(scoped[b.scope], `${b.pkg} (${b.oldVersion} → ${b.newVersion})`);
   }
-  // Scopes with no package (k8s, ci, docs...) bump nothing but still belong in the changelog.
+  // Scopes with no package (k8s, ci, docs...) bump nothing but still belong in the notes.
   const root = [...unscoped, ...Object.entries(scoped).filter(([s]) => !SCOPE_TO_PACKAGE[s]).flatMap(([, c]) => c)];
   if (root.length > 0) {
-    changelog += writeChangelogSection(root, 'Root');
+    notes += writeChangelogSection(root, 'Root');
   }
-  if (!dryRun) {
-    const changelogPath = join(ROOT, 'CHANGELOG.md');
-    let existing = '';
-    if (existsSync(changelogPath)) {
-      existing = readFileSync(changelogPath, 'utf-8');
-    }
-    writeFileSync(changelogPath, changelog + (existing ? `\n${existing}` : ''), 'utf-8');
-  }
-  return changelog;
+  return notes;
 }
 
 function printSummary(bumps, oldRootVer, newVersion, rootBump, dryRun) {
   console.log(`\n  ── Release ${newVersion} ──\n`);
   if (dryRun) console.log("  ⚠️  Dry run — no files written\n");
-  else console.log("  ✓ CHANGELOG.md updated\n");
   if (bumps.length > 0) {
     console.log('  Package bumps:');
     for (const b of bumps) {
@@ -547,8 +543,7 @@ function main() {
   const { rootPkg, oldRootVer, rootBump, newVersion } = resolveVersion(args, allCommits, stableTag);
   const bumps = bumpPackages(scoped, args, args.dryRun, stableTag);
   bumpRoot(rootPkg, newVersion, args.dryRun);
-  const changelog = buildChangelog(bumps, scoped, unscoped, newVersion, args.dryRun);
-  if (args.dryRun) console.log(changelog);
+  console.log(buildReleaseNotes(bumps, scoped, unscoped, newVersion));
   printSummary(bumps, oldRootVer, newVersion, rootBump, args.dryRun);
   publishRelease(newVersion, args);
 }
