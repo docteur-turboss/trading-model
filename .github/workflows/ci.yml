@@ -675,7 +675,7 @@ jobs:
       # An edited run tests nothing (gate skipped), but its k8s-result is the newest check of the commit, the one
       # the rulesets read: it carries the verdict of the latest run whose gate ran. While that run is still going it waits for it
       # (two runs are two check suites: a red edited k8s-result would stay in the rollup, #3168); it fails when no
-      # run was tested. Without this an edit turned a red PR green (#3066).
+      # run was tested after 10 min (a tested run whose gate is not created yet is not missing). Without this an edit turned a red PR green (#3066).
       - name: Verdict of the last tested run (edited)
         if: ${{ github.event.action == 'edited' }}
         env:
@@ -683,14 +683,16 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # --slurp refuses --jq: jq reads the pages instead.
-          for _ in $(seq 50); do
+          for i in $(seq 50); do
             verdict=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?filter=all&per_page=100" | jq -r '
               [.[].check_runs[] | select(.name == "gate" or .name == "k8s-result")
                 | .run = (.details_url | capture("/runs/(?<id>[0-9]+)/").id)] as $c
               | [$c[] | select(.name == "gate" and .conclusion != "skipped") | .run] as $tested
               | [$c[] | select(.name == "k8s-result" and (.run | IN($tested[])))] | sort_by(.started_at) | last
               | .conclusion // (if ($tested | length) > 0 then "pending" else "none" end)')
-            [ "$verdict" = pending ] || break
+            # none: an edit right after a push can run before the gate job of the tested run exists (queued
+            # runner): wait 10 min for it before failing.
+            [ "$verdict" = pending ] || { [ "$verdict" = none ] && [ "$i" -le 10 ]; } || break
             sleep 60
           done
           echo "k8s-result of the last tested run of $SHA: $verdict"

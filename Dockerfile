@@ -35,7 +35,8 @@ FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43dd
 ARG SERVICE
 WORKDIR /app
 # npm/npx are unused at runtime; their bundled deps (undici, brace-expansion) trip the release scan (ADR-0038).
-RUN apk add --no-cache tini && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+# apk upgrade: Alpine fixes (openssl CVE-2026-124709) land before the pinned base digest is rebuilt.
+RUN apk upgrade --no-cache && apk add --no-cache tini && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Owned by appuser at copy time: a `chown -R /app` afterwards rewrites every
 # file of node_modules into a second layer (twice the size, and a step slow
