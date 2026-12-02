@@ -19,18 +19,15 @@ function defined(fields: JsonObject): JsonObject {
 
 function ambientFields(): JsonObject {
 	const span = trace.getActiveSpan()?.spanContext();
-	const fields: Record<string, string | undefined> = {
-		service: process.env.SERVICE_NAME,
-		instance: process.env.INSTANCE_ID,
-		correlationId: getCorrelationId(),
-		trace_id: span && trace.isSpanContextValid(span) ? span.traceId : undefined,
-		span_id: span && trace.isSpanContextValid(span) ? span.spanId : undefined,
-	};
-	return Object.fromEntries(
-		Object.entries(fields).filter(
-			([, value]) => value !== undefined && value !== ""
-		)
-	) as JsonObject;
+	const valid = span && trace.isSpanContextValid(span) ? span : undefined;
+	// `|| undefined`: an empty value is unknown too.
+	return defined({
+		service: process.env.SERVICE_NAME || undefined,
+		instance: process.env.INSTANCE_ID || undefined,
+		correlationId: getCorrelationId() || undefined,
+		trace_id: valid?.traceId,
+		span_id: valid?.spanId,
+	});
 }
 
 /**
@@ -48,11 +45,12 @@ function ambientFields(): JsonObject {
  */
 export function formatLogEntry(params: FormatLogEntryParams): string {
 	const ambient = ambientFields();
-	const { context: nested, ...top } = defined(params.context ?? {});
+	const given = defined(params.context ?? {});
+	const { context: nested, ...top } = given;
 	const context =
 		typeof nested === "object" && nested !== null && !Array.isArray(nested)
 			? { ...defined(nested as JsonObject), ...top }
-			: defined(params.context ?? {});
+			: given;
 	const record: JsonObject = {
 		ts: new Date(params.timestamp).toISOString(),
 		level: params.label,
