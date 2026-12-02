@@ -133,7 +133,7 @@ The pre-push git hook is `.husky/pre-push`.
 - [ ] Security review of all inter-service communication paths
 - [ ] Performance benchmarking and resource profiling
 
-See [CHANGELOG.md](CHANGELOG.md) for version history.
+See [GitHub Releases](https://github.com/docteur-turboss/trading-model/releases) for version history (CHANGELOG.md was removed: #3172).
 
 ## License
 

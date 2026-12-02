@@ -2,7 +2,7 @@
 
 ## Why
 
-Standardized commit messages enable automatic changelog generation, release notes, and traceability of changes. Each commit must be understandable without additional context.
+Standardized commit messages enable automatic release notes and traceability of changes. Each commit must be understandable without additional context.
 
 ## Format
 
@@ -114,7 +114,7 @@ git push -u origin feat/my-thing      # push → CI runs, open PR
 
 # ── Maintainer ────────────────────────────────────────────
 # Merge PR on GitHub into development, validate beta, cut the release branch with
-# `bun run release:publish` (bump, CHANGELOG), merge it to main, then `bun run release:tag`
+# `bun run release:publish` (bump, release notes), merge it to main, then `bun run release:tag`
 # (tag vX.Y.Z, push): the tag starts the Release workflow. See docs/contributing/release.md.
 ```
 

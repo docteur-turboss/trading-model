@@ -6,6 +6,8 @@
 # Alpine: the Debian base ships apt, libzstd and the like, whose CVEs failed the release scan twice (v3.2.1, then v3.2.2 in CI).
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 WORKDIR /app
+# Alpine fixes (openssl CVE-2026-124709) land before the pinned base digest is rebuilt (release scan, ADR-0038).
+RUN apk upgrade --no-cache
 COPY deploy/migrate/package.json deploy/migrate/bun.lock ./
 RUN bun install --frozen-lockfile --production --ignore-scripts
 COPY scripts/migrate.mjs ./
