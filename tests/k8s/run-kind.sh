@@ -823,9 +823,9 @@ upgrade() {
 # N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
 # whole with no migration, and NetworkPolicies and CronJobs are N-1's. Ends back on N.
 # wait, smoke-test and forget come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
-# N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse, and N's forget
-# deletes discovery-server, N-1's probe point (issue #3070). N-1's smoke-test has no probe
-# timeout before #3070: bounded here, so a silent drop fails in 5 min, not at the job timeout.
+# N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse (issue #3070).
+# N-1's smoke-test has no probe timeout before #3070: bounded here, so a silent drop fails in
+# 5 min, not at the job timeout.
 full_rollback() {
 	local drift unknown migrations_before out
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
