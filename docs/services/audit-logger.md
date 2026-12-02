@@ -125,4 +125,4 @@ audit-logger consumes the audit, training, dlq and `risk.*` (every `RiskEvent`) 
 
 ## Environment Variables
 
-See [ENV.md](../deployment/ENV.md) (rows marked `AL`), notably [MongoDB](../deployment/ENV.md#audit-logger--mongodb), [MongoDB users](../deployment/ENV.md#mongodb-users-adr-0067) and [audit chain](../deployment/ENV.md#audit-logger--audit-chain-adr-0027).
+See [ENV.md](../deployment/ENV.md) (rows marked `AL` or `All`), notably [MongoDB](../deployment/ENV.md#audit-logger--mongodb), [MongoDB users](../deployment/ENV.md#mongodb-users-adr-0067) and [audit chain](../deployment/ENV.md#audit-logger--audit-chain-adr-0027).
