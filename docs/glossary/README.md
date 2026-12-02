@@ -49,11 +49,6 @@ Evolutionary algorithm inspired by natural selection. A population of candidate 
 **Genome**
 Encoded representation of a candidate solution in a GA. In the trader-trainer, a genome encodes neural network architecture, RL hyperparameters, and mutation/crossover configuration.
 
-## H
-
-**HMAC (Hash-based Message Authentication Code)**
-Used to sign service-to-service requests (signed `POST /dlq`).
-
 ## L
 
 **Lamarckian Inheritance**

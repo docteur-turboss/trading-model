@@ -5,7 +5,7 @@
 #    ./deploy-k8s.sh [-n <namespace>] apply           # Apply all manifests (dev cluster only, ALLOW_DEV_APPLY=1)
 #    ./deploy-k8s.sh [-n <namespace>] apply <service> # Apply a single service
 #    ./deploy-k8s.sh [-n <namespace>] status          # Show deployment status
-#    ./deploy-k8s.sh [-n <namespace>] migrate-down [count|all]
+#    MIGRATE_IMAGE=<ref> ./deploy-k8s.sh [-n <namespace>] migrate-down [count|all]
 #    ./deploy-k8s.sh [-n <namespace>] canary <service> [image-tag] [percentage]
 #    ./deploy-k8s.sh [-n <namespace>] canary-all <image-tag> <percentage> <service>...
 #    ./deploy-k8s.sh [-n <namespace>] smoke-test      # Run smoke tests
@@ -146,6 +146,9 @@ cmd_status() {
 cmd_migrate_down() {
   local count="${1:-1}"
 
+  # No default: `latest` may lack the .down.sql of the migrations to roll back.
+  : "${MIGRATE_IMAGE:?set it to the db-migrate image (digest) of the release that applied the migrations}"
+
   if [[ "$count" != "all" && ! "$count" =~ ^[1-9][0-9]*$ ]]; then
     err "Invalid rollback count: $count (use a positive integer or 'all')"
     exit 1
@@ -157,9 +160,6 @@ cmd_migrate_down() {
   # deploy has reached yet, the rollback would fail with Access denied).
   bash "$(dirname "${BASH_SOURCE[0]}")/run-migrations.sh" "$NAMESPACE" user-only
 
-  # The migrations come from the db-migrate image. Pin MIGRATE_IMAGE to the
-  # digest of the release whose migrations are rolled back (an older image
-  # lacks the .down.sql of newer migrations).
   # ROLLBACK_COUNT lives in its own ConfigMap, required by the job.
   kubectl create configmap migration-rollback -n "$NAMESPACE" \
     --from-literal=ROLLBACK_COUNT="$count" \
@@ -170,7 +170,7 @@ cmd_migrate_down() {
 
   log "Starting migration rollback job..."
   # activeDeadlineSeconds follows the wait-job.sh timeout (DEPLOY_TIMEOUT_FACTOR, issue #760).
-  sed -e "s#ghcr.io/trading-model/db-migrate:latest#${MIGRATE_IMAGE:-ghcr.io/trading-model/db-migrate:latest}#" \
+  sed -e "s#ghcr.io/trading-model/db-migrate:latest#${MIGRATE_IMAGE}#" \
     "${K8S_DIR}/jobs/migration-job-down.yaml" |
     awk -v f="${DEPLOY_TIMEOUT_FACTOR:-1}" '/^ *activeDeadlineSeconds: *[0-9]+ *$/ { sub(/[0-9]+ *$/, $2 * f) } 1' |
     kubectl apply -n "$NAMESPACE" -f -
@@ -725,7 +725,7 @@ case "${1:-help}" in
     echo "Usage:"
     echo "  $0 [-n namespace] apply [service]       Apply manifests"
     echo "  $0 [-n namespace] status                Show cluster status"
-    echo "  $0 [-n namespace] migrate-down [N|all]  Rollback N DB migrations (default: 1)"
+    echo "  $0 [-n namespace] migrate-down [N|all]  Rollback N DB migrations (default: 1; needs MIGRATE_IMAGE)"
     echo "  $0 [-n namespace] canary <srv> [tag] [pct]     Canary deployment"
     echo "  $0 [-n namespace] canary-all <tag> <pct> <srv>...  Canaries in parallel, one gate window"
     echo "  $0 [-n namespace] canary-cleanup <srv>  Remove canary deployment"

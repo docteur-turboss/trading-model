@@ -6,7 +6,6 @@ export {
 	ErrorCode,
 	errorProp,
 	isAppError,
-	isAuthenticationError,
 	makeErrorCode,
 	makeGuard,
 	normalizeError,

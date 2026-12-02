@@ -747,7 +747,7 @@ upgrade() {
 	local applied last
 	applied="$(applied_migrations)"
 	last="$(echo "$applied" | tail -1 | cut -f1)"
-	deploy_script migrate-down 1
+	MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest deploy_script migrate-down 1
 	[ "$(applied_migrations)" = "$(echo "$applied" | sed '$d')" ] || {
 		log "migrate-down 1 did not undo exactly $last: $(applied_migrations | cut -f1 | tr '\n' ' ')"
 		return 1
@@ -841,7 +841,7 @@ full_rollback() {
 	fi
 	mysql_root "DELETE FROM financial_scraper._migrations WHERE id = '999_unknown_to_n1'" || return 1
 	unknown="$(comm -23 <(applied_migrations | cut -f1 | sort) <(ls "$PREVIOUS/scripts/migrations" | sed -n 's/\.up\.sql$//p' | sort) | wc -l)"
-	[ "$unknown" = 0 ] || deploy_script migrate-down "$unknown"
+	[ "$unknown" = 0 ] || MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest deploy_script migrate-down "$unknown"
 	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" || return 1
 	migrations_before="$(applied_migrations)"
 	out="$WORK/full-rollback.log"

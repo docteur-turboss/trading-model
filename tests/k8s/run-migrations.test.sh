@@ -2,7 +2,8 @@
 # deploy/k8s/scripts/run-migrations.sh (issue #422) with a stub kubectl: the
 # MYSQL_MIGRATE_PASSWORD guard on a cluster that has the key, one that lacks it
 # (production: explicit error before any Job; staging: seeded), `user-only`, and
-# the TLS path read on pod mysql-0 (issue #1066).
+# the TLS path read on pod mysql-0 (issue #1066); `deploy-k8s.sh migrate-down`
+# refuses to run without MIGRATE_IMAGE (issue #3219).
 #   bash tests/k8s/run-migrations.test.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -123,5 +124,9 @@ STUB_GET_ERR='Error from server (Forbidden): secrets is forbidden' SEALED_SECRET
 
 STUB_GET_ERR='Error from server (NotFound): secrets "trading-model-secrets" not found' SEED_MIGRATE_PASSWORD=true run bash "$RUN" ns
 { [ $RC = 0 ] && grep -q 'job/db-migrate ' "$STUB_LOG"; } && ok "Secret NotFound: treated as missing key" || ko "notfound"
+
+# Issue #3219: no default image for a schema rollback.
+MIGRATE_IMAGE= run bash "$ROOT/deploy/k8s/scripts/deploy-k8s.sh" migrate-down
+{ [ $RC != 0 ] && grep -q 'MIGRATE_IMAGE' <<<"$OUT" && ! grep -qv '^auth can-i' "$STUB_LOG"; } && ok "migrate-down without MIGRATE_IMAGE: refused, cluster untouched" || ko "migrate-down without MIGRATE_IMAGE: $OUT"
 
 exit $FAILED

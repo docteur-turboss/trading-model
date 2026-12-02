@@ -249,6 +249,8 @@ jobs:
         run: node tests/k8s/check-deploy-commands.mjs
       - name: Deploy identities (stub kubectl)
         run: bash tests/k8s/deploy-identity.test.sh
+      - name: Test the release N-1 resolution (stub git and docker)
+        run: bash tests/k8s/resolve-previous-release.test.sh
       - name: Test the canary gate
         run: bash tests/k8s/canary-gate.test.sh
       - name: Test the release verification
@@ -413,25 +415,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # Release N-1 = the last stable tag with published images (manifests of its tag, its signed images),
       # what production can run: a broken main no longer fails every PR, a release that failed before
-      # publishing (v3.2.0) is skipped. HEAD^1: on a release tag, the one before.
+      # publishing (v3.2.0) is skipped, a registry error is not (#3271). HEAD^1: on a release tag, the one before.
       - name: Resolve release N-1 (last stable tag with published images)
         id: previous
         env:
-          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          registry="${IMAGE_REGISTRY:-ghcr.io/$OWNER}"
-          registry="${registry,,}"
-          for tag in $(git tag --merged HEAD^1 --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); do
-            if err=$(docker manifest inspect "$registry/api-gateway:${tag#v}" 2>&1 >/dev/null); then
-              { echo "tag=$tag"; echo "registry=$registry"; } >> "$GITHUB_OUTPUT"
-              echo "Release N-1: $tag ($registry)"
-              exit 0
-            fi
-            echo "::warning::Release N-1: $tag skipped, no image $registry/api-gateway:${tag#v} ($err)"
-          done
-          echo "::error::Release N-1: no stable tag merged in HEAD^1 has published images in $registry"
-          exit 1
+          REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+        run: bash tests/k8s/resolve-previous-release.sh
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Pull release N-1, build release N
