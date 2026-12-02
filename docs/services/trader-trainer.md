@@ -80,7 +80,7 @@ Returns the best trained agent summary from the most recent generation. After a 
         "fitnessType": "total_pnl"
       },
       "network": {
-        "inputDim": 33,
+        "inputDim": 19,
         "outputDim": 3,
         "hiddenLayers": [
           { "neurons": 64, "activation": "ReLu" },
@@ -146,7 +146,7 @@ Candles are kept strictly increasing in time per symbol: a candle with the times
 
 ## Training Loop
 
-- **Frequency**: every 60 seconds
+- **Frequency**: every `TRAINER_INTERVAL_MS` (4 h by default)
 - **Condition**: `hasEnoughTrainingData` (`domain/market-data/window-splitter.ts`), the rule the validator applies too. With `steps = candles - 1`: the test segment (the newest steps, `steps - rest` with `rest = floor(steps * (1 - TRAINER_TEST_SPLIT))`) must hold `>= MIN_TRAINING_STEPS`; then either walk-forward is on (`TRAINER_WALK_FORWARD_FOLDS >= 2`) with `rest >= MIN_TRAINING_STEPS * folds`, or `train = floor(rest * (1 - split))` and the validation `rest - train` are each `>= MIN_TRAINING_STEPS`, where `split` is `TRAINER_VALIDATION_SPLIT` (the default split when walk-forward falls back). Each of the three segments therefore has at least `MIN_TRAINING_STEPS`. It does not depend on `TRAINER_DATA_WINDOW`
 - **Parallelism**: one training session at a time (`trainer.isTraining()`)
 - **Time budget is the limiting factor**: genome evaluation is CPU-bound and runs sequentially on the single training worker thread (K8s limit `cpu: "1"`), so a generation costs the sum of its genomes. Audit measure (dev machine, population 20, 10 episodes, 500 candles, 1 fold): about 5.3 s per generation, P95 794 ms per genome, so 50 generations take about 265 s against `TRAINER_TIME_BUDGET_MS=300000`. Re-measured at this change (`runInProcess`, K8s config, `feedCandles` fixture, 16-core dev machine, Node 25, 2026-11-08): the former `evalConcurrency` 4 and 1 gave the same duration within run noise (3 generations: 25.6 s vs 17.8 s, current sequential code 21.7 s, i.e. 5.9 to 8.5 s per generation), and a full 50-generation session with the 300 s budget finished all 50 generations in 188 s (3.8 s per generation on average). The budget binds only on slower CPUs or with more folds. More folds (`TRAINER_WALK_FORWARD_FOLDS`) or a slower CPU make the session stop at the budget before `TRAINER_GENERATIONS`. Raise the budget or lower population/generations/folds to fit; there is no worker pool.
