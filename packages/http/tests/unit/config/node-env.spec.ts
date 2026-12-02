@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { getNodeEnv } from "@trading-model/http/shared/node-env";
+import { getNodeEnv } from "../../../src/shared/node-env";
 
 const ORIGINAL = process.env.NODE_ENV;
 

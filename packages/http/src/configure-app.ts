@@ -43,25 +43,15 @@ export function createHealthApp(readiness?: ReadinessCheck[]): Application {
 	return app;
 }
 
-/** Configures the Express app, body parsers, and ping route. */
-export function configureApp(
-	config: { trustProxy?: boolean; readiness?: ReadinessCheck[] } = {}
-): Application {
+/** Configures the Express app, JSON body parser, and ping route. */
+export function configureApp(readiness?: ReadinessCheck[]): Application {
 	const app = express();
 
 	app.use(helmet());
-	_configureTrustProxy(app, config.trustProxy);
 	app.use(correlationIdMiddleware);
 	app.use(httpMetricsMiddleware);
 	app.use(express.json({ limit: "1mb" }));
-	app.use(express.urlencoded({ extended: false }));
-	_addHealthRoutes(app, config.readiness);
+	_addHealthRoutes(app, readiness);
 
 	return app;
-}
-
-function _configureTrustProxy(app: Application, trustProxy?: boolean): void {
-	if (trustProxy ?? false) {
-		app.set("trust proxy", "loopback");
-	}
 }

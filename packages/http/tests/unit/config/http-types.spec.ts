@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { HttpMethod } from "@trading-model/http/http-types";
+import { HttpMethod } from "../../../src/http-types";
 
 describe("HttpMethod re-export", () => {
 	it("should have GET", () => {

@@ -101,4 +101,4 @@ Rate-limiting algorithm used by the financial-scraper to respect Binance API rat
 ## W
 
 **Walk-Forward Validation**
-Time-series validation technique where market data is split into training (80%) and validation (20%) windows. The agent trains on the training window via Q-learning; fitness is computed only on the held-out validation window.
+Time-series validation technique where market data is split into training, validation and test windows. The agent trains on the training window via Q-learning; fitness is computed only on the held-out validation window.

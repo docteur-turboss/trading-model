@@ -224,9 +224,11 @@ revision it ran before the overlay (`rollout undo --to-revision`, see
 previous image even when both deploys used `latest`. Those revisions stay in
 ConfigMap `deploy-revisions` until a deploy or a rollback succeeds, so a re-run
 after an unfinished rollback still returns to them; delete it after repairing the
-cluster by hand (`deploy-release.sh forget <ns>`). A re-run refuses a record whose
-revisions left the history (partial rollback), and the rollback never removes a
-resource recorded `none` but created before the record.
+cluster by hand (`deploy-release.sh forget <ns>`). An undo renumbers the revision it
+returns to: a failed rollback writes the new numbers of what it undid into the
+ConfigMap. A re-run refuses a record whose revisions left the history (that write
+failed), and the rollback never removes a resource recorded `none` but created
+before the record.
 
 Two cases:
 

@@ -1,6 +1,5 @@
 import { computeExponentialBackoffWithJitter } from "@trading-model/common/utils/backoff-config";
 import { sleep } from "@trading-model/common/utils/sleep";
-import { isRetryableStatusPermissive } from "@trading-model/http/http-retry";
 import { DataSource, DurationMs } from "@trading-model/primitives/primitives";
 import axios, {
 	type AxiosError,
@@ -47,10 +46,10 @@ function _attachRetryInterceptor(instance: AxiosInstance): void {
 		}
 		config.retryCount = config.retryCount ?? 0;
 		// A 429 is not retried here: the Binance source quarantine pauses every call until Retry-After.
-		const retryable =
-			!error.response ||
-			(error.response.status !== 429 &&
-				isRetryableStatusPermissive(error.response.status));
+		// Never 403 or 418: Binance answers 403 on a WAF violation and 418 on an IP
+		// ban, and retrying either one extends the ban (ADR-0026).
+		const status = error.response?.status;
+		const retryable = status === undefined || status >= 500 || status === 408;
 		if (config.retryCount >= RETRY_CONFIG.retries || !retryable) {
 			throw error;
 		}

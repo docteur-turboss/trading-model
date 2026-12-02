@@ -44,10 +44,10 @@ cat >"$WORK/bin/kubectl" <<'STUB'
 # Grace periods: $STUB_GRACE "dep=seconds" (absent: none in the template).
 echo "$*" >>"$STUB_LOG"
 # Stale record (issue #3134): ConfigMap $STUB_CM created at $STUB_CM_TS, resources created at $STUB_CREATED
-# "kind/name=time", revisions of $STUB_NO_HISTORY gone from the history.
+# "kind/name=time", revision $STUB_NO_HISTORY "kind/name=rev" gone from the history.
 if [ "$1" = get ] && [ "$2" = configmap ]; then [[ $* == *creationTimestamp* ]] && printf '%s' "${STUB_CM_TS:-}" || printf '%b' "${STUB_CM:-}"; exit 0; fi
 if [ "$1" = get ] && [[ $* == *creationTimestamp* ]]; then for pair in ${STUB_CREATED:-}; do [ "${pair%%=*}" = "$2" ] && printf '%s' "${pair#*=}"; done; exit 0; fi
-if [ "$1" = rollout ] && [ "$2" = history ]; then [ "$3" != "${STUB_NO_HISTORY:-}" ]; exit; fi
+if [ "$1" = rollout ] && [ "$2" = history ]; then [ "$3=${6#--revision=}" != "${STUB_NO_HISTORY:-}" ]; exit; fi
 # Rollback prune (issue #3021): the render holds networkpolicy/keep, the live ones are $STUB_NETPOL.
 [ "$1" = apply ] && [[ $* == *--dry-run=client* ]] && { cat >/dev/null; echo networkpolicy/keep; exit 0; }
 [ "$1" = get ] && [ "$2" = networkpolicies ] && { printf 'networkpolicy/%s
@@ -159,10 +159,19 @@ out="$(STUB_CM_TS=2026-11-29T10:00:00Z STUB_CREATED="deployment/edge-proxy=2026-
 out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
 	grep -q "rollout history deployment/api-gateway -n ns --revision=7" "$WORK/log" &&
 	ok "record reuses an unfinished deploy's record whose revisions all exist (issue #1192)" || ko "record reuse: $out"
-out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' STUB_NO_HISTORY=deployment/api-gateway bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
+out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' STUB_NO_HISTORY=deployment/api-gateway=7 bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
 	ko "record reused a record whose revision is gone" ||
 	{ [[ $out == *"Revision 7 of api-gateway is no longer in its history"* && $out == *forget* ]] &&
 		ok "record refuses a stale record and asks for forget" || ko "record stale: $out"; }
+# Partial rollback (issue #3214): the undo moved api-gateway's revision 7 to 9 and redis's to 3.
+printf 'statefulset/redis 2\ntrader-trainer 4\napi-gateway 7\n' >"$WORK/revs"
+: >"$WORK/log"
+STUB_UNDO_FAILS=trader-trainer STUB_REVS="api-gateway=9" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null 2>&1 &&
+	ko "rollback succeeded with a failed undo" ||
+	{ cm="$(grep '^patch configmap deploy-revisions' "$WORK/log" | sed 's/.* -p //' | jq -r .data.revisions)" &&
+		[ "$cm" = "$(printf 'statefulset/redis 3\ntrader-trainer 4\napi-gateway 9')" ] && ! grep -q "create configmap\|delete configmap" "$WORK/log" &&
+		STUB_CM="$cm" STUB_NO_HISTORY=deployment/api-gateway=7 bash "$SCRIPT" record ns "$WORK/revs" >/dev/null 2>&1 &&
+		ok "partial rollback patches the new revision numbers, a re-run's record accepts them" || ko "partial rollback: $(cat "$WORK/log")"; }
 
 printf 'trader-trainer 4
 api-gateway 7
