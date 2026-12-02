@@ -329,7 +329,7 @@ export RCLONE_LOG="$WORK/rclone.log"
 # is tested on its own below.
 find "$BACKUP_DIR" -type f -not -name "*${TIMESTAMP}*" -delete
 : >"$RCLONE_LOG"
-PATH="$WORK/bin:$PATH" AGE_SUFFIX=".age" BACKUP_S3_BUCKET="s3://bucket/prod" BACKUP_OFFSITE_LAYOUT=tiered METRICS_FILE="" \
+PATH="$WORK/bin:$PATH" AGE_SUFFIX=".age" BACKUP_S3_BUCKET="s3://bucket/prod" METRICS_FILE="" \
 	upload_offsite 2>/dev/null
 sort "$RCLONE_LOG" >"$WORK/copies"
 cat >"$WORK/want-copies" <<EOF
@@ -342,13 +342,13 @@ cat >"$WORK/want-copies" <<EOF
 :s3:bucket/prod/weekly manifests/manifest_${TIMESTAMP}.json.age
 :s3:bucket/prod/weekly mysql/financial_scraper_${TIMESTAMP}.sql.gz.age
 EOF
-diff -u "$WORK/want-copies" "$WORK/copies" && pass "each file is copied under daily/ and its promoted tiers" ||
+diff -u "$WORK/want-copies" "$WORK/copies" && pass "default layout (tiered): each file is copied under daily/ and its promoted tiers" ||
 	failed "tiered off-site copies differ"
 : >"$RCLONE_LOG"
-PATH="$WORK/bin:$PATH" AGE_SUFFIX=".age" BACKUP_S3_BUCKET="s3://bucket/prod" METRICS_FILE="" \
+PATH="$WORK/bin:$PATH" AGE_SUFFIX=".age" BACKUP_S3_BUCKET="s3://bucket/prod" BACKUP_OFFSITE_LAYOUT=flat METRICS_FILE="" \
 	upload_offsite 2>/dev/null
 [ "$(cut -d' ' -f1 "$RCLONE_LOG" | sort -u)" = ":s3:bucket/prod" ] && [ "$(wc -l <"$RCLONE_LOG")" -eq 4 ] &&
-	pass "default layout unchanged: flat copy at the bucket root" || failed "flat layout: $(cat "$RCLONE_LOG")"
+	pass "flat layout: copy at the bucket root" || failed "flat layout: $(cat "$RCLONE_LOG")"
 
 echo "off-site catch-up of a promoted copy that failed (rclone stub)"
 # Writes the dumps and the manifest of a complete run `$1` and sets OUTPUTS.

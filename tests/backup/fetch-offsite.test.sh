@@ -31,7 +31,7 @@ rclone serve s3 --addr "127.0.0.1:${PORT}" --auth-key test,test-secret-key "$WOR
 SERVER_PID=$!
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test-secret-key AWS_REGION=us-east-1
 export RCLONE_S3_ENDPOINT="http://127.0.0.1:${PORT}" RCLONE_S3_PROVIDER=Other
-export BACKUP_S3_BUCKET=s3://backups/staging
+export BACKUP_S3_BUCKET=s3://backups/staging BACKUP_OFFSITE_LAYOUT=flat
 for _ in $(seq 50); do
 	RCLONE_S3_ENV_AUTH=true rclone lsd :s3: >/dev/null 2>&1 && break
 	sleep 0.2
@@ -97,11 +97,6 @@ backup_run() {
 			mkdir -p "$BACKUP_DIR/spire"
 			write_dump spire "$BACKUP_DIR/spire/data_$ts.tar.age" plain "spire tar $ts"
 			;;
-		spire-tar)
-			# Since ADR-0065: SQLite datastore + CA keys in one tar.
-			mkdir -p "$BACKUP_DIR/spire"
-			write_dump spire "$BACKUP_DIR/spire/data_$ts.tar.age" plain "spire tar $ts"
-			;;
 		esac
 	done
 	BACKUP_FAILURES=0
@@ -122,7 +117,7 @@ BROKEN=2026-11-01_020000
 NOMANIFEST=2026-11-02_020000
 backup_run "$OLD" mongodb-audit,mysql,checkpoints,spire,risk nomanifest
 backup_run "$GOOD" mongodb-audit,mysql,checkpoints,spire,risk,pitr
-backup_run "$BROKEN" mysql,checkpoints,spire-tar
+backup_run "$BROKEN" mysql,checkpoints,spire
 backup_run "$NOMANIFEST" mongodb-audit,mysql,checkpoints,spire,risk nomanifest
 # Binlog and oplog archives (backup-incremental-k8s.sh): one before GOOD
 # (never needed by it), two after.
@@ -234,7 +229,7 @@ if fetch --dest "$WORK/fetched-mysql" --components mysql,spire &&
 	[ "$(cd "$WORK/fetched-mysql" && find . -type f | sed 's|^\./||' | sort)" = "manifests/manifest_${BROKEN}.json.age
 mysql/financial_scraper_${BROKEN}.sql.gz.age
 spire/data_${BROKEN}.tar.age" ]; then
-	pass "a run complete for the requested components is enough (${BROKEN} for mysql,spire; SPIRE tar of ADR-0065)"
+	pass "a run complete for the requested components is enough (${BROKEN} for mysql,spire)"
 else
 	failed "--components mysql,spire: $(cat "$WORK/out")"
 fi
