@@ -33,7 +33,7 @@ kubectl rollout status -n trading-model deployment/<service-name>
 
 # Verify service is healthy
 kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
-  node -e "$SVID_GET" https://localhost:3000/ping
+  wget -qO- http://localhost:3001/ping
 ```
 
 ### Rollback to Specific Version
