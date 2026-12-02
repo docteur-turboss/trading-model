@@ -28,7 +28,7 @@ Is there a known cause? → Recent deploy / config change / upstream outage
 
 - Apply fix or mitigation
 - Verify service health via:
-  - Health check passes, run inside the container with its SVID (mTLS rejects a bare `curl`): see [Health check endpoints](on-call.md#health-check-endpoints)
+  - Health check passes, run inside the container on the plain-HTTP port 3001 (no SVID): see [Health check endpoints](on-call.md#health-check-endpoints)
   - Prometheus alert resolves
   - E2E smoke tests pass
 

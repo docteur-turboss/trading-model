@@ -195,9 +195,9 @@ One replica set: `mongo-audit-*` (audit-logger). Losing one member is absorbed b
 kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
 kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "db.hello().primary"
 
-# Services see their database (client SVID)
+# Services see their database
 kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
-  node -e "$SVID_GET" https://localhost:3000/health/ready
+  wget -qO- http://localhost:3001/health/ready
 ```
 
 ### No primary elected

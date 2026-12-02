@@ -99,7 +99,7 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 
 ```bash
 # 1. Readiness of the affected service
-kubectl exec -n trading-model deployment/<service> -- node -e "$SVID_GET" https://localhost:3000/health/ready
+kubectl exec -n trading-model deployment/<service> -- wget -qO- http://localhost:3001/health/ready
 
 # 2. Pending entries drain: `XPENDING <journal key> <service>` falls to 0, JournalBacklogOld resolves
 ```

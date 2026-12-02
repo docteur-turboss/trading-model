@@ -8,6 +8,7 @@ All trading-model services expose health check endpoints for Kubernetes probes.
 | --------------- | --------------------------------- | --------------------------- | --------------------------------------------------- |
 | `/ping`         | Basic liveness                    | startupProbe, livenessProbe | `{"status":"ok"}` (HTTP 200)                        |
 | `/health/ready` | Readiness (depends on downstream) | readinessProbe              | `{"status":"ok"}` (HTTP 200) or 503 if not ready    |
+| `/health`       | Full health status                | Admin/debug                 | `{"status":"ok","uptime":N,...}` (service-specific) |
 | `/metrics`      | Prometheus metrics                | Prometheus scrape           | OpenMetrics text format                             |
 
 ## Probe Configuration
@@ -28,34 +29,58 @@ All trading-model services expose health check endpoints for Kubernetes probes.
 
 - Uses same endpoint as liveness but with generous timeout
 
+## Service-Specific Endpoints
+
+All services expose **`GET /ping`** returning `{"status":"ok"}`.
+
+Services with additional health endpoints:
+
+| Service               | Endpoint       | Returns                                          |
+| --------------------- | -------------- | ------------------------------------------------ |
+
 ## Implementation
 
-Services use `createServiceServer` from `@trading-model/http/service-server-factory` which automatically mounts `GET /ping` (path constant `PING_PATH` in `packages/http/src/shared/constants.ts`) and, when `readiness` checks are given, `GET /health/ready`. The kubelet probes hit a separate plain-HTTP listener on port 3001 (`HEALTH_PORT`, [ADR-0091](../adr/0091-plain-http-probe-listener.md)) that serves only these two paths; `/metrics` stays on the HTTPS port 3000.
+Services use `createServiceServer` from `@trading-model/http/service-server-factory` which automatically mounts `GET /ping` (path constant `PING_PATH` in `packages/http/src/shared/constants.ts`).
+
+For custom health endpoints, mount additional routes:
+
+```typescript
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    uptime: process.uptime(),
+    // service-specific fields
+  });
+});
+```
 
 ## Kubernetes Probe Configuration
 
-```yaml
-startupProbe:
-  httpGet:
-    path: /ping
-    port: 3001
-  initialDelaySeconds: 10
-  periodSeconds: 5
-  failureThreshold: 30
+Probes are plain-HTTP `httpGet` on port 3001 (`HEALTH_PORT`), never on the mTLS port 3000 ([ADR-0091](../adr/0091-plain-http-probe-listener.md)). `createServiceServer` starts that listener, which serves only `/ping` and `/health/ready`. From [`risk-execution.yaml`](../../deploy/k8s/services/risk-execution.yaml):
 
+```yaml
 livenessProbe:
   httpGet:
     path: /ping
     port: 3001
   periodSeconds: 15
-  timeoutSeconds: 5
-
+  timeoutSeconds: 10
+  failureThreshold: 3
 readinessProbe:
   httpGet:
     path: /health/ready
     port: 3001
+  initialDelaySeconds: 10
   periodSeconds: 10
-  timeoutSeconds: 3
+  timeoutSeconds: 10
+  successThreshold: 1
+startupProbe:
+  httpGet:
+    path: /ping
+    port: 3001
+  initialDelaySeconds: 30
+  periodSeconds: 5
+  failureThreshold: 12
 ```
 
 ## Related
