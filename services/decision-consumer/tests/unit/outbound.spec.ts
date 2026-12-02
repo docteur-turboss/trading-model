@@ -71,5 +71,6 @@ describe("PromotionAudit", () => {
 			sha256: "a".repeat(64),
 		});
 		expect(postIndirect.mock.calls[0][1].topic).toBe("risk.promotion.loaded");
+		expect(postIndirect.mock.calls[0][1].delivery.requireSubscriber).toBe(true);
 	});
 });
