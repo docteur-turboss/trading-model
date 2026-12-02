@@ -3,7 +3,6 @@ import {
 	NoopLogger,
 	setLogger,
 } from "@trading-model/contracts/logger-registry";
-import { DurationMs } from "@trading-model/primitives/primitives";
 import { gracefulShutdown, hardShutdown } from "../../src/bootstrap-shutdown";
 
 function createMockServer() {
@@ -264,11 +263,7 @@ describe("gracefulShutdown", () => {
 
 	it("should force exit 1 at the deadline when the close never settles", async () => {
 		const server = { close: jest.fn(() => new Promise<void>(() => {})) };
-		const promise = gracefulShutdown(
-			"SIGTERM",
-			server,
-			createOptions()
-		);
+		const promise = gracefulShutdown("SIGTERM", server, createOptions());
 
 		await jest.advanceTimersByTimeAsync(8000);
 		await jest.advanceTimersByTimeAsync(5000);

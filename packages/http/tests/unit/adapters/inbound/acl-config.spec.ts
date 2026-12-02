@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
-import { DEFAULT_ACL } from "../../../../src/acl-config";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { DEFAULT_ACL } from "../../../../src/acl-config";
 
 describe("DEFAULT_ACL", () => {
 	it("should contain entries for all known services", () => {

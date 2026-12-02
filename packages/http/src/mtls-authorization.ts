@@ -60,7 +60,10 @@ export function MTLSAuthorizationMiddleware(targetService: ServiceId) {
 		if (!isMetricsScrape(req, callerName, targetService)) {
 			const allowed =
 				acl[targetService] ??
-				forbidden("no_policy", `No authorization policy for "${targetService}"`);
+				forbidden(
+					"no_policy",
+					`No authorization policy for "${targetService}"`
+				);
 			if (!allowed.includes(callerName)) {
 				forbidden(
 					"caller_not_allowed",

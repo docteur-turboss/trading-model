@@ -1,8 +1,8 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { MTLSAuthorizationMiddleware } from "../../../../src/mtls-authorization";
-import { mtlsDenialsTotal } from "../../../../src/outbound-metrics";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import type { NextFunction, Request, Response } from "express";
+import { MTLSAuthorizationMiddleware } from "../../../../src/mtls-authorization";
+import { mtlsDenialsTotal } from "../../../../src/outbound-metrics";
 
 const spiffe = (name: string) =>
 	`spiffe://trading-model.local/ns/trading-model/sa/${name}`;
@@ -46,9 +46,9 @@ describe("MTLSAuthorizationMiddleware", () => {
 
 	it("denies a target without policy, 403", async () => {
 		const before = await denials("no_policy");
-		expect(await run("unknown-service", spiffe("api-gateway"))).toMatchObject(
-			{ status: 403 }
-		);
+		expect(await run("unknown-service", spiffe("api-gateway"))).toMatchObject({
+			status: 403,
+		});
 		expect(await denials("no_policy")).toBe(before + 1);
 	});
 
