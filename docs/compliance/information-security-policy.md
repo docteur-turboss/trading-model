@@ -17,7 +17,7 @@ The trading-model platform processes machine-generated financial market data and
 | Objective | Metric | Target |
 |---|---|---|
 | Prevent unauthorised access to platform services | mTLS authentication coverage | 100% of service-to-service HTTP communication (database clients excluded, ADR-0060) |
-| Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of the SPIRE datastore, backups and data disks at rest; database client traffic is not encrypted (ADR-0060) |
+| Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of the SPIRE datastore, backups and data disks at rest; database client traffic: §5.1 |
 | Maintain service availability | Uptime per service | ≥ 99% over 30 days (production target, [SLO](../operations/slo.md)) |
 | Detect and respond to security incidents | Time to detect (TTD) | ≤ 15 minutes |
 | Ensure secure software development lifecycle | Critical/high vulnerabilities in production | 0 |
@@ -43,8 +43,8 @@ The trading-model platform processes machine-generated financial market data and
 
 | Classification | Definition | Examples |
 |---|---|---|
-| **Critical** | Compromise would severely impact platform operations | SPIRE CA keys, HMAC master secrets, database credentials |
-| **High** | Compromise would impact service availability or data integrity | SVIDs / trust bundle, Redis subscription data, MongoDB audit logs |
+| **Critical** | Compromise would severely impact platform operations | SPIRE CA keys, database credentials, API keys (`AUTH_TOKENS`) |
+| **High** | Compromise would impact service availability or data integrity | SVIDs / trust bundle, Redis bus journal and dead streams, MongoDB audit logs |
 | **Medium** | Compromise would cause limited operational impact | Market data (candles, trades, tickers), training checkpoints, risk-execution state, model evaluations |
 | **Low** | Compromise has negligible impact | Public documentation, TypeDoc output, example configurations |
 
@@ -60,10 +60,7 @@ All platform assets are documented in:
 
 ### 5.1 Network Access Control
 
-- **mTLS mandatory:** All service-to-service HTTP communication requires mutual TLS 1.3 with X.509 SVIDs issued by SPIRE after workload attestation (ADR-0011)
-- **Database TLS:** Redis and Sentinel accept TLS only (`REDIS_TLS_MODE=required`, ADR-0047). MongoDB requires TLS and authentication (`requireTLS`, ADR-0060, ADR-0067). MySQL client connections are TLS-verified with per-service client certificates and `require_secure_transport=ON` (issue #767, `docs/deployment/MYSQL_TLS.md`)
-- **Service identity:** Extracted from the certificate SAN (SPIFFE ID `spiffe://...`) via `@trading-model/http/mtls-auth.ts`
-- **Authorization:** ACL-based service-to-service access control via `@trading-model/http/mtls-authorization.ts`
+All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MongoDB, MySQL and Redis require TLS): [databases.md](../architecture/databases.md).
 
 ### 5.2 Authentication Methods
 
@@ -81,7 +78,6 @@ All platform assets are documented in:
 | Transport security (service-to-service HTTP; not database clients) | TLS 1.3 (mTLS) | EC P-256 / RSA 2048+ (SVIDs) | NIST SP 800-52 Rev. 2 |
 | Data at rest (SPIRE datastore) | LUKS2 (disk) | — | — |
 | SVID signing | EC P-256 (SPIRE CA) | 256-bit (EC) | NIST SP 800-186 |
-| Message integrity | HMAC-SHA256 | 256-bit | FIPS 180-4 |
 | Secure random generation | CSPRNG | — | NIST SP 800-90A |
 
 ### 6.2 Key Management
@@ -90,7 +86,6 @@ All platform assets are documented in:
 |---|---|---|---|
 | SPIRE CA keys / trust bundle | SPIRE datastore (SQLite on the server volume, ADR-0065) | Automated (SPIRE CA manager) | SPIRE Server only |
 | SVIDs | In-memory + `/run/spire/svid` (spiffe-helper) | Auto-renewal (TTL 4h) | Workload via Workload API |
-| HMAC tokens | Address-manager cache | Refresh cycle via scheduler | Registered service only |
 | Database credentials | K8s SealedSecrets | Manual rotation via `scripts/rotate-secrets.sh` | Service accounts via RBAC |
 
 ## 7. Physical & Environmental Security
@@ -99,7 +94,7 @@ The platform is deployed as a containerised microservice architecture. Productio
 
 - No sensitive data written to persistent host volumes (except the SPIRE datastore)
 - All database data encrypted at rest via storage-layer encryption: LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`), backups encrypted with age (see [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
-- Secrets never exposed in environment variables in plaintext (SealedSecrets)
+- Secrets stored in git only as SealedSecrets; the cluster decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security
 
@@ -111,7 +106,6 @@ The platform is deployed as a containerised microservice architecture. Productio
 | Audit events | MongoDB (audit-logger) | 1827 days (5 years) |
 | Service metrics | Prometheus → Grafana | 30 days |
 | Distributed traces | OpenTelemetry → Jaeger | 72 hours |
-| SVID lifecycle events | SPIRE + audit-logger | 1827 days (5 years) |
 
 ### 8.2 Log Redaction
 
@@ -127,9 +121,9 @@ Implementation: `@trading-model/http/sensitive-data-sanitizer.ts`
 | Requirement | Implementation |
 |---|---|
 | **Network segmentation** | Docker Compose networks (`backend-net`, internal `data-net`). K8s Network Policies |
-| **mTLS enforcement** | TLS 1.3 mutual authentication mandatory between services (databases: MongoDB and MySQL require TLS, Redis `optional` until `required`, #1580; ADR-0060, ADR-0067). ACL enforced on attested SVID identities |
+| **mTLS enforcement** | TLS 1.3 mutual authentication mandatory between services (databases: §5.1). ACL enforced on attested SVID identities |
 | **Service mesh** | Not deployed; mTLS handled at application layer via Express middleware |
-| **API gateway isolation** | External traffic enters only through api-gateway (port 8448). All other ports are internal |
+| **API gateway isolation** | External traffic enters only through edge-proxy (host port 8449), the only caller the api-gateway ACL admits. All other ports are internal |
 
 ## 10. Software Development Security
 
@@ -141,7 +135,7 @@ Implementation: `@trading-model/http/sensitive-data-sanitizer.ts`
 | **Implementation** | Biome linting, TypeScript strict mode, no `any` types |
 | **Testing** | Unit tests (80% coverage threshold across all workspaces), contract tests, E2E tests |
 | **Review** | PR review required, commitlint enforces semantic commits |
-| **Audit** | `bun audit` (local/periodic), Dependabot weekly dependency updates |
+| **Audit** | `bun audit --audit-level=high` and gitleaks in the CI `security` job, Dependabot weekly dependency updates |
 | **Deployment** | Multi-stage Docker builds |
 
 ### 10.2 Dependency Management
@@ -156,7 +150,7 @@ See [Incident Response Policy](incident-response-policy.md) for detailed procedu
 
 **Key principles:**
 - Report all security incidents immediately to the maintainer
-- Document every incident with correlation ID via audit-logger
+- Document every incident in the incident log
 - Apply forensic containment (scale to zero / isolate service) before root cause analysis
 
 ## 12. Business Continuity
@@ -189,7 +183,7 @@ The platform is designed to comply with:
 | **6.8** | Information security event reporting | Section 11 + audit-logger |
 | **8.1** | User endpoint devices | Not applicable — no user endpoints |
 | **8.2** | Privileged access rights | mTLS + ACL middleware |
-| **8.5** | Secure authentication | mTLS, HMAC (Section 5.2) |
+| **8.5** | Secure authentication | mTLS, API keys (Section 5.2) |
 | **8.8** | Management of technical vulnerabilities | CI dependency scanning, annual review |
 | **8.9** | Configuration management | Infrastructure as Code (Docker + K8s) |
 | **8.10** | Information deletion | TTL-based retention (see data retention policy) |

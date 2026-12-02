@@ -54,6 +54,18 @@ prereqs() {
 	# The edge-proxy logs the truncated IP. The controller reloads on its own.
 	kubectl -n ingress-nginx patch configmap ingress-nginx-controller --type merge \
 		-p '{"data":{"disable-access-log":"true"}}'
+	# Fewer etcd writes on one node (kind.yaml): no leader election for
+	# cert-manager, a 120 s lease for ingress-nginx (it cannot turn election off).
+	# Idempotent: only added when missing.
+	local d
+	for d in cert-manager cert-manager-cainjector; do
+		kubectl -n cert-manager get deployment "$d" -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q -- '--leader-elect=false' ||
+			kubectl -n cert-manager patch deployment "$d" --type json \
+				-p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--leader-elect=false"}]'
+	done
+	kubectl -n ingress-nginx get deployment ingress-nginx-controller -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q -- '--election-ttl=' ||
+		kubectl -n ingress-nginx patch deployment ingress-nginx-controller --type json \
+			-p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--election-ttl=120s"}]'
 	kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
 	kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=300s

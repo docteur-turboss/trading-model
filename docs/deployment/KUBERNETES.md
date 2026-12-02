@@ -183,20 +183,9 @@ ALLOW_DEV_APPLY=1 ./deploy/k8s/scripts/deploy-k8s.sh apply
 
 Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local development clusters only (`ALLOW_DEV_APPLY=1`).
 
-### Canary deployment
+### Canary and rollback
 
-```bash
-# Deploy to 10% of instances first, monitor, then full rollout
-./deploy/k8s/scripts/deploy-k8s.sh canary <service-name> 10
-
-# Several services: parallel, one observation window (what deploy.yml runs)
-./deploy/k8s/scripts/deploy-k8s.sh canary-all <image-tag> 10 <service>...
-```
-
-### Rollback
-
-[DEPLOY.md, Rollback](DEPLOY.md#rollback); schema:
-[Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
+`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
 
 ## Scaling
 
@@ -389,18 +378,11 @@ All services have NetworkPolicies that restrict ingress/egress:
 
 ### Encryption at Rest
 
-- Node data disks: LUKS2, unlocked at boot by Clevis through Tang servers
-  hosted on other machines (or the TPM2 of a home PC): `deploy/host/`
-- Backups: every dump encrypted with age while written (`backup-tools` image,
-  `BACKUP_REQUIRE_ENCRYPTION=true`, recipients in the `backup-encryption`
-  ConfigMap written by `deploy.yml`); only `.age` files go off-site
-
-Details, threat model and operations: [Encryption at Rest](ENCRYPTION_AT_REST.md).
+Node data disks (LUKS2 + Clevis/Tang) and age-encrypted backups: [Encryption at Rest](ENCRYPTION_AT_REST.md).
 
 ### Secrets Management
 
-- **Development:** Kubernetes Secrets with generator values
-- **Production:** Use SealedSecrets, External Secrets Operator, or Vault
+- **Application secrets:** SealedSecrets in every overlay ([Sealed Secrets](sealed-secrets.md)); the CI kind job alone uses plain test values
 - **TLS certificates:** cert-manager ClusterIssuer manages only the **public ingress** certs (api-gateway, Grafana). MySQL client TLS uses a cert-manager Issuer of the namespace (`docs/deployment/MYSQL_TLS.md`). Inter-service mTLS is entirely SPIRE-based (ADR-0011): SVIDs issued by SPIRE Server, consumed via `spiffe-helper` sidecars — no manual TLS secrets for internal traffic.
 
 ### Service Accounts
@@ -409,13 +391,10 @@ Each service has a dedicated ServiceAccount with `automountServiceAccountToken: 
 
 ## Known Limitations (current version)
 
-1. **Encryption at rest lives below the databases** — the community editions
-   run without database-level encryption (the former options were
-   MariaDB-only and MongoDB Enterprise-only and crashed both databases). Data
-   disks are encrypted on the hosts (LUKS2 + Clevis/Tang, `deploy/host/`) and
-   backups with age: see [Encryption at Rest](ENCRYPTION_AT_REST.md). Nothing
-   in the cluster can tell whether the nodes' disks are encrypted: run
-   `deploy/host/check-encryption.sh` on each node
+1. **Encryption at rest lives below the databases** — no database-level
+   encryption; nothing in the cluster can tell whether the nodes' disks are
+   encrypted: run `deploy/host/check-encryption.sh` on each node
+   ([Encryption at Rest](ENCRYPTION_AT_REST.md))
 2. **MySQL has no failover** — single primary (`mysql-0`), no replica to
    promote (ADR-0020, accepted by ADR-0085)
 3. **Grafana is single-instance** — dashboard provisioning but no HA

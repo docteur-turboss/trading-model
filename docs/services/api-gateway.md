@@ -9,7 +9,7 @@ Single external entry point for the system. Routes, authenticates, rate-limits, 
 | Service name     | `api-gateway`                             |
 | Port (host)      | `8448`                                    |
 | Port (container) | `3000`                                    |
-| Dependencies     | `@trading-model/common` |
+| Dependencies     | [`package.json`](../../services/api-gateway/package.json) |
 
 ## REST Endpoints
 

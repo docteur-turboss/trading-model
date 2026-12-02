@@ -9,7 +9,7 @@ Market data collection service from Binance, with MySQL persistence and REST API
 | Service name     | `financial-scraper`                                                                                    |
 | Port (host)      | `8445`                                                                                                         |
 | Port (container) | `3000`                                                                                                         |
-| Dependencies     | `@trading-model/common`, `@trading-model/address-manager`, `@trading-model/broker-message`, MySQL, Binance API |
+| Dependencies     | [`package.json`](../../services/financial-scraper/package.json), MySQL, Binance API |
 
 ## REST Endpoints
 
@@ -103,16 +103,14 @@ See [`docs/architecture/databases.md`](../architecture/databases.md#mysql--finan
 
 ## Background Jobs (Scheduled Tasks)
 
-A `node-cron` cycle (`ScrapeCronOrchestrator`) asks the market data source (`MarketDataSourcePort`, Binance today: `BinanceMarketDataSource`, ADR-0026) for a snapshot of each symbol, persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 5 data types:
+A `node-cron` cycle (`ScrapeCronOrchestrator`) asks the market data source (`MarketDataSourcePort`, Binance today: `BinanceMarketDataSource`, ADR-0026) for a snapshot of each symbol, persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 3 data types:
 
 1. **Candlesticks** (OHLCV candles)
 2. **Order Book Snapshot** (order book depth)
-3. **Order Book Ticker** (best bid/ask)
-4. **24hr Ticker Stats** (24h statistics)
-5. **Price Ticker** (current price)
+3. **24hr Ticker Stats** (24h statistics)
 
 - `node-cron` runs the cycle with concurrency control via `p-limit`
-- The Binance source fetches all 3 data types in parallel and normalizes them
+- The Binance source fetches the 3 data types in parallel and normalizes them
 - Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}` and `fs_symbols_scraped_total{symbol}`, born at 0 for every tracked symbol), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. A payload that cannot be normalized (a value outside its domain type) only loses its data type too, counted on the same metric. The symbol fails only when all 3 endpoints fail. So a symbol can count as scraped with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0 for every tracked symbol) and names a symbol with no candle persisted for 15 min, whatever the cause, even when the cycle counts `success`
 - Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: latest window, read again next cycle), so a stop of any length is caught up 100 candles per cycle; the candle read again is absorbed by the upserts and the trainer
 
@@ -162,7 +160,7 @@ use only (`non-commercial`), kept only if no rank 1 source gives the same data.
 A `non-commercial` source carries `restrictions` (clause read, with date) and
 `commercialLicence` (`available` with `commercialLicenceUrl`, `unavailable`,
 `unknown`); the other terms refuse both. `termsUrl` points to the terms read;
-`auth` is `none` and `maxRequestsPerMinute` spaces the requests. A source paid
+`auth` is `none`, or `api_key` with the `SIGNAL_KEY_*` variable holding the key (FRED, EIA, Twelve Data), and `maxRequestsPerMinute` spaces the requests. A source paid
 for the use made, or with no terms found, cannot be declared. The gauge
 `fs_signal_sources{terms,commercial_licence}` and a startup log name the
 `non-commercial` sources. Open-Meteo's free API and Binance's
@@ -181,12 +179,13 @@ for the use made, or with no terms found, cannot be declared. The gauge
 | `sec-edgar-core-facts` | fundamental | equities with a `cik` alias | daily | `us-gaap:{OperatingIncomeLoss,NetIncomeLoss,Assets,Liabilities,StockholdersEquity,CashAndCashEquivalentsAtCarryingValue}`, `dei:EntityCommonStockSharesOutstanding` | attribution: SEC (1) |
 | `cftc-cot-legacy` | market | `WHEAT` (contract 001602) | Fridays and Mondays after a holiday, hourly 15:45-23:45 UTC | `net_position_funds`, `net_position_producers`, `open_interest`; `observedAt` = release 15:30 ET, 3 business days after the Tuesday | public domain, CFTC acknowledged (1) |
 | `nws-kansas-wheat-belt` | contextual | sector `agriculture` | hourly (stations report once an hour) | `temperature`, `relativeHumidity`, `precipitationLast*` | public domain (1) |
-| `nasa-power-crop-regions` | contextual | sector `agriculture` | daily (5 points: Beauce, Poltava, Mato Grosso, Rio Grande do Sul, Riverina) | `T2M`, `PRECTOTCORR`, `GWETROOT` (latest day with a value, observations only) | attribution (NASA POWER) |
+| `nasa-power-crop-regions` | contextual | sector `agriculture` | daily (5 points: Beauce, Poltava, Mato Grosso, Rio Grande do Sul, Riverina) | `T2M`, `PRECTOTCORR`, `GWETROOT` (latest day with a value, observations only) | attribution (NASA POWER) (1) |
+| `twelvedata-daily-prices` | market | equities, ETFs and the commodity proxy (`WHEAT`, alias `WEAT`) with a `twelvedata` alias | Tuesdays to Saturdays 01:30 UTC; key `SIGNAL_KEY_TWELVEDATA`, 8 requests a minute, 800 a day | `open`, `high`, `low`, `close` (split-adjusted, USD), `volume` (shares), ADR-0080 | non-commercial: internal use, no commercial use of free tier data, data deleted within 30 days of termination ([terms](https://twelvedata.com/terms), read 2026-11-16) (2; available) |
 | `wikipedia-pageviews` | social | `BTC`, `ETH`, `AAPL`, `MSFT`, `JPM`, `XOM`, `JNJ` | daily | `pageviews` | public domain (CC0) (1) |
 | `eia-weekly-energy` | contextual | sector `energy` (`XLE`) | Wednesdays and Thursdays, hourly 14:35-22:35 UTC (report Wednesday 10:30 ET, Thursday after a holiday) | `crude_oil_stocks`, `gasoline_stocks`, `natural_gas_storage`, `crude_oil_production` (series `WCESTUS1`, `WGTSTUS1`, `NW2_EPG0_SWO_R48_BCF`, `WCRFPUS2`); key `SIGNAL_KEY_EIA` (query `api_key`), 500 requests a day (EIA documents no figure); `observedAt` = report time for the newest petroleum week only (gas: collection time, its report is Thursday); value in the key: a revision is a second signal | public domain, EIA acknowledged (read 2026-11-16) (1) |
 | `dvf-commune-sales` | market | `BORDEAUX_RE`, `NANTES_RE`, `LILLE_RE`, `MONTPELLIER_RE` (INSEE communes) | Mondays 06:17 UTC (DVF is published twice a year, URL year `2025` to bump by hand) | `sales_count`, `median_price_per_m2_apartment`, `median_price_per_m2_house`; per commune and year, one sale counted once; sales without price or surface, or with several dwellings of different surfaces, only in `details.excluded`; several dwelling rows of the same type and surface count as one dwelling (the file cannot tell two identical flats from one on two lots: about 1 % of kept sales on the 2025 files, price/m2 overstated for a real twin sale); a corrected value is a second signal; no sale-level field is stored | attribution: DGFiP / Etalab, Licence Ouverte 2.0 (1) |
 | `eurostat-house-price-index`, `eurostat-hicp-inflation`, `eurostat-unemployment` | macro | areas `EA`, `FR`, `DE` (served to `PARIS_RE` through its `areas`) | daily 08:23-08:37 UTC | `house_price_index` (quarterly, `prc_hpi_q`), `hicp_annual_rate` (`prc_hicp_minr`), `unemployment_rate` (`une_rt_m`) | attribution: "Source: Eurostat" (1) (2026-11-16, [copyright notice](https://ec.europa.eu/eurostat/help/copyright-notice): commercial reuse allowed with the source credited); `observedAt` = the dataset `updated` time, a revised value is a new signal, the Eurostat flag is in `details.flag` |
-| `federal-register-documents` | legal | sectors `crypto` (SEC, CFTC), `technology` (FTC) | daily | `documents_final_rules`, `documents_proposed_rules`, `documents_notices` | public domain (US government work, govinfo policy, read 2026-11-16) |
+| `federal-register-documents` | legal | sectors `crypto` (SEC, CFTC), `technology` (FTC) | daily | `documents_final_rules`, `documents_proposed_rules`, `documents_notices` | public domain (US government work, govinfo policy, read 2026-11-16) (1) |
 
 EDGAR facts use `companyconcept`, one request per concept and company (10 per
 company a day, under the 10 requests/s fair-access limit and `maxRequestsPerMinute`):
@@ -229,7 +228,7 @@ filtered on.
 
 **Storage**: table `signals`. `id` is the sha256 of source, subject, metric and
 the observation key, so a replayed collection stores nothing twice (the first
-value stays). A sector signal is stored once, with `sector` set and
+value stays, unless the source is `restated`: the new value replaces it). A sector signal is stored once, with `sector` set and
 `asset_id` null.
 
 **Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>` (through the
@@ -240,15 +239,16 @@ window, oldest first, at most 5000 (`truncated: true` beyond: narrow the
 window); an asset the registry does not know answers 404.
 
 **Attribution**: the answer carries `sourceId`, not the credit of the
-`attribution` sources (ECB, SEC). Its clients are internal only: the trainer,
-and the admin dashboard behind the gateway (the whole platform is internal).
+`attribution` sources; `GET /v2/signals/sources` does. Its clients are internal
+only: services admitted by the scraper ACL, and API key holders through the
+gateway (the whole platform is internal).
 Whatever shows or publishes their values outside gives the registry's
 `accessPolicy.attribution` text.
 
 **Consumers**: the data supply collects and serves every source; a consumer
-picks what it uses. The trainer (next phase) calls this route directly over
-mTLS (the scraper ACL admits `trader-trainer`), one training window at a time,
-maps its symbols to registry assets (`BTCUSDT` → `BTC`) and chooses its
+picks what it uses. Internal consumers call this route directly over mTLS
+(`model-evaluator` and `decision-consumer` for daily bars). The trainer calls it
+one training window at a time, maps its symbols to registry assets (`BTCUSDT` → `BTC`) and chooses its
 dimensions and metrics: nothing changes here (ADR-0036, decision 14).
 
 ```json
@@ -290,7 +290,7 @@ dimensions and metrics: nothing changes here (ADR-0036, decision 14).
 ```
 HTTP Server
   ├── Financial routes (/ticker/*, /candles/*, /signals/assets/*)
-  ├── AddressManager routes (ping)
+  └── Probes and metrics (/ping, /health/ready, /metrics)
 
 Background
   ├── WorkerOrchestrator (per symbol)

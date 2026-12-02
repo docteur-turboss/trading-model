@@ -205,7 +205,7 @@ inspect).
 ### After a MongoDB or MySQL restore
 
 ```bash
-# Read-only business checks: audit chain, dead letters, market_candles, SPIRE entries and bundle
+# Read-only business checks: audit chain, market_candles, SPIRE entries and bundle
 K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
 ```
 
@@ -242,7 +242,7 @@ kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AU
 
 ### Full Redis data loss
 
-Redis is not backed up. Registrations and the DLQ queue rebuild by themselves; the message journal does not: if master and replicas are all lost, accepted messages not yet delivered are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). `mm_journal_oldest_pending_age_seconds` gives only the age (not the count) of the oldest pending entry and vanishes with the data: read it before the wipe for an upper bound, then republish from the source. Redis restarts from AOF/RDB.
+Redis is not backed up. Registrations rebuild by themselves; the message journal and the dead letters (dead streams, ADR-0073) do not: if master and replicas are all lost, accepted messages not yet delivered and dead letters not yet replayed are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). `mm_journal_oldest_pending_age_seconds` gives only the age (not the count) of the oldest pending entry and vanishes with the data: read it before the wipe for an upper bound, then republish from the source. Redis restarts from AOF/RDB.
 If persistence is corrupted:
 
 1. Clear Redis data. No ACL user may run `FLUSHALL` (`default` is off, `ha` is `-@all`): drop the volumes instead.
@@ -263,7 +263,7 @@ the SPIRE datastore and CA keys, checkpoints).
 ## Tested by
 
 The CI job `k8s` (`tests/k8s/run-kind.sh`) runs this restore path on kind:
-backup, data destroyed (audit and DLQ databases, `market_candles`, SPIRE
+backup, data destroyed (audit database, `market_candles`, SPIRE
 volume), run fetched off-site by `tests/k8s/restore-runner.yaml`
 (`fetch-offsite.sh --pitr`, no `backup-data` mount), `restore-k8s.sh --until`,
 then the checks of `verify-restore-k8s.sh`

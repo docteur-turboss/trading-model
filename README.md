@@ -8,7 +8,7 @@ Microservices-based AI trading platform. Ingests market data, trains autonomous 
 git clone <repo-url> && cd trading-model
 bun install --frozen-lockfile
 cp .env.example .env   # then replace the example values, see below
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 Before the first `docker compose up`, replace the example secrets of `.env` with your own: the list is in [Quick Start, Step 0](docs/getting-started/quickstart.md#step-0-create-env).
@@ -25,7 +25,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Layer         | Technology                                                 |
 | ------------- | ---------------------------------------------------------- |
-| Runtime       | Built with Bun 1.4.4, run by Node 26.13 (Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
+| Runtime       | Built with Bun (version in `.bun-version`), run by Node 26.13 (Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
 | Language      | TypeScript (ES2020)                                        |
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
@@ -114,7 +114,7 @@ The pre-push git hook is `.husky/pre-push`.
 ## Security
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
-- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL TLS is required in K8s; MongoDB and Redis/Sentinel accept TLS and still accept clear text until their contract step; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
+- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis/Sentinel require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
 - **Secrets:** SealedSecrets + HMAC-signed requests (`@trading-model/crypto`), rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring

@@ -23,7 +23,7 @@
 | [MongoDB TLS](MONGO_TLS.md)            | TLS for the MongoDB replica sets                                                           |
 | [Redis TLS](REDIS_TLS.md)              | TLS for Redis and Sentinel, `REDIS_TLS_MODE` rollout                                       |
 | [Sealed Secrets](sealed-secrets.md)    | Encrypted Kubernetes secrets with SealedSecrets controller                                 |
-| [Troubleshooting](../troubleshooting/README.md) | Common issues: Docker, MySQL, MongoDB, TLS, bun, networking, Git, testing          |
+| [Troubleshooting](../troubleshooting/README.md) | Symptom to runbook index; local Compose and Git issues                             |
 
 ---
 

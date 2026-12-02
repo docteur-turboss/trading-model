@@ -1,6 +1,6 @@
 # @trading-model/contracts — Shared Contracts
 
-Owner of every shared, runtime-free contract: event types, message envelope, service registry types, signed request, DLQ types, `HTTP_STATUS`, HTTP headers and the `LoggerPort` registry ([ADR-0016](../adr/0016-shared-contracts-ownership.md)).
+Owner of every shared, runtime-free contract: event types, message envelope, service resolver types, signed request, DLQ types, `HTTP_STATUS`, HTTP headers and the `LoggerPort` registry ([ADR-0016](../adr/0016-shared-contracts-ownership.md)).
 
 ## Dependency rule
 
@@ -8,7 +8,7 @@ Depends **only on `@trading-model/primitives`**. Never import `common`, `http` o
 
 ## Main exports
 
-Subpath imports (`@trading-model/contracts/<file>`; `exports` maps `./*` to `dist/*.js`). Most used by services:
+Subpath imports (`@trading-model/contracts/<file>`, one per entry of `exports` in `packages/contracts/package.json`). Most used by services:
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
@@ -16,9 +16,8 @@ Subpath imports (`@trading-model/contracts/<file>`; `exports` maps `./*` to `dis
 | `@trading-model/contracts/http-status` | `HTTP_STATUS`, `HttpStatusCode` | Named status codes, no magic numbers |
 | `@trading-model/contracts/logger-registry` | `LoggerPort`, `setLogger`, `getLogger` | Packages log through a port; the service registers the concrete logger |
 | `@trading-model/contracts/message-types` | `Message`, `MessageMetadata`, `RoutingType`, `DeliveryType` | Message envelope on the bus |
-| `@trading-model/contracts/service-registry-types` | `Protocol`, `ServiceInstance` | Service instance types |
 
-Also: `signed-request`, `http-headers`, `event-map`, `audit-events`, `training-events`, `dlq-events`, `error-response`.
+Also: `signed-request`, `http-headers`, `event-map`, `event-routes`, `audit-events`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `delivery-mode`, `wire/*`.
 
 ## Example
 
@@ -29,4 +28,4 @@ import { getLogger } from "@trading-model/contracts/logger-registry";
 
 ## See also
 
-[common.md](./common.md#package-map-post-split), [primitives.md](./primitives.md), [ADR-0016](../adr/0016-shared-contracts-ownership.md).
+[primitives.md](./primitives.md), [ADR-0016](../adr/0016-shared-contracts-ownership.md).
