@@ -50,6 +50,18 @@ node instead of freezing the whole Docker VM (issue #2160). `docker update`
 does not survive `kind delete cluster`: rerun it after `kind create cluster`.
 Raise it with the VM size; check `docker stats --no-stream` after a deploy.
 
+Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cluster and the overlay trade durability on a crash for fewer writes:
+
+| Where | Setting | Lost on a crash of the Docker VM |
+|-------|---------|----------------------------------|
+| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s | etcd may be corrupt: rebuild the cluster |
+| `bootstrap.sh prereqs` | cert-manager `--leader-elect=false`, ingress-nginx `--election-ttl=120s` | nothing |
+| Overlay, `mysql` | `--innodb-flush-log-at-trx-commit=2`, `--sync-binlog=0` | about 1 s of commits |
+| Overlay, `mongo-audit` | `--journalCommitInterval 500` | up to 500 ms of writes |
+| Overlay, `redis` | `--appendfsync no` | about 30 s of bus journal entries |
+
+Measured on the idle cluster (prerequisites only, 2 min): 25.5 to 2.3 writes/s on the disk, 144 to 32 KB/s, etcd fsyncs 2.6/s to 0. The cluster settings apply to a new cluster only (`kind create cluster`); the overlay ones reach `mysql`, `mongo-audit` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
+
 `deploy.yml` checks out the release tag: a tag older than the `staging-local`
 overlay cannot be deployed this way. Its scripts come from the tag too, so
 `DEPLOY_TIMEOUT_FACTOR` only reaches the migration Jobs and rollouts of a tag
