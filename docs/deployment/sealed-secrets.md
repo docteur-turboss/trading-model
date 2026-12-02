@@ -43,6 +43,13 @@ it (`CONTROLLER_NAMESPACE`, default `sealed-secrets`).
 
 ### 2. Encrypt your production secrets
 
+`bash scripts/init-sealed-secrets.sh` seals every production secret with the
+cluster's controller key into
+`deploy/k8s/secrets/trading-model-sealed-secrets.yaml` (commit it);
+`deploy.yml` refuses to deploy production while a placeholder
+(`AgCHANGE_ME...`) is left. It draws new values for every key: never run it on a
+cluster whose databases are already initialised. By hand:
+
 ```bash
 # Create a temporary plaintext secret file (NOT committed to git)
 kubectl create secret generic trading-model-secrets \
@@ -281,6 +288,11 @@ reads its keys at startup only; a controller started before the restore
 created a key of its own, hence the backup afterwards. Exit 1 when no file is
 found, it does not decrypt, the keys are not found after the apply, or the
 controller does not restart.
+
+If no key backup can be fetched, the new controller generates its own key
+pair: reseal every secret against it with `bash scripts/init-sealed-secrets.sh`
+and commit `deploy/k8s/secrets`
+([Encrypt your production secrets](#2-encrypt-your-production-secrets)).
 
 `tests/k8s/sealed-secrets-key-drill.sh` proves the loop on kind (job
 `sealed-secrets-key` of `backup-test.yml`): a secret sealed in one cluster,
