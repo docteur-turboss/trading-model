@@ -18,7 +18,7 @@ const Scope = z.object({
 
 /**
  * Service-to-service API of risk-execution. `intents` and `cancel` never go in
- * PUBLIC_ROUTES (ADR-0064 §1); `adminEngage`, `adminRearm` and `adminReduce` do, scope `risk:admin`, and the
+ * PUBLIC_ROUTES (ADR-0064 §1); `adminEngage`, `adminRearm` and `adminReduce` do, scope `risk:admin` (`adminRearm`: `risk:rearm`), and the
  * actor is the API key name the gateway sets in `x-actor` (ADR-0059). `adminStatus`: the pod.
  */
 export const RISK_API = {
