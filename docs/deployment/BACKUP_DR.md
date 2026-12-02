@@ -55,7 +55,8 @@ and the dead streams hold the dead letters,
 up to 24 h per stopped subscriber. **Journal RPO:** AOF plus replication
 (`JOURNAL_MIN_REPLICAS=1` in production); losing the master and all replicas
 loses those messages. No alert fires on a total loss (`JournalEntriesTrimmed`
-only counts the 24 h trim): republish from the publishers' sources.
+only counts the 24 h trim): republish from the publishers' sources. The owner
+accepted this risk in ADR-0073 (issue #3182), to be revisited before a live broker.
 
 The observability stores are not backed up either, and this is a deliberate
 choice, not an oversight. Logs and metrics are operational data kept for a
