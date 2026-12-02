@@ -4,7 +4,7 @@ Connection managers, client factories and readiness checks for Redis and MongoDB
 
 ## Dependency rule
 
-Depends on `common`, `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothing above it (`http`, `validation`, …) may be imported.
+Depends on `common`, `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothing above it (`http`, …) may be imported.
 
 ## Import paths
 
