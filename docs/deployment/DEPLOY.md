@@ -351,7 +351,7 @@ done
 
 Then run the `Deploy` of 3.1.x: its apply brings the StatefulSet back to 3 pods
 on 8.x. A StatefulSet held by `partition` (staging-local) is restarted by hand
-instead (`docs/deployment/STAGING_LOCAL.md`).
+instead ([STAGING_LOCAL.md](STAGING_LOCAL.md#database-pods-across-releases)).
 
 Compose, before `docker compose up` on 3.1.x:
 
@@ -432,6 +432,25 @@ What the automatic rollback does not restore (still at N+1):
 To bring everything back to N, run the `Deploy` workflow again from the git
 ref of release N with its image tag: it re-applies the overlay of N, pinned to
 the digests of N.
+
+```bash
+gh workflow run deploy.yml --ref v<previous-stable> \
+  -f environment=production -f image_tag=<previous-stable>
+```
+
+By hand, per service (also when GHCR or Sigstore is unavailable and the
+workflow fails at `Resolve image digests` / `Verify image signatures`; images
+stay cached on the nodes). `kubectl set image` would only change the image and
+keep the new configuration.
+
+```bash
+kubectl rollout history -n trading-model deployment/<service-name>
+# Previous revision, image and its hashed ConfigMap (--to-revision=<N> for another one)
+kubectl rollout undo -n trading-model deployment/<service-name>
+kubectl rollout status -n trading-model deployment/<service-name>
+kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
+  node -e "$SVID_GET" https://localhost:3000/ping
+```
 
 A Deployment created by the failed deploy has no earlier revision: the step
 deletes it (the next deploy recreates it).

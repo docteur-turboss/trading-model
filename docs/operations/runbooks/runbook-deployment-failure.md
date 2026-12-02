@@ -12,58 +12,9 @@
 
 ## Immediate Response
 
-### Automatic Rollback (Kubernetes)
-
-The `Deploy` workflow rolls back by itself when the rollout, the smoke test or the release verification
-fails: each Deployment returns to the revision recorded before the overlay,
-image **and** service configuration (the `<service>-config` ConfigMaps carry a
-content hash in their name, so the old pod template names the old ConfigMap).
-It does not roll back StatefulSets, CronJobs, Jobs, HPAs, PDBs,
-NetworkPolicies, the node agents, fixed-name ConfigMaps or the database schema
-(details: [DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
-
-By hand, for one service:
-
-```bash
-# Undo the last deployment (image and its hashed ConfigMap)
-kubectl rollout undo -n trading-model deployment/<service-name>
-
-# Wait for rollback to complete
-kubectl rollout status -n trading-model deployment/<service-name>
-
-# Verify service is healthy
-kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
-  node -e "$SVID_GET" https://localhost:3000/ping
-```
-
-### Rollback to Specific Version
-
-```bash
-# View rollout history
-kubectl rollout history -n trading-model deployment/<service-name>
-
-# Roll back to specific revision
-kubectl rollout undo -n trading-model deployment/<service-name> --to-revision=<N>
-
-# Verify
-kubectl rollout status -n trading-model deployment/<service-name>
-```
-
-### Full Cluster Rollback (multi-service deployment)
-
-If multiple services were deployed together, re-run the `Deploy` workflow from
-the git ref of the last known-good release, with its image tag. It re-applies
-the whole overlay of that release (configuration, CronJobs, policies...) pinned
-to its digests. `kubectl set image` would only change the image and keep the
-new configuration. If GHCR or Sigstore (Fulcio/Rekor) is unavailable, the
-workflow fails at `Resolve image digests` / `Verify image signatures` before any
-change: use `kubectl rollout undo` per service instead (see "Rollback to
-Specific Version"; images stay cached on the nodes).
-
-```bash
-gh workflow run deploy.yml --ref v<previous-stable> \
-  -f environment=production -f image_tag=<previous-stable>
-```
+Roll back as in [DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)
+(what the `Deploy` workflow undoes by itself, one service by hand, the whole
+release).
 
 ## Database Rollback
 

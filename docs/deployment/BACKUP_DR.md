@@ -558,6 +558,16 @@ Encrypted backups (`*.age`) need the age private key:
 `BACKUP_AGE_IDENTITY=~/backup-key.txt` in front of any restore command below.
 Manual decryption: `age -d -i backup-key.txt <file>.age`.
 
+Check the key on the backup first:
+`bash scripts/verify-backup-key.sh --identity <key file> --dir <backup dir>`.
+The run manifests are encrypted too, so the restore scripts need
+`BACKUP_AGE_IDENTITY` to choose a backup, even for `--dry-run`. They accept
+encrypted and plaintext files alike and stream the decrypted data into the
+database; plaintext only touches a temporary file (mode 600) for the SPIRE and
+`risk` files, which need a file copy. `--until` on `mysql` runs
+`mysqlbinlog` where the script runs: the `backup-tools` image or a
+workstation that has it.
+
 Without `--timestamp`, each component comes from the last run that backed it
 up successfully according to its manifest, after a checksum check
 ([Run manifest](#run-manifest)).
@@ -811,9 +821,7 @@ operator key, or the escrow key from the safe if it is lost
 ([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
 
 1. Provision replacement hosts and install Kubernetes. Restore the
-   SealedSecrets controller keys **before** the manifests are deployed, or no
-   SealedSecret decrypts: `bash scripts/restore-sealed-secrets-key.sh --identity <key file>`,
-   then `bash scripts/install-sealed-secrets.sh`
+   SealedSecrets controller keys **before** the manifests are deployed
    ([sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
    Then deploy the manifests from git (`deploy.yml`) and re-arm the key backup
    of the new cluster (step 9 of [Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region))
@@ -902,20 +910,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    class. Check `kubectl get nodes` and `kubectl get storageclass`.
 
 2. **SealedSecrets controller and keys.** Do this **before** any manifest is
-   applied, or no SealedSecret of `deploy/k8s/secrets/` decrypts:
-
-   ```bash
-   export BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=...
-   bash scripts/restore-sealed-secrets-key.sh --identity ~/backup-key.txt
-   bash scripts/install-sealed-secrets.sh
-   ```
-
-   Details and failure modes:
-   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
-   If no key backup can be fetched, the new controller generates its own key
-   pair: reseal every secret against it with `bash scripts/init-sealed-secrets.sh`
-   and commit `deploy/k8s/secrets`
-   ([sealed-secrets.md](sealed-secrets.md#2-encrypt-your-production-secrets)).
+   applied: [sealed-secrets.md, Restore the controller keys in a new cluster](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
 
 3. **Access to the buckets from the new region.** The off-site backup bucket
    and the audit anchor bucket are S3 or S3-compatible. Their data is only
@@ -1006,10 +1001,9 @@ credentials of the cloud account (not the ones stored in the cluster);
    host with a gateway key. Tell clients that pin the old address or keep IP
    allow-lists.
 
-9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys
-   (`bash scripts/backup-sealed-secrets-key.sh`) and create the identity of
-   the daily workflow again (`bash scripts/sealed-secrets-backup-identity.sh
-   | gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup`).
+9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys and
+   create the identity of the daily workflow again (last two commands of
+   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
    Check that the next `db-backup` and `db-backup-incremental` runs succeed
    and copy off-site. Set the bucket lifecycle rules only if the bucket is
    new ([DEPLOY.md](DEPLOY.md#prerequisites-off-site-backup-bucket)).
