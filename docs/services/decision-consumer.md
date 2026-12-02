@@ -27,6 +27,7 @@ A failure of one model is logged and counted (`decision_skipped_total{reason}`);
 | --- | --- | --- |
 | `decision_intents_total{outcome,reason}` | `hold`, or the risk-execution status and its reason | [`DecisionIntentsRejected`](../operations/runbooks/runbook-risk-execution.md#decisionintentsrejected) |
 | `decision_skipped_total{reason}` | passes that decided nothing | [`DecisionPassFailing`](../operations/runbooks/runbook-risk-execution.md#decisionpassfailing) (`reason="error"`) |
+| `mm_messages_unrouted_total{topic="risk.promotion.loaded"}` | audit event dropped, no subscriber on the topic; the decision still goes on | [`MessagesUnrouted`](../operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic) |
 
 ## Configuration
 
