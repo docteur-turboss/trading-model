@@ -185,7 +185,7 @@ Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local developm
 
 ### Canary and rollback
 
-`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Several services: runbook [Deployment Failure](../operations/runbooks/runbook-deployment-failure.md#full-cluster-rollback-multi-service-deployment); schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
+`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
 
 ## Scaling
 
