@@ -3,7 +3,6 @@ import {
 	NoopLogger,
 	setLogger,
 } from "@trading-model/contracts/logger-registry";
-import { DurationMs } from "@trading-model/primitives/primitives";
 import { gracefulShutdown, hardShutdown } from "../../src/bootstrap-shutdown";
 
 function createMockServer() {
@@ -200,7 +199,7 @@ describe("gracefulShutdown", () => {
 		expect(process.exitCode).toBe(1);
 	});
 
-	it("should wait closeTimeoutMs for in-flight requests", async () => {
+	it("should wait for in-flight requests up to the close timeout", async () => {
 		let finish: () => void = () => undefined;
 		const server = {
 			close: jest.fn(
@@ -210,12 +209,10 @@ describe("gracefulShutdown", () => {
 					})
 			),
 		};
-		const options = createOptions({
-			shutdown: { closeTimeoutMs: 60_000, deadlineMs: 90_000 },
-		});
+		const options = createOptions();
 
 		const promise = gracefulShutdown("SIGTERM", server, options);
-		await jest.advanceTimersByTimeAsync(30_000);
+		await jest.advanceTimersByTimeAsync(4000);
 		finish();
 		await promise;
 
@@ -266,11 +263,7 @@ describe("gracefulShutdown", () => {
 
 	it("should force exit 1 at the deadline when the close never settles", async () => {
 		const server = { close: jest.fn(() => new Promise<void>(() => {})) };
-		const promise = gracefulShutdown(
-			"SIGTERM",
-			server,
-			createOptions({ shutdown: { closeTimeoutMs: DurationMs.of(60_000) } })
-		);
+		const promise = gracefulShutdown("SIGTERM", server, createOptions());
 
 		await jest.advanceTimersByTimeAsync(8000);
 		await jest.advanceTimersByTimeAsync(5000);
