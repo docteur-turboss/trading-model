@@ -310,7 +310,7 @@ increment written by Redis 7.4.11 (3.0.x), and the pod then crash-loops:
 
 The base RDB loads; the increment fails (on staging, at an `XADD <journal> MINID =`
 of the bus journal; issue #2407). Emptying the AOF loses the bus journal
-(ADR-0048), so rewrite it under 7.4 before the first start on 8.x: the increment
+(ADR-0073), so rewrite it under 7.4 before the first start on 8.x: the increment
 is then empty. No ACL user may run `BGREWRITEAOF` (`redis-ha.sh`), so the
 rewrite is offline, once per data volume, with `scripts/redis-aof-rewrite.sh`
 in a throwaway `redis:7.4.11` container. It prints the key count; the node on

@@ -191,7 +191,7 @@ set it OFF by hand or `mysql.cnf` was not applied. Redeploy with `deploy.yml`:
 
 A Redis node uses over 80 % of its `maxmemory` (384 MiB, 75 % of the container
 limit) for 10 minutes. Redis runs with `noeviction` and the journal streams are
-trimmed by age only (`MINID` 24 h, ADR-0048): nothing unread is dropped, so at
+trimmed by age only (`MINID` 24 h, ADR-0073): nothing unread is dropped, so at
 100 % Redis refuses writes and publishes fail with `OOM command not allowed`.
 
 ```bash
@@ -205,7 +205,7 @@ Otherwise raise the `redis` container memory limit and `--maxmemory` (75 % of it
 
 The master has fewer connected replicas than the `redis` StatefulSet minus
 one, for 5 minutes. Redis still serves, but a failover has fewer candidates
-and the message journal (ADR-0048) fewer copies.
+and the message journal (ADR-0073) fewer copies.
 
 ```bash
 kubectl -n $NS get pods -l app.kubernetes.io/component=redis

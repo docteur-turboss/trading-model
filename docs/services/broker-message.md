@@ -140,7 +140,7 @@ interface MessageMetadata {
   routing?: RoutingType;
   delivery?: DeliveryType;
   security?: SecurityType;
-  traceparent?: string; // W3C trace context of the publish, set by the client (ADR-0048)
+  traceparent?: string; // W3C trace context of the publish, set by the client (ADR-0073)
 }
 
 interface Message<T = unknown> {
