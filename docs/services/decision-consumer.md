@@ -14,10 +14,20 @@ Every `DECISION_TICK_MS` (default 10 s), for each model of `PROMOTED_MODELS` (`s
 
 A failure of one model is logged and counted (`decision_skipped_total{reason}`); it never stops the others.
 
-## Metrics and alert
+## Events
 
-- `decision_intents_total{outcome,reason}`, `decision_skipped_total{reason}`.
-- Alert `DecisionIntentsRejected`: [runbook](../operations/runbooks/runbook-risk-execution.md#decisionintentsrejected).
+| Direction | Topic | Peer | When |
+| --- | --- | --- | --- |
+| In | none | | not in `EVENT_SUBSCRIBERS` ([event-routes.ts](../../packages/contracts/src/event-routes.ts)) |
+| Out | `risk.promotion.loaded` | audit-logger | once per promoted model and process, before its first decision |
+
+## Metrics
+
+| Metric | Content | Alert and runbook |
+| --- | --- | --- |
+| `decision_intents_total{outcome,reason}` | `hold`, or the risk-execution status and its reason | [`DecisionIntentsRejected`](../operations/runbooks/runbook-risk-execution.md#decisionintentsrejected) |
+| `decision_skipped_total{reason}` | passes that decided nothing | [`DecisionPassFailing`](../operations/runbooks/runbook-risk-execution.md#decisionpassfailing) (`reason="error"`) |
+| `mm_messages_unrouted_total{topic="risk.promotion.loaded"}` | audit event dropped, no subscriber on the topic; the decision still goes on | [`MessagesUnrouted`](../operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic) |
 
 ## Configuration
 
