@@ -7,10 +7,8 @@ import {
 import { logger } from "@trading-model/http/logger";
 import { ResponseProtocol } from "../../src/response-protocol";
 
-const authenticationError = makeErrorCode(ErrorCode.Authentication, 498);
-const addressManagerError = makeErrorCode(ErrorCode.AddressManager, 503);
 const serviceNotFoundError = makeErrorCode(ErrorCode.Agent, 404);
-const serviceUnreachableError = makeErrorCode(ErrorCode.DlqCapacity, 410);
+const serviceUnreachableError = makeErrorCode(ErrorCode.MessageManager, 410);
 
 describe("ResponseProtocol", () => {
 	let req: any;
@@ -64,18 +62,6 @@ describe("ResponseProtocol", () => {
 		const err = serviceUnreachableError("Service down");
 		ResponseProtocol(err, req, res, next);
 		expect(res.status).toHaveBeenCalledWith(410);
-	});
-
-	it("should map AUTHENTICATION_ERROR to 498", () => {
-		const err = authenticationError("Invalid token");
-		ResponseProtocol(err, req, res, next);
-		expect(res.status).toHaveBeenCalledWith(498);
-	});
-
-	it("should map ADDRESS_MANAGER_ERROR to 503", () => {
-		const err = addressManagerError("Generic error");
-		ResponseProtocol(err, req, res, next);
-		expect(res.status).toHaveBeenCalledWith(503);
 	});
 
 	it("should map unknown errors to 500 without exposing their message", () => {

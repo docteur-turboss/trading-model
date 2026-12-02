@@ -21,13 +21,10 @@ export function errorProp(err: unknown, key: string): unknown {
 }
 
 export enum ErrorCode {
-	Authentication = "AuthenticationError",
-	AddressManager = "AddressManagerError",
 	MessageManager = "MessageManagerError",
 	DeadLetter = "DeadLetterError",
 	Agent = "AgentError",
 	Configuration = "ConfigurationError",
-	DlqCapacity = "DlqCapacityError",
 	AppError = "AppErrorError",
 	HttpClient = "HttpClientError",
 	HttpClientTimeout = "HttpClientTimeoutError",
@@ -82,7 +79,6 @@ export function makeGuard(code: ErrorCode) {
 		isAppError(err) && err.code === code;
 }
 
-export const isAuthenticationError = makeGuard(ErrorCode.Authentication);
 export const configurationError = makeErrorCode(
 	ErrorCode.Configuration,
 	HTTP_STATUS.INTERNAL_SERVER_ERROR
