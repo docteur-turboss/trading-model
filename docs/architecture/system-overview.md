@@ -84,7 +84,7 @@ The bus is a library linked in each service (ADR-0073): the durable message jour
 flowchart TB
   subgraph tm["namespace trading-model (Pod Security: restricted)"]
     ing["Ingress gateway / grafana"] --> edge["Deployment edge-proxy"]
-    edge --> apps
+    edge --> svc
     subgraph apps["Application Deployments"]
       svc["Deployments: api-gateway,<br/>financial-scraper, audit-logger<br/>(HPA, PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica, own PVC;<br/>financial-scraper-collector: 1 replica, crons on the Lease holder only (ADR-0057)"]
       tt["Deployment trader-trainer: 1 replica,<br/>training on the Lease holder only (ADR-0058)"]
@@ -92,11 +92,14 @@ flowchart TB
       dc["Deployment decision-consumer: 1 replica"]
       dc -->|"manifest + weights"| tt
       dc -->|"POST /intents"| re
+      dc -->|"candles"| svc
     end
     svc --> mysql["StatefulSet mysql"]
     svc --> mA["StatefulSet mongo-audit"]
     svc --> rd["StatefulSet redis (master + 2 replicas)"]
     svc --> rs["StatefulSet redis-sentinel (3)"]
+    tt & re & dc --> rd
+    tt & re & dc --> rs
     ss["Deployment spire-server"] --> sspvc["PVC spire-server-data (SQLite)"]
     obs["StatefulSets prometheus, alertmanager, grafana, loki<br/>Deployments jaeger, otel-collector, blackbox-exporter"]
     jobs["CronJobs db-backup, db-backup-incremental; Job migrate"]
