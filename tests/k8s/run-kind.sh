@@ -1025,7 +1025,7 @@ verify_ha() {
 	old="$(master)"
 	[ -n "$old" ] || { log "Sentinel names no Redis master"; return 1; }
 	# A bus user's SADD (idempotent member), then the replicas that hold it.
-	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $tls -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'audit.heartbeat|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
+	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $tls -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'dlq.entry.added|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
 		log "WAIT 1 on $old: no replica acknowledged"
 		return 1
 	}
@@ -1292,7 +1292,7 @@ verify_redis_tls() {
 # Entries of journal streams audit-logger reads in N-1 and N, summed (on redis-0, as audit-logger).
 journal_len() {
 	# shellcheck disable=SC2016 # expanded in the pod
-	$K -n "$NS" exec redis-0 -c redis -- sh -c 'for t in audit.heartbeat training.model.published risk.order.transitioned; do
+	$K -n "$NS" exec redis-0 -c redis -- sh -c 'for t in dlq.entry.added training.model.published risk.order.transitioned; do
 		REDISCLI_AUTH=$REDIS_AUDIT_LOGGER_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user audit-logger XLEN "trading-model:message-manager:journal:$t"; done' |
 		awk '!/^[0-9]+$/ { bad = 1 } { s += $1 } END { if (bad || NR != 3) exit 1; print s }'
 }

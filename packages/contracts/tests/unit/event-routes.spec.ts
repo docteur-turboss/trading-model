@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
-import { AuditEvent } from "../../src/audit-events";
-import { EVENT_SUBSCRIBERS, isExpectedPublisher } from "../../src/event-routes";
+import { isExpectedPublisher } from "../../src/event-routes";
 import { RiskEvent } from "../../src/risk-events";
 import { TrainingEvent } from "../../src/training-events";
 
@@ -26,13 +25,5 @@ describe("isExpectedPublisher", () => {
 
 	it("rejects a topic absent from the table", () => {
 		expect(isExpectedPublisher("unknown.topic", "anyone")).toBe(false);
-	});
-});
-
-describe("EVENT_SUBSCRIBERS", () => {
-	it("subscribes audit-logger to every audit topic", () => {
-		expect(EVENT_SUBSCRIBERS[ServiceInstanceName.AuditLoggerService]).toEqual(
-			expect.arrayContaining(Object.values(AuditEvent))
-		);
 	});
 });

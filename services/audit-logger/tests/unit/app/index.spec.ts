@@ -112,10 +112,6 @@ jest.mock("@trading-model/broker-message", () => {
 	};
 });
 
-jest.mock("@trading-model/contracts/audit-events", () => ({
-	AuditEvent: {},
-}));
-
 import "../../../src/application/index";
 
 jest.setTimeout(30000);

@@ -1,5 +1,4 @@
 import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import { AuditEvent } from "@trading-model/contracts/audit-events";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { DlqEvent } from "@trading-model/contracts/dlq-events";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
@@ -111,7 +110,6 @@ export const TOPIC_METADATA_PREDICATE = z
 	});
 
 const ALL_EVENT_TYPES = [
-	...Object.values(AuditEvent),
 	...Object.values(TrainingEvent),
 	...Object.values(DlqEvent),
 	...Object.values(RiskEvent),

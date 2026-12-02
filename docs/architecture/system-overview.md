@@ -44,7 +44,7 @@ flowchart TB
   tt -->|"GET /candles (ADR-0078)"| fs
   tt -->|"XADD training.model.published"| redis
   re -->|"XADD risk.* events"| redis
-  redis -->|"XREADGROUP (audit, training, dlq, risk topics)"| al
+  redis -->|"XREADGROUP (training, dlq, risk topics)"| al
   redis -->|"XREADGROUP training.model.published"| me
   me -->|"weights"| tt
   me -->|"candles for replay"| fs

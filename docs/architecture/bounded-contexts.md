@@ -40,7 +40,7 @@ graph TD
     ME -->|"weights"| TT
     ME -->|"candles for replay"| FS
     BUS -->|"events"| AL
-    AL -.->|"subscribe (audit, training, dlq, risk topics)"| BUS
+    AL -.->|"subscribe (training, dlq, risk topics)"| BUS
     BUS -->|"dead letters"| DS2
     DS2 -->|"replay"| BUS
     RE -->|"risk.* events"| BUS
@@ -88,8 +88,7 @@ graph TD
 
 - **Owner:** `audit-logger`
 - **Core entities:** AuditEvent
-- **Consumes:** audit, training, dlq and risk topics (market data is not chained)
-- **Internal events:** `audit.heartbeat`, `audit.gap.detected`
+- **Consumes:** training, dlq and risk topics (market data is not chained)
 
 ### 6. Gateway Context
 
@@ -110,7 +109,7 @@ graph TD
 | Relationship           | Pattern              | Implementation                        |
 | ---------------------- | -------------------- | ------------------------------------- |
 | Market Data → Training | Request/Reply (sync) | Candle read route of financial-scraper (ADR-0078) |
-| Any → Audit            | Pub/Sub (async)      | Audit-logger subscribes to audit, training, dlq and risk topics |
+| Any → Audit            | Pub/Sub (async)      | Audit-logger subscribes to training, dlq and risk topics |
 | Services → Security    | Request/Reply (sync) | SPIFFE/SPIRE workload attestation + Workload API |
 | External → Platform    | Proxy (sync)         | API Gateway                           |
 
@@ -118,9 +117,8 @@ graph TD
 
 The historical single `EnumEventMessage` enum (mixing market data, certificate, and audit topics) has been split into per-context enums:
 
-1. `AuditEvent` — `@trading-model/contracts/audit-events`
-2. `TrainingEvent` — `@trading-model/contracts/training-events`
-3. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
-4. Certificate/security events were **removed** with the CA decommission (ADR-0011)
+1. `TrainingEvent` — `@trading-model/contracts/training-events`
+2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
+3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
 
-Per-context Zod schemas live in `@trading-model/broker-message/messages/schemas` (metadata, message payload, market events, audit events).
+Per-context Zod schemas live in `@trading-model/broker-message/messages/schemas` (metadata, message payload, market events).
