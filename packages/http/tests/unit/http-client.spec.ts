@@ -85,7 +85,9 @@ function fakeResponse(
 			}
 		}),
 		statusCode,
-		headers: contentType ? { "content-type": contentType, ...headers } : headers,
+		headers: contentType
+			? { "content-type": contentType, ...headers }
+			: headers,
 	};
 }
 
