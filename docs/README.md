@@ -15,7 +15,7 @@ Welcome to the **trading-model** documentation.
 | -------- | ----------- |
 | [System Overview](architecture/system-overview.md) | C4 diagrams: context, containers, Kubernetes, data flow |
 | [Architecture Standards](standards/architecture-standards.md) | Monorepo structure, tech stack, service conventions, dependency graph |
-| [Bounded Contexts](architecture/bounded-contexts.md) | DDD context map with integration patterns |
+| [Bounded Contexts](architecture/bounded-contexts.md) | DDD context map |
 | [Databases](architecture/databases.md) | MySQL schemas, MongoDB collections, entity definitions |
 | [ADR Index](adr/README.md) | Architecture decision records |
 
