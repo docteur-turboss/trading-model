@@ -7,12 +7,32 @@ name: trading-staging
 nodes:
   - role: control-plane
     # ingress-nginx for kind schedules on the node labelled ingress-ready.
+    # Disk wear on the HDD of Docker (owner, 2026-12-02): one node, so no leader
+    # election, a node lease renewed every 60 s instead of 10 s, and etcd without
+    # fsync (writes reach the disk in kernel writeback batches). Measured idle,
+    # with the add-on patches of bootstrap.sh prereqs: 25.5 to 2.3 disk writes/s.
+    # Cost: a crash of the Docker VM can corrupt etcd; then rebuild the cluster.
     kubeadmConfigPatches:
       - |
         kind: InitConfiguration
         nodeRegistration:
           kubeletExtraArgs:
             node-labels: "ingress-ready=true"
+      - |
+        kind: ClusterConfiguration
+        etcd:
+          local:
+            extraArgs:
+              unsafe-no-fsync: "true"
+        controllerManager:
+          extraArgs:
+            leader-elect: "false"
+        scheduler:
+          extraArgs:
+            leader-elect: "false"
+      - |
+        kind: KubeletConfiguration
+        nodeLeaseDurationSeconds: 240
     # The edge Ingress on the host: https://localhost:9443 (compose keeps 8449).
     extraPortMappings:
       - containerPort: 443
