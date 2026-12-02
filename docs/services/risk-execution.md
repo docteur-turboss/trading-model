@@ -10,7 +10,14 @@ Owns every order and the kill switch ([ADR-0064](../adr/0064-risk-and-execution-
 
 ## Routes
 
-Listed in [openapi/internal/risk-execution.yaml](./openapi/internal/risk-execution.yaml): `/intents`, `/orders/{clientOrderId}/cancel`, `/positions/{symbol}` (the decision consumer only), and the `/admin/*` routes (kill switch, re-arm, status), which accept only the service's own identity.
+Schemas: [openapi/internal/risk-execution.yaml](./openapi/internal/risk-execution.yaml).
+
+- **Public, through the gateway** ([ADR-0059](../adr/0059-scoped-api-keys-and-dlq-actor.md)): POST `/v1/risk-execution/admin/kill-switch` (engage, scope `risk:admin`), `/v1/risk-execution/admin/kill-switch/rearm` (re-arm, scope `risk:rearm`), `/v1/risk-execution/admin/reduce` (sell down a position while the kill switch is on, scope `risk:admin`). The API key name, sent by the gateway in `x-actor`, is the actor recorded in the audit trail; any other caller gets 403.
+- **Internal**: `/intents` and `/positions/{symbol}` for decision-consumer only; `/orders/{clientOrderId}/cancel` for decision-consumer and the service's own identity; `GET /admin/status` for the service's own identity (`scripts/risk-admin.sh status`, from the pod).
+
+## Events and metrics
+
+Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*` (orders, kill switch, reconciliation, market data age, exposure, daily loss, equity, drawdown, open orders, tick failures, outbox): `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`.
 
 ## State
 
