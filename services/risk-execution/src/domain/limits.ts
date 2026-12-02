@@ -1,4 +1,12 @@
+import {
+	DEFAULT_EXECUTION_COST_RATE,
+	DEFAULT_FEE_RATE,
+} from "@trading-model/model-runtime/env/wallet-config";
 import { z } from "zod";
+
+/** The simulator's costs in basis points, so simulated and paper PnL compare. */
+export const DEFAULT_FEE_BPS = DEFAULT_FEE_RATE * 10_000;
+export const DEFAULT_SLIPPAGE_BPS = DEFAULT_EXECUTION_COST_RATE * 10_000;
 
 /**
  * Hard ceilings of ADR-0064 §2: code, not configuration. A configured value
@@ -48,9 +56,9 @@ export const RiskLimits = z.object({
 	submitTimeoutMs: z.number().int().positive().default(5_000),
 	/** Balance difference accepted by the reconciliation, share of allocated capital (policy §4.3). */
 	balanceTolerancePct: z.number().positive().max(0.001).default(0.001),
-	feeBps: z.number().nonnegative().default(10),
+	feeBps: z.number().nonnegative().default(DEFAULT_FEE_BPS),
 	/** Simulated slippage of the paper broker, reserved by the balance check. */
-	slippageBps: z.number().nonnegative().default(5),
+	slippageBps: z.number().nonnegative().default(DEFAULT_SLIPPAGE_BPS),
 	/** Policy §4.3: 5 failures in 10 min per symbol, 10 across symbols. */
 	rejectWindowMs: z.number().int().positive().default(600_000),
 	rejectsPerSymbol: z.number().int().positive().max(5).default(5),
