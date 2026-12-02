@@ -47,7 +47,7 @@ MySQL client TLS (K8s, issue #767): server certificate from cert-manager, client
 
 ## Redis — who uses it, with which keys
 
-Inventory (issue #506). Address-manager caches in memory per process, so only the bus services talk to Redis (K8s: through the sentinels). Never `KEYS` (ADR-0073).
+Inventory (issue #506). Address-manager caches in memory per process, so only the bus services talk to Redis (K8s: through the sentinels). Never `KEYS` (not granted to the Redis ACL users, ADR-0047).
 
 | Service | Key prefix | Commands | Purpose |
 | ------- | ---------- | -------- | ------- |
