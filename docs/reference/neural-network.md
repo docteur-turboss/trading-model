@@ -4,24 +4,13 @@
 
 ## Overview
 
-This document describes the neural network module (`src/domain/neural-network/`) implementation. It covers the class API, TypeScript types, configuration, and training modes.
+This document describes the neural network implementation. It covers the class API, TypeScript types, configuration, and training modes.
 
 ---
 
 ## Architecture
 
-### Module Files
-
-| File                       | Responsibility                                                                                |
-| -------------------------- | --------------------------------------------------------------------------------------------- |
-| `neural-network.ts`        | Core network class: forward/backward pass, training, pooling                                  |
-| `network-serialization.ts` | Weight serialization: `getWeights`, `setWeights`, `parameterCount` |
-| `activation.ts`            | Activation functions                                                                          |
-| `initializers.ts`          | Weight/bias initializers                                                                      |
-| `backprop-engine.ts`       | Backward pass: MSE loss, output deltas, weight gradients and the SGD step                     |
-| `normalizers.ts`           | Input normalization strategies                                                                |
-| `type.ts`                  | Shared types                                                                                  |
-| `utils.ts`                 | Utilities                                                                                     |
+Forward pass, activations, normalizers, serialization and types live in `packages/model-runtime/src/neural-network/` ([model-runtime](../services/model-runtime.md)); the network class, initializers and backpropagation in `services/trader-trainer/src/domain/neural-network/`.
 
 ### `NeuralNetwork` (`neural-network.ts`)
 
