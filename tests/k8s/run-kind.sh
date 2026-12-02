@@ -843,6 +843,9 @@ full_rollback() {
 	{
 		release_script record "$NS" "$WORK/revisions" &&
 			release_script release-replicas "$NS" &&
+			# Issue #2529: redis-0 held by `partition: 1` would stay `required` (port 0) under the N-1
+			# sentinels (clear text, startup probe never passes): Redis rolls whole with N-1 (accepted cut).
+			$K patch statefulset redis -n "$NS" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
 			# N-1 predates podManagementPolicy: Parallel (immutable): as release-replicas does for the other way round.
 			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan --timeout=120s; } &&
 			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
