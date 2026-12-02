@@ -20,7 +20,12 @@ export async function createDecisionConsumerApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const tick = createDecisionTick({
 		promoted: parsePromoted(ENV.PROMOTED_MODELS),
-		trainer: new TrainerClient(tls, FIND_A_SERVICE, ModelManifest),
+		trainer: new TrainerClient(
+			tls,
+			FIND_A_SERVICE,
+			ModelManifest,
+			ENV.TRAINER_MODEL_DIR
+		),
 		scraper: new ScraperClient(tls, FIND_A_SERVICE),
 		risk: new RiskClient(tls),
 		audit: new PromotionAudit(InstanceId.of(ENV.INSTANCE_ID)),

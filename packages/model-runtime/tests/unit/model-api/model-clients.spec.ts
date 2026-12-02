@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,22 +129,28 @@ describe("TrainerClient", () => {
 const VERSION = "20261101T000000Z-aaaaaaaaaaaa";
 
 describe("TrainerClient on the artifact store", () => {
-	it("reads weights from the store with the trainer unreachable", async () => {
+	it("reads manifest and weights from the store without any HTTP call", async () => {
 		const root = mkdtempSync(join(tmpdir(), "models-"));
 		const dir = join(root, "BTCUSDT", VERSION);
 		mkdirSync(dir, { recursive: true });
 		writeFileSync(join(dir, "weights.f32"), Buffer.from([1, 2, 3, 4]));
+		copyFileSync(
+			join(
+				__dirname,
+				"../../../../../tests/e2e/fixtures/models/ETHUSDT/20261127T000000Z-d3a6453ea857/manifest.json"
+			),
+			join(dir, "manifest.json")
+		);
+		manifestGet.mockReset();
 		jest.spyOn(https, "get").mockImplementation((() => {
 			throw new Error("trainer down");
 		}) as never);
 
-		const { bytes } = await new TrainerClient(
-			TLS,
-			FIND,
-			z.object({}).loose(),
-			root
-		).weights("BTCUSDT", VERSION);
+		const client = new TrainerClient(TLS, FIND, z.object({}).loose(), root);
+		const { bytes } = await client.weights("BTCUSDT", VERSION);
 		expect([...bytes]).toEqual([1, 2, 3, 4]);
+		await client.manifest("BTCUSDT", VERSION);
+		expect(manifestGet).not.toHaveBeenCalled();
 	});
 });
 
