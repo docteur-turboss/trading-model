@@ -6,17 +6,14 @@ Connection managers, client factories and readiness checks for Redis and MongoDB
 
 Depends on `common`, `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothing above it (`http`, …) may be imported.
 
-## Import paths
+## Main exports
 
-| Import path | Role |
-|-------------|------|
-| `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`: connection from `REDIS_SENTINELS` or `REDIS_URL` |
-| `@trading-model/persistence/redis-config` | Redis connection configuration types |
-| `@trading-model/persistence/redis-connection-manager` | `createRedisClient` |
-| `@trading-model/persistence/redis-client-builder` | Error logging and disconnect helpers |
-| `@trading-model/persistence/redis-readiness` | `redisReadinessCheck` |
-| `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`: client lifecycle |
-| `@trading-model/persistence/mongo-utils` | Pool options and `mongoAuthFromEnv` |
+| Import path | Exports | Purpose |
+|-------------|---------|---------|
+| `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`, `parseRedisNodes`, `RedisEnv` | Builds the connection from `REDIS_SENTINELS` or `REDIS_URL` |
+| `@trading-model/persistence/redis-connection-manager` | `createRedisClient`, `RedisConnectionConfig` | Redis client creation |
+| `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`, `MongoConnectionConfig` | MongoDB client lifecycle |
+| `@trading-model/persistence/mongo-utils` | `mongoAuthFromEnv` | Mongo pool options and authentication |
 
 ## Example
 
