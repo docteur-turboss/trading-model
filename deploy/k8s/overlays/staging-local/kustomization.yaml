@@ -103,3 +103,10 @@ configMapGenerator:
     behavior: merge
     files:
       - realip.inc=realip.inc
+  # The Twelve Data key is sealed for staging-local (sealed-secrets.yaml): its non-commercial
+  # terms (ADR-0075) fit this personal/research environment, accepted by the owner on 2026-11-29.
+  # Without it financial-scraper refuses to start. Production keeps the empty list.
+  - name: financial-scraper-config
+    behavior: merge
+    literals:
+      - SIGNAL_NON_COMMERCIAL_ACCEPTED=twelvedata-daily-prices

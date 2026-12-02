@@ -143,6 +143,8 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_INTERNAL_PASSWORD
+            - name: NODE_OPTIONS
+              value: --max-old-space-size=1536
             - name: INSTANCE_ID
               valueFrom:
                 fieldRef:
@@ -153,7 +155,7 @@ spec:
               memory: 512Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 2Gi
           volumeMounts:
             - name: svid
               mountPath: /run/spire/svid

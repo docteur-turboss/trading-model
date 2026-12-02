@@ -1045,6 +1045,12 @@ paths:
                         properties:
                           maxExposureFraction:
                             type: "number"
+                            minimum: 0
+                            maximum: 1
+                          maxConcentration:
+                            type: "number"
+                            minimum: 0
+                            maximum: 1
                         required:
                           - "maxExposureFraction"
                         additionalProperties: false
@@ -1127,6 +1133,7 @@ paths:
                         enum:
                           - "asset"
                           - "sector"
+                          - "allocator"
                       components:
                         type: "array"
                         items:
@@ -1144,6 +1151,7 @@ paths:
                         enum:
                           - "mean"
                           - "mean+max"
+                          - "attention"
                       replay:
                         type: "object"
                         properties:
