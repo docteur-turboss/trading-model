@@ -71,6 +71,10 @@ export const config = envSchema.parse(process.env);
 | **GitHub Secrets** for CI/CD | `GITHUB_TOKEN` (no PAT) for GHCR        |
 | **Sensitive variables**      | API keys, certificates, tokens, DB URLs |
 
+Docker Compose overrides, with example values: [`.env.example`](../../.env.example). The gateway API keys are `GATEWAY_AUTH_TOKENS` there (`AUTH_TOKENS` inside the api-gateway container).
+
+The gateway accepts the token as `x-api-key: <token>` or `Authorization: Bearer <token>`. Tokens are compared as SHA-256 digests with `timingSafeEqual`; the client identity (rate-limit key) is derived from the digest, never from the raw token. Key format and the other variables: [ENV.md](../deployment/ENV.md).
+
 ### .env Files Excluded (all in .gitignore)
 
 ```
@@ -78,10 +82,6 @@ export const config = envSchema.parse(process.env);
 .env.local
 .env.*.local
 ```
-
-Every variable, with fake values: [`.env.example`](../../.env.example). The gateway API keys are `GATEWAY_AUTH_TOKENS` there (`AUTH_TOKENS` inside the api-gateway container).
-
-The gateway accepts the token as `x-api-key: <token>` or `Authorization: Bearer <token>`. Tokens are compared as SHA-256 digests with `timingSafeEqual`; the client identity (rate-limit key) is derived from the digest, never from the raw token. Key format and the other variables: [ENV.md](../deployment/ENV.md).
 
 ## Dependencies
 
