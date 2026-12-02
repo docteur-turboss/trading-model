@@ -1,4 +1,5 @@
 import { trace } from "@opentelemetry/api";
+import { isObject } from "@trading-model/contracts/wire/primitives";
 import type { JsonObject } from "@trading-model/primitives/primitives";
 import { getCorrelationId } from "./correlation-id";
 import { safeStringify } from "./sensitive-data-sanitizer";
@@ -47,10 +48,9 @@ export function formatLogEntry(params: FormatLogEntryParams): string {
 	const ambient = ambientFields();
 	const given = defined(params.context ?? {});
 	const { context: nested, ...top } = given;
-	const context =
-		typeof nested === "object" && nested !== null && !Array.isArray(nested)
-			? { ...defined(nested as JsonObject), ...top }
-			: given;
+	const context = isObject(nested)
+		? { ...defined(nested as JsonObject), ...top }
+		: given;
 	const record: JsonObject = {
 		ts: new Date(params.timestamp).toISOString(),
 		level: params.label,

@@ -111,6 +111,8 @@ function answerEveryRequest(respond: (call: number) => unknown): () => number {
 	return () => calls;
 }
 
+const API = URLString.of("https://example.com/api");
+
 function streamResponse(headers: Record<string, string>) {
 	return Object.assign(new PassThrough(), { statusCode: 200, headers });
 }
@@ -157,6 +159,10 @@ describe("HttpClient", () => {
 		(requestCallback as any)(fakeResponse(statusCode, body, contentType));
 	}
 
+	function respondJson(value: unknown, statusCode = 200) {
+		simulateResponse(statusCode, JSON.stringify(value), "application/json");
+	}
+
 	/** Sends `count` single-attempt calls that each fail with a socket error. */
 	async function failCalls(
 		url: URLString,
@@ -172,34 +178,44 @@ describe("HttpClient", () => {
 	}
 
 	describe("constructor", () => {
-		it("should read TLS files synchronously, never with fs.promises", () => {
-			const tlsClient = new HttpClient({
-				caPath: "/path/to/ca.pem" as FilePath,
-				certPath: "/path/to/cert.pem" as FilePath,
-				keyPath:
-					"-----BEGIN RSA PRIVATE KEY-----\n/path/to/key.pem" as FilePath,
-			});
+		it.each([
+			[
+				"TLS paths",
+				() =>
+					new HttpClient({
+						caPath: "/etc/ca.pem" as FilePath,
+						certPath: "/etc/cert.pem" as FilePath,
+						keyPath: "/etc/key.pem" as FilePath,
+					}),
+			],
+			["no TLS paths", () => new HttpClient({})],
+			[
+				"createWithTls",
+				() =>
+					HttpClient.createWithTls({
+						caPath: "/etc/ca.pem" as FilePath,
+						certPath: "/etc/cert.pem" as FilePath,
+						keyPath: "/etc/key.pem" as FilePath,
+					}),
+			],
+		])(
+			"should read TLS files synchronously, never with fs.promises (%s)",
+			(_case, create) => {
+				(fs as any).promises.readFile.mockClear();
 
-			expect((fs as any).promises.readFile).not.toHaveBeenCalled();
-			expect(tlsClient).toBeInstanceOf(HttpClient);
-		});
-
-		it("should not read TLS files when tlsConfig is empty", () => {
-			(fs as any).promises.readFile.mockClear();
-
-			new HttpClient({});
-
-			expect((fs as any).promises.readFile).not.toHaveBeenCalled();
-		});
+				expect(create()).toBeInstanceOf(HttpClient);
+				expect((fs as any).promises.readFile).not.toHaveBeenCalled();
+			}
+		);
 	});
 
 	describe("outgoing propagation", () => {
 		it("should inject x-correlation-id from the async context", async () => {
 			const promise: Promise<void> = runWithCorrelationId(
 				"corr-123" as CorrelationId,
-				() => client.get(URLString.of("https://example.com/api"))
+				() => client.get(API)
 			);
-			simulateResponse(200, "{}", "application/json");
+			respondJson({});
 
 			await promise;
 
@@ -212,11 +228,11 @@ describe("HttpClient", () => {
 			const promise: Promise<void> = runWithCorrelationId(
 				"ctx-id" as CorrelationId,
 				() =>
-					client.get(URLString.of("https://example.com/api"), {
+					client.get(API, {
 						headers: { [HTTP_HEADERS.CORRELATION_ID]: "explicit-id" },
 					})
 			);
-			simulateResponse(200, "{}", "application/json");
+			respondJson({});
 
 			await promise;
 
@@ -226,8 +242,8 @@ describe("HttpClient", () => {
 		});
 
 		it("should inject a W3C traceparent header from the active span context", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"));
-			simulateResponse(200, "{}", "application/json");
+			const promise = client.get(API);
+			respondJson({});
 
 			await promise;
 
@@ -239,20 +255,16 @@ describe("HttpClient", () => {
 
 	describe("get", () => {
 		it("should make a GET request", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				timeoutMs: 1000 as DurationMs,
 			});
-			simulateResponse(
-				200,
-				JSON.stringify({ data: "test" }),
-				"application/json"
-			);
+			respondJson({ data: "test" });
 
 			await expect(promise).resolves.toEqual({ data: "test" });
 		});
 
 		it("should reject on HTTP error status", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"));
+			const promise = client.get(API);
 			simulateResponse(404, "", "text/plain");
 
 			await expect(promise).rejects.toMatchObject({ name: "HttpClientError" });
@@ -260,7 +272,7 @@ describe("HttpClient", () => {
 
 		it("should reject on request error", async () => {
 			const inc = jest.spyOn(outboundRequestsTotal, "inc");
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: 0 as PositiveInt,
 			});
 			errorHandler!(new Error("connection failed"));
@@ -273,7 +285,7 @@ describe("HttpClient", () => {
 		});
 
 		it("should reject a non-Error request failure as an Error", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: 0,
 			});
 			errorHandler!("something went wrong" as any);
@@ -282,7 +294,7 @@ describe("HttpClient", () => {
 
 		it("should reject on timeout", async () => {
 			jest.useFakeTimers();
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				timeoutMs: 100 as DurationMs,
 				retryCount: 0 as PositiveInt,
 			});
@@ -296,14 +308,14 @@ describe("HttpClient", () => {
 		});
 
 		it("should reject on JSON parse error", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"));
+			const promise = client.get(API);
 			simulateResponse(200, "{invalid json}", "application/json");
 
 			await expect(promise).rejects.toThrow(SyntaxError);
 		});
 
 		it("should handle response without content-type header", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"));
+			const promise = client.get(API);
 			simulateResponse(200, "raw-string-data");
 
 			await expect(promise).resolves.toBe("raw-string-data");
@@ -311,10 +323,10 @@ describe("HttpClient", () => {
 
 		it("should clear the deadline timer when the request closes", async () => {
 			const clearSpy = jest.spyOn(global, "clearTimeout");
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				timeoutMs: 1000 as DurationMs,
 			});
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			const closeCall = mockReq.on.mock.calls.find(
 				(c: unknown[]) => c[0] === "close"
 			);
@@ -325,7 +337,7 @@ describe("HttpClient", () => {
 		});
 
 		it("should throw a generic error when retryCount < 0 (no attempt)", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: -1,
 			});
 			await expect(promise).rejects.toThrow("Request failed");
@@ -334,10 +346,10 @@ describe("HttpClient", () => {
 
 	describe("post", () => {
 		it("should make a POST request with body", async () => {
-			const promise = client.post(URLString.of("https://example.com/api"), {
+			const promise = client.post(API, {
 				name: "test",
 			});
-			simulateResponse(201, JSON.stringify({ id: 1 }), "application/json");
+			respondJson({ id: 1 }, 201);
 
 			await expect(promise).resolves.toEqual({ id: 1 });
 			expect(mockReq.write).toHaveBeenCalledWith(
@@ -346,7 +358,7 @@ describe("HttpClient", () => {
 		});
 
 		it("should send bigint values as decimal strings and Sets as arrays", async () => {
-			const promise = client.post(URLString.of("https://example.com/api"), {
+			const promise = client.post(API, {
 				tradeId: 9007199254740993n,
 				bids: new Set([{ price: 1 }]),
 			});
@@ -359,7 +371,7 @@ describe("HttpClient", () => {
 		});
 
 		it("should handle 204 No Content", async () => {
-			const promise = client.post(URLString.of("https://example.com/api"));
+			const promise = client.post(API);
 			simulateResponse(204, "", "text/plain");
 
 			await expect(promise).resolves.toBeUndefined();
@@ -376,43 +388,37 @@ describe("HttpClient", () => {
 	});
 
 	describe("schema validation", () => {
-		const url = URLString.of("https://example.com/api");
-
 		it("should validate JSON response with schema", async () => {
 			const promise = client.get(
-				url,
+				API,
 				undefined,
 				z.object({ data: z.string() })
 			);
-			simulateResponse(
-				200,
-				JSON.stringify({ data: "test" }),
-				"application/json"
-			);
+			respondJson({ data: "test" });
 
 			await expect(promise).resolves.toEqual({ data: "test" });
 		});
 
 		it("should reject when JSON response does not match schema", async () => {
 			const promise = client.get(
-				url,
+				API,
 				undefined,
 				z.object({ data: z.string() })
 			);
-			simulateResponse(200, JSON.stringify({ data: 123 }), "application/json");
+			respondJson({ data: 123 });
 
 			await expect(promise).rejects.toThrow(z.ZodError);
 		});
 
 		it("should validate non-JSON response with schema", async () => {
-			const promise = client.get(url, undefined, z.literal("raw-string"));
+			const promise = client.get(API, undefined, z.literal("raw-string"));
 			simulateResponse(200, "raw-string");
 
 			await expect(promise).resolves.toBe("raw-string");
 		});
 
 		it("should reject when non-JSON response does not match schema", async () => {
-			const promise = client.get(url, undefined, z.literal("expected"));
+			const promise = client.get(API, undefined, z.literal("expected"));
 			simulateResponse(200, "actual");
 
 			await expect(promise).rejects.toThrow(z.ZodError);
@@ -420,33 +426,14 @@ describe("HttpClient", () => {
 
 		it("should validate post response with schema", async () => {
 			const promise = client.post(
-				url,
+				API,
 				{ name: "test" },
 				undefined,
 				z.object({ id: z.number(), name: z.string() })
 			);
-			simulateResponse(
-				201,
-				JSON.stringify({ id: 1, name: "test" }),
-				"application/json"
-			);
+			respondJson({ id: 1, name: "test" }, 201);
 
 			await expect(promise).resolves.toEqual({ id: 1, name: "test" });
-		});
-	});
-
-	describe("createWithTls", () => {
-		it("should create HttpClient with TLS paths (lazy load)", () => {
-			(fs as any).promises.readFile.mockClear();
-
-			const client = HttpClient.createWithTls({
-				caPath: "/etc/ca.pem" as FilePath,
-				certPath: "/etc/cert.pem" as FilePath,
-				keyPath: "/etc/key.pem" as FilePath,
-			});
-
-			expect(client).toBeInstanceOf(HttpClient);
-			expect((fs as any).promises.readFile).not.toHaveBeenCalled();
 		});
 	});
 
@@ -471,8 +458,8 @@ describe("HttpClient", () => {
 			});
 			(fs.readFileSync as jest.Mock<(...args: any[]) => any>).mockClear();
 
-			const promise = tlsClient.get(URLString.of("https://example.com/api"));
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			const promise = tlsClient.get(API);
+			respondJson({ ok: true });
 			await promise;
 
 			expect(fs.readFileSync).not.toHaveBeenCalled();
@@ -487,16 +474,14 @@ describe("HttpClient", () => {
 				.spyOn(tlsLoader, "loadTlsPemBundleSync")
 				.mockReturnValueOnce({ certPem: "cert-1", keyPem: "key-1" } as never)
 				.mockReturnValueOnce({ certPem: "cert-2", keyPem: "key-2" } as never);
-			const url = URLString.of("https://example.com/api");
-
-			const first = tlsClient.get(url);
+			const first = tlsClient.get(API);
 			expect(lastRequestOptions).toMatchObject({
 				cert: "cert-1",
 				key: "key-1",
 			});
 			simulateResponse(204, "", "application/json");
 			await first;
-			const second = tlsClient.get(url);
+			const second = tlsClient.get(API);
 			expect(lastRequestOptions).toMatchObject({
 				cert: "cert-2",
 				key: "key-2",
@@ -517,7 +502,7 @@ describe("HttpClient", () => {
 			const promise = client.get(
 				URLString.of("https://cb-first.example.com/api")
 			);
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 		});
 
@@ -545,7 +530,7 @@ describe("HttpClient", () => {
 					URLString.of("https://cb-4xx.example.com/api"),
 					{ retryCount: 0 }
 				);
-				simulateResponse(404, "{}", "application/json");
+				respondJson({}, 404);
 				await expect(promise).rejects.not.toThrow("Circuit breaker open");
 			}
 		});
@@ -577,7 +562,7 @@ describe("HttpClient", () => {
 			jest.advanceTimersByTime(30_001);
 
 			const promise = client.get(url, { retryCount: 0 });
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 		});
 
@@ -604,7 +589,7 @@ describe("HttpClient", () => {
 			jest.advanceTimersByTime(30_001);
 
 			const promise = client.get(url, { retryCount: 0, serviceName });
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 		});
 	});
@@ -621,16 +606,14 @@ describe("HttpClient", () => {
 					: fakeResponse(200, JSON.stringify({ ok: true }), "application/json")
 			);
 
-			await expect(
-				client.get(URLString.of("https://example.com/api"))
-			).resolves.toEqual({ ok: true });
+			await expect(client.get(API)).resolves.toEqual({ ok: true });
 			expect(calls()).toBe(3);
 		});
 
 		it("should exhaust retries and throw the last error", async () => {
 			answerEveryRequest(() => fakeResponse(503, "", "text/plain"));
 
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: 1 as PositiveInt,
 			});
 			await expect(promise).rejects.toMatchObject({ name: "HttpClientError" });
@@ -660,33 +643,33 @@ describe("HttpClient", () => {
 
 		it("should treat HttpClientTimeoutError as retryable and succeed on retry", async () => {
 			jest.useFakeTimers();
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: 1,
 				timeoutMs: 100 as DurationMs,
 			});
 			await jest.advanceTimersToNextTimerAsync();
 			await jest.advanceTimersToNextTimerAsync();
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 		});
 
 		it("should retry on ECONNRESET error", async () => {
 			jest.useFakeTimers();
 			jest.spyOn(Math, "random").mockReturnValue(0.5);
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: 1,
 				timeoutMs: 100 as DurationMs,
 			});
 			errorHandler!(new Error("read ECONNRESET"));
 			// Retry sent at 200 ms (random 0.5), times out at 300 ms: answer in between.
 			await jest.advanceTimersByTimeAsync(250);
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 			jest.restoreAllMocks();
 		});
 
 		it("should send the request once with retryCount 0", async () => {
-			const promise = client.get(URLString.of("https://example.com/api"), {
+			const promise = client.get(API, {
 				retryCount: 0,
 				timeoutMs: 100 as DurationMs,
 			});
@@ -704,7 +687,7 @@ describe("HttpClient", () => {
 
 		it("should not re-send a request that timed out", async () => {
 			const promise = client.post(
-				URLString.of("https://example.com/api"),
+				API,
 				{},
 				{ retryCount: 1, timeoutMs: 100 as DurationMs }
 			);
@@ -717,13 +700,13 @@ describe("HttpClient", () => {
 		it("should retry a refused connection: the request never left", async () => {
 			jest.spyOn(Math, "random").mockReturnValue(0.5);
 			const promise = client.post(
-				URLString.of("https://example.com/api"),
+				API,
 				{},
 				{ retryCount: 1, timeoutMs: 100 as DurationMs }
 			);
 			errorHandler!(new Error("connect ECONNREFUSED 10.0.0.1:3000"));
 			await jest.advanceTimersByTimeAsync(240);
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 			expect(https.request).toHaveBeenCalledTimes(2);
 			jest.restoreAllMocks();
@@ -731,13 +714,13 @@ describe("HttpClient", () => {
 
 		it("should re-send a timed-out request marked idempotent", async () => {
 			const promise = client.post(
-				URLString.of("https://example.com/api"),
+				API,
 				{},
 				{ retryCount: 1, idempotent: true, timeoutMs: 100 as DurationMs }
 			);
 			await jest.advanceTimersToNextTimerAsync();
 			await jest.advanceTimersToNextTimerAsync();
-			simulateResponse(200, JSON.stringify({ ok: true }), "application/json");
+			respondJson({ ok: true });
 			await expect(promise).resolves.toEqual({ ok: true });
 			expect(https.request).toHaveBeenCalledTimes(2);
 		});
