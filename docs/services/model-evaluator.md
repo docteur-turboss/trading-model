@@ -27,8 +27,23 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 
 ## Configuration
 
-`EVALUATIONS_DIR` (see [ENV.md](../deployment/ENV.md)) and the common variables.
+`EVALUATIONS_DIR`, `TRAINER_MODEL_DIR` (trader-trainer artifact volume, default `/data/checkpoints/models`, mounted read-only, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)): see [ENV.md](../deployment/ENV.md), plus the common variables.
+
+## Events
+
+Routes: [event-routes.ts](../../packages/contracts/src/event-routes.ts).
+
+| Direction | Topic | Peer | When |
+| --- | --- | --- | --- |
+| In | `training.model.published` | from trader-trainer | each stored model |
+| Out | `dlq.entry.added` | audit-logger | published by the bus library, not by service code, when a delivery goes to the dead stream |
 
 ## Metrics
 
-`model_evaluations_total{outcome="recorded|duplicate"}`; `model_replay_sharpe_gap{symbol}`: replayed minus published (`admission.criteria.sharpe`) test Sharpe of the newest replayed model; no alert: the trainer measures with 5 % exploration, the replay greedy, so a gap is expected.
+| Metric | Content | Alert and runbook |
+| --- | --- | --- |
+| `model_evaluations_total{outcome="recorded\|duplicate"}` | published models handled | none |
+| `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | none: the trainer measures with 5 % exploration, the replay is greedy, so a gap is expected |
+| `mm_messages_delivered_total{topic,status}`, `mm_messages_dlq_total{topic,reason}` | bus deliveries and dead letters | [`MessageDeliveryLowSuccessRate`](../operations/runbooks/runbook-message-bus-outage.md) |
+| `mm_journal_pending_entries{topic,service}`, `mm_journal_oldest_pending_age_seconds{topic,service}` | backlog of the subscription | [`JournalBacklogOld`](../operations/runbooks/runbook-message-bus-outage.md#3-backlog-of-a-subscriber) |
+| `bus_dead_letters{topic}` | entries waiting in the dead stream | [`BusDeadLetters`](../operations/runbooks/runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost) |
