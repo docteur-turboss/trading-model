@@ -2,7 +2,7 @@
 
 Four views of the system, each node checkable in `docker-compose.yml`, `deploy/k8s/` or the code. Related: [ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) (SPIRE), [ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md) (bus), [ADR-0072](../adr/0072-dns-routing-and-majors-served-by-services.md) (DNS routing), [Databases](databases.md), [Bounded Contexts](bounded-contexts.md).
 
-> **Paper only.** Trained models (`training.model.published`, weights route open to `model-evaluator` alone through `MODEL_DOWNLOAD_CALLERS`) are verified and replayed on stored candles by the offline `model-evaluator` ([ADR-0079](../adr/0079-replay-window-in-the-model-manifest.md)). Collected signals (`GET /financial-scraper/signals/assets/:assetId`) enter the network only when `FEATURE_SIGNAL_INPUTS` is on (default off, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md), mask [ADR-0082](../adr/0082-input-mask-gene.md)). `risk-execution` owns every order, paper only (simulated broker, kill switch, [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md)): it takes intents over HTTP (`POST /intents`), only from `decision-consumer` ([ADR-0087](../adr/0087-paper-decision-consumer.md): promoted models, decision on each closed bar), and reads its prices from financial-scraper. See [ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md).
+> **Paper only.** Trained models (`training.model.published`, weights route open to `model-evaluator` and `decision-consumer` only, through `MODEL_DOWNLOAD_CALLERS`) are verified and replayed on stored candles by the offline `model-evaluator` ([ADR-0079](../adr/0079-replay-window-in-the-model-manifest.md)). Collected signals (`GET /financial-scraper/signals/assets/:assetId`) enter the network only when `FEATURE_SIGNAL_INPUTS` is on (default off, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md), mask [ADR-0082](../adr/0082-input-mask-gene.md)). `risk-execution` owns every order, paper only (simulated broker, kill switch, [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md)): it takes intents over HTTP (`POST /intents`), only from `decision-consumer` ([ADR-0087](../adr/0087-paper-decision-consumer.md): promoted models, decision on each closed bar), and reads its prices from financial-scraper. See [ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md).
 
 ## 1. C4 level 1 — Context
 
@@ -49,7 +49,7 @@ flowchart TB
   me -->|"weights"| tt
   me -->|"candles for replay"| fs
   re -->|"model admission"| tt
-  dc -->|"manifest of promoted models"| tt
+  dc -->|"manifest + weights of promoted models"| tt
   dc -->|"candles"| fs
   dc -->|"POST /intents"| re
   re --> rpvc[("risk-execution volume<br/>state, paper ledger")]
@@ -84,7 +84,15 @@ The bus is a library linked in each service (ADR-0073): the durable message jour
 flowchart TB
   subgraph tm["namespace trading-model (Pod Security: restricted)"]
     ing["Ingress gateway / grafana"] --> edge["Deployment edge-proxy"]
-    edge --> svc["Deployments: api-gateway,<br/>financial-scraper, audit-logger<br/>(HPA, PDB, topologySpreadConstraints);<br/>model-evaluator, risk-execution: 1 replica, own PVC;<br/>trader-trainer: 1 replica, training on the Lease holder only (ADR-0058);<br/>financial-scraper-collector: 1 replica, crons on the Lease holder only (ADR-0057)"]
+    edge --> apps
+    subgraph apps["Application Deployments"]
+      svc["Deployments: api-gateway,<br/>financial-scraper, audit-logger<br/>(HPA, PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica, own PVC;<br/>financial-scraper-collector: 1 replica, crons on the Lease holder only (ADR-0057)"]
+      tt["Deployment trader-trainer: 1 replica,<br/>training on the Lease holder only (ADR-0058)"]
+      re["Deployment risk-execution: 1 replica, own PVC"]
+      dc["Deployment decision-consumer: 1 replica"]
+      dc -->|"manifest + weights"| tt
+      dc -->|"POST /intents"| re
+    end
     svc --> mysql["StatefulSet mysql"]
     svc --> mA["StatefulSet mongo-audit"]
     svc --> rd["StatefulSet redis (master + 2 replicas)"]
@@ -98,7 +106,7 @@ flowchart TB
     csi["DaemonSet spiffe-csi-driver"]
     pt["DaemonSet promtail"]
   end
-  csi -->|"csi.spiffe.io volume (agent socket)"| svc
+  csi -->|"csi.spiffe.io volume (agent socket)"| apps
   agent --> ss
   csi --- agent
   pt --> loki["Loki"]
