@@ -60,7 +60,7 @@ All platform assets are documented in:
 
 ### 5.1 Network Access Control
 
-All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MongoDB and MySQL require TLS, Redis `optional` until `required`, #1580): [databases.md](../architecture/databases.md).
+All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MongoDB, MySQL and Redis require TLS): [databases.md](../architecture/databases.md).
 
 ### 5.2 Authentication Methods
 
