@@ -1,6 +1,5 @@
 import type { OrderBookLevel } from "@trading-model/contracts/market-data.types";
-import type { RowDataPacket } from "mysql2";
-import { DATABASE } from "../../../../config/db";
+import type { Pool, RowDataPacket } from "mysql2";
 import type { OrderBookData } from "../../../../domain/market-data.types";
 import { defineUpsert } from "./market-table";
 
@@ -45,6 +44,7 @@ export interface StoredOrderBook {
  * first three primary key columns, then a range on `timestamp`).
  */
 export async function selectOrderBooks(
+	db: Pool,
 	symbol: string,
 	market: string,
 	source: string,
@@ -52,8 +52,12 @@ export async function selectOrderBooks(
 	to: number,
 	limit: number
 ): Promise<StoredOrderBook[]> {
-	const [rows] = await DATABASE.promise().query<
-		(RowDataPacket & { timestamp: Date; bids: number[][]; asks: number[][] })[]
+	const [rows] = await db.promise().query<
+		(RowDataPacket & {
+			timestamp: Date;
+			bids: number[][];
+			asks: number[][];
+		})[]
 	>(
 		`SELECT symbol, timestamp, bids, asks FROM market_order_books
 		WHERE symbol = ? AND market = ? AND source = ? AND timestamp >= ? AND timestamp < ?

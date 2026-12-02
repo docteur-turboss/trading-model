@@ -37,7 +37,7 @@ const findForAsset = jest.fn<(...args: any[]) => any>();
 jest.mock(
 	"../../../../../src/adapters/outbound/persistence/signal-store",
 	() => ({
-		MySqlSignalStore: { findForAsset },
+		createMySqlSignalStore: () => ({ findForAsset }),
 	})
 );
 
@@ -52,6 +52,8 @@ import {
 import { FINANCIAL_ROUTES } from "../../../../../src/adapters/inbound/http/routes";
 import { SIGNAL_REGISTRY } from "../../../../../src/config/signal-registry";
 
+const DB = { kind: "pool" };
+const CONNECT = () => undefined;
 const AT = new Date("2026-10-28T12:00:00.000Z");
 const MARKET = { symbol: "BTCUSDT", market: "crypto", source: "binance" };
 
@@ -87,7 +89,12 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 
 	beforeAll(async () => {
 		const app = express();
-		app.use(FINANCIAL_ROUTES());
+		app.use(
+			FINANCIAL_ROUTES(
+				{ DATABASE: DB, createDBConnection: CONNECT } as never,
+				SIGNAL_REGISTRY
+			)
+		);
 		await new Promise<void>((resolve) => {
 			server = app.listen(0, () => resolve());
 		});
@@ -146,6 +153,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 
 			expect(status).toBe(200);
 			expect(selectLatestClosedCandles).toHaveBeenCalledWith(
+				DB,
 				["BTCUSDT", "ETHUSDT"],
 				expect.any(Date),
 				expect.anything()
@@ -161,6 +169,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			);
 
 			expect(selectLatestClosedCandles).toHaveBeenLastCalledWith(
+				DB,
 				["BTCUSDT"],
 				expect.any(Date),
 				expect.objectContaining({ source: "binance", interval: "1d" })
@@ -185,6 +194,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			);
 
 			expect(selectCandlesBy.timestamp.after).toHaveBeenCalledWith(
+				CONNECT,
 				Date.parse("2026-10-28"),
 				{ limit: DEFAULT_PAGE_LIMIT + 1, to: Date.parse("2026-11-04") }
 			);
@@ -234,7 +244,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				const { status, body } = await get(route, `${path}?limit=3`);
 
 				expect(status).toBe(200);
-				expect(select()).toHaveBeenCalledWith("BTCUSDT", { limit: 4 });
+				expect(select()).toHaveBeenCalledWith(CONNECT, "BTCUSDT", { limit: 4 });
 				expect(body.rows).toHaveLength(3);
 				expect(body.rows[0]).not.toHaveProperty("id");
 				expect(body.truncated).toBe(true);
@@ -254,7 +264,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				`/ticker/symbols/BTCUSDT?limit=2&after=${cursor}&from=2026-10-28&to=2026-10-29`
 			);
 
-			expect(selectTickerBy.symbol).toHaveBeenCalledWith("BTCUSDT", {
+			expect(selectTickerBy.symbol).toHaveBeenCalledWith(CONNECT, "BTCUSDT", {
 				limit: 3,
 				after: { timestamp: AT.getTime(), id: 9 },
 				from: Date.parse("2026-10-28"),

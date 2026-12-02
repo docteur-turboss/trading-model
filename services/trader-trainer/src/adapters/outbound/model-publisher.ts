@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { HELPER } from "@trading-model/broker-message";
+import type { createServiceBusClient } from "@trading-model/broker-message/create-message-manager";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import type { MessageMetadata } from "@trading-model/contracts/message-types";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
@@ -10,7 +11,6 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
-import type { busClient } from "../../config/message-manager";
 import type { TradingSymbol } from "../../domain/market-data-types";
 import type {
 	ModelPublisherPort,
@@ -43,7 +43,7 @@ function buildMetadata(ctx: PublishContext): MessageMetadata {
 
 export class ModelPublisher implements ModelPublisherPort {
 	constructor(
-		private readonly _bus: typeof busClient,
+		private readonly _bus: ReturnType<typeof createServiceBusClient>,
 		private readonly _ctx: PublishContext
 	) {}
 

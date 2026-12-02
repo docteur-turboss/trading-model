@@ -9,7 +9,6 @@ import {
 } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
 import { z } from "zod";
-import { FIND_A_SERVICE } from "../../config/address-manager";
 import { HARD_CEILINGS } from "../../domain/limits";
 import type { MarketPrice, PricePort } from "../../domain/ports";
 
@@ -38,6 +37,7 @@ export class ScraperPrices implements PricePort {
 
 	constructor(
 		tls: TlsPaths,
+		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>,
 		private readonly _now: () => number = Date.now
 	) {
 		this._http = HttpClient.createWithTls(tls);
@@ -47,7 +47,7 @@ export class ScraperPrices implements PricePort {
 		symbols: readonly string[],
 		barMs?: number
 	): Promise<Record<string, MarketPrice>> {
-		const target = await FIND_A_SERVICE(
+		const target = await this._find(
 			ServiceInstanceName.FinancialScraperService
 		);
 		const prices: Record<string, MarketPrice> = {};

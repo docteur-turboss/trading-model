@@ -15,15 +15,6 @@ import {
 } from "@trading-model/primitives/primitives";
 
 jest.mock(
-	"../../../../../src/adapters/outbound/binance/binance.client",
-	() => ({
-		getOrderBook: jest.fn<(...args: any[]) => any>(),
-		getCandlestickData: jest.fn<(...args: any[]) => any>(),
-		get24hrTickerStats: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
-jest.mock(
 	"../../../../../src/adapters/outbound/binance/normalizers/order-book",
 	() => ({
 		normalizeOrderBook: jest.fn<(...args: any[]) => any>(),
@@ -53,12 +44,18 @@ jest.mock("@trading-model/http/logger", () => ({
 	},
 }));
 
-import * as binanceClient from "../../../../../src/adapters/outbound/binance/binance.client";
+import type { BinanceClient } from "../../../../../src/adapters/outbound/binance/binance.client";
 import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
 import { SNAPSHOT_PARTS_FAILED_TOTAL } from "../../../../../src/config/metrics";
+
+const binanceClient: jest.Mocked<BinanceClient> = {
+	getOrderBook: jest.fn(),
+	getCandlestickData: jest.fn(),
+	get24hrTickerStats: jest.fn(),
+};
 
 const BTC = TradingSymbol.of("BTCUSDT");
 const ETH = TradingSymbol.of("ETHUSDT");
@@ -67,16 +64,16 @@ const LIMIT_50 = Limit.of(50, 5000);
 const LIMIT_10 = Limit.of(10, 5000);
 const LIMIT_100 = Limit.of(100, 5000);
 
-const MOCK_GET_ORDER_BOOK = jest.mocked(binanceClient.getOrderBook);
-const MOCK_CANDLESTICK_DATA = jest.mocked(binanceClient.getCandlestickData);
-const MOCK24HR_TICKER_STATS = jest.mocked(binanceClient.get24hrTickerStats);
+const MOCK_GET_ORDER_BOOK = binanceClient.getOrderBook;
+const MOCK_CANDLESTICK_DATA = binanceClient.getCandlestickData;
+const MOCK24HR_TICKER_STATS = binanceClient.get24hrTickerStats;
 
 const MOCK_NORMALIZER_ORDER_BOOK = jest.mocked(normalizeOrderBook);
 const MOCK_NORMALIZER_CANDLES = jest.mocked(normalizeCandles);
 const MOCK_NORMALIZER_TICKER24H = jest.mocked(normalizeTicker24h);
 
 describe("BinanceMarketDataSource", () => {
-	const source = new BinanceMarketDataSource();
+	const source = new BinanceMarketDataSource(binanceClient);
 	const request = {
 		symbol: BTC,
 		interval: CandleInterval.Min1,
@@ -119,7 +116,7 @@ describe("BinanceMarketDataSource", () => {
 	describe("beginCycle", () => {
 		it("fetches each ticker endpoint once for all symbols and isolates a missing one", async () => {
 			MOCK24HR_TICKER_STATS.mockResolvedValueOnce([{ symbol: BTC }] as any);
-			const cycle = new BinanceMarketDataSource();
+			const cycle = new BinanceMarketDataSource(binanceClient);
 			cycle.beginCycle([BTC, ETH]);
 			await cycle.fetchSnapshot({ symbol: BTC });
 			const eth = await cycle.fetchSnapshot({ symbol: ETH });
@@ -132,7 +129,7 @@ describe("BinanceMarketDataSource", () => {
 
 	it("asks for all symbols (undefined) above 100 symbols", () => {
 		const many = Array.from({ length: 101 }, (_, i) => `S${i}USDT`) as any[];
-		new BinanceMarketDataSource().beginCycle(many);
+		new BinanceMarketDataSource(binanceClient).beginCycle(many);
 
 		expect(MOCK24HR_TICKER_STATS).toHaveBeenCalledWith(undefined, undefined);
 	});
@@ -241,7 +238,7 @@ describe("BinanceMarketDataSource", () => {
 			it.each([429, 418, 451, 403])(
 				"makes no call after a %i until the backoff ends, then probes",
 				async (status) => {
-					const banned = new BinanceMarketDataSource();
+					const banned = new BinanceMarketDataSource(binanceClient);
 					failAll(ban(status));
 					await expect(banned.fetchSnapshot(request)).rejects.toThrow();
 					MOCK_GET_ORDER_BOOK.mockClear();
@@ -262,7 +259,7 @@ describe("BinanceMarketDataSource", () => {
 			);
 
 			it("quarantines on a 418 of one endpoint while the others answer", async () => {
-				const banned = new BinanceMarketDataSource();
+				const banned = new BinanceMarketDataSource(binanceClient);
 				MOCK_GET_ORDER_BOOK.mockRejectedValueOnce(ban(418));
 				await banned.fetchSnapshot(request);
 				MOCK_GET_ORDER_BOOK.mockClear();
@@ -275,7 +272,7 @@ describe("BinanceMarketDataSource", () => {
 			});
 
 			it("holds until a Retry-After given as an HTTP date", async () => {
-				const banned = new BinanceMarketDataSource();
+				const banned = new BinanceMarketDataSource(binanceClient);
 				failAll(ban(418, new Date(1_000_000 + 3_600_000).toUTCString()));
 				await expect(banned.fetchSnapshot(request)).rejects.toThrow();
 

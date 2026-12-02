@@ -1,3 +1,5 @@
+import type { Pool } from "mysql2";
+import type { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
 import type {
 	BooleanValueSource,
 	DateTimeValueSource,
@@ -7,12 +9,15 @@ import type {
 import type { Table } from "ts-sql-query/Table";
 import type { tableOrViewRef } from "ts-sql-query/utils/symbols";
 
-import {
-	createDBConnection,
-	DATABASE,
-	type DBConnection,
-} from "../../../../config/db";
 import type { MarketDataPage } from "../../../../domain/market-data.types";
+
+export type DBConnection = MySqlConnection<"DBConnection">;
+
+/** MySQL access of the market tables: the pool, and query builder connections over it. */
+export interface MarketDb {
+	DATABASE: Pool;
+	createDBConnection(): DBConnection;
+}
 
 /**
  * Build the batch upsert of a market table: one multi-row
@@ -24,7 +29,7 @@ export function defineUpsert<Item>(spec: {
 	columns: readonly string[];
 	update: readonly string[];
 	mapRow: (item: Item) => unknown[];
-}): (data: Item[]) => Promise<void> {
+}): (db: Pool, data: Item[]) => Promise<void> {
 	const sql = `
 	INSERT INTO ${spec.table}
 		(${spec.columns.join(", ")})
@@ -32,11 +37,11 @@ export function defineUpsert<Item>(spec: {
 	ON DUPLICATE KEY UPDATE
 		${spec.update.map((col) => `${col} = VALUES(${col})`).join(",\n\t\t")}
 `;
-	return async (data) => {
+	return async (db, data) => {
 		if (!data.length) {
 			return;
 		}
-		await DATABASE.promise().query(sql, [data.map(spec.mapRow)]);
+		await db.promise().query(sql, [data.map(spec.mapRow)]);
 	};
 }
 
@@ -57,12 +62,13 @@ function toDate(epochMs: number | undefined): Date | undefined {
 
 /** Query on `table` narrowed by `filter`, the window and the (timestamp, id) cursor of `page`; the caller selects, orders and limits. */
 function pagedQuery<Tbl extends PagedTable>(
+	connect: () => DBConnection,
 	table: Tbl,
 	filter: BooleanValueSource<Tbl[typeof tableOrViewRef], "required">,
 	page: MarketDataPage
 ) {
 	const after = new Date(page.after?.timestamp ?? 0);
-	return createDBConnection()
+	return connect()
 		.selectFrom(table)
 		.where(filter)
 		.and(table.timestamp.largeAsIfValue(toDate(page.from)))
@@ -84,13 +90,14 @@ export function pagedSelect<
 	Tbl extends PagedTable,
 	Cols extends Parameters<ReturnType<typeof pagedQuery<Tbl>>["select"]>[0],
 >(
+	connect: () => DBConnection,
 	table: Tbl,
 	columns: Cols,
 	filter: BooleanValueSource<Tbl[typeof tableOrViewRef], "required">,
 	page: MarketDataPage
 ) {
 	return (
-		pagedQuery(table, filter, page)
+		pagedQuery(connect, table, filter, page)
 			.select(columns)
 			// `as never`: the generic `Cols` cannot prove the two names are selected; they are in every SELECT
 			.orderBy("timestamp" as never)

@@ -11,17 +11,12 @@ import type { SourceAdapter } from "../domain/ports/signal-source.port";
 import {
 	DATE_PLACEHOLDER,
 	dailyRequests,
+	type SignalRegistry,
 	Source,
 	SourceRequest,
 	SourceTemplate,
 } from "../domain/signals";
 import REGISTRY_FILE from "./signal-registry.json";
-
-/** The source registry (`signal-registry.json`, ADR-0036), checked. */
-export interface SignalRegistry {
-	assets: ReadonlyMap<string, Asset>;
-	sources: readonly Source[];
-}
 
 /** A source as written in the file: `requests` and/or `templates`. */
 const SourceDeclaration = Source.omit({ requests: true })

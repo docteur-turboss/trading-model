@@ -4,12 +4,11 @@ import type {
 } from "@trading-model/primitives/primitives";
 import { Table } from "ts-sql-query/Table";
 
-import type { DBConnection } from "../../../../config/db";
 import type {
 	MarketDataPage,
 	TickerData,
 } from "../../../../domain/market-data.types";
-import { defineUpsert, pagedSelect } from "./market-table";
+import { type DBConnection, defineUpsert, pagedSelect } from "./market-table";
 
 const T_MARKET_TICKER = new (class TMarketTicker extends Table<
 	DBConnection,
@@ -82,15 +81,25 @@ export const insertTicker = defineUpsert<TickerData>({
 
 /** Query helpers for the market_tickers table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
 export const selectTickerBy = {
-	symbol: (symbol: TradingSymbol, page: MarketDataPage) =>
+	symbol: (
+		connect: () => DBConnection,
+		symbol: TradingSymbol,
+		page: MarketDataPage
+	) =>
 		pagedSelect(
+			connect,
 			T_MARKET_TICKER,
 			SELECT,
 			T_MARKET_TICKER.symbol.equals(symbol),
 			page
 		),
-	timestamp: (timestamp: UnixTimestamp, page: MarketDataPage) =>
+	timestamp: (
+		connect: () => DBConnection,
+		timestamp: UnixTimestamp,
+		page: MarketDataPage
+	) =>
 		pagedSelect(
+			connect,
 			T_MARKET_TICKER,
 			SELECT,
 			T_MARKET_TICKER.timestamp.equals(new Date(timestamp)),

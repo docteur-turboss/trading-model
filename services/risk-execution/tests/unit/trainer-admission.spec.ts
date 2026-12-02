@@ -7,13 +7,12 @@ const httpGet = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({ get: httpGet }) },
 }));
-jest.mock("../../src/config/address-manager", () => ({
-	FIND_A_SERVICE: async () => {
-		throw new Error("trainer down");
-	},
-}));
 
 import { TrainerAdmission } from "../../src/adapters/outbound/trainer-admission";
+
+const FIND = async (): Promise<never> => {
+	throw new Error("trainer down");
+};
 
 const VERSION = "20261101T000000Z-aaaaaaaaaaaa";
 
@@ -87,7 +86,7 @@ function writeModel(content: unknown, weights?: Buffer): string {
 }
 
 const admission = (content: unknown) =>
-	new TrainerAdmission({} as never, writeModel(content));
+	new TrainerAdmission({} as never, FIND, writeModel(content));
 
 describe("TrainerAdmission reads the artifact store", () => {
 	it("admits from the manifest with the trainer unreachable", async () => {

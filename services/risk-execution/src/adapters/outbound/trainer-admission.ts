@@ -11,7 +11,6 @@ import {
 } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
 import { z } from "zod";
-import { FIND_A_SERVICE } from "../../config/address-manager";
 import type { AdmissionPort } from "../../domain/ports";
 
 const Manifest = z.object({
@@ -33,6 +32,7 @@ export class TrainerAdmission implements AdmissionPort {
 
 	constructor(
 		tls: TlsPaths,
+		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>,
 		private readonly _modelDir: string
 	) {
 		this._http = HttpClient.createWithTls(tls);
@@ -49,9 +49,7 @@ export class TrainerAdmission implements AdmissionPort {
 				barMs: knownBar(stored.replay?.intervalMs),
 			};
 		}
-		const target = await FIND_A_SERVICE(
-			ServiceInstanceName.TraderTrainerService
-		);
+		const target = await this._find(ServiceInstanceName.TraderTrainerService);
 		const url = URLString.of(
 			`https://${HostPort.toAddress(target)}/v1/models/${encodeURIComponent(symbol)}/${encodeURIComponent(version)}`
 		);
