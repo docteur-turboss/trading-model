@@ -185,12 +185,12 @@ dump. So the backup scripts (`write_dump` in `scripts/backup-lib.sh`):
 
 ```json
 {"version":1,"timestamp":"2026-11-01_020000","entries":[
-{"component":"mongodb","path":"mongodb/2026-11-01_020000/mongodb.archive.gz.age","size":18734,"sha256":"…"},
+{"component":"mongodb-audit","path":"mongodb/2026-11-01_020000/mongodb-audit.archive.gz.age","size":18734,"sha256":"…"},
 {"component":"mysql","path":"mysql/financial_scraper_2026-11-01_020000.sql.gz.age","size":90412,"sha256":"…"}
 ]}
 ```
 
-`component` is the restore unit: `mongodb`, `mongodb-audit`, `mysql`,
+`component` is the restore unit: `mongodb-audit` (alias `mongodb`), `mysql`,
 `mysql-core`, `checkpoints`, `spire`, `risk`. `path` is relative to `BACKUP_DIR`, `size` is
 the size of the file on disk (encrypted), `sha256` the checksum of its
 decrypted content. One entry per line: the restore scripts read it without
@@ -435,7 +435,7 @@ prefixes hold only `mongodb-audit`, `mysql-core` and the manifests.
 them, is daily only (31 days); restoring `mysql-core` recreates those tables
 empty when they are missing (`CREATE TABLE IF NOT EXISTS`, matching
 `_migrations`), never touches their existing rows, and logs it. No
-operational `mongodb`, no checkpoints, no CA keys, and no `.pitr` starting
+checkpoints, no CA keys, and no `.pitr` starting
 point (useless once the binlogs and oplogs, kept 72 h, are gone). The
 incremental job (`db-backup-incremental`) uses the tiered layout too: its
 binlog and oplog archives go under `daily/` only, next to the dumps
@@ -515,13 +515,13 @@ ADR-0051. Market data (`market_candles`, `market_trades`, `market_tickers`, `mar
 `backup-k8s.sh` writes `/backups/metrics/backup.prom`,
 `backup-incremental-k8s.sh` writes `/backups/metrics/backup-incremental.prom`
 (every series labelled `run="incremental"`; components `mysql-binlog`,
-`mongodb-oplog`, `mongodb-audit-oplog`). `backup-metrics-exporter` serves both
+`mongodb-audit-oplog`). `backup-metrics-exporter` serves both
 and Prometheus scrapes them (job `backup-metrics`).
 
 | Alert                     | Fires when                                                                   |
 | ------------------------- | ---------------------------------------------------------------------------- |
 | `BackupFailed`            | a component's last success is older than 25 h                                |
-| `BackupComponentMissing`  | a component (mongodb, mongodb-audit, mysql, spire, checkpoints, risk on K8s) reports nothing |
+| `BackupComponentMissing`  | a component (mongodb-audit, mysql, spire, checkpoints, risk on K8s) reports nothing |
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
 | `BackupIncrementalStale`  | a binlog / oplog archive last succeeded more than 2 h ago (2 × the interval) |
 | `BackupIncrementalMissing` | a binlog / oplog component reported nothing for 2 h                        |
@@ -611,8 +611,8 @@ the only copy. `scripts/fetch-offsite.sh` copies one run, still encrypted,
 into an empty directory in the layout `restore-k8s.sh` reads. Without
 `--timestamp` it takes the newest run holding every file of the requested
 components and its run manifest: `upload_offsite` only copies the dumps that
-succeeded, so a run missing a file (`mongodb/<TS>/mongodb.archive.gz.age` and
-`mongodb-audit.archive.gz.age`, `mysql/financial_scraper_<TS>.sql.gz.age`,
+succeeded, so a run missing a file (`mongodb/<TS>/mongodb-audit.archive.gz.age`,
+`mysql/financial_scraper_<TS>.sql.gz.age`,
 `checkpoints/checkpoints_<TS>.tar.gz.age`, `risk/risk_<TS>.tar.gz.age`, `spire/data_<TS>.tar.age`
 (`spire/keys_<TS>.json.age` before ADR-0065),
 `manifests/manifest_<TS>.json.age`) is skipped, and refused with `--timestamp`
@@ -659,9 +659,7 @@ What `restore-k8s.sh` does:
 
 - **MongoDB**: finds the writable primary and runs
   `mongorestore --drop --oplogReplay` there (secondaries follow). Component
-  `mongodb` and `mongodb-audit` restore the audit trail
-  (a weekly or monthly run holds no operational dump, so `mongodb` would
-  refuse it).
+  `mongodb-audit` restores the audit trail; `mongodb` is an alias of it.
 - **MySQL**: pipes the dump (GTID statements filtered) into the pod behind
   `mysql-primary`, with the container's own root password.
 - **SPIRE**: scales `spire-server` to 0, writes `datastore.sqlite3` and
@@ -1061,7 +1059,7 @@ Drill timings (issue #329): the kind drill times every step (`tests/backup/drill
   restore to shorten that window.
 - **DDL between the dump and the instant** (a migration) replays as is: a
   statement the restored schema rejects stops the replay with exit 1.
-- **Compose**: no backup disposable, no reference data ([ADR-0086](../adr/0086-compose-stack-deployed-by-ci-from-released-images.md); [SETUP.md](SETUP.md#local-development-setup),
+- **Compose**: no backup, disposable stack, no reference data ([ADR-0086](../adr/0086-compose-stack-deployed-by-ci-from-released-images.md); [SETUP.md](SETUP.md#local-development-setup),
   [DOCKER.md](DOCKER.md#docker-compose-services)).
 - **Business validation after a restore** is `scripts/verify-restore-k8s.sh`
   (Recovery Verification); it fails when a main table (`market_candles`,
@@ -1083,4 +1081,4 @@ Drill timings (issue #329): the kind drill times every step (`tests/backup/drill
   operator key quarterly by hand with `scripts/verify-backup-key.sh`, output
   kept in the operations log ([Key custody](ENCRYPTION_AT_REST.md#key-custody))
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
-- DR drill coordination: maintainer (bi-annual)
+- DR drill coordination: maintainer (annual)

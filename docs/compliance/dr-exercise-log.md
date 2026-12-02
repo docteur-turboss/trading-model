@@ -92,12 +92,14 @@ kind (seconds):
 
 - **RTO gap:** none. 252 s against the 4 h data-store RTO of
   [BACKUP_DR.md](../deployment/BACKUP_DR.md). Not representative: kind on a
-  shared runner, a few MB of data, no real off-site latency, and `restore_mysql` and `fetch_offsite` would grow with real data. The
+  shared runner, a few MB of data, no real off-site latency, and the market-data
+  dump is not purged, so `restore_mysql` and `fetch_offsite` will grow. The
   largest step is `restore_spire` (60 s).
 - **RPO gap:** not measured by this drill beyond the instant restored to.
 - **Deviations:** none.
 - **Actions:** default budgets set from these figures (1200 s, see above); read `restore_mysql` and `fetch_offsite` as a trend in
   later runs.
+- **Correction (2026-12-02):** market data is purged by `db-retention` (ADR-0051).
 
 No annual tabletop exercise or full recovery drill has been recorded yet; the
 Business Continuity Policy declares them (§ 7). The first one is an
