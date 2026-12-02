@@ -67,12 +67,9 @@ describe("createServiceServer", () => {
 	};
 
 	it("mounts mTLS, the ACL, the routes then ResponseProtocol in that order", async () => {
-		const { routes } = await create({ trustProxy: true });
+		const { routes } = await create();
 
-		expect(configureApp).toHaveBeenCalledWith({
-			trustProxy: true,
-			readiness: undefined,
-		});
+		expect(configureApp).toHaveBeenCalledWith(undefined);
 		expect(MTLSAuthorizationMiddleware).toHaveBeenCalledWith("api-gateway");
 		expect(mockApp.use.mock.calls.map((c) => c[0])).toEqual([
 			MTLSAuthMiddleware,
