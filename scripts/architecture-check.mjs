@@ -10,7 +10,8 @@
  *     `infrastructure/` (relative path or `@trading-model/<pkg>/adapters|infrastructure/...`),
  *     type imports included. Startup files `application/{index,server,telemetry}.ts` are exempt;
  *     a file under `domain/` importing (relative) `adapters/`, `infrastructure/`, `application/` or `config/`,
- *     or `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`, type imports included.
+ *     or `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`, type imports included;
+ *     a file under `adapters/` importing (relative) `config/`, `config/metrics` excepted, type imports included.
  *
  * Existing findings live in `scripts/architecture-baseline.json`. The gate
  * fails on any finding absent from it AND on any baseline entry that no
@@ -32,6 +33,7 @@ const STARTUP = new Set(['index.ts', 'server.ts', 'telemetry.ts']);
 const DEEP_IMPORT = /^@trading-model\/[a-z-]+\/(adapters|application|infrastructure|domain)\//;
 const FORBIDDEN_LAYER = /(^|\/)(adapters|infrastructure)(\/|$)/;
 const DOMAIN_FORBIDDEN_LAYER = /^(adapters|infrastructure|application|config)\//;
+const ADAPTER_FORBIDDEN = /^config\/(?!metrics(\.ts)?$)/;
 const DOMAIN_FORBIDDEN_PACKAGES = new Set(['express', 'ioredis', 'mongodb', 'mysql2', 'prom-client']);
 
 const sourceFiles = (dir) => walk(dir, (file) => /\.tsx?$/.test(file) && !/\.(spec|test|d)\.tsx?$/.test(file));
@@ -113,6 +115,7 @@ export function analyze(root) {
     const from = rel(file);
     const inApplication = from.startsWith('services/') && /\/src\/(.*\/)?application\//.test(from);
     const inDomain = from.startsWith('services/') && /\/src\/(.*\/)?domain\//.test(from);
+    const inAdapters = from.startsWith('services/') && /\/src\/(.*\/)?adapters\//.test(from);
     const exempt = STARTUP.has(from.split('/').pop()) && /\/src\/application\/[^/]+$/.test(from);
     for (const { specifier, typeOnly } of importsOf(file)) {
       let target = null;
@@ -130,6 +133,7 @@ export function analyze(root) {
       if (
         DEEP_IMPORT.test(specifier) ||
         domainLeak ||
+        (inAdapters && specifier.startsWith('.') && ADAPTER_FORBIDDEN.test(layerPath)) ||
         (inApplication && !exempt && FORBIDDEN_LAYER.test(layerPath))
       ) {
         layers.add(`${from} -> ${specifier}`);

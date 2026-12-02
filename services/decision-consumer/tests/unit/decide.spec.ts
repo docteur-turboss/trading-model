@@ -10,7 +10,10 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { verifyModel } from "@trading-model/model-runtime/model-manifest";
-import { createDecisionTick } from "../../src/application/decide";
+import {
+	createDecisionTick,
+	startDecisionLoop,
+} from "../../src/application/decide";
 import { DECISION_INTENTS_TOTAL } from "../../src/config/metrics";
 import { parsePromoted } from "../../src/domain/decision";
 
@@ -387,5 +390,31 @@ describe("domain", () => {
 				headerSha256: SHA,
 			})
 		).toThrow(/float32/);
+	});
+});
+
+describe("startDecisionLoop", () => {
+	it("does not stack passes, survives a failed one and stops", async () => {
+		jest.useFakeTimers();
+		let fail: (error: Error) => void = () => {};
+		const tick = jest.fn(
+			() =>
+				new Promise<void>((_resolve, reject) => {
+					fail = reject;
+				})
+		);
+		const stop = startDecisionLoop(tick, 10 as never);
+		await jest.advanceTimersByTimeAsync(30);
+		expect(tick).toHaveBeenCalledTimes(1);
+
+		fail(new Error("down"));
+		await jest.advanceTimersByTimeAsync(10);
+		expect(tick).toHaveBeenCalledTimes(2);
+
+		stop();
+		fail(new Error("down"));
+		await jest.advanceTimersByTimeAsync(30);
+		expect(tick).toHaveBeenCalledTimes(2);
+		jest.useRealTimers();
 	});
 });

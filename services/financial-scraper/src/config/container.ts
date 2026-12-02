@@ -7,41 +7,45 @@ import {
 	Leadership,
 	SOLE_INSTANCE_LEASE,
 } from "@trading-model/reliability/leadership";
-import { z } from "zod";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
+import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
 import {
 	insertCandles,
 	lastCandleOpenTime,
 } from "../adapters/outbound/persistence/schema/candles.schema";
 import { insertOrderBook } from "../adapters/outbound/persistence/schema/order-book.schema";
 import { insertTicker } from "../adapters/outbound/persistence/schema/ticker24h.schema";
-import { MySqlSignalDocumentStore } from "../adapters/outbound/persistence/signal-document-store";
-import { MySqlSignalStore } from "../adapters/outbound/persistence/signal-store";
+import { createMySqlSignalDocumentStore } from "../adapters/outbound/persistence/signal-document-store";
+import { createMySqlSignalStore } from "../adapters/outbound/persistence/signal-store";
 import { createProtocolWorkers } from "../adapters/outbound/signal-sources/protocol-workers";
 import { SOURCE_ADAPTERS } from "../adapters/outbound/signal-sources/source-adapters";
 import { createMarketDataPersister } from "../application/persist-market-data";
 import {
+	isUsableContact,
 	recordSourceTerms,
 	restoreFreshness,
 	SignalCollector,
+	scheduledSources,
+	signalUserAgent,
 	zeroCollectionFailures,
 } from "../application/signal-collector";
-import type { QuarantineStore } from "../application/source-quarantine";
+import {
+	type QuarantineStore,
+	startAfterRestore,
+} from "../application/source-quarantine";
 import type { WorkerOrchestratorDeps } from "../application/worker-orchestrator";
-import type { Source } from "../domain/signals";
-import { COLLECTOR_LEADER, SIGNAL_SOURCE_DISABLED } from "./metrics";
+import { DATABASE } from "./db";
+import { COLLECTOR_LEADER } from "./metrics";
 import { SIGNAL_REGISTRY } from "./signal-registry";
 
 /** Annotation of the collector Lease holding the Binance ban deadline. */
 const QUARANTINE_ANNOTATION = "trading-model/source-quarantine";
 
-const QUARANTINE_RESTORE_RETRY_MS = 2000;
-
 /** Market data persistence use case backed by the MySQL repository. */
 export const MarketDataPersister = createMarketDataPersister({
-	insertCandles,
-	insertOrderBook: (data) => insertOrderBook([data]),
-	insertTicker,
+	insertCandles: (data) => insertCandles(DATABASE, data),
+	insertOrderBook: (data) => insertOrderBook(DATABASE, [data]),
+	insertTicker: (data) => insertTicker(DATABASE, data),
 });
 
 /**
@@ -54,10 +58,14 @@ async function createWorkerOrchestratorDeps(
 	const { BinanceMarketDataSource } = await import(
 		"../adapters/outbound/binance/binance-market-data-source.js"
 	);
+	const { httpClients } = await import("./http.js");
 	return {
-		source: new BinanceMarketDataSource(store),
+		source: new BinanceMarketDataSource(
+			createBinanceClient(httpClients.binance),
+			store
+		),
 		persist: (snapshot) => MarketDataPersister.persist(snapshot),
-		lastCandleOpenTime,
+		lastCandleOpenTime: (series) => lastCandleOpenTime(DATABASE, series),
 	};
 }
 
@@ -107,34 +115,7 @@ export async function createScrapeScheduler(
 	if (!store) {
 		return cron;
 	}
-	// The cron starts only once the ban deadline is read back: a cycle before
-	// that would call Binance during a ban. A failed read is retried, never skipped.
-	let stopped = false;
-	return {
-		start: () => {
-			stopped = false;
-			void (async () => {
-				while (!stopped) {
-					try {
-						await deps.source.restore();
-						break;
-					} catch (error) {
-						logger.error("Binance quarantine not restored, retrying", {
-							error,
-						});
-						await sleep(QUARANTINE_RESTORE_RETRY_MS);
-					}
-				}
-				if (!stopped) {
-					cron.start();
-				}
-			})();
-		},
-		stop: () => {
-			stopped = true;
-			return cron.stop();
-		},
-	};
+	return startAfterRestore(cron, () => deps.source.restore());
 }
 
 export interface SignalSchedulerSettings {
@@ -146,45 +127,6 @@ export interface SignalSchedulerSettings {
 	/** Comma-separated ids of non-commercial sources the operator accepted (ADR-0075). */
 	SIGNAL_NON_COMMERCIAL_ACCEPTED: string;
 	NODE_ENV: string;
-}
-
-/** How the signal sources see the platform. */
-const SIGNAL_CLIENT = "automated news analysis";
-
-/**
- * User-Agent of every signal request: "<client> <contact e-mail>", the form
- * SEC EDGAR's fair access policy asks for; without e-mail, the repository URL
- * is the contact NWS and Wikimedia accept.
- */
-export function signalUserAgent(contactEmail: string): string {
-	return contactEmail
-		? `${SIGNAL_CLIENT} ${contactEmail}`
-		: `${SIGNAL_CLIENT} (+https://github.com/docteur-turboss/trading-model)`;
-}
-
-/**
- * The sources whose key is set. One without its key is skipped with a warning
- * and `fs_signal_source_disabled{reason="missing_key"}` at 1; the others run
- * (CI and dev machines hold no key).
- */
-export function scheduledSources(
-	sources: readonly Source[],
-	env: NodeJS.ProcessEnv
-): Source[] {
-	return sources.filter(({ id, accessPolicy: { auth } }) => {
-		const missing = auth !== "none" && !env[auth.env];
-		SIGNAL_SOURCE_DISABLED.set(
-			{ source: id, reason: "missing_key" },
-			Number(missing)
-		);
-		if (missing) {
-			logger.warn("Signal source not scheduled: its API key is unset", {
-				source: id,
-				env: auth.env,
-			});
-		}
-		return !missing;
-	});
 }
 
 /**
@@ -202,21 +144,19 @@ export function createSignalScheduler(
 		return null;
 	}
 	const contact = settings.SIGNAL_CONTACT_EMAIL;
-	if (contact && !z.email().safeParse(contact).success) {
-		logger.error(
-			"Signal collection disabled: SIGNAL_CONTACT_EMAIL is no e-mail address"
-		);
+	if (!isUsableContact(contact)) {
 		return null;
 	}
 	const sources = scheduledSources(SIGNAL_REGISTRY.sources, process.env);
 	logger.info("Signal collection enabled", {
 		sources: sources.map((source) => source.id),
 	});
+	const store = createMySqlSignalStore(DATABASE);
 	const collector = new SignalCollector({
 		workers: createProtocolWorkers(signalUserAgent(contact)),
 		adapters: SOURCE_ADAPTERS,
-		store: MySqlSignalStore,
-		documents: MySqlSignalDocumentStore,
+		store,
+		documents: createMySqlSignalDocumentStore(DATABASE),
 		now: Date.now,
 		sleep,
 	});
@@ -226,7 +166,7 @@ export function createSignalScheduler(
 		production: settings.NODE_ENV === "production",
 	});
 	zeroCollectionFailures(sources);
-	restoreFreshness(sources, MySqlSignalStore, Date.now()).catch((err) =>
+	restoreFreshness(sources, store, Date.now()).catch((err) =>
 		logger.error("Signal freshness gauges not restored from MySQL", {
 			error: err,
 		})

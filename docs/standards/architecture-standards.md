@@ -43,7 +43,7 @@ Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`,
 
 ## Dependency Graph
 
-The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` verifies that `@trading-model/*` imports match the manifests (ADR-0016), `bun run arch:check` rejects runtime import cycles and layer violations, and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
+The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` verifies that `@trading-model/*` imports match the manifests (ADR-0016), `bun run arch:check` rejects runtime import cycles and layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
 > **Dependency direction:** `@trading-model/primitives` and `@trading-model/contracts` are the foundation layers and depend on nothing higher in the chain — they must never import `http` or any upper-layer package. `@trading-model/common` sits just above them and has **no** dependency on `@trading-model/http`. The concrete logger lives in `@trading-model/http`; `@trading-model/contracts` exposes a `LoggerPort` registry (`@trading-model/contracts/logger-registry`) that http populates at import time — breaking what was previously a real `common ↔ http` cycle.
 

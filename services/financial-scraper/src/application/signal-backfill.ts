@@ -2,9 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "@trading-model/common/utils/run-cli";
-import { fillAssetHoles, type SignalRegistry } from "../config/signal-registry";
-import { dailyRequests } from "../domain/signals";
-import { SignalCollector } from "./signal-collector";
+import { fillAssetHoles } from "../config/signal-registry";
+import { dailyRequests, type SignalRegistry } from "../domain/signals";
+import { SignalCollector, signalUserAgent } from "./signal-collector";
 
 const USAGE = `Backfill the history of a signal source, run inside the collector pod:
   node dist/application/signal-backfill.js --source <id> [--asset <id>] --from <YYYY-MM-DD> --to <YYYY-MM-DD>
@@ -191,10 +191,10 @@ export async function runBackfill(
 /** Wires the real store and workers; loaded only when run as a command (the modules open connections on import). */
 async function _main(): Promise<number> {
 	const { sleep } = await import("@trading-model/common/utils/sleep");
-	const { MySqlSignalStore } = await import(
+	const { createMySqlSignalStore } = await import(
 		"../adapters/outbound/persistence/signal-store.js"
 	);
-	const { MySqlSignalDocumentStore } = await import(
+	const { createMySqlSignalDocumentStore } = await import(
 		"../adapters/outbound/persistence/signal-document-store.js"
 	);
 	const { createProtocolWorkers } = await import(
@@ -203,8 +203,7 @@ async function _main(): Promise<number> {
 	const { SOURCE_ADAPTERS } = await import(
 		"../adapters/outbound/signal-sources/source-adapters.js"
 	);
-	const { signalUserAgent } = await import("../config/container.js");
-	const { closeDatabase } = await import("../config/db.js");
+	const { closeDatabase, DATABASE } = await import("../config/db.js");
 	const { SIGNAL_REGISTRY } = await import("../config/signal-registry.js");
 	const { ENV } = await import("../infrastructure/config/env.js");
 	// shortcut: progress lives in the pod's temp dir, so a new pod starts over (harmless: same ids); upgrade if backfills grow long.
@@ -219,8 +218,8 @@ async function _main(): Promise<number> {
 					signalUserAgent(ENV.SIGNAL_CONTACT_EMAIL)
 				),
 				adapters: SOURCE_ADAPTERS,
-				store: MySqlSignalStore,
-				documents: MySqlSignalDocumentStore,
+				store: createMySqlSignalStore(DATABASE),
+				documents: createMySqlSignalDocumentStore(DATABASE),
 				now: Date.now,
 				sleep,
 			}),

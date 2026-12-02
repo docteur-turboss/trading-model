@@ -5,11 +5,13 @@ import {
 	SIGNAL_SCHEMA_VERSION,
 	Signal,
 } from "@trading-model/contracts/wire/signals";
+import { z } from "zod";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
 	SIGNAL_LAST_SUCCESS,
 	SIGNAL_NEWEST_OBSERVED,
 	SIGNAL_SOURCE_DAILY_REQUESTS,
+	SIGNAL_SOURCE_DISABLED,
 	SIGNAL_SOURCE_MAX_AGE,
 	SIGNAL_SOURCE_QUARANTINED,
 	SIGNAL_SOURCES,
@@ -392,4 +394,54 @@ export class SignalCollector {
 			});
 		});
 	}
+}
+
+/** How the signal sources see the platform. */
+const SIGNAL_CLIENT = "automated news analysis";
+
+/**
+ * User-Agent of every signal request: "<client> <contact e-mail>", the form
+ * SEC EDGAR's fair access policy asks for; without e-mail, the repository URL
+ * is the contact NWS and Wikimedia accept.
+ */
+export function signalUserAgent(contactEmail: string): string {
+	return contactEmail
+		? `${SIGNAL_CLIENT} ${contactEmail}`
+		: `${SIGNAL_CLIENT} (+https://github.com/docteur-turboss/trading-model)`;
+}
+
+/**
+ * The sources whose key is set. One without its key is skipped with a warning
+ * and `fs_signal_source_disabled{reason="missing_key"}` at 1; the others run
+ * (CI and dev machines hold no key).
+ */
+export function scheduledSources(
+	sources: readonly Source[],
+	env: NodeJS.ProcessEnv
+): Source[] {
+	return sources.filter(({ id, accessPolicy: { auth } }) => {
+		const missing = auth !== "none" && !env[auth.env];
+		SIGNAL_SOURCE_DISABLED.set(
+			{ source: id, reason: "missing_key" },
+			Number(missing)
+		);
+		if (missing) {
+			getLogger().warn("Signal source not scheduled: its API key is unset", {
+				source: id,
+				env: auth.env,
+			});
+		}
+		return !missing;
+	});
+}
+
+/** False (logged) for a contact that is no e-mail address; none is allowed. */
+export function isUsableContact(contactEmail: string): boolean {
+	const usable = !contactEmail || z.email().safeParse(contactEmail).success;
+	if (!usable) {
+		getLogger().error(
+			"Signal collection disabled: SIGNAL_CONTACT_EMAIL is no e-mail address"
+		);
+	}
+	return usable;
 }

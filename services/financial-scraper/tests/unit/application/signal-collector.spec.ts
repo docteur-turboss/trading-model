@@ -13,12 +13,15 @@ import {
 	recordSourceTerms,
 	restoreFreshness,
 	SignalCollector,
+	scheduledSources,
+	signalUserAgent,
 	zeroCollectionFailures,
 } from "../../../src/application/signal-collector";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
 	SIGNAL_LAST_SUCCESS,
 	SIGNAL_NEWEST_OBSERVED,
+	SIGNAL_SOURCE_DISABLED,
 	SIGNAL_SOURCE_MAX_AGE,
 	SIGNAL_SOURCE_QUARANTINED,
 	SIGNAL_SOURCES,
@@ -661,5 +664,52 @@ describe("quarantine of a failing source", () => {
 		worker.mockResolvedValue({ payload: true });
 		await c.collect({ ...ONE_REQUEST, id: "other" });
 		expect(worker).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("scheduledSources", () => {
+	const first = { ...SOURCE, id: "first" };
+	const second = { ...SOURCE, id: "second" };
+	const keyed = {
+		...first,
+		accessPolicy: {
+			...first.accessPolicy,
+			auth: {
+				type: "api_key",
+				env: "SIGNAL_KEY_FRED",
+				in: "header",
+				name: "x-key",
+			},
+		},
+	} as Source;
+
+	const gauge = () =>
+		SIGNAL_SOURCE_DISABLED.get().then((m) => JSON.stringify(m.values));
+
+	it("skips a source without its key, flags it, and keeps the others", async () => {
+		expect(scheduledSources([keyed, second], {})).toEqual([second]);
+		expect(await gauge()).toContain(
+			`"value":1,"labels":{"source":"${first.id}","reason":"missing_key"}`
+		);
+		expect(scheduledSources([keyed, second], { SIGNAL_KEY_FRED: "k" })).toEqual(
+			[keyed, second]
+		);
+		expect(await gauge()).toContain(
+			`"value":0,"labels":{"source":"${first.id}","reason":"missing_key"}`
+		);
+	});
+});
+
+describe("signalUserAgent", () => {
+	it("names the client, then the contact e-mail SEC EDGAR asks for", () => {
+		expect(signalUserAgent("ops@example.org")).toBe(
+			"automated news analysis ops@example.org"
+		);
+	});
+
+	it("falls back to the repository URL as contact", () => {
+		expect(signalUserAgent("")).toBe(
+			"automated news analysis (+https://github.com/docteur-turboss/trading-model)"
+		);
 	});
 });

@@ -1,7 +1,9 @@
 import { normalizeError } from "@trading-model/common/utils/errors";
+import { TimerHandle } from "@trading-model/common/utils/timer-handle";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
+import { runJob } from "@trading-model/http/correlation-id";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
@@ -12,6 +14,7 @@ import {
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
+import type { DurationMs } from "@trading-model/primitives/primitives";
 import {
 	DECISION_INTENTS_TOTAL,
 	DECISION_SKIPPED_TOTAL,
@@ -251,4 +254,31 @@ export function createDecisionTick(deps: {
 			}
 		}
 	};
+}
+
+/** Runs `tick` every `intervalMs`; returns the stop. */
+export function startDecisionLoop(
+	tick: () => Promise<unknown>,
+	intervalMs: DurationMs
+): () => void {
+	let running = false;
+	const timer = new TimerHandle();
+	timer.startInterval(() => {
+		// A slow pass is not stacked on itself.
+		if (running) {
+			return;
+		}
+		running = true;
+		void runJob("decision-consumer.tick", tick)
+			.catch((error: unknown) => {
+				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
+				getLogger().error("decision pass failed", {
+					error: normalizeError(error),
+				});
+			})
+			.finally(() => {
+				running = false;
+			});
+	}, intervalMs);
+	return () => timer.stop();
 }

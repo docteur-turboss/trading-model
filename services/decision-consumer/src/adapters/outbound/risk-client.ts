@@ -9,7 +9,6 @@ import {
 } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
 import { z } from "zod";
-import { FIND_A_SERVICE } from "../../config/address-manager";
 
 const Result = z.object({
 	status: z.string(),
@@ -23,15 +22,16 @@ export type IntentResult = z.infer<typeof Result>;
 export class RiskClient {
 	private readonly _http: HttpClient;
 
-	constructor(tls: TlsPaths) {
+	constructor(
+		tls: TlsPaths,
+		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>
+	) {
 		this._http = HttpClient.createWithTls(tls);
 	}
 
 	/** Real paper position of `symbol` (0 when flat); a transport error or a 4xx throws. */
 	async position(symbol: string, signal?: AbortSignal): Promise<number> {
-		const target = await FIND_A_SERVICE(
-			ServiceInstanceName.RiskExecutionService
-		);
+		const target = await this._find(ServiceInstanceName.RiskExecutionService);
 		const result = await this._http.get(
 			URLString.of(
 				`https://${HostPort.toAddress(target)}/positions/${encodeURIComponent(symbol)}`
@@ -47,9 +47,7 @@ export class RiskClient {
 
 	/** A rejection is a result (`status: "rejected"`); a transport error or a 4xx throws. */
 	async send(intent: Intent, signal?: AbortSignal): Promise<IntentResult> {
-		const target = await FIND_A_SERVICE(
-			ServiceInstanceName.RiskExecutionService
-		);
+		const target = await this._find(ServiceInstanceName.RiskExecutionService);
 		const result = await this._http.post(
 			URLString.of(`https://${HostPort.toAddress(target)}/intents`),
 			Intent.parse(intent),
