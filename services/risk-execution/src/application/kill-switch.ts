@@ -1,0 +1,169 @@
+import { type KillTarget, limitBreaches } from "../domain/accounting";
+import { engages } from "../domain/kill-switch";
+import { equity } from "../domain/state";
+import type { ExecutionContext } from "./execution-context";
+
+/** A business refusal of `rearm` (answered 403), as opposed to a failure (5xx). */
+export class RearmRefusedError extends Error {}
+
+/**
+ * Engagement, re-arm and automatic triggers of the kill switch. Every method
+ * but `engage` and `rearm` is called from inside the queue.
+ */
+export class KillSwitch {
+	constructor(
+		private readonly _ctx: ExecutionContext,
+		/** Cancels the open orders of a symbol, or all of them (`null`). */
+		private readonly _cancelOpen: (symbol: string | null) => Promise<void>
+	) {}
+
+	engage(scope: KillTarget, reason: string, actor: string): Promise<void> {
+		const target = scope.scope === "global" ? null : scope.symbol;
+		// The flag is set now, whatever the queue holds; cancels and persistence follow in it.
+		const flagged =
+			this._ctx.state !== undefined && this._flag(target, reason, actor);
+		return this._ctx.run(async () => {
+			// A rearm queued before this engage may have cleared the flag set above.
+			if (this._flag(target, reason, actor) || flagged) {
+				await this._cancelOpen(target);
+			}
+			await this._ctx.save();
+		});
+	}
+
+	rearm(target: KillTarget, reason: string, actor: string): Promise<void> {
+		const symbol = target.scope === "symbol" ? target.symbol : undefined;
+		return this._ctx.run(async () => {
+			if (this._ctx.broken) {
+				throw new RearmRefusedError(
+					"Kill switch state is unreadable: restore the state file, then restart"
+				);
+			}
+			const { state, deps } = this._ctx;
+			const ks = state.killSwitch;
+			const current = symbol === undefined ? ks.global : ks.symbols[symbol];
+			const { allocatedCapital, cumulativeLossPct } = deps.limits;
+			if (
+				symbol === undefined &&
+				equity(state) < (1 - cumulativeLossPct) * allocatedCapital
+			) {
+				throw new RearmRefusedError(
+					"Equity is under the cumulative loss floor: lower RISK_ALLOCATED_CAPITAL (the persisted cash is kept) and restart"
+				);
+			}
+			if (current === "drawdown" && actor !== deps.ownerActor) {
+				throw new RearmRefusedError(
+					"Only the owner re-arms after the drawdown stop"
+				);
+			}
+			// Without this the drawdown (hwm - equity) is still over the limit and the switch re-engages at the next tick.
+			const previousHwm = state.hwm;
+			if (current === "drawdown") {
+				state.hwm = equity(state);
+			}
+			if (symbol === undefined) {
+				ks.global = null;
+			} else {
+				delete ks.symbols[symbol];
+			}
+			try {
+				await this._ctx.save();
+			} catch (error) {
+				// Not durable: stay engaged in memory, as after a restart, and emit nothing.
+				state.hwm = previousHwm;
+				if (symbol === undefined) {
+					ks.global = current ?? null;
+				} else if (current) {
+					ks.symbols[symbol] = current;
+				}
+				throw error;
+			}
+			this._ctx.emit("kill_switch.rearmed", {
+				scope: target.scope,
+				symbol,
+				reason,
+				actor,
+				...(current === "drawdown" && {
+					previousHwm,
+					hwm: state.hwm,
+				}),
+			});
+		});
+	}
+
+	/** Automatic engagement: cancels the open orders when the switch was off. */
+	async trigger(
+		symbol: string | null,
+		reason: string,
+		actor = "system"
+	): Promise<void> {
+		if (this._flag(symbol, reason, actor)) {
+			await this._cancelOpen(symbol);
+		}
+	}
+
+	/** Sets the switch in memory; false when it was already on. */
+	private _flag(symbol: string | null, reason: string, actor: string): boolean {
+		const ks = this._ctx.state.killSwitch;
+		const current = symbol === null ? ks.global : ks.symbols[symbol];
+		if (!engages(current, reason)) {
+			return false;
+		}
+		if (symbol === null) {
+			ks.global = reason;
+		} else {
+			ks.symbols[symbol] = reason;
+		}
+		this._ctx.emit("kill_switch.engaged", {
+			scope: symbol === null ? "global" : "symbol",
+			symbol,
+			reason,
+			actor,
+		});
+		return true;
+	}
+
+	async checkLimits(): Promise<void> {
+		for (const { symbol, reason } of limitBreaches(
+			this._ctx.state,
+			this._ctx.deps.limits
+		)) {
+			await this.trigger(symbol, reason);
+		}
+	}
+
+	async checkStale(now: number): Promise<void> {
+		const { state, deps } = this._ctx;
+		const priced = this._ctx.pricedSymbols();
+		const stale = priced.filter(
+			(sym) =>
+				now - state.marks[sym].at >
+				(state.marks[sym].maxAgeMs ?? deps.limits.haltAgeMs)
+		);
+		for (const sym of stale) {
+			await this.trigger(sym, "stale_data");
+		}
+		if (stale.length && stale.length === priced.length) {
+			await this.trigger(null, "stale_data");
+		}
+	}
+
+	/** Counts a broker rejection or error towards the reject storm trigger. */
+	async failure(symbol: string): Promise<void> {
+		const { limits } = this._ctx.deps;
+		const now = this._ctx.now();
+		const failures = (this._ctx.state.failures ?? [])
+			.filter((failure) => now - failure.at < limits.rejectWindowMs)
+			.concat({ at: now, symbol });
+		this._ctx.state.failures = failures;
+		if (
+			failures.filter((failure) => failure.symbol === symbol).length >=
+			limits.rejectsPerSymbol
+		) {
+			await this.trigger(symbol, "rejects");
+		}
+		if (failures.length >= limits.rejectsGlobal) {
+			await this.trigger(null, "rejects");
+		}
+	}
+}
