@@ -200,7 +200,7 @@ describe("gracefulShutdown", () => {
 		expect(process.exitCode).toBe(1);
 	});
 
-	it("should wait closeTimeoutMs for in-flight requests", async () => {
+	it("should wait for in-flight requests up to the close timeout", async () => {
 		let finish: () => void = () => undefined;
 		const server = {
 			close: jest.fn(
@@ -210,12 +210,10 @@ describe("gracefulShutdown", () => {
 					})
 			),
 		};
-		const options = createOptions({
-			shutdown: { closeTimeoutMs: 60_000, deadlineMs: 90_000 },
-		});
+		const options = createOptions();
 
 		const promise = gracefulShutdown("SIGTERM", server, options);
-		await jest.advanceTimersByTimeAsync(30_000);
+		await jest.advanceTimersByTimeAsync(4000);
 		finish();
 		await promise;
 
@@ -269,7 +267,7 @@ describe("gracefulShutdown", () => {
 		const promise = gracefulShutdown(
 			"SIGTERM",
 			server,
-			createOptions({ shutdown: { closeTimeoutMs: DurationMs.of(60_000) } })
+			createOptions()
 		);
 
 		await jest.advanceTimersByTimeAsync(8000);

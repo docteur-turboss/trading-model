@@ -48,20 +48,19 @@ const CHECK_TIMEOUT_MS = DurationMs.of(2000);
 /**
  * Mounts a dependency-aware readiness handler at `/health/ready`.
  * Runs every check in parallel, each bounded by its own `timeoutMs`, else by
- * `timeoutMs` (a check that throws or times out is "error"). Returns 200 `{ status: "ok" }` when every
+ * `CHECK_TIMEOUT_MS` (a check that throws or times out is "error"). Returns 200 `{ status: "ok" }` when every
  * check passes, otherwise 503 with the per-dependency results. `/ping` stays
  * a pure liveness endpoint.
  */
 export function createReadinessHandler(
-	checks: ReadinessCheck[],
-	timeoutMs: DurationMs = CHECK_TIMEOUT_MS
+	checks: ReadinessCheck[]
 ): RequestHandler {
 	return async (_req, res) => {
 		const outcomes = await Promise.allSettled(
 			checks.map((check) =>
 				withTimeout(
 					Promise.resolve().then(check.check),
-					check.timeoutMs ?? timeoutMs
+					check.timeoutMs ?? CHECK_TIMEOUT_MS
 				)
 			)
 		);

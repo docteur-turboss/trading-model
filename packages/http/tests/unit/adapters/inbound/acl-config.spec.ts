@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { DEFAULT_ACL } from "@trading-model/http/acl-config";
+import { DEFAULT_ACL } from "../../../../src/acl-config";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 
 describe("DEFAULT_ACL", () => {

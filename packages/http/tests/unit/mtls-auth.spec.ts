@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { MTLSAuthMiddleware } from "@trading-model/http/mtls-auth";
-import { mtlsDenialsTotal } from "@trading-model/http/outbound-metrics";
+import { MTLSAuthMiddleware } from "../../src/mtls-auth";
+import { mtlsDenialsTotal } from "../../src/outbound-metrics";
 import type { NextFunction, Request, Response } from "express";
 
 jest.mock("@trading-model/http/catch-error", () => ({

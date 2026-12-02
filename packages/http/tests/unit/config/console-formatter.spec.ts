@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { trace } from "@opentelemetry/api";
-import { formatLogEntry } from "@trading-model/http/console-formatter";
+import { formatLogEntry } from "../../../src/console-formatter";
 import { runWithCorrelationId } from "@trading-model/http/correlation-id";
 import { CorrelationId } from "@trading-model/primitives/primitives";
 
