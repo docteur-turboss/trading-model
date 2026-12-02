@@ -62,6 +62,8 @@ Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cl
 
 Measured on the idle cluster (prerequisites only, 2 min): 25.5 to 2.3 writes/s on the disk, 144 to 32 KB/s, etcd fsyncs 2.6/s to 0. The cluster settings apply to a new cluster only (`kind create cluster`); the overlay ones reach `mysql`, `mongo-audit` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
 
+Disk space (#3123): Prometheus keeps 7 days and at most 4 GB (30 days / 40 GB elsewhere); Jaeger keeps its traces in `/tmp` (staging overlay) and the overlay no longer declares the PVC `jaeger-data`; each CronJob keeps one failed Job. Deploys never prune: on an existing cluster, delete the old PVC once the new Jaeger pod runs (`kubectl -n trading-model delete pvc jaeger-data`).
+
 `deploy.yml` checks out the release tag: a tag older than the `staging-local`
 overlay cannot be deployed this way. Its scripts come from the tag too, so
 `DEPLOY_TIMEOUT_FACTOR` only reaches the migration Jobs and rollouts of a tag
