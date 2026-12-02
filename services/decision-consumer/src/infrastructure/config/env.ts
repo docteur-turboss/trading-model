@@ -5,6 +5,8 @@ import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { z } from "zod";
 
 const DECISION_CONSUMER_ENV_SHAPE = {
+	/** Model artifacts of the trainer, mounted read-only (ADR-0022, ADR-0089). */
+	TRAINER_MODEL_DIR: z.string().min(1).default("/data/checkpoints/models"),
 	/** Models promoted by hand, `symbol@version` separated by commas (ADR-0087 §2). Empty: nothing decides. */
 	PROMOTED_MODELS: z.string().default(""),
 	/** Pass over the promoted models, which decides once per closed bar. */

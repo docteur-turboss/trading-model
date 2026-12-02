@@ -594,8 +594,10 @@ services:
       SERVICE_NAME: decision-consumer
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
+      TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
       - svid-decision:/run/spire/svid
+      - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
     healthcheck:

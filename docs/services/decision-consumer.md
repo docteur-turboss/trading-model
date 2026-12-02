@@ -6,7 +6,7 @@ Paper decision loop ([ADR-0087](../adr/0087-paper-decision-consumer.md)): plays 
 
 Every `DECISION_TICK_MS` (default 10 s), for each model of `PROMOTED_MODELS` (`symbol@version,…`, empty by default: nothing decides):
 
-1. Load once: manifest from trader-trainer, then weights, sha256 checked against the manifest and the `x-model-sha256` header. Skipped unless `admission.admissible` is true and the replay interval is 1 minute or 1 day.
+1. Load once: manifest, then weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, mounted read-only, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md); trader-trainer routes only when the volume has no copy), sha256 checked against the manifest and the `x-model-sha256` header. Skipped unless `admission.admissible` is true and the replay interval is 1 minute or 1 day.
 2. Audit once: publish `RiskEvent.PromotionLoaded` (`risk.promotion.loaded`: symbol, version, sha256) on the bus (Redis journal, ADR-0073). A refused publication, including a topic with no subscriber (`requireSubscriber`), means no decision (fail closed): counted in `decision_skipped_total{reason="error"}`, retried at the next pass.
 3. Decide once per closed bar: read the `DECISION_WINDOW_BARS` candles before the decided bar, plus that bar (N+1 candles), from financial-scraper, run `decideOnLastBar` of [model-runtime](./model-runtime.md).
 4. Size the order: a sale is bounded by the real position (`GET /positions/:symbol` of risk-execution), a buy by what is left of the model's exposure cap. No room: counted as `hold`, nothing sent.
@@ -30,4 +30,4 @@ A failure of one model is logged and counted (`decision_skipped_total{reason}`);
 
 ## Configuration
 
-`PROMOTED_MODELS`, `DECISION_TICK_MS`, `DECISION_WINDOW_BARS`: see [ENV.md](../deployment/ENV.md). Callers allowed on risk-execution: `decision-consumer` and the operator only (403 otherwise).
+`PROMOTED_MODELS`, `DECISION_TICK_MS`, `DECISION_WINDOW_BARS`, `TRAINER_MODEL_DIR`: see [ENV.md](../deployment/ENV.md). Callers allowed on risk-execution: `decision-consumer` and the operator only (403 otherwise).
