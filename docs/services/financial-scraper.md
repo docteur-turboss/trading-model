@@ -180,7 +180,7 @@ for the use made, or with no terms found, cannot be declared. The gauge
 | `cftc-cot-legacy` | market | `WHEAT` (contract 001602) | Fridays and Mondays after a holiday, hourly 15:45-23:45 UTC | `net_position_funds`, `net_position_producers`, `open_interest`; `observedAt` = release 15:30 ET, 3 business days after the Tuesday | public domain, CFTC acknowledged (1) |
 | `nws-kansas-wheat-belt` | contextual | sector `agriculture` | hourly (stations report once an hour) | `temperature`, `relativeHumidity`, `precipitationLast*` | public domain (1) |
 | `nasa-power-crop-regions` | contextual | sector `agriculture` | daily (5 points: Beauce, Poltava, Mato Grosso, Rio Grande do Sul, Riverina) | `T2M`, `PRECTOTCORR`, `GWETROOT` (latest day with a value, observations only) | attribution (NASA POWER) (1) |
-| `twelvedata-daily-prices` | market | equities and ETFs with a `twelvedata` alias | Tuesdays to Saturdays 01:30 UTC; key `SIGNAL_KEY_TWELVEDATA`, 8 requests a minute, 800 a day | `open`, `high`, `low`, `close` (split-adjusted, USD), `volume` (shares), ADR-0080 | non-commercial: internal use, no commercial use of free tier data, data deleted within 30 days of termination ([terms](https://twelvedata.com/terms), read 2026-11-16) (2; available) |
+| `twelvedata-daily-prices` | market | equities, ETFs and the commodity proxy (`WHEAT`, alias `WEAT`) with a `twelvedata` alias | Tuesdays to Saturdays 01:30 UTC; key `SIGNAL_KEY_TWELVEDATA`, 8 requests a minute, 800 a day | `open`, `high`, `low`, `close` (split-adjusted, USD), `volume` (shares), ADR-0080 | non-commercial: internal use, no commercial use of free tier data, data deleted within 30 days of termination ([terms](https://twelvedata.com/terms), read 2026-11-16) (2; available) |
 | `wikipedia-pageviews` | social | `BTC`, `ETH`, `AAPL`, `MSFT`, `JPM`, `XOM`, `JNJ` | daily | `pageviews` | public domain (CC0) (1) |
 | `eia-weekly-energy` | contextual | sector `energy` (`XLE`) | Wednesdays and Thursdays, hourly 14:35-22:35 UTC (report Wednesday 10:30 ET, Thursday after a holiday) | `crude_oil_stocks`, `gasoline_stocks`, `natural_gas_storage`, `crude_oil_production` (series `WCESTUS1`, `WGTSTUS1`, `NW2_EPG0_SWO_R48_BCF`, `WCRFPUS2`); key `SIGNAL_KEY_EIA` (query `api_key`), 500 requests a day (EIA documents no figure); `observedAt` = report time for the newest petroleum week only (gas: collection time, its report is Thursday); value in the key: a revision is a second signal | public domain, EIA acknowledged (read 2026-11-16) (1) |
 | `dvf-commune-sales` | market | `BORDEAUX_RE`, `NANTES_RE`, `LILLE_RE`, `MONTPELLIER_RE` (INSEE communes) | Mondays 06:17 UTC (DVF is published twice a year, URL year `2025` to bump by hand) | `sales_count`, `median_price_per_m2_apartment`, `median_price_per_m2_house`; per commune and year, one sale counted once; sales without price or surface, or with several dwellings of different surfaces, only in `details.excluded`; several dwelling rows of the same type and surface count as one dwelling (the file cannot tell two identical flats from one on two lots: about 1 % of kept sales on the 2025 files, price/m2 overstated for a real twin sale); a corrected value is a second signal; no sale-level field is stored | attribution: DGFiP / Etalab, Licence Ouverte 2.0 (1) |
@@ -228,7 +228,7 @@ filtered on.
 
 **Storage**: table `signals`. `id` is the sha256 of source, subject, metric and
 the observation key, so a replayed collection stores nothing twice (the first
-value stays). A sector signal is stored once, with `sector` set and
+value stays, unless the source is `restated`: the new value replaces it). A sector signal is stored once, with `sector` set and
 `asset_id` null.
 
 **Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>` (through the
@@ -240,15 +240,15 @@ window); an asset the registry does not know answers 404.
 
 **Attribution**: the answer carries `sourceId`, not the credit of the
 `attribution` sources; `GET /v2/signals/sources` does. Its clients are internal
-only: the trainer, and API key holders through the gateway (the whole platform
-is internal).
+only: services admitted by the scraper ACL, and API key holders through the
+gateway (the whole platform is internal).
 Whatever shows or publishes their values outside gives the registry's
 `accessPolicy.attribution` text.
 
 **Consumers**: the data supply collects and serves every source; a consumer
-picks what it uses. The trainer (next phase) calls this route directly over
-mTLS (the scraper ACL admits `trader-trainer`), one training window at a time,
-maps its symbols to registry assets (`BTCUSDT` → `BTC`) and chooses its
+picks what it uses. Internal consumers call this route directly over mTLS
+(`model-evaluator` and `decision-consumer` for daily bars). The trainer calls it
+one training window at a time, maps its symbols to registry assets (`BTCUSDT` → `BTC`) and chooses its
 dimensions and metrics: nothing changes here (ADR-0036, decision 14).
 
 ```json
@@ -290,7 +290,7 @@ dimensions and metrics: nothing changes here (ADR-0036, decision 14).
 ```
 HTTP Server
   ├── Financial routes (/ticker/*, /candles/*, /signals/assets/*)
-  ├── Probes and metrics (/ping, /health/ready, /metrics)
+  └── Probes and metrics (/ping, /health/ready, /metrics)
 
 Background
   ├── WorkerOrchestrator (per symbol)
