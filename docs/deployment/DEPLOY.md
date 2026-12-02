@@ -333,7 +333,7 @@ done
 
 Then run the `Deploy` of 3.1.x: its apply brings the StatefulSet back to 3 pods
 on 8.x. A StatefulSet held by `partition` (staging-local) is restarted by hand
-instead (`docs/deployment/STAGING_LOCAL.md`).
+instead ([STAGING_LOCAL.md](STAGING_LOCAL.md#database-pods-across-releases)).
 
 Compose, before `docker compose up` on 3.1.x:
 
@@ -395,7 +395,12 @@ What the rollback restores:
   the namespace: nothing prunes them, so every ReplicaSet revision finds its
   own. A configuration change alone also rolls the Deployments that read it.
 
-The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS.
+The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input:
+
+```bash
+gh workflow run deploy.yml --ref v<N> \
+  -f environment=production -f image_tag=v<N-1> -f rollback=true
+```
 
 What the automatic rollback does not restore (still at N+1):
 
@@ -411,12 +416,23 @@ What the automatic rollback does not restore (still at N+1):
   The next `kubectl apply` computes its patch from it; the next release's
   apply works (the kind job upgrades again after its rollback).
 
-To bring everything back to N, run the `Deploy` workflow again from the git
-ref of release N with its image tag: it re-applies the overlay of N, pinned to
-the digests of N.
-
 A Deployment created by the failed deploy has no earlier revision: the step
 deletes it (the next deploy recreates it).
+
+By hand, per service (also when GHCR or Sigstore is unavailable and the
+workflow fails at `Resolve image digests` / `Verify image signatures`; images
+stay cached on the nodes). `kubectl set image` would only change the image and
+keep the new configuration. Each service's `<route>`:
+[on-call.md](../operations/on-call.md#health-check-endpoints).
+
+```bash
+kubectl rollout history -n trading-model deployment/<service-name>
+# Previous revision, image and its hashed ConfigMap (--to-revision=<N> for another one)
+kubectl rollout undo -n trading-model deployment/<service-name>
+kubectl rollout status -n trading-model deployment/<service-name>
+kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
+  wget -qO- http://localhost:3001/<route>
+```
 
 The canary (`deploy-k8s.sh canary`) copies the running pod template, so it runs
 the new image with the configuration of the current release, not the new one. With `CANARY_DIGESTS_FILE` (set by `deploy.yml` to the cosign-verified `image-digests`) it runs only the digest listed there for the service and fails when it is missing; without it (manual use) it resolves the tag, falling back to the tag.
@@ -482,12 +498,6 @@ there, missing market data only warns (`Verify market data resumed`).
 | `VERIFY_EXTERNAL_URL` | unset | Optional real ingress URL (`https://host`) also called with the key, once hosts are defined |
 
 Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` runs the same command.
-
-For a manual rollback, revert a service to a previous revision:
-
-```bash
-kubectl rollout undo deployment/<service> -n trading-model
-```
 
 Schema: `deploy-k8s.sh migrate-down [N|all]`, see the runbook
 [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).

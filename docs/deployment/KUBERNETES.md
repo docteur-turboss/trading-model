@@ -131,14 +131,8 @@ or right after the overlay on a first deploy, when MySQL does not exist yet).
 
 ### 2. Configure secrets
 
-```bash
-# Seals every production secret with the cluster's controller key (writes
-# deploy/k8s/secrets/*-sealed.yaml; commit them). deploy.yml refuses to deploy
-# production while a placeholder (AgCHANGE_ME...) is left.
-bash scripts/init-sealed-secrets.sh
-```
-
-See [Sealed Secrets guide](sealed-secrets.md) for detailed setup, key rotation, and migration instructions.
+See the [Sealed Secrets guide](sealed-secrets.md) (sealing, key backup,
+rotation).
 
 Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it. The former `secret-rotation` CronJob only restarted two Deployments and held write rights on every Secret (issue #424). The CronJob no longer exists since v3.1.0 and no deployment removes it. On a cluster older than that, delete it once by hand (add `-n <namespace>`):
 
@@ -191,7 +185,7 @@ Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local developm
 
 ### Canary and rollback
 
-`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Several services or the schema: runbook [Deployment Failure](../operations/runbooks/runbook-deployment-failure.md#full-cluster-rollback-multi-service-deployment).
+`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Several services: runbook [Deployment Failure](../operations/runbooks/runbook-deployment-failure.md#full-cluster-rollback-multi-service-deployment); schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
 
 ## Scaling
 
