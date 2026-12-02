@@ -38,7 +38,6 @@ async function runBootstrap(
 		context: { name: options.name },
 	});
 	try {
-		await options.onBeforeServer?.();
 		setServer(await options.createServer());
 		await options.onStart?.();
 		getLogger().info("Service started successfully", {

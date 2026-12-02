@@ -1,40 +1,76 @@
 import https from "node:https";
+import { parseServiceName } from "@trading-model/common/config/services.types";
 import type {
 	TlsPaths,
 	TlsPemBundle,
 } from "@trading-model/common/config/tls-paths";
 import { sleep } from "@trading-model/common/utils/sleep";
-import type {
-	DurationMs,
-	URLString,
+import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import { CircuitState } from "@trading-model/primitives/circuit-state";
+import {
+	type DurationMs,
+	Hostname,
+	type URLString,
 } from "@trading-model/primitives/primitives";
+import { CircuitBreaker } from "@trading-model/reliability/circuit-breaker";
 import type { z } from "zod";
 import {
-	getDefaultCircuitRecorder,
-	type ServiceRoute,
-} from "./circuit-recorder";
-import {
+	computeRetryDelay,
+	createHttpClientError,
 	createHttpClientTimeoutError,
-	isHttpClientError,
-} from "./http-client-errors";
-import {
+	DEFAULT_RETRY_COUNT,
 	isConnectionRefused,
+	isHttpClientError,
 	isTargetAnswer,
 	shouldRetry,
-} from "./http-error-classifier";
+} from "./http-client-errors";
 import { collectResponseBody } from "./http-response";
-import { computeRetryDelay, DEFAULT_RETRY_COUNT } from "./http-retry";
 import { loadTlsPemBundleSync } from "./http-tls-loader";
 import type { HttpMethod, HttpRequestOptions } from "./http-types";
 import { buildRequestOptions } from "./http-utils";
 import { toJsonWire } from "./json-wire";
 import {
+	circuitBreakerRejectionsTotal,
 	outboundRequestDurationSeconds,
 	outboundRequestsInFlight,
 	outboundRequestsTotal,
 } from "./outbound-metrics";
 
 const DEFAULT_TIMEOUT_MS = 10_000 as DurationMs;
+
+/** One circuit per target, shared by every HttpClient of the process. */
+const circuit = new CircuitBreaker();
+
+/** Circuit key of a call (its service name, else its hostname); throws while that circuit is open. */
+function admit(urlStr: URLString, options?: HttpRequestOptions): string {
+	const hostname = Hostname.of(new URL(urlStr).hostname);
+	const serviceName = options?.serviceName
+		? parseServiceName(options.serviceName)
+		: undefined;
+	const key = serviceName ?? hostname;
+	if (circuit.check(key) === CircuitState.OPEN) {
+		circuitBreakerRejectionsTotal.inc({
+			target: key,
+			kind: serviceName ? "service" : "hostname",
+		});
+		throw createHttpClientError(
+			serviceName
+				? `Circuit breaker open for service ${serviceName}`
+				: `Circuit breaker open for ${hostname}`,
+			HTTP_STATUS.SERVICE_UNAVAILABLE
+		);
+	}
+	return key;
+}
+
+/** A 4xx answer proves the target is up: only unavailability opens the circuit. */
+function recordFailure(key: string, error: Error): void {
+	if (isTargetAnswer(error)) {
+		circuit.recordSuccess(key);
+	} else {
+		circuit.recordFailure(key);
+	}
+}
 
 /** Inputs of one outbound request: method, URL, options and response parser. */
 interface RequestContext<TResponse> {
@@ -54,9 +90,8 @@ type SchemaArg<TResponse> = [TResponse] extends [void]
 	? [schema?: z.ZodType<TResponse>]
 	: [schema: z.ZodType<TResponse>];
 
-/** Outbound HTTP client: holds the TLS paths, retries and records each outcome in the circuit recorder. */
+/** Outbound HTTP client: holds the TLS paths, retries and records each outcome in the shared circuit. */
 export class HttpClient {
-	private readonly _circuitRecorder = getDefaultCircuitRecorder();
 	private readonly _tlsPaths?: Partial<TlsPaths>;
 
 	constructor(tlsConfig?: Partial<TlsPaths>) {
@@ -93,21 +128,6 @@ export class HttpClient {
 		});
 	}
 
-	delete<TResponse = void>(
-		url: URLString,
-		body?: unknown,
-		options?: HttpRequestOptions,
-		...[schema]: SchemaArg<TResponse>
-	): Promise<TResponse | undefined> {
-		return this._request({
-			method: "DELETE" as HttpMethod,
-			urlStr: url,
-			body,
-			options,
-			schema,
-		});
-	}
-
 	static createWithTls(certPaths: TlsPaths): HttpClient {
 		return new HttpClient(certPaths);
 	}
@@ -115,10 +135,7 @@ export class HttpClient {
 	private async _request<TResponse>(
 		context: RequestContext<TResponse>
 	): Promise<TResponse | undefined> {
-		let route = this._circuitRecorder.checkPreconditions(
-			context.urlStr,
-			context.options
-		);
+		let key = admit(context.urlStr, context.options);
 		// key/cert/bundle come from loadTlsPemBundleSync: cached, files re-stat'd every 5 s (SVID rotation, ADR-0011).
 		const tls = loadTlsPemBundleSync(this._tlsPaths);
 		const retryCount = context.options?.retryCount ?? DEFAULT_RETRY_COUNT;
@@ -126,14 +143,11 @@ export class HttpClient {
 		for (let attempt = 0; attempt <= retryCount; attempt++) {
 			if (attempt > 0) {
 				// Every failed attempt counts in the circuit: stop once it opens.
-				route = this._circuitRecorder.checkPreconditions(
-					context.urlStr,
-					context.options
-				);
+				key = admit(context.urlStr, context.options);
 			}
 			try {
 				const result = await this._send(context, tls);
-				this._circuitRecorder.recordSuccess(route);
+				circuit.recordSuccess(key);
 				return result;
 			} catch (error) {
 				const lastError =
@@ -149,7 +163,7 @@ export class HttpClient {
 					(idempotent
 						? shouldRetry(lastError)
 						: isConnectionRefused(lastError));
-				this._recordFailure(route, lastError);
+				recordFailure(key, lastError);
 				if (attempt < retryCount && retryable) {
 					await sleep(computeRetryDelay(attempt));
 					continue;
@@ -159,15 +173,6 @@ export class HttpClient {
 		}
 		// Only reached with a negative retryCount: no attempt at all.
 		throw new Error("Request failed");
-	}
-
-	/** A 4xx answer proves the target is up: only unavailability opens the circuit. */
-	private _recordFailure(route: ServiceRoute, error: Error): void {
-		if (isTargetAnswer(error)) {
-			this._circuitRecorder.recordSuccess(route);
-		} else {
-			this._circuitRecorder.recordFailure(route);
-		}
 	}
 
 	private _send<TResponse>(

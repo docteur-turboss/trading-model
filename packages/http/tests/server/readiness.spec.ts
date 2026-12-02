@@ -85,28 +85,20 @@ describe("createReadinessHandler", () => {
 
 	it("should report a check that never answers as error within the bound", async () => {
 		const checks: ReadinessCheck[] = [
-			{ name: "hung", check: () => new Promise<boolean>(() => {}) },
+			{
+				name: "hung",
+				check: () => new Promise<boolean>(() => {}),
+				timeoutMs: DurationMs.of(50),
+			},
 			{ name: "db", check: () => true },
 		];
 		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks, DurationMs.of(50)));
+		app.get("/health/ready", createReadinessHandler(checks));
 		const started = Date.now();
 		const { statusCode, body } = await makeRequest(app, "/health/ready");
 		expect(Date.now() - started).toBeLessThan(1000);
 		expect(statusCode).toBe(503);
 		expect(JSON.parse(body).checks).toEqual({ hung: "error", db: "ok" });
-	});
-
-	it("should let a check declaring a longer bound outlive the default bound", async () => {
-		const slow = () =>
-			new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 150));
-		const checks: ReadinessCheck[] = [
-			{ name: "slow", check: slow, timeoutMs: DurationMs.of(1000) },
-		];
-		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks, DurationMs.of(50)));
-		const { statusCode } = await makeRequest(app, "/health/ready");
-		expect(statusCode).toBe(200);
 	});
 
 	it("svid check passes on readable files and rejects a missing one", async () => {

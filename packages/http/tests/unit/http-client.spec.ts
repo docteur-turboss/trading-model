@@ -378,15 +378,6 @@ describe("HttpClient", () => {
 		});
 	});
 
-	describe("delete", () => {
-		it("should make a DELETE request", async () => {
-			const promise = client.delete(URLString.of("https://example.com/api/1"));
-			simulateResponse(200, "true", "text/plain");
-
-			await expect(promise).resolves.toBe("true");
-		});
-	});
-
 	describe("schema validation", () => {
 		it("should validate JSON response with schema", async () => {
 			const promise = client.get(
@@ -617,6 +608,15 @@ describe("HttpClient", () => {
 				retryCount: 1 as PositiveInt,
 			});
 			await expect(promise).rejects.toMatchObject({ name: "HttpClientError" });
+		});
+
+		it("should not retry an aborted request", async () => {
+			const abort = new AbortController();
+			const promise = client.get(API, { signal: abort.signal });
+			abort.abort();
+			errorHandler!(new Error("ECONNRESET"));
+			await expect(promise).rejects.toThrow("ECONNRESET");
+			expect(requestMock).toHaveBeenCalledTimes(1);
 		});
 
 		it("should open the circuit after 5 failed attempts, not 5 calls x 4 attempts", async () => {
