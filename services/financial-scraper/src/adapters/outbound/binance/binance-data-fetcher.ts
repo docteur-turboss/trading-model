@@ -18,6 +18,11 @@ import type {
 	SnapshotRequest,
 } from "../../../domain/market-data-snapshot";
 import { dropPriceJumps } from "../../../domain/price-jump";
+import type {
+	Binance24hrTickerStatsResponse,
+	BinanceCandlestickDataResponse,
+	BinanceDepthResponse,
+} from "./binance.api";
 import type { BinanceClient } from "./binance.client";
 import { normalizeCandles } from "./normalizers/candles";
 import { normalizeOrderBook } from "./normalizers/order-book";
@@ -25,9 +30,9 @@ import { normalizeTicker24h } from "./normalizers/ticker";
 
 /** Raw answer of each Binance endpoint; absent when that request failed. */
 export interface RawBinanceData {
-	orderBookRaw?: Awaited<ReturnType<BinanceClient["getOrderBook"]>>;
-	candlesRaw?: Awaited<ReturnType<BinanceClient["getCandlestickData"]>>;
-	ticker24hRaw?: Awaited<ReturnType<BinanceClient["get24hrTickerStats"]>>;
+	orderBookRaw?: BinanceDepthResponse;
+	candlesRaw?: BinanceCandlestickDataResponse;
+	ticker24hRaw?: Binance24hrTickerStatsResponse;
 }
 
 /** HTTP status and `Retry-After` of a 429 (weight limit), 418 (IP ban), 403 (WAF block) or 451 (restricted location) error, else undefined: each further call extends a ban. */
@@ -50,9 +55,7 @@ type RawKey = keyof RawBinanceData;
 
 /** One request per ticker endpoint for the whole cycle, shared by its symbols. */
 export interface TickerBatch {
-	ticker24hRaw: Promise<
-		Awaited<ReturnType<BinanceClient["get24hrTickerStats"]>>
-	>;
+	ticker24hRaw: Promise<Binance24hrTickerStatsResponse>;
 }
 
 /** Starts the ticker request of a cycle; over 100 symbols asks for all (Binance caps `symbols` at 100). */

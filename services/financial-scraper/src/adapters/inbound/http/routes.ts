@@ -50,31 +50,26 @@ async function page(select: PageQuery, { limit, ...window }: MarketDataPage) {
 }
 
 function _registerTickerRoutes(router: Router, db: MarketDb): void {
+	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.tickersBySymbol, ({ params, query }) =>
 		page(
-			(window) =>
-				selectTickerBy.symbol(db.createDBConnection, params.symbol, window),
+			(window) => selectTickerBy.symbol(connect, params.symbol, window),
 			query
 		)
 	);
 	mountRoute(router, SCRAPER_API.tickersAt, ({ params, query }) =>
 		page(
-			(window) =>
-				selectTickerBy.timestamp(
-					db.createDBConnection,
-					params.timestamp,
-					window
-				),
+			(window) => selectTickerBy.timestamp(connect, params.timestamp, window),
 			query
 		)
 	);
 }
 
 function _registerCandleRoutes(router: Router, db: MarketDb): void {
+	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
 		page(
-			(window) =>
-				selectCandlesBy.symbol(db.createDBConnection, params.symbol, window),
+			(window) => selectCandlesBy.symbol(connect, params.symbol, window),
 			query
 		)
 	);
@@ -98,11 +93,7 @@ function _registerCandleRoutes(router: Router, db: MarketDb): void {
 		}
 		return page(
 			(window) =>
-				selectCandlesBy.timestamp.after(
-					db.createDBConnection,
-					params.timestamp,
-					window
-				),
+				selectCandlesBy.timestamp.after(connect, params.timestamp, window),
 			query
 		);
 	});

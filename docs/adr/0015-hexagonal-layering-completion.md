@@ -21,6 +21,7 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 | ----- | ------------- | ------------------ |
 | `domain/` | primitives, contracts, other `domain/` code | adapters, infrastructure, application (own or another package's), IO/framework libraries (mongodb, ioredis, express, prom-client, node:fs …), `@trading-model/persistence` |
 | `application/` | `domain/`, ports, `config/` read-only settings, `@trading-model/contracts/logger-registry` | its own `adapters/` and `infrastructure/`, another package's `adapters/`/`infrastructure/` layers, IO libraries |
+| `adapters/` | `domain/`, `application/`, `config/metrics` | the rest of `config/` (injected as parameters) |
 | `config/container.ts` | everything | — (composition root: the only place concrete adapters are bound to ports) |
 
 ### Conventions established

@@ -116,11 +116,8 @@ describe("config/container — createScrapeScheduler", () => {
 			expect.stringContaining("market data collection is disabled")
 		);
 	});
-});
 
-describe("config/container — quarantine restore before the first cycle", () => {
 	it("starts the cron only once the ban deadline is read back", async () => {
-		jest.clearAllMocks();
 		let restored = () => {};
 		MOCK_RESTORE.mockReturnValueOnce(
 			new Promise<void>((resolve) => {

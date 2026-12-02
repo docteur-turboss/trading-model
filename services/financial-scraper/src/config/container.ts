@@ -8,6 +8,7 @@ import {
 	SOLE_INSTANCE_LEASE,
 } from "@trading-model/reliability/leadership";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
+import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
 import {
 	insertCandles,
 	lastCandleOpenTime,
@@ -56,9 +57,6 @@ async function createWorkerOrchestratorDeps(
 ): Promise<WorkerOrchestratorDeps & { source: { restore(): Promise<void> } }> {
 	const { BinanceMarketDataSource } = await import(
 		"../adapters/outbound/binance/binance-market-data-source.js"
-	);
-	const { createBinanceClient } = await import(
-		"../adapters/outbound/binance/binance.client.js"
 	);
 	const { httpClients } = await import("./http.js");
 	return {
