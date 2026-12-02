@@ -1,7 +1,7 @@
 # =============================================================================
 #  docker-compose.yml — Trading Model Microservices
 #  Usage:
-#    docker compose up -d
+#    docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 #    docker compose logs -f
 #    docker compose down -v
 # =============================================================================

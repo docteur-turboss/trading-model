@@ -53,7 +53,7 @@ curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <
 
 ## Images and registry
 
-The release workflow publishes the service and tool images as `<registry>/<image>`, where `<registry>` is the repository variable `IMAGE_REGISTRY` (default `ghcr.io/<owner>`), tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)). `docker-compose.yml` defaults to `ghcr.io/trading-model`, which no release publishes: set `IMAGE_REGISTRY`, or build from sources with `-f docker-compose.build.yml`. `spire-agent` is never published: build it locally in both cases.
+The release workflow publishes the service and tool images as `<registry>/<image>`, where `<registry>` is the repository variable `IMAGE_REGISTRY` (default `ghcr.io/<owner>`), tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)). `docker-compose.yml` defaults to `ghcr.io/trading-model`, which no release publishes: set `IMAGE_REGISTRY` in `.env`, or build from sources with `-f docker-compose.yml -f docker-compose.build.yml`. `spire-agent` is never published: build it locally in both cases (`build spire-agent` with the same two files).
 
 ---
 
