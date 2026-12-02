@@ -1,10 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
 const query = jest.fn<(...args: any[]) => any>();
-jest.mock("../../../../../src/config/db", () => ({
-	DATABASE: { promise: () => ({ query }) },
-	createDBConnection: jest.fn(),
-}));
+const db = { promise: () => ({ query }) } as never;
 
 import { insertCandles } from "../../../../../src/adapters/outbound/persistence/schema/candles.schema";
 import { insertOrderBook } from "../../../../../src/adapters/outbound/persistence/schema/order-book.schema";
@@ -38,14 +35,14 @@ describe("market table upserts", () => {
 			bids: new Set(),
 			asks: new Set(),
 		};
-		await (insert as (d: unknown[]) => Promise<void>)([item]);
+		await (insert as (db: never, d: unknown[]) => Promise<void>)(db, [item]);
 		expect(sqlOf()).toBe(sql);
 		expect(query.mock.calls.at(-1)?.[1][0][0]).toHaveLength(width);
 	});
 
 	it("skips the query on empty input", async () => {
 		query.mockClear();
-		await insertTicker([]);
+		await insertTicker(db, []);
 		expect(query).not.toHaveBeenCalled();
 	});
 });

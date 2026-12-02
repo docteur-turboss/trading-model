@@ -3,12 +3,16 @@ import { ServiceId } from "@trading-model/primitives/primitives";
 import type { Application } from "express";
 
 import { FINANCIAL_ROUTES } from "../adapters/inbound/http/routes";
-import { DATABASE } from "../config/db";
+import { createDBConnection, DATABASE } from "../config/db";
 import { metricsHandler } from "../config/metrics";
+import { SIGNAL_REGISTRY } from "../config/signal-registry";
 import { ENV } from "../infrastructure/config/env";
 
 function _registerScraperRoutes(app: Application): void {
-	app.use("/", FINANCIAL_ROUTES());
+	app.use(
+		"/",
+		FINANCIAL_ROUTES({ DATABASE, createDBConnection }, SIGNAL_REGISTRY)
+	);
 	app.get("/metrics", metricsHandler);
 }
 

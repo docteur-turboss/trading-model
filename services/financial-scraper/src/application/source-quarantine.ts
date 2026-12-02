@@ -1,4 +1,6 @@
+import { sleep } from "@trading-model/common/utils/sleep";
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import type { LeaderJob } from "@trading-model/reliability/leadership";
 import { SIGNAL_SOURCE_QUARANTINED } from "../config/metrics";
 
 const MAX_BACKOFF_MS = 24 * 3_600_000;
@@ -101,4 +103,43 @@ export class SourceQuarantine {
 		}
 		SIGNAL_SOURCE_QUARANTINED.set({ source: key }, 0);
 	}
+}
+
+const QUARANTINE_RESTORE_RETRY_MS = 2000;
+
+/**
+ * `job`, started only once `restore` has read the ban deadline back: a cycle
+ * before that would call Binance during a ban. A failed read is retried, never
+ * skipped.
+ */
+export function startAfterRestore(
+	job: LeaderJob,
+	restore: () => Promise<void>
+): LeaderJob {
+	let stopped = false;
+	return {
+		start: () => {
+			stopped = false;
+			void (async () => {
+				while (!stopped) {
+					try {
+						await restore();
+						break;
+					} catch (error) {
+						getLogger().error("Binance quarantine not restored, retrying", {
+							error,
+						});
+						await sleep(QUARANTINE_RESTORE_RETRY_MS);
+					}
+				}
+				if (!stopped) {
+					job.start();
+				}
+			})();
+		},
+		stop: () => {
+			stopped = true;
+			return job.stop();
+		},
+	};
 }

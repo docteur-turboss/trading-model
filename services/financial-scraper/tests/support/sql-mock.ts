@@ -8,7 +8,7 @@ export const MOCK_QUERY = jest
 	.fn<(...args: any[]) => Promise<any>>()
 	.mockResolvedValue(undefined);
 
-/** Factory for `jest.mock(".../config/db", ...)`: the real query builder over a recording runner. */
+/** A `MarketDb`: the real query builder over a recording runner. */
 export function createDbMock() {
 	const {
 		MySqlConnection,

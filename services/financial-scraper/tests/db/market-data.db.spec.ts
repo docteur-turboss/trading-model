@@ -38,8 +38,8 @@ import {
 	insertTicker,
 	selectTickerBy,
 } from "../../src/adapters/outbound/persistence/schema/ticker24h.schema";
-import { MySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
-import { DATABASE } from "../../src/config/db";
+import { createMySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
+import { createDBConnection, DATABASE } from "../../src/config/db";
 import type {
 	CandleData,
 	OrderBookData,
@@ -47,6 +47,7 @@ import type {
 } from "../../src/domain/market-data.types";
 import { createMigrateRunner } from "./migrate-runner";
 
+const MySqlSignalStore = createMySqlSignalStore(DATABASE);
 const MIGRATIONS_DIR = join(__dirname, "../../../../scripts/migrations");
 const SYMBOL = TradingSymbol.of("BTCUSDT");
 /** One page large enough for every case that is not about paging. */
@@ -253,9 +254,13 @@ describe("004_fix_market_data_primary_keys — real MySQL", () => {
 
 describe("market_candles — real MySQL", () => {
 	it("should round-trip a candle with its millisecond timestamps", async () => {
-		await insertCandles([candle()]);
+		await insertCandles(DATABASE, [candle()]);
 
-		const [row] = await selectCandlesBy.symbol(SYMBOL, PAGE);
+		const [row] = await selectCandlesBy.symbol(
+			createDBConnection,
+			SYMBOL,
+			PAGE
+		);
 
 		expect(row).toMatchObject({
 			symbol: SYMBOL,
@@ -274,7 +279,7 @@ describe("market_candles — real MySQL", () => {
 	});
 
 	it("should store the candle timestamp as UTC whatever the process TZ", async () => {
-		await insertCandles([candle()]);
+		await insertCandles(DATABASE, [candle()]);
 
 		// Raw value: a pool round trip alone cannot tell UTC from the process TZ.
 		const [rows] = await DATABASE.promise().query(
@@ -284,19 +289,23 @@ describe("market_candles — real MySQL", () => {
 	});
 
 	it("should update a re-fetched candle in place instead of duplicating it", async () => {
-		await insertCandles([candle()]);
+		await insertCandles(DATABASE, [candle()]);
 
-		await insertCandles([
+		await insertCandles(DATABASE, [
 			candle({ close: Price.of(107), volume: Volume.of(20) }),
 		]);
 
 		await expect(count("market_candles")).resolves.toBe(1);
-		const [row] = await selectCandlesBy.symbol(SYMBOL, PAGE);
+		const [row] = await selectCandlesBy.symbol(
+			createDBConnection,
+			SYMBOL,
+			PAGE
+		);
 		expect(row).toMatchObject({ close: 107, volume: 20 });
 	});
 
 	it("should keep candles of different intervals or sources apart", async () => {
-		await insertCandles([
+		await insertCandles(DATABASE, [
 			candle(),
 			candle({ interval: CandleInterval.Min5 }),
 			candle({ source: SourceType.Nyse }),
@@ -310,21 +319,25 @@ describe("market_candles — real MySQL", () => {
 	});
 
 	it("should store a candle without a trade count", async () => {
-		await insertCandles([candle({ trades: undefined })]);
+		await insertCandles(DATABASE, [candle({ trades: undefined })]);
 
-		const [row] = await selectCandlesBy.symbol(SYMBOL, PAGE);
+		const [row] = await selectCandlesBy.symbol(
+			createDBConnection,
+			SYMBOL,
+			PAGE
+		);
 
 		expect(row.trades).toBeUndefined();
 	});
 
 	it("should select candles strictly after a timestamp", async () => {
-		await insertCandles([
+		await insertCandles(DATABASE, [
 			candle(),
 			candle({ timestamp: UnixTimestamp.of(T0 + 60_000) }),
 		]);
 
 		await expect(
-			selectCandlesBy.timestamp.after(T0, PAGE)
+			selectCandlesBy.timestamp.after(createDBConnection, T0, PAGE)
 		).resolves.toHaveLength(1);
 	});
 });
@@ -376,19 +389,22 @@ describe("market_trades migration — real MySQL (table kept until its removal r
 
 describe("market_tickers — real MySQL", () => {
 	it("should upsert a 24h ticker on its business key", async () => {
-		await insertTicker([ticker()]);
+		await insertTicker(DATABASE, [ticker()]);
 
-		await insertTicker([ticker({ last: Price.of(108) })]);
+		await insertTicker(DATABASE, [ticker({ last: Price.of(108) })]);
 
 		await expect(count("market_tickers")).resolves.toBe(1);
-		const [row] = await selectTickerBy.timestamp(T0, PAGE);
+		const [row] = await selectTickerBy.timestamp(createDBConnection, T0, PAGE);
 		expect(row).toMatchObject({ last: 108, volume: 1234.5 });
 		expect(row.closeTimestamp.getTime()).toBe(T0 + 86_399_999);
 	});
 
 	it("should insert a whole batch atomically", async () => {
 		await expect(
-			insertTicker([ticker(), ticker({ symbol: "X".repeat(33) as never })])
+			insertTicker(DATABASE, [
+				ticker(),
+				ticker({ symbol: "X".repeat(33) as never }),
+			])
 		).rejects.toThrow();
 
 		await expect(count("market_tickers")).resolves.toBe(0);
@@ -409,7 +425,7 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 	}
 
 	it("should keep every level of a snapshot, best first, with its millisecond timestamp", async () => {
-		await insertOrderBook([orderBook()]);
+		await insertOrderBook(DATABASE, [orderBook()]);
 
 		const [row] = await rows();
 
@@ -423,25 +439,26 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 	});
 
 	it("should keep one row per snapshot, and overwrite a replayed one", async () => {
-		await insertOrderBook([
+		await insertOrderBook(DATABASE, [
 			orderBook(),
 			orderBook({ timestamp: UnixTimestamp.of(T0 + 60_000) }),
 		]);
 
-		await insertOrderBook([orderBook({ asks: new Set() })]);
+		await insertOrderBook(DATABASE, [orderBook({ asks: new Set() })]);
 
 		await expect(count("market_order_books")).resolves.toBe(2);
 		expect((await rows())[0].asks).toEqual([]);
 	});
 
 	it("should replay the snapshots of a symbol of one source in a range, oldest first", async () => {
-		await insertOrderBook([
+		await insertOrderBook(DATABASE, [
 			orderBook({ timestamp: UnixTimestamp.of(T0 + 60_000) }),
 			orderBook(),
 			orderBook({ source: SourceType.Nyse, asks: new Set() }),
 		]);
 
 		const books = await selectOrderBooks(
+			DATABASE,
 			SYMBOL,
 			MarketType.Crypto,
 			SourceType.Binance,
@@ -480,13 +497,13 @@ describe("lastCandleOpenTime — real MySQL", () => {
 		});
 
 	it("should read the open time of the newest candle of the series", async () => {
-		await expect(lastCandleOpenTime(SERIES)).resolves.toBeUndefined();
-		await insertCandles([candleOf(2), candleOf(0)]);
-		await insertCandles([
+		await expect(lastCandleOpenTime(DATABASE, SERIES)).resolves.toBeUndefined();
+		await insertCandles(DATABASE, [candleOf(2), candleOf(0)]);
+		await insertCandles(DATABASE, [
 			candle({ symbol: TradingSymbol.of("ETHUSDT"), timestamp: minute(9) }),
 		]);
 
-		await expect(lastCandleOpenTime(SERIES)).resolves.toBe(minute(2));
+		await expect(lastCandleOpenTime(DATABASE, SERIES)).resolves.toBe(minute(2));
 	});
 });
 
@@ -501,7 +518,7 @@ describe("selectLatestClosedCandles — real MySQL", () => {
 		});
 
 	it("should return one newest closed row per symbol, the highest id on a tie", async () => {
-		await insertCandles([
+		await insertCandles(DATABASE, [
 			closed(0, { close: Price.of(1) }),
 			closed(5, { close: Price.of(2) }),
 			closed(9, { close: Price.of(3) }),
@@ -510,6 +527,7 @@ describe("selectLatestClosedCandles — real MySQL", () => {
 		]);
 
 		const rows = await selectLatestClosedCandles(
+			DATABASE,
 			[SYMBOL, ETH],
 			new Date(at(7))
 		);
@@ -522,7 +540,7 @@ describe("selectLatestClosedCandles — real MySQL", () => {
 
 	it("should filter on the interval and the source, and widen the window to 3 bars of the interval (issue #2804)", async () => {
 		const now = new Date(at(0) + 20 * 3_600_000);
-		await insertCandles([
+		await insertCandles(DATABASE, [
 			closed(1199, { close: Price.of(1) }),
 			closed(1195, { close: Price.of(2), interval: CandleInterval.Min5 }),
 			closed(1198, { close: Price.of(3), source: SourceType.Nyse }),
@@ -534,9 +552,9 @@ describe("selectLatestClosedCandles — real MySQL", () => {
 			}),
 		]);
 		const close = async (
-			filter: Parameters<typeof selectLatestClosedCandles>[2]
+			filter: Parameters<typeof selectLatestClosedCandles>[3]
 		) =>
-			(await selectLatestClosedCandles([SYMBOL], now, filter)).map(
+			(await selectLatestClosedCandles(DATABASE, [SYMBOL], now, filter)).map(
 				(r) => r.close
 			);
 
@@ -560,6 +578,7 @@ describe("selectLatestClosedCandles — real MySQL", () => {
 		const query = jest.spyOn(DATABASE, "query");
 
 		const rows = await selectLatestClosedCandles(
+			DATABASE,
 			[SYMBOL, ETH],
 			new Date(Date.UTC(2026, 0, 14))
 		);
@@ -590,10 +609,14 @@ describe("selectLatestClosedCandles — real MySQL", () => {
 		const from = UnixTimestamp.of(Date.UTC(2026, 0, 1));
 		const to = from + 7 * 24 * 3600 * 1000;
 
-		const rows = await selectCandlesBy.timestamp.after(from, {
-			limit: 100,
-			to,
-		});
+		const rows = await selectCandlesBy.timestamp.after(
+			createDBConnection,
+			from,
+			{
+				limit: 100,
+				to,
+			}
+		);
 
 		expect(rows).toHaveLength(100);
 		// Same predicate and order as the query builder emits for that call.

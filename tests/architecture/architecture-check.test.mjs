@@ -71,6 +71,20 @@ test('domain importing config, adapters or an infrastructure package fails, type
   }
 });
 
+test('adapters importing config fails, type imports included, config/metrics excepted', () => {
+  const root = fixture({
+    [`${S}/config/db.ts`]: 'export const db = 1;',
+    [`${S}/config/metrics.ts`]: 'export const m = 1;',
+    [`${S}/adapters/out/a.ts`]: "import type { db } from '../../config/db';\nexport type A = typeof db;",
+    [`${S}/adapters/ok.ts`]: "import { m } from '../config/metrics';\nexport const ok = m;",
+  });
+  try {
+    assert.deepEqual(analyze(root).layers, [`${S}/adapters/out/a.ts -> ../../config/db`]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('fixed baseline entry is reported as stale (ratchet)', () => {
   assert.deepEqual(compare(none, { cycles: ['x | y'], layers: [] }), ['stale baseline cycles entry (fixed, remove it): x | y']);
 });

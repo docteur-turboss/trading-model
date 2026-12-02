@@ -2,14 +2,6 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
 import { Limit, TradingSymbol } from "@trading-model/primitives/primitives";
 
-jest.mock("../../../../../src/config/http", () => ({
-	httpClients: {
-		binance: {
-			get: jest.fn<(...args: any[]) => any>(),
-		},
-	},
-}));
-
 jest.mock("../../../../../src/adapters/outbound/binance/endpoints", () => ({
 	BINANCE_ENDPOINTS: {
 		depth: jest.fn((..._args: any[]) => "/api/v3/depth"),
@@ -26,15 +18,12 @@ jest.mock("../../../../../src/adapters/outbound/binance/weights", () => ({
 	},
 }));
 
-import {
-	get24hrTickerStats,
-	getCandlestickData,
-	getOrderBook,
-} from "../../../../../src/adapters/outbound/binance/binance.client";
-import { httpClients } from "../../../../../src/config/http";
+import { createBinanceClient } from "../../../../../src/adapters/outbound/binance/binance.client";
 
 const BTC = TradingSymbol.of("BTCUSDT");
-const MOCK_GET = jest.mocked(httpClients.binance.get);
+const MOCK_GET = jest.fn<(...args: any[]) => any>();
+const { get24hrTickerStats, getCandlestickData, getOrderBook } =
+	createBinanceClient({ get: MOCK_GET } as never);
 
 const LIMIT_100 = Limit.of(100, 5000);
 const LIMIT_500 = Limit.of(500, 5000);

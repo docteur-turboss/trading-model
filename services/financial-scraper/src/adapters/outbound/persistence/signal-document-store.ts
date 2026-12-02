@@ -1,11 +1,13 @@
-import { DATABASE } from "../../../config/db";
+import type { Pool } from "mysql2";
 import type { SignalDocumentStorePort } from "../../../domain/ports/signal-document-store.port";
 
 const INSERT_SQL =
 	"INSERT INTO signal_documents (id, source_id, url, title, published_at, content_hash, language) VALUES ? ON DUPLICATE KEY UPDATE id = id";
 
 /** Documents on the MySQL `signal_documents` table (migration 014). */
-export const MySqlSignalDocumentStore: SignalDocumentStorePort = {
+export const createMySqlSignalDocumentStore = (
+	db: Pool
+): SignalDocumentStorePort => ({
 	async save(documents) {
 		if (documents.length === 0) {
 			return;
@@ -19,6 +21,6 @@ export const MySqlSignalDocumentStore: SignalDocumentStorePort = {
 			doc.contentHash,
 			doc.language,
 		]);
-		await DATABASE.promise().query(INSERT_SQL, [rows]);
+		await db.promise().query(INSERT_SQL, [rows]);
 	},
-};
+});

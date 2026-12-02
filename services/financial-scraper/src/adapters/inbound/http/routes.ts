@@ -3,14 +3,15 @@ import { mountRoute } from "@trading-model/http/api-route/mount-route";
 import { toJsonWire } from "@trading-model/http/json-wire";
 import { sendResponse } from "@trading-model/http/response-exception";
 import { Router } from "express";
-import { SIGNAL_REGISTRY } from "../../../config/signal-registry";
 import type { MarketDataPage } from "../../../domain/market-data.types";
+import type { SignalRegistry } from "../../../domain/signals";
 import {
 	selectCandlesBy,
 	selectLatestClosedCandles,
 } from "../../outbound/persistence/schema/candles.schema";
+import type { MarketDb } from "../../outbound/persistence/schema/market-table";
 import { selectTickerBy } from "../../outbound/persistence/schema/ticker24h.schema";
-import { MySqlSignalStore } from "../../outbound/persistence/signal-store";
+import { createMySqlSignalStore } from "../../outbound/persistence/signal-store";
 import {
 	encodeCursor,
 	MAX_SIGNALS_PER_ANSWER,
@@ -48,22 +49,43 @@ async function page(select: PageQuery, { limit, ...window }: MarketDataPage) {
 	});
 }
 
-function _registerTickerRoutes(router: Router): void {
+function _registerTickerRoutes(router: Router, db: MarketDb): void {
 	mountRoute(router, SCRAPER_API.tickersBySymbol, ({ params, query }) =>
-		page((window) => selectTickerBy.symbol(params.symbol, window), query)
+		page(
+			(window) =>
+				selectTickerBy.symbol(db.createDBConnection, params.symbol, window),
+			query
+		)
 	);
 	mountRoute(router, SCRAPER_API.tickersAt, ({ params, query }) =>
-		page((window) => selectTickerBy.timestamp(params.timestamp, window), query)
+		page(
+			(window) =>
+				selectTickerBy.timestamp(
+					db.createDBConnection,
+					params.timestamp,
+					window
+				),
+			query
+		)
 	);
 }
 
-function _registerCandleRoutes(router: Router): void {
+function _registerCandleRoutes(router: Router, db: MarketDb): void {
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
-		page((window) => selectCandlesBy.symbol(params.symbol, window), query)
+		page(
+			(window) =>
+				selectCandlesBy.symbol(db.createDBConnection, params.symbol, window),
+			query
+		)
 	);
 	mountRoute(router, SCRAPER_API.candlesLatest, async ({ query }) =>
 		json({
-			rows: await selectLatestClosedCandles(query.symbols, new Date(), query),
+			rows: await selectLatestClosedCandles(
+				db.DATABASE,
+				query.symbols,
+				new Date(),
+				query
+			),
 		})
 	);
 	mountRoute(router, SCRAPER_API.candlesSince, ({ params, query }) => {
@@ -75,24 +97,31 @@ function _registerCandleRoutes(router: Router): void {
 			);
 		}
 		return page(
-			(window) => selectCandlesBy.timestamp.after(params.timestamp, window),
+			(window) =>
+				selectCandlesBy.timestamp.after(
+					db.createDBConnection,
+					params.timestamp,
+					window
+				),
 			query
 		);
 	});
 }
 
-function _registerSignalRoutes(router: Router): void {
+function _registerSignalRoutes(
+	router: Router,
+	db: MarketDb,
+	registry: SignalRegistry
+): void {
+	const signalStore = createMySqlSignalStore(db.DATABASE);
 	mountRoute(router, SCRAPER_API.assets, () =>
-		sendResponse(
-			{ assets: [...SIGNAL_REGISTRY.assets.values()] },
-			HTTP_STATUS.OK
-		)
+		sendResponse({ assets: [...registry.assets.values()] }, HTTP_STATUS.OK)
 	);
 	// Never the key variable (`accessPolicy.auth`).
 	mountRoute(router, SCRAPER_API.sources, () =>
 		sendResponse(
 			{
-				sources: SIGNAL_REGISTRY.sources.map(
+				sources: registry.sources.map(
 					({ id, covers, schedule, reliabilityScore, accessPolicy }) => ({
 						id,
 						covers,
@@ -108,7 +137,7 @@ function _registerSignalRoutes(router: Router): void {
 		)
 	);
 	mountRoute(router, SCRAPER_API.assetSignals, async ({ params, query }) => {
-		const asset = SIGNAL_REGISTRY.assets.get(params.assetId);
+		const asset = registry.assets.get(params.assetId);
 		if (!asset) {
 			return sendResponse(
 				{ error: `Unknown asset ${params.assetId}` },
@@ -116,7 +145,7 @@ function _registerSignalRoutes(router: Router): void {
 			);
 		}
 		// One more than an answer holds tells whether the window was cut.
-		const signals = await MySqlSignalStore.findForAsset({
+		const signals = await signalStore.findForAsset({
 			assetId: asset.id,
 			sector: asset.sector,
 			areas: asset.areas ?? [],
@@ -141,12 +170,15 @@ function _registerSignalRoutes(router: Router): void {
 }
 
 /** Create an Express Router with all financial-data query endpoints (tickers, candles, signals). */
-export const FINANCIAL_ROUTES = (): Router => {
+export const FINANCIAL_ROUTES = (
+	db: MarketDb,
+	registry: SignalRegistry
+): Router => {
 	const router = Router();
 
-	_registerTickerRoutes(router);
-	_registerCandleRoutes(router);
-	_registerSignalRoutes(router);
+	_registerTickerRoutes(router, db);
+	_registerCandleRoutes(router, db);
+	_registerSignalRoutes(router, db, registry);
 
 	return router;
 };

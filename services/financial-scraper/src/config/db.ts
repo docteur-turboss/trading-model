@@ -2,6 +2,7 @@ import { createDbConfigFromEnv } from "@trading-model/common/config/db-connectio
 import { createPool, type Pool } from "mysql2";
 import { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
 import { MySql2PoolQueryRunner } from "ts-sql-query/queryRunners/MySql2PoolQueryRunner";
+import type { DBConnection } from "../adapters/outbound/persistence/schema/market-table";
 
 /** Longest legitimate read (paginated SELECT); the server aborts it past this. */
 const QUERY_TIMEOUT_MS = 30_000;
@@ -66,8 +67,6 @@ const DbConnection = class extends MySqlConnection<"DBConnection"> {
 		super(POOL_RUNNER);
 	}
 };
-
-export type DBConnection = MySqlConnection<"DBConnection">;
 
 export function createDBConnection(): DBConnection {
 	return new DbConnection();

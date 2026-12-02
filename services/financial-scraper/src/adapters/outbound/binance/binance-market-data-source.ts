@@ -13,6 +13,7 @@ import type {
 } from "../../../domain/market-data-snapshot";
 import type { MarketDataSourcePort } from "../../../domain/ports/market-data-source.port";
 import { retryAfterMs } from "../../../domain/retry-after";
+import type { BinanceClient } from "./binance.client";
 import {
 	buildResponse,
 	fetchAllRawData,
@@ -32,6 +33,7 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 	private _tickers?: TickerBatch;
 
 	constructor(
+		private readonly _client: BinanceClient,
 		store?: QuarantineStore,
 		private readonly _quarantine = new SourceQuarantine(
 			BAN_BACKOFF_BASE_MS,
@@ -49,7 +51,7 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 	beginCycle(symbols: TradingSymbol[], signal?: AbortSignal): void {
 		this._tickers = this._quarantine.isOpen(this.id)
 			? undefined
-			: fetchTickerBatch(symbols, signal);
+			: fetchTickerBatch(this._client, symbols, signal);
 	}
 
 	async fetchSnapshot(request: SnapshotRequest): Promise<MarketDataSnapshot> {
@@ -59,10 +61,18 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 			);
 		}
 		let banned = false;
-		const rawData = await fetchAllRawData(request, this._tickers, (ban) => {
-			banned = true;
-			this._quarantine.fail(this.id, retryAfterMs(ban.retryAfter, Date.now()));
-		});
+		const rawData = await fetchAllRawData(
+			this._client,
+			request,
+			this._tickers,
+			(ban) => {
+				banned = true;
+				this._quarantine.fail(
+					this.id,
+					retryAfterMs(ban.retryAfter, Date.now())
+				);
+			}
+		);
 		if (!banned) {
 			this._quarantine.clear(this.id);
 		}

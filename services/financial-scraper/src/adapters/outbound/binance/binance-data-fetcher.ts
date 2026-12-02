@@ -18,20 +18,16 @@ import type {
 	SnapshotRequest,
 } from "../../../domain/market-data-snapshot";
 import { dropPriceJumps } from "../../../domain/price-jump";
-import {
-	get24hrTickerStats,
-	getCandlestickData,
-	getOrderBook,
-} from "./binance.client";
+import type { BinanceClient } from "./binance.client";
 import { normalizeCandles } from "./normalizers/candles";
 import { normalizeOrderBook } from "./normalizers/order-book";
 import { normalizeTicker24h } from "./normalizers/ticker";
 
 /** Raw answer of each Binance endpoint; absent when that request failed. */
 export interface RawBinanceData {
-	orderBookRaw?: Awaited<ReturnType<typeof getOrderBook>>;
-	candlesRaw?: Awaited<ReturnType<typeof getCandlestickData>>;
-	ticker24hRaw?: Awaited<ReturnType<typeof get24hrTickerStats>>;
+	orderBookRaw?: Awaited<ReturnType<BinanceClient["getOrderBook"]>>;
+	candlesRaw?: Awaited<ReturnType<BinanceClient["getCandlestickData"]>>;
+	ticker24hRaw?: Awaited<ReturnType<BinanceClient["get24hrTickerStats"]>>;
 }
 
 /** HTTP status and `Retry-After` of a 429 (weight limit), 418 (IP ban), 403 (WAF block) or 451 (restricted location) error, else undefined: each further call extends a ban. */
@@ -54,17 +50,20 @@ type RawKey = keyof RawBinanceData;
 
 /** One request per ticker endpoint for the whole cycle, shared by its symbols. */
 export interface TickerBatch {
-	ticker24hRaw: Promise<Awaited<ReturnType<typeof get24hrTickerStats>>>;
+	ticker24hRaw: Promise<
+		Awaited<ReturnType<BinanceClient["get24hrTickerStats"]>>
+	>;
 }
 
 /** Starts the ticker request of a cycle; over 100 symbols asks for all (Binance caps `symbols` at 100). */
 export function fetchTickerBatch(
+	client: BinanceClient,
 	symbols: TradingSymbol[],
 	signal?: AbortSignal
 ): TickerBatch {
 	const list = symbols.length > 100 ? undefined : symbols;
 	const batch = {
-		ticker24hRaw: get24hrTickerStats(list, signal),
+		ticker24hRaw: client.get24hrTickerStats(list, signal),
 	};
 	// Each symbol reports the failure; none stays unhandled when no symbol reads it.
 	void Promise.allSettled(Object.values(batch));
@@ -97,6 +96,7 @@ const PART_OF: Record<RawKey, SnapshotPart> = {
  * from any endpoint, so a partial snapshot still opens the quarantine.
  */
 export async function fetchAllRawData(
+	client: BinanceClient,
 	opts: SnapshotRequest,
 	tickers?: TickerBatch,
 	onBan?: (ban: NonNullable<ReturnType<typeof banOf>>) => void
@@ -106,7 +106,7 @@ export async function fetchAllRawData(
 	const interval = opts.interval ?? CandleInterval.Min1;
 	const requests: Record<RawKey, () => Promise<unknown>> = {
 		orderBookRaw: () =>
-			getOrderBook(
+			client.getOrderBook(
 				{
 					symbol,
 					limit: orderBookLimit ?? PositiveInt.of(100),
@@ -114,7 +114,7 @@ export async function fetchAllRawData(
 				signal
 			),
 		candlesRaw: () =>
-			getCandlestickData(
+			client.getCandlestickData(
 				{
 					symbol,
 					limit: candleLimit ?? (100 as Limit),
@@ -126,7 +126,7 @@ export async function fetchAllRawData(
 		ticker24hRaw: () =>
 			tickers
 				? rowsOf(tickers.ticker24hRaw, symbol)
-				: get24hrTickerStats([symbol], signal),
+				: client.get24hrTickerStats([symbol], signal),
 	};
 
 	const keys = Object.keys(requests) as RawKey[];

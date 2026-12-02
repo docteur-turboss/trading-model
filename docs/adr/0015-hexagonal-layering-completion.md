@@ -100,7 +100,7 @@ dlq-service and message-manager entry points already did startup only (connectio
 `bun run arch:check` (`scripts/architecture-check.mjs`, spec `tests/architecture/architecture-check.test.mjs`; `.husky/pre-push` and the CI `lint` job) reinstates, in a lighter form, the gate removed during this work. Over `packages/*/src` and `services/*/src` it reports:
 
 - **runtime import cycles** (strongly connected components; `import type` / `export type` are ignored);
-- **layer violations** (services only): an `application/` file importing `adapters/` or `infrastructure/` (relative or `@trading-model/<pkg>/adapters|infrastructure/...`, type imports included). `application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt.
+- **layer violations** (services only): an `application/` file importing `adapters/` or `infrastructure/` (relative or `@trading-model/<pkg>/adapters|infrastructure/...`, type imports included). `application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt. An `adapters/` file importing `config/` (`config/metrics` excepted, type imports included) fails too: what it needs is a parameter.
 
 The findings that existed when the gate came back are listed in `scripts/architecture-baseline.json` (ratchet): a finding absent from it fails, and a baseline entry that no longer exists fails too, so the baseline only shrinks. Never add an entry to let new code in: fix the import. Dynamic `import()` / `require()` edges are not followed.
 

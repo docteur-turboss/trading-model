@@ -1,0 +1,72 @@
+import { normalizeError } from "@trading-model/common/utils/errors";
+import { TimerHandle } from "@trading-model/common/utils/timer-handle";
+import { getLogger } from "@trading-model/contracts/logger-registry";
+import { runJob } from "@trading-model/http/correlation-id";
+import type { DurationMs } from "@trading-model/primitives/primitives";
+import {
+	RISK_DAILY_LOSS,
+	RISK_DRAWDOWN_RATIO,
+	RISK_EQUITY,
+	RISK_EXPOSURE_RATIO,
+	RISK_KILL_SWITCH,
+	RISK_MARKET_DATA_AGE_SECONDS,
+	RISK_OPEN_ORDERS,
+	RISK_RECONCILIATION_MISMATCH,
+	RISK_TICK_FAILURES,
+} from "../config/metrics";
+import type { RiskExecution } from "./risk-execution";
+
+/**
+ * Publishes the risk gauges, then every `intervalMs` replays the outbox and
+ * runs a risk tick; returns the stop.
+ */
+export function startRiskLoop({
+	risk,
+	outbox,
+	mode,
+	intervalMs,
+}: {
+	risk: Pick<RiskExecution, "status" | "tick">;
+	outbox: { replay(): unknown };
+	mode: string;
+	intervalMs: DurationMs;
+}): () => void {
+	const publish = () => {
+		const snapshot = risk.status();
+		RISK_KILL_SWITCH.set(
+			{ mode, scope: "global" },
+			snapshot.killSwitch.global ? 1 : 0
+		);
+		RISK_KILL_SWITCH.set(
+			{ mode, scope: "symbol" },
+			Object.keys(snapshot.killSwitch.symbols).length > 0 ? 1 : 0
+		);
+		RISK_RECONCILIATION_MISMATCH.set({ mode }, snapshot.mismatch ? 1 : 0);
+		RISK_EXPOSURE_RATIO.set({ mode }, snapshot.exposureRatio);
+		RISK_DAILY_LOSS.set({ mode }, snapshot.dailyLoss);
+		RISK_EQUITY.set({ mode }, snapshot.equity);
+		RISK_DRAWDOWN_RATIO.set({ mode }, snapshot.drawdownRatio);
+		RISK_OPEN_ORDERS.set({ mode }, snapshot.openOrders);
+		RISK_MARKET_DATA_AGE_SECONDS.set({ mode }, snapshot.oldestPriceAgeSeconds);
+	};
+	publish();
+	RISK_TICK_FAILURES.inc({ mode }, 0);
+	const timer = new TimerHandle();
+	timer.startInterval(() => {
+		void outbox.replay();
+		// The switch may engage in memory during a failed tick: republish the gauges either way.
+		// biome-ignore lint/plugin: onError below already logs and counts the failure
+		void runJob(
+			"risk-execution.tick",
+			() => risk.tick(),
+			(error) => {
+				const { message, stack } = normalizeError(error);
+				getLogger().error("risk tick failed", { error: message, stack });
+				RISK_TICK_FAILURES.inc({ mode });
+			}
+		)
+			.catch(() => undefined)
+			.then(publish);
+	}, intervalMs);
+	return () => timer.stop();
+}

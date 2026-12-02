@@ -4,9 +4,6 @@ const get = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({ get }) },
 }));
-jest.mock("../../src/config/address-manager", () => ({
-	FIND_A_SERVICE: async () => ({ host: "scraper", port: 3000 }),
-}));
 
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import {
@@ -16,6 +13,7 @@ import {
 import { ScraperPrices } from "../../src/adapters/outbound/scraper-prices";
 import { RiskLimits } from "../../src/domain/limits";
 
+const FIND = async () => ({ host: "scraper", port: 3000 }) as never;
 const NOW = Date.parse("2026-11-20T10:00:30Z");
 
 it("prices all symbols with one call, dropping a candle older than the halt threshold or ahead of the clock", async () => {
@@ -38,7 +36,7 @@ it("prices all symbols with one call, dropping a candle older than the halt thre
 			},
 		],
 	});
-	const prices = await new ScraperPrices({} as never, () => NOW).latest([
+	const prices = await new ScraperPrices({} as never, FIND, () => NOW).latest([
 		"BTCUSDT",
 		"ETHUSDT",
 		"SOLUSDT",
@@ -62,7 +60,7 @@ it("filters the read on the interval of the model's bars and keeps a candle of 2
 			},
 		],
 	});
-	const prices = await new ScraperPrices({} as never, () => NOW).latest(
+	const prices = await new ScraperPrices({} as never, FIND, () => NOW).latest(
 		["BTCUSDT"],
 		86_400_000
 	);
@@ -82,7 +80,7 @@ it.each([
 	get.mockReset();
 	get.mockRejectedValue(error);
 	await expect(
-		new ScraperPrices({} as never, () => NOW).latest(["BTCUSDT"])
+		new ScraperPrices({} as never, FIND, () => NOW).latest(["BTCUSDT"])
 	).rejects.toBe(error);
 	expect(get).toHaveBeenCalledTimes(1);
 });
@@ -90,7 +88,7 @@ it.each([
 it("bounds the price call under the default submit deadline, retry included (#2299)", async () => {
 	get.mockClear();
 	get.mockResolvedValue({ rows: [] });
-	await new ScraperPrices({} as never, () => NOW).latest(["BTCUSDT"]);
+	await new ScraperPrices({} as never, FIND, () => NOW).latest(["BTCUSDT"]);
 	const { timeoutMs, retryCount } = get.mock.calls[0][1];
 	// Worst case: every attempt times out, plus the first backoff (200 ms + 20 % jitter).
 	const worstMs = timeoutMs * (retryCount + 1) + 240;
