@@ -1942,7 +1942,7 @@ tests:
           - exp_labels: {severity: warning}
             exp_annotations:
               summary: 'Redis master has fewer replicas than the StatefulSet'
-              description: 'The Redis master has 1 connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0048) fewer copies.'
+              description: 'The Redis master has 1 connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0073) fewer copies.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisreplicasmissing'
 
   # Staging: one Redis node, one sentinel (quorum 2 never reachable): silent.
