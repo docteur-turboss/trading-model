@@ -63,8 +63,8 @@ Common causes:
    of step 1 names it.
 2. **CPU throttling or GC pressure**: `kubectl top` near the limit, or
    `HighMemoryUsage` firing on the same job.
-3. **A heavy request**: one `path` alone is slow (large `GET /dlq` page, a
-   market data range without limit).
+3. **A heavy request**: one `path` alone is slow (a market data range
+   without limit).
 4. **A recent deploy**: compare with `kubectl -n $NS rollout history deploy/$JOB`.
 
 ### Remediation
@@ -139,7 +139,6 @@ errors leave the 30-day window.
 ## Escalation
 
 - Critical burn-rate alert not resolved in 15 minutes: open an incident
-  ([incident-response.md](../incident-response.md)), escalate to the
-  Engineering Manager.
+  ([incident-response.md](../incident-response.md)).
 - Slow-burn warnings only: handle during business hours, report the budget
   consumed in the next SLO review.

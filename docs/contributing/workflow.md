@@ -44,16 +44,18 @@ trading-model/
 │   ├── common/               # Residual config, cross-cutting utilities, shared schemas
 │   ├── persistence/          # Redis/Mongo stores
 │   ├── http/                 # Middleware, HTTP client, logger
-│   ├── validation/           # Zod schemas, DTOs, env validation
 │   ├── crypto/               # Hashing, signature, crypto primitives
-│   ├── jobs/                 # Worker protocol, orphan recovery
 │   ├── address-manager/      # DNS service resolution client
-│   └── broker-message/       # Message bus protocol types
+│   ├── broker-message/       # Message bus protocol types
+│   └── model-runtime/        # Forward pass, feature codec, portfolio simulator
 ├── services/     # microservices (kebab-case directory names)
 │   ├── financial-scraper/
 │   ├── trader-trainer/      # bun name: trader-trainer
 │   ├── api-gateway/
-│   └── audit-logger/
+│   ├── audit-logger/
+│   ├── model-evaluator/
+│   ├── risk-execution/
+│   └── decision-consumer/
 ├── deploy/       # K8s manifests + nginx configs
 ├── docs/         # Centralized documentation
 └── scripts/      # Automation scripts
@@ -162,8 +164,8 @@ See [`docs/standards/pr-standards.md`](../standards/pr-standards.md) for the tem
 
 ### 8. Review
 
-- All CI checks must be green
-- At least **1 approval** required
+- The required check `k8s-result` must be green (it aggregates the CI jobs)
+- No approval is required by the rulesets
 - All comments must be resolved before merging
 
 ### 9. Merge

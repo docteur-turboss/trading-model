@@ -76,7 +76,7 @@ The traded pairs are crypto-assets: the market abuse prohibitions of MiCA Title 
 |---|---|
 | **Suspicious transaction detection** | Not implemented — simulation only. For production: pattern detection in agent behaviour required |
 | **Order book surveillance** | Depth data ingested (`GET /api/v3/depth`) but no surveillance logic implemented |
-| **Record-keeping for surveillance** | Audit-logger records all training events. 5-year retention recommended |
+| **Record-keeping for surveillance** | Audit-logger records all training events. 5-year retention (1827 days) implemented |
 
 ### 5.2 Algorithmic Trading-Specific MAR Risks
 
@@ -110,7 +110,7 @@ When transitioning from research/simulation to production algorithmic trading, t
 | Document | Relevance |
 |---|---|
 | [DPIA](dpia.md) — Risk 2 (secret key exposure) | SPIFFE workload identity (X.509 SVIDs issued by SPIRE, ADR-0011) |
-| [Data Retention Policy](data-retention-policy.md) — 5-year retention | Training data and agent checkpoints retention |
+| [Data Retention Policy](data-retention-policy.md) — 5-year retention | Training data retention (agent checkpoints: last 20 versions per symbol) |
 | [Data Processing Register](data-processing-register.md) — Activity 5 | ML training data processing classification |
 | `services/trader-trainer/src/` | Agent training source code |
 | `docs/adr/0001-ga-dqn-training.md` | Architecture decision for GA/DQN approach |

@@ -98,12 +98,8 @@ met for its data, which is recovered to within 1 hour.
 #### 3.2.4 Full Platform Outage
 
 1. **Detection:** Complete loss of platform monitoring
-2. **Response:** Infrastructure team notified via out-of-band communication
-3. **Recovery:**
-   - Infrastructure rebuild via `kubectl apply -f deploy/` (the compose stack is disposable and holds no reference data, ADR-0086)
-   - Database restoration from backup (MongoDB and MySQL: latest daily dump, then the hourly oplog / binlog archives up to the last one: `restore-k8s.sh --until`)
-   - SPIRE restore (datastore and CA keys, independent of MySQL since ADR-0065) or re-bootstrap (SVID re-enrolment of all workloads)
-   - Service restart in dependency order
+2. **Response:** Maintainer notified via out-of-band communication
+3. **Recovery:** follow [Recovery Steps for Total Outage](../deployment/BACKUP_DR.md#recovery-steps-for-total-outage): SealedSecrets controller keys first, then the manifests through `deploy.yml`, the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
 
 ## 4. Backup Strategy
 
@@ -114,7 +110,6 @@ Backup schedule, retention, encryption, verification and restore drills: see [BA
 ```
 SPIRE Server ────────────────────┐
                                 │
-Message Manager ────────────────┤
                                 ├──► All Other Services
 Database (MongoDB/MySQL/Redis)──┤
                                 │
@@ -125,9 +120,8 @@ Monitoring Stack ───────────────┘
 
 1. **Databases** — MongoDB, MySQL, Redis (restore from backup if needed)
 2. **SPIRE Server** — restore SPIRE datastore, reconcile entries, re-issue SVIDs
-3. **Message Manager** — Start next for inter-service communication
-4. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.)
-5. **Monitoring Stack** — Prometheus, Grafana, Loki, Jaeger
+3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside each service (ADR-0073)
+4. **Monitoring Stack** — Prometheus, Grafana, Loki, Jaeger
 
 ## 6. Communication During Disruption
 
@@ -142,7 +136,7 @@ Monitoring Stack ───────────────┘
 |---|---|---|
 | **Backup restoration test** | Every CI run (K8s) | Restored data and SPIRE trust bundle identical to the backed-up state |
 | **Certificate expiry simulation** | Quarterly | Auto-renewal completes without manual intervention |
-| **Tabletop exercise** | Annual | All stakeholders execute response within RTO |
+| **Tabletop exercise** | Annual | Maintainer executes the response within RTO |
 | **Full recovery drill** | Annual | Complete platform recovery within 4 hours |
 | **Regional failover** (runbook: [BACKUP_DR.md](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region)) | Annual, with the full recovery drill; never exercised yet | New cluster, DNS and data restored from the off-site bucket within the 4 hour data-store RTO plus cluster creation |
 | **Plan review** | Annual | All service dependencies and RTO/RPO targets verified |

@@ -94,8 +94,8 @@ The previous artifacts stay valid meanwhile: nothing serving them is affected.
 (`nodejs_eventloop_lag_max_seconds`, reset at each scrape) shows isolated long
 blocks (the #477 incident peaked at 139.9 s). The GA runs in a
 worker thread: a slow genome evaluation does not block the loop. Above 10 s
-(delivery timeout) or 15 s (heartbeat), `ServiceDown`, `HeartbeatStopped` and
-DLQ alerts follow.
+(delivery timeout) or 15 s (heartbeat), `ServiceDown` and
+`BusDeadLetters` follow.
 
 ```bash
 NS=trading-model
@@ -344,5 +344,5 @@ deliveries go back through the bus journal: nothing to replay by hand.
 ## Escalation
 
 Warnings: handle within business hours. `TrainerNoModelStored` pages: handle it
-at once. Escalate to the Engineering Manager if no model has been stored for 24
-hours (`increase(tt_model_artifacts_total{result="stored"}[24h]) == 0`).
+at once. Open an incident ([incident-response.md](../incident-response.md)) if
+no model has been stored for 24 hours (`increase(tt_model_artifacts_total{result="stored"}[24h]) == 0`).
