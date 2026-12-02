@@ -30,6 +30,9 @@ graph TD
     subgraph "Execution Context"
         RE["risk-execution"]
     end
+    subgraph "Decision Context"
+        DC["decision-consumer (paper, ADR-0087)"]
+    end
 
     TT -->|"training.model.published"| BUS
     TT -->|"GET /candles (ADR-0078)"| FS
@@ -42,6 +45,10 @@ graph TD
     DS2 -->|"replay"| BUS
     RE -->|"risk.* events"| BUS
     RE -.->|"model admission"| TT
+    DC -->|"manifest + weights"| TT
+    DC -->|"candles"| FS
+    DC -->|"POST /intents"| RE
+    DC -->|"risk.promotion.loaded"| BUS
 ```
 
 ## Contexts Defined
@@ -61,7 +68,7 @@ graph TD
 - **Core entities:** Genome, Agent, Wallet, Experience
 - **Consumes:** no topic; reads the stored candle window from `GET /candles/symbols/:symbol` at each session (ADR-0078)
 - **Publishes:** `training.model.published` after each versioned artifact (ADR-0022)
-- **Consumers:** audit-logger (chain) and `model-evaluator`, the offline evaluation consumer (ADR-0049 option B): it is the only entry of `MODEL_DOWNLOAD_CALLERS`, verifies the weights against the manifest, replays the model on the stored candles of its manifest window (ADR-0079) and records one evaluation per `(symbol, version)`. `decision-consumer` is the paper decision consumer (ADR-0049 option C, [ADR-0087](../adr/0087-paper-decision-consumer.md)): it also lists in `MODEL_DOWNLOAD_CALLERS`, decides only with the models of `PROMOTED_MODELS` that are `admissible`, and sends their intents to `risk-execution`.
+- **Consumers:** audit-logger (chain) and `model-evaluator`, the offline evaluation consumer (ADR-0049 option B): it lists in `MODEL_DOWNLOAD_CALLERS`, verifies the weights against the manifest, replays the model on the stored candles of its manifest window (ADR-0079) and records one evaluation per `(symbol, version)`. `decision-consumer` is the paper decision consumer (ADR-0049 option C, [ADR-0087](../adr/0087-paper-decision-consumer.md)): it also lists in `MODEL_DOWNLOAD_CALLERS`, decides only with the models of `PROMOTED_MODELS` that are `admissible`, and sends their intents to `risk-execution`.
 
 ### 3. Messaging Context
 
