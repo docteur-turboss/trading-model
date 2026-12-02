@@ -255,3 +255,18 @@ test('--prepare deletes CHANGELOG.md when main changed it and development remove
   assert.equal(existsSync(join(repo, 'CHANGELOG.md')), false);
   git('merge-base', '--is-ancestor', 'main', 'HEAD'); // throws if main was not merged
 });
+
+test('--notes <tag>: styled notes from the previous stable tag, base of a prerelease too, nothing written', () => {
+  initRepo();
+  writeFileSync(join(repo, 'packages/common/x.txt'), 'x');
+  commit(':bug:(common): fix B');
+  commit(':recycle:(common): tidy C');
+  git('tag', '-a', 'v3.1.0-rc.1', '-m', 'rc');
+  const { status, out } = release('--notes', 'v3.1.0-rc.1');
+  assert.equal(status, 0, out);
+  assert.match(out, /packages\/common \(1\.0\.0 → 1\.0\.0\)/);
+  assert.match(out, /#### 🐛 Fix[\s\S]*fix B/);
+  assert.match(out, /<details><summary>♻️ Refactor \(1\)<\/summary>/);
+  assert.match(out, /- `packages\/common` : 1 fichiers, \+1 \/ −0/);
+  assert.equal(git('status', '--porcelain'), '');
+});
