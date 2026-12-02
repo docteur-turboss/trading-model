@@ -1,26 +1,19 @@
 # @trading-model/reliability — Resilience Building Blocks
 
-Circuit breaker, circuit state machine, latency tracker and heartbeat interfaces, used by the HTTP client.
+Circuit breaker, circuit state machine, leader election. The collector and the trainer run their job on one instance only, elected through a Kubernetes Lease ([ADR-0057](../adr/0057-collector-handover-through-a-lease.md), [ADR-0058](../adr/0058-trainer-handover-through-a-lease.md)).
 
 ## Dependency rule
 
-Depends on `@trading-model/primitives` and `@trading-model/contracts` only (no `common`, no `http`).
+Depends on `@trading-model/primitives` and `@trading-model/contracts`, plus `axios` (no `common`, no `http`).
 
-## Main exports
+## Import paths
 
-| Import path | Exports | Purpose |
-|-------------|---------|---------|
-| `@trading-model/reliability/circuit-state-machine` | `CircuitStateMachine`, `CircuitBreakerConfig`, `DEFAULT_CIRCUIT_CONFIG` | Closed / open / half-open transitions (the one services import) |
-| `@trading-model/reliability/circuit-breaker` | `CircuitBreaker` | Wraps a call with a state machine |
-
-## Example
-
-```typescript
-import {
-  CircuitStateMachine,
-  DEFAULT_CIRCUIT_CONFIG,
-} from "@trading-model/reliability/circuit-state-machine";
-```
+| Import path | Role |
+|-------------|------|
+| `@trading-model/reliability/circuit-state-machine` | `CircuitStateMachine`: closed / open / half-open transitions |
+| `@trading-model/reliability/circuit-breaker` | `CircuitBreaker`: wraps a call with a state machine |
+| `@trading-model/reliability/leadership` | `Leadership`: runs a job only while holding the lease |
+| `@trading-model/reliability/kubernetes-lease` | `KubernetesLease` |
 
 ## See also
 
