@@ -18,7 +18,7 @@
 # signed images pulled from this registry instead of built; needs cosign; CI
 # sets both to the last stable tag with published images),
 # KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
-# the data StatefulSets partitioned, issue #1066, e.g. with KIND_PREVIOUS_REF=v3.1.0-rc.1),
+# the data StatefulSets partitioned, issue #1066),
 # KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
 # Needs docker, git, kubectl, node, jq.
 #
@@ -843,8 +843,6 @@ full_rollback() {
 	{
 		release_script record "$NS" "$WORK/revisions" &&
 			release_script release-replicas "$NS" &&
-			# N-1 predates podManagementPolicy: Parallel (immutable): as release-replicas does for the other way round.
-			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan --timeout=120s; } &&
 			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
 			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh wait "$NS") &&
