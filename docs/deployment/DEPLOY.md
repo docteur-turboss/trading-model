@@ -245,24 +245,6 @@ Two cases:
 
 ---
 
-## Using pre-built images (development Compose host)
-
-> **Not production.** Production runs on Kubernetes (see above). This Compose
-> pull is for development hosts only, with no real data.
-
-Pull published images from GHCR (what the base file runs):
-
-```bash
-# Authenticate to GitHub Container Registry
-echo $GITHUB_TOKEN | docker login ghcr.io -u <USERNAME> --password-stdin
-
-# Pull all services
-IMAGE_TAG=2.0.3 docker compose pull
-
-# Or pull a specific service
-docker pull ghcr.io/<owner>/api-gateway:2.0.3
-```
-
 ## Production deployment
 
 ### Before the first production deploy
