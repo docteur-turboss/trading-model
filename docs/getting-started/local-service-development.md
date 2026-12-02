@@ -18,10 +18,10 @@ Prerequisites: Docker, `.env` from `.env.example` (see [Quick Start](quickstart.
 ```bash
 # 1. First time: start the service. Compose starts its depends_on chain
 #    (SPIRE, spiffe-helper-<x>, redis, ...) by itself.
-docker compose -p tm up -d --build <service>
+docker compose -p tm -f docker-compose.yml -f docker-compose.build.yml up -d --build <service>
 
 # 2. Edit code, then rebuild and restart only that service
-docker compose -p tm up -d --build --no-deps <service>
+docker compose -p tm -f docker-compose.yml -f docker-compose.build.yml up -d --build --no-deps <service>
 
 # 3. Follow its logs
 docker compose -p tm logs -f --tail 100 <service>
