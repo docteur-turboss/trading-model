@@ -13,7 +13,7 @@ On startup:
 
 ## 2. Training Trigger
 
-Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol. A 60-second interval timer then runs training sessions:
+Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol. A timer of `TRAINER_INTERVAL_MS` (4 h by default) then runs training sessions:
 
 ```
 startTrainingLoop():
@@ -33,9 +33,9 @@ For each symbol, `getAllWindows()`:
 1. Calls `buildMarketSteps()` to convert raw market data into `MarketStep[]`
    - Each step contains: `price`, `features` (18-dim Float32Array), `timestamp`
    - **Point in time** (ADR-0030): a candle's features read only what was known at its close: the candles closed by then, and normalisation statistics of those candles only. Later data never changes an earlier step. Only the candles feed the features (ADR-0078): a new pod and an old one build the same steps
-2. Splits into train/validation sets using `TRAINER_VALIDATION_SPLIT`
+2. Cuts off the newest steps as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068), then splits the rest into train/validation sets (`TRAINER_VALIDATION_SPLIT`)
 
-**Feature vector** (18 dimensions):
+**Feature vector** (`FEATURE_DIM` = 18 dimensions):
 
 | Index | Feature                                          |
 | ----- | ------------------------------------------------ |
@@ -85,7 +85,7 @@ evaluateGenomeAllWindows(genome, windowSets, factory):
 
 Repeated until termination:
 
-1. **Evaluate** all genomes in parallel (pooled, concurrency=4)
+1. **Evaluate** all genomes one after the other (`sequentialEval`)
 2. **NSGA-II sort** the population by Pareto rank + crowding distance
 3. **Update archive** with non-dominated solutions
 4. **Select elites** (top `elitismFraction`)
@@ -101,7 +101,7 @@ After training completes:
 
 - Best genome is stored in `Trainer.bestGenome`
 - Accessible via `GET /best-agent` endpoint
-- The next 60-second interval will trigger training on the next symbol
+- The next `TRAINER_INTERVAL_MS` tick will trigger training on the next symbol
 
 ---
 

@@ -31,7 +31,7 @@ LamarckGenome {
 
 | Field           | Type          | Description                                           |
 | --------------- | ------------- | ----------------------------------------------------- |
-| `inputDim`      | number        | Input size (fixed at 32 for current feature pipeline) |
+| `inputDim`      | number        | `NETWORK_INPUT_LAYOUT.dim`, plus signal and event inputs if enabled |
 | `outputDim`     | number        | Output size (3 for discrete buy/hold/sell)            |
 | `hiddenLayers`  | LayerGenome[] | Variable-length array of hidden layers                |
 | `normalization` | string        | Input normalization strategy                          |
@@ -55,7 +55,7 @@ The agent picks among three discrete actions (sell / hold / buy): Q-learning can
 Defined in `factory.ts`. Key defaults:
 
 - 2 hidden layers: [64, 32] with ReLU activation
-- Input: 33 = 32 market features + the agent's exposure (`NETWORK_INPUT_LAYOUT`)
+- Input: `NETWORK_INPUT_LAYOUT.dim` = `FEATURE_DIM` (18) market features + the agent's exposure
 - Q-learning: gamma=0.9, learning rate 1e-3, 1-step return
 - Epsilon-greedy: start=1.0, min=0.05, decay=0.995
 - Replay buffer: 10,000 experiences, minibatch of 8

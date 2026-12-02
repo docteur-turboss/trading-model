@@ -226,7 +226,7 @@ docker compose build
 # Start services
 docker compose up -d
 
-# Wait for startup (30-60 seconds)
+# Wait for startup (up to a minute)
 watch docker compose ps
 ```
 
