@@ -114,7 +114,7 @@ The pre-push git hook is `.husky/pre-push`.
 ## Security
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
-- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL TLS is required in K8s; MongoDB and Redis/Sentinel accept TLS and still accept clear text until their contract step; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
+- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis/Sentinel require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
 - **Secrets:** SealedSecrets, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring

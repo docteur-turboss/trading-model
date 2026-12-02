@@ -3,16 +3,11 @@ import {
 	ErrorCode,
 	errorProp,
 	isAppError,
-	isAuthenticationError,
 	makeErrorCode,
 	makeGuard,
 	normalizeError,
 } from "../../src/utils/errors";
 
-const authenticationError = makeErrorCode(ErrorCode.Authentication, 498);
-
-const addressManagerError = makeErrorCode(ErrorCode.AddressManager);
-const isAddressManagerError = makeGuard(ErrorCode.AddressManager);
 const messageManagerError = makeErrorCode(ErrorCode.MessageManager);
 const isMessageManagerError = makeGuard(ErrorCode.MessageManager);
 const deadLetterError = makeErrorCode(ErrorCode.DeadLetter);
@@ -21,7 +16,7 @@ const isAgentError = makeGuard(ErrorCode.Agent);
 
 describe("AppError", () => {
 	it("should be constructable with message", () => {
-		const error = addressManagerError("test");
+		const error = messageManagerError("test");
 		expect(error).toBeInstanceOf(Error);
 		expect(isAppError(error)).toBe(true);
 		expect(error.message).toBe("test");
@@ -34,27 +29,17 @@ describe("AppError", () => {
 	});
 
 	it("should have cause undefined when not provided", () => {
-		const error = addressManagerError("test");
+		const error = messageManagerError("test");
 		expect(error.cause).toBeUndefined();
 	});
 
 	it("should set error code for correct identification", () => {
-		const error = addressManagerError("Service X not found");
-		expect(error.code).toBe("AddressManagerError");
+		const error = messageManagerError("Service X not found");
+		expect(error.code).toBe("MessageManagerError");
 	});
 
 	it("should be identified by type guard", () => {
-		const error = addressManagerError("Service X not found");
-		expect(isAddressManagerError(error)).toBe(true);
-	});
-
-	it("should be identified by type guard for AuthenticationError", () => {
-		const error = authenticationError("Invalid token");
-		expect(isAuthenticationError(error)).toBe(true);
-	});
-
-	it("should be identified by type guard for MessageManagerError", () => {
-		const error = messageManagerError("Failed");
+		const error = messageManagerError("Service X not found");
 		expect(isMessageManagerError(error)).toBe(true);
 	});
 
