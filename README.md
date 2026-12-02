@@ -8,7 +8,7 @@ Microservices-based AI trading platform. Ingests market data, trains autonomous 
 git clone <repo-url> && cd trading-model
 bun install --frozen-lockfile
 cp .env.example .env   # then replace the example values, see below
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 Before the first `docker compose up`, replace the example secrets of `.env` with your own: the list is in [Quick Start, Step 0](docs/getting-started/quickstart.md#step-0-create-env).
@@ -25,7 +25,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Layer         | Technology                                                 |
 | ------------- | ---------------------------------------------------------- |
-| Runtime       | Built with Bun 1.4.4, run by Node 26.13 (Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
+| Runtime       | Built with Bun (version in `.bun-version`), run by Node 26.13 (Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
 | Language      | TypeScript (ES2020)                                        |
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |

@@ -1,6 +1,6 @@
 # @trading-model/reliability — Resilience Building Blocks
 
-Circuit breaker and circuit state machine (used by the HTTP client), Kubernetes Lease and leader election (singletons, ADR-0057/0058).
+Circuit breaker and circuit state machine (used by the HTTP client), Kubernetes Lease and leader election (singletons: [ADR-0057](../adr/0057-collector-handover-through-a-lease.md), [ADR-0058](../adr/0058-trainer-handover-through-a-lease.md)).
 
 ## Dependency rule
 
