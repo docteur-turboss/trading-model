@@ -22,9 +22,9 @@ Never edit a past entry: add a correction under it.
   `restore-drill-timings-kind`, file
   `restore-drill-timings.json`). They are **not** logged one by one here. Log
   one when the timings change the picture: a budget exceeded, a step that
-  doubled, a trend worth a decision. The market-data dumps are not purged
-  (data retention is a separate work item), so `restore_mysql` and
-  `fetch_offsite` should be read as a trend, run after run.
+  doubled, a trend worth a decision. `restore_mysql` and `fetch_offsite`
+  should be read as a trend, run after run (market data is purged by
+  `db-retention`, ADR-0051).
 
 What the drills measure, their steps and budget: [BACKUP_DR.md](../deployment/BACKUP_DR.md#backup-verification-cicd).
 
@@ -99,6 +99,7 @@ kind (seconds):
 - **Deviations:** none.
 - **Actions:** default budgets set from these figures (1200 s, see above); read `restore_mysql` and `fetch_offsite` as a trend in
   later runs.
+- **Correction (2026-12-02):** market data is purged by `db-retention` (ADR-0051).
 
 No annual tabletop exercise or full recovery drill has been recorded yet; the
 Business Continuity Policy declares them (§ 7). The first one is an
