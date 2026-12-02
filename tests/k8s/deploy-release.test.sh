@@ -83,6 +83,8 @@ if [ "$1" = exec ] && [ -n "${STUB_MASTER:-}" ]; then
 	esac
 	exit 0
 fi
+# Live REDIS_TLS_MODE: $STUB_TLS (default required), none without a StatefulSet.
+if [ "$1" = get ] && [[ $* == *REDIS_TLS_MODE* ]]; then [ -n "${STUB_NO_REDIS:-}" ] || printf '%s' "${STUB_TLS:-required}"; exit 0; fi
 # Swap marker (annotation trading-model/redis-swap) in the file $STUB_SWAP.
 if [ "$1" = get ] && [[ $* == *redis-swap* ]]; then cat "${STUB_SWAP:-/dev/null}"; exit 0; fi
 if [ "$1" = patch ]; then
@@ -227,7 +229,9 @@ DEPLOY_TIMEOUT_FACTOR=x bash "$SCRIPT" wait ns >/dev/null 2>&1 && ko "bad DEPLOY
 # The release steps of deploy.yml: overlay without Redis, Deployment rollouts, then Redis (issue #1156).
 bash "$ROOT/scripts/split-cluster-scope.sh" app <"$WORK/render.yaml" >"$WORK/app.yaml"
 : >"$WORK/log"
-bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" >"$WORK/overlay.yaml"
+: >"$WORK/applied"
+bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null
+mv "$WORK/applied" "$WORK/overlay.yaml"
 bash "$SCRIPT" wait ns >/dev/null && bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null || ko "wait / redis-last failed"
 sts_names() { awk '/^---/ { k = "" } /^kind:/ { k = $2 } k == "StatefulSet" && /^  name:/ { printf " %s", $2 }' "$1"; }
 { grep -q 'kind: Deployment' "$WORK/overlay.yaml" && grep -A5 '^kind: Certificate$' "$WORK/overlay.yaml" | grep -q '^  name: redis-tls$' &&
@@ -278,10 +282,18 @@ STUB_NO_PROMOTE=1 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT"
 	{ [ "$(grep -oE 'CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tail -n 1)" = "CLIENT UNPAUSE" ] && ! grep -q REPLICAOF "$WORK/log" &&
 		ok "sentinel never promotes: old master unpaused, failover fails"; } || ko "no promotion: $(tail -n 5 "$WORK/log")"
 rm "$WORK/bin/sleep"
-STUB_NO_REDIS=1 bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" | cmp -s - "$WORK/app.yaml" &&
-	ok "without-redis keeps the Redis StatefulSets on a first deploy" || ko "without-redis dropped documents on a first deploy"
-REDIS_WITH_RELEASE=true bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" | cmp -s - "$WORK/app.yaml" &&
-	ok "REDIS_WITH_RELEASE keeps the Redis StatefulSets in the overlay" || ko "REDIS_WITH_RELEASE dropped the Redis StatefulSets"
+: >"$WORK/applied"
+STUB_NO_REDIS=1 bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null &&
+	ok "apply-overlay keeps the Redis StatefulSets on a first deploy" || ko "apply-overlay dropped documents on a first deploy"
+: >"$WORK/log"
+: >"$WORK/applied"
+STUB_TLS=optional bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
+	ok "optional to required: Redis applied with the Deployments, partition kept" || ko "apply-overlay to required: $(cat "$WORK/log")"
+sed 's/value: required$/value: optional/' "$WORK/app.yaml" >"$WORK/optional.yaml"
+: >"$WORK/log"
+: >"$WORK/applied"
+bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q '"partition":0' "$WORK/log" &&
+	ok "required to optional (full rollback): Redis applied whole, partition 0" || ko "apply-overlay to optional: $(cat "$WORK/log")"
 
 # pre-migrate-backup (issue #2724): the Job of the db-backup CronJob, off-site only in production.
 cat >"$WORK/job.json" <<'JSON'

@@ -50,7 +50,7 @@ kubectl exec -n trading-model mongo-audit-0 -c mongodb -- \
 # Redis dump (last RDB snapshot: no ACL user may run SAVE)
 # Any pod of the Redis HA group can be master: find the current one
 REDIS_MASTER=$(for p in redis-0 redis-1 redis-2; do
-  [ "$(kubectl exec -n trading-model "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --user ha --raw ROLE' | head -n 1)" = master ] && echo "$p"
+  [ "$(kubectl exec -n trading-model "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user ha --raw ROLE' | head -n 1)" = master ] && echo "$p"
 done)
 kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- cat /data/dump.rdb > redis-dump.rdb
 ```

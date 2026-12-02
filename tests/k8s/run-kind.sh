@@ -372,9 +372,8 @@ apply_release() {
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" |
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
 	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
-	# Redis last, as deploy.yml: `release` applies it after the rollout (issue #1156).
-	REDIS_WITH_RELEASE=true KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" without-redis "$NS" <"$WORK/app.yaml" |
-		kubectl --kubeconfig "$WORK/app.kubeconfig" apply -f -
+	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
+	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" apply-overlay "$NS" <"$WORK/app.yaml"
 }
 
 # Release #924 never creates the MongoDB root user on an empty cluster (its
@@ -539,7 +538,7 @@ probe_failure_report() {
 _release_under_probe() {
 	local stop="$WORK/probe.stop" out="$WORK/probe.count" max="${PROBE_MAX_FAILURES:-0}" pid gap_pid start rc=0 began svc pod
 	local requests failures row candles gap need
-	# Issue #2529, accepted cut (owner, 2026-12-02): when Redis goes optional (N-1) → required (N),
+	# Issue #2529, accepted cut (owner, 2026-11-30): when Redis goes optional (N-1) → required (N),
 	# N-1 pods lose Redis and leave the endpoints before N is ready; a few 503 allowed, this crossing only.
 	if [ -z "${PROBE_MAX_FAILURES:-}" ] && grep -A1 'name: REDIS_TLS_MODE' "$PREVIOUS/deploy/k8s/infra/redis.yaml" 2>/dev/null | grep -q 'value: optional' &&
 		grep -A1 'name: REDIS_TLS_MODE' "$ROOT/deploy/k8s/infra/redis.yaml" | grep -q 'value: required'; then
@@ -849,9 +848,6 @@ full_rollback() {
 	{
 		release_script record "$NS" "$WORK/revisions" &&
 			release_script release-replicas "$NS" &&
-			# Issue #2529: redis-0 held by `partition: 1` would stay `required` (port 0) under the N-1
-			# sentinels (clear text, startup probe never passes): Redis rolls whole with N-1 (accepted cut).
-			$K patch statefulset redis -n "$NS" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
 			# N-1 predates podManagementPolicy: Parallel (immutable): as release-replicas does for the other way round.
 			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan --timeout=120s; } &&
 			apply_release "$PREVIOUS" "$WORK/digests-previous" &&

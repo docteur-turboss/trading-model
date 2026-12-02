@@ -17,9 +17,11 @@
 #   deploy-release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
 #       Prints the overlay with every first-party image pinned by digest
 #       ("<image> <sha256:...>" per line); the caller pipes it to kubectl apply.
-#   deploy-release.sh without-redis <namespace> < app-scope.yaml
-#       Prints the render on stdin without the Redis StatefulSets once they
-#       exist (all of it on a first deploy or with REDIS_WITH_RELEASE=true); the caller pipes it to kubectl apply.
+#   deploy-release.sh apply-overlay <namespace> < app-scope.yaml
+#       Applies the render on stdin without the Redis StatefulSets once they exist
+#       (`redis-last` rolls them). All of it on a first deploy, or when REDIS_TLS_MODE
+#       changes (issue #2529): the clients of one mode cannot reach the other. Back to
+#       `optional`, a partitioned redis-0 rolls too.
 #   deploy-release.sh prepull <namespace> < app-scope.yaml
 #       Before the apply: pulls image N of the Recreate Deployments (RECREATE_DEPLOYMENTS) onto
 #       the node of their current pod, through a throwaway pod. A failure only warns.
@@ -29,7 +31,7 @@
 #       restarts under the pods of this release only: those of a release older
 #       than issue #1112 lose the registry when Redis restarts under them (ADR-0045,
 #       issue #1156). Clients of this release run against the previous Redis meanwhile
-#       (REDIS_TLS_MODE=required, same ACL users). A partitioned redis-0 on an older
+#       (same TLS mode, same ACL users). A partitioned redis-0 on an older
 #       template (staging-local) is then replaced through a Sentinel failover (issue #2882).
 #   deploy-release.sh dry-run <namespace> <node-agents-dir> < rendered.yaml
 #       Preflight (issue #805): `kubectl apply --dry-run=server` of the render
@@ -95,9 +97,28 @@ redis_statefulsets() {
 	END { flush() }'
 }
 
-without_redis() {
-	# REDIS_WITH_RELEASE=true: Redis `required` cuts N-1 clients (clear text), so it rolls with the Deployments (issue #2529).
-	if [ "${REDIS_WITH_RELEASE:-}" != true ] && kubectl get statefulset redis -n "$1" >/dev/null 2>&1; then redis_statefulsets 0; else cat; fi
+live_tls_mode() {
+	kubectl get statefulset redis -n "$1" --ignore-not-found \
+		-o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].env[?(@.name=="REDIS_TLS_MODE")].value}'
+}
+
+# `partition: 1` (staging-local) would keep redis-0 on `required` (port 0) under clear-text
+# sentinels, where its startup probe never passes: it rolls without a failover.
+redis_unpartition() {
+	kubectl patch statefulset redis -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+}
+
+apply_overlay() {
+	local ns="$1" render live next
+	render="$(cat)"
+	live="$(live_tls_mode "$ns")" || return 1
+	next="$(redis_statefulsets 1 <<<"$render" | awk '/name: REDIS_TLS_MODE$/ && !seen { getline; print $2; seen = 1 }')"
+	if [ -n "$live" ] && [ "$live" = "$next" ]; then
+		redis_statefulsets 0 <<<"$render" | kubectl apply -f -
+		return
+	fi
+	kubectl apply -f - <<<"$render" || return 1
+	[ "$live" != required ] || [ "$next" != optional ] || redis_unpartition "$ns"
 }
 
 redis_last() {
@@ -226,7 +247,7 @@ spec:
 }
 
 usage() {
-	echo "usage: $0 without-redis <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
+	echo "usage: $0 apply-overlay <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
 	exit 64
 }
 
@@ -523,6 +544,10 @@ rollback() {
 			echo "::error::Could not roll back $dep to revision $rev"
 			failed=1
 		else
+			if [ "$target" = statefulset/redis ] && [ "$(live_tls_mode "$ns")" = optional ] && ! redis_unpartition "$ns"; then
+				echo "::error::Could not unpartition statefulset/redis"
+				failed=1
+			fi
 			if [[ $target == deployment/* ]] && ! resync_last_applied "$ns" "$dep"; then
 				echo "::error::Could not resync last-applied-configuration of $dep"
 				failed=1
@@ -626,7 +651,7 @@ pre-migrate-backup) [ $# -eq 4 ] || usage; pre_migrate_backup "$2" "$3" "$4" ;;
 record) [ $# -eq 3 ] || usage; record "$2" "$3" ;;
 release-replicas) [ $# -eq 2 ] || usage; release_replicas "$2" ;;
 render) [ $# -ge 4 ] && [ $# -le 5 ] || usage; render "$2" "$3" "$4" "${5:-}" ;;
-without-redis) [ $# -eq 2 ] || usage; without_redis "$2" ;;
+apply-overlay) [ $# -eq 2 ] || usage; apply_overlay "$2" ;;
 redis-last) [ $# -eq 2 ] || usage; redis_last "$2" ;;
 prepull) [ $# -eq 2 ] || usage; prepull "$2" ;;
 dry-run) [ $# -eq 3 ] || usage; dry_run "$2" "$3" ;;
