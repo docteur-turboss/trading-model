@@ -31,7 +31,7 @@ rclone serve s3 --addr "127.0.0.1:${PORT}" --auth-key test,test-secret-key "$WOR
 SERVER_PID=$!
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test-secret-key AWS_REGION=us-east-1
 export RCLONE_S3_ENDPOINT="http://127.0.0.1:${PORT}" RCLONE_S3_PROVIDER=Other
-export BACKUP_S3_BUCKET=s3://backups/staging
+export BACKUP_S3_BUCKET=s3://backups/staging BACKUP_OFFSITE_LAYOUT=flat
 for _ in $(seq 50); do
 	RCLONE_S3_ENV_AUTH=true rclone lsd :s3: >/dev/null 2>&1 && break
 	sleep 0.2
@@ -95,11 +95,6 @@ backup_run() {
 			;;
 		spire)
 			mkdir -p "$BACKUP_DIR/spire"
-			write_dump spire "$BACKUP_DIR/spire/keys_$ts.json.age" plain "{\"keys\": \"$ts\"}"
-			;;
-		spire-tar)
-			# Since ADR-0065: SQLite datastore + CA keys in one tar.
-			mkdir -p "$BACKUP_DIR/spire"
 			write_dump spire "$BACKUP_DIR/spire/data_$ts.tar.age" plain "spire tar $ts"
 			;;
 		esac
@@ -122,7 +117,7 @@ BROKEN=2026-11-01_020000
 NOMANIFEST=2026-11-02_020000
 backup_run "$OLD" mongodb-audit,mysql,checkpoints,spire,risk nomanifest
 backup_run "$GOOD" mongodb-audit,mysql,checkpoints,spire,risk,pitr
-backup_run "$BROKEN" mysql,checkpoints,spire-tar
+backup_run "$BROKEN" mysql,checkpoints,spire
 backup_run "$NOMANIFEST" mongodb-audit,mysql,checkpoints,spire,risk nomanifest
 # Binlog and oplog archives (backup-incremental-k8s.sh): one before GOOD
 # (never needed by it), two after.
@@ -162,7 +157,7 @@ manifests/manifest_${GOOD}.json.age
 mongodb/${GOOD}/mongodb-audit.archive.gz.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
 risk/risk_${GOOD}.tar.gz.age
-spire/keys_${GOOD}.json.age"
+spire/data_${GOOD}.tar.age"
 actual="$(cd "$DEST" 2>/dev/null && find . -type f | sed 's|^\./||' | sort)"
 if [ "$actual" = "$expected" ]; then
 	pass "the newest complete run (${GOOD}) and its manifest are fetched, not ${BROKEN} (a dump missing) nor ${NOMANIFEST} (no manifest)"
@@ -234,7 +229,7 @@ if fetch --dest "$WORK/fetched-mysql" --components mysql,spire &&
 	[ "$(cd "$WORK/fetched-mysql" && find . -type f | sed 's|^\./||' | sort)" = "manifests/manifest_${BROKEN}.json.age
 mysql/financial_scraper_${BROKEN}.sql.gz.age
 spire/data_${BROKEN}.tar.age" ]; then
-	pass "a run complete for the requested components is enough (${BROKEN} for mysql,spire; SPIRE tar of ADR-0065)"
+	pass "a run complete for the requested components is enough (${BROKEN} for mysql,spire)"
 else
 	failed "--components mysql,spire: $(cat "$WORK/out")"
 fi
@@ -256,7 +251,7 @@ expected="$(printf '%s\n' "checkpoints/checkpoints_${GOOD}.tar.gz.age" \
 	"mongodb/${GOOD}/mongodb-audit.archive.gz.age" "mongodb/${GOOD}/mongodb-audit.pitr.age" \
 	"manifests/manifest_${GOOD}.json.age" \
 	"mysql/financial_scraper_${GOOD}.pitr.age" "mysql/financial_scraper_${GOOD}.sql.gz.age" \
-	"risk/risk_${GOOD}.tar.gz.age" "spire/keys_${GOOD}.json.age"; echo "$ARCHIVES_AFTER")"
+	"risk/risk_${GOOD}.tar.gz.age" "spire/data_${GOOD}.tar.age"; echo "$ARCHIVES_AFTER")"
 expected="$(sort <<<"$expected" | grep .)"
 if fetch --dest "$WORK/fetched-pitr" --pitr &&
 	[ "$(cd "$WORK/fetched-pitr" && find . -type f | sed 's|^\./||' | sort)" = "$expected" ] &&

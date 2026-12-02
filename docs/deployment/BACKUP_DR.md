@@ -390,8 +390,8 @@ off-site layout (`scripts/backup-lib.sh`):
 - Variables: `RETENTION_DAYS` (default 30), `RETENTION_WEEKLY_WEEKS` and
   `RETENTION_MONTHLY_MONTHS` (long tiers on the volume, default 0),
   `RETENTION_LONG_COMPONENTS` (manifest keys, default `mongodb-audit mysql-core`),
-  `BACKUP_OFFSITE_LAYOUT` (`flat` by default, `tiered` in the CronJob).
-  Without any of them the behaviour is the former one: 30 days, plus the
+  `BACKUP_OFFSITE_LAYOUT` (`tiered` by default, `flat` for the SealedSecrets key backup).
+  Without any of them the volume keeps 30 days, plus the
   guard. With `RETENTION_WEEKLY_WEEKS=12 RETENTION_MONTHLY_MONTHS=60` the same
   tiers are also kept on the volume (a Docker host with room for them; the
   100Gi `backup-data` PVC is sized for dailies only).
@@ -622,8 +622,7 @@ into an empty directory in the layout `restore-k8s.sh` reads. Without
 components and its run manifest: `upload_offsite` only copies the dumps that
 succeeded, so a run missing a file (`mongodb/<TS>/mongodb-audit.archive.gz.age`,
 `mysql/financial_scraper_<TS>.sql.gz.age`,
-`checkpoints/checkpoints_<TS>.tar.gz.age`, `risk/risk_<TS>.tar.gz.age`, `spire/data_<TS>.tar.age`
-(`spire/keys_<TS>.json.age` before ADR-0065),
+`checkpoints/checkpoints_<TS>.tar.gz.age`, `risk/risk_<TS>.tar.gz.age`, `spire/data_<TS>.tar.age`,
 `manifests/manifest_<TS>.json.age`) is skipped, and refused with `--timestamp`
 when a dump is missing. The manifest comes with the run: `restore-k8s.sh`
 checks every file against it (size, sha256, see [Run manifest](#run-manifest)).

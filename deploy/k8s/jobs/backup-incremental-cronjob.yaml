@@ -22,7 +22,7 @@ metadata:
     app.kubernetes.io/component: backup
     app.kubernetes.io/part-of: trading-model
   annotations:
-    description: "Hourly archive of MySQL binlogs and MongoDB oplogs (dlq + audit) for point-in-time recovery"
+    description: "Hourly archive of MySQL binlogs and MongoDB oplogs (audit) for point-in-time recovery"
 spec:
   schedule: "30 * * * *"
   concurrencyPolicy: Forbid
