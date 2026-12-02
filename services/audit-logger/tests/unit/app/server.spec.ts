@@ -24,7 +24,6 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 		TLS_KEY_PATH: "/some/key.pem",
 		TLS_CERT_PATH: "/some/cert.pem",
 		TLS_CA_PATH: "/some/ca.pem",
-		APP_NAME: "audit-logger",
 		SERVICE_NAME: "audit",
 		INSTANCE_ID: "instance-1",
 	},

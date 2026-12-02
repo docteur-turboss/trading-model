@@ -1,4 +1,3 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
 import { BaseEnvSchema } from "@trading-model/http/config/env";
 import { validateEnv } from "@trading-model/http/config/validate-env";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
@@ -6,6 +5,8 @@ import { z } from "zod";
 import { MongoUriSchema } from "./mongo-uri";
 
 const AUDIT_LOGGER_ENV_SHAPE = {
+	SERVICE_NAME: z.string().min(1),
+	INSTANCE_ID: z.string().min(1),
 	MONGODB_URI: MongoUriSchema.default("mongodb://localhost:27017/audit-logger"),
 	/** The `audit-logger` MongoDB user (issue #669); unset: no authentication (dev). */
 	MONGO_USERNAME: z.string().min(1).optional(),
@@ -27,9 +28,7 @@ const AUDIT_LOGGER_ENV_SHAPE = {
 };
 
 const AUDIT_LOGGER_ENV_SCHEMA = BaseEnvSchema.extend(
-	AddressManagerEnvSchema.shape
-)
-	.extend(RedisEnvSchema.shape)
-	.extend(AUDIT_LOGGER_ENV_SHAPE);
+	RedisEnvSchema.shape
+).extend(AUDIT_LOGGER_ENV_SHAPE);
 
 export const ENV = validateEnv(AUDIT_LOGGER_ENV_SCHEMA);

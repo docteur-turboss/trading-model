@@ -15,7 +15,6 @@ describe("env", () => {
 		process.env.TLS_CERT_PATH = "/etc/tls/cert.pem";
 		process.env.TLS_CA_PATH = "/etc/tls/ca.pem";
 		process.env.LOG_LEVEL = "debug";
-		process.env.APP_NAME = "financial-scraper";
 		process.env.APP_VERSION = "1.0.0";
 		process.env.SERVICE_NAME = "financial-scraper";
 		process.env.INSTANCE_ID = "instance-1";
@@ -40,7 +39,6 @@ describe("env", () => {
 		expect(ENV.LOG_LEVEL).toBe("debug");
 		expect(ENV.SERVICE_NAME).toBe("financial-scraper");
 		expect(ENV.INSTANCE_ID).toBe("instance-1");
-		expect(ENV.APP_NAME).toBe("financial-scraper");
 	});
 
 	it("should throw on validation failure when required vars missing", () => {
@@ -57,13 +55,13 @@ describe("env", () => {
 		consoleSpy.mockRestore();
 	});
 
-	it("should throw when APP_NAME is missing", () => {
+	it("should throw when INSTANCE_ID is missing", () => {
 		const consoleSpy = jest
 			.spyOn(console, "error")
 			.mockImplementation(() => {});
 
 		setRequiredVars();
-		delete process.env.APP_NAME;
+		delete process.env.INSTANCE_ID;
 
 		expect(() =>
 			require("../../../../src/infrastructure/config/env")
