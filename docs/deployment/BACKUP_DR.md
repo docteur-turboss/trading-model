@@ -756,7 +756,7 @@ whole replica set: that overwrites every healthy write made since the dump.
 
 ```bash
 # One collection into a scratch database restore_<TS>_audit, original untouched
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit.audit_events' --into-scratch
+bash scripts/restore-k8s.sh --components mongodb-audit --ns 'audit.audit_events' --into-scratch
 ```
 
 - `--ns <db.coll|db.*>` is repeatable (`--nsInclude`); `--drop` only touches the
@@ -766,7 +766,8 @@ bash scripts/restore-k8s.sh --components mongodb --ns 'audit.audit_events' --int
   cannot rename it); without `--ns` it
   restores every namespace there. Copy the documents back by hand, then drop the
   scratch databases.
-- Only with `--components mongodb` or `mongodb-audit`; refused with `--until`.
+- Only with `--components mongodb-audit` (the `mongodb` alias is refused with
+  these options); refused with `--until`.
 - **Oplog choice:** `mongorestore` refuses `--oplogReplay` with `--nsInclude`,
   so a selective restore omits it: data is as of the start of the dump, not its
   end. The full-replica-set restore keeps `--oplogReplay`, which refuses
