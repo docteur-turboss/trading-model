@@ -1020,9 +1020,11 @@ jobs:
           bash deploy/k8s/scripts/deploy-release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG" |
             bash scripts/split-cluster-scope.sh app >"$RUNNER_TEMP/app.yaml"
           bash deploy/k8s/scripts/deploy-release.sh prepull "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
-          # Redis last ("Wait for rollout"): it never restarts under the previous release (issue #1156).
-          bash deploy/k8s/scripts/deploy-release.sh without-redis "$NAMESPACE" <"$RUNNER_TEMP/app.yaml" |
-            kubectl apply -f -
+          # Redis last ("Wait for rollout", issue #1156), except when REDIS_TLS_MODE changes
+          # (issue #2529). A rollback target predates the verb: the workflow's own script.
+          script=deploy/k8s/scripts/deploy-release.sh
+          [ "${{ inputs.rollback }}" != true ] || script="workflow-src/$script"
+          bash "$script" apply-overlay "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
           # Full rollback: NetworkPolicies only N has (default-deny-all) would cut N-1 pods off DNS.
           if [ "${{ inputs.rollback }}" = true ]; then
             bash workflow-src/deploy/k8s/scripts/deploy-release.sh prune-network-policies "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"

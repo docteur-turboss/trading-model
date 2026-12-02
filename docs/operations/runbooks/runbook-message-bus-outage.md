@@ -59,8 +59,8 @@ Consumers reconnect on their own once Redis answers. Publishes refused meanwhile
 kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- sh -c '
 P=trading-model:message-manager
 export REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD"
-redis-cli --user operator XGROUP DESTROY "$P:journal:<topic>" <service>
-redis-cli --user operator SREM "$P:journal-groups" "<topic>|<service>"'
+redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user operator XGROUP DESTROY "$P:journal:<topic>" <service>
+redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user operator SREM "$P:journal-groups" "<topic>|<service>"'
 ```
 
 The undelivered entries of that group are lost. A group of a live topic that a subscriber still declares is recreated at its next start: remove it only after that service stopped consuming the topic.

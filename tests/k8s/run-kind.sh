@@ -372,9 +372,8 @@ apply_release() {
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" |
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
 	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
-	# Redis last, as deploy.yml: `release` applies it after the rollout (issue #1156).
-	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" without-redis "$NS" <"$WORK/app.yaml" |
-		kubectl --kubeconfig "$WORK/app.kubeconfig" apply -f -
+	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
+	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" apply-overlay "$NS" <"$WORK/app.yaml"
 }
 
 # Release #924 never creates the MongoDB root user on an empty cluster (its
@@ -539,6 +538,12 @@ probe_failure_report() {
 _release_under_probe() {
 	local stop="$WORK/probe.stop" out="$WORK/probe.count" max="${PROBE_MAX_FAILURES:-0}" pid gap_pid start rc=0 began svc pod
 	local requests failures row candles gap need
+	# Issue #2529, accepted cut (owner, 2026-11-30): when Redis goes optional (N-1) → required (N),
+	# N-1 pods lose Redis and leave the endpoints before N is ready; a few 503 allowed, this crossing only.
+	if [ -z "${PROBE_MAX_FAILURES:-}" ] && grep -A1 'name: REDIS_TLS_MODE' "$PREVIOUS/deploy/k8s/infra/redis.yaml" 2>/dev/null | grep -q 'value: optional' &&
+		grep -A1 'name: REDIS_TLS_MODE' "$ROOT/deploy/k8s/infra/redis.yaml" | grep -q 'value: required'; then
+		max=5
+	fi
 	rm -f "$stop" "$out" "$out.err"
 	echo "0 0" >"$out"
 	probe_wait_ready || return 1
@@ -1237,8 +1242,8 @@ tcp_probe() {
 # NetworkPolicy, not from the image or the name.
 verify_db_ingress() {
 	local target host label
-	log "MySQL 3306, Redis 6379 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26379:audit-logger api-gateway:3000:edge-proxy; do
+	log "MySQL 3306, Redis 26380 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
+	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26380:audit-logger api-gateway:3000:edge-proxy; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || {
@@ -1288,7 +1293,7 @@ verify_redis_tls() {
 journal_len() {
 	# shellcheck disable=SC2016 # expanded in the pod
 	$K -n "$NS" exec redis-0 -c redis -- sh -c 'for t in audit.heartbeat training.model.published risk.order.transitioned; do
-		REDISCLI_AUTH=$REDIS_AUDIT_LOGGER_PASSWORD redis-cli --user audit-logger XLEN "trading-model:message-manager:journal:$t"; done' |
+		REDISCLI_AUTH=$REDIS_AUDIT_LOGGER_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user audit-logger XLEN "trading-model:message-manager:journal:$t"; done' |
 		awk '!/^[0-9]+$/ { bad = 1 } { s += $1 } END { if (bad || NR != 3) exit 1; print s }'
 }
 
@@ -1304,10 +1309,10 @@ risk_outbox_len() {
 verify_bus() {
 	local key=trading-model:message-manager:journal:training.model.published
 	log "bus: BusConsumer of model-evaluator, audit-dlq in audit-logger"
-	wait_for 120 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO CONSUMERS $key model-evaluator' | grep -q '^model-evaluator-'"
+	wait_for 120 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO CONSUMERS $key model-evaluator' | grep -q '^model-evaluator-'"
 	# Release N-1 workers may have read the entry first: assert on the group (read, nothing pending, no lag), not on this pod's counter.
-	wait_for 600 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
-		$K -n "$NS" exec redis-0 -c redis -- sh -c "REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key" 2>&1 | tail -40
+	wait_for 600 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
+		$K -n "$NS" exec redis-0 -c redis -- sh -c "REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO GROUPS $key" 2>&1 | tail -40
 		$K -n "$NS" get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
 		$K -n "$NS" logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
 		return 1

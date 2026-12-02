@@ -44,7 +44,7 @@ A release that adds or changes a ClusterRole or ClusterRoleBinding of an overlay
 
 ## Redis bus users (ADR-0073)
 
-The release of ADR-0073 moves risk-execution and decision-consumer onto the bus, with the new Redis users `risk-execution` and `decision-consumer` (`redis-ha.sh`). Redis only creates them when its pods restart: `deploy.yml` applies Redis last, and in staging-local, where `redis-0` is held by `partition: 1`, `deploy-release.sh redis-last` replaces it through a Sentinel failover, without stopping the master (issue #2882). No manual Redis restart. From v3.1.0, the first failover cannot hold writes on the old `redis-0` (its `ha` user predates ADR-0090): a bus entry written in the second before the switch can be lost, once (accepted by the owner). The smoke test fails if a Redis node refuses a bus user.
+The release of ADR-0073 moves risk-execution and decision-consumer onto the bus, with the new Redis users `risk-execution` and `decision-consumer` (`redis-ha.sh`). Redis only creates them when its pods restart: `deploy.yml` applies Redis last (with the Deployments when `REDIS_TLS_MODE` changes, [REDIS_TLS.md](../deployment/REDIS_TLS.md)), and in staging-local, where `redis-0` is held by `partition: 1`, `deploy-release.sh redis-last` replaces it through a Sentinel failover, without stopping the master (issue #2882). No manual Redis restart. From v3.1.0, the first failover cannot hold writes on the old `redis-0` (its `ha` user predates ADR-0090): a bus entry written in the second before the switch can be lost, once (accepted by the owner). The smoke test fails if a Redis node refuses a bus user.
 
 ## Compatibility with the previous release (ADR-0061)
 
