@@ -11,32 +11,36 @@ jest.mock("../../src/mtls-authorization", () => ({
 jest.mock("../../src/response-protocol", () => ({
 	ResponseProtocol: jest.fn(),
 }));
-jest.mock("../../src/http-tls-loader", () => ({
-	loadTlsPemBundle: jest.fn().mockResolvedValue({
-		keyPem: "fake-key",
-		certPem: "fake-cert",
-		caPem: "fake-ca",
-	}),
-}));
-jest.mock("../../src/tls-watcher", () => ({
-	setupTlsWatcher: jest.fn().mockResolvedValue(undefined),
-}));
 
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import os from "node:os";
+import path from "node:path";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { configureApp } from "../../src/configure-app";
 import { MTLSAuthMiddleware } from "../../src/mtls-auth";
 import { MTLSAuthorizationMiddleware } from "../../src/mtls-authorization";
 import { ResponseProtocol } from "../../src/response-protocol";
 import { createServiceServer } from "../../src/service-server-factory";
-import { setupTlsWatcher } from "../../src/tls-watcher";
 
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "service-server-"));
 const ENV = {
 	PORT: 3000,
-	TLS_KEY_PATH: "/key.pem",
-	TLS_CERT_PATH: "/cert.pem",
-	TLS_CA_PATH: "/ca.pem",
+	TLS_KEY_PATH: path.join(DIR, "key.pem"),
+	TLS_CERT_PATH: path.join(DIR, "cert.pem"),
+	TLS_CA_PATH: path.join(DIR, "ca.pem"),
+};
+const writePems = (version: string) => {
+	for (const file of [ENV.TLS_KEY_PATH, ENV.TLS_CERT_PATH, ENV.TLS_CA_PATH]) {
+		fs.writeFileSync(
+			file,
+			`-----BEGIN X-----
+${version}
+-----END X-----
+`
+		);
+	}
 };
 
 const mockApp = { use: jest.fn() };
@@ -44,17 +48,25 @@ const listen = jest.fn();
 const close = jest.fn();
 const healthListen = jest.fn();
 const healthClose = jest.fn((cb) => cb());
+const setSecureContext = jest.fn();
 
 describe("createServiceServer", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
+		writePems("v1");
 		(configureApp as jest.Mock).mockReturnValue(mockApp);
-		(https.createServer as jest.Mock).mockReturnValue({ listen, close });
+		(https.createServer as jest.Mock).mockReturnValue({
+			listen,
+			close,
+			setSecureContext,
+		});
 		(http.createServer as jest.Mock).mockReturnValue({
 			listen: healthListen,
 			close: healthClose,
 		});
 	});
+
+	afterAll(() => fs.rmSync(DIR, { recursive: true, force: true }));
 
 	const create = (extra = {}) => {
 		const routes = jest.fn();
@@ -85,7 +97,7 @@ describe("createServiceServer", () => {
 		);
 	});
 
-	it("listens with TLSv1.3 and mandatory client certificates, and watches the certificates", async () => {
+	it("listens with TLSv1.3 and mandatory client certificates", async () => {
 		await create();
 
 		expect(https.createServer).toHaveBeenCalledWith(
@@ -97,7 +109,38 @@ describe("createServiceServer", () => {
 			mockApp
 		);
 		expect(listen).toHaveBeenCalledWith(3000, expect.any(Function));
-		expect(setupTlsWatcher).toHaveBeenCalledTimes(1);
+	});
+
+	it("reloads a rewritten SVID once, keeps the old context otherwise", async () => {
+		jest.useFakeTimers();
+		const warn = jest.spyOn(process, "emitWarning").mockImplementation();
+		close.mockImplementationOnce((cb) => cb());
+		// Expires the loader cache left by the previous tests.
+		jest.advanceTimersByTime(5000);
+		const { server } = await create();
+
+		jest.advanceTimersByTime(10_000);
+		expect(setSecureContext).not.toHaveBeenCalled();
+
+		writePems("v2-rotated");
+		jest.advanceTimersByTime(10_000);
+		expect(setSecureContext).toHaveBeenCalledTimes(1);
+		expect(setSecureContext).toHaveBeenCalledWith(
+			expect.objectContaining({
+				cert: expect.stringContaining("v2-rotated"),
+				minVersion: "TLSv1.3",
+			})
+		);
+
+		fs.rmSync(ENV.TLS_KEY_PATH);
+		jest.advanceTimersByTime(10_000);
+		expect(warn).toHaveBeenCalled();
+		expect(setSecureContext).toHaveBeenCalledTimes(1);
+
+		await server.close();
+		expect(jest.getTimerCount()).toBe(0);
+		warn.mockRestore();
+		jest.useRealTimers();
 	});
 
 	it("serves the probes in plain HTTP on 3001, apart from the mTLS port", async () => {
