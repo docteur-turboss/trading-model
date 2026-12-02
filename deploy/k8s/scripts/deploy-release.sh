@@ -231,16 +231,18 @@ usage() {
 # Revision each Deployment runs before the overlay: the rollback returns to
 # exactly it (image and hashed ConfigMap), not to "the one before the
 # current", which is older than N for a Deployment the overlay left as is.
-# Kept in ConfigMap deploy-revisions until `forget` or a successful rollback: a re-run
-# after a rollback that could not finish (API server down) must return to N-1, not
-# to the half-applied N it now finds (issue #1192). Delete it after a manual fix.
+# Kept in ConfigMap deploy-revisions until `forget` or a successful rollback (a failed
+# one renumbers what it undid): a re-run after a rollback that could not finish (API
+# server down) must return to N-1, not to the half-applied N it now finds (issue #1192).
+# Delete it after a manual fix.
 record() {
 	local ns="$1" file="$2" dep rev sts cr target stale=0
 	kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.data.revisions}' >"$file" || return 1
 	if [ -s "$file" ]; then
 		echo "Revisions recorded by an unfinished deploy (configmap/$REVISIONS_CM):"
 		cat "$file"
-		# A partial rollback renumbers what it undid (run 46323355137): such a record no longer leads back to N-1.
+		# A partial rollback renumbers what it undid (run 46323355137): if it could not write the new
+		# numbers (API down), the record no longer leads back to N-1.
 		while read -r dep rev; do
 			[ "$rev" != none ] || continue
 			target="$dep"
@@ -540,8 +542,32 @@ rollback() {
 			failed=1
 		fi
 	done
-	[ "$failed" = 1 ] || forget "$ns"
-	return "$failed"
+	[ "$failed" = 1 ] || {
+		forget "$ns"
+		return 0
+	}
+	# Each undo gave its N-1 template a new number (issue #3214): patched, not recreated
+	# (its creationTimestamp dates the record), so a re-run still returns to N-1.
+	local revisions="" cr
+	while read -r dep rev; do
+		target="$dep"
+		[[ $dep == */* ]] || target="deployment/$dep"
+		if [[ " ${undone[*]} " == *" $target $dep $rev "* ]]; then
+			if [[ $target == statefulset/* ]]; then
+				cr=$(kubectl get "$target" -n "$ns" -o jsonpath='{.status.updateRevision}') &&
+					rev=$(kubectl get controllerrevision "$cr" -n "$ns" -o jsonpath='{.revision}')
+			else
+				rev=$(kubectl get deployment "$dep" -n "$ns" -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')
+			fi && [ -n "$rev" ] || {
+				echo "::error::Could not read the new revision of $dep: configmap/$REVISIONS_CM left as is"
+				return 1
+			}
+		fi
+		revisions+="$dep $rev"$'\n'
+	done <"$file"
+	kubectl patch configmap "$REVISIONS_CM" -n "$ns" --type=merge -p "$(jq -nc --arg r "$revisions" '{data: {revisions: $r}}')" ||
+		echo "::error::Could not renumber configmap/$REVISIONS_CM: a re-run refuses it"
+	return 1
 }
 
 # A destructive migration cannot be undone by migrate-down or the rollback: this dump is the restore point.
