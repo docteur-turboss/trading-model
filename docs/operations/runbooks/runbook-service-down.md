@@ -102,9 +102,8 @@ After applying the fix, verify:
 kubectl get pods -n trading-model -l app.kubernetes.io/component=<service-name>
 
 # 2. Health endpoint responds
-#    (mTLS only: use the pod SVID, a curl without --cert always fails)
 kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
-  node -e "$SVID_GET" https://localhost:3000/ping
+  wget -qO- http://localhost:3001/ping
 
 # 3. Dependent services are healthy
 # 4. Alertmanager alert resolves

@@ -46,13 +46,12 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=$JOB
 # 3. Dependencies: errors and timeouts in the logs
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "timeout|ECONN|slow|circuit"
 
-# 4. The service itself (mTLS only: use its SVID, `SVID_GET` from on-call.md; prefix with `time` for the latency)
+# 4. The service itself (prefix with `time` for the latency)
 kubectl exec -n $NS deployment/$JOB -c $JOB -- \
-  node -e "$SVID_GET" https://localhost:3000/health/ready
+  wget -qO- http://localhost:3001/health/ready
 ```
 
-Compose: `docker exec <container> node -e "$SVID_GET"
-https://localhost:3000/<route>` (containers and routes:
+Compose: `docker exec <container> wget -qO- http://localhost:3001/<route>` (containers and routes:
 [on-call.md](../on-call.md#health-check-endpoints)).
 
 Common causes:
@@ -94,7 +93,8 @@ kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error
 ```
 
 - `503` on `/health/ready` or every route: a dependency is down (readiness
-  check names it in the response body).
+  check names it in the response body, which `wget` drops on a 503: read it in the pod with
+  `node -e 'fetch("http://localhost:3001/health/ready").then(r=>r.text()).then(console.log)'`).
 - `502` / `504` from api-gateway: the target service is down or slow
   (`ServiceDown`, `SLOLatencyFastBurn` on that job).
 - `500` on one route: a bug; the log line carries the stack.

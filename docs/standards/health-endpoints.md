@@ -56,28 +56,31 @@ app.get('/health', (req, res) => {
 
 ## Kubernetes Probe Configuration
 
-```yaml
-startupProbe:
-  httpGet:
-    path: /ping
-    port: 3000
-  initialDelaySeconds: 10
-  periodSeconds: 5
-  failureThreshold: 30
+Probes are plain-HTTP `httpGet` on port 3001 (`HEALTH_PORT`), never on the mTLS port 3000 ([ADR-0091](../adr/0091-plain-http-probe-listener.md)). `createServiceServer` starts that listener, which serves only `/ping` and `/health/ready`. From [`risk-execution.yaml`](../../deploy/k8s/services/risk-execution.yaml):
 
+```yaml
 livenessProbe:
   httpGet:
     path: /ping
-    port: 3000
+    port: 3001
   periodSeconds: 15
-  timeoutSeconds: 5
-
+  timeoutSeconds: 10
+  failureThreshold: 3
 readinessProbe:
   httpGet:
     path: /health/ready
-    port: 3000
+    port: 3001
+  initialDelaySeconds: 10
   periodSeconds: 10
-  timeoutSeconds: 3
+  timeoutSeconds: 10
+  successThreshold: 1
+startupProbe:
+  httpGet:
+    path: /ping
+    port: 3001
+  initialDelaySeconds: 30
+  periodSeconds: 5
+  failureThreshold: 12
 ```
 
 ## Related
