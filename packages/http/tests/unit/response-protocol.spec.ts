@@ -5,7 +5,7 @@ import {
 	makeErrorCode,
 } from "@trading-model/common/utils/errors";
 import { logger } from "@trading-model/http/logger";
-import { ResponseProtocol } from "@trading-model/http/response-protocol";
+import { ResponseProtocol } from "../../src/response-protocol";
 
 const authenticationError = makeErrorCode(ErrorCode.Authentication, 498);
 const addressManagerError = makeErrorCode(ErrorCode.AddressManager, 503);

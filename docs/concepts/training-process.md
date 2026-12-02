@@ -15,37 +15,24 @@ Market Data → Feature Engineering → Walk-Forward Split → GA Evolution → 
 A time-series validation technique essential for financial applications. Unlike random train/test splits (which leak future information), walk-forward validation respects temporal order:
 
 ```
-|--------- Training Window (80%) ---------|--- Validation Window (20%) ---|
-                                           ↑
-                                     Agent is evaluated here
-                                     on data it has never seen
+|---- Training ----|-- Validation (selection) --|-- Test (newest) --|
 ```
 
-The agent trains on the training window via Q-learning, and fitness is computed **only on the held-out validation window**. This prevents overfitting to historical patterns and provides a realistic estimate of out-of-sample performance.
+The agent trains on the training window via Q-learning, and fitness is computed **only on the held-out validation window**. The newest steps (`TRAINER_TEST_SPLIT`) are cut off first and read by neither: the published metrics come from them (ADR-0068). `TRAINER_VALIDATION_SPLIT` then divides the rest (with `TRAINER_WALK_FORWARD_FOLDS` ≥ 2, the rest is cut into folds instead). This prevents overfitting to historical patterns and provides a realistic estimate of out-of-sample performance.
 
 ## Feature Engineering
 
-Raw market data (prices, volumes, order book) is transformed into a 32-dimensional feature vector per time step. The features capture:
-
-| Category | Dimensions | Purpose |
-| -------- | ---------- | ------- |
-| Price action | 8 | Normalized OHLCV, price changes, candle position |
-| Volume | 2 | Volume and volume ratio |
-| Order book | 8 | Bid/ask averages, spread, imbalance, book ticker |
-| Trades | 3 | Recent trade price, volume, buy/sell ratio |
-| Ticker | 4 | 24h stats: change, volume, range, price snapshot |
-| History | 7 | Last 8 closes sliding window |
-| Bias | 1 | Constant 1.0 (bias term) |
+Candles alone (ADR-0078) are turned into a vector of `FEATURE_DIM` values per time step: price action, volume, a sliding window of closes and a bias term. Index by index: [feature vector](../reference/training-process.md#3-data-preparation-marketdatabuffer).
 
 Normalization (z-score) is applied per-symbol with running statistics, ensuring the network receives stable inputs despite changing market prices. Each step only sees the data known at its candle's close, statistics included (ADR-0030): no future value leaks into training or validation. With `FEATURE_SIGNAL_INPUTS`, the signals of `TRAINER_SIGNAL_FEATURES` add a value, an age and a confidence input each (ADR-0081).
 
 ## Training Loop
 
 ```
-Every 60 seconds:
+Every TRAINER_INTERVAL_MS (4 h by default):
   For each symbol (one per cycle):
     1. Check if enough data is available (`hasEnoughTrainingData`, see trader-trainer.md)
-    2. Split data into train/validation sets
+    2. Split data into train/validation/test sets
     3. Run GA evolution:
        a. Evaluate each genome on training data (Q-learning)
        b. Score genomes on validation data (fitness)
@@ -83,13 +70,7 @@ Each evaluation trades on a virtual account: [wallet simulation](../reference/tr
 
 ## Complexity Penalty
 
-Larger neural networks are more computationally expensive and prone to overfitting. A complexity penalty encourages simpler architectures:
-
-```
-adjusted_fitness = raw_fitness - |raw_fitness| × 0.15 × complexity_penalty
-```
-
-Complexity is estimated from FLOPs (floating-point operations) and memory usage.
+Larger neural networks are more computationally expensive and prone to overfitting. A complexity penalty, estimated from FLOPs and memory usage, lowers their fitness to encourage simpler architectures: [formula](../reference/genetic-algorithm.md#fitness-computation-evaluation-utilsts-adr-0025).
 
 ## Reproducibility
 

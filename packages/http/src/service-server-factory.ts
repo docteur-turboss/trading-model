@@ -30,7 +30,6 @@ export interface ServiceServerOptions {
 	/** Canonical SPIFFE service identity used as the ACL target for inbound authorization (ADR-0011). */
 	serviceId: ServiceId;
 	routes: (app: Application) => void;
-	trustProxy?: boolean;
 	readiness?: ReadinessCheck[];
 }
 
@@ -45,10 +44,7 @@ export async function createServiceServer(
 ): Promise<HttpServer> {
 	const tls = buildTlsFromEnv(options.env);
 	const port = Port.of(options.env.PORT);
-	const app = configureApp({
-		trustProxy: options.trustProxy,
-		readiness: options.readiness,
-	});
+	const app = configureApp(options.readiness);
 	app.use(MTLSAuthMiddleware);
 	app.use(MTLSAuthorizationMiddleware(options.serviceId));
 	options.routes(app);

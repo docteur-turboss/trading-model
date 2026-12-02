@@ -15,8 +15,9 @@ trading-model/
 │   ├── contracts/           # @trading-model/contracts
 │   ├── reliability/         # @trading-model/reliability
 │   ├── common/              # @trading-model/common
-│   ├── persistence/         # @trading-model/persistence
 │   ├── http/                # @trading-model/http
+│   ├── persistence/         # @trading-model/persistence
+│   ├── model-runtime/       # @trading-model/model-runtime
 │   ├── crypto/              # @trading-model/crypto
 │   ├── address-manager/     # @trading-model/address-manager
 │   └── broker-message/      # @trading-model/broker-message
@@ -54,7 +55,7 @@ All developers contributing to the codebase. Every architectural decision aims t
 
 | Layer        | Technology                                           |
 | ------------ | ---------------------------------------------------- |
-| Runtime      | Bun 1.x (Node.js 26-compatible APIs)                 |
+| Runtime      | Bun 1.x (install, build); Node.js 26 (service images) |
 | Language     | TypeScript (ES2020; module: node16 or commonjs)      |
 | API          | Express.js                                           |
 | Frontend     | None for now (ADR-0018)                              |
@@ -146,7 +147,7 @@ Two distinct responsibilities, two places:
 
 | Responsibility | Where | Examples |
 | -------------- | ----- | -------- |
-| **Dependency wiring**: instantiate adapters and bind them to ports, build use cases | `src/config/container.ts` only | `new RedisInstanceStore(...)`, `createServiceRegistry()`, `new JobScheduler({ repository, config })`, repositories, publishers, Prometheus hooks |
+| **Dependency wiring**: instantiate adapters and bind them to ports, build use cases | `src/config/container.ts` only | `new TrainerClient(...)`, `createDecisionTick({...})`, `new ScrapeCronOrchestrator({...})`, repositories, publishers, Prometheus hooks |
 | **Startup**: run the process | `src/application/index.ts` and `src/application/server.ts` only | `createBootstrap`, telemetry, mounting routes, readiness checks, bus subscriptions, opening/closing connections, starting/stopping loops |
 
 Rules:
@@ -154,26 +155,30 @@ Rules:
 - `index.ts` and `server.ts` are the **only** files of `application/` allowed to touch adapters/infrastructure, and only for startup concerns. They obtain their collaborators from `config/container.ts` and never `new` an adapter themselves.
 - Every other file of `application/` depends on ports only.
 - **Ports**: type `XxxPort` (never an `I` prefix), file `xxx.port.ts` (never `-port.ts` / `.ports.ts`), located in `domain/ports/` (several ports of one concern may share a file; a small service may use a single `domain/ports.ts`). MySQL schemas: `xxx.schema.ts`.
-- Containers take environment values **as parameters** (`createMessageManagerApp(ENV)`, `createScrapeScheduler(ENV)`) rather than importing `ENV`, so they can be imported by tests without environment validation.
+- Containers take environment values **as parameters** (`createCollector(ENV)`, `createScrapeScheduler(settings, store)`) rather than importing `ENV`, so they can be imported by tests without environment validation.
 
 ### Entry Point (`src/application/index.ts`)
 
-```typescript
-import { createBootstrap } from '@trading-model/http/bootstrap';
-import { createMessageManagerApp } from '../config/container';
-import { ENV } from '../infrastructure/config/env';
-import { createServer } from './server';
+From `decision-consumer`; the wiring is in its [`config/container.ts`](../../services/decision-consumer/src/config/container.ts).
 
-const { store, redisClient } = createMessageManagerApp(ENV);
+```typescript
+import "./telemetry";
+import { createBootstrap } from "@trading-model/http/bootstrap";
+import { shutdownTelemetry } from "@trading-model/http/telemetry";
+import { createDecisionConsumerApp } from "../config/container";
+
+let _stop: (() => void) | null = null;
 
 createBootstrap({
-  name: 'MessageManager',
-  createServer: () => createServer(store),
-  onStart: async () => {
-    await redisClient?.connect();
+  name: "Decision Consumer",
+  createServer: async () => {
+    const { server, stop } = await createDecisionConsumerApp();
+    _stop = stop;
+    return server;
   },
-  onStop: () => {
-    redisClient?.disconnect();
+  onStop: async () => {
+    _stop?.();
+    await shutdownTelemetry();
   },
 });
 ```
@@ -181,18 +186,22 @@ createBootstrap({
 ### Server (`src/application/server.ts`)
 
 ```typescript
-import { ServiceId } from '@trading-model/primitives/primitives';
-import { createServiceServer } from '@trading-model/http/service-server-factory';
-import { messageRoutes } from '../adapters/inbound/message.routes';
-import { env } from '../config/env';
+import { svidReadinessCheck } from "@trading-model/http/readiness";
+import { createServiceServer } from "@trading-model/http/service-server-factory";
+import { ServiceId } from "@trading-model/primitives/primitives";
+import type { Application } from "express";
+import { metricsHandler } from "../config/metrics";
+import { ENV } from "../infrastructure/config/env";
 
+/** No business route: the service only reads and sends (ADR-0087). */
 export function createServer() {
   return createServiceServer({
-    env,
-    serviceId: ServiceId.of('trader-trainer'),
-    routes: app => {
-      app.use('/', messageRoutes());
+    env: ENV,
+    serviceId: ServiceId.of("decision-consumer"),
+    routes: (app: Application) => {
+      app.get("/metrics", metricsHandler);
     },
+    readiness: [svidReadinessCheck(ENV)],
   });
 }
 ```

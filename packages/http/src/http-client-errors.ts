@@ -1,5 +1,11 @@
+import { computeExponentialBackoffWithJitter } from "@trading-model/common/utils/backoff-config";
 import { createAppError, ErrorCode } from "@trading-model/common/utils/errors";
-import type { HttpStatusCode } from "@trading-model/contracts/http-status";
+import {
+	HTTP_STATUS,
+	type HttpStatusCode,
+} from "@trading-model/contracts/http-status";
+import type { PositiveInt } from "@trading-model/primitives/primitives";
+import { DurationMs } from "@trading-model/primitives/primitives";
 
 /** Error raised by the HTTP client, with the status code when there is one. */
 export type HttpClientError = Error & {
@@ -64,4 +70,64 @@ export function isHttpClientTimeoutError(
 	err: unknown
 ): err is HttpClientTimeoutError {
 	return _hasName(err, ErrorCode.HttpClientTimeout);
+}
+
+// Retry policy of HttpClient.
+
+/** Retries after the first attempt when the caller sets none. */
+export const DEFAULT_RETRY_COUNT = 3 as PositiveInt;
+
+/** 5xx and 429. */
+export function isRetryableStatus(code: number): boolean {
+	return (
+		code >= HTTP_STATUS.INTERNAL_SERVER_ERROR ||
+		code === HTTP_STATUS.TOO_MANY_REQUESTS
+	);
+}
+
+/** Delay before retry `attempt`: exponential from 200 ms, at most 5 s, with jitter. */
+export function computeRetryDelay(attempt: number): DurationMs {
+	return computeExponentialBackoffWithJitter(attempt, {
+		baseDelayMs: DurationMs.of(200),
+		maxDelayMs: DurationMs.of(5000),
+	});
+}
+
+/** Tells whether a failed outbound call is worth retrying. */
+export function shouldRetry(error: Error): boolean {
+	return (
+		isHttpClientTimeoutError(error) ||
+		_isRetryableHttpError(error) ||
+		_isSocketError(error)
+	);
+}
+
+/** The target answered with a non-retryable HTTP status (4xx except 429): it is up. */
+export function isTargetAnswer(error: Error): boolean {
+	return (
+		isHttpClientError(error) &&
+		error.statusCode !== undefined &&
+		!shouldRetry(error)
+	);
+}
+
+/** The connection was refused: the request was never sent. */
+export function isConnectionRefused(error: Error): boolean {
+	return error.message.includes("ECONNREFUSED");
+}
+
+function _isSocketError(error: Error): boolean {
+	return (
+		error.message.includes("ECONNRESET") ||
+		error.message.includes("ETIMEDOUT") ||
+		isConnectionRefused(error)
+	);
+}
+
+function _isRetryableHttpError(error: Error): boolean {
+	return (
+		isHttpClientError(error) &&
+		error.statusCode !== undefined &&
+		isRetryableStatus(error.statusCode)
+	);
 }
