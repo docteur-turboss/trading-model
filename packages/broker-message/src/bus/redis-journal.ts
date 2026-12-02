@@ -113,10 +113,10 @@ export function isRedisError(err: unknown, code: string): boolean {
 }
 
 /**
- * Journal in Redis Streams (ADR-0048): one stream per topic, one consumer
+ * Journal in Redis Streams (ADR-0073): one stream per topic, one consumer
  * group per subscriber service. The pending list of each group carries the
  * retry state (last attempt, number of deliveries) shared by all replicas.
- * Never `KEYS` (ADR-0023): the groups are listed from a set.
+ * Never `KEYS` (not granted by ACL, ADR-0047): the groups are listed from a set.
  */
 export class RedisMessageJournal implements MessageJournalPort {
 	private readonly _now: () => number;
@@ -168,7 +168,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 	): Promise<void> {
 		const { topic } = message.metadata;
 		// Re-register on every append: a replica may have retired a group since, and a stream Redis lost
-		// (restart without AOF) has no groups left; a group created after XADD would miss this message (ADR-0048 §1).
+		// (restart without AOF) has no groups left; a group created after XADD would miss this message.
 		const now = this._now();
 		// On the connection of the WAIT, so the replicas confirm the groups with the entry.
 		const writer = await this._writeRedis();

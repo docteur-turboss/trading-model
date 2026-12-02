@@ -975,7 +975,7 @@ groups:
 
       # Redis runs with maxmemory (75 % of the container limit) and noeviction:
       # at 100 % it refuses every write, so a publish fails. The journal is only
-      # trimmed by age (MINID 24 h, ADR-0048), so a burst fills it.
+      # trimmed by age (MINID 24 h, ADR-0073), so a burst fills it.
       - alert: RedisMemoryHigh
         expr: sum by (pod) (redis_memory_used_bytes{job="redis"}) / sum by (pod) (redis_memory_max_bytes{job="redis"} > 0) > 0.8
         for: 10m
@@ -995,7 +995,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Redis master has fewer replicas than the StatefulSet'
-          description: 'The Redis master has {{ $value }} connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0048) fewer copies.'
+          description: 'The Redis master has {{ $value }} connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0073) fewer copies.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisreplicasmissing'
 
       # CKQUORUM: enough sentinels reachable to agree on a failover. Staging

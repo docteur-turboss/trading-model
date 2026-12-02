@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Related:** ADR-0023 (deleted) (discovery replicas now share their registry), ADR-0019 (deleted)
+**Related:** ADR-0023 (deleted, superseded by ADR-0072) (discovery replicas now share their registry), ADR-0019 (deleted, superseded by ADR-0073)
 **Verified by:** `tests/k8s/check-overlays.mjs`
 
 ## Context
