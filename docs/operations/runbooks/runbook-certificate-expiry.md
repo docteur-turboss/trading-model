@@ -21,9 +21,8 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
   expires ([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
 - `spiffe-helper` sidecars re-fetch SVIDs and rewrite `svid.pem`,
   `svid_key.pem`, `bundle.pem` in the shared volume.
-- The service TLS watcher hot-reloads the files on change
-  (`packages/http/src/tls-watcher.ts`); outbound
-  `HttpClient` re-reads them per request.
+- Servers and outbound clients re-check the files every 5 s and reload them
+  when one changed (`packages/http/src/http-tls-loader.ts`).
 
 ## Manual Renewal
 
