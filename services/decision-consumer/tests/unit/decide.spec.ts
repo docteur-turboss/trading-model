@@ -17,7 +17,9 @@ import {
 	startDecisionLoop,
 } from "../../src/application/decide";
 import {
+	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
+	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../../src/config/metrics";
 import { parsePromoted } from "../../src/domain/decision";
@@ -149,6 +151,21 @@ describe("decision tick", () => {
 		await none();
 		expect(trainer.manifest).not.toHaveBeenCalled();
 		expect(risk.send).not.toHaveBeenCalled();
+	});
+
+	it("times the pass and the delay from the bar close to the send", async () => {
+		DECISION_PASS_DURATION_SECONDS.reset();
+		DECISION_BAR_TO_SEND_SECONDS.reset();
+		await build().tick();
+		const sum = async (h: typeof DECISION_BAR_TO_SEND_SECONDS) =>
+			(await h.get()).values.filter((v) =>
+				/_(count|sum)$/.test(v.metricName ?? "")
+			);
+		// BAR is NOW - 1 min and the model's bars last 1 min: sent as the bar closes.
+		expect(
+			(await sum(DECISION_BAR_TO_SEND_SECONDS)).map((v) => v.value)
+		).toEqual([0, 1]);
+		expect((await sum(DECISION_PASS_DURATION_SECONDS))[1].value).toBe(1);
 	});
 
 	it("sends no intent when the audit event is refused", async () => {

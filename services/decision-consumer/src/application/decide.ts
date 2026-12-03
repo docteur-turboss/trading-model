@@ -14,7 +14,9 @@ import type { DurationMs } from "@trading-model/primitives/primitives";
 import { runJob } from "@trading-model/runtime-http/correlation-id";
 import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 import {
+	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
+	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../config/metrics";
 import { decisionId, type PromotedModel } from "../domain/decision";
@@ -209,6 +211,7 @@ export function createDecisionTick(deps: {
 			: ((replay?.simulator.initialCash ?? 0) * MIN_GAP_FRACTION) /
 				decision.price;
 		if (quantity > 0 && quantity >= minQuantity) {
+			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
 			const sent = await deps.risk.send({
 				decisionId: decisionId(model, bar),
 				symbol: model.symbol,
@@ -256,6 +259,7 @@ export function createDecisionTick(deps: {
 	}
 
 	return async (): Promise<void> => {
+		const end = DECISION_PASS_DURATION_SECONDS.startTimer();
 		for (const model of deps.promoted) {
 			try {
 				const current = await load(model);
@@ -279,6 +283,7 @@ export function createDecisionTick(deps: {
 				}
 			}
 		}
+		end();
 	};
 }
 

@@ -12,6 +12,7 @@ import {
 	RiskExecution,
 	type RiskExecutionDeps,
 } from "../../src/application/risk-execution";
+import { RISK_INTENT_DURATION_SECONDS } from "../../src/config/metrics";
 import {
 	applyFill,
 	type KillTarget,
@@ -188,6 +189,15 @@ describe("preTradeReject on crafted states", () => {
 });
 
 describe("pre-trade checks (ADR-0064 §2)", () => {
+	it("times each intent", async () => {
+		RISK_INTENT_DURATION_SECONDS.reset();
+		const { svc } = build();
+		await svc.start();
+		await svc.submitIntent(intent());
+		const { values } = await RISK_INTENT_DURATION_SECONDS.get();
+		expect(values.find((v) => v.metricName?.endsWith("_count"))?.value).toBe(1);
+	});
+
 	const reject = async (
 		i: Partial<Intent>,
 		setup?: (s: ReturnType<typeof build>) => Promise<void>

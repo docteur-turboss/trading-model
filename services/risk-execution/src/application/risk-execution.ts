@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Intent, Order } from "@trading-model/contracts/order-intent";
+import { RISK_INTENT_DURATION_SECONDS } from "../config/metrics";
 import type { KillTarget } from "../domain/accounting";
 import { HARD_CEILINGS, type RiskLimits } from "../domain/limits";
 import type {
@@ -78,6 +79,8 @@ export class RiskExecution {
 			this._orders.cancelOpen(symbol)
 		);
 		this._orders = new OrderTracking(this._ctx, this._kill);
+		// Series at 0 from start: rate() sees the first intent after a pod start (RiskIntentSlow).
+		RISK_INTENT_DURATION_SECONDS.zero({ mode: _d.mode });
 	}
 
 	/**
@@ -167,6 +170,15 @@ export class RiskExecution {
 	}
 
 	async submitIntent(intent: Intent): Promise<IntentResult> {
+		const end = RISK_INTENT_DURATION_SECONDS.startTimer({ mode: this._d.mode });
+		try {
+			return await this._submitIntent(intent);
+		} finally {
+			end();
+		}
+	}
+
+	private async _submitIntent(intent: Intent): Promise<IntentResult> {
 		// Network call outside the queue: a slow trainer never delays an engage, a cancel or a tick.
 		const { admissible, barMs } = await this._ctx
 			.bounded(

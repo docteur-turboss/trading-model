@@ -17,4 +17,17 @@ export const DECISION_SKIPPED_TOTAL = new promClient.Counter({
 // Series exists at 0 from start, so increase() sees the first failure after a pod start (DecisionPassFailing).
 DECISION_SKIPPED_TOTAL.inc({ reason: "error" }, 0);
 
+export const DECISION_PASS_DURATION_SECONDS = new promClient.Histogram({
+	name: "decision_pass_duration_seconds",
+	help: "Duration of one decision pass over the promoted models",
+	buckets: [0.01, 0.05, 0.1, 0.5, 1, 2.5, 5, 10, 30, 60],
+});
+
+export const DECISION_BAR_TO_SEND_SECONDS = new promClient.Histogram({
+	name: "decision_bar_to_send_seconds",
+	help: "Delay from the close of the decided bar to the sending of its intent",
+	// Up to hours: a daily bar lands ~1 h 30 after its close.
+	buckets: [5, 15, 60, 300, 900, 3600, 5400, 7200, 14400, 28800],
+});
+
 export { metricsHandler };
