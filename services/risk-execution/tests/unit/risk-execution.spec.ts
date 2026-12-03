@@ -1092,6 +1092,36 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(emitted).not.toContain("kill_switch.rearmed");
 	});
 
+	it("emits a transition only once the state holding it is saved", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		const save = ctx.store.save.bind(ctx.store);
+		ctx.store.save = async () => {
+			throw new Error("disk full");
+		};
+		await expect(ctx.svc.submitIntent(intent())).rejects.toThrow("disk full");
+		expect(ctx.events.join()).not.toContain("order.transition");
+		ctx.store.save = save;
+		await ctx.svc.tick();
+		expect(ctx.events).toContain("order.transition:accepted");
+	});
+
+	it("audits an operator engage on an engaged switch, not a repeated automatic trigger", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		await ctx.svc.engage({ scope: "global" }, "operator", "ops");
+		await ctx.svc.engage({ scope: "global" }, "again", "ops2");
+		market.BTCUSDT = 60_000;
+		clock += LIMITS.haltAgeMs + 1;
+		marketAt = T0;
+		await ctx.svc.submitIntent(intent());
+		await ctx.svc.tick();
+		await ctx.svc.tick();
+		expect(
+			ctx.events.filter((e) => e.startsWith("kill_switch.engaged:"))
+		).toEqual(["kill_switch.engaged:operator", "kill_switch.engaged:again"]);
+	});
+
 	it("an unreadable state counts as on and cannot be re-armed", async () => {
 		const ctx = build();
 		ctx.store.unreadable = true;

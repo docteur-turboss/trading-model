@@ -84,11 +84,11 @@ describe("genome-control", () => {
 		expect(adaptGAControl(ctrl, [1, 2], 20)).toBe(ctrl);
 	});
 
-	test("stagnation grows population, elitism, survivors and episodes", () => {
+	test("stagnation grows population, elitism and episodes", () => {
 		const out = adaptGAControl(ctrlWith(20, 0.1, 0.5, 10), [3, 2, 1], 11);
 		expect(out.population.size).toBe(22);
 		expect(out.population.elitismFraction).toBeCloseTo(0.12);
-		expect(out.population.survivorFraction).toBeCloseTo(0.55);
+		expect(out.population.survivorFraction).toBe(0.5);
 		expect(out.evaluation.episodesPerIndividual).toBe(11);
 	});
 
@@ -113,7 +113,7 @@ describe("genome-control", () => {
 		const near = adaptGAControl(ctrlWith(79, 0.29, 0.88, 29), [3, 2, 1], 20);
 		expect(near.population.size).toBe(80);
 		expect(near.population.elitismFraction).toBeCloseTo(0.3);
-		expect(near.population.survivorFraction).toBeCloseTo(0.9);
+		expect(near.population.survivorFraction).toBeCloseTo(0.88);
 		expect(near.evaluation.episodesPerIndividual).toBe(30);
 	});
 
