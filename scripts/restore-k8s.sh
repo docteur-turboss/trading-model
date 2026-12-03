@@ -32,7 +32,8 @@
 #  from a weekly or monthly off-site tier (ADR-0032).
 #  `mysql-core` restores the MySQL dump of those tiers: it holds every table
 #  but the rows of MYSQL_CORE_EXCLUDED_TABLES (backup-lib.sh): created empty
-#  when missing, rows left as they are otherwise (logged);
+#  when missing, rows left as they are otherwise (logged); market_trades
+#  (unused, awaiting its drop) is neither held nor created;
 #  no --until from it (only the full daily `mysql` dump has coordinates).
 #
 #  --ns <pattern> (repeatable, issue #335; --components mongodb-audit
