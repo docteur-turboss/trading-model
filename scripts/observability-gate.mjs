@@ -93,19 +93,19 @@ for (const service of SERVICES) {
   const configureAppPath = join(
     ROOT,
     "packages",
-    "http",
+    "runtime-http",
     "src",
     "configure-app.ts"
   );
   const configureApp = readFileSync(configureAppPath, "utf-8");
   if (!configureApp.includes("httpMetricsMiddleware")) {
-    errors.push("http: httpMetricsMiddleware not mounted in configure-app");
+    errors.push("runtime-http: httpMetricsMiddleware not mounted in configure-app");
   }
   if (!configureApp.includes("correlationIdMiddleware")) {
-    errors.push("http: correlationIdMiddleware not mounted in configure-app");
+    errors.push("runtime-http: correlationIdMiddleware not mounted in configure-app");
   }
   if (!configureApp.includes('"/health/ready"')) {
-    errors.push("http: /health/ready readiness route not mounted");
+    errors.push("runtime-http: /health/ready readiness route not mounted");
   }
 }
 
@@ -114,16 +114,16 @@ for (const service of SERVICES) {
   const httpUtilsPath = join(
     ROOT,
     "packages",
-    "http",
+    "runtime-http",
     "src",
     "http-utils.ts"
   );
   const httpUtils = readFileSync(httpUtilsPath, "utf-8");
   if (!httpUtils.includes("propagation.inject")) {
-    errors.push("packages/http: outgoing trace propagation (propagation.inject) missing");
+    errors.push("packages/runtime-http: outgoing trace propagation (propagation.inject) missing");
   }
   if (!httpUtils.includes("getCorrelationId")) {
-    errors.push("packages/http: outgoing correlation propagation (getCorrelationId) missing");
+    errors.push("packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing");
   }
 }
 
@@ -198,7 +198,7 @@ function emittedMetricNames() {
 
 /** Families exported by components this repo configures but does not code. */
 const EXPORTER_PREFIXES = [
-  // prom-client collectDefaultMetrics() (packages/http configure-app)
+  // prom-client collectDefaultMetrics() (packages/runtime-http configure-app)
   "nodejs_", "process_",
   // blackbox-exporter probes (deploy/k8s/infra/blackbox-exporter.yaml)
   "probe_",

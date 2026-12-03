@@ -2,9 +2,6 @@ import { lookup } from "node:dns/promises";
 import { normalizeServiceName } from "@trading-model/common/utils/spiffe";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
-import { catchSync } from "@trading-model/http/catch-error";
-import { logger } from "@trading-model/http/logger";
-import { sendResponse } from "@trading-model/http/response-exception";
 import {
 	DurationMs,
 	IPAddress,
@@ -13,6 +10,9 @@ import {
 	parseCIDRList,
 	type ServiceId,
 } from "@trading-model/primitives/primitives";
+import { catchSync } from "@trading-model/runtime-http/catch-error";
+import { logger } from "@trading-model/runtime-http/logger";
+import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import type { Request } from "express";
 import { Router } from "express";
 import {

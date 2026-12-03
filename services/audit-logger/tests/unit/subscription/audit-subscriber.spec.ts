@@ -1,8 +1,8 @@
-jest.mock("@trading-model/http/catch-error", () => ({
+jest.mock("@trading-model/runtime-http/catch-error", () => ({
 	catchSync: (fn: any) => fn,
 }));
 
-jest.mock("@trading-model/http/response-exception", () => {
+jest.mock("@trading-model/runtime-http/response-exception", () => {
 	const sendResponse = (data: any, status: number) => ({ status, data });
 	return { sendResponse };
 });

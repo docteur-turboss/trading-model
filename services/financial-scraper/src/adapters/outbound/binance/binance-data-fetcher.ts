@@ -1,12 +1,12 @@
 import { normalizeError } from "@trading-model/common/utils/errors";
 import type { SymbolInterval } from "@trading-model/contracts/candlestick-query";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import { logger } from "@trading-model/http/logger";
 import {
 	type Limit,
 	PositiveInt,
 	type TradingSymbol,
 } from "@trading-model/primitives/primitives";
+import { logger } from "@trading-model/runtime-http/logger";
 import type { AxiosError } from "axios";
 import {
 	CANDLES_REJECTED_TOTAL,

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
 
 const httpGet = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({ get: httpGet }) },
 }));
 

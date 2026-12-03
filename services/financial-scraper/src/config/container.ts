@@ -1,5 +1,4 @@
 import { sleep } from "@trading-model/common/utils/sleep";
-import { logger } from "@trading-model/http/logger";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import type { LeaseApi } from "@trading-model/reliability/kubernetes-lease";
 import {
@@ -7,6 +6,7 @@ import {
 	Leadership,
 	SOLE_INSTANCE_LEASE,
 } from "@trading-model/reliability/leadership";
+import { logger } from "@trading-model/runtime-http/logger";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
 import {

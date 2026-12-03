@@ -1,7 +1,7 @@
 import { expect, it, jest } from "@jest/globals";
 
 const get = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({ get }) },
 }));
 
@@ -9,7 +9,7 @@ import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import {
 	createHttpClientError,
 	createHttpClientTimeoutError,
-} from "@trading-model/http/http-client-errors";
+} from "@trading-model/runtime-http/http-client-errors";
 import { ScraperPrices } from "../../src/adapters/outbound/scraper-prices";
 import { RiskLimits } from "../../src/domain/limits";
 

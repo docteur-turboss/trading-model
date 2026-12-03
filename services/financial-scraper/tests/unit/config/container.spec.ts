@@ -14,7 +14,7 @@ const MOCK_LOGGER = {
 	error: jest.fn<(...args: any[]) => any>(),
 };
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: MOCK_LOGGER,
 }));
 

@@ -4,7 +4,7 @@ Circuit breaker and circuit state machine (used by the HTTP client), Kubernetes 
 
 ## Dependency rule
 
-Depends on `@trading-model/primitives`, `@trading-model/contracts` and `axios` (Lease API) only (no `common`, no `http`).
+Depends on `@trading-model/primitives`, `@trading-model/contracts` and `axios` (Lease API) only (no `common`, no `runtime-http`).
 
 ## Main exports
 
@@ -26,4 +26,4 @@ import {
 
 ## See also
 
-[address-manager.md](./address-manager.md), [http.md](./http.md).
+[address-manager.md](./address-manager.md), [runtime-http.md](./runtime-http.md).

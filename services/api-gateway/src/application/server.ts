@@ -1,6 +1,6 @@
-import { svidReadinessCheck } from "@trading-model/http/readiness";
-import { createServiceServer } from "@trading-model/http/service-server-factory";
 import { ServiceId } from "@trading-model/primitives/primitives";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
+import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import type { Application } from "express";
 import { createRouter } from "../adapters/inbound/router";
 import { ENV } from "../infrastructure/config/env";

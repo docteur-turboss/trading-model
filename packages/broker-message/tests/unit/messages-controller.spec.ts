@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { getCorrelationId } from "@trading-model/http/correlation-id";
+import { getCorrelationId } from "@trading-model/runtime-http/correlation-id";
 
 import { MESSAGES_UNKNOWN_TOPIC_TOTAL } from "../../src/bus/metrics";
 import {

@@ -1,7 +1,7 @@
 import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
-import { BaseEnvSchema } from "@trading-model/http/config/env";
-import { validateEnv } from "@trading-model/http/config/validate-env";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
+import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
+import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
 import { MongoUriSchema } from "./mongo-uri";
 

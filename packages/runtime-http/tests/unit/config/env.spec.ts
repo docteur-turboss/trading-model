@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { logger } from "@trading-model/http/logger";
+import { logger } from "@trading-model/runtime-http/logger";
 import { z } from "zod";
 import { BaseEnvSchema } from "../../../src/config/env";
 import { validateEnv } from "../../../src/config/validate-env";

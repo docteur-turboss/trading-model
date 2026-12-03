@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { Message } from "@trading-model/contracts/message-types";
-import { logger } from "@trading-model/http/logger";
+import { logger } from "@trading-model/runtime-http/logger";
 import { JOURNAL_RETENTION_MS } from "../../../src/bus/journal.port";
 import { JOURNAL_TRIMMED_PENDING_TOTAL } from "../../../src/bus/metrics";
 import {

@@ -1,4 +1,4 @@
-import { runJob } from "@trading-model/http/correlation-id";
+import { runJob } from "@trading-model/runtime-http/correlation-id";
 import cron from "node-cron";
 
 export interface NoOverlapTask {

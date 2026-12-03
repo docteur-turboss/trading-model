@@ -1,9 +1,9 @@
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import { logger } from "@trading-model/http/logger";
 import {
 	PositiveInt,
 	type TradingSymbol,
 } from "@trading-model/primitives/primitives";
+import { logger } from "@trading-model/runtime-http/logger";
 import {
 	WorkerOrchestrator,
 	type WorkerOrchestratorDeps,

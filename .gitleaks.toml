@@ -34,7 +34,7 @@ commits = [
 ]
 paths = [
   '''packages/crypto/tests/token-validator\.spec\.ts$''',
-  '''packages/http/tests/unit/config/http-tls-loader\.spec\.ts$''',
+  '''packages/(runtime-)?http/tests/unit/config/http-tls-loader\.spec\.ts$''',
   '''packages/certificate-utils/tests/generate-key-pair\.spec\.ts$''',
   '''services/certificate-authority/tests/unit/ca\.spec\.ts$''',
   # fichier retiré, gardé pour le scan de l'historique (ci.yml --log-opts=--all)

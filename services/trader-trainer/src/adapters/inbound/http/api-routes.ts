@@ -1,10 +1,5 @@
 import { brand } from "@trading-model/contracts/wire/brand";
 import {
-	binary,
-	defineRoute,
-	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
-import {
 	MODEL_SYMBOL_PATTERN,
 	MODEL_VERSION_PATTERN,
 } from "@trading-model/model-runtime/model-artifact-reader";
@@ -13,6 +8,11 @@ import {
 	ModelMetricsSchema,
 } from "@trading-model/model-runtime/model-manifest";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
+import {
+	binary,
+	defineRoute,
+	ErrorResponse,
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 
 /**

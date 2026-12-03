@@ -4,8 +4,8 @@ import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import {
 	type ApiRouteHandler,
 	mountRoute,
-} from "@trading-model/http/api-route/mount-route";
-import { sendResponse } from "@trading-model/http/response-exception";
+} from "@trading-model/runtime-http/api-route/mount-route";
+import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import { type Application, type Request, Router } from "express";
 import {
 	RearmRefusedError,

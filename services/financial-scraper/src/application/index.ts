@@ -1,8 +1,8 @@
 import "./telemetry";
-import { createBootstrap } from "@trading-model/http/bootstrap";
-import { shutdownTelemetry } from "@trading-model/http/telemetry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { Leadership } from "@trading-model/reliability/leadership";
+import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { createCollector } from "../config/container";
 import { closeDatabase } from "../config/db";
 import { ENV } from "../infrastructure/config/env";

@@ -68,7 +68,7 @@ The `audit_jobs` collection is no longer created. Earlier versions created it at
 ### 2. Remove the other residues
 
 - `packages/validation/src/adapters/inbound/admin/` and its export subpath, with `tests/admin-contracts.spec.ts`. These tests carried most of the package's coverage, so `validateEnv` and `RedisEnvSchema`, which run in every service, are now tested.
-- `packages/http/src/adapters/inbound/validate-schema.ts` and its spec.
+- `packages/runtime-http/src/adapters/inbound/validate-schema.ts` and its spec.
 
 ### 3. Operator CLIs are entry points
 

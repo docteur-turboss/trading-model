@@ -1,11 +1,11 @@
 import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
 import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { AssetType } from "@trading-model/contracts/wire/signals";
-import { BaseEnvSchema } from "@trading-model/http/config/env";
-import { featureFlag } from "@trading-model/http/config/feature-flags";
-import { validateEnv } from "@trading-model/http/config/validate-env";
 import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
+import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
+import { featureFlag } from "@trading-model/runtime-http/config/feature-flags";
+import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
 import { FitnessType } from "../../domain/genetic-algorithm/genome-control";
 

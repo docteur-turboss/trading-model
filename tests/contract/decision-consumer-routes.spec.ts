@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mountRoute } from "@trading-model/http/api-route/mount-route";
-import { ResponseProtocol } from "@trading-model/http/response-protocol";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
+import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
+import { ResponseProtocol } from "@trading-model/runtime-http/response-protocol";
 import express, { Router } from "express";
 import { RiskClient } from "../../services/decision-consumer/src/adapters/outbound/risk-client";
 import { createDecisionTick } from "../../services/decision-consumer/src/application/decide";
@@ -40,7 +40,7 @@ const post = (caller: string, body: unknown) =>
 	});
 const read = (caller: string, symbol: string) =>
 	fetch(`${baseUrl}/positions/${symbol}`, { headers: { "x-caller": caller } });
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: {
 		createWithTls: () => ({
 			get: async (url: string, _o: unknown, schema: any) => {

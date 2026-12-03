@@ -30,7 +30,7 @@ Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>
 
 ```typescript
 import { ServiceId } from '@trading-model/primitives/primitives';
-import { createServiceServer } from '@trading-model/http/service-server-factory';
+import { createServiceServer } from '@trading-model/runtime-http/service-server-factory';
 import { ENV } from '../config/env';
 
 export function createServer() {

@@ -12,7 +12,7 @@
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
     "@trading-model/common": "*",
-    "@trading-model/http": "*",
+    "@trading-model/runtime-http": "*",
     "prom-client": "^15.1.3",
     "zod": "^4.6.7"
   },

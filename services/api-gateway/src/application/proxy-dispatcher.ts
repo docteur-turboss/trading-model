@@ -5,12 +5,12 @@ import {
 } from "@trading-model/contracts/http-status";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
+import type { ServiceId } from "@trading-model/primitives/primitives";
+import { HostPort } from "@trading-model/primitives/service-identity";
 import {
 	type ResponseObject,
 	sendResponse,
-} from "@trading-model/http/response-exception";
-import type { ServiceId } from "@trading-model/primitives/primitives";
-import { HostPort } from "@trading-model/primitives/service-identity";
+} from "@trading-model/runtime-http/response-exception";
 import type { Request } from "express";
 import {
 	type ProxyDeps,

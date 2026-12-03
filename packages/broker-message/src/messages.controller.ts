@@ -1,6 +1,6 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import { runWithCorrelationId } from "@trading-model/http/correlation-id";
 import { CorrelationId } from "@trading-model/primitives/primitives";
+import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { MESSAGES_UNKNOWN_TOPIC_TOTAL } from "./bus/metrics";
 import {
 	EVENT_VALIDATORS,

@@ -58,12 +58,12 @@ import fs from "node:fs";
 import https from "node:https";
 import { PassThrough } from "node:stream";
 import { deflateSync, gzipSync } from "node:zlib";
-import { runWithCorrelationId } from "@trading-model/http/correlation-id";
-import { HttpClient } from "@trading-model/http/http-client";
 import type {
 	PositiveInt,
 	ServiceId,
 } from "@trading-model/primitives/primitives";
+import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
+import { HttpClient } from "@trading-model/runtime-http/http-client";
 
 const requestMock = https.request as jest.Mock<(...args: any[]) => any>;
 

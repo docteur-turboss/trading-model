@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import https from "node:https";
 import { ServiceInstanceName } from "@trading-model/common/config/services.types";
 import type { TlsPaths } from "@trading-model/common/config/tls-paths";
-import { HttpClient } from "@trading-model/http/http-client";
-import { buildHttpsAgentOptions } from "@trading-model/http/http-tls-loader";
 import { ServiceId, URLString } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { HttpClient } from "@trading-model/runtime-http/http-client";
+import { buildHttpsAgentOptions } from "@trading-model/runtime-http/http-tls-loader";
 import { z } from "zod";
 import {
 	readModelFile,

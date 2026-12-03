@@ -45,19 +45,19 @@ Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`,
 
 The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` verifies that `@trading-model/*` imports match the manifests (ADR-0016), `bun run arch:check` rejects runtime import cycles and layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
-> **Dependency direction:** `@trading-model/primitives` and `@trading-model/contracts` are the foundation layers and depend on nothing higher in the chain — they must never import `http` or any upper-layer package. `@trading-model/common` sits just above them and has **no** dependency on `@trading-model/http`. The concrete logger lives in `@trading-model/http`; `@trading-model/contracts` exposes a `LoggerPort` registry (`@trading-model/contracts/logger-registry`) that http populates at import time — breaking what was previously a real `common ↔ http` cycle.
+> **Dependency direction:** `@trading-model/primitives` and `@trading-model/contracts` are the foundation layers and depend on nothing higher in the chain — they must never import `runtime-http` or any upper-layer package. `@trading-model/common` sits just above them and has **no** dependency on `@trading-model/runtime-http`. The concrete logger lives in `@trading-model/runtime-http`; `@trading-model/contracts` exposes a `LoggerPort` registry (`@trading-model/contracts/logger-registry`) that http populates at import time — breaking what was previously a real `common ↔ http` cycle.
 
 Services and their `@trading-model/*` dependencies (the `dependencies` of each `package.json`, checked by `bun run deps:check`; the trader-trainer directory is the package `trader-trainer`):
 
 | Service | Dependencies |
 | --- | --- |
-| api-gateway | common, contracts, http, primitives |
-| audit-logger | address-manager, broker-message, common, contracts, http, persistence, primitives |
-| model-evaluator | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| risk-execution | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| decision-consumer | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives |
-| financial-scraper | address-manager, common, contracts, http, persistence, primitives, reliability |
-| trader-trainer | address-manager, broker-message, common, contracts, http, model-runtime, persistence, primitives, reliability |
+| api-gateway | common, contracts, runtime-http, primitives |
+| audit-logger | address-manager, broker-message, common, contracts, runtime-http, persistence, primitives |
+| model-evaluator | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
+| risk-execution | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
+| decision-consumer | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
+| financial-scraper | address-manager, common, contracts, runtime-http, persistence, primitives, reliability |
+| trader-trainer | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives, reliability |
 
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.
 
@@ -134,8 +134,8 @@ From `decision-consumer`; the wiring is in its [`config/container.ts`](../../ser
 
 ```typescript
 import "./telemetry";
-import { createBootstrap } from "@trading-model/http/bootstrap";
-import { shutdownTelemetry } from "@trading-model/http/telemetry";
+import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { createDecisionConsumerApp } from "../config/container";
 
 let _stop: (() => void) | null = null;
@@ -157,8 +157,8 @@ createBootstrap({
 ### Server (`src/application/server.ts`)
 
 ```typescript
-import { svidReadinessCheck } from "@trading-model/http/readiness";
-import { createServiceServer } from "@trading-model/http/service-server-factory";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
+import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import type { Application } from "express";
 import { metricsHandler } from "../config/metrics";
@@ -196,7 +196,7 @@ Each package declares its exports via the `exports` field in `package.json`. Ent
 }
 ```
 
-> Post-split (2026-10), `common` no longer exports `middleware/`, `worker/`, `recovery/`, `reliability/`, `domain/`, `crl/`, `persistence/`, `http-headers`, `http-status` or `contracts/`. Those live in `@trading-model/primitives`, `@trading-model/contracts`, `@trading-model/reliability`, `@trading-model/persistence` and `@trading-model/http` respectively (`worker/` and `recovery/` went to `@trading-model/jobs`, removed by ADR-0029). Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
+> Post-split (2026-10), `common` no longer exports `middleware/`, `worker/`, `recovery/`, `reliability/`, `domain/`, `crl/`, `persistence/`, `http-headers`, `http-status` or `contracts/`. Those live in `@trading-model/primitives`, `@trading-model/contracts`, `@trading-model/reliability`, `@trading-model/persistence` and `@trading-model/runtime-http` respectively (`worker/` and `recovery/` went to `@trading-model/jobs`, removed by ADR-0029). Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
 **@trading-model/address-manager** and **@trading-model/broker-message** (simplified exports):
 

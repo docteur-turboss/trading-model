@@ -114,7 +114,7 @@ All logs pass through two layers of sensitive data redaction before persistence:
 1. **Sensitive-key patterns** — 11 patterns (token, password, IP keys, etc.) redacted in logged objects and in context objects before MongoDB write
 2. **PEM sanitizer** — Strips PEM blocks (certificates, private keys) from log output
 
-Implementation: `@trading-model/http/sensitive-data-sanitizer.ts`
+Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`
 
 ## 9. Communications Security
 

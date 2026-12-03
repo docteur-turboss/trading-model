@@ -2,9 +2,9 @@ import { normalizeError } from "@trading-model/common/utils/errors";
 import { TimerHandle } from "@trading-model/common/utils/timer-handle";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { Dimension } from "@trading-model/contracts/wire/signals";
-import { runJob } from "@trading-model/http/correlation-id";
 import { signalKey } from "@trading-model/model-runtime/features/signal-features";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { runJob } from "@trading-model/runtime-http/correlation-id";
 import type { Trainer } from "../../../application/trainer";
 import {
 	LAST_CANDLE_AGE_SECONDS,

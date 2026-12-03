@@ -1,8 +1,8 @@
 import "./telemetry";
-import { createBootstrap } from "@trading-model/http/bootstrap";
-import { logger } from "@trading-model/http/logger";
-import { shutdownTelemetry } from "@trading-model/http/telemetry";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import { logger } from "@trading-model/runtime-http/logger";
+import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { type AuditLoggerApp, createAuditLoggerApp } from "../config/container";
 import { ENV } from "../infrastructure/config/env";
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { catchSync } from "@trading-model/http/catch-error";
-import { ResponseException } from "@trading-model/http/response-exception";
+import { catchSync } from "@trading-model/runtime-http/catch-error";
+import { ResponseException } from "@trading-model/runtime-http/response-exception";
 
 describe("Middleware chain integration", () => {
 	let req: any;

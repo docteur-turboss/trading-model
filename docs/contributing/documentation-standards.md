@@ -26,7 +26,7 @@ Platform-level implementation reference docs (GA, NN, training) are in `docs/ref
 ### Code Block with Tag
 
 ```typescript
-import { createBootstrap } from '@trading-model/http/bootstrap';
+import { createBootstrap } from '@trading-model/runtime-http/bootstrap';
 
 createBootstrap({
   name: 'Decision Consumer',

@@ -4,7 +4,7 @@ Owner of every shared, runtime-free contract: event types, message envelope, ser
 
 ## Dependency rule
 
-Depends **only on `@trading-model/primitives`**. Never import `common`, `http` or any higher package: `bun run deps:check` fails on it. Keep it free of runtime behaviour beyond constants and the logger registry.
+Depends **only on `@trading-model/primitives`**. Never import `common`, `runtime-http` or any higher package: `bun run deps:check` fails on it. Keep it free of runtime behaviour beyond constants and the logger registry.
 
 ## Main exports
 

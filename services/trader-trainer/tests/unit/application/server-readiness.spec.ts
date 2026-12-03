@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
 const MOCK_CREATE_SERVER = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/http/service-server-factory", () => ({
+jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 	createServiceServer: MOCK_CREATE_SERVER,
 }));
 jest.mock("../../../src/adapters/inbound/http/routes", () => ({

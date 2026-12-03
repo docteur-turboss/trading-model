@@ -1,11 +1,11 @@
 import "./telemetry";
 import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
 import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
-import { createBootstrap } from "@trading-model/http/bootstrap";
-import { shutdownTelemetry } from "@trading-model/http/telemetry";
 import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { Leadership } from "@trading-model/reliability/leadership";
+import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
 import { FIND_A_SERVICE } from "../config/address-manager";
 import {
