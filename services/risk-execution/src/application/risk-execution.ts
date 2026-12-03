@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Intent, Order } from "@trading-model/contracts/order-intent";
 import type { KillTarget } from "../domain/accounting";
-import type { RiskLimits } from "../domain/limits";
+import { HARD_CEILINGS, type RiskLimits } from "../domain/limits";
 import type {
 	AdmissionPort,
 	BrokerPort,
@@ -61,6 +61,7 @@ export interface StatusReport {
 	dailyLoss: number;
 	openOrders: number;
 	positions: RiskState["positions"];
+	/** Oldest mark age, less the tolerance its model's bars add past `haltAgeMs`' ceiling (15 min). */
 	oldestPriceAgeSeconds: number;
 }
 
@@ -154,9 +155,11 @@ export class RiskExecution {
 			positions: state.positions,
 			oldestPriceAgeSeconds: Math.max(
 				0,
-				...this._ctx
-					.pricedSymbols()
-					.map((sym) => (this._ctx.now() - state.marks[sym].at) / 1000)
+				...this._ctx.pricedSymbols().map((sym) => {
+					const { at, maxAgeMs = 0 } = state.marks[sym];
+					const extraMs = Math.max(0, maxAgeMs - HARD_CEILINGS.haltAgeMs);
+					return (this._ctx.now() - at - extraMs) / 1000;
+				})
 			),
 		};
 	}
