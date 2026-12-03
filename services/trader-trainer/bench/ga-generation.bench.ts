@@ -2,10 +2,13 @@
  * GA generation benchmark (issue #647). Not a Jest test, not run in CI: wall time
  * depends on the machine. Run from the repo root:
  *
- *   bun services/trader-trainer/bench/ga-generation.bench.ts > ga-bench.json
+ *   bun run --cwd services/trader-trainer bench > ga-bench.json
+ *
+ * which runs `node -r ts-node/register/transpile-only bench/ga-generation.bench.ts`.
  *
  * Env (all optional): BENCH_GENERATIONS (10), BENCH_POPULATION (20),
- * BENCH_EPISODES (1), BENCH_STEPS (500 bars per window), BENCH_SEED (0).
+ * BENCH_EPISODES (1), BENCH_STEPS (500 training bars per window),
+ * BENCH_VALIDATION (validation bars per window, BENCH_STEPS / 4), BENCH_SEED (0).
  * Data and PRNG seeds are fixed, so the same settings give the same generation
  * count and fitness; only the times and heap vary. JSON on stdout, progress on stderr.
  */
@@ -36,6 +39,10 @@ const populationSize = intEnv("BENCH_POPULATION", 20);
 const episodesPerIndividual = intEnv("BENCH_EPISODES", 1);
 const steps = intEnv("BENCH_STEPS", 500);
 const seedOffset = intEnv("BENCH_SEED", 0);
+const validationSteps = intEnv(
+	"BENCH_VALIDATION",
+	Math.max(1, Math.floor(steps / 4))
+);
 
 /** Random walk with random features, from a fixed seed. */
 function syntheticSteps(length: number, seed: number) {
@@ -57,7 +64,7 @@ function syntheticSteps(length: number, seed: number) {
 const windowSets: WindowSet[] = [1, 2].map((win) => ({
 	id: `bench-${win}`,
 	train: syntheticSteps(steps, 100 + win),
-	validation: syntheticSteps(Math.max(1, Math.floor(steps / 4)), 200 + win),
+	validation: syntheticSteps(validationSteps, 200 + win),
 }));
 
 const starts: { generation: number; at: number; heapUsed: number }[] = [];
@@ -106,6 +113,7 @@ async function main() {
 					populationSize,
 					episodesPerIndividual,
 					steps,
+					validationSteps,
 					seedOffset,
 				},
 				env: {
