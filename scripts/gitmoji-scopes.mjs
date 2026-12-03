@@ -28,6 +28,7 @@ export const SCOPES = [
   'model-evaluator',
   'model-runtime',
   'risk-execution',
+  'messaging-client',
   'middleware',
   'multiple',
   'observability',
