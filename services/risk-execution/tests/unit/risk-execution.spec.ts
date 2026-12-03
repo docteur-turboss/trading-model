@@ -631,14 +631,16 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 	});
 
 	it.each([
-		["paper", "expired", null],
-		["live", "cancel_requested", "reconciliation"],
+		["paper", "submitted", "expired", null],
+		["paper", "cancel_requested", "expired", null],
+		["live", "submitted", "cancel_requested", "reconciliation"],
+		["live", "cancel_requested", "cancel_requested", "reconciliation"],
 	] as const)(
-		"restart on an order the %s broker never received: %s",
-		async (mode, status, killReason) => {
+		"restart on an order the %s broker never received, left %s: %s",
+		async (mode, left, status, killReason) => {
 			const a = build();
 			const state = a.store.value as RiskState;
-			// The process dies after the durable write of `submitted`.
+			// The process dies before the broker records the order.
 			state.orders = {
 				lost: {
 					clientOrderId: "lost",
@@ -647,7 +649,7 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 					side: "buy",
 					quantity: 0.05,
 					referencePrice: 60_000,
-					status: "submitted",
+					status: left,
 					filledQty: 0,
 					quoteQty: 0,
 					fee: 0,

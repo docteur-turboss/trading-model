@@ -90,7 +90,10 @@ export class OrderTracking {
 				this._ctx.move(order, "unknown");
 			}
 			// The paper ledger is the whole broker: absent there, never received (ADR-0064 §3).
-			if (this._ctx.deps.mode === "paper" && order.status === "unknown") {
+			if (
+				this._ctx.deps.mode === "paper" &&
+				(order.status === "unknown" || order.status === "cancel_requested")
+			) {
 				this._ctx.move(order, "expired");
 			}
 		} catch (error) {
