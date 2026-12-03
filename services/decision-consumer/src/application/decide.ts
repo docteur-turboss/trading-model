@@ -2,10 +2,8 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
-import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
-import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
+import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
-import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -141,11 +139,7 @@ export function createDecisionTick(deps: {
 		}
 		// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 		const { network } = manifest.genome;
-		const expectedDim =
-			FEATURE_DIM +
-			AGENT_STATE_DIM +
-			(isEventDriven(manifest.genome.rl.horizon) ? 1 : 0);
-		if (network.inputDim !== expectedDim) {
+		if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon)) {
 			refuse("incompatible-features");
 			return undefined;
 		}

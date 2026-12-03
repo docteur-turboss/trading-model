@@ -1,5 +1,6 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import {
 	KEY_PART,
@@ -161,6 +162,10 @@ export function replayOutcome(
 	candles: readonly CandleData[],
 	maxExposureFraction?: number
 ): ReplayOutcome {
+	// The candles carry no signal inputs (ADR-0081 §5).
+	if (genome.network.inputDim > marketInputDim(genome.rl.horizon)) {
+		return { replay: "failed", reason: "signals-unsupported" };
+	}
 	const bars = windowBars(window, candles);
 	if (!bars) {
 		return { replay: "failed", reason: "missing-candles" };
