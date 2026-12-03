@@ -66,6 +66,7 @@ export async function runDlqCli(
 			await deps.publish(DlqEvent.ReplayCompleted, {
 				batchId: randomUUID(),
 				topic,
+				ids: done,
 				replayed: done.length,
 				failed: ids.length - done.length,
 				actor,

@@ -113,6 +113,17 @@ describe("env", () => {
 		expect(ENV.SYMBOLS_TO_TRACK).toEqual(["BTCUSDT", "ETHUSDT"]);
 	});
 
+	it.each([
+		["CSV", "ETHUSDT,BTCUSDT,ETHUSDT"],
+		["JSON", '["ETHUSDT","BTCUSDT","ETHUSDT"]'],
+	])("should drop duplicates from a %s list, keeping order", (_form, value) => {
+		setRequiredVars();
+		process.env.SYMBOLS_TO_TRACK = value;
+
+		const { ENV } = require("../../../../src/infrastructure/config/env");
+		expect(ENV.SYMBOLS_TO_TRACK).toEqual(["ETHUSDT", "BTCUSDT"]);
+	});
+
 	it("should return an empty array for an empty SYMBOLS_TO_TRACK", () => {
 		setRequiredVars();
 		process.env.SYMBOLS_TO_TRACK = "";

@@ -81,7 +81,7 @@ export function placeIntent(
 			return { status: "rejected", reason, clientOrderId };
 		}
 		ctx.move(order, "accepted");
-		await ctx.save(); // the idempotency key is durable before the broker sees it
+		// `submit` saves before calling the broker: the idempotency key is durable first.
 		await orders.submit(order);
 		return { status: order.status, clientOrderId };
 	});
