@@ -17,7 +17,8 @@ const UNSCORED: ArchiveScore = { fitness: Number.NEGATIVE_INFINITY };
 
 /**
  * Members kept at most: each holds its weights and a PnL curve of up to 4.4 MB.
- * Past it the lowest fitness leaves, so {@link ParetoArchive.best} stays.
+ * Past it the lowest fitness leaves, so {@link ParetoArchive.best} stays; its
+ * objective vector stays on the front, so admission is as without the cap.
  */
 export const MAX_ARCHIVE_MEMBERS = 32;
 
@@ -25,6 +26,8 @@ export class ParetoArchive {
 	private _members: DeepReadonly<LamarckGenome>[] = [];
 	private _objs: ObjectiveVector[] = [];
 	private _scores: ArchiveScore[] = [];
+	/** Front points of the members dropped past the cap: three numbers each. */
+	private _evicted: ObjectiveVector[] = [];
 
 	update(
 		genomes: DeepReadonly<LamarckGenome>[],
@@ -35,13 +38,12 @@ export class ParetoArchive {
 
 		for (let ci = 0; ci < genomes.length; ci++) {
 			const cObj = objectives[ci];
-			if (
-				this._objs.some(
-					(aObj) => dominates(aObj, cObj) || sameVector(aObj, cObj)
-				)
-			) {
+			const covers = (aObj: ObjectiveVector) =>
+				dominates(aObj, cObj) || sameVector(aObj, cObj);
+			if (this._objs.some(covers) || this._evicted.some(covers)) {
 				continue;
 			}
+			this._evicted = this._evicted.filter((obj) => !dominates(cObj, obj));
 
 			const keep = this._members.map(
 				(_, ai) => !dominates(cObj, this._objs[ai])
@@ -77,7 +79,7 @@ export class ParetoArchive {
 			}
 		}
 		this._members = this._members.filter((_unused, index) => index !== worst);
-		this._objs.splice(worst, 1);
+		this._evicted.push(...this._objs.splice(worst, 1));
 		this._scores.splice(worst, 1);
 	}
 

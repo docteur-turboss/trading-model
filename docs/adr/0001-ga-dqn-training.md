@@ -49,4 +49,4 @@ Use a hybrid approach combining **Genetic Algorithms (GA)** for population-level
 
 - Memory-aware population sizing (auto-scales based on available RAM)
 - Adaptive control system adjusts mutation/crossover rates automatically
-- Pareto archiving preserves non-dominated solutions across generations
+- Pareto archiving preserves non-dominated solutions across generations. *Amendment (issue #3432): at most 32 genomes are kept (lowest fitness dropped first); a dropped one leaves its objective vector on the front.*

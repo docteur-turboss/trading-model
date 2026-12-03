@@ -211,6 +211,23 @@ describe("ParetoArchive", () => {
 		expect(archive.best()?.genome).toBe(best);
 	});
 
+	test("a member dropped past the cap still rejects what it dominates", () => {
+		const archive = new ParetoArchive();
+		const add = (avgPnl: number, sharpe: number, fitness: number) =>
+			archive.update(
+				[createDefaultGenome("g")],
+				[{ avgPnl, sharpe, negFlops: 0 }],
+				[{ fitness }]
+			);
+		for (let idx = 1; idx <= MAX_ARCHIVE_MEMBERS; idx++) {
+			add(idx, -idx, 1);
+		}
+		add(100, -100, 0); // lowest fitness: dropped at once
+
+		expect(add(99.5, -100, 99)).toBe(false);
+		expect(archive.best()?.fitness).toBe(1);
+	});
+
 	test("members getter returns readonly array", () => {
 		const archive = new ParetoArchive();
 		const g = createDefaultGenome("g");
