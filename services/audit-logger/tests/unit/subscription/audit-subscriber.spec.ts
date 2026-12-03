@@ -145,5 +145,28 @@ describe("AuditSubscriber", () => {
 				.mock.calls[0][0] as any;
 			expect(insertCall.receivedAt.getTime()).toBeGreaterThanOrEqual(before);
 		});
+
+		it("should use current date when emittedAt is invalid", async () => {
+			const before = Date.now();
+
+			await handler({
+				metadata: { topic: "t", messageId: "m-1", emittedAt: "abc" },
+			});
+
+			const [{ receivedAt }] = mockRepo.insert.mock.calls[0];
+			expect(receivedAt.getTime()).toBeGreaterThanOrEqual(before);
+		});
+
+		it.each([1717243200000, "2024-06-01T12:00:00Z"])(
+			"should keep a valid emittedAt (%s)",
+			async (emittedAt) => {
+				await handler({
+					metadata: { topic: "t", messageId: "m-1", emittedAt },
+				});
+
+				const [{ receivedAt }] = mockRepo.insert.mock.calls[0];
+				expect(receivedAt).toEqual(new Date(1717243200000));
+			}
+		);
 	});
 });

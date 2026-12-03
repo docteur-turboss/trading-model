@@ -17,7 +17,7 @@ export interface DeliveredEnvelope {
 		eventType?: EventEnumMap;
 		messageId?: string;
 		correlationId?: string;
-		emittedAt?: string;
+		emittedAt?: string | number;
 		publisher?: { serviceName?: string; instanceId?: string };
 	};
 	payload?: unknown;
@@ -31,8 +31,10 @@ export function buildAuditDocument(
 	if (!metadata.messageId) {
 		throw new Error(`Audit event on ${metadata.topic} has no messageId`);
 	}
+	// No schema validates emittedAt: an unreadable one would be stored as 1970.
+	const emittedAt = new Date(metadata.emittedAt || Number.NaN);
 	const document: AuditEventDocument = {
-		receivedAt: metadata.emittedAt ? new Date(metadata.emittedAt) : new Date(),
+		receivedAt: Number.isNaN(emittedAt.getTime()) ? new Date() : emittedAt,
 		ttl: new Date(Date.now() + ttlDays * MS_PER_DAY),
 		dataHash: "",
 		previousHash: "",

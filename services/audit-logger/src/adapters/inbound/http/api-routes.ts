@@ -26,6 +26,10 @@ function optionalFilter<Out>(of: (value: string) => Out) {
 }
 
 const DATE = z.union([z.iso.datetime({ offset: true }), z.iso.date()]);
+/** A date alone as upper bound covers its whole UTC day. */
+const END_DATE = DATE.transform((value) =>
+	value.includes("T") ? value : `${value}T23:59:59.999Z`
+);
 const DATE_TIME = z.iso.datetime();
 
 /** A stored event, as `GET /events` and `GET /events/:messageId` send it. */
@@ -55,22 +59,28 @@ export const AUDIT_API = {
 		method: "GET",
 		path: "/v1/events",
 		summary: "List stored events, newest first",
-		query: z.object({
-			topic: optionalFilter(Topic.of),
-			publisher: optionalFilter(ServiceId.of),
-			correlationId: optionalFilter(CorrelationId.of),
-			/** Inclusive bounds on `receivedAt`. */
-			startDate: DATE.optional(),
-			endDate: DATE.optional(),
-			/** `true` adds `total` (a count, O(n) on a broad filter). Default: no count. */
-			withTotal: z
-				.enum(["true", "false"])
-				.optional()
-				.transform((value) => value === "true"),
-			/** Cursor: the `nextCursor` of the previous page. */
-			before: z.coerce.number().int().min(1).optional(),
-			limit: z.coerce.number().int().min(1).optional(),
-		}),
+		query: z
+			.object({
+				topic: optionalFilter(Topic.of),
+				publisher: optionalFilter(ServiceId.of),
+				correlationId: optionalFilter(CorrelationId.of),
+				/** Inclusive bounds on `receivedAt`. */
+				startDate: DATE.optional(),
+				endDate: END_DATE.optional(),
+				/** `true` adds `total` (a count, O(n) on a broad filter). Default: no count. */
+				withTotal: z
+					.enum(["true", "false"])
+					.optional()
+					.transform((value) => value === "true"),
+				/** Cursor: the `nextCursor` of the previous page. */
+				before: z.coerce.number().int().min(1).optional(),
+				limit: z.coerce.number().int().min(1).optional(),
+			})
+			.refine(
+				({ startDate, endDate }) =>
+					!(startDate && endDate) || new Date(startDate) <= new Date(endDate),
+				{ path: ["endDate"], message: "endDate must not be before startDate" }
+			),
 		responses: {
 			200: z.object({
 				docs: z.array(AuditEvent),
