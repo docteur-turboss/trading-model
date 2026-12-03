@@ -438,13 +438,16 @@ export class SignalCollector {
 		if (!url) {
 			throw new Error(`Asset ${subject.assetId} fits no history url`);
 		}
-		getLogger().warn("Restated close or no common session: rewriting the stored history", {
-			context: {
-				source: source.id,
-				assetId: subject.assetId,
-				since: oldest.observedAt,
-			},
-		});
+		getLogger().warn(
+			"Restated close or no common session: rewriting the stored history",
+			{
+				context: {
+					source: source.id,
+					assetId: subject.assetId,
+					since: oldest.observedAt,
+				},
+			}
+		);
 		const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 		const span = source.history.pageDays * DAY_MS;
 		const end = Date.parse(day(Math.min(...times)));
