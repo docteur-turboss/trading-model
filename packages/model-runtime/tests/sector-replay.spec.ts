@@ -113,11 +113,66 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		"replays deterministically and pays costs (%s)",
 		(pooling) => {
 			const ratios = run(pooling);
-			expect(Number.isFinite(ratios.sharpe)).toBe(true);
 			expect(ratios.feesPaid).toBeGreaterThan(0);
 			expect(run(pooling)).toEqual(ratios);
 		}
 	);
+
+	it("computes the ratios on the bar-by-bar PnL changes, costs included", () => {
+		const bars = [
+			[100, 100],
+			[100, 100],
+			[100, 110],
+			[110, 120],
+		].map(
+			([open, close], idx) =>
+				({
+					timestamp: T0 + idx * 60_000,
+					closeTimestamp: T0 + idx * 60_000 + 59_999,
+					open,
+					high: Math.max(open, close),
+					low: Math.min(open, close),
+					close,
+					volume: 1000,
+				}) as unknown as CandleData
+		);
+		// Zero weights: one asset, held at half the equity.
+		const idle = (inputDim: number, outputDim: number) => {
+			const net = network(inputDim, outputDim, 0);
+			return { ...net, weights: net.weights.fill(0) };
+		};
+		const ratios = replaySector({
+			assets: [
+				{
+					symbol: "A0",
+					analyst: idle(FEATURE_DIM, SIGNAL_DIM),
+					candles: bars,
+				},
+			],
+			manager: idle(managerInputDim("mean"), 2),
+			pooling: "mean",
+			testFrom: T0 + 60_000,
+			simulator: {
+				...SIMULATOR,
+				feeRate: 0.01,
+				executionCostRate: 0,
+				maxExposureFraction: 1,
+			} as typeof SIMULATOR,
+		});
+		// Buys 5 at 100 (fee 5), sells 0.25 at 110 (fee 0.275), marks at 120:
+		// changes -5, 49.725, 47.5, summing to the final PnL 92.225.
+		const perYear = (365.25 * 24 * 3_600_000) / 60_000;
+		const mean = 92.225 / 3;
+		const std = Math.sqrt(
+			((-5 - mean) ** 2 + (49.725 - mean) ** 2 + (47.5 - mean) ** 2) / 2
+		);
+		expect(ratios.feesPaid).toBeCloseTo(5.275, 6);
+		expect(ratios.sharpe / Math.sqrt(perYear)).toBeCloseTo(mean / std, 6);
+		// mean / downside deviation exceeds 10, the floor of `EpisodeScores`.
+		expect(ratios.sortino / Math.sqrt(perYear)).toBeCloseTo(10, 6);
+		// Drawdown 5.
+		expect(ratios.calmar / perYear).toBeCloseTo(mean / 5, 6);
+	});
 
 	it("refuses a manager that does not fit the pooling mode, or assets sharing no bar", () => {
 		const assets = [
