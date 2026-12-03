@@ -12,7 +12,7 @@ Every `DECISION_TICK_MS` (default 10 s), for each model of `PROMOTED_MODELS` (`s
 4. Size the order: a sale is bounded by the real position (`GET /positions/:symbol` of risk-execution), a buy by what is left of the model's exposure cap. No room: counted as `hold`, nothing sent.
 5. `POST /intents` to risk-execution. Decision id `symbol@version:<bar open ms>`: the same bar and model give the same id, so a restart is deduplicated.
 
-A failure of one model is logged and counted (`decision_skipped_total{reason}`); it never stops the others. The counter counts every pass; the log line is written only when the version, the reason or the error message changes.
+A failure of one model is logged and counted (`decision_skipped_total{reason}`); it never stops the others. The counter counts every pass; the log line is written only when the version or the reason changes, and again after a decision: a different error during the same failure is not logged.
 
 ## Events
 

@@ -378,7 +378,10 @@ describe("decision tick", () => {
 		expect((await DECISION_SKIPPED_TOTAL.get()).values).toEqual([
 			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
 		]);
-		risk.position.mockRejectedValue(new Error("down"));
+		const failed = (from: number) =>
+			new Error(`HTTP 503 on GET /candles?from=${from}`);
+		risk.position.mockRejectedValueOnce(failed(1));
+		risk.position.mockRejectedValueOnce(failed(2));
 		target(BAR);
 		await tick();
 		await tick();

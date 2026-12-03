@@ -97,9 +97,10 @@ export function createDecisionTick(deps: {
 	const skipped = new Map<string, string>();
 
 	/** Counts why a model did not decide; logs and answers true only when that changes. */
-	function skip(model: PromotedModel, reason: string, detail = ""): boolean {
+	function skip(model: PromotedModel, reason: string): boolean {
 		DECISION_SKIPPED_TOTAL.inc({ reason });
-		const state = `${model.version}:${reason}:${detail}`;
+		// No error message in the key: it carries the candle window URL, new at every bar.
+		const state = `${model.version}:${reason}`;
 		if (skipped.get(model.symbol) === state) {
 			return false;
 		}
@@ -251,9 +252,11 @@ export function createDecisionTick(deps: {
 				}
 				await decide(model, current);
 			} catch (error) {
-				const failure = normalizeError(error);
-				if (skip(model, "error", failure.message)) {
-					getLogger().error("Decision failed", { ...model, error: failure });
+				if (skip(model, "error")) {
+					getLogger().error("Decision failed", {
+						...model,
+						error: normalizeError(error),
+					});
 				}
 			}
 		}
