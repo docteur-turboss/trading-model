@@ -1,5 +1,5 @@
-import { makePRNG } from "@trading-model/crypto/prng";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	evaluateFitness,
 	evaluateGenomeAllWindows,

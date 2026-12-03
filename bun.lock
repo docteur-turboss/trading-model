@@ -97,17 +97,6 @@
         "typescript": "^6.0.3",
       },
     },
-    "packages/crypto": {
-      "name": "@trading-model/crypto",
-      "version": "1.0.2",
-      "devDependencies": {
-        "@types/jest": "^30.0.0",
-        "@types/node": "^26.6.11",
-        "jest": "^30.5.2",
-        "ts-jest": "^29.4.15",
-        "typescript": "^6.0.3",
-      },
-    },
     "packages/http": {
       "name": "@trading-model/http",
       "version": "1.4.1",
@@ -305,7 +294,6 @@
       "dependencies": {
         "@trading-model/common": "*",
         "@trading-model/contracts": "*",
-        "@trading-model/crypto": "*",
         "@trading-model/http": "*",
         "@trading-model/primitives": "*",
         "@trading-model/reliability": "*",
@@ -391,7 +379,6 @@
         "@trading-model/broker-message": "*",
         "@trading-model/common": "*",
         "@trading-model/contracts": "*",
-        "@trading-model/crypto": "*",
         "@trading-model/http": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/persistence": "*",
@@ -418,7 +405,6 @@
       "version": "1.0.0",
       "devDependencies": {
         "@jest/globals": "^30.5.2",
-        "@trading-model/crypto": "*",
         "@trading-model/http": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/primitives": "*",
@@ -1016,8 +1002,6 @@
     "@trading-model/common": ["@trading-model/common@workspace:packages/common"],
 
     "@trading-model/contracts": ["@trading-model/contracts@workspace:packages/contracts"],
-
-    "@trading-model/crypto": ["@trading-model/crypto@workspace:packages/crypto"],
 
     "@trading-model/http": ["@trading-model/http@workspace:packages/http"],
 
