@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createReq } from "../helpers/express";
 
 const ENV: any = {
@@ -96,6 +96,15 @@ describe("router", () => {
 
 	describe("catch-all handler", () => {
 		let lastRes: { locals: { routeLabel?: string } };
+
+		// Each test expires the addresses it resolved: none reaches the next one.
+		beforeEach(() => {
+			jest.useFakeTimers();
+		});
+		afterEach(() => {
+			jest.runOnlyPendingTimers();
+			jest.useRealTimers();
+		});
 
 		function getHandler() {
 			lastRes = { locals: {} };
@@ -261,8 +270,6 @@ describe("router", () => {
 		});
 
 		it("reuses a resolved address until its TTL, never a failure", async () => {
-			jest.useFakeTimers();
-			jest.runAllTimers();
 			const { lookup } = require("node:dns/promises");
 			// POST: never answered from the response cache.
 			const rearm = () =>
@@ -285,7 +292,6 @@ describe("router", () => {
 			jest.advanceTimersByTime(2000);
 			await rearm();
 			expect(lookup).toHaveBeenCalledTimes(3);
-			jest.useRealTimers();
 		});
 
 		it("should return 503 on proxy error without the cause", async () => {
