@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import { Cash, Price } from "@trading-model/primitives/primitives";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import { FeedForwardEngine } from "@trading-model/model-runtime/neural-network/feed-forward-engine";
 import {
 	ActivationType,
@@ -7,6 +6,7 @@ import {
 	InitialisationType,
 	NormalisationType,
 } from "@trading-model/model-runtime/neural-network/type";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { BackpropEngine } from "../../../../src/domain/neural-network/backprop-engine";
 import { NeuralNetworkBuilder } from "../../../../src/domain/neural-network/neural-network-builder";

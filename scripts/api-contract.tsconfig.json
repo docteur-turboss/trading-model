@@ -14,9 +14,6 @@
       "@trading-model/contracts/*": [
         "../packages/contracts/src/*"
       ],
-      "@trading-model/crypto/*": [
-        "../packages/crypto/src/*"
-      ],
       "@trading-model/http/*": [
         "../packages/http/src/*"
       ],

@@ -44,7 +44,6 @@ trading-model/
 │   ├── common/               # Residual config, cross-cutting utilities, shared schemas
 │   ├── persistence/          # Redis/Mongo stores
 │   ├── http/                 # Middleware, HTTP client, logger
-│   ├── crypto/               # Hashing, signature, crypto primitives
 │   ├── address-manager/      # DNS service resolution client
 │   ├── broker-message/       # Message bus protocol types
 │   └── model-runtime/        # Forward pass, feature codec, portfolio simulator
