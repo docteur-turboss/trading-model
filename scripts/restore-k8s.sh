@@ -32,7 +32,8 @@
 #  from a weekly or monthly off-site tier (ADR-0032).
 #  `mysql-core` restores the MySQL dump of those tiers: it holds every table
 #  but the rows of MYSQL_CORE_EXCLUDED_TABLES (backup-lib.sh): created empty
-#  when missing, rows left as they are otherwise (logged);
+#  when missing, rows left as they are otherwise (logged); market_trades
+#  (unused, awaiting its drop) is neither held nor created;
 #  no --until from it (only the full daily `mysql` dump has coordinates).
 #
 #  --ns <pattern> (repeatable, issue #335; --components mongodb-audit
@@ -338,7 +339,7 @@ purge_expired_rows() {
   fi
   # `user-only` on an empty volume ran before these tables existed: the retention user has no grant yet.
   local t
-  for t in market_candles market_trades market_tickers market_order_books signals signal_documents; do
+  for t in market_candles market_tickers market_order_books signals signal_documents; do
     echo "GRANT SELECT, DELETE ON financial_scraper.${t} TO 'retention'@'%';"
   done | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
     warn "Retention grants not applied (no retention user?): the purge below may be denied"

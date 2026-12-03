@@ -24,7 +24,6 @@ const uri = new URL(process.env.TEST_MYSQL_URI as string);
 const SCHEMA = uri.pathname.slice(1);
 const TABLES = [
 	["market_candles", "timestamp"],
-	["market_trades", "timestamp"],
 	["market_tickers", "timestamp"],
 	["market_order_books", "timestamp"],
 	["signals", "observed_at"],
@@ -156,32 +155,29 @@ mysql() { local r t; r=$(command mysql "$@") || return; t="\${@: -1}"; t="\${t#*
 	});
 
 	it("should be idempotent: a second run deletes nothing", async () => {
-		await insertAged("market_trades", "timestamp", 3000);
+		await insertAged("market_tickers", "timestamp", 3000);
 		retention();
 
 		const { code, output } = retention();
 
 		expect(code).toBe(0);
-		expect(output).toContain("market_trades: 0 rows");
+		expect(output).toContain("market_tickers: 0 rows");
 	});
 
 	it("should purge signals and order books on their own days and market data on RETENTION_DAYS", async () => {
 		await insertAged("market_candles", "timestamp", 60);
 		await insertAged("signals", "observed_at", 60);
 		await insertAged("market_order_books", "timestamp", 60);
-		await insertAged("market_trades", "timestamp", 60);
 
 		retention({
 			RETENTION_DAYS: "100",
 			RETENTION_SIGNALS_DAYS: "30",
 			RETENTION_ORDER_BOOKS_DAYS: "30",
-			RETENTION_TRADES_DAYS: "30",
 		});
 
 		expect(await count("market_candles")).toBe(1);
 		expect(await count("signals")).toBe(0);
 		expect(await count("market_order_books")).toBe(0);
-		expect(await count("market_trades")).toBe(0);
 	});
 
 	it("should purge signal_documents after 90 days whatever RETENTION_DAYS", async () => {
@@ -228,17 +224,17 @@ mysql() { local r t; r=$(command mysql "$@") || return; t="\${@: -1}"; t="\${t#*
 	});
 
 	it("should keep purging the other tables and exit 1 when one table fails", async () => {
-		await db.query("RENAME TABLE market_trades TO market_trades_off");
+		await db.query("RENAME TABLE market_tickers TO market_tickers_off");
 		try {
 			await insertAged("signals", "observed_at", 3000);
 
 			const { code, output } = retention();
 
 			expect(code).toBe(1);
-			expect(output).toContain("ERROR market_trades");
+			expect(output).toContain("ERROR market_tickers");
 			expect(await count("signals")).toBe(0);
 		} finally {
-			await db.query("RENAME TABLE market_trades_off TO market_trades");
+			await db.query("RENAME TABLE market_tickers_off TO market_tickers");
 		}
 	});
 });

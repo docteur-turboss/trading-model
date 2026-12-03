@@ -93,7 +93,7 @@ Four tables store market data:
 | Table              | Content                   |
 | ------------------ | ------------------------- |
 | `market_candles`   | OHLCV candle data         |
-| `market_trades`    | No longer collected or read (issue #2693; it only held a sample of 100 trades per minute); rows expire by retention, the table is dropped in the next release (ADR-0040) |
+| `market_trades`    | No longer collected or read (issue #2693; it only held a sample of 100 trades per minute); not purged any more, the table is dropped in a later release (ADR-0040) |
 | `market_tickers`   | 24-hour ticker statistics |
 | `market_order_books` | Order book depth snapshots (migration 008, ADR-0053): `bids` / `asks` as JSON `[price, quantity]` pairs, best first; no API route reads them |
 

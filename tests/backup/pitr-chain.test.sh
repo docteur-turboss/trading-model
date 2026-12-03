@@ -324,7 +324,7 @@ else
 fi
 # The weekly / monthly MySQL dump (ADR-0032): restored, says which tables it
 # lacks, and never serves a point-in-time restore.
-if PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" --components mysql-core --timestamp "$TIMESTAMP" >"$R/out" 2>&1 && grep -q "mysql-core does not hold the rows of financial_scraper.market_trades" "$R/out"; then
+if PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" --components mysql-core --timestamp "$TIMESTAMP" >"$R/out" 2>&1 && grep -q "mysql-core does not hold the rows of financial_scraper.market_candles" "$R/out"; then
 	pass "mysql-core restores and names the market tables it does not hold"
 else
 	failed "mysql-core restore: $(tail -8 "$R/out")"
@@ -337,13 +337,14 @@ fi
 # The core dump command, run against stub clients that print their arguments:
 # rows of the excluded tables ignored, their structure added without DROP.
 printf '#!/bin/sh\necho financial_scraper\n' >"$STUB/mysql"
-printf '#!/bin/sh\necho "mysqldump $*"\n[ "$2" = --no-data ] && echo "CREATE TABLE \\`market_trades\\` ("\nexit 0\n' >"$STUB/mysqldump"
+printf '#!/bin/sh\necho "mysqldump $*"\n[ "$2" = --no-data ] && echo "CREATE TABLE \\`market_candles\\` ("\nexit 0\n' >"$STUB/mysqldump"
 chmod +x "$STUB/mysql" "$STUB/mysqldump"
 got="$(PATH="$STUB:$PATH" sh -c "$MYSQL_CORE_DUMP_SH" | mysql_core_if_not_exists)"
 if grep -q -- "--ignore-table=financial_scraper.market_order_books" <<<"$got" &&
+	grep -q -- "--ignore-table=financial_scraper.market_trades" <<<"$got" &&
 	grep -qx -- 'USE `financial_scraper`;' <<<"$got" &&
-	grep -qx -- "mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper market_trades market_candles market_order_books" <<<"$got" &&
-	grep -qx -- 'CREATE TABLE IF NOT EXISTS `market_trades` (' <<<"$got"; then
+	grep -qx -- "mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper market_candles market_order_books" <<<"$got" &&
+	grep -qx -- 'CREATE TABLE IF NOT EXISTS `market_candles` (' <<<"$got"; then
 	pass "mysql-core dump adds the structure of the excluded tables, CREATE TABLE IF NOT EXISTS, no DROP"
 else
 	failed "mysql-core dump command: ${got}"

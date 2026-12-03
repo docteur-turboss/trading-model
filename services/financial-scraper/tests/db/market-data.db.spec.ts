@@ -858,7 +858,7 @@ describe("timestamp queries — real MySQL (issue #555)", () => {
 });
 
 describe("index-build — paged symbol reads (ADR-0088)", () => {
-	const TABLES = ["market_candles", "market_trades", "market_tickers"];
+	const TABLES = ["market_candles", "market_tickers"];
 
 	async function explain(table: string) {
 		const [rows] = await DATABASE.promise().query(
@@ -884,21 +884,21 @@ describe("index-build — paged symbol reads (ADR-0088)", () => {
 
 	it("should not block writers behind a long snapshot transaction, then build once it ends", async () => {
 		await DATABASE.promise().query(
-			"DROP INDEX idx_trades_symbol_ts ON market_trades"
+			"DROP INDEX idx_tickers_symbol_ts ON market_tickers"
 		);
 		await DATABASE.promise().query(
-			"CREATE INDEX idx_trades_symbol ON market_trades (symbol)"
+			"CREATE INDEX idx_tickers_symbol ON market_tickers (symbol)"
 		);
 		const snapshot = await createConnection({
 			uri: process.env.TEST_MYSQL_URI,
 		});
 		await snapshot.query("START TRANSACTION WITH CONSISTENT SNAPSHOT");
-		await snapshot.query("SELECT COUNT(*) FROM market_trades");
+		await snapshot.query("SELECT COUNT(*) FROM market_tickers");
 		const build = runner.runAsync("index-build");
 		await new Promise((resolve) => setTimeout(resolve, 2000));
 		const start = Date.now();
 		await DATABASE.promise().query(
-			"INSERT INTO market_trades (symbol, market, source, trade_id, price, quantity, side, timestamp) VALUES ('BTCUSDT', 'crypto', 'binance', 987654321, 1, 1, 'buy', NOW(3))"
+			"INSERT INTO market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('BTCUSDT', 'crypto', 'binance', 1, 1, 1, 1, 1, NOW(3), NOW(3))"
 		);
 		expect(Date.now() - start).toBeLessThan(10_000);
 		await snapshot.query("COMMIT");
@@ -907,9 +907,9 @@ describe("index-build — paged symbol reads (ADR-0088)", () => {
 		const result = await build;
 		expect(result.output).toContain("metadata lock wait timeout");
 		expect(result.code).toBe(0);
-		expect((await explain("market_trades")).key).toBe("idx_trades_symbol_ts");
+		expect((await explain("market_tickers")).key).toBe("idx_tickers_symbol_ts");
 		const [redundant] = await DATABASE.promise().query(
-			"SHOW INDEX FROM market_trades WHERE Key_name = 'idx_trades_symbol'"
+			"SHOW INDEX FROM market_tickers WHERE Key_name = 'idx_tickers_symbol'"
 		);
 		expect(redundant).toHaveLength(0);
 	}, 60_000);
