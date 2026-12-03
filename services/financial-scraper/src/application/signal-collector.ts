@@ -319,7 +319,10 @@ export class SignalCollector {
 				result = "store_error";
 			}
 			await this._deps.store.save(signals, source.restated);
-			worker.confirm?.(url);
+			// A {date-N} URL changes every day: its validators would only push the others out.
+			if (!request.url.includes("{date-")) {
+				worker.confirm?.(url);
+			}
 			result = "success";
 			SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
 			// observedAt === ingestedAt: the source gave no date, the gauge would follow the clock.

@@ -581,6 +581,15 @@ describe("SignalCollector", () => {
 		expect(confirm).toHaveBeenCalledTimes(1);
 	});
 
+	it("keeps no validators for a {date-N} URL", async () => {
+		await collector().collect({
+			...SOURCE,
+			requests: [{ ...SOURCE.requests[0], url: "https://a.test/{date-1}" }],
+		});
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(confirm).not.toHaveBeenCalled();
+	});
+
 	it("moves the freshness gauges on success only", async () => {
 		const gauge = async (g: typeof SIGNAL_LAST_SUCCESS) =>
 			(await g.get()).values.map((v) => v.value);
