@@ -1206,6 +1206,33 @@
 					"params": { "metric": "crude_oil_production" }
 				}
 			]
+		},
+		{
+			"id": "federal-reserve-press-releases",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "23 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "equity", "dimension": "macro" },
+				{ "assetType": "etf", "dimension": "macro" },
+				{ "assetType": "commodity_proxy", "dimension": "macro" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://www.federalreserve.gov/disclaimer.htm",
+				"attribution": "Source: Board of Governors of the Federal Reserve System",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "macro",
+					"url": "https://www.federalreserve.gov/feeds/press_all.xml"
+				}
+			]
 		}
 	]
 }
