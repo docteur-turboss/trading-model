@@ -1160,6 +1160,24 @@ describe("rss", () => {
 		]);
 	});
 
+	it("reads the Federal Reserve feed, BOM and CDATA included", () => {
+		const xml = readFileSync(
+			join(
+				__dirname,
+				"../../../../fixtures/signal-sources/federal-reserve-press.xml"
+			),
+			"utf8"
+		);
+		const documents = RSS.normalizeDocuments(xml);
+		expect(documents.map((doc) => doc.publishedAt)).toEqual([
+			"2026-12-01T21:00:00.000Z",
+			"2026-11-25T20:00:00.000Z",
+		]);
+		expect(documents[1]?.url).toBe(
+			"https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261125a.htm"
+		);
+	});
+
 	it("falls back to the URL on an empty guid or id", () => {
 		const xml = `<rss><channel><item><guid/><link>${url}</link><title>a</title></item><item><id></id><link>${url}2</link><title>b</title></item></channel></rss>`;
 		expect(RSS.normalizeDocuments(xml).map((doc) => doc.key)).toEqual([

@@ -207,6 +207,7 @@ describe("config/container — createSignalScheduler", () => {
 				"eurostat-hicp-inflation",
 				"eurostat-unemployment",
 				"dvf-commune-sales",
+				"federal-reserve-press-releases",
 			],
 		});
 	});
