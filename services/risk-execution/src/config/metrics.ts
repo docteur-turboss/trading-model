@@ -22,7 +22,7 @@ export const RISK_RECONCILIATION_MISMATCH = new promClient.Gauge({
 
 export const RISK_MARKET_DATA_AGE_SECONDS = new promClient.Gauge({
 	name: "risk_market_data_age_seconds",
-	help: "Age of the stalest reference price among the allowed instruments",
+	help: "Age of the stalest reference price among the allowed instruments, less the tolerance of its bars beyond 15 min",
 	labelNames: ["mode"] as const,
 });
 

@@ -69,7 +69,7 @@ A decision pass or a promoted model of decision-consumer failed (`decision pass 
 
 ## RiskMarketDataStale
 
-A price older than 15 min on an allowed instrument that already had one: that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced (financial-scraper has no candle of it) is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.
+A price older than 15 min (2 bars of its model when longer; `risk_market_data_age_seconds` and `oldestPriceAgeSeconds` discount that excess) on an allowed instrument that already had one: that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced (financial-scraper has no candle of it) is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.
 
 1. The service reads the last closed candle of each instrument from financial-scraper at every tick: check the `prices.error` log lines, then [runbook-market-data-stale](runbook-market-data-stale.md) for the feed.
 2. When fresh prices flow, re-arm the symbol (and the global switch if engaged).

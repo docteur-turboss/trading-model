@@ -286,6 +286,9 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 			global: null,
 			symbols: {},
 		});
+		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(0);
+		clock = (marketAt as number) + 2 * barMs + 1_000; // RiskMarketDataStale fires past 900
+		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(901);
 	});
 
 	it("values the order at the price read, not at the intent's, and fills there", async () => {
