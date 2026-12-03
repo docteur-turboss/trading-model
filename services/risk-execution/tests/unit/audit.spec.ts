@@ -42,10 +42,11 @@ describe("publishRiskEvent", () => {
 		["order.transition", "risk.order.transitioned"],
 		["kill_switch.engaged", "risk.kill-switch.engaged"],
 		["kill_switch.rearmed", "risk.kill-switch.rearmed"],
-	])("publishes %s as %s with its payload", (event, topic) => {
+	])("publishes %s as %s with its payload", async (event, topic) => {
 		CREATE.mockReturnValue({ publish: POST });
 		POST.mockResolvedValue();
 		publishRiskEvent(event, { mode: "paper" });
+		await replayRiskEvents();
 		const [payload, metadata] =
 			POST.mock.calls[POST.mock.calls.length - 1] ?? [];
 		expect(payload).toMatchObject({ mode: "paper" });
@@ -83,6 +84,36 @@ describe("publishRiskEvent", () => {
 		const [payload] = POST.mock.calls[0] ?? [];
 		expect(payload).toMatchObject({ mode: "paper" });
 		expect(payload.eventId).toEqual(expect.any(String));
+	});
+
+	it("publishes a new event after the ones waiting", async () => {
+		CREATE.mockReturnValue({ publish: POST });
+		POST.mockReset();
+		POST.mockRejectedValueOnce(new Error("down")).mockResolvedValue();
+		publishRiskEvent("order.transition", { seq: 1 });
+		publishRiskEvent("order.transition", { seq: 2 });
+		await new Promise((resolve) => setImmediate(resolve));
+		await replayRiskEvents();
+		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
+	});
+
+	it("writes the events published behind a waiting one without sending them", async () => {
+		CREATE.mockReturnValue({ publish: POST });
+		POST.mockReset();
+		POST.mockRejectedValue(new Error("down"));
+		let saved: unknown[] = [];
+		await initRiskOutbox({
+			load: async () => [] as any[],
+			save: async (doc: any[]) => {
+				saved = structuredClone(doc);
+			},
+		});
+		for (const seq of [1, 2, 3]) {
+			publishRiskEvent("order.transition", { seq });
+		}
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(saved).toHaveLength(3);
+		expect(POST).toHaveBeenCalledTimes(1);
 	});
 
 	it("counts the oldest event dropped when the outbox is full and tracks the depth", async () => {
