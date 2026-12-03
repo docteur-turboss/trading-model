@@ -10,9 +10,6 @@ export function createProtocolWorkers(
 	userAgent: string,
 	sources: readonly Source[]
 ): Record<Protocol, ProtocolWorker> {
-	const total = sources.reduce(
-		(sum, source) => sum + source.requests.length,
-		0
-	);
+	const total = sources.flatMap((source) => source.requests).length;
 	return { rest_api: createRestApiWorker(userAgent, total) };
 }
