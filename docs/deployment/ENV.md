@@ -42,7 +42,7 @@ Defined in `@trading-model/address-manager` (`config/address-manager-env` — `A
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
-| `APP_VERSION`                     | string | `1.0.0`                         | no       | Application version: its major is the gateway prefix `/v<major>` (FS: `2.0.0`, the others 1.x) | FS, TT, AL |
+| `APP_VERSION`                     | string | `1.0.0`                         | no       | Service version reported in telemetry (`packages/runtime-http/src/telemetry.ts`). Does not set the gateway route: the public major comes from the route registry (ADR-0072) | FS, TT, AL |
 | `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (`build_info` label)  | FS, TT, AL, GW |
 | `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL |
 | `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | TT |
