@@ -6,6 +6,7 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import { BSON } from "mongodb";
 import { MS_PER_DAY } from "../../../domain/audit-chain";
 import type { AuditEventDocument } from "./audit-repository";
 
@@ -30,7 +31,7 @@ export function buildAuditDocument(
 	if (!metadata.messageId) {
 		throw new Error(`Audit event on ${metadata.topic} has no messageId`);
 	}
-	return {
+	const document: AuditEventDocument = {
 		receivedAt: metadata.emittedAt ? new Date(metadata.emittedAt) : new Date(),
 		ttl: new Date(Date.now() + ttlDays * MS_PER_DAY),
 		dataHash: "",
@@ -49,4 +50,9 @@ export function buildAuditDocument(
 		},
 		payload,
 	};
+	// The hash must cover what a read returns, and BSON does not keep everything
+	// (a lone UTF-16 surrogate comes back as U+FFFD).
+	return BSON.deserialize(
+		BSON.serialize(document, { ignoreUndefined: true })
+	) as AuditEventDocument;
 }

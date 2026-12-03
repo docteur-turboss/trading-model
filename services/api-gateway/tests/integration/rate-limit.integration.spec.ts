@@ -151,8 +151,11 @@ describe("API Gateway — Rate Limiting Integration", () => {
 		expect((await request(server, path, "bad")).status).toBe(401);
 		expect((await request(server, path, "bad")).status).toBe(401);
 		expect((await request(server, path, "bad")).status).toBe(429);
-		expect(
-			(await request(server, path, "test-token", "198.51.100.0")).status
-		).toBe(200);
+		// Same /24 as the flood, then another one.
+		expect((await request(server, path)).status).toBe(200);
+		expect((await request(server, path, "bad")).status).toBe(429);
+		expect((await request(server, path, "bad", "198.51.100.0")).status).toBe(
+			401
+		);
 	});
 });
