@@ -83,9 +83,9 @@ const hasSignalInputs = ({ network, rl }: ModelManifest["genome"]) =>
 
 /**
  * Replays a composition (ADR-0076 §3, §7) on the test segment: every asset
- * must cover the window, else `missing-candles`;
- * an analyst with signal inputs is `signals-unsupported`. An `allocator` manifest is
- * played over its sectors, any other manifest is the one sector.
+ * must cover the window, else `missing-candles`; an analyst with signal inputs
+ * is `signals-unsupported`. An `allocator` manifest is played over its sectors,
+ * any other manifest is the one sector.
  */
 export function compositionOutcome(
 	manifest: ModelManifest,
