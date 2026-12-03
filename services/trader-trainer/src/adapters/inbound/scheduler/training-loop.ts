@@ -280,7 +280,7 @@ export class TrainingLoop {
 			group.length > 1
 				? await this._trainer.trainGroup(group)
 				: await this._trainer.train(symbol);
-		this._reportRefusalChange(result);
+		this._reportRefusalChange(result, group);
 		for (const [i, member] of group.entries()) {
 			if (this._daily.has(member) && result.success && bars[i] !== undefined) {
 				this._trainedBar.set(member, bars[i] as number);
@@ -289,9 +289,14 @@ export class TrainingLoop {
 	}
 
 	/** A refusal repeated every cycle is logged once. */
-	private _reportRefusalChange(result: TrainingResult): void {
+	private _reportRefusalChange(
+		result: TrainingResult,
+		group: readonly TradingSymbol[]
+	): void {
 		if (result.success) {
-			this._refusals.delete(result.symbol);
+			for (const member of group) {
+				this._refusals.delete(member);
+			}
 		} else if (this._refusals.get(result.symbol) !== result.error.message) {
 			this._refusals.set(result.symbol, result.error.message);
 			getLogger().warn("Training refused or failed", {
