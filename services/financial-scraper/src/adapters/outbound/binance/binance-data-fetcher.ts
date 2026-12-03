@@ -188,7 +188,8 @@ function normalizePart<Part>(
 
 export function buildResponse(
 	query: SymbolInterval,
-	raw: RawBinanceData
+	raw: RawBinanceData,
+	referenceClose?: number
 ): MarketDataSnapshot {
 	const fetchedAt = Date.now();
 	const { orderBookRaw, candlesRaw } = raw;
@@ -207,7 +208,8 @@ export function buildResponse(
 				const { kept, dropped } = dropPriceJumps(
 					normalizeCandles(query, candlesRaw).filter(
 						(candle) => candle.closeTimestamp + CLOSE_MARGIN_MS < fetchedAt
-					)
+					),
+					referenceClose
 				);
 				if (dropped.length > 0) {
 					CANDLES_REJECTED_TOTAL.inc({ reason: "price_jump" }, dropped.length);

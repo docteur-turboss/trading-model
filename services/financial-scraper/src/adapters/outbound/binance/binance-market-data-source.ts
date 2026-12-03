@@ -81,7 +81,8 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 				symbol: request.symbol,
 				interval: request.interval ?? CandleInterval.Min1,
 			},
-			rawData
+			rawData,
+			request.referenceClose
 		);
 	}
 }

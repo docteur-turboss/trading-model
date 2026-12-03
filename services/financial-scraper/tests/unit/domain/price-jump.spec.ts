@@ -31,4 +31,21 @@ describe("dropPriceJumps", () => {
 		expect(kept).toHaveLength(closes.length);
 		expect(dropped).toEqual([]);
 	});
+
+	it.each([
+		["a lone x10 candle", [600_000], []],
+		["one aberrant of two, first", [600_000, 60_100], [60_100]],
+		["one aberrant of two, last", [60_100, 600_000], [60_100]],
+		["two agreeing jumps", [600_000, 600_100], []],
+		["jumps that disagree", [600_000, 6_000, 600_000], []],
+		[
+			"a durable level change",
+			[600_000, 600_100, 600_200],
+			[600_000, 600_100, 600_200],
+		],
+	])("against the last stored close: %s", (_, closes, expected) => {
+		const { kept, dropped } = dropPriceJumps(series(closes), 60_000);
+		expect(kept.map((candle) => candle.close)).toEqual(expected);
+		expect(dropped).toHaveLength(closes.length - expected.length);
+	});
 });

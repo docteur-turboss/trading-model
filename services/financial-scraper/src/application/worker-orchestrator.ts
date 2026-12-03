@@ -25,8 +25,13 @@ export interface CandleSeries {
 export interface WorkerOrchestratorDeps {
 	source: MarketDataSourcePort;
 	persist(snapshot: MarketDataSnapshot): Promise<void>;
-	/** Open time of the newest persisted candle of the series (undefined: none). */
-	lastCandleOpenTime(series: CandleSeries): Promise<UnixTimestamp | undefined>;
+	/** Newest persisted candle of the series (undefined: none). */
+	lastCandle(series: CandleSeries): Promise<LastCandle | undefined>;
+}
+
+export interface LastCandle {
+	openTime: UnixTimestamp;
+	close: number;
 }
 
 type LimitFunction = <TArgs extends unknown[], TResult>(
@@ -37,6 +42,8 @@ type LimitFunction = <TArgs extends unknown[], TResult>(
 interface SymbolState {
 	/** Open time of the next candle to fetch. */
 	cursor?: UnixTimestamp;
+	/** Close of the newest persisted candle. */
+	lastClose?: number;
 	/** Fetch cursor read from the newest persisted candle (once per process). */
 	cursorLoaded: boolean;
 	/** Run of identical scrape failures in progress (absent: last cycle succeeded). */
@@ -153,6 +160,7 @@ export class WorkerOrchestrator {
 			symbol,
 			interval: this._candleInterval,
 			candleStartTime: state.cursor,
+			referenceClose: state.lastClose,
 			signal,
 		});
 
@@ -195,7 +203,9 @@ export class WorkerOrchestrator {
 		}
 		// Its open time, not close + 1: the newest candle may have been stored
 		// still open; fetching it again is an idempotent upsert.
-		state.cursor = await this._deps.lastCandleOpenTime(this._seriesOf(symbol));
+		const stored = await this._deps.lastCandle(this._seriesOf(symbol));
+		state.cursor = stored?.openTime;
+		state.lastClose = stored?.close;
 		state.cursorLoaded = true;
 	}
 
@@ -207,6 +217,7 @@ export class WorkerOrchestrator {
 		const last = candles[candles.length - 1];
 		if (last) {
 			state.cursor = UnixTimestamp.of(last.closeTimestamp + 1);
+			state.lastClose = last.close;
 		}
 	}
 }

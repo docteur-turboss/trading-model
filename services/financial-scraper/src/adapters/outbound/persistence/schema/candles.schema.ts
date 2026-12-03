@@ -8,7 +8,10 @@ import {
 } from "@trading-model/primitives/primitives";
 import type { Pool, RowDataPacket } from "mysql2";
 import { Table } from "ts-sql-query/Table";
-import type { CandleSeries } from "../../../../application/worker-orchestrator";
+import type {
+	CandleSeries,
+	LastCandle,
+} from "../../../../application/worker-orchestrator";
 import type {
 	CandleData,
 	MarketDataPage,
@@ -178,20 +181,26 @@ export async function selectLatestClosedCandles(
 }
 
 interface LastRow extends RowDataPacket {
-	last: Date | null;
+	openTime: Date;
+	close: number;
 }
 
-/** Open time of the newest persisted candle of the series (undefined: none). */
-export async function lastCandleOpenTime(
+/** Newest persisted candle of the series (undefined: none). */
+export async function lastCandle(
 	db: Pool,
 	series: CandleSeries
-): Promise<UnixTimestamp | undefined> {
+): Promise<LastCandle | undefined> {
 	const [rows] = await db
 		.promise()
 		.query<LastRow[]>(
-			"SELECT MAX(timestamp) AS last FROM market_candles WHERE source = ? AND symbol = ? AND interval_value = ?",
+			"SELECT timestamp AS openTime, CAST(close AS DOUBLE) AS close FROM market_candles WHERE source = ? AND symbol = ? AND interval_value = ? ORDER BY timestamp DESC LIMIT 1",
 			[series.source, series.symbol, series.interval]
 		);
-	const last = rows[0]?.last;
-	return last ? UnixTimestamp.of(last.getTime()) : undefined;
+	const [row] = rows;
+	return (
+		row && {
+			openTime: UnixTimestamp.of(row.openTime.getTime()),
+			close: row.close,
+		}
+	);
 }
