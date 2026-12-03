@@ -74,6 +74,8 @@ check "scratch: name printed" has "restore_${TS}_<db>"
 run --components mongodb-audit --allow-mixed-runs --into-scratch
 check "scratch alone: every namespace" called "--nsInclude *"
 
+run --components mongodb --allow-mixed-runs --ns app.dead_letters
+check "--ns with the mongodb alias allowed" called "--nsInclude app.dead_letters"
 run --ns app.dead_letters
 check "--ns with default components refused" refused "only apply to --components mongodb-audit"
 run --components mongodb-audit --ns app.dead_letters --until 2026-01-01
