@@ -150,6 +150,16 @@ paths:
                     type: "string"
                   reason:
                     type: "string"
+                  original:
+                    type: "object"
+                    properties:
+                      status:
+                        type: "string"
+                      reason:
+                        type: "string"
+                    required:
+                      - "status"
+                    additionalProperties: false
                 required:
                   - "status"
                   - "clientOrderId"

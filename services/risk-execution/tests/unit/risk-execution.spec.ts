@@ -4,6 +4,8 @@ import type {
 	Order,
 	OrderStatus,
 } from "@trading-model/contracts/order-intent";
+import { responseIssues } from "@trading-model/runtime-http/api-route/api-route";
+import { RISK_API } from "../../src/adapters/inbound/api-routes";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
 import {
 	RearmRefusedError,
@@ -489,7 +491,15 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		await ctx.svc.engage({ scope: "global" }, "operator", "ops");
 		expect(await ctx.svc.submitIntent(first)).toMatchObject({
 			reason: "duplicate_client_order_id",
+			original: { status: "filled" },
 		});
+		const refused = intent();
+		await ctx.svc.submitIntent(refused);
+		const again = await ctx.svc.submitIntent(refused);
+		expect(again).toMatchObject({
+			original: { status: "rejected", reason: "kill_switch" },
+		});
+		expect(responseIssues(RISK_API.intent, 200, again)).toEqual([]);
 		expect(
 			(ctx.store.value as RiskState).orders[r.clientOrderId]
 		).toMatchObject({ status: "filled", filledQty: 0.05 });

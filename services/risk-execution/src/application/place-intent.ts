@@ -19,14 +19,14 @@ export function placeIntent(
 		const now = ctx.now();
 		const clientOrderId = `rx-${received.decisionId}`;
 		// First: an existing idempotency key is never rewritten (ADR-0064 §3).
-		if (
-			ctx.state.orders[clientOrderId] ||
-			ctx.state.seen?.[clientOrderId] !== undefined
-		) {
+		const first = ctx.state.orders[clientOrderId];
+		if (first || ctx.state.seen?.[clientOrderId] !== undefined) {
 			return {
 				status: "rejected",
 				reason: "duplicate_client_order_id",
 				clientOrderId,
+				// Absent once the order is pruned: only its id is left.
+				original: first && { status: first.status, reason: first.reason },
 			};
 		}
 		const [halted, read] = await Promise.all([
