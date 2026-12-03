@@ -28,7 +28,7 @@ const Item = z.object({
 	guid: Text.optional(),
 	id: Text.optional(),
 	link: z.array(Link).default([]),
-	title: Text,
+	title: Text.pipe(z.string().min(1)),
 	pubDate: Text.optional(),
 	published: Text.optional(),
 	updated: Text.optional(),
@@ -99,7 +99,8 @@ export const RSS: DocumentAdapter = {
 			const url = Url.parse(link ?? item.guid);
 			const date = item.pubDate ?? item.published ?? item.updated;
 			return {
-				key: item.guid ?? item.id ?? url,
+				// An empty <guid/> or <id/> parses to "".
+				key: item.guid || item.id || url,
 				url,
 				title: item.title.slice(0, MAX_TITLE),
 				// Throws on an unreadable date.

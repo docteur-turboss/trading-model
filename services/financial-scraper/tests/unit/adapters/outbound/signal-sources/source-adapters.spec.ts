@@ -1160,6 +1160,14 @@ describe("rss", () => {
 		]);
 	});
 
+	it("falls back to the URL on an empty guid or id", () => {
+		const xml = `<rss><channel><item><guid/><link>${url}</link><title>a</title></item><item><id></id><link>${url}2</link><title>b</title></item></channel></rss>`;
+		expect(RSS.normalizeDocuments(xml).map((doc) => doc.key)).toEqual([
+			url,
+			`${url}2`,
+		]);
+	});
+
 	it.each(['<rss version="2.0"><channel></channel></rss>', "<feed></feed>"])(
 		"reads no document in the empty feed %s",
 		(xml) => {
@@ -1171,6 +1179,7 @@ describe("rss", () => {
 		"<rss><channel><item>",
 		"<html></html>",
 		"<rss><channel><item><title>t</title><link>javascript:x</link></item></channel></rss>",
+		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
 	])("refuses %s", (xml) => {
 		expect(() => RSS.normalizeDocuments(xml)).toThrow();
 	});
