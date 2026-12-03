@@ -31,6 +31,6 @@ export function parsePromoted(list: string): PromotedModel[] {
 	return models;
 }
 
-/** Same bar, same model: same identifier, so risk-execution deduplicates a replay (ADR-0064 §2). */
-export const decisionId = (model: PromotedModel, barTimestamp: number) =>
-	`${model.symbol}@${model.version}:${barTimestamp}`;
+/** One identifier per symbol and bar, whatever the version: risk-execution takes one order (ADR-0087 §5). */
+export const decisionId = (symbol: string, barTimestamp: number) =>
+	`${symbol}:${barTimestamp}`;

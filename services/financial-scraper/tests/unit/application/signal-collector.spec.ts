@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import type { Signal } from "@trading-model/contracts/wire/signals";
 
 const MOCK_LOGGER = {
 	debug: jest.fn<(...args: any[]) => any>(),
@@ -126,6 +127,7 @@ function collector(): SignalCollector {
 			findForAsset: jest.fn<(...args: any[]) => any>(),
 			newestBySource: jest.fn<(...args: any[]) => any>(),
 		},
+		assets: new Map(),
 		documents: { save: saveDocuments },
 		now: () => clock,
 		sleep,
@@ -328,6 +330,111 @@ describe("SignalCollector", () => {
 		expect(save.mock.calls.map(([, restate]) => restate)).toEqual([true, true]);
 	});
 
+	it.each([
+		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50] },
+		{ ratio: 2 / 3, down: false, pages: 2, closes: [67, 67] },
+		{ ratio: 0.96, down: false, pages: 0, closes: [96, 100] },
+		// A failed reread stores nothing: the series keeps its old scale, the next tick retries.
+		{ ratio: 0.5, down: true, pages: 1, closes: [100, 100] },
+		// Same for a reread that answers without one stored session.
+		{
+			ratio: 0.5,
+			down: false,
+			lost: "2025-06-02",
+			pages: 2,
+			closes: [100, 100],
+		},
+		// Same when the window no longer shares a session with the stored closes.
+		{
+			ratio: 0.5,
+			down: false,
+			lost: "2025-06-02",
+			gap: true,
+			pages: 2,
+			closes: [100, 100],
+		},
+	])(
+		"keeps one price scale after a close restated by $ratio (history down: $down, lost: $lost, gap: $gap)",
+		async ({ ratio, down, lost, gap, pages, closes }) => {
+			const stored = new Map<string, Signal>();
+			const days = ["2024-01-02", "2025-06-02", "2026-11-02", "2026-11-03"];
+			const recent = days.slice(2);
+			let price = 100;
+			const urls: string[] = [];
+			const instance = new SignalCollector({
+				workers: {
+					rest_api: async ({ url }: { url: string }) => {
+						urls.push(url);
+						const [, from, to] = /from=(.*)&to=(.*)/.exec(url) ?? [];
+						if (from && down) {
+							throw new Error("down");
+						}
+						const wanted = from
+							? days.filter(
+									(day) => day >= from && day <= (to as string) && day !== lost
+								)
+							: recent;
+						return wanted.map((day) => ({
+							key: day,
+							observedAt: Date.parse(`${day}T21:00:00Z`),
+							payload: {
+								metric: "close",
+								value: Math.round(price),
+								unit: "USD",
+								period: { start: day, end: day },
+							},
+						}));
+					},
+				},
+				adapters: new Map([
+					["a", { dimensions: ["market"], normalize: (rows: unknown) => rows }],
+				]),
+				assets: new Map([["BTC", { id: "BTC" }]]),
+				store: {
+					save: async (signals: Signal[]) => {
+						for (const row of signals) {
+							stored.set(row.id, row);
+						}
+					},
+					findForAsset: async ({ from, to, limit }: any) =>
+						[...stored.values()]
+							.filter(({ observedAt }) => {
+								const at = Date.parse(observedAt);
+								return at >= from && at < to;
+							})
+							.sort((a, b) => a.observedAt.localeCompare(b.observedAt))
+							.slice(0, limit),
+				},
+				now: () => NOW,
+				sleep,
+			} as never);
+			const source = {
+				...ONE_REQUEST,
+				adapter: "a",
+				restated: true,
+				history: {
+					url: "https://a.test/h?from={from}&to={to}",
+					pageDays: 700,
+				},
+				requests: [{ ...SOURCE.requests[0], dimension: "market" }],
+			} as Source;
+			// History stored by earlier ticks.
+			recent.splice(0, 2, ...(gap ? days.slice(0, 2) : days));
+			await instance.collect(source);
+			recent.splice(0, recent.length, ...days.slice(2));
+			urls.length = 0;
+
+			price = 100 * ratio;
+			await instance.collect(source);
+
+			expect(urls).toHaveLength(1 + pages);
+			expect(sleep).toHaveBeenCalledTimes(pages);
+			const values = [...stored.values()].map((row: any) => row.payload.value);
+			expect([values.at(-1), values[0]]).toEqual(closes);
+			expect(values[1]).toBe(values[0]);
+		}
+	);
+
 	it("spaces the requests of a source by its maxRequestsPerMinute", async () => {
 		await collector().collect(SOURCE);
 
@@ -506,6 +613,15 @@ describe("SignalCollector", () => {
 		expect(confirm).not.toHaveBeenCalled();
 		await collector().collect(ONE_REQUEST);
 		expect(confirm).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps no validators for a {date-N} URL", async () => {
+		await collector().collect({
+			...SOURCE,
+			requests: [{ ...SOURCE.requests[0], url: "https://a.test/{date-1}" }],
+		});
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(confirm).not.toHaveBeenCalled();
 	});
 
 	it("moves the freshness gauges on success only", async () => {
