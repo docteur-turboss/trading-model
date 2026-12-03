@@ -164,7 +164,7 @@ await broker.subscribe(['training.model.published'], async ({ metadata, payload 
 
 const metadata = new HELPER.metadataBuilder('training.model.published', 'training.model.published', publisher).toJSON();
 
-await broker.publish({ price: 50000 }, metadata);
+await broker.publish(payload, metadata); // payload: the shape of EVENT_VALIDATORS['training.model.published']
 await broker.stop();
 ```
 
