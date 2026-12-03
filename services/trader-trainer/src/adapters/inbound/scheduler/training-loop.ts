@@ -198,10 +198,10 @@ export class TrainingLoop {
 
 	private _hasFreshData(symbol: TradingSymbol, maxDataAgeMs: number): boolean {
 		const lastClose = this._dataBuffer.getLastCandleCloseTime(symbol);
-		const ageMs =
-			lastClose === undefined
-				? Number.POSITIVE_INFINITY
-				: Date.now() - lastClose;
+		if (lastClose === undefined) {
+			return false;
+		}
+		const ageMs = Date.now() - lastClose;
 		LAST_CANDLE_AGE_SECONDS.set({ symbol }, ageMs / 1000);
 		const fresh =
 			ageMs <= (this._daily.has(symbol) ? DAILY_MAX_DATA_AGE_MS : maxDataAgeMs);
@@ -213,7 +213,7 @@ export class TrainingLoop {
 	private _reportFreshnessChange(
 		symbol: TradingSymbol,
 		fresh: boolean,
-		lastClose: number | undefined
+		lastClose: number
 	): void {
 		const wasStale = this._staleSymbols.has(symbol);
 		if (!(fresh || wasStale)) {
@@ -307,9 +307,11 @@ export class TrainingLoop {
 	}
 
 	private _isReady(symbol: TradingSymbol, maxDataAgeMs: number): boolean {
+		// Not short-circuited: a series cut short by a gap must still feed the staleness alert.
+		const fresh = this._hasFreshData(symbol, maxDataAgeMs);
 		return (
 			this._hasEnoughData(symbol) &&
-			this._hasFreshData(symbol, maxDataAgeMs) &&
+			fresh &&
 			!this._isTrainedOnNewestBar(symbol)
 		);
 	}
