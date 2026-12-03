@@ -49,7 +49,10 @@ import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/bi
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
-import { SNAPSHOT_PARTS_FAILED_TOTAL } from "../../../../../src/config/metrics";
+import {
+	CANDLES_REJECTED_TOTAL,
+	SNAPSHOT_PARTS_FAILED_TOTAL,
+} from "../../../../../src/config/metrics";
 
 const binanceClient: jest.Mocked<BinanceClient> = {
 	getOrderBook: jest.fn(),
@@ -181,6 +184,24 @@ describe("BinanceMarketDataSource", () => {
 			expect(result.candles).toEqual([closed]);
 		});
 
+		it("drops and counts a lone candle jumping from the reference close", async () => {
+			CANDLES_REJECTED_TOTAL.reset();
+			MOCK_NORMALIZER_CANDLES.mockReturnValue([
+				{ symbol: BTC, close: 1000, closeTimestamp: 1 },
+			] as never);
+
+			const result = await source.fetchSnapshot({
+				...request,
+				referenceClose: 100,
+			});
+
+			expect(result.candles).toEqual([]);
+			const counted = await CANDLES_REJECTED_TOTAL.get();
+			expect(counted.values).toEqual([
+				expect.objectContaining({ labels: { reason: "price_jump" }, value: 1 }),
+			]);
+		});
+
 		it("should normalize all raw responses", async () => {
 			await source.fetchSnapshot(request);
 
@@ -213,7 +234,7 @@ describe("BinanceMarketDataSource", () => {
 			]);
 		});
 
-		describe("429/418/451 quarantine", () => {
+		describe("429/418/403/451 quarantine", () => {
 			const ban = (status: number, retryAfter?: string) =>
 				Object.assign(new Error(String(status)), {
 					response: { status, headers: { "retry-after": retryAfter } },

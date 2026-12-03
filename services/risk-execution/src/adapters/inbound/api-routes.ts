@@ -10,6 +10,10 @@ const Result = z.object({
 	clientOrderId: z.string(),
 	reason: z.string().optional(),
 });
+// A duplicate also carries the first order; `adminReduce` never produces one.
+const IntentAnswer = Result.extend({
+	original: Result.pick({ status: true, reason: true }).optional(),
+});
 const Scope = z.object({
 	scope: z.enum(["global", "symbol"]),
 	symbol: z.string().min(1).optional(),
@@ -27,7 +31,7 @@ export const RISK_API = {
 		path: "/intents",
 		summary: "Submit an order intent: pre-trade checks, then the broker",
 		body: Intent,
-		responses: { 200: Result, 400: ErrorResponse, 403: ErrorResponse },
+		responses: { 200: IntentAnswer, 400: ErrorResponse, 403: ErrorResponse },
 	}),
 	cancel: defineRoute({
 		method: "POST",

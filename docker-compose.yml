@@ -368,7 +368,6 @@ services:
       - '127.0.0.1:${TRAINER_PORT:-8446}:3000'
     environment:
       <<: *message-env
-      APP_NAME: trader-trainer
       APP_VERSION: ${APP_VERSION:-1.3.0}
       SERVICE_NAME: trader-trainer
       NODE_OPTIONS: --max-old-space-size=1536
@@ -508,7 +507,6 @@ services:
       - '127.0.0.1:${MODEL_EVALUATOR_PORT:-8453}:3000'
     environment:
       <<: *message-env
-      APP_NAME: model-evaluator
       APP_VERSION: ${APP_VERSION:-1.0.0}
       SERVICE_NAME: model-evaluator
       INSTANCE_ID: model-evaluator-1
@@ -546,7 +544,6 @@ services:
       - '127.0.0.1:${RISK_EXECUTION_PORT:-8454}:3000'
     environment:
       <<: *message-env
-      APP_NAME: risk-execution
       APP_VERSION: ${APP_VERSION:-1.0.0}
       SERVICE_NAME: risk-execution
       INSTANCE_ID: risk-execution-1
@@ -584,7 +581,6 @@ services:
     mem_limit: 256m
     environment:
       <<: *message-env
-      APP_NAME: decision-consumer
       APP_VERSION: ${APP_VERSION:-1.0.0}
       SERVICE_NAME: decision-consumer
       INSTANCE_ID: decision-consumer-1

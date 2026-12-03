@@ -1,5 +1,6 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import {
 	KEY_PART,
@@ -76,10 +77,15 @@ export interface SectorInput {
 	}[];
 }
 
+/** The candles carry no signal inputs (ADR-0081 §5). */
+const hasSignalInputs = ({ network, rl }: ModelManifest["genome"]) =>
+	network.inputDim > marketInputDim(rl.horizon);
+
 /**
  * Replays a composition (ADR-0076 §3, §7) on the test segment: every asset
- * must cover the window, else `missing-candles`. An `allocator` manifest is
- * played over its sectors, any other manifest is the one sector.
+ * must cover the window, else `missing-candles`; an analyst with signal inputs
+ * is `signals-unsupported`. An `allocator` manifest is played over its sectors,
+ * any other manifest is the one sector.
  */
 export function compositionOutcome(
 	manifest: ModelManifest,
@@ -94,6 +100,9 @@ export function compositionOutcome(
 	for (const sector of sectors) {
 		const assets: (typeof loaded)[number]["assets"][number][] = [];
 		for (const analyst of sector.analysts) {
+			if (hasSignalInputs(analyst.genome)) {
+				return { replay: "failed", reason: "signals-unsupported" };
+			}
 			const bars = windowBars(window, analyst.candles);
 			if (!bars) {
 				return { replay: "failed", reason: "missing-candles" };
@@ -161,6 +170,9 @@ export function replayOutcome(
 	candles: readonly CandleData[],
 	maxExposureFraction?: number
 ): ReplayOutcome {
+	if (hasSignalInputs(genome)) {
+		return { replay: "failed", reason: "signals-unsupported" };
+	}
 	const bars = windowBars(window, candles);
 	if (!bars) {
 		return { replay: "failed", reason: "missing-candles" };

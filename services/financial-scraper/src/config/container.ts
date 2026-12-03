@@ -11,7 +11,7 @@ import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
 import {
 	insertCandles,
-	lastCandleOpenTime,
+	lastCandle,
 } from "../adapters/outbound/persistence/schema/candles.schema";
 import { insertOrderBook } from "../adapters/outbound/persistence/schema/order-book.schema";
 import { insertTicker } from "../adapters/outbound/persistence/schema/ticker24h.schema";
@@ -30,6 +30,7 @@ import {
 	zeroCollectionFailures,
 } from "../application/signal-collector";
 import {
+	jsonQuarantineStore,
 	type QuarantineStore,
 	startAfterRestore,
 } from "../application/source-quarantine";
@@ -65,7 +66,7 @@ async function createWorkerOrchestratorDeps(
 			store
 		),
 		persist: (snapshot) => MarketDataPersister.persist(snapshot),
-		lastCandleOpenTime: (series) => lastCandleOpenTime(DATABASE, series),
+		lastCandle: (series) => lastCandle(DATABASE, series),
 	};
 }
 
@@ -203,10 +204,7 @@ export async function createCollector(
 		const { kubernetesLeaseApi, leaseAnnotation } = leaseModule;
 		leaseApi = kubernetesLeaseApi(settings.COLLECTOR_LEASE_NAME);
 		const annotation = leaseAnnotation(leaseApi, QUARANTINE_ANNOTATION);
-		store = {
-			load: async () => JSON.parse((await annotation.get()) ?? "{}"),
-			save: (until) => annotation.set(JSON.stringify(until)),
-		};
+		store = jsonQuarantineStore(annotation);
 	}
 	const schedulers = [
 		await createScrapeScheduler(settings, store),

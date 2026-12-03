@@ -14,6 +14,9 @@ const Result = z.object({
 	status: z.string(),
 	clientOrderId: z.string(),
 	reason: z.string().optional(),
+	original: z
+		.object({ status: z.string(), reason: z.string().optional() })
+		.optional(),
 });
 const Position = z.object({ quantity: z.number().min(0) });
 export type IntentResult = z.infer<typeof Result>;

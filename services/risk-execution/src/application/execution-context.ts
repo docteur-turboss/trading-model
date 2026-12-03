@@ -15,6 +15,8 @@ export class ExecutionContext {
 	mismatch = false;
 	lastReconcile = 0;
 	private _tail: Promise<unknown> = Promise.resolve();
+	/** Transitions not yet persisted: the audit trail only records saved facts. */
+	private readonly _unsaved: Record<string, unknown>[] = [];
 	readonly now: () => number;
 
 	constructor(readonly deps: RiskExecutionDeps) {
@@ -39,10 +41,13 @@ export class ExecutionContext {
 		);
 	}
 
-	/** Applies an order transition and emits it. */
+	/**
+	 * Applies an order transition; it is emitted by the next successful `save`,
+	 * so a `kill_switch.engaged` it causes may be published before it.
+	 */
 	move(order: Order, to: Order["status"]): void {
 		transition(order, to);
-		this.emit("order.transition", {
+		this._unsaved.push({
 			clientOrderId: order.clientOrderId,
 			symbol: order.symbol,
 			status: to,
@@ -55,13 +60,19 @@ export class ExecutionContext {
 		this.deps.emit?.(event, { ...fields, mode: this.deps.mode });
 	}
 
-	/** Prunes and persists the state; nothing when it was unreadable. Called inside `run`. */
+	/**
+	 * Prunes and persists the state (not when it was unreadable), then emits the
+	 * transitions. Called inside `run`.
+	 */
 	async save(): Promise<void> {
 		if (!this.broken) {
 			// Final orders older than the longest window read by the pre-trade checks (rate: 60 s, duplicates).
 			const keepMs = Math.max(60_000, this.deps.limits.duplicateWindowMs);
 			pruneFinalOrders(this.state, this.now(), keepMs);
 			await this.deps.store.save(this.state);
+		}
+		for (const fields of this._unsaved.splice(0)) {
+			this.emit("order.transition", fields);
 		}
 	}
 

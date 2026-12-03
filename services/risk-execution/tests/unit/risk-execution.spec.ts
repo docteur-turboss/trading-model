@@ -4,6 +4,8 @@ import type {
 	Order,
 	OrderStatus,
 } from "@trading-model/contracts/order-intent";
+import { responseIssues } from "@trading-model/runtime-http/api-route/api-route";
+import { RISK_API } from "../../src/adapters/inbound/api-routes";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
 import {
 	RearmRefusedError,
@@ -284,6 +286,9 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 			global: null,
 			symbols: {},
 		});
+		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(0);
+		clock = (marketAt as number) + 2 * barMs + 1_000; // RiskMarketDataStale fires past 900
+		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(901);
 	});
 
 	it("values the order at the price read, not at the intent's, and fills there", async () => {
@@ -489,7 +494,15 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		await ctx.svc.engage({ scope: "global" }, "operator", "ops");
 		expect(await ctx.svc.submitIntent(first)).toMatchObject({
 			reason: "duplicate_client_order_id",
+			original: { status: "filled" },
 		});
+		const refused = intent();
+		await ctx.svc.submitIntent(refused);
+		const again = await ctx.svc.submitIntent(refused);
+		expect(again).toMatchObject({
+			original: { status: "rejected", reason: "kill_switch" },
+		});
+		expect(responseIssues(RISK_API.intent, 200, again)).toEqual([]);
 		expect(
 			(ctx.store.value as RiskState).orders[r.clientOrderId]
 		).toMatchObject({ status: "filled", filledQty: 0.05 });
@@ -576,6 +589,12 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 				"submitted"
 			)
 		).not.toThrow();
+		expect(() =>
+			transition(
+				{ status: "acknowledged", clientOrderId: "x" } as Order,
+				"broker_rejected"
+			)
+		).not.toThrow();
 	});
 
 	it("crash between accepted and submitted: restart sends one broker order with the same id", async () => {
@@ -613,6 +632,41 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 			"filled"
 		);
 	});
+
+	it.each([
+		["paper", "submitted", "expired", null],
+		["paper", "cancel_requested", "expired", null],
+		["live", "submitted", "cancel_requested", "reconciliation"],
+		["live", "cancel_requested", "cancel_requested", "reconciliation"],
+	] as const)(
+		"restart on an order the %s broker never received, left %s: %s",
+		async (mode, left, status, killReason) => {
+			const a = build();
+			const state = a.store.value as RiskState;
+			// The process dies before the broker records the order.
+			state.orders = {
+				lost: {
+					clientOrderId: "lost",
+					decisionId: "lost",
+					symbol: "BTCUSDT",
+					side: "buy",
+					quantity: 0.05,
+					referencePrice: 60_000,
+					status: left,
+					filledQty: 0,
+					quoteQty: 0,
+					fee: 0,
+					createdAt: clock,
+					mode,
+				},
+			};
+			const b = build({ store: a.store, broker: a.broker, mode });
+			await b.svc.start();
+			expect((a.store.value as RiskState).orders.lost.status).toBe(status);
+			expect(b.svc.status().killSwitch.global).toBe(killReason);
+			expect(b.svc.isReady()).toBe(killReason === null);
+		}
+	);
 
 	it("restart: the broker is reconciled before an accepted order is sent", async () => {
 		const a = build();
@@ -791,6 +845,44 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		});
 		expect((await ctx.broker.account()).openOrders).toEqual([]);
 		expect(ctx.events.some((e) => e.includes("rejected"))).toBe(false);
+	});
+
+	it("the paper broker forgets final orders after 7 days, never open ones", async () => {
+		const store = new MemoryStore<{
+			cash: number;
+			positions: Record<string, number>;
+			orders: Record<string, { status: string }>;
+		}>();
+		// Written by N-1: no `at`, aged from the first write that sees them.
+		store.value = {
+			cash: 500,
+			positions: { BTCUSDT: 1 },
+			orders: { old: { status: "filled" }, resting: { status: "open" } },
+		};
+		const broker = new PaperBroker(store as never, CAPITAL, 0, 0, () => clock);
+		const buy = (clientOrderId: string) =>
+			broker.submit({
+				clientOrderId,
+				symbol: "ETHUSDT",
+				side: "buy",
+				quantity: 1,
+				referencePrice: 100,
+			});
+		const first = await buy("a");
+		clock += 7 * 86_400_000;
+		expect(await buy("a")).toEqual(first);
+		await buy("b");
+		expect(Object.keys(store.value.orders)).toEqual([
+			"old",
+			"resting",
+			"a",
+			"b",
+		]);
+		clock += 1;
+		await buy("c");
+		expect(Object.keys(store.value.orders)).toEqual(["resting", "b", "c"]);
+		expect(store.value.cash).toBe(200);
+		expect(store.value.positions).toEqual({ BTCUSDT: 1, ETHUSDT: 3 });
 	});
 
 	it("the balance check reserves the simulated slippage", () => {
@@ -1036,6 +1128,36 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		).rejects.toThrow("disk full");
 		expect(ctx.svc.status().killSwitch.global).toBe("operator");
 		expect(emitted).not.toContain("kill_switch.rearmed");
+	});
+
+	it("emits a transition only once the state holding it is saved", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		const save = ctx.store.save.bind(ctx.store);
+		ctx.store.save = async () => {
+			throw new Error("disk full");
+		};
+		await expect(ctx.svc.submitIntent(intent())).rejects.toThrow("disk full");
+		expect(ctx.events.join()).not.toContain("order.transition");
+		ctx.store.save = save;
+		await ctx.svc.tick();
+		expect(ctx.events).toContain("order.transition:accepted");
+	});
+
+	it("audits an operator engage on an engaged switch, not a repeated automatic trigger", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		await ctx.svc.engage({ scope: "global" }, "operator", "ops");
+		await ctx.svc.engage({ scope: "global" }, "again", "ops2");
+		market.BTCUSDT = 60_000;
+		clock += LIMITS.haltAgeMs + 1;
+		marketAt = T0;
+		await ctx.svc.submitIntent(intent());
+		await ctx.svc.tick();
+		await ctx.svc.tick();
+		expect(
+			ctx.events.filter((e) => e.startsWith("kill_switch.engaged:"))
+		).toEqual(["kill_switch.engaged:operator", "kill_switch.engaged:again"]);
 	});
 
 	it("an unreadable state counts as on and cannot be re-armed", async () => {

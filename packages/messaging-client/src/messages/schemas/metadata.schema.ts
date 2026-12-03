@@ -2,43 +2,9 @@ import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { DlqEvent } from "@trading-model/contracts/dlq-events";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
-import { Role, Subject, TenantId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { z } from "zod";
 import { TRACEPARENT_PATTERN } from "../../shared/trace-context";
-
-/** Predicate checking the security context of a message metadata. */
-export const SECURITY_METADATA_CONTEXT_PREDICATE = z
-	.object({
-		authContext: z
-			.object({
-				subject: z
-					.string(
-						"authContext.subject must be a string representing the authenticated subject identifier."
-					)
-					.transform(Subject.of),
-				roles: z.array(
-					z
-						.string(
-							"authContext.roles must contain only string role identifiers."
-						)
-						.transform(Role.of),
-					"authContext.roles must be an array of role identifiers (string[])."
-				),
-				tenantId: z
-					.string(
-						"authContext.tenantId must be a string representing the tenant identifier."
-					)
-					.transform(TenantId.of),
-			})
-			.optional(),
-		signature: z
-			.string(
-				"security.signature must be a string containing the message signature."
-			)
-			.optional(),
-	})
-	.optional();
 
 /** Predicate checking the delivery mode of a message metadata. */
 export const DELIVERY_METADATA_MODE_PREDICATE = z
@@ -58,21 +24,6 @@ export const DELIVERY_METADATA_MODE_PREDICATE = z
 			.boolean(
 				"delivery.requireSubscriber must be a boolean: refuse the publish when the topic has no subscriber."
 			)
-			.optional(),
-	})
-	.optional();
-
-/** Predicate checking the routing context of a message metadata. */
-export const ROUTING_METADATA_CONTEXT_PREDICATE = z
-	.object({
-		partitionKey: z
-			.string(
-				"routing.partitionKey must be a string used for message partitioning."
-			)
-			.optional(),
-		priority: z
-			.number("routing.priority must be a numeric priority level.")
-			.int("routing.priority must be a number")
 			.optional(),
 	})
 	.optional();

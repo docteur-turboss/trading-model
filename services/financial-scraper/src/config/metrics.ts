@@ -38,7 +38,7 @@ export const SNAPSHOT_PARTS_FAILED_TOTAL = new promClient.Counter({
 
 export const CANDLES_REJECTED_TOTAL = new promClient.Counter({
 	name: "fs_candles_rejected_total",
-	help: "Candles dropped at ingestion before persistence, per reason (price_jump: close far outside the rest of the series)",
+	help: "Candles dropped at ingestion before persistence, per reason (price_jump: close far from the last kept close)",
 	labelNames: ["reason"] as const,
 });
 
@@ -74,7 +74,7 @@ export const SIGNAL_COLLECTIONS_TOTAL = new promClient.Counter({
 
 export const SIGNAL_SOURCE_QUARANTINED = new promClient.Gauge({
 	name: "fs_signal_source_quarantined",
-	help: "1 while a signal source is in quarantine after repeated fetch failures, or Binance after a 429/418/451 (source binance), else 0",
+	help: "1 while a signal source is in quarantine after repeated fetch failures, or Binance after a 429/418/403/451 (source binance), else 0",
 	labelNames: ["source"] as const,
 });
 

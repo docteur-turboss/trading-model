@@ -6,6 +6,7 @@ import { FEATURE_DIM } from "../src/feature-vector-codec";
 import { ActivationType, NormalisationType } from "../src/neural-network/type";
 import {
 	decideOnLastBar,
+	MIN_DECISION_BARS,
 	type PolicyGenome,
 	policyAgentConfig,
 	replayModel,
@@ -200,16 +201,38 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		}
 	);
 
-	it("has no decision for a window without a step", () => {
+	it("has no decision when a gap leaves fewer than the minimum bars", () => {
 		const { genome: g, weights } = genome("every-bar");
+		const decideAfterGap = (kept: number) =>
+			decideOnLastBar({
+				genome: g,
+				weights,
+				simulator: SIMULATOR,
+				candles: [...candles.slice(0, 100), ...candles.slice(101, 101 + kept)],
+			});
+		expect(decideAfterGap(MIN_DECISION_BARS - 1)).toBeUndefined();
+		expect(decideAfterGap(MIN_DECISION_BARS)).toBeDefined();
+	});
+
+	it("decides on a daily series with weekends and holidays", () => {
+		const { genome: g, weights } = genome("every-bar");
+		const DAY = 86_400_000;
+		// 500 calendar days of a stock: no weekend bar, one Monday off in ten.
+		const daily = Array.from({ length: 500 }, (_, day) => day)
+			.filter((day) => day % 7 < 5 && day % 70 !== 0)
+			.map((day, idx) => ({
+				...candles[idx % candles.length],
+				timestamp: day * DAY,
+				closeTimestamp: (day + 1) * DAY - 1,
+			})) as unknown as CandleData[];
 		expect(
 			decideOnLastBar({
 				genome: g,
 				weights,
 				simulator: SIMULATOR,
-				candles: candles.slice(0, 1),
-			})
-		).toBeUndefined();
+				candles: daily,
+			})?.barTimestamp
+		).toBe(daily[daily.length - 1].timestamp);
 	});
 });
 
