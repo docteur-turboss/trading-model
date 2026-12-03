@@ -48,7 +48,7 @@ interface ObservedRow extends RowDataPacket {
 const NEWEST_INGESTED_SQL =
 	"SELECT source_id, MAX(ingested_at) AS ingested FROM signals GROUP BY source_id";
 
-// Bounded to the 31 days before the source's newest ingestion (not before now: a stopped source keeps its value), so the read does not grow with the history.
+// 31 days (one monthly cycle) before the source's newest ingestion, not before now: a stopped source keeps its value. A restated or backfilled source may still hold all its history there.
 const NEWEST_OBSERVED_SQL = `SELECT MAX(observed_at) AS observed FROM signals
 	WHERE source_id = ? AND ingested_at >= ? - INTERVAL 31 DAY AND observed_at <> ingested_at`;
 
@@ -93,23 +93,20 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 
 	async newestBySource() {
 		const [rows] = await db.promise().query<NewestRow[]>(NEWEST_INGESTED_SQL);
-		return new Map(
-			await Promise.all(
-				rows.map(async ({ source_id, ingested }) => {
-					// One statement per source: a constant bound is what makes it an index range.
-					const [[newest]] = await db
-						.promise()
-						.query<ObservedRow[]>(NEWEST_OBSERVED_SQL, [source_id, ingested]);
-					return [
-						source_id,
-						{
-							ingestedAt: ingested.getTime(),
-							observedAt: newest.observed?.getTime() ?? null,
-						},
-					] as const;
-				})
-			)
-		);
+		const newestBySource: Awaited<
+			ReturnType<SignalStorePort["newestBySource"]>
+		> = new Map();
+		// One statement per source (a constant bound makes it an index range), one at a time to leave the pool free.
+		for (const { source_id, ingested } of rows) {
+			const [[newest]] = await db
+				.promise()
+				.query<ObservedRow[]>(NEWEST_OBSERVED_SQL, [source_id, ingested]);
+			newestBySource.set(source_id, {
+				ingestedAt: ingested.getTime(),
+				observedAt: newest.observed?.getTime() ?? null,
+			});
+		}
+		return newestBySource;
 	},
 
 	async findForAsset({

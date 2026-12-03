@@ -707,6 +707,19 @@ describe("signals — real MySQL", () => {
 				id: "9".repeat(64),
 				observedAt: new Date(OBSERVED + 1000).toISOString(),
 			}),
+			// Newer observation, ingested out of the 31-day window: ignored.
+			signal({
+				id: "8".repeat(64),
+				observedAt: new Date(OBSERVED + 2000).toISOString(),
+				ingestedAt: new Date(Date.UTC(2026, 9, 1)).toISOString(),
+			}),
+			// Stopped long ago: the window follows its own newest ingestion.
+			signal({
+				id: "7".repeat(64),
+				sourceId: "stopped-source",
+				observedAt: new Date(Date.UTC(2020, 0, 1)).toISOString(),
+				ingestedAt: new Date(Date.UTC(2020, 0, 2)).toISOString(),
+			}),
 		]);
 
 		await expect(MySqlSignalStore.newestBySource()).resolves.toEqual(
@@ -714,6 +727,13 @@ describe("signals — real MySQL", () => {
 				[
 					"wikipedia-pageviews",
 					{ ingestedAt: OBSERVED + 3000, observedAt: OBSERVED + 1000 },
+				],
+				[
+					"stopped-source",
+					{
+						ingestedAt: Date.UTC(2020, 0, 2),
+						observedAt: Date.UTC(2020, 0, 1),
+					},
 				],
 			])
 		);
