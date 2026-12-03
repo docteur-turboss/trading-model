@@ -74,6 +74,9 @@ function sized(
 	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
 
+// The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
+const REJECTIONS = new Set(["rejected", "broker_rejected"]);
+
 /** Records why a model did not decide this time; logged once per change by the caller's tick. */
 const skip = (model: PromotedModel, reason: string): void => {
 	DECISION_SKIPPED_TOTAL.inc({ reason });
@@ -208,16 +211,17 @@ export function createDecisionTick(deps: {
 			// success, unless it says that first order was rejected.
 			let result = sent;
 			if (sent.reason === "duplicate_client_order_id") {
+				const { original } = sent;
 				result =
-					sent.original?.status === "rejected"
-						? { ...sent, reason: sent.original.reason }
+					original && REJECTIONS.has(original.status)
+						? { ...sent, status: original.status, reason: original.reason }
 						: { ...sent, status: "received", reason: undefined };
 			}
 			DECISION_INTENTS_TOTAL.inc({
 				outcome: result.status,
 				reason: result.reason ?? "",
 			});
-			if (result.status === "rejected") {
+			if (REJECTIONS.has(result.status)) {
 				getLogger().warn("Intent rejected by risk-execution", {
 					...model,
 					decisionId: result.clientOrderId,

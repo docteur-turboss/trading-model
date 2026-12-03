@@ -241,6 +241,7 @@ describe("decision tick", () => {
 			{ status: "rejected", reason: "stale_price" },
 			{ outcome: "rejected", reason: "stale_price" },
 		],
+		[{ status: "broker_rejected" }, { outcome: "broker_rejected", reason: "" }],
 	])("counts a duplicate whose first order is %j", async (original, labels) => {
 		const { tick, risk } = build();
 		risk.send.mockResolvedValueOnce({
