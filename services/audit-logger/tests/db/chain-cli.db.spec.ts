@@ -167,16 +167,14 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		const restored = await db
 			.collection("audit_events")
 			.findOne({ chainSequence: 3 });
-		await db
-			.collection("audit_chain_state")
-			.updateMany(
-				{},
-				{
-					$set: {
-						verified: { chainSequence: 3, dataHash: restored?.dataHash },
-					},
-				}
-			);
+		await db.collection("audit_chain_state").updateMany(
+			{},
+			{
+				$set: {
+					verified: { chainSequence: 3, dataHash: restored?.dataHash },
+				},
+			}
+		);
 		const broken = await cli(["report"]);
 		expect(broken.code).toBe(1);
 		expect(JSON.parse(broken.out).verification.broken).not.toBeNull();
