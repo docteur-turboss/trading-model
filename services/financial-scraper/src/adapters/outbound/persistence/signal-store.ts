@@ -38,11 +38,19 @@ const SELECT_FOR_ASSET_SQL = `SELECT ${COLUMNS} FROM signals
 interface NewestRow extends RowDataPacket {
 	source_id: string;
 	ingested: Date;
+}
+
+interface ObservedRow extends RowDataPacket {
 	observed: Date | null;
 }
 
-const NEWEST_SQL = `SELECT source_id, MAX(ingested_at) AS ingested, MAX(CASE WHEN observed_at <> ingested_at THEN observed_at END) AS observed
-	FROM signals GROUP BY source_id`;
+/** Loose index scan of `idx_signals_source_ingested` (migration 015): one lookup per source. */
+const NEWEST_INGESTED_SQL =
+	"SELECT source_id, MAX(ingested_at) AS ingested FROM signals GROUP BY source_id";
+
+// Bounded to the 31 days before the source's newest ingestion (not before now: a stopped source keeps its value), so the read does not grow with the history.
+const NEWEST_OBSERVED_SQL = `SELECT MAX(observed_at) AS observed FROM signals
+	WHERE source_id = ? AND ingested_at >= ? - INTERVAL 31 DAY AND observed_at <> ingested_at`;
 
 /** Rows were written from checked signals: the payload matches its dimension. */
 function _toSignal(row: SignalRow): Signal {
@@ -84,15 +92,23 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 	},
 
 	async newestBySource() {
-		const [rows] = await db.promise().query<NewestRow[]>(NEWEST_SQL);
+		const [rows] = await db.promise().query<NewestRow[]>(NEWEST_INGESTED_SQL);
 		return new Map(
-			rows.map((row) => [
-				row.source_id,
-				{
-					ingestedAt: row.ingested.getTime(),
-					observedAt: row.observed?.getTime() ?? null,
-				},
-			])
+			await Promise.all(
+				rows.map(async ({ source_id, ingested }) => {
+					// One statement per source: a constant bound is what makes it an index range.
+					const [[newest]] = await db
+						.promise()
+						.query<ObservedRow[]>(NEWEST_OBSERVED_SQL, [source_id, ingested]);
+					return [
+						source_id,
+						{
+							ingestedAt: ingested.getTime(),
+							observedAt: newest.observed?.getTime() ?? null,
+						},
+					] as const;
+				})
+			)
 		);
 	},
 

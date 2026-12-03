@@ -227,4 +227,50 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 
 		await expect(plan()).resolves.toBeNull();
 	});
+
+	it("should read signal freshness from the index of migration 015, without a table scan", async () => {
+		const real = join(__dirname, "../../../../scripts/migrations");
+		for (const file of readdirSync(real).filter((f) =>
+			/^(006|009|015)_/.test(f)
+		)) {
+			copyFileSync(join(real, file), join(runner.migrationsDir, file));
+		}
+		runner.run("up");
+		// Enough rows per source for the optimizer to prefer one lookup per source.
+		await db.query(
+			`INSERT INTO signals (id, schema_version, source_id, dimension, asset_id, observed_at, ingested_at, confidence_score, payload)
+			WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+			SELECT SHA2(CONCAT(s.id, i), 256), 1, s.id, 'market', 'BTC', NOW(3) - INTERVAL i HOUR, NOW(3) - INTERVAL i MINUTE, 1, '{}'
+			FROM n CROSS JOIN (SELECT 'a' AS id UNION ALL SELECT 'b') AS s`
+		);
+		await db.query("ANALYZE TABLE signals");
+		const plan = async (sql: string) =>
+			(
+				await rows<{ type: string; key: string; Extra: string }>(
+					`EXPLAIN ${sql}`
+				)
+			)[0];
+
+		await expect(
+			plan("SELECT source_id, MAX(ingested_at) FROM signals GROUP BY source_id")
+		).resolves.toMatchObject({
+			type: "range",
+			key: "idx_signals_source_ingested",
+			Extra: expect.stringContaining("Using index for group-by"),
+		});
+		await expect(
+			plan(
+				"SELECT MAX(observed_at) FROM signals WHERE source_id = 'a' AND ingested_at >= NOW(3) - INTERVAL 1 HOUR AND observed_at <> ingested_at"
+			)
+		).resolves.toMatchObject({
+			type: "range",
+			key: "idx_signals_source_ingested",
+		});
+
+		runner.run("down", "1");
+
+		await expect(
+			rows("SHOW INDEX FROM signals WHERE Key_name LIKE 'idx_signals_source%'")
+		).resolves.toEqual([]);
+	});
 });
