@@ -13,7 +13,7 @@ jest.mock("node:fs/promises", () => ({
 	readFile: async () => "{}",
 	readdir: async () => ["state.json", "state.json.tmp-1", "other.json.tmp-2"],
 	rm: async (path: string) => {
-		calls.push(`rm:${path.replaceAll("\\", "/")}`);
+		calls.push(`rm:${path.replace(/\/g, "/")}`);
 	},
 	open: async (_path: string, flags: string) => {
 		const kind = flags === "w" ? "file" : "dir";
