@@ -57,7 +57,7 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 	async fetchSnapshot(request: SnapshotRequest): Promise<MarketDataSnapshot> {
 		if (this._quarantine.isOpen(this.id)) {
 			throw new Error(
-				"Binance quarantined after a 429/418/451: no call until the deadline"
+				"Binance quarantined after a 429/418/403/451: no call until the deadline"
 			);
 		}
 		let banned = false;

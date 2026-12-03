@@ -123,9 +123,7 @@ function _expandTemplates(
 				{
 					subject: { assetId: asset.id },
 					dimension: template.dimension,
-					url: template.url.replace(HOLE, (_, hole: string) =>
-						encodeURIComponent(_holeValue(asset, hole) as string)
-					),
+					url: fillAssetHoles(template.url, asset) as string,
 					params: template.params,
 				},
 			];
