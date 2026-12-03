@@ -255,10 +255,7 @@ export class TrainingLoop {
 		const group = this._sharedTrunk?.includes(symbol)
 			? await this._eligibleGroup(symbol, maxDataAgeMs)
 			: [symbol];
-		const observed = group
-			.filter((member) => this._signals?.assets.has(member))
-			.map((member) => this._observeSignals(member));
-		await Promise.all(observed);
+		await Promise.all(group.map((member) => this._observeSignals(member)));
 		// No await between this check and train(): stopTraining() then sees the session.
 		if (stopped.aborted) {
 			return;
