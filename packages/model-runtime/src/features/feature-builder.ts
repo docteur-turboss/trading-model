@@ -156,15 +156,19 @@ export function updateCandleNorms(
  * One step per candle after the first, each normalised with the statistics of
  * the candles known at its close, oldest first (ADR-0030): statistics of the
  * whole window would leak the future. The window is the only input, so the
- * trainer and a replay build the same steps (ADR-0078, ADR-0079).
+ * trainer and a replay build the same steps (ADR-0078, ADR-0079). Bars before
+ * `from` feed the statistics but get no step.
  */
-export function candleSteps(candles: CandleData[]): CandleStep[] {
+export function candleSteps(
+	candles: CandleData[],
+	from = Number.NEGATIVE_INFINITY
+): CandleStep[] {
 	const norm = { candle: createCandleNorms() };
 	const state = { candles, norm };
 	const steps: CandleStep[] = [];
 	candles.forEach((candle, idx) => {
 		updateCandleNorms(norm.candle, candle);
-		if (idx > 0) {
+		if (idx > 0 && candle.timestamp >= from) {
 			steps.push({
 				price: candle.close,
 				fillPrice: candles[idx + 1]?.open,

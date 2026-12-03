@@ -125,9 +125,8 @@ describe("risk-execution E2E", () => {
 			body,
 		});
 		expect(res.status).toBe(403);
-		const after = status();
-		expect(after.openOrders).toBe(before.openOrders);
-		expect(after.positions).toEqual(before.positions);
+		// Only the refused symbol: decision-consumer trades its own meanwhile, so `openOrders` moves too.
+		expect(status().positions[body.symbol]).toBe(before.positions[body.symbol]);
 	});
 
 	// No hand-made intent: decision-consumer promotes the fixed, always-long model of the overlay
