@@ -4,7 +4,7 @@
 
 ```bash
 bun install --frozen-lockfile   # Install all workspace deps from bun.lock
-bun run build                   # Build all 7 shared packages in topological order
+bun run build                   # Build all 6 shared packages in topological order
 bun run build:ts                # Build everything (packages + all 7 services)
 bun run test                    # Run all workspace tests
 bun run --filter <name> test    # Run a single workspace's tests
@@ -35,7 +35,7 @@ bun run release:test            # Version/base cases of release.mjs (--prereleas
 
 ## Monorepo layout
 
-- `packages/` — 7 shared libraries under `@trading-model/*` scope: `primitives`, `contracts`, `model-runtime`, `persistence`, `runtime-http`, `address-manager`, `broker-message`
+- `packages/` — 6 shared libraries under `@trading-model/*` scope: `primitives`, `contracts`, `model-runtime`, `persistence`, `runtime-http`, `messaging-client`
 - `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `reach:check`, threshold 0 (ADR-0029). No frontend: `admin-interface` was removed (ADR-0018)
 - All linked via bun workspaces (`packages/*` and `services/*`)
 - **No cyclic dependencies**: `primitives` (zero deps) and `contracts` are the foundations — never import `@trading-model/runtime-http` or any higher package from them
@@ -49,8 +49,7 @@ Packages must be built in this order before services:
 3. `@trading-model/runtime-http` (depends on primitives + contracts; middleware, http client, logging, circuit breaker, Kubernetes Lease and leader election, TLS paths, SPIFFE identity; no domain client)
 4. `@trading-model/persistence` (depends on primitives + contracts; Redis/Mongo stores)
 5. `@trading-model/model-runtime` (depends on primitives + contracts + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
-6. `@trading-model/address-manager` (depends on primitives + contracts + runtime-http; DNS addresses of services, ADR-0072)
-7. `@trading-model/broker-message` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073)
+6. `@trading-model/messaging-client` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073, and DNS addresses of services, ADR-0072)
 Services can then be built in any order. The root `bun run build` builds the packages above. Use `bun run build:ts` for a full build of everything.
 
 ## Testing conventions
@@ -59,7 +58,7 @@ Services can then be built in any order. The root `bun run build` builds the pac
 - Jest configs use `ts-jest` preset; their `@trading-model/*` `moduleNameMapper` is generated from the workspace manifest by `scripts/jest-workspace-mapper.cjs` (declared deps + transitive runtime deps → package `src`) — packages don't need to be pre-built, and undeclared internal packages don't resolve
 - **Serial tests:** none currently require `maxWorkers: 1` (previously `certificate-utils` and `certificate-authority`, decommissioned per ADR-0011)
 - **Type-checked specs:** ts-jest runs with `diagnostics: false`, so `bun run typecheck:tests` (CI `typecheck` job, pre-push) is what fails a spec that calls `src` with a stale signature. Each workspace has a `tsconfig.test.json` (extends `tsconfig.json`, `noEmit`, `include` `src` + `tests`, `types` `node` + `jest`). Type mocks with `jest.fn<(...args: any[]) => any>()` or `jest.Mocked<Port>`, never a bare `jest.fn()` imported from `@jest/globals` (its parameters are `never`)
-- **Coverage thresholds:** 80% (statements/functions/lines/branches) for all workspaces; branch-only exceptions: `broker-message` 75%
+- **Coverage thresholds:** 80% (statements/functions/lines/branches) for all workspaces; branch-only exceptions: `messaging-client` 75%
 - E2E tests: `testTimeout: 30000`, `forceExit: true`, `detectOpenHandles: true`. Run them against the compose stack with the overlay `tests/e2e/docker-compose.e2e.yml` (Binance stub, 10s scrape): `market-data-flow.e2e.spec.ts` asserts data reaches MySQL and the trainer. Services only accept SPIFFE mTLS clients, so assertions run inside the stack (`docker exec`); external calls go through the `edge-proxy` (host port 8449, `externalRequest`)
 - DB tests: `tests/db/**/*.db.spec.ts` run against real databases started by Testcontainers (images read from `docker-compose.yml`). Opt a workspace in with a `jest.db.config.js` built by `scripts/jest-db-config.cjs` (`dbJestConfig(base, { databases })`), add `DB_SPEC_IGNORE` to its default `testPathIgnorePatterns`, and a `test:db` script with `NODE_OPTIONS=--experimental-vm-modules` (the mongodb driver needs it under Jest). Connection strings: `TEST_MONGO_URI` (replica set), `TEST_REDIS_URL`, `TEST_MYSQL_URI`. Not part of `bun run test` / pre-push. `bun run test:db:coverage` collects their coverage
 ## Alerting

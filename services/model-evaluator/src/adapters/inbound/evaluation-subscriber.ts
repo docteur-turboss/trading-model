@@ -1,6 +1,6 @@
-import type { DeliveredMessage } from "@trading-model/broker-message/messages.controller";
-import { deadLetterError } from "@trading-model/broker-message/shared/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import type { DeliveredMessage } from "@trading-model/messaging-client/messages.controller";
+import { deadLetterError } from "@trading-model/messaging-client/shared/errors";
 import type { createEvaluateModel } from "../../application/evaluate-model";
 import { MODEL_EVALUATIONS_TOTAL } from "../../config/metrics";
 import { PublishedModel } from "../../domain/model-evaluation";

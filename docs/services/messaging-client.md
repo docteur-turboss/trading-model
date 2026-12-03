@@ -1,18 +1,18 @@
-# @trading-model/broker-message — Message Bus
+# @trading-model/messaging-client — Message Bus and Service Addresses
 
 Message bus library: publish to and consume from the Redis Streams journal, in process (ADR-0073).
 
 ## Overview
 
-**@trading-model/broker-message** is the inter-service messaging SDK for the platform. It provides topic-based publish/consume over the Redis Streams journal (one stream per topic, one consumer group per service, dead streams), a fluent metadata builder, and Zod schemas that check each payload when it is consumed (publishing does not check it).
+**@trading-model/messaging-client** is the inter-service messaging SDK for the platform. It provides topic-based publish/consume over the Redis Streams journal (one stream per topic, one consumer group per service, dead streams), a fluent metadata builder, and Zod schemas that check each payload when it is consumed (publishing does not check it).
 
 Every microservice uses this package to send and receive messages through the bus; no broker service sits in between.
 
 ## Bus library (`src/bus/`)
 
-`busJournalFromEnv(env)` (`@trading-model/broker-message/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, `REDIS_SENTINEL_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_PASSWORD`, `REDIS_TLS_MODE`, `REDIS_TLS_CA`, `REDIS_TLS_SERVERNAME`, plus `JOURNAL_MIN_REPLICAS`). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
+`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, `REDIS_SENTINEL_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_PASSWORD`, `REDIS_TLS_MODE`, `REDIS_TLS_CA`, `REDIS_TLS_SERVERNAME`, plus `JOURNAL_MIN_REPLICAS`). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
 
-| Export (`@trading-model/broker-message/bus/…`) | Role |
+| Export (`@trading-model/messaging-client/bus/…`) | Role |
 | ---------------------------------------------- | ---- |
 | `publisher` — `publishToBus` | `XADD` into the topic stream; rejects when Redis refuses the write or when `delivery.requireSubscriber` is set and nobody subscribes |
 | `consumer` — `BusConsumer` | One loop per topic, `XREADGROUP` + `XCLAIM` retries, `XACK` on success; one consumer group per subscriber service |
@@ -35,11 +35,11 @@ Dead letters are read, replayed and deleted with the `audit-dlq` CLI of audit-lo
 
 ## Main Class
 
-- **Import**: `@trading-model/broker-message`
+- **Import**: `@trading-model/messaging-client`
 - **Default export**: class `BusClient`
 
 ```ts
-import BusClient from '@trading-model/broker-message';
+import BusClient from '@trading-model/messaging-client';
 ```
 
 ### Constructor
@@ -56,7 +56,7 @@ constructor({
 })
 ```
 
-> Prefer `createServiceBusClient(env)` (`@trading-model/broker-message/create-message-manager`), which reads `INSTANCE_ID`, `SERVICE_NAME` and the Redis settings from the service env.
+> Prefer `createServiceBusClient(env)` (`@trading-model/messaging-client/create-message-manager`), which reads `INSTANCE_ID`, `SERVICE_NAME` and the Redis settings from the service env.
 
 ### Public Methods
 
@@ -76,11 +76,11 @@ await broker.publish(payload, metadata);
 
 Fluent builder for message metadata.
 
-- **Import**: `@trading-model/broker-message`
+- **Import**: `@trading-model/messaging-client`
 - **Access**: `HELPER.metadataBuilder`
 
 ```ts
-import BusClient, { HELPER } from '@trading-model/broker-message';
+import BusClient, { HELPER } from '@trading-model/messaging-client';
 
 const metadata = new HELPER.metadataBuilder('training.model.published', 'training.model.published', publisher)
   .setDelivery({ mode: 'at-least-once' })
@@ -95,7 +95,7 @@ const metadata = new HELPER.metadataBuilder('training.model.published', 'trainin
 
 ## Zod Schemas
 
-- **Import**: `@trading-model/broker-message/shared/barrel/message.schema`
+- **Import**: `@trading-model/messaging-client/shared/barrel/message.schema`
 
 - `EVENT_VALIDATORS` (payload schema per event type: training, dlq and risk events), `MESSAGE_PAYLOAD_SCHEMA`: applied to each consumed message; a refused payload is dead-lettered
 - `DELIVERY_METADATA_MODE_PREDICATE`, `EVENT_TYPE_METADATA_PREDICATE`, `IDS_METADATA_PREDICATE`, `PUBLISHER_METADATA_CONTEXT_PREDICATE`, `TOPIC_METADATA_PREDICATE`: metadata fields checked by `MetadataBuilder`; it applies no routing, security or traceparent predicate
@@ -148,8 +148,8 @@ interface Message<T = unknown> {
 ## Usage Example
 
 ```typescript
-import BusClient, { HELPER } from '@trading-model/broker-message';
-import { busJournalFromEnv } from '@trading-model/broker-message/create-message-manager';
+import BusClient, { HELPER } from '@trading-model/messaging-client';
+import { busJournalFromEnv } from '@trading-model/messaging-client/create-message-manager';
 
 const broker = new BusClient({
   journal: busJournalFromEnv(ENV),
@@ -168,3 +168,22 @@ await broker.stop();
 ```
 
 Dead letters wait in the dead stream of their topic; the audit-logger `dlq-cli` lists, replays and deletes them.
+
+## Service addresses
+
+Where the other services are ([ADR-0072](../adr/0072-dns-routing-and-majors-served-by-services.md)).
+
+- **Addresses:** `findService(name)` answers the service's DNS name (compose service, Kubernetes Service; `DNS_NAME_MAP` overrides a name outside Docker and Kubernetes) on port 3000. No registry is asked, no instance is picked: the platform spreads the connections over ready pods (keep-alive: per connection, not per call).
+
+### Factory
+
+```ts
+import { createServiceAddressManager } from '@trading-model/messaging-client/create-service-address-manager';
+
+const { AddressManager, FIND_A_SERVICE } = createServiceAddressManager(ENV);
+```
+
+| Export                       | Description                                                       |
+| ---------------------------- | ----------------------------------------------------------------- |
+| `AddressManager`             | The instance (`findService`)                                    |
+| `FIND_A_SERVICE(name)`       | `Promise<{ host, port }>`: the DNS name of the service, port 3000 |

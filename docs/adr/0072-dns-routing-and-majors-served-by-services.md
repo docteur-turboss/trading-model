@@ -4,7 +4,7 @@
 **Date:** 2026-11
 **Supersedes:** ADR-0023 (deleted), ADR-0045 (deleted), ADR-0071 (deleted), all by ADR-0072
 **Related:** [ADR-0046](./0046-simplification-trajectory.md) (step 2), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand/contract), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (route registries), [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md), issues #1202, #1208, #1112, #1156
-**Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/address-manager/tests/unit/address-manager.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
+**Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/messaging-client/tests/unit/address-manager.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
 
 ## Context
 

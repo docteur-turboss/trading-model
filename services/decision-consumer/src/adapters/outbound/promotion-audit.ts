@@ -1,7 +1,7 @@
-import type BusClient from "@trading-model/broker-message";
-import { HELPER } from "@trading-model/broker-message";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
+import type BusClient from "@trading-model/messaging-client";
+import { HELPER } from "@trading-model/messaging-client";
 import {
 	type InstanceId,
 	ServiceId,
