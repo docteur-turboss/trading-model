@@ -170,8 +170,8 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(ratios.sharpe / Math.sqrt(perYear)).toBeCloseTo(mean / std, 6);
 		// mean / downside deviation exceeds 10, the floor of `EpisodeScores`.
 		expect(ratios.sortino / Math.sqrt(perYear)).toBeCloseTo(10, 6);
-		// Drawdown 5.
-		expect(ratios.calmar / perYear).toBeCloseTo(mean / 5, 6);
+		// Annualised mean / drawdown 5 is in millions: clamped.
+		expect(ratios.calmar).toBe(100);
 	});
 
 	it("refuses a manager that does not fit the pooling mode, or assets sharing no bar", () => {

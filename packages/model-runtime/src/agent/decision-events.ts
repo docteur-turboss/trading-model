@@ -138,7 +138,7 @@ export function playEpisode<Step extends MarketStep>(
 		pnl(mark?: Step): number;
 	},
 	pnlCurve: number[]
-): { pnl: number; decisions: number } {
+): { pnl: number } {
 	const eventDriven = isEventDriven(horizon);
 	const bars = decisionBars(steps, horizon);
 	let rank = 0;
@@ -162,5 +162,5 @@ export function playEpisode<Step extends MarketStep>(
 		pnlCurve.push(pnl - lastPnl);
 		lastPnl = pnl;
 	}
-	return { pnl: lastPnl - startPnl, decisions: bars.length };
+	return { pnl: lastPnl - startPnl };
 }

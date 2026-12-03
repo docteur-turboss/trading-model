@@ -1,3 +1,4 @@
+import { TradeAction } from "@trading-model/model-runtime/agent/action-types";
 import { barsSinceInput } from "@trading-model/model-runtime/agent/decision-events";
 import {
 	DEFAULT_EXECUTION_COST_RATE,
@@ -67,6 +68,8 @@ export interface RLBackend {
 	): {
 		reward: number;
 		action: number;
+		/** A buy or a sell was executed on the wallet. */
+		traded?: boolean;
 		/** The network input the decision was taken on. */
 		state: Float32Array;
 	};
@@ -193,6 +196,7 @@ export function makeTradingAgentBackend(
 			return {
 				reward: result.reward,
 				action: result.actionIndex,
+				traded: result.action !== TradeAction.None,
 				state: result.state,
 			};
 		},
