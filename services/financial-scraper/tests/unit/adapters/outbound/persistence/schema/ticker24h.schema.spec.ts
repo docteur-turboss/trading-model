@@ -70,16 +70,12 @@ describe("ticker24h-schema", () => {
 				"market_tickers",
 				"symbol = ?"
 			));
-		it("pages timestamp in (timestamp, id) order, limit applied", () =>
+		it("pages the latest rows at an instant in (timestamp, id) order, limit applied", () =>
 			expectPagedSelect(
 				(o) =>
-					selectTickerBy.timestamp(
-						CONNECT,
-						UnixTimestamp.of(Date.UTC(2024, 0, 1)),
-						o
-					),
+					selectTickerBy.at(CONNECT, UnixTimestamp.of(Date.UTC(2024, 0, 1)), o),
 				"market_tickers",
-				"timestamp = ?"
+				"timestamp <= ?"
 			));
 
 		it("adds the window and the cursor of the page", async () => {

@@ -3086,7 +3086,7 @@ paths:
       operationId: "getV2FinancialScraperTickerTimestampTimestamp"
       tags:
         - "financial-scraper"
-      summary: "24h tickers opened at exactly this instant"
+      summary: "Latest 24h ticker of each symbol opened at or before this instant"
       x-registry-entry: "tickersAt"
       parameters:
         - name: "timestamp"
