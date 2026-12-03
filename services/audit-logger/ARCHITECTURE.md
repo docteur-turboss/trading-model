@@ -30,8 +30,7 @@ services/audit-logger/
 │       ├── broker-setup.ts       # Message bus subscription wiring
 │       ├── audited-topics.ts     # Topics the audit trail subscribes to
 │       ├── dlq-cli.ts            # DLQ CLI wiring
-│       ├── metrics.ts            # Prometheus collectors
-│       └── address-manager.ts
+│       └── metrics.ts            # Prometheus collectors
 ├── tests/
 ├── Dockerfile
 ├── package.json

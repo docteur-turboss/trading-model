@@ -5,7 +5,6 @@ const REQUIRED_ENV: Record<string, string> = {
 	TLS_KEY_PATH: "/some/key.pem",
 	TLS_CERT_PATH: "/some/cert.pem",
 	TLS_CA_PATH: "/some/ca.pem",
-	APP_NAME: "audit-logger",
 	SERVICE_NAME: "audit",
 	INSTANCE_ID: "instance-1",
 };
@@ -23,7 +22,6 @@ describe("env validation", () => {
 			expect(ENV.TLS_KEY_PATH).toBe("/some/key.pem");
 			expect(ENV.TLS_CERT_PATH).toBe("/some/cert.pem");
 			expect(ENV.TLS_CA_PATH).toBe("/some/ca.pem");
-			expect(ENV.APP_NAME).toBe("audit-logger");
 			expect(ENV.SERVICE_NAME).toBe("audit");
 			expect(ENV.INSTANCE_ID).toBe("instance-1");
 		});
