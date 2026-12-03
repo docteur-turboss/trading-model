@@ -77,14 +77,9 @@ export class StreamRedis implements BusRedis {
 				return this.streams.has(key) ? 1 : 0;
 			case "WAIT":
 				return this.waitRefusals-- > 0 ? 0 : Number(key);
+			case "XLEN":
+				return this.streams.get(key)?.entries.length ?? 0;
 			case "XINFO":
-				if (key === "STREAM") {
-					const stream = this.streams.get(rest[0] as string);
-					if (!stream) {
-						throw new Error("ERR no such key");
-					}
-					return ["length", stream.entries.length];
-				}
 				return this._info(rest[0] as string);
 			case "XGROUP":
 				return this._createGroup(rest[0] as string, rest[1] as string);

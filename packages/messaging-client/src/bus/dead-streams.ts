@@ -1,7 +1,7 @@
 import type { Message } from "@trading-model/contracts/message-types";
 import { messageManagerError } from "../shared/errors";
 import type { JournalGroup } from "./journal.port";
-import { isRedisError, type RedisMessageJournal } from "./redis-journal";
+import type { RedisMessageJournal } from "./redis-journal";
 
 /** One dead letter: what a group could not process, kept until an operator replays or deletes it. */
 export interface DeadLetter {
@@ -144,19 +144,7 @@ export class DeadStreams {
 	}
 
 	async length(topic: string): Promise<number> {
-		try {
-			const flat = (await this._journal.redis.call(
-				"XINFO",
-				"STREAM",
-				this._dead(topic)
-			)) as unknown[];
-			return Number(flat[flat.indexOf("length") + 1]);
-		} catch (err) {
-			if (isRedisError(err, "no such key")) {
-				return 0;
-			}
-			throw err;
-		}
+		return Number(await this._journal.redis.call("XLEN", this._dead(topic)));
 	}
 
 	private async _range(
