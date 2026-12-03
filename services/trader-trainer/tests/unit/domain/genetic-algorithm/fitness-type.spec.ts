@@ -212,6 +212,21 @@ describe("evaluation protocol", () => {
 		expect(new Set(seen.slice(1))).toEqual(new Set([EVAL_EPSILON]));
 	});
 
+	it("builds one backend for all the episodes", () => {
+		let built = 0;
+		const pnl = evalPhase({
+			genome: createDefaultGenome("g0_0") as DeepReadonly<LamarckGenome>,
+			validationData: steps(6),
+			backendFactory: () => {
+				built++;
+				return scriptedBackend(STEADY);
+			},
+		});
+
+		expect(built).toBe(1);
+		expect(pnl.episodePnl.length).toBeGreaterThan(1);
+	});
+
 	it("plays one greedy pass when asked, whatever episodesPerIndividual", () => {
 		const seen: number[] = [];
 		const genome = createDefaultGenome("g0_0") as DeepReadonly<LamarckGenome>;
