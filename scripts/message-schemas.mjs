@@ -23,10 +23,10 @@ const ROOT = resolve(import.meta.dirname, "..");
 const SNAPSHOT = "docs/services/events/schemas.json";
 const EXCEPTIONS = join(ROOT, "docs/services/events/breaking-exceptions.json");
 
-// zod is a dependency of broker-message, not of the root.
-const { z } = createRequire(join(ROOT, "packages/broker-message/package.json"))("zod");
+// zod is a dependency of messaging-client, not of the root.
+const { z } = createRequire(join(ROOT, "packages/messaging-client/package.json"))("zod");
 const { EVENT_VALIDATORS } = await import(
-	join(ROOT, "packages/broker-message/src/messages/schemas/message-payload.schema.ts")
+	join(ROOT, "packages/messaging-client/src/messages/schemas/message-payload.schema.ts")
 );
 
 const snapshot = {};
