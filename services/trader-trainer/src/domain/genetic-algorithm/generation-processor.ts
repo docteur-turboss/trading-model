@@ -138,8 +138,7 @@ export class GenerationProcessor {
 		const paretoResult = buildParetoFronts(
 			evalResult.updatedPop,
 			evalResult.objectives,
-			evalResult.metas,
-			rng
+			evalResult.metas
 		);
 		this._updateArchive(
 			paretoResult.popWithMeta,

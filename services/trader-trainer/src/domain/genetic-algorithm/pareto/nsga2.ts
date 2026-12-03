@@ -1,7 +1,5 @@
 import type { ObjectiveVector } from "./domination";
-import { buildDominationMatrix, dominates } from "./domination";
-
-const EXACT_NSGA2_THRESHOLD = 300;
+import { buildDominationMatrix } from "./domination";
 
 export interface PopulationMeta {
 	objectives: ObjectiveVector[];
@@ -61,55 +59,6 @@ function nondominatedSortExact(objectives: ObjectiveVector[]): number[] {
 	const { dominated, dominates } = buildDominationMatrix(objectives);
 	const fronts = computeParetoFronts(dominated, dominates, objectives.length);
 	return assignRanks(fronts, objectives.length);
-}
-
-function _buildPool(count: number, idx: number): number[] {
-	return Array.from({ length: count - 1 }, (_unused, jdx) =>
-		jdx >= idx ? jdx + 1 : jdx
-	);
-}
-
-interface SamplingState {
-	objectives: ObjectiveVector[];
-	dominated: Int32Array;
-	sampleSize: number;
-	rng: () => number;
-}
-
-function _sampleDomination(state: SamplingState, idx: number): void {
-	const pool = _buildPool(state.objectives.length, idx);
-	for (let sample = 0; sample < state.sampleSize; sample++) {
-		const pick = sample + Math.floor(state.rng() * (pool.length - sample));
-		[pool[sample], pool[pick]] = [pool[pick], pool[sample]];
-		if (dominates(state.objectives[pool[sample]], state.objectives[idx])) {
-			state.dominated[idx]++;
-		}
-	}
-}
-
-function nondominatedSortApprox(
-	objectives: ObjectiveVector[],
-	rng: () => number
-): number[] {
-	const count = objectives.length;
-	const sampleSize = Math.min(count - 1, Math.ceil(Math.sqrt(count) * 4));
-	const dominated = new Int32Array(count);
-	const state: SamplingState = { objectives, dominated, sampleSize, rng };
-
-	for (let i = 0; i < count; i++) {
-		_sampleDomination(state, i);
-	}
-
-	return Array.from(dominated);
-}
-
-function _computeParetoRank(
-	objectives: ObjectiveVector[],
-	rng: () => number
-): number[] {
-	return objectives.length > EXACT_NSGA2_THRESHOLD
-		? nondominatedSortApprox(objectives, rng)
-		: nondominatedSortExact(objectives);
 }
 
 function _setInfiniteCrowding(indices: number[], crowding: number[]): void {
@@ -198,11 +147,10 @@ function _assignCrowdingForAllFronts(
 }
 
 export function buildPopulationMeta(
-	objectives: ObjectiveVector[],
-	rng: () => number
+	objectives: ObjectiveVector[]
 ): PopulationMeta {
 	const count = objectives.length;
-	const paretoRank = _computeParetoRank(objectives, rng);
+	const paretoRank = nondominatedSortExact(objectives);
 	const crowdingDist = new Array<number>(count).fill(0);
 	_assignCrowdingForAllFronts(paretoRank, objectives, crowdingDist);
 	return { objectives, paretoRank, crowdingDist };

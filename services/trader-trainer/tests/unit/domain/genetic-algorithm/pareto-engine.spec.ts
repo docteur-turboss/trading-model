@@ -1,5 +1,4 @@
 import { describe, expect, test } from "@jest/globals";
-import { makePRNG } from "@trading-model/model-runtime/prng";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import {
 	MAX_ARCHIVE_MEMBERS,
@@ -42,15 +41,13 @@ describe("dominates", () => {
 });
 
 describe("buildPopulationMeta", () => {
-	const rng = () => 0.5;
-
 	test("assigns rank 0 to non-dominated and higher ranks to dominated individuals", () => {
 		const objs: ObjectiveVector[] = [
 			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
 			{ avgPnl: 8, sharpe: 1.5, negFlops: -150 },
 			{ avgPnl: 3, sharpe: 0.5, negFlops: -300 },
 		];
-		const meta = buildPopulationMeta(objs, rng);
+		const meta = buildPopulationMeta(objs);
 		expect(meta.paretoRank[0]).toBe(0);
 		expect(meta.paretoRank[1]).toBeGreaterThanOrEqual(0);
 		expect(meta.paretoRank[2]).toBeGreaterThanOrEqual(meta.paretoRank[1]);
@@ -62,7 +59,7 @@ describe("buildPopulationMeta", () => {
 			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
 			{ avgPnl: 3, sharpe: 0.5, negFlops: -300 },
 		];
-		const meta = buildPopulationMeta(objs, rng);
+		const meta = buildPopulationMeta(objs);
 		expect(meta.paretoRank[0]).toBe(0);
 		expect(meta.paretoRank[1]).toBe(0);
 		expect(meta.paretoRank[2]).toBeGreaterThan(0);
@@ -70,7 +67,7 @@ describe("buildPopulationMeta", () => {
 
 	test("crowding distance is Infinity for single front with <= 2 members", () => {
 		const objs: ObjectiveVector[] = [{ avgPnl: 10, sharpe: 2, negFlops: -100 }];
-		const meta = buildPopulationMeta(objs, rng);
+		const meta = buildPopulationMeta(objs);
 		expect(meta.crowdingDist[0]).toBe(Number.POSITIVE_INFINITY);
 	});
 
@@ -80,22 +77,11 @@ describe("buildPopulationMeta", () => {
 			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
 			{ avgPnl: 5, sharpe: 1, negFlops: -50 },
 		];
-		const meta = buildPopulationMeta(objs, rng);
+		const meta = buildPopulationMeta(objs);
 		expect(meta.crowdingDist[0]).toBe(Number.POSITIVE_INFINITY);
 		expect(meta.crowdingDist[1]).toBe(Number.POSITIVE_INFINITY);
 		expect(meta.crowdingDist[2]).toBeGreaterThan(0);
 		expect(meta.crowdingDist[2]).toBeLessThan(Number.POSITIVE_INFINITY);
-	});
-
-	test("approximate sort with monotonic objectives covers both dominates branches", () => {
-		const count = 350;
-		const objs: ObjectiveVector[] = Array.from({ length: count }, (_, i) => ({
-			avgPnl: i,
-			sharpe: i * 0.1,
-			negFlops: -1000 + i,
-		}));
-		const meta = buildPopulationMeta(objs, makePRNG(9102));
-		expect(meta.paretoRank).toHaveLength(count);
 	});
 
 	test("crowding handles range === 0 when all values are equal for an objective", () => {
@@ -104,7 +90,7 @@ describe("buildPopulationMeta", () => {
 			{ avgPnl: 5, sharpe: 1, negFlops: -50 },
 			{ avgPnl: 0, sharpe: 1, negFlops: -10 },
 		];
-		const meta = buildPopulationMeta(objs, rng);
+		const meta = buildPopulationMeta(objs);
 		expect(meta.paretoRank.every((r) => r === 0)).toBe(true);
 		expect(meta.crowdingDist).toHaveLength(3);
 	});
