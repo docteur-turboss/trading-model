@@ -43,6 +43,11 @@ cat >"$WORK/bin/kubectl" <<'STUB'
 # Revisions: $STUB_REVS "dep=rev" (absent: no Deployment). Undo of $STUB_UNDO_FAILS fails.
 # Grace periods: $STUB_GRACE "dep=seconds" (absent: none in the template).
 echo "$*" >>"$STUB_LOG"
+# Stale record (issue #3134): ConfigMap $STUB_CM created at $STUB_CM_TS, resources created at $STUB_CREATED
+# "kind/name=time", revision $STUB_NO_HISTORY "kind/name=rev" gone from the history.
+if [ "$1" = get ] && [ "$2" = configmap ]; then [[ $* == *creationTimestamp* ]] && printf '%s' "${STUB_CM_TS:-}" || printf '%b' "${STUB_CM:-}"; exit 0; fi
+if [ "$1" = get ] && [[ $* == *creationTimestamp* ]]; then for pair in ${STUB_CREATED:-}; do [ "${pair%%=*}" = "$2" ] && printf '%s' "${pair#*=}"; done; exit 0; fi
+if [ "$1" = rollout ] && [ "$2" = history ]; then [ "$3=${6#--revision=}" != "${STUB_NO_HISTORY:-}" ]; exit; fi
 # Rollback prune (issue #3021): the render holds networkpolicy/keep, the live ones are $STUB_NETPOL.
 [ "$1" = apply ] && [[ $* == *--dry-run=client* ]] && { cat >/dev/null; echo networkpolicy/keep; exit 0; }
 [ "$1" = get ] && [ "$2" = networkpolicies ] && { printf 'networkpolicy/%s
@@ -78,6 +83,8 @@ if [ "$1" = exec ] && [ -n "${STUB_MASTER:-}" ]; then
 	esac
 	exit 0
 fi
+# Live REDIS_TLS_MODE: $STUB_TLS (default required), none without a StatefulSet.
+if [ "$1" = get ] && [[ $* == *REDIS_TLS_MODE* ]]; then [ -n "${STUB_NO_REDIS:-}" ] || printf '%s' "${STUB_TLS:-required}"; exit 0; fi
 # Swap marker (annotation trading-model/redis-swap) in the file $STUB_SWAP.
 if [ "$1" = get ] && [[ $* == *redis-swap* ]]; then cat "${STUB_SWAP:-/dev/null}"; exit 0; fi
 if [ "$1" = patch ]; then
@@ -146,6 +153,28 @@ out="$(STUB_UNDO_FAILS=trader-trainer bash "$SCRIPT" rollback ns "$WORK/revs" 2>
 	{ grep -q "deployment/api-gateway" "$WORK/log" && grep -q "delete deployment/edge-proxy -n ns" "$WORK/log" &&
 		ok "rollback fails on a failed undo, deletes a new Deployment, still tries every Deployment" || ko "rollback: $out"; }
 
+: >"$WORK/log"
+out="$(STUB_CM_TS=2026-11-29T10:00:00Z STUB_CREATED="deployment/edge-proxy=2026-11-28T09:00:00Z" bash "$SCRIPT" rollback ns "$WORK/revs" 2>&1)" &&
+	! grep -q "delete deployment/edge-proxy" "$WORK/log" && [[ $out == *"edge-proxy was created at 2026-11-28T09:00:00Z, before the record"* ]] &&
+	ok "rollback keeps a Deployment recorded none but created before the record" || ko "rollback stale none: $out"
+
+out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
+	grep -q "rollout history deployment/api-gateway -n ns --revision=7" "$WORK/log" &&
+	ok "record reuses an unfinished deploy's record whose revisions all exist (issue #1192)" || ko "record reuse: $out"
+out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' STUB_NO_HISTORY=deployment/api-gateway=7 bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
+	ko "record reused a record whose revision is gone" ||
+	{ [[ $out == *"Revision 7 of api-gateway is no longer in its history"* && $out == *forget* ]] &&
+		ok "record refuses a stale record and asks for forget" || ko "record stale: $out"; }
+# Partial rollback (issue #3214): the undo moved api-gateway's revision 7 to 9 and redis's to 3.
+printf 'statefulset/redis 2\ntrader-trainer 4\napi-gateway 7\n' >"$WORK/revs"
+: >"$WORK/log"
+STUB_UNDO_FAILS=trader-trainer STUB_REVS="api-gateway=9" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null 2>&1 &&
+	ko "rollback succeeded with a failed undo" ||
+	{ cm="$(grep '^patch configmap deploy-revisions' "$WORK/log" | sed 's/.* -p //' | jq -r .data.revisions)" &&
+		[ "$cm" = "$(printf 'statefulset/redis 3\ntrader-trainer 4\napi-gateway 9')" ] && ! grep -q "create configmap\|delete configmap" "$WORK/log" &&
+		STUB_CM="$cm" STUB_NO_HISTORY=deployment/api-gateway=7 bash "$SCRIPT" record ns "$WORK/revs" >/dev/null 2>&1 &&
+		ok "partial rollback patches the new revision numbers, a re-run's record accepts them" || ko "partial rollback: $(cat "$WORK/log")"; }
+
 printf 'trader-trainer 4
 api-gateway 7
 ' >"$WORK/revs"
@@ -168,7 +197,7 @@ bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
 printf 'statefulset/redis 3\n' >"$WORK/revs"
 : >"$WORK/log"
 STUB_PODS='redis-0 redis-abc False\nredis-1 redis-new True\nredis-2 redis-new False\nredis-3 redis-new\n' bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
-	grep -qx "delete pod redis-2 redis-3 -n ns" "$WORK/log" &&
+	grep -qx "delete pod redis-2 redis-3 -n ns --ignore-not-found" "$WORK/log" &&
 	[ "$(grep -n 'delete pod' "$WORK/log" | cut -d: -f1)" -lt "$(grep -n 'rollout status statefulset/redis ' "$WORK/log" | cut -d: -f1)" ] &&
 	ok "rollback deletes the not-ready pods of the failed revision only, before waiting" || ko "stuck pods: $(cat "$WORK/log")"
 
@@ -200,7 +229,9 @@ DEPLOY_TIMEOUT_FACTOR=x bash "$SCRIPT" wait ns >/dev/null 2>&1 && ko "bad DEPLOY
 # The release steps of deploy.yml: overlay without Redis, Deployment rollouts, then Redis (issue #1156).
 bash "$ROOT/scripts/split-cluster-scope.sh" app <"$WORK/render.yaml" >"$WORK/app.yaml"
 : >"$WORK/log"
-bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" >"$WORK/overlay.yaml"
+: >"$WORK/applied"
+bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null
+mv "$WORK/applied" "$WORK/overlay.yaml"
 bash "$SCRIPT" wait ns >/dev/null && bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null || ko "wait / redis-last failed"
 sts_names() { awk '/^---/ { k = "" } /^kind:/ { k = $2 } k == "StatefulSet" && /^  name:/ { printf " %s", $2 }' "$1"; }
 { grep -q 'kind: Deployment' "$WORK/overlay.yaml" && grep -A5 '^kind: Certificate$' "$WORK/overlay.yaml" | grep -q '^  name: redis-tls$' &&
@@ -251,8 +282,18 @@ STUB_NO_PROMOTE=1 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT"
 	{ [ "$(grep -oE 'CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tail -n 1)" = "CLIENT UNPAUSE" ] && ! grep -q REPLICAOF "$WORK/log" &&
 		ok "sentinel never promotes: old master unpaused, failover fails"; } || ko "no promotion: $(tail -n 5 "$WORK/log")"
 rm "$WORK/bin/sleep"
-STUB_NO_REDIS=1 bash "$SCRIPT" without-redis ns <"$WORK/app.yaml" | cmp -s - "$WORK/app.yaml" &&
-	ok "without-redis keeps the Redis StatefulSets on a first deploy" || ko "without-redis dropped documents on a first deploy"
+: >"$WORK/applied"
+STUB_NO_REDIS=1 bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null &&
+	ok "apply-overlay keeps the Redis StatefulSets on a first deploy" || ko "apply-overlay dropped documents on a first deploy"
+: >"$WORK/log"
+: >"$WORK/applied"
+STUB_TLS=optional bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
+	ok "optional to required: Redis applied with the Deployments, partition kept" || ko "apply-overlay to required: $(cat "$WORK/log")"
+sed 's/value: required$/value: optional/' "$WORK/app.yaml" >"$WORK/optional.yaml"
+: >"$WORK/log"
+: >"$WORK/applied"
+bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q '"partition":0' "$WORK/log" &&
+	ok "required to optional (full rollback): Redis applied whole, partition 0" || ko "apply-overlay to optional: $(cat "$WORK/log")"
 
 # pre-migrate-backup (issue #2724): the Job of the db-backup CronJob, off-site only in production.
 cat >"$WORK/job.json" <<'JSON'

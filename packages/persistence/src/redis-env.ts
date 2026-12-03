@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import {
 	Hostname,
 	IPAddress,
@@ -35,7 +35,7 @@ export const RedisEnvSchema = z.object({
 	REDIS_TLS_CA: z.string().optional(),
 	/** Name the server certificate carries (default `redis`). */
 	REDIS_TLS_SERVERNAME: z.string().optional(),
-	/** Replicas that must hold a bus write before it is accepted (`WAIT`, ADR-0048): 0 on one node, 1+ with Sentinel. */
+	/** Replicas that must hold a bus write before it is accepted (`WAIT`, ADR-0073): 0 on one node, 1+ with Sentinel. */
 	JOURNAL_MIN_REPLICAS: z.coerce.number().int().min(0).default(0),
 });
 

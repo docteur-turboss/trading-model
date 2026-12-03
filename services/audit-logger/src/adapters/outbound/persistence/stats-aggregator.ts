@@ -1,7 +1,7 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { ServiceId, Topic } from "@trading-model/primitives/primitives";
 import type { Collection } from "mongodb";
-import type { DateRange } from "../../../domain/date-range";
+import type { DateBounds } from "../../../domain/date-range";
 import type { AuditEventDocument, AuditStats } from "./audit-repository";
 
 type Counts = Array<{ _id: string; count: number }>;
@@ -28,7 +28,7 @@ async function aggregateCounts(
 /** Oldest and newest `receivedAt`: two reads of the `receivedAt` index, whatever the size. */
 async function readDateRange(
 	col: Collection<AuditEventDocument>
-): Promise<DateRange<Date>> {
+): Promise<DateBounds<Date>> {
 	const [oldest, newest] = await Promise.all([
 		col
 			.find({}, { projection: { receivedAt: 1 } })

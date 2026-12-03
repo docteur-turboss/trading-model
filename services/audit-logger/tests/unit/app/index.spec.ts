@@ -7,7 +7,7 @@ const MOCK_LOGGER = {
 	debug: jest.fn<(...args: any[]) => any>(),
 };
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: MOCK_LOGGER,
 }));
 
@@ -18,14 +18,14 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 let capturedOptions: any;
 
-jest.mock("@trading-model/http/bootstrap", () => ({
+jest.mock("@trading-model/runtime-http/bootstrap", () => ({
 	createBootstrap: jest.fn((options: any) => {
 		capturedOptions = options;
 		return { server: null, shutdown: jest.fn<(...args: any[]) => any>() };
 	}),
 }));
 
-jest.mock("@trading-model/http/telemetry", () => ({
+jest.mock("@trading-model/runtime-http/telemetry", () => ({
 	startTelemetry: jest.fn<(...args: any[]) => any>(),
 	shutdownTelemetry: jest.fn<(...args: any[]) => any>(),
 }));
@@ -99,11 +99,11 @@ const MOCK_BROKER_MESSAGE_INSTANCE = {
 	stop: jest.fn<(...args: any[]) => any>(),
 };
 
-jest.mock("@trading-model/broker-message/create-message-manager", () => ({
+jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
 }));
 
-jest.mock("@trading-model/broker-message", () => {
+jest.mock("@trading-model/messaging-client", () => {
 	return {
 		__esModule: true,
 		default: jest
@@ -111,10 +111,6 @@ jest.mock("@trading-model/broker-message", () => {
 			.mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
 	};
 });
-
-jest.mock("@trading-model/contracts/audit-events", () => ({
-	AuditEvent: {},
-}));
 
 import "../../../src/application/index";
 

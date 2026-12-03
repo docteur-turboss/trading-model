@@ -4,24 +4,13 @@
 
 ## Overview
 
-This document describes the neural network module (`src/domain/neural-network/`) implementation. It covers the class API, TypeScript types, configuration, and training modes.
+This document describes the neural network implementation. It covers the class API, TypeScript types, configuration, and training modes.
 
 ---
 
 ## Architecture
 
-### Module Files
-
-| File                       | Responsibility                                                                                |
-| -------------------------- | --------------------------------------------------------------------------------------------- |
-| `neural-network.ts`        | Core network class: forward/backward pass, training, pooling                                  |
-| `network-serialization.ts` | Weight serialization: `getWeights`, `setWeights`, `parameterCount` |
-| `activation.ts`            | Activation functions                                                                          |
-| `initializers.ts`          | Weight/bias initializers                                                                      |
-| `backprop-engine.ts`       | Backward pass: MSE loss, output deltas, weight gradients and the SGD step                     |
-| `normalizers.ts`           | Input normalization strategies                                                                |
-| `type.ts`                  | Shared types                                                                                  |
-| `utils.ts`                 | Utilities                                                                                     |
+Forward pass, activations, normalizers, serialization and types live in `packages/model-runtime/src/neural-network/` ([model-runtime](../services/model-runtime.md)); the network class, initializers and backpropagation in `services/trader-trainer/src/domain/neural-network/`.
 
 ### `NeuralNetwork` (`neural-network.ts`)
 
@@ -34,8 +23,8 @@ interface NeuralNetworkConfig {
   neuronsByLayer: number[]; // [input, hidden1, ..., output]
   activationType: ActivationType[]; // one per hidden+output layer
   learningRate: number; // default 0.001
-  initialisationType: string; // 'random' | 'he' | 'xavier' | 'lecun' | 'zeros'
-  normalisationType: string; // 'none' | 'minmax' | 'zscore' | ...
+  initialisationType: string; // 'random' | 'he' | 'xavier' | 'leCun' | 'zeros'
+  normalisationType: string; // NormalisationType value, default 'none' (table below)
   connectionType: string; // 'fully-connected' | 'dense-skip' | 'residual-connection'
   poolMaxSize: number; // max pool size (default 10,000)
   gradientClipNorm: number; // gradient clipping threshold
@@ -139,31 +128,27 @@ Mean squared error: `mean((t - o)²)`, gradient `2 (o - t) / n`. Output and targ
 
 ### Weight Initializers (`initializers.ts`)
 
-| Initializer | Distribution       | When to use              |
-| ----------- | ------------------ | ------------------------ |
-| **Zeros**   | 0                  | Biases only              |
-| **Random**  | `U(-0.5, 0.5)`     | Simple networks          |
-| **He**      | `N(0, √(2/fanIn))` | ReLU activations         |
-| **Xavier**  | `N(0, √(1/fanIn))` | Tanh/Sigmoid activations |
-| **LeCun**   | `N(0, √(1/fanIn))` | LeCun-style              |
+| Initializer | Distribution              | When to use              |
+| ----------- | ------------------------- | ------------------------ |
+| **Zeros**   | 0                         | Biases only              |
+| **Random**  | `U(-1, 1)`                | Simple networks          |
+| **He**      | `N(0, √(2/fanIn))`        | ReLU activations         |
+| **Xavier**  | `U(±√(6/(fanIn+fanOut)))` | Tanh/Sigmoid activations |
+| **LeCun**   | `N(0, √(1/fanIn))`        | LeCun-style              |
 
 ---
 
 ### Normalization Strategies (`normalizers.ts`)
 
-| Strategy | Method |
-| ------------------- | ----------------------------------- | --- | --- |
-| **none** | Pass-through |
-| **min-max** | `(x - min) / (max - min)` |
-| **z-score** | `(x - mean) / std` |
-| **robust** | `(x - median) / IQR` |
-| **max** | `x / max(                           | x   | )` |
-| **log** | `log(1 + x)` |
-| **decimal-scaling** | `x / 10^k` |
-| **border** | `(x - a) / (b - a)` in [a,b], 0 o/w |
-| **batch** | Batch normalization placeholder |
-| **layer** | Layer normalization placeholder |
-| **instance** | Instance normalization placeholder |
+| Strategy                      | Method                                        |
+| ----------------------------- | --------------------------------------------- |
+| **none**                      | Pass-through                                  |
+| **min-max**                   | `(x - min) / (max - min)`                     |
+| **z-score**                   | `(x - mean) / std`                            |
+| **robust-scaling**            | `(x - median) / IQR`                          |
+| **logarithmic-normalization** | `sign(x) · log(1 + abs(x))`                   |
+| **decimal-scaling**           | `x / 10^k`, `k = ceil(log10(max abs(x) + 1))` |
+| **border**                    | Pass-through, as `none` (published genomes)   |
 
 ---
 

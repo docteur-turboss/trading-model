@@ -41,13 +41,13 @@ test('application importing adapters or infrastructure fails, startup files are 
     [`${S}/application/server.ts`]: "import { db } from '../adapters/db';\nexport const s = db;",
     'packages/lib/src/application/use.ts': "import { db } from '../adapters/db';\nexport const u = db;",
     'packages/lib/src/adapters/db.ts': 'export const db = 1;',
-    [`${S}/application/shared.ts`]: "import type { X } from '@trading-model/http/infrastructure/logger';\nexport type Y = X;",
+    [`${S}/application/shared.ts`]: "import type { X } from '@trading-model/runtime-http/infrastructure/logger';\nexport type Y = X;",
     [`${S}/config/deep.ts`]: "import { v } from '@trading-model/validation/domain/primitives';\nexport const d = v;",
   });
   try {
     const found = analyze(root);
     assert.deepEqual(found.layers, [
-      `${S}/application/shared.ts -> @trading-model/http/infrastructure/logger`,
+      `${S}/application/shared.ts -> @trading-model/runtime-http/infrastructure/logger`,
       `${S}/application/use-case.ts -> ../adapters/db`,
       `${S}/config/deep.ts -> @trading-model/validation/domain/primitives`,
     ]);
@@ -66,6 +66,20 @@ test('domain importing config, adapters or an infrastructure package fails, type
   });
   try {
     assert.deepEqual(analyze(root).layers, [`${S}/domain/a.ts -> ../config/metrics`, `${S}/domain/ports/p.ts -> express`]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('adapters importing config fails, type imports included, config/metrics excepted', () => {
+  const root = fixture({
+    [`${S}/config/db.ts`]: 'export const db = 1;',
+    [`${S}/config/metrics.ts`]: 'export const m = 1;',
+    [`${S}/adapters/out/a.ts`]: "import type { db } from '../../config/db';\nexport type A = typeof db;",
+    [`${S}/adapters/ok.ts`]: "import { m } from '../config/metrics';\nexport const ok = m;",
+  });
+  try {
+    assert.deepEqual(analyze(root).layers, [`${S}/adapters/out/a.ts -> ../../config/db`]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

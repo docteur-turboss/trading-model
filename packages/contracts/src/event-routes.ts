@@ -1,5 +1,4 @@
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
-import { AuditEvent } from "./audit-events";
 import { DlqEvent } from "./dlq-events";
 import type { EventEnumMap } from "./event-map";
 import { RiskEvent } from "./risk-events";
@@ -14,8 +13,6 @@ export const EVENT_PUBLISHERS: Partial<
 	Record<EventEnumMap, readonly ServiceInstanceName[]>
 > = {
 	[TrainingEvent.ModelPublished]: [TRAINER],
-	[AuditEvent.AuditHeartbeat]: [AUDIT],
-	[AuditEvent.AuditGapDetected]: [AUDIT],
 	[DlqEvent.EntryAdded]: [AUDIT, ServiceInstanceName.ModelEvaluatorService],
 	[DlqEvent.ReplayCompleted]: [AUDIT],
 	[DlqEvent.EntriesDeleted]: [AUDIT],
@@ -30,7 +27,6 @@ export const EVENT_SUBSCRIBERS: Partial<
 	Record<ServiceInstanceName, readonly EventEnumMap[]>
 > = {
 	[AUDIT]: [
-		...Object.values(AuditEvent),
 		...Object.values(TrainingEvent),
 		...Object.values(DlqEvent),
 		...Object.values(RiskEvent),

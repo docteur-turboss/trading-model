@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import {
 	type ApiRoute,
 	responseIssues,
-} from "@trading-model/http/api-route/api-route";
+} from "@trading-model/runtime-http/api-route/api-route";
 import express from "express";
 
 jest.mock("../../../../../src/infrastructure/config/env", () => ({
@@ -70,8 +69,6 @@ describe("trader-trainer model routes (ADR-0022)", () => {
 	let baseUrl: string;
 	let version: string;
 	let sha256: string;
-	/** Who the weights route believes is calling (mTLS identity in production). */
-	let caller: string | undefined;
 
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "models-api-"));
@@ -89,13 +86,7 @@ describe("trader-trainer model routes (ADR-0022)", () => {
 		sha256 = saved.sha256;
 
 		const app = express();
-		app.use(
-			TRAINER_ROUTES(trainer, {
-				models,
-				downloadCallers: ["trade-executor"],
-				resolveCaller: () => caller,
-			})
-		);
+		app.use(TRAINER_ROUTES(trainer, { models }));
 		await new Promise<void>((resolve) => {
 			server = app.listen(0, () => resolve());
 		});
@@ -176,59 +167,4 @@ describe("trader-trainer model routes (ADR-0022)", () => {
 			expect((await get(TRAINER_API.getModel, path)).status).toBe(expected);
 		}
 	);
-
-	describe("GET /models/:symbol/:version/weights", () => {
-		it("answers 401 without a client identity", async () => {
-			caller = undefined;
-
-			const { status } = await get(
-				TRAINER_API.getModelWeights,
-				`/models/BTCUSDT/${version}/weights`
-			);
-
-			expect(status).toBe(401);
-		});
-
-		it("answers 403 to a service not in MODEL_DOWNLOAD_CALLERS", async () => {
-			caller = "financial-scraper";
-
-			const { status, body } = await get(
-				TRAINER_API.getModelWeights,
-				`/models/BTCUSDT/${version}/weights`
-			);
-
-			expect(status).toBe(403);
-			expect(body).toEqual({
-				error: "Model download not allowed",
-				reason: "financial-scraper is not in MODEL_DOWNLOAD_CALLERS",
-			});
-		});
-
-		it("sends the weights and their sha256 to an allowed caller", async () => {
-			caller = "trade-executor";
-
-			const res = await fetch(`${baseUrl}/models/BTCUSDT/${version}/weights`);
-			const bytes = new Uint8Array(await res.arrayBuffer());
-
-			expect(res.status).toBe(200);
-			expect(
-				responseIssues(TRAINER_API.getModelWeights, res.status, bytes)
-			).toEqual([]);
-			expect(res.headers.get("content-type")).toBe("application/octet-stream");
-			expect(res.headers.get("x-model-sha256")).toBe(sha256);
-			expect(createHash("sha256").update(bytes).digest("hex")).toBe(sha256);
-			expect(Buffer.from(bytes).readFloatLE(4)).toBe(-0.25);
-		});
-
-		it("answers 404 for an unknown version, even to an allowed caller", async () => {
-			caller = "trade-executor";
-
-			const { status } = await get(
-				TRAINER_API.getModelWeights,
-				"/models/BTCUSDT/20201010T101010Z-0123456789ab/weights"
-			);
-
-			expect(status).toBe(404);
-		});
-	});
 });

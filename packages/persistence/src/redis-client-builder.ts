@@ -1,4 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type Redis from "ioredis";
 import { RedisStatus } from "./redis-constants";

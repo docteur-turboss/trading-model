@@ -70,7 +70,7 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 		expect((await h.intent(input({}), {} as never)).status).toBe(403);
 	});
 
-	it("no decision consumer exists yet: by default nobody sends intents", async () => {
+	it("no decision consumer identity configured: by default nobody sends intents", async () => {
 		const { risk } = build();
 		const h = createHandlers(risk as unknown as RiskExecution, () => undefined);
 		expect((await h.intent(input({}), as("trader-trainer"))).status).toBe(403);

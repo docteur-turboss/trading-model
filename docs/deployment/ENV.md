@@ -18,7 +18,7 @@ Service abbreviation legend:
 
 ## Common — all services
 
-Defined in `@trading-model/http` (`config/env` — `BaseEnvSchema`), validated at startup via `application/services/validate-env`.
+Defined in `@trading-model/runtime-http` (`config/env` — `BaseEnvSchema`), validated at startup via `application/services/validate-env`.
 
 | Variable        | Type                                           | Default                 | Required | Description                   | Services |
 | --------------- | ---------------------------------------------- | ----------------------- | -------- | ----------------------------- | -------- |
@@ -27,7 +27,7 @@ Defined in `@trading-model/http` (`config/env` — `BaseEnvSchema`), validated a
 | `TLS_KEY_PATH`  | string                                         | `/run/spire/svid/svid_key.pem` | **yes**  | Path to TLS private key (PEM) | All*     |
 | `TLS_CERT_PATH` | string                                         | `/run/spire/svid/svid.pem`     | **yes**  | Path to TLS certificate (PEM) | All*     |
 | `TLS_CA_PATH`   | string                                         | `/run/spire/svid/bundle.pem`   | **yes**  | Path to CA certificate (PEM)  | All*     |
-| `LOG_LEVEL`     | `error \| warn \| info \| debug` (case-insensitive) | unset: from `NODE_ENV` (`development` → `debug`, `staging` → `info`, otherwise `warn`) | no       | Level of the global logger (`@trading-model/http`), takes priority over `NODE_ENV`. Compose and every K8s ConfigMap set `info`. Invalid value: the `NODE_ENV` default plus one WARN line at startup | All*     |
+| `LOG_LEVEL`     | `error \| warn \| info \| debug` (case-insensitive) | unset: from `NODE_ENV` (`development` → `debug`, `staging` → `info`, otherwise `warn`) | no       | Level of the global logger (`@trading-model/runtime-http`), takes priority over `NODE_ENV`. Compose and every K8s ConfigMap set `info`. Invalid value: the `NODE_ENV` default plus one WARN line at startup | All*     |
 | `BUILD_VERSION` | string | `dev` | no | Release version, set at image build; label of `build_info` (its `service` label is `SERVICE_NAME`, equal to the `job` label since #495; old pods still report `audit-logger-service`, `financial-scraper-service`, `message-delivery-service` until they roll) | All |
 | `GIT_SHA` | string | `unknown` | no | Commit of the image, set at image build; label of `build_info` | All |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | URL                              | —                       | no       | OTLP/HTTP collector base URL; traces go to `<url>/v1/traces`. Unset: tracing off | All      |
@@ -38,15 +38,14 @@ Defined in `@trading-model/http` (`config/env` — `BaseEnvSchema`), validated a
 
 Used by services that resolve other services (DNS).
 
-Defined in `@trading-model/address-manager` (`config/address-manager-env` — `AddressManagerEnvSchema`), validated at startup via `application/services/validate-env`.
+Defined in `@trading-model/messaging-client` (`config/address-manager-env` — `AddressManagerEnvSchema`), validated at startup via `application/services/validate-env`. FS and AL do not use it: they validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
-| `APP_NAME`                        | string | _varies_                        | **yes**  | Logical application name                         | FS, TT, AL |
-| `APP_VERSION`                     | string | `1.0.0`                         | no       | Application version: its major is the gateway prefix `/v<major>` (FS: `2.0.0`, the others 1.x) | FS, TT, AL |
+| `APP_VERSION`                     | string | `1.0.0`                         | no       | Service version reported in telemetry (`packages/runtime-http/src/telemetry.ts`). Does not set the gateway route: the public major comes from the route registry (ADR-0072) | FS, TT, AL |
 | `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (`build_info` label)  | FS, TT, AL, GW |
 | `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL |
-| `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | FS, TT, AL |
+| `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | TT |
 
 ---
 
@@ -56,15 +55,15 @@ Defined in `@trading-model/persistence/redis-env` (`RedisEnvSchema`) and turned 
 
 | Variable                     | Type   | Default    | Required | Description                                                               | Services                |
 | ---------------------------- | ------ | ---------- | -------- | ------------------------------------------------------------------------- | ----------------------- |
-| `REDIS_URL`                  | string | —          | no       | Redis URL (compose, dev): used when `REDIS_SENTINELS` is unset; the bus refuses to start without one of them | AL, FS, TT, ME, RX, DCN |
-| `REDIS_SENTINELS`            | string | —          | no       | Sentinels as `host:port,host:port` (IP or DNS name); takes precedence over `REDIS_URL` | AL, FS, TT, ME, RX, DCN |
-| `REDIS_SENTINEL_MASTER_NAME` | string | `mymaster` | no       | Master group name the sentinels monitor (only with `REDIS_SENTINELS`)     | AL, FS, TT, ME, RX, DCN |
-| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047; only with `REDIS_SENTINELS`) | AL, FS, TT, ME, RX, DCN |
-| `REDIS_PASSWORD`             | string | —          | no       | Password of that user (only with `REDIS_SENTINELS`; with `REDIS_URL` put it in the URL). K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, FS, TT, ME, RX, DCN |
-| `REDIS_SENTINEL_PASSWORD`    | string | —          | no       | Password the sentinels require (K8s: key `REDIS_INTERNAL_PASSWORD` of `trading-model-secrets`) | AL, FS, TT, ME, RX, DCN |
-| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis and the sentinels, needs `REDIS_TLS_CA` (release N+1, ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, FS, TT, ME, RX, DCN |
-| `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, FS, TT, ME, RX, DCN |
-| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | AL, FS, TT, ME, RX, DCN |
+| `REDIS_URL`                  | string | —          | no       | Redis URL (compose, dev): used when `REDIS_SENTINELS` is unset; the bus refuses to start without one of them | AL, TT, ME, RX, DCN |
+| `REDIS_SENTINELS`            | string | —          | no       | Sentinels as `host:port,host:port` (IP or DNS name); takes precedence over `REDIS_URL` | AL, TT, ME, RX, DCN |
+| `REDIS_SENTINEL_MASTER_NAME` | string | `mymaster` | no       | Master group name the sentinels monitor (only with `REDIS_SENTINELS`)     | AL, TT, ME, RX, DCN |
+| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047; only with `REDIS_SENTINELS`) | AL, TT, ME, RX, DCN |
+| `REDIS_PASSWORD`             | string | —          | no       | Password of that user (only with `REDIS_SENTINELS`; with `REDIS_URL` put it in the URL). K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, TT, ME, RX, DCN |
+| `REDIS_SENTINEL_PASSWORD`    | string | —          | no       | Password the sentinels require (K8s: key `REDIS_INTERNAL_PASSWORD` of `trading-model-secrets`) | AL, TT, ME, RX, DCN |
+| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis and the sentinels, needs `REDIS_TLS_CA` (release N+1, ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN |
+| `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN |
+| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | AL, TT, ME, RX, DCN |
 
 ---
 
@@ -109,9 +108,9 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `FEATURE_INPUT_MASK_GENE`         | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0082): `true` lets the GA evolve a mask over the input groups (candle, window, one per signal metric); `false`: no mask, genome and manifest as before | TT       |
 | `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before | TT       |
 | `TRAINER_INPUT_MASK_PROTECT_CANDLE` | boolean    | `false`           | no       | `true` keeps the candle group active in every mask the GA evolves (ADR-0082); read only with `FEATURE_INPUT_MASK_GENE` | TT       |
-| `TRAINER_DATA_WINDOW`             | number       | `500`             | no       | Data window size (inputs per step)   | TT       |
+| `TRAINER_DATA_WINDOW`             | number       | `145000`          | no       | Candles kept per symbol (1m bars: about 100 days); with `TRAINER_TEST_SPLIT` it must leave 43 230 test bars for an admission verdict (ADR-0069) | TT       |
 | `TRAINER_VALIDATION_SPLIT`        | number (]0, 1[) | `0.15`            | no       | Fraction of the steps left after the test cut, used for validation (selection) | TT       |
-| `TRAINER_TEST_SPLIT`              | number (]0, 1[) | `0.15`            | no       | Newest fraction of the steps never used by training nor selection; published metrics come from it (ADR-0068) | TT       |
+| `TRAINER_TEST_SPLIT`              | number (]0, 1[) | `0.3`             | no       | Newest fraction of the steps never used by training nor selection; published metrics come from it (ADR-0068) | TT       |
 | `TRAINER_GENERATIONS`             | number       | `50`              | no       | Number of GA generations             | TT       |
 | `TRAINER_POPULATION_SIZE`         | number       | `20`              | no       | GA population size                   | TT       |
 | `TRAINER_TIME_BUDGET_MS`          | number       | `300000` (5min)   | no       | Max training time per run            | TT       |
@@ -127,10 +126,9 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `TRAINER_SEED_OFFSET`             | int          | `0`               | no       | Added to the default PRNG seeds: same value and same data give the same run (A/B measures, ADR-0030) | TT       |
 | `TRAINER_OBSERVE_POSITION`        | boolean      | `true`            | no       | Show the agent its position (`false`: a constant input, to measure what it is worth, ADR-0025) | TT       |
 | `TRAINER_WALK_FORWARD_FOLDS`      | number (1-20)| `1`               | no       | Walk-forward folds per training run (ADR-0030); `1`: a single train/validation split | TT       |
-| `TRAINER_MODEL_DIR`               | string       | `/data/checkpoints/models` | no | Model artifact directory (ADR-0022), on the checkpoint volume shared by the replicas; model-evaluator and risk-execution mount it read-only (ADR-0089) | TT, ME, RX |
+| `TRAINER_MODEL_DIR`               | string       | `/data/checkpoints/models` | no | Model artifact directory (ADR-0022), on the checkpoint volume shared by the replicas; model-evaluator, decision-consumer and risk-execution mount it read-only (ADR-0089) | TT, ME, RX, DCN |
 | `TRAINER_MODEL_RETENTION`         | number (≥1)  | `20`              | no       | Model versions kept per symbol           | TT       |
 | `TRAINER_LEASE_NAME` | string | (empty) | no | Kubernetes Lease the trainer pods compete for; only its holder trains, every pod serves the read routes (ADR-0058). Set on `trader-trainer` in K8s; empty (compose, dev): this instance trains | TT |
-| `MODEL_DOWNLOAD_CALLERS`          | string       | _(empty)_         | no       | Comma-separated services allowed to download model weights (ADR-0022). Empty: nobody; `model-evaluator,decision-consumer` in compose and K8s (ADR-0049, ADR-0089) | TT       |
 
 ---
 
@@ -167,7 +165,7 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | --- | --- | --- | --- | --- | --- |
 | `PROMOTED_MODELS` | string | _(empty)_ | no | Models promoted by hand, `symbol@version` separated by commas, one version per symbol (ADR-0087 §2). Empty: nothing decides. A promoted model that is not `admissible` (ADR-0069) decides nothing | DCN |
 | `DECISION_TICK_MS` | number | `10000` | no | Period of the pass over the promoted models; each decides once per closed bar of its manifest interval (1 min or 1 day) | DCN |
-| `DECISION_WINDOW_BARS` | number | `500` | no | Bars of the window a decision is computed on (at least 50): features normalise from its first bar | DCN |
+| `DECISION_WINDOW_BARS` | number | `500` | no | Bars of the window a decision is computed on (at least 50, also the contiguous bars a decision needs: daily stock series need about 75 or more): features normalise from its first bar | DCN |
 
 ## Financial Scraper — Market data
 
@@ -283,19 +281,6 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 
 ---
 
-## DLQ import (release N+1 of ADR-0073, one-off)
-
-Read only by `dlq-cli import-mongo` of audit-logger, run once against the old `mongo-dlq` ([release runbook](../contributing/release.md#one-off-mongodb-dlq-import)); the CLI subcommand goes in the release after.
-
-| Variable | Type | Default | Required | Description | Services |
-| -------- | ---- | ------- | -------- | ----------- | -------- |
-| `MONGO_DLQ_URI` | string | — | for `import-mongo` | MongoDB URI of the old `mongo-dlq` replica set | AL (CLI) |
-| `MONGO_DLQ_USERNAME` | string | — | no | User `dlq-service` of that replica set | AL (CLI) |
-| `MONGO_DLQ_PASSWORD` | string | — | no | Its password (old Secret key `MONGO_DLQ_PASSWORD`) | AL (CLI) |
-| `MONGO_DLQ_DB` | string | `dlq` | no | Database holding `dlq_entries` | AL (CLI) |
-
----
-
 ## Docker Compose (`.env` file on host)
 
 | Variable              | Type   | Default                 | Description                        | Services |
@@ -325,7 +310,7 @@ Read only by `dlq-cli import-mongo` of audit-logger, run once against the old `m
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
 | `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
-| `APP_VERSION`         | string | `1.0.0`                 | Version tag for Docker images      | DC       |
+| `APP_VERSION`         | string | `1.0.0`                 | Service version reported in telemetry. Does not tag images: see `IMAGE_TAG` | DC       |
 | `INSTANCE_ID`         | string | `instance-1`            | Instance identifier for deployment | DC       |
 
 ---
@@ -394,9 +379,9 @@ FEATURE_SIGNAL_INPUTS=false
 FEATURE_INPUT_MASK_GENE=false
 FEATURE_SHARED_TRUNK=false
 TRAINER_INPUT_MASK_PROTECT_CANDLE=false
-TRAINER_DATA_WINDOW=500
+TRAINER_DATA_WINDOW=145000
 TRAINER_VALIDATION_SPLIT=0.15
-TRAINER_TEST_SPLIT=0.15
+TRAINER_TEST_SPLIT=0.3
 TRAINER_GENERATIONS=50
 TRAINER_POPULATION_SIZE=20
 TRAINER_TIME_BUDGET_MS=300000

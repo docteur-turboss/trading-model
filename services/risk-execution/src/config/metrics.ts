@@ -1,4 +1,4 @@
-import { metricsHandler } from "@trading-model/http/metrics-handler";
+import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import promClient from "prom-client";
 
 /** Every series carries the execution mode (ADR-0064 §6). */
@@ -22,7 +22,7 @@ export const RISK_RECONCILIATION_MISMATCH = new promClient.Gauge({
 
 export const RISK_MARKET_DATA_AGE_SECONDS = new promClient.Gauge({
 	name: "risk_market_data_age_seconds",
-	help: "Age of the stalest reference price among the allowed instruments",
+	help: "Age of the stalest reference price among the allowed instruments, less the tolerance of its bars beyond 15 min",
 	labelNames: ["mode"] as const,
 });
 
@@ -64,7 +64,7 @@ export const RISK_TICK_FAILURES = new promClient.Counter({
 
 export const RISK_OUTBOX_PENDING = new promClient.Gauge({
 	name: "risk_outbox_pending",
-	help: "Audit events refused by the bus and waiting in the outbox file",
+	help: "Audit events waiting in the outbox file: refused by the bus or behind a refused one",
 });
 
 export const RISK_OUTBOX_DROPPED = new promClient.Counter({

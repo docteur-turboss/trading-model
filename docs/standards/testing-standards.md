@@ -8,62 +8,36 @@ Tests are the guarantee of code reliability and regression prevention. Strict co
 
 **Jest with ts-jest** — configuration per package/service. Every workspace uses it (the Vitest frontend was removed, ADR-0018).
 
+Every `jest.config.js` calls `jestConfig(__dirname, overrides)` from [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs): `ts-jest` preset, `testMatch` `**/?(*.)+(spec).ts` (`.spec.ts` only), 80 % global thresholds, `*.db.spec.ts` ignored (run by `bun run test:db`), `maxWorkers: '50%'`. Example (`services/audit-logger/jest.config.js`):
+
 ```javascript
-// jest.config.js — PER PACKAGE/SERVICE
-export default {
-  preset: 'ts-jest',
-  testEnvironment: 'node',
-  rootDir: '.',
-  testMatch: ['**/?(*.)+(spec|test).[tj]s'],
-  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.d.ts'],
-  coverageThreshold: {
-    global: {
-      branches: 80,
-      functions: 80,
-      lines: 80,
-      statements: 80,
-    },
-  },
-  testPathIgnorePatterns: ['/node_modules/', '/dist/'],
-};
+const { jestConfig } = require('../../scripts/jest-base.cjs');
+module.exports = jestConfig(__dirname, {
+  coveragePathIgnorePatterns: ['/node_modules/', 'src/config/container\.ts'],
+});
 ```
 
 ## Test Structure
 
 ```
 tests/
-├── unit/                    # Unit tests (isolated logic)
-│   ├── services/
-│   │   └── user.service.spec.ts
-│   ├── controllers/
-│   │   └── user.controller.spec.ts
-│   └── utils/
-│       └── string.util.spec.ts
-├── integration/             # Integration tests
-│   ├── address-manager.integration.spec.ts
-│   └── message-broker.integration.spec.ts
-├── e2e/                     # End-to-end tests
-│   └── trading-flow.e2e.spec.ts
-├── fixtures/                # Reusable test data
-│   ├── users.fixture.ts
-│   └── orders.fixture.ts
-└── helpers/                 # Test utilities
-    ├── test-db.helper.ts
-    └── mock-server.helper.ts
+├── unit/                    # Unit tests (isolated logic), mirror src/
+├── integration/             # Integration tests (*.integration.spec.ts)
+├── db/                      # Real databases via Testcontainers (*.db.spec.ts)
+├── fixtures/                # Reusable test data (*.fixture.ts)
+└── helpers/                 # Test utilities (e.g. express.ts)
 ```
 
 ## Naming Conventions
 
 | Test type     | Suffix                     | Example                               |
 | ------------- | -------------------------- | ------------------------------------- |
-| Unit          | `.spec.ts` (preferred)     | `user.service.spec.ts`                |
-| Unit (legacy) | `.test.ts` (in transition) | `user.service.test.ts`                |
+| Unit          | `.spec.ts`                 | `user.service.spec.ts`                |
 | Integration   | `.integration.spec.ts`     | `address-manager.integration.spec.ts` |
-| End-to-end    | `.e2e.spec.ts`             | `trading-flow.e2e.spec.ts`            |
+| End-to-end    | `.e2e.spec.ts` (`tests/e2e/`) | `market-data-flow.e2e.spec.ts`     |
+| Database      | `.db.spec.ts`              | `k8s-redis-ha.db.spec.ts`             |
 | Fixtures      | `.fixture.ts`              | `users.fixture.ts`                    |
-| Helpers       | `.helper.ts`               | `mock-server.helper.ts`               |
-
-> **Important**: `.spec.ts` is the preferred convention. `.test.ts` files are being progressively migrated.
+| Helpers       | descriptive name           | `tests/helpers/express.ts`            |
 
 ### Test naming patterns
 
@@ -84,27 +58,15 @@ describe('MyComponent', () => {
 
 ## Coverage Thresholds
 
-All workspaces enforce an **80%** global threshold (statements, branches, functions, lines), with a few branch-only exceptions. Below the threshold, tests fail.
-
-| Package / Service              | Branches | Functions | Lines | Statements | Framework |
-| ------------------------------ | -------- | --------- | ----- | ---------- | --------- |
-| @trading-model/common          | 80%      | 80%       | 80%   | 80%        | Jest      |
-| @trading-model/http    | 80%      | 80%       | 80%   | 80%        | Jest      |
-| @trading-model/crypto          | 80%      | 80%       | 80%   | 80%        | Jest      |
-| @trading-model/address-manager | 80%      | 80%       | 80%   | 80%        | Jest      |
-| @trading-model/broker-message  | 75%      | 80%       | 80%   | 80%        | Jest      |
-| financial-scraper              | 80%      | 80%       | 80%   | 80%        | Jest      |
-| trader-trainer                 | 80%      | 80%       | 80%   | 80%        | Jest      |
-| api-gateway                    | 80%      | 80%       | 80%   | 80%        | Jest      |
-| audit-logger                   | 80%      | 80%       | 80%   | 80%        | Jest      |
+All workspaces enforce an **80%** global threshold (statements, branches, functions, lines; `THRESHOLDS` of `scripts/jest-base.cjs`). Branch-only exception: `messaging-client` 75%. Below the threshold, tests fail.
 
 Coverage is checked by Jest on every test run (`bun run test:coverage`).
 
 ### Generate HTML report
 
 ```bash
-bun run test --coverage --coverageReporters=html
-# Open coverage/index.html
+bun run --filter <workspace> test -- --coverage --coverageReporters=html
+# Open <workspace>/coverage/index.html
 ```
 
 ### Ignore lines from coverage
@@ -126,12 +88,12 @@ if (process.env.NODE_ENV === 'production') {
 
 ```typescript
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { UserService } from '../core/services/user.service';
-import { UserRepository } from '../core/repositories/user.repository';
+import { UserService } from '../../src/application/user-service';
+import type { UserRepositoryPort } from '../../src/domain/ports/user-repository.port';
 
 describe('UserService', () => {
   let userService: UserService;
-  let mockUserRepository: jest.Mocked<UserRepository>;
+  let mockUserRepository: jest.Mocked<UserRepositoryPort>;
 
   beforeEach(() => {
     // ARRANGE
@@ -164,31 +126,6 @@ describe('UserService', () => {
     });
   });
 });
-```
-
-### Mocks in `__mocks__/`
-
-Reusable mocks are placed in a `__mocks__/` directory next to the mocked module:
-
-```
-services/audit-logger/
-├── src/
-│   └── domain/
-│       └── audit-chain.ts
-└── __mocks__/
-    └── @trading-model/
-        └── common.ts
-```
-
-```typescript
-// __mocks__/@trading-model/common.ts
-export const logger = {
-  info: jest.fn(),
-  error: jest.fn(),
-  warn: jest.fn(),
-};
-
-export const createServiceServer = jest.fn();
 ```
 
 ### Unit Tests
@@ -292,44 +229,14 @@ describe('Event Emission', () => {
 bun run test
 ```
 
-### Run tests for a specific service
+### Run tests for one workspace
 
 ```bash
-bun run test --testPathPattern="packages/broker-message"
-bun run test --testPathPattern="packages/address-manager"
-bun run test --testPathPattern="audit-logger"
+bun run --filter @trading-model/messaging-client test
+bun run --filter audit-logger test -- --testNamePattern="should subscribe"
 ```
 
-### Run tests in watch mode (development)
-
-```bash
-bun run test --watch
-```
-
-### Run tests with coverage
-
-```bash
-bun run test --coverage
-```
-
-### Run tests for a specific file
-
-```bash
-bun run test -- messageManagerClient.spec.ts
-bun run test -- address-manager.integration.spec.ts
-```
-
-### Run tests filtered by name
-
-```bash
-bun run test --testNamePattern="should subscribe to topics"
-```
-
-### Run tests in parallel
-
-```bash
-bun run test --maxWorkers=4
-```
+Jest flags (`--watch`, `--coverage`, a file name, `--testNamePattern`) go after `--` of a single-workspace run.
 
 ## Fixtures and Helpers
 

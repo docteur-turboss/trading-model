@@ -1,11 +1,4 @@
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const MOCK_CRON_CONSTRUCTOR = jest.fn((config: unknown) => ({
 	config,
@@ -21,7 +14,7 @@ const MOCK_LOGGER = {
 	error: jest.fn<(...args: any[]) => any>(),
 };
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: MOCK_LOGGER,
 }));
 
@@ -44,7 +37,7 @@ jest.mock(
 	"../../../src/adapters/outbound/persistence/schema/candles.schema",
 	() => ({
 		insertCandles: jest.fn<(...args: any[]) => any>(),
-		lastCandleOpenTime: jest.fn<(...args: any[]) => any>(),
+		lastCandle: jest.fn<(...args: any[]) => any>(),
 	})
 );
 jest.mock(
@@ -61,11 +54,19 @@ jest.mock(
 );
 
 jest.mock("../../../src/adapters/outbound/persistence/signal-store", () => ({
-	MySqlSignalStore: { kind: "mysql-signals" },
+	createMySqlSignalStore: () => ({
+		kind: "mysql-signals",
+		newestBySource: async () => new Map(),
+	}),
+}));
+jest.mock("../../../src/config/db", () => ({ DATABASE: {} }));
+jest.mock("../../../src/config/http", () => ({ httpClients: { binance: {} } }));
+jest.mock("@trading-model/contracts/logger-registry", () => ({
+	getLogger: () => MOCK_LOGGER,
 }));
 
 const MOCK_LEASE_API = jest.fn((name: string) => ({ name }));
-jest.mock("@trading-model/reliability/kubernetes-lease", () => ({
+jest.mock("@trading-model/runtime-http/kubernetes-lease", () => ({
 	KubernetesLease: jest.fn((identity: string, api: unknown) => ({
 		identity,
 		api,
@@ -74,18 +75,13 @@ jest.mock("@trading-model/reliability/kubernetes-lease", () => ({
 	leaseAnnotation: jest.fn(() => ({ get: jest.fn(), set: jest.fn() })),
 }));
 
-import { Leadership } from "@trading-model/reliability/leadership";
+import { Leadership } from "@trading-model/runtime-http/leadership";
 import { SignalCronScheduler } from "../../../src/adapters/inbound/cron/signal.cron";
 import {
 	createCollector,
 	createScrapeScheduler,
 	createSignalScheduler,
-	scheduledSources,
-	signalUserAgent,
 } from "../../../src/config/container";
-import { SIGNAL_SOURCE_DISABLED } from "../../../src/config/metrics";
-import { SIGNAL_REGISTRY } from "../../../src/config/signal-registry";
-import type { Source } from "../../../src/domain/signals";
 
 describe("config/container — createScrapeScheduler", () => {
 	beforeEach(() => {
@@ -120,57 +116,31 @@ describe("config/container — createScrapeScheduler", () => {
 			expect.stringContaining("market data collection is disabled")
 		);
 	});
-});
 
-describe("config/container — quarantine restore before the first cycle", () => {
-	const SETTINGS = {
-		SCRAPE_INTERVAL: "*/1 * * * *",
-		SYMBOLS_TO_TRACK: ["BTCUSDT"],
-		SCRAPE_SCHEDULER_ENABLED: true,
-	};
-	const STORE = {
-		load: jest.fn(async () => ({})),
-		save: jest.fn(async () => undefined),
-	};
-
-	beforeEach(() => {
-		jest.clearAllMocks();
-		jest.useFakeTimers();
-	});
-	afterEach(() => {
-		jest.useRealTimers();
-	});
-
-	it("starts the cron only after restore resolves, retrying a failed read", async () => {
-		MOCK_RESTORE.mockRejectedValueOnce(new Error("lease get failed"));
-		const scheduler = await createScrapeScheduler(SETTINGS, STORE);
+	it("starts the cron only once the ban deadline is read back", async () => {
+		let restored = () => {};
+		MOCK_RESTORE.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				restored = resolve;
+			})
+		);
+		const scheduler = await createScrapeScheduler(
+			{
+				SCRAPE_INTERVAL: "*/1 * * * *",
+				SYMBOLS_TO_TRACK: ["BTCUSDT"],
+				SCRAPE_SCHEDULER_ENABLED: true,
+			},
+			{ load: async () => ({}), save: async () => undefined }
+		);
 		const cron = MOCK_CRON_CONSTRUCTOR.mock.results[0].value as {
 			start: jest.Mock;
 		};
 
 		scheduler?.start();
-		await jest.advanceTimersByTimeAsync(0);
-		expect(MOCK_RESTORE).toHaveBeenCalledTimes(1);
 		expect(cron.start).not.toHaveBeenCalled();
-
-		await jest.advanceTimersByTimeAsync(2000);
-		expect(MOCK_RESTORE).toHaveBeenCalledTimes(2);
+		restored();
+		await new Promise(setImmediate);
 		expect(cron.start).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not start the cron when stopped before restore ends", async () => {
-		MOCK_RESTORE.mockRejectedValueOnce(new Error("lease get failed"));
-		const scheduler = await createScrapeScheduler(SETTINGS, STORE);
-		const cron = MOCK_CRON_CONSTRUCTOR.mock.results[0].value as {
-			start: jest.Mock;
-		};
-
-		scheduler?.start();
-		await jest.advanceTimersByTimeAsync(0);
-		await scheduler?.stop();
-		await jest.advanceTimersByTimeAsync(5000);
-
-		expect(cron.start).not.toHaveBeenCalled();
 	});
 });
 
@@ -239,52 +209,6 @@ describe("config/container — createSignalScheduler", () => {
 				"dvf-commune-sales",
 			],
 		});
-	});
-});
-
-describe("config/container — scheduledSources", () => {
-	const [first, second] = SIGNAL_REGISTRY.sources;
-	const keyed = {
-		...first,
-		accessPolicy: {
-			...first.accessPolicy,
-			auth: {
-				type: "api_key",
-				env: "SIGNAL_KEY_FRED",
-				in: "header",
-				name: "x-key",
-			},
-		},
-	} as Source;
-
-	const gauge = () =>
-		SIGNAL_SOURCE_DISABLED.get().then((m) => JSON.stringify(m.values));
-
-	it("skips a source without its key, flags it, and keeps the others", async () => {
-		expect(scheduledSources([keyed, second], {})).toEqual([second]);
-		expect(await gauge()).toContain(
-			`"value":1,"labels":{"source":"${first.id}","reason":"missing_key"}`
-		);
-		expect(scheduledSources([keyed, second], { SIGNAL_KEY_FRED: "k" })).toEqual(
-			[keyed, second]
-		);
-		expect(await gauge()).toContain(
-			`"value":0,"labels":{"source":"${first.id}","reason":"missing_key"}`
-		);
-	});
-});
-
-describe("config/container — signalUserAgent", () => {
-	it("names the client, then the contact e-mail SEC EDGAR asks for", () => {
-		expect(signalUserAgent("ops@example.org")).toBe(
-			"automated news analysis ops@example.org"
-		);
-	});
-
-	it("falls back to the repository URL as contact", () => {
-		expect(signalUserAgent("")).toBe(
-			"automated news analysis (+https://github.com/docteur-turboss/trading-model)"
-		);
 	});
 });
 

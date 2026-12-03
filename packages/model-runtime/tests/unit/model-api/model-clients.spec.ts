@@ -1,17 +1,12 @@
-import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import https from "node:https";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
 import { z } from "zod";
 
 const manifestGet = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({ get: manifestGet }) },
-}));
-jest.mock("@trading-model/http/http-tls-loader", () => ({
-	buildHttpsAgentOptions: () => ({}),
 }));
 const FIND = async () => ({ host: "trainer", port: 3000 }) as never;
 jest.mock("@trading-model/primitives/service-identity", () => ({
@@ -25,126 +20,33 @@ import { TrainerClient } from "../../../src/model-api/trainer-client";
 
 const TLS = { keyPath: "k", certPath: "c", caPath: "ca" } as never;
 
-function answer(
-	status: number,
-	body: Buffer,
-	headers: Record<string, string> = {}
-) {
-	jest.spyOn(https, "get").mockImplementation(((
-		_url: unknown,
-		_opts: unknown,
-		cb: (res: unknown) => void
-	) => {
-		const res = Object.assign(new EventEmitter(), {
-			statusCode: status,
-			headers,
-		});
-		const req = new EventEmitter();
-		setImmediate(() => {
-			cb(res);
-			res.emit("data", body);
-			res.emit("end");
-		});
-		return req;
-	}) as never);
-}
-
-describe("TrainerClient", () => {
-	it("reads the manifest of a version", async () => {
-		const manifest = {
-			symbol: "BTCUSDT",
-			version: "v1",
-			weights: { length: 1, sha256: "a".repeat(64) },
-		};
-		manifestGet.mockResolvedValue({ data: manifest });
-		await expect(
-			new TrainerClient(
-				TLS,
-				FIND,
-				z.object({}).loose(),
-				"/nonexistent"
-			).manifest("BTCUSDT", "v1")
-		).resolves.toEqual(manifest);
-		expect(String(manifestGet.mock.calls[0][0])).toBe(
-			"https://trainer:3000/v1/models/BTCUSDT/v1"
-		);
-	});
-
-	it("returns the weights with their x-model-sha256 header", async () => {
-		answer(200, Buffer.from([1, 2, 3, 4]), { "x-model-sha256": "abc" });
-		const { bytes, sha256 } = await new TrainerClient(
-			TLS,
-			FIND,
-			z.object({}).loose(),
-			"/nonexistent"
-		).weights("BTCUSDT", "v1");
-		expect([...bytes]).toEqual([1, 2, 3, 4]);
-		expect(sha256).toBe("abc");
-	});
-
-	it("destroys the request when the weights pass the size cap", async () => {
-		const req = new EventEmitter() as EventEmitter & { destroy: jest.Mock };
-		req.destroy = jest.fn<(...args: any[]) => any>((err: any) => {
-			req.emit("error", err);
-		});
-		jest.spyOn(https, "get").mockImplementation(((
-			_url: unknown,
-			_opts: unknown,
-			cb: (res: unknown) => void
-		) => {
-			const res = Object.assign(new EventEmitter(), {
-				statusCode: 200,
-				headers: {},
-			});
-			setImmediate(() => {
-				cb(res);
-				res.emit("data", { length: 256 * 1024 * 1024 + 1 });
-			});
-			return req;
-		}) as never);
-		await expect(
-			new TrainerClient(
-				TLS,
-				FIND,
-				z.object({}).loose(),
-				"/nonexistent"
-			).weights("BTCUSDT", "v1")
-		).rejects.toThrow(/larger than/);
-		expect(req.destroy).toHaveBeenCalled();
-	});
-
-	it("fails on a 403 from the trainer", async () => {
-		answer(403, Buffer.from("{}"));
-		await expect(
-			new TrainerClient(
-				TLS,
-				FIND,
-				z.object({}).loose(),
-				"/nonexistent"
-			).weights("BTCUSDT", "v1")
-		).rejects.toThrow(/HTTP 403/);
-	});
-});
-
 const VERSION = "20261101T000000Z-aaaaaaaaaaaa";
 
-describe("TrainerClient on the artifact store", () => {
-	it("reads weights from the store with the trainer unreachable", async () => {
+describe("TrainerClient", () => {
+	it("reads manifest and weights from the store, and fails on an absent model", async () => {
 		const root = mkdtempSync(join(tmpdir(), "models-"));
 		const dir = join(root, "BTCUSDT", VERSION);
 		mkdirSync(dir, { recursive: true });
 		writeFileSync(join(dir, "weights.f32"), Buffer.from([1, 2, 3, 4]));
-		jest.spyOn(https, "get").mockImplementation((() => {
-			throw new Error("trainer down");
-		}) as never);
+		copyFileSync(
+			join(
+				__dirname,
+				"../../../../../tests/e2e/fixtures/models/ETHUSDT/20261127T000000Z-d3a6453ea857/manifest.json"
+			),
+			join(dir, "manifest.json")
+		);
 
-		const { bytes } = await new TrainerClient(
-			TLS,
-			FIND,
-			z.object({}).loose(),
-			root
-		).weights("BTCUSDT", VERSION);
+		const client = new TrainerClient(z.object({}).loose(), root);
+		const { bytes } = await client.weights("BTCUSDT", VERSION);
 		expect([...bytes]).toEqual([1, 2, 3, 4]);
+		await client.manifest("BTCUSDT", VERSION);
+		const absent = "20261102T000000Z-bbbbbbbbbbbb";
+		await expect(client.manifest("BTCUSDT", absent)).rejects.toThrow(
+			/No manifest/
+		);
+		await expect(client.weights("BTCUSDT", absent)).rejects.toThrow(
+			/No weights/
+		);
 	});
 });
 

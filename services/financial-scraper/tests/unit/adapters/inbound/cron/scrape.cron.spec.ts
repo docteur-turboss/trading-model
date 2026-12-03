@@ -16,7 +16,7 @@ jest.mock("p-limit", () => {
 	return pLimit;
 });
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: {
 		info: jest.fn<(...args: any[]) => any>(),
 		warn: jest.fn<(...args: any[]) => any>(),
@@ -31,21 +31,21 @@ const MOCK_PERSIST = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/contracts/logger-registry", () => ({
 	getLogger: () =>
 		(
-			jest.requireMock("@trading-model/http/logger") as {
+			jest.requireMock("@trading-model/runtime-http/logger") as {
 				logger: unknown;
 			}
 		).logger,
 	setLogger: () => {},
 }));
 
-import { logger } from "@trading-model/http/logger";
+import { logger } from "@trading-model/runtime-http/logger";
 import { ScrapeCronOrchestrator } from "../../../../../src/adapters/inbound/cron/scrape.cron";
 
 const MOCK_LOGGER = jest.mocked(logger);
 const DEPS = {
 	source: { id: DataSource.Binance, fetchSnapshot: MOCK_FETCH_SNAPSHOT },
 	persist: MOCK_PERSIST,
-	lastCandleOpenTime: async () => undefined,
+	lastCandle: async () => undefined,
 };
 
 const GET_CRON_HANDLER = (): ((...args: unknown[]) => Promise<unknown>) =>

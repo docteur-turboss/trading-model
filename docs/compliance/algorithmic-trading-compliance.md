@@ -17,8 +17,8 @@ The trading-model platform trains autonomous trading agents using Genetic Algori
 | Requirement | Platform Implementation | Status |
 |---|---|---|
 | **Art. 1(1)** — Clearly describe system design and operation | Architecture documented in `docs/architecture/`, ADRs in `docs/adr/`, agent topology defined in `services/trader-trainer/src/domain/neural-network/` | ✅ Documented |
-| **Art. 1(2)** — Identify trading algorithms, logic, constraints | GA population evolution + DQN policy network. Constraints: position sizing, market data window (500 candles default), train/validation split (80/20) | ✅ Implemented |
-| **Art. 1(3)** — Risk management controls pre-deployment | Circuit breakers on service-to-service calls (`packages/reliability/src/circuit-breaker.ts`), exposure cap `maxExposureFraction` (0.1 in training). No order frequency limit, no kill switch | 🟡 Partial |
+| **Art. 1(2)** — Identify trading algorithms, logic, constraints | GA population evolution + DQN policy network. Constraints: position sizing, market data window (`TRAINER_DATA_WINDOW` candles), train/validation/test split (`TRAINER_TEST_SPLIT` cut first, then `TRAINER_VALIDATION_SPLIT`) | ✅ Implemented |
+| **Art. 1(3)** — Risk management controls pre-deployment | Circuit breakers on service-to-service calls (`packages/runtime-http/src/circuit-breaker.ts`), exposure cap `maxExposureFraction` (0.1 in training). No order frequency limit, no kill switch | 🟡 Partial |
 | **Art. 1(4)** — Business continuity arrangements | Docker Compose health checks, K8s HPA + PDB, database failover runbooks (`docs/operations/runbooks/runbook-database-failover.md`) | ✅ Documented |
 
 ## 3. Governance & Testing Requirements (RTS 6 Art. 3-5)
@@ -76,7 +76,7 @@ The traded pairs are crypto-assets: the market abuse prohibitions of MiCA Title 
 |---|---|
 | **Suspicious transaction detection** | Not implemented — simulation only. For production: pattern detection in agent behaviour required |
 | **Order book surveillance** | Depth data ingested (`GET /api/v3/depth`) but no surveillance logic implemented |
-| **Record-keeping for surveillance** | Audit-logger records all training events. 5-year retention recommended |
+| **Record-keeping for surveillance** | Audit-logger records all training events. 5-year retention (1827 days) implemented |
 
 ### 5.2 Algorithmic Trading-Specific MAR Risks
 
@@ -110,7 +110,7 @@ When transitioning from research/simulation to production algorithmic trading, t
 | Document | Relevance |
 |---|---|
 | [DPIA](dpia.md) — Risk 2 (secret key exposure) | SPIFFE workload identity (X.509 SVIDs issued by SPIRE, ADR-0011) |
-| [Data Retention Policy](data-retention-policy.md) — 5-year retention | Training data and agent checkpoints retention |
+| [Data Retention Policy](data-retention-policy.md) — 5-year retention | Training data retention (agent checkpoints: last 20 versions per symbol) |
 | [Data Processing Register](data-processing-register.md) — Activity 5 | ML training data processing classification |
 | `services/trader-trainer/src/` | Agent training source code |
 | `docs/adr/0001-ga-dqn-training.md` | Architecture decision for GA/DQN approach |

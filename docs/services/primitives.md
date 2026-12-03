@@ -8,7 +8,7 @@ Pure domain primitives shared by every other package and service: branded types,
 
 ## Main exports
 
-Imports use the subpath of the source file (`exports` maps `./*` to `dist/*.js`). The 5 most used by services:
+Imports use the subpaths listed in `package.json#exports`. The 5 most used by services:
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
@@ -18,7 +18,7 @@ Imports use the subpath of the source file (`exports` maps `./*` to `dist/*.js`)
 | `@trading-model/primitives/numeric-range` | `NumericRange` | Min/max bounds (GA genes, parameters) |
 | `@trading-model/primitives/topic-binding` | `TopicBinding` | Topic ↔ callback binding for the message bus |
 
-Also present: `circuit-state`, `date-range`, `pagination`, `json-object`, `token-validation`, `db-connection-config`.
+Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`, `backoff-config`, `comma-separated`, `sleep`.
 
 ## Example
 
@@ -31,4 +31,4 @@ const id: Subject = Subject.of("alice");
 
 ## See also
 
-[common.md](./common.md#package-map-post-split) (package map), [ADR-0007](../adr/0007-common-package-split.md), ADR-0016.
+Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain), [ADR-0007](../adr/0007-common-package-split.md), ADR-0016.

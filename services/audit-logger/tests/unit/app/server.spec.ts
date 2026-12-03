@@ -11,7 +11,7 @@ const MOCK_SERVER = {
 };
 
 const MOCK_EVENTS_ROUTES = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/http/service-server-factory", () => ({
+jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 	createServiceServer: jest.fn((..._args: any[]) =>
 		Promise.resolve(MOCK_SERVER)
 	),
@@ -24,7 +24,6 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 		TLS_KEY_PATH: "/some/key.pem",
 		TLS_CERT_PATH: "/some/cert.pem",
 		TLS_CA_PATH: "/some/ca.pem",
-		APP_NAME: "audit-logger",
 		SERVICE_NAME: "audit",
 		INSTANCE_ID: "instance-1",
 	},
@@ -34,7 +33,7 @@ jest.mock("../../../src/adapters/inbound/http/events.routes", () => ({
 	eventsRoutes: jest.fn((..._args: any[]) => MOCK_EVENTS_ROUTES),
 }));
 
-import { createServiceServer } from "@trading-model/http/service-server-factory";
+import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { eventsRoutes } from "../../../src/adapters/inbound/http/events.routes";
 import { createServer } from "../../../src/application/server";
 

@@ -1,16 +1,15 @@
-import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import {
 	HTTP_STATUS,
 	type HttpStatusCode,
 } from "@trading-model/contracts/http-status";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
+import type { ServiceId } from "@trading-model/primitives/primitives";
+import { HostPort } from "@trading-model/primitives/service-identity";
 import {
 	type ResponseObject,
 	sendResponse,
-} from "@trading-model/http/response-exception";
-import type { ServiceId } from "@trading-model/primitives/primitives";
-import { HostPort } from "@trading-model/primitives/service-identity";
+} from "@trading-model/runtime-http/response-exception";
 import type { Request } from "express";
 import {
 	type ProxyDeps,
@@ -26,6 +25,9 @@ interface ProxyContext {
 	cacheKey: string;
 	path: string;
 }
+
+/** The only upstream headers given back to the client, besides `content-type`. */
+const RELAYED_HEADERS = ["retry-after", "cache-control"];
 
 export async function proxyAndCache(
 	req: Request,
@@ -58,9 +60,24 @@ async function forwardOrError(
 		});
 		const contentType = result.headers?.["content-type"];
 		const type = typeof contentType === "string" ? contentType : undefined;
-		tryCacheResponse(req, ctx, result, /json/i.test(type ?? ""), cache);
+		const relayed: Record<string, string> = {};
+		for (const name of RELAYED_HEADERS) {
+			const value = result.headers?.[name];
+			if (typeof value === "string") {
+				relayed[name] = value;
+			}
+		}
+		// An answer carrying them is not cached: a replay would repeat a stale directive.
+		const hasRelayed = Object.keys(relayed).length > 0;
+		if (!hasRelayed) {
+			tryCacheResponse(req, ctx, result, /json/i.test(type ?? ""), cache);
+		}
 		// Relayed as received: no parse, no re-serialization.
-		return { ...sendResponse(result.body, result.status), contentType: type };
+		return {
+			...sendResponse(result.body, result.status),
+			contentType: type,
+			...(hasRelayed && { headers: relayed }),
+		};
 	} catch (err: unknown) {
 		const tooLarge = err instanceof UpstreamResponseTooLargeError;
 		if (tooLarge) {
@@ -87,15 +104,7 @@ function tryCacheResponse(
 	isJson: boolean,
 	cache: ResponseCachePort
 ): void {
-	// A signed answer (DLQ) is for its signer only: cached, it would be served
-	// to any caller of the same URL.
-	const signed = req.headers[HTTP_HEADERS.X_SIGNATURE] !== undefined;
-	if (
-		req.method === "GET" &&
-		result.status === HTTP_STATUS.OK &&
-		isJson &&
-		!signed
-	) {
+	if (req.method === "GET" && result.status === HTTP_STATUS.OK && isJson) {
 		cache.set(ctx.cacheKey, {
 			data: result.body,
 			status: result.status,

@@ -4,7 +4,7 @@
 **Date:** 2026-10
 **Amended by:** [ADR-0073](./0073-message-bus-as-a-redis-streams-library.md) (issue #1241): dlq-service and message-manager, whose `src` this ADR reached, are removed; DLQ auto-retry went with dlq-service
 **Related:** [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) (import-reachability removal; its jobs row is corrected here), [ADR-0013](./0013-config-gated-dead-code-removal.md) (dead code that import reachability cannot see), [ADR-0018](./0018-temporary-frontend-removal.md) (frontend removal that orphaned the admin DTOs), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (the audit-logger CLI rooted here)
-**Verified by:** `bun run reach:check`, `bun run config:check`, `bun run api:check`, `packages/broker-message/tests/unit/bus/bus.spec.ts`, `packages/address-manager/tests/unit/create-address-manager.spec.ts`, `services/audit-logger/tests/unit/persistence/retired-collections.spec.ts`, `services/audit-logger/tests/db/retired-collections.db.spec.ts`, `services/audit-logger/tests/unit/app/index.spec.ts`, `services/audit-logger/tests/unit/app/server.spec.ts`
+**Verified by:** `bun run reach:check`, `bun run config:check`, `bun run api:check`, `packages/messaging-client/tests/unit/bus/bus.spec.ts`, `packages/messaging-client/tests/unit/create-address-manager.spec.ts`, `services/audit-logger/tests/unit/persistence/retired-collections.spec.ts`, `services/audit-logger/tests/db/retired-collections.db.spec.ts`, `services/audit-logger/tests/unit/app/index.spec.ts`, `services/audit-logger/tests/unit/app/server.spec.ts`
 
 ## Context
 
@@ -68,7 +68,7 @@ The `audit_jobs` collection is no longer created. Earlier versions created it at
 ### 2. Remove the other residues
 
 - `packages/validation/src/adapters/inbound/admin/` and its export subpath, with `tests/admin-contracts.spec.ts`. These tests carried most of the package's coverage, so `validateEnv` and `RedisEnvSchema`, which run in every service, are now tested.
-- `packages/http/src/adapters/inbound/validate-schema.ts` and its spec.
+- `packages/runtime-http/src/adapters/inbound/validate-schema.ts` and its spec.
 
 ### 3. Operator CLIs are entry points
 
@@ -111,7 +111,7 @@ Its first run found two routes without a client:
 | Route | Decision |
 | ----- | -------- |
 | financial-scraper `POST /message` | Removed: the scraper publishes and subscribes to nothing, so message-manager never delivered to it. It no longer mounts the broker callback |
-| trader-trainer `GET /models/:symbol/:version/weights` | Kept in `AWAITING_CALLER`: closed (`MODEL_DOWNLOAD_CALLERS` empty) until an executor consumes the models, as ADR-0022 decided |
+| trader-trainer `GET /models/:symbol/:version/weights` | Kept in `AWAITING_CALLER`: closed (`MODEL_DOWNLOAD_CALLERS` empty) until an executor consumes the models, as ADR-0022 decided; route removed since (ADR-0089) |
 
 ## Alternatives Considered
 

@@ -6,6 +6,7 @@ import { FEATURE_DIM } from "../src/feature-vector-codec";
 import { ActivationType, NormalisationType } from "../src/neural-network/type";
 import {
 	decideOnLastBar,
+	MIN_DECISION_BARS,
 	type PolicyGenome,
 	policyAgentConfig,
 	replayModel,
@@ -147,58 +148,91 @@ describe("decideOnLastBar (ADR-0087)", () => {
 			for (const [idx, answer] of answers.entries()) {
 				expect(answer?.barTimestamp).toBe(candles[60 + idx].timestamp);
 			}
-			expect(answers.map((answer) => answer?.order)).toEqual(
-				Array.from({ length: 60 }, (_, idx) => decide(61 + idx)?.order)
+			expect(answers.map((answer) => answer?.position)).toEqual(
+				Array.from({ length: 60 }, (_, idx) => decide(61 + idx)?.position)
 			);
-			const orders = answers.flatMap((answer) => answer?.order ?? []);
+			// The window starts at the same bar: a position change is an order on the last bar.
+			const moves = answers.filter(
+				(answer, idx) =>
+					idx > 0 && answer?.position !== answers[idx - 1]?.position
+			);
 			// The every-bar weights only hold on these last bars.
-			expect(orders.length > 0).toBe(variant === "on-event");
-			expect(orders.every((order) => order.quantity > 0)).toBe(true);
+			expect(moves.length > 0).toBe(variant === "on-event");
+			// A model already long holds its target on a bar where it does not trade.
+			expect(
+				answers.some(
+					(answer, idx) =>
+						idx > 0 &&
+						answer?.position !== 0 &&
+						answer?.position === answers[idx - 1]?.position
+				)
+			).toBe(true);
 		}
 	);
 
-	it.each([
-		[2, 500],
-		[2, 501],
-		[3, 500],
-		[3, 501],
-	])(
-		"decides every frameSkip %i bars in absolute time over a sliding window of %i candles",
-		(frameSkip, size) => {
+	it.each([3, 4])(
+		"changes position only on a frameSkip %i decision bar or the next one, in absolute time",
+		(frameSkip) => {
 			const { genome: base, weights: every } = genome("every-bar");
 			const g: PolicyGenome = { ...base, rl: { horizon: { frameSkip } } };
-			// Weights that trade on these last bars.
 			const weights = every.map((_, idx) => Math.sin(idx * 1.1) * 5);
-			// The window slides one bar at a time over the last 40 candles.
-			const ends = Array.from({ length: 40 }, (_, idx) => candles.length - idx);
-			const orders = ends.filter(
-				(end) =>
-					decideOnLastBar({
+			let moves = 0;
+			// Window starts of every parity, growing one bar at a time from the same start.
+			for (let start = 0; start < frameSkip; start++) {
+				let previous: number | undefined;
+				for (let end = start + 100; end < start + 200; end++) {
+					const answer = decideOnLastBar({
 						genome: g,
 						weights,
 						simulator: SIMULATOR,
-						candles: candles.slice(end - size, end),
-					})?.order
-			);
-			expect(orders.length).toBeGreaterThan(0);
-			for (const end of orders) {
-				expect(
-					Math.round(candles[end - 1].timestamp / 60_000) % frameSkip
-				).toBe(0);
+						candles: candles.slice(start, end),
+					});
+					if (previous !== undefined && answer?.position !== previous) {
+						moves++;
+						// An order fills on the bar after the decision.
+						expect([0, 1]).toContain(
+							Math.round(candles[end - 1].timestamp / 60_000) % frameSkip
+						);
+					}
+					previous = answer?.position;
+				}
 			}
+			expect(moves).toBeGreaterThan(0);
 		}
 	);
 
-	it("has no decision for a window without a step", () => {
+	it("has no decision when a gap leaves fewer than the minimum bars", () => {
 		const { genome: g, weights } = genome("every-bar");
+		const decideAfterGap = (kept: number) =>
+			decideOnLastBar({
+				genome: g,
+				weights,
+				simulator: SIMULATOR,
+				candles: [...candles.slice(0, 100), ...candles.slice(101, 101 + kept)],
+			});
+		expect(decideAfterGap(MIN_DECISION_BARS - 1)).toBeUndefined();
+		expect(decideAfterGap(MIN_DECISION_BARS)).toBeDefined();
+	});
+
+	it("decides on a daily series with weekends and holidays", () => {
+		const { genome: g, weights } = genome("every-bar");
+		const DAY = 86_400_000;
+		// 500 calendar days of a stock: no weekend bar, one Monday off in ten.
+		const daily = Array.from({ length: 500 }, (_, day) => day)
+			.filter((day) => day % 7 < 5 && day % 70 !== 0)
+			.map((day, idx) => ({
+				...candles[idx % candles.length],
+				timestamp: day * DAY,
+				closeTimestamp: (day + 1) * DAY - 1,
+			})) as unknown as CandleData[];
 		expect(
 			decideOnLastBar({
 				genome: g,
 				weights,
 				simulator: SIMULATOR,
-				candles: candles.slice(0, 1),
-			})
-		).toBeUndefined();
+				candles: daily,
+			})?.barTimestamp
+		).toBe(daily[daily.length - 1].timestamp);
 	});
 });
 

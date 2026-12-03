@@ -21,6 +21,7 @@
     "./feature-vector-codec": "./dist/feature-vector-codec.js",
     "./features/feature-builder": "./dist/features/feature-builder.js",
     "./features/normalization-stats": "./dist/features/normalization-stats.js",
+    "./features/signal-features": "./dist/features/signal-features.js",
     "./neural-network/activation": "./dist/neural-network/activation.js",
     "./neural-network/feed-forward-engine": "./dist/neural-network/feed-forward-engine.js",
     "./neural-network/network-serialization": "./dist/neural-network/network-serialization.js",
@@ -28,6 +29,7 @@
     "./model-artifact-reader": "./dist/model-artifact-reader.js",
     "./model-manifest": "./dist/model-manifest.js",
     "./noise": "./dist/noise.js",
+    "./prng": "./dist/prng.js",
     "./replay": "./dist/replay.js",
     "./replay-metrics": "./dist/replay-metrics.js",
     "./sector-replay": "./dist/sector-replay.js",
@@ -40,14 +42,13 @@
   "dependencies": {
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
-    "@trading-model/common": "*",
-    "@trading-model/http": "*",
+    "@trading-model/runtime-http": "*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "jest": "^30.5.2",
     "jest-environment-node": "^30.5.2",
     "ts-jest": "^29.4.15",

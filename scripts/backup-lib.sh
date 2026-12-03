@@ -645,10 +645,10 @@ _upload_offsite_to() {
 		write_metric "$component" 0
 		return 0
 	fi
-	local layout="${BACKUP_OFFSITE_LAYOUT:-flat}" work file tier copied=true
+	local layout="${BACKUP_OFFSITE_LAYOUT:-tiered}" work file tier copied=true
 	work="$(mktemp -d)"
 	case "$layout" in
-	# flat.list: copied to the bucket root, the layout before ADR-0032.
+	# flat.list: copied to the bucket root (SealedSecrets keys).
 	flat) printf '%s\n' "${OUTPUTS[@]}" >"$work/flat.list" ;;
 	tiered)
 		for file in "${OUTPUTS[@]}"; do
@@ -785,7 +785,8 @@ record_incremental_archives() {
 #                             tiers, locally and off-site (manifest keys,
 #                             default "mongodb-audit mysql-core": the full
 #                             `mysql` dump stays daily, ADR-0032)
-#  BACKUP_OFFSITE_LAYOUT      flat (default): `<bucket>/<path>`; tiered:
+#  BACKUP_OFFSITE_LAYOUT      flat: `<bucket>/<path>` (SealedSecrets key
+#                             backup); tiered (default):
 #                             `<bucket>/daily/<path>` for every file, plus
 #                             `weekly/` and `monthly/` copies of the promoted
 #                             dumps and their manifest, so that one lifecycle
@@ -802,7 +803,7 @@ RETENTION_LONG_COMPONENTS="${RETENTION_LONG_COMPONENTS:-mongodb-audit mysql-core
 
 # awk program shared by gfs_plan and offsite_tiers. Input: paths relative to
 # BACKUP_DIR, one per line. Fills files[path] = TS, comp[path] = manifest key
-# (`mongodb/<TS>/<label>.*` → label, `redis/<c>_<TS>.*` → redis:<c>, else the
+# (`mongodb/<TS>/<label>.*` → label, else the
 # directory), manifest[TS] for each run manifest, mpath[path] = TS, and
 # untimed[path] for a name without `%Y-%m-%d_%H%M%S` timestamp. A PITR
 # starting point (`*.pitr[.age]`, ADR-0031) goes to pitr[path] = TS and
@@ -830,7 +831,6 @@ _GFS_AWK='
 	function component(p,   part, c) {
 		split(p, part, "/")
 		if (part[1] == "mongodb") { c = part[3]; sub(/\..*$/, "", c); return c }
-		if (part[1] == "redis") { c = part[2]; sub(/_[0-9][0-9][0-9][0-9]-.*$/, "", c); return "redis:" c }
 		return part[1]
 	}
 	BEGIN { n = split(long, l, " "); for (i = 1; i <= n; i++) islong[l[i]] = 1 }

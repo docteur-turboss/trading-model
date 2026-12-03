@@ -6,8 +6,8 @@ How to change one service and see it run. Supported method: **rebuild that servi
 
 Checked by running `bun run dev` in `services/audit-logger` without Compose:
 
-1. Env validation fails first: `TLS_KEY_PATH`, `TLS_CERT_PATH`, `TLS_CA_PATH`, `APP_NAME`, `SERVICE_NAME`, `INSTANCE_ID` are `Invalid input: expected string, received undefined`. These variables are set by `docker-compose.yml`, not by any file read by `bun run dev`.
-2. With them set to the Compose values (`/run/spire/svid/svid_key.pem`, `svid.pem`, `bundle.pem`), startup stops with `Failed to read TLS CA certificate from "/run/spire/svid/bundle.pem": ENOENT` (`packages/http/src/http-tls-loader.ts`).
+1. Env validation fails first: `TLS_KEY_PATH`, `TLS_CERT_PATH`, `TLS_CA_PATH`, `SERVICE_NAME`, `INSTANCE_ID` are `Invalid input: expected string, received undefined`. These variables are set by `docker-compose.yml`, not by any file read by `bun run dev`.
+2. With them set to the Compose values (`/run/spire/svid/svid_key.pem`, `svid.pem`, `bundle.pem`), startup stops with `Failed to read TLS CA certificate from "/run/spire/svid/bundle.pem": ENOENT` (`packages/runtime-http/src/http-tls-loader.ts`).
 
 The `/run/spire/svid/*` paths are the values `docker-compose.yml` sets (and [ENV.md](../deployment/ENV.md) documents); only the `spiffe-helper-<x>` sidecar writes files there, with a SPIRE SVID (ADR-0011). Services also only accept mTLS peers with a SPIRE identity and find each other through DNS. Nothing in the repository issues local SVIDs.
 
@@ -18,10 +18,10 @@ Prerequisites: Docker, `.env` from `.env.example` (see [Quick Start](quickstart.
 ```bash
 # 1. First time: start the service. Compose starts its depends_on chain
 #    (SPIRE, spiffe-helper-<x>, redis, ...) by itself.
-docker compose -p tm up -d --build <service>
+docker compose -p tm -f docker-compose.yml -f docker-compose.build.yml up -d --build <service>
 
 # 2. Edit code, then rebuild and restart only that service
-docker compose -p tm up -d --build --no-deps <service>
+docker compose -p tm -f docker-compose.yml -f docker-compose.build.yml up -d --build --no-deps <service>
 
 # 3. Follow its logs
 docker compose -p tm logs -f --tail 100 <service>
@@ -40,13 +40,13 @@ Use `--no-deps` only after step 1 has run once; with it Compose does not start m
 
 - Raise verbosity: set `LOG_LEVEL=debug` in `.env`, then `docker compose -p tm up -d --no-deps <service>`. At the default `info` level a healthy `api-gateway` prints nothing.
 - Shell in: `docker compose -p tm exec <service> sh`.
-- `curl` from the host fails (no SVID). Call a service from inside its container with its own SVID (this is the Compose healthcheck; `SVID_GET` is defined in [on-call.md](../operations/on-call.md#health-check-endpoints)):
+- `curl` from the host fails (no SVID). For health, call the plain-HTTP port 3001 from inside the container (no SVID). Other routes need the container's SVID (`SVID_GET` in [on-call.md](../operations/on-call.md#health-check-endpoints)). The Compose healthcheck itself runs `node /app/probe.js https://localhost:3000/health/ready`.
 
   ```bash
-  docker compose -p tm exec <service> node -e "$SVID_GET" https://localhost:3000/health/ready
+  docker compose -p tm exec <service> wget -qO- http://localhost:3001/health/ready
   ```
 
-  Verified on `api-gateway`: `{"status":"ok"}`. Gateway routes from outside go through `edge-proxy` on port 8449 (see [Quick Start](quickstart.md)).
+  Gateway routes from outside go through `edge-proxy` on port 8449 (see [Quick Start](quickstart.md)).
 - Unit tests need no stack: `bun run --filter <package-name> test` (`trader-trainer` is its package name).
 
 ## One Compose stack at a time

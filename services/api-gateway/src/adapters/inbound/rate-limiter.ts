@@ -2,6 +2,8 @@ import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 import type { Env } from "../../infrastructure/config/env";
+import { forwardedAddress } from "../../shared/anonymize-ip";
+import { type AuthSettings, hasValidKey } from "./auth";
 
 /**
  * External traffic reaches the gateway through the edge proxy, so every
@@ -28,26 +30,17 @@ const limiterOptions = (
 });
 
 /**
- * Address of the real client: the edge proxy overwrites X-Forwarded-For with it
- * (anonymized to its /24) and is the only caller the gateway ACL allows.
+ * Limits requests without a valid key per client address (429 once over the
+ * limit). A valid key is neither counted nor blocked: one /24 is shared.
  */
-function addressKey(req: Request): string {
-	const forwarded = req.headers["x-forwarded-for"];
-	const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
-		?.split(",")[0]
-		?.trim();
-	return ipKeyGenerator(first || req.ip || "");
-}
-
-/** Counts only 401 answers per client address and answers 429 once over the limit, before the key is checked. */
 export const createAuthFailureLimiter = (
-	env: Pick<Env, "RATE_LIMIT_WINDOW_MS" | "RATE_LIMIT_MAX">
+	env: Pick<Env, "RATE_LIMIT_WINDOW_MS" | "RATE_LIMIT_MAX"> & AuthSettings
 ) =>
 	rateLimit({
 		...limiterOptions(env),
-		keyGenerator: addressKey,
-		skipSuccessfulRequests: true,
-		requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+		keyGenerator: (req) =>
+			ipKeyGenerator(forwardedAddress(req.headers) || req.ip || ""),
+		skip: (req) => hasValidKey(req, env),
 	});
 
 // In-memory store: counts per pod, so the effective limit is max x replicas (ADR-0047).

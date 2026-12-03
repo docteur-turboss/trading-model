@@ -1,0 +1,87 @@
+import type { Intent, Order } from "@trading-model/contracts/order-intent";
+import { rollDay } from "../domain/accounting";
+import { marketableLimit, preTradeReject } from "../domain/pre-trade";
+import type { ExecutionContext } from "./execution-context";
+import type { OrderTracking } from "./order-tracking";
+import type { IntentResult } from "./risk-execution";
+
+/** Queues the pre-trade checks of one intent, then its submission; `actor` marks an operator order. */
+export function placeIntent(
+	ctx: ExecutionContext,
+	orders: OrderTracking,
+	received: Intent,
+	admissible: boolean,
+	barMs: number | undefined,
+	actor?: string
+): Promise<IntentResult> {
+	return ctx.run(async () => {
+		const { limits, broker, mode } = ctx.deps;
+		const now = ctx.now();
+		const clientOrderId = `rx-${received.decisionId}`;
+		// First: an existing idempotency key is never rewritten (ADR-0064 §3).
+		const first = ctx.state.orders[clientOrderId];
+		if (first || ctx.state.seen?.[clientOrderId] !== undefined) {
+			return {
+				status: "rejected",
+				reason: "duplicate_client_order_id",
+				clientOrderId,
+				// Absent once the order is pruned: only its id is left.
+				original: first && { status: first.status, reason: first.reason },
+			};
+		}
+		const [halted, read] = await Promise.all([
+			ctx.bounded(broker.haltedSymbols(), "broker").catch((error) => {
+				ctx.emit("broker.error", { error: String(error) });
+				return [received.symbol]; // status unknown: fail closed
+			}),
+			ctx.readPrices([received.symbol], barMs),
+		]);
+		rollDay(ctx.state, now, limits.haltAgeMs);
+		const price = read[received.symbol];
+		const intent = actor
+			? { ...received, referencePrice: price?.price ?? 0, referenceAt: now }
+			: received;
+		const reason = preTradeReject({
+			intent,
+			limits,
+			state: ctx.state,
+			now,
+			admissible,
+			barMs,
+			reconciled: ctx.ready,
+			halted,
+			price,
+			operator: actor !== undefined,
+		});
+		const order: Order = {
+			clientOrderId,
+			decisionId: intent.decisionId,
+			symbol: intent.symbol,
+			side: intent.side,
+			quantity: intent.quantity,
+			limitPrice:
+				intent.limitPrice ??
+				(price && marketableLimit(intent.side, price.price, limits)),
+			// The price read by the service: the paper broker fills at it, never at the intent's.
+			referencePrice: price?.price ?? 0,
+			status: "received",
+			filledQty: 0,
+			quoteQty: 0,
+			fee: 0,
+			createdAt: now,
+			mode,
+			actor,
+		};
+		ctx.state.orders[clientOrderId] = order;
+		if (reason) {
+			order.reason = reason;
+			ctx.move(order, "rejected");
+			await ctx.save();
+			return { status: "rejected", reason, clientOrderId };
+		}
+		ctx.move(order, "accepted");
+		await ctx.save(); // the idempotency key is durable before the broker sees it
+		await orders.submit(order);
+		return { status: order.status, clientOrderId };
+	});
+}

@@ -231,7 +231,7 @@ spec:
         - port: 3000
           protocol: TCP
   egress:
-    # trader-trainer (HTTPS on 3000), Redis and its sentinels.
+    # financial-scraper (HTTPS on 3000), Redis and its sentinels.
     - to:
         - podSelector: {}
       ports:

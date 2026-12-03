@@ -2,13 +2,17 @@ import { Intent } from "@trading-model/contracts/order-intent";
 import {
 	defineRoute,
 	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 
 const Result = z.object({
 	status: z.string(),
 	clientOrderId: z.string(),
 	reason: z.string().optional(),
+});
+// A duplicate also carries the first order; `adminReduce` never produces one.
+const IntentAnswer = Result.extend({
+	original: Result.pick({ status: true, reason: true }).optional(),
 });
 const Scope = z.object({
 	scope: z.enum(["global", "symbol"]),
@@ -18,7 +22,7 @@ const Scope = z.object({
 
 /**
  * Service-to-service API of risk-execution. `intents` and `cancel` never go in
- * PUBLIC_ROUTES (ADR-0064 §1); `adminEngage`, `adminRearm` and `adminReduce` do, scope `risk:admin`, and the
+ * PUBLIC_ROUTES (ADR-0064 §1); `adminEngage`, `adminRearm` and `adminReduce` do, scope `risk:admin` (`adminRearm`: `risk:rearm`), and the
  * actor is the API key name the gateway sets in `x-actor` (ADR-0059). `adminStatus`: the pod.
  */
 export const RISK_API = {
@@ -27,7 +31,7 @@ export const RISK_API = {
 		path: "/intents",
 		summary: "Submit an order intent: pre-trade checks, then the broker",
 		body: Intent,
-		responses: { 200: Result, 400: ErrorResponse, 403: ErrorResponse },
+		responses: { 200: IntentAnswer, 400: ErrorResponse, 403: ErrorResponse },
 	}),
 	cancel: defineRoute({
 		method: "POST",

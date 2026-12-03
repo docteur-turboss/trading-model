@@ -1,18 +1,18 @@
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { AssetId, type AssetType } from "@trading-model/contracts/wire/signals";
 import { inputGroupNames } from "@trading-model/model-runtime/agent/input-mask";
 import { SignalBarHistory } from "@trading-model/model-runtime/signals/signal-bar-history";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import {
 	KubernetesLease,
 	kubernetesLeaseApi,
-} from "@trading-model/reliability/kubernetes-lease";
+} from "@trading-model/runtime-http/kubernetes-lease";
 import {
 	type LeaderJob,
 	Leadership,
 	SOLE_INSTANCE_LEASE,
-} from "@trading-model/reliability/leadership";
+} from "@trading-model/runtime-http/leadership";
 import { TrainingLoop } from "../adapters/inbound/scheduler/training-loop";
 import { FileModelArtifactStore } from "../adapters/outbound/file-model-artifact-store";
 import { ModelPublisher } from "../adapters/outbound/model-publisher";

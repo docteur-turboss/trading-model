@@ -4,7 +4,7 @@ Security documentation for the trading-model platform.
 
 | Document | Content |
 | -------- | ------- |
-| [Security Practices](practices.md) | mTLS, HMAC tokens, env validation, secrets management |
+| [Security Practices](practices.md) | mTLS, API keys, env validation, secrets management |
 | [Security Policy](../../SECURITY.md) | Vulnerability reporting and disclosure |
 | [Access Control Policy](../compliance/access-control-policy.md) | Zero-trust service access model |
 | [ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) | mTLS between services through SPIFFE/SPIRE workload identity |

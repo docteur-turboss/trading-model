@@ -3,10 +3,8 @@
 `api-gateway.yaml` describes the external API: the gateway's own routes and every
 route it proxies as `/v1/<service>/<route>`.
 
-`internal/<service>.yaml` describes the service-to-service routes of a service
-(the trainer's model
-weights download, ADR-0022). The gateway never
-exposes them; they are called in-cluster over mTLS.
+`internal/<service>.yaml` describes the service-to-service routes of a service. The
+gateway never exposes them; they are called in-cluster over mTLS.
 
 ## Generated, never edited
 
@@ -52,7 +50,7 @@ Routes mounted from a registry entry (`mountRoute(router, REGISTRY.key, ...)`,
 `src/adapters/inbound/[http/]api-routes.ts` of the service) are described from
 their Zod schemas: path and query parameters, request body (input side of the
 schema) and each response status (output side), with the shared
-`ErrorResponse` component and the signed-request headers as security schemes.
+`ErrorResponse` component.
 The script loads the registries from the workspace sources with bun, so they
 must stay free of side effects (schemas only).
 

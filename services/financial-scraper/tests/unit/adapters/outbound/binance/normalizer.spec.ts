@@ -56,7 +56,7 @@ describe("Binance normalizers", () => {
 			expect(result[0].timestamp).toBe(1499040000000);
 		});
 
-		it("should drop candles with empty or inconsistent prices, keep the others", () => {
+		it("should drop candles with empty or invalid values, keep the others", () => {
 			const good = mockCandlestickResponse[0];
 			const result = normalizeCandles(
 				{ symbol: SYMBOL, interval: CandleInterval.Min1 },
@@ -64,6 +64,11 @@ describe("Binance normalizers", () => {
 					good,
 					{ ...good, high: "0.001" as any },
 					{ ...good, open: "" as any },
+					{ ...good, volume: "abc" as any },
+					{ ...good, volume: "" as any },
+					{ ...good, volume: "-1" as any },
+					{ ...good, numberOfTrades: 1.5 },
+					{ ...good, numberOfTrades: -1 },
 					{ ...good, openTime: UnixTimestamp.of(1) },
 				]
 			);

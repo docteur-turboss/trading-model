@@ -6,15 +6,17 @@ import {
 	type TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
-import type { RowDataPacket } from "mysql2";
+import type { Pool, RowDataPacket } from "mysql2";
 import { Table } from "ts-sql-query/Table";
-import type { CandleSeries } from "../../../../application/worker-orchestrator";
-import { DATABASE, type DBConnection } from "../../../../config/db";
+import type {
+	CandleSeries,
+	LastCandle,
+} from "../../../../application/worker-orchestrator";
 import type {
 	CandleData,
 	MarketDataPage,
 } from "../../../../domain/market-data.types";
-import { defineUpsert, pagedSelect } from "./market-table";
+import { type DBConnection, defineUpsert, pagedSelect } from "./market-table";
 
 const T_MARKET_CANDLES = new (class TMarketCandles extends Table<
 	DBConnection,
@@ -103,16 +105,26 @@ export const insertCandles = defineUpsert<CandleData>({
 
 /** Query helpers for the market_candles table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
 export const selectCandlesBy = {
-	symbol: (symbol: TradingSymbol, page: MarketDataPage) =>
+	symbol: (
+		connect: () => DBConnection,
+		symbol: TradingSymbol,
+		page: MarketDataPage
+	) =>
 		pagedSelect(
+			connect,
 			T_MARKET_CANDLES,
 			SELECT,
 			T_MARKET_CANDLES.symbol.equals(symbol),
 			page
 		),
 	timestamp: {
-		after: (timestamp: UnixTimestamp, page: MarketDataPage) =>
+		after: (
+			connect: () => DBConnection,
+			timestamp: UnixTimestamp,
+			page: MarketDataPage
+		) =>
 			pagedSelect(
+				connect,
 				T_MARKET_CANDLES,
 				SELECT,
 				T_MARKET_CANDLES.timestamp.greaterThan(new Date(timestamp)),
@@ -136,6 +148,7 @@ const LATEST_BRANCH = `(SELECT symbol, CAST(close AS DOUBLE) AS close, close_tim
 
 /** Newest candle closed by `now` and opened within the last hour (3 bars of `interval` when given), of each symbol, of the `source` and `interval` when given (one row per symbol, highest id on a tie). */
 export async function selectLatestClosedCandles(
+	db: Pool,
 	symbols: readonly string[],
 	now: Date,
 	{ source, interval }: { source?: SourceType; interval?: CandleInterval } = {}
@@ -146,7 +159,7 @@ export async function selectLatestClosedCandles(
 		interval ? 3 * CandleInterval.toMs(interval) : 0
 	);
 	const from = new Date(now.getTime() - window);
-	const [rows] = await DATABASE.promise().query<LatestRow[]>(
+	const [rows] = await db.promise().query<LatestRow[]>(
 		unique
 			.map(() => LATEST_BRANCH)
 			.join(" UNION ALL ")
@@ -168,17 +181,26 @@ export async function selectLatestClosedCandles(
 }
 
 interface LastRow extends RowDataPacket {
-	last: Date | null;
+	openTime: Date;
+	close: number;
 }
 
-/** Open time of the newest persisted candle of the series (undefined: none). */
-export async function lastCandleOpenTime(
+/** Newest persisted candle of the series (undefined: none). */
+export async function lastCandle(
+	db: Pool,
 	series: CandleSeries
-): Promise<UnixTimestamp | undefined> {
-	const [rows] = await DATABASE.promise().query<LastRow[]>(
-		"SELECT MAX(timestamp) AS last FROM market_candles WHERE source = ? AND symbol = ? AND interval_value = ?",
-		[series.source, series.symbol, series.interval]
+): Promise<LastCandle | undefined> {
+	const [rows] = await db
+		.promise()
+		.query<LastRow[]>(
+			"SELECT timestamp AS openTime, CAST(close AS DOUBLE) AS close FROM market_candles WHERE source = ? AND symbol = ? AND interval_value = ? ORDER BY timestamp DESC LIMIT 1",
+			[series.source, series.symbol, series.interval]
+		);
+	const [row] = rows;
+	return (
+		row && {
+			openTime: UnixTimestamp.of(row.openTime.getTime()),
+			close: row.close,
+		}
 	);
-	const last = rows[0]?.last;
-	return last ? UnixTimestamp.of(last.getTime()) : undefined;
 }

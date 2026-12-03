@@ -14,9 +14,7 @@ const MOCK_QUERY = jest
 	.fn<(...args: any[]) => Promise<any>>()
 	.mockResolvedValue(undefined);
 
-jest.mock("../../../../../../src/config/db", () => ({
-	DATABASE: { promise: jest.fn((..._args: any[]) => ({ query: MOCK_QUERY })) },
-}));
+const DB = { promise: () => ({ query: MOCK_QUERY }) } as never;
 
 import { insertOrderBook } from "../../../../../../src/adapters/outbound/persistence/schema/order-book.schema";
 
@@ -28,13 +26,13 @@ describe("insertOrderBook (ADR-0053)", () => {
 	});
 
 	it("does not query MySQL for an empty batch", async () => {
-		await insertOrderBook([]);
+		await insertOrderBook(DB, []);
 
 		expect(MOCK_QUERY).not.toHaveBeenCalled();
 	});
 
 	it("upserts one row per snapshot, levels as [price, quantity] pairs in order", async () => {
-		await insertOrderBook([
+		await insertOrderBook(DB, [
 			{
 				symbol: TradingSymbol.of("BTCUSDT"),
 				market: MarketType.Crypto,

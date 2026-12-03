@@ -1,7 +1,7 @@
 # Runbook: Market Data Stale
 
 **Severity:** L2 (the platform runs, but trades and training work on old data)
-**Alerts:** `CollectorNoLeader`, `MarketDataStale`, `TrainerMarketDataStale`, `ScrapeCyclesFailing`, `SymbolMarketDataStale`, `BinanceRestrictedLocation`, `SignalCollectionFailing`, `SignalSourceStale`
+**Alerts:** `CollectorNoLeader`, `MarketDataStale`, `TrainerMarketDataStale`, `ScrapeCyclesFailing`, `SymbolMarketDataStale`, `BinanceRestrictedLocation`, `BinanceQuarantined`, `SignalCollectionFailing`, `SignalSourceStale`
 **Affected:** financial-scraper (collector), trader-trainer
 
 The services can all be up and ready while no data flows: readiness checks
@@ -16,6 +16,7 @@ dependencies (MySQL, Redis), not that candles arrive.
 | `ScrapeCyclesFailing` | cycles run but fail (Binance, MySQL) |
 | `SymbolMarketDataStale` | one symbol gets no candle, the others do: see [SymbolMarketDataStale](#symbolmarketdatastale) |
 | `BinanceRestrictedLocation` | Binance geo-blocks the collector (451): apply the ADR-0026 fallback |
+| `BinanceQuarantined` | Binance answered 429, 418, 403 or 451: no call until the quarantine ends, see [Common causes](#common-causes) |
 | `TrainerMarketDataStale` alone | read: the scraper persists, the trainer reads no fresh candle (scraper candle route, ACL, MySQL) |
 
 ## Triage (Kubernetes)
@@ -63,7 +64,8 @@ kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
      then, stop the collection (`SCRAPE_SCHEDULER_ENABLED=false` or scale the
      collector to 0) rather than run on an inadmissible source.
    - **403** (WAF violation) or **418** (IP ban after ignored 429s): not
-     retried. Lower the request weight (fewer `SYMBOLS_TO_TRACK`, longer
+     retried; the source is quarantined until `Retry-After` (doubling backoff
+     if absent). Lower the request weight (fewer `SYMBOLS_TO_TRACK`, longer
      `SCRAPE_INTERVAL`) and wait for the ban to expire.
    - **429** (rate limit): not retried; the source is quarantined until
      `Retry-After` (doubling backoff if absent), as for 418.

@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { runCli } from "@trading-model/common/utils/run-cli";
 import {
 	DlqEvent,
 	type DlqEventMap,
 } from "@trading-model/contracts/dlq-events";
+import { normalizeError } from "@trading-model/contracts/errors";
+import { runCli } from "@trading-model/runtime-http/run-cli";
 import { openDlqCli } from "../config/dlq-cli";
-import type { MongoDlqImportReport } from "../domain/mongo-dlq-import-report";
 
 const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger pod:
   node services/audit-logger/dist/application/dlq-cli.js <operator> list <topic> [after]
@@ -15,9 +14,6 @@ const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger po
   node services/audit-logger/dist/application/dlq-cli.js <operator> replay <topic> <id>...
       Gives each entry back to the one group that failed, then removes it.
   node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic> <id>...
-  node services/audit-logger/dist/application/dlq-cli.js <operator> import-mongo
-      Once, before removing mongo-dlq: copies its waiting entries into the dead streams
-      (MONGO_DLQ_URI, MONGO_DLQ_USERNAME, MONGO_DLQ_PASSWORD, MONGO_DLQ_DB). Replayable.
 <operator> is recorded as the actor of the dlq.* audit event.`;
 
 export interface DlqCliDeps {
@@ -31,8 +27,6 @@ export interface DlqCliDeps {
 		event: TEvent,
 		payload: DlqEventMap[TEvent]
 	): Promise<void>;
-	/** Copies the MongoDB DLQ into the dead streams (import-mongo). */
-	importMongo(): Promise<MongoDlqImportReport>;
 	out(text: string): void;
 	err(text: string): void;
 }
@@ -43,11 +37,6 @@ export async function runDlqCli(
 	deps: DlqCliDeps
 ): Promise<number> {
 	const [actor, command, topic, ...ids] = args;
-	if (actor && command === "import-mongo" && !topic) {
-		const report = await deps.importMongo();
-		deps.out(JSON.stringify(report, null, 2));
-		return report.written + report.alreadyImported === report.eligible ? 0 : 1;
-	}
 	const valid =
 		actor &&
 		topic &&
@@ -77,6 +66,7 @@ export async function runDlqCli(
 			await deps.publish(DlqEvent.ReplayCompleted, {
 				batchId: randomUUID(),
 				topic,
+				ids: done,
 				replayed: done.length,
 				failed: ids.length - done.length,
 				actor,

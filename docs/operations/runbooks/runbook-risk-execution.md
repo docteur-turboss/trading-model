@@ -8,7 +8,7 @@
 
 ## Operate the service
 
-`GET /admin/status` accepts only the service's own identity: `scripts/risk-admin.sh status` runs it from the pod. Engaging and re-arming go through the gateway with an API key of scope `risk:admin` (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): the key name is the actor recorded in the audit trail, and the owner is the key named `RISK_OWNER_ACTOR` (default `owner`). With the gateway down, no one can engage or re-arm.
+`GET /admin/status` accepts only the service's own identity: `scripts/risk-admin.sh status` runs it from the pod. Engaging, reducing (`/admin/reduce`) and re-arming go through the gateway with an API key: scope `risk:admin` to engage or reduce, `risk:rearm` to re-arm (`RISK_ADMIN_URL` = edge-proxy base URL, `RISK_ADMIN_KEY`): the key name is the actor recorded in the audit trail, and the owner is the key named `RISK_OWNER_ACTOR` (default `owner`). With the gateway down, no one can engage or re-arm.
 
 ```bash
 bash scripts/risk-admin.sh status
@@ -52,7 +52,7 @@ More than 50% of the intents were rejected over 15 min (no alert without traffic
 
 ## DecisionIntentsRejected
 
-Three or more intents of the decision consumer rejected in an hour with the same `reason` label (`decision_intents_total{outcome="rejected"}`; the reasons are those of risk-execution, `risk_orders_total`). The consumer decides once per closed bar, so this is a pattern, not noise.
+Three or more intents of the decision consumer rejected in 4 days with the same `reason` label (`decision_intents_total{outcome="rejected"}`; the reasons are those of risk-execution, `risk_orders_total`). The consumer decides once per closed bar, so this is a pattern, not noise. The window covers daily models: the alert stays on until fewer than three rejections remain in the last 4 days.
 
 1. Read the `Intent rejected by risk-execution` log lines of `decision-consumer` (symbol, model, reason).
 2. `price_band`, `price_gap`: the bar read from financial-scraper is far from the price risk-execution reads; check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)).
@@ -64,12 +64,12 @@ Three or more intents of the decision consumer rejected in an hour with the same
 
 A decision pass or a promoted model of decision-consumer failed (`decision pass failed` log line or a model error, `decision_skipped_total{reason="error"}`); no intent is decided while it repeats.
 
-1. Read the `decision pass failed` error in the `decision-consumer` logs.
+1. Read the `decision pass failed` or `Decision failed` error in the `decision-consumer` logs (`Decision failed` is written once, at the start of the failure, possibly well before the alert window).
 2. Fix the cause (feed, trainer or risk-execution unreachable, bad `PROMOTED_MODELS`); the next tick retries by itself.
 
 ## RiskMarketDataStale
 
-A price older than 15 min on an allowed instrument that already had one: that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced (financial-scraper has no candle of it) is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.
+A price older than 15 min (2 bars of its model when longer; `risk_market_data_age_seconds` and `oldestPriceAgeSeconds` discount that excess) on an allowed instrument that already had one: that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced (financial-scraper has no candle of it) is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.
 
 1. The service reads the last closed candle of each instrument from financial-scraper at every tick: check the `prices.error` log lines, then [runbook-market-data-stale](runbook-market-data-stale.md) for the feed.
 2. When fresh prices flow, re-arm the symbol (and the global switch if engaged).
@@ -90,7 +90,7 @@ The periodic tick threw for 5 min (`risk tick failed` log line, counter `risk_ti
 
 ## RiskOutboxPending
 
-Order or kill switch events the bus refused wait in the outbox file (gauge `risk_outbox_pending`, `risk event kept for replay` and `risk outbox replay stopped` log lines). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
+Order or kill switch events the bus refused, and those published behind them, wait in the outbox file (gauge `risk_outbox_pending`, `risk event kept for replay` and `risk outbox replay stopped` log lines). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
 
 1. Find why the bus refuses: Redis down or failing over, or an ACL error (`WRONGPASS`, `NOPERM` in the `risk outbox replay stopped` error).
 2. Fix the bus. The next tick replays the file and the gauge returns to 0.

@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const MOCK_QUERY = jest.fn<(...args: any[]) => any>();
-jest.mock("../../../../../src/config/db", () => ({
-	DATABASE: { promise: () => ({ query: MOCK_QUERY }) },
-}));
 
 import type { Signal } from "@trading-model/contracts/wire/signals";
-import { MySqlSignalStore } from "../../../../../src/adapters/outbound/persistence/signal-store";
+import { createMySqlSignalStore } from "../../../../../src/adapters/outbound/persistence/signal-store";
+
+const MySqlSignalStore = createMySqlSignalStore({
+	promise: () => ({ query: MOCK_QUERY }),
+} as never);
 
 const PAYLOAD = {
 	metric: "temperature",

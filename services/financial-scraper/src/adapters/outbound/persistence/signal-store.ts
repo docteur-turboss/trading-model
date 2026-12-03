@@ -1,6 +1,5 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
-import type { RowDataPacket } from "mysql2";
-import { DATABASE } from "../../../config/db";
+import type { Pool, RowDataPacket } from "mysql2";
 import type { SignalStorePort } from "../../../domain/ports/signal-store.port";
 
 interface SignalRow extends RowDataPacket {
@@ -63,7 +62,7 @@ function _toSignal(row: SignalRow): Signal {
 }
 
 /** Signals on the MySQL `signals` table (migrations 006, 009). */
-export const MySqlSignalStore: SignalStorePort = {
+export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 	async save(signals, restate = false) {
 		if (signals.length === 0) {
 			return;
@@ -81,11 +80,11 @@ export const MySqlSignalStore: SignalStorePort = {
 			signal.confidenceScore,
 			JSON.stringify(signal.payload),
 		]);
-		await DATABASE.promise().query(restate ? RESTATE_SQL : INSERT_SQL, [rows]);
+		await db.promise().query(restate ? RESTATE_SQL : INSERT_SQL, [rows]);
 	},
 
 	async newestBySource() {
-		const [rows] = await DATABASE.promise().query<NewestRow[]>(NEWEST_SQL);
+		const [rows] = await db.promise().query<NewestRow[]>(NEWEST_SQL);
 		return new Map(
 			rows.map((row) => [
 				row.source_id,
@@ -112,7 +111,7 @@ export const MySqlSignalStore: SignalStorePort = {
 		if (dimensions.length === 0) {
 			return [];
 		}
-		const [rows] = await DATABASE.promise().query<SignalRow[]>(
+		const [rows] = await db.promise().query<SignalRow[]>(
 			SELECT_FOR_ASSET_SQL,
 			// `IN ()` is a syntax error: an asset without areas matches none.
 			[
@@ -131,4 +130,4 @@ export const MySqlSignalStore: SignalStorePort = {
 		);
 		return rows.map(_toSignal);
 	},
-};
+});

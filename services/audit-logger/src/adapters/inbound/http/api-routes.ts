@@ -1,19 +1,18 @@
 import { brand } from "@trading-model/contracts/wire/brand";
 import {
-	defineRoute,
-	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
-import {
 	CorrelationId,
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import {
+	defineRoute,
+	ErrorResponse,
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 
 /**
  * HTTP API of audit-logger (ADR-0021): read access to the audit trail
- * (public, `events.routes.ts`) and the broker callback that feeds it
- * (service-to-service, `application/server.ts`). Each entry mounts its route,
+ * (public, `events.routes.ts`); the bus subscriber feeds it, not HTTP. Each entry mounts its route,
  * validates its input and documents it in the OpenAPI.
  */
 
@@ -26,6 +25,10 @@ function optionalFilter<Out>(of: (value: string) => Out) {
 }
 
 const DATE = z.union([z.iso.datetime({ offset: true }), z.iso.date()]);
+/** A date alone as upper bound covers its whole UTC day. */
+const END_DATE = DATE.transform((value) =>
+	value.includes("T") ? value : `${value}T23:59:59.999Z`
+);
 const DATE_TIME = z.iso.datetime();
 
 /** A stored event, as `GET /events` and `GET /events/:messageId` send it. */
@@ -55,22 +58,28 @@ export const AUDIT_API = {
 		method: "GET",
 		path: "/v1/events",
 		summary: "List stored events, newest first",
-		query: z.object({
-			topic: optionalFilter(Topic.of),
-			publisher: optionalFilter(ServiceId.of),
-			correlationId: optionalFilter(CorrelationId.of),
-			/** Inclusive bounds on `receivedAt`. */
-			startDate: DATE.optional(),
-			endDate: DATE.optional(),
-			/** `true` adds `total` (a count, O(n) on a broad filter). Default: no count. */
-			withTotal: z
-				.enum(["true", "false"])
-				.optional()
-				.transform((value) => value === "true"),
-			/** Cursor: the `nextCursor` of the previous page. */
-			before: z.coerce.number().int().min(1).optional(),
-			limit: z.coerce.number().int().min(1).optional(),
-		}),
+		query: z
+			.object({
+				topic: optionalFilter(Topic.of),
+				publisher: optionalFilter(ServiceId.of),
+				correlationId: optionalFilter(CorrelationId.of),
+				/** Inclusive bounds on `receivedAt`. */
+				startDate: DATE.optional(),
+				endDate: END_DATE.optional(),
+				/** `true` adds `total` (a count, O(n) on a broad filter). Default: no count. */
+				withTotal: z
+					.enum(["true", "false"])
+					.optional()
+					.transform((value) => value === "true"),
+				/** Cursor: the `nextCursor` of the previous page. */
+				before: z.coerce.number().int().min(1).optional(),
+				limit: z.coerce.number().int().min(1).optional(),
+			})
+			.refine(
+				({ startDate, endDate }) =>
+					!(startDate && endDate) || new Date(startDate) <= new Date(endDate),
+				{ path: ["endDate"], message: "endDate must not be before startDate" }
+			),
 		responses: {
 			200: z.object({
 				docs: z.array(AuditEvent),

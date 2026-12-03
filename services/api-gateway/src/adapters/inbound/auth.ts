@@ -1,9 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import { catchSync } from "@trading-model/http/catch-error";
-import { sendResponse } from "@trading-model/http/response-exception";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
+import { catchSync } from "@trading-model/runtime-http/catch-error";
+import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import type { Request, RequestHandler } from "express";
 
 import type { Env } from "../../infrastructure/config/env";
@@ -59,15 +59,29 @@ export function authOf(req: Request): AuthenticatedRequest {
 /** Settings the auth middleware reads, passed by the composition root. */
 export type AuthSettings = Pick<Env, "AUTH_TOKENS" | "AUTH_TOKEN_HEADER">;
 
+/** The token of the configured header, else of `authorization`. */
+function presentedToken(req: Request, env: AuthSettings): string | undefined {
+	const raw =
+		req.headers[env.AUTH_TOKEN_HEADER.toLowerCase()] ??
+		req.headers.authorization;
+	// Accept both `<token>` and `Bearer <token>` (scheme is case-insensitive).
+	return typeof raw === "string" ? raw.replace(/^Bearer\s+/i, "") : undefined;
+}
+
+/** Whether the request carries a key of AUTH_TOKENS (constant-time comparison). */
+export function hasValidKey(req: Request, env: AuthSettings): boolean {
+	const token = presentedToken(req, env);
+	if (!token) {
+		return false;
+	}
+	return findKey(sha256(token), getValidKeys(env.AUTH_TOKENS)) !== undefined;
+}
+
 export const createAuthMiddleware = (env: AuthSettings): RequestHandler =>
 	catchSync((req, res, next) => {
-		const tokenHeader = env.AUTH_TOKEN_HEADER.toLowerCase();
-		const raw = req.headers[tokenHeader] ?? req.headers.authorization;
-		// Accept both `<token>` and `Bearer <token>` (scheme is case-insensitive).
-		const token =
-			typeof raw === "string" ? raw.replace(/^Bearer\s+/i, "") : raw;
+		const token = presentedToken(req, env);
 
-		if (!token || typeof token !== "string") {
+		if (!token) {
 			AUTH_FAILURES_TOTAL.inc();
 			return sendResponse(
 				{ error: "Missing authentication token" },

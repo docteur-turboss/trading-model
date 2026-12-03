@@ -1,6 +1,6 @@
 # audit-logger — Audit Logger
 
-Immutable traceability service for all decisions, transactions, and errors. Subscribes to the audit, training and dlq topics, persists events to MongoDB, and provides queryable audit trails.
+Immutable traceability service for all decisions, transactions, and errors. Subscribes to the training, dlq and `risk.*` topics, persists events to MongoDB, and provides queryable audit trails.
 
 ## General Information
 
@@ -9,7 +9,7 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 | Service name     | `audit-logger`                                                                              |
 | Port (host)      | `8450`                                                                                              |
 | Port (container) | `3000`                                                                                              |
-| Dependencies     | `@trading-model/common`, `@trading-model/address-manager`, `@trading-model/broker-message`, MongoDB |
+| Dependencies     | [`package.json`](../../services/audit-logger/package.json), MongoDB                                 |
 
 ## REST Endpoints
 
@@ -23,8 +23,7 @@ Lightweight health check.
 
 ```json
 {
-  "status": "ok",
-  "timestamp": "2025-01-15T10:30:00Z"
+  "status": "ok"
 }
 ```
 
@@ -46,7 +45,7 @@ List and filter audit events, newest first. Parameters and responses are declare
 | `publisher`     | string                | Filter by publisher service                     |
 | `correlationId` | string                | Filter by correlation ID                        |
 | `startDate`     | ISO date or date-time | `receivedAt` at or after                        |
-| `endDate`       | ISO date or date-time | `receivedAt` at or before                       |
+| `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
 | `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 1000) |
@@ -114,27 +113,15 @@ Get a single audit event by its message ID.
 
 No HTTP route: the service consumes the bus in process (`BusClient.subscribe`, ADR-0073) and records each message.
 
-Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). Messages arrive concurrently, so an instance writes its inserts one at a time. If another replica takes the same sequence first, the insert retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
+Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). Messages arrive concurrently: an instance queues them and chains each batch (up to 100) in one ordered `insertMany`. If another replica takes the same sequence first, the batch retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
 
-audit-logger consumes the audit, training and dlq topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
+audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
 
 ## Architecture
 
-```
-Event Bus (Message Manager) ──POST /message──→ Audit Logger ──→ MongoDB (audit_events)
-                                                        │
-                                          chain verification + S3 anchors (ADR-0027)
-```
-
-- **Event Ingestion:** Subscribes to all broker topics. Incoming messages are persisted as `AuditEventDocument` in MongoDB.
+- **Chain:** the audit events (`audit_events` in MongoDB) are verified as a chain and the verified head is anchored in S3 (ADR-0027).
 - **No job scheduler:** the job queue and WebSocket worker protocol it used to carry had no producer and no worker; they were removed by [ADR-0029](../adr/0029-orphan-subsystems-retired-and-reachability-gate.md).
 
 ## Environment Variables
 
-| Variable                    | Default                                  | Description                   |
-| --------------------------- | ---------------------------------------- | ----------------------------- |
-| `PORT`                      | `3000`                                   | Service listen port           |
-| `MONGODB_URI`               | `mongodb://localhost:27017/audit-logger` | MongoDB connection            |
-| `SERVICE_NAME`              | `audit-logger`                   | Discovery service name        |
-| `ADDRESS_MANAGER_URL`       | `https://localhost:8443`                 | Discovery server URL          |
-| `AUDIT_RETENTION_DAYS`      | `1827`                                   | Audit event retention in days (5 years) |
+See [ENV.md](../deployment/ENV.md) (rows marked `AL` or `All`), notably [MongoDB](../deployment/ENV.md#audit-logger--mongodb), [MongoDB users](../deployment/ENV.md#mongodb-users-adr-0067) and [audit chain](../deployment/ENV.md#audit-logger--audit-chain-adr-0027).

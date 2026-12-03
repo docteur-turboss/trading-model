@@ -108,6 +108,24 @@ describe("evaluateGenomeAllWindows", () => {
 		expect(trainMock).toHaveBeenCalled();
 	});
 
+	it("keeps the PnL curve of a window too long to spread into push()", async () => {
+		const windowSets = [
+			{
+				id: "w1",
+				train: [makeStep([0.1, 0.2, 0.3])],
+				validation: Array.from({ length: 150_000 }, () =>
+					makeStep([0.7, 0.8, 0.9])
+				),
+			},
+		];
+		const result = await evaluateGenomeAllWindows(
+			MINIMAL_GENOME as any,
+			windowSets,
+			(() => makeMockBackend(2)) as any
+		);
+		expect(result.meta.pnlCurve?.length).toBeGreaterThan(100_000);
+	});
+
 	it("should handle empty window sets gracefully", async () => {
 		const backendFactory = jest.fn((..._args: any[]) => makeMockBackend(2));
 		const result = await evaluateGenomeAllWindows(

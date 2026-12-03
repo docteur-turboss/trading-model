@@ -1,7 +1,12 @@
-import { makePRNG } from "@trading-model/crypto/prng";
+import { TradeAction } from "@trading-model/model-runtime/agent/action-types";
 import { barsSinceInput } from "@trading-model/model-runtime/agent/decision-events";
+import {
+	DEFAULT_EXECUTION_COST_RATE,
+	DEFAULT_FEE_RATE,
+} from "@trading-model/model-runtime/env/wallet-config";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	policyAgentConfig,
 	policyNetworkConfig,
@@ -28,8 +33,8 @@ interface StepInput {
  */
 export const SIMULATOR_PARAMS = {
 	initialCash: 1000,
-	feeRate: 0.001,
-	executionCostRate: 0.0005,
+	feeRate: DEFAULT_FEE_RATE,
+	executionCostRate: DEFAULT_EXECUTION_COST_RATE,
 	tradeFraction: 0.1,
 	observePosition: true,
 } as const;
@@ -63,6 +68,8 @@ export interface RLBackend {
 	): {
 		reward: number;
 		action: number;
+		/** A buy or a sell was executed on the wallet. */
+		traded?: boolean;
 		/** The network input the decision was taken on. */
 		state: Float32Array;
 	};
@@ -137,9 +144,8 @@ function _buildAgentConfig(
 }
 
 /**
- * Inherits the parent's trained weights when the topology still matches. A
- * mutated or crossed-over network (other layer sizes) keeps its fresh
- * initialisation: weights of another topology cannot be loaded.
+ * Loads the inherited weights; `createOffspring` drops them when the layers of
+ * the child differ. Without them the network keeps its fresh initialisation.
  */
 function _tryLamarckianInjection(
 	agent: TradingAgent,
@@ -189,6 +195,7 @@ export function makeTradingAgentBackend(
 			return {
 				reward: result.reward,
 				action: result.actionIndex,
+				traded: result.action !== TradeAction.None,
 				state: result.state,
 			};
 		},

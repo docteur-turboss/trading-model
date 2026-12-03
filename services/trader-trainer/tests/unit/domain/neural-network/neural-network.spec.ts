@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import type { NeuralNetworkConfig } from "@trading-model/model-runtime/neural-network/type";
 import {
 	ActivationType,
@@ -7,6 +6,7 @@ import {
 	InitialisationType,
 	NormalisationType,
 } from "@trading-model/model-runtime/neural-network/type";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import type {
 	Percentage,
 	PositiveInt,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
 import {
-	hasRetiredScope,
 	hasScope,
 	parseApiKey,
 	requiredScope,
@@ -32,22 +31,8 @@ describe("parseApiKey", () => {
 		expect(result.error).not.toContain(":s");
 	});
 
-	it("accepts then ignores the retired dlq:write scope of an N-1 token (#1241)", () => {
-		expect(parseApiKey("ops:read+dlq:write:s3cr3t")).toEqual({
-			name: "ops",
-			scopes: ["read"],
-			secret: "s3cr3t",
-		});
-		expect(parseApiKey("old:dlq:write:s3cr3t")).toEqual({
-			name: "old",
-			scopes: [],
-			secret: "s3cr3t",
-		});
-	});
-
-	it("flags the keys that still declare dlq:write, for the startup warning", () => {
-		expect(hasRetiredScope(["a:read:x", "ops:read+dlq:write:y"])).toBe(true);
-		expect(hasRetiredScope(["a:read+risk:admin:x", "bare"])).toBe(false);
+	it("refuses the removed dlq:write scope", () => {
+		expect(parseApiKey("ops:read+dlq:write:s3cr3t")).toHaveProperty("error");
 	});
 
 	it("refuses a bare secret without quoting it", () => {

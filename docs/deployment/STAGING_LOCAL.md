@@ -50,6 +50,20 @@ node instead of freezing the whole Docker VM (issue #2160). `docker update`
 does not survive `kind delete cluster`: rerun it after `kind create cluster`.
 Raise it with the VM size; check `docker stats --no-stream` after a deploy.
 
+Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cluster and the overlay trade durability on a crash for fewer writes:
+
+| Where | Setting | Lost on a crash of the Docker VM |
+|-------|---------|----------------------------------|
+| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s | etcd may be corrupt: rebuild the cluster |
+| `bootstrap.sh prereqs` | cert-manager `--leader-elect=false`, ingress-nginx `--election-ttl=120s` | nothing |
+| Overlay, `mysql` | `--innodb-flush-log-at-trx-commit=2`, `--sync-binlog=0` | about 1 s of commits |
+| Overlay, `mongo-audit` | `--journalCommitInterval 500` | up to 500 ms of writes |
+| Overlay, `redis` | `--appendfsync no` | about 30 s of bus journal entries |
+
+Measured on the idle cluster (prerequisites only, 2 min): 25.5 to 2.3 writes/s on the disk, 144 to 32 KB/s, etcd fsyncs 2.6/s to 0. The cluster settings apply to a new cluster only (`kind create cluster`); the overlay ones reach `mysql`, `mongo-audit` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
+
+Disk space (#3123): Prometheus keeps 7 days and at most 4 GB (30 days / 40 GB elsewhere); Jaeger keeps its traces in `/tmp` (staging overlay) and the overlay no longer declares the PVC `jaeger-data`; each CronJob keeps one failed Job. Deploys never prune: on an existing cluster, delete the old PVC once the new Jaeger pod runs (`kubectl -n trading-model delete pvc jaeger-data`).
+
 `deploy.yml` checks out the release tag: a tag older than the `staging-local`
 overlay cannot be deployed this way. Its scripts come from the tag too, so
 `DEPLOY_TIMEOUT_FACTOR` only reaches the migration Jobs and rollouts of a tag
@@ -184,7 +198,7 @@ The staging overlay runs one pod per data StatefulSet (`mysql`, `redis`,
 before its replacement starts, so a release that changes their pod template
 (3.1.0: exporter sidecars) would cut the database for the stop, the image pull
 and the start (up to 30 min for MySQL here). The `staging-local` overlay sets
-`updateStrategy.rollingUpdate.partition: 1` on seven of them (issues #700, #709,
+`updateStrategy.rollingUpdate.partition: 1` on six of them (issues #700, #709,
 enforced by `tests/k8s/check-overlays.mjs`). `prometheus` and `alertmanager` keep
 partition 0 (issue #2323): held, they kept the rules and scrape jobs of the
 release that created them (no `risk-execution` job, no risk alerts). A deploy
@@ -250,47 +264,6 @@ rollback`), which can be an older template than the last release: check the
 image of `sts/redis` before a planned restart, and bring the release template back
 with `kubectl -n "$NS" rollout undo sts/redis --to-revision=<n>` (revisions:
 `kubectl -n "$NS" get controllerrevision | grep ^redis-`).
-
-### Redis 7.4 to 8.x: rewrite the AOF first
-
-Redis 8.10.3 (3.1.0) stops on an assertion (`listpack.c:1788
-'lpValidateNext(lp, &p, lpbytes)' is not true`) while it replays an AOF
-increment written by Redis 7.4.11 (3.0.0); 7.4.11 replays the same files. The
-base RDB loads. Rewrite the AOF with 7.4 before the first start on 8.x, so the
-increment is empty. No user may run `BGREWRITEAOF` (ACL of `redis-ha.sh`), so on
-staging-local it was done offline on 2026-11-23 (issue #1982): `redis` scaled to
-0, `appendonlydir` copied out of the PVC (`/var/local-path-provisioner/<pvc>` in
-node `trading-staging-control-plane`), loaded in a throwaway `redis:7.4.11` with
-`--appendonly yes`, `BGREWRITEAOF`, `SHUTDOWN`, checked in a throwaway
-`redis:8.10.3` (same key count), copied back (owner 999; the old directory kept
-as `appendonlydir.bak-7.4-20261123`), template set to 8.10.3, scaled to 1. Once
-8.x has written its files, 7.4 cannot read them: a rollback of `redis` to the
-3.0.0 template then fails the same way.
-
-### Data tier switch (done 2026-11-23, issue #1982)
-
-The pods of `mysql`, `mongo-audit`, `redis` and `redis-sentinel`
-run the 3.1.0 templates: MySQL requires TLS with the cert-manager CA and its
-users are bound to their client certificates (`run-migrations.sh "$NS"
-user-only`), MongoDB runs with `--keyFile` and `--tlsMode`, `redis-0` has the
-bus ACL users. The overlay no longer overrides any client (`DB_SSL_*`, MongoDB
-URIs, `mysql-client-tls`, `BUS_TRANSPORT=http`). Until the first release that
-contains this overlay is deployed, a deploy of an older tag brings the overrides
-back: financial-scraper then loses `DB_SSL_*` and MySQL refuses it. Patch its
-ConfigMap again:
-
-```bash
-cm=$(kubectl -n "$NS" get deploy financial-scraper -o jsonpath='{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}')
-kubectl -n "$NS" patch configmap "$cm" --type merge -p '{"data":{"DB_SSL_CA":"/etc/mysql-tls/ca.crt","DB_SSL_CERT":"/etc/mysql-tls/tls.crt","DB_SSL_KEY":"/etc/mysql-tls/tls.key"}}'
-kubectl -n "$NS" rollout restart deploy/financial-scraper deploy/financial-scraper-collector
-bash deploy/k8s/scripts/run-migrations.sh "$NS" user-only
-```
-
-Check that model-evaluator reads its topic in process:
-
-```bash
-kubectl -n "$NS" exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=$REDIS_MESSAGE_MANAGER_PASSWORD redis-cli --user message-manager XINFO CONSUMERS trading-model:message-manager:journal:training.model.published model-evaluator' | grep '^model-evaluator-'
-```
 
 ## Recreate pause (risk-execution, model-evaluator)
 
@@ -371,8 +344,8 @@ start it before a deploy: `deploy.yml` fails on the self-hosted runner otherwise
 - A new kind cluster has a new Sealed Secrets key: seal again
   (`init-sealed-secrets.sh`) and commit.
 - A release that adds a key to `trading-model-secrets` (3.1.0:
-  `MYSQL_EXPORTER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`; the seven `MONGO_*` keys of
-  ADR-0067: five passwords and `MONGO_AUDIT_KEYFILE` / `MONGO_DLQ_KEYFILE`,
+  `MYSQL_EXPORTER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`; the five `MONGO_*` keys of
+  ADR-0067: four passwords and `MONGO_AUDIT_KEYFILE`,
   `openssl rand -hex 64`) must add it here too,
   or "Check sealed secrets" stops the deploy on the `staging` placeholder. Seal
   only the new keys into the existing file, never `init-sealed-secrets.sh`

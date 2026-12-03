@@ -100,7 +100,7 @@ if [ "${#NS_INCLUDE[@]}" -gt 0 ] || $INTO_SCRATCH; then
   IFS=',' read -ra _NS_COMPONENTS <<< "$COMPONENTS"
   for _c in "${_NS_COMPONENTS[@]}"; do
     case "$_c" in
-      mongodb-audit) ;;
+      mongodb-audit | mongodb) ;; # alias, see normalize_components
       *) echo "--ns / --into-scratch only apply to --components mongodb-audit, not ${_c}"; exit 1 ;;
     esac
   done

@@ -1,12 +1,12 @@
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import type { TlsPaths } from "@trading-model/common/config/tls-paths";
 import {
 	type CandleData,
 	CandleInterval,
 } from "@trading-model/contracts/market-data.types";
-import { HttpClient } from "@trading-model/http/http-client";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
+import { HttpClient } from "@trading-model/runtime-http/http-client";
 import { DAY_MS } from "../features/feature-builder";
 import { fetchCandlePages } from "../signals/candle-pages";
 import { ScraperSignalHistory } from "../signals/scraper-signal-history";

@@ -37,9 +37,9 @@ describe("MarketDataPersister — persist integration", () => {
 			fetchedAt: Date.now(),
 		});
 
-		expect((insertCandles as Mock).mock.calls[0][0]).toBe(mockCandles);
-		expect((insertOrderBook as Mock).mock.calls[0][0]).toEqual([mockOrderBook]);
-		expect((insertTicker as Mock).mock.calls[0][0]).toBe(mockTicker24h);
+		expect((insertCandles as Mock).mock.calls[0][1]).toBe(mockCandles);
+		expect((insertOrderBook as Mock).mock.calls[0][1]).toEqual([mockOrderBook]);
+		expect((insertTicker as Mock).mock.calls[0][1]).toBe(mockTicker24h);
 	});
 
 	it("should only persist which is truthy candles ticker", async () => {

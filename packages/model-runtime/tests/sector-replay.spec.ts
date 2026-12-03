@@ -4,10 +4,12 @@ import { FEATURE_DIM } from "../src/feature-vector-codec";
 import { ActivationType, NormalisationType } from "../src/neural-network/type";
 import type { PolicyGenome } from "../src/replay";
 import {
+	allocatorInputDim,
+	clipAllocation,
 	managerInputDim,
 	type PoolingMode,
 	poolSignals,
-	replaySector,
+	replaySectors,
 	SIGNAL_DIM,
 	sectorDecision,
 	toAssetSignal,
@@ -55,6 +57,19 @@ function network(inputDim: number, outputDim: number, seed: number) {
 	};
 }
 
+const replaySector = ({
+	assets,
+	manager,
+	pooling,
+	...rest
+}: {
+	assets: Parameters<typeof replaySectors>[0]["sectors"][number]["assets"];
+	manager: ReturnType<typeof network>;
+	pooling: PoolingMode;
+	testFrom: number;
+	simulator: typeof SIMULATOR;
+}) => replaySectors({ sectors: [{ assets, manager, pooling }], ...rest });
+
 const run = (pooling: PoolingMode, assets = 3) =>
 	replaySector({
 		assets: Array.from({ length: assets }, (_, idx) => ({
@@ -98,11 +113,66 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		"replays deterministically and pays costs (%s)",
 		(pooling) => {
 			const ratios = run(pooling);
-			expect(Number.isFinite(ratios.sharpe)).toBe(true);
 			expect(ratios.feesPaid).toBeGreaterThan(0);
 			expect(run(pooling)).toEqual(ratios);
 		}
 	);
+
+	it("computes the ratios on the bar-by-bar PnL changes, costs included", () => {
+		const bars = [
+			[100, 100],
+			[100, 100],
+			[100, 110],
+			[110, 120],
+		].map(
+			([open, close], idx) =>
+				({
+					timestamp: T0 + idx * 60_000,
+					closeTimestamp: T0 + idx * 60_000 + 59_999,
+					open,
+					high: Math.max(open, close),
+					low: Math.min(open, close),
+					close,
+					volume: 1000,
+				}) as unknown as CandleData
+		);
+		// Zero weights: one asset, held at half the equity.
+		const idle = (inputDim: number, outputDim: number) => {
+			const net = network(inputDim, outputDim, 0);
+			return { ...net, weights: net.weights.fill(0) };
+		};
+		const ratios = replaySector({
+			assets: [
+				{
+					symbol: "A0",
+					analyst: idle(FEATURE_DIM, SIGNAL_DIM),
+					candles: bars,
+				},
+			],
+			manager: idle(managerInputDim("mean"), 2),
+			pooling: "mean",
+			testFrom: T0 + 60_000,
+			simulator: {
+				...SIMULATOR,
+				feeRate: 0.01,
+				executionCostRate: 0,
+				maxExposureFraction: 1,
+			} as typeof SIMULATOR,
+		});
+		// Buys 5 at 100 (fee 5), sells 0.25 at 110 (fee 0.275), marks at 120:
+		// changes -5, 49.725, 47.5, summing to the final PnL 92.225.
+		const perYear = (365.25 * 24 * 3_600_000) / 60_000;
+		const mean = 92.225 / 3;
+		const std = Math.sqrt(
+			((-5 - mean) ** 2 + (49.725 - mean) ** 2 + (47.5 - mean) ** 2) / 2
+		);
+		expect(ratios.feesPaid).toBeCloseTo(5.275, 6);
+		expect(ratios.sharpe / Math.sqrt(perYear)).toBeCloseTo(mean / std, 6);
+		// mean / downside deviation exceeds 10, the floor of `EpisodeScores`.
+		expect(ratios.sortino / Math.sqrt(perYear)).toBeCloseTo(10, 6);
+		// Annualised mean / drawdown 5 is in millions: clamped.
+		expect(ratios.calmar).toBe(100);
+	});
 
 	it("refuses a manager that does not fit the pooling mode, or assets sharing no bar", () => {
 		const assets = [
@@ -128,5 +198,76 @@ describe("sector replay (ADR-0076 step 4)", () => {
 				testFrom: T0 + 1e9,
 			})
 		).toThrow("fewer than 2 bars");
+	});
+
+	it("refuses a non-finite allocator output or a limit outside [0, 1]", () => {
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 0.3 };
+		for (const out of [
+			[Number.NaN, 0, 0],
+			[Number.POSITIVE_INFINITY, 0, 0],
+		]) {
+			expect(() => clipAllocation(out, limits)).toThrow("not finite");
+		}
+		expect(() =>
+			clipAllocation([0, 0, 0], { ...limits, maxConcentration: -1 })
+		).toThrow("not finite");
+		expect(() =>
+			clipAllocation([0, 0, 0], { ...limits, maxExposureFraction: Number.NaN })
+		).toThrow("not finite");
+	});
+
+	it("clips any allocator output to the concentration and exposure limits", () => {
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 0.3 };
+		for (const out of [
+			[50, -50, -50, -50],
+			[0, 0, 0, 0],
+			[-9, -9, -9, 40],
+		]) {
+			const shares = clipAllocation(out, limits);
+			expect(Math.max(...shares)).toBeLessThanOrEqual(0.3 + 1e-12);
+			expect(shares.reduce((sum, w) => sum + w, 0)).toBeLessThanOrEqual(
+				0.5 + 1e-12
+			);
+		}
+	});
+
+	it("replays two sectors under an allocator, and refuses several without one", () => {
+		const sector = (name: string, phase: number) => ({
+			assets: [0, 1].map((idx) => ({
+				symbol: `${name}${idx}`,
+				analyst: network(FEATURE_DIM, SIGNAL_DIM, idx + phase),
+				candles: candlesOf(idx + phase),
+			})),
+			manager: network(managerInputDim("mean"), 2, 9 + phase),
+			pooling: "mean" as const,
+		});
+		const base = {
+			sectors: [sector("A", 0), sector("B", 3)],
+			testFrom: T0 + 60 * 60_000,
+			simulator: SIMULATOR,
+		};
+		const ratios = replaySectors({
+			...base,
+			allocator: {
+				network: network(allocatorInputDim(2), 3, 5),
+				limits: { maxExposureFraction: 0.5, maxConcentration: 0.3 },
+			},
+		});
+		expect(ratios.feesPaid).toBeGreaterThan(0);
+		expect(() => replaySectors(base)).toThrow("need an allocator");
+	});
+});
+
+describe("attention pooling", () => {
+	it("sizes the manager input from the heads and refuses missing weights", () => {
+		expect(managerInputDim("attention", 2)).toBe(15);
+		const signal = toAssetSignal([0, 0, 0, 0, 0]);
+		expect(() => poolSignals([signal], "attention")).toThrow(/heads/);
+		expect(
+			poolSignals([signal], "attention", {
+				heads: 1,
+				weights: new Float32Array(75),
+			})
+		).toHaveLength(5);
 	});
 });

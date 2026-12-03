@@ -74,6 +74,23 @@ describe("proxyAndCache", () => {
 		});
 	});
 
+	it("relays only Retry-After and Cache-Control, without caching", async () => {
+		const d = deps();
+		const relayed = { "retry-after": "5", "cache-control": "no-store" };
+		d.forward.mockResolvedValue({
+			status: 200,
+			body: "{}",
+			headers: {
+				...relayed,
+				"content-type": "application/json",
+				"set-cookie": "a=1",
+			},
+		});
+		const res = await proxyAndCache(GET, TARGET, CTX, d);
+		expect(res.headers).toEqual(relayed);
+		expect(d.cache.set).not.toHaveBeenCalled();
+	});
+
 	it("does not cache a POST", async () => {
 		const d = deps();
 		await proxyAndCache(

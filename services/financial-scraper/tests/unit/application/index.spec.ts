@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 const MOCK_CREATE_BOOTSTRAP = jest.fn<(...args: any[]) => any>();
 
-jest.mock("@trading-model/http/bootstrap", () => ({
+jest.mock("@trading-model/runtime-http/bootstrap", () => ({
 	createBootstrap: MOCK_CREATE_BOOTSTRAP,
 }));
 
@@ -20,7 +20,6 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 		TLS_CERT_PATH: "/etc/tls/cert.pem",
 		TLS_CA_PATH: "/etc/tls/ca.pem",
 		LOG_LEVEL: "debug",
-		APP_NAME: "financial-scraper",
 		APP_VERSION: "1.0.0",
 		SERVICE_NAME: "financial-scraper",
 		INSTANCE_ID: "instance-1",

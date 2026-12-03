@@ -1,13 +1,13 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { AssetType } from "@trading-model/contracts/wire/signals";
-import { BaseEnvSchema } from "@trading-model/http/config/env";
-import { featureFlag } from "@trading-model/http/config/feature-flags";
-import { validateEnv } from "@trading-model/http/config/validate-env";
+import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
+import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
+import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
+import { featureFlag } from "@trading-model/runtime-http/config/feature-flags";
+import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
 import { FitnessType } from "../../domain/genetic-algorithm/genome-control";
-import { SIGNAL_KEY_PATTERN } from "../../domain/signal-features";
 
 const COST_RATE = z.number().min(0).max(0.1);
 /** Overrides of `DEFAULT_ASSET_COSTS`, by asset type. */
@@ -64,12 +64,10 @@ const TRAINER_ENV_SHAPE = {
 	/** Model artifacts (ADR-0022): on the checkpoint volume shared by the replicas. */
 	TRAINER_MODEL_DIR: z.string().min(1).default("/data/checkpoints/models"),
 	TRAINER_MODEL_RETENTION: z.coerce.number().int().min(1).default(20),
-	/** Services allowed to download model weights; empty: nobody. */
-	MODEL_DOWNLOAD_CALLERS: z.string().default(""),
-	TRAINER_DATA_WINDOW: z.coerce.number().int().positive().default(500),
+	TRAINER_DATA_WINDOW: z.coerce.number().int().positive().default(145000),
 	TRAINER_VALIDATION_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
 	/** Newest fraction never used by training nor selection; published metrics come from it (ADR-0068). */
-	TRAINER_TEST_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
+	TRAINER_TEST_SPLIT: z.coerce.number().gt(0).lt(1).default(0.3),
 	TRAINER_WALK_FORWARD_FOLDS: z.coerce.number().int().min(1).max(20).default(1),
 	TRAINER_GENERATIONS: z.coerce.number().int().positive().default(50),
 	TRAINER_POPULATION_SIZE: z.coerce.number().int().positive().default(20),

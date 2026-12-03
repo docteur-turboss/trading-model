@@ -1,0 +1,59 @@
+import type {
+	DurationMs,
+	PositiveInt,
+	SequenceNumber,
+	UnixTimestamp,
+} from "@trading-model/primitives/primitives";
+import { isDeadLetterError } from "../shared/errors";
+import type { DeliveryParams } from "./delivery-params";
+
+export enum DlqReason {
+	NoReason = "NO_REASON",
+	TtlExpired = "TTL_EXPIRED",
+	MaxRetriesExceeded = "MAX_RETRIES_EXCEEDED",
+	/** The subscriber refused the message itself: no retry can succeed. */
+	RejectedBySubscriber = "REJECTED_BY_SUBSCRIBER",
+}
+
+export enum ErrorActionType {
+	DLQ = "dlq",
+	RETRY = "retry",
+}
+
+export type ErrorAction =
+	| { action: ErrorActionType.DLQ; reason: string }
+	| { action: ErrorActionType.RETRY };
+
+export function classifyDeliveryError(
+	err: unknown,
+	deliveryAttempt: SequenceNumber,
+	{ ttl, emittedAt }: DeliveryParams
+): ErrorAction {
+	if (isDeadLetterError(err)) {
+		const reason = err.reason ?? DlqReason.NoReason;
+		return { action: ErrorActionType.DLQ, reason };
+	}
+
+	if (isExpired(ttl, emittedAt)) {
+		return { action: ErrorActionType.DLQ, reason: DlqReason.TtlExpired };
+	}
+
+	if (deliveryAttempt >= MAX_RETRIES) {
+		return {
+			action: ErrorActionType.DLQ,
+			reason: DlqReason.MaxRetriesExceeded,
+		};
+	}
+
+	return { action: ErrorActionType.RETRY };
+}
+
+function isExpired(ttl: DurationMs, emittedAt: UnixTimestamp): boolean {
+	if (ttl <= 0 || emittedAt <= 0) {
+		return false;
+	}
+	return emittedAt + ttl < Date.now();
+}
+
+/** Delivery attempts of an at-least-once message before it is dead-lettered. */
+export const MAX_RETRIES = 10 as PositiveInt;

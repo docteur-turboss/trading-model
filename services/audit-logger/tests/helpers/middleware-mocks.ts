@@ -7,12 +7,12 @@ interface ResponseObject {
 	data: unknown;
 }
 
-/** Shared jest.mock replacement for @trading-model/http catch-error middleware. */
+/** Shared jest.mock replacement for @trading-model/runtime-http catch-error middleware. */
 export const mockCatchSyncModule = {
 	catchSync: (fn: AnyFn): AnyFn => fn,
 };
 
-/** Shared jest.mock replacement for @trading-model/http response-exception middleware. */
+/** Shared jest.mock replacement for @trading-model/runtime-http response-exception middleware. */
 export const mockSendResponseModule = {
 	sendResponse: (data: unknown, status: HttpStatusCode): ResponseObject => ({
 		status,

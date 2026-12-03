@@ -1,12 +1,7 @@
 import {
-	BaseMarketDataShape,
-	OhlcvShape,
-} from "@trading-model/common/shared/schemas/market-data-schema";
-import {
 	type CandleData,
 	CandleInterval,
 } from "@trading-model/contracts/market-data.types";
-import type { HttpClient } from "@trading-model/http/http-client";
 import {
 	NonNegativeInt,
 	ServiceId,
@@ -14,7 +9,9 @@ import {
 	UnixTimestamp,
 	URLString,
 } from "@trading-model/primitives/primitives";
+import type { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
+import { BaseMarketDataShape, OhlcvShape } from "../schemas/market-data-schema";
 
 const Page = z.object({
 	rows: z.array(

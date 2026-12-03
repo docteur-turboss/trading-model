@@ -21,12 +21,13 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 | ----- | ------------- | ------------------ |
 | `domain/` | primitives, contracts, other `domain/` code | adapters, infrastructure, application (own or another package's), IO/framework libraries (mongodb, ioredis, express, prom-client, node:fs …), `@trading-model/persistence` |
 | `application/` | `domain/`, ports, `config/` read-only settings, `@trading-model/contracts/logger-registry` | its own `adapters/` and `infrastructure/`, another package's `adapters/`/`infrastructure/` layers, IO libraries |
+| `adapters/` | `domain/`, `application/`, `config/metrics` | the rest of `config/` (injected as parameters) |
 | `config/container.ts` | everything | — (composition root: the only place concrete adapters are bound to ports) |
 
 ### Conventions established
 
 - **Ports live in `domain/ports/`** (or next to the engine they serve, e.g. `domain/genetic-algorithm/ga-telemetry.ts`) and default to a no-op implementation when they are purely observational (metrics, telemetry).
-- **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/http/infrastructure/logger`.
+- **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/runtime-http/infrastructure/logger`.
 - **Runtime settings** are injected as plain objects (`SchedulerConfig`, `TrainingSettings`, `DlqReplaySettings`). When configuration may change after wiring, the container exposes them as **getters reading `ENV` on access**.
 - **Metrics** reach the domain only through ports or hooks (`DiscoveryMetricsPort`, `GaTelemetry`, `MarketDataBuffer.onDataAdded`); the Prometheus collectors stay in `config/metrics.ts` / `infrastructure/monitoring/`.
 - **Reclassify before abstracting**: a file that builds HTTP responses is an inbound adapter, a file that queries MongoDB is an outbound adapter, whatever folder it lived in. Ports are introduced only for the orchestration that genuinely belongs to the application layer.
@@ -100,7 +101,7 @@ dlq-service and message-manager entry points already did startup only (connectio
 `bun run arch:check` (`scripts/architecture-check.mjs`, spec `tests/architecture/architecture-check.test.mjs`; `.husky/pre-push` and the CI `lint` job) reinstates, in a lighter form, the gate removed during this work. Over `packages/*/src` and `services/*/src` it reports:
 
 - **runtime import cycles** (strongly connected components; `import type` / `export type` are ignored);
-- **layer violations** (services only): an `application/` file importing `adapters/` or `infrastructure/` (relative or `@trading-model/<pkg>/adapters|infrastructure/...`, type imports included). `application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt.
+- **layer violations** (services only): an `application/` file importing `adapters/` or `infrastructure/` (relative or `@trading-model/<pkg>/adapters|infrastructure/...`, type imports included). `application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt. An `adapters/` file importing `config/` (`config/metrics` excepted, type imports included) fails too: what it needs is a parameter.
 
 The findings that existed when the gate came back are listed in `scripts/architecture-baseline.json` (ratchet): a finding absent from it fails, and a baseline entry that no longer exists fails too, so the baseline only shrinks. Never add an entry to let new code in: fix the import. Dynamic `import()` / `require()` edges are not followed.
 

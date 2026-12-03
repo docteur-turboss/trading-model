@@ -64,11 +64,9 @@ const GITMOJI_MAP = {
 };
 
 const SCOPE_TO_PACKAGE = {
-  common: 'packages/common',
-  http: 'packages/http',
-  crypto: 'packages/crypto',
-  'address-manager': 'packages/address-manager',
-  broker: 'packages/broker-message',
+  http: 'packages/runtime-http',
+  'messaging-client': 'packages/messaging-client',
+  broker: 'packages/messaging-client',
   'api-gateway': 'services/api-gateway',
   'audit-logger': 'services/audit-logger',
   'decision-consumer': 'services/decision-consumer',
@@ -185,10 +183,22 @@ function updatePackageJson(pkgPath, newVersion) {
   return oldVersion;
 }
 
+// GITHUB_REPOSITORY in CI, else the origin remote; '' (plain hashes) when there is none.
+const REPO_URL = process.env.GITHUB_REPOSITORY
+  ? `https://github.com/${process.env.GITHUB_REPOSITORY}`
+  : run('git remote get-url origin').replace(/\.git$/, '').replace(/^git@github\.com:/, 'https://github.com/');
+
 function formatChangelogLine(c) {
   const scope = c.scope ? `**${c.scope}:** ` : '';
-  return `- ${c.hash} ${scope}${c.subject}`;
+  const hash = REPO_URL ? `[${c.hash}](${REPO_URL}/commit/${c.hash})` : c.hash;
+  return `- ${hash} ${scope}${c.subject}`;
 }
+
+const TYPE_LABEL = {
+  breaking: '💥 Breaking', feat: '✨ Features', fix: '🐛 Fix', perf: '⚡ Perf', security: '🔒 Security', docs: '📝 Docs', other: 'Other',
+  refactor: '♻️ Refactor', test: '✅ Test', chore: '🔧 Chore', ci: '👷 CI', style: '💄 Style',
+};
+const FOLDED_TYPES = new Set(['refactor', 'test', 'chore', 'ci', 'style']);
 
 const TYPE_ORDER = [
   'breaking', 'feat', 'fix', 'perf', 'refactor', 'style',
@@ -196,10 +206,10 @@ const TYPE_ORDER = [
 ];
 
 function parseArgs() {
-  const args = { dryRun: false, bump: null, version: null, publish: false, prepare: false, tag: false, prerelease: null };
+  const args = { dryRun: false, bump: null, version: null, publish: false, prepare: false, tag: false, prerelease: null, notes: null };
   const argv = process.argv.slice(2);
   const BOOLEAN_FLAGS = { '--dry-run': 'dryRun', '--publish': 'publish', '--prepare': 'prepare', '--tag': 'tag' };
-  const VALUE_FLAGS = { '--bump': 'bump', '--version': 'version', '--prerelease': 'prerelease' };
+  const VALUE_FLAGS = { '--bump': 'bump', '--version': 'version', '--prerelease': 'prerelease', '--notes': 'notes' };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag in VALUE_FLAGS) {
@@ -265,9 +275,9 @@ function requirePublishBranch(args) {
 
 /**
  * --prepare: merges main into the release/* branch (made from development). The last tag, on the version
- * commit of the previous release, becomes reachable and CHANGELOG.md / package.json start from main's, so the PR to main has no
- * conflict. Conflicts on those files are settled here (development's content and deletions, main's version
- * and CHANGELOG); any other conflict stops the release.
+ * commit of the previous release, becomes reachable and the package.json files start from main's, so the PR to main has no
+ * conflict. Conflicts on those files are settled here (development's content and deletions, main's version);
+ * CHANGELOG.md, removed (#3172), is deleted; any other conflict stops the release.
  */
 function mergeMainIntoRelease() {
   run('git fetch origin main --quiet'); // no-op without a remote
@@ -276,8 +286,10 @@ function mergeMainIntoRelease() {
   run(`git merge ${ref} --no-ff --no-verify -m ":twisted_rightwards_arrows:(release): fusionner main"`);
   for (const file of run('git diff --name-only --diff-filter=U').split('\n').filter(Boolean)) {
     if (file === 'CHANGELOG.md') {
-      runOrDie(`git checkout --theirs -- "${file}"`);
-    } else if (file.endsWith('package.json')) {
+      runOrDie(`git rm -q -- "${file}"`); // removed (#3172): main may still change it until the next release
+      continue;
+    }
+    if (file.endsWith('package.json')) {
       const ours = run(`git show ":2:${file}"`);
       const theirs = run(`git show ":3:${file}"`);
       if (!ours) {
@@ -313,7 +325,32 @@ function collectCommits(args, lastTag) {
     console.log('\n  No tags found — using full history');
   }
   // The release commits of earlier prereleases (`:rocket:(release): vX.Y.Z-rc.N`) are not changes.
-  return parseCommits(rawCommits).filter(c => !(c.scope === 'release' && /^v\d/.test(c.subject)));
+  return releaseChanges(rawCommits);
+}
+
+function releaseChanges(raw) {
+  return parseCommits(raw).filter(c => !(c.scope === 'release' && /^v\d/.test(c.subject)));
+}
+
+/** --notes <tag>: prints the notes of an existing tag (previous stable tag → tag), writes nothing. */
+function printNotes(tag) {
+  const base = runOrDie(`git describe --tags --abbrev=0 --exclude "*-*" ${tag}^`);
+  const { scoped, unscoped } = groupByScope(releaseChanges(runOrDie(`git log ${base}..${tag} --format="%H %s" --no-merges`)));
+  const isLib = scope => SCOPE_TO_PACKAGE[scope] && !SCOPE_TO_PACKAGE[scope].startsWith('services/');
+  let notes = '';
+  const diffs = [];
+  for (const [scope, commits] of Object.entries(scoped)) {
+    const path = SCOPE_TO_PACKAGE[scope];
+    if (isLib(scope)) notes += writeChangelogSection(commits, `${path} (${versionAt(base, path)} → ${versionAt(tag, path)})`);
+    const m = path && !diffs.some(d => d.path === path)
+      && run(`git diff --shortstat ${base}..${tag} -- ${path}`).match(/(\d+) files? changed(?:, (\d+) insertions?)?(?:, (\d+) deletions?)?/);
+    if (m) diffs.push({ path, line: `${m[1]} fichiers, +${m[2] ?? 0} / −${m[3] ?? 0}` });
+  }
+  const root = [...unscoped, ...Object.entries(scoped).filter(([s]) => !isLib(s)).flatMap(([, c]) => c)];
+  notes += writeChangelogSection(root, 'Root');
+  if (diffs.length) notes += `### Diff\n\n${diffs.map(d => `- \`${d.path}\` : ${d.line}`).join('\n')}\n\n`;
+  if (REPO_URL) notes += `**Diff complète** : ${REPO_URL}/compare/${base}...${tag}\n`;
+  console.log(notes);
 }
 
 function groupByScope(commits) {
@@ -393,40 +430,34 @@ function writeChangelogSection(entries, header) {
   for (const t of TYPE_ORDER) {
     const filtered = entries.filter(c => c.type === t);
     if (filtered.length === 0) continue;
-    const label = t === 'breaking' ? '💥 Breaking' : `${t.charAt(0).toUpperCase() + t.slice(1)}`;
-    section += `#### ${label}\n\n`;
-    for (const c of filtered) section += `${formatChangelogLine(c)}\n`;
-    section += '\n';
+    const lines = filtered.map(formatChangelogLine).join('\n');
+    section += FOLDED_TYPES.has(t)
+      ? `<details><summary>${TYPE_LABEL[t]} (${filtered.length})</summary>\n\n${lines}\n\n</details>\n\n`
+      : `#### ${TYPE_LABEL[t]}\n\n${lines}\n\n`;
   }
   return section;
 }
 
-function buildChangelog(bumps, scoped, unscoped, newVersion, dryRun) {
+/** Release notes from the gitmoji commits: printed for the GitHub release body (CHANGELOG.md was removed, #3172). */
+function buildReleaseNotes(bumps, scoped, unscoped, newVersion) {
   const date = new Date().toISOString().slice(0, 10);
-  let changelog = `## [${newVersion}] - ${date}\n\n`;
+  let notes = `## [${newVersion}] - ${date}
+
+`;
   for (const b of bumps) {
-    changelog += writeChangelogSection(scoped[b.scope], `${b.pkg} (${b.oldVersion} → ${b.newVersion})`);
+    notes += writeChangelogSection(scoped[b.scope], `${b.pkg} (${b.oldVersion} → ${b.newVersion})`);
   }
-  // Scopes with no package (k8s, ci, docs...) bump nothing but still belong in the changelog.
+  // Scopes with no package (k8s, ci, docs...) bump nothing but still belong in the notes.
   const root = [...unscoped, ...Object.entries(scoped).filter(([s]) => !SCOPE_TO_PACKAGE[s]).flatMap(([, c]) => c)];
   if (root.length > 0) {
-    changelog += writeChangelogSection(root, 'Root');
+    notes += writeChangelogSection(root, 'Root');
   }
-  if (!dryRun) {
-    const changelogPath = join(ROOT, 'CHANGELOG.md');
-    let existing = '';
-    if (existsSync(changelogPath)) {
-      existing = readFileSync(changelogPath, 'utf-8');
-    }
-    writeFileSync(changelogPath, changelog + (existing ? `\n${existing}` : ''), 'utf-8');
-  }
-  return changelog;
+  return notes;
 }
 
 function printSummary(bumps, oldRootVer, newVersion, rootBump, dryRun) {
   console.log(`\n  ── Release ${newVersion} ──\n`);
   if (dryRun) console.log("  ⚠️  Dry run — no files written\n");
-  else console.log("  ✓ CHANGELOG.md updated\n");
   if (bumps.length > 0) {
     console.log('  Package bumps:');
     for (const b of bumps) {
@@ -482,6 +513,10 @@ function tagRelease() {
 
 function main() {
   const args = parseArgs();
+  if (args.notes) {
+    printNotes(args.notes);
+    return;
+  }
   if (args.dryRun) console.log('\n  ⚠️  DRY RUN — no files will be modified\n');
 
   requirePublishBranch(args);
@@ -506,8 +541,7 @@ function main() {
   const { rootPkg, oldRootVer, rootBump, newVersion } = resolveVersion(args, allCommits, stableTag);
   const bumps = bumpPackages(scoped, args, args.dryRun, stableTag);
   bumpRoot(rootPkg, newVersion, args.dryRun);
-  const changelog = buildChangelog(bumps, scoped, unscoped, newVersion, args.dryRun);
-  if (args.dryRun) console.log(changelog);
+  console.log(buildReleaseNotes(bumps, scoped, unscoped, newVersion));
   printSummary(bumps, oldRootVer, newVersion, rootBump, args.dryRun);
   publishRelease(newVersion, args);
 }

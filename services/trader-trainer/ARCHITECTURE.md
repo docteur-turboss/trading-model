@@ -42,43 +42,9 @@ The GA loop stops when **any** of these is met (checked in order):
 3. `generation >= maxGenerations`
 4. `elapsedMs >= timeBudgetMs`
 
-## Directory Structure
-
-```
-services/trader-trainer/
-├── src/
-│   ├── domain/                        # Pure computation (no IO, no metrics library)
-│   │   ├── agent/                     # TradingAgent, state manager, action mapping
-│   │   ├── env/                       # Simulated wallet, portfolio valuation, trade execution
-│   │   ├── neural-network/            # NN engine, optimizers, losses, experience replay
-│   │   ├── genetic-algorithm/         # GA engine: ga-runner, generation processor, evaluation
-│   │   │                              # pipeline, evolution engine, NSGA-II, genome operators,
-│   │   │                              # ga-telemetry (observability port)
-│   │   ├── feature-builders/, features/, data-handlers/, market-data/
-│   │   ├── market-data-buffer.ts      # Per-symbol rolling windows
-│   │   ├── training-settings.ts       # Hyper-parameters resolved by the composition root
-│   │   └── ports/model-publisher.port.ts
-│   ├── application/
-│   │   ├── index.ts                   # Entry point: bootstrap, training loop
-│   │   ├── server.ts                  # Express server + admin training routes
-│   │   ├── trainer.ts                 # Training lifecycle per symbol, publication, metrics
-│   │   └── training-session.ts        # One GA run with the injected settings and telemetry
-│   ├── adapters/
-│   │   ├── inbound/scheduler/         # Periodic training loop
-│   │   └── outbound/model-publisher.ts # Publishes trained models on the message bus
-│   ├── infrastructure/config/env.ts   # Zod-validated environment
-│   └── config/
-│       ├── container.ts               # Composition root: buffer, trainer, publisher, Prometheus hooks
-│       ├── metrics.ts, message-manager.ts, address-manager.ts
-├── tests/
-├── Dockerfile
-└── package.json
-```
-
 ## Core Modules
 
-- **`domain/agent/`**: `TradingAgent` combines network, wallet and `StateManager` (`step()`, epsilon-greedy action mapping over sell / hold / buy, replay buffer and minibatch Q-learning). `StateManager` holds the RL hyperparameters and the epsilon decay (`updateFromGenome()`). `AutoEnv` lets the GA runners drive a `TradingAgent` without tight coupling.
-- **`domain/env/`**: `WalletManager` simulates the account: position limits, transaction fees, realized + unrealized P&L (`buy` / `sell` / `getPnL` / `getValuation` / `setPrice`).
+- **`domain/agent/`**: the training `TradingAgent` (replay buffer, minibatch Q-learning, weights) extends the agent of [`@trading-model/model-runtime`](../../docs/services/model-runtime.md), which holds the policy, simulated wallet and forward pass.
 - **`domain/neural-network/`**: [Neural Network — Reference](../../docs/reference/neural-network.md).
 - **`domain/genetic-algorithm/`**: [Genetic Algorithm — Reference](../../docs/reference/genetic-algorithm.md) (genome, operators, NSGA-II, fitness ADR-0025, adaptive control).
 

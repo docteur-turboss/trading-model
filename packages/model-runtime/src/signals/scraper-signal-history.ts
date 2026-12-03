@@ -1,12 +1,12 @@
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import type { TlsPaths } from "@trading-model/common/config/tls-paths";
 import {
 	AssetSignalsResponse,
 	type Signal,
 } from "@trading-model/contracts/wire/signals";
-import { HttpClient } from "@trading-model/http/http-client";
 import { ServiceId, URLString } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
+import { HttpClient } from "@trading-model/runtime-http/http-client";
 
 /** Stored signals of an asset, served by the scraper (ADR-0036). */
 export interface SignalHistoryPort {

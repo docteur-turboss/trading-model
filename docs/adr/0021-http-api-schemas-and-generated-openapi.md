@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Verified by:** `bun run api:check` (27/27 public routes and every service-to-service route from registry entries, empty schemas ratchet), `packages/http/tests/unit/adapters/inbound/api-route.spec.ts`, `tests/contract/bus-library.spec.ts`
+**Verified by:** `bun run api:check` (27/27 public routes and every service-to-service route from registry entries, empty schemas ratchet), `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `tests/contract/bus-library.spec.ts`
 **Related:** [ADR-0016](./0016-shared-contracts-ownership.md) (runtime-free `contracts`), [ADR-0015](./0015-hexagonal-layering-completion.md) (layer rules), [ADR-0018](./0018-temporary-frontend-removal.md) (`api:check`), ADR-0019 (deleted)
 
 ## Context
@@ -56,7 +56,7 @@ The registry entry is what mounts the route: a helper in `@trading-model/http` (
 
 ### 4. Generated OpenAPI
 
-`scripts/api-contract.mjs` keeps its AST checks and runs under bun, which imports the TypeScript registries directly (tooling only, not a runtime dependency between workspaces). For each route of `PUBLIC_ROUTES` it emits the parameters, request body and responses from the registry entry, as named `components/schemas`, OpenAPI 3.0.3 (`target: "openapi-3.0"`). The signed-request headers required by dlq-service's `POST /dlq` are declared as a security scheme. `bun run api:check` fails when the spec is stale and when a public route has no registry entry; during the migration, routes still without one are listed in `scripts/api-contract-known-gaps.json`, which may only shrink. Service-to-service routes have entries too; they are published per service in `docs/services/openapi/internal/<service>.yaml`, never in the gateway spec.
+`scripts/api-contract.mjs` keeps its AST checks and runs under bun, which imports the TypeScript registries directly (tooling only, not a runtime dependency between workspaces). For each route of `PUBLIC_ROUTES` it emits the parameters, request body and responses from the registry entry, as named `components/schemas`, OpenAPI 3.0.3 (`target: "openapi-3.0"`). `bun run api:check` fails when the spec is stale and when a public route has no registry entry; during the migration, routes still without one are listed in `scripts/api-contract-known-gaps.json`, which may only shrink. Service-to-service routes have entries too; they are published per service in `docs/services/openapi/internal/<service>.yaml`, never in the gateway spec.
 
 ### 5. Responses are verified in tests, not in production
 

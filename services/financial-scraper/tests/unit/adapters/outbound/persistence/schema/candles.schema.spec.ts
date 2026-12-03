@@ -5,20 +5,16 @@ import {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import {
+	insertCandles,
+	selectCandlesBy,
+} from "../../../../../../src/adapters/outbound/persistence/schema/candles.schema";
+import {
+	createDbMock,
 	expectPagedSelect,
 	MOCK_QUERY,
 	MOCK_SQL,
 	SQL_OF,
 } from "../../../../../support/sql-mock";
-
-jest.mock("../../../../../../src/config/db", () =>
-	require("../../../../../support/sql-mock").createDbMock()
-);
-
-import {
-	insertCandles,
-	selectCandlesBy,
-} from "../../../../../../src/adapters/outbound/persistence/schema/candles.schema";
 
 const MAKE_CANDLE = (overrides: Record<string, unknown> = {}) => ({
 	symbol: "BTCUSDT",
@@ -36,6 +32,8 @@ const MAKE_CANDLE = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
+const { DATABASE, createDBConnection: CONNECT } = createDbMock() as any;
+
 describe("candles.schema", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
@@ -44,13 +42,13 @@ describe("candles.schema", () => {
 	describe("insertCandles", () => {
 		it("should insert candle data successfully", async () => {
 			const data: never[] = [MAKE_CANDLE() as never];
-			await insertCandles(data);
+			await insertCandles(DATABASE, data);
 			expect(MOCK_QUERY).toHaveBeenCalled();
 		});
 
 		it("should do nothing when data array is empty", async () => {
 			const data: never[] = [];
-			await insertCandles(data);
+			await insertCandles(DATABASE, data);
 			expect(MOCK_QUERY).not.toHaveBeenCalled();
 		});
 
@@ -59,13 +57,13 @@ describe("candles.schema", () => {
 				MAKE_CANDLE({ symbol: "BTCUSDT" }) as never,
 				MAKE_CANDLE({ symbol: "ETHUSDT" }) as never,
 			];
-			await insertCandles(data);
+			await insertCandles(DATABASE, data);
 			expect(MOCK_QUERY).toHaveBeenCalled();
 		});
 
 		it("should handle null trades field", async () => {
 			const data: never[] = [MAKE_CANDLE({ trades: null }) as never];
-			await insertCandles(data);
+			await insertCandles(DATABASE, data);
 			expect(MOCK_QUERY).toHaveBeenCalled();
 		});
 	});
@@ -77,7 +75,7 @@ describe("candles.schema", () => {
 
 		it("pages symbol in (timestamp, id) order, limit applied", () =>
 			expectPagedSelect(
-				(o) => selectCandlesBy.symbol(TradingSymbol.of("BTCUSDT"), o),
+				(o) => selectCandlesBy.symbol(CONNECT, TradingSymbol.of("BTCUSDT"), o),
 				"market_candles",
 				"symbol = ?"
 			));
@@ -85,6 +83,7 @@ describe("candles.schema", () => {
 			expectPagedSelect(
 				(o) =>
 					selectCandlesBy.timestamp.after(
+						CONNECT,
 						UnixTimestamp.of(Date.UTC(2024, 0, 1)),
 						o
 					),
@@ -93,7 +92,7 @@ describe("candles.schema", () => {
 			));
 
 		it("adds the window and the cursor of the page", async () => {
-			await selectCandlesBy.symbol(TradingSymbol.of("BTCUSDT"), {
+			await selectCandlesBy.symbol(CONNECT, TradingSymbol.of("BTCUSDT"), {
 				limit: 10,
 				after: { timestamp: 5000, id: 7 },
 				from: 1000,

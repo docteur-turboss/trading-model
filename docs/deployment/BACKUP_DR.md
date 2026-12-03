@@ -55,7 +55,8 @@ and the dead streams hold the dead letters,
 up to 24 h per stopped subscriber. **Journal RPO:** AOF plus replication
 (`JOURNAL_MIN_REPLICAS=1` in production); losing the master and all replicas
 loses those messages. No alert fires on a total loss (`JournalEntriesTrimmed`
-only counts the 24 h trim): republish from the publishers' sources.
+only counts the 24 h trim): republish from the publishers' sources. The owner
+accepted this risk in ADR-0073 (issue #3182), to be revisited before a live broker.
 
 The observability stores are not backed up either, and this is a deliberate
 choice, not an oversight. Logs and metrics are operational data kept for a
@@ -72,9 +73,6 @@ the dashboards are rebuilt from git: the Grafana provisioning
 (its local database on `grafana-data`: user accounts, UI-only edits, annotations).
 Alerts are not affected: the rules live in `deploy/k8s/infra/config/alerting.yml`,
 and Alertmanager receives them again once Prometheus restarts.
-Known gap: the Kubernetes Loki ConfigMap (`deploy/k8s/infra/config/local-config.yaml`) sets no
-`retention_period`, so the 31-day window above is enforced only by the Compose
-configuration (`observability/loki-config.yml`).
 
 ## Automated Backup System
 
@@ -108,7 +106,7 @@ The CronJob `db-backup-incremental`
 (`deploy/k8s/jobs/backup-incremental-cronjob.yaml`) runs
 `scripts/backup-incremental-k8s.sh` every hour at minute 30, same image,
 volume, age recipients and off-site store. **RPO: 1 h** for MySQL
-(`financial_scraper`) and both MongoDB replica sets. The SPIRE datastore is
+(`financial_scraper`) and MongoDB. The SPIRE datastore is
 not in MySQL since ADR-0065: daily only.
 
 - **MySQL**: `FLUSH BINARY LOGS` on `mysql-0`, then every closed binlog not yet
@@ -116,7 +114,7 @@ not in MySQL since ADR-0065: daily only.
   gzipped and sealed: `mysql/binlog/<server_uuid>/<binlog>_<stamp>.gz.age`.
   One directory per server: a recreated volume restarts the numbering.
 - **MongoDB**: the oplog entries since the end of the previous archive, from
-  each replica set's primary (`mongodump --db local --collection oplog.rs
+  the replica set's primary (`mongodump --db local --collection oplog.rs
   --query …`): `mongodb/oplog/<label>/<from>_<end>.bson.gz.age`. The next
   archive starts at this one's end, so the chain state is in the file names.
 - Every file is written as `.partial` and renamed once complete: a failed run
@@ -152,7 +150,7 @@ Compose: no backup, disposable stack, no reference data ([ADR-0086](../adr/0086-
 
 | Component                                  | Method                                                         | Consistency                       |
 | ------------------------------------------ | -------------------------------------------------------------- | --------------------------------- |
-| MongoDB audit (one dump per replica set, from its primary) | `mongodump --gzip --oplog --archive`   | Point-in-time (end of the dump)   |
+| MongoDB audit (one dump, from the primary) | `mongodump --gzip --oplog --archive`   | Point-in-time (end of the dump)   |
 | MySQL, every non-system database (`financial_scraper`; `spire` of the releases before ADR-0065) | `mysqldump --databases … --single-transaction --set-gtid-purged=OFF` | Transaction-consistent snapshot |
 | Trainer checkpoints                        | `tar czf` of `/data/checkpoints/`                              | Filesystem snapshot               |
 | risk-execution state (K8s)                 | `tar czf` of `/data/risk-execution/*.json`; restored with the pod stopped | Per file (each written by rename): the two files can differ by one fill |
@@ -188,12 +186,12 @@ dump. So the backup scripts (`write_dump` in `scripts/backup-lib.sh`):
 
 ```json
 {"version":1,"timestamp":"2026-11-01_020000","entries":[
-{"component":"mongodb","path":"mongodb/2026-11-01_020000/mongodb.archive.gz.age","size":18734,"sha256":"…"},
+{"component":"mongodb-audit","path":"mongodb/2026-11-01_020000/mongodb-audit.archive.gz.age","size":18734,"sha256":"…"},
 {"component":"mysql","path":"mysql/financial_scraper_2026-11-01_020000.sql.gz.age","size":90412,"sha256":"…"}
 ]}
 ```
 
-`component` is the restore unit: `mongodb`, `mongodb-audit`, `mysql`,
+`component` is the restore unit: `mongodb-audit` (alias `mongodb`), `mysql`,
 `mysql-core`, `checkpoints`, `spire`, `risk`. `path` is relative to `BACKUP_DIR`, `size` is
 the size of the file on disk (encrypted), `sha256` the checksum of its
 decrypted content. One entry per line: the restore scripts read it without
@@ -207,7 +205,7 @@ decrypted content. One entry per line: the restore scripts read it without
 
 | Invocation | Backup restored for each requested component |
 | ---------- | -------------------------------------------- |
-| no `--timestamp` (`latest`) | ONE run for all the requested components: the newest whose manifest lists every one of them (`mongodb` counts for both replica sets); its timestamp is printed. A run missing a component (that dump failed) or whose listed file is gone is skipped. No such run: exit 1, nothing touched. Files without manifest are never picked: with no manifest at all the restore refuses |
+| no `--timestamp` (`latest`) | ONE run for all the requested components: the newest whose manifest lists every one of them; its timestamp is printed. A run missing a component (that dump failed) or whose listed file is gone is skipped. No such run: exit 1, nothing touched. Files without manifest are never picked: with no manifest at all the restore refuses |
 | no `--timestamp`, `--allow-mixed-runs` | the previous rule, on purpose: each component from the newest run whose manifest lists it, one warning per component naming its run. components may then come from different nights: last resort only |
 | `--timestamp <ts>`, run with manifest | that run; refused (exit 1) when its manifest does not list the component |
 | `--timestamp <ts>`, run without manifest | refused (exit 1): runs without a manifest are no longer restorable |
@@ -392,8 +390,8 @@ off-site layout (`scripts/backup-lib.sh`):
 - Variables: `RETENTION_DAYS` (default 30), `RETENTION_WEEKLY_WEEKS` and
   `RETENTION_MONTHLY_MONTHS` (long tiers on the volume, default 0),
   `RETENTION_LONG_COMPONENTS` (manifest keys, default `mongodb-audit mysql-core`),
-  `BACKUP_OFFSITE_LAYOUT` (`flat` by default, `tiered` in the CronJob).
-  Without any of them the behaviour is the former one: 30 days, plus the
+  `BACKUP_OFFSITE_LAYOUT` (`tiered` by default, `flat` for the SealedSecrets key backup).
+  Without any of them the volume keeps 30 days, plus the
   guard. With `RETENTION_WEEKLY_WEEKS=12 RETENTION_MONTHLY_MONTHS=60` the same
   tiers are also kept on the volume (a Docker host with room for them; the
   100Gi `backup-data` PVC is sized for dailies only).
@@ -438,7 +436,7 @@ prefixes hold only `mongodb-audit`, `mysql-core` and the manifests.
 them, is daily only (31 days); restoring `mysql-core` recreates those tables
 empty when they are missing (`CREATE TABLE IF NOT EXISTS`, matching
 `_migrations`), never touches their existing rows, and logs it. No
-operational `mongodb`, no checkpoints, no CA keys, and no `.pitr` starting
+checkpoints, no CA keys, and no `.pitr` starting
 point (useless once the binlogs and oplogs, kept 72 h, are gone). The
 incremental job (`db-backup-incremental`) uses the tiered layout too: its
 binlog and oplog archives go under `daily/` only, next to the dumps
@@ -506,14 +504,6 @@ ADR-0051. Market data (`market_candles`, `market_trades`, `market_tickers`, `mar
 - Run now: `kubectl -n trading-model create job retention-manual --from=cronjob/db-retention`, then `kubectl -n trading-model logs job/retention-manual`.
 - Suspend: `kubectl -n trading-model patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
 
-**Docker (compose).** No scheduler: schedule on the host, inside the MySQL container (it has the client), e.g. daily with cron:
-
-```bash
-docker exec -i -e MYSQL_USER=root -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" -e MYSQL_HOST=localhost   -e RETENTION_DAYS=1827 trading-mysql bash -s < scripts/retention-mysql.sh
-```
-
-Without `METRICS_FILE` it publishes no metric (the script runs in the container). Windows: Task Scheduler with Git Bash and `MSYS_NO_PATHCONV=1`.
-
 **Metrics** (`/backups/metrics/retention.prom`, served by `backup-metrics-exporter`): `retention_last_run_rows_deleted{table}`, `retention_last_success_timestamp` (kept on failure), `retention_last_status` (1 ok, 0 a table failed), `retention_last_run_duration_seconds`.
 
 **Runbook.**
@@ -526,13 +516,13 @@ Without `METRICS_FILE` it publishes no metric (the script runs in the container)
 `backup-k8s.sh` writes `/backups/metrics/backup.prom`,
 `backup-incremental-k8s.sh` writes `/backups/metrics/backup-incremental.prom`
 (every series labelled `run="incremental"`; components `mysql-binlog`,
-`mongodb-oplog`, `mongodb-audit-oplog`). `backup-metrics-exporter` serves both
+`mongodb-audit-oplog`). `backup-metrics-exporter` serves both
 and Prometheus scrapes them (job `backup-metrics`).
 
 | Alert                     | Fires when                                                                   |
 | ------------------------- | ---------------------------------------------------------------------------- |
 | `BackupFailed`            | a component's last success is older than 25 h                                |
-| `BackupComponentMissing`  | a component (mongodb, mongodb-audit, mysql, spire, checkpoints, risk on K8s) reports nothing |
+| `BackupComponentMissing`  | a component (mongodb-audit, mysql, spire, checkpoints, risk on K8s) reports nothing |
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
 | `BackupIncrementalStale`  | a binlog / oplog archive last succeeded more than 2 h ago (2 × the interval) |
 | `BackupIncrementalMissing` | a binlog / oplog component reported nothing for 2 h                        |
@@ -568,9 +558,17 @@ Encrypted backups (`*.age`) need the age private key:
 `BACKUP_AGE_IDENTITY=~/backup-key.txt` in front of any restore command below.
 Manual decryption: `age -d -i backup-key.txt <file>.age`.
 
-Without `--timestamp`, each component comes from the last run that backed it
-up successfully according to its manifest, after a checksum check
-([Run manifest](#run-manifest)).
+Check the key on the backup first:
+`bash scripts/verify-backup-key.sh --identity <key file> --dir <backup dir>`.
+The restore scripts accept encrypted and plaintext files alike and stream the
+decrypted data into the database. Decrypted data is written to a temporary file
+in two cases: the SPIRE and `risk` files (mode 600, a file copy is needed) and
+the MongoDB oplog replayed by `--until` (private directory of the primary).
+
+Without `--timestamp`, one run is restored for every requested component: the
+newest whose manifest lists all of them (none: exit 1).
+`--allow-mixed-runs` takes each component from its own newest run
+([Selection rule](#run-manifest)).
 
 Both restore scripts exit 1 if any step fails. Stop the writers first
 (`kubectl scale deployment --replicas=0` for financial-scraper,
@@ -622,10 +620,9 @@ the only copy. `scripts/fetch-offsite.sh` copies one run, still encrypted,
 into an empty directory in the layout `restore-k8s.sh` reads. Without
 `--timestamp` it takes the newest run holding every file of the requested
 components and its run manifest: `upload_offsite` only copies the dumps that
-succeeded, so a run missing a file (`mongodb/<TS>/mongodb.archive.gz.age` and
-`mongodb-audit.archive.gz.age`, `mysql/financial_scraper_<TS>.sql.gz.age`,
-`checkpoints/checkpoints_<TS>.tar.gz.age`, `risk/risk_<TS>.tar.gz.age`, `spire/data_<TS>.tar.age`
-(`spire/keys_<TS>.json.age` before ADR-0065),
+succeeded, so a run missing a file (`mongodb/<TS>/mongodb-audit.archive.gz.age`,
+`mysql/financial_scraper_<TS>.sql.gz.age`,
+`checkpoints/checkpoints_<TS>.tar.gz.age`, `risk/risk_<TS>.tar.gz.age`, `spire/data_<TS>.tar.age`,
 `manifests/manifest_<TS>.json.age`) is skipped, and refused with `--timestamp`
 when a dump is missing. The manifest comes with the run: `restore-k8s.sh`
 checks every file against it (size, sha256, see [Run manifest](#run-manifest)).
@@ -652,7 +649,7 @@ BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-ke
 bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mongodb-audit,mysql-core
 bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mongodb-audit --timestamp 2025-09-01_020000
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --timestamp <TS> --components mongodb-audit   # audit replica set alone
+  bash scripts/restore-k8s.sh --timestamp <TS> --components mongodb-audit   # audit trail alone
 # Point-in-time: the run and the archives after it
 bash scripts/fetch-offsite.sh --dest ./restore --pitr
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
@@ -668,11 +665,9 @@ before `restore-k8s.sh`, which streams each file through `age -d`.
 
 What `restore-k8s.sh` does:
 
-- **MongoDB**: finds the writable primary of each replica set and runs
+- **MongoDB**: finds the writable primary and runs
   `mongorestore --drop --oplogReplay` there (secondaries follow). Component
-  `mongodb` restores both replica sets; `mongodb-audit` the audit trail alone
-  (a weekly or monthly run holds no operational dump, so `mongodb` would
-  refuse it).
+  `mongodb-audit` restores the audit trail; `mongodb` is an alias of it.
 - **MySQL**: pipes the dump (GTID statements filtered) into the pod behind
   `mysql-primary`, with the container's own root password.
 - **SPIRE**: scales `spire-server` to 0, writes `datastore.sqlite3` and
@@ -759,10 +754,8 @@ After a targeted deletion (one collection, a few documents), do not restore the
 whole replica set: that overwrites every healthy write made since the dump.
 
 ```bash
-# One collection, in place: only audit-logger.audit_events is dropped and restored
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events'
-# Same collection into a scratch database restore_<TS>_audit-logger, original untouched
-bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events' --into-scratch
+# One collection into a scratch database restore_<TS>_audit, original untouched
+bash scripts/restore-k8s.sh --components mongodb-audit --ns 'audit.audit_events' --into-scratch
 ```
 
 - `--ns <db.coll|db.*>` is repeatable (`--nsInclude`); `--drop` only touches the
@@ -772,7 +765,8 @@ bash scripts/restore-k8s.sh --components mongodb --ns 'audit-logger.audit_events
   cannot rename it); without `--ns` it
   restores every namespace there. Copy the documents back by hand, then drop the
   scratch databases.
-- Only with `--components mongodb` or `mongodb-audit`; refused with `--until`.
+- Only with `--components mongodb-audit` (or its alias `mongodb`); refused with
+  `--until`.
 - **Oplog choice:** `mongorestore` refuses `--oplogReplay` with `--nsInclude`,
   so a selective restore omits it: data is as of the start of the dump, not its
   end. The full-replica-set restore keeps `--oplogReplay`, which refuses
@@ -823,9 +817,7 @@ operator key, or the escrow key from the safe if it is lost
 ([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
 
 1. Provision replacement hosts and install Kubernetes. Restore the
-   SealedSecrets controller keys **before** the manifests are deployed, or no
-   SealedSecret decrypts: `bash scripts/restore-sealed-secrets-key.sh --identity <key file>`,
-   then `bash scripts/install-sealed-secrets.sh`
+   SealedSecrets controller keys **before** the manifests are deployed
    ([sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
    Then deploy the manifests from git (`deploy.yml`) and re-arm the key backup
    of the new cluster (step 9 of [Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region))
@@ -866,9 +858,9 @@ fails on an altered audit event. Then the service checks:
 # Check the API answers (edge-proxy → gateway → trader-trainer)
 curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <AUTH_TOKENS value>"
 
-# Check core service health (mTLS via SPIRE SVIDs, run inside a service container)
+# Check core service health (plain-HTTP probe port, run inside a service container)
 for svc in api-gateway; do
-  docker compose exec -T "$svc" node -e "$SVID_GET" https://localhost:3000/ping
+  docker compose exec -T "$svc" wget -qO- http://localhost:3001/ping
 done
 ```
 
@@ -914,20 +906,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    class. Check `kubectl get nodes` and `kubectl get storageclass`.
 
 2. **SealedSecrets controller and keys.** Do this **before** any manifest is
-   applied, or no SealedSecret of `deploy/k8s/secrets/` decrypts:
-
-   ```bash
-   export BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=...
-   bash scripts/restore-sealed-secrets-key.sh --identity ~/backup-key.txt
-   bash scripts/install-sealed-secrets.sh
-   ```
-
-   Details and failure modes:
-   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
-   If no key backup can be fetched, the new controller generates its own key
-   pair: reseal every secret against it with `bash scripts/init-sealed-secrets.sh`
-   and commit `deploy/k8s/secrets`
-   ([sealed-secrets.md](sealed-secrets.md#2-encrypt-your-production-secrets)).
+   applied: [sealed-secrets.md, Restore the controller keys in a new cluster](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
 
 3. **Access to the buckets from the new region.** The off-site backup bucket
    and the audit anchor bucket are S3 or S3-compatible. Their data is only
@@ -1018,10 +997,9 @@ credentials of the cloud account (not the ones stored in the cluster);
    host with a gateway key. Tell clients that pin the old address or keep IP
    allow-lists.
 
-9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys
-   (`bash scripts/backup-sealed-secrets-key.sh`) and create the identity of
-   the daily workflow again (`bash scripts/sealed-secrets-backup-identity.sh
-   | gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup`).
+9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys and
+   create the identity of the daily workflow again (last two commands of
+   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
    Check that the next `db-backup` and `db-backup-incremental` runs succeed
    and copy off-site. Set the bucket lifecycle rules only if the bucket is
    new ([DEPLOY.md](DEPLOY.md#prerequisites-off-site-backup-bucket)).
@@ -1072,7 +1050,7 @@ Drill timings (issue #329): the kind drill times every step (`tests/backup/drill
   restore to shorten that window.
 - **DDL between the dump and the instant** (a migration) replays as is: a
   statement the restored schema rejects stops the replay with exit 1.
-- **Compose**: no backup (compose: aucune sauvegarde, pile jetable): disposable, no reference data ([ADR-0086](../adr/0086-compose-stack-deployed-by-ci-from-released-images.md); [SETUP.md](SETUP.md#local-development-setup),
+- **Compose**: no backup, disposable stack, no reference data ([ADR-0086](../adr/0086-compose-stack-deployed-by-ci-from-released-images.md); [SETUP.md](SETUP.md#local-development-setup),
   [DOCKER.md](DOCKER.md#docker-compose-services)).
 - **Business validation after a restore** is `scripts/verify-restore-k8s.sh`
   (Recovery Verification); it fails when a main table (`market_candles`,
@@ -1087,11 +1065,11 @@ Drill timings (issue #329): the kind drill times every step (`tests/backup/drill
 
 ## Ownership
 
-- Backup automation: DevOps / Platform team
-- Restore procedure validation: CI (every run) + SRE review (quarterly)
-- Backup keys: operator key (Platform team), escrow key (project owner);
+- Backup automation: maintainer
+- Restore procedure validation: CI (every run)
+- Backup keys: operator key (maintainer), escrow key (project owner);
   escrow key decrypted weekly by the `Backup Key Check` workflow (ADR-0034),
   operator key quarterly by hand with `scripts/verify-backup-key.sh`, output
   kept in the operations log ([Key custody](ENCRYPTION_AT_REST.md#key-custody))
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
-- DR drill coordination: Engineering manager (bi-annual)
+- DR drill coordination: maintainer (annual)

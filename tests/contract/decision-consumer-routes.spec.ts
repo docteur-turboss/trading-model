@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mountRoute } from "@trading-model/http/api-route/mount-route";
-import { ResponseProtocol } from "@trading-model/http/response-protocol";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
+import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
+import { ResponseProtocol } from "@trading-model/runtime-http/response-protocol";
 import express, { Router } from "express";
 import { RiskClient } from "../../services/decision-consumer/src/adapters/outbound/risk-client";
 import { createDecisionTick } from "../../services/decision-consumer/src/application/decide";
@@ -23,12 +23,6 @@ import { newState } from "../../services/risk-execution/src/domain/state";
  * stores and market feed are replaced.
  */
 
-jest.mock(
-	"../../services/decision-consumer/src/config/address-manager",
-	() => ({
-		FIND_A_SERVICE: async () => ({ host: "risk", port: 3000 }),
-	})
-);
 // The model's forward pass is not the contract: the decision is given.
 jest.mock("@trading-model/model-runtime/replay", () => ({
 	decideOnLastBar: jest.fn(),
@@ -46,7 +40,7 @@ const post = (caller: string, body: unknown) =>
 	});
 const read = (caller: string, symbol: string) =>
 	fetch(`${baseUrl}/positions/${symbol}`, { headers: { "x-caller": caller } });
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: {
 		createWithTls: () => ({
 			get: async (url: string, _o: unknown, schema: any) => {
@@ -94,6 +88,8 @@ const INTENT = {
 	model: { symbol: "BTCUSDT", version: "v1" },
 };
 
+const FIND = async () => ({ host: "risk", port: 3000 }) as never;
+
 describe("intent contract: decision-consumer → risk-execution", () => {
 	let server: Server;
 
@@ -140,7 +136,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	});
 
 	it("accepts the intent of the consumer, and the same decision twice makes one order", async () => {
-		const client = new RiskClient({} as never);
+		const client = new RiskClient({} as never, FIND);
 		const first = await client.send(INTENT);
 		const again = await client.send(INTENT);
 		expect(first.status).not.toBe("rejected");
@@ -148,7 +144,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	});
 
 	it("reads the real position: the fill of the intent, 0 when flat, 403 for any other identity", async () => {
-		const client = new RiskClient({} as never);
+		const client = new RiskClient({} as never, FIND);
 		expect(await client.position("BTCUSDT")).toBeCloseTo(INTENT.quantity);
 		expect(await client.position("ETHUSDT")).toBe(0);
 		for (const caller of ["api-gateway", "model-evaluator", "risk-execution"]) {
@@ -157,7 +153,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	});
 
 	it("answers a rejection as a result with its reason code", async () => {
-		const result = await new RiskClient({} as never).send({
+		const result = await new RiskClient({} as never, FIND).send({
 			...INTENT,
 			decisionId: "BTCUSDT@v1:2",
 			quantity: 5,
@@ -173,12 +169,12 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			price: 60_000,
 			// A sale: a buy would fall in the duplicate window of the first test (frozen clock).
 			// Sized on the 0.01 held after that first test: run alone, nothing is sold.
-			order: { side: "sell", quantity: 0.01 },
+			position: 0,
 		});
 		const weights = new Uint8Array(8);
 		const sha256 = createHash("sha256").update(weights).digest("hex");
 		const results: { status: string }[] = [];
-		const client = new RiskClient({} as never);
+		const client = new RiskClient({} as never, FIND);
 		const tick = createDecisionTick({
 			promoted: [INTENT.model],
 			trainer: {
@@ -196,7 +192,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 							simulator: { initialCash: 1_000_000 },
 						},
 					}) as never,
-				weights: async () => ({ bytes: weights, sha256 }),
+				weights: async () => ({ bytes: weights }),
 			},
 			scraper: { candles: async () => [] },
 			risk: {

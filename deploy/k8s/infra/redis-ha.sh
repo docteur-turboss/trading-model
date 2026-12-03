@@ -174,12 +174,11 @@ acl_args() {
 	print_args +role +info +multi +exec +slaveof +replicaof +subscribe +publish
 	# client|pause: writes held on the old master of a planned failover (deploy-release.sh, ADR-0090).
 	print_args "+config|rewrite" "+client|setname" "+client|kill" "+script|kill" "+client|pause" "+client|unpause"
-	service_user discovery "${REDIS_DISCOVERY_PASSWORD:-}" "trading-model:discovery:*" +get +set +del +mget +sadd +srem +smembers +sismember +scard +eval +evalsha "+script|load"
-	# Kept one release (expand/contract, ADR-0040): N-1 pods still publish through message-manager during the rollout; removed in N+1.
-	service_user message-manager "${REDIS_MESSAGE_MANAGER_PASSWORD:-}" "trading-model:message-manager:*" +hset +hgetall +hdel +pexpire +sadd +srem +smembers +exists +xadd +xdel +xlen +xreadgroup +xpending +xclaim +xack +xgroup +xinfo +xrange +wait
-	service_user dlq-service "${REDIS_DLQ_PASSWORD:-}" "dlq:queue" +llen +lpush +lrange +ltrim +eval +evalsha "+script|load"
+	# Operator procedures (runbook-message-bus-outage, retired topic): destroys a consumer group. Shares the ha password.
+	print_args --user operator on ">$REDIS_INTERNAL_PASSWORD" -@all "~trading-model:message-manager:*" +xgroup +srem
 	# Bus users (ADR-0073, #1620): write only the journal of the topics published, consume only the topics subscribed.
 	# Topic lists = EVENT_PUBLISHERS / EVENT_SUBSCRIBERS of @trading-model/contracts/event-routes (checked by bus-acl.spec.ts).
+	# audit.heartbeat / audit.gap.detected left the contracts after v3.4.2 (#3259): audit-logger N-1 still reads them on rollback. Remove them here one release later.
 	bus_user audit-logger "${REDIS_AUDIT_LOGGER_PASSWORD:-}" "audit.heartbeat audit.gap.detected dlq.entry.added dlq.replay.completed dlq.entries.deleted" "audit.heartbeat audit.gap.detected training.model.published dlq.entry.added dlq.replay.completed dlq.entries.deleted risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed risk.promotion.loaded"
 	bus_user trader-trainer "${REDIS_TRADER_TRAINER_PASSWORD:-}" "training.model.published" ""
 	bus_user risk-execution "${REDIS_RISK_EXECUTION_PASSWORD:-}" "risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed" ""

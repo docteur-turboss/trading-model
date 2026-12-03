@@ -7,7 +7,7 @@ import { type RedisEnv, redisConnectionFromEnv } from "./redis-env";
  * Readiness check `redis` of a service that reads the shared Redis (the bus,
  * ADR-0073): a ping on a fresh client, retried once. Ready when no Redis is
  * configured. Same
- * shape as `ReadinessCheck` of `@trading-model/http/readiness`.
+ * shape as `ReadinessCheck` of `@trading-model/runtime-http/readiness`.
  */
 export function redisReadinessCheck(env: RedisEnv) {
 	return {

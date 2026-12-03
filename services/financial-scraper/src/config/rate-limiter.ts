@@ -1,4 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
+import { sleep } from "@trading-model/primitives/sleep";
 
 interface RateLimitBucket {
 	capacity: number;
@@ -8,9 +8,10 @@ interface RateLimitBucket {
 }
 
 const RATE_LIMIT_BUCKETS: Record<string, RateLimitBucket> = {};
-// Binance IP quota: 1 200 weight/min. A symbol costs 32 per minute (depth 5 +
-// trades 25 + candles 2): 1 200 / 32 = 37 symbols max. Not a hard limit, the
-// bucket follows the server's used weight (syncUsedWeight).
+// Binance IP quota: 1 200 weight/min. Per symbol and cycle: depth (5 at the
+// default limit 100) and candles (2). The 24hr ticker is one request per cycle,
+// shared by all symbols (its weight depends on the symbol count). Not a hard
+// limit, the bucket follows the server's used weight (syncUsedWeight).
 const DEFAULT_CAPACITY = 1200;
 const DEFAULT_REFILL_RATE = 20;
 
@@ -61,13 +62,8 @@ async function _take(
 	const bucket = _getBucket(baseURL);
 	_refillBucket(bucket);
 	while (bucket.tokens < weight) {
-		await sleep(
-			((weight - bucket.tokens) / bucket.refillRate) * 1000,
-			undefined,
-			{
-				signal,
-			}
-		);
+		await sleep(((weight - bucket.tokens) / bucket.refillRate) * 1000, signal);
+		signal?.throwIfAborted();
 		_refillBucket(bucket);
 	}
 	bucket.tokens -= weight;

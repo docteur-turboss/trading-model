@@ -33,7 +33,7 @@ Every TypeScript service uses the same 3-stage pattern, in the root [`Dockerfile
 | --------- | ---------- | ---------- |
 | `deps`    | `oven/bun:1.4.5`, pinned by digest | Copy manifests, `bun install --frozen-lockfile --production` (prod dependencies only) |
 | `build`   | `oven/bun:1.4.5`, pinned by digest | Full `bun install --frozen-lockfile`, `bun run build` (shared packages) + `bun run build` (service) |
-| `runtime` | `node:26.13.1-alpine`, pinned by digest | Add `tini` (init process), remove npm/npx, copy artifacts from previous stages, run as `appuser`; `HEALTHCHECK` runs `node -e` (no curl in the image): GET `/health/ready` over mTLS with the SVID; `CMD ["node", ...]` |
+| `runtime` | `node:26.13.1-alpine`, pinned by digest | Add `tini` (init process), remove npm/npx, copy artifacts from previous stages, run as `appuser`; `HEALTHCHECK` runs `node /app/probe.js` (no curl in the image): GET `/health/ready` over mTLS with the SVID; `CMD ["node", ...]` |
 
 Bun builds, Node runs: Bun exposes neither the peer certificate on HTTPS request sockets nor `server.setSecureContext`, which caller identity and SVID rotation need ([ADR-0011](../adr/0011-spiffe-spire-workload-identity.md)).
 
@@ -53,7 +53,7 @@ curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <
 
 ## Images and registry
 
-Every service image is built and published by the release workflow under `ghcr.io/trading-model/<service>`, tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)).
+The release workflow publishes the service and tool images as `<registry>/<image>`, where `<registry>` is the repository variable `IMAGE_REGISTRY` (default `ghcr.io/<owner>`), tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)). `docker-compose.yml` defaults to `ghcr.io/trading-model`, which no release publishes: set `IMAGE_REGISTRY` in `.env`, or build from sources with `-f docker-compose.yml -f docker-compose.build.yml`. `spire-agent` is never published: build it locally in both cases (`build spire-agent` with the same two files).
 
 ---
 
@@ -88,7 +88,7 @@ Containers wait for their dependencies to be **healthy** (`depends_on` with `con
 | -------------------- | -------------------------------------------------------------------------------------------------- |
 | `mongo`              | `echo 'db.runCommand("ping").ok' \| mongosh --quiet`                                               |
 | `mysql`              | `mysqladmin ping -h localhost -u root`                                                              |
-| All TS services      | `node -e <https GET with the SVID> https://localhost:3000/health/ready` (one line, see the root Dockerfile) |
+| All TS services      | `node /app/probe.js https://localhost:3000/health/ready` (HTTPS GET with the SVID, [`deploy/probe.js`](../../deploy/probe.js)) |
 | `edge-proxy`         | `wget -q -O /dev/null http://127.0.0.1:8080/health/ready`                                          |
 
 ---

@@ -131,23 +131,8 @@ or right after the overlay on a first deploy, when MySQL does not exist yet).
 
 ### 2. Configure secrets
 
-Edit `deploy/k8s/secrets/` to set production values, then:
-
-```bash
-# Apply secrets (or use SealedSecrets/SOPS for production)
-kubectl apply -k deploy/k8s/secrets/
-```
-
-For production, use SealedSecrets or an external secrets operator:
-
-```bash
-# Seals every production secret with the cluster's controller key (writes
-# deploy/k8s/secrets/*-sealed.yaml; commit them). deploy.yml refuses to deploy
-# production while a placeholder (AgCHANGE_ME...) is left.
-bash scripts/init-sealed-secrets.sh
-```
-
-See [Sealed Secrets guide](sealed-secrets.md) for detailed setup, key rotation, and migration instructions.
+See the [Sealed Secrets guide](sealed-secrets.md) (sealing, key backup,
+rotation).
 
 Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it. The former `secret-rotation` CronJob only restarted two Deployments and held write rights on every Secret (issue #424). The CronJob no longer exists since v3.1.0 and no deployment removes it. On a cluster older than that, delete it once by hand (add `-n <namespace>`):
 
@@ -198,30 +183,9 @@ ALLOW_DEV_APPLY=1 ./deploy/k8s/scripts/deploy-k8s.sh apply
 
 Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local development clusters only (`ALLOW_DEV_APPLY=1`).
 
-### Canary deployment
+### Canary and rollback
 
-```bash
-# Deploy to 10% of instances first, monitor, then full rollout
-./deploy/k8s/scripts/deploy-k8s.sh canary <service-name> 10
-
-# Several services: parallel, one observation window (what deploy.yml runs)
-./deploy/k8s/scripts/deploy-k8s.sh canary-all <image-tag> 10 <service>...
-```
-
-### Rollback
-
-```bash
-# Rollback to previous version
-kubectl rollout undo -n trading-model deployment/<service-name>
-
-# Rollback to specific revision
-kubectl rollout history -n trading-model deployment/<service-name>
-kubectl rollout undo -n trading-model deployment/<service-name> --to-revision=<revision>
-```
-
-Several services or the schema: runbook
-[Deployment Failure](../operations/runbooks/runbook-deployment-failure.md#full-cluster-rollback-multi-service-deployment)
-and [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
+`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
 
 ## Scaling
 
@@ -414,18 +378,11 @@ All services have NetworkPolicies that restrict ingress/egress:
 
 ### Encryption at Rest
 
-- Node data disks: LUKS2, unlocked at boot by Clevis through Tang servers
-  hosted on other machines (or the TPM2 of a home PC): `deploy/host/`
-- Backups: every dump encrypted with age while written (`backup-tools` image,
-  `BACKUP_REQUIRE_ENCRYPTION=true`, recipients in the `backup-encryption`
-  ConfigMap written by `deploy.yml`); only `.age` files go off-site
-
-Details, threat model and operations: [Encryption at Rest](ENCRYPTION_AT_REST.md).
+Node data disks (LUKS2 + Clevis/Tang) and age-encrypted backups: [Encryption at Rest](ENCRYPTION_AT_REST.md).
 
 ### Secrets Management
 
-- **Development:** Kubernetes Secrets with generator values
-- **Production:** Use SealedSecrets, External Secrets Operator, or Vault
+- **Application secrets:** SealedSecrets in every overlay ([Sealed Secrets](sealed-secrets.md)); the CI kind job alone uses plain test values
 - **TLS certificates:** cert-manager ClusterIssuer manages only the **public ingress** certs (api-gateway, Grafana). MySQL client TLS uses a cert-manager Issuer of the namespace (`docs/deployment/MYSQL_TLS.md`). Inter-service mTLS is entirely SPIRE-based (ADR-0011): SVIDs issued by SPIRE Server, consumed via `spiffe-helper` sidecars — no manual TLS secrets for internal traffic.
 
 ### Service Accounts
@@ -434,13 +391,10 @@ Each service has a dedicated ServiceAccount with `automountServiceAccountToken: 
 
 ## Known Limitations (current version)
 
-1. **Encryption at rest lives below the databases** — the community editions
-   run without database-level encryption (the former options were
-   MariaDB-only and MongoDB Enterprise-only and crashed both databases). Data
-   disks are encrypted on the hosts (LUKS2 + Clevis/Tang, `deploy/host/`) and
-   backups with age: see [Encryption at Rest](ENCRYPTION_AT_REST.md). Nothing
-   in the cluster can tell whether the nodes' disks are encrypted: run
-   `deploy/host/check-encryption.sh` on each node
+1. **Encryption at rest lives below the databases** — no database-level
+   encryption; nothing in the cluster can tell whether the nodes' disks are
+   encrypted: run `deploy/host/check-encryption.sh` on each node
+   ([Encryption at Rest](ENCRYPTION_AT_REST.md))
 2. **MySQL has no failover** — single primary (`mysql-0`), no replica to
    promote (ADR-0020, accepted by ADR-0085)
 3. **Grafana is single-instance** — dashboard provisioning but no HA

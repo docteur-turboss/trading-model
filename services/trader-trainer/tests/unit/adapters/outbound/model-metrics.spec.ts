@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { runWithCorrelationId } from "@trading-model/http/correlation-id";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { replayModel } from "@trading-model/model-runtime/replay";
@@ -17,6 +16,7 @@ import {
 	DurationMs,
 	Price,
 } from "@trading-model/primitives/primitives";
+import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { ModelPublisher } from "../../../../src/adapters/outbound/model-publisher";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
@@ -234,6 +234,15 @@ describe("admission of a model (ADR-0069)", () => {
 		});
 	});
 
+	it("bounds the Calmar of a curve without drawdown to 100", () => {
+		const meta = {
+			...(testMeta(525_960) as object),
+			pnlCurve: new EpisodeScores([1, 1, 1]),
+		} as never;
+		const test = bars([5, 4], 43_230);
+		expect(assessAdmission(meta, test)?.criteria.calmar).toBe(100);
+	});
+
 	it("raises the Sharpe threshold with the attempt rank", () => {
 		const meta = testMeta(100);
 		const first = assessAdmission(meta, bars([5, 4, 3, 2]), 1);
@@ -247,8 +256,8 @@ describe("admission of a model (ADR-0069)", () => {
 		expect(late?.admissible).toBe(false);
 	});
 
-	it("is never admissible when the model made no decision", () => {
-		const meta = { ...(testMeta(100) as object), decisions: 0 } as never;
+	it("is never admissible when the model never traded", () => {
+		const meta = { ...(testMeta(100) as object), trades: 0 } as never;
 		expect(assessAdmission(meta, bars([5, 4, 3, 2]))?.admissible).toBe(false);
 	});
 
@@ -368,21 +377,26 @@ describe("replay of a published model (ADR-0079 §3)", () => {
 						discretePolicy: { epsilonStart: 0, epsilonMin: 0, epsilonDecay: 1 },
 					},
 				});
-			const trainer = evalPhase({
-				genome: {
-					...genome,
-					trainedWeights: weights,
-					gaControl: {
-						...genome.gaControl,
-						evaluation: {
-							...genome.gaControl.evaluation,
-							episodesPerIndividual: 1,
+			const play = (trainedWeights: typeof weights) =>
+				evalPhase({
+					genome: {
+						...genome,
+						trainedWeights,
+						gaControl: {
+							...genome.gaControl,
+							evaluation: {
+								...genome.gaControl.evaluation,
+								episodesPerIndividual: 1,
+							},
 						},
-					},
-				} as never,
-				validationData: test,
-				backendFactory: greedy,
-			});
+					} as never,
+					validationData: test,
+					backendFactory: greedy,
+				});
+			const trainer = play(weights);
+			// Executed trades of the real backend: all-zero weights only sell nothing.
+			expect(trainer.trades).toBeGreaterThan(0);
+			expect(play(weights.map(() => 0)).trades).toBe(0);
 
 			const replayed = replayModel({
 				genome: JSON.parse(JSON.stringify(genome)),

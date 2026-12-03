@@ -1,10 +1,10 @@
 # Quick Start — Your First Trading Platform Interaction
 
-> **Goal:** Go from zero to a running stack, the service registry, the scraper collecting market data and the audit events in 10 minutes.
+> **Goal:** Go from zero to a running stack, the scraper collecting market data and the audit events in 10 minutes.
 
 ## Prerequisites
 
-- Bun 1.4.5 (tested version, same as the Docker images in `Dockerfile`; see `bun --version`)
+- Bun, the version in `.bun-version` (same as the images of `Dockerfile`; see `bun --version`)
 - Docker Desktop (for Compose)
 - Git
 
@@ -40,9 +40,15 @@ git ls-files --eol | grep "w/crlf" | grep "eol=lf"   # must print nothing
 cp .env.example .env
 ```
 
-Edit `.env` and replace every `change-me` / `changeme` value of `.env.example` with your own secret (`openssl rand -hex 32`); `.env.example` lists every required variable. The `GATEWAY_AUTH_TOKENS` key is used in Step 3. A Mongo volume created before authentication needs `docker compose down -v`.
+Edit `.env` and replace every `change-me` value of `.env.example`, and fill the empty `MYSQL_ROOT_PASSWORD` and `GRAFANA_PASSWORD` (compose refuses to run while one is empty), with your own secrets (`openssl rand -hex 32`); `.env.example` lists every required variable. The `GATEWAY_AUTH_TOKENS` key is used in Step 3. A Mongo volume created before authentication needs `docker compose down -v`.
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it.
+
+`docker-compose.yml` names the first-party images `ghcr.io/trading-model/*:${IMAGE_TAG:-latest}`, but releases are published under `ghcr.io/<owner>` and `spire-agent` is never pulled. Build the images of this guide from the sources:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate spire-bootstrap spire-agent api-gateway audit-logger financial-scraper
+```
 
 ## Step 1: Start Core Infrastructure
 
@@ -58,38 +64,30 @@ docker compose up -d redis mysql mongo
 docker compose ps redis mysql mongo
 ```
 
-## Step 2: Start the API Gateway
+## Step 2: Start the API Gateway and the Audit Logger
 
 The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIRE identity, so the host reaches it through the `edge-proxy` (plain HTTP on port 8449, `/v1` and `/v2` forwarded to the gateway):
 
 ```bash
-docker compose up -d api-gateway edge-proxy
-
+docker compose up -d api-gateway edge-proxy audit-logger
 ```
 
 `/ping` is answered by nginx even with the gateway stopped, so it proves nothing. Step 3 calls a `/v1` route through the gateway: a JSON answer there proves it is up.
 
-## Step 3: See the Service Registry
+## Step 3: View Audit Events
 
 Set your admin token: the secret of one of the `GATEWAY_AUTH_TOKENS` keys in your `.env` file (what follows the last `:` of `name:scopes:secret`):
 
 ```bash
 export ADMIN_TOKEN="change-me-to-a-long-random-key"  # Use your .env value
-```
 
-```bash
-# Call a public route (via gateway proxy)
-curl -s http://localhost:8449/v1/trader-trainer/training-status \
-  -H "x-api-key: $ADMIN_TOKEN"
+curl -s "http://localhost:8449/v1/audit-logger/events?limit=5"   -H "x-api-key: $ADMIN_TOKEN"
 ```
-
-You should see the training status.
 
 ## Step 4: Let the Scraper Publish Market Data
 
 Messages are published by the services themselves: the gateway only exposes the
-public API (`docs/services/openapi/api-gateway.yaml`), not service-to-service
-routes such as the discovery `POST /register`. Start the scraper, which
+public API (`docs/services/openapi/api-gateway.yaml`). Start the scraper, which
 publishes the market data it collects every `SCRAPE_INTERVAL` (one minute by
 default):
 
@@ -97,24 +95,9 @@ default):
 docker compose up -d financial-scraper
 ```
 
-## Step 5: View Audit Events
+Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail holds audit, training and DLQ events, for example `training.model.published` once a model is trained: add `&topic=training.model.published` to the Step 3 query.
 
-Start the audit-logger:
-
-```bash
-docker compose up -d audit-logger
-```
-
-Then query the events:
-
-```bash
-curl -s http://localhost:8449/v1/audit-logger/events?limit=5 \
-  -H "x-api-key: $ADMIN_TOKEN"
-```
-
-Market data is not in the audit trail (MySQL keeps it, ADR-0027). The trail holds audit, training and DLQ events, for example `training.model.published` once a model is trained: add `&topic=training.model.published` to the query.
-
-> There is no admin dashboard for now ([ADR-0018](../adr/0018-temporary-frontend-removal.md)): the gateway API above is how you inspect the registry, audit events and the DLQ.
+> There is no admin dashboard for now ([ADR-0018](../adr/0018-temporary-frontend-removal.md)): the gateway API above is how you inspect audit events and the DLQ.
 
 ## Next Steps
 

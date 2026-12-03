@@ -9,7 +9,7 @@ Training service for trading agents using genetic algorithms and neural networks
 | Service name     | `trader-trainer`                                                                  |
 | Port (host)      | `8446`                                                                                     |
 | Port (container) | `3000`                                                                                     |
-| Dependencies     | `@trading-model/common`, `@trading-model/address-manager`, `@trading-model/broker-message` |
+| Dependencies     | [`package.json`](../../services/trader-trainer/package.json) |
 
 ## REST Endpoints
 
@@ -25,7 +25,6 @@ Training service for trading agents using genetic algorithms and neural networks
 | `/v1/training-agents/:symbol` | GET    | Trained agent of one symbol, with its latest model  |
 | `/v1/models/:symbol`          | GET    | Stored model versions of a symbol, newest first     |
 | `/v1/models/:symbol/:version` | GET    | Manifest of a model version (no weights)            |
-| `/models/:symbol/:version/weights` | GET | Weights: service-to-service only, `MODEL_DOWNLOAD_CALLERS` |
 | `/metrics`                 | GET    | Prometheus metrics                                  |
 
 ### `GET /ping`
@@ -80,7 +79,7 @@ Returns the best trained agent summary from the most recent generation. After a 
         "fitnessType": "total_pnl"
       },
       "network": {
-        "inputDim": 33,
+        "inputDim": 19,
         "outputDim": 3,
         "hiddenLayers": [
           { "neurons": 64, "activation": "ReLu" },
@@ -121,7 +120,7 @@ After each successful training, the best agent is stored as an immutable version
 
 The `TRAINER_MODEL_RETENTION` newest versions are kept per symbol (default 20). A failed write is logged and counted (`tt_model_artifacts_total{result}`: `stored`, `skipped` when the best genome has no trained weights, `error`); the training result is kept either way. Each stored manifest carries `admission`, the ADR-0030 verdict on the test segment, and `training.model.published` its `admissible` flag (ADR-0069; counted by `tt_model_admission_total{result}`: `admissible`, `rejected`). A model that fails is still stored and published.
 
-`GET /v1/models/:symbol` and `GET /v1/models/:symbol/:version` are public. The weights (`GET /models/:symbol/:version/weights`) are not proxied by the gateway: a service calls the trainer over mTLS, and its SPIFFE identity must be listed in `MODEL_DOWNLOAD_CALLERS` (empty by default: 403 for everybody). The response is `application/octet-stream` with the sha256 in `x-model-sha256`; check it against the manifest.
+`GET /v1/models/:symbol` and `GET /v1/models/:symbol/:version` are public. No route sends the weights: `model-evaluator` and `decision-consumer` read them on the artifact volume, mounted read-only, and check their sha256 against the manifest ([ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)).
 
 ### BestAgentSummary Type
 
@@ -146,11 +145,11 @@ Candles are kept strictly increasing in time per symbol: a candle with the times
 
 ## Training Loop
 
-- **Frequency**: every 60 seconds
-- **Condition**: `hasEnoughTrainingData` (`domain/market-data/window-splitter.ts`), the rule the validator applies too. With `steps = candles - 1`: the test segment (the newest steps, `steps - rest` with `rest = floor(steps * (1 - TRAINER_TEST_SPLIT))`) must hold `>= MIN_TRAINING_STEPS`; then either walk-forward is on (`TRAINER_WALK_FORWARD_FOLDS >= 2`) with `rest >= MIN_TRAINING_STEPS * folds`, or `train = floor(rest * (1 - split))` and the validation `rest - train` are each `>= MIN_TRAINING_STEPS`, where `split` is `TRAINER_VALIDATION_SPLIT` (the default split when walk-forward falls back). Each of the three segments therefore has at least `MIN_TRAINING_STEPS`. It does not depend on `TRAINER_DATA_WINDOW`
+- **Frequency**: every `TRAINER_INTERVAL_MS` (4 h by default)
+- **Condition**: `hasEnoughTrainingData` (`domain/market-data/window-splitter.ts`), the rule the validator applies too. With `steps = candles - 1`, counting the candles after the last gap: the test segment (the newest steps, `steps - rest` with `rest = floor(steps * (1 - TRAINER_TEST_SPLIT))`) must hold `>= MIN_TRAINING_STEPS` once its first `EMBARGO_STEPS` are dropped (`steps - rest - EMBARGO_STEPS`, with `EMBARGO_STEPS = FEATURE_LOOKBACK`); then either walk-forward is on (`TRAINER_WALK_FORWARD_FOLDS >= 2`) with `rest >= (MIN_TRAINING_STEPS + EMBARGO_STEPS) * folds`, or `train = floor(rest * (1 - split))` and the validation `rest - train - EMBARGO_STEPS` are each `>= MIN_TRAINING_STEPS`, where `split` is `TRAINER_VALIDATION_SPLIT` (the default split when walk-forward falls back). Each of the three segments therefore has at least `MIN_TRAINING_STEPS`. It does not depend on `TRAINER_DATA_WINDOW`
 - **Parallelism**: one training session at a time (`trainer.isTraining()`)
 - **Time budget is the limiting factor**: genome evaluation is CPU-bound and runs sequentially on the single training worker thread (K8s limit `cpu: "1"`), so a generation costs the sum of its genomes. Audit measure (dev machine, population 20, 10 episodes, 500 candles, 1 fold): about 5.3 s per generation, P95 794 ms per genome, so 50 generations take about 265 s against `TRAINER_TIME_BUDGET_MS=300000`. Re-measured at this change (`runInProcess`, K8s config, `feedCandles` fixture, 16-core dev machine, Node 25, 2026-11-08): the former `evalConcurrency` 4 and 1 gave the same duration within run noise (3 generations: 25.6 s vs 17.8 s, current sequential code 21.7 s, i.e. 5.9 to 8.5 s per generation), and a full 50-generation session with the 300 s budget finished all 50 generations in 188 s (3.8 s per generation on average). The budget binds only on slower CPUs or with more folds. More folds (`TRAINER_WALK_FORWARD_FOLDS`) or a slower CPU make the session stop at the budget before `TRAINER_GENERATIONS`. Raise the budget or lower population/generations/folds to fit; there is no worker pool.
-- **Rotation**: each cycle trains one symbol of `TRAINER_SYMBOLS`, round-robin. The scan starts after the last symbol trained and takes the first eligible one (enough candles, fresh data). Every eligible symbol gets its turn; a symbol that keeps failing does not hold the loop; a skipped symbol (stale or filling) is checked again on the next cycle
+- **Rotation**: each cycle trains one symbol of `TRAINER_SYMBOLS`, round-robin. The scan starts after the last symbol trained and takes the first eligible one (enough candles after the last gap, fresh data). Every eligible symbol gets its turn; a symbol that keeps failing does not hold the loop; a skipped symbol (stale or filling) is checked again on the next cycle; the loop warns once for too few candles and once per refusal reason (`Training failed` stays logged at each failed session)
 
 See [Training Process — Reference](../reference/training-process.md) for the full pipeline description.
 
@@ -169,12 +168,11 @@ The trader-trainer implements a **self-adaptive multi-objective genetic algorith
 | Variable              | Description                                     |
 | --------------------- | ----------------------------------------------- |
 | `TRAINER_SYMBOLS`     | Symbols to trade (comma-separated)              |
-| `TRAINER_DATA_WINDOW` | Historical data window                          |
+| `TRAINER_DATA_WINDOW` | Candles kept per symbol (145000 1m bars)        |
 | `TRAINER_*`           | Generations, population size, time budget, etc. |
 | `TRAINER_MODEL_DIR`   | Model artifacts directory (`/data/checkpoints/models`) |
 | `TRAINER_MODEL_RETENTION` | Versions kept per symbol (default 20)        |
 | `FEATURE_SIGNAL_INPUTS` | `true`: the signals of `TRAINER_SIGNAL_FEATURES` enter the network as value, age and confidence inputs (default `false`, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md); GA input mask `FEATURE_INPUT_MASK_GENE`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
-| `MODEL_DOWNLOAD_CALLERS` | Services allowed to download weights (comma-separated, empty: nobody; `model-evaluator` in compose and K8s) |
 
 ## TLS
 

@@ -8,7 +8,7 @@ Welcome to the **trading-model** standards directory. This folder contains the c
 | [Commit Standards](./commit-standards.md) | Gitmoji commit format, scopes, body/footer rules |
 | [JSDoc Standards](./jsdoc-standards.md) | JSDoc formatting rules (3rd person, param style) |
 | [PR Standards](./pr-standards.md) | PR template, review process, labels |
-| [Quality Gates](./quality-gates.md) | Quality gates, pre-commit/push hooks, TypeScript strict, dependency audit |
+| [Quality Gates](./quality-gates.md) | Quality gates, commit-msg/pre-push hooks, TypeScript strict, dependency audit |
 | [Testing Standards](./testing-standards.md) | Testing standards (Jest, coverage, structure, AAA pattern) |
 | [Code Style](./code-style.md) | Code style, naming conventions, Biome config, import order |
 | [Error Handling](./error-handling.md) | No swallowed errors: propagate, report or delegate; lint plugin and review criterion |

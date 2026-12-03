@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
-import { BusConsumer } from "../../packages/broker-message/src/bus/consumer";
-import { DeadStreams } from "../../packages/broker-message/src/bus/dead-streams";
-import { publishToBus } from "../../packages/broker-message/src/bus/publisher";
-import { RedisMessageJournal } from "../../packages/broker-message/src/bus/redis-journal";
-import { StreamRedis } from "../../packages/broker-message/tests/fixtures/stream-redis";
+import { BusConsumer } from "../../packages/messaging-client/src/bus/consumer";
+import { DeadStreams } from "../../packages/messaging-client/src/bus/dead-streams";
+import { publishToBus } from "../../packages/messaging-client/src/bus/publisher";
+import { RedisMessageJournal } from "../../packages/messaging-client/src/bus/redis-journal";
+import { StreamRedis } from "../../packages/messaging-client/tests/fixtures/stream-redis";
 
 /**
  * Publish → consume through the library alone (ADR-0073): the publisher's
