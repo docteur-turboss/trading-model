@@ -4,7 +4,7 @@ import promClient from "prom-client";
 const POST = jest.fn<(...args: any[]) => Promise<void>>();
 const CREATE = jest.fn<(...args: any[]) => unknown>();
 
-jest.mock("@trading-model/broker-message/create-message-manager", () => ({
+jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 	createServiceBusClient: (...args: any[]) => CREATE(...args),
 }));
 jest.mock("../../src/infrastructure/config/env", () => ({

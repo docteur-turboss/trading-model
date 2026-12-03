@@ -58,7 +58,7 @@ describe('MyComponent', () => {
 
 ## Coverage Thresholds
 
-All workspaces enforce an **80%** global threshold (statements, branches, functions, lines; `THRESHOLDS` of `scripts/jest-base.cjs`). Branch-only exception: `broker-message` 75%. Below the threshold, tests fail.
+All workspaces enforce an **80%** global threshold (statements, branches, functions, lines; `THRESHOLDS` of `scripts/jest-base.cjs`). Branch-only exception: `messaging-client` 75%. Below the threshold, tests fail.
 
 Coverage is checked by Jest on every test run (`bun run test:coverage`).
 
@@ -232,7 +232,7 @@ bun run test
 ### Run tests for one workspace
 
 ```bash
-bun run --filter @trading-model/broker-message test
+bun run --filter @trading-model/messaging-client test
 bun run --filter audit-logger test -- --testNamePattern="should subscribe"
 ```
 

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type BusClient from "@trading-model/broker-message";
-import { HELPER } from "@trading-model/broker-message";
-import { createServiceBusClient } from "@trading-model/broker-message/create-message-manager";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
+import type BusClient from "@trading-model/messaging-client";
+import { HELPER } from "@trading-model/messaging-client";
+import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
 import {
 	InstanceId,
 	ServiceId,

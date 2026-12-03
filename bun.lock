@@ -20,27 +20,24 @@
         "typescript": "^6.0.3",
       },
     },
-    "packages/address-manager": {
-      "name": "@trading-model/address-manager",
-      "version": "1.3.4",
+    "packages/contracts": {
+      "name": "@trading-model/contracts",
+      "version": "1.0.0",
       "dependencies": {
-        "@trading-model/contracts": "*",
         "@trading-model/primitives": "*",
-        "@trading-model/runtime-http": "*",
-        "prom-client": "^15.1.3",
         "zod": "^4.6.7",
       },
       "devDependencies": {
         "@jest/globals": "^30.5.2",
-        "@types/express-serve-static-core": "^5.1.3",
+        "@types/jest": "^30.0.0",
         "@types/node": "^26.6.11",
         "jest": "^30.5.2",
         "ts-jest": "^29.4.15",
         "typescript": "^6.0.3",
       },
     },
-    "packages/broker-message": {
-      "name": "@trading-model/broker-message",
+    "packages/messaging-client": {
+      "name": "@trading-model/messaging-client",
       "version": "1.3.5",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
@@ -55,22 +52,6 @@
       "devDependencies": {
         "@jest/globals": "^30.5.2",
         "@types/express-serve-static-core": "^5.1.3",
-        "@types/jest": "^30.0.0",
-        "@types/node": "^26.6.11",
-        "jest": "^30.5.2",
-        "ts-jest": "^29.4.15",
-        "typescript": "^6.0.3",
-      },
-    },
-    "packages/contracts": {
-      "name": "@trading-model/contracts",
-      "version": "1.0.0",
-      "dependencies": {
-        "@trading-model/primitives": "*",
-        "zod": "^4.6.7",
-      },
-      "devDependencies": {
-        "@jest/globals": "^30.5.2",
         "@types/jest": "^30.0.0",
         "@types/node": "^26.6.11",
         "jest": "^30.5.2",
@@ -194,8 +175,8 @@
       },
       "dependencies": {
         "@aws-sdk/client-s3": "^3.1178.0",
-        "@trading-model/broker-message": "*",
         "@trading-model/contracts": "*",
+        "@trading-model/messaging-client": "*",
         "@trading-model/persistence": "*",
         "@trading-model/primitives": "*",
         "@trading-model/runtime-http": "*",
@@ -219,9 +200,8 @@
       "name": "decision-consumer",
       "version": "3.4.2",
       "dependencies": {
-        "@trading-model/address-manager": "*",
-        "@trading-model/broker-message": "*",
         "@trading-model/contracts": "*",
+        "@trading-model/messaging-client": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/persistence": "*",
         "@trading-model/primitives": "*",
@@ -278,9 +258,8 @@
       "name": "model-evaluator",
       "version": "3.4.2",
       "dependencies": {
-        "@trading-model/address-manager": "*",
-        "@trading-model/broker-message": "*",
         "@trading-model/contracts": "*",
+        "@trading-model/messaging-client": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/persistence": "*",
         "@trading-model/primitives": "*",
@@ -302,9 +281,8 @@
       "name": "risk-execution",
       "version": "3.4.2",
       "dependencies": {
-        "@trading-model/address-manager": "*",
-        "@trading-model/broker-message": "*",
         "@trading-model/contracts": "*",
+        "@trading-model/messaging-client": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/persistence": "*",
         "@trading-model/primitives": "*",
@@ -329,9 +307,8 @@
       "name": "trader-trainer",
       "version": "3.4.2",
       "dependencies": {
-        "@trading-model/address-manager": "*",
-        "@trading-model/broker-message": "*",
         "@trading-model/contracts": "*",
+        "@trading-model/messaging-client": "*",
         "@trading-model/model-runtime": "*",
         "@trading-model/persistence": "*",
         "@trading-model/primitives": "*",
@@ -919,11 +896,9 @@
 
     "@testcontainers/redis": ["@testcontainers/redis@12.2.2", "", { "dependencies": { "testcontainers": "^12.2.2" } }, "sha512-Qf4l5sVKo7sxOBMfQYjLYMSIgsZU6Ia0jYsuH9jFoLJhJXInZoALjBjkCicFaHUvmqvm3RCdv0Cd9sntrAH14w=="],
 
-    "@trading-model/address-manager": ["@trading-model/address-manager@workspace:packages/address-manager"],
-
-    "@trading-model/broker-message": ["@trading-model/broker-message@workspace:packages/broker-message"],
-
     "@trading-model/contracts": ["@trading-model/contracts@workspace:packages/contracts"],
+
+    "@trading-model/messaging-client": ["@trading-model/messaging-client@workspace:packages/messaging-client"],
 
     "@trading-model/model-runtime": ["@trading-model/model-runtime@workspace:packages/model-runtime"],
 
