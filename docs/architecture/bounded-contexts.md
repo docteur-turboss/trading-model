@@ -71,7 +71,7 @@ graph TD
 
 ### 3. Messaging Context
 
-- **Owner:** `@trading-model/broker-message`, a library every service links (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
+- **Owner:** `@trading-model/messaging-client`, a library every service links (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
 - **Core entities:** Message, ConsumerGroup, DeliveryAttempt, DeadLetterEntry
 - **Responsibilities:** Publish (`XADD`), in-process consumption per consumer group, retry with backoff, dead-letter storage in dead streams, replay by the operator CLI. Accepted messages stay in the Redis Streams journal until delivered (ADR-0048, ADR-0073)
 - **Internal interfaces:** `MessageJournalPort`
@@ -111,4 +111,4 @@ The historical single `EnumEventMessage` enum (mixing market data, certificate, 
 2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
 3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
 
-`@trading-model/broker-message/shared/barrel/message.schema` exports the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.
+`@trading-model/messaging-client/shared/barrel/message.schema` exports the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.

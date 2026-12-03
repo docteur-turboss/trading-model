@@ -1,6 +1,6 @@
-import BusClient from "@trading-model/broker-message";
-import { busJournalFromEnv } from "@trading-model/broker-message/create-message-manager";
 import { EVENT_SUBSCRIBERS } from "@trading-model/contracts/event-routes";
+import BusClient from "@trading-model/messaging-client";
+import { busJournalFromEnv } from "@trading-model/messaging-client/create-message-manager";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";

@@ -57,8 +57,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
 | `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, circuit breaker, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
-| `@trading-model/address-manager` | DNS service resolution client |
-| `@trading-model/broker-message` | Inter-service messaging SDK with typed event subscriptions |
+| `@trading-model/messaging-client` | Typed event messaging and DNS service resolution |
 
 ### Workload identity
 

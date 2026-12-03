@@ -38,7 +38,7 @@ Defined in `@trading-model/runtime-http` (`config/env` — `BaseEnvSchema`), val
 
 Used by services that resolve other services (DNS).
 
-Defined in `@trading-model/address-manager` (`config/address-manager-env` — `AddressManagerEnvSchema`), validated at startup via `application/services/validate-env`. FS and AL do not use it: they validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
+Defined in `@trading-model/messaging-client` (`config/address-manager-env` — `AddressManagerEnvSchema`), validated at startup via `application/services/validate-env`. FS and AL do not use it: they validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |

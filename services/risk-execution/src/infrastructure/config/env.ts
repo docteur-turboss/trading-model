@@ -1,4 +1,4 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
+import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";

@@ -57,7 +57,7 @@ export interface service_registry {} // snake_case
 // ✓ CORRECT - Directories and files
 services/audit-logger/
 services/financial-scraper/        // Not "scrapper"
-packages/address-manager/
+packages/messaging-client/
 
 // ✗ INCORRECT
 services/AuditLogger/
@@ -121,7 +121,7 @@ import { z } from 'zod';
 
 // 3. Workspace packages (sub-path exports)
 import { logger } from '@trading-model/runtime-http/logger';
-import AddressManager from '@trading-model/address-manager';
+import AddressManager from '@trading-model/messaging-client';
 
 // 4. Internal relative imports
 import { ServiceRegistry } from '../domain/service-registry';

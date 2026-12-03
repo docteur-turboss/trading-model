@@ -99,11 +99,11 @@ const MOCK_BROKER_MESSAGE_INSTANCE = {
 	stop: jest.fn<(...args: any[]) => any>(),
 };
 
-jest.mock("@trading-model/broker-message/create-message-manager", () => ({
+jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
 }));
 
-jest.mock("@trading-model/broker-message", () => {
+jest.mock("@trading-model/messaging-client", () => {
 	return {
 		__esModule: true,
 		default: jest

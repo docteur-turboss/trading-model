@@ -1,4 +1,4 @@
-import { createServiceBusClient } from "@trading-model/broker-message/create-message-manager";
+import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
