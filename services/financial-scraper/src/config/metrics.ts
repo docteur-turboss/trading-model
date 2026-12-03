@@ -38,7 +38,7 @@ export const SNAPSHOT_PARTS_FAILED_TOTAL = new promClient.Counter({
 
 export const CANDLES_REJECTED_TOTAL = new promClient.Counter({
 	name: "fs_candles_rejected_total",
-	help: "Candles dropped at ingestion before persistence, per reason (price_jump: close far outside the rest of the series)",
+	help: "Candles dropped at ingestion before persistence, per reason (price_jump: close far from the last kept close)",
 	labelNames: ["reason"] as const,
 });
 

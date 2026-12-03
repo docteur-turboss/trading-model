@@ -11,7 +11,7 @@ import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
 import {
 	insertCandles,
-	lastCandleOpenTime,
+	lastCandle,
 } from "../adapters/outbound/persistence/schema/candles.schema";
 import { insertOrderBook } from "../adapters/outbound/persistence/schema/order-book.schema";
 import { insertTicker } from "../adapters/outbound/persistence/schema/ticker24h.schema";
@@ -65,7 +65,7 @@ async function createWorkerOrchestratorDeps(
 			store
 		),
 		persist: (snapshot) => MarketDataPersister.persist(snapshot),
-		lastCandleOpenTime: (series) => lastCandleOpenTime(DATABASE, series),
+		lastCandle: (series) => lastCandle(DATABASE, series),
 	};
 }
 

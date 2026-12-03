@@ -37,7 +37,7 @@ jest.mock(
 	"../../../src/adapters/outbound/persistence/schema/candles.schema",
 	() => ({
 		insertCandles: jest.fn<(...args: any[]) => any>(),
-		lastCandleOpenTime: jest.fn<(...args: any[]) => any>(),
+		lastCandle: jest.fn<(...args: any[]) => any>(),
 	})
 );
 jest.mock(

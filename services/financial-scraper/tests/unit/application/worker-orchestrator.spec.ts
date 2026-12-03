@@ -6,6 +6,7 @@ import {
 import {
 	DataSource,
 	PositiveInt,
+	type Price,
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
@@ -72,13 +73,14 @@ class FakeBacklog {
 		}
 	}
 
-	async lastCandleOpenTime({ symbol }: { symbol: TradingSymbol }) {
+	async lastCandle({ symbol }: { symbol: TradingSymbol }) {
 		if (this.failReads) {
 			throw new Error("mysql down");
 		}
-		return [...(this.candles.get(symbol)?.keys() ?? [])]
-			.sort((left, right) => left - right)
-			.at(-1) as UnixTimestamp | undefined;
+		const newest = [...(this.candles.get(symbol)?.values() ?? [])]
+			.sort((left, right) => left.timestamp - right.timestamp)
+			.at(-1);
+		return newest && { openTime: newest.timestamp, close: newest.close };
 	}
 }
 
@@ -116,7 +118,7 @@ describe("WorkerOrchestrator", () => {
 		deps = {
 			source: { id: DataSource.Binance, fetchSnapshot },
 			persist,
-			lastCandleOpenTime: (series) => backlog.lastCandleOpenTime(series),
+			lastCandle: (series) => backlog.lastCandle(series),
 		};
 		SYMBOLS_FAILED_TOTAL.reset();
 		SYMBOLS_SCRAPED_TOTAL.reset();
@@ -200,6 +202,21 @@ describe("WorkerOrchestrator", () => {
 		await runCycle();
 
 		expect(startTimeOfCall(0)).toBe(299 * MINUTE);
+	});
+
+	it("should give the source the last stored close, then the last persisted one", async () => {
+		backlog.store({ candles: [candleAt(1)], fetchedAt: 0 });
+		results.push({
+			candles: [{ ...candleAt(2), close: 42 as Price }],
+			fetchedAt: 0,
+		});
+
+		await runCycle();
+		await runCycle();
+
+		expect(
+			fetchSnapshot.mock.calls.map(([request]) => request.referenceClose)
+		).toEqual([candleAt(1).close, 42]);
 	});
 
 	it("should fetch nothing while MySQL is unreadable, then resume at the stored candle", async () => {

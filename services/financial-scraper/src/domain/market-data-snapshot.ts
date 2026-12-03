@@ -17,6 +17,8 @@ export interface SnapshotRequest {
 	candleLimit?: Limit;
 	/** Open time of the first candle to fetch; absent fetches the latest ones. */
 	candleStartTime?: UnixTimestamp;
+	/** Last stored close of the series, reference of the price jump filter. */
+	referenceClose?: number;
 	orderBookLimit?: Limit;
 	/** Fires when the cycle must stop: in-flight requests are cancelled and not retried. */
 	signal?: AbortSignal;
