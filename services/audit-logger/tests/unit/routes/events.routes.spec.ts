@@ -128,6 +128,28 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 			});
 		});
 
+		it("covers the whole UTC day of a date-only endDate", async () => {
+			auditRepo.query.mockResolvedValue({
+				docs: [],
+				nextCursor: null,
+				limit: 100,
+			});
+
+			await get(
+				AUDIT_API.listEvents,
+				"/events?startDate=2026-12-01&endDate=2026-12-01"
+			);
+
+			expect(auditRepo.query).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dateRange: expect.objectContaining({
+						start: new Date("2026-12-01T00:00:00Z"),
+						end: new Date("2026-12-01T23:59:59.999Z"),
+					}),
+				})
+			);
+		});
+
 		it("does not ask for a total unless withTotal=true", async () => {
 			auditRepo.query.mockResolvedValue({
 				docs: [],
@@ -147,6 +169,11 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 			["a cursor below 1", "before=0", "query.before"],
 			["a non-numeric limit", "limit=abc", "query.limit"],
 			["an unparsable date", "startDate=yesterday", "query.startDate"],
+			[
+				"an inverted date range",
+				"startDate=2026-12-02&endDate=2026-12-01",
+				"query.endDate",
+			],
 		])("rejects %s with 400 before querying", async (_label, qs, field) => {
 			const { status, body } = await get(AUDIT_API.listEvents, `/events?${qs}`);
 

@@ -6,7 +6,6 @@ describe("AddressManagerEnvSchema", () => {
 		TLS_KEY_PATH: "/key.pem",
 		TLS_CERT_PATH: "/cert.pem",
 		TLS_CA_PATH: "/ca.pem",
-		APP_NAME: "test-app",
 		SERVICE_NAME: "test-service",
 		INSTANCE_ID: "instance-1",
 	};
@@ -27,21 +26,14 @@ describe("AddressManagerEnvSchema", () => {
 		});
 	});
 
-	it("falls back to {} for invalid DNS_NAME_MAP JSON", () => {
-		const result = AddressManagerEnvSchema.parse({
-			...baseEnv,
-			DNS_NAME_MAP: "not-json",
-		});
-		expect(result.DNS_NAME_MAP).toEqual({});
-	});
-
-	it("falls back to {} for non-object DNS_NAME_MAP", () => {
-		const result = AddressManagerEnvSchema.parse({
-			...baseEnv,
-			DNS_NAME_MAP: '"string-value"',
-		});
-		expect(result.DNS_NAME_MAP).toEqual({});
-	});
+	it.each(["not-json", '"string-value"', "[]"])(
+		"rejects DNS_NAME_MAP %s",
+		(value) => {
+			expect(() =>
+				AddressManagerEnvSchema.parse({ ...baseEnv, DNS_NAME_MAP: value })
+			).toThrow("DNS_NAME_MAP");
+		}
+	);
 
 	it("rejects missing required fields", () => {
 		expect(() => AddressManagerEnvSchema.parse({})).toThrow();

@@ -318,12 +318,12 @@ export function replaySectors(input: {
 		sectors.slice(0, idx).reduce((sum, item) => sum + item.assets.length, 0)
 	);
 	const curve: number[] = [];
+	let lastValuation = simulator.initialCash;
 	for (const ts of timestamps) {
 		const steps = stepsOf.map((map) => map.get(ts) as CandleStep);
 		assets.forEach((asset, idx) => {
 			wallet.setPrice(asset.symbol, steps[idx].price);
 		});
-		curve.push(Number(wallet.valuation()) - simulator.initialCash);
 		const signals = analysts.map((engine, idx) => {
 			const network = assets[idx].analyst.genome.network;
 			const market = applyInputMask(
@@ -385,6 +385,10 @@ export function replaySectors(input: {
 				})
 			)
 		);
+		// After the rebalance, so its costs count, on the last bar traded too.
+		const valuation = Number(wallet.valuation());
+		curve.push(valuation - lastValuation);
+		lastValuation = valuation;
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,

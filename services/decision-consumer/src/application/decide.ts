@@ -2,10 +2,8 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
-import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
-import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
+import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
-import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -37,9 +35,12 @@ interface Scraper {
 
 interface Risk {
 	position(symbol: string): Promise<number>;
-	send(
-		intent: Intent
-	): Promise<{ status: string; clientOrderId: string; reason?: string }>;
+	send(intent: Intent): Promise<{
+		status: string;
+		clientOrderId: string;
+		reason?: string;
+		original?: { status: string; reason?: string };
+	}>;
 }
 
 interface Audit {
@@ -70,6 +71,12 @@ function sized(
 	const room = order.side === "buy" ? Math.max(0, cap / price - held) : held;
 	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
+
+/** Smallest order notional, as a fraction of the manifest's simulated capital: below it the gap is rounding dust. */
+const MIN_GAP_FRACTION = 0.0001;
+
+// The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
+const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
 /**
  * One pass over the promoted models (ADR-0087). Per model: load it once (manifest
@@ -135,11 +142,7 @@ export function createDecisionTick(deps: {
 		}
 		// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 		const { network } = manifest.genome;
-		const expectedDim =
-			FEATURE_DIM +
-			AGENT_STATE_DIM +
-			(isEventDriven(manifest.genome.rl.horizon) ? 1 : 0);
-		if (network.inputDim !== expectedDim) {
+		if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon)) {
 			refuse("incompatible-features");
 			return undefined;
 		}
@@ -199,7 +202,13 @@ export function createDecisionTick(deps: {
 			decision.price,
 			manifest
 		);
-		if (quantity > 0) {
+		// A target of zero closes the position whatever its size.
+		const closes = decision.position === 0;
+		const minQuantity = closes
+			? 0
+			: ((replay?.simulator.initialCash ?? 0) * MIN_GAP_FRACTION) /
+				decision.price;
+		if (quantity > 0 && quantity >= minQuantity) {
 			const sent = await deps.risk.send({
 				decisionId: decisionId(model, bar),
 				symbol: model.symbol,
@@ -210,16 +219,21 @@ export function createDecisionTick(deps: {
 				referenceAt: now(),
 				model,
 			});
-			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout): success.
-			const result =
-				sent.reason === "duplicate_client_order_id"
-					? { ...sent, status: "received", reason: undefined }
-					: sent;
+			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
+			// success, unless it says that first order was rejected.
+			let result = sent;
+			if (sent.reason === "duplicate_client_order_id") {
+				const { original } = sent;
+				result =
+					original && REJECTIONS.has(original.status)
+						? { ...sent, status: original.status, reason: original.reason }
+						: { ...sent, status: "received", reason: undefined };
+			}
 			DECISION_INTENTS_TOTAL.inc({
 				outcome: result.status,
 				reason: result.reason ?? "",
 			});
-			if (result.status === "rejected") {
+			if (REJECTIONS.has(result.status)) {
 				getLogger().warn("Intent rejected by risk-execution", {
 					...model,
 					decisionId: result.clientOrderId,
@@ -227,10 +241,15 @@ export function createDecisionTick(deps: {
 				});
 			}
 		} else {
-			DECISION_INTENTS_TOTAL.inc({
-				outcome: "hold",
-				reason: gap === 0 ? "" : "no-room",
-			});
+			let reason = "";
+			if (gap !== 0) {
+				// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
+				reason =
+					Math.abs(gap) < Math.max(minQuantity, 1e-8)
+						? "below-min-gap"
+						: "no-room";
+			}
+			DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
 		}
 		decided.set(model.symbol, bar);
 		skipped.delete(model.symbol);

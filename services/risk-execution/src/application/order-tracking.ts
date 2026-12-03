@@ -84,9 +84,17 @@ export class OrderTracking {
 				"broker"
 			);
 			if (view) {
-				await this._apply(order, view);
-			} else if (order.status === "submitted") {
+				return await this._apply(order, view);
+			}
+			if (order.status === "submitted") {
 				this._ctx.move(order, "unknown");
+			}
+			// The paper ledger is the whole broker: absent there, never received (ADR-0064 §3).
+			if (
+				this._ctx.deps.mode === "paper" &&
+				(order.status === "unknown" || order.status === "cancel_requested")
+			) {
+				this._ctx.move(order, "expired");
 			}
 		} catch (error) {
 			this._emitBrokerError(order, error);

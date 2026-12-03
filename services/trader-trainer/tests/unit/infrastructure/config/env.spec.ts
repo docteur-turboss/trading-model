@@ -9,7 +9,6 @@ jest.mock("@trading-model/runtime-http/config/validate-env", () => ({
 function makeValidEnv(): Record<string, string> {
 	return {
 		NODE_ENV: "test",
-		APP_NAME: "trader-trainer",
 		PORT: "3001",
 		TLS_KEY_PATH: "/certs/key.pem",
 		TLS_CERT_PATH: "/certs/cert.pem",
@@ -65,7 +64,6 @@ describe("Env Schema", () => {
 
 	it("should apply default values for optional trainer fields", () => {
 		const env: Record<string, string> = {
-			APP_NAME: "trader-trainer",
 			TLS_KEY_PATH: "/key.pem",
 			TLS_CERT_PATH: "/cert.pem",
 			TLS_CA_PATH: "/ca.pem",

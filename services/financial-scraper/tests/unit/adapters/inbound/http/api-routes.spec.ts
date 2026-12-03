@@ -17,7 +17,7 @@ import express from "express";
 
 const selectTickerBy = {
 	symbol: jest.fn<(...args: any[]) => any>(),
-	timestamp: jest.fn<(...args: any[]) => any>(),
+	at: jest.fn<(...args: any[]) => any>(),
 };
 const selectCandlesBy = {
 	symbol: jest.fn<(...args: any[]) => any>(),
@@ -120,7 +120,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 	describe("tickers", () => {
 		it.each([
 			[SCRAPER_API.tickersBySymbol, "/ticker/symbols/BTCUSDT", "symbol"],
-			[SCRAPER_API.tickersAt, "/ticker/timestamp/2026-10-28", "timestamp"],
+			[SCRAPER_API.tickersAt, "/ticker/timestamp/2026-10-28", "at"],
 		] as const)("%#: %s answers documented rows", async (route, path, by) => {
 			selectTickerBy[by].mockResolvedValue([TICKER]);
 

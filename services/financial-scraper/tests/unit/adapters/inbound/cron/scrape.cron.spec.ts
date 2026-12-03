@@ -45,7 +45,7 @@ const MOCK_LOGGER = jest.mocked(logger);
 const DEPS = {
 	source: { id: DataSource.Binance, fetchSnapshot: MOCK_FETCH_SNAPSHOT },
 	persist: MOCK_PERSIST,
-	lastCandleOpenTime: async () => undefined,
+	lastCandle: async () => undefined,
 };
 
 const GET_CRON_HANDLER = (): ((...args: unknown[]) => Promise<unknown>) =>

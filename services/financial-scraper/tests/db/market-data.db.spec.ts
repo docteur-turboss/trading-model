@@ -26,7 +26,7 @@ import {
 import { createConnection } from "mysql2/promise";
 import {
 	insertCandles,
-	lastCandleOpenTime,
+	lastCandle,
 	selectCandlesBy,
 	selectLatestClosedCandles,
 } from "../../src/adapters/outbound/persistence/schema/candles.schema";
@@ -388,13 +388,31 @@ describe("market_trades migration — real MySQL (table kept until its removal r
 });
 
 describe("market_tickers — real MySQL", () => {
+	it("should answer an instant with the latest ticker of each symbol at or before it", async () => {
+		const eth = TradingSymbol.of("ETHUSDT");
+		const at = (ms: number) => UnixTimestamp.of(T0 + ms);
+		await insertTicker(DATABASE, [
+			ticker({ timestamp: at(-2000) }),
+			ticker({ timestamp: at(-1000) }),
+			ticker({ timestamp: at(1000) }),
+			ticker({ symbol: eth, timestamp: at(-3000) }),
+		]);
+
+		const rows = await selectTickerBy.at(createDBConnection, T0, PAGE);
+
+		expect(rows.map((r) => [r.symbol, r.timestamp.getTime()])).toEqual([
+			[eth, at(-3000)],
+			[SYMBOL, at(-1000)],
+		]);
+	});
+
 	it("should upsert a 24h ticker on its business key", async () => {
 		await insertTicker(DATABASE, [ticker()]);
 
 		await insertTicker(DATABASE, [ticker({ last: Price.of(108) })]);
 
 		await expect(count("market_tickers")).resolves.toBe(1);
-		const [row] = await selectTickerBy.timestamp(createDBConnection, T0, PAGE);
+		const [row] = await selectTickerBy.at(createDBConnection, T0, PAGE);
 		expect(row).toMatchObject({ last: 108, volume: 1234.5 });
 		expect(row.closeTimestamp.getTime()).toBe(T0 + 86_399_999);
 	});
@@ -483,7 +501,7 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 	});
 });
 
-describe("lastCandleOpenTime — real MySQL", () => {
+describe("lastCandle — real MySQL", () => {
 	const SERIES = {
 		source: DataSource.Binance,
 		symbol: SYMBOL,
@@ -496,14 +514,17 @@ describe("lastCandleOpenTime — real MySQL", () => {
 			closeTimestamp: UnixTimestamp.of(minute(index) + 59_999),
 		});
 
-	it("should read the open time of the newest candle of the series", async () => {
-		await expect(lastCandleOpenTime(DATABASE, SERIES)).resolves.toBeUndefined();
+	it("should read the newest candle of the series", async () => {
+		await expect(lastCandle(DATABASE, SERIES)).resolves.toBeUndefined();
 		await insertCandles(DATABASE, [candleOf(2), candleOf(0)]);
 		await insertCandles(DATABASE, [
 			candle({ symbol: TradingSymbol.of("ETHUSDT"), timestamp: minute(9) }),
 		]);
 
-		await expect(lastCandleOpenTime(DATABASE, SERIES)).resolves.toBe(minute(2));
+		await expect(lastCandle(DATABASE, SERIES)).resolves.toEqual({
+			openTime: minute(2),
+			close: candleOf(2).close,
+		});
 	});
 });
 

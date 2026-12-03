@@ -94,6 +94,9 @@ beforeEach(() => {
 	});
 });
 
+const target = (barTimestamp: number, position = 0.5) =>
+	decideOnLastBar.mockReturnValue({ barTimestamp, price: 60_000, position });
+
 describe("decision tick", () => {
 	it("sends no intent for a model that is not admissible", async () => {
 		const { tick, risk, audit } = build({ admissible: false });
@@ -201,6 +204,34 @@ describe("decision tick", () => {
 		expect(full.risk.send).not.toHaveBeenCalled();
 	});
 
+	// Minimum gap: 1_000_000 x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
+	it.each([
+		["a buy gap below the minimum", 0.50000002, 0.5, "below-min-gap"],
+		["a sale gap below the minimum", 0.499, 0.5, "below-min-gap"],
+		["a room below the minimum", 3, 1.666666, "no-room"],
+		["a residue left by a close", 0, 9.99999949513608e-9, "below-min-gap"],
+		["a negative residue", 0, -9.99999949513608e-9, "below-min-gap"],
+	])("holds on %s", async (_case, position, held, reason) => {
+		target(BAR, position);
+		const { tick, risk } = build();
+		risk.position.mockResolvedValue(held);
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect((await DECISION_INTENTS_TOTAL.get()).values).toEqual([
+			expect.objectContaining({ labels: { outcome: "hold", reason } }),
+		]);
+	});
+
+	it("closes a position smaller than the minimum gap", async () => {
+		target(BAR, 0);
+		const { tick, risk } = build();
+		risk.position.mockResolvedValue(0.000001);
+		await tick();
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "sell", quantity: 0.000001 })
+		);
+	});
+
 	it("sends one intent per bar with a decision id fixed by model and bar", async () => {
 		const { tick, risk, scraper, setNow } = build();
 		// Off the minute boundary: the bar close time would differ from the decision time.
@@ -239,21 +270,26 @@ describe("decision tick", () => {
 		expect(risk.send).toHaveBeenCalledTimes(2);
 	});
 
-	it("counts a duplicate client order id as received, not rejected", async () => {
+	it.each([
+		// No `original`: order pruned, or a risk-execution of the previous release.
+		[undefined, { outcome: "received", reason: "" }],
+		[{ status: "filled" }, { outcome: "received", reason: "" }],
+		[
+			{ status: "rejected", reason: "stale_price" },
+			{ outcome: "rejected", reason: "stale_price" },
+		],
+		[{ status: "broker_rejected" }, { outcome: "broker_rejected", reason: "" }],
+	])("counts a duplicate whose first order is %j", async (original, labels) => {
 		const { tick, risk } = build();
 		risk.send.mockResolvedValueOnce({
 			status: "rejected",
 			reason: "duplicate_client_order_id",
 			clientOrderId: "o1",
+			original,
 		});
 		await tick();
 		const counts = (await DECISION_INTENTS_TOTAL.get()).values;
-		expect(counts).toEqual([
-			expect.objectContaining({
-				labels: { outcome: "received", reason: "" },
-				value: 1,
-			}),
-		]);
+		expect(counts).toEqual([expect.objectContaining({ labels, value: 1 })]);
 	});
 
 	it("counts a rejection by its reason and a hold without sending", async () => {
@@ -286,9 +322,6 @@ describe("decision tick", () => {
 			])
 		);
 	});
-
-	const target = (barTimestamp: number, position = 0.5) =>
-		decideOnLastBar.mockReturnValue({ barTimestamp, price: 60_000, position });
 
 	it("sends the full gap again on the next bar after a rejected order", async () => {
 		target(BAR);
