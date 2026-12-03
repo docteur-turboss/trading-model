@@ -199,7 +199,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 						}) as never,
 					weights: async () => ({ bytes: weights }),
 				},
-				scraper: { candles: async () => [] },
+				scraper: { candles: async () => [{} as never] },
 				risk: {
 					position: (symbol) => client.position(symbol),
 					send: async (intent) => {
