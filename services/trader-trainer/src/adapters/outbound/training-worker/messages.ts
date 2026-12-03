@@ -17,37 +17,52 @@ export interface StopMessage {
 	type: "stop";
 }
 
-/** A market step as it crosses the thread boundary: `FeatureVector` is a class, a structured clone would drop its methods. */
-interface WireMarketStep {
-	price: MarketStep["price"];
-	fillPrice?: MarketStep["fillPrice"];
-	timestamp?: number;
+/**
+ * Market steps as they cross the thread boundary: the features of all steps in
+ * one buffer, transferred rather than cloned. `FeatureVector` is a class, a
+ * structured clone would drop its methods.
+ */
+interface WireSteps {
+	steps: Omit<MarketStep, "features">[];
 	features: Float32Array;
 }
 
 export interface WireWindowSet {
 	id: string;
 	symbol?: string;
-	train: WireMarketStep[];
-	validation: WireMarketStep[];
-	test?: WireMarketStep[];
+	train: WireSteps;
+	validation: WireSteps;
+	test?: WireSteps;
 }
 
-const toWire = (steps: MarketStep[]): WireMarketStep[] =>
-	steps.map((step) => ({
-		price: step.price,
-		fillPrice: step.fillPrice,
-		timestamp: step.timestamp,
-		features: step.features.toFloat32Array(),
-	}));
+const toWire = (steps: MarketStep[]): WireSteps => {
+	const width = steps[0]?.features.toFloat32Array().length ?? 0;
+	const features = new Float32Array(width * steps.length);
+	steps.forEach((step, idx) => {
+		features.set(step.features.toFloat32Array(), idx * width);
+	});
+	return { steps: steps.map(({ features: _, ...step }) => step), features };
+};
 
-const fromWire = (steps: WireMarketStep[]): MarketStep[] =>
-	steps.map((step) => ({
-		price: step.price,
-		fillPrice: step.fillPrice,
-		timestamp: step.timestamp,
-		features: FeatureVector.fromFloat32Array(step.features),
-	}));
+const fromWire = ({ steps, features }: WireSteps): MarketStep[] => {
+	const width = features.length / steps.length;
+	// Completes the received objects: a copy would live next to `workerData`.
+	return steps.map((step, idx) =>
+		Object.assign(step, {
+			features: FeatureVector.fromFloat32Array(
+				features.subarray(idx * width, (idx + 1) * width)
+			),
+		})
+	);
+};
+
+/** The buffers of `sets`, to transfer: the sender cannot read them afterwards. */
+export const transferList = (sets: WireWindowSet[]) =>
+	sets.flatMap((set) =>
+		[set.train, set.validation, set.test].flatMap(
+			(wire) => (wire?.features.buffer as ArrayBuffer | undefined) ?? []
+		)
+	);
 
 export const encodeWindowSets = (sets: WindowSet[]): WireWindowSet[] =>
 	sets.map((set) => ({
