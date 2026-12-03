@@ -2,6 +2,7 @@ import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 import type { Env } from "../../infrastructure/config/env";
+import { forwardedAddress } from "../../shared/anonymize-ip";
 import { type AuthSettings, hasValidKey } from "./auth";
 
 /**
@@ -29,18 +30,6 @@ const limiterOptions = (
 });
 
 /**
- * Address of the real client: the edge proxy overwrites X-Forwarded-For with it
- * (anonymized to its /24) and is the only caller the gateway ACL allows.
- */
-function addressKey(req: Request): string {
-	const forwarded = req.headers["x-forwarded-for"];
-	const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
-		?.split(",")[0]
-		?.trim();
-	return ipKeyGenerator(first || req.ip || "");
-}
-
-/**
  * Limits requests without a valid key per client address (429 once over the
  * limit). A valid key is neither counted nor blocked: one /24 is shared.
  */
@@ -49,7 +38,8 @@ export const createAuthFailureLimiter = (
 ) =>
 	rateLimit({
 		...limiterOptions(env),
-		keyGenerator: addressKey,
+		keyGenerator: (req) =>
+			ipKeyGenerator(forwardedAddress(req.headers) || req.ip || ""),
 		skip: (req) => hasValidKey(req, env),
 	});
 
