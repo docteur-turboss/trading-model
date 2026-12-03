@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
 import type {
@@ -9,6 +8,7 @@ import type {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { MessageMetadataBuilder } from "../../src/messages/message-metadata-builder";
 
 const TEST_TOPIC = "test.event.created";

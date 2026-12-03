@@ -66,7 +66,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 const MOCK_LEASE_API = jest.fn((name: string) => ({ name }));
-jest.mock("@trading-model/reliability/kubernetes-lease", () => ({
+jest.mock("@trading-model/runtime-http/kubernetes-lease", () => ({
 	KubernetesLease: jest.fn((identity: string, api: unknown) => ({
 		identity,
 		api,
@@ -75,7 +75,7 @@ jest.mock("@trading-model/reliability/kubernetes-lease", () => ({
 	leaseAnnotation: jest.fn(() => ({ get: jest.fn(), set: jest.fn() })),
 }));
 
-import { Leadership } from "@trading-model/reliability/leadership";
+import { Leadership } from "@trading-model/runtime-http/leadership";
 import { SignalCronScheduler } from "../../../src/adapters/inbound/cron/signal.cron";
 import {
 	createCollector,

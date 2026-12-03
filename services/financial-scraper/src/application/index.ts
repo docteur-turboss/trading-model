@@ -1,7 +1,7 @@
 import "./telemetry";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import type { Leadership } from "@trading-model/reliability/leadership";
 import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import type { Leadership } from "@trading-model/runtime-http/leadership";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { createCollector } from "../config/container";
 import { closeDatabase } from "../config/db";

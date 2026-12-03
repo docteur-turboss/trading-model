@@ -28,7 +28,8 @@ Dead letters are read, replayed and deleted with the `audit-dlq` CLI of audit-lo
 - `@trading-model/runtime-http` — HttpClient, middleware (`catchSync`, `ResponseException`)
 - `@trading-model/primitives` — branded messaging/service types
 - `@trading-model/contracts` — message envelope contracts (`message.types`)
-- `@trading-model/common` — error classes, config re-exports (`event.types`, `services.types`, `tls-paths`)
+- `@trading-model/contracts` — error shape, retry
+- `@trading-model/runtime-http` — TLS paths, HTTP platform
 - `@trading-model/persistence` — Redis connection and the journal client
 - `express` — Express `Router`, `Application` types
 - `zod` — Runtime schema validation for metadata and payloads

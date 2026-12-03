@@ -1,4 +1,4 @@
-import { computeExponentialBackoffWithJitter } from "@trading-model/common/utils/backoff-config";
+import { computeExponentialBackoffWithJitter } from "@trading-model/primitives/backoff-config";
 import {
 	DurationMs,
 	type SequenceNumber,

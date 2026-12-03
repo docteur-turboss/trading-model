@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import { CorrelationId } from "@trading-model/primitives/primitives";
 import type { NextFunction, Request, Response } from "express";

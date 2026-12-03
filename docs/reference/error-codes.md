@@ -1,6 +1,6 @@
 # Error codes
 
-Every `ErrorCode` value exported by `@trading-model/common/utils/errors` (`packages/common/src/utils/errors/base.ts`). The `code` field of an `AppError` holds the value in the first column. A test (`packages/common/tests/unit/error-codes-catalog.spec.ts`) fails when a code has no row here.
+Every `ErrorCode` value exported by `@trading-model/contracts/errors` (`packages/contracts/src/errors/base.ts`). The `code` field of an `AppError` holds the value in the first column. A test (`packages/contracts/tests/unit/error-codes-catalog.spec.ts`) fails when a code has no row here.
 
 The HTTP status is the `httpStatus` passed by the code's factory to `makeErrorCode` (`base.ts`). `500` is the default when a code has no factory or the factory passes none.
 

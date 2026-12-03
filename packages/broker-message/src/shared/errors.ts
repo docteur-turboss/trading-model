@@ -2,7 +2,7 @@ import {
 	ErrorCode,
 	makeErrorCode,
 	makeGuard,
-} from "@trading-model/common/utils/errors";
+} from "@trading-model/contracts/errors";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 
 /** Error code factory for bus errors. */

@@ -1,11 +1,11 @@
-import type { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import { normalizeServiceName } from "@trading-model/common/utils/spiffe";
 import {
 	type IPAddress,
 	Port,
 	type ServiceId,
 } from "@trading-model/primitives/primitives";
 import type { HostPort } from "@trading-model/primitives/service-identity";
+import type { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { normalizeServiceName } from "@trading-model/runtime-http/spiffe";
 
 /** Every service listens on HTTPS port 3000 behind its DNS name (compose service, K8s Service). */
 const SERVICE_PORT = Port.of(3000);

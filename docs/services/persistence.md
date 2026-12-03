@@ -4,7 +4,7 @@ Connection managers, client factories and readiness checks for Redis and MongoDB
 
 ## Dependency rule
 
-Depends on `common`, `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothing above it (`runtime-http`, …) may be imported.
+Depends on `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothing above it (`runtime-http`, …) may be imported.
 
 ## Main exports
 
@@ -23,4 +23,4 @@ import { redisConnectionFromEnv } from "@trading-model/persistence/redis-env";
 
 ## See also
 
-[AGENTS.md](../../AGENTS.md) "Databases & migrations", [common.md](./common.md).
+[AGENTS.md](../../AGENTS.md) "Databases & migrations".

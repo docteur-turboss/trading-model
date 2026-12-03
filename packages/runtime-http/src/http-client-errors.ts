@@ -1,9 +1,9 @@
-import { computeExponentialBackoffWithJitter } from "@trading-model/common/utils/backoff-config";
-import { createAppError, ErrorCode } from "@trading-model/common/utils/errors";
+import { createAppError, ErrorCode } from "@trading-model/contracts/errors";
 import {
 	HTTP_STATUS,
 	type HttpStatusCode,
 } from "@trading-model/contracts/http-status";
+import { computeExponentialBackoffWithJitter } from "@trading-model/primitives/backoff-config";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
 

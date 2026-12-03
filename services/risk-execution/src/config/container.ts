@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
 import { JsonFile } from "../adapters/outbound/json-file";

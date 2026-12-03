@@ -1,4 +1,4 @@
-import { sleep } from "@trading-model/common/utils/sleep";
+import { sleep } from "@trading-model/primitives/sleep";
 
 interface RateLimitBucket {
 	capacity: number;

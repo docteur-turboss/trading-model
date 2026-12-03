@@ -1,11 +1,10 @@
-import type { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import { normalizeError } from "@trading-model/common/utils/errors";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import {
 	DlqEvent,
 	type DlqEventMap,
 	isDlqEventTopic,
 } from "@trading-model/contracts/dlq-events";
+import { normalizeError } from "@trading-model/contracts/errors";
 import type { EventEnumMap } from "@trading-model/contracts/event-map";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { MessageMetadata } from "@trading-model/contracts/message-types";
@@ -14,6 +13,7 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import type { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { BusConsumer } from "./bus/consumer";
 import { DeadStreams } from "./bus/dead-streams";
 import { publishToBus } from "./bus/publisher";

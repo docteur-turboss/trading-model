@@ -35,7 +35,7 @@ createBootstrap({
 ```
 
 ```bash
-bun run --filter @trading-model/common --filter @trading-model/address-manager --filter @trading-model/broker-message build
+bun run --filter @trading-model/contracts --filter @trading-model/address-manager --filter @trading-model/broker-message build
 ```
 
 ```yaml

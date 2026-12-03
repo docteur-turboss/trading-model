@@ -1,5 +1,5 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
 import type { SymbolInterval } from "@trading-model/contracts/candlestick-query";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
 import {
 	type Limit,

@@ -1,4 +1,4 @@
-import { configurationError } from "@trading-model/common/utils/errors";
+import { configurationError } from "@trading-model/contracts/errors";
 import type { z } from "zod";
 import { logger } from "../logger";
 

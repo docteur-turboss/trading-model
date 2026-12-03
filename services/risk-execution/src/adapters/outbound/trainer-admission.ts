@@ -1,5 +1,3 @@
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import type { TlsPaths } from "@trading-model/common/config/tls-paths";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
 import { readModelManifest } from "@trading-model/model-runtime/model-artifact-reader";
 import { ModelManifestSchema } from "@trading-model/model-runtime/model-manifest";
@@ -9,6 +7,8 @@ import {
 	URLString,
 } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
 import { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 import type { AdmissionPort } from "../../domain/ports";

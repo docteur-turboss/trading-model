@@ -1,4 +1,3 @@
-import { extractCanonicalServiceName } from "@trading-model/common/utils/spiffe";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import {
@@ -6,6 +5,7 @@ import {
 	mountRoute,
 } from "@trading-model/runtime-http/api-route/mount-route";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
+import { extractCanonicalServiceName } from "@trading-model/runtime-http/spiffe";
 import { type Application, type Request, Router } from "express";
 import {
 	RearmRefusedError,

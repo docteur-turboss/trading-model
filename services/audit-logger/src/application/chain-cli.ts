@@ -1,4 +1,4 @@
-import { runCli } from "@trading-model/common/utils/run-cli";
+import { runCli } from "@trading-model/runtime-http/run-cli";
 import { openChainCli } from "../config/chain-cli";
 import type { ChainAudit } from "./audit-chain/chain-audit";
 

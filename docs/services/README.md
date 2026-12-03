@@ -10,8 +10,6 @@ This directory documents every package and service in the **trading-model** mono
 | -------------------------------- | --------------------------- | ------------------------------------------ |
 | `@trading-model/primitives`      | `packages/primitives/`      | [primitives.md](./primitives.md)                                          |
 | `@trading-model/contracts`       | `packages/contracts/`       | [contracts.md](./contracts.md)                                          |
-| `@trading-model/reliability`     | `packages/reliability/`     | [reliability.md](./reliability.md)                                          |
-| `@trading-model/common`          | `packages/common/`          | [common.md](./common.md)                   |
 | `@trading-model/model-runtime`   | `packages/model-runtime/`   | [model-runtime.md](./model-runtime.md)     |
 | `@trading-model/persistence`     | `packages/persistence/`     | [persistence.md](./persistence.md)                                          |
 | `@trading-model/runtime-http`            | `packages/runtime-http/`            | [runtime-http.md](./runtime-http.md)                                          |

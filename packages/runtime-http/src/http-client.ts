@@ -1,10 +1,4 @@
 import https from "node:https";
-import { parseServiceName } from "@trading-model/common/config/services.types";
-import type {
-	TlsPaths,
-	TlsPemBundle,
-} from "@trading-model/common/config/tls-paths";
-import { sleep } from "@trading-model/common/utils/sleep";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import { CircuitState } from "@trading-model/primitives/circuit-state";
 import {
@@ -12,8 +6,11 @@ import {
 	Hostname,
 	type URLString,
 } from "@trading-model/primitives/primitives";
-import { CircuitBreaker } from "@trading-model/reliability/circuit-breaker";
+import { parseServiceName } from "@trading-model/primitives/service-instance-name";
+import { sleep } from "@trading-model/primitives/sleep";
 import type { z } from "zod";
+import { CircuitBreaker } from "./circuit-breaker";
+import type { TlsPaths, TlsPemBundle } from "./config/tls-paths";
 import {
 	computeRetryDelay,
 	createHttpClientError,
