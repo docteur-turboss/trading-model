@@ -40,7 +40,7 @@ trading-model/
 ├── packages/     # shared libraries (@trading-model/*)
 │   ├── primitives/           # Branded types, domain primitives (zero dependencies)
 │   ├── contracts/            # Shared contracts, http-status/headers, logger-registry
-│   ├── reliability/          # Circuit breakers, heartbeat, leader lease
+│   ├── reliability/          # Circuit breakers, leader lease
 │   ├── common/               # Residual config, cross-cutting utilities, shared schemas
 │   ├── persistence/          # Redis/Mongo stores
 │   ├── runtime-http/         # Middleware, HTTP client, logger
