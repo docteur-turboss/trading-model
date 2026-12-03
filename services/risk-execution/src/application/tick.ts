@@ -14,7 +14,7 @@ export async function runTick(
 ): Promise<void> {
 	const { limits } = ctx.deps;
 	const now = ctx.now();
-	await ctx.readPrices(Object.keys(limits.instruments));
+	ctx.markPrices(await ctx.fetchPrices(Object.keys(limits.instruments)));
 	rollDay(ctx.state, now, limits.haltAgeMs);
 	for (const order of Object.values(ctx.state.orders).filter(isOpen)) {
 		if (order.status !== "accepted") {
