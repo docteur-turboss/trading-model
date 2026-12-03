@@ -25,7 +25,7 @@ export interface RiskState {
 	};
 }
 
-const SEEN_HORIZON_MS = 7 * 86_400_000;
+export const SEEN_HORIZON_MS = 7 * 86_400_000;
 
 export function newState(capital: number, now: number): RiskState {
 	return {
