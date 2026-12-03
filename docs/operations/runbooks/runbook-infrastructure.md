@@ -229,7 +229,7 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=redis-sentinel
 kubectl -n $NS logs redis-sentinel-0 -c sentinel --tail=50
 ```
 
-Bring the missing sentinels back (pods, node, NetworkPolicy on 26379). Ghost
+Bring the missing sentinels back (pods, node, NetworkPolicy on 26380). Ghost
 sentinels left by IP changes count as voters: `redis-ha.sh` gives each pod a
 stable id, a restart of the StatefulSet clears them
 ([runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover)).
