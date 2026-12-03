@@ -15,6 +15,12 @@ export interface ArchiveBest extends ArchiveScore {
 
 const UNSCORED: ArchiveScore = { fitness: Number.NEGATIVE_INFINITY };
 
+/**
+ * Members kept at most: each holds its weights and a PnL curve of up to 4.4 MB.
+ * Past it the lowest fitness leaves, so {@link ParetoArchive.best} stays.
+ */
+export const MAX_ARCHIVE_MEMBERS = 32;
+
 export class ParetoArchive {
 	private _members: DeepReadonly<LamarckGenome>[] = [];
 	private _objs: ObjectiveVector[] = [];
@@ -52,10 +58,27 @@ export class ParetoArchive {
 				...this._scores.filter((_unused, index) => keep[index]),
 				scores[ci] ?? UNSCORED,
 			];
+			this._dropLowestPastCap();
 			changed = true;
 		}
 
 		return changed;
+	}
+
+	private _dropLowestPastCap(): void {
+		if (this._members.length <= MAX_ARCHIVE_MEMBERS) {
+			return;
+		}
+		let worst = 0;
+		for (let idx = 1; idx < this._scores.length; idx++) {
+			// `<=`: on a tie the newest leaves, as best() prefers the oldest.
+			if (this._scores[idx].fitness <= this._scores[worst].fitness) {
+				worst = idx;
+			}
+		}
+		this._members = this._members.filter((_unused, index) => index !== worst);
+		this._objs.splice(worst, 1);
+		this._scores.splice(worst, 1);
 	}
 
 	/**
