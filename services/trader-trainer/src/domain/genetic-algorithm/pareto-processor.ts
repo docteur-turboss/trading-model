@@ -8,14 +8,13 @@ import type { DeepReadonly } from "./shared-types";
 export function buildParetoFronts(
 	updatedPop: DeepReadonly<LamarckGenome>[],
 	objectives: ObjectiveVector[],
-	metas: GenomeFitnessMeta[],
-	rng: () => number
+	metas: GenomeFitnessMeta[]
 ): {
 	popWithMeta: PopMember[];
 	popMeta: PopulationMeta;
 	avgFit: number;
 } {
-	const popMeta = buildPopulationMeta(objectives, rng);
+	const popMeta = buildPopulationMeta(objectives);
 
 	const popWithMeta: PopMember[] = updatedPop.map((genome, idx) => ({
 		genome: genome as PopMember["genome"],
