@@ -131,7 +131,6 @@ Two types of crossover applied sequentially:
 | Improving       | Decrease population size (down to 8)    |
 | Stagnation > 8  | Increase elitism (up to 0.3)            |
 | Improving       | Decrease elitism (down to 0.05)         |
-| Stagnation > 10 | Increase survivor fraction (up to 0.9), read by no selection step |
 | Stagnation > 6  | More episodes per individual (up to 30) |
 | Improving       | Fewer episodes (down to 10)             |
 

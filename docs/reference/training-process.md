@@ -99,7 +99,7 @@ Repeated until termination:
 
 After training completes:
 
-- The best agent is served by `GET /v1/best-agent`
+- Accessible via `GET /best-agent` endpoint
 - The next `TRAINER_INTERVAL_MS` tick will trigger training on the next symbol
 
 ---
