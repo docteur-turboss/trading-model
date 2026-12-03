@@ -107,7 +107,9 @@ export class RiskExecution {
 			}
 			const orders = Object.values(ctx.state.orders);
 			for (const order of orders) {
-				if (order.status === "submitted" || order.status === "unknown") {
+				if (
+					["submitted", "unknown", "cancel_requested"].includes(order.status)
+				) {
 					await this._orders.resolve(order);
 				}
 			}
