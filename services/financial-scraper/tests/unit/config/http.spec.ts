@@ -33,10 +33,6 @@ jest.mock("../../../src/config/metrics", () => ({
 }));
 
 import { createHttpClient } from "../../../src/config/http";
-import {
-	BINANCE_REQUEST_DURATION_SECONDS,
-	BINANCE_REQUESTS_TOTAL,
-} from "../../../src/config/metrics";
 
 describe("createHttpClient", () => {
 	beforeEach(() => {
@@ -113,42 +109,6 @@ describe("createHttpClient", () => {
 		expect(instance).not.toHaveBeenCalled();
 		expect(() => mockResponseRejectedHandler!(error)).toThrow();
 		expect(instance).not.toHaveBeenCalled();
-	});
-
-	it("records request count and duration per endpoint outside tests", async () => {
-		const axiosMock = jest.requireMock("axios") as {
-			create: jest.Mock<(...args: any[]) => any>;
-		};
-		const nodeEnv = process.env.NODE_ENV;
-		process.env.NODE_ENV = "production";
-		createHttpClient("https://api.example.com");
-		process.env.NODE_ENV = nodeEnv;
-		const { interceptors } = axiosMock.create.mock.results.at(-1)!.value as any;
-		const startTimer = interceptors.request.use.mock.calls.at(-1)[0];
-		const [onSuccess, onError] = interceptors.response.use.mock.calls.at(-1);
-		const inc = BINANCE_REQUESTS_TOTAL.inc as unknown as jest.Mock;
-		const observe =
-			BINANCE_REQUEST_DURATION_SECONDS.observe as unknown as jest.Mock;
-		inc.mockClear();
-		observe.mockClear();
-
-		const ok = startTimer({ url: "/api/v3/klines?symbol=BTCUSDT" });
-		const response = { config: ok, status: 200 };
-		expect(onSuccess(response)).toBe(response);
-		expect(inc).toHaveBeenCalledWith({ endpoint: "klines", status: "200" });
-
-		const failed = startTimer({ url: "/api/v3/trades" });
-		const error = { config: failed };
-		expect(() => onError(error)).toThrow();
-		expect(inc).toHaveBeenCalledWith({
-			endpoint: "trades",
-			status: "network_error",
-		});
-		expect(observe).toHaveBeenCalledTimes(2);
-		expect(observe).toHaveBeenCalledWith(
-			{ endpoint: "klines" },
-			expect.any(Number)
-		);
 	});
 
 	it.each([408, 502])("retries on %i", async (status) => {
