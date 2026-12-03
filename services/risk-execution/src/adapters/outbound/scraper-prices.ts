@@ -1,13 +1,13 @@
 import { ServiceInstanceName } from "@trading-model/common/config/services.types";
 import type { TlsPaths } from "@trading-model/common/config/tls-paths";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import { HttpClient } from "@trading-model/http/http-client";
 import {
 	DurationMs,
 	ServiceId,
 	URLString,
 } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 import { HARD_CEILINGS } from "../../domain/limits";
 import type { MarketPrice, PricePort } from "../../domain/ports";

@@ -1,4 +1,4 @@
-import { metricsHandler } from "@trading-model/http/metrics-handler";
+import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import promClient from "prom-client";
 
 /** `outcome`: hold, a risk-execution status, or `rejected` with its `reason` code (ADR-0064 §2). */

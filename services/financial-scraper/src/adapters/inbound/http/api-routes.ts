@@ -10,13 +10,13 @@ import {
 	Dimension,
 } from "@trading-model/contracts/wire/signals";
 import {
-	defineRoute,
-	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
-import {
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
+import {
+	defineRoute,
+	ErrorResponse,
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 import type { MarketDataPage } from "../../../domain/market-data.types";
 import { Source } from "../../../domain/signals";

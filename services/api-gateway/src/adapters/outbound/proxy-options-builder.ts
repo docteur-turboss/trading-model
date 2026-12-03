@@ -3,8 +3,8 @@ import {
 	buildTlsFromEnv,
 	type TlsEnvVars,
 } from "@trading-model/common/config/tls-paths";
-import { buildHttpsAgentOptions } from "@trading-model/http/http-tls-loader";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { buildHttpsAgentOptions } from "@trading-model/runtime-http/http-tls-loader";
 import type { ProxyRequestOptions } from "../../domain/ports/gateway.port";
 import type { Env } from "../../infrastructure/config/env";
 import { safeHeaders } from "../../shared/proxy-header-sanitizer";

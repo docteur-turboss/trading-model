@@ -11,11 +11,11 @@ const ENV: any = {
 	TLS_CA_PATH: "/a",
 };
 
-jest.mock("@trading-model/http/http-tls-loader", () => ({
+jest.mock("@trading-model/runtime-http/http-tls-loader", () => ({
 	buildHttpsAgentOptions: jest.fn((..._args: any[]) => ({})),
 }));
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: {
 		info: jest.fn<(...args: any[]) => any>(),
 		warn: jest.fn<(...args: any[]) => any>(),

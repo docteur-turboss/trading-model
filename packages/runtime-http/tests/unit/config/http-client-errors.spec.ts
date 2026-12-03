@@ -5,7 +5,7 @@ import {
 	createHttpClientTimeoutError,
 	DEFAULT_RETRY_COUNT,
 	isRetryableStatus,
-} from "@trading-model/http/http-client-errors";
+} from "@trading-model/runtime-http/http-client-errors";
 
 describe("HttpClientError", () => {
 	it("should create error with message", () => {

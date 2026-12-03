@@ -27,7 +27,7 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 ### Conventions established
 
 - **Ports live in `domain/ports/`** (or next to the engine they serve, e.g. `domain/genetic-algorithm/ga-telemetry.ts`) and default to a no-op implementation when they are purely observational (metrics, telemetry).
-- **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/http/infrastructure/logger`.
+- **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/runtime-http/infrastructure/logger`.
 - **Runtime settings** are injected as plain objects (`SchedulerConfig`, `TrainingSettings`, `DlqReplaySettings`). When configuration may change after wiring, the container exposes them as **getters reading `ENV` on access**.
 - **Metrics** reach the domain only through ports or hooks (`DiscoveryMetricsPort`, `GaTelemetry`, `MarketDataBuffer.onDataAdded`); the Prometheus collectors stay in `config/metrics.ts` / `infrastructure/monitoring/`.
 - **Reclassify before abstracting**: a file that builds HTTP responses is an inbound adapter, a file that queries MongoDB is an outbound adapter, whatever folder it lived in. Ports are introduced only for the orchestration that genuinely belongs to the application layer.

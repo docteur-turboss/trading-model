@@ -30,7 +30,7 @@ All trading-model services expose health check endpoints for Kubernetes probes.
 
 ## Implementation
 
-Services use `createServiceServer` from `@trading-model/http/service-server-factory` which automatically mounts `GET /ping` (path constant `PING_PATH` in `packages/http/src/shared/constants.ts`), and `GET /health/ready` when readiness checks are given.
+Services use `createServiceServer` from `@trading-model/runtime-http/service-server-factory` which automatically mounts `GET /ping` (path constant `PING_PATH` in `packages/runtime-http/src/shared/constants.ts`), and `GET /health/ready` when readiness checks are given.
 
 ## Kubernetes Probe Configuration
 

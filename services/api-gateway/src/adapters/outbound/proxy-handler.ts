@@ -1,8 +1,8 @@
 import https from "node:https";
 import type { HttpStatusCode } from "@trading-model/contracts/http-status";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import { logger } from "@trading-model/http/logger";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { logger } from "@trading-model/runtime-http/logger";
 import {
 	ProxyOverloadedError,
 	type ProxyRequestOptions,

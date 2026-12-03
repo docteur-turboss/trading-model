@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 const post = jest.fn<(...args: any[]) => any>();
 const get = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({ post, get }) },
 }));
 

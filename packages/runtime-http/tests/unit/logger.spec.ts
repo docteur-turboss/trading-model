@@ -6,7 +6,7 @@ import {
 	it,
 	jest,
 } from "@jest/globals";
-import { Logger, LogLevel } from "@trading-model/http/logger";
+import { Logger, LogLevel } from "@trading-model/runtime-http/logger";
 
 describe("Logger", () => {
 	let logger: Logger;

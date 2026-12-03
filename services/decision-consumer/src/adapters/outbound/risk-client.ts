@@ -1,13 +1,13 @@
 import { ServiceInstanceName } from "@trading-model/common/config/services.types";
 import type { TlsPaths } from "@trading-model/common/config/tls-paths";
 import { Intent } from "@trading-model/contracts/order-intent";
-import { HttpClient } from "@trading-model/http/http-client";
 import {
 	DurationMs,
 	ServiceId,
 	URLString,
 } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 
 const Result = z.object({

@@ -35,10 +35,10 @@ bun run release:test            # Version/base cases of release.mjs (--prereleas
 
 ## Monorepo layout
 
-- `packages/` — 9 shared libraries under `@trading-model/*` scope: `common`, `primitives`, `contracts`, `reliability`, `model-runtime`, `persistence`, `http`, `address-manager`, `broker-message`
+- `packages/` — 9 shared libraries under `@trading-model/*` scope: `common`, `primitives`, `contracts`, `reliability`, `model-runtime`, `persistence`, `runtime-http`, `address-manager`, `broker-message`
 - `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `reach:check`, threshold 0 (ADR-0029). No frontend: `admin-interface` was removed (ADR-0018)
 - All linked via bun workspaces (`packages/*` and `services/*`)
-- **No cyclic dependencies**: `primitives` (zero deps) and `contracts` are the foundations — never import `@trading-model/http` or any higher package from them
+- **No cyclic dependencies**: `primitives` (zero deps) and `contracts` are the foundations — never import `@trading-model/runtime-http` or any higher package from them
 
 ## Build order (dependency chain)
 
@@ -48,11 +48,11 @@ Packages must be built in this order before services:
 2. `@trading-model/contracts` (depends on primitives; owner of every shared runtime-free contract — events, message envelope, service resolver, signed request, DLQ, order intent — plus http-status/headers, logger-registry; see ADR-0016)
 3. `@trading-model/reliability` (depends on primitives + contracts; circuit breakers, Kubernetes Lease, leader election)
 4. `@trading-model/common` (depends on primitives + contracts; residual: config, utils, shared schemas)
-5. `@trading-model/http` (depends on primitives + contracts + common + reliability; middleware, http client, logging; no domain client)
+5. `@trading-model/runtime-http` (depends on primitives + contracts + common + reliability; middleware, http client, logging; no domain client)
 6. `@trading-model/persistence` (depends on common + primitives + contracts; Redis/Mongo stores)
-7. `@trading-model/model-runtime` (depends on primitives + contracts + common + http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
-8. `@trading-model/address-manager` (depends on primitives + contracts + common + http; DNS addresses of services, ADR-0072)
-9. `@trading-model/broker-message` (depends on primitives + contracts + common + http + persistence; message bus over Redis Streams, ADR-0073)
+7. `@trading-model/model-runtime` (depends on primitives + contracts + common + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
+8. `@trading-model/address-manager` (depends on primitives + contracts + common + runtime-http; DNS addresses of services, ADR-0072)
+9. `@trading-model/broker-message` (depends on primitives + contracts + common + runtime-http + persistence; message bus over Redis Streams, ADR-0073)
 Services can then be built in any order. The root `bun run build` builds the packages above. Use `bun run build:ts` for a full build of everything.
 
 ## Testing conventions

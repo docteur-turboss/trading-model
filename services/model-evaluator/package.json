@@ -16,7 +16,7 @@
     "@trading-model/broker-message": "*",
     "@trading-model/common": "*",
     "@trading-model/contracts": "*",
-    "@trading-model/http": "*",
+    "@trading-model/runtime-http": "*",
     "@trading-model/model-runtime": "*",
     "@trading-model/persistence": "*",
     "@trading-model/primitives": "*",

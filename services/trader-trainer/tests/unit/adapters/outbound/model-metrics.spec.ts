@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { runWithCorrelationId } from "@trading-model/http/correlation-id";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { replayModel } from "@trading-model/model-runtime/replay";
@@ -17,6 +16,7 @@ import {
 	DurationMs,
 	Price,
 } from "@trading-model/primitives/primitives";
+import { runWithCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import { ModelPublisher } from "../../../../src/adapters/outbound/model-publisher";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";

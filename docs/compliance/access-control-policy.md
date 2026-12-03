@@ -25,15 +25,15 @@ All access to trading-model platform resources shall be authenticated, authorise
 
 | Layer | Mechanism | Implementation |
 |---|---|---|
-| **Transport** | mTLS TLS 1.3 | `@trading-model/http/service-server-factory.ts` |
-| **Identity** | SPIFFE ID (SAN `spiffe://...`) | `@trading-model/http/mtls-auth.ts` |
+| **Transport** | mTLS TLS 1.3 | `@trading-model/runtime-http/service-server-factory.ts` |
+| **Identity** | SPIFFE ID (SAN `spiffe://...`) | `@trading-model/runtime-http/mtls-auth.ts` |
 | **API key** | External access, one named key per client with its scopes (`read`, `audit:read`, `risk:admin`, `risk:rearm`; ADR-0059, `dlq:write` retired with dlq-service) | `api-gateway` — `AUTH_TOKENS` env var (`name:scopes:secret`) |
 
 ### 2.2 Authorisation Layers
 
 | Layer | Mechanism | Implementation |
 |---|---|---|
-| **Service-level ACL** | `mtls-authorization.ts` — maps caller SPIFFE ID → permitted targets | `@trading-model/http/mtls-authorization.ts` |
+| **Service-level ACL** | `mtls-authorization.ts` — maps caller SPIFFE ID → permitted targets | `@trading-model/runtime-http/mtls-authorization.ts` |
 | **Rate limiting** | Rate limits on external calls | `express-rate-limit`, api-gateway only |
 | **Network policy** | K8s NetworkPolicies / Docker Compose network isolation | `deploy/` manifests, `docker-compose.yml` networks |
 
@@ -43,13 +43,13 @@ All access to trading-model platform resources shall be authenticated, authorise
 
 Every service instance is provisioned with an X.509 SVID issued by the SPIRE Server after workload attestation. The SVID Subject Alternative Name (SAN) carries the SPIFFE ID `spiffe://trading-model.local/ns/<namespace>/sa/<service>`.
 
-**Enforcement:** `@trading-model/http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments). `mtls-authorization.ts` enforces the ACL on every inbound request.
+**Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments). `mtls-authorization.ts` enforces the ACL on every inbound request.
 
 ## 4. ACL Definition
 
 ### 4.1 Default ACL
 
-The default ACL maps each target service to the callers allowed to reach it. Its single source is [`packages/http/src/acl-config.ts`](../../packages/http/src/acl-config.ts).
+The default ACL maps each target service to the callers allowed to reach it. Its single source is [`packages/runtime-http/src/acl-config.ts`](../../packages/runtime-http/src/acl-config.ts).
 
 **Enforcement:** Every incoming request passes through `mtls-authorization.ts` middleware. If the caller's identity is not found in the target service's authorised callers, the request is rejected with HTTP 403.
 
@@ -108,7 +108,7 @@ The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity p
 | Document | Relevance |
 |---|---|
 | [Information Security Policy](information-security-policy.md) §5 | Access control framework |
-| `@trading-model/http/mtls-auth.ts` | mTLS authentication implementation |
-| `@trading-model/http/mtls-authorization.ts` | ACL authorization implementation |
+| `@trading-model/runtime-http/mtls-auth.ts` | mTLS authentication implementation |
+| `@trading-model/runtime-http/mtls-authorization.ts` | ACL authorization implementation |
 | `spiffe-helper` sidecar + SPIRE Workload API | SVID provisioning and rotation (ADR-0011) |
 | [Incident Response Policy](incident-response-policy.md) | Security incident escalation |

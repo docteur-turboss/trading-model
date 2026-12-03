@@ -16,7 +16,7 @@ import {
  * from the same artifact directory. Only mTLS and discovery are replaced; the
  * store hit comes before any HTTP call.
  */
-jest.mock("@trading-model/http/http-client", () => ({
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: { createWithTls: () => ({}) },
 }));
 

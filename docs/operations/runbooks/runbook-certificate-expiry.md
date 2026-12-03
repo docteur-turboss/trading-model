@@ -22,7 +22,7 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
 - `spiffe-helper` sidecars re-fetch SVIDs and rewrite `svid.pem`,
   `svid_key.pem`, `bundle.pem` in the shared volume.
 - Servers and outbound clients re-check the files every 5 s and reload them
-  when one changed (`packages/http/src/http-tls-loader.ts`).
+  when one changed (`packages/runtime-http/src/http-tls-loader.ts`).
 
 ## Manual Renewal
 

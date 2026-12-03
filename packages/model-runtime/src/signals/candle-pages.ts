@@ -6,7 +6,6 @@ import {
 	type CandleData,
 	CandleInterval,
 } from "@trading-model/contracts/market-data.types";
-import type { HttpClient } from "@trading-model/http/http-client";
 import {
 	NonNegativeInt,
 	ServiceId,
@@ -14,6 +13,7 @@ import {
 	UnixTimestamp,
 	URLString,
 } from "@trading-model/primitives/primitives";
+import type { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 
 const Page = z.object({

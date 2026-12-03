@@ -4,13 +4,13 @@ import type { createServiceBusClient } from "@trading-model/broker-message/creat
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import type { MessageMetadata } from "@trading-model/contracts/message-types";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
-import { getBusCorrelationId } from "@trading-model/http/correlation-id";
 import {
 	CorrelationId,
 	InstanceId,
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import { getBusCorrelationId } from "@trading-model/runtime-http/correlation-id";
 import type { TradingSymbol } from "../../domain/market-data-types";
 import type {
 	ModelPublisherPort,

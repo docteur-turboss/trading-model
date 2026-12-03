@@ -1,6 +1,6 @@
 import { normalizeError } from "@trading-model/common/utils/errors";
 import { isObject } from "@trading-model/contracts/wire/primitives";
-import { logger } from "@trading-model/http/logger";
+import { logger } from "@trading-model/runtime-http/logger";
 import { z } from "zod";
 
 /** Environment variables read by the address manager. */

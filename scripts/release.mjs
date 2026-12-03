@@ -65,7 +65,7 @@ const GITMOJI_MAP = {
 
 const SCOPE_TO_PACKAGE = {
   common: 'packages/common',
-  http: 'packages/http',
+  http: 'packages/runtime-http',
   'address-manager': 'packages/address-manager',
   broker: 'packages/broker-message',
   'api-gateway': 'services/api-gateway',

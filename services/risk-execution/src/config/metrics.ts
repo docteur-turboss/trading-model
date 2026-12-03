@@ -1,4 +1,4 @@
-import { metricsHandler } from "@trading-model/http/metrics-handler";
+import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import promClient from "prom-client";
 
 /** Every series carries the execution mode (ADR-0064 §6). */

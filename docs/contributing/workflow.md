@@ -43,7 +43,7 @@ trading-model/
 │   ├── reliability/          # Circuit breakers, leader lease
 │   ├── common/               # Residual config, cross-cutting utilities, shared schemas
 │   ├── persistence/          # Redis/Mongo stores
-│   ├── http/                 # Middleware, HTTP client, logger
+│   ├── runtime-http/         # Middleware, HTTP client, logger
 │   ├── address-manager/      # DNS service resolution client
 │   ├── broker-message/       # Message bus protocol types
 │   └── model-runtime/        # Forward pass, feature codec, portfolio simulator

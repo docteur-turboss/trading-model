@@ -4,7 +4,7 @@ import {
 	ErrorCode,
 	makeErrorCode,
 } from "@trading-model/common/utils/errors";
-import { logger } from "@trading-model/http/logger";
+import { logger } from "@trading-model/runtime-http/logger";
 import { ResponseProtocol } from "../../src/response-protocol";
 
 const serviceNotFoundError = makeErrorCode(ErrorCode.Agent, 404);

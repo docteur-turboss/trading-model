@@ -4,7 +4,7 @@ Cross-cutting code with no owning domain: error codes, retry and backoff, SPIFFE
 
 ## Dependency rule
 
-Depends on `@trading-model/primitives`, `@trading-model/contracts` and `zod` only. Never import `http`, `persistence` or any higher package: `bun run deps:check` fails on it.
+Depends on `@trading-model/primitives`, `@trading-model/contracts` and `zod` only. Never import `runtime-http`, `persistence` or any higher package: `bun run deps:check` fails on it.
 
 ## Main exports
 

@@ -1,5 +1,5 @@
-import { BaseEnvSchema } from "@trading-model/http/config/env";
-import { validateEnv } from "@trading-model/http/config/validate-env";
+import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
+import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import cron from "node-cron";
 import { z } from "zod";
 

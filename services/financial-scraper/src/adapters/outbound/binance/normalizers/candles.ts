@@ -1,11 +1,11 @@
 ﻿import type { SymbolInterval } from "@trading-model/contracts/candlestick-query";
-import { logger } from "@trading-model/http/logger";
 import {
 	NonNegativeInt,
 	Price,
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
+import { logger } from "@trading-model/runtime-http/logger";
 import type { CandleData } from "../../../../domain/market-data.types";
 import { MarketType, SourceType } from "../../../../domain/market-data.types";
 import type { BinanceCandlestickDataResponse } from "../binance.api";

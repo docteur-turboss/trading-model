@@ -29,12 +29,12 @@ jest.mock("node:fs", () => ({
 }));
 
 import fs from "node:fs";
+import type { FilePath } from "@trading-model/primitives/primitives/file-path";
 import {
 	buildHttpsAgentOptions,
 	loadTlsPemBundleSync,
 	TLS_RELOAD_CHECK_INTERVAL_MS,
-} from "@trading-model/http/http-tls-loader";
-import type { FilePath } from "@trading-model/primitives/primitives/file-path";
+} from "@trading-model/runtime-http/http-tls-loader";
 
 const caPath = "/etc/tls/ca.pem" as unknown as FilePath;
 const certPath = "/etc/tls/cert.pem" as unknown as FilePath;

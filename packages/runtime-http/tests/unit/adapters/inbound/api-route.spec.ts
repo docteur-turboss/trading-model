@@ -7,9 +7,9 @@ import {
 	ErrorResponse,
 	parseRequest,
 	responseIssues,
-} from "@trading-model/http/api-route/api-route";
-import { mountRoute } from "@trading-model/http/api-route/mount-route";
-import { sendResponse } from "@trading-model/http/response-exception";
+} from "@trading-model/runtime-http/api-route/api-route";
+import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
+import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import express, {
 	type NextFunction,
 	type Request,

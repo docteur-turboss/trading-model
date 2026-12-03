@@ -3,11 +3,11 @@ import type { NextFunction, Request, Response } from "express";
 import { MTLSAuthMiddleware } from "../../src/mtls-auth";
 import { mtlsDenialsTotal } from "../../src/outbound-metrics";
 
-jest.mock("@trading-model/http/catch-error", () => ({
+jest.mock("@trading-model/runtime-http/catch-error", () => ({
 	catchSync: jest.fn((fn) => fn),
 }));
 
-jest.mock("@trading-model/http/response-exception", () => ({
+jest.mock("@trading-model/runtime-http/response-exception", () => ({
 	ResponseException: (data: any) => ({
 		forbidden: () => {
 			throw Object.assign(

@@ -27,7 +27,7 @@
     "@trading-model/contracts": "*",
     "@opentelemetry/api": "^1.10.0",
     "@trading-model/common": "*",
-    "@trading-model/http": "*",
+    "@trading-model/runtime-http": "*",
     "@trading-model/persistence": "*",
     "ioredis": "^6.1.0",
     "prom-client": "^15.1.3",

@@ -1,6 +1,6 @@
 import { normalizeError } from "@trading-model/common/utils/errors";
 import type { Message } from "@trading-model/contracts/message-types";
-import { logger } from "@trading-model/http/logger";
+import { logger } from "@trading-model/runtime-http/logger";
 import { messageManagerError } from "../shared/errors";
 import {
 	JOURNAL_RETENTION_MS,

@@ -1,7 +1,7 @@
 import "./telemetry";
-import { createBootstrap } from "@trading-model/http/bootstrap";
-import { shutdownTelemetry } from "@trading-model/http/telemetry";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import {
 	createModelEvaluatorApp,
 	type ModelEvaluatorApp,

@@ -14,8 +14,8 @@
       "@trading-model/contracts/*": [
         "../packages/contracts/src/*"
       ],
-      "@trading-model/http/*": [
-        "../packages/http/src/*"
+      "@trading-model/runtime-http/*": [
+        "../packages/runtime-http/src/*"
       ],
       "@trading-model/model-runtime/*": [
         "../packages/model-runtime/src/*"

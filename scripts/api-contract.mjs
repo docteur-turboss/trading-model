@@ -101,7 +101,7 @@ const WEBSOCKET_SERVER = /new\s+WebSocketServer\(|\.on\(\s*["']upgrade["']|handl
 const ROUTE_PROVIDERS = [
 	{
 		mountedBy: /createServiceServer\(|createSecureServer\(/,
-		files: ["packages/http/src/configure-app.ts"],
+		files: ["packages/runtime-http/src/configure-app.ts"],
 	},
 ];
 
@@ -221,10 +221,10 @@ const SOURCE_PATHS = join(ROOT, "scripts/api-contract.tsconfig.json");
 		}
 	}
 	const probe = Bun.resolveSync(
-		"@trading-model/http/api-route/api-route",
+		"@trading-model/runtime-http/api-route/api-route",
 		join(ROOT, "services/audit-logger/src")
 	);
-	if (!probe.replaceAll("\\", "/").includes("/packages/http/src/")) {
+	if (!probe.replaceAll("\\", "/").includes("/packages/runtime-http/src/")) {
 		console.error(`@trading-model/* resolves to ${probe}, not to the sources: run through \`bun run api:check\``);
 		process.exit(1);
 	}
@@ -462,10 +462,10 @@ function operationId(method, path) {
 	return [method.toLowerCase(), ...words.map((w) => w[0].toUpperCase() + w.slice(1))].join("");
 }
 
-// Zod of the http package, which owns ErrorResponse: the registries' schemas
+// Zod of the runtime-http package, which owns ErrorResponse: the registries' schemas
 // are converted with it.
-const { z } = createRequire(join(ROOT, "packages/http/package.json"))("zod");
-const { ErrorResponse } = await import(join(ROOT, "packages/http/src/api-route/api-route.ts"));
+const { z } = createRequire(join(ROOT, "packages/runtime-http/package.json"))("zod");
+const { ErrorResponse } = await import(join(ROOT, "packages/runtime-http/src/api-route/api-route.ts"));
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
 /** JSON Schema of a Zod schema, OpenAPI 3.0 flavour, without Zod's noise. */

@@ -2,7 +2,7 @@ import { Intent } from "@trading-model/contracts/order-intent";
 import {
 	defineRoute,
 	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 
 const Result = z.object({

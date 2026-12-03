@@ -1,12 +1,12 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
+import { CorrelationId } from "@trading-model/primitives/primitives";
 import {
 	correlationIdMiddleware,
 	getBusCorrelationId,
 	getCorrelationId,
 	runWithCorrelationId,
-} from "@trading-model/http/correlation-id";
-import { CorrelationId } from "@trading-model/primitives/primitives";
+} from "@trading-model/runtime-http/correlation-id";
 import type { NextFunction, Request, Response } from "express";
 
 describe("correlationIdMiddleware", () => {

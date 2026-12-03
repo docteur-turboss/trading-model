@@ -1,7 +1,7 @@
-import { svidReadinessCheck } from "@trading-model/http/readiness";
-import { createServiceServer } from "@trading-model/http/service-server-factory";
 import { redisReadinessCheck } from "@trading-model/persistence/redis-readiness";
 import { ServiceId } from "@trading-model/primitives/primitives";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
+import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 
 import {
 	TRAINER_ROUTES,
