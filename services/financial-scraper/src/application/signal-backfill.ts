@@ -218,6 +218,7 @@ async function _main(): Promise<number> {
 					signalUserAgent(ENV.SIGNAL_CONTACT_EMAIL)
 				),
 				adapters: SOURCE_ADAPTERS,
+				assets: SIGNAL_REGISTRY.assets,
 				store: createMySqlSignalStore(DATABASE),
 				documents: createMySqlSignalDocumentStore(DATABASE),
 				now: Date.now,

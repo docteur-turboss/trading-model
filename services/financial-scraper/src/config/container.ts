@@ -155,6 +155,7 @@ export function createSignalScheduler(
 	const collector = new SignalCollector({
 		workers: createProtocolWorkers(signalUserAgent(contact)),
 		adapters: SOURCE_ADAPTERS,
+		assets: SIGNAL_REGISTRY.assets,
 		store,
 		documents: createMySqlSignalDocumentStore(DATABASE),
 		now: Date.now,
