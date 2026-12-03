@@ -153,7 +153,7 @@ export class TrainingLoop {
 				if (observed.length > 0) {
 					SIGNAL_NEWEST_AGE_SECONDS.set(
 						labels,
-						(now - Math.max(...observed)) / 1000
+						(now - observed.reduce((max, at) => Math.max(max, at))) / 1000
 					);
 				} else {
 					SIGNAL_NEWEST_AGE_SECONDS.remove(labels);

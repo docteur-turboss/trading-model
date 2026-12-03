@@ -330,8 +330,10 @@ export class SignalCollector {
 			if (dated.length > 0) {
 				SIGNAL_NEWEST_OBSERVED.set(
 					{ source: source.id },
-					Math.max(...dated.map(({ observedAt }) => Date.parse(observedAt))) /
-						1000
+					dated.reduce(
+						(max, sig) => Math.max(max, Date.parse(sig.observedAt)),
+						0
+					) / 1000
 				);
 			}
 			getLogger().debug("Signals collected", {
