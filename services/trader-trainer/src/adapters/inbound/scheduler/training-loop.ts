@@ -36,6 +36,8 @@ export class TrainingLoop {
 	private readonly _staleSymbols = new Set<TradingSymbol>();
 	/** Position in the symbol list where the next cycle starts its scan. */
 	private _nextIndex = 0;
+	/** Aborted by stop(): a cycle still loading then never starts a session, even after a new start(). */
+	private _run = new AbortController();
 	/** Close of the newest bar each daily symbol was trained on: a series that changes once a day is not retrained before its next bar. */
 	private readonly _trainedBar = new Map<TradingSymbol, number>();
 
@@ -62,11 +64,14 @@ export class TrainingLoop {
 
 	start(config: TrainingLoopConfig): void {
 		const { symbols, intervalMs, maxDataAgeMs } = config;
+		this._run.abort();
+		this._run = new AbortController();
+		const { signal } = this._run;
 		const runTraining = (): void => {
 			// biome-ignore lint/plugin: logged by onError, inside the job context
 			runJob(
 				"trader-trainer.training-cycle",
-				() => this._runTrainingForSymbols(symbols, maxDataAgeMs),
+				() => this._runTrainingForSymbols(symbols, maxDataAgeMs, signal),
 				(err) =>
 					getLogger().error("Training cycle failed", {
 						error: normalizeError(err).message,
@@ -217,7 +222,8 @@ export class TrainingLoop {
 	 */
 	private async _runTrainingForSymbols(
 		symbols: TradingSymbol[],
-		maxDataAgeMs: number
+		maxDataAgeMs: number,
+		stopped: AbortSignal
 	): Promise<void> {
 		// Not awaited: a slow bus must not delay the cycle; republishPending never rejects.
 		void this._trainer.republishPending();
@@ -227,13 +233,14 @@ export class TrainingLoop {
 		for (let offset = 0; offset < symbols.length; offset++) {
 			const index = (this._nextIndex + offset) % symbols.length;
 			const symbol = symbols[index];
-			if (
-				(await this._loadStoredCandles(symbol)) &&
-				this._isReady(symbol, maxDataAgeMs)
-			) {
+			const loaded = await this._loadStoredCandles(symbol);
+			if (stopped.aborted) {
+				return;
+			}
+			if (loaded && this._isReady(symbol, maxDataAgeMs)) {
 				// Advance before training: a rejected train() still passes the turn.
 				this._nextIndex = (index + 1) % symbols.length;
-				await this._trainReady(symbol, maxDataAgeMs);
+				await this._trainReady(symbol, maxDataAgeMs, stopped);
 				return;
 			}
 		}
@@ -242,7 +249,8 @@ export class TrainingLoop {
 	/** Trains `symbol`, with the eligible symbols of its group under FEATURE_SHARED_TRUNK. */
 	private async _trainReady(
 		symbol: TradingSymbol,
-		maxDataAgeMs: number
+		maxDataAgeMs: number,
+		stopped: AbortSignal
 	): Promise<void> {
 		const group = this._sharedTrunk?.includes(symbol)
 			? await this._eligibleGroup(symbol, maxDataAgeMs)
@@ -250,9 +258,10 @@ export class TrainingLoop {
 		const observed = group
 			.filter((member) => this._signals?.assets.has(member))
 			.map((member) => this._observeSignals(member));
-		// No await without a signal: an extra tick would let stop() overtake train().
-		if (observed.length > 0) {
-			await Promise.all(observed);
+		await Promise.all(observed);
+		// No await between this check and train(): stopTraining() then sees the session.
+		if (stopped.aborted) {
+			return;
 		}
 		const bars = group.map((member) =>
 			this._dataBuffer.getLastCandleCloseTime(member)
@@ -300,6 +309,7 @@ export class TrainingLoop {
 	 * its model is stored and published (ADR-0058).
 	 */
 	async stop(): Promise<void> {
+		this._run.abort();
 		this._trainingInterval.stop();
 		await this._trainer.stopTraining();
 	}

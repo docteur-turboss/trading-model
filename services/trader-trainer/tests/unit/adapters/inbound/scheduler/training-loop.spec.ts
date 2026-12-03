@@ -43,12 +43,12 @@ describe("TrainingLoop", () => {
 	let replaceCandles: jest.Mock<(...args: any[]) => void>;
 	let loop: TrainingLoop;
 
+	// start() fires the first cycle without awaiting it.
+	const cycle = () => new Promise((resolve) => setImmediate(resolve));
 	const runOnce = async (symbols: TradingSymbol[] = [BTC]) => {
 		loop.start({ symbols, intervalMs: MINUTE, maxDataAgeMs: MAX_AGE });
+		await cycle();
 		await loop.stop();
-		// start() fires the first cycle without awaiting it.
-		await Promise.resolve();
-		await Promise.resolve();
 	};
 
 	beforeEach(() => {
@@ -140,10 +140,21 @@ describe("TrainingLoop", () => {
 			intervalMs: MINUTE,
 			maxDataAgeMs: MAX_AGE,
 		});
-		await new Promise((resolve) => setImmediate(resolve));
+		await cycle();
 		expect(trainGroup).toHaveBeenCalledWith([BTC, ETH]);
 		expect(train).not.toHaveBeenCalled();
 		await loop.stop();
+
+		// Stopped while loading the group: no shared session either.
+		trainGroup.mockClear();
+		loop.start({
+			symbols: [BTC, ETH],
+			intervalMs: MINUTE,
+			maxDataAgeMs: MAX_AGE,
+		});
+		await loop.stop();
+		await cycle();
+		expect(trainGroup).not.toHaveBeenCalled();
 	});
 
 	it("should read signals only for a mapped symbol and train without them when the read fails", async () => {
@@ -294,10 +305,28 @@ describe("TrainingLoop", () => {
 			jest.advanceTimersByTime(5 * MINUTE);
 
 			expect(stopTraining).toHaveBeenCalledTimes(1);
-			expect(train).toHaveBeenCalledTimes(1);
+			expect(train).not.toHaveBeenCalled();
 		} finally {
 			jest.useRealTimers();
 		}
+	});
+
+	it("should start no session from a cycle in flight at stop, and train again after a restart", async () => {
+		lastClose.set(BTC, NOW - MINUTE);
+		const config = {
+			symbols: [BTC],
+			intervalMs: MINUTE,
+			maxDataAgeMs: MAX_AGE,
+		};
+
+		loop.start(config);
+		await loop.stop();
+		loop.start(config);
+		await cycle();
+		await loop.stop();
+
+		// Once: the restarted cycle only, not the one stopped while loading.
+		expect(train).toHaveBeenCalledTimes(1);
 	});
 
 	it("should train on the stored window ending now, not on the bus", async () => {
@@ -342,8 +371,8 @@ describe("TrainingLoop", () => {
 		);
 
 		busy.start({ symbols: [BTC], intervalMs: MINUTE, maxDataAgeMs: MAX_AGE });
+		await cycle();
 		await busy.stop();
-		await Promise.resolve();
 
 		expect(train).not.toHaveBeenCalled();
 		expect(republishPending).toHaveBeenCalledTimes(1);
