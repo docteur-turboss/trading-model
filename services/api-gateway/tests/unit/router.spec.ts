@@ -260,6 +260,34 @@ describe("router", () => {
 			expect(lookup).not.toHaveBeenCalled();
 		});
 
+		it("reuses a resolved address until its TTL, never a failure", async () => {
+			jest.useFakeTimers();
+			jest.runAllTimers();
+			const { lookup } = require("node:dns/promises");
+			// POST: never answered from the response cache.
+			const rearm = () =>
+				getHandler()(
+					createReq({
+						method: "POST",
+						path: "/v1/risk-execution/admin/kill-switch/rearm",
+						url: "/v1/risk-execution/admin/kill-switch/rearm",
+						apiKeyScopes: ["risk:rearm"],
+					})
+				);
+			mockForwardSuccess({});
+			lookup.mockRejectedValueOnce(new Error("getaddrinfo EAI_AGAIN"));
+
+			expect((await rearm()).status).toBe(503);
+			await Promise.all([rearm(), rearm()]);
+			await rearm();
+			expect(lookup).toHaveBeenCalledTimes(2);
+
+			jest.advanceTimersByTime(2000);
+			await rearm();
+			expect(lookup).toHaveBeenCalledTimes(3);
+			jest.useRealTimers();
+		});
+
 		it("should return 503 on proxy error without the cause", async () => {
 			const {
 				forwardRequest,

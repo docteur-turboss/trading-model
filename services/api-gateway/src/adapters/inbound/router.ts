@@ -37,6 +37,9 @@ import { createAuthFailureLimiter, createRateLimiter } from "./rate-limiter";
 /** Every service listens on HTTPS port 3000 behind its DNS name. */
 const SERVICE_PORT = Port.of(3000);
 
+/** Resolutions reused 2 s: short, so a service that moves is followed. */
+const lookups = new Map<string, ReturnType<typeof lookup>>();
+
 /**
  * The service's DNS name (K8s Service, compose service) resolved to an IP, so
  * it can be checked against ALLOWED_PROXY_CIDRS; no registry (ADR-0072).
@@ -46,10 +49,17 @@ async function _resolve(
 ): Promise<ResolvedEndpoint | null> {
 	// biome-ignore lint/plugin: an unresolvable name is answered 503, not thrown
 	try {
-		const { address } = await lookup(
-			String(normalizeServiceName(serviceName)),
-			{ family: 4 }
-		);
+		const name = String(normalizeServiceName(serviceName));
+		let pending = lookups.get(name);
+		if (!pending) {
+			pending = lookup(name, { family: 4 });
+			lookups.set(name, pending);
+			pending.then(
+				() => setTimeout(() => lookups.delete(name), 2000).unref(),
+				() => lookups.delete(name) // a failure is not reused
+			);
+		}
+		const { address } = await pending;
 		return { host: IPAddress.of(address), port: SERVICE_PORT };
 	} catch {
 		return null;
