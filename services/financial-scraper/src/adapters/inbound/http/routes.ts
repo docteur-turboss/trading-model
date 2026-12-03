@@ -59,7 +59,7 @@ function _registerTickerRoutes(router: Router, db: MarketDb): void {
 	);
 	mountRoute(router, SCRAPER_API.tickersAt, ({ params, query }) =>
 		page(
-			(window) => selectTickerBy.timestamp(connect, params.timestamp, window),
+			(window) => selectTickerBy.at(connect, params.timestamp, window),
 			query
 		)
 	);
