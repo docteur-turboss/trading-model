@@ -39,7 +39,7 @@ describe("createPoolOptions", () => {
 	it("should create options with pool size", () => {
 		const opts = createPoolOptions(20);
 		expect(opts.maxPoolSize).toBe(20);
-		expect(opts.minPoolSize).toBe(4);
+		expect(opts.minPoolSize).toBe(2);
 	});
 
 	it("should respect custom minPoolSize", () => {

@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, test } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { crossoverGenomes } from "../../../../src/domain/genetic-algorithm/crossover/genome-crossover";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import { MaxBatchSize } from "../../../../src/domain/genetic-algorithm/genome-rl/types";
+import {
+	MaxBatchSize,
+	MaxBufferSize,
+} from "../../../../src/domain/genetic-algorithm/genome-rl/types";
 import { mutateGenome } from "../../../../src/domain/genetic-algorithm/mutation/mutate";
 import { mutateSelfAdaptiveParams } from "../../../../src/domain/genetic-algorithm/mutation/self-adaptive-mutation";
 
@@ -28,7 +31,7 @@ function expectInBounds(g: any): void {
 	within(rl.discretePolicy.epsilonDecay, 0.9, 0.9999);
 	within(rl.replayBuffer.alphaPER, 0, 1);
 	within(rl.replayBuffer.betaPER, 0, 1);
-	within(rl.replayBuffer.bufferSize, 500);
+	within(rl.replayBuffer.bufferSize, 500, MaxBufferSize);
 	within(rl.replayBuffer.batchSize, 1, MaxBatchSize);
 	within(rl.horizon.maxEpisodeLength, 10);
 	within(rl.horizon.nStepReturn, 1);
@@ -83,6 +86,15 @@ describe("Genetic Algorithm - Core Operators", () => {
 				g = mutateGenome(g, rng);
 				expectInBounds(g);
 			}
+		});
+
+		test("caps the replay buffer size, mutated or crossed", () => {
+			baseGenome.rl.replayBuffer.bufferSize = 1e9;
+
+			expectInBounds(mutateGenome(baseGenome, makePRNG(1)));
+			expectInBounds(
+				crossoverGenomes(baseGenome, baseGenome, rngAlwaysCross(1))
+			);
 		});
 
 		test("keeps network input/output dimensions and id unchanged", () => {

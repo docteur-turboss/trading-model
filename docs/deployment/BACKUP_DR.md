@@ -430,12 +430,13 @@ tiered bucket, `--tier weekly` or `--tier monthly` another tier
 ([From the off-site bucket](#from-the-off-site-bucket)). The weekly and monthly
 prefixes hold only `mongodb-audit`, `mysql-core` and the manifests.
 `mysql-core` is a second MySQL dump of each run without the rows of the tables of
-`MYSQL_CORE_EXCLUDED_TABLES` (`backup-lib.sh`): `market_trades` and
-`market_candles` (re-downloadable from Binance) and `market_order_books`
-(kept 180 days in the database, ADR-0053). The full `mysql` dump, with
-them, is daily only (31 days); restoring `mysql-core` recreates those tables
-empty when they are missing (`CREATE TABLE IF NOT EXISTS`, matching
-`_migrations`), never touches their existing rows, and logs it. No
+`MYSQL_CORE_EXCLUDED_TABLES` (`backup-lib.sh`): `market_candles`
+(re-downloadable from Binance) and `market_order_books` (kept 180 days in the
+database, ADR-0053). The full `mysql` dump, with them, is daily only (31 days);
+restoring `mysql-core` recreates those two tables empty when they are missing
+(`CREATE TABLE IF NOT EXISTS`, matching `_migrations`), never touches their
+existing rows, and logs it. `market_trades` (unused, awaiting its drop) is left
+out of `mysql-core` too, structure included: it is not recreated. No
 checkpoints, no CA keys, and no `.pitr` starting
 point (useless once the binlogs and oplogs, kept 72 h, are gone). The
 incremental job (`db-backup-incremental`) uses the tiered layout too: its
@@ -495,7 +496,7 @@ them back with `aws s3api get-bucket-lifecycle-configuration`. `deploy.yml` chec
 
 ## Retention job
 
-ADR-0051. Market data (`market_candles`, `market_trades`, `market_tickers`, `market_order_books`) and `signals` older than `RETENTION_DAYS` (default 1827, 5 years; `RETENTION_SIGNALS_DAYS` for `signals`, `RETENTION_ORDER_BOOKS_DAYS` for `market_order_books`, `RETENTION_TRADES_DAYS` for `market_trades`: 180 in the CronJob) are deleted by `scripts/retention-mysql.sh`, in `DELETE ... LIMIT RETENTION_BATCH_SIZE` batches with a pause between them. A rerun deletes only what is still too old. Variables: [ENV.md](ENV.md#mysql-retention-job-adr-0051).
+ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than `RETENTION_DAYS` (default 1827, 5 years; `RETENTION_SIGNALS_DAYS` for `signals`, `RETENTION_ORDER_BOOKS_DAYS` for `market_order_books`) are deleted by `scripts/retention-mysql.sh`, in `DELETE ... LIMIT RETENTION_BATCH_SIZE` batches (at most 1000 rows for `market_order_books`) with a pause between them. A rerun deletes only what is still too old. Variables: [ENV.md](ENV.md#mysql-retention-job-adr-0051).
 
 **Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, image `backup-tools`, script from the `backup-scripts` ConfigMap. It connects as MySQL user `retention` (SELECT, DELETE on the five tables only), created and granted per table by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD` in `trading-model-secrets`. `run-migrations.sh` runs that Job again after the migrations, so the grants exist on a new database.
 
@@ -1054,7 +1055,7 @@ Drill timings (issue #329): the kind drill times every step (`tests/backup/drill
   [DOCKER.md](DOCKER.md#docker-compose-services)).
 - **Business validation after a restore** is `scripts/verify-restore-k8s.sh`
   (Recovery Verification); it fails when a main table (`market_candles`,
-  `market_trades`, `market_tickers`, `signals`, `audit_events`, `dlq_entries`)
+  `market_tickers`, `signals`, `audit_events`, `dlq_entries`)
   holds fewer rows than the run manifest counted at dump time (more is fine:
   PITR replays later writes; `db-retention` purging since the dump can also
   trip it). Manifests written before this have no counts (warning). The

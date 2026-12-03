@@ -52,6 +52,7 @@ export class ExecutionContext {
 			symbol: order.symbol,
 			status: to,
 			reason: order.reason,
+			modelVersion: order.modelVersion,
 			actor: order.actor,
 		});
 	}
@@ -83,27 +84,30 @@ export class ExecutionContext {
 		);
 	}
 
-	/** Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given); none when the read failed. */
-	async readPrices(
+	/** The prices of the symbols, state untouched; none when the read failed. */
+	async fetchPrices(
 		symbols: string[],
 		barMs?: number
 	): Promise<Record<string, MarketPrice>> {
 		try {
-			const read = await this.bounded(
+			return await this.bounded(
 				this.deps.prices.latest(symbols, barMs),
 				"price read"
 			);
-			for (const [symbol, mark] of Object.entries(read)) {
-				if (mark.at >= (this.state.marks[symbol]?.at ?? 0)) {
-					this.state.marks[symbol] = barMs
-						? { ...mark, maxAgeMs: 2 * barMs }
-						: mark;
-				}
-			}
-			return read;
 		} catch (error) {
 			this.emit("prices.error", { error: String(error) });
 			return {};
+		}
+	}
+
+	/** Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given). Called inside `run`. */
+	markPrices(read: Record<string, MarketPrice>, barMs?: number): void {
+		for (const [symbol, mark] of Object.entries(read)) {
+			if (mark.at >= (this.state.marks[symbol]?.at ?? 0)) {
+				this.state.marks[symbol] = barMs
+					? { ...mark, maxAgeMs: 2 * barMs }
+					: mark;
+			}
 		}
 	}
 }

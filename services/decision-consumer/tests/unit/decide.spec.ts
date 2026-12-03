@@ -17,7 +17,9 @@ import {
 	startDecisionLoop,
 } from "../../src/application/decide";
 import {
+	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
+	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../../src/config/metrics";
 import { parsePromoted } from "../../src/domain/decision";
@@ -60,7 +62,10 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 			bytes: over.bytes ?? WEIGHTS,
 		})),
 	};
-	const scraper = { candles: jest.fn<(...args: any[]) => any>(async () => []) };
+	// One bar, so the probe finds it; decideOnLastBar is mocked.
+	const scraper = {
+		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
+	};
 	let now = NOW;
 	const tick = createDecisionTick({
 		promoted: [MODEL],
@@ -151,6 +156,21 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 	});
 
+	it("times the pass and the delay from the bar close to the send", async () => {
+		DECISION_PASS_DURATION_SECONDS.reset();
+		DECISION_BAR_TO_SEND_SECONDS.reset();
+		await build().tick();
+		const sum = async (h: typeof DECISION_BAR_TO_SEND_SECONDS) =>
+			(await h.get()).values.filter((v) =>
+				/_(count|sum)$/.test(v.metricName ?? "")
+			);
+		// BAR is NOW - 1 min and the model's bars last 1 min: sent as the bar closes.
+		expect(
+			(await sum(DECISION_BAR_TO_SEND_SECONDS)).map((v) => v.value)
+		).toEqual([0, 1]);
+		expect((await sum(DECISION_PASS_DURATION_SECONDS))[1].value).toBe(1);
+	});
+
 	it("sends no intent when the audit event is refused", async () => {
 		const { tick, risk, audit } = build();
 		audit.promotionLoaded.mockRejectedValueOnce(new Error("bus down"));
@@ -232,7 +252,7 @@ describe("decision tick", () => {
 		);
 	});
 
-	it("sends one intent per bar with a decision id fixed by model and bar", async () => {
+	it("sends one intent per bar with a decision id fixed by symbol and bar", async () => {
 		const { tick, risk, scraper, setNow } = build();
 		// Off the minute boundary: the bar close time would differ from the decision time.
 		setNow(NOW + 30_000);
@@ -241,7 +261,7 @@ describe("decision tick", () => {
 		expect(risk.send).toHaveBeenCalledTimes(1);
 		expect(risk.send).toHaveBeenCalledWith(
 			expect.objectContaining({
-				decisionId: `BTCUSDT@v1:${BAR}`,
+				decisionId: `BTCUSDT:${BAR}`,
 				side: "buy",
 				quantity: 0.01234567,
 				referencePrice: 60_000,
@@ -258,7 +278,7 @@ describe("decision tick", () => {
 		const restarted = build();
 		await restarted.tick();
 		expect(restarted.risk.send.mock.calls[0][0].decisionId).toBe(
-			`BTCUSDT@v1:${BAR}`
+			`BTCUSDT:${BAR}`
 		);
 		decideOnLastBar.mockReturnValue({
 			barTimestamp: BAR + 60_000,
@@ -399,6 +419,24 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads the window only once the bar is in, and skips on too few bars", async () => {
+		const { tick, risk, scraper } = build();
+		scraper.candles.mockResolvedValueOnce([]);
+		await tick();
+		expect(scraper.candles.mock.calls).toEqual([
+			["BTCUSDT", BAR, BAR + 60_000, 60_000],
+		]);
+		expect(decideOnLastBar).not.toHaveBeenCalled();
+		// A gap leaves fewer than the minimum bars.
+		decideOnLastBar.mockReturnValueOnce(undefined);
+		await tick();
+		expect(scraper.candles).toHaveBeenCalledTimes(3);
+		expect(risk.send).not.toHaveBeenCalled();
+		expect((await DECISION_SKIPPED_TOTAL.get()).values).toEqual([
+			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
+		]);
 	});
 
 	it("counts every skip and logs it only when it changes", async () => {

@@ -187,10 +187,10 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		await expect(appliedMigrations()).resolves.toEqual(MIGRATION_IDS);
 		await expect(tables()).resolves.toEqual(ALL_TABLES);
 
-		// 014 (signal_documents), 013 (cursors, down recreates them), 012 (trades id, down is a no-op), 010 (index), 009 (signals.area), 008 (market_order_books).
-		migrate("down", "6");
+		// 015 (index), 014 (signal_documents), 013 (cursors, down recreates them), 012 (trades id, down is a no-op), 010 (index), 009 (signals.area), 008 (market_order_books).
+		migrate("down", "7");
 		await expect(appliedMigrations()).resolves.toEqual(
-			MIGRATION_IDS.slice(0, -6)
+			MIGRATION_IDS.slice(0, -7)
 		);
 		await expect(tables()).resolves.toEqual(
 			[
@@ -707,6 +707,19 @@ describe("signals — real MySQL", () => {
 				id: "9".repeat(64),
 				observedAt: new Date(OBSERVED + 1000).toISOString(),
 			}),
+			// Newer observation, ingested out of the 31-day window: ignored.
+			signal({
+				id: "8".repeat(64),
+				observedAt: new Date(OBSERVED + 2000).toISOString(),
+				ingestedAt: new Date(Date.UTC(2026, 9, 1)).toISOString(),
+			}),
+			// Stopped long ago: the window follows its own newest ingestion.
+			signal({
+				id: "7".repeat(64),
+				sourceId: "stopped-source",
+				observedAt: new Date(Date.UTC(2020, 0, 1)).toISOString(),
+				ingestedAt: new Date(Date.UTC(2020, 0, 2)).toISOString(),
+			}),
 		]);
 
 		await expect(MySqlSignalStore.newestBySource()).resolves.toEqual(
@@ -714,6 +727,13 @@ describe("signals — real MySQL", () => {
 				[
 					"wikipedia-pageviews",
 					{ ingestedAt: OBSERVED + 3000, observedAt: OBSERVED + 1000 },
+				],
+				[
+					"stopped-source",
+					{
+						ingestedAt: Date.UTC(2020, 0, 2),
+						observedAt: Date.UTC(2020, 0, 1),
+					},
 				],
 			])
 		);
@@ -770,6 +790,34 @@ describe("signals — real MySQL", () => {
 		await expect(findBtc(2)).resolves.toHaveLength(2);
 	});
 
+	it("should offer each subject its own index (issue #3422)", async () => {
+		await MySqlSignalStore.save([
+			signal(),
+			signal({ id: "3".repeat(64), assetId: null, sector: "crypto" }),
+			signal({ id: "9".repeat(64), assetId: null, area: "EA" }),
+		]);
+		const query = jest.spyOn(DATABASE, "query");
+		await findBtc();
+		const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]];
+		query.mockRestore();
+
+		const [plan] = (await DATABASE.promise().query(
+			`EXPLAIN ${sql}`,
+			params
+		)) as unknown as [{ table: string; possible_keys: string | null }[]];
+
+		// possible_keys, not the chosen key: on a near-empty table the optimizer may scan.
+		expect(
+			plan
+				.filter((step) => step.table === "signals")
+				.map((step) => step.possible_keys)
+		).toEqual([
+			expect.stringContaining("idx_signals_asset_observed"),
+			expect.stringContaining("idx_signals_sector_observed"),
+			expect.stringContaining("idx_signals_area_observed"),
+		]);
+	});
+
 	it("should refuse a row on two subjects or none", async () => {
 		await expect(
 			MySqlSignalStore.save([signal({ assetId: null })])
@@ -810,7 +858,7 @@ describe("timestamp queries — real MySQL (issue #555)", () => {
 });
 
 describe("index-build — paged symbol reads (ADR-0088)", () => {
-	const TABLES = ["market_candles", "market_trades", "market_tickers"];
+	const TABLES = ["market_candles", "market_tickers"];
 
 	async function explain(table: string) {
 		const [rows] = await DATABASE.promise().query(
@@ -836,21 +884,21 @@ describe("index-build — paged symbol reads (ADR-0088)", () => {
 
 	it("should not block writers behind a long snapshot transaction, then build once it ends", async () => {
 		await DATABASE.promise().query(
-			"DROP INDEX idx_trades_symbol_ts ON market_trades"
+			"DROP INDEX idx_tickers_symbol_ts ON market_tickers"
 		);
 		await DATABASE.promise().query(
-			"CREATE INDEX idx_trades_symbol ON market_trades (symbol)"
+			"CREATE INDEX idx_tickers_symbol ON market_tickers (symbol)"
 		);
 		const snapshot = await createConnection({
 			uri: process.env.TEST_MYSQL_URI,
 		});
 		await snapshot.query("START TRANSACTION WITH CONSISTENT SNAPSHOT");
-		await snapshot.query("SELECT COUNT(*) FROM market_trades");
+		await snapshot.query("SELECT COUNT(*) FROM market_tickers");
 		const build = runner.runAsync("index-build");
 		await new Promise((resolve) => setTimeout(resolve, 2000));
 		const start = Date.now();
 		await DATABASE.promise().query(
-			"INSERT INTO market_trades (symbol, market, source, trade_id, price, quantity, side, timestamp) VALUES ('BTCUSDT', 'crypto', 'binance', 987654321, 1, 1, 'buy', NOW(3))"
+			"INSERT INTO market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('BTCUSDT', 'crypto', 'binance', 1, 1, 1, 1, 1, NOW(3), NOW(3))"
 		);
 		expect(Date.now() - start).toBeLessThan(10_000);
 		await snapshot.query("COMMIT");
@@ -859,9 +907,9 @@ describe("index-build — paged symbol reads (ADR-0088)", () => {
 		const result = await build;
 		expect(result.output).toContain("metadata lock wait timeout");
 		expect(result.code).toBe(0);
-		expect((await explain("market_trades")).key).toBe("idx_trades_symbol_ts");
+		expect((await explain("market_tickers")).key).toBe("idx_tickers_symbol_ts");
 		const [redundant] = await DATABASE.promise().query(
-			"SHOW INDEX FROM market_trades WHERE Key_name = 'idx_trades_symbol'"
+			"SHOW INDEX FROM market_tickers WHERE Key_name = 'idx_tickers_symbol'"
 		);
 		expect(redundant).toHaveLength(0);
 	}, 60_000);

@@ -15,6 +15,7 @@ import { FEDERAL_REGISTER_DAILY } from "../../../../../src/adapters/outbound/sig
 import { FRED_SERIES_OBSERVATIONS } from "../../../../../src/adapters/outbound/signal-sources/fred-series-observations";
 import { NASA_POWER_DAILY } from "../../../../../src/adapters/outbound/signal-sources/nasa-power-daily";
 import { NWS_LATEST_OBSERVATION } from "../../../../../src/adapters/outbound/signal-sources/nws-latest-observation";
+import { RSS } from "../../../../../src/adapters/outbound/signal-sources/rss";
 import { SEC_EDGAR_COMPANY_CONCEPT } from "../../../../../src/adapters/outbound/signal-sources/sec-edgar-company-concept";
 import { SOURCE_ADAPTERS } from "../../../../../src/adapters/outbound/signal-sources/source-adapters";
 import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/signal-sources/treasury-par-yield-curve";
@@ -50,6 +51,7 @@ describe("SOURCE_ADAPTERS", () => {
 			"fred-series-observations",
 			"nasa-power-daily",
 			"nws-latest-observation",
+			"rss",
 			"sec-edgar-company-concept",
 			"treasury-par-yield-curve",
 			"twelvedata-daily-prices",
@@ -1130,5 +1132,73 @@ describe("twelvedata-daily-prices", () => {
 		expect(() =>
 			TWELVEDATA_DAILY_PRICES.normalize(change(row), NO_PARAMS)
 		).toThrow();
+	});
+});
+
+describe("rss", () => {
+	const url = "https://a.test/1";
+
+	it.each([
+		[
+			"RSS 2.0",
+			`<rss version="2.0"><channel><language>en</language><item><guid isPermaLink="false">g1</guid><link>${url}</link><title>Fed &amp; rates&#8217;</title><pubDate>Wed, 04 Nov 2026 12:00:00 GMT</pubDate></item></channel></rss>`,
+		],
+		[
+			"Atom",
+			`<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en"><entry><id>g1</id><link rel="self" href="https://a.test/self"/><link href="${url}"/><title type="html">Fed &amp; rates&#8217;</title><published>2026-11-04T12:00:00Z</published></entry></feed>`,
+		],
+	])("reads a %s item", (_format, xml) => {
+		expect(RSS.normalizeDocuments(xml)).toEqual([
+			{
+				key: "g1",
+				url,
+				title: "Fed & rates\u2019",
+				publishedAt: "2026-11-04T12:00:00.000Z",
+				contentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+				language: "en",
+			},
+		]);
+	});
+
+	it("reads the Federal Reserve feed, BOM and CDATA included", () => {
+		const xml = readFileSync(
+			join(
+				__dirname,
+				"../../../../fixtures/signal-sources/federal-reserve-press.xml"
+			),
+			"utf8"
+		);
+		const documents = RSS.normalizeDocuments(xml);
+		expect(documents.map((doc) => doc.publishedAt)).toEqual([
+			"2026-12-01T21:00:00.000Z",
+			"2026-11-25T20:00:00.000Z",
+		]);
+		expect(documents[1]?.url).toBe(
+			"https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261125a.htm"
+		);
+	});
+
+	it("falls back to the URL on an empty guid or id", () => {
+		const xml = `<rss><channel><item><guid/><link>${url}</link><title>a</title></item><item><id></id><link>${url}2</link><title>b</title></item></channel></rss>`;
+		expect(RSS.normalizeDocuments(xml).map((doc) => doc.key)).toEqual([
+			url,
+			`${url}2`,
+		]);
+	});
+
+	it.each(['<rss version="2.0"><channel></channel></rss>', "<feed></feed>"])(
+		"reads no document in the empty feed %s",
+		(xml) => {
+			expect(RSS.normalizeDocuments(xml)).toEqual([]);
+		}
+	);
+
+	it.each([
+		"<rss><channel><item>",
+		"<html></html>",
+		"<rss><channel><item><title>t</title><link>javascript:x</link></item></channel></rss>",
+		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
+	])("refuses %s", (xml) => {
+		expect(() => RSS.normalizeDocuments(xml)).toThrow();
 	});
 });

@@ -167,11 +167,11 @@ describe("evaluateGenomeAllWindows", () => {
 			backendFactory as any
 		);
 		// one decision every 3 bars: train bars 0,3,6,9 (4), then validation
-		// bars 0,3 (2) for each of the 2 evaluation episodes
+		// bars 0,3 (2) for each of the 2 evaluation episodes, on one backend
 		const stepCalls = backendFactory.mock.results.map(
 			(r) => ((r.value as RLBackend).step as jest.Mock).mock.calls.length
 		);
-		expect(stepCalls).toEqual([4, 2, 2]);
+		expect(stepCalls).toEqual([4, 4]);
 	});
 
 	it("should apply reward shaping with clip and normalize", async () => {

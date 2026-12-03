@@ -79,7 +79,7 @@ const LIMITS = RiskLimits.parse({
 	instruments: { BTCUSDT: { maxQuantity: 0.1 } },
 });
 const INTENT = {
-	decisionId: "BTCUSDT@v1:1",
+	decisionId: "BTCUSDT:1",
 	symbol: "BTCUSDT",
 	side: "buy" as const,
 	quantity: 0.01,
@@ -155,61 +155,68 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	it("answers a rejection as a result with its reason code", async () => {
 		const result = await new RiskClient({} as never, FIND).send({
 			...INTENT,
-			decisionId: "BTCUSDT@v1:2",
+			decisionId: "BTCUSDT:2",
 			quantity: 5,
 		});
 		expect(result.status).toBe("rejected");
 		expect(result.reason).toEqual(expect.any(String));
 	});
 
-	it("accepts the intent of a daily model at 01:45 UTC for the bar of the day before", async () => {
+	it("accepts a daily model at 01:45 UTC for the bar of the day before, and a second version of it on that bar is a duplicate", async () => {
 		const bar = Date.UTC(2026, 10, 25);
-		jest.mocked(decideOnLastBar).mockReturnValue({
-			barTimestamp: bar,
-			price: 60_000,
-			// A sale: a buy would fall in the duplicate window of the first test (frozen clock).
-			// Sized on the 0.01 held after that first test: run alone, nothing is sold.
-			position: 0,
-		});
+		// v1 sells (a buy would fall in the duplicate window of the first test, frozen clock),
+		// sized on the 0.01 held after that first test; v2 then aims at another position.
+		for (const position of [0, 0.02]) {
+			jest.mocked(decideOnLastBar).mockReturnValueOnce({
+				barTimestamp: bar,
+				price: 60_000,
+				position,
+			});
+		}
 		const weights = new Uint8Array(8);
 		const sha256 = createHash("sha256").update(weights).digest("hex");
-		const results: { status: string }[] = [];
+		const results: { status: string; reason?: string }[] = [];
 		const client = new RiskClient({} as never, FIND);
-		const tick = createDecisionTick({
-			promoted: [INTENT.model],
-			trainer: {
-				manifest: async () =>
-					({
-						...INTENT.model,
-						weights: { sha256, length: 2 },
-						genome: {
-							network: { inputDim: FEATURE_DIM + AGENT_STATE_DIM },
-							rl: { horizon: {} },
-						},
-						admission: { admissible: true },
-						replay: {
-							intervalMs: DAY_MS,
-							simulator: { initialCash: 1_000_000 },
-						},
-					}) as never,
-				weights: async () => ({ bytes: weights }),
-			},
-			scraper: { candles: async () => [] },
-			risk: {
-				position: (symbol) => client.position(symbol),
-				send: async (intent) => {
-					const result = await client.send(intent);
-					results.push(result);
-					return result;
+		// One consumer per version, as the two pods of a rollout.
+		const tickOf = (version: string) =>
+			createDecisionTick({
+				promoted: [{ ...INTENT.model, version }],
+				trainer: {
+					manifest: async () =>
+						({
+							...INTENT.model,
+							version,
+							weights: { sha256, length: 2 },
+							genome: {
+								network: { inputDim: FEATURE_DIM + AGENT_STATE_DIM },
+								rl: { horizon: {} },
+							},
+							admission: { admissible: true },
+							replay: {
+								intervalMs: DAY_MS,
+								simulator: { initialCash: 1_000_000 },
+							},
+						}) as never,
+					weights: async () => ({ bytes: weights }),
 				},
-			},
-			audit: { promotionLoaded: async () => undefined },
-			windowBars: 50,
-			now: () => NOW,
-		});
-		await tick();
-		expect(results).toHaveLength(1);
+				scraper: { candles: async () => [{} as never] },
+				risk: {
+					position: (symbol) => client.position(symbol),
+					send: async (intent) => {
+						const result = await client.send(intent);
+						results.push(result);
+						return result;
+					},
+				},
+				audit: { promotionLoaded: async () => undefined },
+				windowBars: 50,
+				now: () => NOW,
+			});
+		await tickOf("v1")();
+		await tickOf("v2")();
+		expect(results).toHaveLength(2);
 		expect(results[0].status).not.toBe("rejected");
+		expect(results[1].reason).toBe("duplicate_client_order_id");
 	});
 
 	it("refuses any other identity with a 403", async () => {

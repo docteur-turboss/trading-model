@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type {
 	Intent,
 	Order,
@@ -12,6 +12,7 @@ import {
 	RiskExecution,
 	type RiskExecutionDeps,
 } from "../../src/application/risk-execution";
+import { RISK_INTENT_DURATION_SECONDS } from "../../src/config/metrics";
 import {
 	applyFill,
 	type KillTarget,
@@ -188,6 +189,15 @@ describe("preTradeReject on crafted states", () => {
 });
 
 describe("pre-trade checks (ADR-0064 §2)", () => {
+	it("times each intent", async () => {
+		RISK_INTENT_DURATION_SECONDS.reset();
+		const { svc } = build();
+		await svc.start();
+		await svc.submitIntent(intent());
+		const { values } = await RISK_INTENT_DURATION_SECONDS.get();
+		expect(values.find((v) => v.metricName?.endsWith("_count"))?.value).toBe(1);
+	});
+
 	const reject = async (
 		i: Partial<Intent>,
 		setup?: (s: ReturnType<typeof build>) => Promise<void>
@@ -597,6 +607,28 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		).not.toThrow();
 	});
 
+	it("persists the order before the broker sees it, in one write", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		const save = jest.spyOn(ctx.store, "save");
+		const submit = ctx.broker.submit.bind(ctx.broker);
+		let durable: string | undefined;
+		ctx.broker.submit = (request) => {
+			durable = ctx.store.value?.orders[request.clientOrderId]?.status;
+			return submit(request);
+		};
+		await ctx.svc.submitIntent(intent());
+		expect(durable).toBe("submitted");
+		expect(save).toHaveBeenCalledTimes(2); // before the broker, after its answer
+		expect(
+			ctx.events.filter((event) => event.startsWith("order.transition"))
+		).toEqual([
+			"order.transition:accepted",
+			"order.transition:submitted",
+			"order.transition:filled",
+		]);
+	});
+
 	it("crash between accepted and submitted: restart sends one broker order with the same id", async () => {
 		const a = build();
 		await a.svc.start();
@@ -847,6 +879,44 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(ctx.events.some((e) => e.includes("rejected"))).toBe(false);
 	});
 
+	it("the paper broker forgets final orders after 7 days, never open ones", async () => {
+		const store = new MemoryStore<{
+			cash: number;
+			positions: Record<string, number>;
+			orders: Record<string, { status: string }>;
+		}>();
+		// Written by N-1: no `at`, aged from the first write that sees them.
+		store.value = {
+			cash: 500,
+			positions: { BTCUSDT: 1 },
+			orders: { old: { status: "filled" }, resting: { status: "open" } },
+		};
+		const broker = new PaperBroker(store as never, CAPITAL, 0, 0, () => clock);
+		const buy = (clientOrderId: string) =>
+			broker.submit({
+				clientOrderId,
+				symbol: "ETHUSDT",
+				side: "buy",
+				quantity: 1,
+				referencePrice: 100,
+			});
+		const first = await buy("a");
+		clock += 7 * 86_400_000;
+		expect(await buy("a")).toEqual(first);
+		await buy("b");
+		expect(Object.keys(store.value.orders)).toEqual([
+			"old",
+			"resting",
+			"a",
+			"b",
+		]);
+		clock += 1;
+		await buy("c");
+		expect(Object.keys(store.value.orders)).toEqual(["resting", "b", "c"]);
+		expect(store.value.cash).toBe(200);
+		expect(store.value.positions).toEqual({ BTCUSDT: 1, ETHUSDT: 3 });
+	});
+
 	it("the balance check reserves the simulated slippage", () => {
 		const state = newState(CAPITAL, T0);
 		state.cash = 1_000; // 999 + 10 bps fee fits; the 5 bps of slippage does not
@@ -904,6 +974,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 					...over,
 				});
 			expect((await ctx.svc.submitIntent(eth({}))).status).toBe("filled");
+			// The decisionId no longer carries the version: the audited event does.
+			expect(emitted[0]).toMatchObject({ modelVersion: "v1" });
 			await ctx.svc.engage(target, "incident", "ops");
 			for (const side of ["buy", "sell"] as const) {
 				expect(
@@ -1165,6 +1237,27 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().killSwitch.global).toBe("operator");
 		release(true);
 		expect(await pending).toMatchObject({ reason: "kill_switch" });
+	});
+
+	it("engages and cancels while an intent's price read hangs; its price is aged when checked", async () => {
+		let release: (() => void) | undefined;
+		const { svc } = build({
+			prices: {
+				latest: () =>
+					new Promise((resolve) => {
+						const at = clock - LIMITS.haltAgeMs; // fresh when read
+						const read = { BTCUSDT: { price: 60_000, at } };
+						release = () => resolve(read);
+					}),
+			},
+		});
+		await svc.start();
+		const pending = svc.submitIntent(intent());
+		await svc.engage({ scope: "symbol", symbol: "ETHUSDT" }, "manual", "op");
+		expect(await svc.cancel("rx-none")).toBe("not_found");
+		clock += 1;
+		release?.();
+		expect((await pending).reason).toBe("stale_price");
 	});
 
 	it("a rearm queued before an engage does not clear it", async () => {

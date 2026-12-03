@@ -90,6 +90,7 @@ checked 2026-11-04); one row per provider, every source id listed:
 | NASA POWER (United States): `nasa-power-crop-regions` | Weather series of crop regions | No | [Attribution](https://power.larc.nasa.gov/docs/referencing/), "NASA Langley Research Center POWER Project"; no key |
 | FRED (United States): `fred-us-macro` | US macro series | No | [Attribution](https://fred.stlouisfed.org/docs/api/terms_of_use.html), "not endorsed or certified by the Federal Reserve Bank of St. Louis"; API key (`SIGNAL_KEY_FRED`, project account) sent |
 | Federal Register (United States): `federal-register-documents` | Published federal documents | No | [Public domain](https://www.govinfo.gov/about/policies); no key |
+| Federal Reserve Board (United States): `federal-reserve-press-releases` | Press release titles, links and descriptions | No | [Public domain](https://www.federalreserve.gov/disclaimer.htm), cite the Board; no key |
 | Eurostat: `eurostat-house-price-index`, `eurostat-hicp-inflation`, `eurostat-unemployment` | Price, inflation and unemployment indices | No | [Attribution](https://ec.europa.eu/eurostat/help/copyright-notice), "Source: Eurostat"; no key |
 | DGFiP / Etalab (France): `dvf-commune-sales` | Real-estate sales by commune | No | [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), cite DGFiP; no key |
 | EIA (United States): `eia-weekly-energy` | Weekly energy statistics | No | [Public domain](https://www.eia.gov/about/copyrights_reuse.php), cite the EIA; API key (`SIGNAL_KEY_EIA`, project account) sent |

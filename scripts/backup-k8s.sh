@@ -121,7 +121,7 @@ backup_mysql() {
   fi
   coords=$(mktemp)
   local t q=""
-  for t in market_candles market_trades market_tickers signals; do
+  for t in market_candles market_tickers signals; do
     q="${q:+$q UNION ALL }SELECT 'financial_scraper.$t', COUNT(*) FROM financial_scraper.$t"
   done
   rows_from_counts < <(mysql_root_sh "${pod}" "mysql --user=root -N -e \"$q\"")

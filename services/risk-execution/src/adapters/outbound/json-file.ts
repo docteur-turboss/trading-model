@@ -5,6 +5,9 @@ import type { StatePort } from "../../domain/ports";
 
 /** One JSON document on a PVC, replaced atomically and durably (tmp file fsynced, rename, directory fsynced). */
 export class JsonFile<Doc> implements StatePort<Doc> {
+	/** Text of the last durable write of this process; unset while a write is in flight or after it failed. */
+	private _written?: string;
+
 	constructor(private readonly _path: string) {}
 
 	async load(): Promise<Doc | null> {
@@ -21,18 +24,25 @@ export class JsonFile<Doc> implements StatePort<Doc> {
 		return JSON.parse(text) as Doc;
 	}
 
+	/** Writes nothing when the content is the one this process last wrote. */
 	async save(state: Doc): Promise<void> {
+		const text = JSON.stringify(state);
+		if (text === this._written) {
+			return;
+		}
+		this._written = undefined;
 		await mkdir(dirname(this._path), { recursive: true });
 		const tmp = `${this._path}.tmp-${randomUUID()}`;
 		const file = await open(tmp, "w");
 		try {
-			await file.writeFile(JSON.stringify(state));
+			await file.writeFile(text);
 			await file.sync();
 		} finally {
 			await file.close();
 		}
 		await rename(tmp, this._path);
 		await this._syncDirectory();
+		this._written = text;
 	}
 
 	/** Removes the temporary files left by a save that never reached its rename. */

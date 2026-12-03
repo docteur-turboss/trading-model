@@ -3,6 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0036](./0036-multi-dimension-signals-mvp.md) (decisions 3, 9), [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md) (rank 2), issue #1272
+**Amended by:** [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) (decision 3)
 **Verified by:** `services/financial-scraper/tests/unit/adapters/outbound/signal-sources/source-adapters.spec.ts`, `services/financial-scraper/tests/unit/config/signal-registry.spec.ts`
 
 ## Context
@@ -23,7 +24,7 @@ Marketstack was dropped: its terms redirect to a page of links, nothing to read.
 
 1. Collect with Twelve Data (`twelvedata-daily-prices`): `terms: non-commercial`, `commercialLicence: available`, key `SIGNAL_KEY_TWELVEDATA` in the query parameter `apikey`, 1 request per asset and day against 800.
 2. Signals of dimension `market`, in `signals`, not in `market_candles`: metrics `open`, `high`, `low`, `close`, `volume`; `period` = observation key = session day. The API's `close` is split-adjusted; no `adjusted_close` (no separate field).
-3. Daily collection: `outputsize=10` (the last 10 sessions, still 1 credit per request) so a missed day is caught up by the next run (same id, stored once). The adapter dates every bar at 21:00 UTC of its session day, live or backfill. The schedule (01:30 UTC, Tuesday to Saturday) runs after the US close.
+3. Daily collection: `outputsize=10` (the last 10 sessions, still 1 credit per request) so a missed day is caught up by the next run (same id, stored once). *Amended by [ADR-0093](./0093-split-rewrites-the-stored-price-history.md): a split rewrites the whole stored history.* The adapter dates every bar at 21:00 UTC of its session day, live or backfill. The schedule (01:30 UTC, Tuesday to Saturday) runs after the US close.
 4. History (issue #1483, owner decision 2026-11-24, restores `signal-backfill` removed by #2345): the registry entry `history` (`outputsize=500`, `start_date`/`end_date`, `pageDays` 700: one request per asset for about 500 bars, within 8 a minute and 800 a day, shared with the daily collection). A backfill dates each bar at 21:00 UTC of its session day, after the US close all year, so the point-in-time read (ADR-0083) never sees a bar before its session ended.
 
 ## Consequences

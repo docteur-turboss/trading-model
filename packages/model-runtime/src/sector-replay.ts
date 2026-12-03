@@ -263,9 +263,10 @@ export function replaySectors(input: {
 	const stepsOf = assets.map(
 		(asset) =>
 			new Map<number, CandleStep>(
-				candleSteps(contiguousCandles(asset.candles.filter(isConsistentCandle)))
-					.filter((step) => step.timestamp >= input.testFrom)
-					.map((step) => [step.timestamp, step])
+				candleSteps(
+					contiguousCandles(asset.candles.filter(isConsistentCandle)),
+					input.testFrom
+				).map((step) => [step.timestamp, step])
 			)
 	);
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]

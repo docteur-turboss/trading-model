@@ -31,7 +31,7 @@ export function createPoolOptions(
 	return {
 		...DEFAULT_MONGO_POOL_OPTIONS,
 		maxPoolSize: poolSize,
-		minPoolSize: minPoolSize ?? Math.max(2, Math.floor(poolSize / 5)),
+		minPoolSize: minPoolSize ?? 2,
 	};
 }
 

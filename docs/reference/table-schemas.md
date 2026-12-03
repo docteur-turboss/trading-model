@@ -66,7 +66,7 @@ interface CandleData extends BaseMarketData {
 
 ### `market_trades` — Individual trade data
 
-No longer collected or read since issue #2693 (it held a sample of 100 trades per minute, not the trades); the table is dropped in the release after. Purged by `db-retention` on `timestamp` after `RETENTION_TRADES_DAYS` (180 in K8s).
+No longer collected or read since issue #2693 (it held a sample of 100 trades per minute, not the trades); not purged or indexed any more; the table is dropped in a later release.
 
 | Column | Type | Constraints | Description |
 | ------ | ---- | ----------- | ----------- |
@@ -185,7 +185,7 @@ Migration 006, ADR-0036. One observation about an asset, a whole sector or an ec
 | `confidence_score` | `DOUBLE` | `NOT NULL` | Source reliability at collection time, 0–1 |
 | `payload` | `JSON` | `NOT NULL` | Canonical payload of the dimension (`PAYLOADS`): `metric` (e.g. `spot_rate_10y`, `us-gaap:EarningsPerShareDiluted`), `value`, `unit`, optional `details`, plus `period`, `filing`, `platform`/`topic`, `location`, `jurisdiction` or `area` depending on the dimension |
 
-**Constraint:** `chk_signals_one_subject`, exactly one of `asset_id`, `sector` and `area`. **Indexes:** `(asset_id, observed_at)`, `(sector, observed_at)` and `(area, observed_at)`, the three parts of `GET /signals/assets/:assetId`, and `(observed_at)` (migration 010) for the retention purge. `009` down deletes the area rows.
+**Constraint:** `chk_signals_one_subject`, exactly one of `asset_id`, `sector` and `area`. **Indexes:** `(asset_id, observed_at)`, `(sector, observed_at)` and `(area, observed_at)`, the three parts of `GET /signals/assets/:assetId`, `(observed_at)` (migration 010) for the retention purge, and `(source_id, ingested_at, observed_at)` (migration 015) for the freshness read at collector start. `009` down deletes the area rows.
 
 ### `signal_documents` — documents behind text signals
 
@@ -221,7 +221,7 @@ interface BaseMarketData {
 ## Index Conventions
 
 - The `market_*` tables have a visible index on `timestamp` (`INVISIBLE` until migration `007_make_timestamp_indexes_visible`), so `timestamp` range queries use it
-- `market_candles`, `market_trades` and `market_tickers` have `(symbol, timestamp, id)` (`idx_*_symbol_ts`, built by `migrate.mjs index-build`, ADR-0088) for the paged symbol reads; it replaces `idx_*_symbol`, which the DDL above still shows (baseline 0000)
+- `market_candles` and `market_tickers` have `(symbol, timestamp, id)` (`idx_*_symbol_ts`, built by `migrate.mjs index-build`, ADR-0088) for the paged symbol reads; it replaces `idx_*_symbol`, which the DDL above still shows (baseline 0000)
 
 ## Entity Types Not Yet Persisted
 

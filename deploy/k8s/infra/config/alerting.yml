@@ -312,6 +312,16 @@ groups:
           description: 'The periodic risk tick (reconciliation, stale-data and loss checks, state write) threw for 5 min. Gauges are still republished from memory, but the state may not be persisted.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#risktickfailing'
 
+      - alert: RiskIntentSlow
+        # 2.5 s: half of the 5 s after which decision-consumer gives up an intent. 1h: intents are rare (one per closed bar).
+        expr: 'histogram_quantile(0.95, sum by (job, le) (rate(risk_intent_duration_seconds_bucket[1h]))) > 2.5'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'risk-execution intent handling is slow (p95 above 2.5 s)'
+          description: 'p95 of submitIntent over 1h is above 2.5 s, half of the 5 s after which decision-consumer gives up on the call.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskintentslow'
+
       - alert: RiskOutboxDropped
         expr: 'sum by (job) (increase(risk_outbox_dropped_total[1h])) > 0'
         labels:

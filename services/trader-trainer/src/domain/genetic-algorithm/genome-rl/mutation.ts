@@ -7,7 +7,12 @@ import type {
 } from "@trading-model/primitives/primitives";
 import { clamp } from "../utils";
 import { mutateDecision } from "./decision";
-import { MaxBatchSize, type RLGenome, type RLScalars } from "./types";
+import {
+	MaxBatchSize,
+	MaxBufferSize,
+	type RLGenome,
+	type RLScalars,
+} from "./types";
 
 /**
  * Chance that a mutation flips a boolean gene: without it the switches keep
@@ -149,7 +154,11 @@ function _mutateReplayBufferSize(
 	bufferSize: number,
 	rng: () => number
 ): number {
-	return Math.max(500, Math.round(bufferSize * (0.8 + rng() * 0.4)));
+	return clamp(
+		Math.round(bufferSize * (0.8 + rng() * 0.4)),
+		500,
+		MaxBufferSize
+	);
 }
 
 function _mutateReplayBuffer(

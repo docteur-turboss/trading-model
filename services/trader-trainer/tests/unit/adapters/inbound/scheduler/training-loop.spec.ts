@@ -184,6 +184,7 @@ describe("TrainingLoop", () => {
 			getMaxSize: () => 1000,
 			replaceCandles,
 			setSignals,
+			signalKeys: [],
 			getSymbolState: () => ({ candles: series(candleCount) }),
 			getLastCandleCloseTime: (symbol: TradingSymbol) => lastClose.get(symbol),
 		} as unknown as MarketDataBuffer;
@@ -218,6 +219,16 @@ describe("TrainingLoop", () => {
 		);
 		expect(setSignals).toHaveBeenCalledWith(BTC, []); // unreadable: no signal input
 		expect(train).toHaveBeenCalledTimes(2);
+
+		// More signals than a spread into Math.max accepts as arguments.
+		const many = new Array(200_000).fill({
+			dimension: "market",
+			payload: {},
+			observedAt: new Date(NOW).toISOString(),
+		});
+		signalHistory.loadWindow.mockResolvedValueOnce(many);
+		await runOnce();
+		expect(setSignals).toHaveBeenLastCalledWith(BTC, many);
 	});
 
 	it("should train a symbol whose newest candle is recent", async () => {

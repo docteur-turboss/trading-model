@@ -1,7 +1,7 @@
 # Runbook: Risk/Execution Kill Switch, Reconciliation, Stale Prices
 
-**Severity:** L1 (`KillSwitchEngaged`, `ReconciliationMismatch`), L2 (`RiskRejectRatioHigh`, `RiskMarketDataStale`, `RiskTickFailing`)
-**Alerts:** `KillSwitchEngaged`, `ReconciliationMismatch`, `RiskRejectRatioHigh`, `RiskMarketDataStale`, `RiskTickFailing`, `RiskOutboxDropped`, `RiskOutboxPending`, `DecisionIntentsRejected`, `DecisionPassFailing`
+**Severity:** L1 (`KillSwitchEngaged`, `ReconciliationMismatch`), L2 (`RiskRejectRatioHigh`, `RiskMarketDataStale`, `RiskTickFailing`, `RiskIntentSlow`)
+**Alerts:** `KillSwitchEngaged`, `ReconciliationMismatch`, `RiskRejectRatioHigh`, `RiskMarketDataStale`, `RiskTickFailing`, `RiskIntentSlow`, `RiskOutboxDropped`, `RiskOutboxPending`, `DecisionIntentsRejected`, `DecisionPassFailing`
 **Decision:** [ADR-0064](../../adr/0064-risk-and-execution-context-before-order-flow.md) · **Policy:** [risk-limits-policy](../../compliance/risk-limits-policy.md) · **Drill log:** [risk-drill-log](../../compliance/risk-drill-log.md)
 
 `risk-execution` owns every order (paper only: simulated broker, no live adapter). The switch state is in `/data/risk-execution/state.json` on its PVC. Nothing re-arms the switch except an operator, by hand.
@@ -87,6 +87,13 @@ The periodic tick threw for 5 min (`risk tick failed` log line, counter `risk_ti
 
 1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable.
 2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the daily backup may be older).
+
+## RiskIntentSlow
+
+p95 of `submitIntent` (`risk_intent_duration_seconds`) over 1 h is above 2.5 s. At 5 s decision-consumer gives up the call and retries the bar at its next pass. With few intents, one slow intent is enough.
+
+1. Check the model manifest read on the artifact volume (`TRAINER_MODEL_DIR`, `trainer-checkpoints-pvc` mounted read-only, [ADR-0089](../../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)): `admission.error` log lines (deadline exceeded or read failed), slow or stuck volume.
+2. Check what runs in the intent queue: state writes (PVC latency, `df` in the pod), price read from financial-scraper, broker calls (`broker.error` log lines). An intent also waits there behind the risk tick.
 
 ## RiskOutboxPending
 

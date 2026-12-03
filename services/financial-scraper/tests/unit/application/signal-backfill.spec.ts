@@ -72,6 +72,7 @@ function setup(source: Source, dated = true, failOn?: string) {
 			},
 		},
 		adapters: new Map([["a", adapter]]),
+		assets: ASSETS,
 		store: {
 			save: async (signals: { id: string }[]) => void saved.push(signals),
 		},

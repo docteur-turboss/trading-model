@@ -12,7 +12,7 @@ import {
 	Volume,
 } from "@trading-model/primitives/primitives";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
-import { buildFeatures } from "../../src/features/feature-builder";
+import { buildFeatures, candleSteps } from "../../src/features/feature-builder";
 import { NormalizationStats } from "../../src/features/normalization-stats";
 
 function baseCandle(overrides?: Partial<CandleData>): CandleData {
@@ -205,5 +205,20 @@ describe("buildFeatures", () => {
 			});
 			expect(f.toFloat32Array()[17]).toBe(1.0);
 		});
+	});
+});
+
+describe("candleSteps", () => {
+	test("`from` drops the earlier steps and leaves the later ones unchanged", () => {
+		const candles = Array.from({ length: 20 }, (_, i) =>
+			baseCandle({
+				timestamp: UnixTimestamp.of(i),
+				close: Price.of(100 + (i % 7)),
+			})
+		);
+
+		expect(candleSteps(candles, 12)).toEqual(
+			candleSteps(candles).filter((step) => step.timestamp >= 12)
+		);
 	});
 });

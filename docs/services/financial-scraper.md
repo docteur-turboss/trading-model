@@ -93,7 +93,7 @@ Four tables store market data:
 | Table              | Content                   |
 | ------------------ | ------------------------- |
 | `market_candles`   | OHLCV candle data         |
-| `market_trades`    | No longer collected or read (issue #2693; it only held a sample of 100 trades per minute); rows expire by retention, the table is dropped in the next release (ADR-0040) |
+| `market_trades`    | No longer collected or read (issue #2693; it only held a sample of 100 trades per minute); not purged any more, the table is dropped in a later release (ADR-0040) |
 | `market_tickers`   | 24-hour ticker statistics |
 | `market_order_books` | Order book depth snapshots (migration 008, ADR-0053): `bids` / `asks` as JSON `[price, quantity]` pairs, best first; no API route reads them |
 
@@ -186,6 +186,7 @@ for the use made, or with no terms found, cannot be declared. The gauge
 | `dvf-commune-sales` | market | `BORDEAUX_RE`, `NANTES_RE`, `LILLE_RE`, `MONTPELLIER_RE` (INSEE communes) | Mondays 06:17 UTC (DVF is published twice a year, URL year `2025` to bump by hand) | `sales_count`, `median_price_per_m2_apartment`, `median_price_per_m2_house`; per commune and year, one sale counted once; sales without price or surface, or with several dwellings of different surfaces, only in `details.excluded`; several dwelling rows of the same type and surface count as one dwelling (the file cannot tell two identical flats from one on two lots: about 1 % of kept sales on the 2025 files, price/m2 overstated for a real twin sale); a corrected value is a second signal; no sale-level field is stored | attribution: DGFiP / Etalab, Licence Ouverte 2.0 (1) |
 | `eurostat-house-price-index`, `eurostat-hicp-inflation`, `eurostat-unemployment` | macro | areas `EA`, `FR`, `DE` (served to `PARIS_RE` through its `areas`) | daily 08:23-08:37 UTC | `house_price_index` (quarterly, `prc_hpi_q`), `hicp_annual_rate` (`prc_hicp_minr`), `unemployment_rate` (`une_rt_m`) | attribution: "Source: Eurostat" (1) (2026-11-16, [copyright notice](https://ec.europa.eu/eurostat/help/copyright-notice): commercial reuse allowed with the source credited); `observedAt` = the dataset `updated` time, a revised value is a new signal, the Eurostat flag is in `details.flag` |
 | `federal-register-documents` | legal | sectors `crypto` (SEC, CFTC), `technology` (FTC) | daily | `documents_final_rules`, `documents_proposed_rules`, `documents_notices` | public domain (US government work, govinfo policy, read 2026-11-16) (1) |
+| `federal-reserve-press-releases` | macro | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the Board ([disclaimer](https://www.federalreserve.gov/disclaimer.htm), read 2026-12-03) (1) |
 
 EDGAR facts use `companyconcept`, one request per concept and company (10 per
 company a day, under the 10 requests/s fair-access limit and `maxRequestsPerMinute`):
@@ -230,7 +231,7 @@ filtered on.
 
 **Storage**: table `signals`. `id` is the sha256 of source, subject, metric and
 the observation key, so a replayed collection stores nothing twice (the first
-value stays, unless the source is `restated`: the new value replaces it). A sector signal is stored once, with `sector` set and
+value stays, unless the source is `restated`: the new value replaces it; after a split, or when no received session is stored, the whole history is read again, [ADR-0093](../adr/0093-split-rewrites-the-stored-price-history.md)). A sector signal is stored once, with `sector` set and
 `asset_id` null.
 
 **Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>` (through the

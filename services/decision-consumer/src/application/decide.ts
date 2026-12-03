@@ -14,7 +14,9 @@ import type { DurationMs } from "@trading-model/primitives/primitives";
 import { runJob } from "@trading-model/runtime-http/correlation-id";
 import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 import {
+	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
+	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../config/metrics";
 import { decisionId, type PromotedModel } from "../domain/decision";
@@ -168,12 +170,14 @@ export function createDecisionTick(deps: {
 		if ((decided.get(model.symbol) ?? 0) >= bar) {
 			return;
 		}
-		const candles = await deps.scraper.candles(
-			model.symbol,
-			bar - deps.windowBars * intervalMs,
-			bar + intervalMs,
-			intervalMs
-		);
+		const read = (from: number) =>
+			deps.scraper.candles(model.symbol, from, bar + intervalMs, intervalMs);
+		// The bar alone first: while it is not in, a pass does not read the whole window.
+		if ((await read(bar)).length === 0) {
+			skip(model, "missing-bar");
+			return;
+		}
+		const candles = await read(bar - deps.windowBars * intervalMs);
 		const replay = manifest.replay;
 		const decision =
 			replay &&
@@ -186,7 +190,7 @@ export function createDecisionTick(deps: {
 				},
 				candles,
 			});
-		// The bar is not in yet, or a gap left too few bars: try again on the next pass.
+		// A gap left too few bars, or the bar is not usable: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {
 			skip(model, "missing-bar");
 			return;
@@ -209,8 +213,9 @@ export function createDecisionTick(deps: {
 			: ((replay?.simulator.initialCash ?? 0) * MIN_GAP_FRACTION) /
 				decision.price;
 		if (quantity > 0 && quantity >= minQuantity) {
+			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
 			const sent = await deps.risk.send({
-				decisionId: decisionId(model, bar),
+				decisionId: decisionId(model.symbol, bar),
 				symbol: model.symbol,
 				side,
 				quantity,
@@ -256,6 +261,7 @@ export function createDecisionTick(deps: {
 	}
 
 	return async (): Promise<void> => {
+		const end = DECISION_PASS_DURATION_SECONDS.startTimer();
 		for (const model of deps.promoted) {
 			try {
 				const current = await load(model);
@@ -279,6 +285,7 @@ export function createDecisionTick(deps: {
 				}
 			}
 		}
+		end();
 	};
 }
 

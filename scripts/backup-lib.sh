@@ -1126,14 +1126,16 @@ MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM informat
 
 # Tables left out of the `mysql-core` dump, the only MySQL dump promoted to
 # the weekly and monthly tiers (ADR-0032): re-downloadable from Binance
-# (trades, candles) or kept 180 days in the database anyway (order books,
+# (candles) or kept 180 days in the database anyway (order books,
 # ADR-0053). Only the full daily `mysql` dump holds their rows; the core dump
 # ends with their structure (no rows, no DROP), so that a restore into an
 # empty instance matches `_migrations` and never touches live rows.
-MYSQL_CORE_EXCLUDED_TABLES="financial_scraper.market_trades financial_scraper.market_candles financial_scraper.market_order_books"
+MYSQL_CORE_EXCLUDED_TABLES="financial_scraper.market_candles financial_scraper.market_order_books"
+# market_trades (unused, awaiting its DROP) is only ignored: naming it in the
+# --no-data dump would fail once it is gone.
 # shellcheck disable=SC2086 # one --ignore-table per table
 # shellcheck disable=SC2034 # expanded by the scripts that source this library
-MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES) && echo 'USE \`financial_scraper\`;' && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
+MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.market_trades) && echo 'USE \`financial_scraper\`;' && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
 
 # Filter of the core dump: CREATE TABLE IF NOT EXISTS, so the structure of an
 # excluded table never fails on a live one (kept tables are dropped first).

@@ -20,7 +20,6 @@ const LOCK_TIMEOUT_SECONDS = 120;
 // (issue #1473, ADR-0088). [table, index, index it replaces]; every index is (symbol, timestamp, id).
 const PAGED_READ_INDEXES = [
   ['market_candles', 'idx_candles_symbol_ts', 'idx_candles_symbol'],
-  ['market_trades', 'idx_trades_symbol_ts', 'idx_trades_symbol'],
   ['market_tickers', 'idx_tickers_symbol_ts', 'idx_tickers_symbol'],
 ];
 const INDEX_LOCK_NAME = 'index_build';
