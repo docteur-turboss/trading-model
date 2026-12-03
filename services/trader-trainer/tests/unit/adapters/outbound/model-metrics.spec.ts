@@ -377,21 +377,26 @@ describe("replay of a published model (ADR-0079 §3)", () => {
 						discretePolicy: { epsilonStart: 0, epsilonMin: 0, epsilonDecay: 1 },
 					},
 				});
-			const trainer = evalPhase({
-				genome: {
-					...genome,
-					trainedWeights: weights,
-					gaControl: {
-						...genome.gaControl,
-						evaluation: {
-							...genome.gaControl.evaluation,
-							episodesPerIndividual: 1,
+			const play = (trainedWeights: typeof weights) =>
+				evalPhase({
+					genome: {
+						...genome,
+						trainedWeights,
+						gaControl: {
+							...genome.gaControl,
+							evaluation: {
+								...genome.gaControl.evaluation,
+								episodesPerIndividual: 1,
+							},
 						},
-					},
-				} as never,
-				validationData: test,
-				backendFactory: greedy,
-			});
+					} as never,
+					validationData: test,
+					backendFactory: greedy,
+				});
+			const trainer = play(weights);
+			// Executed trades of the real backend: all-zero weights only sell nothing.
+			expect(trainer.trades).toBeGreaterThan(0);
+			expect(play(weights.map(() => 0)).trades).toBe(0);
 
 			const replayed = replayModel({
 				genome: JSON.parse(JSON.stringify(genome)),
