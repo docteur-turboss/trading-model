@@ -1,10 +1,10 @@
-import { parseServiceName } from "@trading-model/common/config/services.types";
 import { createRedisClient } from "@trading-model/persistence/redis-connection-manager";
 import {
 	type RedisEnv,
 	redisConnectionFromEnv,
 } from "@trading-model/persistence/redis-env";
 import { InstanceId } from "@trading-model/primitives/primitives";
+import { parseServiceName } from "@trading-model/primitives/service-instance-name";
 import BusClient from "./broker-message";
 import { openJournalWriter, RedisMessageJournal } from "./bus/redis-journal";
 

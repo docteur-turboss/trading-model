@@ -1,9 +1,9 @@
 import { X509Certificate } from "node:crypto";
 import { access, constants, readFile } from "node:fs/promises";
-import type { TlsEnvVars } from "@trading-model/common/config/tls-paths";
-import { withTimeout } from "@trading-model/common/utils/retry";
+import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { RequestHandler } from "express";
+import type { TlsEnvVars } from "./config/tls-paths";
 import { HEALTH_STATUS_OK } from "./response-exception";
 
 export interface ReadinessCheck {

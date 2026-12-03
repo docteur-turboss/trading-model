@@ -1,11 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import type { TLSSocket } from "node:tls";
-import {
-	extractCanonicalServiceName,
-	parseSpiffeId,
-} from "@trading-model/common/utils/spiffe";
 import type { ServiceId } from "@trading-model/primitives/primitives";
 import type { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
+import { extractCanonicalServiceName, parseSpiffeId } from "./spiffe";
 
 const SPIFFE_URI = /spiffe:\/\/[^\s,]+/;
 

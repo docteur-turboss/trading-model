@@ -1,12 +1,12 @@
 import BusClient from "@trading-model/broker-message";
 import { busJournalFromEnv } from "@trading-model/broker-message/create-message-manager";
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
 import { EVENT_SUBSCRIBERS } from "@trading-model/contracts/event-routes";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { InstanceId } from "@trading-model/primitives/primitives";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { createMessageHandler } from "../adapters/inbound/evaluation-subscriber";
 import { FileEvaluationStore } from "../adapters/outbound/file-evaluation-store";
 import { createEvaluateModel } from "../application/evaluate-model";

@@ -3,7 +3,7 @@ import {
 	configurationError,
 	ErrorCode,
 	makeErrorCode,
-} from "@trading-model/common/utils/errors";
+} from "@trading-model/contracts/errors";
 import { logger } from "@trading-model/runtime-http/logger";
 import { ResponseProtocol } from "../../src/response-protocol";
 

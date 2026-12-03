@@ -18,7 +18,7 @@ Imports use the subpaths listed in `package.json#exports`. The 5 most used by se
 | `@trading-model/primitives/numeric-range` | `NumericRange` | Min/max bounds (GA genes, parameters) |
 | `@trading-model/primitives/topic-binding` | `TopicBinding` | Topic ↔ callback binding for the message bus |
 
-Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`.
+Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`, `backoff-config`, `comma-separated`, `sleep`.
 
 ## Example
 

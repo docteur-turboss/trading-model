@@ -102,7 +102,7 @@ Recommendation: start without attention. Hand-write attention only if the ablati
 A model is one symbol today (`ModelManifest.symbol`, `training.model.published`, the per-symbol model routes of the trainer). Proposed, all additive (ADR-0061):
 
 - Manifest: optional `role` (`asset` by default, then `encoder`, `sector`, `allocator`) and optional `components: [{ role, id, version, sha256 }]` naming the shared parts an analyst depends on. A reader N-1 ignores unknown fields and reads the analyst as a normal symbol model; `symbol` stays set for analysts.
-- Shared encoder, sector manager and allocator: published under the same store with `symbol` replaced by a group id (`encoder:candles-1h`, `sector:energy`, `allocator:default`), version rules of ADR-0022 unchanged. Their weights are served by the existing per-symbol weights route with the group id as the symbol value; no new route in step 1 to 3.
+- Shared encoder, sector manager and allocator: published under the same store with `symbol` replaced by a group id (`encoder:candles-1h`, `sector:energy`, `allocator:default`), version rules of ADR-0022 unchanged. Readers read their weights on the artifact volume with the group id as the symbol value (ADR-0089).
 - Event: `training.model.published` keeps its payload and adds the optional `role`; consumers that do not know it treat the event as an asset model. No new topic.
 - Cross-version rule: a component is immutable; an analyst names the encoder version it was trained with, so replacing an encoder never changes a published analyst.
 

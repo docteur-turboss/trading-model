@@ -10,7 +10,7 @@ import {
 } from "./helpers";
 
 /**
- * Training to download: Binance stub → scraper → trainer buffer → short GA run
+ * Training to evaluation: Binance stub → scraper → trainer buffer → short GA run
  * → stored model + `training.model.published` → read through the gateway →
  * evaluated by model-evaluator from the artifact volume (ADR-0089). Needs the E2E
  * overlay, which shrinks the training (tests/e2e/docker-compose.e2e.yml).

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { anonymizeIp } from "@trading-model/common/utils/anonymize-ip";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import type { ForwardableRequest } from "../domain/ports/gateway.port";
+import { anonymizeIp } from "./anonymize-ip";
 
 // x-real-ip carries the caller's address: only the anonymized
 // X-Forwarded-For set below reaches the services.

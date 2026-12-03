@@ -114,7 +114,7 @@ describe("evaluate a published model", () => {
 	});
 	afterEach(() => rm(dir, { recursive: true, force: true }));
 
-	const evaluator = (bytes = BYTES, header: string | undefined = SHA) => {
+	const evaluator = (bytes = BYTES) => {
 		const calls = { manifest: 0 };
 		const evaluate = createEvaluateModel({
 			store: new FileEvaluationStore(dir),
@@ -124,7 +124,7 @@ describe("evaluate a published model", () => {
 					calls.manifest++;
 					return MANIFEST;
 				},
-				weights: async () => ({ bytes, sha256: header }),
+				weights: async () => ({ bytes }),
 			},
 		});
 		return { evaluate, calls };
@@ -161,7 +161,7 @@ describe("evaluate a published model", () => {
 									replay: WINDOW,
 								} as ModelManifest)
 							: MANIFEST,
-					weights: async () => ({ bytes: BYTES, sha256: SHA }),
+					weights: async () => ({ bytes: BYTES }),
 				},
 			});
 			await evaluate({ ...EVENT, symbol: "sector-tech" } as PublishedModel);
@@ -196,7 +196,7 @@ describe("evaluate a published model", () => {
 							components,
 							replay: WINDOW,
 						}) as ModelManifest,
-					weights: async () => ({ bytes: BYTES, sha256: SHA }),
+					weights: async () => ({ bytes: BYTES }),
 				},
 			});
 			await evaluate(EVENT as PublishedModel);
@@ -241,7 +241,7 @@ describe("evaluate a published model", () => {
 							} as ModelManifest)
 						: MANIFEST;
 				},
-				weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 		await evaluate({ ...EVENT, symbol: "allocator:default" } as PublishedModel);
@@ -253,7 +253,7 @@ describe("evaluate a published model", () => {
 		MODEL_REPLAY_SHARPE_GAP.reset();
 	});
 
-	it("hands the bus abort signal to the manifest, the weights and the candles", async () => {
+	it("hands the bus abort signal to the candles", async () => {
 		const seen: (AbortSignal | undefined)[] = [];
 		const evaluate = createEvaluateModel({
 			store: new FileEvaluationStore(dir),
@@ -264,21 +264,16 @@ describe("evaluate a published model", () => {
 				},
 			},
 			trainer: {
-				manifest: async (_s, _v, signal) => {
-					seen.push(signal);
-					return { ...MANIFEST, replay: WINDOW } as ModelManifest;
-				},
-				weights: async (_s, _v, signal) => {
-					seen.push(signal);
-					return { bytes: BYTES, sha256: SHA };
-				},
+				manifest: async () =>
+					({ ...MANIFEST, replay: WINDOW }) as ModelManifest,
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 		const bus = new AbortController();
 		await evaluate(EVENT as PublishedModel, bus.signal);
 		bus.abort();
 
-		expect(seen).toHaveLength(3);
+		expect(seen).toHaveLength(1);
 		expect(seen.every((s) => s?.aborted)).toBe(true);
 	});
 
@@ -308,7 +303,7 @@ describe("evaluate a published model", () => {
 			trainer: {
 				manifest: async () =>
 					({ ...MANIFEST, replay: WINDOW }) as ModelManifest,
-				weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 
@@ -350,7 +345,7 @@ describe("evaluate a published model", () => {
 			scraper: NO_CANDLES,
 			trainer: {
 				manifest: async () => daily as ModelManifest,
-				weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 		expect(await evaluate({ ...EVENT, symbol: "AAPL" })).toBe("recorded");
@@ -395,7 +390,7 @@ describe("evaluate a published model", () => {
 				scraper: { candles },
 				trainer: {
 					manifest: async () => manifest,
-					weights: async () => ({ bytes: BYTES, sha256: SHA }),
+					weights: async () => ({ bytes: BYTES }),
 				},
 			})(EVENT);
 			const file = join(dir, "BTCUSDT", `${MANIFEST.version}.json`);
@@ -483,11 +478,11 @@ describe("evaluate a published model", () => {
 
 	it("refuses weights whose sha256 differs from the manifest, and records nothing", async () => {
 		const tampered = Buffer.from(new Float32Array([9, 9, 9]).buffer);
-		await expect(evaluator(tampered, SHA).evaluate(EVENT)).rejects.toThrow(
+		await expect(evaluator(tampered).evaluate(EVENT)).rejects.toThrow(
 			/refused/
 		);
 		await expect(
-			evaluator(BYTES, "0".repeat(64)).evaluate(EVENT)
+			evaluator().evaluate({ ...EVENT, sha256: "0".repeat(64) })
 		).rejects.toThrow(/refused/);
 		await expect(readdir(dir)).resolves.toEqual([]);
 	});
@@ -504,7 +499,7 @@ describe("evaluate a published model", () => {
 			scraper: NO_CANDLES,
 			trainer: {
 				manifest: async () => ({ ...MANIFEST, version: "other" }),
-				weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 		await expect(other(EVENT)).rejects.toThrow(/not the expected/);
@@ -516,7 +511,7 @@ describe("evaluate a published model", () => {
 					...MANIFEST,
 					weights: { ...MANIFEST.weights, length: 4 },
 				}),
-				weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 		await expect(short(EVENT)).rejects.toThrow(/float32/);
@@ -528,7 +523,7 @@ describe("evaluate a published model", () => {
 			scraper: NO_CANDLES,
 			trainer: {
 				manifest: async () => ({ ...MANIFEST, admission: undefined }),
-				weights: async () => ({ bytes: BYTES, sha256: SHA }),
+				weights: async () => ({ bytes: BYTES }),
 			},
 		});
 		await evaluate(EVENT);

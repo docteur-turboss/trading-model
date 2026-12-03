@@ -1,6 +1,6 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { withTimeout } from "@trading-model/common/utils/retry";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { BootstrapOptions } from "./bootstrap-types";
 import type { HttpServer } from "./shared/server-types";

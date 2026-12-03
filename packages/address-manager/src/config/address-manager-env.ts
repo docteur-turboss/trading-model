@@ -1,4 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { isObject } from "@trading-model/contracts/wire/primitives";
 import { logger } from "@trading-model/runtime-http/logger";
 import { z } from "zod";

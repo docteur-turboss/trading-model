@@ -2,7 +2,6 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import type { HttpStatusCode } from "@trading-model/contracts/http-status";
 import {
-	binary,
 	defineRoute,
 	ErrorResponse,
 	parseRequest,
@@ -39,7 +38,7 @@ const download = defineRoute({
 	method: "GET",
 	path: "/v2/files/:name",
 	summary: "Download a file",
-	responses: { 200: binary("application/octet-stream"), 404: ErrorResponse },
+	responses: { 200: null, 404: ErrorResponse },
 });
 
 const addEntry = defineRoute({
@@ -141,14 +140,6 @@ describe("responseIssues", () => {
 		]);
 	});
 
-	it("checks a binary response", () => {
-		expect(responseIssues(download, 200, new Uint8Array([1, 2]))).toEqual([]);
-		expect(responseIssues(download, 200, new ArrayBuffer(2))).toEqual([]);
-		expect(responseIssues(download, 200, { not: "bytes" })).toEqual([
-			"GET /v2/files/:name → 200: expected application/octet-stream bytes",
-		]);
-	});
-
 	it("checks a response declared without body", () => {
 		expect(responseIssues(addEntry, 201, undefined)).toEqual([]);
 		expect(responseIssues(addEntry, 201, { id: 1 })).toEqual([
@@ -160,7 +151,6 @@ describe("responseIssues", () => {
 describe("mountRoute", () => {
 	let baseUrl: string;
 	let server: ReturnType<ReturnType<typeof express>["listen"]>;
-	const calls: string[] = [];
 
 	beforeAll(async () => {
 		const router = express.Router();
@@ -176,24 +166,12 @@ describe("mountRoute", () => {
 			contentType: "application/octet-stream",
 			headers: { "x-checksum": "abc" },
 		}));
-		mountRoute(
-			router,
-			addEntry,
-			({ body }) => {
-				if (body.name === "boom") {
-					throw new Error("handler failure");
-				}
-				return sendResponse(undefined, 201 as HttpStatusCode);
-			},
-			{
-				middlewares: [
-					(_req, _res, next) => {
-						calls.push("middleware");
-						next();
-					},
-				],
+		mountRoute(router, addEntry, ({ body }) => {
+			if (body.name === "boom") {
+				throw new Error("handler failure");
 			}
-		);
+			return sendResponse(undefined, 201 as HttpStatusCode);
+		});
 		const app = express();
 		app.use(express.json());
 		app.use(router);
@@ -232,7 +210,7 @@ describe("mountRoute", () => {
 		);
 	});
 
-	it("runs the middlewares first, and mounts the entry's method", async () => {
+	it("mounts the entry's method", async () => {
 		const res = await fetch(`${baseUrl}/entries`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -240,7 +218,6 @@ describe("mountRoute", () => {
 		});
 
 		expect(res.status).toBe(201);
-		expect(calls).toEqual(["middleware"]);
 		expect((await fetch(`${baseUrl}/entries`)).status).toBe(404);
 	});
 
@@ -250,9 +227,7 @@ describe("mountRoute", () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toBe("application/octet-stream");
 		expect(res.headers.get("x-checksum")).toBe("abc");
-		const bytes = new Uint8Array(await res.arrayBuffer());
-		expect([...bytes]).toEqual([0, 1, 255]);
-		expect(responseIssues(download, res.status, bytes)).toEqual([]);
+		expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([0, 1, 255]);
 	});
 
 	it("mounts a versioned route only at its /v<major> path", async () => {

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
 	SIGNAL_SCHEMA_VERSION,
 	Signal,
 } from "@trading-model/contracts/wire/signals";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { z } from "zod";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,

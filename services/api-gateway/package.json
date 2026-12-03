@@ -34,7 +34,6 @@
   "dependencies": {
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
-    "@trading-model/common": "*",
     "@trading-model/runtime-http": "*",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",

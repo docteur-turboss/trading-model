@@ -49,7 +49,7 @@ const ts = require("typescript");
 const ROOT = resolve(import.meta.dirname, "..");
 const SPEC_PATH = join(ROOT, "docs/services/openapi/api-gateway.yaml");
 const KNOWN_GAPS_PATH = join(ROOT, "scripts/api-contract-known-gaps.json");
-const IDENTITY_PATH = join(ROOT, "packages/common/src/config/workload-identity.ts");
+const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/config/workload-identity.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 const API_MAJOR_VERSION = 1;
 
@@ -566,10 +566,7 @@ function schemaOperation(lines, method, path, { tag, entry, operation: key }, ga
 	const responses = {};
 	for (const [status, schema] of Object.entries(entry.responses)) {
 		responses[status] = { description: STATUS_TEXT[status] ?? `HTTP ${status}` };
-		if (schema?.binary) {
-			// ApiRoute `binary(mediaType)`: bytes, not JSON.
-			responses[status].content = { [schema.binary]: { schema: { type: "string", format: "binary" } } };
-		} else if (schema) {
+		if (schema) {
 			responses[status].content = { "application/json": { schema: responseSchema(schema) } };
 		}
 	}

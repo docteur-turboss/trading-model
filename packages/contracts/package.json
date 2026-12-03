@@ -1,13 +1,14 @@
 {
   "name": "@trading-model/contracts",
   "version": "1.0.0",
-  "description": "Shared contracts (events, market-data, http constants, logger port) extracted from @trading-model/common",
+  "description": "Shared contracts (events, market-data, http constants, logger port)",
   "license": "ISC",
   "type": "commonjs",
   "exports": {
     "./candlestick-query": "./dist/candlestick-query.js",
     "./delivery-mode": "./dist/delivery-mode.js",
     "./dlq-events": "./dist/dlq-events.js",
+    "./errors": "./dist/errors.js",
     "./event-map": "./dist/event-map.js",
     "./event-routes": "./dist/event-routes.js",
     "./http-headers": "./dist/http-headers.js",
@@ -16,6 +17,7 @@
     "./market-data.types": "./dist/market-data.types.js",
     "./message-types": "./dist/message-types.js",
     "./order-intent": "./dist/order-intent.js",
+    "./retry": "./dist/retry.js",
     "./risk-events": "./dist/risk-events.js",
     "./signed-request": "./dist/signed-request.js",
     "./training-events": "./dist/training-events.js",

@@ -1,4 +1,4 @@
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { DEFAULT_PRIVATE_CIDRS } from "@trading-model/primitives/primitives";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { weakSecretReason } from "@trading-model/runtime-http/config/secret-strength";

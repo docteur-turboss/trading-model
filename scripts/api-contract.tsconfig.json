@@ -8,9 +8,6 @@
       "@trading-model/broker-message/*": [
         "../packages/broker-message/src/*"
       ],
-      "@trading-model/common/*": [
-        "../packages/common/src/*"
-      ],
       "@trading-model/contracts/*": [
         "../packages/contracts/src/*"
       ],
@@ -25,9 +22,6 @@
       ],
       "@trading-model/primitives/*": [
         "../packages/primitives/src/*"
-      ],
-      "@trading-model/reliability/*": [
-        "../packages/reliability/src/*"
       ]
     }
   }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
-import { Leadership } from "@trading-model/reliability/leadership";
+import { Leadership } from "@trading-model/runtime-http/leadership";
 import express from "express";
 
 jest.mock("@trading-model/contracts/logger-registry", () => ({

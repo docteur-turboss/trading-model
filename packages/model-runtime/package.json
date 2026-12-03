@@ -42,7 +42,6 @@
   "dependencies": {
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
-    "@trading-model/common": "*",
     "@trading-model/runtime-http": "*",
     "zod": "^4.6.7"
   },

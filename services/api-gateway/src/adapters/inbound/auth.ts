@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
 import { catchSync } from "@trading-model/runtime-http/catch-error";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";

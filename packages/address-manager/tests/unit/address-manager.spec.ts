@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
-import type { ServiceInstanceName } from "@trading-model/common/config/services.types";
+import type { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 
 jest.mock("prom-client", () => ({
 	Counter: jest.fn<(...args: any[]) => any>().mockReturnValue({

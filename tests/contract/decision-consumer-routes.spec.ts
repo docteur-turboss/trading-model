@@ -192,7 +192,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 							simulator: { initialCash: 1_000_000 },
 						},
 					}) as never,
-				weights: async () => ({ bytes: weights, sha256 }),
+				weights: async () => ({ bytes: weights }),
 			},
 			scraper: { candles: async () => [] },
 			risk: {

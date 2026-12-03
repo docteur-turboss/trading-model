@@ -1,7 +1,7 @@
 {
   "name": "@trading-model/persistence",
   "version": "1.0.0",
-  "description": "Persistence adapters (Redis/Mongo connection managers, store adapters, key builders) extracted from @trading-model/common",
+  "description": "Persistence adapters (Redis/Mongo connection managers, store adapters, key builders)",
   "license": "ISC",
   "type": "commonjs",
   "exports": {
@@ -14,7 +14,6 @@
     "./redis-readiness": "./dist/redis-readiness.js"
   },
   "dependencies": {
-    "@trading-model/common": "*",
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
     "ioredis": "^6.1.0",

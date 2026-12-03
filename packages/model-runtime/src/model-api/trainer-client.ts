@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { z } from "zod";
 import {
 	readModelFile,
@@ -22,11 +21,8 @@ export class TrainerClient<Manifest> {
 		return this._manifest.parse(stored);
 	}
 
-	/** Raw weights and their sha256. */
-	async weights(
-		symbol: string,
-		version: string
-	): Promise<{ bytes: Buffer; sha256: string }> {
+	/** Raw weights. */
+	async weights(symbol: string, version: string): Promise<{ bytes: Buffer }> {
 		const bytes = await readModelFile(
 			this._modelDir,
 			symbol,
@@ -36,6 +32,6 @@ export class TrainerClient<Manifest> {
 		if (!bytes) {
 			throw new Error(`No weights of ${symbol}/${version} in the store`);
 		}
-		return { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+		return { bytes };
 	}
 }

@@ -1,5 +1,5 @@
-import { withTimeout } from "@trading-model/common/utils/retry";
 import type { Order } from "@trading-model/contracts/order-intent";
+import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { transition } from "../domain/order";
 import type { MarketPrice } from "../domain/ports";
