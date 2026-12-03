@@ -7,8 +7,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /**
  * Breaking changes from `oldS` (previous release) to `newS`.
  * Breaking: property removed, property newly required, type changed,
- * enum/const value removed, array item or union branch made incompatible.
- * Compatible: optional property added, enum value added.
+ * enum value added or removed (N-1 validates with z.enum), const changed,
+ * array item or union branch made incompatible.
+ * Compatible: optional property added.
  * shortcut: union (anyOf/oneOf/allOf) branches are compared by index and the
  * branch count may not shrink; reordering a union reports a false break
  * (declare it in the exceptions file).
@@ -22,6 +23,9 @@ export function breakingChanges(oldS, newS, path = "$") {
 	if (oldS.const !== undefined && !same(oldS.const, newS.const)) out.push(`${path}: const ${JSON.stringify(oldS.const)} changed`);
 	for (const v of oldS.enum ?? []) {
 		if (!(newS.enum ?? []).some((n) => same(n, v))) out.push(`${path}: enum value ${JSON.stringify(v)} removed`);
+	}
+	for (const v of oldS.enum ? (newS.enum ?? []) : []) {
+		if (!oldS.enum.some((o) => same(o, v))) out.push(`${path}: enum value ${JSON.stringify(v)} added`);
 	}
 	const newProps = newS.properties ?? {};
 	for (const [name, sub] of Object.entries(oldS.properties ?? {})) {
