@@ -1,3 +1,4 @@
+import { createServiceBusClient } from "@trading-model/broker-message/create-message-manager";
 import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
@@ -24,7 +25,10 @@ export async function createDecisionConsumerApp() {
 		),
 		scraper: new ScraperClient(tls, FIND_A_SERVICE),
 		risk: new RiskClient(tls, FIND_A_SERVICE),
-		audit: new PromotionAudit(InstanceId.of(ENV.INSTANCE_ID)),
+		audit: new PromotionAudit(
+			createServiceBusClient(ENV),
+			InstanceId.of(ENV.INSTANCE_ID)
+		),
 		windowBars: ENV.DECISION_WINDOW_BARS,
 	});
 	const stop = startDecisionLoop(tick, DurationMs.of(ENV.DECISION_TICK_MS));
