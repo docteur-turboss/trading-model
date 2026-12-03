@@ -46,8 +46,11 @@ function containerOfPort(port: string): string {
 	return line.split(" ")[0];
 }
 
-/** Runs the script; returns its exit code and output. */
-function retention(env: Record<string, string> = {}): {
+/** Runs the script (after `prelude`); returns its exit code and output. */
+function retention(
+	env: Record<string, string> = {},
+	prelude = ""
+): {
 	code: number;
 	output: string;
 } {
@@ -66,7 +69,8 @@ function retention(env: Record<string, string> = {}): {
 	args.push(container, "bash", "-s");
 	try {
 		const output = execFileSync("docker", args, {
-			input: SCRIPT,
+			input: `${prelude}
+${SCRIPT}`,
 			stdio: ["pipe", "pipe", "pipe"],
 		}).toString();
 		return { code: 0, output };
@@ -130,6 +134,25 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		for (const [table] of TABLES) {
 			expect(await count(table)).toBe(2);
 		}
+	});
+
+	it("should cap market_order_books batches at 1000 rows and no other table", async () => {
+		for (const table of ["market_order_books", "market_candles"]) {
+			await db.query(
+				`INSERT INTO \`${table}\` (\`timestamp\`) VALUES ${new Array(1500).fill("('2000-01-01')").join()}`
+			);
+		}
+		// Shell function over the mysql client: prints "<table> <rows>" per batch.
+		const spy = `exec 3>&1
+mysql() { local r t; r=$(command mysql "$@") || return; t="\${@: -1}"; t="\${t#*FROM ?}"; t="\${t%% *}"; echo "batch \${t%?} $r" >&3; echo "$r"; }`;
+
+		const { output } = retention({}, spy);
+
+		expect(output.match(/batch market_order_books \d+/g)).toEqual([
+			"batch market_order_books 1000",
+			"batch market_order_books 500",
+		]);
+		expect(output).toContain("batch market_candles 1500");
 	});
 
 	it("should be idempotent: a second run deletes nothing", async () => {

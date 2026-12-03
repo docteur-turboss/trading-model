@@ -177,6 +177,7 @@ file absent from the repository, or on an anchor that matches no heading.
 | `KillSwitchEngaged` | critical | [runbook-risk-execution#killswitchengaged](runbooks/runbook-risk-execution.md#killswitchengaged) |
 | `RiskDrawdownApproaching` | warning | [runbook-risk-execution#riskdrawdownapproaching](runbooks/runbook-risk-execution.md#riskdrawdownapproaching) |
 | `RiskTickFailing` | warning | [runbook-risk-execution#risktickfailing](runbooks/runbook-risk-execution.md#risktickfailing) |
+| `RiskIntentSlow` | warning | [runbook-risk-execution#riskintentslow](runbooks/runbook-risk-execution.md#riskintentslow) |
 | `RiskOutboxDropped` | critical | [runbook-risk-execution#riskoutboxdropped](runbooks/runbook-risk-execution.md#riskoutboxdropped) |
 | `RiskOutboxPending` | warning | [runbook-risk-execution#riskoutboxpending](runbooks/runbook-risk-execution.md#riskoutboxpending) |
 | `ReconciliationMismatch` | critical | [runbook-risk-execution#reconciliationmismatch](runbooks/runbook-risk-execution.md#reconciliationmismatch) |
