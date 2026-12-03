@@ -297,12 +297,11 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await expect(
 			first("audit-logger", "XRANGE", journalKey, "-", "+", "COUNT", "1")
 		).resolves.not.toMatch(/^NOPERM/);
-		// Dead stream length (XINFO STREAM) of a subscribed topic.
+		// Dead stream length (XLEN) of a subscribed topic.
 		await expect(
 			first(
 				"audit-logger",
-				"XINFO",
-				"STREAM",
+				"XLEN",
 				"trading-model:message-manager:dead:dlq.entry.added"
 			)
 		).resolves.not.toMatch(/^NOPERM/);

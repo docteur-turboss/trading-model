@@ -322,11 +322,12 @@ export class RedisMessageJournal implements MessageJournalPort {
 			)
 			.slice(0, count);
 		// One XCLAIM per min-idle value. MIN-IDLE makes each claim atomic: of two replicas, one wins.
-		const deliveriesById = new Map(due.map(([id, , , count2]) => [id, count2]));
 		const idsByMinIdle = new Map<number, string[]>();
 		for (const [id, , , deliveries] of due) {
 			const minIdle = retry.dueAfterMs(deliveries);
-			idsByMinIdle.set(minIdle, [...(idsByMinIdle.get(minIdle) ?? []), id]);
+			const ids = idsByMinIdle.get(minIdle) ?? [];
+			ids.push(id);
+			idsByMinIdle.set(minIdle, ids);
 		}
 		const batches = await Promise.all(
 			[...idsByMinIdle].map(async ([minIdle, ids]) => {
@@ -342,14 +343,11 @@ export class RedisMessageJournal implements MessageJournalPort {
 			})
 		);
 		// Back to the XPENDING order, each entry with its own delivery count.
-		const order = [...deliveriesById.keys()];
-		return batches
-			.flat()
-			.map((entry) => ({
-				...entry,
-				deliveries: (deliveriesById.get(entry.id) ?? 0) + 1,
-			}))
-			.sort((x1, x2) => order.indexOf(x1.id) - order.indexOf(x2.id));
+		const byId = new Map(batches.flat().map((entry) => [entry.id, entry]));
+		return due.flatMap(([id, , , deliveries]) => {
+			const entry = byId.get(id);
+			return entry ? [{ ...entry, deliveries: deliveries + 1 }] : [];
+		});
 	}
 
 	/** Removes the group's consumers (dead replicas) with nothing pending and idle for `idleMs`, except `keep`. */
