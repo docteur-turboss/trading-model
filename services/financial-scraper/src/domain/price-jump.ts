@@ -16,10 +16,10 @@ const isJump = (close: number, reference: number): boolean =>
 /**
  * Splits a series (oldest first) into the candles to keep and those whose
  * close jumps beyond `MAX_LOG_PRICE_JUMP` from the last kept close, starting at
- * `referenceClose` (last stored close). Without it, the series median is used,
- * so an aberrant first tick cannot reject its neighbours (a single candle is
- * then kept). `LEVEL_CHANGE_CONFIRMATIONS` consecutive jumping candles close to
- * each other are kept: a real level change must not block the series.
+ * `referenceClose` (last stored close). Without it, the series median (the
+ * upper one for an even count) is used: a single candle is kept, and of two the
+ * higher close wins. `LEVEL_CHANGE_CONFIRMATIONS` consecutive jumping candles
+ * close to each other are kept: a real level change must not block the series.
  */
 export function dropPriceJumps(
 	candles: CandleData[],
