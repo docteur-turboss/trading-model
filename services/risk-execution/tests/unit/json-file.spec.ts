@@ -13,7 +13,7 @@ jest.mock("node:fs/promises", () => ({
 	readFile: async () => "{}",
 	readdir: async () => ["state.json", "state.json.tmp-1", "other.json.tmp-2"],
 	rm: async (path: string) => {
-		calls.push(`rm:${path.replace(/\/g, "/")}`);
+		calls.push(`rm:${path.split(/[/\\]/).pop()}`);
 	},
 	open: async (_path: string, flags: string) => {
 		const kind = flags === "w" ? "file" : "dir";
@@ -39,7 +39,7 @@ describe("JsonFile", () => {
 
 	it("removes its own orphan temporary files on load", async () => {
 		await new JsonFile("/data/state.json").load();
-		expect(calls).toEqual(["rm:/data/state.json.tmp-1"]);
+		expect(calls).toEqual(["rm:state.json.tmp-1"]);
 	});
 
 	it("syncs the temporary file before rename and the directory after", async () => {
