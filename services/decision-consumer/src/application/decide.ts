@@ -168,12 +168,14 @@ export function createDecisionTick(deps: {
 		if ((decided.get(model.symbol) ?? 0) >= bar) {
 			return;
 		}
-		const candles = await deps.scraper.candles(
-			model.symbol,
-			bar - deps.windowBars * intervalMs,
-			bar + intervalMs,
-			intervalMs
-		);
+		const read = (from: number) =>
+			deps.scraper.candles(model.symbol, from, bar + intervalMs, intervalMs);
+		// The bar alone first: while it is not in, a pass does not read the whole window.
+		if ((await read(bar)).length === 0) {
+			skip(model, "missing-bar");
+			return;
+		}
+		const candles = await read(bar - deps.windowBars * intervalMs);
 		const replay = manifest.replay;
 		const decision =
 			replay &&
@@ -186,7 +188,7 @@ export function createDecisionTick(deps: {
 				},
 				candles,
 			});
-		// The bar is not in yet, or a gap left too few bars: try again on the next pass.
+		// A gap left too few bars, or the bar is not usable: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {
 			skip(model, "missing-bar");
 			return;
