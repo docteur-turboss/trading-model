@@ -60,7 +60,10 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 			bytes: over.bytes ?? WEIGHTS,
 		})),
 	};
-	const scraper = { candles: jest.fn<(...args: any[]) => any>(async () => []) };
+	// One bar, so the probe finds it; decideOnLastBar is mocked.
+	const scraper = {
+		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
+	};
 	let now = NOW;
 	const tick = createDecisionTick({
 		promoted: [MODEL],
@@ -399,6 +402,24 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads the window only once the bar is in, and skips on too few bars", async () => {
+		const { tick, risk, scraper } = build();
+		scraper.candles.mockResolvedValueOnce([]);
+		await tick();
+		expect(scraper.candles.mock.calls).toEqual([
+			["BTCUSDT", BAR, BAR + 60_000, 60_000],
+		]);
+		expect(decideOnLastBar).not.toHaveBeenCalled();
+		// A gap leaves fewer than the minimum bars.
+		decideOnLastBar.mockReturnValueOnce(undefined);
+		await tick();
+		expect(scraper.candles).toHaveBeenCalledTimes(3);
+		expect(risk.send).not.toHaveBeenCalled();
+		expect((await DECISION_SKIPPED_TOTAL.get()).values).toEqual([
+			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
+		]);
 	});
 
 	it("counts every skip and logs it only when it changes", async () => {
