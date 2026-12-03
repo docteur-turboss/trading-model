@@ -151,7 +151,7 @@ function _subjectAssets(
 
 function _requestProblems(
 	source: Source,
-	adapter: SourceAdapter | undefined,
+	adapter: Pick<SourceAdapter, "dimensions" | "params"> | undefined,
 	assets: readonly Asset[]
 ): string[] {
 	return source.requests.flatMap((request, index) => {
