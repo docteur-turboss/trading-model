@@ -81,9 +81,11 @@ export function createHttpClient(baseURL: string): AxiosInstance {
 		timeout: DEFAULT_TIMEOUT,
 	});
 
+	// Added first: request interceptors run last-added first (timer starts after the token wait),
+	// response ones first-added first (each attempt is recorded before the retry).
+	_attachMetricsInterceptor(instance);
 	_attachRateLimiter(instance, baseURL);
 	_attachRetryInterceptor(instance);
-	_attachMetricsInterceptor(instance);
 
 	return instance;
 }
