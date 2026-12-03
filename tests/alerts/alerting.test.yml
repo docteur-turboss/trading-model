@@ -2177,6 +2177,31 @@ tests:
               description: 'The periodic risk tick (reconciliation, stale-data and loss checks, state write) threw for 5 min. Gauges are still republished from memory, but the state may not be persisted.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#risktickfailing'
 
+  - name: risk-execution slow intents
+    interval: 1m
+    input_series:
+      # 10 min of intents under 1 s, then intents between 2.5 s and 5 s.
+      - series: 'risk_intent_duration_seconds_bucket{job="risk-execution",mode="paper",le="1"}'
+        values: '0+1x10 10x60'
+      - series: 'risk_intent_duration_seconds_bucket{job="risk-execution",mode="paper",le="2.5"}'
+        values: '0+1x10 10x60'
+      - series: 'risk_intent_duration_seconds_bucket{job="risk-execution",mode="paper",le="5"}'
+        values: '0+1x70'
+      - series: 'risk_intent_duration_seconds_bucket{job="risk-execution",mode="paper",le="+Inf"}'
+        values: '0+1x70'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RiskIntentSlow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RiskIntentSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: risk-execution}
+            exp_annotations:
+              summary: 'risk-execution intent handling is slow (p95 above 2.5 s)'
+              description: 'p95 of submitIntent over 1h is above 2.5 s, half of the 5 s after which decision-consumer gives up on the call.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskintentslow'
+
   - name: risk-execution audit outbox
     interval: 1m
     input_series:

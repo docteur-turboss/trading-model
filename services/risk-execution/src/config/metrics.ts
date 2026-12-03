@@ -8,6 +8,14 @@ export const RISK_ORDERS_TOTAL = new promClient.Counter({
 	labelNames: ["mode", "outcome"] as const,
 });
 
+export const RISK_INTENT_DURATION_SECONDS = new promClient.Histogram({
+	name: "risk_intent_duration_seconds",
+	help: "Duration of submitIntent (admission, queue, pre-trade checks, state writes, broker)",
+	labelNames: ["mode"] as const,
+	// 2.5 is the RiskIntentSlow threshold, 5 the timeout of the decision-consumer client.
+	buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
+});
+
 export const RISK_KILL_SWITCH = new promClient.Gauge({
 	name: "risk_kill_switch",
 	help: "1 while the kill switch is engaged, by mode and scope (global or symbol)",
