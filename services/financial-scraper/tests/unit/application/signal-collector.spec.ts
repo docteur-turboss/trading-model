@@ -27,6 +27,7 @@ import {
 	SIGNAL_SOURCES,
 } from "../../../src/config/metrics";
 import {
+	type DocumentAdapter,
 	HttpStatusError,
 	InvalidPayloadError,
 	NOT_MODIFIED,
@@ -97,21 +98,35 @@ const worker = Object.assign(
 );
 const save = jest.fn<(signals: unknown, restate?: boolean) => Promise<void>>();
 const sleep = jest.fn<(ms: number) => Promise<void>>();
+const saveDocuments = jest.fn<(documents: unknown) => Promise<void>>();
 
 let clock = NOW;
+
+const DOCUMENT = {
+	key: "g1",
+	url: "https://a.test/1",
+	title: "t",
+	publishedAt: null,
+	contentHash: "h",
+	language: null,
+};
 
 function collector(): SignalCollector {
 	return new SignalCollector({
 		workers: { rest_api: worker },
-		adapters: new Map([
+		adapters: new Map<string, SourceAdapter | DocumentAdapter>([
 			["test-adapter", { dimensions: ["social"], normalize }],
+			[
+				"test-documents",
+				{ dimensions: ["social"], normalizeDocuments: () => [DOCUMENT] },
+			],
 		]),
 		store: {
 			save,
 			findForAsset: jest.fn<(...args: any[]) => any>(),
 			newestBySource: jest.fn<(...args: any[]) => any>(),
 		},
-		documents: { save: jest.fn<(...args: any[]) => any>() },
+		documents: { save: saveDocuments },
 		now: () => clock,
 		sleep,
 	});
@@ -252,6 +267,25 @@ describe("SignalCollector", () => {
 			undefined
 		);
 		await expect(counted()).resolves.toEqual({ "test-source:success": 2 });
+	});
+
+	it("writes the records of a document adapter to the document store only", async () => {
+		const source = { ...ONE_REQUEST, adapter: "test-documents" };
+
+		await collector().collect(source);
+
+		const { key, ...record } = DOCUMENT;
+		expect(saveDocuments).toHaveBeenCalledWith([
+			{
+				...record,
+				id: expect.stringMatching(/^[0-9a-f]{64}$/),
+				sourceId: "test-source",
+			},
+		]);
+		expect(save).not.toHaveBeenCalled();
+		await expect(
+			collector().backfillPage(source, source.requests[0])
+		).rejects.toThrow("no backfill");
 	});
 
 	it("stops at an aborted signal: no partial save, no further request", async () => {

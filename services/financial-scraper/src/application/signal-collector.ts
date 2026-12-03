@@ -19,6 +19,7 @@ import {
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
+	type DocumentAdapter,
 	HttpStatusError,
 	InvalidPayloadError,
 	NOT_MODIFIED,
@@ -145,9 +146,9 @@ export function recordSourceTerms(
 
 export interface SignalCollectorDeps {
 	workers: Readonly<Record<Protocol, ProtocolWorker>>;
-	adapters: ReadonlyMap<string, SourceAdapter>;
+	adapters: ReadonlyMap<string, SourceAdapter | DocumentAdapter>;
 	store: SignalStorePort;
-	/** Written by document adapters (rss, next PR of ADR-0084). */
+	/** Written by document adapters (`rss`, ADR-0084). */
 	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
@@ -185,7 +186,8 @@ export function signalId(
 /**
  * Collects the requests of a source: fetch with the worker of its protocol,
  * normalize with its adapter, check each payload against the canonical
- * schema of the request's dimension, store. A failed request is logged and
+ * schema of the request's dimension, store (a document adapter's records go to
+ * the document store instead). A failed request is logged and
  * counted (`fs_signal_collections_total`), the next ones go on: `collect`
  * never rejects.
  *
@@ -288,9 +290,14 @@ export class SignalCollector {
 				return undefined;
 			}
 			result = "invalid_payload";
-			const signals = this._toSignals(source, request, payload, ingestedAt);
+			const { signals, count, save } = this._prepare(
+				source,
+				request,
+				payload,
+				ingestedAt
+			);
 			result = "store_error";
-			await this._deps.store.save(signals, source.restated);
+			await save();
 			worker.confirm?.(url);
 			result = "success";
 			SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
@@ -304,7 +311,7 @@ export class SignalCollector {
 				);
 			}
 			getLogger().debug("Signals collected", {
-				context: { source: source.id, count: signals.length },
+				context: { source: source.id, count },
 			});
 		} catch (err) {
 			if (signal?.aborted) {
@@ -347,6 +354,38 @@ export class SignalCollector {
 		return fetchFailure;
 	}
 
+	/** Normalizes a payload and names the store its records go to; documents yield no signal. */
+	private _prepare(
+		source: Source,
+		request: SourceRequest,
+		payload: unknown,
+		ingestedAt: number
+	): { signals: Signal[]; count: number; save(): Promise<void> } {
+		const adapter = this._deps.adapters.get(source.adapter);
+		if (adapter && "normalizeDocuments" in adapter) {
+			const documents = adapter
+				.normalizeDocuments(payload)
+				.map(({ key, ...record }) => ({
+					...record,
+					id: createHash("sha256")
+						.update(JSON.stringify([source.id, key]))
+						.digest("hex"),
+					sourceId: source.id,
+				}));
+			return {
+				signals: [],
+				count: documents.length,
+				save: () => this._deps.documents.save(documents),
+			};
+		}
+		const signals = this._toSignals(source, request, payload, ingestedAt);
+		return {
+			signals,
+			count: signals.length,
+			save: () => this._deps.store.save(signals, source.restated),
+		};
+	}
+
 	private _toSignals(
 		source: Source,
 		request: SourceRequest,
@@ -357,6 +396,12 @@ export class SignalCollector {
 		const adapter = this._deps.adapters.get(source.adapter);
 		if (!adapter) {
 			throw new Error(`No source adapter named ${source.adapter}`);
+		}
+		// Only a backfill gets here with one: old documents are refused (ADR-0084 decision 4).
+		if ("normalizeDocuments" in adapter) {
+			throw new InvalidPayloadError(
+				`Adapter ${source.adapter} writes documents: no backfill`
+			);
 		}
 		const { subject, dimension } = request;
 		const observations = adapter.normalize(payload, {
