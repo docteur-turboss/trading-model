@@ -26,12 +26,23 @@ const INSERT_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? ON DUPLICATE KEY U
 /** A restated observation (split-adjusted price) replaces the stored value. Not point-in-time: reads filter on `observed_at`, so a past date returns the latest scale (ADR-0093). */
 const RESTATE_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? AS new ON DUPLICATE KEY UPDATE payload = new.payload, ingested_at = new.ingested_at, confidence_score = new.confidence_score`;
 
-const SELECT_FOR_ASSET_SQL = `SELECT ${COLUMNS} FROM signals
-	WHERE (asset_id = ? OR (asset_id IS NULL AND sector = ?) OR area IN (?))
+/**
+ * One branch per subject, so each reads its own `(subject, observed_at)` index, not the other subjects' rows.
+ * `chk_signals_one_subject` keeps the branches disjoint: `UNION ALL` cannot duplicate.
+ */
+const forSubject = (subject: string) =>
+	`(SELECT ${COLUMNS} FROM signals
+	WHERE ${subject}
 		AND dimension IN (?)
 		AND (? IS NULL OR source_id = ?)
 		AND (? IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(payload, '$.metric')) = ?)
 		AND observed_at >= ? AND observed_at < ?
+	ORDER BY observed_at, id
+	LIMIT ?)`;
+
+const SELECT_FOR_ASSET_SQL = `${forSubject("asset_id = ?")}
+	UNION ALL ${forSubject("sector = ?")}
+	UNION ALL ${forSubject("area IN (?)")}
 	ORDER BY observed_at, id
 	LIMIT ?`;
 
@@ -111,20 +122,26 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 		if (dimensions.length === 0) {
 			return [];
 		}
+		const filters = [
+			dimensions,
+			sourceId,
+			sourceId,
+			metric,
+			metric,
+			new Date(from),
+			new Date(to),
+			limit,
+		];
 		const [rows] = await db.promise().query<SignalRow[]>(
 			SELECT_FOR_ASSET_SQL,
 			// `IN ()` is a syntax error: an asset without areas matches none.
 			[
 				assetId,
+				...filters,
 				sector,
+				...filters,
 				areas.length > 0 ? areas : [null],
-				dimensions,
-				sourceId,
-				sourceId,
-				metric,
-				metric,
-				new Date(from),
-				new Date(to),
+				...filters,
 				limit,
 			]
 		);

@@ -57,6 +57,19 @@ describe("JsonFile", () => {
 		]);
 	});
 
+	it("writes unchanged content once, and again after a failed write", async () => {
+		const file = new JsonFile("/data/state.json");
+		const renames = () => calls.filter((call) => call === "rename").length;
+		dirOpenError = Object.assign(new Error("io"), { code: "EIO" });
+		await expect(file.save({ a: 1 })).rejects.toThrow("io");
+		dirOpenError = null;
+		await file.save({ a: 1 });
+		await file.save({ a: 1 });
+		expect(renames()).toBe(2);
+		await file.save({ a: 2 });
+		expect(renames()).toBe(3);
+	});
+
 	it("ignores a platform that refuses to open a directory", async () => {
 		dirOpenError = Object.assign(new Error("denied"), { code: "EPERM" });
 		await expect(
