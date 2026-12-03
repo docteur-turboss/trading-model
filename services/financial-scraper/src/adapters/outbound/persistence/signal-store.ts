@@ -27,11 +27,11 @@ const INSERT_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? ON DUPLICATE KEY U
 const RESTATE_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? AS new ON DUPLICATE KEY UPDATE payload = new.payload, ingested_at = new.ingested_at, confidence_score = new.confidence_score`;
 
 /**
- * One branch per subject, each forced on its own index so the rows of other subjects are never read.
+ * One branch per subject, so each reads its own `(subject, observed_at)` index, not the other subjects' rows.
  * `chk_signals_one_subject` keeps the branches disjoint: `UNION ALL` cannot duplicate.
  */
-const forSubject = (index: string, subject: string) =>
-	`(SELECT ${COLUMNS} FROM signals FORCE INDEX (${index})
+const forSubject = (subject: string) =>
+	`(SELECT ${COLUMNS} FROM signals
 	WHERE ${subject}
 		AND dimension IN (?)
 		AND (? IS NULL OR source_id = ?)
@@ -40,9 +40,9 @@ const forSubject = (index: string, subject: string) =>
 	ORDER BY observed_at, id
 	LIMIT ?)`;
 
-const SELECT_FOR_ASSET_SQL = `${forSubject("idx_signals_asset_observed", "asset_id = ?")}
-	UNION ALL ${forSubject("idx_signals_sector_observed", "sector = ?")}
-	UNION ALL ${forSubject("idx_signals_area_observed", "area IN (?)")}
+const SELECT_FOR_ASSET_SQL = `${forSubject("asset_id = ?")}
+	UNION ALL ${forSubject("sector = ?")}
+	UNION ALL ${forSubject("area IN (?)")}
 	ORDER BY observed_at, id
 	LIMIT ?`;
 
