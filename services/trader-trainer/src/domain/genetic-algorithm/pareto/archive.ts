@@ -29,6 +29,12 @@ export class ParetoArchive {
 	/** Front points of the members dropped past the cap: three numbers each. */
 	private _evicted: ObjectiveVector[] = [];
 
+	/**
+	 * `genomesOnly`: for a run that scores every member again at its end. Keeps
+	 * every genome, with no cap (any one can win), and none of its `meta`.
+	 */
+	constructor(private readonly _genomesOnly = false) {}
+
 	update(
 		genomes: DeepReadonly<LamarckGenome>[],
 		objectives: ObjectiveVector[],
@@ -58,7 +64,7 @@ export class ParetoArchive {
 			];
 			this._scores = [
 				...this._scores.filter((_unused, index) => keep[index]),
-				scores[ci] ?? UNSCORED,
+				this._kept(scores[ci] ?? UNSCORED),
 			];
 			this._dropLowestPastCap();
 			changed = true;
@@ -67,8 +73,12 @@ export class ParetoArchive {
 		return changed;
 	}
 
+	private _kept(score: ArchiveScore): ArchiveScore {
+		return this._genomesOnly ? { fitness: score.fitness } : score;
+	}
+
 	private _dropLowestPastCap(): void {
-		if (this._members.length <= MAX_ARCHIVE_MEMBERS) {
+		if (this._genomesOnly || this._members.length <= MAX_ARCHIVE_MEMBERS) {
 			return;
 		}
 		let worst = 0;
