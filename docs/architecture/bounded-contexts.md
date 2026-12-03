@@ -111,4 +111,4 @@ The historical single `EnumEventMessage` enum (mixing market data, certificate, 
 2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
 3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
 
-Per-context Zod schemas live in `@trading-model/broker-message/messages/schemas` (metadata, message payload, market events).
+`@trading-model/broker-message/shared/barrel/message.schema` exports the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.
