@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const decideOnLastBar = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/model-runtime/replay", () => ({ decideOnLastBar }));
+const warn = jest.fn();
+const error = jest.fn();
 jest.mock("@trading-model/contracts/logger-registry", () => ({
-	getLogger: () => ({ warn: jest.fn(), error: jest.fn(), info: jest.fn() }),
+	getLogger: () => ({ warn, error, info: jest.fn() }),
 }));
 
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
@@ -14,7 +16,10 @@ import {
 	createDecisionTick,
 	startDecisionLoop,
 } from "../../src/application/decide";
-import { DECISION_INTENTS_TOTAL } from "../../src/config/metrics";
+import {
+	DECISION_INTENTS_TOTAL,
+	DECISION_SKIPPED_TOTAL,
+} from "../../src/config/metrics";
 import { parsePromoted } from "../../src/domain/decision";
 
 const HOUR = 3_600_000;
@@ -81,6 +86,7 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 beforeEach(() => {
 	jest.clearAllMocks();
 	DECISION_INTENTS_TOTAL.reset();
+	DECISION_SKIPPED_TOTAL.reset();
 	decideOnLastBar.mockReturnValue({
 		barTimestamp: BAR,
 		price: 60_000,
@@ -360,6 +366,31 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
+	});
+
+	it("counts every skip and logs it only when it changes", async () => {
+		const { tick, risk, setNow } = build();
+		decideOnLastBar.mockReturnValue(undefined);
+		await tick();
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect((await DECISION_SKIPPED_TOTAL.get()).values).toEqual([
+			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
+		]);
+		risk.position.mockRejectedValue(new Error("down"));
+		target(BAR);
+		await tick();
+		await tick();
+		expect(warn).toHaveBeenCalledTimes(2);
+		expect(error).toHaveBeenCalledTimes(1);
+		// A decision clears the state: the same skip is logged again.
+		risk.position.mockResolvedValue(0.5);
+		await tick();
+		decideOnLastBar.mockReturnValue(undefined);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(warn).toHaveBeenCalledTimes(3);
 	});
 });
 

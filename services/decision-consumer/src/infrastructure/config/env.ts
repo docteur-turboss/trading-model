@@ -1,4 +1,5 @@
 import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
+import { MIN_DECISION_BARS } from "@trading-model/model-runtime/replay";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
@@ -12,7 +13,11 @@ const DECISION_CONSUMER_ENV_SHAPE = {
 	/** Pass over the promoted models, which decides once per closed bar. */
 	DECISION_TICK_MS: z.coerce.number().int().positive().default(10_000),
 	/** Bars of the window a decision is computed on. */
-	DECISION_WINDOW_BARS: z.coerce.number().int().min(50).default(500),
+	DECISION_WINDOW_BARS: z.coerce
+		.number()
+		.int()
+		.min(MIN_DECISION_BARS)
+		.default(500),
 };
 
 export const ENV = validateEnv(
