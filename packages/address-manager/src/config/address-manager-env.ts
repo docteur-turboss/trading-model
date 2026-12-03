@@ -1,6 +1,5 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import { isObject } from "@trading-model/contracts/wire/primitives";
-import { logger } from "@trading-model/runtime-http/logger";
 import { z } from "zod";
 
 /** Environment variables read by the address manager. */
@@ -9,7 +8,6 @@ export interface AddressManagerEnv {
 }
 
 export const AddressManagerEnvSchema = z.object({
-	APP_NAME: z.string().min(1),
 	APP_VERSION: z.string().default("1.0.0"),
 	SERVICE_NAME: z.string().min(1),
 	INSTANCE_ID: z.string().min(1),
@@ -17,20 +15,19 @@ export const AddressManagerEnvSchema = z.object({
 	DNS_NAME_MAP: z
 		.string()
 		.default("{}")
-		.transform((val) => {
+		.transform((val, ctx) => {
 			try {
-				const parsed = JSON.parse(val);
-				return isObject(parsed) ? (parsed as Record<string, string>) : {};
+				const parsed: unknown = JSON.parse(val);
+				if (isObject(parsed)) {
+					return parsed as Record<string, string>;
+				}
+				ctx.addIssue({ code: "custom", message: "must be a JSON object" });
 			} catch (err) {
-				logger.warn(
-					"Failed to parse DNS_NAME_MAP env var, falling back to {}",
-					{
-						context: {
-							err: normalizeError(err),
-						},
-					}
-				);
-				return {};
+				ctx.addIssue({
+					code: "custom",
+					message: `invalid JSON: ${normalizeError(err).message}`,
+				});
 			}
+			return z.NEVER;
 		}),
 });
