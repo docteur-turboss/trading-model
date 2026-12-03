@@ -99,8 +99,7 @@ Repeated until termination:
 
 After training completes:
 
-- Best genome is stored in `Trainer.bestGenome`
-- Accessible via `GET /best-agent` endpoint
+- The best agent is served by `GET /v1/best-agent`
 - The next `TRAINER_INTERVAL_MS` tick will trigger training on the next symbol
 
 ---
@@ -121,12 +120,7 @@ After training completes:
 
 ## Wallet Simulation
 
-Each evaluation creates a `WalletManager` simulating a trading account:
-
-- **Initial state**: 1000 cash, no position
-- **Trading**: Buy/sell at market price with configurable fee rate
-- **Constraints**: Max position limit, cash sufficiency checks
-- **Metrics**: PnL, return %, peak valuation, drawdown, fee tracking
+Each evaluation trades a simulated wallet (`createWallet`, parameters `SIMULATOR_PARAMS`): a decision fills at the open of the next bar, the last bar at its close, and pays the fee and the execution cost (ADR-0066).
 
 ### Reward Calculation
 

@@ -13,7 +13,7 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 2. A record already stored for `(symbol, version)`: answer `duplicate`, nothing is read.
 3. Reads the manifest, then the weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)). A version absent from the volume fails the delivery.
 4. The sha256 of the weights must equal the manifest and the event, and the length must match the manifest. Otherwise the delivery fails (retries, then the dead stream) and nothing is recorded.
-5. Replay (ADR-0079): reads the one-minute candles of the manifest window, `from` to `to` and never later, from financial-scraper, and plays the model greedily (epsilon 0) with `@trading-model/model-runtime/replay` over the test steps. The record gets `replay: "done"` with `metrics` (`policy: "greedy"`, Sharpe, Sortino, Calmar, buy and hold Sharpe of the test segment), or `replay: "failed"` with a `reason`: `no-window`, `missing-candles`, `signals-unsupported` (a model with signal inputs, which the candles do not carry), `replay-error: ...`. A candle read error records nothing: the delivery fails and the bus retries it.
+5. Replay (ADR-0079): reads the candles (one-minute or daily bars) of the manifest window, `from` to `to` and never later, from financial-scraper, and plays the model greedily (epsilon 0) with `@trading-model/model-runtime/replay` over the test steps. A `sector` or `allocator` model is replayed over its components: their manifests, weights and candles are read and checked first (ADR-0076). The record gets `replay: "done"` with `metrics` (`policy: "greedy"`, Sharpe, Sortino, Calmar, buy and hold Sharpe of the test segment), or `replay: "failed"` with a `reason`: `no-window`, `missing-candles`, `signals-unsupported` (a model with signal inputs, which the candles do not carry), `unsupported-interval: ...`, `no-components` (sector, allocator), `replay-error: ...`. A candle read error records nothing: the delivery fails and the bus retries it.
 6. The record is created exclusively (`wx`) in `EVALUATIONS_DIR/<symbol>/<version>.json`: a redelivery never overwrites it.
 
 ## Dependencies
@@ -43,7 +43,7 @@ Routes: [event-routes.ts](../../packages/contracts/src/event-routes.ts).
 | Metric | Content | Alert and runbook |
 | --- | --- | --- |
 | `model_evaluations_total{outcome="recorded\|duplicate"}` | published models handled | no alert of its own, [runbook](../operations/runbooks/runbook-trainer.md#model-evaluator) |
-| `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | none: the trainer measures with 5 % exploration, the replay is greedy, so a gap is expected |
+| `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | no alert |
 | `mm_messages_delivered_total{topic,status}`, `mm_messages_dlq_total{topic,reason}` | bus deliveries and dead letters | [`MessageDeliveryLowSuccessRate`](../operations/runbooks/runbook-message-bus-outage.md) |
 | `mm_journal_pending_entries{topic,service}`, `mm_journal_oldest_pending_age_seconds{topic,service}` | backlog of the subscription | [`JournalBacklogOld`](../operations/runbooks/runbook-message-bus-outage.md#3-backlog-of-a-subscriber) |
 | `bus_dead_letters{topic}` | entries waiting in the dead stream | [`BusDeadLetters`](../operations/runbooks/runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost) |
