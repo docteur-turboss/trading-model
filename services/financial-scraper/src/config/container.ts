@@ -30,6 +30,7 @@ import {
 	zeroCollectionFailures,
 } from "../application/signal-collector";
 import {
+	jsonQuarantineStore,
 	type QuarantineStore,
 	startAfterRestore,
 } from "../application/source-quarantine";
@@ -203,10 +204,7 @@ export async function createCollector(
 		const { kubernetesLeaseApi, leaseAnnotation } = leaseModule;
 		leaseApi = kubernetesLeaseApi(settings.COLLECTOR_LEASE_NAME);
 		const annotation = leaseAnnotation(leaseApi, QUARANTINE_ANNOTATION);
-		store = {
-			load: async () => JSON.parse((await annotation.get()) ?? "{}"),
-			save: (until) => annotation.set(JSON.stringify(until)),
-		};
+		store = jsonQuarantineStore(annotation);
 	}
 	const schedulers = [
 		await createScrapeScheduler(settings, store),

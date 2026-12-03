@@ -19,6 +19,28 @@ export interface QuarantineStore {
 }
 
 /**
+ * Store of the deadlines as JSON in one text value. A failed read throws; an
+ * unreadable value is logged and read as empty, so the next `save` rewrites it.
+ */
+export function jsonQuarantineStore(value: {
+	get(): Promise<string | undefined>;
+	set(value: string): Promise<void>;
+}): QuarantineStore {
+	return {
+		load: async () => {
+			const text = (await value.get()) ?? "{}";
+			try {
+				return JSON.parse(text);
+			} catch (error) {
+				getLogger().error("Source quarantine unreadable, ignored", { error });
+				return {};
+			}
+		},
+		save: (until) => value.set(JSON.stringify(until)),
+	};
+}
+
+/**
  * Quarantine of external sources, shared by the signal sources and Binance.
  * `threshold` failures in a row, or one with a `minDelayMs`, open it until
  * `now + max(backoff, minDelayMs)`; the backoff doubles from `baseMs` to 24 h.
@@ -116,12 +138,13 @@ export function startAfterRestore(
 	job: LeaderJob,
 	restore: () => Promise<void>
 ): LeaderJob {
-	let stopped = false;
+	// One per start and stop: the loop of an earlier term ends without starting.
+	let term = 0;
 	return {
 		start: () => {
-			stopped = false;
+			const started = ++term;
 			void (async () => {
-				while (!stopped) {
+				while (started === term) {
 					try {
 						await restore();
 						break;
@@ -132,13 +155,13 @@ export function startAfterRestore(
 						await sleep(QUARANTINE_RESTORE_RETRY_MS);
 					}
 				}
-				if (!stopped) {
+				if (started === term) {
 					job.start();
 				}
 			})();
 		},
 		stop: () => {
-			stopped = true;
+			term++;
 			return job.stop();
 		},
 	};
