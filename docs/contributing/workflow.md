@@ -42,8 +42,7 @@ trading-model/
 │   ├── contracts/            # Shared contracts, http-status/headers, logger-registry
 │   ├── persistence/          # Redis/Mongo stores
 │   ├── runtime-http/         # Middleware, HTTP client, logger
-│   ├── address-manager/      # DNS service resolution client
-│   ├── broker-message/       # Message bus protocol types
+│   ├── messaging-client/     # Message bus and service address client
 │   └── model-runtime/        # Forward pass, feature codec, portfolio simulator
 ├── services/     # microservices (kebab-case directory names)
 │   ├── financial-scraper/
@@ -89,7 +88,7 @@ File naming: `kebab-case` descriptive names; `.controller.ts`/`.service.ts`/`.re
 
 - **Framework**: Jest with `ts-jest` (every workspace)
 - **Convention**: Single `.spec.ts` suffix
-- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `broker-message` 75%)
+- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `messaging-client` 75%)
 - **Structure**: Tests mirror source under `tests/unit/`, `tests/integration/`, `tests/e2e/`
 
 ---

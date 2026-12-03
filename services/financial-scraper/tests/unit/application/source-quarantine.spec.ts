@@ -12,6 +12,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 import {
+	jsonQuarantineStore,
 	SourceQuarantine,
 	startAfterRestore,
 } from "../../../src/application/source-quarantine";
@@ -75,5 +76,40 @@ describe("startAfterRestore", () => {
 		await jest.advanceTimersByTimeAsync(5000);
 
 		expect(cron.start).not.toHaveBeenCalled();
+	});
+
+	it("starts the cron once when stopped and started again during restore", async () => {
+		restore.mockRejectedValueOnce(new Error("lease get failed"));
+		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
+		const scheduler = startAfterRestore(cron, restore);
+
+		scheduler.start();
+		await jest.advanceTimersByTimeAsync(0);
+		await scheduler.stop();
+		scheduler.start();
+		await jest.advanceTimersByTimeAsync(5000);
+
+		expect(cron.start).toHaveBeenCalledTimes(1);
+	});
+
+	it("starts the cron on an unreadable saved value, which the next save rewrites", async () => {
+		const value = {
+			get: async () => "not json",
+			set: jest.fn(async (_value: string) => undefined),
+		};
+		const quarantine = new SourceQuarantine(
+			5_000,
+			1,
+			() => 1_000,
+			jsonQuarantineStore(value)
+		);
+		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
+
+		startAfterRestore(cron, () => quarantine.restore()).start();
+		await jest.advanceTimersByTimeAsync(0);
+		expect(cron.start).toHaveBeenCalledTimes(1);
+
+		quarantine.fail("binance", 60_000);
+		expect(value.set).toHaveBeenCalledWith('{"binance":61000}');
 	});
 });

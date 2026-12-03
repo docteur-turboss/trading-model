@@ -18,6 +18,8 @@ import {
 	jest,
 } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
+import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { DAY_MS } from "@trading-model/model-runtime/features/feature-builder";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
@@ -133,7 +135,7 @@ describe("evaluate a published model", () => {
 	it("replays a sector over its analysts, and records its ratios", async () => {
 		const bar = (timestamp: number) =>
 			({ timestamp, closeTimestamp: timestamp + 59_999 }) as CandleData;
-		const run = async (candles: CandleData[]) => {
+		const run = async (candles: CandleData[], analyst = MANIFEST) => {
 			const read: string[] = [];
 			const records: EvaluationRecord[] = [];
 			const evaluate = createEvaluateModel({
@@ -160,7 +162,7 @@ describe("evaluate a published model", () => {
 									],
 									replay: WINDOW,
 								} as ModelManifest)
-							: MANIFEST,
+							: analyst,
 					weights: async () => ({ bytes: BYTES }),
 				},
 			});
@@ -171,6 +173,19 @@ describe("evaluate a published model", () => {
 		const { read, record } = await run([bar(0), bar(60_000)]);
 		expect(read).toEqual(["BTCUSDT"]);
 		expect(record).toMatchObject({ symbol: "sector-tech", replay: "done" });
+		const withSignals = {
+			...MANIFEST,
+			genome: {
+				...GENOME,
+				network: {
+					...GENOME.network,
+					inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
+				},
+			},
+		} as ModelManifest;
+		expect(
+			(await run([bar(0), bar(60_000)], withSignals)).record
+		).toMatchObject({ replay: "failed", reason: "signals-unsupported" });
 		MODEL_REPLAY_SHARPE_GAP.reset();
 	});
 
@@ -379,10 +394,12 @@ describe("evaluate a published model", () => {
 			}) as CandleData;
 		const record = async (
 			candles: () => Promise<CandleData[]>,
-			replay: object = WINDOW
+			replay: object = WINDOW,
+			genome: object = GENOME
 		) => {
 			const manifest = {
 				...MANIFEST,
+				genome,
 				replay,
 			} as ModelManifest;
 			await createEvaluateModel({
@@ -425,7 +442,7 @@ describe("evaluate a published model", () => {
 			});
 		});
 
-		it("records why a replay failed: missing candles, replay error", async () => {
+		it("records why a replay failed: missing candles, replay error, signal inputs", async () => {
 			expect(await record(async () => [candle(1)])).toMatchObject({
 				replay: "failed",
 				reason: "missing-candles",
@@ -437,6 +454,16 @@ describe("evaluate a published model", () => {
 				replay: "failed",
 				reason: "replay-error: Expected input size 19, got 22",
 			});
+			const withSignals = {
+				...GENOME,
+				network: {
+					...GENOME.network,
+					inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
+				},
+			};
+			expect(
+				await record(async () => [0, 1].map(candle), WINDOW, withSignals)
+			).toMatchObject({ replay: "failed", reason: "signals-unsupported" });
 		});
 
 		it("replays a daily model on the daily bars of its interval, and refuses an unknown interval with its reason", async () => {

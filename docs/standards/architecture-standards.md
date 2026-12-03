@@ -52,12 +52,12 @@ Services and their `@trading-model/*` dependencies (the `dependencies` of each `
 | Service | Dependencies |
 | --- | --- |
 | api-gateway | contracts, runtime-http, primitives |
-| audit-logger | broker-message, contracts, runtime-http, persistence, primitives |
-| model-evaluator | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
-| risk-execution | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
-| decision-consumer | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
+| audit-logger | messaging-client, contracts, runtime-http, persistence, primitives |
+| model-evaluator | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
+| risk-execution | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
+| decision-consumer | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
 | financial-scraper | contracts, runtime-http, primitives |
-| trader-trainer | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
+| trader-trainer | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
 
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.
 
@@ -183,7 +183,7 @@ export function createServer() {
 
 Each package declares its exports via the `exports` field in `package.json`. Entry points are organized by sub-path.
 
-**@trading-model/address-manager** and **@trading-model/broker-message** (simplified exports):
+**@trading-model/messaging-client** (simplified exports):
 
 ```json
 {

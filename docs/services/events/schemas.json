@@ -73,6 +73,12 @@
 					"null"
 				]
 			},
+			"ids": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			},
 			"replayed": {
 				"type": "integer",
 				"minimum": -9007199254740991,

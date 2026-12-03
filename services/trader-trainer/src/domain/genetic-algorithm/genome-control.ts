@@ -133,13 +133,6 @@ function adjustElitism(
 	return elitism;
 }
 
-function adjustSurvivors(survivors: number, stagnation: number): number {
-	if (stagnation > 10) {
-		return Math.min(0.9, survivors + 0.05);
-	}
-	return survivors;
-}
-
 function adjustEpisodes(
 	eps: number,
 	stagnation: number,
@@ -173,9 +166,6 @@ function buildAdjustedControl(
 			),
 			elitismFraction: Probability.of(
 				adjustElitism(ctrl.population.elitismFraction, stagnation, isImproving)
-			),
-			survivorFraction: Probability.of(
-				adjustSurvivors(ctrl.population.survivorFraction, stagnation)
 			),
 		},
 		evaluation: {

@@ -23,8 +23,7 @@ Lightweight health check.
 
 ```json
 {
-  "status": "ok",
-  "timestamp": "2025-01-15T10:30:00Z"
+  "status": "ok"
 }
 ```
 
@@ -46,7 +45,7 @@ List and filter audit events, newest first. Parameters and responses are declare
 | `publisher`     | string                | Filter by publisher service                     |
 | `correlationId` | string                | Filter by correlation ID                        |
 | `startDate`     | ISO date or date-time | `receivedAt` at or after                        |
-| `endDate`       | ISO date or date-time | `receivedAt` at or before                       |
+| `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
 | `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 1000) |
@@ -114,7 +113,7 @@ Get a single audit event by its message ID.
 
 No HTTP route: the service consumes the bus in process (`BusClient.subscribe`, ADR-0073) and records each message.
 
-Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). Messages arrive concurrently, so an instance writes its inserts one at a time. If another replica takes the same sequence first, the insert retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
+Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). Messages arrive concurrently: an instance queues them and chains each batch (up to 100) in one ordered `insertMany`. If another replica takes the same sequence first, the batch retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
 
 audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
 

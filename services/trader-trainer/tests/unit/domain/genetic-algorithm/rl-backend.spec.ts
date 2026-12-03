@@ -3,7 +3,12 @@ import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { Price } from "@trading-model/primitives/primitives";
-import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
+import type {
+	MarketStep,
+	PopMember,
+} from "../../../../src/domain/genetic-algorithm/genome";
+import * as mutation from "../../../../src/domain/genetic-algorithm/mutation/mutate";
+import { createOffspring } from "../../../../src/domain/genetic-algorithm/offspring-factory";
 import {
 	makeSeededBackendFactory,
 	makeTradingAgentBackend,
@@ -48,6 +53,43 @@ describe("makeTradingAgentBackend", () => {
 
 	afterEach(() => {
 		jest.restoreAllMocks();
+	});
+
+	it("should not pass weights to a child with other layers of the same parameter count", () => {
+		// 1 input, 1 output: layers [2,3] and [3,2] both hold 17 parameters.
+		const withLayers = (first: number, second: number) => {
+			const { network } = genome;
+			const [layer] = network.hiddenLayers;
+			return {
+				...genome,
+				network: {
+					...network,
+					inputDim: 1,
+					outputDim: 1,
+					hiddenLayers: [first, second].map((neurons) => ({
+						...layer,
+						neurons,
+					})),
+				},
+				trainedWeights: new Float32Array(17),
+			};
+		};
+		const parent = withLayers(2, 3);
+		const childOf = (first: number, second: number) => {
+			jest
+				.spyOn(mutation, "mutateGenome")
+				.mockReturnValue(withLayers(first, second) as never);
+			return createOffspring({
+				ranked: [{ genome: parent, fitness: 1 } as unknown as PopMember],
+				newCtrl: genome.gaControl,
+				ctrl: genome.gaControl,
+				rng: makePRNG(1),
+				generation: 1,
+			})[0];
+		};
+
+		expect(childOf(2, 3).trainedWeights).toHaveLength(17);
+		expect(childOf(3, 2).trainedWeights).toBeUndefined();
 	});
 
 	it("should build a real agent from the default genome", () => {

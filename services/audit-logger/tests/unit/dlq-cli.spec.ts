@@ -55,6 +55,7 @@ describe("dlq-cli", () => {
 			"dlq.replay.completed",
 			expect.objectContaining({
 				topic: "t",
+				ids: ["1-0"],
 				replayed: 1,
 				failed: 1,
 				actor: "alice",

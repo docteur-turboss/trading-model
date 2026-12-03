@@ -33,7 +33,7 @@ function _parseSymbols(value: string): string[] | string {
 	if (invalid.length > 0) {
 		return `SYMBOLS_TO_TRACK contains invalid symbols ${JSON.stringify(invalid)} (expected uppercase alphanumerics, e.g. BTCUSDT)`;
 	}
-	return list as string[];
+	return [...new Set(list as string[])];
 }
 
 const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({

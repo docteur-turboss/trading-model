@@ -11,17 +11,8 @@ export enum DlqReason {
 	NoReason = "NO_REASON",
 	TtlExpired = "TTL_EXPIRED",
 	MaxRetriesExceeded = "MAX_RETRIES_EXCEEDED",
-	SingleAttemptFailed = "SINGLE_ATTEMPT_FAILED",
 	/** The subscriber refused the message itself: no retry can succeed. */
 	RejectedBySubscriber = "REJECTED_BY_SUBSCRIBER",
-}
-
-/** Reasons meaning the subscriber failed every delivery attempt it was allowed. */
-export function isDeliveryExhausted(reason: string): boolean {
-	return (
-		reason === DlqReason.MaxRetriesExceeded ||
-		reason === DlqReason.SingleAttemptFailed
-	);
 }
 
 export enum ErrorActionType {

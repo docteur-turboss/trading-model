@@ -1,4 +1,19 @@
+import type { IncomingHttpHeaders } from "node:http";
+
 const IPV4_PREFIX = "::ffff:";
+
+/**
+ * First X-Forwarded-For address: the edge proxy, the only caller the gateway
+ * ACL allows, overwrites the header with the client address (its /24).
+ */
+export function forwardedAddress(
+	headers: IncomingHttpHeaders
+): string | undefined {
+	const forwarded = headers["x-forwarded-for"];
+	return (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+		?.split(",")[0]
+		?.trim();
+}
 
 export function anonymizeIp(
 	raw: string | undefined | null

@@ -1,4 +1,6 @@
 import type { FeatureVector } from "../feature-vector";
+import { FEATURE_DIM } from "../feature-vector-codec";
+import { AGENT_STATE_DIM } from "./agent-state";
 
 /** What the event detectors read of a bar. */
 interface MarketStep {
@@ -31,6 +33,11 @@ export const MAX_BARS_SINCE_DECISION = 50;
 /** Whether the genome decides on market events instead of on a fixed cadence. */
 export function isEventDriven(horizon: HorizonGenome): boolean {
 	return horizon.decision?.mode === "on_event";
+}
+
+/** Network inputs of a genome without signal inputs: market features, agent state, event input. */
+export function marketInputDim(horizon: HorizonGenome): number {
+	return FEATURE_DIM + AGENT_STATE_DIM + (isEventDriven(horizon) ? 1 : 0);
 }
 
 /**
@@ -138,7 +145,7 @@ export function playEpisode<Step extends MarketStep>(
 		pnl(mark?: Step): number;
 	},
 	pnlCurve: number[]
-): { pnl: number; decisions: number } {
+): { pnl: number } {
 	const eventDriven = isEventDriven(horizon);
 	const bars = decisionBars(steps, horizon);
 	let rank = 0;
@@ -162,5 +169,5 @@ export function playEpisode<Step extends MarketStep>(
 		pnlCurve.push(pnl - lastPnl);
 		lastPnl = pnl;
 	}
-	return { pnl: lastPnl - startPnl, decisions: bars.length };
+	return { pnl: lastPnl - startPnl };
 }
