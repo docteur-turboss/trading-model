@@ -36,6 +36,26 @@ export interface SourceAdapter {
 	normalize(payload: unknown, context: AdapterContext): Observation[];
 }
 
+/** What a document adapter reads of one feed item; the collector completes it into a stored document (ADR-0084). */
+interface DocumentRecord {
+	/** Feed item id, else URL; a replay yields the same key. */
+	key: string;
+	url: string;
+	title: string;
+	/** ISO date, null when the feed gives none. */
+	publishedAt: string | null;
+	/** sha256 of the title and description; neither body nor description is kept. */
+	contentHash: string;
+	language: string | null;
+}
+
+/** Normalizer of a text format: documents in place of observations, same registry checks. */
+export interface DocumentAdapter
+	extends Pick<SourceAdapter, "dimensions" | "params"> {
+	/** Throws `InvalidPayloadError` or a validation error: never a silent partial result. */
+	normalizeDocuments(payload: unknown): DocumentRecord[];
+}
+
 /** A body the worker cannot decode: the source changed its format, not a transport failure. */
 export class InvalidPayloadError extends Error {
 	override readonly name = "InvalidPayloadError";

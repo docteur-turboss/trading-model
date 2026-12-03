@@ -173,8 +173,9 @@ export function replayModel(input: {
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { genome } = input;
 	const test = candleSteps(
-		contiguousCandles(input.candles.filter(isConsistentCandle))
-	).filter((step) => step.timestamp >= input.testFrom);
+		contiguousCandles(input.candles.filter(isConsistentCandle)),
+		input.testFrom
+	);
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
 	playEpisode(

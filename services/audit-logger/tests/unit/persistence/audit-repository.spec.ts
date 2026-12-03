@@ -93,6 +93,7 @@ describe("AuditRepository", () => {
 				{ key: { "metadata.publisher": 1, chainSequence: -1 } },
 				{ key: { "metadata.topic": 1, chainSequence: -1 } },
 				{ key: { receivedAt: -1 } },
+				{ key: { chainSequence: -1, receivedAt: -1 } },
 				{ key: { "metadata.messageId": 1 }, unique: true },
 				{ key: { ttl: 1 }, expireAfterSeconds: 0 },
 				{ key: { chainSequence: 1 }, unique: true },

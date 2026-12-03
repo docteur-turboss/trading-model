@@ -1,6 +1,6 @@
 import { playEpisode } from "@trading-model/model-runtime/agent/decision-events";
 import type { LamarckGenome, MarketStep } from "./genome";
-import type { BackendFactory } from "./rl-backend";
+import type { BackendFactory, RLBackend } from "./rl-backend";
 import type { DeepReadonly } from "./shared-types";
 
 export interface GenomeEvaluationContext {
@@ -64,12 +64,10 @@ function evaluationGenome(
  */
 function _runEvalEpisode(
 	ctx: GenomeEvaluationContext,
+	backend: RLBackend,
 	pnlCurve: number[]
 ): { pnl: number; trades: number } {
-	const { genome, validationData, backendFactory } = ctx;
-	const backend = backendFactory(
-		evaluationGenome(genome, ctx.greedy ? 0 : EVAL_EPSILON)
-	);
+	const { genome, validationData } = ctx;
 	let trades = 0;
 	const { pnl } = playEpisode(
 		validationData,
@@ -94,9 +92,13 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 	const pnlCurve: number[] = [];
 
 	let trades = 0;
+	// One backend for all episodes: resetEpisode restores wallet and epsilon, the PRNG runs on.
+	const backend = ctx.backendFactory(
+		evaluationGenome(ctx.genome, ctx.greedy ? 0 : EVAL_EPSILON)
+	);
 
 	for (let ep = 0; ep < numEpisodes; ep++) {
-		const episode = _runEvalEpisode(ctx, pnlCurve);
+		const episode = _runEvalEpisode(ctx, backend, pnlCurve);
 		episodePnl.push(episode.pnl);
 		trades += episode.trades;
 	}

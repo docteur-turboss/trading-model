@@ -20,6 +20,7 @@ import { fillAssetHoles } from "../config/signal-registry";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
+	type DocumentAdapter,
 	HttpStatusError,
 	InvalidPayloadError,
 	NOT_MODIFIED,
@@ -147,11 +148,11 @@ export function recordSourceTerms(
 
 export interface SignalCollectorDeps {
 	workers: Readonly<Record<Protocol, ProtocolWorker>>;
-	adapters: ReadonlyMap<string, SourceAdapter>;
+	adapters: ReadonlyMap<string, SourceAdapter | DocumentAdapter>;
 	/** Fills the asset holes of the `history` URL of a restated source. */
 	assets: SignalRegistry["assets"];
 	store: SignalStorePort;
-	/** Written by document adapters (rss, next PR of ADR-0084). */
+	/** Written by document adapters (`rss`, ADR-0084). */
 	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
@@ -188,10 +189,41 @@ export function signalId(
 		.digest("hex");
 }
 
+/** Throws when the reread history misses a stored session. */
+function _assertCovered(
+	stored: readonly Signal[],
+	signals: readonly Signal[]
+): void {
+	const reread = new Set(signals.map(({ id }) => id));
+	const lost = stored.filter(({ id }) => !reread.has(id));
+	if (lost.length > 0) {
+		// A partial rewrite would mix scales, and the new window would hide the split for good.
+		throw new InvalidPayloadError(
+			`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
+		);
+	}
+}
+
+/** Document ids hash the source and the item key: a replay stores nothing twice. */
+function _toDocuments(
+	source: Source,
+	adapter: DocumentAdapter,
+	payload: unknown
+) {
+	return adapter.normalizeDocuments(payload).map(({ key, ...record }) => ({
+		...record,
+		id: createHash("sha256")
+			.update(JSON.stringify([source.id, key]))
+			.digest("hex"),
+		sourceId: source.id,
+	}));
+}
+
 /**
  * Collects the requests of a source: fetch with the worker of its protocol,
  * normalize with its adapter, check each payload against the canonical
- * schema of the request's dimension, store. A failed request is logged and
+ * schema of the request's dimension, store (a document adapter's records go to
+ * the document store instead). A failed request is logged and
  * counted (`fs_signal_collections_total`), the next ones go on: `collect`
  * never rejects.
  *
@@ -294,31 +326,39 @@ export class SignalCollector {
 				return undefined;
 			}
 			result = "invalid_payload";
-			let signals = this._toSignals(source, request, payload, ingestedAt);
-			result = "store_error";
-			const stale = await this._staleHistory(source, request, signals);
-			if (stale) {
-				result = "fetch_error";
-				const pages = await this._fetchHistory(source, stale.requests, signal);
-				result = "invalid_payload";
-				// One save with the received window: the series changes scale at once or not at all.
-				signals = [
-					...pages.flatMap((page) =>
-						this._toSignals(source, request, page, ingestedAt, true)
-					),
-					...signals,
-				];
-				const reread = new Set(signals.map(({ id }) => id));
-				const lost = stale.stored.filter(({ id }) => !reread.has(id));
-				if (lost.length > 0) {
-					// A partial rewrite would mix scales, and the new window would hide the split for good.
-					throw new InvalidPayloadError(
-						`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
-					);
-				}
+			let signals: Signal[] = [];
+			let count: number;
+			const adapter = this._deps.adapters.get(source.adapter);
+			if (adapter && "normalizeDocuments" in adapter) {
+				const documents = _toDocuments(source, adapter, payload);
 				result = "store_error";
+				await this._deps.documents.save(documents);
+				count = documents.length;
+			} else {
+				signals = this._toSignals(source, request, payload, ingestedAt);
+				result = "store_error";
+				const stale = await this._staleHistory(source, request, signals);
+				if (stale) {
+					result = "fetch_error";
+					const pages = await this._fetchHistory(
+						source,
+						stale.requests,
+						signal
+					);
+					result = "invalid_payload";
+					// One save with the received window: the series changes scale at once or not at all.
+					signals = [
+						...pages.flatMap((page) =>
+							this._toSignals(source, request, page, ingestedAt, true)
+						),
+						...signals,
+					];
+					_assertCovered(stale.stored, signals);
+					result = "store_error";
+				}
+				await this._deps.store.save(signals, source.restated);
+				count = signals.length;
 			}
-			await this._deps.store.save(signals, source.restated);
 			// A {date-N} URL changes every day: its validators would only push the others out.
 			if (!request.url.includes("{date-")) {
 				worker.confirm?.(url);
@@ -337,7 +377,7 @@ export class SignalCollector {
 				);
 			}
 			getLogger().debug("Signals collected", {
-				context: { source: source.id, count: signals.length },
+				context: { source: source.id, count },
 			});
 		} catch (err) {
 			if (signal?.aborted) {
@@ -500,6 +540,12 @@ export class SignalCollector {
 		const adapter = this._deps.adapters.get(source.adapter);
 		if (!adapter) {
 			throw new Error(`No source adapter named ${source.adapter}`);
+		}
+		// Only a backfill gets here with one: old documents are refused (ADR-0084 decision 4).
+		if ("normalizeDocuments" in adapter) {
+			throw new InvalidPayloadError(
+				`Adapter ${source.adapter} writes documents: no backfill`
+			);
 		}
 		const { subject, dimension } = request;
 		const observations = adapter.normalize(payload, {

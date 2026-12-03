@@ -138,6 +138,8 @@ export class AuditRepository {
 			{ key: { [METADATA_FIELDS.publisher]: 1, chainSequence: -1 } },
 			{ key: { [METADATA_FIELDS.topic]: 1, chainSequence: -1 } },
 			{ key: { receivedAt: -1 } },
+			// A wide, old date range fetches only its page; keys read still grow with its age.
+			{ key: { chainSequence: -1, receivedAt: -1 } },
 			{ key: { [METADATA_FIELDS.messageId]: 1 }, unique: true },
 			{ key: { ttl: 1 }, expireAfterSeconds: 0 },
 			{ key: { chainSequence: 1 }, unique: true },

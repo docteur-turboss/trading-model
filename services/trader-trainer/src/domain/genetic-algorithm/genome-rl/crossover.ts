@@ -5,13 +5,14 @@ import type {
 	Probability,
 } from "@trading-model/primitives/primitives";
 import { crossoverDecision } from "./decision";
-import type {
-	DiscretePolicyGenome,
-	HorizonGenome,
-	ReplayBufferGenome,
-	RewardShapingGenome,
-	RLGenome,
-	RLScalars,
+import {
+	type DiscretePolicyGenome,
+	type HorizonGenome,
+	MaxBufferSize,
+	type ReplayBufferGenome,
+	type RewardShapingGenome,
+	type RLGenome,
+	type RLScalars,
 } from "./types";
 
 function crossoverRewardShaping(ctx: {
@@ -85,8 +86,9 @@ function crossoverReplayBuffer(ctx: {
 }): ReplayBufferGenome {
 	const { left, right, crossoverFn, rng } = ctx;
 	return {
-		bufferSize: Math.round(
-			crossoverFn(left.bufferSize, right.bufferSize)
+		bufferSize: Math.min(
+			MaxBufferSize,
+			Math.round(crossoverFn(left.bufferSize, right.bufferSize))
 		) as PositiveInt,
 		prioritized: rng() < 0.5 ? left.prioritized : right.prioritized,
 		alphaPER: crossoverFn(left.alphaPER, right.alphaPER) as Probability,

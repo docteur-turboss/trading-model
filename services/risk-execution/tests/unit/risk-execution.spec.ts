@@ -1239,6 +1239,27 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(await pending).toMatchObject({ reason: "kill_switch" });
 	});
 
+	it("engages and cancels while an intent's price read hangs; its price is aged when checked", async () => {
+		let release: (() => void) | undefined;
+		const { svc } = build({
+			prices: {
+				latest: () =>
+					new Promise((resolve) => {
+						const at = clock - LIMITS.haltAgeMs; // fresh when read
+						const read = { BTCUSDT: { price: 60_000, at } };
+						release = () => resolve(read);
+					}),
+			},
+		});
+		await svc.start();
+		const pending = svc.submitIntent(intent());
+		await svc.engage({ scope: "symbol", symbol: "ETHUSDT" }, "manual", "op");
+		expect(await svc.cancel("rx-none")).toBe("not_found");
+		clock += 1;
+		release?.();
+		expect((await pending).reason).toBe("stale_price");
+	});
+
 	it("a rearm queued before an engage does not clear it", async () => {
 		const ctx = build();
 		await ctx.svc.start();
