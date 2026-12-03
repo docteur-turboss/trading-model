@@ -8,6 +8,9 @@ import type { ClipBounds } from "../genome-network/types";
 /** Upper bound of the replay minibatch: each stored transition trains on it. */
 export const MaxBatchSize = 64;
 
+/** Upper bound of the replay buffer: its PER trees are allocated up front. */
+export const MaxBufferSize = 100_000;
+
 export interface RewardShapingGenome {
 	clipBounds: ClipBounds;
 	clip: boolean;
