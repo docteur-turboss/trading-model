@@ -45,6 +45,8 @@ export interface Order {
 	createdAt: number;
 	reason?: string;
 	mode: "paper" | "live";
+	/** Version of the intent's model; absent on an order recorded before it was kept. */
+	modelVersion?: string;
 	/** Operator who asked for it (`POST /v1/admin/reduce`); absent for a model intent. */
 	actor?: string;
 }

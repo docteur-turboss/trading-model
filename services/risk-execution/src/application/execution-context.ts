@@ -47,6 +47,7 @@ export class ExecutionContext {
 			symbol: order.symbol,
 			status: to,
 			reason: order.reason,
+			modelVersion: order.modelVersion,
 			actor: order.actor,
 		});
 	}

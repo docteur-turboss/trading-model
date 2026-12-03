@@ -904,6 +904,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 					...over,
 				});
 			expect((await ctx.svc.submitIntent(eth({}))).status).toBe("filled");
+			// The decisionId no longer carries the version: the audited event does.
+			expect(emitted[0]).toMatchObject({ modelVersion: "v1" });
 			await ctx.svc.engage(target, "incident", "ops");
 			for (const side of ["buy", "sell"] as const) {
 				expect(

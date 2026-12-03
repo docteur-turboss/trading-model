@@ -220,6 +220,10 @@
 					"null"
 				]
 			},
+			"modelVersion": {
+				"type": "string",
+				"minLength": 1
+			},
 			"actor": {
 				"type": "string",
 				"minLength": 1

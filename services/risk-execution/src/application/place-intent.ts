@@ -70,6 +70,7 @@ export function placeIntent(
 			fee: 0,
 			createdAt: now,
 			mode,
+			modelVersion: intent.model.version,
 			actor,
 		};
 		ctx.state.orders[clientOrderId] = order;
