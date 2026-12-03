@@ -1,5 +1,5 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
 import { AssetType } from "@trading-model/contracts/wire/signals";
+import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
 import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";

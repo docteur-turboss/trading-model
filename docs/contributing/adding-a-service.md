@@ -42,8 +42,7 @@ services/my-service/
   "name": "my-service",
   "dependencies": {
     "@trading-model/runtime-http": "*",
-    "@trading-model/address-manager": "*",
-    "@trading-model/broker-message": "*",
+    "@trading-model/messaging-client": "*",
     "express": "^5.2.1",
     "zod": "^4.4.3"
   }

@@ -13,8 +13,7 @@ This directory documents every package and service in the **trading-model** mono
 | `@trading-model/model-runtime`   | `packages/model-runtime/`   | [model-runtime.md](./model-runtime.md)     |
 | `@trading-model/persistence`     | `packages/persistence/`     | [persistence.md](./persistence.md)                                          |
 | `@trading-model/runtime-http`            | `packages/runtime-http/`            | [runtime-http.md](./runtime-http.md)                                          |
-| `@trading-model/address-manager` | `packages/address-manager/` | [address-manager.md](./address-manager.md) |
-| `@trading-model/broker-message`  | `packages/broker-message/`  | [broker-message.md](./broker-message.md)   |
+| `@trading-model/messaging-client` | `packages/messaging-client/`  | [messaging-client.md](./messaging-client.md) |
 
 ## Services
 
