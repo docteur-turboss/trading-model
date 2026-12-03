@@ -26,8 +26,10 @@ describe("AuditRepository reads at scale — real MongoDB", () => {
 
 	it("should serve stats and an unfiltered page without scanning the collection", async () => {
 		const db = client.db(`audit-scale-${Date.now()}`);
-		await new AuditRepository(db).ensureIndexes();
 		const events = db.collection("audit_events");
+		// As on an upgraded trail: the N-1 index exists before the new one.
+		await events.createIndex({ chainSequence: 1 }, { unique: true });
+		await new AuditRepository(db).ensureIndexes();
 		for (let from = 0; from < EVENTS; from += BATCH) {
 			await events.insertMany(
 				Array.from({ length: Math.min(BATCH, EVENTS - from) }, (_, k) => {
@@ -99,6 +101,21 @@ describe("AuditRepository reads at scale — real MongoDB", () => {
 			);
 			expect(plan.executionStats.totalDocsExamined).toBeLessThanOrEqual(101);
 		}
+		// Old, wide date range: only the page is fetched, in index order.
+		await db.command({ profile: 2 });
+		const dated = await repository.query({
+			dateRange: {
+				start: new Date(T0),
+				end: new Date(T0 + (EVENTS / 2) * 100),
+			},
+		} as never);
+		await db.command({ profile: 0 });
+		const profile = await db
+			.collection("system.profile")
+			.findOne({ "command.find": "audit_events" });
+		expect(dated.docs).toHaveLength(100);
+		expect(profile?.docsExamined).toBeLessThanOrEqual(101);
+		expect(profile?.hasSortStage).toBeUndefined();
 		await db.dropDatabase();
 	}, 600_000);
 });
