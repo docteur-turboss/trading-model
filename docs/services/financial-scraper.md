@@ -112,13 +112,13 @@ A `node-cron` cycle (`ScrapeCronOrchestrator`) asks the market data source (`Mar
 - `node-cron` runs the cycle with concurrency control via `p-limit`
 - The Binance source fetches the 3 data types in parallel and normalizes them
 - Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}` and `fs_symbols_scraped_total{symbol}`, born at 0 for every tracked symbol), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. A payload that cannot be normalized (a value outside its domain type) only loses its data type too, counted on the same metric. The symbol fails only when all 3 endpoints fail. So a symbol can count as scraped with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0 for every tracked symbol) and names a symbol with no candle persisted for 15 min, whatever the cause, even when the cycle counts `success`
-- Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: latest window, read again next cycle), so a stop of any length is caught up 100 candles per cycle; the candle read again is absorbed by the upserts and the trainer
+- Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: the symbol fails, nothing is fetched, read again next cycle), so a stop of any length is caught up 100 candles per cycle; the candle read again is absorbed by the upserts and the trainer
 
 ### Rate Limiting
 
 - Algorithm: **Token Bucket** — respects Binance API weight costs per endpoint
-- Retry strategy: **exponential backoff** (5 retries, 300ms–10s)
-- Prevents Binance API bans
+- Retries: network errors, 408 and 5xx only, **exponential backoff** (up to 5 retries, 300ms–10s, within 45 s)
+- 429, 418, 403 and 451 are never retried: they quarantine the source at once (no call until `Retry-After` or a doubling backoff), see [runbook](../operations/runbooks/runbook-market-data-stale.md)
 
 ## Signals (ADR-0036)
 
@@ -136,9 +136,9 @@ Schema v1, the model of the design note's §1: `src/domain/signals.ts`
 - **Source**: `protocol` (only `rest_api` has a worker), `covers` (the
   (asset type, dimension) pairs it can feed), `accessPolicy`,
   `reliabilityScore`, an adapter, a cron `schedule` and its requests (subject
-  `assetId` or `sector`, `dimension`, HTTPS URL, adapter `params`). A URL may
+  `assetId`, `sector` or `area`, `dimension`, HTTPS URL, adapter `params`). A URL may
   hold `{date-N}`: the UTC date N days before the collection, as YYYYMMDD; `{year}`: its UTC year.
-- **Signal**: an envelope (`sourceId`, `dimension`, `assetId` or `sector`,
+- **Signal**: an envelope (`sourceId`, `dimension`, `assetId`, `sector` or `area`,
   `observedAt`, `ingestedAt`, `confidenceScore`) and the canonical `payload` of
   its dimension: a measure (`metric`, `value`, `unit`, optional `details`) plus
   `period` (market, optional), `period` and `filing` (fundamental), `platform`,
@@ -202,8 +202,10 @@ observations) and its line in `SOURCE_ADAPTERS`. Nothing else changes.
 **Collection** runs on the collector instance only (`SCRAPE_SCHEDULER_ENABLED`)
 and when `SIGNAL_COLLECTION_ENABLED` is not `false` (CI turns it off): one cron
 task per source, requests one after the other, an overlapping tick skipped.
-Each request is fetched (GET, JSON, 10 s timeout, no retry: the next tick is the
-retry, unless the source is quarantined, see runbook-market-data-stale),
+Each request is fetched (GET; JSON, CSV or text as the source declares; 10 s timeout,
+3 attempts on a timeout only: otherwise the next tick is the retry). A source is
+quarantined at once on 401, 403 or `Retry-After`, after 3 failed ticks otherwise
+(see runbook-market-data-stale). The answer is then
 normalized by its adapter, checked against the schema and stored.
 `fs_signal_collections_total{source,result}` counts the requests by result:
 `success`, `not_modified` (304: nothing to store, counts as fresh), `not_found` (404 on a source with `notFoundIsEmpty`: no fact, not a failure), `fetch_error`, `invalid_payload` (the source changed its format: logged,
@@ -234,7 +236,7 @@ value stays, unless the source is `restated`: the new value replaces it). A sect
 **Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>` (through the
 gateway: `/v2/financial-scraper/signals/assets/:assetId`). `from` and `to` are
 ISO dates or date-times, the window is `[from, to)`. The answer holds the asset,
-then its own and its sector's signals of its applicable dimensions in the
+then its own, its sector's and its areas' signals of its applicable dimensions in the
 window, oldest first, at most 5000 (`truncated: true` beyond: narrow the
 window); an asset the registry does not know answers 404.
 
@@ -289,7 +291,7 @@ dimensions and metrics: nothing changes here (ADR-0036, decision 14).
 
 ```
 HTTP Server
-  ├── Financial routes (/ticker/*, /candles/*, /signals/assets/*)
+  ├── Financial routes (/v2/ticker/*, /v2/candles/*, /v2/signals/*)
   └── Probes and metrics (/ping, /health/ready, /metrics)
 
 Background

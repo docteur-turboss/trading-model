@@ -4,9 +4,9 @@ Message bus library: publish to and consume from the Redis Streams journal, in p
 
 ## Overview
 
-**@trading-model/broker-message** is the inter-service messaging SDK for the platform. It provides topic-based publish/consume over the Redis Streams journal (one stream per topic, one consumer group per service, dead streams), a fluent metadata builder, and Zod-based schema validation for all message payloads.
+**@trading-model/broker-message** is the inter-service messaging SDK for the platform. It provides topic-based publish/consume over the Redis Streams journal (one stream per topic, one consumer group per service, dead streams), a fluent metadata builder, and Zod schemas that check each payload when it is consumed (publishing does not check it).
 
-Every microservice uses this package to send and receive typed, validated messages through the bus; no broker service sits in between.
+Every microservice uses this package to send and receive messages through the bus; no broker service sits in between.
 
 ## Bus library (`src/bus/`)
 
@@ -92,18 +92,14 @@ const metadata = new HELPER.metadataBuilder('training.model.published', 'trainin
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | `setDelivery(context)`                     | Sets delivery mode (mode, ttl)                                                     |
 | `setIds({ causationId?, correlationId? })` | Sets correlation IDs                                                                                |
-| `toJSON()`                                 | Produces the `MessageMetadata` object. Throws `MetadataBuilderError` if required fields are missing |
+| `toJSON()`                                 | Returns the `MessageMetadata` object; does not validate (the constructor, `setDelivery` and `setIds` throw on an invalid value) |
 
 ## Zod Schemas
 
 - **Import**: `@trading-model/broker-message/shared/barrel/message.schema`
 
-| Schema                  | Description                                    |
-| ----------------------- | ---------------------------------------------- |
-| `MessageMetadataSchema` | Full metadata validation                       |
-| `MessagePayloadSchema`  | Discriminated payload validation by event type |
-
-Supported event validators: `exampleEvent`, `testEvent`, `fetchRecentTrades`, `fetch24hrTickerStats`, `fetchCandlestickSeries`, `fetchOrderBookSnapshot`, `fetchPriceTickerSnapshot`, `fetchOrderBookTickerSnapshot`.
+- `EVENT_VALIDATORS` (payload schema per event type: training, dlq and risk events), `MESSAGE_PAYLOAD_SCHEMA`: applied to each consumed message; a refused payload is dead-lettered
+- `*_METADATA_*_PREDICATE`, `TOPIC_METADATA_PREDICATE`: metadata fields, used by `MetadataBuilder`
 
 ## Key Interfaces
 
