@@ -25,13 +25,12 @@ Dead letters are read, replayed and deleted with the `audit-dlq` CLI of audit-lo
 
 ## Dependencies
 
-- `@trading-model/runtime-http` — HttpClient, middleware (`catchSync`, `ResponseException`)
-- `@trading-model/primitives` — branded messaging/service types
-- `@trading-model/contracts` — message envelope contracts (`message.types`)
-- `@trading-model/contracts` — error shape, retry
-- `@trading-model/runtime-http` — TLS paths, HTTP platform
-- `@trading-model/persistence` — Redis connection and the journal client
-- `express` — Express `Router`, `Application` types
+- `@trading-model/primitives` — branded messaging/service types, `sleep`
+- `@trading-model/contracts` — message envelope, event maps, DLQ events, retry, logger registry
+- `@trading-model/runtime-http` — logger, correlation id
+- `@trading-model/persistence` — Redis connection and env parsing
+- `@opentelemetry/api` — trace context
+- `prom-client` — metrics
 - `zod` — Runtime schema validation for metadata and payloads
 
 ## Main Class
