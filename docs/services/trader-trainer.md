@@ -25,7 +25,6 @@ Training service for trading agents using genetic algorithms and neural networks
 | `/v1/training-agents/:symbol` | GET    | Trained agent of one symbol, with its latest model  |
 | `/v1/models/:symbol`          | GET    | Stored model versions of a symbol, newest first     |
 | `/v1/models/:symbol/:version` | GET    | Manifest of a model version (no weights)            |
-| `/models/:symbol/:version/weights` | GET | Weights: service-to-service only, `MODEL_DOWNLOAD_CALLERS` |
 | `/metrics`                 | GET    | Prometheus metrics                                  |
 
 ### `GET /ping`
@@ -121,7 +120,7 @@ After each successful training, the best agent is stored as an immutable version
 
 The `TRAINER_MODEL_RETENTION` newest versions are kept per symbol (default 20). A failed write is logged and counted (`tt_model_artifacts_total{result}`: `stored`, `skipped` when the best genome has no trained weights, `error`); the training result is kept either way. Each stored manifest carries `admission`, the ADR-0030 verdict on the test segment, and `training.model.published` its `admissible` flag (ADR-0069; counted by `tt_model_admission_total{result}`: `admissible`, `rejected`). A model that fails is still stored and published.
 
-`GET /v1/models/:symbol` and `GET /v1/models/:symbol/:version` are public. The weights (`GET /models/:symbol/:version/weights`) are not proxied by the gateway: a service calls the trainer over mTLS, and its SPIFFE identity must be listed in `MODEL_DOWNLOAD_CALLERS` (empty by default: 403 for everybody). The response is `application/octet-stream` with the sha256 in `x-model-sha256`; check it against the manifest.
+`GET /v1/models/:symbol` and `GET /v1/models/:symbol/:version` are public. No route sends the weights: `model-evaluator` and `decision-consumer` read them on the artifact volume, mounted read-only, and check their sha256 against the manifest ([ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)).
 
 ### BestAgentSummary Type
 
@@ -174,7 +173,6 @@ The trader-trainer implements a **self-adaptive multi-objective genetic algorith
 | `TRAINER_MODEL_DIR`   | Model artifacts directory (`/data/checkpoints/models`) |
 | `TRAINER_MODEL_RETENTION` | Versions kept per symbol (default 20)        |
 | `FEATURE_SIGNAL_INPUTS` | `true`: the signals of `TRAINER_SIGNAL_FEATURES` enter the network as value, age and confidence inputs (default `false`, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md); GA input mask `FEATURE_INPUT_MASK_GENE`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
-| `MODEL_DOWNLOAD_CALLERS` | Services allowed to download weights (comma-separated, empty: nobody; `model-evaluator,decision-consumer` in compose and K8s) |
 
 ## TLS
 

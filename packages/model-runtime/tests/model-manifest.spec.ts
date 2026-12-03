@@ -16,7 +16,7 @@ const manifest = {
 } as ModelManifest;
 const model = { symbol: "BTCUSDT", version: "v1" };
 const verify = (over: Partial<Parameters<typeof verifyModel>[0]> = {}) =>
-	verifyModel({ model, manifest, weights, headerSha256: sha256, ...over });
+	verifyModel({ model, manifest, weights, ...over });
 
 describe("verifyModel", () => {
 	test("accepts matching weights", () => {
@@ -29,7 +29,6 @@ describe("verifyModel", () => {
 			{ model: { ...model, version: "v2" } },
 			"is not the expected",
 		],
-		["a wrong header", { headerSha256: "x" }, "refused"],
 		["a wrong event sha256", { model: { ...model, sha256: "x" } }, "refused"],
 		[
 			"tampered weights",

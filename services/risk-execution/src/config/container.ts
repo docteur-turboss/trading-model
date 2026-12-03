@@ -59,7 +59,7 @@ export async function createRiskExecutionApp() {
 			limits.slippageBps
 		),
 		store: new JsonFile<RiskState>(join(ENV.RISK_STATE_DIR, "state.json")),
-		admission: new TrainerAdmission(tls, FIND_A_SERVICE, ENV.TRAINER_MODEL_DIR),
+		admission: new TrainerAdmission(ENV.TRAINER_MODEL_DIR),
 		prices: new ScraperPrices(tls, FIND_A_SERVICE),
 		emit: (event, fields) => {
 			getLogger().info(event, fields);

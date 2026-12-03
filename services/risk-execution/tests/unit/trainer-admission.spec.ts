@@ -1,18 +1,9 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, jest } from "@jest/globals";
-
-const httpGet = jest.fn<(...args: any[]) => any>();
-jest.mock("@trading-model/runtime-http/http-client", () => ({
-	HttpClient: { createWithTls: () => ({ get: httpGet }) },
-}));
+import { describe, expect, it } from "@jest/globals";
 
 import { TrainerAdmission } from "../../src/adapters/outbound/trainer-admission";
-
-const FIND = async (): Promise<never> => {
-	throw new Error("trainer down");
-};
 
 const VERSION = "20261101T000000Z-aaaaaaaaaaaa";
 
@@ -86,10 +77,10 @@ function writeModel(content: unknown, weights?: Buffer): string {
 }
 
 const admission = (content: unknown) =>
-	new TrainerAdmission({} as never, FIND, writeModel(content));
+	new TrainerAdmission(writeModel(content));
 
 describe("TrainerAdmission reads the artifact store", () => {
-	it("admits from the manifest with the trainer unreachable", async () => {
+	it("admits from the manifest", async () => {
 		await expect(
 			admission(manifest(true)).admission("BTCUSDT", VERSION)
 		).resolves.toMatchObject({ admissible: true });
@@ -107,12 +98,12 @@ describe("TrainerAdmission reads the artifact store", () => {
 		).rejects.toThrow();
 	});
 
-	it("falls back to the trainer API when the store has no copy", async () => {
+	it("does not admit a model absent from the store", async () => {
 		await expect(
 			admission(manifest(true)).admission(
 				"BTCUSDT",
 				"20261102T000000Z-bbbbbbbbbbbb"
 			)
-		).rejects.toThrow("trainer down");
+		).resolves.toMatchObject({ admissible: false });
 	});
 });

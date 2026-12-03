@@ -16,15 +16,7 @@ export const DEFAULT_ACL: Record<ServiceInstanceName, readonly ServiceId[]> = {
 		// Risk/Execution marks its positions on the last closed candle (ADR-0064 §7).
 		ServiceId.of("risk-execution"),
 	],
-	[ServiceInstanceName.TraderTrainerService]: [
-		ServiceId.of("api-gateway"),
-		// Offline evaluation of published models (ADR-0049): manifest and weights.
-		ServiceId.of("model-evaluator"),
-		// Promoted models: manifest and weights (ADR-0049 §1, ADR-0087).
-		ServiceId.of("decision-consumer"),
-		// Risk/Execution reads the admission of the model an intent names (ADR-0064 §2).
-		ServiceId.of("risk-execution"),
-	],
+	[ServiceInstanceName.TraderTrainerService]: [ServiceId.of("api-gateway")],
 	// External traffic enters through the edge proxy (ADR-0018).
 	[ServiceInstanceName.ApiGatewayService]: [ServiceId.of("edge-proxy")],
 	// No caller: it reads training.model.published from the bus in process (ADR-0073).

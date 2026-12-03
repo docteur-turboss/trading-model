@@ -66,8 +66,6 @@ const PROXIED_SERVICES = [
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
 const SERVICE_TO_SERVICE = {
 	"risk-execution": ["POST /intents", "POST /orders/:clientOrderId/cancel", "GET /positions/:symbol", "GET /admin/status"],
-	// Model weights: never through the gateway (ADR-0022).
-	"trader-trainer": ["GET /models/:symbol/:version/weights"],
 	"financial-scraper": ["GET /v2/candles/latest"],
 };
 
@@ -76,7 +74,6 @@ const SERVICE_TO_SERVICE = {
  * pattern searched in the caller's non-test sources.
  */
 const CALLERS = {
-	"trader-trainer GET /models/:symbol/:version/weights": { caller: "packages/model-runtime", call: /\/weights`/ },
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
 	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /\/intents`/ },
 	"risk-execution GET /positions/:symbol": { caller: "services/decision-consumer", call: /\/positions\// },
@@ -569,10 +566,7 @@ function schemaOperation(lines, method, path, { tag, entry, operation: key }, ga
 	const responses = {};
 	for (const [status, schema] of Object.entries(entry.responses)) {
 		responses[status] = { description: STATUS_TEXT[status] ?? `HTTP ${status}` };
-		if (schema?.binary) {
-			// ApiRoute `binary(mediaType)`: bytes, not JSON.
-			responses[status].content = { [schema.binary]: { schema: { type: "string", format: "binary" } } };
-		} else if (schema) {
+		if (schema) {
 			responses[status].content = { "application/json": { schema: responseSchema(schema) } };
 		}
 	}

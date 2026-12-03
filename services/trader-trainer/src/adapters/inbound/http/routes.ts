@@ -7,10 +7,6 @@ import type { Trainer } from "../../../application/trainer";
 import { summarizeModel } from "../../../domain/model-artifact";
 import type { ModelArtifactStorePort } from "../../../domain/ports/model-artifact-store.port";
 import { TRAINER_API } from "./api-routes";
-import {
-	type CallerResolver,
-	MODEL_DOWNLOAD_GUARD,
-} from "./model-download-guard";
 
 /** 200 `{ data }`; `toJsonWire` keeps Sets as arrays. */
 function ok(data: unknown) {
@@ -23,16 +19,12 @@ function notFound(error: string) {
 
 export interface TrainerRoutesOptions {
 	models: ModelArtifactStorePort;
-	/** `MODEL_DOWNLOAD_CALLERS`: services allowed to download weights. */
-	downloadCallers: readonly string[];
-	/** Caller identity (mTLS by default; replaced in tests). */
-	resolveCaller?: CallerResolver;
 }
 
 /** Read routes of the trainer (TRAINER_API). */
 export const TRAINER_ROUTES = (
 	trainer: Trainer,
-	{ models, downloadCallers, resolveCaller }: TrainerRoutesOptions
+	{ models }: TrainerRoutesOptions
 ): Router => {
 	const router = Router();
 
@@ -109,26 +101,6 @@ export const TRAINER_ROUTES = (
 		const manifest = await models.manifest(params.symbol, params.version);
 		return manifest ? ok(manifest) : notFound("No such model version.");
 	});
-
-	mountRoute(
-		router,
-		TRAINER_API.getModelWeights,
-		async ({ params }) => {
-			const manifest = await models.manifest(params.symbol, params.version);
-			const weights =
-				manifest && (await models.weights(params.symbol, params.version));
-			if (!(manifest && weights)) {
-				return notFound("No such model version.");
-			}
-			return {
-				status: HTTP_STATUS.OK,
-				data: Buffer.from(weights),
-				contentType: "application/octet-stream",
-				headers: { "x-model-sha256": manifest.weights.sha256 },
-			};
-		},
-		{ middlewares: [MODEL_DOWNLOAD_GUARD(downloadCallers, resolveCaller)] }
-	);
 
 	return router;
 };

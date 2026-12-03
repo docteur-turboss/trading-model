@@ -400,7 +400,6 @@ services:
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
       # Model artifacts (ADR-0022)
       TRAINER_MODEL_DIR: /data/checkpoints/models
-      MODEL_DOWNLOAD_CALLERS: ${MODEL_DOWNLOAD_CALLERS:-model-evaluator,decision-consumer}
     volumes:
       - svid-trainer:/run/spire/svid
       - trainer-checkpoints:/data/checkpoints

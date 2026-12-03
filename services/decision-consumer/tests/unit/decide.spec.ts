@@ -38,7 +38,7 @@ function manifest(admissible: boolean, intervalMs = 60_000, signals = 0) {
 	} as never;
 }
 
-function build(over: { admissible?: boolean; header?: string } = {}) {
+function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 	const risk = {
 		position: jest.fn<(...args: any[]) => any>(async () => 0.005),
 		send: jest.fn<(...args: any[]) => any>(async () => ({
@@ -52,8 +52,7 @@ function build(over: { admissible?: boolean; header?: string } = {}) {
 			manifest(over.admissible ?? true)
 		),
 		weights: jest.fn<(...args: any[]) => any>(async () => ({
-			bytes: WEIGHTS,
-			sha256: over.header ?? SHA,
+			bytes: over.bytes ?? WEIGHTS,
 		})),
 	};
 	const scraper = { candles: jest.fn<(...args: any[]) => any>(async () => []) };
@@ -153,7 +152,9 @@ describe("decision tick", () => {
 	});
 
 	it("refuses weights that differ from the manifest", async () => {
-		const { tick, risk } = build({ header: "0".repeat(64) });
+		const { tick, risk } = build({
+			bytes: new Uint8Array(WEIGHTS.length).fill(9),
+		});
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
 	});
@@ -378,7 +379,6 @@ describe("domain", () => {
 				model: { symbol: "ETHUSDT", version: "v1" },
 				manifest: m as never,
 				weights: WEIGHTS,
-				headerSha256: SHA,
 			})
 		).toThrow(/not the expected/);
 		m.weights.length = 3;
@@ -387,7 +387,6 @@ describe("domain", () => {
 				model: MODEL,
 				manifest: m as never,
 				weights: WEIGHTS,
-				headerSha256: SHA,
 			})
 		).toThrow(/float32/);
 	});

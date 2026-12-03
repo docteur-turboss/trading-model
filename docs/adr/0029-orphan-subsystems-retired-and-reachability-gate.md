@@ -111,7 +111,7 @@ Its first run found two routes without a client:
 | Route | Decision |
 | ----- | -------- |
 | financial-scraper `POST /message` | Removed: the scraper publishes and subscribes to nothing, so message-manager never delivered to it. It no longer mounts the broker callback |
-| trader-trainer `GET /models/:symbol/:version/weights` | Kept in `AWAITING_CALLER`: closed (`MODEL_DOWNLOAD_CALLERS` empty) until an executor consumes the models, as ADR-0022 decided |
+| trader-trainer `GET /models/:symbol/:version/weights` | Kept in `AWAITING_CALLER`: closed (`MODEL_DOWNLOAD_CALLERS` empty) until an executor consumes the models, as ADR-0022 decided; route removed since (ADR-0089) |
 
 ## Alternatives Considered
 

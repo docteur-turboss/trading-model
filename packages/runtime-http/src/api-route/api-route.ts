@@ -15,20 +15,6 @@ export const ErrorResponse = z.object({
 /** Body shape of an error response sent by an API route. */
 export type ErrorResponse = z.output<typeof ErrorResponse>;
 
-/** A response body that is not JSON (`responses: { 200: binary("application/octet-stream") }`). */
-export interface BinaryBody {
-	readonly binary: string;
-}
-
-/** Response schema marker: the route answers with a binary body of this media type. */
-export function binary(mediaType: string): BinaryBody {
-	return { binary: mediaType };
-}
-
-function isBinaryBody(value: unknown): value is BinaryBody {
-	return typeof value === "object" && value !== null && "binary" in value;
-}
-
 /** HTTP methods an API route can be mounted on. */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -51,7 +37,7 @@ export interface ApiRoute {
 	query?: z.ZodType;
 	body?: z.ZodType;
 	/** Response body schema by status; `null` for a response without body. */
-	responses: Readonly<Record<number, z.ZodType | BinaryBody | null>>;
+	responses: Readonly<Record<number, z.ZodType | null>>;
 }
 
 /** Keeps the literal types of a registry entry. */
@@ -159,11 +145,6 @@ export function responseIssues(
 		return [`${label}: status not declared in the route's responses`];
 	}
 	const schema = route.responses[status];
-	if (isBinaryBody(schema)) {
-		return data instanceof Uint8Array || data instanceof ArrayBuffer
-			? []
-			: [`${label}: expected ${schema.binary} bytes`];
-	}
 	if (schema === null) {
 		return data === undefined || data === null || data === ""
 			? []

@@ -23,10 +23,7 @@ import { decisionId, type PromotedModel } from "../domain/decision";
 
 interface Trainer {
 	manifest(symbol: string, version: string): Promise<ModelManifest>;
-	weights(
-		symbol: string,
-		version: string
-	): Promise<{ bytes: Uint8Array; sha256: string | undefined }>;
+	weights(symbol: string, version: string): Promise<{ bytes: Uint8Array }>;
 }
 
 interface Scraper {
@@ -142,7 +139,6 @@ export function createDecisionTick(deps: {
 			model,
 			manifest,
 			weights: weights.bytes,
-			headerSha256: weights.sha256,
 		});
 		const value = {
 			manifest,

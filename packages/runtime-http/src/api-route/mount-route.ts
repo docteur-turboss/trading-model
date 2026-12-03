@@ -10,12 +10,6 @@ export type ApiRouteHandler<Route extends ApiRoute> = (
 	req: Parameters<RequestHandler>[0]
 ) => ResponseObject | Promise<ResponseObject>;
 
-/** Options for mounting an API route on an Express router. */
-export interface MountRouteOptions {
-	/** Run before validation, in order (rate limiters, request signature...). */
-	middlewares?: RequestHandler[];
-}
-
 /**
  * Mounts a registry entry on the router (ADR-0021): the method and path come
  * from the entry, params, query and body are parsed with its schemas (400
@@ -25,12 +19,10 @@ export interface MountRouteOptions {
 export function mountRoute<Route extends ApiRoute>(
 	router: Router,
 	route: Route,
-	handler: ApiRouteHandler<Route>,
-	options: MountRouteOptions = {}
+	handler: ApiRouteHandler<Route>
 ): void {
 	router[route.method.toLowerCase() as Lowercase<typeof route.method>](
 		route.path,
-		...(options.middlewares ?? []),
 		catchSync((req) => {
 			const parsed = parseRequest(route, req);
 			if (!parsed.success) {
