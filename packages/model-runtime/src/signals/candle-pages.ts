@@ -5,7 +5,7 @@ import {
 import {
 	NonNegativeInt,
 	ServiceId,
-	type TradingSymbol,
+	TradingSymbol,
 	UnixTimestamp,
 	URLString,
 } from "@trading-model/primitives/primitives";
@@ -63,4 +63,24 @@ export async function* fetchCandlePages(
 		}
 		after = page.nextCursor ? `&after=${page.nextCursor}` : "";
 	} while (after);
+}
+
+/** One-minute candles of `fetchCandlePages`, one per open time, in route order. */
+export async function fetchMinuteCandles(
+	http: HttpClient,
+	url: string,
+	symbol: string,
+	signal?: AbortSignal
+): Promise<CandleData[]> {
+	const id = TradingSymbol.of(symbol);
+	const candles: CandleData[] = [];
+	for await (const row of fetchCandlePages(http, url, id, signal)) {
+		if (
+			row.interval === CandleInterval.Min1 &&
+			candles[candles.length - 1]?.timestamp !== row.timestamp
+		) {
+			candles.push(row);
+		}
+	}
+	return candles;
 }
