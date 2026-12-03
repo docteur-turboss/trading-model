@@ -362,8 +362,8 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskrejectratiohigh'
 
       - alert: DecisionIntentsRejected
-        # 4d: a daily model sends one intent a day. A series born in the window counts its value (increase() drops the first sample).
-        expr: 'sum by (job, reason) ((last_over_time(decision_intents_total{outcome="rejected"}[4d]) unless decision_intents_total{outcome="rejected"} offset 4d) or increase(decision_intents_total{outcome="rejected"}[4d])) >= 3'
+        # 4d: a daily model sends one intent a day. A series born in the window adds its smallest value: increase() drops the first sample.
+        expr: 'sum by (job, reason) ((increase(decision_intents_total{outcome="rejected"}[4d]) + (min_over_time(decision_intents_total{outcome="rejected"}[4d]) unless last_over_time(decision_intents_total{outcome="rejected"}[1d] offset 4d))) or increase(decision_intents_total{outcome="rejected"}[4d]) or (min_over_time(decision_intents_total{outcome="rejected"}[4d]) unless last_over_time(decision_intents_total{outcome="rejected"}[1d] offset 4d))) >= 3'
         labels:
           severity: warning
         annotations:
