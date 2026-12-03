@@ -40,9 +40,9 @@ broken. The same report is what auditors receive, on request.
 ### After a restore from an older backup
 
 The anchors written after the backup now lie beyond the restored trail (or
-differ from it once new events reuse their sequences): the
-alert is expected and the lost events are a real loss. Once the restore is
-explained, record it (immutable, listed in every later report):
+differ from it once new events reuse their sequences): the alert is expected and
+the lost events are a real loss. Once the restore is explained, record it
+(immutable, listed in every later report):
 
 ```bash
 kubectl exec -n trading-model "$POD" -c audit-logger -- \
@@ -52,7 +52,8 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
 The first lost sequence is the restored head + 1 (`head.chainSequence` in the
 report, before new events are appended). It must lie within
 `verification.lost` (`from` to `to`) of the report: any other value, or a chain
-that holds, is refused and nothing is written. The next cycle verifies again; new events extend the restored chain.
+that holds, is refused and nothing is written. The next cycle verifies again;
+new events extend the restored chain.
 
 ## AuditChainVerificationStale
 
