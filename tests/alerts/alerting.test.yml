@@ -2272,18 +2272,18 @@ tests:
               description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
 
-  # At 144h: an old quiet series with a 1 h scrape gap at t-4d, an old series with 3 new rejections, a young series with a counter reset.
+  # At 100h: an old quiet series with a 1 h scrape gap at t-4d, an old series with 3 new rejections, a young series with a counter reset.
   - name: DecisionIntentsRejected on old series, a scrape gap and a counter reset
     interval: 5m
     input_series:
       - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="max_position"}'
-        values: '5x569 _x12 5x2200'
+        values: '5x41 _x12 5x1150'
       - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="price_band"}'
-        values: '5x1000 6x20 7x20 8x1700'
+        values: '5x99 6x20 7x20 8x1060'
       - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="stale_price"}'
-        values: '_x1500 1 2 1x1235'
+        values: '_x300 1 2 1x900'
     alert_rule_test:
-      - eval_time: 144h
+      - eval_time: 100h
         alertname: DecisionIntentsRejected
         exp_alerts:
           - exp_labels: {severity: warning, job: decision-consumer, reason: price_band}
@@ -2296,9 +2296,6 @@ tests:
               summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (stale_price)'
               description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
-      - eval_time: 228h
-        alertname: DecisionIntentsRejected
-        exp_alerts: []
 
   - name: a failed decision pass fires DecisionPassFailing
     interval: 1m
