@@ -142,7 +142,12 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		symbol: string,
 		version: string
 	): Promise<ModelManifest | undefined> {
-		const json = await this._read(symbol, version, MANIFEST_FILE);
+		const json = await readModelFile(
+			this._options.root,
+			symbol,
+			version,
+			MANIFEST_FILE
+		);
 		return json
 			? (JSON.parse(json.toString("utf8")) as ModelManifest)
 			: undefined;
@@ -153,14 +158,6 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		return MODEL_SYMBOL_PATTERN.test(symbol)
 			? join(this._options.root, symbol)
 			: undefined;
-	}
-
-	private async _read(
-		symbol: string,
-		version: string,
-		file: string
-	): Promise<Buffer | undefined> {
-		return await readModelFile(this._options.root, symbol, version, file);
 	}
 
 	/** Another replica may have written the same version (same weights, same second). */
