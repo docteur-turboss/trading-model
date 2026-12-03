@@ -41,7 +41,10 @@ export class ExecutionContext {
 		);
 	}
 
-	/** Applies an order transition; it is emitted by the next successful `save`. */
+	/**
+	 * Applies an order transition; it is emitted by the next successful `save`,
+	 * so a `kill_switch.engaged` it causes may be published before it.
+	 */
 	move(order: Order, to: Order["status"]): void {
 		transition(order, to);
 		this._unsaved.push({

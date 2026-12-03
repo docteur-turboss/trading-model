@@ -97,6 +97,25 @@ describe("publishRiskEvent", () => {
 		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
 	});
 
+	it("writes the events published behind a waiting one without sending them", async () => {
+		CREATE.mockReturnValue({ publish: POST });
+		POST.mockReset();
+		POST.mockRejectedValue(new Error("down"));
+		let saved: unknown[] = [];
+		await initRiskOutbox({
+			load: async () => [] as any[],
+			save: async (doc: any[]) => {
+				saved = structuredClone(doc);
+			},
+		});
+		for (const seq of [1, 2, 3]) {
+			publishRiskEvent("order.transition", { seq });
+		}
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(saved).toHaveLength(3);
+		expect(POST).toHaveBeenCalledTimes(1);
+	});
+
 	it("counts the oldest event dropped when the outbox is full and tracks the depth", async () => {
 		CREATE.mockReturnValue({ publish: POST });
 		const full = Array.from({ length: 1000 }, () => ({

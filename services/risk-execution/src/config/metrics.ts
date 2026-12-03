@@ -64,7 +64,7 @@ export const RISK_TICK_FAILURES = new promClient.Counter({
 
 export const RISK_OUTBOX_PENDING = new promClient.Gauge({
 	name: "risk_outbox_pending",
-	help: "Audit events refused by the bus and waiting in the outbox file",
+	help: "Audit events waiting in the outbox file: refused by the bus or behind a refused one",
 });
 
 export const RISK_OUTBOX_DROPPED = new promClient.Counter({

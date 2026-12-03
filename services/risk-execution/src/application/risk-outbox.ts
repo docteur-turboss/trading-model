@@ -47,7 +47,7 @@ export class RiskOutbox {
 
 	/**
 	 * Posts an event after the ones published before it; a refused one, or one
-	 * behind a waiting event, is kept and replayed with the same payload.
+	 * behind a waiting event, is kept for the next `replay` with the same payload.
 	 * Never throws and does not make the caller wait for the bus.
 	 */
 	publish(entry: PendingRiskEvent): void {
@@ -62,9 +62,6 @@ export class RiskOutbox {
 						error: normalizeError(error),
 					});
 				}
-			} else {
-				// Queued behind this task: the events already published are kept first.
-				void this.replay();
 			}
 			await this._enqueue(entry);
 		});

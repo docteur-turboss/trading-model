@@ -90,7 +90,7 @@ The periodic tick threw for 5 min (`risk tick failed` log line, counter `risk_ti
 
 ## RiskOutboxPending
 
-Order or kill switch events the bus refused wait in the outbox file (gauge `risk_outbox_pending`, `risk event kept for replay` and `risk outbox replay stopped` log lines). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
+Order or kill switch events the bus refused, and those published behind them, wait in the outbox file (gauge `risk_outbox_pending`, `risk event kept for replay` and `risk outbox replay stopped` log lines). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
 
 1. Find why the bus refuses: Redis down or failing over, or an ACL error (`WRONGPASS`, `NOPERM` in the `risk outbox replay stopped` error).
 2. Fix the bus. The next tick replays the file and the gauge returns to 0.
