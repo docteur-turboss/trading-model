@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type {
 	Intent,
 	Order,
@@ -597,6 +597,28 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		).not.toThrow();
 	});
 
+	it("persists the order before the broker sees it, in one write", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		const save = jest.spyOn(ctx.store, "save");
+		const submit = ctx.broker.submit.bind(ctx.broker);
+		let durable: string | undefined;
+		ctx.broker.submit = (request) => {
+			durable = ctx.store.value?.orders[request.clientOrderId]?.status;
+			return submit(request);
+		};
+		await ctx.svc.submitIntent(intent());
+		expect(durable).toBe("submitted");
+		expect(save).toHaveBeenCalledTimes(2); // before the broker, after its answer
+		expect(
+			ctx.events.filter((event) => event.startsWith("order.transition"))
+		).toEqual([
+			"order.transition:accepted",
+			"order.transition:submitted",
+			"order.transition:filled",
+		]);
+	});
+
 	it("crash between accepted and submitted: restart sends one broker order with the same id", async () => {
 		const a = build();
 		await a.svc.start();
@@ -845,6 +867,44 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		});
 		expect((await ctx.broker.account()).openOrders).toEqual([]);
 		expect(ctx.events.some((e) => e.includes("rejected"))).toBe(false);
+	});
+
+	it("the paper broker forgets final orders after 7 days, never open ones", async () => {
+		const store = new MemoryStore<{
+			cash: number;
+			positions: Record<string, number>;
+			orders: Record<string, { status: string }>;
+		}>();
+		// Written by N-1: no `at`, aged from the first write that sees them.
+		store.value = {
+			cash: 500,
+			positions: { BTCUSDT: 1 },
+			orders: { old: { status: "filled" }, resting: { status: "open" } },
+		};
+		const broker = new PaperBroker(store as never, CAPITAL, 0, 0, () => clock);
+		const buy = (clientOrderId: string) =>
+			broker.submit({
+				clientOrderId,
+				symbol: "ETHUSDT",
+				side: "buy",
+				quantity: 1,
+				referencePrice: 100,
+			});
+		const first = await buy("a");
+		clock += 7 * 86_400_000;
+		expect(await buy("a")).toEqual(first);
+		await buy("b");
+		expect(Object.keys(store.value.orders)).toEqual([
+			"old",
+			"resting",
+			"a",
+			"b",
+		]);
+		clock += 1;
+		await buy("c");
+		expect(Object.keys(store.value.orders)).toEqual(["resting", "b", "c"]);
+		expect(store.value.cash).toBe(200);
+		expect(store.value.positions).toEqual({ BTCUSDT: 1, ETHUSDT: 3 });
 	});
 
 	it("the balance check reserves the simulated slippage", () => {
