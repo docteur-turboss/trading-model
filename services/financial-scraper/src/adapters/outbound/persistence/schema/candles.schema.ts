@@ -193,7 +193,7 @@ export async function lastCandle(
 	const [rows] = await db
 		.promise()
 		.query<LastRow[]>(
-			"SELECT timestamp AS openTime, close FROM market_candles WHERE source = ? AND symbol = ? AND interval_value = ? ORDER BY timestamp DESC LIMIT 1",
+			"SELECT timestamp AS openTime, CAST(close AS DOUBLE) AS close FROM market_candles WHERE source = ? AND symbol = ? AND interval_value = ? ORDER BY timestamp DESC LIMIT 1",
 			[series.source, series.symbol, series.interval]
 		);
 	const [row] = rows;
