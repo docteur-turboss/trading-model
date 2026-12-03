@@ -135,7 +135,7 @@ describe("evaluate a published model", () => {
 	it("replays a sector over its analysts, and records its ratios", async () => {
 		const bar = (timestamp: number) =>
 			({ timestamp, closeTimestamp: timestamp + 59_999 }) as CandleData;
-		const run = async (candles: CandleData[]) => {
+		const run = async (candles: CandleData[], analyst = MANIFEST) => {
 			const read: string[] = [];
 			const records: EvaluationRecord[] = [];
 			const evaluate = createEvaluateModel({
@@ -162,7 +162,7 @@ describe("evaluate a published model", () => {
 									],
 									replay: WINDOW,
 								} as ModelManifest)
-							: MANIFEST,
+							: analyst,
 					weights: async () => ({ bytes: BYTES }),
 				},
 			});
@@ -173,6 +173,19 @@ describe("evaluate a published model", () => {
 		const { read, record } = await run([bar(0), bar(60_000)]);
 		expect(read).toEqual(["BTCUSDT"]);
 		expect(record).toMatchObject({ symbol: "sector-tech", replay: "done" });
+		const withSignals = {
+			...MANIFEST,
+			genome: {
+				...GENOME,
+				network: {
+					...GENOME.network,
+					inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
+				},
+			},
+		} as ModelManifest;
+		expect(
+			(await run([bar(0), bar(60_000)], withSignals)).record
+		).toMatchObject({ replay: "failed", reason: "signals-unsupported" });
 		MODEL_REPLAY_SHARPE_GAP.reset();
 	});
 
