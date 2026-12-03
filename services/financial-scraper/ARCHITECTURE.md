@@ -31,7 +31,7 @@ MarketDataPersister.persist()
 
 ### HTTP client (`src/config/http.ts`)
 
-`createHttpClient` builds an Axios instance with a per-baseURL token bucket (the `weight` of each request config is the cost, mirroring Binance's API weights) and exponential backoff retry. Retry rules and the 418/451 quarantine: ADR-0026. `AxiosRequestConfig` gets `weight?: number` by declaration merging (`src/infrastructure/http/axios.d.ts`).
+`createHttpClient` builds an Axios instance with a per-baseURL token bucket (the `weight` of each request config is the cost, mirroring Binance's API weights) and exponential backoff retry. Retry rules and the 429/418/403/451 quarantine: ADR-0026. `AxiosRequestConfig` gets `weight?: number` by declaration merging (`src/infrastructure/http/axios.d.ts`).
 
 ### Binance client (`src/adapters/outbound/binance/`)
 

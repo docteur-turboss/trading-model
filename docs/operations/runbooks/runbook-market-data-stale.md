@@ -16,7 +16,7 @@ dependencies (MySQL, Redis), not that candles arrive.
 | `ScrapeCyclesFailing` | cycles run but fail (Binance, MySQL) |
 | `SymbolMarketDataStale` | one symbol gets no candle, the others do: see [SymbolMarketDataStale](#symbolmarketdatastale) |
 | `BinanceRestrictedLocation` | Binance geo-blocks the collector (451): apply the ADR-0026 fallback |
-| `BinanceQuarantined` | Binance answered 429, 418 or 451: no call until the quarantine ends, see [Common causes](#common-causes) |
+| `BinanceQuarantined` | Binance answered 429, 418, 403 or 451: no call until the quarantine ends, see [Common causes](#common-causes) |
 | `TrainerMarketDataStale` alone | read: the scraper persists, the trainer reads no fresh candle (scraper candle route, ACL, MySQL) |
 
 ## Triage (Kubernetes)
