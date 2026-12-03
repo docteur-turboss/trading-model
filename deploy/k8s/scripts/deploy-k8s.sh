@@ -669,8 +669,6 @@ cmd_verify_release() {
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
-check_prereqs
-
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -n|--namespace)
@@ -686,6 +684,8 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+check_prereqs
 
 case "${1:-help}" in
   apply)
