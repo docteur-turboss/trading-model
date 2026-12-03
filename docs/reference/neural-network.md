@@ -23,7 +23,7 @@ interface NeuralNetworkConfig {
   neuronsByLayer: number[]; // [input, hidden1, ..., output]
   activationType: ActivationType[]; // one per hidden+output layer
   learningRate: number; // default 0.001
-  initialisationType: string; // 'random' | 'he' | 'xavier' | 'lecun' | 'zeros'
+  initialisationType: string; // 'random' | 'he' | 'xavier' | 'leCun' | 'zeros'
   normalisationType: string; // NormalisationType value, default 'none' (table below)
   connectionType: string; // 'fully-connected' | 'dense-skip' | 'residual-connection'
   poolMaxSize: number; // max pool size (default 10,000)
