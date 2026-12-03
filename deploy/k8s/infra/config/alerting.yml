@@ -473,7 +473,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Messages dropped on {{ $labels.topic }}: no subscriber'
-          description: 'The bus library drops the messages published on {{ $labels.topic }}: no service subscribed to it (no journal group). audit-logger subscribes to the audit and training topics: check that the subscribers are up and consuming, and that Redis answers.'
+          description: 'The bus library drops the messages published on {{ $labels.topic }}: no service subscribed to it (no journal group). audit-logger subscribes to the training, dlq and risk topics: check that the subscribers are up and consuming, and that Redis answers.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic'
 
       - alert: JournalEntriesTrimmed

@@ -17,7 +17,7 @@ Subpath imports (`@trading-model/contracts/<file>`, one per entry of `exports` i
 | `@trading-model/contracts/logger-registry` | `LoggerPort`, `setLogger`, `getLogger` | Packages log through a port; the service registers the concrete logger |
 | `@trading-model/contracts/message-types` | `Message`, `MessageMetadata`, `RoutingType`, `DeliveryType` | Message envelope on the bus |
 
-Also: `signed-request`, `http-headers`, `event-map`, `event-routes`, `audit-events`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `delivery-mode`, `wire/*`.
+Also: `signed-request`, `http-headers`, `event-map`, `event-routes`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `delivery-mode`, `wire/*`.
 
 ## Example
 

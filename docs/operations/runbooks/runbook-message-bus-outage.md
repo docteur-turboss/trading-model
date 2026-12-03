@@ -88,7 +88,7 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 ### 6. No subscriber on a topic
 
 **Symptoms:** `MessagesUnrouted` (warning) with `topic`: publishers drop the messages of a topic no service subscribed to (counted in `mm_messages_unrouted_total`, logged `Message dropped: no subscriber for its topic`). A service that is only down keeps its group, so its messages wait up to 24 h instead.
-**Fix:** check that the subscribing service is up and that its logs show no subscription or Redis error. audit-logger subscribes to the audit and training topics: if all of them are unrouted, look at audit-logger and Redis first.
+**Fix:** check that the subscribing service is up and that its logs show no subscription or Redis error. audit-logger subscribes to the training, dlq and risk topics: if all of them are unrouted, look at audit-logger and Redis first.
 
 ### 7. Entries dropped: unreadable or publisher rejected
 
