@@ -377,7 +377,8 @@ export class SignalCollector {
 
 	/**
 	 * When a received close of a restated source no longer matches the stored
-	 * one: the stored closes the rewrite must cover, and the history requests,
+	 * one, or no received session is stored (a split could not be seen): the
+	 * stored closes the rewrite must cover, and the history requests,
 	 * from the oldest stored session to the first received one. Pages share
 	 * their bounds, so an exclusive `end_date` loses no session. Undefined:
 	 * nothing to rewrite.
@@ -423,8 +424,10 @@ export class SignalCollector {
 				Math.abs(close / Number(payload.value) - 1) > RESTATEMENT_TOLERANCE
 			);
 		});
+		// No common session: the window has slid past the stored ones, never write it alone.
+		const overlaps = stored.some(({ id }) => closes.has(id));
 		const [oldest] = stored;
-		if (!(restated && oldest)) {
+		if (!oldest || (overlaps && !restated)) {
 			return;
 		}
 		const asset = this._deps.assets.get(subject.assetId);
@@ -432,7 +435,7 @@ export class SignalCollector {
 		if (!url) {
 			throw new Error(`Asset ${subject.assetId} fits no history url`);
 		}
-		getLogger().warn("Restated close: rewriting the stored history", {
+		getLogger().warn("Restated close or no common session: rewriting the stored history", {
 			context: {
 				source: source.id,
 				assetId: subject.assetId,

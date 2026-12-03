@@ -310,9 +310,18 @@ describe("SignalCollector", () => {
 			pages: 2,
 			closes: [100, 100],
 		},
+		// Same when the window no longer shares a session with the stored closes.
+		{
+			ratio: 0.5,
+			down: false,
+			lost: "2025-06-02",
+			gap: true,
+			pages: 2,
+			closes: [100, 100],
+		},
 	])(
-		"keeps one price scale after a close restated by $ratio (history down: $down, lost: $lost)",
-		async ({ ratio, down, lost, pages, closes }) => {
+		"keeps one price scale after a close restated by $ratio (history down: $down, lost: $lost, gap: $gap)",
+		async ({ ratio, down, lost, gap, pages, closes }) => {
 			const stored = new Map<string, Signal>();
 			const days = ["2024-01-02", "2025-06-02", "2026-11-02", "2026-11-03"];
 			const recent = days.slice(2);
@@ -376,9 +385,9 @@ describe("SignalCollector", () => {
 				requests: [{ ...SOURCE.requests[0], dimension: "market" }],
 			} as Source;
 			// History stored by earlier ticks.
-			recent.splice(0, 2, ...days);
+			recent.splice(0, 2, ...(gap ? days.slice(0, 2) : days));
 			await instance.collect(source);
-			recent.splice(0, 2);
+			recent.splice(0, recent.length, ...days.slice(2));
 			urls.length = 0;
 
 			price = 100 * ratio;
@@ -387,7 +396,7 @@ describe("SignalCollector", () => {
 			expect(urls).toHaveLength(1 + pages);
 			expect(sleep).toHaveBeenCalledTimes(pages);
 			const values = [...stored.values()].map((row: any) => row.payload.value);
-			expect([values[3], values[0]]).toEqual(closes);
+			expect([values.at(-1), values[0]]).toEqual(closes);
 			expect(values[1]).toBe(values[0]);
 		}
 	);

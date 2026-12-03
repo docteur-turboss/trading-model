@@ -230,7 +230,7 @@ filtered on.
 
 **Storage**: table `signals`. `id` is the sha256 of source, subject, metric and
 the observation key, so a replayed collection stores nothing twice (the first
-value stays, unless the source is `restated`: the new value replaces it; after a split the whole history is read again, [ADR-0093](../adr/0093-split-rewrites-the-stored-price-history.md)). A sector signal is stored once, with `sector` set and
+value stays, unless the source is `restated`: the new value replaces it; after a split, or when no received session is stored, the whole history is read again, [ADR-0093](../adr/0093-split-rewrites-the-stored-price-history.md)). A sector signal is stored once, with `sector` set and
 `asset_id` null.
 
 **Query**: `GET /v2/signals/assets/:assetId?from=<date>&to=<date>` (through the
