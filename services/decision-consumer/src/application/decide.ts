@@ -74,6 +74,9 @@ function sized(
 	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
 
+/** Smallest order notional, as a fraction of the manifest's simulated capital: below it the gap is rounding dust. */
+const MIN_GAP_FRACTION = 0.0001;
+
 // The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
 const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
@@ -205,7 +208,13 @@ export function createDecisionTick(deps: {
 			decision.price,
 			manifest
 		);
-		if (quantity > 0) {
+		// A target of zero closes the position whatever its size.
+		const closes = decision.position === 0;
+		const minQuantity = closes
+			? 0
+			: ((replay?.simulator.initialCash ?? 0) * MIN_GAP_FRACTION) /
+				decision.price;
+		if (quantity > 0 && quantity >= minQuantity) {
 			const sent = await deps.risk.send({
 				decisionId: decisionId(model, bar),
 				symbol: model.symbol,
@@ -238,10 +247,11 @@ export function createDecisionTick(deps: {
 				});
 			}
 		} else {
-			DECISION_INTENTS_TOTAL.inc({
-				outcome: "hold",
-				reason: gap === 0 ? "" : "no-room",
-			});
+			let reason = "";
+			if (gap !== 0) {
+				reason = Math.abs(gap) < minQuantity ? "below-min-gap" : "no-room";
+			}
+			DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
 		}
 		decided.set(model.symbol, bar);
 		skipped.delete(model.symbol);
