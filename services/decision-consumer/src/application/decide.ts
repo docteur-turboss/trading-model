@@ -77,12 +77,6 @@ function sized(
 // The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
 const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
-/** Records why a model did not decide this time; logged once per change by the caller's tick. */
-const skip = (model: PromotedModel, reason: string): void => {
-	DECISION_SKIPPED_TOTAL.inc({ reason });
-	getLogger().warn("Promoted model skipped", { ...model, reason });
-};
-
 /**
  * One pass over the promoted models (ADR-0087). Per model: load it once (manifest
  * `admissible`, sha256 checks), audit its promotion (fail closed: no decision
@@ -105,6 +99,21 @@ export function createDecisionTick(deps: {
 	const refused = new Map<string, string>();
 	const audited = new Set<string>();
 	const decided = new Map<string, number>();
+	/** Symbol -> last skip logged, cleared by a decision. */
+	const skipped = new Map<string, string>();
+
+	/** Counts why a model did not decide; logs and answers true only when that changes. */
+	function skip(model: PromotedModel, reason: string): boolean {
+		DECISION_SKIPPED_TOTAL.inc({ reason });
+		// No error message in the key: it carries the candle window URL, new at every bar.
+		const state = `${model.version}:${reason}`;
+		if (skipped.get(model.symbol) === state) {
+			return false;
+		}
+		skipped.set(model.symbol, state);
+		getLogger().warn("Promoted model skipped", { ...model, reason });
+		return true;
+	}
 
 	async function load(model: PromotedModel): Promise<Loaded | undefined> {
 		const key = model.symbol;
@@ -180,7 +189,7 @@ export function createDecisionTick(deps: {
 				},
 				candles,
 			});
-		// The bar is not in yet (or a gap cut the window): try again on the next pass.
+		// The bar is not in yet, or a gap left too few bars: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {
 			skip(model, "missing-bar");
 			return;
@@ -235,6 +244,7 @@ export function createDecisionTick(deps: {
 			});
 		}
 		decided.set(model.symbol, bar);
+		skipped.delete(model.symbol);
 	}
 
 	return async (): Promise<void> => {
@@ -253,11 +263,12 @@ export function createDecisionTick(deps: {
 				}
 				await decide(model, current);
 			} catch (error) {
-				skip(model, "error");
-				getLogger().error("Decision failed", {
-					...model,
-					error: normalizeError(error),
-				});
+				if (skip(model, "error")) {
+					getLogger().error("Decision failed", {
+						...model,
+						error: normalizeError(error),
+					});
+				}
 			}
 		}
 	};
