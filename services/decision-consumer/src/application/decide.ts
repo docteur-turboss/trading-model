@@ -37,9 +37,12 @@ interface Scraper {
 
 interface Risk {
 	position(symbol: string): Promise<number>;
-	send(
-		intent: Intent
-	): Promise<{ status: string; clientOrderId: string; reason?: string }>;
+	send(intent: Intent): Promise<{
+		status: string;
+		clientOrderId: string;
+		reason?: string;
+		original?: { status: string; reason?: string };
+	}>;
 }
 
 interface Audit {
@@ -70,6 +73,9 @@ function sized(
 	const room = order.side === "buy" ? Math.max(0, cap / price - held) : held;
 	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
+
+// The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
+const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
 /**
  * One pass over the promoted models (ADR-0087). Per model: load it once (manifest
@@ -210,16 +216,21 @@ export function createDecisionTick(deps: {
 				referenceAt: now(),
 				model,
 			});
-			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout): success.
-			const result =
-				sent.reason === "duplicate_client_order_id"
-					? { ...sent, status: "received", reason: undefined }
-					: sent;
+			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
+			// success, unless it says that first order was rejected.
+			let result = sent;
+			if (sent.reason === "duplicate_client_order_id") {
+				const { original } = sent;
+				result =
+					original && REJECTIONS.has(original.status)
+						? { ...sent, status: original.status, reason: original.reason }
+						: { ...sent, status: "received", reason: undefined };
+			}
 			DECISION_INTENTS_TOTAL.inc({
 				outcome: result.status,
 				reason: result.reason ?? "",
 			});
-			if (result.status === "rejected") {
+			if (REJECTIONS.has(result.status)) {
 				getLogger().warn("Intent rejected by risk-execution", {
 					...model,
 					decisionId: result.clientOrderId,

@@ -44,6 +44,8 @@ export interface IntentResult {
 	clientOrderId: string;
 	/** Reason code when `status` is `rejected`. */
 	reason?: string;
+	/** On `duplicate_client_order_id`: the order already recorded under this id, while it is kept. */
+	original?: Pick<Order, "status" | "reason">;
 }
 
 /** Operator view served by the status route. */
