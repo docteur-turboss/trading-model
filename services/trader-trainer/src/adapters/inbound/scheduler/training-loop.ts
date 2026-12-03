@@ -12,7 +12,10 @@ import {
 	SIGNAL_READ_ERRORS_TOTAL,
 	SIGNAL_WINDOW_SIZE,
 } from "../../../config/metrics";
-import { hasEnoughTrainingData } from "../../../domain/market-data/window-splitter";
+import {
+	contiguousCandles,
+	hasEnoughTrainingData,
+} from "../../../domain/market-data/window-splitter";
 import type { MarketDataBuffer } from "../../../domain/market-data-buffer";
 import {
 	DAILY_MAX_DATA_AGE_MS,
@@ -20,6 +23,7 @@ import {
 } from "../../../domain/market-data-types";
 import type { CandleHistoryPort } from "../../../domain/ports/candle-history.port";
 import type { SignalHistoryPort } from "../../../domain/ports/signal-history.port";
+import type { TrainingResult } from "../../../domain/training-types";
 
 interface TrainingLoopConfig {
 	symbols: TradingSymbol[];
@@ -34,6 +38,9 @@ interface TrainingLoopConfig {
 export class TrainingLoop {
 	private readonly _trainingInterval = new TimerHandle();
 	private readonly _staleSymbols = new Set<TradingSymbol>();
+	private readonly _shortSymbols = new Set<TradingSymbol>();
+	/** Last refusal logged per symbol, until a session of it succeeds. */
+	private readonly _refusals = new Map<TradingSymbol, string>();
 	/** Position in the symbol list where the next cycle starts its scan. */
 	private _nextIndex = 0;
 	/** Close of the newest bar each daily symbol was trained on: a series that changes once a day is not retrained before its next bar. */
@@ -161,12 +168,24 @@ export class TrainingLoop {
 	}
 
 	private _hasEnoughData(symbol: TradingSymbol): boolean {
-		return hasEnoughTrainingData(
-			this._dataBuffer.getCandleCount(symbol),
+		const count = contiguousCandles(
+			this._dataBuffer.getSymbolState(symbol)?.candles ?? []
+		).length;
+		const enough = hasEnoughTrainingData(
+			count,
 			this._windowing.validationSplit,
 			this._windowing.walkForwardFolds,
 			this._windowing.testSplit
 		);
+		if (enough) {
+			this._shortSymbols.delete(symbol);
+		} else if (!this._shortSymbols.has(symbol)) {
+			this._shortSymbols.add(symbol);
+			getLogger().warn("Not enough contiguous candles: training paused", {
+				context: { symbol, contiguousCandles: count },
+			});
+		}
+		return enough;
 	}
 
 	private _isTrainedOnNewestBar(symbol: TradingSymbol): boolean {
@@ -261,10 +280,24 @@ export class TrainingLoop {
 			group.length > 1
 				? await this._trainer.trainGroup(group)
 				: await this._trainer.train(symbol);
+		this._reportRefusalChange(result);
 		for (const [i, member] of group.entries()) {
 			if (this._daily.has(member) && result.success && bars[i] !== undefined) {
 				this._trainedBar.set(member, bars[i] as number);
 			}
+		}
+	}
+
+	/** A refusal repeated every cycle is logged once. */
+	private _reportRefusalChange(result: TrainingResult): void {
+		if (result.success) {
+			this._refusals.delete(result.symbol);
+		} else if (this._refusals.get(result.symbol) !== result.error.message) {
+			this._refusals.set(result.symbol, result.error.message);
+			getLogger().warn("Training refused or failed", {
+				context: { symbol: result.symbol },
+				error: result.error.message,
+			});
 		}
 	}
 

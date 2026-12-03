@@ -34,8 +34,15 @@ const WINDOWING = {
 	walkForwardFolds: 1,
 };
 
+/** `count` one-minute candles, with a hole before index `gapAt`. */
+const series = (count: number, gapAt = count) =>
+	Array.from({ length: count }, (_, i) => {
+		const timestamp = (i < gapAt ? i : i + 5) * MINUTE;
+		return { timestamp, closeTimestamp: timestamp + MINUTE - 1 };
+	});
+
 describe("TrainingLoop", () => {
-	let train: jest.Mock<(symbol: TradingSymbol) => Promise<void>>;
+	let train: jest.Mock<(symbol: TradingSymbol) => Promise<any>>;
 	let stopTraining: jest.Mock<() => Promise<void>>;
 	let lastClose: Map<TradingSymbol, number | undefined>;
 	let candleCount: number;
@@ -54,7 +61,7 @@ describe("TrainingLoop", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 		jest.spyOn(Date, "now").mockReturnValue(NOW);
-		train = jest.fn(async (..._args: any[]) => {});
+		train = jest.fn(async (..._args: any[]) => ({ success: true }) as any);
 		stopTraining = jest.fn(async () => {});
 		lastClose = new Map();
 		candleCount = 1000;
@@ -69,7 +76,7 @@ describe("TrainingLoop", () => {
 		const buffer = {
 			getMaxSize: () => 1000,
 			replaceCandles,
-			getCandleCount: () => candleCount,
+			getSymbolState: () => ({ candles: series(candleCount) }),
 			getLastCandleCloseTime: (symbol: TradingSymbol) => lastClose.get(symbol),
 		} as unknown as MarketDataBuffer;
 		loop = new TrainingLoop(trainer, buffer, history, WINDOWING);
@@ -92,7 +99,7 @@ describe("TrainingLoop", () => {
 			{
 				getMaxSize: () => 1000,
 				replaceCandles,
-				getCandleCount: () => candleCount,
+				getSymbolState: () => ({ candles: series(candleCount) }),
 				getLastCandleCloseTime: (symbol: TradingSymbol) =>
 					lastClose.get(symbol),
 			} as unknown as MarketDataBuffer,
@@ -123,7 +130,7 @@ describe("TrainingLoop", () => {
 		const buffer = {
 			getMaxSize: () => 1000,
 			replaceCandles,
-			getCandleCount: () => candleCount,
+			getSymbolState: () => ({ candles: series(candleCount) }),
 			getLastCandleCloseTime: (symbol: TradingSymbol) => lastClose.get(symbol),
 		} as unknown as MarketDataBuffer;
 		loop = new TrainingLoop(
@@ -158,7 +165,7 @@ describe("TrainingLoop", () => {
 			getMaxSize: () => 1000,
 			replaceCandles,
 			setSignals,
-			getCandleCount: () => candleCount,
+			getSymbolState: () => ({ candles: series(candleCount) }),
 			getLastCandleCloseTime: (symbol: TradingSymbol) => lastClose.get(symbol),
 		} as unknown as MarketDataBuffer;
 		const trainer = {
@@ -333,7 +340,7 @@ describe("TrainingLoop", () => {
 			{
 				getMaxSize: () => 1000,
 				replaceCandles,
-				getCandleCount: () => candleCount,
+				getSymbolState: () => ({ candles: series(candleCount) }),
 				getLastCandleCloseTime: (symbol: TradingSymbol) =>
 					lastClose.get(symbol),
 			} as unknown as MarketDataBuffer,
@@ -376,7 +383,7 @@ describe("TrainingLoop", () => {
 		const buffer = {
 			getMaxSize: () => 1000,
 			replaceCandles,
-			getCandleCount: () => candleCount,
+			getSymbolState: () => ({ candles: series(candleCount) }),
 			getLastCandleCloseTime: () => NOW - MINUTE,
 		} as unknown as MarketDataBuffer;
 		loop = new TrainingLoop(trainer, buffer, history, windowing);
@@ -394,8 +401,61 @@ describe("TrainingLoop", () => {
 		candleCount = 10;
 
 		await runOnce();
+		await runOnce();
 
 		expect(train).not.toHaveBeenCalled();
-		expect(MOCK_LOGGER.warn).not.toHaveBeenCalled();
+		expect(MOCK_LOGGER.warn.mock.calls).toEqual([
+			[
+				"Not enough contiguous candles: training paused",
+				{ context: { symbol: BTC, contiguousCandles: 10 } },
+			],
+		]);
+	});
+
+	it("should skip a symbol cut short by a recent gap and train the next one", async () => {
+		lastClose.set(BTC, NOW - MINUTE);
+		lastClose.set(ETH, NOW - MINUTE);
+		loop = new TrainingLoop(
+			{
+				train,
+				isTraining: () => false,
+				republishPending: async () => undefined,
+				stopTraining,
+			} as unknown as Trainer,
+			{
+				getMaxSize: () => 1000,
+				replaceCandles,
+				getSymbolState: (symbol: TradingSymbol) => ({
+					candles: series(1000, symbol === BTC ? 990 : 1000),
+				}),
+				getLastCandleCloseTime: (symbol: TradingSymbol) =>
+					lastClose.get(symbol),
+			} as unknown as MarketDataBuffer,
+			history,
+			WINDOWING
+		);
+
+		await runOnce([BTC, ETH]);
+
+		expect(train.mock.calls).toEqual([[ETH]]);
+	});
+
+	it("should log a refused session once, with its symbol and reason", async () => {
+		lastClose.set(BTC, NOW - MINUTE);
+		train.mockResolvedValue({
+			success: false,
+			symbol: BTC,
+			error: new Error("duplicated timestamps"),
+		});
+
+		await runOnce();
+		await runOnce();
+
+		expect(MOCK_LOGGER.warn.mock.calls).toEqual([
+			[
+				"Training refused or failed",
+				{ context: { symbol: BTC }, error: "duplicated timestamps" },
+			],
+		]);
 	});
 });
