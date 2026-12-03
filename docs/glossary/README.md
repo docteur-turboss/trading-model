@@ -77,7 +77,7 @@ Machine learning paradigm where an agent learns by interacting with an environme
 ## S
 
 **Service Discovery**
-Mechanism allowing services to find each other by DNS name (`address-manager`, `findService`).
+Mechanism allowing services to find each other by DNS name (`messaging-client`, `findService`).
 
 **Sharpe Ratio**
 Risk-adjusted return metric: `(return - risk_free_rate) / standard_deviation_of_returns`. Higher values indicate better risk-adjusted performance.

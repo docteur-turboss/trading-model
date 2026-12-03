@@ -34,7 +34,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
-    "@trading-model/broker-message": "*",
+    "@trading-model/messaging-client": "*",
     "@trading-model/contracts": "*",
     "@trading-model/runtime-http": "*",
     "@trading-model/persistence": "*",

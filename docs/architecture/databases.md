@@ -71,4 +71,4 @@ Each database pod runs an exporter sidecar scraped by Prometheus (port `metrics`
 
 ## Schema Validation
 
-The message broker uses **Zod validation schemas** in `packages/broker-message/src/messages/schemas/` to enforce message shapes and metadata.
+The message broker uses **Zod validation schemas** in `packages/messaging-client/src/messages/schemas/` to enforce message shapes and metadata.
