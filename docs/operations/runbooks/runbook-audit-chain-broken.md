@@ -39,7 +39,8 @@ broken. The same report is what auditors receive, on request.
 
 ### After a restore from an older backup
 
-The anchors written after the backup now lie beyond the restored trail: the
+The anchors written after the backup now lie beyond the restored trail (or
+differ from it once new events reuse their sequences): the
 alert is expected and the lost events are a real loss. Once the restore is
 explained, record it (immutable, listed in every later report):
 
