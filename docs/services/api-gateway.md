@@ -55,7 +55,7 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 | `403`  | Key lacks the scope  | `{ "error": "Forbidden", "reason": "API key lacks the <scope> scope" }` |
 | `429`  | Rate limited         | `{ "error": "Too many requests", "retryAfter": <seconds> }` |
 | `404`  | Not a public route   | `{ "error": "Route not found" }`                            |
-| `503`  | Service unavailable  | `{ "error": "Service unavailable" }` (name does not resolve or call failed; cause in the log only) |
+| `503`  | Service unavailable  | `{ "error": "Service unavailable" }` (name does not resolve, IP outside `ALLOWED_PROXY_CIDRS` or call failed; cause in the log only) |
 | `503`  | Gateway overloaded   | `{ "error": "Gateway overloaded" }` with `Retry-After: 1` (`PROXY_MAX_CONCURRENT`) |
 | `503`  | Misconfiguration     | `{ "error": "Service unavailable — server misconfiguration" }` (`ALLOWED_PROXY_CIDRS` empty in production), `{ "error": "Server misconfiguration: no valid tokens configured" }` |
 | `502`  | Upstream too large   | `{ "error": "Upstream response too large" }`                |
@@ -82,7 +82,7 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 ## Architecture
 
 ```
-Client → edge-proxy (HTTP, /v1) → mTLS → API Gateway → auth → rate-limit → DNS name → proxy mTLS → service
+Client → edge-proxy (HTTP, /v{major}) → mTLS → API Gateway → auth → rate-limit → DNS name → proxy mTLS → service
 ```
 
 - **Versioned Routing:** Pattern `/v{major}/{serviceName}/**`, allowed when `PUBLIC_ROUTES` lists it; each service serves its majors itself, an old major is removed one release after its successor (ADR-0072). The path is forwarded with its `/v{major}`

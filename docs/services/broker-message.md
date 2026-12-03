@@ -99,7 +99,7 @@ const metadata = new HELPER.metadataBuilder('training.model.published', 'trainin
 - **Import**: `@trading-model/broker-message/shared/barrel/message.schema`
 
 - `EVENT_VALIDATORS` (payload schema per event type: training, dlq and risk events), `MESSAGE_PAYLOAD_SCHEMA`: applied to each consumed message; a refused payload is dead-lettered
-- `*_METADATA_*_PREDICATE`, `TOPIC_METADATA_PREDICATE`: metadata fields, used by `MetadataBuilder`
+- `DELIVERY_METADATA_MODE_PREDICATE`, `EVENT_TYPE_METADATA_PREDICATE`, `IDS_METADATA_PREDICATE`, `PUBLISHER_METADATA_CONTEXT_PREDICATE`, `TOPIC_METADATA_PREDICATE`: metadata fields checked by `MetadataBuilder`; it applies no routing, security or traceparent predicate
 
 ## Key Interfaces
 
