@@ -182,17 +182,15 @@ export const isSupportedInterval = (intervalMs: number): boolean =>
 	intervalMs === MINUTE_MS || intervalMs === DAY_MS;
 
 /**
- * Checks the downloaded weights against the expected model (and its event
- * `sha256` when given), the manifest and the `x-model-sha256` header; throws
- * on any mismatch (ADR-0049 §1.2).
+ * Checks the weights read against the expected model (and its event `sha256`
+ * when given) and the manifest; throws on any mismatch (ADR-0049 §1.2).
  */
 export function verifyModel(input: {
 	model: { symbol: string; version: string; sha256?: string };
 	manifest: ModelManifest;
 	weights: Uint8Array;
-	headerSha256: string | undefined;
 }): void {
-	const { model, manifest, weights, headerSha256 } = input;
+	const { model, manifest, weights } = input;
 	const name = `${model.symbol}/${model.version}`;
 	if (manifest.symbol !== model.symbol || manifest.version !== model.version) {
 		throw new Error(
@@ -201,13 +199,9 @@ export function verifyModel(input: {
 	}
 	const actual = createHash("sha256").update(weights).digest("hex");
 	const expected = manifest.weights.sha256;
-	if (
-		actual !== expected ||
-		(model.sha256 ?? expected) !== expected ||
-		headerSha256 !== expected
-	) {
+	if (actual !== expected || (model.sha256 ?? expected) !== expected) {
 		throw new Error(
-			`Weights of ${name} refused: sha256 ${actual} differs from the manifest ${expected}, the event ${model.sha256} or the header ${headerSha256}`
+			`Weights of ${name} refused: sha256 ${actual} differs from the manifest ${expected}, or the event ${model.sha256}`
 		);
 	}
 	if (weights.byteLength !== manifest.weights.length * 4) {

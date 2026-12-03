@@ -19,7 +19,6 @@ export function makeTrainer(
 			list: async () => [],
 			latest: noModel,
 			manifest: noModel,
-			weights: noModel,
 		},
 		instanceId: "trader-trainer",
 		runner: runInProcess,

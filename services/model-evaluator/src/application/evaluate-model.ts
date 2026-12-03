@@ -21,16 +21,8 @@ interface Store {
 }
 
 interface Trainer {
-	manifest(
-		symbol: string,
-		version: string,
-		signal?: AbortSignal
-	): Promise<ModelManifest>;
-	weights(
-		symbol: string,
-		version: string,
-		signal?: AbortSignal
-	): Promise<{ bytes: Uint8Array; sha256: string | undefined }>;
+	manifest(symbol: string, version: string): Promise<ModelManifest>;
+	weights(symbol: string, version: string): Promise<{ bytes: Uint8Array }>;
 }
 
 interface Scraper {
@@ -64,8 +56,8 @@ async function loadSector(
 	const analysts = await Promise.all(
 		components.map(async ({ symbol, version }) => {
 			const [analyst, analystWeights, candles] = await Promise.all([
-				deps.trainer.manifest(symbol, version, signal),
-				deps.trainer.weights(symbol, version, signal),
+				deps.trainer.manifest(symbol, version),
+				deps.trainer.weights(symbol, version),
 				deps.scraper.candles(
 					symbol,
 					window.from,
@@ -78,7 +70,6 @@ async function loadSector(
 				model: { symbol, version },
 				manifest: analyst,
 				weights: analystWeights.bytes,
-				headerSha256: analystWeights.sha256,
 			});
 			return {
 				symbol,
@@ -120,14 +111,13 @@ async function replayComposition(
 							return;
 						}
 						const [sector, sectorWeights] = await Promise.all([
-							deps.trainer.manifest(symbol, version, signal),
-							deps.trainer.weights(symbol, version, signal),
+							deps.trainer.manifest(symbol, version),
+							deps.trainer.weights(symbol, version),
 						]);
 						verifyModel({
 							model: { symbol, version },
 							manifest: sector,
 							weights: sectorWeights.bytes,
-							headerSha256: sectorWeights.sha256,
 						});
 						return loadSector(
 							deps,
@@ -207,21 +197,12 @@ export function createEvaluateModel(deps: {
 		if (await deps.store.has(event.symbol, event.version)) {
 			return "duplicate";
 		}
-		const manifest = await deps.trainer.manifest(
-			event.symbol,
-			event.version,
-			signal
-		);
-		const weights = await deps.trainer.weights(
-			event.symbol,
-			event.version,
-			signal
-		);
+		const manifest = await deps.trainer.manifest(event.symbol, event.version);
+		const weights = await deps.trainer.weights(event.symbol, event.version);
 		verifyModel({
 			model: event,
 			manifest,
 			weights: weights.bytes,
-			headerSha256: weights.sha256,
 		});
 		const outcome =
 			manifest.role === "sector" || manifest.role === "allocator"

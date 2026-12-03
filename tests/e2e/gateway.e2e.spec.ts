@@ -74,7 +74,6 @@ describe("API Gateway E2E", () => {
 	it.each([
 		["/v1/risk-execution/intents", "POST"],
 		["/v1/risk-execution/positions/BTCUSDT", "GET"],
-		["/v1/trader-trainer/models/BTCUSDT/1/weights", "GET"],
 		["/v2/financial-scraper/candles/latest", "GET"],
 	])("does not lend its identity to %s (%s)", async (path, method) => {
 		// The gateway calls services with its own SVID: service-to-service

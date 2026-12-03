@@ -3,10 +3,8 @@
 `api-gateway.yaml` describes the external API: the gateway's own routes and every
 route it proxies as `/v1/<service>/<route>`.
 
-`internal/<service>.yaml` describes the service-to-service routes of a service
-(the trainer's model
-weights download, ADR-0022). The gateway never
-exposes them; they are called in-cluster over mTLS.
+`internal/<service>.yaml` describes the service-to-service routes of a service. The
+gateway never exposes them; they are called in-cluster over mTLS.
 
 ## Generated, never edited
 
