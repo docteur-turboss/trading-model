@@ -11,7 +11,6 @@ jest.mock("../../src/infrastructure/config/env", () => ({
 		TLS_CA_PATH: "",
 		LOG_LEVEL: "info",
 		MONGODB_URI: "mongodb://localhost:27017/test",
-		APP_NAME: "audit-logger",
 		APP_VERSION: "1.0.0",
 		SERVICE_NAME: "audit-logger-service",
 		INSTANCE_ID: "test-instance",

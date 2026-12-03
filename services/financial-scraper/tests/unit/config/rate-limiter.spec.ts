@@ -59,13 +59,12 @@ describe("acquireToken", () => {
 			};
 			await client.get("/x").catch(() => undefined);
 			let served = false;
-			const waiting = acquireToken(url, 100).then(() => {
+			void acquireToken(url, 100).then(() => {
 				served = true;
 			});
 			await jest.advanceTimersByTimeAsync(1000);
 			expect(served).toBe(false);
 			await jest.advanceTimersByTimeAsync(4000);
-			await waiting;
 			expect(served).toBe(true);
 		}
 	);

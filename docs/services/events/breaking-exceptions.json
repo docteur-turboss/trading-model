@@ -42,5 +42,13 @@
 	{
 		"break": "market.trade.recent.fetch $: event removed",
 		"reason": "topic sans éditeur ni abonné depuis #1737 / ADR-0078, retiré du contrat (issue #1765)"
+	},
+	{
+		"break": "audit.gap.detected $: event removed",
+		"reason": "topic sans producteur, retiré du contrat (issue #3259)"
+	},
+	{
+		"break": "audit.heartbeat $: event removed",
+		"reason": "topic sans producteur, retiré du contrat (issue #3259)"
 	}
 ]

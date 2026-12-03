@@ -234,7 +234,6 @@
       },
       "dependencies": {
         "@aws-sdk/client-s3": "^3.1178.0",
-        "@trading-model/address-manager": "*",
         "@trading-model/broker-message": "*",
         "@trading-model/common": "*",
         "@trading-model/contracts": "*",
@@ -293,10 +292,8 @@
         "order-book-replay": "./dist/application/order-book-replay.js",
       },
       "dependencies": {
-        "@trading-model/address-manager": "*",
         "@trading-model/common": "*",
         "@trading-model/contracts": "*",
-        "@trading-model/persistence": "*",
         "@trading-model/primitives": "*",
         "@trading-model/reliability": "*",
         "@trading-model/runtime-http": "*",

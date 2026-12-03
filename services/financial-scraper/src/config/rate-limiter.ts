@@ -1,4 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
+import { sleep } from "@trading-model/common/utils/sleep";
 
 interface RateLimitBucket {
 	capacity: number;
@@ -61,13 +61,8 @@ async function _take(
 	const bucket = _getBucket(baseURL);
 	_refillBucket(bucket);
 	while (bucket.tokens < weight) {
-		await sleep(
-			((weight - bucket.tokens) / bucket.refillRate) * 1000,
-			undefined,
-			{
-				signal,
-			}
-		);
+		await sleep(((weight - bucket.tokens) / bucket.refillRate) * 1000, signal);
+		signal?.throwIfAborted();
 		_refillBucket(bucket);
 	}
 	bucket.tokens -= weight;

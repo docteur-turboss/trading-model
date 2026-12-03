@@ -52,11 +52,11 @@ Services and their `@trading-model/*` dependencies (the `dependencies` of each `
 | Service | Dependencies |
 | --- | --- |
 | api-gateway | common, contracts, runtime-http, primitives |
-| audit-logger | address-manager, broker-message, common, contracts, runtime-http, persistence, primitives |
+| audit-logger | broker-message, common, contracts, runtime-http, persistence, primitives |
 | model-evaluator | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
 | risk-execution | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
 | decision-consumer | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
-| financial-scraper | address-manager, common, contracts, runtime-http, persistence, primitives, reliability |
+| financial-scraper | common, contracts, runtime-http, primitives, reliability |
 | trader-trainer | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives, reliability |
 
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.

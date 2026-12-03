@@ -14,12 +14,9 @@ describe("HTTP_HEADERS", () => {
 
 	it("exposes the service identity headers", () => {
 		expect(HTTP_HEADERS.X_API_KEY).toBe("x-api-key");
-		expect(HTTP_HEADERS.X_SERVICE_NAME).toBe("x-service-name");
 	});
 
-	it("exposes the signed-request headers", () => {
-		expect(HTTP_HEADERS.X_TIMESTAMP).toBe("x-timestamp");
-		expect(HTTP_HEADERS.X_SIGNATURE).toBe("x-signature");
+	it("exposes the content type header", () => {
 		expect(HTTP_HEADERS.CONTENT_TYPE).toBe("Content-Type");
 	});
 });

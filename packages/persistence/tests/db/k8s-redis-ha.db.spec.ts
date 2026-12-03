@@ -233,7 +233,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 			);
 		}
 
-		await client.xadd(journal("audit.heartbeat"), "*", "f", "1");
+		await client.xadd(journal("dlq.entry.added"), "*", "f", "1");
 		await eventually(
 			async () =>
 				(
@@ -241,7 +241,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 						redis[1],
 						"audit-logger",
 						"XLEN",
-						journal("audit.heartbeat")
+						journal("dlq.entry.added")
 					)
 				)[0] === "1"
 		);
@@ -251,10 +251,10 @@ describe("K8s Redis HA start script — real failovers", () => {
 		const master = await masterNode();
 		const first = async (service: "audit-logger", ...args: string[]) =>
 			(await asService(master, service, ...args))[0];
-		const foreign = journal("audit.heartbeat");
+		const foreign = journal("dlq.entry.added");
 
 		await expect(
-			first("audit-logger", "XADD", journal("audit.heartbeat"), "*", "f", "1")
+			first("audit-logger", "XADD", journal("dlq.entry.added"), "*", "f", "1")
 		).resolves.toMatch(/^\d+-\d+$/);
 		await expect(
 			first("audit-logger", "XADD", "other:key", "*", "f", "1")
@@ -268,14 +268,14 @@ describe("K8s Redis HA start script — real failovers", () => {
 			first(
 				"audit-logger",
 				"XADD",
-				"trading-model:message-manager:journal:audit.heartbeat",
+				"trading-model:message-manager:journal:dlq.entry.added",
 				"*",
 				"m",
 				"1"
 			)
 		).resolves.toMatch(/^\d+-\d+$/);
 		// The journal backlog gauges (issue #606): XINFO / XPENDING / XRANGE on its own prefix only.
-		const journalKey = "trading-model:message-manager:journal:audit.heartbeat";
+		const journalKey = "trading-model:message-manager:journal:dlq.entry.added";
 		await first("audit-logger", "XGROUP", "CREATE", journalKey, "g", "0");
 		await expect(
 			first("audit-logger", "XINFO", "GROUPS", journalKey)
@@ -303,7 +303,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 				"audit-logger",
 				"XINFO",
 				"STREAM",
-				"trading-model:message-manager:dead:audit.heartbeat"
+				"trading-model:message-manager:dead:dlq.entry.added"
 			)
 		).resolves.not.toMatch(/^NOPERM/);
 		await expect(
@@ -408,7 +408,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 		);
 		await expect(exporter(master, "SLOWLOG", "LEN")).resolves.toMatch(/^\d+$/);
 		await expect(
-			exporter(master, "GET", journal("audit.heartbeat"))
+			exporter(master, "GET", journal("dlq.entry.added"))
 		).resolves.toMatch(/^NOPERM/);
 		// CONFIG GET would hand out masterauth, the internal password.
 		await expect(
@@ -447,11 +447,11 @@ describe("K8s Redis HA start script — real failovers", () => {
 
 		const started = Date.now();
 		await expect(
-			setDuringFailover(client, journal("audit.gap.detected"))
+			setDuringFailover(client, journal("dlq.replay.completed"))
 		).resolves.toBeUndefined();
 		expect(Date.now() - started).toBeLessThan(FAILOVER_DEADLINE_MS);
 		await expect(
-			client.xlen(journal("audit.heartbeat"))
+			client.xlen(journal("dlq.entry.added"))
 		).resolves.toBeGreaterThan(0);
 
 		redis[0] = await startRedis(network, 0);
@@ -465,7 +465,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 							redis[0],
 							"audit-logger",
 							"XLEN",
-							journal("audit.gap.detected")
+							journal("dlq.replay.completed")
 						)
 					)[0]
 				) >= 1

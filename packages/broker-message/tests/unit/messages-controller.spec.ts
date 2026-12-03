@@ -7,16 +7,16 @@ import {
 	deliverToHandler,
 } from "../../src/messages.controller";
 
-const heartbeat = (messageId: string, correlationId?: string) => ({
-	metadata: { topic: "audit.heartbeat", messageId, correlationId },
-	payload: { serviceName: "audit-logger", instanceId: "inst-1" },
+const entryAdded = (messageId: string, correlationId?: string) => ({
+	metadata: { topic: "dlq.entry.added", messageId, correlationId },
+	payload: { entryId: "1", topic: null, reason: null, actor: null },
 });
 
 describe("deliverToHandler", () => {
 	it("should refuse a payload that does not match its topic, without calling the handler", async () => {
 		const handle = jest.fn<(message: DeliveredMessage) => Promise<void>>();
 		const ok = await deliverToHandler(
-			{ metadata: { topic: "audit.heartbeat" }, payload: {} },
+			{ metadata: { topic: "dlq.entry.added" }, payload: {} },
 			handle
 		);
 		expect(ok).toBe(false);
@@ -47,8 +47,8 @@ describe("deliverToHandler", () => {
 		const handle = jest.fn(async (_message: DeliveredMessage) => {
 			seen.push(getCorrelationId());
 		});
-		expect(await deliverToHandler(heartbeat("m-1", "c-1"), handle)).toBe(true);
-		expect(await deliverToHandler(heartbeat("m-1", "c-1"), handle)).toBe(true);
+		expect(await deliverToHandler(entryAdded("m-1", "c-1"), handle)).toBe(true);
+		expect(await deliverToHandler(entryAdded("m-1", "c-1"), handle)).toBe(true);
 		expect(handle).toHaveBeenCalledTimes(1);
 		expect(seen).toEqual(["c-1"]);
 	});
@@ -58,10 +58,10 @@ describe("deliverToHandler", () => {
 			.fn<(message: DeliveredMessage) => Promise<void>>()
 			.mockRejectedValueOnce(new Error("boom"))
 			.mockResolvedValueOnce(undefined);
-		await expect(deliverToHandler(heartbeat("m-2"), handle)).rejects.toThrow(
+		await expect(deliverToHandler(entryAdded("m-2"), handle)).rejects.toThrow(
 			"boom"
 		);
-		expect(await deliverToHandler(heartbeat("m-2"), handle)).toBe(true);
+		expect(await deliverToHandler(entryAdded("m-2"), handle)).toBe(true);
 		expect(handle).toHaveBeenCalledTimes(2);
 	});
 });

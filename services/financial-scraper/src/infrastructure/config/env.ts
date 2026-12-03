@@ -1,5 +1,3 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
-import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import cron from "node-cron";
@@ -38,10 +36,10 @@ function _parseSymbols(value: string): string[] | string {
 	return list as string[];
 }
 
-const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend(
-	AddressManagerEnvSchema.shape
-)
-	.extend(RedisEnvSchema.shape)
+const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
+	SERVICE_NAME: z.string().min(1),
+	INSTANCE_ID: z.string().min(1),
+})
 	.extend({
 		/** Public market data only: no Binance account or API key (ADR-0026). */
 		BINANCE_BASE_URL: z.url().default("https://api.binance.com"),

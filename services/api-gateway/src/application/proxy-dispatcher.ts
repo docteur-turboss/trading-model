@@ -1,4 +1,3 @@
-import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import {
 	HTTP_STATUS,
 	type HttpStatusCode,
@@ -87,15 +86,7 @@ function tryCacheResponse(
 	isJson: boolean,
 	cache: ResponseCachePort
 ): void {
-	// A signed answer (DLQ) is for its signer only: cached, it would be served
-	// to any caller of the same URL.
-	const signed = req.headers[HTTP_HEADERS.X_SIGNATURE] !== undefined;
-	if (
-		req.method === "GET" &&
-		result.status === HTTP_STATUS.OK &&
-		isJson &&
-		!signed
-	) {
+	if (req.method === "GET" && result.status === HTTP_STATUS.OK && isJson) {
 		cache.set(ctx.cacheKey, {
 			data: result.body,
 			status: result.status,

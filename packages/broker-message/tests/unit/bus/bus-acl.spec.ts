@@ -11,6 +11,11 @@ const SCRIPT = readFileSync(
 	"utf8"
 );
 
+// Gone from the contracts, still granted for the N-1 rollback (#3259).
+const RETAINED: Record<string, readonly string[]> = {
+	"audit-logger": ["audit.gap.detected", "audit.heartbeat"],
+};
+
 describe("redis-ha.sh bus users", () => {
 	it("should grant every bus service the topics of EVENT_PUBLISHERS and EVENT_SUBSCRIBERS", () => {
 		const subs = EVENT_SUBSCRIBERS as Record<string, readonly string[]>;
@@ -28,12 +33,16 @@ describe("redis-ha.sh bus users", () => {
 				...(line ?? "").matchAll(/"([^"]*)"/g),
 			].map((m) => m[1] as string);
 			const topics = (v: string) => v.split(" ").filter(Boolean).sort();
+			const retained = RETAINED[service] ?? [];
 			const expected = Object.entries(EVENT_PUBLISHERS)
 				.filter(([, names]) => names.some((n) => n === service))
 				.map(([t]) => t)
+				.concat(retained)
 				.sort();
 			expect(topics(published)).toEqual(expected);
-			expect(topics(subscribed)).toEqual([...(subs[service] ?? [])].sort());
+			expect(topics(subscribed)).toEqual(
+				[...(subs[service] ?? []), ...retained].sort()
+			);
 		}
 	});
 });
