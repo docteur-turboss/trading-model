@@ -4,8 +4,8 @@ import { breakingChanges, releaseTags } from "./schema-compat.mjs";
 
 const base = { type: "object", properties: { a: { type: "string" }, k: { enum: ["x", "y"] } }, required: ["a"] };
 
-test("optional field added, enum value added: compatible", () => {
-	const next = { ...base, properties: { ...base.properties, b: { type: "number" }, k: { enum: ["x", "y", "z"] } } };
+test("optional field added: compatible", () => {
+	const next = { ...base, properties: { ...base.properties, b: { type: "number" } } };
 	assert.deepEqual(breakingChanges(base, next), []);
 });
 
@@ -25,6 +25,11 @@ test("type changed: breaking", () => {
 test("enum value removed: breaking", () => {
 	const next = { ...base, properties: { ...base.properties, k: { enum: ["x"] } } };
 	assert.deepEqual(breakingChanges(base, next), ['$.k: enum value "y" removed']);
+});
+
+test("enum value added: breaking", () => {
+	const next = { ...base, properties: { ...base.properties, k: { enum: ["x", "y", "z"] } } };
+	assert.deepEqual(breakingChanges(base, next), ['$.k: enum value "z" added']);
 });
 
 test("release tags keep pre-releases, drop other tags", () => {
