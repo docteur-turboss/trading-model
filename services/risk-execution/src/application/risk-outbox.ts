@@ -46,28 +46,28 @@ export class RiskOutbox {
 	}
 
 	/**
-	 * Posts an event; a refused one is kept and replayed with the same payload.
+	 * Posts an event after the ones published before it; a refused one, or one
+	 * behind a waiting event, is kept and replayed with the same payload.
 	 * Never throws and does not make the caller wait for the bus.
 	 */
 	publish(entry: PendingRiskEvent): void {
-		this._deps
-			.send(entry)
-			.then(
-				() => (this._pending.length > 0 ? this.replay() : undefined),
-				(error: unknown) => {
+		void this._serial(async () => {
+			if (this._pending.length === 0) {
+				try {
+					return await this._deps.send(entry);
+				} catch (error) {
 					getLogger().error("risk event not published: kept in the outbox", {
 						topic: entry.topic,
 						fields: entry.fields,
 						error: normalizeError(error),
 					});
-					return this._serial(() => this._enqueue(entry));
 				}
-			)
-			.catch((error: unknown) =>
-				getLogger().error("risk outbox publish failed", {
-					error: normalizeError(error),
-				})
-			);
+			} else {
+				// Queued behind this task: the events already published are kept first.
+				void this.replay();
+			}
+			await this._enqueue(entry);
+		});
 	}
 
 	private _serial(task: () => Promise<void>): Promise<void> {
