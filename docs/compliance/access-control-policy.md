@@ -27,7 +27,7 @@ All access to trading-model platform resources shall be authenticated, authorise
 |---|---|---|
 | **Transport** | mTLS TLS 1.3 | `@trading-model/runtime-http/service-server-factory.ts` |
 | **Identity** | SPIFFE ID (SAN `spiffe://...`) | `@trading-model/runtime-http/mtls-auth.ts` |
-| **API key** | External access, one named key per client with its scopes (`read`, `risk:admin`; ADR-0059, `dlq:write` retired with dlq-service) | `api-gateway` — `AUTH_TOKENS` env var (`name:scopes:secret`) |
+| **API key** | External access, one named key per client with its scopes (`read`, `audit:read`, `risk:admin`, `risk:rearm`; ADR-0059, `dlq:write` retired with dlq-service) | `api-gateway` — `AUTH_TOKENS` env var (`name:scopes:secret`) |
 
 ### 2.2 Authorisation Layers
 

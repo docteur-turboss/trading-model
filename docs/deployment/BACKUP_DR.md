@@ -765,8 +765,8 @@ bash scripts/restore-k8s.sh --components mongodb-audit --ns 'audit.audit_events'
   cannot rename it); without `--ns` it
   restores every namespace there. Copy the documents back by hand, then drop the
   scratch databases.
-- Only with `--components mongodb-audit` (the `mongodb` alias is refused with
-  these options); refused with `--until`.
+- Only with `--components mongodb-audit` (or its alias `mongodb`); refused with
+  `--until`.
 - **Oplog choice:** `mongorestore` refuses `--oplogReplay` with `--nsInclude`,
   so a selective restore omits it: data is as of the start of the dump, not its
   end. The full-replica-set restore keeps `--oplogReplay`, which refuses
