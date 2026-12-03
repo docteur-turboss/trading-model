@@ -99,8 +99,8 @@ export interface ChainVerification {
 	broken: string | null;
 	/**
 	 * Set when the fault is a loss an acknowledgement covers: the range the
-	 * first lost sequence lies in (after the last matching anchor, at most the
-	 * first anchor the trail no longer satisfies).
+	 * first lost sequence lies in (after the last event matching an anchor or
+	 * the checkpoint, at most the first anchor the trail no longer satisfies).
 	 */
 	lost?: { from: number; to: number };
 }
@@ -115,6 +115,11 @@ export interface ChainVerifierOptions {
 	 * events were removed before their retention ended.
 	 */
 	expiredBefore: Date;
+	/**
+	 * Saved checkpoint, restored with the trail: an event still matching it is
+	 * present, so no loss starts at or before it.
+	 */
+	checkpoint?: ChainPoint | null;
 }
 
 /**
@@ -129,13 +134,20 @@ export class ChainVerifier {
 	private readonly _anchors: Map<number, ChainAnchor>;
 	private readonly _expiredBefore: number;
 	private readonly _resumed: boolean;
+	private readonly _checkpoint: ChainPoint | null | undefined;
 	private _last: ChainPoint | null;
 	private _count = 0;
 	private _broken: string | null = null;
 	private _lossFrom: number | null = null;
 	private _lost: ChainVerification["lost"];
 
-	constructor({ start, anchors, expiredBefore }: ChainVerifierOptions) {
+	constructor({
+		start,
+		anchors,
+		expiredBefore,
+		checkpoint,
+	}: ChainVerifierOptions) {
+		this._checkpoint = checkpoint;
 		this._last = start;
 		this._resumed = start !== null;
 		this._expiredBefore = expiredBefore.getTime();
@@ -180,7 +192,12 @@ export class ChainVerifier {
 				event.chainSequence
 			);
 		}
-		if (anchor) {
+		const checkpoint = this._checkpoint;
+		if (
+			anchor ||
+			(checkpoint?.chainSequence === event.chainSequence &&
+				checkpoint.dataHash === event.dataHash)
+		) {
 			this._lossFrom = event.chainSequence + 1;
 		}
 		this._anchors.delete(event.chainSequence);

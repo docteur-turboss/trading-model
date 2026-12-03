@@ -160,8 +160,6 @@ describe("ChainAudit", () => {
 	});
 
 	it("accepts a restore once its loss is acknowledged", async () => {
-		trail.events = chainOf(3);
-		await audit().runCycle();
 		trail.events = chainOf(5);
 		await audit().runCycle();
 		// Restore of an older backup: checkpoint and events back at 3.
@@ -185,7 +183,8 @@ describe("ChainAudit", () => {
 		);
 
 		anchors.at = new Date(NOW.getTime() + 60_000);
-		for (const wrong of [3, 6]) {
+		// No anchor matches: the restored checkpoint is what puts `from` at 4.
+		for (const wrong of [1, 6]) {
 			await expect(audit().acknowledgeLoss(wrong, "typo")).rejects.toThrow(
 				`Expected a first lost sequence from 4 to 5, got ${wrong}`
 			);
@@ -196,7 +195,7 @@ describe("ChainAudit", () => {
 		expect((await audit().runCycle()).broken).toBeNull();
 		expect(state.state.anchored?.chainSequence).toBe(5);
 		// The anchor 5 of before the restore stays; the new 5 is added.
-		expect(anchors.anchors).toHaveLength(3);
+		expect(anchors.anchors).toHaveLength(2);
 	});
 
 	it.each([

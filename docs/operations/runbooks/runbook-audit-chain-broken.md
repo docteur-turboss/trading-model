@@ -28,7 +28,7 @@ broken. The same report is what auditors receive, on request.
 | --- | --- | --- |
 | `dataHash does not match the stored content` | an event was changed in MongoDB | incident: compare with the latest backup, find who wrote to `audit_events` (MongoDB logs, access) |
 | `chainSequence N missing` / `previousHash is not the dataHash of N` | an event was deleted or the chain was rewritten in the middle | incident, as above |
-| `differs from the anchor of …` | the chain was rewritten and rehashed after that anchor | incident: the anchor proves the original hash |
+| `differs from the anchor of …` | the chain was rewritten and rehashed after that anchor | incident: the anchor proves the original hash, unless an explained restore (see below) |
 | `lies beyond the last event` / `the trail ends at …` | events after a sequence are gone | a restore from an older backup (expected, see below) or a deletion (incident) |
 | `too recent to have expired` | old events removed before their retention ended | incident |
 
@@ -49,8 +49,9 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <first lost sequence> "restore of <date>, incident <id>"
 ```
 
-The first lost sequence is the restored head + 1 (`head.chainSequence` in the
-report, before new events are appended). It must lie within
+The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
+the report before new events are appended, afterwards the `chainSequence` of the
+first event received since the restore. It must lie within
 `verification.lost` (`from` to `to`) of the report: any other value, or a chain
 that holds, is refused and nothing is written. The next cycle verifies again;
 new events extend the restored chain.
