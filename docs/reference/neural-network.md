@@ -24,7 +24,7 @@ interface NeuralNetworkConfig {
   activationType: ActivationType[]; // one per hidden+output layer
   learningRate: number; // default 0.001
   initialisationType: string; // 'random' | 'he' | 'xavier' | 'lecun' | 'zeros'
-  normalisationType: string; // 'none' | 'minmax' | 'zscore' | ...
+  normalisationType: string; // NormalisationType value, default 'none' (table below)
   connectionType: string; // 'fully-connected' | 'dense-skip' | 'residual-connection'
   poolMaxSize: number; // max pool size (default 10,000)
   gradientClipNorm: number; // gradient clipping threshold
@@ -140,19 +140,15 @@ Mean squared error: `mean((t - o)²)`, gradient `2 (o - t) / n`. Output and targ
 
 ### Normalization Strategies (`normalizers.ts`)
 
-| Strategy | Method |
-| ------------------- | ----------------------------------- | --- | --- |
-| **none** | Pass-through |
-| **min-max** | `(x - min) / (max - min)` |
-| **z-score** | `(x - mean) / std` |
-| **robust** | `(x - median) / IQR` |
-| **max** | `x / max(                           | x   | )` |
-| **log** | `log(1 + x)` |
-| **decimal-scaling** | `x / 10^k` |
-| **border** | `(x - a) / (b - a)` in [a,b], 0 o/w |
-| **batch** | Batch normalization placeholder |
-| **layer** | Layer normalization placeholder |
-| **instance** | Instance normalization placeholder |
+| Strategy                      | Method                                        |
+| ----------------------------- | --------------------------------------------- |
+| **none**                      | Pass-through                                  |
+| **min-max**                   | `(x - min) / (max - min)`                     |
+| **z-score**                   | `(x - mean) / std`                            |
+| **robust-scaling**            | `(x - median) / IQR`                          |
+| **logarithmic-normalization** | `sign(x) · log(1 + abs(x))`                   |
+| **decimal-scaling**           | `x / 10^k`, `k = ceil(log10(max abs(x) + 1))` |
+| **border**                    | Pass-through, as `none` (published genomes)   |
 
 ---
 
