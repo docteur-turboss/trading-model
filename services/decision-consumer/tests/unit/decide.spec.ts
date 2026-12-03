@@ -233,21 +233,25 @@ describe("decision tick", () => {
 		expect(risk.send).toHaveBeenCalledTimes(2);
 	});
 
-	it("counts a duplicate client order id as received, not rejected", async () => {
+	it.each([
+		// No `original`: order pruned, or a risk-execution of the previous release.
+		[undefined, { outcome: "received", reason: "" }],
+		[{ status: "filled" }, { outcome: "received", reason: "" }],
+		[
+			{ status: "rejected", reason: "stale_price" },
+			{ outcome: "rejected", reason: "stale_price" },
+		],
+	])("counts a duplicate whose first order is %j", async (original, labels) => {
 		const { tick, risk } = build();
 		risk.send.mockResolvedValueOnce({
 			status: "rejected",
 			reason: "duplicate_client_order_id",
 			clientOrderId: "o1",
+			original,
 		});
 		await tick();
 		const counts = (await DECISION_INTENTS_TOTAL.get()).values;
-		expect(counts).toEqual([
-			expect.objectContaining({
-				labels: { outcome: "received", reason: "" },
-				value: 1,
-			}),
-		]);
+		expect(counts).toEqual([expect.objectContaining({ labels, value: 1 })]);
 	});
 
 	it("counts a rejection by its reason and a hold without sending", async () => {

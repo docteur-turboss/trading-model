@@ -37,9 +37,12 @@ interface Scraper {
 
 interface Risk {
 	position(symbol: string): Promise<number>;
-	send(
-		intent: Intent
-	): Promise<{ status: string; clientOrderId: string; reason?: string }>;
+	send(intent: Intent): Promise<{
+		status: string;
+		clientOrderId: string;
+		reason?: string;
+		original?: { status: string; reason?: string };
+	}>;
 }
 
 interface Audit {
@@ -201,11 +204,15 @@ export function createDecisionTick(deps: {
 				referenceAt: now(),
 				model,
 			});
-			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout): success.
-			const result =
-				sent.reason === "duplicate_client_order_id"
-					? { ...sent, status: "received", reason: undefined }
-					: sent;
+			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
+			// success, unless it says that first order was rejected.
+			let result = sent;
+			if (sent.reason === "duplicate_client_order_id") {
+				result =
+					sent.original?.status === "rejected"
+						? { ...sent, reason: sent.original.reason }
+						: { ...sent, status: "received", reason: undefined };
+			}
 			DECISION_INTENTS_TOTAL.inc({
 				outcome: result.status,
 				reason: result.reason ?? "",

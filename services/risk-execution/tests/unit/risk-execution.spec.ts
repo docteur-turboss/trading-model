@@ -489,6 +489,12 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		await ctx.svc.engage({ scope: "global" }, "operator", "ops");
 		expect(await ctx.svc.submitIntent(first)).toMatchObject({
 			reason: "duplicate_client_order_id",
+			original: { status: "filled" },
+		});
+		const refused = intent();
+		await ctx.svc.submitIntent(refused);
+		expect(await ctx.svc.submitIntent(refused)).toMatchObject({
+			original: { status: "rejected", reason: "kill_switch" },
 		});
 		expect(
 			(ctx.store.value as RiskState).orders[r.clientOrderId]
