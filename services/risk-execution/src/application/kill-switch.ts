@@ -26,6 +26,9 @@ export class KillSwitch {
 			// A rearm queued before this engage may have cleared the flag set above.
 			if (this._flag(target, reason, actor) || flagged) {
 				await this._cancelOpen(target);
+			} else {
+				// Already engaged: the operator's action is still audited.
+				this._emitEngaged(target, reason, actor);
 			}
 			await this._ctx.save();
 		});
@@ -114,13 +117,21 @@ export class KillSwitch {
 		} else {
 			ks.symbols[symbol] = reason;
 		}
+		this._emitEngaged(symbol, reason, actor);
+		return true;
+	}
+
+	private _emitEngaged(
+		symbol: string | null,
+		reason: string,
+		actor: string
+	): void {
 		this._ctx.emit("kill_switch.engaged", {
 			scope: symbol === null ? "global" : "symbol",
 			symbol,
 			reason,
 			actor,
 		});
-		return true;
 	}
 
 	async checkLimits(): Promise<void> {

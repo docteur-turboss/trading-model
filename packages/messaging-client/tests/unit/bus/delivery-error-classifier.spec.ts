@@ -9,7 +9,6 @@ import {
 	classifyDeliveryError,
 	DlqReason,
 	ErrorActionType,
-	isDeliveryExhausted,
 	MAX_RETRIES,
 } from "../../../src/bus/delivery-error-classifier";
 
@@ -55,14 +54,5 @@ describe("classifyDeliveryError", () => {
 			action: ErrorActionType.DLQ,
 			reason: DlqReason.MaxRetriesExceeded,
 		});
-	});
-});
-
-describe("isDeliveryExhausted", () => {
-	it("should hold for failures that used up the allowed attempts only", () => {
-		expect(isDeliveryExhausted(DlqReason.MaxRetriesExceeded)).toBe(true);
-		expect(isDeliveryExhausted(DlqReason.SingleAttemptFailed)).toBe(true);
-		expect(isDeliveryExhausted(DlqReason.TtlExpired)).toBe(false);
-		expect(isDeliveryExhausted(DlqReason.RejectedBySubscriber)).toBe(false);
 	});
 });

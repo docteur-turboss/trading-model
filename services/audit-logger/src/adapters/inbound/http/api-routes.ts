@@ -12,8 +12,7 @@ import { z } from "zod";
 
 /**
  * HTTP API of audit-logger (ADR-0021): read access to the audit trail
- * (public, `events.routes.ts`) and the broker callback that feeds it
- * (service-to-service, `application/server.ts`). Each entry mounts its route,
+ * (public, `events.routes.ts`); the bus subscriber feeds it, not HTTP. Each entry mounts its route,
  * validates its input and documents it in the OpenAPI.
  */
 

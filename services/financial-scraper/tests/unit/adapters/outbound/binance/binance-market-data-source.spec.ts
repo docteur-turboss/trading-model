@@ -234,7 +234,7 @@ describe("BinanceMarketDataSource", () => {
 			]);
 		});
 
-		describe("429/418/451 quarantine", () => {
+		describe("429/418/403/451 quarantine", () => {
 			const ban = (status: number, retryAfter?: string) =>
 				Object.assign(new Error(String(status)), {
 					response: { status, headers: { "retry-after": retryAfter } },
