@@ -8,9 +8,10 @@ interface RateLimitBucket {
 }
 
 const RATE_LIMIT_BUCKETS: Record<string, RateLimitBucket> = {};
-// Binance IP quota: 1 200 weight/min, spent per symbol on depth, candles and
-// 24hr polls (no trades endpoint). Not a hard limit, the bucket follows the
-// server's used weight (syncUsedWeight).
+// Binance IP quota: 1 200 weight/min. Per symbol and cycle: depth (5 at the
+// default limit 100) and candles (2). The 24hr ticker is one request per cycle,
+// shared by all symbols (its weight depends on the symbol count). Not a hard
+// limit, the bucket follows the server's used weight (syncUsedWeight).
 const DEFAULT_CAPACITY = 1200;
 const DEFAULT_REFILL_RATE = 20;
 
