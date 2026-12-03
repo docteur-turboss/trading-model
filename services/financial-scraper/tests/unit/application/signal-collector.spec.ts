@@ -302,9 +302,17 @@ describe("SignalCollector", () => {
 		{ ratio: 0.96, down: false, pages: 0, closes: [96, 100] },
 		// A failed reread stores nothing: the series keeps its old scale, the next tick retries.
 		{ ratio: 0.5, down: true, pages: 1, closes: [100, 100] },
+		// Same for a reread that answers without one stored session.
+		{
+			ratio: 0.5,
+			down: false,
+			lost: "2025-06-02",
+			pages: 2,
+			closes: [100, 100],
+		},
 	])(
-		"keeps one price scale after a close restated by $ratio (history down: $down)",
-		async ({ ratio, down, pages, closes }) => {
+		"keeps one price scale after a close restated by $ratio (history down: $down, lost: $lost)",
+		async ({ ratio, down, lost, pages, closes }) => {
 			const stored = new Map<string, Signal>();
 			const days = ["2024-01-02", "2025-06-02", "2026-11-02", "2026-11-03"];
 			const recent = days.slice(2);
@@ -319,7 +327,9 @@ describe("SignalCollector", () => {
 							throw new Error("down");
 						}
 						const wanted = from
-							? days.filter((day) => day >= from && day <= (to as string))
+							? days.filter(
+									(day) => day >= from && day <= (to as string) && day !== lost
+								)
 							: recent;
 						return wanted.map((day) => ({
 							key: day,

@@ -299,7 +299,7 @@ export class SignalCollector {
 			const stale = await this._staleHistory(source, request, signals);
 			if (stale) {
 				result = "fetch_error";
-				const pages = await this._fetchHistory(source, stale, signal);
+				const pages = await this._fetchHistory(source, stale.requests, signal);
 				result = "invalid_payload";
 				// One save with the received window: the series changes scale at once or not at all.
 				signals = [
@@ -308,6 +308,14 @@ export class SignalCollector {
 					),
 					...signals,
 				];
+				const reread = new Set(signals.map(({ id }) => id));
+				const lost = stale.stored.filter(({ id }) => !reread.has(id));
+				if (lost.length > 0) {
+					// A partial rewrite would mix scales, and the new window would hide the split for good.
+					throw new InvalidPayloadError(
+						`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
+					);
+				}
 				result = "store_error";
 			}
 			await this._deps.store.save(signals, source.restated);
@@ -368,15 +376,19 @@ export class SignalCollector {
 	}
 
 	/**
-	 * The history requests to send again when a received close of a restated
-	 * source no longer matches the stored one: from the oldest stored session to
-	 * the day before the received window. Undefined: nothing to rewrite.
+	 * When a received close of a restated source no longer matches the stored
+	 * one: the stored closes the rewrite must cover, and the history requests,
+	 * from the oldest stored session to the first received one. Pages share
+	 * their bounds, so an exclusive `end_date` loses no session. Undefined:
+	 * nothing to rewrite.
 	 */
 	private async _staleHistory(
 		source: Source,
 		request: SourceRequest,
 		signals: readonly Signal[]
-	): Promise<SourceRequest[] | undefined> {
+	): Promise<
+		{ requests: SourceRequest[]; stored: readonly Signal[] } | undefined
+	> {
 		const { subject, dimension } = request;
 		if (!(source.restated && source.history && "assetId" in subject)) {
 			return;
@@ -429,21 +441,21 @@ export class SignalCollector {
 		});
 		const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 		const span = source.history.pageDays * DAY_MS;
-		const end = Date.parse(day(Math.min(...times))) - DAY_MS;
+		const end = Date.parse(day(Math.min(...times)));
 		const requests: SourceRequest[] = [];
 		for (
 			let start = Date.parse(day(Date.parse(oldest.observedAt)));
-			start <= end;
+			start < end;
 			start += span
 		) {
 			requests.push({
 				...request,
 				url: url
 					.replace("{from}", day(start))
-					.replace("{to}", day(Math.min(start + span - DAY_MS, end))),
+					.replace("{to}", day(Math.min(start + span, end))),
 			});
 		}
-		return requests;
+		return { requests, stored };
 	}
 
 	/** Payloads of the history requests, spaced like any request of the source. */

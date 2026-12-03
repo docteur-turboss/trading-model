@@ -13,14 +13,14 @@ Twelve Data only serves split-adjusted prices (ADR-0080) and the daily collectio
 ## Decision
 
 1. For a `restated` source with a `history` request, a received `close` more than 5 % away from the stored `close` of the same session is a split.
-2. The collector then reads `history` again from the oldest stored session to the day before the received window, spaced by `maxRequestsPerMinute`, and stores those pages and the window in one statement. A failure stores nothing: the next tick detects the split again.
+2. The collector then reads `history` again from the oldest stored session to the first received one (pages share their bounds), spaced by `maxRequestsPerMinute`, and stores those pages and the window in one statement. A failed request, or a reread without one of the stored sessions, stores nothing: the next tick detects the split again.
 3. Guarantee: the stored series has one scale, that of the last detected split. A read at a past date is **not** point-in-time on the absolute price level (the network inputs are scale-invariant).
 
 ## Consequences
 
 - About 3 more requests per asset and split for 5 years of history, within 8 a minute and 800 a day; they are not counted in the `signal-backfill` quota file.
-- Not detected: a ratio within 5 %; a collection stopped for more than 10 sessions across a split (no overlap); a series already mixed before this decision; a `signal-backfill` run after a split whose window includes the last stored sessions. Remedy: `signal-backfill` from the oldest stored session.
-- A session the source no longer returns keeps its old value.
+- Not detected: a ratio within 5 %; a collection stopped for more than 10 sessions across a split (no overlap); a series already mixed before this decision; a `signal-backfill` run after a split whose window includes the last stored sessions. Remedy: `signal-backfill` from the oldest stored session (the same command run again in the same pod resumes after its last stored page).
+- A stored session the source no longer returns blocks the updates of that asset after a split (`invalid_payload`, the error names the sessions) until someone intervenes.
 
 ## Alternatives Considered
 
