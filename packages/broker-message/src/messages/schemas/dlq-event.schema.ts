@@ -14,6 +14,7 @@ export const DLQ_EVENT_VALIDATORS = {
 	[DlqEvent.ReplayCompleted]: z.object({
 		batchId: z.string(),
 		topic: z.string().nullable(),
+		ids: z.array(z.string()).optional(),
 		replayed: z.number().int(),
 		failed: z.number().int(),
 		actor: ACTOR,
