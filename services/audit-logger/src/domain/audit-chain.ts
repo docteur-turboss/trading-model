@@ -97,6 +97,12 @@ export interface ChainVerification {
 	count: number;
 	/** First fault found; null when the chain holds. */
 	broken: string | null;
+	/**
+	 * Set when the fault is a loss an acknowledgement covers: the range the
+	 * first lost sequence lies in (after the last matching anchor, at most the
+	 * first anchor the trail no longer satisfies).
+	 */
+	lost?: { from: number; to: number };
 }
 
 export interface ChainVerifierOptions {
@@ -126,6 +132,8 @@ export class ChainVerifier {
 	private _last: ChainPoint | null;
 	private _count = 0;
 	private _broken: string | null = null;
+	private _lossFrom: number | null = null;
+	private _lost: ChainVerification["lost"];
 
 	constructor({ start, anchors, expiredBefore }: ChainVerifierOptions) {
 		this._last = start;
@@ -146,6 +154,7 @@ export class ChainVerifier {
 			return false;
 		}
 		const last = this._last;
+		this._lossFrom ??= event.chainSequence;
 		if (!last && this._removedBefore(event.chainSequence)) {
 			return false;
 		}
@@ -167,8 +176,12 @@ export class ChainVerifier {
 		const anchor = this._anchors.get(event.chainSequence);
 		if (anchor && anchor.dataHash !== event.dataHash) {
 			return this._fail(
-				`chainSequence ${event.chainSequence}: differs from the anchor of ${anchor.anchoredAt.toISOString()}`
+				`chainSequence ${event.chainSequence}: differs from the anchor of ${anchor.anchoredAt.toISOString()}`,
+				event.chainSequence
 			);
+		}
+		if (anchor) {
+			this._lossFrom = event.chainSequence + 1;
 		}
 		this._anchors.delete(event.chainSequence);
 		this._last = {
@@ -190,7 +203,8 @@ export class ChainVerifier {
 				.sort((left, right) => left.chainSequence - right.chainSequence)[0];
 			if (beyond) {
 				this._fail(
-					`anchor ${beyond.chainSequence} (${beyond.anchoredAt.toISOString()}) lies beyond the last event ${lastSequence}: events were removed`
+					`anchor ${beyond.chainSequence} (${beyond.anchoredAt.toISOString()}) lies beyond the last event ${lastSequence}: events were removed`,
+					lastSequence + 1
 				);
 			}
 		}
@@ -198,6 +212,7 @@ export class ChainVerifier {
 			verifiedUpTo: this._last,
 			count: this._count,
 			broken: this._broken,
+			...(this._lost && { lost: this._lost }),
 		};
 	}
 
@@ -214,13 +229,18 @@ export class ChainVerifier {
 			return false;
 		}
 		this._fail(
-			`anchor ${removed.chainSequence} (${removed.anchoredAt.toISOString()}) is too recent to have expired, but its event is gone: events were removed`
+			`anchor ${removed.chainSequence} (${removed.anchoredAt.toISOString()}) is too recent to have expired, but its event is gone: events were removed`,
+			// Only an emptied trail is a restore: a hole before events left is not.
+			firstSequence === Number.POSITIVE_INFINITY ? 1 : undefined
 		);
 		return true;
 	}
 
-	private _fail(reason: string): false {
+	private _fail(reason: string, lossTo?: number): false {
 		this._broken = reason;
+		if (lossTo !== undefined) {
+			this._lost = { from: this._lossFrom ?? 1, to: lossTo };
+		}
 		return false;
 	}
 }

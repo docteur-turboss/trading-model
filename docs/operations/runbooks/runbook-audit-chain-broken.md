@@ -49,7 +49,9 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
 ```
 
 The first lost sequence is the restored head + 1 (`head.chainSequence` in the
-report). The next cycle verifies again; new events extend the restored chain.
+report, before new events are appended). It must lie within
+`verification.lost` (`from` to `to`) of the report: any other value, or a chain
+that holds, is refused and nothing is written. The next cycle verifies again; new events extend the restored chain.
 
 ## AuditChainVerificationStale
 

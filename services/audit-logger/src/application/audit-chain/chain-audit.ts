@@ -109,11 +109,26 @@ export class ChainAudit {
 	 * an older backup), so the anchors written for them before now stop
 	 * failing the verification. The record is itself immutable and listed in
 	 * every report.
+	 * @throws when no anchor store is configured, or when a full verification
+	 * finds no loss that `fromSequence` accounts for.
 	 */
 	async acknowledgeLoss(fromSequence: number, reason: string): Promise<void> {
 		if (!this._deps.anchors) {
 			throw new Error(
 				"No anchor store configured: there is no anchor to acknowledge"
+			);
+		}
+		const { broken, lost } = await this.verify("full");
+		if (!lost) {
+			throw new Error(
+				broken
+					? `Not a loss an acknowledgement covers: ${broken}`
+					: "No loss detected: the chain holds, nothing to acknowledge"
+			);
+		}
+		if (fromSequence < lost.from || fromSequence > lost.to) {
+			throw new Error(
+				`Expected a first lost sequence from ${lost.from} to ${lost.to}, got ${fromSequence}: ${broken}`
 			);
 		}
 		await this._deps.anchors.acknowledgeLoss(fromSequence, reason);

@@ -156,6 +156,10 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 			acknowledgements: [],
 		});
 
+		await expect(cli(["acknowledge-loss", "1", "typo"])).rejects.toThrow(
+			"No loss detected"
+		);
+
 		// A restore from an older backup: events from sequence 4 on are gone.
 		await db
 			.collection("audit_events")
@@ -163,6 +167,10 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		const broken = await cli(["report"]);
 		expect(broken.code).toBe(1);
 		expect(JSON.parse(broken.out).verification.broken).not.toBeNull();
+
+		await expect(cli(["acknowledge-loss", "5", "typo"])).rejects.toThrow(
+			"from 1 to 4, got 5"
+		);
 
 		const ack = await cli(["acknowledge-loss", "4", "restore", "drill"]);
 		expect(ack).toMatchObject({
@@ -228,6 +236,7 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		it("exits 0, 1 and 2 like the runbook expects", async () => {
 			const db = await writeChainAndAnchor(3);
 			expect((await spawnCli(["report"])).code).toBe(0);
+			expect((await spawnCli(["acknowledge-loss", "1", "typo"])).code).toBe(1);
 
 			await db
 				.collection("audit_events")
