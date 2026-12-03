@@ -26,6 +26,9 @@ interface ProxyContext {
 	path: string;
 }
 
+/** The only upstream headers given back to the client, besides `content-type`. */
+const RELAYED_HEADERS = ["retry-after", "cache-control"];
+
 export async function proxyAndCache(
 	req: Request,
 	target: ResolvedEndpoint,
@@ -57,9 +60,24 @@ async function forwardOrError(
 		});
 		const contentType = result.headers?.["content-type"];
 		const type = typeof contentType === "string" ? contentType : undefined;
-		tryCacheResponse(req, ctx, result, /json/i.test(type ?? ""), cache);
+		const relayed: Record<string, string> = {};
+		for (const name of RELAYED_HEADERS) {
+			const value = result.headers?.[name];
+			if (typeof value === "string") {
+				relayed[name] = value;
+			}
+		}
+		// An answer carrying them is not cached: a replay would repeat a stale directive.
+		const hasRelayed = Object.keys(relayed).length > 0;
+		if (!hasRelayed) {
+			tryCacheResponse(req, ctx, result, /json/i.test(type ?? ""), cache);
+		}
 		// Relayed as received: no parse, no re-serialization.
-		return { ...sendResponse(result.body, result.status), contentType: type };
+		return {
+			...sendResponse(result.body, result.status),
+			contentType: type,
+			...(hasRelayed && { headers: relayed }),
+		};
 	} catch (err: unknown) {
 		const tooLarge = err instanceof UpstreamResponseTooLargeError;
 		if (tooLarge) {

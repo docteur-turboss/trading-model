@@ -3,19 +3,25 @@ import { safeHeaders } from "../../src/shared/proxy-header-sanitizer";
 import { createReq } from "../helpers/express";
 
 describe("safeHeaders", () => {
-	it("forwards only the anonymized caller address", () => {
+	it("keeps the /24 given by the edge proxy, never x-real-ip", () => {
 		const headers = safeHeaders(
 			createReq({
 				ip: "203.0.113.57",
 				headers: {
 					"x-real-ip": "198.51.100.23",
-					"x-forwarded-for": "198.51.100.23, 203.0.113.57",
+					"x-forwarded-for": "192.0.2.0",
 				},
 			}),
 			"x-api-key"
 		);
 
 		expect(headers["x-real-ip"]).toBeUndefined();
+		expect(headers["x-forwarded-for"]).toBe("192.0.2.0");
+	});
+
+	it("falls back to the anonymized caller address", () => {
+		const headers = safeHeaders(createReq({ ip: "203.0.113.57" }), "x-api-key");
+
 		expect(headers["x-forwarded-for"]).toBe("203.0.113.0");
 	});
 

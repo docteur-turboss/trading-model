@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import type { ForwardableRequest } from "../domain/ports/gateway.port";
-import { anonymizeIp } from "./anonymize-ip";
+import { anonymizeIp, forwardedAddress } from "./anonymize-ip";
 
 // x-real-ip carries the caller's address: only the anonymized
 // X-Forwarded-For set below reaches the services.
@@ -25,7 +25,9 @@ function addProxyHeaders(
 	req: ForwardableRequest
 ): void {
 	headers[HTTP_HEADERS.X_FORWARDED_FOR] =
-		anonymizeIp(req.ip ?? req.socket.remoteAddress) ?? "unknown";
+		anonymizeIp(
+			forwardedAddress(req.headers) || (req.ip ?? req.socket.remoteAddress)
+		) ?? "unknown";
 	headers[HTTP_HEADERS.X_FORWARDED_PROTO] = "https";
 	headers[HTTP_HEADERS.X_REQUEST_ID] =
 		(req.headers[HTTP_HEADERS.X_REQUEST_ID] as string) ?? crypto.randomUUID();
