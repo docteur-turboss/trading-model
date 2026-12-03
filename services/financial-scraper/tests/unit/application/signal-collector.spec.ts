@@ -493,6 +493,12 @@ describe("SignalCollector", () => {
 		await collector().collect(ONE_REQUEST);
 		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([NOW / 1000]);
 		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
+
+		// More signals than a spread into Math.max accepts as arguments.
+		normalize.mockReturnValueOnce(new Array(200_000).fill(OBSERVATION));
+		SIGNAL_NEWEST_OBSERVED.reset();
+		await collector().collect(ONE_REQUEST);
+		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
 	});
 
 	it("keeps the observed gauge on replayed data, whatever the collection time", async () => {
