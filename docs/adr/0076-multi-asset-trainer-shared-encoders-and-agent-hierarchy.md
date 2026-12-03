@@ -69,15 +69,17 @@ Attention stops being practical between 100 and 1 000 tokens on one CPU thread: 
 
 | Level | Reads | Decides | Emits |
 | --- | --- | --- | --- |
-| Asset analyst | encoder vectors of its asset, signals of the asset | allocates nothing | signal vector: direction score, confidence, estimated volatility, estimated liquidity, horizon |
-| Sector manager | signal vectors of its assets, sector and area signals of the scraper (ADR-0036 dimensions) | weights inside the sector, sector exposure | sector vector (same fields at sector level) plus the weights |
+| Asset analyst | encoder vectors of its asset, signals of the asset | allocates nothing | signal vector: distribution over N classes of future return |
+| Sector manager | signal vectors of its assets, sector and area signals of the scraper (ADR-0036 dimensions) | weights inside the sector, sector exposure | sector vector (pooled signal of its analysts) plus the weights |
 | Portfolio allocator | sector vectors, cash, risk limits as inputs | split between classes, cash share | target weights per class and per sector, never an order |
 
-The analyst replaces today's trading agent: it keeps its network, loses the action head for the sector level. Sector taxonomy comes from the scraper registry (**question to the owner, Q2**: which field is authoritative for the sector and class of an asset: the registry entry, or a separate table?).
+The analyst replaces today's trading agent: it keeps its network, loses the action head for the sector level. Owner decision on #3171: the analyst predicts the class of the future return; N is a GA gene, the DQN is rewarded when the predicted class occurs and the GA scores prediction quality. A manager is bound to the analyst versions listed in its `components`: its input width is the largest N among them, narrower distributions are padded with zeros, and replacing an analyst means retraining the manager. Built: the replay (`replaySectors`); not built: the analyst population.
+
+Sector taxonomy comes from the scraper registry (**question to the owner, Q2**: which field is authoritative for the sector and class of an asset: the registry entry, or a separate table?).
 
 ### 4. Topology driven by the GA
 
-Genes (all behind the flags of section 9): input mask over feature groups (#1299), vector size per encoder, attention heads (0 means mean pooling), depth, action space (3 actions today; adds size buckets), trigger thresholds (section 5), minimum delay between two actions. One population per level, evolving separately: the analyst population is scored on the asset, the manager population on the sector return with analysts frozen, the allocator on the portfolio with managers frozen. When topology varies, crossover is homologous: genes are aligned by role (layer position, mask group), a parent without the gene passes the other's; a size mismatch pads with zeros or truncates, as `setWeights` already refuses a wrong length. Cost: the search space grows; keep the number of free topology genes small per step (section 9).
+Genes (all behind the flags of section 9): input mask over feature groups (#1299), vector size per encoder, attention heads (0 means mean pooling), depth, action space (3 actions today; adds size buckets), trigger thresholds (section 5), minimum delay between two actions. One population per level, evolving separately: the analyst population is scored on the asset, the manager population on the sector return with analysts frozen, the allocator on the portfolio with managers frozen. When topology varies, crossover is homologous: genes are aligned by role (layer position, mask group), a parent without the gene passes the other's; a size mismatch pads with zeros or truncates, as `setWeights` already refuses a wrong length. Cost: the search space grows; keep the number of free topology genes small per step (section 9). Owner decision on #3171: the manager is trained by GA and DQN, with its weights and exposure discretised, one head per asset (no combined action space); not built yet.
 
 ### 5. Event-triggered decisions
 
