@@ -9,6 +9,7 @@ import * as pipeline from "../../../../src/domain/genetic-algorithm/evaluation-p
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
 import { FitnessType } from "../../../../src/domain/genetic-algorithm/genome";
+import { MAX_ARCHIVE_MEMBERS } from "../../../../src/domain/genetic-algorithm/pareto/archive";
 import { makeSeededBackendFactory } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import {
 	rotatingWindowSets,
@@ -201,6 +202,25 @@ describe("rotatingWindowSets", () => {
 });
 
 describe("selectOnAllSymbols", () => {
+	it("k < N: the archive keeps every genome, without its metrics", () => {
+		const windowSets = ["A", "B"].map((symbol) => ({ symbol })) as any[];
+		const processor = new GenerationProcessor({
+			windowSets,
+			symbolsPerGeneration: 1,
+		} as any);
+		const archive = (processor as any)._archive;
+		const count = 2 * MAX_ARCHIVE_MEMBERS;
+		for (let idx = 0; idx < count; idx++) {
+			archive.update(
+				[createDefaultGenome("g")],
+				[{ avgPnl: idx, sharpe: -idx, negFlops: 0 }],
+				[{ fitness: idx, meta: { pnlCurve: [] } }]
+			);
+		}
+		expect(archive.members).toHaveLength(count);
+		expect(archive.best().meta).toBeUndefined();
+	});
+
 	it("k < N: publishes the archive member best on all symbols, not on its slice", async () => {
 		const windowSets = ["A", "B", "C"].map((symbol) => ({ symbol })) as any[];
 		const cfg = { windowSets, symbolsPerGeneration: 1 } as any;

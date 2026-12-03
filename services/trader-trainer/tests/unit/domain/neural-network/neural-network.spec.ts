@@ -134,6 +134,21 @@ describe("NeuralNetwork", () => {
 		});
 	});
 
+	describe("forward with a scratch slot", () => {
+		it("should reuse the buffers of its slot only", () => {
+			const nn = new NeuralNetwork(makeConfig());
+			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
+			const kept = nn.forward(input).output;
+			const first = nn.forward(input, 0).output;
+
+			expect(nn.forward(input, 0).output).toBe(first);
+			expect(nn.forward(input, 1).output).not.toBe(first);
+			expect(nn.forward(input).output).not.toBe(first);
+			expect(nn.forward(input).output).not.toBe(kept);
+			expect(first).toEqual(kept);
+		});
+	});
+
 	describe("train", () => {
 		it("should return a finite loss value", () => {
 			const nn = new NeuralNetwork(

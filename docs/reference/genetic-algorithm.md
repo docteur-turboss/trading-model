@@ -81,8 +81,7 @@ Genomes are evaluated one after the other on the training worker thread (`sequen
 
 The population is sorted using **non-dominated sorting** with crowding distance:
 
-- **Exact O(n²)** sorting for populations ≤ 300
-- **Approximate O(n·k)** sampling for larger populations
+- **Exact O(n²)** non-dominated sorting at every population size
 - Three objectives: avgPnl, sharpe, negFlops
 
 ### 3. Pareto Archive Update

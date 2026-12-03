@@ -42,7 +42,7 @@ describe("pareto-processor", () => {
 			{ avgPnl: 2, sharpe: 2, negFlops: -1 },
 			{ avgPnl: 1, sharpe: 1, negFlops: -2 },
 		];
-		const res = buildParetoFronts(genomes, objs, metas, () => 0.5);
+		const res = buildParetoFronts(genomes, objs, metas);
 		expect(res.avgFit).toBe(2);
 		expect(res.popWithMeta.map((m) => m.genome)).toEqual(genomes);
 		expect(res.popWithMeta.map((m) => m.fitness)).toEqual([1, 3]);

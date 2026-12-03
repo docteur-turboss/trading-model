@@ -35,13 +35,26 @@ export type {
 export class GenerationProcessor {
 	private _population: DeepReadonly<LamarckGenome>[] = [];
 	private _generation = 0;
-	private _archive = new ParetoArchive();
+	private _archive: ParetoArchive;
 	private _stagnationTracker = new StagnationTracker();
 	private _finalBest: ArchiveBest | undefined;
 	private readonly _telemetry: GaTelemetry;
 
 	constructor(private readonly _cfg: GARunnerConfig) {
 		this._telemetry = _cfg.telemetry ?? NoopGaTelemetry;
+		this._archive = this._newArchive();
+	}
+
+	/** True when a generation reads only a subset of the symbols (k < N). */
+	private _rotates(): boolean {
+		const all = this._cfg.windowSets;
+		return (
+			rotatingWindowSets(all, this._cfg.symbolsPerGeneration, 0, 1) !== all
+		);
+	}
+
+	private _newArchive(): ParetoArchive {
+		return new ParetoArchive(this._rotates());
 	}
 
 	get population(): DeepReadonly<LamarckGenome>[] {
@@ -72,7 +85,7 @@ export class GenerationProcessor {
 		);
 		this._generation = 0;
 		this._finalBest = undefined;
-		this._archive = new ParetoArchive();
+		this._archive = this._newArchive();
 		this._stagnationTracker = new StagnationTracker();
 	}
 
@@ -84,10 +97,7 @@ export class GenerationProcessor {
 	async selectOnAllSymbols(): Promise<void> {
 		const all = this._cfg.windowSets;
 		const members = this._archive.members;
-		if (
-			rotatingWindowSets(all, this._cfg.symbolsPerGeneration, 0, 1) === all ||
-			members.length === 0
-		) {
+		if (!this._rotates() || members.length === 0) {
 			return;
 		}
 		const rng = makePRNG(members[0].gaControl.seeding.mutationSeed);
@@ -128,8 +138,7 @@ export class GenerationProcessor {
 		const paretoResult = buildParetoFronts(
 			evalResult.updatedPop,
 			evalResult.objectives,
-			evalResult.metas,
-			rng
+			evalResult.metas
 		);
 		this._updateArchive(
 			paretoResult.popWithMeta,

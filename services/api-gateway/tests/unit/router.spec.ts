@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 import { createReq } from "../helpers/express";
 
 const ENV: any = {
@@ -96,6 +103,15 @@ describe("router", () => {
 
 	describe("catch-all handler", () => {
 		let lastRes: { locals: { routeLabel?: string } };
+
+		// Each test expires the addresses it resolved: none reaches the next one.
+		beforeEach(() => {
+			jest.useFakeTimers();
+		});
+		afterEach(() => {
+			jest.runOnlyPendingTimers();
+			jest.useRealTimers();
+		});
 
 		function getHandler() {
 			lastRes = { locals: {} };
@@ -258,6 +274,31 @@ describe("router", () => {
 			await get(path);
 
 			expect(lookup).not.toHaveBeenCalled();
+		});
+
+		it("reuses a resolved address until its TTL, never a failure", async () => {
+			const { lookup } = require("node:dns/promises");
+			// POST: never answered from the response cache.
+			const rearm = () =>
+				getHandler()(
+					createReq({
+						method: "POST",
+						path: "/v1/risk-execution/admin/kill-switch/rearm",
+						url: "/v1/risk-execution/admin/kill-switch/rearm",
+						apiKeyScopes: ["risk:rearm"],
+					})
+				);
+			mockForwardSuccess({});
+			lookup.mockRejectedValueOnce(new Error("getaddrinfo EAI_AGAIN"));
+
+			expect((await rearm()).status).toBe(503);
+			await Promise.all([rearm(), rearm()]);
+			await rearm();
+			expect(lookup).toHaveBeenCalledTimes(2);
+
+			jest.advanceTimersByTime(2000);
+			await rearm();
+			expect(lookup).toHaveBeenCalledTimes(3);
 		});
 
 		it("should return 503 on proxy error without the cause", async () => {
