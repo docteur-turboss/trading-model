@@ -197,6 +197,9 @@ export function replayModel(input: {
 	};
 }
 
+/** Contiguous candles a decision needs at least; also the floor of `DECISION_WINDOW_BARS`. */
+export const MIN_DECISION_BARS = 50;
+
 /** The position a model targets on the last closed bar of a window (ADR-0087 §3). */
 export interface LastBarDecision {
 	/** Open time of the bar decided on: the caller checks it is the bar it expects. */
@@ -212,7 +215,8 @@ export interface LastBarDecision {
  * simulated wallet and returns the position it holds after the last bar, so
  * `share` and the exposure cap of the genome apply. The
  * wallet starts at the window's first bar, so the same window gives the same
- * answer. Undefined when the window has no step.
+ * answer. Undefined when fewer than {@link MIN_DECISION_BARS} candles follow the
+ * last gap: the wallet would restart flat on a truncated window.
  */
 export function decideOnLastBar(input: {
 	genome: PolicyGenome;
@@ -220,13 +224,12 @@ export function decideOnLastBar(input: {
 	simulator: SimulatorParams;
 	candles: CandleData[];
 }): LastBarDecision | undefined {
-	const steps = candleSteps(
-		contiguousCandles(input.candles.filter(isConsistentCandle))
-	);
-	const last = steps[steps.length - 1];
-	if (!last) {
+	const window = contiguousCandles(input.candles.filter(isConsistentCandle));
+	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
+	const steps = candleSteps(window);
+	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);
 	playEpisode(
 		steps,

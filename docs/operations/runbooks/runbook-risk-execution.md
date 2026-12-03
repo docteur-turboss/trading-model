@@ -64,7 +64,7 @@ Three or more intents of the decision consumer rejected in an hour with the same
 
 A decision pass or a promoted model of decision-consumer failed (`decision pass failed` log line or a model error, `decision_skipped_total{reason="error"}`); no intent is decided while it repeats.
 
-1. Read the `decision pass failed` error in the `decision-consumer` logs.
+1. Read the `decision pass failed` or `Decision failed` error in the `decision-consumer` logs (`Decision failed` is written once, at the start of the failure, possibly well before the alert window).
 2. Fix the cause (feed, trainer or risk-execution unreachable, bad `PROMOTED_MODELS`); the next tick retries by itself.
 
 ## RiskMarketDataStale
