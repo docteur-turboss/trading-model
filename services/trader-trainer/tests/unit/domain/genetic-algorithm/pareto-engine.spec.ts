@@ -1,7 +1,10 @@
 import { describe, expect, test } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import { ParetoArchive } from "../../../../src/domain/genetic-algorithm/pareto/archive";
+import {
+	MAX_ARCHIVE_MEMBERS,
+	ParetoArchive,
+} from "../../../../src/domain/genetic-algorithm/pareto/archive";
 import type { ObjectiveVector } from "../../../../src/domain/genetic-algorithm/pareto/domination";
 import { dominates } from "../../../../src/domain/genetic-algorithm/pareto/domination";
 import { buildPopulationMeta } from "../../../../src/domain/genetic-algorithm/pareto/nsga2";
@@ -186,6 +189,43 @@ describe("ParetoArchive", () => {
 		expect(changed).toBe(false);
 		expect(archive.members.length).toBe(1);
 		expect(archive.best()?.genome).toBe(g1);
+	});
+
+	test("stays bounded over generations and keeps the highest fitness", () => {
+		const archive = new ParetoArchive();
+		const best = createDefaultGenome("best");
+		archive.update(
+			[best],
+			[{ avgPnl: 0, sharpe: 0, negFlops: 0 }],
+			[{ fitness: 1 }]
+		);
+		// Trade-offs: none of these dominates another.
+		for (let gen = 1; gen <= 3 * MAX_ARCHIVE_MEMBERS; gen++) {
+			archive.update(
+				[createDefaultGenome(`g${gen}`)],
+				[{ avgPnl: gen, sharpe: -gen, negFlops: 0 }],
+				[{ fitness: 0 }]
+			);
+		}
+		expect(archive.members).toHaveLength(MAX_ARCHIVE_MEMBERS);
+		expect(archive.best()?.genome).toBe(best);
+	});
+
+	test("a member dropped past the cap still rejects what it dominates", () => {
+		const archive = new ParetoArchive();
+		const add = (avgPnl: number, sharpe: number, fitness: number) =>
+			archive.update(
+				[createDefaultGenome("g")],
+				[{ avgPnl, sharpe, negFlops: 0 }],
+				[{ fitness }]
+			);
+		for (let idx = 1; idx <= MAX_ARCHIVE_MEMBERS; idx++) {
+			add(idx, -idx, 1);
+		}
+		add(100, -100, 0); // lowest fitness: dropped at once
+
+		expect(add(99.5, -100, 99)).toBe(false);
+		expect(archive.best()?.fitness).toBe(1);
 	});
 
 	test("members getter returns readonly array", () => {
