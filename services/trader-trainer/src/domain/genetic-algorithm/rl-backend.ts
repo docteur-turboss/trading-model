@@ -144,9 +144,8 @@ function _buildAgentConfig(
 }
 
 /**
- * Inherits the parent's trained weights when the topology still matches. A
- * mutated or crossed-over network (other layer sizes) keeps its fresh
- * initialisation: weights of another topology cannot be loaded.
+ * Loads the inherited weights; `createOffspring` drops them when the layers of
+ * the child differ. Without them the network keeps its fresh initialisation.
  */
 function _tryLamarckianInjection(
 	agent: TradingAgent,
