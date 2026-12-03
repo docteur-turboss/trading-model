@@ -105,10 +105,7 @@ describe("MySqlSignalStore", () => {
 		});
 
 		expect(signals).toEqual([SIGNAL]);
-		expect(MOCK_QUERY.mock.calls[0][1]).toEqual([
-			"WHEAT",
-			"agriculture",
-			["EA"],
+		const filters = [
 			["market", "contextual"],
 			"s1",
 			"s1",
@@ -116,6 +113,15 @@ describe("MySqlSignalStore", () => {
 			"cpi",
 			new Date(from),
 			new Date(to),
+			10,
+		];
+		expect(MOCK_QUERY.mock.calls[0][1]).toEqual([
+			"WHEAT",
+			...filters,
+			"agriculture",
+			...filters,
+			["EA"],
+			...filters,
 			10,
 		]);
 	});
@@ -133,7 +139,7 @@ describe("MySqlSignalStore", () => {
 			limit: 10,
 		});
 
-		expect(MOCK_QUERY.mock.calls[0][1][2]).toEqual([null]);
+		expect(MOCK_QUERY.mock.calls[0][1][18]).toEqual([null]);
 	});
 
 	it("answers an empty list without a query when no dimension applies", async () => {
