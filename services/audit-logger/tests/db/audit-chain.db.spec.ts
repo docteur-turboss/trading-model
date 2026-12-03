@@ -142,6 +142,28 @@ describe("ChainAudit on the stored trail", () => {
 		});
 	});
 
+	it("keeps the chain intact when a string or key holds a lone surrogate or a bad date", async () => {
+		await repository.insert(
+			buildAuditDocument(
+				{
+					...envelope(1, "corr-\ud800"),
+					payload: { reason: "halt \ud800", "key-\udfff": [{ at: "\udc00" }] },
+				},
+				30
+			)
+		);
+
+		const { metadata } = envelope(2);
+		await repository.insert(
+			buildAuditDocument(
+				{ metadata: { ...metadata, emittedAt: "not a date" } },
+				30
+			)
+		);
+
+		expect((await chainAudit().verify("full")).broken).toBeNull();
+	});
+
 	it("finds an event changed in the database", async () => {
 		for (let i = 1; i <= 3; i++) {
 			await repository.insert(buildAuditDocument(envelope(i), 30));
