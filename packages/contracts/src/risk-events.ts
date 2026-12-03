@@ -20,6 +20,8 @@ export interface RiskOrderTransitionedPayload {
 	/** Status the order moved to. */
 	status: string;
 	reason?: string | null;
+	/** Version of the intent's model (`operator` for an operator order). */
+	modelVersion?: string;
 	/** API key name of the operator who asked for the order (`POST /v1/admin/reduce`); absent for a model intent. */
 	actor?: string;
 }

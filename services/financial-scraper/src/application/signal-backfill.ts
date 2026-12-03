@@ -219,6 +219,7 @@ async function _main(): Promise<number> {
 					SIGNAL_REGISTRY.sources
 				),
 				adapters: SOURCE_ADAPTERS,
+				assets: SIGNAL_REGISTRY.assets,
 				store: createMySqlSignalStore(DATABASE),
 				documents: createMySqlSignalDocumentStore(DATABASE),
 				now: Date.now,

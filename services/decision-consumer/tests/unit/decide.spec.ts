@@ -235,7 +235,7 @@ describe("decision tick", () => {
 		);
 	});
 
-	it("sends one intent per bar with a decision id fixed by model and bar", async () => {
+	it("sends one intent per bar with a decision id fixed by symbol and bar", async () => {
 		const { tick, risk, scraper, setNow } = build();
 		// Off the minute boundary: the bar close time would differ from the decision time.
 		setNow(NOW + 30_000);
@@ -244,7 +244,7 @@ describe("decision tick", () => {
 		expect(risk.send).toHaveBeenCalledTimes(1);
 		expect(risk.send).toHaveBeenCalledWith(
 			expect.objectContaining({
-				decisionId: `BTCUSDT@v1:${BAR}`,
+				decisionId: `BTCUSDT:${BAR}`,
 				side: "buy",
 				quantity: 0.01234567,
 				referencePrice: 60_000,
@@ -261,7 +261,7 @@ describe("decision tick", () => {
 		const restarted = build();
 		await restarted.tick();
 		expect(restarted.risk.send.mock.calls[0][0].decisionId).toBe(
-			`BTCUSDT@v1:${BAR}`
+			`BTCUSDT:${BAR}`
 		);
 		decideOnLastBar.mockReturnValue({
 			barTimestamp: BAR + 60_000,

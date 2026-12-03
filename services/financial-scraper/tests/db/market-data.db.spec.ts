@@ -187,10 +187,10 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		await expect(appliedMigrations()).resolves.toEqual(MIGRATION_IDS);
 		await expect(tables()).resolves.toEqual(ALL_TABLES);
 
-		// 014 (signal_documents), 013 (cursors, down recreates them), 012 (trades id, down is a no-op), 010 (index), 009 (signals.area), 008 (market_order_books).
-		migrate("down", "6");
+		// 015 (index), 014 (signal_documents), 013 (cursors, down recreates them), 012 (trades id, down is a no-op), 010 (index), 009 (signals.area), 008 (market_order_books).
+		migrate("down", "7");
 		await expect(appliedMigrations()).resolves.toEqual(
-			MIGRATION_IDS.slice(0, -6)
+			MIGRATION_IDS.slice(0, -7)
 		);
 		await expect(tables()).resolves.toEqual(
 			[
@@ -707,6 +707,19 @@ describe("signals — real MySQL", () => {
 				id: "9".repeat(64),
 				observedAt: new Date(OBSERVED + 1000).toISOString(),
 			}),
+			// Newer observation, ingested out of the 31-day window: ignored.
+			signal({
+				id: "8".repeat(64),
+				observedAt: new Date(OBSERVED + 2000).toISOString(),
+				ingestedAt: new Date(Date.UTC(2026, 9, 1)).toISOString(),
+			}),
+			// Stopped long ago: the window follows its own newest ingestion.
+			signal({
+				id: "7".repeat(64),
+				sourceId: "stopped-source",
+				observedAt: new Date(Date.UTC(2020, 0, 1)).toISOString(),
+				ingestedAt: new Date(Date.UTC(2020, 0, 2)).toISOString(),
+			}),
 		]);
 
 		await expect(MySqlSignalStore.newestBySource()).resolves.toEqual(
@@ -714,6 +727,13 @@ describe("signals — real MySQL", () => {
 				[
 					"wikipedia-pageviews",
 					{ ingestedAt: OBSERVED + 3000, observedAt: OBSERVED + 1000 },
+				],
+				[
+					"stopped-source",
+					{
+						ingestedAt: Date.UTC(2020, 0, 2),
+						observedAt: Date.UTC(2020, 0, 1),
+					},
 				],
 			])
 		);
