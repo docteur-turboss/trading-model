@@ -23,7 +23,7 @@ const COLUMNS =
 /** A signal already stored keeps its row: a replayed collection changes nothing. */
 const INSERT_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? ON DUPLICATE KEY UPDATE id = id`;
 
-/** A restated observation (split-adjusted price) replaces the stored value; `ingested_at` moves with it, so the history stays point-in-time. */
+/** A restated observation (split-adjusted price) replaces the stored value. Not point-in-time: reads filter on `observed_at`, so a past date returns the latest scale (ADR-0093). */
 const RESTATE_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? AS new ON DUPLICATE KEY UPDATE payload = new.payload, ingested_at = new.ingested_at, confidence_score = new.confidence_score`;
 
 /**

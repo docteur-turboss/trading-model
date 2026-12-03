@@ -159,6 +159,7 @@ export function createSignalScheduler(
 			SIGNAL_REGISTRY.sources
 		),
 		adapters: SOURCE_ADAPTERS,
+		assets: SIGNAL_REGISTRY.assets,
 		store,
 		documents: createMySqlSignalDocumentStore(DATABASE),
 		now: Date.now,
