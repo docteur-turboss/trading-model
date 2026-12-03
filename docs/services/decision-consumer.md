@@ -10,7 +10,7 @@ Every `DECISION_TICK_MS` (default 10 s), for each model of `PROMOTED_MODELS` (`s
 2. Audit once: publish `RiskEvent.PromotionLoaded` (`risk.promotion.loaded`: symbol, version, sha256) on the bus (Redis journal, ADR-0073). A refused publication, including a topic with no subscriber (`requireSubscriber`), means no decision (fail closed): counted in `decision_skipped_total{reason="error"}`, retried at the next pass.
 3. Decide once per closed bar: read the `DECISION_WINDOW_BARS` candles before the decided bar, plus that bar (N+1 candles), from financial-scraper, run `decideOnLastBar` of [model-runtime](./model-runtime.md). Fewer than 50 bars after the last gap of the window: no decision (`reason="missing-bar"`).
 4. Size the order: a sale is bounded by the real position (`GET /positions/:symbol` of risk-execution), a buy by what is left of the model's exposure cap. No room, or an order under the minimum size ([ADR-0087](../adr/0087-paper-decision-consumer.md) §3): counted as `hold` (`no-room` or `below-min-gap`), nothing sent.
-5. `POST /intents` to risk-execution. Decision id `symbol@version:<bar open ms>`: the same bar and model give the same id, so a restart is deduplicated.
+5. `POST /intents` to risk-execution. Decision id `symbol:<bar open ms>`: the same bar gives the same id whatever the model version, so a restart or a second pod of a rollout is deduplicated.
 
 A failure of one model is logged and counted (`decision_skipped_total{reason}`); it never stops the others. The counter counts every pass; the log line is written only when the version or the reason changes, and again after a decision: a different error during the same failure is not logged.
 

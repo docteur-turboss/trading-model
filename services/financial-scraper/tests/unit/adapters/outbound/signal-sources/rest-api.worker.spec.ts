@@ -79,7 +79,7 @@ describe("rest_api worker", () => {
 		auth: Source["accessPolicy"]["auth"] = "none",
 		body?: Pick<Source, "format" | "delimiter">
 	) {
-		return createRestApiWorker("trading-model-test ops@example.org")(
+		return createRestApiWorker("trading-model-test ops@example.org", 3)(
 			{
 				subject: { assetId: "BTC" },
 				dimension: "market",
@@ -138,7 +138,7 @@ describe("rest_api worker", () => {
 				});
 			});
 		try {
-			const call = createRestApiWorker("ua")(
+			const call = createRestApiWorker("ua", 3)(
 				{
 					subject: { assetId: "BTC" },
 					dimension: "market",
@@ -200,7 +200,7 @@ describe("rest_api worker", () => {
 	});
 
 	it("sends confirmed validators back, 200 after a 304 replaces them, restart forgets them", async () => {
-		const worker = createRestApiWorker("ua");
+		const worker = createRestApiWorker("ua", 3);
 		const url = `${base}/etag`;
 		const run = (w = worker) =>
 			w(
@@ -219,12 +219,12 @@ describe("rest_api worker", () => {
 		worker.confirm?.(url);
 		await expect(run()).resolves.toBe(NOT_MODIFIED);
 		expect(last?.headers["if-none-match"]).toBe('"v2"');
-		await expect(run(createRestApiWorker("ua"))).resolves.toEqual({ n: 1 });
+		await expect(run(createRestApiWorker("ua", 3))).resolves.toEqual({ n: 1 });
 		expect(last?.headers["if-none-match"]).toBeUndefined();
 	});
 
-	it("keeps validators of the last 64 URLs only", async () => {
-		const worker = createRestApiWorker("ua");
+	it("keeps validators of the last maxValidators URLs only", async () => {
+		const worker = createRestApiWorker("ua", 3);
 		serverTag = '"v1"';
 		const run = async (i: number) => {
 			const url = `${base}/etag?d=${i}`;
@@ -234,12 +234,13 @@ describe("rest_api worker", () => {
 			);
 			return url;
 		};
-		for (let i = 0; i < 65; i++) {
+		for (let i = 0; i < 4; i++) {
 			worker.confirm?.(await run(i));
 		}
 		await run(0);
 		expect(last?.headers["if-none-match"]).toBeUndefined();
-		await run(64);
+		// Reused after all the others.
+		await run(1);
 		expect(last?.headers["if-none-match"]).toBe('"v1"');
 	});
 
@@ -267,7 +268,7 @@ describe("rest_api worker", () => {
 			)) as Error;
 			expect(denied.message).toBe(`HTTP 401 from ${new URL(base).host}`);
 
-			const closed = createRestApiWorker("ua")(
+			const closed = createRestApiWorker("ua", 3)(
 				{
 					subject: { assetId: "BTC" },
 					dimension: "market",

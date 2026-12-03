@@ -16,6 +16,7 @@ import {
 	SIGNAL_SOURCE_QUARANTINED,
 	SIGNAL_SOURCES,
 } from "../config/metrics";
+import { fillAssetHoles } from "../config/signal-registry";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
@@ -31,6 +32,7 @@ import {
 	DATE_PLACEHOLDER,
 	dailyRequests,
 	type Protocol,
+	type SignalRegistry,
 	type Source,
 	type SourceRequest,
 	type Subject,
@@ -146,6 +148,8 @@ export function recordSourceTerms(
 export interface SignalCollectorDeps {
 	workers: Readonly<Record<Protocol, ProtocolWorker>>;
 	adapters: ReadonlyMap<string, SourceAdapter>;
+	/** Fills the asset holes of the `history` URL of a restated source. */
+	assets: SignalRegistry["assets"];
 	store: SignalStorePort;
 	/** Written by document adapters (rss, next PR of ADR-0084). */
 	documents: SignalDocumentStorePort;
@@ -158,6 +162,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 /** Consecutive failed ticks that quarantine a source. */
 const QUARANTINE_AFTER = 3;
+/** A received close this far from the stored one of the same session is a split (ADR-0093). */
+const RESTATEMENT_TOLERANCE = 0.05;
 
 function _expandUrl(url: string, ingestedAt: number): string {
 	return url.replace(DATE_PLACEHOLDER, (_placeholder, days?: string) => {
@@ -288,10 +294,35 @@ export class SignalCollector {
 				return undefined;
 			}
 			result = "invalid_payload";
-			const signals = this._toSignals(source, request, payload, ingestedAt);
+			let signals = this._toSignals(source, request, payload, ingestedAt);
 			result = "store_error";
+			const stale = await this._staleHistory(source, request, signals);
+			if (stale) {
+				result = "fetch_error";
+				const pages = await this._fetchHistory(source, stale.requests, signal);
+				result = "invalid_payload";
+				// One save with the received window: the series changes scale at once or not at all.
+				signals = [
+					...pages.flatMap((page) =>
+						this._toSignals(source, request, page, ingestedAt, true)
+					),
+					...signals,
+				];
+				const reread = new Set(signals.map(({ id }) => id));
+				const lost = stale.stored.filter(({ id }) => !reread.has(id));
+				if (lost.length > 0) {
+					// A partial rewrite would mix scales, and the new window would hide the split for good.
+					throw new InvalidPayloadError(
+						`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
+					);
+				}
+				result = "store_error";
+			}
 			await this._deps.store.save(signals, source.restated);
-			worker.confirm?.(url);
+			// A {date-N} URL changes every day: its validators would only push the others out.
+			if (!request.url.includes("{date-")) {
+				worker.confirm?.(url);
+			}
 			result = "success";
 			SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
 			// observedAt === ingestedAt: the source gave no date, the gauge would follow the clock.
@@ -345,6 +376,116 @@ export class SignalCollector {
 			}
 		}
 		return fetchFailure;
+	}
+
+	/**
+	 * When a received close of a restated source no longer matches the stored
+	 * one, or no received session is stored (a split could not be seen): the
+	 * stored closes the rewrite must cover, and the history requests,
+	 * from the oldest stored session to the first received one. Pages share
+	 * their bounds, so an exclusive `end_date` loses no session. Undefined:
+	 * nothing to rewrite.
+	 */
+	private async _staleHistory(
+		source: Source,
+		request: SourceRequest,
+		signals: readonly Signal[]
+	): Promise<
+		{ requests: SourceRequest[]; stored: readonly Signal[] } | undefined
+	> {
+		const { subject, dimension } = request;
+		if (!(source.restated && source.history && "assetId" in subject)) {
+			return;
+		}
+		const closes = new Map<string, number>();
+		for (const { id, payload } of signals) {
+			if ("metric" in payload && payload.metric === "close") {
+				closes.set(id, Number(payload.value));
+			}
+		}
+		if (closes.size === 0) {
+			return;
+		}
+		const times = signals.map(({ observedAt }) => Date.parse(observedAt));
+		// Every stored close of the asset, oldest first.
+		const stored = await this._deps.store.findForAsset({
+			assetId: subject.assetId,
+			sector: "",
+			areas: [],
+			dimensions: [dimension],
+			sourceId: source.id,
+			metric: "close",
+			from: 0,
+			to: Math.max(...times) + 1,
+			limit: 100_000,
+		});
+		const restated = stored.some(({ id, payload }) => {
+			const close = closes.get(id);
+			return (
+				close !== undefined &&
+				"value" in payload &&
+				Math.abs(close / Number(payload.value) - 1) > RESTATEMENT_TOLERANCE
+			);
+		});
+		// No common session: the window has slid past the stored ones, never write it alone.
+		const overlaps = stored.some(({ id }) => closes.has(id));
+		const [oldest] = stored;
+		if (!oldest || (overlaps && !restated)) {
+			return;
+		}
+		const asset = this._deps.assets.get(subject.assetId);
+		const url = asset && fillAssetHoles(source.history.url, asset);
+		if (!url) {
+			throw new Error(`Asset ${subject.assetId} fits no history url`);
+		}
+		getLogger().warn(
+			"Restated close or no common session: rewriting the stored history",
+			{
+				context: {
+					source: source.id,
+					assetId: subject.assetId,
+					since: oldest.observedAt,
+				},
+			}
+		);
+		const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+		const span = source.history.pageDays * DAY_MS;
+		const end = Date.parse(day(Math.min(...times)));
+		const requests: SourceRequest[] = [];
+		for (
+			let start = Date.parse(day(Date.parse(oldest.observedAt)));
+			start < end;
+			start += span
+		) {
+			requests.push({
+				...request,
+				url: url
+					.replace("{from}", day(start))
+					.replace("{to}", day(Math.min(start + span, end))),
+			});
+		}
+		return { requests, stored };
+	}
+
+	/** Payloads of the history requests, spaced like any request of the source. */
+	private async _fetchHistory(
+		source: Source,
+		requests: readonly SourceRequest[],
+		signal?: AbortSignal
+	): Promise<unknown[]> {
+		const worker = this._deps.workers[source.protocol];
+		const payloads: unknown[] = [];
+		for (const request of requests) {
+			await this._deps.sleep(
+				MINUTE_MS / source.accessPolicy.maxRequestsPerMinute
+			);
+			signal?.throwIfAborted();
+			payloads.push(
+				await worker(request, source.accessPolicy.auth, source, signal)
+			);
+			signal?.throwIfAborted();
+		}
+		return payloads;
 	}
 
 	private _toSignals(

@@ -213,7 +213,7 @@ export function createDecisionTick(deps: {
 		if (quantity > 0 && quantity >= minQuantity) {
 			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
 			const sent = await deps.risk.send({
-				decisionId: decisionId(model, bar),
+				decisionId: decisionId(model.symbol, bar),
 				symbol: model.symbol,
 				side,
 				quantity,
