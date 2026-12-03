@@ -209,6 +209,8 @@ describe("decision tick", () => {
 		["a buy gap below the minimum", 0.50000002, 0.5, "below-min-gap"],
 		["a sale gap below the minimum", 0.499, 0.5, "below-min-gap"],
 		["a room below the minimum", 3, 1.666666, "no-room"],
+		["a residue left by a close", 0, 9.99999949513608e-9, "below-min-gap"],
+		["a negative residue", 0, -9.99999949513608e-9, "below-min-gap"],
 	])("holds on %s", async (_case, position, held, reason) => {
 		target(BAR, position);
 		const { tick, risk } = build();

@@ -249,7 +249,11 @@ export function createDecisionTick(deps: {
 		} else {
 			let reason = "";
 			if (gap !== 0) {
-				reason = Math.abs(gap) < minQuantity ? "below-min-gap" : "no-room";
+				// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
+				reason =
+					Math.abs(gap) < Math.max(minQuantity, 1e-8)
+						? "below-min-gap"
+						: "no-room";
 			}
 			DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
 		}
