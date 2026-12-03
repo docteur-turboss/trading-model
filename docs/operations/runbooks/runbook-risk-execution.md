@@ -52,7 +52,7 @@ More than 50% of the intents were rejected over 15 min (no alert without traffic
 
 ## DecisionIntentsRejected
 
-Three or more intents of the decision consumer rejected in an hour with the same `reason` label (`decision_intents_total{outcome="rejected"}`; the reasons are those of risk-execution, `risk_orders_total`). The consumer decides once per closed bar, so this is a pattern, not noise.
+Three or more intents of the decision consumer rejected in 4 days with the same `reason` label (`decision_intents_total{outcome="rejected"}`; the reasons are those of risk-execution, `risk_orders_total`). The consumer decides once per closed bar, so this is a pattern, not noise. The window covers daily models: the alert stays on until fewer than three rejections remain in the last 4 days.
 
 1. Read the `Intent rejected by risk-execution` log lines of `decision-consumer` (symbol, model, reason).
 2. `price_band`, `price_gap`: the bar read from financial-scraper is far from the price risk-execution reads; check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)).
