@@ -45,13 +45,6 @@ export interface ApiRoute {
 	/** Express path, `:param` segments included. */
 	path: string;
 	summary: string;
-	/**
-	 * Credentials the route checks on top of the caller's mTLS identity, with
-	 * a middleware mounted with it; documented in the OpenAPI.
-	 * - `SignedRequest`: HMAC headers `x-service-name`, `x-timestamp`,
-	 *   `x-signature`.
-	 */
-	security?: readonly "SignedRequest"[];
 	/** Public route kept one release before its removal (ADR-0072): `deprecated` in the OpenAPI. */
 	deprecated?: true;
 	params?: z.ZodType;

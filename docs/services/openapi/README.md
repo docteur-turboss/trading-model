@@ -52,7 +52,7 @@ Routes mounted from a registry entry (`mountRoute(router, REGISTRY.key, ...)`,
 `src/adapters/inbound/[http/]api-routes.ts` of the service) are described from
 their Zod schemas: path and query parameters, request body (input side of the
 schema) and each response status (output side), with the shared
-`ErrorResponse` component and the signed-request headers as security schemes.
+`ErrorResponse` component.
 The script loads the registries from the workspace sources with bun, so they
 must stay free of side effects (schemas only).
 

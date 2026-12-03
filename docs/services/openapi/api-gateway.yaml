@@ -31,21 +31,6 @@ components:
       type: apiKey
       in: header
       name: x-api-key
-    ServiceName:
-      type: "apiKey"
-      in: "header"
-      name: "x-service-name"
-      description: "Calling service of a signed request (must be allowed by the target service)"
-    RequestTimestamp:
-      type: "apiKey"
-      in: "header"
-      name: "x-timestamp"
-      description: "Epoch milliseconds of a signed request (5 minutes of validity)"
-    RequestSignature:
-      type: "apiKey"
-      in: "header"
-      name: "x-signature"
-      description: "Hex HMAC-SHA256(secret, '<x-service-name>:<x-timestamp>:<sha256 hex of the JSON body, or of {} without body>:<METHOD>:<service path>')"
   schemas:
     ErrorResponse:
       type: "object"
