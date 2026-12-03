@@ -218,7 +218,7 @@ Compose: `docker logs trading-trainer 2>&1 | grep ...` and
 
 | Seen | Cause and fix |
 | --- | --- |
-| `Training failed` on every session | Code or data error: read the error, then [TrainingCompletionRateLow](#trainingcompletionratelow). A fix merged in the repository only acts once the environment runs an image built after it: redeploy (`deploy.yml`, or `docker compose pull && docker compose up -d trader-trainer`) and check `build_info` |
+| `Training failed` on every session | Code or data error: read the error, then [TrainingCompletionRateLow](#trainingcompletionratelow). A fix merged in the repository only acts once the environment runs an image built after it: redeploy a release that contains it (Kubernetes: `deploy.yml`; Compose: [`deploy-compose.yml`](../../deployment/DEPLOY.md#local-deployment-development), never `docker compose up` on the host, ADR-0086) and check `build_info` |
 | `Failed to store model artifact` | Volume: see [ModelArtifactWriteFailing](#modelartifactwritefailing) |
 | `Model not stored: the best genome has no trained weights` | Every session ends without trained weights (`result="skipped"`): a training regression, check the release notes of the running version |
 | `Market data is stale: training paused`, no session at all | No fresh candles: `TrainerMarketDataStale` fires too, follow [runbook-market-data-stale](runbook-market-data-stale.md) |
