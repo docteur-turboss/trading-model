@@ -1,7 +1,7 @@
 import type { JsonObject } from "@trading-model/primitives/primitives";
 
 /**
- * Minimal logging contract used across `@trading-model/common`.
+ * Minimal logging contract used across the packages.
  *
  * `common` is the base layer and must not depend on `@trading-model/runtime-http`.
  * The concrete logger lives in `@trading-model/runtime-http` and is registered into

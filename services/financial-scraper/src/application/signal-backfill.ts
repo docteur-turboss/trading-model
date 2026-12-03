@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCli } from "@trading-model/common/utils/run-cli";
+import { runCli } from "@trading-model/runtime-http/run-cli";
 import { fillAssetHoles } from "../config/signal-registry";
 import { dailyRequests, type SignalRegistry } from "../domain/signals";
 import { SignalCollector, signalUserAgent } from "./signal-collector";
@@ -190,7 +190,7 @@ export async function runBackfill(
 
 /** Wires the real store and workers; loaded only when run as a command (the modules open connections on import). */
 async function _main(): Promise<number> {
-	const { sleep } = await import("@trading-model/common/utils/sleep");
+	const { sleep } = await import("@trading-model/primitives/sleep");
 	const { createMySqlSignalStore } = await import(
 		"../adapters/outbound/persistence/signal-store.js"
 	);

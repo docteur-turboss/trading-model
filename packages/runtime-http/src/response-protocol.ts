@@ -1,4 +1,4 @@
-import { isAppError } from "@trading-model/common/utils/errors";
+import { isAppError } from "@trading-model/contracts/errors";
 import {
 	HTTP_STATUS,
 	type HttpStatusCode,

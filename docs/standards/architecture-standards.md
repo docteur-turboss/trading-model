@@ -45,19 +45,19 @@ Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`,
 
 The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` verifies that `@trading-model/*` imports match the manifests (ADR-0016), `bun run arch:check` rejects runtime import cycles and layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
-> **Dependency direction:** `@trading-model/primitives` and `@trading-model/contracts` are the foundation layers and depend on nothing higher in the chain — they must never import `runtime-http` or any upper-layer package. `@trading-model/common` sits just above them and has **no** dependency on `@trading-model/runtime-http`. The concrete logger lives in `@trading-model/runtime-http`; `@trading-model/contracts` exposes a `LoggerPort` registry (`@trading-model/contracts/logger-registry`) that runtime-http populates at import time — breaking what was previously a real `common ↔ http` cycle.
+> **Dependency direction:** `@trading-model/primitives` and `@trading-model/contracts` are the foundation layers and depend on nothing higher in the chain — they must never import `runtime-http` or any upper-layer package. The concrete logger lives in `@trading-model/runtime-http`; `@trading-model/contracts` exposes a `LoggerPort` registry (`@trading-model/contracts/logger-registry`) that runtime-http populates at import time — breaking what was previously a real `common ↔ http` cycle.
 
 Services and their `@trading-model/*` dependencies (the `dependencies` of each `package.json`, checked by `bun run deps:check`; the trader-trainer directory is the package `trader-trainer`):
 
 | Service | Dependencies |
 | --- | --- |
-| api-gateway | common, contracts, runtime-http, primitives |
-| audit-logger | broker-message, common, contracts, runtime-http, persistence, primitives |
-| model-evaluator | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
-| risk-execution | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
-| decision-consumer | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives |
-| financial-scraper | common, contracts, runtime-http, primitives, reliability |
-| trader-trainer | address-manager, broker-message, common, contracts, runtime-http, model-runtime, persistence, primitives, reliability |
+| api-gateway | contracts, runtime-http, primitives |
+| audit-logger | broker-message, contracts, runtime-http, persistence, primitives |
+| model-evaluator | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
+| risk-execution | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
+| decision-consumer | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
+| financial-scraper | contracts, runtime-http, primitives |
+| trader-trainer | address-manager, broker-message, contracts, runtime-http, model-runtime, persistence, primitives |
 
 There is no frontend workspace: `admin-interface` was removed until a new one is specified ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). A future frontend talks to the backend only through the **api-gateway**.
 
@@ -183,21 +183,6 @@ export function createServer() {
 
 Each package declares its exports via the `exports` field in `package.json`. Entry points are organized by sub-path.
 
-**@trading-model/common** (granular exports — residual `config/`, `utils/`, `shared/` after the ADR-0007 split):
-
-```json
-{
-  "exports": {
-    "./config/*": { "types": "./dist/config/*.d.ts", "default": "./dist/config/*.js" },
-    "./utils/*": { "types": "./dist/utils/*.d.ts", "default": "./dist/utils/*.js" },
-    "./shared/*": { "types": "./dist/shared/*.d.ts", "default": "./dist/shared/*.js" },
-    "./tests/*": { "types": "./tests/*.d.ts", "default": "./tests/*.js" }
-  }
-}
-```
-
-> Post-split (2026-10), `common` no longer exports `middleware/`, `worker/`, `recovery/`, `reliability/`, `domain/`, `crl/`, `persistence/`, `http-headers`, `http-status` or `contracts/`. Those live in `@trading-model/primitives`, `@trading-model/contracts`, `@trading-model/reliability`, `@trading-model/persistence` and `@trading-model/runtime-http` respectively (`worker/` and `recovery/` went to `@trading-model/jobs`, removed by ADR-0029). Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
-
 **@trading-model/address-manager** and **@trading-model/broker-message** (simplified exports):
 
 ```json
@@ -216,4 +201,4 @@ See [How to Add a New Service](../contributing/adding-a-service.md) for a step-b
 ## Known Technical Debt
 
 1. **Legacy path alias**: the `api-gateway` and `financial-scraper` tsconfigs still define a `config/*` `paths` alias that should be replaced with `node16` resolution.
-2. **Transitional re-export shims**: Some refactor-introduced barrel files (`export * from`) preserve old import paths while modules move to the new architectural layers. The `common` split (ADR-0007, extended 2026-10) used **hard migration** — no re-export shims were retained in `common`.
+2. **Transitional re-export shims**: Some refactor-introduced barrel files (`export * from`) preserve old import paths while modules move to the new architectural layers. The `common` split (ADR-0007) and its removal (ADR-0074) used **hard migration**: no re-export shims.

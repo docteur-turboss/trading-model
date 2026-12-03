@@ -1,4 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import {
 	HttpStatusError,
 	InvalidPayloadError,

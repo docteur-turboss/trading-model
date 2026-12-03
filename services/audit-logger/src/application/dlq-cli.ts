@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { runCli } from "@trading-model/common/utils/run-cli";
 import {
 	DlqEvent,
 	type DlqEventMap,
 } from "@trading-model/contracts/dlq-events";
+import { normalizeError } from "@trading-model/contracts/errors";
+import { runCli } from "@trading-model/runtime-http/run-cli";
 import { openDlqCli } from "../config/dlq-cli";
 
 const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger pod:

@@ -1,6 +1,6 @@
-import { sleep } from "@trading-model/common/utils/sleep";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { LeaderJob } from "@trading-model/reliability/leadership";
+import { sleep } from "@trading-model/primitives/sleep";
+import type { LeaderJob } from "@trading-model/runtime-http/leadership";
 import { SIGNAL_SOURCE_QUARANTINED } from "../config/metrics";
 
 const MAX_BACKOFF_MS = 24 * 3_600_000;

@@ -1,4 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import type { Message } from "@trading-model/contracts/message-types";
 import { logger } from "@trading-model/runtime-http/logger";
 import { messageManagerError } from "../shared/errors";

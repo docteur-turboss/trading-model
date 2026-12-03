@@ -1,11 +1,11 @@
-import { sleep } from "@trading-model/common/utils/sleep";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
-import type { LeaseApi } from "@trading-model/reliability/kubernetes-lease";
+import { sleep } from "@trading-model/primitives/sleep";
+import type { LeaseApi } from "@trading-model/runtime-http/kubernetes-lease";
 import {
 	type LeaderJob,
 	Leadership,
 	SOLE_INSTANCE_LEASE,
-} from "@trading-model/reliability/leadership";
+} from "@trading-model/runtime-http/leadership";
 import { logger } from "@trading-model/runtime-http/logger";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
@@ -197,7 +197,7 @@ export async function createCollector(
 	let leaseApi: LeaseApi | undefined;
 	let store: QuarantineStore | undefined;
 	const leaseModule = settings.COLLECTOR_LEASE_NAME
-		? await import("@trading-model/reliability/kubernetes-lease")
+		? await import("@trading-model/runtime-http/kubernetes-lease")
 		: undefined;
 	if (leaseModule) {
 		const { kubernetesLeaseApi, leaseAnnotation } = leaseModule;

@@ -1,4 +1,4 @@
-import type { ServiceInstanceName } from "@trading-model/common/config/services.types";
+import type { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import {
 	type AddressManagerEnv,
 	createAddressManager,

@@ -1,8 +1,8 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { TimerHandle } from "@trading-model/common/utils/timer-handle";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { DurationMs } from "@trading-model/primitives/primitives";
 import { runJob } from "@trading-model/runtime-http/correlation-id";
+import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 import {
 	RISK_DAILY_LOSS,
 	RISK_DRAWDOWN_RATIO,

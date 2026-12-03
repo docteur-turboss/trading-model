@@ -1,9 +1,9 @@
 import type https from "node:https";
+import { HostPort } from "@trading-model/primitives/service-identity";
 import {
 	buildTlsFromEnv,
 	type TlsEnvVars,
-} from "@trading-model/common/config/tls-paths";
-import { HostPort } from "@trading-model/primitives/service-identity";
+} from "@trading-model/runtime-http/config/tls-paths";
 import { buildHttpsAgentOptions } from "@trading-model/runtime-http/http-tls-loader";
 import type { ProxyRequestOptions } from "../../domain/ports/gateway.port";
 import type { Env } from "../../infrastructure/config/env";

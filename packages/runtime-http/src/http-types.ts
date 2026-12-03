@@ -1,9 +1,9 @@
-import type { TlsPemBundle } from "@trading-model/common/config/tls-paths";
 import { HttpMethod } from "@trading-model/contracts/signed-request";
 import type {
 	DurationMs,
 	ServiceId,
 } from "@trading-model/primitives/primitives";
+import type { TlsPemBundle } from "./config/tls-paths";
 
 /** Header map of an HTTP request or response. */
 export type HttpHeaders = Record<string, string>;

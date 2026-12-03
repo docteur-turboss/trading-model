@@ -1,5 +1,5 @@
-import { normalizeServiceName } from "@trading-model/common/utils/spiffe";
 import { resolveMtlsIdentity } from "@trading-model/runtime-http/mtls-identity";
+import { normalizeServiceName } from "@trading-model/runtime-http/spiffe";
 import type { RequestHandler } from "express";
 
 /** The caller's service, from its SPIFFE identity; `undefined` without one. */

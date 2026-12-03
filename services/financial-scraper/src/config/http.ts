@@ -1,6 +1,6 @@
-import { computeExponentialBackoffWithJitter } from "@trading-model/common/utils/backoff-config";
-import { sleep } from "@trading-model/common/utils/sleep";
+import { computeExponentialBackoffWithJitter } from "@trading-model/primitives/backoff-config";
 import { DataSource, DurationMs } from "@trading-model/primitives/primitives";
+import { sleep } from "@trading-model/primitives/sleep";
 import axios, {
 	type AxiosError,
 	type AxiosInstance,

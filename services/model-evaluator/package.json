@@ -14,7 +14,6 @@
   "dependencies": {
     "@trading-model/address-manager": "*",
     "@trading-model/broker-message": "*",
-    "@trading-model/common": "*",
     "@trading-model/contracts": "*",
     "@trading-model/runtime-http": "*",
     "@trading-model/model-runtime": "*",

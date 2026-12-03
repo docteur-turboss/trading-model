@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import {
 	Hostname,
 	IPAddress,

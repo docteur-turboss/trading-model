@@ -1,9 +1,9 @@
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { DlqEvent } from "@trading-model/contracts/dlq-events";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
 import { Role, Subject, TenantId } from "@trading-model/primitives/primitives";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { z } from "zod";
 import { TRACEPARENT_PATTERN } from "../../shared/trace-context";
 

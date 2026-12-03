@@ -1,5 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { TimerHandle } from "@trading-model/common/utils/timer-handle";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
@@ -15,6 +14,7 @@ import {
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
 import type { DurationMs } from "@trading-model/primitives/primitives";
 import { runJob } from "@trading-model/runtime-http/correlation-id";
+import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 import {
 	DECISION_INTENTS_TOTAL,
 	DECISION_SKIPPED_TOTAL,

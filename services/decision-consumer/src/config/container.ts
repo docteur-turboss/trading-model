@@ -1,9 +1,9 @@
 import { createServiceBusClient } from "@trading-model/broker-message/create-message-manager";
-import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { DurationMs, InstanceId } from "@trading-model/primitives/primitives";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { PromotionAudit } from "../adapters/outbound/promotion-audit";
 import { RiskClient } from "../adapters/outbound/risk-client";
 import { createDecisionTick, startDecisionLoop } from "../application/decide";
