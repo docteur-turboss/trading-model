@@ -55,7 +55,7 @@ For each symbol, `getAllWindows()`:
    - `windowSets`: train/validation split of market data
    - `backendFactory`: function that creates RLBackends from genomes
    - `initialControl`: population size, generations, time budget, episodes
-   - `onGeneration` callback: logs progress, stores best genome
+   - `onGeneration` callback: logs progress
    - archive updated with the Pareto front each generation
 
 2. Calls `runner.run()` which executes the full GA evolution loop
@@ -99,7 +99,7 @@ Repeated until termination:
 
 After training completes:
 
-- Accessible via `GET /best-agent` endpoint
+- The best agent's summary is served by `GET /best-agent`
 - The next `TRAINER_INTERVAL_MS` tick will trigger training on the next symbol
 
 ---
@@ -120,7 +120,7 @@ After training completes:
 
 ## Wallet Simulation
 
-Each evaluation trades a simulated wallet (`createWallet`, parameters `SIMULATOR_PARAMS`): a decision fills at the open of the next bar, the last bar at its close, and pays the fee and the execution cost (ADR-0066).
+Each evaluation trades a simulated wallet (`createWallet`, parameters `SIMULATOR_PARAMS`, with the costs of the asset class for daily assets, ADR-0083): a decision fills at the open of the next bar, the last bar at its close, and pays the fee and the execution cost (ADR-0066).
 
 ### Reward Calculation
 

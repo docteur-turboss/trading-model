@@ -22,7 +22,7 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 | --- | --- |
 | Redis (bus journal) | Consumption of `training.model.published` |
 | PVC `trainer-checkpoints-pvc` (read-only) | Manifest and weights |
-| financial-scraper | Candles of the replay window (candles of a symbol, `/v2/candles/symbols/<symbol>`) |
+| financial-scraper | Candles of the replay window (candles of a symbol, `/v2/candles/symbols/<symbol>`; daily bars are rebuilt from its signals) |
 | PVC `model-evaluations-pvc` | Evaluation records (one replica, `Recreate`) |
 
 ## Configuration
