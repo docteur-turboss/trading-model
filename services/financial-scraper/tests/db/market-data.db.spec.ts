@@ -770,6 +770,31 @@ describe("signals — real MySQL", () => {
 		await expect(findBtc(2)).resolves.toHaveLength(2);
 	});
 
+	it("should read each subject by its own index (issue #3422)", async () => {
+		await MySqlSignalStore.save([
+			signal(),
+			signal({ id: "3".repeat(64), assetId: null, sector: "crypto" }),
+			signal({ id: "9".repeat(64), assetId: null, area: "EA" }),
+		]);
+		const query = jest.spyOn(DATABASE, "query");
+		await findBtc();
+		const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]];
+		query.mockRestore();
+
+		const [plan] = (await DATABASE.promise().query(
+			`EXPLAIN ${sql}`,
+			params
+		)) as unknown as [{ table: string; key: string | null }[]];
+
+		expect(
+			plan.filter((step) => step.table === "signals").map((step) => step.key)
+		).toEqual([
+			"idx_signals_asset_observed",
+			"idx_signals_sector_observed",
+			"idx_signals_area_observed",
+		]);
+	});
+
 	it("should refuse a row on two subjects or none", async () => {
 		await expect(
 			MySqlSignalStore.save([signal({ assetId: null })])
