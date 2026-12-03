@@ -234,6 +234,15 @@ describe("admission of a model (ADR-0069)", () => {
 		});
 	});
 
+	it("bounds the Calmar of a curve without drawdown to 100", () => {
+		const meta = {
+			...(testMeta(525_960) as object),
+			pnlCurve: new EpisodeScores([1, 1, 1]),
+		} as never;
+		const test = bars([5, 4], 43_230);
+		expect(assessAdmission(meta, test)?.criteria.calmar).toBe(100);
+	});
+
 	it("raises the Sharpe threshold with the attempt rank", () => {
 		const meta = testMeta(100);
 		const first = assessAdmission(meta, bars([5, 4, 3, 2]), 1);
@@ -247,8 +256,8 @@ describe("admission of a model (ADR-0069)", () => {
 		expect(late?.admissible).toBe(false);
 	});
 
-	it("is never admissible when the model made no decision", () => {
-		const meta = { ...(testMeta(100) as object), decisions: 0 } as never;
+	it("is never admissible when the model never traded", () => {
+		const meta = { ...(testMeta(100) as object), trades: 0 } as never;
 		expect(assessAdmission(meta, bars([5, 4, 3, 2]))?.admissible).toBe(false);
 	});
 

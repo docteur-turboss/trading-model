@@ -94,8 +94,26 @@ describe("event-driven decisions", () => {
 			validationData: market(30),
 			backendFactory: () => backend,
 		});
-		expect(out.decisions).toBe(0);
+		expect(out.trades).toBe(0);
 		expect(out.episodePnl.every((pnl) => pnl === 0)).toBe(true);
+	});
+
+	it("counts executed trades, not decisions: an always-flat model has none", () => {
+		const play = (traded: boolean) =>
+			evalPhase({
+				genome: genomeOf(1),
+				validationData: market(30, [4, 20]),
+				greedy: true,
+				backendFactory: () =>
+					idleBackend(() => ({
+						reward: 0,
+						action: 0,
+						traded,
+						state: new Float32Array(0),
+					})),
+			}).trades;
+		expect(play(false)).toBe(0);
+		expect(play(true)).toBe(2);
 	});
 
 	it("discounts by the bars elapsed between decisions", () => {

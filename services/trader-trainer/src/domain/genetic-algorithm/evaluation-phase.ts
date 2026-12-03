@@ -23,8 +23,8 @@ export interface EvaluationPnl {
 	 * skipped by frameSkip or between two events counts 0: its price move lands on the next decision.
 	 */
 	pnlCurve: number[];
-	/** Decisions taken over all the episodes: 0 is a model that never trades. */
-	decisions?: number;
+	/** Executed trades over all the episodes: 0 is a model that never trades. */
+	trades?: number;
 }
 
 export interface EvaluationResult extends EvaluationPnl {
@@ -65,22 +65,25 @@ function evaluationGenome(
 function _runEvalEpisode(
 	ctx: GenomeEvaluationContext,
 	pnlCurve: number[]
-): { pnl: number; decisions: number } {
+): { pnl: number; trades: number } {
 	const { genome, validationData, backendFactory } = ctx;
 	const backend = backendFactory(
 		evaluationGenome(genome, ctx.greedy ? 0 : EVAL_EPSILON)
 	);
-	const episode = playEpisode(
+	let trades = 0;
+	const { pnl } = playEpisode(
 		validationData,
 		genome.rl.horizon,
 		{
-			step: (step, barsSince) => backend.step(step, barsSince),
+			step: (step, barsSince) => {
+				trades += backend.step(step, barsSince).traded ? 1 : 0;
+			},
 			pnl: (mark) => Number(backend.getPnL(mark?.price)),
 		},
 		pnlCurve
 	);
 	backend.resetEpisode();
-	return episode;
+	return { pnl, trades };
 }
 
 export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
@@ -90,13 +93,13 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 	const episodePnl: number[] = [];
 	const pnlCurve: number[] = [];
 
-	let decisions = 0;
+	let trades = 0;
 
 	for (let ep = 0; ep < numEpisodes; ep++) {
 		const episode = _runEvalEpisode(ctx, pnlCurve);
 		episodePnl.push(episode.pnl);
-		decisions += episode.decisions;
+		trades += episode.trades;
 	}
 
-	return { episodePnl, pnlCurve, decisions };
+	return { episodePnl, pnlCurve, trades };
 }
