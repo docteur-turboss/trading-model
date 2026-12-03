@@ -145,14 +145,20 @@ describe("TrainingLoop", () => {
 		expect(train).not.toHaveBeenCalled();
 		await loop.stop();
 
-		// Stopped while loading the group: no shared session either.
+		// Stopped while loading the rest of the group: no shared session either.
+		// The scan now starts at ETH, so BTC is loaded after its stop check.
 		trainGroup.mockClear();
+		history.loadWindow.mockImplementation(async (symbol) => {
+			if (symbol === BTC) {
+				void loop.stop();
+			}
+			return [{ timestamp: 1 }];
+		});
 		loop.start({
 			symbols: [BTC, ETH],
 			intervalMs: MINUTE,
 			maxDataAgeMs: MAX_AGE,
 		});
-		await loop.stop();
 		await cycle();
 		expect(trainGroup).not.toHaveBeenCalled();
 	});
