@@ -344,7 +344,7 @@ start it before a deploy: `deploy.yml` fails on the self-hosted runner otherwise
 - A new kind cluster has a new Sealed Secrets key: seal again
   (`init-sealed-secrets.sh`) and commit.
 - A release that adds a key to `trading-model-secrets` (3.1.0:
-  `MYSQL_EXPORTER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`; the seven `MONGO_*` keys of
+  `MYSQL_EXPORTER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`; the five `MONGO_*` keys of
   ADR-0067: four passwords and `MONGO_AUDIT_KEYFILE`,
   `openssl rand -hex 64`) must add it here too,
   or "Check sealed secrets" stops the deploy on the `staging` placeholder. Seal
