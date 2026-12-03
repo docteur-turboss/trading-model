@@ -586,6 +586,12 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 				"submitted"
 			)
 		).not.toThrow();
+		expect(() =>
+			transition(
+				{ status: "acknowledged", clientOrderId: "x" } as Order,
+				"broker_rejected"
+			)
+		).not.toThrow();
 	});
 
 	it("crash between accepted and submitted: restart sends one broker order with the same id", async () => {
@@ -623,6 +629,39 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 			"filled"
 		);
 	});
+
+	it.each([
+		["paper", "expired", null],
+		["live", "cancel_requested", "reconciliation"],
+	] as const)(
+		"restart on an order the %s broker never received: %s",
+		async (mode, status, killReason) => {
+			const a = build();
+			const state = a.store.value as RiskState;
+			// The process dies after the durable write of `submitted`.
+			state.orders = {
+				lost: {
+					clientOrderId: "lost",
+					decisionId: "lost",
+					symbol: "BTCUSDT",
+					side: "buy",
+					quantity: 0.05,
+					referencePrice: 60_000,
+					status: "submitted",
+					filledQty: 0,
+					quoteQty: 0,
+					fee: 0,
+					createdAt: clock,
+					mode,
+				},
+			};
+			const b = build({ store: a.store, broker: a.broker, mode });
+			await b.svc.start();
+			expect((a.store.value as RiskState).orders.lost.status).toBe(status);
+			expect(b.svc.status().killSwitch.global).toBe(killReason);
+			expect(b.svc.isReady()).toBe(killReason === null);
+		}
+	);
 
 	it("restart: the broker is reconciled before an accepted order is sent", async () => {
 		const a = build();
