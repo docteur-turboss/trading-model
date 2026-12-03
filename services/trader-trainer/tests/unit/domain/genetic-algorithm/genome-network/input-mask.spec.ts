@@ -2,12 +2,12 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import {
 	crossoverInputMask,
 	mutateInputMask,
 } from "@trading-model/model-runtime/agent/input-mask";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { Cash, Percentage, Price } from "@trading-model/primitives/primitives";
 import { FileModelArtifactStore } from "../../../../../src/adapters/outbound/file-model-artifact-store";

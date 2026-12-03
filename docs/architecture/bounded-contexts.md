@@ -11,7 +11,6 @@ graph TD
     end
     subgraph "Training Context"
         TT["trader-trainer"]
-        TS["trading-agent (RL + NN)"]
         ME["model-evaluator"]
     end
     subgraph "Messaging Context"
@@ -96,22 +95,13 @@ graph TD
 - **Core entities:** Route, CacheEntry
 - **Responsibilities:** Auth, rate limiting, caching, proxying
 
-### 8. Execution Context
+### 7. Execution Context
 
 - **Owner:** `risk-execution` ([ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md)), separate from the model and from the decision consumer
 - **Core entities:** Intent, Order, Position, KillSwitch
 - **Responsibilities:** pre-trade checks, order lifecycle, kill switch, reconciliation; paper only (simulated broker, no live adapter)
 - **Consumes:** intents over HTTP (`POST /intents`), only `decision-consumer` sends them ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md), [ADR-0087](../adr/0087-paper-decision-consumer.md)); the last closed candle of each instrument from financial-scraper (`SCRAPER_API.candlesLatest`)
 - **Publishes:** `risk.*` events (order transitions, kill switch), chained by audit-logger
-
-## Integration Patterns
-
-| Relationship           | Pattern              | Implementation                        |
-| ---------------------- | -------------------- | ------------------------------------- |
-| Market Data → Training | Request/Reply (sync) | Candle read route of financial-scraper (ADR-0078) |
-| Any → Audit            | Pub/Sub (async)      | Audit-logger subscribes to training, dlq and risk topics |
-| Services → Security    | Request/Reply (sync) | SPIFFE/SPIRE workload attestation + Workload API |
-| External → Platform    | Proxy (sync)         | API Gateway                           |
 
 ## Event Enum Evolution
 

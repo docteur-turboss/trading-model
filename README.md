@@ -59,7 +59,6 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | `@trading-model/common` | Residual shared infra: `AppError`/`ErrorCodes`, retry/backoff, SPIFFE identity, TLS path config, cache abstractions, shared Zod schemas |
 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
 | `@trading-model/http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
-| `@trading-model/crypto` | SHA-256 hashing, seeded PRNG |
 | `@trading-model/address-manager` | DNS service resolution client |
 | `@trading-model/broker-message` | Inter-service messaging SDK with typed event subscriptions |
 

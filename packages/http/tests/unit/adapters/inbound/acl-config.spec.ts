@@ -51,10 +51,15 @@ describe("DEFAULT_ACL", () => {
 		]);
 	});
 
-	it("should have at least one ServiceId per service but model-evaluator, which nobody calls", () => {
-		expect(DEFAULT_ACL[ServiceInstanceName.ModelEvaluatorService]).toEqual([]);
+	it("should have at least one ServiceId per service but those nobody calls", () => {
+		const uncalled: string[] = [
+			ServiceInstanceName.ModelEvaluatorService,
+			ServiceInstanceName.DecisionConsumerService,
+		];
 		for (const [service, entry] of Object.entries(DEFAULT_ACL)) {
-			if (service !== ServiceInstanceName.ModelEvaluatorService) {
+			if (uncalled.includes(service)) {
+				expect(entry).toEqual([]);
+			} else {
 				expect(entry.length).toBeGreaterThan(0);
 			}
 		}

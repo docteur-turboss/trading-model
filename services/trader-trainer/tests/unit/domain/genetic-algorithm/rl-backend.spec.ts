@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import { Price } from "@trading-model/primitives/primitives";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
 import {

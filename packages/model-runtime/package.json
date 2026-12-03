@@ -29,6 +29,7 @@
     "./model-artifact-reader": "./dist/model-artifact-reader.js",
     "./model-manifest": "./dist/model-manifest.js",
     "./noise": "./dist/noise.js",
+    "./prng": "./dist/prng.js",
     "./replay": "./dist/replay.js",
     "./replay-metrics": "./dist/replay-metrics.js",
     "./sector-replay": "./dist/sector-replay.js",

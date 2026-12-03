@@ -1,7 +1,5 @@
 import fs from "node:fs";
-import fsPromises from "node:fs/promises";
 import type https from "node:https";
-import path from "node:path";
 import tls from "node:tls";
 import type {
 	TlsPaths,
@@ -45,7 +43,7 @@ function statStamp(paths: string[]): string {
 }
 
 /**
- * Synchronous variant for constructors – accepts optional partial paths.
+ * Loads the PEM files of optional partial paths.
  * Cached in memory; the files are stat-ed at most every
  * `TLS_RELOAD_CHECK_INTERVAL_MS` and all re-read together when one changed
  * (cert and key must stay a consistent pair). A failed reload keeps the
@@ -100,20 +98,6 @@ function readBundleSync(tlsConfig: Partial<TlsPaths>): Partial<TlsPemBundle> {
 		...(keyPath && {
 			keyPem: KeyPem.of(readTlsFileSync(keyPath, "client key")),
 		}),
-	};
-}
-
-/** Canonical async version – reads all three files in parallel. */
-export async function loadTlsPemBundle(tls: TlsPaths): Promise<TlsPemBundle> {
-	const [keyPem, certPem, caPem] = await Promise.all([
-		fsPromises.readFile(path.resolve(tls.keyPath), "utf8"),
-		fsPromises.readFile(path.resolve(tls.certPath), "utf8"),
-		fsPromises.readFile(path.resolve(tls.caPath), "utf8"),
-	]);
-	return {
-		keyPem: KeyPem.of(keyPem),
-		certPem: CertPem.of(certPem),
-		caPem: CaPem.of(caPem),
 	};
 }
 

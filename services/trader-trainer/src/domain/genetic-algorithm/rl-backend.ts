@@ -1,7 +1,11 @@
-import { makePRNG } from "@trading-model/crypto/prng";
 import { barsSinceInput } from "@trading-model/model-runtime/agent/decision-events";
+import {
+	DEFAULT_EXECUTION_COST_RATE,
+	DEFAULT_FEE_RATE,
+} from "@trading-model/model-runtime/env/wallet-config";
 import type { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	policyAgentConfig,
 	policyNetworkConfig,
@@ -28,8 +32,8 @@ interface StepInput {
  */
 export const SIMULATOR_PARAMS = {
 	initialCash: 1000,
-	feeRate: 0.001,
-	executionCostRate: 0.0005,
+	feeRate: DEFAULT_FEE_RATE,
+	executionCostRate: DEFAULT_EXECUTION_COST_RATE,
 	tradeFraction: 0.1,
 	observePosition: true,
 } as const;

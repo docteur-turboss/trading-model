@@ -16,6 +16,11 @@ import { validateConfig } from "./wallet-validation";
  */
 export const DEFAULT_MAX_EXPOSURE_FRACTION = 0.1;
 
+/** Binance spot taker fee, default of the simulator and of the paper broker. */
+export const DEFAULT_FEE_RATE = 0.001;
+/** Half-spread + slippage (ADR-0066), same two users. */
+export const DEFAULT_EXECUTION_COST_RATE = 0.0005;
+
 export interface WalletConfigParams {
 	initialCash: Cash;
 	initialPrice: Price;

@@ -14,7 +14,6 @@ import {
 	restoreFreshness,
 	SignalCollector,
 	scheduledSources,
-	signalId,
 	signalUserAgent,
 	zeroCollectionFailures,
 } from "../../../src/application/signal-collector";
@@ -236,12 +235,7 @@ describe("SignalCollector", () => {
 			1,
 			[
 				{
-					id: signalId(
-						"test-source",
-						{ assetId: "BTC" },
-						"pageviews",
-						"2026-11-03"
-					),
+					id: "9ff9650f34c6f9cdcce41abbacc130e549d9a60a61d899794642bf4d40c138dc",
 					schemaVersion: 1,
 					sourceId: "test-source",
 					dimension: "social",

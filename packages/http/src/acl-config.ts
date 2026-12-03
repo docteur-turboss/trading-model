@@ -30,9 +30,7 @@ export const DEFAULT_ACL: Record<ServiceInstanceName, readonly ServiceId[]> = {
 	// No caller: it reads training.model.published from the bus in process (ADR-0073).
 	[ServiceInstanceName.ModelEvaluatorService]: [],
 	// Nobody calls it: it only reads and sends (ADR-0087); /metrics and probes bypass the ACL.
-	[ServiceInstanceName.DecisionConsumerService]: [
-		ServiceId.of("decision-consumer"),
-	],
+	[ServiceInstanceName.DecisionConsumerService]: [],
 	// api-gateway relays the kill switch and reduce routes (scope risk:admin; re-arm: risk:rearm, ADR-0059); the operator reads /admin/status from the pod with the service's own SVID. Intents come from the decision consumer only (ADR-0064 §1, ADR-0087).
 	[ServiceInstanceName.RiskExecutionService]: [
 		ServiceId.of("risk-execution"),

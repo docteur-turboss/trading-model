@@ -1,4 +1,4 @@
-import { makePRNG } from "@trading-model/crypto/prng";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import { crossoverGenomes } from "./crossover/genome-crossover";
 import {
 	crossoverWeights,
