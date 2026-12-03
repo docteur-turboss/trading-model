@@ -18,7 +18,7 @@ import {
 	computeAuditHash,
 	hashedContentOf,
 } from "../../../domain/audit-chain";
-import type { DateRange } from "../../../domain/date-range";
+import type { DateBounds } from "../../../domain/date-range";
 import { EVENTS_COLLECTION, MongoAuditChainReader } from "./audit-chain-reader";
 import { type AuditPage, AuditQuerier } from "./audit-querier";
 import {
@@ -34,7 +34,7 @@ export interface AuditStats {
 	totalEvents: number;
 	eventsByTopic: Record<Topic, number>;
 	eventsByPublisher: Record<ServiceId, number>;
-	dateRange: DateRange<Date>;
+	dateRange: DateBounds<Date>;
 }
 
 const agentError = makeErrorCode(
