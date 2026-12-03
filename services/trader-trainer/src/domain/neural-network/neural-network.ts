@@ -24,6 +24,7 @@ export class NeuralNetwork {
 	private readonly _feedForward: FeedForwardEngine;
 	private readonly _backprop: BackpropEngine;
 	private readonly _config: Required<NeuralNetworkConfig>;
+	private readonly _scratch: ForwardContext[] = [];
 
 	constructor(cfg: NeuralNetworkConfig) {
 		const { config, layers } = NeuralNetworkBuilder.build(cfg);
@@ -33,8 +34,13 @@ export class NeuralNetwork {
 		this._backprop = new BackpropEngine({ config, layers });
 	}
 
-	public forward(input: Float32Array): ForwardContext {
-		return this._feedForward.forward(input);
+	/** With `slot`, the result lives in that slot's buffers until its next use: never keep it. */
+	public forward(input: Float32Array, slot?: 0 | 1): ForwardContext {
+		if (slot === undefined) {
+			return this._feedForward.forward(input);
+		}
+		this._scratch[slot] = this._feedForward.forward(input, this._scratch[slot]);
+		return this._scratch[slot];
 	}
 
 	/** `train` on a forward pass already made with the current weights. */

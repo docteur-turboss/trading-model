@@ -18,7 +18,8 @@ function _assertActionInRange(action: number, actionCount: number): void {
  * played action moved towards `reward + discount · max Q(next)` by `weight`
  * of the TD error (the importance-sampling weight of prioritized replay; 1
  * otherwise). The values stored with the transition are stale by then.
- * `context` is the forward pass of `exp.input`, reusable to train on `target`.
+ * `context` is the forward pass of `exp.input`, to train on `target` before the
+ * next call: its buffers are then overwritten.
  */
 export function computeReplayTarget(
 	nn: NeuralNetwork,
@@ -26,10 +27,12 @@ export function computeReplayTarget(
 	discount: number,
 	weight = 1
 ): { target: Float32Array; tdError: number; context: ForwardContext } {
-	const context = nn.forward(exp.input);
+	const context = nn.forward(exp.input, 0);
 	const target = context.output.slice();
 	_assertActionInRange(exp.action, target.length);
-	const maxNextQ = exp.done ? 0 : Math.max(...nn.forward(exp.nextState).output);
+	const maxNextQ = exp.done
+		? 0
+		: Math.max(...nn.forward(exp.nextState, 1).output);
 	const tdError =
 		exp.reward + (exp.discount ?? discount) * maxNextQ - target[exp.action];
 	target[exp.action] += weight * tdError;
