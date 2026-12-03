@@ -2,6 +2,7 @@ import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 import type { Env } from "../../infrastructure/config/env";
+import { type AuthSettings, hasValidKey } from "./auth";
 
 /**
  * External traffic reaches the gateway through the edge proxy, so every
@@ -39,15 +40,17 @@ function addressKey(req: Request): string {
 	return ipKeyGenerator(first || req.ip || "");
 }
 
-/** Counts only 401 answers per client address and answers 429 once over the limit, before the key is checked. */
+/**
+ * Limits requests without a valid key per client address (429 once over the
+ * limit). A valid key is neither counted nor blocked: one /24 is shared.
+ */
 export const createAuthFailureLimiter = (
-	env: Pick<Env, "RATE_LIMIT_WINDOW_MS" | "RATE_LIMIT_MAX">
+	env: Pick<Env, "RATE_LIMIT_WINDOW_MS" | "RATE_LIMIT_MAX"> & AuthSettings
 ) =>
 	rateLimit({
 		...limiterOptions(env),
 		keyGenerator: addressKey,
-		skipSuccessfulRequests: true,
-		requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+		skip: (req) => hasValidKey(req, env),
 	});
 
 // In-memory store: counts per pod, so the effective limit is max x replicas (ADR-0047).
