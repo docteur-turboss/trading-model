@@ -7,32 +7,53 @@ import type { CandleData } from "./market-data.types";
  */
 const MAX_LOG_PRICE_JUMP = Math.LN2;
 
+/** Consecutive agreeing closes that make a jump a new price level, not a bad tick. */
+const LEVEL_CHANGE_CONFIRMATIONS = 3;
+
+const isJump = (close: number, reference: number): boolean =>
+	Math.abs(Math.log(close / reference)) > MAX_LOG_PRICE_JUMP;
+
 /**
  * Splits a series (oldest first) into the candles to keep and those whose
- * close jumps beyond `MAX_LOG_PRICE_JUMP` from the last kept close.
- * The first candle is compared to the series median, so an aberrant first tick
- * cannot reject its neighbours. Fewer than two candles: nothing is rejected.
+ * close jumps beyond `MAX_LOG_PRICE_JUMP` from the last kept close, starting at
+ * `referenceClose` (last stored close). Without it, the series median is used,
+ * so an aberrant first tick cannot reject its neighbours (a single candle is
+ * then kept). `LEVEL_CHANGE_CONFIRMATIONS` consecutive jumping candles close to
+ * each other are kept: a real level change must not block the series.
  */
-export function dropPriceJumps(candles: CandleData[]): {
+export function dropPriceJumps(
+	candles: CandleData[],
+	referenceClose?: number
+): {
 	kept: CandleData[];
 	dropped: CandleData[];
 } {
-	if (candles.length < 2) {
-		return { kept: candles, dropped: [] };
-	}
 	const sorted = candles
 		.map((candle) => candle.close)
 		.sort((low, high) => low - high);
-	let reference: number = sorted[Math.floor(sorted.length / 2)];
+	let reference = referenceClose ?? sorted[Math.floor(sorted.length / 2)];
 	const kept: CandleData[] = [];
 	const dropped: CandleData[] = [];
+	/** Jumping candles in a row, each close to the previous one. */
+	let run: CandleData[] = [];
 	for (const candle of candles) {
-		if (Math.abs(Math.log(candle.close / reference)) > MAX_LOG_PRICE_JUMP) {
-			dropped.push(candle);
+		const jumps = isJump(candle.close, reference);
+		const previous = run[run.length - 1];
+		if (!jumps || (previous && isJump(candle.close, previous.close))) {
+			dropped.push(...run);
+			run = [];
+		}
+		if (jumps) {
+			run.push(candle);
+			if (run.length < LEVEL_CHANGE_CONFIRMATIONS) {
+				continue;
+			}
+			kept.push(...run);
+			run = [];
 		} else {
 			kept.push(candle);
-			reference = candle.close;
 		}
+		reference = candle.close;
 	}
-	return { kept, dropped };
+	return { kept, dropped: [...dropped, ...run] };
 }

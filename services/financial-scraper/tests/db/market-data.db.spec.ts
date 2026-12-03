@@ -26,7 +26,7 @@ import {
 import { createConnection } from "mysql2/promise";
 import {
 	insertCandles,
-	lastCandleOpenTime,
+	lastCandle,
 	selectCandlesBy,
 	selectLatestClosedCandles,
 } from "../../src/adapters/outbound/persistence/schema/candles.schema";
@@ -483,7 +483,7 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 	});
 });
 
-describe("lastCandleOpenTime — real MySQL", () => {
+describe("lastCandle — real MySQL", () => {
 	const SERIES = {
 		source: DataSource.Binance,
 		symbol: SYMBOL,
@@ -496,14 +496,17 @@ describe("lastCandleOpenTime — real MySQL", () => {
 			closeTimestamp: UnixTimestamp.of(minute(index) + 59_999),
 		});
 
-	it("should read the open time of the newest candle of the series", async () => {
-		await expect(lastCandleOpenTime(DATABASE, SERIES)).resolves.toBeUndefined();
+	it("should read the newest candle of the series", async () => {
+		await expect(lastCandle(DATABASE, SERIES)).resolves.toBeUndefined();
 		await insertCandles(DATABASE, [candleOf(2), candleOf(0)]);
 		await insertCandles(DATABASE, [
 			candle({ symbol: TradingSymbol.of("ETHUSDT"), timestamp: minute(9) }),
 		]);
 
-		await expect(lastCandleOpenTime(DATABASE, SERIES)).resolves.toBe(minute(2));
+		await expect(lastCandle(DATABASE, SERIES)).resolves.toEqual({
+			openTime: minute(2),
+			close: candleOf(2).close,
+		});
 	});
 });
 
