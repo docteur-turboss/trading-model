@@ -45,7 +45,7 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 
 **Scopes (ADR-0059).** Each key of `AUTH_TOKENS` is `name:scope1+scope2:secret`. `read` opens the `GET` routes except the audit trail (`audit:read`), `risk:admin` engages the risk-execution kill switch, `risk:rearm` re-arms it (`risk:admin` implies it for one release). The `dlq:write` scope went with the public `/v1/dlq-service/*` routes (ADR-0073, issue #1241); dead letters are handled by the operator CLI inside the stack. `dlq:write` is an unknown scope: a key declaring it is refused at startup (issue #2620). A key without the scope a route needs gets `403`. The gateway drops any client `x-actor` header and sends `x-actor: <key name>` (never the secret) to the service. A bare secret (old format) is refused at startup.
 
-**Response (success):** Proxied response from target service (status code and body forwarded as-is).
+**Response (success):** Proxied response from target service (status code and body forwarded as-is; of the upstream headers, only `Content-Type`, `Retry-After` and `Cache-Control`).
 
 **Response (errors):**
 
@@ -71,7 +71,7 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 
 ## Caching
 
-- In-memory GET response cache (status 200 only)
+- In-memory GET response cache (status 200 only, never an answer with `Retry-After` or `Cache-Control`)
 - Upstream answers capped at `PROXY_MAX_RESPONSE_BYTES`: larger ones are cut and answered 502 (ADR-0054)
 - Default TTL: 30s (configurable via `CACHE_TTL_MS`)
 - Metric `gateway_response_cache_lookups_total{result="hit"|"miss"}`: one count per cache read of a GET (an expired entry is a miss)
@@ -84,7 +84,7 @@ Client → edge-proxy (HTTP, /v1) → mTLS → API Gateway → auth → rate-lim
 
 - **Versioned Routing:** Pattern `/v{major}/{serviceName}/**`, allowed when `PUBLIC_ROUTES` lists it; each service serves its majors itself, an old major is removed one release after its successor (ADR-0072). Release N forwards the path without `/v{major}` (N-1 services); N+1 forwards it whole
 - **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000; no registry, the platform spreads connections over ready pods (keep-alive: per connection). A cached GET needs no lookup. The gateway does not read `DNS_NAME_MAP`
-- **Proxy:** Forwards HTTPS request via `https.request`, strips sensitive headers (`x-api-key`, `authorization`, `host`, `connection`), injects `x-forwarded-for`, `x-forwarded-proto`, `x-request-id`
+- **Proxy:** Forwards HTTPS request via `https.request`, strips sensitive headers (`x-api-key`, `authorization`, `host`, `connection`), injects `x-forwarded-for` (the address given by the edge proxy, else the caller's, anonymized), `x-forwarded-proto`, `x-request-id`
 - **Startup order:** needs only its SVID (readiness `svid`)
 
 ## Environment Variables
