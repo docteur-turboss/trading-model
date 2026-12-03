@@ -99,6 +99,21 @@ describe("AuditRepository reads at scale — real MongoDB", () => {
 			);
 			expect(plan.executionStats.totalDocsExamined).toBeLessThanOrEqual(101);
 		}
+		// Old, wide date range: only the page is fetched, in index order.
+		await db.command({ profile: 2 });
+		const dated = await repository.query({
+			dateRange: {
+				start: new Date(T0),
+				end: new Date(T0 + (EVENTS / 2) * 100),
+			},
+		} as never);
+		await db.command({ profile: 0 });
+		const profile = await db
+			.collection("system.profile")
+			.findOne({ "command.find": "audit_events" });
+		expect(dated.docs).toHaveLength(100);
+		expect(profile?.docsExamined).toBeLessThanOrEqual(101);
+		expect(profile?.hasSortStage).toBeUndefined();
 		await db.dropDatabase();
 	}, 600_000);
 });
