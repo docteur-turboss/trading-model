@@ -179,7 +179,7 @@ export class RiskExecution {
 	}
 
 	private async _submitIntent(intent: Intent): Promise<IntentResult> {
-		// Network call outside the queue: a slow trainer never delays an engage, a cancel or a tick.
+		// Artifact read outside the queue: a slow volume never delays an engage, a cancel or a tick.
 		const { admissible, barMs } = await this._ctx
 			.bounded(
 				this._d.admission.admission(intent.model.symbol, intent.model.version),

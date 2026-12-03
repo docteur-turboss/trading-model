@@ -92,8 +92,8 @@ The periodic tick threw for 5 min (`risk tick failed` log line, counter `risk_ti
 
 p95 of `submitIntent` (`risk_intent_duration_seconds`) over 1 h is above 2.5 s. At 5 s decision-consumer gives up the call and retries the bar at its next pass. With few intents, one slow intent is enough.
 
-1. Check the admission read from trader-trainer (`admission.error` log lines, outbound latency of the pod).
-2. Check the state writes (PVC latency, `df` in the pod) and the price read from financial-scraper: both run in the same queue as the intents.
+1. Check the model manifest read on the artifact volume (`TRAINER_MODEL_DIR`, `trainer-checkpoints-pvc` mounted read-only, [ADR-0089](../../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)): `admission.error` log lines (deadline exceeded or read failed), slow or stuck volume.
+2. Check what runs in the intent queue: state writes (PVC latency, `df` in the pod), price read from financial-scraper, broker calls (`broker.error` log lines). An intent also waits there behind the risk tick.
 
 ## RiskOutboxPending
 

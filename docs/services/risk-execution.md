@@ -17,7 +17,7 @@ Schemas: [openapi/internal/risk-execution.yaml](./openapi/internal/risk-executio
 
 ## Events and metrics
 
-Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*` (orders, kill switch, reconciliation, market data age, exposure, daily loss, equity, drawdown, open orders, tick failures, intent duration, outbox): `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`.
+Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*` (orders, kill switch, reconciliation, market data age, exposure, daily loss, equity, drawdown, open orders, tick failures, outbox): `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`. `risk_intent_duration_seconds` is not on that dashboard.
 
 ## State
 
