@@ -215,7 +215,8 @@ async function _main(): Promise<number> {
 			registry: SIGNAL_REGISTRY,
 			collector: new SignalCollector({
 				workers: createProtocolWorkers(
-					signalUserAgent(ENV.SIGNAL_CONTACT_EMAIL)
+					signalUserAgent(ENV.SIGNAL_CONTACT_EMAIL),
+					SIGNAL_REGISTRY.sources
 				),
 				adapters: SOURCE_ADAPTERS,
 				store: createMySqlSignalStore(DATABASE),
