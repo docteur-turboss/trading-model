@@ -12,7 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
-import { MODEL_VERSION_PATTERN } from "@trading-model/model-runtime/model-artifact-reader";
+import {
+	MODEL_VERSION_PATTERN,
+	readModelFile,
+} from "@trading-model/model-runtime/model-artifact-reader";
 import { FileModelArtifactStore } from "../../../../src/adapters/outbound/file-model-artifact-store";
 import type { NewModelArtifact } from "../../../../src/domain/model-artifact";
 
@@ -101,8 +104,13 @@ describe("FileModelArtifactStore", () => {
 		const { version } = await store.save(artifact([1, 2]));
 
 		expect((await store.manifest("BTCUSDT", version))?.version).toBe(version);
-		const weights = await store.weights("BTCUSDT", version);
-		expect(Buffer.from(weights as Uint8Array).readFloatLE(4)).toBe(2);
+		const weights = await readModelFile(
+			root,
+			"BTCUSDT",
+			version,
+			"weights.f32"
+		);
+		expect(weights?.readFloatLE(4)).toBe(2);
 	});
 
 	it("lists the versions newest first and keeps only the retention", async () => {
@@ -154,17 +162,11 @@ describe("FileModelArtifactStore", () => {
 		expect(
 			await store.manifest("BTCUSDT", "../../../etc/passwd")
 		).toBeUndefined();
-		expect(
-			await store.weights("..", "20261029T101530Z-0123456789ab")
-		).toBeUndefined();
 	});
 
 	it("answers undefined for an unknown version", async () => {
 		expect(
 			await store.manifest("BTCUSDT", "20261029T101530Z-0123456789ab")
-		).toBeUndefined();
-		expect(
-			await store.weights("BTCUSDT", "20261029T101530Z-0123456789ab")
 		).toBeUndefined();
 	});
 

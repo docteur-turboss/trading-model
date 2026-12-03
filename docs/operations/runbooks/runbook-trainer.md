@@ -332,8 +332,8 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=model-evaluator
 kubectl -n $NS get pvc model-evaluations-pvc
 ```
 
-A refused download (403) in the logs: `model-evaluator` is missing from
-`MODEL_DOWNLOAD_CALLERS` of the trainer. A checksum mismatch fails the delivery
+`No manifest of` / `No weights of ... in the store` in the logs: the version is
+not on the artifact volume (`TRAINER_MODEL_DIR`, ADR-0089). A checksum mismatch fails the delivery
 on purpose.
 
 ### Remediation

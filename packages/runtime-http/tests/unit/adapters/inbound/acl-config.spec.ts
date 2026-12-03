@@ -12,10 +12,11 @@ describe("DEFAULT_ACL", () => {
 		expect(DEFAULT_ACL[ServiceInstanceName.ApiGatewayService]).toBeDefined();
 	});
 
-	it("should let the model evaluator read the trainer models", () => {
-		expect(DEFAULT_ACL[ServiceInstanceName.TraderTrainerService]).toContain(
-			"model-evaluator"
-		);
+	it("should only let the gateway reach the trainer", () => {
+		// Models are read on the artifact volume (ADR-0089).
+		expect(DEFAULT_ACL[ServiceInstanceName.TraderTrainerService]).toEqual([
+			"api-gateway",
+		]);
 	});
 
 	it("should let only the decision consumer (and the operator) send intents to risk-execution", () => {
@@ -24,12 +25,9 @@ describe("DEFAULT_ACL", () => {
 			"api-gateway",
 			"decision-consumer",
 		]);
-		for (const target of [
-			ServiceInstanceName.TraderTrainerService,
-			ServiceInstanceName.FinancialScraperService,
-		]) {
-			expect(DEFAULT_ACL[target]).toContain("decision-consumer");
-		}
+		expect(DEFAULT_ACL[ServiceInstanceName.FinancialScraperService]).toContain(
+			"decision-consumer"
+		);
 	});
 
 	it("should let the trainer read the data supply", () => {

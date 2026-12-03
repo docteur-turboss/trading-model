@@ -1,6 +1,5 @@
 import "./telemetry";
 import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { Leadership } from "@trading-model/reliability/leadership";
@@ -26,13 +25,9 @@ const CONTAINER = createTraderTrainerContainer(
 
 const { trainer, trainingLoop, symbols, models } = CONTAINER;
 
-/** MODEL_DOWNLOAD_CALLERS, comma-separated service names (ADR-0022). */
-const MODEL_DOWNLOAD_CALLERS = parseCommaSeparated(ENV.MODEL_DOWNLOAD_CALLERS);
-
 createBootstrap({
 	name: "Trader Trainer",
-	createServer: () =>
-		createServer(trainer, { models, downloadCallers: MODEL_DOWNLOAD_CALLERS }),
+	createServer: () => createServer(trainer, { models }),
 	onStart: async () => {
 		await trainer.rehydrate(symbols);
 

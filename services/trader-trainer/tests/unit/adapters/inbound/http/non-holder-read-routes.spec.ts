@@ -104,7 +104,7 @@ describe("trainer pod that does not hold the Lease", () => {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 
 		const app = express();
-		app.use(TRAINER_ROUTES(trainer, { models, downloadCallers: [] }));
+		app.use(TRAINER_ROUTES(trainer, { models }));
 		await new Promise<void>((resolve) => {
 			server = app.listen(0, () => resolve());
 		});

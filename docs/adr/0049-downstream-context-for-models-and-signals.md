@@ -7,6 +7,8 @@
 
 **Option C (issue #2318, 2026-11-23):** implemented by [ADR-0087](./0087-paper-decision-consumer.md).
 
+**Transport superseded:** the weights route and `MODEL_DOWNLOAD_CALLERS` named below are gone; readers mount the artifact volume ([ADR-0089](./0089-model-readers-mount-the-artifact-volume-read-only.md)).
+
 **Decision (owner, issue #1133, 2026-11-14):** option **B** (offline inference) now; paper trading (option C) in a later issue, once the Risk/Execution context of ADR-0064 exists; real capital is out of scope for now; signal collection is kept (section 3, reason recorded there). Issue #1141 delivers B in two steps (owner choice, 2026-11-14): the plumbing of the contract first (service `model-evaluator`, SPIFFE identity, ACL, `MODEL_DOWNLOAD_CALLERS`, subscription, manifest then weights read, sha256 and manifest verification, one record per `(symbol, version)` on a PVC, the manifest `admission` verdict copied, never a promotion), then the replay on stored candles and signals with the ADR-0030 metrics in a separate issue, on a package shared with the trainer.
 
 ## Context

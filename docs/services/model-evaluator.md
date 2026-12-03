@@ -5,14 +5,14 @@
 
 ## Role
 
-Offline consumer of trained models (ADR-0049, option B). No order flow, no market exposure. On each `training.model.published` it reads the manifest then the weights of the trainer, checks them, and records one evaluation per `(symbol, version)`. It copies the `admissible` verdict of the manifest (ADR-0069) and never promotes a model.
+Offline consumer of trained models (ADR-0049, option B). No order flow, no market exposure. On each `training.model.published` it reads the manifest then the weights from the trainer artifact volume, checks them, and records one evaluation per `(symbol, version)`. It copies the `admissible` verdict of the manifest (ADR-0069) and never promotes a model.
 
 ## Flow
 
 1. The bus delivers `training.model.published` to the in-process consumer of the service (at-least-once).
 2. A record already stored for `(symbol, version)`: answer `duplicate`, nothing is read.
-3. Reads the manifest, then the weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)). Only when the volume has no copy does it call the versioned model routes of trader-trainer, over mTLS (its own SPIFFE identity, listed in `MODEL_DOWNLOAD_CALLERS` and in the trainer ACL).
-4. The sha256 of the weights must equal the manifest, the event and, on the HTTP fallback, `x-model-sha256`, and the length must match the manifest. Otherwise the delivery fails (retries, then the dead stream) and nothing is recorded.
+3. Reads the manifest, then the weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)). A version absent from the volume fails the delivery.
+4. The sha256 of the weights must equal the manifest and the event, and the length must match the manifest. Otherwise the delivery fails (retries, then the dead stream) and nothing is recorded.
 5. Replay (ADR-0079): reads the one-minute candles of the manifest window, `from` to `to` and never later, from financial-scraper, and plays the model greedily (epsilon 0) with `@trading-model/model-runtime/replay` over the test steps. The record gets `replay: "done"` with `metrics` (`policy: "greedy"`, Sharpe, Sortino, Calmar, buy and hold Sharpe of the test segment), or `replay: "failed"` with a `reason`: `no-window`, `missing-candles`, `replay-error: ...` (for example a model with signal inputs, which the candles do not carry). A candle read error records nothing: the delivery fails and the bus retries it.
 6. The record is created exclusively (`wx`) in `EVALUATIONS_DIR/<symbol>/<version>.json`: a redelivery never overwrites it.
 
@@ -22,7 +22,6 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 | --- | --- |
 | Redis (bus journal) | Consumption of `training.model.published` |
 | PVC `trainer-checkpoints-pvc` (read-only) | Manifest and weights |
-| trader-trainer | Manifest and weights when the volume has no copy (service-to-service) |
 | financial-scraper | Candles of the replay window (candles of a symbol, `/v2/candles/symbols/<symbol>`) |
 | PVC `model-evaluations-pvc` | Evaluation records (one replica, `Recreate`) |
 

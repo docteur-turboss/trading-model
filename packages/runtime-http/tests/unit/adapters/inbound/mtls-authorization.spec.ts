@@ -31,9 +31,7 @@ const denials = async (reason: string) =>
 
 describe("MTLSAuthorizationMiddleware", () => {
 	it("lets a caller listed in DEFAULT_ACL through", async () => {
-		expect(
-			await run("trader-trainer", spiffe("model-evaluator"))
-		).toBeUndefined();
+		expect(await run("trader-trainer", spiffe("api-gateway"))).toBeUndefined();
 	});
 
 	it("denies a caller missing from the ACL, 403, counted", async () => {

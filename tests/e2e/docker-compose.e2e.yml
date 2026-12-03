@@ -63,9 +63,6 @@ services:
       TRAINER_INTERVAL_MS: '60000'
       # The stub serves 1-min candles for the current minute: allow a few of them.
       TRAINER_MAX_DATA_AGE_MS: '300000'
-      # Only the gateway may download weights; risk-execution (also in the
-      # trainer ACL) is deliberately not listed, to prove the 403.
-      MODEL_DOWNLOAD_CALLERS: api-gateway,model-evaluator,decision-consumer
 
   # Fixed model to promote (tests/e2e/fixtures/models, written by the trainer's own store: see
   # services/trader-trainer/tests/unit/e2e-model-fixture.spec.ts). It sits under ETHUSDT, a symbol the

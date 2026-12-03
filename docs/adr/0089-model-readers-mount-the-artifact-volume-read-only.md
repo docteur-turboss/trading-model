@@ -15,7 +15,8 @@ Option A, chosen by the owner on 2026-11-23 (option B, an S3 object store, stays
 
 - The trainer stays the only writer. `model-evaluator`, `risk-execution` and `decision-consumer` (#3252) mount `trainer-checkpoints-pvc` read-only (`TRAINER_MODEL_DIR`) and read through `@trading-model/model-runtime/model-artifact-reader`, which owns the file names, the version and symbol patterns, the manifest schema (`ModelManifestSchema`) and the reader. The trainer store reads through the same function.
 - `risk-execution` stays fail closed: a missing version, an unreadable file or a manifest that fails the schema is "not admissible".
-- Expand (this release, N): readers read the volume, and call the trainer routes only when the volume has no copy. Contract (N+1, tracked in issue #1992): remove `GET /models/:symbol/:version` and `/weights` for these callers, their ACL entries (`packages/runtime-http/src/acl-config.ts`) and the fallback.
+- Expand (v3.4.x for `model-evaluator` and `risk-execution`, #3283 for `decision-consumer`): readers read the volume, and call the trainer routes only when the volume has no copy.
+- Contract (done, #3251): the fallback, the trainer weights route, its caller list and the readers' ACL entries are removed; a model absent from the volume is an error. `GET /v1/trader-trainer/models/:symbol/:version` stays, public through the gateway. The owner chose (2026-12-03) not to wait for a release holding #3283: an N-1 `decision-consumer` of v3.4.2 reads over HTTP only and loses its models during that rolling update or rollback.
 
 ## Consequences
 

@@ -174,12 +174,10 @@ describe("Server routes", () => {
 					latest: async () => undefined,
 					list: async () => [],
 					manifest: async () => undefined,
-					weights: async () => undefined,
 					save: async () => {
 						throw new Error("not used");
 					},
 				},
-				downloadCallers: [],
 			})
 		);
 		return new Promise<void>((resolve) => {

@@ -148,13 +148,6 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			: undefined;
 	}
 
-	async weights(
-		symbol: string,
-		version: string
-	): Promise<Uint8Array | undefined> {
-		return await this._read(symbol, version, WEIGHTS_FILE);
-	}
-
 	/** `undefined` for a name that is not a valid symbol: no path escapes the root. */
 	private _symbolDir(symbol: string): string | undefined {
 		return MODEL_SYMBOL_PATTERN.test(symbol)

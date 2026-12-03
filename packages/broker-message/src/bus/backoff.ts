@@ -18,7 +18,7 @@ export function backoffDelay(deliveryAttempt: SequenceNumber): number {
 
 /**
  * One delivery attempt lasts at most this long before another replica may claim
- * the entry. Above the slowest real handler: model-evaluator downloads weights
+ * the entry. Above the slowest real handler: model-evaluator reads weights
  * (60 s deadline) then reads candles and replays; 90 s leaves margin. The
  * model-evaluator pod grace period (120 s) covers preStop plus an 85 s handler.
  */

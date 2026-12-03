@@ -182,8 +182,8 @@ export const isSupportedInterval = (intervalMs: number): boolean =>
 	intervalMs === MINUTE_MS || intervalMs === DAY_MS;
 
 /**
- * Checks the downloaded weights against the expected model (and its event
- * `sha256` when given), the manifest and the `x-model-sha256` header; throws
+ * Checks the weights read against the expected model (and its event `sha256`
+ * when given), the manifest and the reader's sha256 (`headerSha256`); throws
  * on any mismatch (ADR-0049 §1.2).
  */
 export function verifyModel(input: {
