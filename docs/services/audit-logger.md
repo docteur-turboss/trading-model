@@ -9,7 +9,7 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 | Service name     | `audit-logger`                                                                              |
 | Port (host)      | `8450`                                                                                              |
 | Port (container) | `3000`                                                                                              |
-| Dependencies     | `@trading-model/common`, `@trading-model/address-manager`, `@trading-model/broker-message`, MongoDB |
+| Dependencies     | [`package.json`](../../services/audit-logger/package.json), MongoDB                                 |
 
 ## REST Endpoints
 
