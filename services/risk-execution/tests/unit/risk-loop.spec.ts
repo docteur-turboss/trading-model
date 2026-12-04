@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { startRiskLoop } from "../../src/application/risk-loop";
 import {
