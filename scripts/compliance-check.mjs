@@ -25,7 +25,7 @@ const REGISTER = 'docs/compliance/data-processing-register.md';
 const DPIA = 'docs/compliance/dpia.md';
 
 const auditDays = grab('services/audit-logger/src/infrastructure/config/env.ts', /AUDIT_RETENTION_DAYS: .*?\.default\((\d+)\)/)[1];
-const lokiHours = grab('observability/loki-config.yml', /retention_period: (\d+h)/)[1];
+const lokiHours = grab('deploy/k8s/infra/config/local-config.yaml', /retention_period: (\d+h)/)[1];
 const promDays = [
   grab('docker-compose.yml', /--storage\.tsdb\.retention\.time=(\d+)d/)[1],
   grab('deploy/k8s/infra/prometheus.yaml', /--storage\.tsdb\.retention\.time=(\d+)d/)[1],

@@ -884,7 +884,7 @@ services:
     ports:
       - '127.0.0.1:${GRAFANA_PORT:-3001}:3000'
     volumes:
-      - ./observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./deploy/k8s/infra/config/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
       - ./observability/grafana-dashboards-provisioning.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
       - ./deploy/k8s/infra/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
@@ -921,7 +921,7 @@ services:
     ports:
       - '127.0.0.1:${LOKI_PORT:-3100}:3100'
     volumes:
-      - ./observability/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - ./deploy/k8s/infra/config/local-config.yaml:/etc/loki/local-config.yaml:ro
       - loki-data:/loki
     networks:
       - backend-net

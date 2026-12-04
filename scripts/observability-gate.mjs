@@ -405,20 +405,6 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   const composeServices = new Set(
     Object.keys(Bun.YAML.parse(readFileSync(join(ROOT, "docker-compose.yml"), "utf-8")).services ?? {})
   );
-  // A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
-  const checkUidDeleted = (file, parsed) => {
-    const deleted = new Set((parsed.deleteDatasources ?? []).map((d) => d.name));
-    for (const ds of parsed.datasources ?? []) {
-      if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${file}): has a uid but is missing from deleteDatasources`);
-    }
-  };
-  const composeProvisioning = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "grafana-datasources.yml"), "utf-8"));
-  checkUidDeleted("observability/grafana-datasources.yml", composeProvisioning);
-  for (const ds of composeProvisioning.datasources ?? []) {
-    if (!composeServices.has(hostOf(ds.url))) {
-      errors.push(`Datasource ${ds.name} (observability/grafana-datasources.yml): ${ds.url} names no service of docker-compose.yml`);
-    }
-  }
   const k8sServices = new Set();
   for (const file of readdirSync(join(ROOT, "deploy", "k8s", "infra")).filter((f) => f.endsWith(".yaml"))) {
     for (const doc of infra(file).split(/^---$/m)) {
@@ -426,11 +412,18 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
       if (parsed?.kind === "Service") k8sServices.add(parsed.metadata?.name);
     }
   }
-  const k8sProvisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
-  checkUidDeleted("deploy/k8s/infra/config/datasources.yml", k8sProvisioning);
-  for (const ds of k8sProvisioning.datasources ?? []) {
+  // One file, mounted by compose and K8s: each URL must resolve in both.
+  const DATASOURCES = "deploy/k8s/infra/config/datasources.yml";
+  const provisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
+  // A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
+  const deleted = new Set((provisioning.deleteDatasources ?? []).map((d) => d.name));
+  for (const ds of provisioning.datasources ?? []) {
+    if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${DATASOURCES}): has a uid but is missing from deleteDatasources`);
+    if (!composeServices.has(hostOf(ds.url))) {
+      errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no service of docker-compose.yml`);
+    }
     if (!k8sServices.has(hostOf(ds.url))) {
-      errors.push(`Datasource ${ds.name} (deploy/k8s/infra/config/datasources.yml): ${ds.url} names no Service of deploy/k8s/infra`);
+      errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no Service of deploy/k8s/infra`);
     }
   }
 
