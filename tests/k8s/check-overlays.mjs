@@ -365,6 +365,12 @@ for (const env of OVERLAYS) {
 		}
 	}
 
+	// Issue #3492: blackbox-exporter reads its config at start only, so a change must change the pod template.
+	const blackbox = docs.find((doc) => doc.kind === "Deployment" && doc.name === "blackbox-exporter");
+	if (!/name: blackbox-exporter-config-[245-9bcdfghkmt]{10}$/m.test(blackbox?.text ?? "")) {
+		errors.push(`${env}: Deployment blackbox-exporter must mount the hashed ConfigMap blackbox-exporter-config (configMapGenerator)`);
+	}
+
 	for (const name of DATA_STATEFULSETS) {
 		const sts = docs.find((doc) => doc.kind === "StatefulSet" && doc.name === name);
 		if (!sts) {

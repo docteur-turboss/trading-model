@@ -63,6 +63,13 @@ configMapGenerator:
       labels:
         app.kubernetes.io/component: alertmanager
         app.kubernetes.io/part-of: trading-model
+  - name: blackbox-exporter-config
+    files:
+      - config.yml=config/blackbox.yml
+    options:
+      labels:
+        app.kubernetes.io/component: blackbox-exporter
+        app.kubernetes.io/part-of: trading-model
   - name: loki-config
     files:
       - config/local-config.yaml
