@@ -126,6 +126,14 @@ describe("HttpClient", () => {
 
 	afterEach(() => {
 		jest.useRealTimers();
+		// A mocked request never emits "close": emit it, or its deadline timer keeps the worker alive.
+		for (const { value } of requestMock.mock.results) {
+			for (const [event, listener] of value?.on.mock.calls ?? []) {
+				if (event === "close") {
+					listener();
+				}
+			}
+		}
 	});
 
 	beforeEach(() => {

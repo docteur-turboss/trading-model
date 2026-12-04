@@ -1,60 +1,113 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 
 import BusClient, { HELPER } from "../../src/broker-message";
+import { DeadStreams } from "../../src/bus/dead-streams";
 import { RedisMessageJournal } from "../../src/bus/redis-journal";
 import { StreamRedis } from "../fixtures/stream-redis";
 
 const TOPIC = "training.model.published";
-const REDIS = new StreamRedis();
+const DLQ_TOPIC = "dlq.entry.added";
 
 function broker() {
-	const journal = new RedisMessageJournal({ redis: REDIS, keyPrefix: "p" });
-	return new BusClient({
+	const redis = new StreamRedis();
+	const journal = new RedisMessageJournal({ redis, keyPrefix: "p" });
+	const bus = new BusClient({
 		journal,
 		instanceId: "i-1" as never,
-		serviceName: "trader-trainer" as never,
+		serviceName: "model-evaluator" as never,
 	});
+	return { redis, journal, bus };
+}
+
+/** A payload no topic schema accepts, from a publisher allowed on the topic. */
+function publishInvalid(bus: BusClient, topic: string, publisher: string) {
+	const metadata = new HELPER.metadataBuilder(
+		topic as never,
+		topic as never,
+		{
+			instanceId: "i-1",
+			serviceName: publisher,
+		} as never
+	).toJSON();
+	return bus.publish({ not: "valid" }, metadata);
+}
+
+/** Runs the consumer loops on the fake clock, then stops them. */
+async function drain(bus: BusClient) {
+	await jest.advanceTimersByTimeAsync(100);
+	const stopped = bus.stop();
+	await jest.advanceTimersByTimeAsync(100);
+	await stopped;
 }
 
 describe("BusClient on the bus (ADR-0073)", () => {
-	it("should publish with an XADD and consume what it subscribed to", async () => {
-		const bus = broker();
-		const received: unknown[] = [];
-		await bus.subscribe([TOPIC] as never, async ({ payload }) => {
-			received.push(payload);
-		});
-
-		const metadata = new HELPER.metadataBuilder(
-			TOPIC as never,
-			TOPIC as never,
-			{
-				instanceId: "i-1",
-				serviceName: "financial-scraper",
-			} as never
-		).toJSON();
-		// Payload of this topic is validated by its schema: an invalid one is rejected, not delivered.
-		await bus.publish({ not: "a candle series" }, metadata);
-		await new Promise((resolve) => setTimeout(resolve, 100));
-		await bus.stop();
-
-		expect(received).toEqual([]);
-		expect([...REDIS.streams.keys()]).toContain(`p:journal:${TOPIC}`);
+	beforeEach(() => {
+		jest.useFakeTimers();
+	});
+	afterEach(() => {
+		jest.useRealTimers();
 	});
 
-	it("should not block subscribe() while Redis refuses the service's user", async () => {
-		const topic = "dlq.entry.added";
-		const journal = new RedisMessageJournal({ redis: REDIS, keyPrefix: "q" });
-		jest
-			.spyOn(journal, "register")
-			.mockRejectedValue(new Error("WRONGPASS invalid username-password pair"));
-		const bus = new BusClient({
-			journal,
-			instanceId: "i-1" as never,
-			serviceName: "model-evaluator" as never,
+	it("should dead-letter a rejected payload and publish dlq.entry.added", async () => {
+		const { redis, journal, bus } = broker();
+		await journal.register({
+			topic: DLQ_TOPIC as never,
+			service: "audit-logger",
 		});
-		await expect(
-			bus.subscribe([topic] as never, async () => undefined)
-		).resolves.toBeUndefined();
-		await bus.stop();
+		const handle = jest.fn(async () => undefined);
+		await bus.subscribe([TOPIC] as never, handle);
+
+		await publishInvalid(bus, TOPIC, "trader-trainer");
+		await drain(bus);
+
+		const [dead] = await new DeadStreams(journal).list(TOPIC);
+		expect(handle).not.toHaveBeenCalled();
+		expect(dead?.reason).toBe("REJECTED_BY_SUBSCRIBER");
+		const events = redis.streams
+			.get(journal.stream(DLQ_TOPIC))
+			?.entries.map(([, fields]) => JSON.parse(fields[1] as string).payload);
+		expect(events).toEqual([
+			{
+				entryId: dead?.id,
+				topic: TOPIC,
+				reason: "REJECTED_BY_SUBSCRIBER",
+				actor: null,
+			},
+		]);
+	});
+
+	it("should not publish an event for a dead letter of a DLQ topic", async () => {
+		const { redis, journal, bus } = broker();
+		await bus.subscribe([DLQ_TOPIC] as never, async () => undefined);
+
+		await publishInvalid(bus, DLQ_TOPIC, "audit-logger");
+		await drain(bus);
+
+		expect(await new DeadStreams(journal).length(DLQ_TOPIC)).toBe(1);
+		expect(redis.streams.get(journal.stream(DLQ_TOPIC))?.entries).toHaveLength(
+			1
+		);
+	});
+
+	it("should start the consumer on the attempt after Redis refused it", async () => {
+		const { journal, bus } = broker();
+		const register = jest
+			.spyOn(journal, "register")
+			.mockRejectedValueOnce(new Error("WRONGPASS invalid password"));
+
+		await bus.subscribe([TOPIC] as never, async () => undefined);
+		await jest.advanceTimersByTimeAsync(5000);
+		expect(register).toHaveBeenCalledTimes(2);
+
+		await publishInvalid(bus, TOPIC, "trader-trainer");
+		await drain(bus);
+		expect(await new DeadStreams(journal).length(TOPIC)).toBe(1);
 	});
 });
