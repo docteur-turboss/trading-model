@@ -4,6 +4,8 @@ import {
 	context,
 	propagation,
 	ROOT_CONTEXT,
+	SpanStatusCode,
+	type Tracer,
 	trace,
 } from "@opentelemetry/api";
 import type { Message } from "@trading-model/contracts/message-types";
@@ -12,10 +14,12 @@ import * as backoff from "../../../src/bus/backoff";
 import { BusConsumer } from "../../../src/bus/consumer";
 import { DeadStreams } from "../../../src/bus/dead-streams";
 import {
+	HANDLER_DURATION_SECONDS,
 	JOURNAL_PENDING_ENTRIES,
 	MESSAGES_DELIVERED_TOTAL,
 	MESSAGES_DLQ_TOTAL,
 	MESSAGES_UNROUTED_TOTAL,
+	PUBLISH_FAILURES_TOTAL,
 	PUBLISHER_REJECTED_TOTAL,
 } from "../../../src/bus/metrics";
 import { publishToBus } from "../../../src/bus/publisher";
@@ -88,8 +92,11 @@ describe("publishToBus", () => {
 		const { journal, redis } = bus();
 		await journal.register(GROUP);
 		redis.failures.set("XADD", new Error("OOM command not allowed"));
+		const failures = jest.spyOn(PUBLISH_FAILURES_TOTAL, "inc");
 
 		await expect(publishToBus(journal, "p", METADATA)).rejects.toThrow("OOM");
+		expect(failures.mock.calls).toEqual([[{ topic: TOPIC }]]);
+		failures.mockRestore();
 		expect(redis.streams.get(`p:journal:${TOPIC}`)?.entries).toHaveLength(0);
 	});
 
@@ -102,6 +109,7 @@ describe("publishToBus", () => {
 		});
 		await journal.register(GROUP);
 		redis.waitRefusals = 1;
+		const failures = jest.spyOn(PUBLISH_FAILURES_TOTAL, "inc");
 		const handled = new Set<string>();
 		let calls = 0;
 		const c = new BusConsumer({
@@ -124,6 +132,8 @@ describe("publishToBus", () => {
 		expect(redis.streams.get(`p:journal:${TOPIC}`)?.entries).toHaveLength(2);
 		expect(calls).toBe(2);
 		expect(handled.size).toBe(1);
+		expect(failures).not.toHaveBeenCalled();
+		failures.mockRestore();
 	});
 
 	it("should not resend a write that failed for another reason than WAIT", async () => {
@@ -322,7 +332,19 @@ describe("BusConsumer", () => {
 		expect(calls).toBe(1);
 	});
 
-	it("should leave a failed message pending for its retry", async () => {
+	it("should leave a failed message pending for its retry, its span in error and timed", async () => {
+		const span = {
+			recordException: jest.fn(),
+			setStatus: jest.fn(),
+			end: jest.fn(),
+		};
+		const startActiveSpan = jest.fn(
+			(_name: string, fn: (s: typeof span) => unknown) => fn(span)
+		);
+		jest
+			.spyOn(trace, "getTracer")
+			.mockReturnValue({ startActiveSpan } as unknown as Tracer);
+		HANDLER_DURATION_SECONDS.reset();
 		const {
 			consumer: c,
 			journal,
@@ -335,9 +357,23 @@ describe("BusConsumer", () => {
 		await publishToBus(journal, "a", METADATA);
 		await until(() => pendingOf(redis) === 1);
 		await c.stop();
+		jest.restoreAllMocks();
 
 		expect(pendingOf(redis)).toBe(1);
 		expect(await streams.length(TOPIC)).toBe(0);
+		expect(startActiveSpan.mock.calls[0]?.[0]).toBe(`process ${TOPIC}`);
+		expect(span.setStatus).toHaveBeenCalledWith({
+			code: SpanStatusCode.ERROR,
+			message: "down",
+		});
+		expect(span.end).toHaveBeenCalled();
+		expect((await HANDLER_DURATION_SECONDS.get()).values).toContainEqual(
+			expect.objectContaining({
+				metricName: "mm_handler_duration_seconds_count",
+				labels: { topic: TOPIC, service: GROUP.service },
+				value: 1,
+			})
+		);
 	});
 
 	it("should abandon a handler that never ends and leave its entry pending", async () => {
