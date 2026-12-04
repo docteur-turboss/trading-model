@@ -2468,7 +2468,7 @@ tests:
     input_series:
       - series: 'spire_server_server_key_manager_sign_data{job="spire-server",status="OK"}'
         values: '0+5x40'
-      - series: 'spire_server_rpc_svid_v1_svid_batch_new_x509_svid{job="spire-server",status="Internal"}'
+      - series: 'spire_server_rpc_svid_v1_svid_batch_new_x509svid{job="spire-server",status="Internal"}'
         values: '0x20 1+1x19'
     alert_rule_test:
       - eval_time: 20m

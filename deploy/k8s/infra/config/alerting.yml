@@ -92,7 +92,7 @@ groups:
 
       - alert: SpireSvidSigningFailing
         # A server that is ready but no longer issues: seen well before CertificateExpiry.
-        expr: sum(rate(spire_server_server_key_manager_sign_data{status!="OK"}[5m])) > 0 or sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509_svid{status!="OK"}[5m])) > 0
+        expr: sum(rate(spire_server_server_key_manager_sign_data{status!="OK"}[5m])) > 0 or sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid{status!="OK"}[5m])) > 0
         for: 10m
         labels:
           severity: critical

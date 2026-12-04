@@ -1060,7 +1060,7 @@ verify_observability() {
 	$K -n trading-model-node rollout restart daemonset/spire-agent
 	$K -n trading-model-node rollout status daemonset/spire-agent --timeout=300s
 	wait_for 180 '[ -n "$(prometheus_value spire_server_server_key_manager_sign_data)" ]'
-	wait_for 180 '[ -n "$(prometheus_value spire_server_rpc_svid_v1_svid_batch_new_x509_svid)" ]'
+	wait_for 180 '[ -n "$(prometheus_value spire_server_rpc_svid_v1_svid_batch_new_x509svid)" ]'
 
 	log "Loki receives the pod logs (promtail)"
 	wait_for 180 "$K -n $NS get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"

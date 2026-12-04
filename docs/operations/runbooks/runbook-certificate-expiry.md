@@ -35,7 +35,7 @@ kubectl logs -n trading-model deployment/spire-server -c spire-server --since=30
 
 In Prometheus, the `status` label of `spire_server_server_key_manager_sign_data`
 (CA keys on the `spire-server-data` volume) and of
-`spire_server_rpc_svid_v1_svid_batch_new_x509_svid` (agent requests: datastore,
+`spire_server_rpc_svid_v1_svid_batch_new_x509svid` (agent requests: datastore,
 rate limit, authorization) names the gRPC error. A signing error on a single
 entry of a batch leaves the RPC `OK`. The key manager series only counts CA keys
 loaded at server start, not keys generated since (CA rotation): check the logs.
