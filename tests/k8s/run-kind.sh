@@ -1059,7 +1059,7 @@ verify_observability() {
 	# series needs an agent call: a restarted agent renews its SVIDs at once.
 	$K -n trading-model-node rollout restart daemonset/spire-agent
 	$K -n trading-model-node rollout status daemonset/spire-agent --timeout=300s
-	wait_for 180 '[ -n "$(prometheus_value spire_server_server_key_manager_sign_data)" ]'
+	wait_for 180 '[ -n "$(prometheus_value spire_server_server_ca_sign_x509_svid)" ]'
 	wait_for 180 '[ -n "$(prometheus_value spire_server_rpc_svid_v1_svid_batch_new_x509svid)" ]'
 
 	log "Loki receives the pod logs (promtail)"

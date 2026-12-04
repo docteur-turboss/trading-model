@@ -92,13 +92,13 @@ groups:
 
       - alert: SpireSvidSigningFailing
         # A server that is ready but no longer issues: seen well before CertificateExpiry.
-        expr: sum(rate(spire_server_server_key_manager_sign_data{status!="OK"}[5m])) > 0 or sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid{status!="OK"}[5m])) > 0
+        expr: sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid[15m])) > 0 unless sum(rate(spire_server_server_ca_sign_x509_svid[15m])) > 0
         for: 10m
         labels:
           severity: critical
         annotations:
-          summary: 'SPIRE server fails to sign SVIDs'
-          description: 'The SPIRE server has had CA key signing or SVID issuance calls fail for 10 minutes: SVIDs are not renewed and mTLS calls fail when they expire.'
+          summary: 'SPIRE server signs no requested SVID'
+          description: 'SVIDs are requested from the SPIRE server but none has been signed for 10 minutes: they are not renewed and mTLS calls fail when they expire.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
 
       - alert: HttpCircuitBreakerRejecting
