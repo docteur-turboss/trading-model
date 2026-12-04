@@ -20,7 +20,8 @@
 //       placeholder), and the Watchdog alert is routed to a dead man's switch.
 //    9. Every curl to https:// in docs/operations and docs/troubleshooting
 //       passes a client certificate (--cert): services are mTLS only.
-//   10. Dashboards: every metric a panel queries is emitted (recording rules,
+//   10. Dashboards: each has a root title, every metric a panel queries is
+//       emitted (recording rules,
 //       exporters and `up` included), dashboards ship once,
 //       every Grafana datasource points to a compose service / K8s Service, and
 //       an alert on a `probe_*` metric has a blackbox scrape job (metrics_path
@@ -388,7 +389,10 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   let queryCount = 0;
   for (const file of dashboardFiles(dashboardDir)) {
     const found = [];
-    queries(JSON.parse(readFileSync(join(dashboardDir, file), "utf-8")), "(no panel)", found);
+    const dashboard = JSON.parse(readFileSync(join(dashboardDir, file), "utf-8"));
+    // File provisioning reads the model at the root: a { "dashboard": ... } API envelope is refused.
+    if (!dashboard.title) errors.push(`Dashboard ${file}: no title at the root, Grafana provisioning refuses it`);
+    queries(dashboard, "(no panel)", found);
     queryCount += found.length;
     for (const { panel, expr } of found) {
       // Grafana variables ($service, $__rate_interval) are not metrics.
