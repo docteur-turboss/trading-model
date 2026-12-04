@@ -5,6 +5,7 @@ configMapGenerator:
   - name: grafana-dashboards
     files:
       - dashboard-provider.yml
+      - bus-databases.json
       - risk-execution.json
       - services.json
       - slo.json
