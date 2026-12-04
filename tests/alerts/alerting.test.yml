@@ -114,6 +114,10 @@ tests:
   - name: p95 latency is computed per job and can exceed 5s
     interval: 1m
     input_series:
+      - series: 'http_requests_total{job="api-gateway",path="/fast",status="200"}'
+        values: '0+90x40'
+      - series: 'http_requests_total{job="api-gateway",path="/slow",status="200"}'
+        values: '0+10x40'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",method="GET",path="/fast",le="0.1"}'
         values: '0+90x40'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",method="GET",path="/fast",le="5"}'
@@ -137,13 +141,26 @@ tests:
           - exp_labels: {severity: critical, slo: latency, job: api-gateway}
             exp_annotations:
               summary: 'Latency SLO: p95 latency above 5 s'
-              description: 'P95 latency > 5s over 5m — exceeding 2s SLO target.'
+              description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
 
-  # 20x more fast /metrics scrapes must not hide a slow business route.
+  # 20x more fast /metrics scrapes must not hide a slow business route. A job under
+  # 0.1 request/s (probes not counted) does not page.
   - name: probes and scrapes do not dilute the p95
     interval: 1m
     input_series:
+      - series: 'http_requests_total{job="api-gateway",path="/orders",status="200"}'
+        values: '0+10x40'
+      - series: 'http_requests_total{job="decision-consumer",path="/orders",status="200"}'
+        values: '0+2x40'
+      - series: 'http_requests_total{job="decision-consumer",path="/ping",status="200"}'
+        values: '0+200x40'
+      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="5"}'
+        values: '0x40'
+      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="10"}'
+        values: '0+2x40'
+      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="+Inf"}'
+        values: '0+2x40'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="5"}'
         values: '0x40'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="10"}'
@@ -165,7 +182,7 @@ tests:
           - exp_labels: {severity: critical, slo: latency, job: api-gateway}
             exp_annotations:
               summary: 'Latency SLO: p95 latency above 5 s'
-              description: 'P95 latency > 5s over 5m — exceeding 2s SLO target.'
+              description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
 
   - name: half of the training sessions fail
