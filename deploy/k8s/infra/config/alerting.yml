@@ -90,6 +90,17 @@ groups:
           description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
 
+      - alert: SpireSvidSigningFailing
+        # A server that is ready but no longer issues: seen well before CertificateExpiry.
+        expr: sum(rate(spire_server_server_key_manager_sign_data{status!="OK"}[5m])) > 0 or sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509_svid{status!="OK"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'SPIRE server fails to sign SVIDs'
+          description: 'The SPIRE server has had CA key signing or SVID issuance calls fail for 10 minutes: SVIDs are not renewed and mTLS calls fail when they expire.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
+
       - alert: HttpCircuitBreakerRejecting
         expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
         for: 10m

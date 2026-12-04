@@ -1055,6 +1055,9 @@ verify_observability() {
 
 	log "Prometheus scrapes every target over mTLS (SVID)"
 	wait_for 180 prometheus_targets_down
+	# The names read by SpireSvidSigningFailing, on the real server.
+	wait_for 180 '[ -n "$(prometheus_value spire_server_server_key_manager_sign_data)" ] &&
+		[ -n "$(prometheus_value spire_server_rpc_svid_v1_svid_batch_new_x509_svid)" ]'
 
 	log "Loki receives the pod logs (promtail)"
 	wait_for 180 "$K -n $NS get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"

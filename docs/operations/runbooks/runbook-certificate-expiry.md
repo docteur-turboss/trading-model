@@ -24,6 +24,21 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
 - Servers and outbound clients re-check the files every 5 s and reload them
   when one changed (`packages/runtime-http/src/http-tls-loader.ts`).
 
+## SpireSvidSigningFailing
+
+The server is ready but CA key signing or SVID issuance calls fail. About 2 h
+remain before the first SVID expires.
+
+```bash
+kubectl logs -n trading-model deployment/spire-server -c spire-server --since=30m | grep -iE 'level=(error|warn)'
+```
+
+In Prometheus, the `status` label of `spire_server_server_key_manager_sign_data`
+(CA keys on the `spire-server-data` volume) and of
+`spire_server_rpc_svid_v1_svid_batch_new_x509_svid` (agent requests: datastore,
+rate limit, authorization) names the gRPC error. A signing error on a single
+entry of a batch leaves the RPC `OK`: only the key manager series or the logs show it.
+
 ## Manual Renewal
 
 ### If automatic renewal failed:

@@ -222,6 +222,7 @@ const INFRA_EXPORTER_JOBS = {
   mysql_: "mysql",
   redis_: "redis",
   mongodb_: "mongo-audit",
+  spire_server_: "spire-server",
 };
 const k8sPrometheus = k8sConfigFile("prometheus.yml") + k8sConfigFile("kubelet-scrape.yml");
 for (const [prefix, job] of Object.entries(INFRA_EXPORTER_JOBS)) {
