@@ -206,7 +206,7 @@ const EXPORTER_PREFIXES = [
   "alertmanager_", "prometheus_",
   // Loki (scrape job `loki`)
   "loki_",
-  // OTel collector self-telemetry (deploy/k8s/infra/otel-collector.yaml, job `otel-collector`)
+  // OTel collector self-telemetry (deploy/k8s/infra/config/otel-collector.yml, job `otel-collector`)
   "otelcol_",
 ];
 
