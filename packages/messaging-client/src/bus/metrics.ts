@@ -7,6 +7,21 @@ export const MESSAGES_DELIVERED_TOTAL = new promClient.Counter({
 	labelNames: ["topic", "status"] as const,
 });
 
+/** Time a handler holds a bus entry, success or failure; a timed out one includes the abort grace. */
+export const HANDLER_DURATION_SECONDS = new promClient.Histogram({
+	name: "mm_handler_duration_seconds",
+	help: "Duration of bus message handlers",
+	labelNames: ["topic", "service"] as const,
+	buckets: [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 90],
+});
+
+/** `publishToBus` calls rejected by the journal (Redis unreachable, write refused). */
+export const PUBLISH_FAILURES_TOTAL = new promClient.Counter({
+	name: "mm_publish_failures_total",
+	help: "Total number of publications rejected by the journal",
+	labelNames: ["topic"] as const,
+});
+
 export const MESSAGES_DLQ_TOTAL = new promClient.Counter({
 	name: "mm_messages_dlq_total",
 	help: "Total number of messages sent to DLQ",
