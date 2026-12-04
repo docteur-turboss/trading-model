@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import StateManager from "@trading-model/model-runtime/agent/state-manager";
+import StateManager from "../../src/agent/state-manager";
 
 describe("StateManager", () => {
 	describe("default configuration", () => {

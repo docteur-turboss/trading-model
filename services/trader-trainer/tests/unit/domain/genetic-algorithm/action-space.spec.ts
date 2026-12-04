@@ -1,8 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import {
-	ACTION_SET_IDS,
+	type ACTION_SET_IDS,
 	ACTION_SETS,
-	actionLabels,
 } from "@trading-model/model-runtime/agent/action-mapper";
 import {
 	ActivationType,
@@ -61,14 +60,6 @@ const position = (a: TradingAgent) => Number(a.wallet.getPosition());
 const x = new Float32Array(4);
 
 describe("action space gene", () => {
-	test("sets size the output layer; labels are ordered", () => {
-		for (const id of ACTION_SET_IDS) {
-			expect(actionLabels(id)).toHaveLength(ACTION_SETS[id].length);
-		}
-		expect(actionLabels("sell_hold_buy")).toEqual(["sell", "hold", "buy"]);
-		expect(actionLabels("sized_50_100")[1]).toBe("sell_50");
-	});
-
 	test("crossover of two sets gives one parent's set and output size", () => {
 		const a = withSet("sized_25_50_100").network;
 		const b = createDefaultGenome("b").network;

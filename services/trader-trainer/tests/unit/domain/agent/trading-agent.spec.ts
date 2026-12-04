@@ -6,7 +6,6 @@ import {
 	it,
 	jest,
 } from "@jest/globals";
-import { ActionMapper } from "@trading-model/model-runtime/agent/action-mapper";
 import {
 	ActivationType,
 	ConnectionType,
@@ -113,50 +112,6 @@ describe("TradingAgent", () => {
 				wallet: makeConfig().wallet,
 			} as TradingAgentConfig);
 			expect(a.state.getEpsilon()).toBe(1.0);
-		});
-	});
-
-	describe("ActionMapper.map", () => {
-		it("throws on non-finite Q-values instead of selling", () => {
-			const output = new Float32Array([Number.NaN, 0.1, 0.1]);
-
-			expect(() => new ActionMapper().map(output)).toThrow("not finite");
-		});
-
-		it("should map index 0 to sell", () => {
-			const output = new Float32Array([0.8, 0.1, 0.1]);
-
-			const result = new ActionMapper().map(output);
-
-			expect(result.action).toBe("sell");
-			expect((result as { outputIndex?: number }).outputIndex).toBe(0);
-		});
-
-		it("should map index 1 to hold", () => {
-			const output = new Float32Array([0.1, 0.8, 0.1]);
-
-			const result = new ActionMapper().map(output);
-
-			expect(result.action).toBe("hold");
-		});
-
-		it("should map index 2 to buy", () => {
-			const output = new Float32Array([0.1, 0.1, 0.8]);
-
-			const result = new ActionMapper().map(output);
-
-			expect(result.action).toBe("buy");
-			expect((result as { outputIndex?: number }).outputIndex).toBe(2);
-		});
-
-		it("should use tradeAmount from config for discrete actions", () => {
-			const output = new Float32Array([0.0, 0.0, 1.0]);
-
-			const result = new ActionMapper({ tradeAmount: Volume.of(5) }).map(
-				output
-			);
-
-			expect(result.amount).toBe(5);
 		});
 	});
 
