@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
+import { Intent } from "@trading-model/contracts/order-intent";
 import { createHandlers } from "../../src/adapters/inbound/handlers";
 import {
 	RearmRefusedError,
@@ -63,6 +64,12 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			200
 		);
 		expect(metrics).toHaveBeenCalledWith("rejected:kill_switch");
+	});
+
+	it("intent schema: a decisionId over 128 characters is refused", () => {
+		const { decisionId } = Intent.shape;
+		expect(decisionId.safeParse("x".repeat(128)).success).toBe(true);
+		expect(decisionId.safeParse("x".repeat(129)).success).toBe(false);
 	});
 
 	it("a request without a SPIFFE identity is refused", async () => {
