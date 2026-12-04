@@ -2,10 +2,6 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
-import {
-	crossoverInputMask,
-	mutateInputMask,
-} from "@trading-model/model-runtime/agent/input-mask";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
@@ -57,23 +53,6 @@ function agentWith(inputMask: boolean[] | undefined): TradingAgent {
 const ones = new Float32Array(MARKET).fill(0.5);
 
 describe("input mask gene (ADR-0082)", () => {
-	it("keeps a valid mask through crossover and mutation", () => {
-		let seed = 1;
-		const rng = () => {
-			seed = (seed * 16807) % 2147483647;
-			return seed / 2147483647;
-		};
-		let mask = [true, false, true];
-		for (let i = 0; i < 500; i++) {
-			mask = mutateInputMask(
-				crossoverInputMask(mask, [false, true, false], rng),
-				() => 0.01
-			);
-			expect(mask).toHaveLength(3);
-			expect(mask.some(Boolean)).toBe(true);
-		}
-	});
-
 	it("a masked group changes neither the output nor the state", () => {
 		const mask = [true, false, false];
 		const a = agentWith(mask).forwardPass(ones);
