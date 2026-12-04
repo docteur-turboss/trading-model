@@ -1,11 +1,4 @@
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
+import { beforeEach, describe, expect, it } from "@jest/globals";
 import {
 	ActivationType,
 	ConnectionType,
@@ -116,112 +109,6 @@ describe("TradingAgent", () => {
 	});
 
 	describe("step", () => {
-		afterEach(() => {
-			jest.restoreAllMocks();
-		});
-
-		it("should record the explored action, not the greedy one", () => {
-			const explorer = new TradingAgent(
-				makeConfig({
-					stateManagerCfg: { epsilonStart: 1, epsilonMin: 1, epsilonDecay: 1 },
-				})
-			);
-			// Zero weights give equal Q-values, so the greedy pick is index 0;
-			// the rolls force exploration onto index 2 instead.
-			jest
-				.spyOn(Math, "random")
-				.mockReturnValueOnce(0)
-				.mockReturnValueOnce(0.9);
-
-			const result = explorer.step(
-				new Float32Array([0.5, -0.3, 0.1, 0.8]),
-				Price.of(105)
-			);
-
-			expect(result.actionIndex).toBe(2);
-		});
-
-		it("should return the greedy action when not exploring", () => {
-			const result = agent.step(
-				new Float32Array([0.5, -0.3, 0.1, 0.8]),
-				Price.of(105)
-			);
-
-			expect(result.actionIndex).toBe(0);
-		});
-
-		it("should pay a decision with the price move that follows it", () => {
-			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-			const buyer = new TradingAgent(makeConfig());
-			jest
-				.spyOn((buyer as any)._nn, "forward")
-				.mockReturnValue({ output: new Float32Array([0, 0, 1]) });
-
-			const first = buyer.step(input, Price.of(100));
-			const second = buyer.step(input, Price.of(110));
-
-			// nothing was decided before the first step
-			expect(first.reward).toBe(0);
-			// the unit bought at 100 gained 10, less what buying it cost
-			expect(second.reward).toBeGreaterThan(9);
-			expect(second.reward).toBeLessThanOrEqual(10);
-		});
-
-		it("fills the decision at fillPrice, marked at price", () => {
-			const buyer = new TradingAgent(makeConfig());
-			jest
-				.spyOn((buyer as any)._nn, "forward")
-				.mockReturnValue({ output: new Float32Array([0, 0, 1]) });
-
-			buyer.step(
-				new Float32Array([0.5, -0.3, 0.1, 0.8]),
-				Price.of(100),
-				Price.of(104)
-			);
-
-			expect(buyer.wallet.getCash()).toBe(1000 - 104);
-			expect(buyer.wallet.getPrice()).toBe(100);
-		});
-
-		it("should update wallet price when price is provided", () => {
-			agent.step(new Float32Array([0.5, -0.3, 0.1, 0.8]), Price.of(105));
-
-			expect(agent.wallet.getPrice()).toBe(105);
-		});
-
-		it("should return an action and a reward", () => {
-			const result = agent.step(
-				new Float32Array([0.5, -0.3, 0.1, 0.8]),
-				Price.of(105)
-			);
-
-			expect(result).toHaveProperty("action");
-			expect(result).toHaveProperty("reward");
-		});
-
-		it("should decay epsilon after step", () => {
-			const epsilonAgent = new TradingAgent(
-				makeConfig({
-					stateManagerCfg: {
-						epsilonStart: 1.0,
-						epsilonMin: 0.01,
-						epsilonDecay: 0.995,
-					},
-				})
-			);
-			const epsilonBefore = epsilonAgent.state.getEpsilon();
-			epsilonAgent.step(new Float32Array([0.5, -0.3, 0.1, 0.8]), Price.of(105));
-			const epsilonAfter = epsilonAgent.state.getEpsilon();
-
-			expect(epsilonAfter).toBeLessThan(epsilonBefore);
-		});
-
-		it("should not update wallet price when price is not provided", () => {
-			agent.step(new Float32Array([0.5, -0.3, 0.1, 0.8]));
-
-			expect(agent.wallet.getPrice()).toBe(100);
-		});
-
 		it("should execute a buy action when discrete output has highest value at index 2", () => {
 			const buf = new Float32Array(agent.parameterCount());
 			// 5 inputs x 6 hidden weights, then the 6 hidden biases
@@ -244,120 +131,12 @@ describe("TradingAgent", () => {
 	});
 
 	describe("resetEpisode", () => {
-		it("should reset wallet to initial state", () => {
-			agent.step(new Float32Array([0.5, -0.3, 0.1, 0.8]), Price.of(200));
-
-			agent.resetEpisode();
-
-			expect(agent.wallet.getCash()).toBe(1000);
-			expect(agent.wallet.getPosition()).toBe(0);
-		});
-
-		it("should reset epsilon to starting value", () => {
-			agent.step(new Float32Array([0.5, -0.3, 0.1, 0.8]), Price.of(105));
-			agent.step(new Float32Array([0.5, -0.3, 0.1, 0.8]), Price.of(110));
-
-			agent.resetEpisode();
-
-			expect(agent.state.getEpsilon()).toBe(0);
-		});
-
 		it("should clear the replay buffer", () => {
 			agent.remember(transition());
 
 			agent.resetEpisode();
 
 			expect(agent.replay(1, 0.9)).toBe(0);
-		});
-
-		it("should not carry the last decision's reward into the next episode", () => {
-			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-			agent.step(input, Price.of(105));
-
-			agent.resetEpisode();
-
-			expect(agent.step(input, Price.of(150)).reward).toBe(0);
-		});
-	});
-
-	describe("trade size", () => {
-		function trader(output: number[]) {
-			const agent = new TradingAgent(makeConfig({ tradeFraction: 0.1 }));
-			jest
-				.spyOn((agent as any)._nn, "forward")
-				.mockReturnValue({ output: new Float32Array(output) });
-			return agent;
-		}
-		const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-
-		it("buys a tenth of the initial cash even when one unit costs more than the cash", () => {
-			const agent = trader([0, 0, 1]);
-
-			agent.step(input, Price.of(77_000));
-
-			expect(Number(agent.wallet.getPosition())).toBeCloseTo(100 / 77_000, 8);
-		});
-
-		it("sizes a partial buy on the marked close, whatever the fill price", () => {
-			const quantities = [90, 99].map((open) => {
-				const agent = trader([0, 0, 1]);
-				jest.spyOn((agent as any)._actionMapper, "map").mockReturnValue({
-					action: "buy",
-					amount: 0,
-					share: 1,
-					outputIndex: 2,
-				});
-				agent.step(input, Price.of(100), Price.of(open));
-				return Number(agent.wallet.getPosition());
-			});
-
-			expect(quantities[0]).toBe(quantities[1]);
-		});
-
-		it("never sells more than the position", () => {
-			const agent = trader([0, 0, 1]);
-			agent.step(input, Price.of(100));
-			jest
-				.spyOn((agent as any)._nn, "forward")
-				.mockReturnValue({ output: new Float32Array([1, 0, 0]) });
-
-			// one unit was bought at 100; at 50 a tenth of the cash is 2 units
-			const sale = agent.step(input, Price.of(50));
-
-			expect(sale.action).toBe("sell");
-			expect(Number(agent.wallet.getPosition())).toBe(0);
-		});
-	});
-
-	describe("agent state", () => {
-		it("shows the network its exposure, -1 flat and higher once invested", () => {
-			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-			const buyer = new TradingAgent(makeConfig());
-			jest
-				.spyOn((buyer as any)._nn, "forward")
-				.mockReturnValue({ output: new Float32Array([0, 0, 1]) });
-
-			const flat = buyer.step(input, Price.of(100));
-			const invested = buyer.step(input, Price.of(100));
-
-			expect(Array.from(flat.state.slice(0, 4))).toEqual(Array.from(input));
-			expect(flat.state[4]).toBe(-1);
-			// one unit of 100 out of 1000: exposure 0.1, centred to -0.8
-			expect(invested.state[4]).toBeCloseTo(-0.8, 2);
-		});
-
-		it("feeds a constant instead when the position is hidden", () => {
-			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-			const buyer = new TradingAgent(makeConfig({ observePosition: false }));
-			jest
-				.spyOn((buyer as any)._nn, "forward")
-				.mockReturnValue({ output: new Float32Array([0, 0, 1]) });
-
-			buyer.step(input, Price.of(100));
-			const invested = buyer.step(input, Price.of(100));
-
-			expect(Number(buyer.wallet.getPosition())).toBeGreaterThan(0);
-			expect(invested.state[4]).toBe(-1);
 		});
 	});
 

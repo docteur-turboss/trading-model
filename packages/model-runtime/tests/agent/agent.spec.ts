@@ -62,6 +62,7 @@ describe("ActionMapper", () => {
 			"buy_50",
 			"buy_100",
 		]);
+		expect(actionLabels("sized_25_50_100")).toHaveLength(7);
 	});
 });
 
@@ -85,6 +86,10 @@ describe("input mask (ADR-0082)", () => {
 	it("crossover takes the left gene below 0.5, else the right one", () => {
 		expect(
 			crossoverInputMask([true, true], [false, false], rolls(0.49, 0.5))
+		).toEqual([true, false]);
+		// every group drawn off: the left parent is kept
+		expect(
+			crossoverInputMask([true, false], [false, true], rolls(0.9, 0.1))
 		).toEqual([true, false]);
 	});
 
@@ -124,9 +129,13 @@ describe("TradingAgent", () => {
 				}),
 			}
 		);
-		const step = (unit: number, price = 100) => {
+		const step = (unit: number, price = 100, fill?: number) => {
 			pick.unit = unit;
-			return agent.step(Float32Array.of(0.5), Price.of(price));
+			return agent.step(
+				Float32Array.of(0.5),
+				Price.of(price),
+				fill === undefined ? undefined : Price.of(fill)
+			);
 		};
 		return { agent, step, position: () => Number(agent.wallet.getPosition()) };
 	}
@@ -135,6 +144,8 @@ describe("TradingAgent", () => {
 		const { step } = make();
 
 		expect(step(2)).toMatchObject({
+			action: "buy",
+			actionIndex: 2,
 			reward: 0,
 			state: Float32Array.of(0.5, -1),
 		});
@@ -145,6 +156,42 @@ describe("TradingAgent", () => {
 		expect(step(1, 120).reward).toBe(20);
 	});
 
+	it("marks the wallet only when a price is given", () => {
+		const { agent } = make();
+
+		agent.step(Float32Array.of(0.5));
+		expect(agent.wallet.getPrice()).toBe(100);
+		agent.step(Float32Array.of(0.5), Price.of(105));
+		expect(agent.wallet.getPrice()).toBe(105);
+	});
+
+	it("records the explored action, not the greedy one", () => {
+		const { step } = make({
+			stateManagerCfg: { epsilonStart: 1, epsilonMin: 1 },
+			rng: rolls(0, 0.9),
+		});
+
+		expect(step(0).actionIndex).toBe(2);
+	});
+
+	it("fills the decision at fillPrice, marked at price", () => {
+		const { agent, step } = make();
+
+		step(2, 100, 104);
+
+		expect(agent.wallet.getCash()).toBe(1000 - 104);
+		expect(agent.wallet.getPrice()).toBe(100);
+	});
+
+	it("feeds a constant instead of the exposure when the position is hidden", () => {
+		const { step, position } = make({ observePosition: false });
+
+		step(2);
+
+		expect(position()).toBe(1);
+		expect(step(1).state[1]).toBe(-1);
+	});
+
 	it("sizes tradeFraction in cash at the current price, a sale capped at the position", () => {
 		const { step, position } = make({ tradeFraction: 0.1 });
 
@@ -153,8 +200,11 @@ describe("TradingAgent", () => {
 		expect(step(1, 50).action).toBe("none");
 		step(0, 100);
 		expect(position()).toBe(1);
-		step(0, 40);
+		expect(step(0, 40).action).toBe("sell");
 		expect(position()).toBe(0);
+		// one unit costs more than the cash
+		step(2, 77_000);
+		expect(position()).toBeCloseTo(100 / 77_000, 8);
 	});
 
 	it("sizes a share of the room left under the exposure cap, or of the position", () => {
@@ -168,6 +218,28 @@ describe("TradingAgent", () => {
 		expect(position()).toBe(1.875);
 	});
 
+	it("never buys past the exposure cap, nor sells what it does not hold", () => {
+		const { step, position } = make({ actionSet: "sized_50_100" }, 5);
+
+		expect(step(0).action).toBe("none");
+		step(4);
+		step(4);
+		expect(position()).toBe(5);
+	});
+
+	it("sizes a partial buy on the marked close, reduced to the cap at a dearer fill", () => {
+		const filledAt = (fill: number) => {
+			const { step, position } = make({ actionSet: "sized_50_100" }, 5);
+			step(3, 100, fill);
+			return position();
+		};
+		const dear = make({ actionSet: "sized_50_100" }, 5);
+
+		expect(filledAt(90)).toBe(filledAt(99));
+		dear.step(4, 100, 110);
+		expect(dear.position()).toBeCloseTo(500 / 110, 6);
+	});
+
 	it("resetEpisode restores the wallet, epsilon and the reward baseline", () => {
 		const { agent, step, position } = make({
 			stateManagerCfg: { epsilonStart: 0.5, epsilonDecay: 0.5 },
@@ -179,6 +251,7 @@ describe("TradingAgent", () => {
 		agent.resetEpisode();
 
 		expect(position()).toBe(0);
+		expect(agent.wallet.getCash()).toBe(1000);
 		expect(agent.state.getEpsilon()).toBe(0.5);
 		expect(step(1, 150).reward).toBe(0);
 	});
