@@ -116,8 +116,8 @@ data:
         limit_mib: 400
         spike_limit_mib: 100
       # Jaeger's Badger store grows with the span count (#1773): keep every trace
-      # with an error span, 20 % of the others. Buffered traces (num_traces x
-      # spans) stay well under limit_mib.
+      # with an error span or longer than 2 s (SLO P95), 20 % of the others.
+      # Buffered traces (num_traces x spans) stay well under limit_mib.
       tail_sampling:
         decision_wait: 10s
         num_traces: 10000
@@ -126,6 +126,10 @@ data:
             type: status_code
             status_code:
               status_codes: [ERROR]
+          - name: slow
+            type: latency
+            latency:
+              threshold_ms: 2000
           - name: sample
             type: probabilistic
             probabilistic:
