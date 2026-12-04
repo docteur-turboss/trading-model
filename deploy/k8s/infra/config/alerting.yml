@@ -27,14 +27,14 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
 
       - alert: SLOLatencyFastBurn
-        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5 and sum by (job) (rate(http_requests_total{path!~"/ping|/health/ready|/metrics"}[5m])) > 0.1
         for: 2m
         labels:
           severity: critical
           slo: latency
         annotations:
           summary: 'Latency SLO: p95 latency above 5 s'
-          description: 'P95 latency > 5s over 5m — exceeding 2s SLO target.'
+          description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
 
       - alert: SLOLatencySlowBurn

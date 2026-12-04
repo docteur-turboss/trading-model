@@ -37,6 +37,14 @@ configMapGenerator:
       labels:
         app.kubernetes.io/component: mysql
         app.kubernetes.io/part-of: trading-model
+  # Hashed so a config change recreates the pod: subPath mounts never refresh.
+  - name: otel-collector-config
+    files:
+      - config/otel-collector.yml
+    options:
+      labels:
+        app.kubernetes.io/component: otel-collector
+        app.kubernetes.io/part-of: trading-model
   # Configs of the partitioned observability StatefulSets, hashed for the same
   # reason (issue #1460).
   - name: prometheus-config

@@ -13,7 +13,7 @@ All of them read the shared HTTP middleware metrics of every service
 
 | Alert | Fires when |
 | --- | --- |
-| `SLOLatencyFastBurn` | P95 of a job above 5 s over 5 min, for 2 min |
+| `SLOLatencyFastBurn` | P95 of a job above 5 s over 5 min, for 2 min, with more than 0.1 request/s |
 | `SLOLatencySlowBurn` | P95 above 3 s over 1 h, for 10 min |
 | `SLOAvailabilityFastBurn` | 5xx ratio above 14.4% over 1 h **and** 5 min, for 2 min |
 | `SLOAvailabilitySlowBurn` | 5xx ratio above 6% over 6 h **and** 30 min, for 15 min |
