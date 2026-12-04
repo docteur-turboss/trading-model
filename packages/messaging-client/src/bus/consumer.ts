@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { normalizeError } from "@trading-model/contracts/errors";
 import { isExpectedPublisher } from "@trading-model/contracts/event-routes";
 import { getLogger } from "@trading-model/contracts/logger-registry";
@@ -27,6 +28,7 @@ import { extractDeliveryParams } from "./delivery-metadata-extractor";
 import type { JournalEntry, JournalGroup } from "./journal.port";
 import {
 	BUS_DEAD_LETTERS,
+	HANDLER_DURATION_SECONDS,
 	JOURNAL_OLDEST_PENDING_AGE_SECONDS,
 	JOURNAL_PENDING_ENTRIES,
 	MESSAGES_DELIVERED_TOTAL,
@@ -213,7 +215,7 @@ export class BusConsumer {
 		group: JournalGroup,
 		entry: JournalEntry
 	): Promise<void> {
-		const { journal, deadStreams, handle, onDeadLetter } = this._options;
+		const { journal, deadStreams, onDeadLetter } = this._options;
 		const context = {
 			topic: group.topic,
 			service: group.service,
@@ -256,26 +258,9 @@ export class BusConsumer {
 				return;
 			}
 			try {
-				const abort = new AbortController();
-				const running = runInMessageTraceContext(entry.message.metadata, () =>
-					handle(entry.message, abort.signal)
+				await runInMessageTraceContext(entry.message.metadata, () =>
+					this._handle(group.topic, entry.message)
 				);
-				try {
-					await withTimeout(
-						running,
-						HANDLER_TIMEOUT_MS,
-						"Bus handler timed out"
-					);
-				} catch (err) {
-					abort.abort(err);
-					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded by BATCH.
-					await Promise.race([
-						// biome-ignore lint/plugin: the late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return
-						running.catch(() => undefined),
-						sleep(ABORT_GRACE_MS),
-					]);
-					throw err;
-				}
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "success" });
 			} catch (err) {
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "failed" });
@@ -298,5 +283,46 @@ export class BusConsumer {
 				error: normalizeError(err),
 			});
 		}
+	}
+
+	/** Runs the handler under its deadline, in one `process <topic>` span, and times it. */
+	private _handle(topic: Topic, message: Message): Promise<void> {
+		const { handle, service } = this._options;
+		return trace
+			.getTracer("messaging-client")
+			.startActiveSpan(`process ${topic}`, async (span) => {
+				const stopTimer = HANDLER_DURATION_SECONDS.startTimer({
+					topic,
+					service,
+				});
+				const abort = new AbortController();
+				let running: Promise<void> | undefined;
+				try {
+					running = handle(message, abort.signal);
+					await withTimeout(
+						running,
+						HANDLER_TIMEOUT_MS,
+						"Bus handler timed out"
+					);
+				} catch (err) {
+					const error = normalizeError(err);
+					span.recordException(error);
+					span.setStatus({
+						code: SpanStatusCode.ERROR,
+						message: error.message,
+					});
+					abort.abort(err);
+					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded by BATCH.
+					await Promise.race([
+						// biome-ignore lint/plugin: the late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return
+						running?.catch(() => undefined),
+						sleep(ABORT_GRACE_MS),
+					]);
+					throw err;
+				} finally {
+					stopTimer();
+					span.end();
+				}
+			});
 	}
 }
