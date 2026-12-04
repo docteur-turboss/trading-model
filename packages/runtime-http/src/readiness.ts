@@ -4,6 +4,7 @@ import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { RequestHandler } from "express";
 import type { TlsEnvVars } from "./config/tls-paths";
+import { logger } from "./logger";
 import { HEALTH_STATUS_OK } from "./response-exception";
 
 export interface ReadinessCheck {
@@ -74,6 +75,7 @@ export function createReadinessHandler(
 			res.json({ status: HEALTH_STATUS_OK, checks: results });
 			return;
 		}
+		logger.warn("Readiness check failed", { checks: results });
 		res.status(503).json({ status: "error", checks: results });
 	};
 }
