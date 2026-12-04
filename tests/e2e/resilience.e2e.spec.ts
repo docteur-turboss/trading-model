@@ -35,7 +35,7 @@ function restart(container: string): Promise<string> {
 
 describe("Resilience E2E", () => {
 	// The gateway resolves the Service DNS name, never the registry (ADR-0072).
-	it("routes to a healthy service while Redis, hence the registry, is down", async () => {
+	it("routes to a healthy service while Redis is down", async () => {
 		execFileSync("docker", ["stop", "trading-redis"], { stdio: "ignore" });
 		try {
 			// Query unseen by the other suites: not served from the gateway cache.
