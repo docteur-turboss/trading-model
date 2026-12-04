@@ -31,6 +31,9 @@ spec:
     - name: grpc
       port: 8081
       targetPort: 8081
+    - name: metrics
+      port: 9988
+      targetPort: 9988
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -71,6 +74,8 @@ spec:
           ports:
             - name: grpc
               containerPort: 8081
+            - name: metrics
+              containerPort: 9988
           resources:
             requests:
               cpu: 100m
@@ -245,6 +250,13 @@ spec:
     # Agents run on the host network: allow 8081 from anywhere in the cluster.
     - ports:
         - port: 8081
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: prometheus
+      ports:
+        - port: 9988
           protocol: TCP
   egress:
     # MySQL: only for a rollback to a release before ADR-0065 (datastore in

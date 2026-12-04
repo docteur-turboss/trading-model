@@ -24,6 +24,21 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
 - Servers and outbound clients re-check the files every 5 s and reload them
   when one changed (`packages/runtime-http/src/http-tls-loader.ts`).
 
+## SpireSvidSigningFailing
+
+The server is ready, agents request SVIDs
+(`spire_server_rpc_svid_v1_svid_batch_new_x509svid`) and none is signed
+(`spire_server_server_ca_sign_x509_svid` is flat). About 2 h remain before the
+first SVID expires.
+
+```bash
+kubectl logs -n trading-model deployment/spire-server -c spire-server --since=30m | grep -iE 'level=(error|warn)'
+```
+
+The log error names the cause: CA or its key on the `spire-server-data` volume,
+datastore, rate limit or authorization. A signing error leaves the RPC `status`
+`OK`. A failure that still lets some SVIDs be signed does not fire this alert.
+
 ## Manual Renewal
 
 ### If automatic renewal failed:
