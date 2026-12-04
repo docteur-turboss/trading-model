@@ -4,7 +4,7 @@
 **Date:** 2026-10
 **Amended by:** [ADR-0073](./0073-message-bus-as-a-redis-streams-library.md) (issue #1241): dlq-service and message-manager, whose `src` this ADR reached, are removed; DLQ auto-retry went with dlq-service
 **Related:** [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) (import-reachability removal; its jobs row is corrected here), [ADR-0013](./0013-config-gated-dead-code-removal.md) (dead code that import reachability cannot see), [ADR-0018](./0018-temporary-frontend-removal.md) (frontend removal that orphaned the admin DTOs), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (the audit-logger CLI rooted here)
-**Verified by:** `bun run reach:check`, `bun run config:check`, `bun run api:check`, `packages/messaging-client/tests/unit/bus/bus.spec.ts`, `packages/messaging-client/tests/unit/create-address-manager.spec.ts`, `services/audit-logger/tests/unit/persistence/retired-collections.spec.ts`, `services/audit-logger/tests/db/retired-collections.db.spec.ts`, `services/audit-logger/tests/unit/app/index.spec.ts`, `services/audit-logger/tests/unit/app/server.spec.ts`
+**Verified by:** `bun run reach:check`, `bun run config:check`, `bun run api:check`, `packages/messaging-client/tests/unit/bus/bus.spec.ts`, `packages/messaging-client/tests/unit/create-address-manager.spec.ts`, `services/audit-logger/tests/unit/app/index.spec.ts`, `services/audit-logger/tests/unit/app/server.spec.ts`
 
 ## Context
 
@@ -63,7 +63,7 @@ Removed from audit-logger: `application/scheduler/`, `domain/scheduler/`, `adapt
 
 Removed with it: the whole `@trading-model/jobs` package (worker protocol, WS manager, registry, health monitor, load balancer, orphan detector, re-allocator), the contracts `recovery-types` and `worker-protocol-types`, the primitives `JobId`/`JobType` and `RetryPolicy`, and the `JobStatusError` error code. `TypedEventEmitter`, the only piece used elsewhere, moves into `@trading-model/broker-message` (its only consumer). The repository now has 11 shared packages.
 
-The `audit_jobs` collection is no longer created. Earlier versions created it at every startup (index creation) and only read it (recovery of non-terminal jobs). No version ever wrote to it: since audit-logger was added (2026-06-10), `submit()` never had a caller, and the `job-scheduler` and `crypto-worker` services removed on 2026-07-01 never contacted audit-logger. At startup audit-logger now drops it when it is empty (`dropRetiredCollections`). If it holds documents (someone wrote to it by hand), it is kept and a warning is logged: data is never deleted automatically. The step can go once every deployment has started a version that has it.
+The `audit_jobs` collection is no longer created. Earlier versions created it at every startup (index creation) and only read it (recovery of non-terminal jobs). No version ever wrote to it: since audit-logger was added (2026-06-10), `submit()` never had a caller, and the `job-scheduler` and `crypto-worker` services removed on 2026-07-01 never contacted audit-logger. Versions v2.1.0 to v3.4.2 dropped it at startup when it was empty (`dropRetiredCollections`) and kept it, with a warning, when it held documents. That step has since been removed (issue #3500): on a database that never started such a version, drop it by hand.
 
 ### 2. Remove the other residues
 
