@@ -90,6 +90,7 @@ paths:
                 decisionId:
                   type: "string"
                   minLength: 1
+                  maxLength: 128
                 symbol:
                   type: "string"
                   minLength: 1
