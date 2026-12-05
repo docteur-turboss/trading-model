@@ -21,6 +21,7 @@ describe("parseApiKey", () => {
 
 	it.each([
 		["bad name!:read:s", "key name"],
+		["first.last:read:s", "key name"],
 		["ops:admin:s", "scopes"],
 		["ops:s", "scopes"],
 		["ops:read:", "empty secret"],
