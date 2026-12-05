@@ -8,7 +8,7 @@
 
 ## 1. Policy Statement
 
-The trading-model platform processes machine-generated financial market data and holds personal data only for external callers (truncated IP) and operators (register activities 6 and 8). IP addresses are transiently read for access control and anonymized before logging; log context fields are sanitized of sensitive keys before persistence. This Information Security Policy defines the principles, controls, and responsibilities for protecting the confidentiality, integrity, and availability of all platform assets.
+The trading-model platform processes machine-generated financial market data and holds personal data only for external callers (truncated IP) and operators (register activities 6 and 8), and for third parties in DVF rows and document titles (activity 1). IP addresses are transiently read for access control and anonymized before logging; log context fields are sanitized of sensitive keys before persistence. This Information Security Policy defines the principles, controls, and responsibilities for protecting the confidentiality, integrity, and availability of all platform assets.
 
 **Scope:** All services and shared packages, infrastructure (Docker, Kubernetes, databases), CI/CD pipelines, and supporting observability stack.
 
@@ -160,7 +160,7 @@ See [Business Continuity Policy](business-continuity-policy.md) for detailed BCP
 ## 13. Compliance
 
 The platform is designed to comply with:
-- **GDPR** — Zero personal data architecture; IP anonymization + context sanitization (see [DPIA](dpia.md))
+- **GDPR** — Minimal personal data; IP anonymization + context sanitization (see [DPIA](dpia.md))
 - **MiFID II** — Record-keeping Art. 72 (see [Algorithmic Trading Compliance](algorithmic-trading-compliance.md))
 - **MAR** — Market abuse prevention Art. 16
 - **DORA** — good-practice reference only, not binding (see [Compliance Framework](compliance-framework.md))

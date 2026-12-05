@@ -218,7 +218,7 @@ No broker service: every service that publishes or consumes links the library an
 
 ## MySQL retention job (ADR-0051)
 
-Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`, compose: host cron). Not a service setting: set in `deploy/k8s/jobs/retention-cronjob.yaml` (K8s) or the shell that runs the script (compose).
+Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`; the compose deployment installs no scheduled purge). Not a service setting: set in `deploy/k8s/jobs/retention-cronjob.yaml` (K8s) or the shell that runs the script (compose).
 
 | Variable                  | Type   | Default                | Required | Description | Services |
 | ------------------------- | ------ | ---------------------- | -------- | ----------- | -------- |

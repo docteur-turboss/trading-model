@@ -4,7 +4,7 @@
 
 ## Who is responsible
 
-The controller and its privacy contact are the ones named in the "Controller" section of the [Data Processing Register](data-processing-register.md). The operating entity fills them in before production (see the production checklist in [DEPLOY.md](../deployment/DEPLOY.md)).
+The controller and its privacy contact are the ones named in the "Controller" section of the [Data Processing Register](data-processing-register.md).
 
 ## What we process, why, on which basis
 

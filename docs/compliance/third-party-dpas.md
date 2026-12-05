@@ -64,8 +64,8 @@ A formal Data Processing Agreement with Binance is **not required** because:
 
 The financial-scraper collector also reads the public sources of its signal
 registry (`services/financial-scraper/src/config/signal-registry.json`). Each
-request is an unsigned HTTPS GET without key; only the request itself and its
-User-Agent are sent: `automated news analysis <SIGNAL_CONTACT_EMAIL>`. That
+request is an HTTPS GET; only the request itself, the API key of FRED, EIA and
+Twelve Data, and its User-Agent are sent: `automated news analysis <SIGNAL_CONTACT_EMAIL>`. That
 e-mail must be a functional, non-nominative address (a dedicated project alias,
 never a person's e-mail), so no personal data is sent. It reaches every source
 (SEC EDGAR, NWS and Wikimedia in the United States included; see the
@@ -90,9 +90,9 @@ checked 2026-11-04); one row per provider, every source id listed:
 | NASA POWER (United States): `nasa-power-crop-regions` | Weather series of crop regions | No | [Attribution](https://power.larc.nasa.gov/docs/referencing/), "NASA Langley Research Center POWER Project"; no key |
 | FRED (United States): `fred-us-macro` | US macro series | No | [Attribution](https://fred.stlouisfed.org/docs/api/terms_of_use.html), "not endorsed or certified by the Federal Reserve Bank of St. Louis"; API key (`SIGNAL_KEY_FRED`, project account) sent |
 | Federal Register (United States): `federal-register-documents` | Published federal documents | No | [Public domain](https://www.govinfo.gov/about/policies); no key |
-| Federal Reserve Board (United States): `federal-reserve-press-releases` | Press release titles, links and descriptions | No | [Public domain](https://www.federalreserve.gov/disclaimer.htm), cite the Board; no key |
+| Federal Reserve Board (United States): `federal-reserve-press-releases` | Press release titles, links and descriptions | Yes: may name public persons | [Public domain](https://www.federalreserve.gov/disclaimer.htm), cite the Board; no key |
 | Eurostat: `eurostat-house-price-index`, `eurostat-hicp-inflation`, `eurostat-unemployment` | Price, inflation and unemployment indices | No | [Attribution](https://ec.europa.eu/eurostat/help/copyright-notice), "Source: Eurostat"; no key |
-| DGFiP / Etalab (France): `dvf-commune-sales` | Real-estate sales by commune | No | [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), cite DGFiP; no key |
+| DGFiP / Etalab (France): `dvf-commune-sales` | Real-estate sales by commune | Yes, indirect: sale rows read in memory, never stored ([register](data-processing-register.md), activity 1) | [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), cite DGFiP; no key |
 | EIA (United States): `eia-weekly-energy` | Weekly energy statistics | No | [Public domain](https://www.eia.gov/about/copyrights_reuse.php), cite the EIA; API key (`SIGNAL_KEY_EIA`, project account) sent |
 
 Rejected for their terms: Open-Meteo's free API (non-commercial only) and
@@ -100,14 +100,14 @@ Binance's `data-api.binance.vision` (CC BY-NC-SA 4.0, no live trading); no
 licence was found for Mastodon API data.
 
 A formal DPA is not required for the same reasons as Binance: public data
-sources, not processors, and no personal data received.
+sources, not processors.
 
 ## Other Third Parties
 
 | Third Party        | Role                | PII? | DPA Required?                      |
 | ------------------ | ------------------- | ---- | ---------------------------------- |
 | Binance API        | Market data source  | No   | No — documented above              |
-| Every signal source of the registry (table above) | Signal sources (ADR-0036) | No | No — documented above |
+| Every signal source of the registry (table above) | Signal sources (ADR-0036) | Yes for DVF (indirect) and Federal Reserve titles (table above) | No — documented above |
 | GitHub (Actions, environment secrets) | CI/CD, secret store | Operator e-mail (contact secret), CI logs | to be confirmed by the operator — sheet below |
 | GHCR               | Container registry  | No (public images) | No — sheet below |
 | Cloudflare         | DNS zone, DNS-01 token | No | to be confirmed by the operator — sheet below |
@@ -188,7 +188,7 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Field | Value |
 | ----- | ----- |
 | Role | Runs CI/CD (`ci.yml`, `release.yml`, `deploy.yml`), holds environment secrets and variables, hosts the images in GHCR |
-| Data | Environment secrets, among them the signal contact e-mail (`SIGNAL_CONTACT_EMAIL`, an operator address) and deploy credentials; CI job logs. Images and the repository are public and hold no personal data |
+| Data | Environment secrets, among them the signal contact e-mail (`SIGNAL_CONTACT_EMAIL`, a non-nominative project alias) and deploy credentials; CI job logs. Images and the repository are public and hold no personal data |
 | Region | United States (provider-wide) |
 | Processor? | For the contact e-mail and secrets only, as the operator's service provider; the platform's data subjects' data never reaches GitHub |
 | Mechanism | To be confirmed by the operator (GitHub's DPA and DPF certification) |
@@ -199,9 +199,9 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Field | Value |
 | ----- | ----- |
 | Role | Off-site copy of every backup (ADR-0032, ADR-0033): `BACKUP_S3_BUCKET`, Object Lock compliance mode; optional second copy at another provider, `BACKUP_S3_SECONDARY_BUCKET`, same rules and same DPA requirement |
-| Data sent | `.age` files only, encrypted before upload; the provider holds no key. Contents: dumps of activities 1–4 (no personal data, see the register) and the audit trail (only the pseudonymous API key name `actor`, register activity 8) |
+| Data sent | `.age` files only, encrypted before upload; the provider holds no key. Contents: dumps of activities 1–4 (personal data: document titles of activity 1, see the register) and the audit trail (only the pseudonymous API key name `actor`, register activity 8) |
 | Region | Operator-set (`BACKUP_S3_REGION`), must be an EU region: `scripts/backup-bucket-check.sh` refuses any region outside `BACKUP_S3_ALLOWED_REGIONS` in production (warning elsewhere). Provider and region: to be confirmed by the operator |
-| Processor? | Storage only; the data is ciphertext to the provider. The register's position is that the dumps hold no personal data beyond the pseudonymous key name in the audit trail (activity 8) |
+| Processor? | Storage only; the data is ciphertext to the provider. The register's position is that the dumps hold no personal data beyond the pseudonymous key name in the audit trail (activity 8) and names in document titles (activity 1) |
 | Mechanism | Provider DPA (to be confirmed by the operator); no transfer mechanism with an EU region and an EU-established provider |
 | Signed by | Operating entity |
 
