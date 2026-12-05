@@ -13,7 +13,7 @@ export interface ApiKey {
 	secret: string;
 }
 
-const NAME = /^[A-Za-z0-9._-]{1,64}$/;
+const NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 const isScope = (scope: string): scope is ApiScope =>
 	(API_SCOPES as readonly string[]).includes(scope);
@@ -33,7 +33,7 @@ export function parseApiKey(entry: string): ApiKey | { error: string } {
 	const scopes = first === last ? [] : entry.slice(first + 1, last).split("+");
 	const secret = entry.slice(last + 1);
 	if (!NAME.test(name)) {
-		return { error: "key name must match [A-Za-z0-9._-]{1,64}" };
+		return { error: "key name must match [A-Za-z0-9_-]{1,64}" };
 	}
 	if (scopes.length === 0 || !scopes.every(isScope)) {
 		return {
