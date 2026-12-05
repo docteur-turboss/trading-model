@@ -52,7 +52,7 @@ The 5 years are an internal traceability choice: MiFID II does not apply to an u
 ### GDPR
 
 - **Art. 5(1)(e) — Storage limitation:** "kept in a form which permits identification of data subjects for no longer than is necessary"
-- **Application:** personal data is the truncated caller IP in API access logs, kept 31 days, and operator data (register activity 8): Grafana accounts are deleted when the operator leaves, at the latest at the quarterly Grafana account review (`access-control-policy.md`). Document titles that name public persons are purged after 90 days in the live database (up to 60 months in monthly backups); the other 5-year retentions above concern data without personal data
+- **Application:** personal data is the truncated caller IP in API access logs, kept 31 days, and operator data (register activity 8): Grafana accounts are deleted when the operator leaves, at the latest at the quarterly Grafana account review (`access-control-policy.md`). Document titles that name public persons are purged after 90 days in the live database in Kubernetes (the compose deployment installs no purge; up to 60 months in monthly backups); the other 5-year retentions above concern data without personal data
 
 ## Implementation
 

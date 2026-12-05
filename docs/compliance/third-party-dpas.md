@@ -107,7 +107,7 @@ sources, not processors.
 | Third Party        | Role                | PII? | DPA Required?                      |
 | ------------------ | ------------------- | ---- | ---------------------------------- |
 | Binance API        | Market data source  | No   | No — documented above              |
-| Every signal source of the registry (table above) | Signal sources (ADR-0036) | No | No — documented above |
+| Every signal source of the registry (table above) | Signal sources (ADR-0036) | Yes for DVF (indirect) and Federal Reserve titles (table above) | No — documented above |
 | GitHub (Actions, environment secrets) | CI/CD, secret store | Operator e-mail (contact secret), CI logs | to be confirmed by the operator — sheet below |
 | GHCR               | Container registry  | No (public images) | No — sheet below |
 | Cloudflare         | DNS zone, DNS-01 token | No | to be confirmed by the operator — sheet below |
