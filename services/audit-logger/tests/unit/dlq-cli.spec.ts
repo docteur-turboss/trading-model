@@ -99,6 +99,20 @@ describe("dlq-cli", () => {
 		});
 	});
 
+	it.each(["a@b", "first last", "first.last"])(
+		"refuses the operator %j before any stream access",
+		async (actor) => {
+			const { run, err, publish, streams } = cli();
+
+			await expect(run([actor, "delete", "t", "1-0"])).resolves.toBe(2);
+
+			expect(err[0]).toContain("pseudonym");
+			expect(err[0]).not.toContain(actor);
+			expect(streams.delete).not.toHaveBeenCalled();
+			expect(publish).not.toHaveBeenCalled();
+		}
+	);
+
 	it.each([
 		[[]],
 		[["alice", "replay", "t"]],
