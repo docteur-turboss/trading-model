@@ -431,9 +431,9 @@ tiered bucket, `--tier weekly` or `--tier monthly` another tier
 prefixes hold only `mongodb-audit`, `mysql-core` and the manifests.
 `mysql-core` is a second MySQL dump of each run without the rows of the tables of
 `MYSQL_CORE_EXCLUDED_TABLES` (`backup-lib.sh`): `market_candles`
-(re-downloadable from Binance) and `market_order_books` (kept 180 days in the
-database, ADR-0053). The full `mysql` dump, with them, is daily only (31 days);
-restoring `mysql-core` recreates those two tables empty when they are missing
+(re-downloadable from Binance), `market_order_books` (kept 180 days in the
+database, ADR-0053) and `signal_documents` (kept 90 days, ADR-0084). The full `mysql` dump, with them, is daily only (31 days);
+restoring `mysql-core` recreates those three tables empty when they are missing
 (`CREATE TABLE IF NOT EXISTS`, matching `_migrations`), never touches their
 existing rows, and logs it. `market_trades` (unused, awaiting its drop) is left
 out of `mysql-core` too, structure included: it is not recreated. No
@@ -646,7 +646,7 @@ bash scripts/fetch-offsite.sh --dest ./restore          # newest complete run
 bash scripts/fetch-offsite.sh --dest ./restore --timestamp 2026-10-01_020000 --components mongodb,mysql
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh --timestamp <TS printed by fetch-offsite.sh>
-# Long tiers of a tiered bucket (ADR-0032): audit trail and MySQL without the market tables
+# Long tiers of a tiered bucket (ADR-0032): audit trail and the MySQL dump mysql-core
 bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mongodb-audit,mysql-core
 bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mongodb-audit --timestamp 2025-09-01_020000
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
