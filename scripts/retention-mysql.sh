@@ -5,8 +5,8 @@
 #  `financial_scraper`, table by table, in bounded batches. Idempotent: a rerun
 #  (or a run after a crash) deletes only what is still too old.
 #
-#  Run daily by the db-retention CronJob (K8s, image backup-tools); on compose
-#  see docs/deployment/BACKUP_DR.md "Retention job". Needs the `mysql` client.
+#  Run daily by the db-retention CronJob (K8s, image backup-tools); the compose
+#  deployment installs no scheduled purge. Needs the `mysql` client.
 #
 #  Env (all documented in docs/deployment/ENV.md):
 #    MYSQL_HOST (mysql-primary)  MYSQL_PORT (3306)  MYSQL_USER (retention)

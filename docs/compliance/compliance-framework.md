@@ -71,5 +71,3 @@ DORA (Regulation (EU) 2022/2554) binds authorised financial entities, not an una
 | Authority | Regulation | Notification Period |
 |---|---|---|
 | **CNIL** (FR) | GDPR | 72h for personal data breach (Art. 33) |
-
-Not applicable at current research stage — contacts listed for production deployment readiness.
