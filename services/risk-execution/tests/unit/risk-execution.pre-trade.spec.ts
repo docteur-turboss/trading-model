@@ -177,6 +177,25 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		expect(await reject({})).toBe("accepted");
 	});
 
+	it("checks and fills a daily model at the fresh mark, not at the previous close", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		world.market.BTCUSDT = 61_500; // fresh 1m mark, read by the tick
+		await ctx.svc.tick();
+		world.barMs = 86_400_000;
+		world.market.BTCUSDT = 60_000; // the close the model decided on
+		world.marketAt = world.clock - 20 * 3_600_000;
+		const gap = await ctx.svc.submitIntent(intent({ referencePrice: 60_000 }));
+		expect(gap.reason).toBe("price_gap");
+		const ok = await ctx.svc.submitIntent(
+			intent({ referencePrice: 61_500, quantity: 0.01 })
+		);
+		expect(ctx.store.value?.orders[ok.clientOrderId]).toMatchObject({
+			status: "filled",
+			referencePrice: 61_500,
+		});
+	});
+
 	it("does not mark a bar-aged price: the tick after a daily intent engages no stale_data", async () => {
 		world.barMs = 86_400_000;
 		world.marketAt = world.clock - 20 * 3_600_000;
