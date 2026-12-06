@@ -6,6 +6,9 @@ import type { MarketPrice } from "../domain/ports";
 import { pruneFinalOrders, type RiskState } from "../domain/state";
 import type { RiskExecutionDeps } from "./risk-execution";
 
+/** A mark rising more than `priceBandPct` times this from the previous one needs a second read. */
+const MARK_JUMP_FACTOR = 10;
+
 /** The state and the single serial queue shared by the use cases of `RiskExecution`. */
 export class ExecutionContext {
 	state!: RiskState;
@@ -17,6 +20,8 @@ export class ExecutionContext {
 	private _tail: Promise<unknown> = Promise.resolve();
 	/** Transitions not yet persisted: the audit trail only records saved facts. */
 	private readonly _unsaved: Record<string, unknown>[] = [];
+	/** Last price refused by the jump guard, per symbol. */
+	private readonly _held: Record<string, MarketPrice> = {};
 	readonly now: () => number;
 
 	constructor(readonly deps: RiskExecutionDeps) {
@@ -100,14 +105,33 @@ export class ExecutionContext {
 		}
 	}
 
-	/** Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given). Called inside `run`. */
+	/**
+	 * Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given).
+	 * A price beyond `priceBandPct × MARK_JUMP_FACTOR` of the mark waits for a later read within that
+	 * distance of it. Called inside `run`.
+	 */
 	markPrices(read: Record<string, MarketPrice>, barMs?: number): void {
+		const reach = this.deps.limits.priceBandPct * MARK_JUMP_FACTOR;
 		for (const [symbol, mark] of Object.entries(read)) {
-			if (mark.at >= (this.state.marks[symbol]?.at ?? 0)) {
-				this.state.marks[symbol] = barMs
-					? { ...mark, maxAgeMs: 2 * barMs }
-					: mark;
+			const previous = this.state.marks[symbol];
+			if (mark.at < (previous?.at ?? 0)) {
+				continue;
 			}
+			if (previous && mark.price / previous.price - 1 > reach) {
+				const held = this._held[symbol];
+				this._held[symbol] = mark;
+				if (
+					!held ||
+					held.at >= mark.at ||
+					Math.abs(mark.price / held.price - 1) > reach
+				) {
+					continue;
+				}
+			}
+			delete this._held[symbol];
+			this.state.marks[symbol] = barMs
+				? { ...mark, maxAgeMs: 2 * barMs }
+				: mark;
 		}
 	}
 }
