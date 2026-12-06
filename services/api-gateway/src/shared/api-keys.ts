@@ -57,13 +57,10 @@ export function requiredScope(method: string, path: string): ApiScope {
 	return method === "GET" ? "read" : "risk:admin";
 }
 
-/** Whether the key scopes grant `scope`; `risk:admin` implies `risk:rearm` for one release (N-1 keys, expand/contract: remove the implication in N+1). */
+/** Whether the key scopes grant `scope`. */
 export function hasScope(
 	scopes: readonly ApiScope[],
 	scope: ApiScope
 ): boolean {
-	return (
-		scopes.includes(scope) ||
-		(scope === "risk:rearm" && scopes.includes("risk:admin"))
-	);
+	return scopes.includes(scope);
 }

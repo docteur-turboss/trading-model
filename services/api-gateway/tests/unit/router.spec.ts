@@ -334,7 +334,7 @@ describe("router", () => {
 				"POST",
 				"/v1/risk-execution/admin/kill-switch/rearm",
 				["risk:admin"],
-				200,
+				403,
 			],
 			[
 				"POST",
