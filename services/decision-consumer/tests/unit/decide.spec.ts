@@ -75,7 +75,6 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 		audit,
 		windowBars: 50,
 		allocatedCapital: 1_000_000,
-		orderNotionalPct: 0.05,
 		now: () => now,
 	});
 	return {
@@ -124,7 +123,6 @@ describe("decision tick", () => {
 			audit,
 			windowBars: 50,
 			allocatedCapital: 1_000_000,
-			orderNotionalPct: 0.05,
 			now: () => NOW,
 		});
 		await tick();
@@ -155,7 +153,6 @@ describe("decision tick", () => {
 			audit: { promotionLoaded: async () => undefined },
 			windowBars: 50,
 			allocatedCapital: 1_000_000,
-			orderNotionalPct: 0.05,
 		});
 		await none();
 		expect(trainer.manifest).not.toHaveBeenCalled();
@@ -230,7 +227,22 @@ describe("decision tick", () => {
 		expect(full.risk.send).not.toHaveBeenCalled();
 	});
 
-	// Minimum gap: 1_000_000 of allocated capital (not the manifest cash) x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
+	it("sizes a full target on the allocated capital, not the manifest cash", async () => {
+		// manifest cash 1_000, allocated 1_000_000: 1_000_000 x 0.1 / 60_000 coin
+		decideOnLastBar.mockReturnValue({
+			barTimestamp: BAR,
+			price: 60_000,
+			position: 3,
+		});
+		const { tick, risk } = build();
+		risk.position.mockResolvedValue(0);
+		await tick();
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 1.66666666 })
+		);
+	});
+
+	// Minimum gap: 1_000_000 of allocated capital x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
 	it.each([
 		["a buy gap below the minimum", 0.50000002, 0.5, "below-min-gap"],
 		["a sale gap below the minimum", 0.499, 0.5, "below-min-gap"],

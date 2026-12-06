@@ -14,8 +14,6 @@ const DECISION_CONSUMER_ENV_SHAPE = {
 	DECISION_TICK_MS: z.coerce.number().int().positive().default(10_000),
 	/** Same value as risk-execution: orders are sized on the capital its limits are shares of. */
 	RISK_ALLOCATED_CAPITAL: z.coerce.number().positive().default(10_000),
-	/** Same value as risk-execution's `orderNotionalPct`: one order never exceeds it. */
-	RISK_ORDER_NOTIONAL_PCT: z.coerce.number().positive().max(0.1).default(0.05),
 	/** Bars of the window a decision is computed on. */
 	DECISION_WINDOW_BARS: z.coerce
 		.number()

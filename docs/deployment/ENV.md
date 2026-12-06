@@ -152,7 +152,6 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 | `BROKER_API_SECRET` | string | _(unset)_ | no | Live broker secret, same rule as `BROKER_API_KEY` | RX |
 | `RISK_STATE_DIR` | string | `/data/risk-execution` | no | Durable state (kill switch, orders, paper ledger); a ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch | RX |
 | `RISK_ALLOCATED_CAPITAL` | number | `10000` | no | Allocated capital of the mode (policy §2) | RX, DCN (same value: decision-consumer sizes orders on it) |
-| `RISK_ORDER_NOTIONAL_PCT` | number | `0.05` | no | Order notional cap of `RISK_LIMITS_JSON` (default 5 %, ceiling 10 %) | DCN (same value as risk-execution: one order is clipped to it) |
 | `RISK_INSTRUMENTS` | JSON | `{"BTCUSDT":{"maxQuantity":0.01}}` | no | Allow-list of spot instruments with their quantity cap per order | RX |
 | `RISK_LIMITS_JSON` | JSON | `{}` | no | Overrides of the other caps of ADR-0064 §2 (at or below their ceiling) | RX |
 | `RISK_OWNER_ACTOR` | string | `owner` | no | Only this actor re-arms after the drawdown stop (policy §4.4) | RX |

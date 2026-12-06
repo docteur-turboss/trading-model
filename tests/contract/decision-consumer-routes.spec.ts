@@ -211,7 +211,6 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 				audit: { promotionLoaded: async () => undefined },
 				windowBars: 50,
 				allocatedCapital: 1_000_000,
-				orderNotionalPct: 0.05,
 				now: () => NOW,
 			});
 		await tickOf("v1")();

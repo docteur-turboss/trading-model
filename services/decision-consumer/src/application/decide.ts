@@ -66,16 +66,13 @@ function sized(
 	held: number,
 	price: number,
 	manifest: ModelManifest,
-	capital: number,
-	orderNotionalPct: number
+	capital: number
 ): number {
 	const cap =
 		capital *
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room = order.side === "buy" ? Math.max(0, cap / price - held) : held;
-	// One order stays under risk-execution's order notional cap, which prices a buy at market × (1 + priceBandPct, at most 5 %); later ticks close the rest of the gap.
-	const perOrder = (capital * orderNotionalPct) / (price * 1.05);
-	return Math.floor(Math.min(order.quantity, room, perOrder) * 1e8) / 1e8;
+	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
 
 /** Smallest order notional, as a fraction of the allocated capital: below it the gap is rounding dust. */
@@ -100,8 +97,6 @@ export function createDecisionTick(deps: {
 	windowBars: number;
 	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
 	allocatedCapital: number;
-	/** Order notional cap of risk-execution (`orderNotionalPct`, default 5 %). */
-	orderNotionalPct: number;
 	now?: () => number;
 }) {
 	const now = deps.now ?? Date.now;
@@ -214,8 +209,7 @@ export function createDecisionTick(deps: {
 			held,
 			decision.price,
 			manifest,
-			deps.allocatedCapital,
-			deps.orderNotionalPct
+			deps.allocatedCapital
 		);
 		// A target of zero closes the position whatever its size.
 		const closes = decision.position === 0;
