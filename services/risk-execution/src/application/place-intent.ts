@@ -42,7 +42,10 @@ export async function placeIntent(
 		}
 		ctx.markPrices(read, barMs);
 		rollDay(ctx.state, now, limits.haltAgeMs);
-		const price = read[received.symbol];
+		// The decision stays on the bar's close; the checks and the fill use the freshest mark (a daily close can be 48 h old).
+		const close = read[received.symbol];
+		const mark = ctx.state.marks[received.symbol];
+		const price = close && mark && mark.at > close.at ? mark : close;
 		const intent = actor
 			? { ...received, referencePrice: price?.price ?? 0, referenceAt: now }
 			: received;
