@@ -205,6 +205,8 @@ function getDbConfig() {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
+    // mysql2 >= 3.25 refuses the RSA key exchange over plain TCP: only the disposable compose stack (no TLS) opts in.
+    ...(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true' ? { allowPublicKeyRetrieval: true } : {}),
     // DB_SSL_CA: verify the server certificate and host name; DB_SSL_CERT/KEY: client certificate (ADR-0060).
     ...(process.env.DB_SSL_CA
       ? {
