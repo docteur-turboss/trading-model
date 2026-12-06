@@ -808,7 +808,7 @@ services:
   # One standalone mongod serves audit-logger in compose: no replica set collector.
   mongodb-exporter:
     logging: *default-logging
-    image: percona/mongodb_exporter:0.54.0@sha256:934e9db87e85e0fa63654e73c3504845993a254e898783ca905e65a68848b5a4
+    image: percona/mongodb_exporter:0.55.0@sha256:97036738a551ced8134e4fb5e742df9dcac1a94a654b3a4cd9027c20ce59bb2a
     container_name: trading-mongodb-exporter
     restart: unless-stopped
     mem_limit: 128m
