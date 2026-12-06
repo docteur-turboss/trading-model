@@ -18,7 +18,6 @@ import type {
 import type { ServiceIdentity } from "@trading-model/primitives/service-identity";
 import type { DeliveryMode } from "./delivery-mode";
 import type { EventEnumMap } from "./event-map";
-import type { Signature } from "./signed-request";
 
 export type { ServiceIdentity };
 
@@ -64,7 +63,6 @@ export interface AuthContext {
 
 export interface SecurityType {
 	authContext?: AuthContext;
-	signature?: Signature;
 }
 
 /**
