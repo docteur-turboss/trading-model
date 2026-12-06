@@ -26,6 +26,7 @@ export async function createDecisionConsumerApp() {
 		),
 		windowBars: ENV.DECISION_WINDOW_BARS,
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
+		orderNotionalPct: ENV.RISK_ORDER_NOTIONAL_PCT,
 	});
 	const stop = startDecisionLoop(tick, DurationMs.of(ENV.DECISION_TICK_MS));
 	return { server: await createServer(), stop };

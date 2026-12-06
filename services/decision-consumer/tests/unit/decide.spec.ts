@@ -75,6 +75,7 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 		audit,
 		windowBars: 50,
 		allocatedCapital: 1_000_000,
+		orderNotionalPct: 0.05,
 		now: () => now,
 	});
 	return {
@@ -123,6 +124,7 @@ describe("decision tick", () => {
 			audit,
 			windowBars: 50,
 			allocatedCapital: 1_000_000,
+			orderNotionalPct: 0.05,
 			now: () => NOW,
 		});
 		await tick();
@@ -153,6 +155,7 @@ describe("decision tick", () => {
 			audit: { promotionLoaded: async () => undefined },
 			windowBars: 50,
 			allocatedCapital: 1_000_000,
+			orderNotionalPct: 0.05,
 		});
 		await none();
 		expect(trainer.manifest).not.toHaveBeenCalled();
