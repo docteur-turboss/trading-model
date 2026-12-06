@@ -91,6 +91,8 @@ services:
     environment:
       PROMOTED_MODELS: ETHUSDT@20261127T000000Z-d3a6453ea857
       DECISION_TICK_MS: '5000'
+      # Small orders: a full-size one (10 % of 10000) exceeds risk-execution's per-order notional limit (5 %).
+      RISK_ALLOCATED_CAPITAL: '1000'
 
   risk-execution:
     environment:
