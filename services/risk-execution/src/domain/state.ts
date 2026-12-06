@@ -17,6 +17,11 @@ export interface RiskState {
 	positions: Record<string, number>;
 	marks: Record<string, MarketPrice>;
 	hwm: number;
+	/** Per symbol, the model whose fills are booked: cash flow incl. fees, net quantity, highest P&L seen (marked at the last prices). */
+	models?: Record<
+		string,
+		{ version: string; flow: number; qty: number; peak: number }
+	>;
 	day: {
 		date: string;
 		startEquity: number;
