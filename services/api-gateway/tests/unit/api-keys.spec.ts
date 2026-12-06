@@ -56,8 +56,9 @@ describe("requiredScope", () => {
 		).toBe("risk:rearm");
 	});
 
-	it("lets risk:admin re-arm but not read the audit", () => {
-		expect(hasScope(["risk:admin"], "risk:rearm")).toBe(true);
+	it("keeps risk:admin and risk:rearm apart", () => {
+		expect(hasScope(["risk:admin"], "risk:rearm")).toBe(false);
+		expect(hasScope(["risk:rearm"], "risk:rearm")).toBe(true);
 		expect(hasScope(["risk:rearm"], "risk:admin")).toBe(false);
 		expect(hasScope(["read"], "audit:read")).toBe(false);
 	});
