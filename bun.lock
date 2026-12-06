@@ -53,7 +53,7 @@
         "@types/express-serve-static-core": "^5.1.3",
         "@types/jest": "^30.0.0",
         "@types/node": "^26.6.11",
-        "ioredis": "^6.1.0",
+        "ioredis": "^6.1.1",
         "jest": "^30.5.2",
         "ts-jest": "^29.4.15",
         "typescript": "^6.0.3",
@@ -84,7 +84,7 @@
       "dependencies": {
         "@trading-model/contracts": "*",
         "@trading-model/primitives": "*",
-        "ioredis": "^6.1.0",
+        "ioredis": "^6.1.1",
         "mongodb": "^7.9.1",
         "zod": "^4.6.7",
       },
@@ -1449,7 +1449,7 @@
 
     "ini": ["ini@6.0.0", "", {}, "sha512-IBTdIkzZNOpqm7q3dRqJvMaldXjDHWkEDfrwGEQTs5eaQMWV+djAhR+wahyNNMAa+qpbDUhBMVt4ZKNwpPm7xQ=="],
 
-    "ioredis": ["ioredis@6.1.0", "", { "dependencies": { "@ioredis/commands": "2.4.0", "debug": "4.4.3", "denque": "2.1.0", "redis-errors": "1.2.0", "standard-as-callback": "2.1.0" } }, "sha512-0ooWUoxEiWEcCA0FFBsmCnYHnjiFgWPQwA144NxpQzLIVkW20JUjAoKtMg+7spFn+6OAI68XwpcLcGKW5xe4UA=="],
+    "ioredis": ["ioredis@6.1.1", "", { "dependencies": { "@ioredis/commands": "2.4.0", "debug": "4.4.3", "denque": "2.1.0", "redis-errors": "1.2.0", "standard-as-callback": "2.1.0" } }, "sha512-aLLXoW/hhTysX3B2DFhVRZSaJ2J58xWDh7Z96Eyvph8sYQI7TBTzQ2emR7dqdHO+2+JpfVJut5zaXHYFJQRhVQ=="],
 
     "ip-address": ["ip-address@10.7.5", "", {}, "sha512-t2v0rkILYv9WXmSL7TpAaU3HXgaFYOPUcH3QHgwQ++gpJuH3bqyMy4Fvt/DJCTKwzH3Cf+bAp5W/mFL39KPLzA=="],
 
