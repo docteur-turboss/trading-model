@@ -808,7 +808,7 @@ services:
   # One standalone mongod serves audit-logger in compose: no replica set collector.
   mongodb-exporter:
     logging: *default-logging
-    image: percona/mongodb_exporter:0.54.0@sha256:934e9db87e85e0fa63654e73c3504845993a254e898783ca905e65a68848b5a4
+    image: percona/mongodb_exporter:0.55.0@sha256:97036738a551ced8134e4fb5e742df9dcac1a94a654b3a4cd9027c20ce59bb2a
     container_name: trading-mongodb-exporter
     restart: unless-stopped
     mem_limit: 128m
@@ -914,7 +914,7 @@ services:
 
   loki:
     logging: *default-logging
-    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     container_name: trading-loki
     restart: unless-stopped
     mem_limit: 1g
