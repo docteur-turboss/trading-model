@@ -186,6 +186,7 @@ services:
       DB_USER: root
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     networks:
       - data-net
     depends_on:
@@ -207,6 +208,7 @@ services:
       DB_USER: ${MYSQL_USER:-root}
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     networks:
       - data-net
     depends_on:
