@@ -97,3 +97,11 @@ it("bounds the price call under the default submit deadline, retry included (#22
 		RiskLimits.shape.submitTimeoutMs.parse(undefined)
 	);
 });
+
+it("reads the source the models train on", async () => {
+	get.mockResolvedValue({ rows: [] });
+	await new ScraperPrices({} as never, FIND, () => NOW).latest(["BTCUSDT"]);
+	expect(get.mock.calls[get.mock.calls.length - 1][0]).toContain(
+		"&source=binance"
+	);
+});

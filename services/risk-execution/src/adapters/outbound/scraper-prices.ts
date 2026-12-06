@@ -1,4 +1,7 @@
-import { CandleInterval } from "@trading-model/contracts/market-data.types";
+import {
+	CandleInterval,
+	SourceType,
+} from "@trading-model/contracts/market-data.types";
 import {
 	DurationMs,
 	ServiceId,
@@ -19,6 +22,9 @@ import type { MarketPrice, PricePort } from "../../domain/ports";
  */
 const PRICE_TIMEOUT_MS = DurationMs.of(2_000);
 const PRICE_RETRY_COUNT = 1;
+
+/** The source the models train on (the manifest carries none; Binance is the only candle source). */
+const MODEL_SOURCE = SourceType.Binance;
 
 const Row = z.object({
 	close: z.number().positive(),
@@ -76,7 +82,7 @@ export class ScraperPrices implements PricePort {
 		};
 		const page = await this._http.get(
 			URLString.of(
-				`https://${address}/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}${interval ? `&interval=${interval}` : ""}`
+				`https://${address}/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}&source=${MODEL_SOURCE}${interval ? `&interval=${interval}` : ""}`
 			),
 			options,
 			Page
