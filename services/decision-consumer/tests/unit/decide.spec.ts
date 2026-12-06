@@ -41,7 +41,7 @@ function manifest(admissible: boolean, intervalMs = 60_000, signals = 0) {
 			rl: { horizon: {} },
 		},
 		admission: { admissible },
-		replay: { intervalMs, simulator: { initialCash: 1_000_000 } },
+		replay: { intervalMs, simulator: { initialCash: 1_000 } },
 	} as never;
 }
 
@@ -74,6 +74,7 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 		risk,
 		audit,
 		windowBars: 50,
+		allocatedCapital: 1_000_000,
 		now: () => now,
 	});
 	return {
@@ -121,6 +122,7 @@ describe("decision tick", () => {
 			risk,
 			audit,
 			windowBars: 50,
+			allocatedCapital: 1_000_000,
 			now: () => NOW,
 		});
 		await tick();
@@ -150,6 +152,7 @@ describe("decision tick", () => {
 			risk,
 			audit: { promotionLoaded: async () => undefined },
 			windowBars: 50,
+			allocatedCapital: 1_000_000,
 		});
 		await none();
 		expect(trainer.manifest).not.toHaveBeenCalled();
@@ -224,7 +227,7 @@ describe("decision tick", () => {
 		expect(full.risk.send).not.toHaveBeenCalled();
 	});
 
-	// Minimum gap: 1_000_000 x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
+	// Minimum gap: 1_000_000 of allocated capital (not the manifest cash) x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
 	it.each([
 		["a buy gap below the minimum", 0.50000002, 0.5, "below-min-gap"],
 		["a sale gap below the minimum", 0.499, 0.5, "below-min-gap"],
