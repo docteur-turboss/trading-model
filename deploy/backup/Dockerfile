@@ -22,7 +22,7 @@
 # `microdnf upgrade` pulls the OS security fixes published after the base
 # digest: the release Trivy gate refuses fixed HIGH CVEs (v3.1.0-rc.3 failed on
 # curl and util-linux).
-FROM mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00 AS mysql
+FROM mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5 AS mysql
 
 FROM oraclelinux:10-slim@sha256:5edf16c62270a7fa3012481efbef1921ba7159dc2441b99ed19eb6c0a88171cf
 COPY --from=mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql
