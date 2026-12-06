@@ -92,6 +92,31 @@ describe("TrainerAdmission reads the artifact store", () => {
 		).resolves.toMatchObject({ admissible: false });
 	});
 
+	it("derives the test drawdown ratio from the initial cash of the simulator", async () => {
+		const m = manifest(true);
+		const withReplay = {
+			...m,
+			metrics: { ...m.metrics, maxDrawdown: 50 },
+			replay: {
+				from: 0,
+				testFrom: 1,
+				to: 2,
+				intervalMs: 3_600_000,
+				evalEpsilon: 0,
+				simulator: {
+					initialCash: 1000,
+					feeRate: 0,
+					executionCostRate: 0,
+					tradeFraction: 1,
+					observePosition: false,
+				},
+			},
+		};
+		await expect(
+			admission(withReplay).admission("BTCUSDT", VERSION)
+		).resolves.toMatchObject({ testDrawdownRatio: 0.05 });
+	});
+
 	it("rejects an unreadable manifest, so the caller fails closed", async () => {
 		await expect(
 			admission("{").admission("BTCUSDT", VERSION)
