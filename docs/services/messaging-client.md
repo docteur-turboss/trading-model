@@ -121,7 +121,6 @@ interface DeliveryType {
 
 interface SecurityType {
   authContext?: { subject: string; roles: string[]; tenantId: string };
-  signature?: string;
 }
 
 interface MessageMetadata {
