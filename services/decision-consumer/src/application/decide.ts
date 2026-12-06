@@ -73,8 +73,8 @@ function sized(
 		capital *
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room = order.side === "buy" ? Math.max(0, cap / price - held) : held;
-	// One order stays under risk-execution's order notional cap; later ticks close the rest of the gap.
-	const perOrder = (capital * orderNotionalPct) / price;
+	// One order stays under risk-execution's order notional cap, which prices a buy at market × (1 + priceBandPct, at most 5 %); later ticks close the rest of the gap.
+	const perOrder = (capital * orderNotionalPct) / (price * 1.05);
 	return Math.floor(Math.min(order.quantity, room, perOrder) * 1e8) / 1e8;
 }
 
