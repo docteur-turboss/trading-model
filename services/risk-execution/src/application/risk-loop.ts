@@ -10,6 +10,8 @@ import {
 	RISK_EXPOSURE_RATIO,
 	RISK_KILL_SWITCH,
 	RISK_MARKET_DATA_AGE_SECONDS,
+	RISK_MODEL_DRAWDOWN_RATIO,
+	RISK_MODEL_PNL,
 	RISK_OPEN_ORDERS,
 	RISK_RECONCILIATION_MISMATCH,
 	RISK_TICK_FAILURES,
@@ -46,6 +48,17 @@ export function startRiskLoop({
 		RISK_DAILY_LOSS.set({ mode }, snapshot.dailyLoss);
 		RISK_EQUITY.set({ mode }, snapshot.equity);
 		RISK_DRAWDOWN_RATIO.set({ mode }, snapshot.drawdownRatio);
+		RISK_MODEL_PNL.reset();
+		RISK_MODEL_DRAWDOWN_RATIO.reset();
+		for (const model of snapshot.models) {
+			const labels = {
+				mode,
+				symbol: model.symbol,
+				model_version: model.version,
+			};
+			RISK_MODEL_PNL.set(labels, model.pnl);
+			RISK_MODEL_DRAWDOWN_RATIO.set(labels, model.drawdownRatio);
+		}
 		RISK_OPEN_ORDERS.set({ mode }, snapshot.openOrders);
 		RISK_MARKET_DATA_AGE_SECONDS.set({ mode }, snapshot.oldestPriceAgeSeconds);
 	};

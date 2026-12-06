@@ -2176,6 +2176,28 @@ tests:
               description: 'The drawdown from the high-water mark has been above 70 % of its limit for 5 min. At 100 % the kill switch engages by itself.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskdrawdownapproaching'
 
+  - name: risk-execution model drawdown above test
+    interval: 1m
+    input_series:
+      - series: 'risk_model_drawdown_ratio{job="risk-execution",mode="paper",symbol="BTCUSDT",model_version="v1"}'
+        values: '0.02 0.08+0x30'
+      - series: 'risk_model_test_drawdown_ratio{job="risk-execution",mode="paper",symbol="BTCUSDT",model_version="v1"}'
+        values: '0.05+0x31'
+      - series: 'risk_model_drawdown_ratio{job="risk-execution",mode="paper",symbol="ETHUSDT",model_version="v2"}'
+        values: '0.9+0x31'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ModelDrawdownAboveTest
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ModelDrawdownAboveTest
+        exp_alerts:
+          - exp_labels: {severity: warning, job: risk-execution, mode: paper, symbol: BTCUSDT, model_version: v1}
+            exp_annotations:
+              summary: 'Promoted model BTCUSDT v1 draws down more than on its test segment (paper)'
+              description: 'The drawdown of the P&L of this model version, over the allocated capital, has been above its test-segment drawdown (manifest metrics.maxDrawdown over the simulator initial cash) for 15 min. The model does not behave as admitted.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#modeldrawdownabovetest'
+
   - name: risk-execution tick failures
     interval: 1m
     input_series:
