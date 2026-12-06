@@ -157,11 +157,9 @@ describe("redis-ha.sh REDIS_TLS_MODE", () => {
 		plain.disconnect();
 
 		const connection = redisConnectionFromEnv({
-			REDIS_URL: `redis://${required.getHost()}:${required.getMappedPort(6380)}`,
+			REDIS_URL: `redis://ha:internal-pw@${required.getHost()}:${required.getMappedPort(6380)}`,
 			REDIS_TLS_MODE: "required",
 			REDIS_TLS_CA: join(dir, "ca.crt"),
-			REDIS_USERNAME: "ha",
-			REDIS_PASSWORD: "internal-pw",
 		});
 		if (!connection) {
 			throw new Error("no connection");
