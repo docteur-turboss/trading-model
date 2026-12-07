@@ -1072,6 +1072,10 @@ verify_observability() {
 	verify_canary
 }
 
+wait_spire_server_healthy() {
+	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+}
+
 # Issue #3599 (ADR-0085: one spire-server pod): during a short outage the
 # services stay ready and mTLS works on the cached SVIDs (4 h TTL: expiry is not covered).
 verify_spire_server_outage() {
@@ -1087,7 +1091,7 @@ verify_spire_server_outage() {
 	wait_for 60 'prometheus_targets_down spire-server'
 	$K -n "$NS" scale deployment/spire-server --replicas=1
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
-	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+	wait_spire_server_healthy
 	wait_for 60 prometheus_targets_down
 	log "  spire-server back and healthy"
 }
@@ -1114,7 +1118,7 @@ verify_identity_without_mysql() {
 	$K -n "$NS" wait --for=delete pod mysql-0 --timeout=300s
 	$K -n "$NS" rollout restart deployment/spire-server
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
-	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+	wait_spire_server_healthy
 	# A datastore read: the entries are served from SQLite, not MySQL.
 	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server entry count -socketPath /run/spire/server-sockets/api.sock | grep -Eq '[1-9]'"
 	log "  SPIRE server healthy without MySQL"
@@ -1771,7 +1775,7 @@ verify_backup() {
 	echo "$claim" | $K -n "$NS" apply -f -
 	$K -n "$NS" scale deployment/spire-server --replicas=1
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
-	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+	wait_spire_server_healthy
 	[ "$(spire_bundle)" != "$bundle_before" ] || {
 		log "the SPIRE server kept its CA after losing its volume: the drill tests nothing"
 		return 1
