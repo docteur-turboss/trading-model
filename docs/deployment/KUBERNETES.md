@@ -209,7 +209,7 @@ kubectl scale deployment -n trading-model <service-name> --replicas=5
 ## Capacity and cost
 
 Computed from `kubectl kustomize deploy/k8s/overlays/production` (overlay patches
-applied), commit `c967735d2`. Per-pod figures sum every container that declares
+applied), commit `c73cc1e91`. Per-pod figures sum every container that declares
 resources; `spiffe-helper` declares none (it gets the LimitRange defaults, 10m / 32Mi
 requests), so it is not counted.
 Init containers, CronJobs, Jobs and the `trading-model-node` agents are not counted.
@@ -220,8 +220,8 @@ beyond it fails with `exceeded quota`; raise it with any change to the figures b
 
 | Scenario    | CPU requests | Memory requests | CPU limits | Memory limits |
 | ----------- | ------------ | --------------- | ---------- | ------------- |
-| HPA minimum | 5.2 vCPU     | 11.5 GiB        | 26.0 vCPU  | 34.2 GiB      |
-| HPA maximum | 9.3 vCPU     | 17.1 GiB        | 42.3 vCPU  | 45.5 GiB      |
+| HPA minimum | 3.5 vCPU     | 8.8 GiB         | 20.1 vCPU  | 27.8 GiB      |
+| HPA maximum | 4.6 vCPU     | 10.8 GiB        | 25.9 vCPU  | 31.7 GiB      |
 
 Limits are rarely all reached; size nodes on the requests.
 
@@ -235,14 +235,13 @@ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/pro
       | [$n,$r,.name,.resources.requests.cpu,.resources.requests.memory,.resources.limits.cpu,.resources.limits.memory] | @tsv'
 ```
 
-Persistent volumes: **369 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
+Persistent volumes: **311 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
 
 | Component             | Volumes          | GiB |
 | --------------------- | ---------------- | --- |
 | Prometheus            | 2 × 50           | 100 |
 | `backup-data`         | 1 × 100          | 100 |
-| Trainer checkpoints   | 1 × 1            | 1   |
-| MongoDB DLQ           | 3 × 20           | 60  |
+| Trainer checkpoints, model evaluations, risk execution | 1 × 1 each | 3 |
 | MongoDB audit, Redis  | 3 × 10 each      | 60  |
 | MySQL                 | 1 × 20           | 20  |
 | Grafana, Loki         | 10 each          | 20  |
@@ -278,9 +277,9 @@ The other external dependencies are free under the conditions below.
 
 | Dependency | Free only if | Where |
 | ---------- | ------------ | ----- |
-| GitHub Actions (CI, about 1.2×10^5 job-minutes over the 7 days 2026-11-19 to 2026-11-25 (3436 of 3456 runs summed, 20 unreadable), 5×10^5 per month extrapolated; re-measure: `gh run list --limit 1000 --json databaseId,createdAt`, then sum the job durations of `gh run view <id> --json jobs`) | the repository stays **public**; private repositories bill minutes | `.github/workflows/` |
+| GitHub Actions (CI, 16 116 job-minutes over 390 readable runs in the 4.03 days 2026-12-03 to 2026-12-07, about 1.2×10^5 per month extrapolated; re-measure: `gh run list --limit 1000 --json databaseId,createdAt`, then sum the job durations of `gh run view <id> --json jobs`) | the repository stays **public**; private repositories bill minutes | `.github/workflows/` |
 | GHCR images (`ghcr.io/<owner>`) | the packages stay public | `release.yml` |
-| Data sources | each `accessPolicy.terms` is `public-domain` or `attribution` | `services/financial-scraper/src/config/signal-registry.json`, ADR-0036 |
+| Data sources | each `accessPolicy.terms` is `public-domain` or `attribution`, or `non-commercial` used only for personal or research purposes (Twelve Data) | `services/financial-scraper/src/config/signal-registry.json`, ADR-0036, ADR-0075 |
 | Off-site backup bucket (S3, Object Lock) | never: paid storage, provider not chosen | [BACKUP_DR.md](BACKUP_DR.md), ADR-0033 |
 | Audit anchor bucket (S3, Object Lock) | never: paid storage, provider not chosen | ADR-0027 |
 
@@ -298,7 +297,7 @@ The other external dependencies are free under the conditions below.
 ### MongoDB (Replica Set)
 
 - StatefulSet with 3 replicas (Community edition)
-- 20Gi PVC per replica
+- 10Gi PVC per replica
 - Replica set initialized via an idempotent init Job (members: the pods that
   answer, so scaled-down overlays work)
 - Headless service for DNS-based discovery
