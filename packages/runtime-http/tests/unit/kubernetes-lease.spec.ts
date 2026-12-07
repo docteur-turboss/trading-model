@@ -163,6 +163,21 @@ describe("KubernetesLease", () => {
 		await new KubernetesLease("pod-a", leaseApi).release();
 		expect(leaseApi.update).not.toHaveBeenCalled();
 	});
+
+	it("release re-reads and retries after a 409, then throws if it persists", async () => {
+		const leaseApi = api({
+			metadata: { name: "c", resourceVersion: "1" },
+			spec: { holderIdentity: "pod-a" },
+		});
+		const lease = new KubernetesLease("pod-a", leaseApi);
+
+		leaseApi.update.mockResolvedValueOnce("conflict");
+		await lease.release();
+		expect(leaseApi.get).toHaveBeenCalledTimes(2);
+
+		leaseApi.update.mockResolvedValue("conflict");
+		await expect(lease.release()).rejects.toThrow("update conflict");
+	});
 });
 
 describe("kubernetesLeaseApi", () => {

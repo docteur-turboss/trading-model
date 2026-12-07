@@ -79,18 +79,28 @@ export class KubernetesLease implements LeaderLeasePort {
 		});
 	}
 
+	/** Throws when the Lease is still held by this instance after 3 conflicts. */
 	async release(): Promise<void> {
-		const lease = await this._api.get();
-		if (lease.spec?.holderIdentity !== this._identity) {
-			return;
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const lease = await this._api.get();
+			if (lease.spec?.holderIdentity !== this._identity) {
+				return;
+			}
+			// No holder: a candidate takes it on its next try, without waiting for expiry.
+			const { holderIdentity: _released, ...spec } = lease.spec;
+			const updated = await this._api.update({
+				...lease,
+				spec: {
+					...spec,
+					leaseDurationSeconds: 1,
+					renewTime: _microTime(this._now()),
+				},
+			});
+			if (updated !== "conflict") {
+				return;
+			}
 		}
-		// No holder: a candidate takes it on its next try, without waiting for expiry.
-		const { holderIdentity: _released, ...spec } = lease.spec;
-		await this._write(lease, {
-			...spec,
-			leaseDurationSeconds: 1,
-			renewTime: _microTime(this._now()),
-		});
+		throw new Error("Lease not released: update conflict");
 	}
 
 	private async _write(
