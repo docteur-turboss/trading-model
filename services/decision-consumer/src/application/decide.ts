@@ -293,20 +293,19 @@ export function createDecisionTick(deps: {
 	};
 }
 
-/** Runs `tick` every `intervalMs`; returns the stop. */
+/** Runs `tick` every `intervalMs`; returns the stop, which resolves once the pass in flight ends. */
 export function startDecisionLoop(
 	tick: () => Promise<unknown>,
 	intervalMs: DurationMs
-): () => void {
-	let running = false;
+): () => Promise<void> {
+	let running: Promise<unknown> | undefined;
 	const timer = new TimerHandle();
 	timer.startInterval(() => {
 		// A slow pass is not stacked on itself.
-		if (running) {
+		if (running !== undefined) {
 			return;
 		}
-		running = true;
-		void runJob("decision-consumer.tick", tick)
+		running = runJob("decision-consumer.tick", tick)
 			.catch((error: unknown) => {
 				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
 				getLogger().error("decision pass failed", {
@@ -314,8 +313,11 @@ export function startDecisionLoop(
 				});
 			})
 			.finally(() => {
-				running = false;
+				running = undefined;
 			});
 	}, intervalMs);
-	return () => timer.stop();
+	return async () => {
+		timer.stop();
+		await running;
+	};
 }

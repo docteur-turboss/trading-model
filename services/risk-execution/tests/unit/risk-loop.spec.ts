@@ -43,22 +43,24 @@ describe("startRiskLoop", () => {
 	const status = jest.fn<(...args: any[]) => any>(() => snapshot);
 	const tick = jest.fn<(...args: any[]) => any>();
 	const replay = jest.fn<(...args: any[]) => any>();
-	let stop: () => void;
+	const idle = jest.fn<() => Promise<void>>(async () => {});
+	const outboxIdle = jest.fn<() => Promise<void>>(async () => {});
+	let stop: () => Promise<void>;
 
 	beforeEach(() => {
 		jest.useFakeTimers();
 		jest.clearAllMocks();
 		RISK_TICK_FAILURES.reset();
 		stop = startRiskLoop({
-			risk: { status, tick },
-			outbox: { replay },
+			risk: { status, tick, idle },
+			outbox: { replay, idle: outboxIdle },
 			mode: "paper",
 			intervalMs: DurationMs.of(1000),
 		});
 	});
 
-	afterEach(() => {
-		stop();
+	afterEach(async () => {
+		await stop();
 		jest.useRealTimers();
 	});
 
@@ -99,8 +101,19 @@ describe("startRiskLoop", () => {
 		expect(await values(RISK_EQUITY)).toEqual([900]);
 	});
 
-	it("stops the interval", async () => {
-		stop();
+	it("stops the interval, then waits for the order queue before the outbox", async () => {
+		let release = () => {};
+		idle.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				})
+		);
+		const stopped = stop();
+		expect(outboxIdle).not.toHaveBeenCalled();
+		release();
+		await stopped;
+		expect(outboxIdle).toHaveBeenCalledTimes(1);
 
 		await jest.advanceTimersByTimeAsync(5000);
 

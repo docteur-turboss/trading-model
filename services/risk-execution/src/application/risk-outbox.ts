@@ -45,6 +45,11 @@ export class RiskOutbox {
 		return this._serial(() => this._drain());
 	}
 
+	/** Resolves once the sends and file writes asked so far are done. */
+	idle(): Promise<void> {
+		return this._chain;
+	}
+
 	/**
 	 * Posts an event after the ones published before it; a refused one, or one
 	 * behind a waiting event, is kept for the next `replay` with the same payload.
