@@ -25,16 +25,8 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 	},
 }));
 
-// Mirrors mysql2: query() on the pool is callback-based, only promise() awaits.
-const MOCK_PROMISE_QUERY = jest
-	.fn<(...args: any[]) => any>()
-	.mockResolvedValue([[{ 1: 1 }]]);
-jest.mock("../../../src/config/db", () => ({
-	DATABASE: {
-		query: jest.fn<(...args: any[]) => any>(),
-		promise: () => ({ query: MOCK_PROMISE_QUERY }),
-	},
-}));
+const MOCK_PING = jest.fn<() => Promise<void>>().mockResolvedValue();
+jest.mock("../../../src/config/db", () => ({ pingDatabase: MOCK_PING }));
 
 import { createServer } from "../../../src/application/server";
 
@@ -45,13 +37,12 @@ function mysqlReadiness(): () => Promise<boolean> {
 }
 
 describe("app/server", () => {
-	it("reports MySQL ready when the promise query succeeds", async () => {
+	it("reports MySQL ready when the ping succeeds", async () => {
 		await expect(mysqlReadiness()()).resolves.toBe(true);
-		expect(MOCK_PROMISE_QUERY).toHaveBeenCalledWith("SELECT 1");
 	});
 
-	it("reports MySQL down when the query fails", async () => {
-		MOCK_PROMISE_QUERY.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+	it("reports MySQL down when the ping fails", async () => {
+		MOCK_PING.mockRejectedValueOnce(new Error("ECONNREFUSED"));
 		await expect(mysqlReadiness()()).rejects.toThrow("ECONNREFUSED");
 	});
 });
