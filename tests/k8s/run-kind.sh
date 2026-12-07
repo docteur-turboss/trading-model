@@ -935,15 +935,16 @@ exporter_users() {
 
 # Every configured job must have active targets, all up: a scrape pool Prometheus
 # failed to create (missing tls_config file at startup) has no target at all.
+# `$1`: a job left out (stopped on purpose).
 prometheus_targets_down() {
 	local config
 	config="$($K -n "$NS" exec prometheus-0 -c prometheus -- wget -qO- 'http://localhost:9090/api/v1/status/config')" || return 1
 	$K -n "$NS" exec prometheus-0 -c prometheus -- 		wget -qO- 'http://localhost:9090/api/v1/targets?state=active' |
-		CONFIG="$config" node -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8")).data.activeTargets;
+		CONFIG="$config" IGNORE="${1:-}" node -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8")).data.activeTargets;
 			const jobs=[...JSON.parse(process.env.CONFIG).data.yaml.matchAll(/job_name: *(\S+)/g)].map((m)=>m[1].replace(/^["\x27]|["\x27]$/g,""));
 			const seen=new Set(t.map((x)=>x.labels.job));
-			const missing=jobs.filter((j)=>!seen.has(j));
-			const down=t.filter((x)=>x.health!=="up");
+			const missing=jobs.filter((j)=>!seen.has(j) && j!==process.env.IGNORE);
+			const down=t.filter((x)=>x.health!=="up" && x.labels.job!==process.env.IGNORE);
 			for (const j of missing) console.error(`${j}: no active target (scrape pool not created?)`);
 			for (const x of down) console.error(`${x.labels.job}: ${x.health} ${x.lastError}`);
 			process.exit(jobs.length>0 && missing.length===0 && down.length===0 ? 0 : 1)'
@@ -1065,9 +1066,30 @@ verify_observability() {
 	log "Loki receives the pod logs (promtail)"
 	wait_for 180 "$K -n $NS get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
+	verify_spire_server_outage
 	verify_alerts
 	verify_release
 	verify_canary
+}
+
+# Issue #3599 (ADR-0085: one spire-server pod): during a short outage the
+# services stay ready and mTLS works on the cached SVIDs (4 h TTL: expiry is not covered).
+verify_spire_server_outage() {
+	log "spire-server stopped for 2 min: services ready, mTLS scrapes up"
+	$K -n "$NS" scale deployment/spire-server --replicas=0
+	$K -n "$NS" wait --for=delete pod -l app.kubernetes.io/component=spire-server --timeout=120s
+	sleep 120
+	local deployment deployments
+	deployments="$($K -n "$NS" get deployment -o name)"
+	for deployment in $deployments; do
+		$K -n "$NS" rollout status "$deployment" --timeout=10s
+	done
+	wait_for 60 'prometheus_targets_down spire-server'
+	$K -n "$NS" scale deployment/spire-server --replicas=1
+	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
+	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+	wait_for 60 prometheus_targets_down
+	log "  spire-server back and healthy"
 }
 
 # Restore drill (skipped on PRs that touch no backup code, SKIP_BACKUP_DRILL=true),
