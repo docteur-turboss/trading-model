@@ -20,7 +20,8 @@ import type { RiskExecution } from "./risk-execution";
 
 /**
  * Publishes the risk gauges, then every `intervalMs` replays the outbox and
- * runs a risk tick; returns the stop.
+ * runs a risk tick; returns the stop, which resolves once the order queue and
+ * then the outbox are idle.
  */
 export function startRiskLoop({
 	risk,
@@ -28,11 +29,11 @@ export function startRiskLoop({
 	mode,
 	intervalMs,
 }: {
-	risk: Pick<RiskExecution, "status" | "tick">;
-	outbox: { replay(): unknown };
+	risk: Pick<RiskExecution, "status" | "tick" | "idle">;
+	outbox: { replay(): unknown; idle(): Promise<void> };
 	mode: string;
 	intervalMs: DurationMs;
-}): () => void {
+}): () => Promise<void> {
 	const publish = () => {
 		const snapshot = risk.status();
 		RISK_KILL_SWITCH.set(
@@ -81,5 +82,10 @@ export function startRiskLoop({
 			.catch(() => undefined)
 			.then(publish);
 	}, intervalMs);
-	return () => timer.stop();
+	return async () => {
+		timer.stop();
+		// Queue first: its last operations still publish into the outbox.
+		await risk.idle();
+		await outbox.idle();
+	};
 }

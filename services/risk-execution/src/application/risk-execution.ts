@@ -247,6 +247,11 @@ export class RiskExecution {
 		);
 	}
 
+	/** Resolves once every operation queued so far has run. */
+	idle(): Promise<void> {
+		return this._ctx.run(() => Promise.resolve());
+	}
+
 	/** Prices, expiry, unknown orders, stale data, loss limits, reconciliation: called on a timer. */
 	tick(): Promise<void> {
 		// One tick at a time: the timer never stacks entries behind a slow one.

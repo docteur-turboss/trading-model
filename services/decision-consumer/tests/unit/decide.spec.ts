@@ -533,9 +533,15 @@ describe("startDecisionLoop", () => {
 		await jest.advanceTimersByTimeAsync(10);
 		expect(tick).toHaveBeenCalledTimes(2);
 
-		stop();
+		let stopped = false;
+		void stop().then(() => {
+			stopped = true;
+		});
+		await jest.advanceTimersByTimeAsync(0);
+		expect(stopped).toBe(false);
 		fail(new Error("down"));
 		await jest.advanceTimersByTimeAsync(30);
+		expect(stopped).toBe(true);
 		expect(tick).toHaveBeenCalledTimes(2);
 		jest.useRealTimers();
 	});
