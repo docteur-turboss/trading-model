@@ -29,7 +29,7 @@ Lightweight health check.
 
 **`GET /health/ready`**
 
-Readiness (MongoDB ping).
+Readiness (SVID not expired, MongoDB ping).
 
 ### Audit Events
 

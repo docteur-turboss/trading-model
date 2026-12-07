@@ -104,7 +104,7 @@ p95 of `submitIntent` (`risk_intent_duration_seconds`) over 1 h is above 2.5 s. 
 
 ## RiskOutboxPending
 
-Order or kill switch events the bus refused, and those published behind them, wait in the outbox file (gauge `risk_outbox_pending`, `risk event kept for replay` and `risk outbox replay stopped` log lines). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
+Every order or kill switch event is written to the outbox file before it is sent; those the bus refused, and those published behind them, wait there (gauge `risk_outbox_pending`, `risk outbox replay stopped` log line). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
 
 1. Find why the bus refuses: Redis down or failing over, or an ACL error (`WRONGPASS`, `NOPERM` in the `risk outbox replay stopped` error).
 2. Fix the bus. The next tick replays the file and the gauge returns to 0.

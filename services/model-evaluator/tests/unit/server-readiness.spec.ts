@@ -29,6 +29,13 @@ describe("model-evaluator readiness", () => {
 		).check;
 	}
 
+	it("should check the SVID", () => {
+		redisCheck();
+		expect(MOCK_CREATE_SERVER.mock.calls[0][0].readiness).toContainEqual(
+			expect.objectContaining({ name: "svid" })
+		);
+	});
+
 	it("should be ready when the bus Redis answers", async () => {
 		MOCK_REDIS.ping.mockResolvedValue("PONG");
 		await expect(redisCheck()()).resolves.toBe(true);
