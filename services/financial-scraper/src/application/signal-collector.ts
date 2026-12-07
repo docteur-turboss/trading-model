@@ -237,16 +237,14 @@ function _toDocuments(
  * `invalid_payload` and `store_error` do not count: the source answers.
  */
 export class SignalCollector {
-	private readonly _quarantine: SourceQuarantine;
+	constructor(private readonly _deps: SignalCollectorDeps) {}
 
-	constructor(private readonly _deps: SignalCollectorDeps) {
-		this._quarantine = new SourceQuarantine(
-			HOUR_MS,
-			QUARANTINE_AFTER,
-			() => _deps.now(),
-			_deps.quarantineStore
-		);
-	}
+	private readonly _quarantine = new SourceQuarantine(
+		HOUR_MS,
+		QUARANTINE_AFTER,
+		() => this._deps.now(),
+		this._deps.quarantineStore
+	);
 
 	/** Reads the stored quarantines back; call before the first `collect`. */
 	restore(): Promise<void> {
