@@ -184,6 +184,20 @@ describe("config/container — createSignalScheduler", () => {
 		);
 	});
 
+	it("starts the signal cron only once the quarantines are read back", async () => {
+		const start = jest
+			.spyOn(SignalCronScheduler.prototype, "start")
+			.mockImplementation(() => {});
+		createSignalScheduler(ENABLED, {
+			load: async () => ({}),
+			save: async () => undefined,
+		})?.start();
+		expect(start).not.toHaveBeenCalled();
+		await new Promise(setImmediate);
+		expect(start).toHaveBeenCalledTimes(1);
+		start.mockRestore();
+	});
+
 	it("schedules the registry sources on the collector", () => {
 		const scheduler = createSignalScheduler(ENABLED);
 

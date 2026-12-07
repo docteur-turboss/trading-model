@@ -14,6 +14,7 @@ import {
 	recordSourceTerms,
 	restoreFreshness,
 	SignalCollector,
+	type SignalCollectorDeps,
 	scheduledSources,
 	signalUserAgent,
 	zeroCollectionFailures,
@@ -112,7 +113,9 @@ const DOCUMENT = {
 	language: null,
 };
 
-function collector(): SignalCollector {
+function collector(
+	overrides: Partial<SignalCollectorDeps> = {}
+): SignalCollector {
 	return new SignalCollector({
 		workers: { rest_api: worker },
 		adapters: new Map<string, SourceAdapter | DocumentAdapter>([
@@ -131,6 +134,7 @@ function collector(): SignalCollector {
 		documents: { save: saveDocuments },
 		now: () => clock,
 		sleep,
+		...overrides,
 	});
 }
 
@@ -803,6 +807,23 @@ describe("quarantine of a failing source", () => {
 		await c.collect(ONE_REQUEST);
 		clock += 24 * HOUR - 1;
 		await c.collect(ONE_REQUEST);
+		expect(worker).toHaveBeenCalledTimes(1);
+	});
+
+	it("skips, after a restart, a source whose quarantine the store holds", async () => {
+		let saved: Record<string, number> = {};
+		const quarantineStore = {
+			load: async () => saved,
+			save: async (until: Record<string, number>) => {
+				saved = until;
+			},
+		};
+		fail(403);
+		await collector({ quarantineStore }).collect(ONE_REQUEST);
+		await new Promise(setImmediate);
+		const restarted = collector({ quarantineStore });
+		await restarted.restore();
+		await restarted.collect(ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(1);
 	});
 
