@@ -137,6 +137,25 @@ describe("KubernetesLease", () => {
 		await expect(lease.tryAcquireOrRenew()).resolves.toBe(false);
 	});
 
+	it.each([
+		["renews after reading again", 1, true],
+		["throws, not lost, while it keeps conflicting", 3, "update conflict"],
+	])("holder hit by a 409 %s", async (_name, conflicts, expected) => {
+		const leaseApi = api({
+			metadata: { name: "c", resourceVersion: "1" },
+			spec: { holderIdentity: "pod-a" },
+		});
+		for (let i = 0; i < conflicts; i++) {
+			leaseApi.update.mockResolvedValueOnce("conflict");
+		}
+		const result = new KubernetesLease("pod-a", leaseApi).tryAcquireOrRenew();
+
+		await (expected === true
+			? expect(result).resolves.toBe(true)
+			: expect(result).rejects.toThrow(String(expected)));
+		expect(leaseApi.get).toHaveBeenCalledTimes(Math.min(conflicts + 1, 3));
+	});
+
 	it("release clears the holder so a successor takes it at once", async () => {
 		const leaseApi = api({
 			metadata: { name: "c", resourceVersion: "1" },
