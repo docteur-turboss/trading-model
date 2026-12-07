@@ -191,12 +191,12 @@ Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local developm
 
 ### Autoscaling
 
-HPAs are configured in `deploy/k8s/config/<service>-autoscaling.yaml` (`audit-logger` has none: two fixed replicas; `trader-trainer` has none: one fixed replica):
+HPAs are configured in `deploy/k8s/config/<service>-autoscaling.yaml` (`audit-logger` and `trader-trainer` have none: two and one fixed replicas):
 
 | Service               | Min | Max | Metric                           |
 | --------------------- | --- | --- | -------------------------------- |
-| api-gateway           | 2   | 8   | CPU 70%, Memory 75%              |
-| financial-scraper     | 2   | 6   | CPU 70%, Memory 75%              |
+| api-gateway           | 2   | 8   | CPU 70%                          |
+| financial-scraper     | 2   | 6   | CPU 70%                          |
 | edge-proxy            | 2   | 5   | CPU 70%                          |
 
 ### Manual scaling
