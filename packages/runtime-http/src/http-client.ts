@@ -17,7 +17,6 @@ import {
 	createHttpClientTimeoutError,
 	DEFAULT_RETRY_COUNT,
 	isConnectionRefused,
-	isHttpClientError,
 	isTargetAnswer,
 	shouldRetry,
 } from "./http-client-errors";
@@ -154,12 +153,9 @@ export class HttpClient {
 				}
 				const idempotent =
 					context.options?.idempotent ?? context.method !== "POST";
-				// A 429 is never retried: Retry-After is not honoured, so the caller backs off.
-				const retryable =
-					!(isHttpClientError(lastError) && lastError.statusCode === 429) &&
-					(idempotent
-						? shouldRetry(lastError)
-						: isConnectionRefused(lastError));
+				const retryable = idempotent
+					? shouldRetry(lastError)
+					: isConnectionRefused(lastError);
 				recordFailure(key, lastError);
 				if (attempt < retryCount && retryable) {
 					await sleep(computeRetryDelay(attempt));
