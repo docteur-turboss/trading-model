@@ -52,7 +52,8 @@ export class RiskOutbox {
 
 	/** Replays the waiting events (startup, tick); never throws. */
 	replay(): Promise<void> {
-		return this._serial(() => this._drain());
+		this._chain = this._chain.then(() => this._drain()).catch(this._logFailure);
+		return this._chain;
 	}
 
 	/**
@@ -74,11 +75,6 @@ export class RiskOutbox {
 		if (idle) {
 			void this.replay();
 		}
-	}
-
-	private _serial(task: () => Promise<void>): Promise<void> {
-		this._chain = this._chain.then(task).catch(this._logFailure);
-		return this._chain;
 	}
 
 	/** A failed write is logged and does not hold the event back from the bus. */
