@@ -86,7 +86,7 @@ Client → edge-proxy (HTTP, /v{major}) → mTLS → API Gateway → auth → ra
 ```
 
 - **Versioned Routing:** Pattern `/v{major}/{serviceName}/**`, allowed when `PUBLIC_ROUTES` lists it; each service serves its majors itself, an old major is removed one release after its successor (ADR-0072). The path is forwarded with its `/v{major}`
-- **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000; no registry, the platform spreads connections over ready pods (keep-alive: per connection). A cached GET needs no lookup; a resolved address is reused for 2 s (a failed lookup is not). The gateway does not read `DNS_NAME_MAP`
+- **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000; no registry, the platform spreads connections over ready pods (keep-alive: per connection). A cached GET needs no lookup; a resolved address is reused for 2 s (a failed lookup is not). A request waits at most 2 s for a lookup, then gets `503`; no second lookup of that name starts while one is pending. The gateway does not read `DNS_NAME_MAP`
 - **Proxy:** Forwards HTTPS request via `https.request`, strips sensitive headers (`x-api-key`, `authorization`, `host`, `connection`), injects `x-forwarded-for` (the address given by the edge proxy, else the caller's, anonymized), `x-forwarded-proto`, `x-request-id`
 - **Startup order:** needs only its SVID (readiness `svid`)
 
