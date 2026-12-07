@@ -37,6 +37,12 @@ function mysqlReadiness(): () => Promise<boolean> {
 }
 
 describe("app/server", () => {
+	it("checks the SVID", () => {
+		mysqlReadiness();
+		const options: any = MOCK_CREATE_SECURE_SERVER.mock.calls.at(-1)?.[0];
+		expect(options.readiness.map((c: any) => c.name)).toContain("svid");
+	});
+
 	it("reports MySQL ready when the ping succeeds", async () => {
 		await expect(mysqlReadiness()()).resolves.toBe(true);
 	});
