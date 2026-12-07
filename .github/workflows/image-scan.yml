@@ -17,7 +17,10 @@ on:
     branches: [development]
     paths:
       - "**/Dockerfile"
-      - "deploy/**"
+      - "deploy/probe.js"
+      - "deploy/spire/**"
+      - "deploy/backup/**"
+      - "deploy/migrate/**"
       - "bun.lock"
       - ".trivyignore.yaml"
       - ".github/workflows/image-scan.yml"
