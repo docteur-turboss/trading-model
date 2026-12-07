@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { RiskEvent } from "@trading-model/contracts/risk-events";
+import { MessageId } from "@trading-model/primitives/primitives";
 import type { StatePort } from "../domain/ports";
 
 export interface PendingRiskEvent {
 	topic: RiskEvent;
 	fields: Record<string, unknown>;
+	/** Drawn when queued, so every send of the entry carries the same one. */
+	messageId?: MessageId;
 }
 
 export interface RiskOutboxDeps {
@@ -21,12 +25,13 @@ export interface RiskOutboxDeps {
 const MAX_PENDING = 1000;
 
 /**
- * Keeps the risk audit events the bus refused and replays them in order.
- * Changes run one at a time: the file is rewritten whole.
+ * Keeps each risk audit event on disk until the bus accepts it, in order.
+ * Writes and sends each run one at a time, so a slow bus never delays a write.
  */
 export class RiskOutbox {
 	private _pending: PendingRiskEvent[] = [];
 	private _chain: Promise<void> = Promise.resolve();
+	private _writes: Promise<void> = Promise.resolve();
 
 	constructor(private readonly _deps: RiskOutboxDeps) {}
 
@@ -35,8 +40,13 @@ export class RiskOutbox {
 	 * file cannot be read: starting on an empty queue would overwrite it.
 	 */
 	async init(): Promise<void> {
-		this._pending = (await this._deps.store.load()) ?? [];
+		// A file of the previous version has no messageId.
+		this._pending = ((await this._deps.store.load()) ?? []).map((entry) => ({
+			messageId: MessageId.of(randomUUID()),
+			...entry,
+		}));
 		this._deps.setPending(this._pending.length);
+		void this._save();
 		await this.replay();
 	}
 
@@ -46,58 +56,13 @@ export class RiskOutbox {
 	}
 
 	/**
-	 * Posts an event after the ones published before it; a refused one, or one
-	 * behind a waiting event, is kept for the next `replay` with the same payload.
+	 * Writes an event to the file, then posts it after the ones published before
+	 * it; behind a waiting event it is left for the next `replay`.
 	 * Never throws and does not make the caller wait for the bus.
 	 */
 	publish(entry: PendingRiskEvent): void {
-		void this._serial(async () => {
-			if (this._pending.length === 0) {
-				try {
-					return await this._deps.send(entry);
-				} catch (error) {
-					getLogger().error("risk event not published: kept in the outbox", {
-						topic: entry.topic,
-						fields: entry.fields,
-						error: normalizeError(error),
-					});
-				}
-			}
-			await this._enqueue(entry);
-		});
-	}
-
-	private _serial(task: () => Promise<void>): Promise<void> {
-		this._chain = this._chain.then(task).catch((error: unknown) =>
-			getLogger().error("risk outbox failed", {
-				error: normalizeError(error),
-			})
-		);
-		return this._chain;
-	}
-
-	private async _drain(): Promise<void> {
-		const before = this._pending.length;
-		while (this._pending[0]) {
-			try {
-				await this._deps.send(this._pending[0]);
-			} catch (error) {
-				getLogger().warn("risk outbox replay stopped", {
-					pending: this._pending.length,
-					error: normalizeError(error),
-				});
-				break;
-			}
-			this._pending.shift();
-			this._deps.setPending(this._pending.length);
-		}
-		if (this._pending.length !== before) {
-			await this._deps.store.save(this._pending);
-		}
-	}
-
-	private async _enqueue(entry: PendingRiskEvent): Promise<void> {
-		this._pending.push(entry);
+		const idle = this._pending.length === 0;
+		this._pending.push({ ...entry, messageId: MessageId.of(randomUUID()) });
 		if (this._pending.length > MAX_PENDING) {
 			this._deps.onDropped();
 			getLogger().error("risk outbox full: oldest event dropped", {
@@ -105,9 +70,53 @@ export class RiskOutbox {
 			});
 		}
 		this._deps.setPending(this._pending.length);
-		getLogger().warn("risk event kept for replay", {
-			pending: this._pending.length,
-		});
-		await this._deps.store.save(this._pending);
+		void this._save();
+		if (idle) {
+			void this.replay();
+		}
+	}
+
+	private _serial(task: () => Promise<void>): Promise<void> {
+		this._chain = this._chain.then(task).catch(this._logFailure);
+		return this._chain;
+	}
+
+	/** A failed write is logged and does not hold the event back from the bus. */
+	private _save(): Promise<void> {
+		this._writes = this._writes
+			.then(() => this._deps.store.save(this._pending))
+			.catch(this._logFailure);
+		return this._writes;
+	}
+
+	private _logFailure(error: unknown): void {
+		getLogger().error("risk outbox failed", { error: normalizeError(error) });
+	}
+
+	private async _drain(): Promise<void> {
+		let sent = false;
+		while (this._pending[0]) {
+			const head = this._pending[0];
+			await this._writes;
+			try {
+				await this._deps.send(head);
+			} catch (error) {
+				getLogger().warn("risk outbox replay stopped", {
+					topic: head.topic,
+					pending: this._pending.length,
+					error: normalizeError(error),
+				});
+				break;
+			}
+			// The bound may have dropped it during the send.
+			if (this._pending[0] === head) {
+				this._pending.shift();
+			}
+			sent = true;
+			this._deps.setPending(this._pending.length);
+		}
+		if (sent) {
+			await this._save();
+		}
 	}
 }

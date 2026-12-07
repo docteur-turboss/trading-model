@@ -32,14 +32,18 @@ function _messageManager(): MessageManager {
 	return messageManager;
 }
 
-async function _send({ topic, fields }: PendingRiskEvent): Promise<void> {
+async function _send({
+	topic,
+	fields,
+	messageId,
+}: PendingRiskEvent): Promise<void> {
 	const metadata = new HELPER.metadataBuilder(Topic.of(topic), topic, {
 		instanceId: InstanceId.of(ENV.INSTANCE_ID),
 		serviceName: ServiceId.of(ServiceInstanceName.RiskExecutionService),
 	})
 		.setDelivery({ mode: DeliveryMode.AtLeastOnce })
 		.toJSON();
-	await _messageManager().publish(fields, metadata);
+	await _messageManager().publish(fields, { ...metadata, messageId });
 }
 
 /** Wires the outbox to the bus, the metrics and its file, then replays what a previous run kept. */
@@ -59,7 +63,7 @@ export async function createRiskOutbox(
 /**
  * Publishes an order or kill switch event for the audit chain (ADR-0064 §3).
  * Never throws; a refused event is kept by the outbox and replayed with the
- * same `eventId`, so a copy accepted before a timeout can be told apart.
+ * same `messageId` and `eventId`, so a copy accepted before a timeout can be told apart.
  */
 export function publishRiskEvent(
 	outbox: RiskOutbox,

@@ -14,7 +14,7 @@ import type { RedisMessageJournal } from "./redis-journal";
 export async function publishToBus(
 	journal: RedisMessageJournal,
 	payload: unknown,
-	metadata: Omit<MessageMetadata, "emittedAt" | "messageId">
+	metadata: Omit<MessageMetadata, "emittedAt">
 ): Promise<void> {
 	const message = createMessage(payload, withTraceparent(metadata));
 	const { topic, messageId } = message.metadata;

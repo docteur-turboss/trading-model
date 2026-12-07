@@ -68,6 +68,15 @@ describe("publishToBus", () => {
 		const written = JSON.parse(entry?.[1][1] as string) as Message;
 		expect(written.payload).toBe("payload");
 		expect(written.metadata.messageId).toBeDefined();
+
+		await publishToBus(journal, "again", {
+			...METADATA,
+			messageId: written.metadata.messageId,
+		});
+		const [, resent] = redis.streams.get(`p:journal:${TOPIC}`)?.entries ?? [];
+		expect(
+			(JSON.parse(resent?.[1][1] as string) as Message).metadata.messageId
+		).toBe(written.metadata.messageId);
 	});
 
 	it("should drop a message nobody subscribes to, and refuse it when a subscriber is required", async () => {
