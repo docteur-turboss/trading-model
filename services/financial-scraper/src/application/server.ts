@@ -26,9 +26,7 @@ export function createServer() {
 			{
 				name: "mysql",
 				check: async () => {
-					// The callback pool's query() returns no promise: awaiting it
-					// never surfaced the result and readiness stayed down.
-					await db.DATABASE.promise().query("SELECT 1");
+					await db.pingDatabase();
 					return true;
 				},
 			},
