@@ -14,6 +14,8 @@ export class ExecutionContext {
 	state!: RiskState;
 	ready = false;
 	broken = false;
+	/** Set by a state write past its deadline; every later `save` throws it. */
+	private _stalled?: unknown;
 	/** True when the last reconciliation found differences (not when the broker was unreachable). */
 	mismatch = false;
 	lastReconcile = 0;
@@ -69,13 +71,30 @@ export class ExecutionContext {
 	/**
 	 * Prunes and persists the state (not when it was unreadable), then emits the
 	 * transitions. Called inside `run`.
+	 * A write past its deadline is not cancelled and may still land: the service
+	 * is then broken and never writes again, so it cannot replace a newer state.
 	 */
 	async save(): Promise<void> {
+		if (this._stalled) {
+			throw this._stalled;
+		}
 		if (!this.broken) {
 			// Final orders older than the longest window read by the pre-trade checks (rate: 60 s, duplicates).
 			const keepMs = Math.max(60_000, this.deps.limits.duplicateWindowMs);
 			pruneFinalOrders(this.state, this.now(), keepMs);
-			await this.deps.store.save(this.state);
+			let settled = false;
+			const write = this.deps.store.save(this.state).finally(() => {
+				settled = true;
+			});
+			try {
+				await this.bounded(write, "state write");
+			} catch (error) {
+				if (!settled) {
+					this.broken = true;
+					this._stalled = error;
+				}
+				throw error;
+			}
 		}
 		for (const fields of this._unsaved.splice(0)) {
 			this.emit("order.transition", fields);

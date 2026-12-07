@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import type { Intent } from "@trading-model/contracts/order-intent";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
 import { RearmRefusedError } from "../../src/application/risk-execution";
@@ -270,6 +270,24 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await expect(
 			ctx.svc.rearm({ scope: "global" }, "x", "owner")
 		).rejects.toThrow(/unreadable/);
+	});
+
+	it("a state write that never returns fails closed: not ready, no order sent, never written again", async () => {
+		const ctx = build({ limits: { ...LIMITS, submitTimeoutMs: 20 } });
+		await ctx.svc.start();
+		const sent = jest.spyOn(ctx.broker, "submit");
+		const write = jest
+			.spyOn(ctx.store, "save")
+			.mockReturnValue(new Promise<void>(() => undefined));
+		await expect(ctx.svc.submitIntent(intent())).rejects.toThrow(
+			"state write timeout"
+		);
+		expect(ctx.svc.isReady()).toBe(false);
+		await expect(ctx.svc.submitIntent(intent())).rejects.toThrow(
+			"state write timeout"
+		);
+		expect(write).toHaveBeenCalledTimes(1);
+		expect(sent).not.toHaveBeenCalled();
 	});
 
 	it("a missing state (install or lost volume) counts as on until an operator re-arms", async () => {
