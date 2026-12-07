@@ -56,6 +56,11 @@ export class RiskOutbox {
 		return this._chain;
 	}
 
+	/** Resolves once the sends and file writes asked so far are done. */
+	idle(): Promise<void> {
+		return this._chain.then(() => this._writes);
+	}
+
 	/**
 	 * Writes an event to the file, then posts it after the ones published before
 	 * it; behind a waiting event it is left for the next `replay`.

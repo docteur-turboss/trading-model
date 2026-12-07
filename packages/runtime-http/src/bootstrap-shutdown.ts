@@ -72,37 +72,36 @@ export async function gracefulShutdown(
 		options.shutdown?.deadlineMs ?? DEFAULT_DEADLINE_MS
 	);
 	deadline.unref();
-	try {
-		if (server) {
-			await withTimeout(
-				server.close(),
-				CLOSE_TIMEOUT_MS,
-				"Server close timed out"
-			);
-			getLogger().info("HTTP server closed");
-		}
-		const onStop = _onStopOnce(options);
-		// An onStop that fails or times out leaves resources open: exit 1, not 0.
-		const stopped = await _warnOnFailure(
-			onStop &&
-				(() =>
-					withTimeout(
-						Promise.resolve().then(onStop),
-						options.shutdown?.onStopTimeoutMs ?? DEFAULT_ON_STOP_TIMEOUT_MS,
-						"onStop timed out"
-					)),
-			"onStop callback failed during graceful shutdown"
-		);
-		clearTimeout(deadline);
-		if (stopped) {
-			getLogger().info("Shutdown completed gracefully");
-		}
-		process.exit(stopped ? 0 : 1);
-	} catch (error) {
-		clearTimeout(deadline);
-		getLogger().error("Error during graceful shutdown", {
-			context: { err: normalizeError(error) },
-		});
-		hardShutdown(1, server, options);
+	// A close that fails or times out must not take the onStop budget away.
+	const closed = await _warnOnFailure(
+		server
+			? async () => {
+					await withTimeout(
+						server.close(),
+						CLOSE_TIMEOUT_MS,
+						"Server close timed out"
+					);
+					getLogger().info("HTTP server closed");
+				}
+			: undefined,
+		"Server close failed during graceful shutdown"
+	);
+	const onStop = _onStopOnce(options);
+	const stopped = await _warnOnFailure(
+		onStop &&
+			(() =>
+				withTimeout(
+					Promise.resolve().then(onStop),
+					options.shutdown?.onStopTimeoutMs ?? DEFAULT_ON_STOP_TIMEOUT_MS,
+					"onStop timed out"
+				)),
+		"onStop callback failed during graceful shutdown"
+	);
+	clearTimeout(deadline);
+	// A failed close cut requests, a failed onStop left resources open: exit 1, not 0.
+	const clean = closed && stopped;
+	if (clean) {
+		getLogger().info("Shutdown completed gracefully");
 	}
+	process.exit(clean ? 0 : 1);
 }
