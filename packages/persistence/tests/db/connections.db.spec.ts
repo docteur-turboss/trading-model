@@ -68,7 +68,7 @@ describe("createFromUrl — real Redis", () => {
 			await once(proxy.listen(port, "127.0.0.1"), "listening");
 
 			// Sent after the queue was flushed, so it sees any replayed write.
-			await once(cut, "ready");
+			await new Promise((ready) => cut.once("ready", ready));
 			await expect(cut.get("smoke:late")).resolves.toBeNull();
 		} finally {
 			cut.disconnect();
