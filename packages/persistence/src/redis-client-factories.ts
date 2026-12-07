@@ -31,11 +31,27 @@ export const SENTINEL_RETRY_STRATEGY = (times: number): number =>
  * ioredis keeps a timed-out command queued and sends it on reconnection, after
  * the caller was told it failed (issue #3607). Skips it there, on duplicates too.
  * `enableOfflineQueue: false` would instead reject the first command of a lazy client.
+ * The commands of one pipeline share a deadline: skipping only some would desynchronise the connection.
  */
 function dropExpiredCommands(client: Redis): Redis {
 	const send = client.sendCommand.bind(client);
-	client.sendCommand = (command, stream) =>
-		command.isSettled ? command.promise : send(command, stream);
+	client.sendCommand = (command, stream) => {
+		if (command.isSettled) {
+			return command.promise;
+		}
+		const reply = send(command, stream);
+		// With no master from Sentinel, ioredis opens no socket and never flushes this queue.
+		const { offlineQueue } = client as unknown as {
+			offlineQueue: {
+				peekFront(): { command: { isSettled: boolean } } | undefined;
+				shift(): unknown;
+			};
+		};
+		while (offlineQueue.peekFront()?.command.isSettled) {
+			offlineQueue.shift();
+		}
+		return reply;
+	};
 	const duplicate = client.duplicate.bind(client);
 	client.duplicate = (options) => dropExpiredCommands(duplicate(options));
 	return withErrorLogging(client);
