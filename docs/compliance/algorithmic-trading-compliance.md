@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-The trading-model platform trains autonomous trading agents using Genetic Algorithm (GA) optimisation combined with Deep Q-Network (DQN) reinforcement learning. This document maps the platform's algorithmic trading pipeline against MiFID II Article 17 and Commission Delegated Regulation (EU) 2017/589 (RTS 6) requirements for algorithmic trading systems.
+This document maps the GA + DQN agent pipeline against MiFID II Art. 17 and Delegated Regulation (EU) 2017/589 (RTS 6).
 
 **Platform classification:** The platform is a research and development infrastructure for algorithmic trading strategies. In production deployment, it would be classified as an **algorithmic trading system** under MiFID II Art. 17(1).
 

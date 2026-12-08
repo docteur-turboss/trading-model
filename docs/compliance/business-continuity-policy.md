@@ -40,9 +40,7 @@ failover to a replica, SVID re-issue): T1 spire-server
 rebuild the *data* from backups after the store is lost: new volume or cluster,
 fetch from the off-site bucket, restore. It is also the "complete platform
 recovery within 4 hours" of the annual full recovery drill (§ 7). A service
-whose data is lost is back within the data-store RTO, not the tier RTO: for
-example spire-server (T1) is restarted in 15 minutes from its volume, but
-needs up to 4 hours when its datastore and CA keys must be restored.
+whose data is lost is back within the data-store RTO, not the tier RTO.
 
 **Data RPO, as committed (ADR-0031):** the databases are recovered to within
 **1 hour** of an incident: MongoDB `mongo-audit`, MySQL

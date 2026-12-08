@@ -33,7 +33,7 @@ TLS: [MySQL](../deployment/MYSQL_TLS.md), [Redis](../deployment/REDIS_TLS.md). S
 
 ## Redis — who uses it, with which keys
 
-Inventory (issue #506). Address-manager caches in memory per process, so only the bus services talk to Redis (K8s: through the sentinels). Never `KEYS` (not granted to the Redis ACL users, ADR-0047).
+Only the bus services talk to Redis (K8s: through the sentinels). Never `KEYS` (not granted, ADR-0047).
 
 | Service | Key prefix | Commands | Purpose |
 | ------- | ---------- | -------- | ------- |
