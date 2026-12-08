@@ -42,9 +42,11 @@ describe("SourceQuarantine with a store", () => {
 
 describe("startAfterRestore", () => {
 	const restore = jest.fn<() => Promise<void>>();
+	const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 
 	beforeEach(() => {
-		restore.mockReset();
+		restore.mockReset().mockRejectedValueOnce(new Error("lease get failed"));
+		cron.start.mockClear();
 		jest.useFakeTimers();
 	});
 	afterEach(() => {
@@ -52,8 +54,6 @@ describe("startAfterRestore", () => {
 	});
 
 	it("starts the cron only after restore resolves, retrying a failed read", async () => {
-		restore.mockRejectedValueOnce(new Error("lease get failed"));
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 		const scheduler = startAfterRestore(cron, restore);
 
 		scheduler.start();
@@ -67,8 +67,6 @@ describe("startAfterRestore", () => {
 	});
 
 	it("does not start the cron when stopped before restore ends", async () => {
-		restore.mockRejectedValueOnce(new Error("lease get failed"));
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 		const scheduler = startAfterRestore(cron, restore);
 
 		scheduler.start();
@@ -80,8 +78,6 @@ describe("startAfterRestore", () => {
 	});
 
 	it("starts the cron once when stopped and started again during restore", async () => {
-		restore.mockRejectedValueOnce(new Error("lease get failed"));
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 		const scheduler = startAfterRestore(cron, restore);
 
 		scheduler.start();
@@ -104,7 +100,6 @@ describe("startAfterRestore", () => {
 			() => 1_000,
 			jsonQuarantineStore(value)
 		);
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 
 		startAfterRestore(cron, () => quarantine.restore()).start();
 		await jest.advanceTimersByTimeAsync(0);
