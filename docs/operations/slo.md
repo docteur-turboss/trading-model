@@ -1,41 +1,23 @@
 # Service Level Objectives (SLO)
 
-## Overview
-
-This document defines the Service Level Indicators (SLIs), Objectives (SLOs),
-and Error Budgets for the trading-model microservices platform.
-
 ## SLIs
+
+The three HTTP SLIs cover every HTTP service and exclude the technical routes
+`/ping`, `/health/ready` and `/metrics` (in the alert rules, so dashboards keep
+the raw counters).
 
 ### 1. API Availability
 
-- **Definition:** Proportion of valid HTTP requests that return a successful
-  response (status 2xx or 3xx) within the timeout window.
-- **Measurement:** Prometheus `http_requests_total` with
-  `status !~ "5.."` over all requests, excluding the technical routes
-  `path=~"/ping|/health/ready|/metrics"` (probes and scrapes, not user traffic).
-  The exclusion is in the alert rules, not the middleware, so dashboards keep
-  the raw counters.
-- **Source:** All HTTP-serving services.
+Proportion of `http_requests_total` whose status is not 5xx.
 
 ### 2. API Latency (P95)
 
-- **Definition:** 95th percentile of HTTP request duration.
-- **Measurement:** Prometheus `histogram_quantile(0.95,
-rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))`
-  (same technical-route exclusion as the error SLI).
-  The histogram has a `status_class` label (`2xx`..`5xx`); the SLO and alert
-  rules aggregate it away (`sum by (job, le)`), so the P95 counts every
-  response, errors included. For successes only, add
-  `{status_class="2xx"}` to the selector.
-- **Source:** All HTTP-serving services.
+95th percentile of `http_request_duration_seconds`, every response included
+(add `{status_class="2xx"}` for successes only).
 
 ### 3. Error Rate (SLI of the availability SLO)
 
-- **Definition:** Proportion of HTTP responses with status 5xx.
-- **Measurement:** Prometheus `rate(http_requests_total{status=~"5.."}[5m])
-/ rate(http_requests_total[5m])`, same technical-route exclusion.
-- **Source:** All HTTP-serving services.
+Proportion of HTTP responses with status 5xx.
 
 ### 4. Message Delivery Success Rate
 - **Definition:** Proportion of delivery outcomes that succeed: a message accepted but not delivered (subscriber down, retries pending) no longer counts as success once it is dead-lettered.
@@ -74,21 +56,9 @@ guard first.
 
 The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which exclude `/ping`, `/health/ready` and `/metrics` and fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
 
-### Availability SLO (99%)
-
-Multi-window multi-burn-rate: an alert fires only when the long window (the
-budget is really burning) and the short window (it is still burning) both
-exceed the threshold. Thresholds are the burn rate times the budget (1%, about 7 h 12 min over 30 days).
-
-- Fast burn, 14.4x: windows 1h and 5m, `for: 2m`, critical (2% of a 30d budget in 1h).
-- Slow burn, 6x: windows 6h and 30m, `for: 15m`, warning (5% of a 30d budget in 6h).
-
-### Latency SLO (P95 ≤ 2s)
-
-A quantile has no error budget to burn, so the alerts stay single-window:
-
-- Fast burn: P95 over 5m > 5s, `for: 2m`.
-- Slow burn: P95 over 1h > 3s, `for: 10m`.
+Availability alerts are multi-window: the long and the short window must both
+exceed the burn rate times the 1% budget (about 7 h 12 min over 30 days). A
+quantile has no budget to burn, so latency alerts are single-window.
 
 ## Outside working hours
 
@@ -144,8 +114,3 @@ point-in-time correct, but they see the value later.
 2. **Budget 20–50%:** Freeze non-critical features; prioritise reliability work.
 3. **Budget < 20%:** Full freeze on all changes except critical bug fixes and
    rollbacks. Mandatory postmortem.
-
-## Dashboard Alignment
-
-All SLOs are visualised on the Grafana "SLO" dashboard (see
-`deploy/k8s/infra/dashboards/`).

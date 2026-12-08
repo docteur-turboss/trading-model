@@ -4,10 +4,6 @@ Operational checklist. Severity levels (L1 to L4), the response lifecycle, roles
 
 ## Incident Response Process
 
-### 1. Detection
-
-Sources: [policy §3.1](../compliance/incident-response-policy.md#31-detection).
-
 ### 2. Triage (first 5 minutes)
 
 ```
@@ -32,10 +28,6 @@ Is there a known cause? → Recent deploy / config change / upstream outage
   - Prometheus alert resolves
   - E2E smoke tests pass
 
-### 5. Post-Mortem
-
-Content and deadline: [policy §3.5](../compliance/incident-response-policy.md#35-post-mortem).
-
 ## Escalation Matrix
 
 The project has a single maintainer, reachable best effort. No second
@@ -55,22 +47,13 @@ Contact details are never committed (public repository).
 
 ## Communication Channels
 
-Only channels defined in `deploy/k8s/infra/config/alertmanager.yml` (see [ALERTING.md](ALERTING.md)):
-
-| Channel          | Purpose                                                          |
-| ---------------- | ---------------------------------------------------------------- |
-| `#alerts`        | Critical alerts (also paged) and default receiver                |
-| `#alerts-warning`| Warning alerts                                                   |
-| Pushover         | Critical alerts, emergency priority (repeats until acknowledged) |
-| Dead man's switch| `Watchdog` heartbeat (`DEADMAN_URL`): silence means alerting is down |
-
-No incident-coordination channel or on-call phone is defined in the repo: the owner picks one per incident and records it in the post-mortem.
+Slack, Pushover and the dead man's switch only ([ALERTING.md](ALERTING.md)).
+No incident-coordination channel or on-call phone is defined in the repo: the
+owner picks one per incident and records it in the post-mortem.
 
 ## Post-Incident Checklist
 
-- [ ] Post-mortem written (policy §3.5: within 5 business days for L1-L2)
-- [ ] Root cause identified and fixed
-- [ ] Monitoring improved to detect recurrence
-- [ ] Runbook updated if gaps found
-- [ ] Action items tracked with owners
-- [ ] Regulatory notification assessed (policy §4)
+Post-mortem content and deadline:
+[policy §3.5](../compliance/incident-response-policy.md#35-post-mortem). Before
+closing: runbook and monitoring gaps fixed, regulatory notification assessed
+(policy §4).

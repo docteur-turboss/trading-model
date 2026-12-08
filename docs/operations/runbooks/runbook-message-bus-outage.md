@@ -16,15 +16,6 @@ An outage affects:
 - audit-logger (receives no events: gap in the audit trail)
 - model-evaluator (receives no `training.model.published`: new models are not evaluated)
 
-## Detection
-
-- `MessageDeliveryLowSuccessRate`: more than 0.5 % of messages dead-lettered over 5 min.
-- `BusDeadLetters`: a dead stream holds entries waiting for an operator.
-- `MessagesUnrouted`: a topic has had no subscriber for 10 min (see 6).
-- `JournalBacklogOld`: a subscriber has not acknowledged an entry for 15 min (see 3).
-- `JournalEntriesTrimmed`: undelivered journal entries were trimmed after 24 h: messages lost (see 5).
-- Publishers log connection errors to Redis.
-
 ## Initial Triage
 
 1. Redis master and sentinels: [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
@@ -103,8 +94,3 @@ kubectl exec -n trading-model deployment/<service> -- wget -qO- http://localhost
 
 # 2. Pending entries drain: `XPENDING <journal key> <service>` falls to 0, JournalBacklogOld resolves
 ```
-
-## Prevention
-
-- Run 2+ replicas of each subscriber: the group redelivers a crashed replica's entries.
-- Keep Redis HA (AOF and replicas): the journal has no backup.

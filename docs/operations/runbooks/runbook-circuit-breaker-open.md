@@ -1,10 +1,6 @@
 # Runbook: Circuit Breaker Open
 
-**Alert:** `HttpCircuitBreakerRejecting` (warning):
-`sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0` for 10 minutes.
-
-The address-manager breaker per target instance is gone: services reach each
-other by DNS name since ADR-0072, so there is no instance to pick or skip.
+**Alert:** `HttpCircuitBreakerRejecting` (warning)
 
 ## Symptom
 
@@ -45,8 +41,3 @@ Common causes:
 Fix the target with the runbook of the cause above. The breaker lets a probe
 call through after its timeout and closes by itself after a successful call:
 no restart of the caller is needed.
-
-## Escalation
-
-Not resolved in 30 minutes, or every caller of a service refused: open an
-incident ([incident-response.md](../incident-response.md)).

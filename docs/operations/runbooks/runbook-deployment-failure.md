@@ -3,12 +3,7 @@
 **Severity:** L1-L2  
 **Alert:** `SLOAvailabilityFastBurn`, `ServiceDown` post-deployment
 
-## Detection
-
-- Prometheus alerts fire immediately after deployment
-- Synthetic monitoring shows error rate increase
-- Rollout status shows `CrashLoopBackOff` or unavailable replicas
-- E2E smoke tests fail
+Also: `CrashLoopBackOff` or unavailable replicas, or failing smoke tests.
 
 ## Immediate Response
 
@@ -84,27 +79,8 @@ kubectl describe pod -n trading-model -l app.kubernetes.io/component=<service-na
 
 ## Post-Recovery
 
-### After successful rollback
-
-- [ ] Verify all health endpoints return 200
-- [ ] Run the smoke test (`deploy/k8s/scripts/deploy-k8s.sh smoke-test`)
-- [ ] Confirm Prometheus alerts resolve
-- [ ] Document deployment failure in post-mortem
-
-### Before re-deploying
-
-- [ ] Identify root cause (config error, code bug, resource limit, etc.)
-- [ ] Fix in development branch
-- [ ] Run full CI pipeline on fix branch
-- [ ] Deploy to staging first
-- [ ] Monitor staging for 30 minutes before production
-- [ ] If staging passes, deploy to production with canary
-
-## Prevention Checklist
-
-- [ ] Pre-deployment: verify ConfigMap changes match acceptance criteria
-- [ ] Pre-deployment: run E2E smoke tests
-- [ ] Pre-deployment: verify resource requests/limits
-- [ ] Deployment: use rolling update with `maxUnavailable: 0` and `maxSurge: 1` (surge first: with one replica, `maxUnavailable: 1` leaves no ready pod during the rollout, issue #699; `tests/k8s/check-overlays.mjs` enforces it)
-- [ ] Deployment: use canary for major changes (`deploy.yml` uses 10%: `canary_replicas = total * 10 / 100`, minimum 1; 2 replicas give 1 canary pod, about 33% of traffic)
-- [ ] Post-deployment: nothing to watch by hand, the `Verify release` step of `deploy.yml` (`deploy-k8s.sh verify-release`) repeats an API call through edge-proxy, a market-data freshness check and a no-critical-alert check over `VERIFY_WINDOW_SECONDS` (default 600 s) and rolls back on failure (docs/deployment/DEPLOY.md, "Release verification")
+After the rollback: health endpoints return 200, the smoke test passes
+(`deploy/k8s/scripts/deploy-k8s.sh smoke-test`), alerts resolve, post-mortem
+written. Redeploy only once the cause is fixed and CI is green, staging first,
+with a canary for major changes. `deploy.yml` verifies the release and rolls back
+by itself ([DEPLOY.md](../../deployment/DEPLOY.md), "Release verification").
