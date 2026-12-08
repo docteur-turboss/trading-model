@@ -1,9 +1,5 @@
 # Commit Standards
 
-## Why
-
-Standardized commit messages enable automatic release notes and traceability of changes. Each commit must be understandable without additional context.
-
 ## Format
 
 ```
@@ -66,98 +62,20 @@ Launches the interactive commit creation interface:
 bun run commit
 ```
 
-This command runs `scripts/commit.mjs` which provides a console UI for:
-
-1. Choosing a category (Features, Fixes, Documentation, Style, Refactor, Performance, Tests, Chore, CI, Security)
-2. Choosing a specific gitmoji emoji
-3. Choosing a scope (or none)
-4. Entering the subject (required)
-5. Confirming a breaking change
-6. Adding a body (optional, blank line to finish)
-7. Adding a footer (optional)
-8. Confirming and executing `git commit`
+It runs `scripts/commit.mjs` (category, gitmoji, scope, subject, breaking change, body, footer).
 
 ## Automatic Validation (commitlint + Husky)
 
 A `commit-msg` Husky hook validates the commit message via commitlint. The configuration expects the gitmoji format. Other hooks: see [Quality Gates](./quality-gates.md#quality-gates).
 
-## Workflow Integration
-
-Branch, commit, push, PR and release steps: [Workflow](../contributing/workflow.md#full-cycle).
-
 ## Examples
-
-### Good Commits
-
-```
-:sparkles:(auth): add JWT validation for protected endpoints
-```
 
 ```
 :bug:(scraper): handle missing fields in API responses
 
-The Binance API may omit certain fields for inactive
-pairs. Added Zod validation with default values.
+The Binance API may omit certain fields for inactive pairs.
 
 Fixes #142
 ```
 
-```
-:recycle:(common): centralize ServiceInstance type
-
-Extract ServiceInstance type to @trading-model/primitives
-to avoid duplication between financial-scraper and audit-logger.
-```
-
-```
-:memo:(api): document the subscription endpoints
-```
-
-```
-:white_check_mark:(address-manager): add tests for address validation
-
-- Unit tests for AddressValidator
-- Integration tests for address cache
-- Coverage at 100% on the module
-```
-
-```
-:lock:(middleware): validate HMAC token before each request
-```
-
-```
-:construction_worker:(github-actions): add Docker release workflow
-```
-
-```
-:arrow_up:(deps): update TypeScript to 6.0
-```
-
-### Bad Commits
-
-```
-fix bug
-// No emoji, no scope, vague subject
-```
-
-```
-WIP
-// No information
-```
-
-```
-:sparkles:(common)(address-manager)(broker-message): lots of changes everywhere
-// Too many scopes — separate commits
-```
-
-```
-feat: added new feature and also fixed some bugs and updated docs
-// Mixed types — one commit = one thing
-```
-
-## References
-
-- `scripts/commit.mjs` — Interactive commit creation script
-- `.husky/` — Husky hooks configuration
-- [PR Standards](./pr-standards.md) — Pull request standards
-- [Workflow](../contributing/workflow.md) — Full development workflow
+One commit = one thing: no `fix bug`, no `WIP`, no list of scopes. Branch to release: [Workflow](../contributing/workflow.md#full-cycle).

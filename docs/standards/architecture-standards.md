@@ -1,9 +1,5 @@
 # Architecture Standards
 
-## Why
-
-Ensure consistency, maintainability, and scalability across the entire trading-model monorepo. A standardized architecture enables every contributor to quickly understand the structure, add a new service or package without ambiguity, and guarantee interoperability between components.
-
 ## How
 
 The project is a monorepo with **bun workspaces**: shared libraries in `packages/` (`@trading-model/*`), microservices in `services/`. Package and service list: [AGENTS.md](../../AGENTS.md#monorepo-layout).
@@ -17,10 +13,6 @@ The project is a monorepo with **bun workspaces**: shared libraries in `packages
 | **services/** | Independently deployable microservices      |
 | **docs/**     | Centralized project documentation           |
 | **scripts/**  | Automation scripts (commit, release, migrations) |
-
-### For Whom
-
-All developers contributing to the codebase. Every architectural decision aims to reduce onboarding time and eliminate structural ambiguity.
 
 > **See also:** [System Overview (C4, K8s deployment, market data flow)](../architecture/system-overview.md), [Bounded Contexts](../architecture/bounded-contexts.md) for DDD context maps, and [Database Schemas](../architecture/databases.md) for table definitions and entity types.
 
@@ -128,71 +120,11 @@ Rules:
 - **Ports**: type `XxxPort` (never an `I` prefix), file `xxx.port.ts` (never `-port.ts` / `.ports.ts`), located in `domain/ports/` (several ports of one concern may share a file; a small service may use a single `domain/ports.ts`). MySQL schemas: `xxx.schema.ts`.
 - Containers take environment values **as parameters** (`createCollector(ENV)`, `createScrapeScheduler(settings, store)`) rather than importing `ENV`, so they can be imported by tests without environment validation.
 
-### Entry Point (`src/application/index.ts`)
-
-From `decision-consumer`; the wiring is in its [`config/container.ts`](../../services/decision-consumer/src/config/container.ts).
-
-```typescript
-import "./telemetry";
-import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
-import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
-import { createDecisionConsumerApp } from "../config/container";
-
-let _stop: (() => void) | null = null;
-
-createBootstrap({
-  name: "Decision Consumer",
-  createServer: async () => {
-    const { server, stop } = await createDecisionConsumerApp();
-    _stop = stop;
-    return server;
-  },
-  onStop: async () => {
-    _stop?.();
-    await shutdownTelemetry();
-  },
-});
-```
-
-### Server (`src/application/server.ts`)
-
-```typescript
-import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
-import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
-import { ServiceId } from "@trading-model/primitives/primitives";
-import type { Application } from "express";
-import { metricsHandler } from "../config/metrics";
-import { ENV } from "../infrastructure/config/env";
-
-/** No business route: the service only reads and sends (ADR-0087). */
-export function createServer() {
-  return createServiceServer({
-    env: ENV,
-    serviceId: ServiceId.of("decision-consumer"),
-    routes: (app: Application) => {
-      app.get("/metrics", metricsHandler);
-    },
-    readiness: [svidReadinessCheck(ENV)],
-  });
-}
-```
+Real examples: [`index.ts`](../../services/decision-consumer/src/application/index.ts), [`server.ts`](../../services/decision-consumer/src/application/server.ts), [`container.ts`](../../services/decision-consumer/src/config/container.ts).
 
 ## Package Conventions
 
-### Sub-path Exports
-
-Each package declares its exports via the `exports` field in `package.json`. Entry points are organized by sub-path.
-
-**@trading-model/messaging-client** (simplified exports):
-
-```json
-{
-  "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./*": { "types": "./dist/*.d.ts", "default": "./dist/*.js" }
-  }
-}
-```
+Each package declares its entry points by sub-path in the `exports` field of its `package.json`.
 
 ## Adding a New Service
 
