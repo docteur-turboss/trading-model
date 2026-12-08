@@ -289,8 +289,10 @@ A member of `mongo-audit` (label `member_idx`) is unreachable or
 neither primary nor secondary (`RECOVERING`, `STARTUP2`, `DOWN`...) for 5
 minutes. The set still has a majority, one more failure takes it away.
 
+`mongo_tool` setup: [MongoDB (audit trail)](runbook-database-failover.md#mongodb-audit-trail).
+
 ```bash
-kubectl -n $NS exec mongo-audit-0 -c mongodb -- mongosh --quiet --eval \
+mongo_tool root mongo-audit-0 mongosh --quiet --eval \
   'rs.status().members.map((m) => [m.name, m.stateStr, m.health, m.lastHeartbeatMessage])'
 ```
 
