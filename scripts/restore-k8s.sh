@@ -33,7 +33,8 @@
 #  `mysql-core` restores the MySQL dump of those tiers: it holds every table
 #  but the rows of MYSQL_CORE_EXCLUDED_TABLES (backup-lib.sh): created empty
 #  when missing, rows left as they are otherwise (logged); market_trades
-#  (unused, awaiting its drop) is neither held nor created;
+#  (unused, awaiting its drop) is neither held nor created; `signals` is
+#  replaced by the dump, which has no Twelve Data row (ADR-0080);
 #  no --until from it (only the full daily `mysql` dump has coordinates).
 #
 #  --ns <pattern> (repeatable, issue #335; --components mongodb-audit
@@ -428,7 +429,7 @@ restore_mysql() {
     fail "MySQL restore failed (${pod})"
     return
   fi
-  [ "$key" = mysql ] || warn "MySQL: ${key} does not hold the rows of ${MYSQL_CORE_EXCLUDED_TABLES}: created empty if missing in ${pod}, existing rows left as they were"
+  [ "$key" = mysql ] || warn "MySQL: ${key} does not hold the rows of ${MYSQL_CORE_EXCLUDED_TABLES}: created empty if missing in ${pod}, existing rows left as they were; signals now holds no ${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE} row"
   if [ "${#chain[@]}" -eq 0 ]; then
     ok "MySQL restore complete (${pod})"
     purge_expired_rows
