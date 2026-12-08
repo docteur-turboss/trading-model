@@ -8,14 +8,6 @@
 | Docker Desktop / Docker Engine | 24+        | Containerization           |
 | Git                            | 2.40+      | Version control            |
 
-Verify installed versions:
-
-```bash
-bun --version      # 1.4.5 (tested; same as Dockerfile)
-docker --version   # ≥ 24.x
-git --version      # ≥ 2.40
-```
-
 ---
 
 ## Local Development Setup

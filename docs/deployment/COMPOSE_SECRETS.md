@@ -1,6 +1,6 @@
 # Compose secrets (age)
 
-**Not committed yet:** `deploy/compose/secrets.env.age` does not exist in the repository. Until it does, `deploy-compose.yml` reads the plain file of the host named by `COMPOSE_ENV_FILE`. The sections below explain how to create it; the decryption described here happens once it is committed.
+**Not committed yet:** until `deploy/compose/secrets.env.age` exists, `deploy-compose.yml` reads the plain host file named by `COMPOSE_ENV_FILE`.
 
 `deploy/compose/secrets.env.age`: the `.env` of the compose stack (keys of `.env.example`), encrypted with age for two recipients, the host and the operator. It is part of the release tag: `deploy-compose.yml` decrypts it in a tmpfs, refuses the version before any change if it does not decrypt or lacks a `${VAR:?}` key (`scripts/compose-secrets.sh`, test `tests/backup/compose-secrets.test.sh`), and removes it at the end, failure included.
 
