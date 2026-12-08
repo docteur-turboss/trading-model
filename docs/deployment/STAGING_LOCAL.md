@@ -46,6 +46,7 @@ Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cl
 The cluster settings apply to a new cluster only; the overlay ones reach `mysql`, `mongo-audit` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
 
 Disk space (#3123): this overlay shortens Prometheus retention and keeps Jaeger traces in `/tmp`. Deploys never prune: on an existing cluster, delete the old PVC once the new Jaeger pod runs (`kubectl -n trading-model delete pvc jaeger-data`).
+
 ## Setup, once
 
 ```bash
@@ -202,6 +203,7 @@ pull out of the pause; a failed pre-pull only warns.
 
 The cluster may be stopped between two deploys. Nothing runs and no alert fires
 while it is down.
+
 ```bash
 docker stop trading-staging-runner trading-staging-control-plane trading-staging-minio
 ```

@@ -105,6 +105,7 @@ missing rule is reported as `::error::` in the preflight summary but does not bl
 Exception: a staging deploy on the self-hosted runner fails unless fork pull
 request workflows need approval
 ([STAGING_LOCAL.md](STAGING_LOCAL.md#runner-isolation), issue #842).
+
 ### Deploy identities
 
 No admin kubeconfig is stored in GitHub (ADR-0041). With an admin kubeconfig,
@@ -275,6 +276,7 @@ docker run --rm -i -u 999 -v trading-model_redis-data:/data "$OLD" sh -s < scrip
 
 `bash tests/ops/redis-aof-upgrade.test.sh` (Docker) checks the procedure. See
 "Rollback" for the way back.
+
 ## Replicas and the HPA
 
 A Deployment driven by an HPA carries no `spec.replicas` in `deploy/k8s/services/` (an apply must not reset the pod count). `trader-trainer` (ADR-0044, ADR-0058) and `financial-scraper-collector` (ADR-0057) have no HPA, keep `replicas: 1` and surge one pod that works only once it holds its Lease. `check-overlays.mjs` enforces these rules. A tag older than ADR-0044 brings `trader-trainer-hpa` back and nothing removes it (issue #2655): delete it by hand.

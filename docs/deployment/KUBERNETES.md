@@ -1,6 +1,7 @@
 # Kubernetes Deployment Guide
 
 Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `overlays/<env>/node-agents`).
+
 ## Prerequisites
 
 - Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
@@ -35,6 +36,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 mTLS identities come from SPIRE ([Workload Identity](#workload-identity-spire)):
 no certificate or TLS secret to create for services.
+
 ```bash
 # 1. Node agents (SPIRE agent, SPIFFE CSI driver, promtail), once per cluster
 kubectl kustomize deploy/k8s/overlays/staging/node-agents | kubectl apply -f -
