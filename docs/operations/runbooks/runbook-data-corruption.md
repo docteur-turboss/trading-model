@@ -44,8 +44,8 @@ kubectl exec -n trading-model mysql-0 -c mysql -- \
   > corrupted_mysql_$(date +%Y%m%d_%H%M%S).sql
 
 # MongoDB dumps stay inside the pod (/tmp): copy them out with kubectl cp
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- \
-  mongodump --db audit --out /tmp/dump_audit_$(date +%Y%m%d_%H%M%S)
+# mongo_tool setup: runbook-database-failover.md, MongoDB (audit trail)
+mongo_tool backup mongo-audit-0 mongodump --db audit --out /tmp/dump_audit_$(date +%Y%m%d_%H%M%S)
 
 # Redis dump (last RDB snapshot: no ACL user may run SAVE)
 # $REDIS_MASTER: see runbook-database-failover.md, Redis Failover
