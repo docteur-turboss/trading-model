@@ -53,63 +53,21 @@ function pick<TValue>(arr: TValue[], rng: () => number): TValue {
 	return arr[Math.floor(rng() * arr.length)];
 }
 
-function _mutateNeuronCount(
-	layer: LayerGenome,
-	sigma: number,
-	mutation: MutationGenome,
-	rng: () => number
-): number {
-	if (rng() < mutation.rates.rate) {
-		const delta = Math.round(sampleGaussian(rng, sigma * 10));
-		return Math.max(1, layer.neurons + delta);
-	}
-	return layer.neurons;
-}
-
-function _mutateConnectionType(
-	layer: LayerGenome,
-	mutation: MutationGenome,
-	rng: () => number
-): ConnectionType {
-	return rng() < mutation.rates.rate * 0.3
-		? pick(CONNECTION_TYPES, rng)
-		: layer.connectionType;
-}
-
-function _mutateBiasType(
-	layer: LayerGenome,
-	mutation: MutationGenome,
-	rng: () => number
-): InitialisationType {
-	return rng() < mutation.rates.rate * 0.2
-		? pick(BIAS_TYPES, rng)
-		: layer.biasType;
-}
-
 export function mutateLayer(
 	layer: LayerGenome,
 	mutation: MutationGenome,
 	rng: () => number
 ): LayerGenome {
-	const sigma = mutation.rates.sigma;
+	const { rate, sigma } = mutation.rates;
 	return {
 		...layer,
-		neurons: _mutateNeuronCount(layer, sigma, mutation, rng) as PositiveInt,
-		connectionType: _mutateConnectionType(layer, mutation, rng),
-		biasType: _mutateBiasType(layer, mutation, rng),
+		neurons: (rng() < rate
+			? Math.max(1, layer.neurons + Math.round(sampleGaussian(rng, sigma * 10)))
+			: layer.neurons) as PositiveInt,
+		connectionType:
+			rng() < rate * 0.3 ? pick(CONNECTION_TYPES, rng) : layer.connectionType,
+		biasType: rng() < rate * 0.2 ? pick(BIAS_TYPES, rng) : layer.biasType,
 	};
-}
-
-function _mutateLayers(
-	layers: LayerGenome[],
-	mutationConfig: MutationGenome,
-	rng: () => number
-): LayerGenome[] {
-	return layers.map((layer) =>
-		rng() < mutationConfig.rates.rate
-			? mutateLayer(layer, mutationConfig, rng)
-			: { ...layer }
-	);
 }
 
 function _maybeResizeLayer(
@@ -127,51 +85,27 @@ function _maybeResizeLayer(
 	}
 }
 
-function _createRandomLayer(rng: () => number): LayerGenome {
-	return {
-		neurons: (16 + Math.floor(rng() * 32)) as PositiveInt,
-		activation: pick(ACTIVATIONS, rng),
-		connectionType: ConnectionType.DenseSkip,
-		biasType: InitialisationType.Zeros,
-	};
-}
-
-function _maybeAddLayer(
+/** Maybe inserts a random layer, then maybe removes one. */
+function _maybeAddOrRemoveLayer(
 	layers: LayerGenome[],
-	mutationConfig: MutationGenome,
+	{ structural }: MutationGenome,
 	rng: () => number
 ): void {
-	if (rng() < mutationConfig.structural.addLayerRate) {
-		layers.splice(
-			Math.floor(rng() * (layers.length + 1)),
-			0,
-			_createRandomLayer(rng)
-		);
+	if (rng() < structural.addLayerRate) {
+		layers.splice(Math.floor(rng() * (layers.length + 1)), 0, {
+			neurons: (16 + Math.floor(rng() * 32)) as PositiveInt,
+			activation: pick(ACTIVATIONS, rng),
+			connectionType: ConnectionType.DenseSkip,
+			biasType: InitialisationType.Zeros,
+		});
 	}
-}
-
-function _maybeRemoveLayer(
-	layers: LayerGenome[],
-	mutationConfig: MutationGenome,
-	rng: () => number
-): void {
-	if (layers.length > 1 && rng() < mutationConfig.structural.removeLayerRate) {
+	if (layers.length > 1 && rng() < structural.removeLayerRate) {
 		layers.splice(Math.floor(rng() * layers.length), 1);
 	}
 }
 
 /** Rare discrete genes (normalisation, action set) mutate at a fifth of the base rate. */
 const DISCRETE_GENE_RATE_FACTOR = 0.2;
-
-function _maybeMutateNormalization(
-	genome: LamarckGenome,
-	mutationConfig: MutationGenome,
-	rng: () => number
-): NormalisationType {
-	return rng() < mutationConfig.rates.rate * DISCRETE_GENE_RATE_FACTOR
-		? pick(NORM_TYPES, rng)
-		: genome.network.normalization;
-}
 
 /** FEATURE_TOPOLOGY_GENES (ADR-0076 §4): fixed, written bounds of the depth and width genes. */
 export const TOPOLOGY_BOUNDS = {
@@ -191,21 +125,18 @@ function _boundTopology(layers: LayerGenome[]): LayerGenome[] {
 	}));
 }
 
-interface MutateNetworkContext {
+export function mutateNetworkStructure(ctx: {
 	genome: LamarckGenome;
 	mutationConfig: MutationGenome;
 	rng: () => number;
-}
-
-export function mutateNetworkStructure(
-	ctx: MutateNetworkContext
-): NetworkGenome {
+}): NetworkGenome {
 	const { genome, mutationConfig, rng } = ctx;
-	const layers = _mutateLayers(
-		genome.network.hiddenLayers,
-		mutationConfig,
-		rng
+	const layers = genome.network.hiddenLayers.map((layer) =>
+		rng() < mutationConfig.rates.rate
+			? mutateLayer(layer, mutationConfig, rng)
+			: { ...layer }
 	);
+	const discreteRate = mutationConfig.rates.rate * DISCRETE_GENE_RATE_FACTOR;
 
 	_maybeResizeLayer(layers, mutationConfig.structural.addNeuronRate, 1, rng);
 	_maybeResizeLayer(
@@ -214,12 +145,10 @@ export function mutateNetworkStructure(
 		-1,
 		rng
 	);
-	_maybeAddLayer(layers, mutationConfig, rng);
-	_maybeRemoveLayer(layers, mutationConfig, rng);
+	_maybeAddOrRemoveLayer(layers, mutationConfig, rng);
 
 	const actionSet =
-		genome.gaControl.actionSetGene &&
-		rng() < mutationConfig.rates.rate * DISCRETE_GENE_RATE_FACTOR
+		genome.gaControl.actionSetGene && rng() < discreteRate
 			? pick(ACTION_SET_IDS, rng)
 			: genome.network.actionSet;
 
@@ -232,7 +161,10 @@ export function mutateNetworkStructure(
 		hiddenLayers: genome.gaControl.topologyGene
 			? _boundTopology(layers)
 			: layers,
-		normalization: _maybeMutateNormalization(genome, mutationConfig, rng),
+		normalization:
+			rng() < discreteRate
+				? pick(NORM_TYPES, rng)
+				: genome.network.normalization,
 		...(genome.network.inputMask && {
 			inputMask: mutateInputMask(genome.network.inputMask, rng),
 		}),

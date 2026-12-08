@@ -84,68 +84,71 @@ describe("genome-control", () => {
 		expect(adaptGAControl(ctrl, [1, 2], 20)).toBe(ctrl);
 	});
 
-	test("stagnation grows population, elitism and episodes", () => {
-		const out = adaptGAControl(ctrlWith(20, 0.1, 0.5, 10), [3, 2, 1], 11);
-		expect(out.population.size).toBe(22);
-		expect(out.population.elitismFraction).toBeCloseTo(0.12);
-		expect(out.population.survivorFraction).toBe(0.5);
-		expect(out.evaluation.episodesPerIndividual).toBe(11);
-	});
+	const UP = [1, 2, 3];
+	const DOWN = [3, 2, 1];
+	const BASE: Genes = [20, 0.1, 0.5, 10];
+	const near = (value: number) => expect.closeTo(value) as unknown as number;
+	type Genes = [number, number, number, number];
+	type Expected = Partial<
+		Record<"size" | "elitism" | "survivors" | "episodes", number>
+	>;
+	const row = (
+		size: number,
+		elitism: number,
+		survivors: number,
+		episodes: number
+	): Expected => ({ size, elitism, survivors, episodes });
 
-	test("stagnation thresholds are strict", () => {
-		const out = adaptGAControl(ctrlWith(20, 0.1, 0.5, 10), [3, 2, 1], 5);
-		expect(out.population.size).toBe(20);
-		expect(out.population.elitismFraction).toBe(0.1);
-		expect(out.population.survivorFraction).toBe(0.5);
-		expect(out.evaluation.episodesPerIndividual).toBe(10);
-		const six = adaptGAControl(ctrlWith(20, 0.1, 0.5, 10), [3, 2, 1], 7);
-		expect(six.evaluation.episodesPerIndividual).toBe(11);
-		const eight = adaptGAControl(ctrlWith(20, 0.1, 0.5, 10), [3, 2, 1], 9);
-		expect(eight.population.elitismFraction).toBeCloseTo(0.12);
-	});
-
-	test("stagnation growth is capped", () => {
-		const out = adaptGAControl(ctrlWith(80, 0.3, 0.9, 30), [3, 2, 1], 20);
-		expect(out.population.size).toBe(80);
-		expect(out.population.elitismFraction).toBe(0.3);
-		expect(out.population.survivorFraction).toBe(0.9);
-		expect(out.evaluation.episodesPerIndividual).toBe(30);
-		const near = adaptGAControl(ctrlWith(79, 0.29, 0.88, 29), [3, 2, 1], 20);
-		expect(near.population.size).toBe(80);
-		expect(near.population.elitismFraction).toBeCloseTo(0.3);
-		expect(near.population.survivorFraction).toBeCloseTo(0.88);
-		expect(near.evaluation.episodesPerIndividual).toBe(30);
-	});
-
-	test("improvement shrinks population, elitism and episodes within floors", () => {
-		const out = adaptGAControl(ctrlWith(20, 0.1, 0.5, 20), [1, 2, 3], 0);
-		expect(out.population.size).toBe(19);
-		expect(out.population.elitismFraction).toBeCloseTo(0.09);
-		expect(out.population.survivorFraction).toBe(0.5);
-		expect(out.evaluation.episodesPerIndividual).toBe(19);
-		const floor = adaptGAControl(ctrlWith(8, 0.05, 0.5, 10), [1, 2, 3], 0);
-		expect(floor.population.size).toBe(8);
-		expect(floor.population.elitismFraction).toBe(0.05);
-		expect(floor.evaluation.episodesPerIndividual).toBe(10);
-		const above = adaptGAControl(ctrlWith(9, 0.06, 0.5, 11), [1, 2, 3], 0);
-		expect(above.population.size).toBe(8);
-		expect(above.population.elitismFraction).toBeCloseTo(0.05);
-		expect(above.evaluation.episodesPerIndividual).toBe(10);
-	});
-
-	test("no change on flat history without stagnation", () => {
-		const out = adaptGAControl(ctrlWith(20, 0.1, 0.5, 20), [2, 2, 2], 0);
-		expect(out.population.size).toBe(20);
-		expect(out.evaluation.episodesPerIndividual).toBe(20);
-	});
-
-	test("improvement only looks at the last 5 points", () => {
-		const out = adaptGAControl(
-			ctrlWith(20, 0.1, 0.5, 20),
+	test.each<[string, Genes, number[], number, Expected]>([
+		["stagnation grows", BASE, DOWN, 11, row(22, near(0.12), 0.5, 11)],
+		["thresholds are strict", BASE, DOWN, 5, row(20, 0.1, 0.5, 10)],
+		["episodes grow at 7", BASE, DOWN, 7, { episodes: 11 }],
+		["elitism grows at 9", BASE, DOWN, 9, { elitism: near(0.12) }],
+		["growth is capped", [80, 0.3, 0.9, 30], DOWN, 20, row(80, 0.3, 0.9, 30)],
+		[
+			"growth reaches the caps",
+			[79, 0.29, 0.88, 29],
+			DOWN,
+			20,
+			row(80, near(0.3), near(0.88), 30),
+		],
+		[
+			"improvement shrinks",
+			[20, 0.1, 0.5, 20],
+			UP,
+			0,
+			row(19, near(0.09), 0.5, 19),
+		],
+		["floors hold", [8, 0.05, 0.5, 10], UP, 0, row(8, 0.05, 0.5, 10)],
+		[
+			"shrink reaches the floors",
+			[9, 0.06, 0.5, 11],
+			UP,
+			0,
+			{ size: 8, elitism: near(0.05), episodes: 10 },
+		],
+		[
+			"flat history",
+			[20, 0.1, 0.5, 20],
+			[2, 2, 2],
+			0,
+			{ size: 20, episodes: 20 },
+		],
+		[
+			"only the last 5 points count",
+			[20, 0.1, 0.5, 20],
 			[0, 9, 5, 4, 3, 2, 1],
-			0
-		);
-		expect(out.population.size).toBe(20);
+			0,
+			{ size: 20 },
+		],
+	])("adaptGAControl: %s", (_name, genes, history, stagnation, expected) => {
+		const out = adaptGAControl(ctrlWith(...genes), history, stagnation);
+		expect({
+			size: out.population.size,
+			elitism: out.population.elitismFraction,
+			survivors: out.population.survivorFraction,
+			episodes: out.evaluation.episodesPerIndividual,
+		}).toMatchObject(expected);
 	});
 
 	test("checkTerminationConditions reports each reason at its boundary", () => {
@@ -166,22 +169,17 @@ describe("genome-control", () => {
 			ctrl,
 		};
 		expect(checkTerminationConditions(base)).toEqual({ shouldStop: false });
-		expect(checkTerminationConditions({ ...base, bestFitness: 10 })).toEqual({
-			shouldStop: true,
-			reason: "Reward threshold reached",
-		});
-		expect(checkTerminationConditions({ ...base, stagnation: 3 })).toEqual({
-			shouldStop: true,
-			reason: "Stagnation patience exceeded",
-		});
-		expect(checkTerminationConditions({ ...base, generation: 5 })).toEqual({
-			shouldStop: true,
-			reason: "Max generations reached",
-		});
-		expect(checkTerminationConditions({ ...base, elapsedMs: 1000 })).toEqual({
-			shouldStop: true,
-			reason: "Time budget exceeded",
-		});
+		for (const [over, reason] of [
+			[{ bestFitness: 10 }, "Reward threshold reached"],
+			[{ stagnation: 3 }, "Stagnation patience exceeded"],
+			[{ generation: 5 }, "Max generations reached"],
+			[{ elapsedMs: 1000 }, "Time budget exceeded"],
+		] as const) {
+			expect(checkTerminationConditions({ ...base, ...over })).toEqual({
+				shouldStop: true,
+				reason,
+			});
+		}
 		expect(
 			checkTerminationConditions({
 				...base,
@@ -208,27 +206,19 @@ describe("evaluation-validation", () => {
 		expect(() => validateGenomeInputs(genome(), windows())).not.toThrow();
 	});
 
+	const dims = (inputDim: number, outputDim: number) => ({
+		network: { inputDim, outputDim },
+	});
+	const clip = (lo: unknown, hi: unknown) => ({
+		rl: { rewardShaping: { clipBounds: { lo, hi } } },
+	});
+	const NUMERIC = "rewardShaping.clipBounds must have numeric lo/hi";
+
 	test.each([
-		[
-			"inputDim",
-			{ network: { inputDim: 0, outputDim: 1 } },
-			"inputDim must be positive",
-		],
-		[
-			"outputDim",
-			{ network: { inputDim: 1, outputDim: 0 } },
-			"outputDim must be positive",
-		],
-		[
-			"lo",
-			{ rl: { rewardShaping: { clipBounds: { lo: "x", hi: 1 } } } },
-			"rewardShaping.clipBounds must have numeric lo/hi",
-		],
-		[
-			"hi",
-			{ rl: { rewardShaping: { clipBounds: { lo: 1, hi: "x" } } } },
-			"rewardShaping.clipBounds must have numeric lo/hi",
-		],
+		["inputDim", dims(0, 1), "inputDim must be positive"],
+		["outputDim", dims(1, 0), "outputDim must be positive"],
+		["lo", clip("x", 1), NUMERIC],
+		["hi", clip(1, "x"), NUMERIC],
 	])("rejects bad genome (%s)", (_name, over, msg) => {
 		expect(() => validateGenomeInputs(genome(over), windows())).toThrow(
 			`[Invariant] ${msg}`

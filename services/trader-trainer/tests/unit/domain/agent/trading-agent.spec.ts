@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import {
-	ActivationType,
-	ConnectionType,
-	ExperienceKind,
-	InitialisationType,
-	NormalisationType,
-} from "@trading-model/model-runtime/neural-network/type";
+import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import {
 	Cash,
@@ -15,21 +9,18 @@ import {
 } from "@trading-model/primitives/primitives";
 import type { TradingAgentConfig } from "../../../../src/domain/agent/trading-agent";
 import { TradingAgent } from "../../../../src/domain/agent/trading-agent";
+import { makeNnConfig } from "../../../support/nn-config";
 
 function makeConfig(
 	overrides?: Partial<TradingAgentConfig>
 ): TradingAgentConfig {
 	return {
-		nnConfig: {
+		nnConfig: makeNnConfig({
 			// 4 market features + the agent state (exposure)
-			neuronsByLayer: [5 as PositiveInt, 6 as PositiveInt, 3 as PositiveInt],
-			activationType: [ActivationType.Relu, ActivationType.Sigmoid],
-			initialisationType: InitialisationType.Zeros,
-			normalisationType: NormalisationType.None,
-			connectionType: ConnectionType.FullyConnected,
+			neuronsByLayer: [5, 6, 3] as PositiveInt[],
 			learningRate: 0.01 as Percentage,
 			poolMaxSize: 100 as PositiveInt,
-		},
+		}),
 		wallet: {
 			initialCash: Cash.of(1000),
 			initialPrice: Price.of(100),
@@ -67,18 +58,12 @@ describe("TradingAgent", () => {
 	});
 
 	describe("constructor", () => {
-		it("should expose getWeights returning a Float32Array", () => {
-			const weights = agent.getWeights();
-			expect(weights).toBeInstanceOf(Float32Array);
-			expect(weights.length).toBeGreaterThan(0);
-		});
-
 		it("should expose forwardPass returning output", () => {
-			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-			const result = agent.forwardPass(input);
-			expect(result).toHaveProperty("output");
-			expect(result.output).toBeInstanceOf(Float32Array);
-			expect(result.output.length).toBe(3);
+			const { output } = agent.forwardPass(
+				new Float32Array([0.5, -0.3, 0.1, 0.8])
+			);
+			expect(output).toBeInstanceOf(Float32Array);
+			expect(output.length).toBe(3);
 		});
 
 		it("should initialise wallet with given cash and price", () => {
@@ -86,25 +71,16 @@ describe("TradingAgent", () => {
 			expect(agent.wallet.getPrice()).toBe(100);
 		});
 
-		it("should initialise epsilon from stateManagerCfg", () => {
-			const epsilonAgent = new TradingAgent(
-				makeConfig({
-					stateManagerCfg: {
-						epsilonStart: 1.0,
-						epsilonMin: 0.01,
-						epsilonDecay: 0.995,
-					},
-				})
-			);
-			expect(epsilonAgent.state.getEpsilon()).toBe(1.0);
-		});
-
-		it("should use default state config when not provided", () => {
-			const a = new TradingAgent({
-				nnConfig: makeConfig().nnConfig,
-				wallet: makeConfig().wallet,
-			} as TradingAgentConfig);
-			expect(a.state.getEpsilon()).toBe(1.0);
+		it.each([
+			[
+				"from stateManagerCfg",
+				{ epsilonStart: 0.7, epsilonMin: 0.01, epsilonDecay: 0.995 },
+				0.7,
+			],
+			["from the default state config", undefined, 1.0],
+		])("should initialise epsilon %s", (_source, stateManagerCfg, epsilon) => {
+			const a = new TradingAgent(makeConfig({ stateManagerCfg }));
+			expect(a.state.getEpsilon()).toBe(epsilon);
 		});
 	});
 
@@ -141,21 +117,22 @@ describe("TradingAgent", () => {
 	});
 
 	describe("replay", () => {
-		it("should not train before the buffer holds a full batch", () => {
-			const before = agent.getWeights().slice();
-			agent.remember(transition());
+		it.each([
+			{ stored: 1, trained: 0 },
+			{ stored: 2, trained: 2 },
+		])(
+			"should train on $trained samples of a 2-batch with $stored stored",
+			({ stored, trained }) => {
+				const before = agent.getWeights().slice();
+				for (let i = 0; i < stored; i++) {
+					agent.remember(transition());
+				}
 
-			expect(agent.replay(2, 0.99)).toBe(0);
-			expect(agent.getWeights()).toEqual(before);
-		});
-
-		it("should train on a sampled batch once the buffer holds one", () => {
-			const before = agent.getWeights().slice();
-			agent.remember(transition());
-			agent.remember(transition());
-
-			expect(agent.replay(2, 0.99)).toBe(2);
-			expect(agent.getWeights()).not.toEqual(before);
-		});
+				expect(agent.replay(2, 0.99)).toBe(trained);
+				expect(agent.getWeights().some((w, i) => w !== before[i])).toBe(
+					trained > 0
+				);
+			}
+		);
 	});
 });

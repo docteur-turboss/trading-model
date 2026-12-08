@@ -61,9 +61,7 @@ async function runGA(
 		generationStarted: () => {},
 		stagnationUpdated: () => {},
 		evaluationFailed: (reason) => failures.push(reason),
-		genomeEvaluated: () => {
-			// Not under test.
-		},
+		genomeEvaluated: () => {},
 	};
 	const defaults = createGAControlGenome();
 	const runner = new GeneticAlgorithmRunner({
@@ -108,6 +106,12 @@ describe("GA end-to-end replay", () => {
 		jest.restoreAllMocks();
 	});
 
+	const published = ({ bestId, bestFitness, bestWeights }: RunSummary) => ({
+		bestId,
+		bestFitness,
+		bestWeights,
+	});
+
 	it("should evaluate every genome for real (no evaluation failure)", async () => {
 		const run = await runGA(42);
 
@@ -121,10 +125,7 @@ describe("GA end-to-end replay", () => {
 		const first = await runGA(42);
 		const second = await runGA(42);
 
-		expect(second.bestFitness).toEqual(first.bestFitness);
-		expect(second.bestId).toBe(first.bestId);
-		expect(second.populationIds).toEqual(first.populationIds);
-		expect(second.bestWeights).toEqual(first.bestWeights);
+		expect(second).toEqual(first);
 	}, 30_000);
 
 	it("should publish the same genome with the crypto costs spelled out as with none (default unchanged)", async () => {
@@ -133,9 +134,7 @@ describe("GA end-to-end replay", () => {
 			feeRate: SIMULATOR_PARAMS.feeRate,
 			executionCostRate: SIMULATOR_PARAMS.executionCostRate,
 		});
-		expect(explicit.bestId).toBe(none.bestId);
-		expect(explicit.bestFitness).toEqual(none.bestFitness);
-		expect(explicit.bestWeights).toEqual(none.bestWeights);
+		expect(published(explicit)).toEqual(published(none));
 	}, 30_000);
 
 	it("should score differently with the costs of another asset class", async () => {

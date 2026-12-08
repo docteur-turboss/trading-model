@@ -1,21 +1,17 @@
 import { describe, expect, it } from "@jest/globals";
-import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { makePRNG } from "@trading-model/model-runtime/prng";
-import { Cash, Price } from "@trading-model/primitives/primitives";
-import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
-import type {
-	RLBackend,
-	Transition,
-} from "../../../../src/domain/genetic-algorithm/rl-backend";
-import type { DeepReadonly } from "../../../../src/domain/genetic-algorithm/shared-types";
+import type { Transition } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
+import {
+	genomeWithRl,
+	marketStep,
+	stubBackend,
+} from "../../../support/ga-fixtures";
 
 /** Bar i carries feature [i]; the backend plays action i % 3 at bar i. */
-const DATA = Array.from({ length: 5 }, (_u, idx) => ({
-	features: FeatureVector.fromFloat32Array(new Float32Array([idx])),
-	price: Price.of(100),
-}));
+const bars = (length: number) =>
+	Array.from({ length }, (_u, idx) => marketStep([idx]));
+const DATA = bars(5);
 
 /**
  * A backend whose decision at bar i earns `earned[i]`, paid (like the real
@@ -25,45 +21,23 @@ function recordingBackend(earned: number[]) {
 	const stored: Transition[] = [];
 	const replays: [number, number][] = [];
 	let bar = 0;
-	const backend: RLBackend = {
-		forwardPass: () => new Float32Array(3),
+	const backend = stubBackend({
 		step: ({ features }) => {
 			const reward = bar === 0 ? 0 : earned[bar - 1];
-			return {
-				reward,
-				action: bar++ % 3,
-				state: features.toFloat32Array(),
-			};
+			return { reward, action: bar++ % 3, state: features.toFloat32Array() };
 		},
 		remember: (transition) => stored.push(transition),
 		replay: (batchSize, discount) => replays.push([batchSize, discount]),
-		getWeights: () => new Float32Array(0),
-		setWeights: () => undefined,
-		getPnL: () => Cash.of(0),
-		resetEpisode: () => undefined,
-	};
+	});
 	return { backend, stored, replays };
 }
 
-function genomeWith(rl: {
-	gamma?: number;
-	nStepReturn?: number;
-	sparse?: boolean;
-}): DeepReadonly<LamarckGenome> {
-	const base = createDefaultGenome("g0_0");
-	return {
-		...base,
-		rl: {
-			...base.rl,
-			gamma: rl.gamma ?? 0.5,
-			horizon: { ...base.rl.horizon, nStepReturn: rl.nStepReturn ?? 1 },
-			rewardShaping: {
-				...base.rl.rewardShaping,
-				sparse: rl.sparse ?? false,
-			},
-		},
-	} as unknown as DeepReadonly<LamarckGenome>;
-}
+const genomeWith = ({ gamma = 0.5, nStepReturn = 1, sparse = false }) =>
+	genomeWithRl({
+		gamma,
+		horizon: { nStepReturn },
+		rewardShaping: { sparse },
+	});
 
 const bar = (transition: Transition) => transition.state[0];
 const next = (transition: Transition) => transition.nextState[0];
@@ -130,18 +104,11 @@ describe("trainPhase", () => {
 	});
 
 	it("starts each episode at a seeded offset so successive episodes cover the whole segment", () => {
-		const long = Array.from({ length: 2000 }, (_u, idx) => ({
-			features: FeatureVector.fromFloat32Array(new Float32Array([idx])),
-			price: Price.of(100),
-		}));
-		const base = genomeWith({});
-		const genome = {
-			...base,
-			rl: {
-				...base.rl,
-				horizon: { ...base.rl.horizon, maxEpisodeLength: 500 },
-			},
-		} as unknown as DeepReadonly<LamarckGenome>;
+		const long = bars(2000);
+		const genome = genomeWithRl(
+			{ horizon: { maxEpisodeLength: 500 } },
+			genomeWith({})
+		);
 		const rng = makePRNG(7);
 		const seen = new Set<number>();
 		for (let episode = 0; episode < 20; episode++) {

@@ -38,9 +38,6 @@ export const DEFAULT_TEST_SPLIT = Percentage.of(0.15);
  */
 export const EMBARGO_STEPS = FEATURE_LOOKBACK;
 
-/** Default number of walk-forward folds (1 = single split, no rolling). */
-const DEFAULT_WALK_FORWARD_FOLDS = 1;
-
 /**
  * Whether `candleCount` candles give windows the training validator accepts.
  * A series of N candles makes N-1 steps. Walk-forward needs MIN_TRAINING_STEPS
@@ -74,7 +71,8 @@ export function hasEnoughTrainingData(
 	);
 }
 
-/** Handles building market steps and train/validation window splitting. */
+type Split = Pick<WindowSet, "id" | "train" | "validation">;
+
 export class WindowSplitter {
 	constructor(
 		private readonly _states: Map<TradingSymbol, SymbolState>,
@@ -142,10 +140,7 @@ export class WindowSplitter {
 
 	private static _nextId = 0;
 
-	splitTrainValidation(
-		steps: MarketStep[],
-		validationSplit: number
-	): { train: MarketStep[]; validation: MarketStep[]; id: string } {
+	splitTrainValidation(steps: MarketStep[], validationSplit: number): Split {
 		const splitIdx = Math.floor(steps.length * (1 - validationSplit));
 		return {
 			id: `window_${++WindowSplitter._nextId}`,
@@ -155,21 +150,10 @@ export class WindowSplitter {
 	}
 
 	/**
-	 * Create expanding-window walk-forward splits.
-	 *
-	 * Given N folds, produces N-1 WindowSets:
-	 *   Window 1: train = fold 0,           validation = fold 1
-	 *   Window 2: train = folds 0..1,       validation = fold 2
-	 *   ...
-	 *   Window N-1: train = folds 0..N-2,   validation = fold N-1
-	 *
-	 * This ensures every validation fold is strictly out-of-sample
-	 * and the training window only expands (never looks ahead).
+	 * Expanding-window walk-forward: window i trains on folds 0..i-1 and
+	 * validates on fold i, so validation is always out-of-sample.
 	 */
-	splitWalkForward(
-		steps: MarketStep[],
-		folds: number
-	): { train: MarketStep[]; validation: MarketStep[]; id: string }[] {
+	splitWalkForward(steps: MarketStep[], folds: number): Split[] {
 		if (
 			folds < 2 ||
 			steps.length < (MIN_TRAINING_STEPS + EMBARGO_STEPS) * folds
@@ -178,11 +162,7 @@ export class WindowSplitter {
 		}
 
 		const chunkSize = Math.floor(steps.length / folds);
-		const windows: {
-			train: MarketStep[];
-			validation: MarketStep[];
-			id: string;
-		}[] = [];
+		const windows: Split[] = [];
 
 		for (let fold = 1; fold < folds; fold++) {
 			const trainEnd = fold * chunkSize;
@@ -200,7 +180,7 @@ export class WindowSplitter {
 	getAllWindows(
 		ctx: MarketDataContext,
 		validationSplit: number = DEFAULT_VALIDATION_SPLIT,
-		walkForwardFolds: number = DEFAULT_WALK_FORWARD_FOLDS,
+		walkForwardFolds = 1,
 		testSplit: number = DEFAULT_TEST_SPLIT
 	): WindowSet[] | null {
 		const all = this.buildMarketSteps(ctx);

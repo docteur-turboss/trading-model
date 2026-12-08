@@ -5,12 +5,12 @@ import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { createWorkerRunner } from "../../../../../src/adapters/outbound/training-worker/worker-training-runner";
 import type { Trainer } from "../../../../../src/application/trainer";
 import { runInProcess } from "../../../../../src/application/training-session";
-import { FitnessType } from "../../../../../src/domain/genetic-algorithm/genome";
 import { MarketDataBuffer } from "../../../../../src/domain/market-data-buffer";
 import { validateTrainingPrerequisites } from "../../../../../src/domain/training-prerequisite-validator";
 import type { TrainingSettings } from "../../../../../src/domain/training-settings";
 import { feedCandles } from "../../../../fixtures/market-data.fixture";
 import { makeTrainer as makeBaseTrainer } from "../../../../fixtures/trainer-deps.fixture";
+import { SETTINGS as BASE_SETTINGS } from "../../../../support/app-fixtures";
 
 jest.mock("../../../../../src/config/metrics", () => {
 	const metric = {
@@ -22,14 +22,11 @@ jest.mock("../../../../../src/config/metrics", () => {
 });
 
 const SETTINGS: TrainingSettings = {
-	validationSplit: 0.2,
-	testSplit: 0.15,
-	walkForwardFolds: 1,
+	...BASE_SETTINGS,
 	generations: 2,
 	populationSize: 4,
 	timeBudgetMs: 120_000,
 	episodesPerIndividual: 1,
-	fitnessType: FitnessType.TotalPnl,
 };
 const SYMBOL = TradingSymbol.of("BTCUSDT");
 
@@ -48,10 +45,14 @@ const workerRunner = createWorkerRunner({
 	},
 });
 
-function makeTrainer(runner: typeof runInProcess, telemetry?: object): Trainer {
+function makeBuffer(): MarketDataBuffer {
 	const buffer = new MarketDataBuffer({ maxSize: 600 } as never);
 	feedCandles(buffer, "BTCUSDT", 500);
-	return makeBaseTrainer(buffer, {
+	return buffer;
+}
+
+function makeTrainer(runner: typeof runInProcess, telemetry?: object): Trainer {
+	return makeBaseTrainer(makeBuffer(), {
 		settings: SETTINGS,
 		runner,
 		...(telemetry && { telemetry: telemetry as never }),
@@ -115,11 +116,9 @@ describe("worker training runner", () => {
 	}, 120_000);
 
 	it("ends the session after the current generation once aborted (ADR-0058)", async () => {
-		const buffer = new MarketDataBuffer({ maxSize: 600 } as never);
-		feedCandles(buffer, "BTCUSDT", 500);
 		const settings = { ...SETTINGS, generations: 1000 };
 		const validation = validateTrainingPrerequisites(
-			buffer,
+			makeBuffer(),
 			() => false,
 			SYMBOL,
 			settings

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
-import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
-import { Cash, Price } from "@trading-model/primitives/primitives";
+import { Cash } from "@trading-model/primitives/primitives";
 import {
 	EVAL_EPSILON,
 	evalPhase,
@@ -14,53 +13,47 @@ import {
 } from "../../../../src/domain/genetic-algorithm/evaluation-utils";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
-import type {
-	LamarckGenome,
-	MarketStep,
-} from "../../../../src/domain/genetic-algorithm/genome";
+import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
 import {
 	createGAControlGenome,
 	FitnessType,
 } from "../../../../src/domain/genetic-algorithm/genome-control";
 import type { RLBackend } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import type { DeepReadonly } from "../../../../src/domain/genetic-algorithm/shared-types";
+import {
+	type Genome,
+	marketStep,
+	stubBackend,
+} from "../../../support/ga-fixtures";
 
 /** Bar PnL changes: the volatile strategy earns more, the steady one is smoother. */
 const VOLATILE = [10, -6];
 const STEADY = [1, 0.8];
 
-function steps(count: number): MarketStep[] {
-	return Array.from({ length: count }, (_unused, idx) => ({
-		features: new FeatureVector(),
-		price: Price.of(100 + idx),
-	}));
-}
+const steps = (count: number): MarketStep[] =>
+	Array.from({ length: count }, (_u, idx) => marketStep([], 100 + idx));
+
+const genome = () => createDefaultGenome("g0_0") as Genome;
 
 /** A backend whose wallet PnL follows `deltas` cyclically, one per step. */
 function scriptedBackend(deltas: number[]): RLBackend {
 	let pnl = 0;
 	let stepCount = 0;
-	return {
-		forwardPass: () => new Float32Array(3),
+	return stubBackend({
 		step: () => {
 			pnl += deltas[stepCount++ % deltas.length];
 			// The training reward is not the PnL: fitness must not read it.
 			return { reward: 1_000, action: 1, state: new Float32Array(3) };
 		},
-		remember: () => undefined,
-		replay: () => undefined,
-		getWeights: () => new Float32Array(2),
-		setWeights: () => undefined,
 		getPnL: () => Cash.of(pnl),
 		resetEpisode: () => {
 			pnl = 0;
 			stepCount = 0;
 		},
-	};
+	});
 }
 
 /** Even-indexed genomes trade the volatile way, odd ones the steady way. */
-function backendFor(genome: DeepReadonly<LamarckGenome>): RLBackend {
+function backendFor(genome: Genome): RLBackend {
 	const index = Number(String(genome.id).split("_").pop());
 	return scriptedBackend(index % 2 === 0 ? VOLATILE : STEADY);
 }
@@ -110,15 +103,15 @@ describe("evaluation reads the wallet PnL, not the shaped reward", () => {
 	const windowSets = [{ id: "w1", train: steps(4), validation: steps(6) }];
 
 	it("builds the episode PnL and the bar curve from getPnL", async () => {
-		const genome = {
-			...createDefaultGenome("g0_0"),
+		const twoEpisodes = {
+			...genome(),
 			gaControl: {
 				...createGAControlGenome(),
 				evaluation: { episodesPerIndividual: 2 },
 			},
-		} as unknown as DeepReadonly<LamarckGenome>;
+		} as unknown as Genome;
 
-		const result = await evaluateGenomeAllWindows(genome, windowSets, () =>
+		const result = await evaluateGenomeAllWindows(twoEpisodes, windowSets, () =>
 			scriptedBackend(STEADY)
 		);
 
@@ -131,13 +124,9 @@ describe("evaluation reads the wallet PnL, not the shaped reward", () => {
 	});
 
 	it("gives a failed evaluation a fitness below every real score", async () => {
-		const result = await evaluateGenomeAllWindows(
-			createDefaultGenome("g0_0") as DeepReadonly<LamarckGenome>,
-			windowSets,
-			() => {
-				throw new Error("boom");
-			}
-		);
+		const result = await evaluateGenomeAllWindows(genome(), windowSets, () => {
+			throw new Error("boom");
+		});
 
 		expect(result.meta.efficiencyScore).toBe(FAILED_FITNESS);
 		expect(result.objectives.sharpe).toBe(FAILED_FITNESS);
@@ -157,12 +146,12 @@ describe("fitnessType drives the published genome (ADR-0025)", () => {
 			fitnessType,
 		});
 		await processor.runGeneration();
-		return processor.archiveBest;
+		return processor;
 	}
 
 	it("publishes the volatile genome under total_pnl and the steady one under sharpe", async () => {
-		const byPnl = await runOneGeneration(FitnessType.TotalPnl);
-		const bySharpe = await runOneGeneration(FitnessType.Sharpe);
+		const byPnl = (await runOneGeneration(FitnessType.TotalPnl)).archiveBest;
+		const bySharpe = (await runOneGeneration(FitnessType.Sharpe)).archiveBest;
 
 		expect(byPnl?.genome.id).toMatch(/_[02]$/);
 		expect(bySharpe?.genome.id).toMatch(/_[13]$/);
@@ -172,17 +161,7 @@ describe("fitnessType drives the published genome (ADR-0025)", () => {
 	});
 
 	it("keeps both trade-offs on the Pareto front whatever the fitness type", async () => {
-		const processor = new GenerationProcessor({
-			windowSets: [{ id: "w1", train: steps(4), validation: steps(20) }],
-			backendFactory: backendFor,
-		});
-		const ctrl = createGAControlGenome();
-		processor.initialise({
-			...ctrl,
-			population: { ...ctrl.population, size: 4 as never },
-			fitnessType: FitnessType.Sharpe,
-		});
-		await processor.runGeneration();
+		const processor = await runOneGeneration(FitnessType.Sharpe);
 
 		const ids = ((processor as any)._archive.members as { id: string }[]).map(
 			(genome) => genome.id
@@ -195,11 +174,10 @@ describe("fitnessType drives the published genome (ADR-0025)", () => {
 describe("evaluation protocol", () => {
 	it("evaluates at a fixed small epsilon, not the training schedule", async () => {
 		const seen: number[] = [];
-		const genome = createDefaultGenome("g0_0") as DeepReadonly<LamarckGenome>;
-		expect(genome.rl.discretePolicy.epsilonStart).toBe(1);
+		expect(genome().rl.discretePolicy.epsilonStart).toBe(1);
 
 		await evaluateGenomeAllWindows(
-			genome,
+			genome(),
 			[{ id: "w1", train: steps(4), validation: steps(6) }],
 			(evaluated) => {
 				seen.push(evaluated.rl.discretePolicy.epsilonStart);
@@ -215,7 +193,7 @@ describe("evaluation protocol", () => {
 	it("builds one backend for all the episodes", () => {
 		let built = 0;
 		const pnl = evalPhase({
-			genome: createDefaultGenome("g0_0") as DeepReadonly<LamarckGenome>,
+			genome: genome(),
 			validationData: steps(6),
 			backendFactory: () => {
 				built++;
@@ -229,9 +207,8 @@ describe("evaluation protocol", () => {
 
 	it("plays one greedy pass when asked, whatever episodesPerIndividual", () => {
 		const seen: number[] = [];
-		const genome = createDefaultGenome("g0_0") as DeepReadonly<LamarckGenome>;
 		const pnl = evalPhase({
-			genome,
+			genome: genome(),
 			validationData: steps(6),
 			greedy: true,
 			backendFactory: (evaluated) => {

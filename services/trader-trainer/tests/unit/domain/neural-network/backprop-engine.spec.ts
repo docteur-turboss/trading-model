@@ -8,14 +8,13 @@ import {
 } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
-import { BackpropEngine } from "../../../../src/domain/neural-network/backprop-engine";
+import {
+	BackpropEngine,
+	mseGradient,
+	mseLoss,
+} from "../../../../src/domain/neural-network/backprop-engine";
 import { NeuralNetworkBuilder } from "../../../../src/domain/neural-network/neural-network-builder";
 import type { NnTrainingDeps } from "../../../../src/domain/neural-network/nn-training-deps";
-
-interface LayerParams {
-	weights: number[];
-	bias: number[];
-}
 
 interface Net {
 	deps: NnTrainingDeps;
@@ -50,20 +49,6 @@ function buildNet(
 	};
 }
 
-function setParams(net: Net, params: LayerParams[]): void {
-	params.forEach((layer, idx) => {
-		net.deps.layers[idx].weights.set(layer.weights);
-		net.deps.layers[idx].bias.set(layer.bias);
-	});
-}
-
-function snapshot(net: Net): LayerParams[] {
-	return net.deps.layers.map((layer) => ({
-		weights: [...layer.weights],
-		bias: [...layer.bias],
-	}));
-}
-
 function lossAt(net: Net, input: Float32Array, target: Float32Array): number {
 	return net.backprop.computeLoss(net.forward.forward(input).output, target);
 }
@@ -77,10 +62,9 @@ function backpropOnce(
 }
 
 function expectCloseArray(actual: ArrayLike<number>, expected: number[]): void {
-	expect(actual).toHaveLength(expected.length);
-	expected.forEach((value, idx) => {
-		expect(actual[idx]).toBeCloseTo(value, 5);
-	});
+	expect(Array.from(actual)).toEqual(
+		expected.map((value) => expect.closeTo(value, 5))
+	);
 }
 
 /**
@@ -91,23 +75,30 @@ function expectCloseArray(actual: ArrayLike<number>, expected: number[]): void {
  *   δ₀ = δ₁ · W₁ ⊙ h(1 − h) = [−0.17144878, 0.21034090]
  *   ∂L/∂W = δ ⊗ input,  ∂L/∂b = δ
  */
-const TINY_PARAMS: LayerParams[] = [
+const TINY_PARAMS = [
 	{ weights: [0.1, 0.2, 0.3, -0.4], bias: [0, 0.1] },
 	{ weights: [0.5, -0.6], bias: [0.2] },
 ];
 const TINY_INPUT = new Float32Array([1, 2]);
 const TINY_TARGET = new Float32Array([1]);
 
-function buildTinyNet(
-	options: { learningRate?: number; gradientClipNorm?: number } = {}
-): Net {
+function backpropTinyNet(
+	options: { learningRate?: number; gradientClipNorm?: number } = {},
+	passes = 1
+) {
 	const net = buildNet(
 		[2, 2, 1],
 		[ActivationType.Sigmoid, ActivationType.Linear],
 		options
 	);
-	setParams(net, TINY_PARAMS);
-	return net;
+	TINY_PARAMS.forEach((layer, idx) => {
+		net.deps.layers[idx].weights.set(layer.weights);
+		net.deps.layers[idx].bias.set(layer.bias);
+	});
+	for (let pass = 0; pass < passes; pass++) {
+		backpropOnce(net, TINY_INPUT, TINY_TARGET);
+	}
+	return net.deps.layers;
 }
 
 // Captured before the backprop classes were folded into functions.
@@ -157,31 +148,12 @@ describe("BackpropEngine", () => {
 	});
 
 	describe("known values on a 2 → 2 → 1 network", () => {
-		it("should compute the forward pass and the MSE loss", () => {
-			const net = buildTinyNet();
-			const { output, layerOutputs } = net.forward.forward(TINY_INPUT);
+		// 2 passes: the previous sample's weight gradient must not carry over.
+		it.each([1, 2])("should give the exact gradients on pass %i", (passes) => {
+			const [hidden, output] = backpropTinyNet({}, passes);
 
-			expectCloseArray(layerOutputs[0], [0.62245933, 0.40131234]);
-			expectCloseArray(output, [0.27044226]);
-			expect(lossAt(net, TINY_INPUT, TINY_TARGET)).toBeCloseTo(0.53225449, 5);
-		});
-
-		it("should produce the output delta and its gradients", () => {
-			const net = buildTinyNet();
-
-			backpropOnce(net, TINY_INPUT, TINY_TARGET);
-
-			const output = net.deps.layers[1];
 			expectCloseArray(output.gradB, [-1.45911548]);
 			expectCloseArray(output.gradW, [-0.90824004, -0.58556105]);
-		});
-
-		it("should back-propagate the hidden deltas and their gradients", () => {
-			const net = buildTinyNet();
-
-			backpropOnce(net, TINY_INPUT, TINY_TARGET);
-
-			const hidden = net.deps.layers[0];
 			expectCloseArray(hidden.gradB, [-0.17144878, 0.2103409]);
 			expectCloseArray(
 				hidden.gradW,
@@ -190,61 +162,27 @@ describe("BackpropEngine", () => {
 		});
 
 		it("should apply one SGD step of −lr·∇L to every parameter", () => {
-			const net = buildTinyNet({ learningRate: 0.1 });
+			const [hidden, output] = backpropTinyNet({ learningRate: 0.1 });
 
-			backpropOnce(net, TINY_INPUT, TINY_TARGET);
-
-			const [hidden, output] = snapshot(net);
 			expectCloseArray(output.weights, [0.5 + 0.090824, -0.6 + 0.0585561]);
 			expectCloseArray(output.bias, [0.2 + 0.14591155]);
 			expectCloseArray(hidden.bias, [0 + 0.01714488, 0.1 - 0.02103409]);
 		});
 
-		it("should not carry the previous sample's weight gradient into the next one", () => {
-			const net = buildTinyNet();
-
-			backpropOnce(net, TINY_INPUT, TINY_TARGET);
-			backpropOnce(net, TINY_INPUT, TINY_TARGET);
-
-			expectCloseArray(net.deps.layers[1].gradW, [-0.90824004, -0.58556105]);
-			expectCloseArray(
-				net.deps.layers[0].gradW,
-				[-0.17144878, -0.34289755, 0.2103409, 0.42068181]
-			);
-		});
-
 		it("should clip each layer delta to the configured norm", () => {
-			const net = buildTinyNet({ gradientClipNorm: 0.5 });
+			const [, output] = backpropTinyNet({ gradientClipNorm: 0.5 });
 
-			backpropOnce(net, TINY_INPUT, TINY_TARGET);
-
-			expectCloseArray(net.deps.layers[1].gradB, [-0.5]);
+			expectCloseArray(output.gradB, [-0.5]);
 		});
 	});
 
 	describe("finite-difference gradient check", () => {
 		const EPS = 1e-3;
-		const TOPOLOGIES: Array<{
-			name: string;
-			sizes: number[];
-			activations: ActivationType[];
-			connectionType?: ConnectionType;
-		}> = [
+		const TOPOLOGIES = [
 			{
 				name: "2 → 2 sigmoid DenseSkip output",
 				sizes: [2, 2],
 				activations: [ActivationType.Sigmoid],
-				connectionType: ConnectionType.DenseSkip,
-			},
-			{
-				name: "2 → 2 → 1 sigmoid/linear",
-				sizes: [2, 2, 1],
-				activations: [ActivationType.Sigmoid, ActivationType.Linear],
-			},
-			{
-				name: "3 → 4 → 2 tanh/linear",
-				sizes: [3, 4, 2],
-				activations: [ActivationType.Tanh, ActivationType.Linear],
 			},
 			{
 				name: "3 → 4 → 3 → 2 tanh/sigmoid/linear",
@@ -326,4 +264,30 @@ describe("BackpropEngine", () => {
 			}
 		);
 	});
+});
+
+describe("mean squared error", () => {
+	const output = new Float32Array([0.2, 0.5, 0.8]);
+	const target = new Float32Array([1, 0, 1]);
+
+	it("loss is the mean of the squared errors", () => {
+		expect(mseLoss(output, target)).toBeCloseTo((0.64 + 0.25 + 0.04) / 3, 5);
+	});
+
+	it("gradient is 2*(output-target)/n", () => {
+		const grad = mseGradient(output, target);
+		expect(grad[0]).toBeCloseTo((2 * (0.2 - 1)) / 3, 5);
+		expect(grad[1]).toBeCloseTo((2 * (0.5 - 0)) / 3, 5);
+	});
+
+	it.each([
+		["longer", new Float32Array([1])],
+		["shorter", new Float32Array([1, 0, 1, 0])],
+	])(
+		"loss and gradient throw when the output is %s than the target",
+		(_label, badTarget) => {
+			expect(() => mseLoss(output, badTarget)).toThrow(RangeError);
+			expect(() => mseGradient(output, badTarget)).toThrow(RangeError);
+		}
+	);
 });

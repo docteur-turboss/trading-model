@@ -10,8 +10,7 @@ import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/fa
 import type { PopMember } from "../../../../src/domain/genetic-algorithm/genome";
 import { selectParent } from "../../../../src/domain/genetic-algorithm/selection";
 
-function makePopulation(): PopMember[] {
-	const fitnesses = [0.1, 0.5, 0.8, 0.3, 0.6];
+function makePopulation(fitnesses = [0.1, 0.5, 0.8, 0.3, 0.6]): PopMember[] {
 	return fitnesses.map((fitness, i) => ({
 		genome: createDefaultGenome(`g${i}`, 1 as PositiveInt),
 		fitness: fitness as Fitness,
@@ -31,19 +30,15 @@ function makeAlternating(...values: number[]): () => number {
 }
 
 describe("Selection - selectParent", () => {
-	const rng = () => 0.5;
-
 	test("tournament selection should return a parent", () => {
 		const pop = makePopulation();
-		const parent = selectParent(pop, rng);
-		expect(parent).toBeDefined();
+		const parent = selectParent(pop, () => 0.5);
 		expect(pop.map((m) => m.genome)).toContain(parent);
 	});
 
 	test("tournament selection with k=1 should return random parent", () => {
 		const pop = makePopulation();
-		const parent = selectParent(pop, () => 0.0, 1);
-		expect(parent).toBe(pop[0].genome);
+		expect(selectParent(pop, () => 0.0, 1)).toBe(pop[0].genome);
 	});
 
 	test("tournament selection should pick challenger with higher fitness", () => {
@@ -54,19 +49,8 @@ describe("Selection - selectParent", () => {
 	});
 
 	test("should handle population with all zero fitness", () => {
-		const pop: PopMember[] = Array.from({ length: 5 }, (_, i) => ({
-			genome: createDefaultGenome(`g${i}`, 1 as PositiveInt),
-			fitness: 0 as Fitness,
-			fitnessMeta: {
-				episodesRun: 3 as PositiveInt,
-				computeMs: DurationMs.of(100),
-				efficiencyScore: 0 as Ratio,
-				variance: 0,
-				rawScores: new EpisodeScores([0, 0, 0]),
-			},
-		}));
+		const pop = makePopulation([0, 0, 0, 0, 0]);
 		// a tie never replaces the first draw (index 2)
-		const parent = selectParent(pop, rng);
-		expect(parent).toBe(pop[2].genome);
+		expect(selectParent(pop, () => 0.5)).toBe(pop[2].genome);
 	});
 });

@@ -7,21 +7,14 @@ import {
 } from "../../../../src/domain/genetic-algorithm/utils";
 
 describe("Utils - clamp", () => {
-	test("should clamp value within range", () => {
-		expect(clamp(5, 0, 10)).toBe(5);
-	});
-
-	test("should clamp below min", () => {
-		expect(clamp(-5, 0, 10)).toBe(0);
-	});
-
-	test("should clamp above max", () => {
-		expect(clamp(15, 0, 10)).toBe(10);
-	});
-
-	test("should handle edge values", () => {
-		expect(clamp(0, 0, 10)).toBe(0);
-		expect(clamp(10, 0, 10)).toBe(10);
+	test.each([
+		[5, 5],
+		[-5, 0],
+		[15, 10],
+		[0, 0],
+		[10, 10],
+	])("clamps %d into [0, 10] as %d", (value, expected) => {
+		expect(clamp(value, 0, 10)).toBe(expected);
 	});
 });
 
@@ -29,115 +22,65 @@ describe("Utils - makeGenomeId", () => {
 	test("should encode the generation and the index", () => {
 		expect(makeGenomeId(3, 7)).toBe("g3_7");
 	});
+});
 
-	test("should be stable for the same inputs", () => {
-		expect(makeGenomeId(1, 2)).toBe(makeGenomeId(1, 2));
+describe("NormalizationStats", () => {
+	const statsOf = (...values: number[]) => {
+		const stats = new NormalizationStats();
+		for (const value of values) {
+			stats.update(value);
+		}
+		return stats;
+	};
+
+	test("tracks the running mean and std", () => {
+		expect(statsOf().mu).toBe(0);
+		expect(statsOf().std).toBe(0);
+		expect(statsOf(42).std).toBe(0);
+		expect(statsOf(10, 20, 30).mu).toBe(20);
+		expect(statsOf(10, 20).std).toBeGreaterThan(0);
 	});
 
-	test("should differ across generations and indices", () => {
-		const ids = new Set([
-			makeGenomeId(1, 0),
-			makeGenomeId(1, 1),
-			makeGenomeId(2, 0),
-		]);
-		expect(ids.size).toBe(3);
+	test("normalizes to finite values, 0 when std is below epsilon", () => {
+		expect(Number.isFinite(statsOf(0, 10).normalize(5))).toBe(true);
+		expect(Number.isFinite(statsOf(5).normalize(10))).toBe(true);
+		expect(statsOf(100, 100, 100).normalize(100)).toBe(0);
 	});
 });
 
-describe("Utils - NormalizationStats", () => {
-	test("should have default std of 0 and mu of 0", () => {
-		const stats = new NormalizationStats();
-		expect(stats.std).toBe(0);
-		expect(stats.mu).toBe(0);
+describe("EpisodeScores", () => {
+	const of = (values: number[]) => new EpisodeScores(values);
+
+	test("variance", () => {
+		expect(of([]).variance()).toBe(0);
+		expect(of([1]).variance()).toBe(0);
+		expect(of([5, 5, 5]).variance()).toBe(0);
+		expect(of([1, 2, 3, 4, 5]).variance()).toBe(2.5);
 	});
 
-	test("should compute mean and std correctly", () => {
-		const stats = new NormalizationStats();
-		stats.update(1);
-		stats.update(2);
-		stats.update(3);
-
-		expect(stats.mu).toBe(2);
-		expect(stats.std).toBeGreaterThan(0);
+	test("sharpe is 0 under 2 elements, bounded without dispersion", () => {
+		expect(of([]).sharpe()).toBe(0);
+		expect(of([1]).sharpe()).toBe(0);
+		expect(of([5, 5, 5]).sharpe()).toBeCloseTo(10);
+		expect(of([1, 2, 3]).sharpe()).toBeGreaterThan(0);
 	});
 
-	test("should normalize values", () => {
-		const stats = new NormalizationStats();
-		stats.update(0);
-		stats.update(10);
-
-		const normalized = stats.normalize(5);
-		expect(Number.isFinite(normalized)).toBe(true);
-	});
-
-	test("should handle single value normalization", () => {
-		const stats = new NormalizationStats();
-		stats.update(5);
-
-		const normalized = stats.normalize(10);
-		expect(Number.isFinite(normalized)).toBe(true);
-	});
-});
-
-describe("EpisodeScores - variance", () => {
-	test("should return 0 for fewer than 2 elements", () => {
-		expect(new EpisodeScores([1]).variance()).toBe(0);
-		expect(new EpisodeScores([]).variance()).toBe(0);
-	});
-
-	test("should compute variance correctly", () => {
-		const scores = new EpisodeScores([1, 2, 3, 4, 5]);
-		expect(scores.variance()).toBe(2.5);
-	});
-
-	test("should return 0 for constant array", () => {
-		const scores = new EpisodeScores([5, 5, 5]);
-		expect(scores.variance()).toBe(0);
-	});
-});
-
-describe("EpisodeScores - sharpe", () => {
-	test("should return 0 for fewer than 2 elements", () => {
-		expect(new EpisodeScores([1]).sharpe()).toBe(0);
-		expect(new EpisodeScores([]).sharpe()).toBe(0);
-	});
-
-	test("should return a bounded ratio for zero standard deviation", () => {
-		const scores = new EpisodeScores([5, 5, 5]);
-		expect(scores.sharpe()).toBeCloseTo(10);
-	});
-
-	test("should compute positive sharpe for positive mean", () => {
-		const scores = new EpisodeScores([1, 2, 3]);
-		expect(scores.sharpe()).toBeGreaterThan(0);
-	});
-});
-
-describe("EpisodeScores - maxDrawdown", () => {
-	test("should be 0 without episodes or without a fall", () => {
-		expect(new EpisodeScores([]).maxDrawdown()).toBe(0);
-		expect(new EpisodeScores([1, 2, 0, 3]).maxDrawdown()).toBe(0);
-	});
-
-	test("should be the largest fall of the cumulative score from its peak", () => {
+	test.each([
+		[[], 0],
+		[[1, 2, 0, 3], 0],
 		// cumulative: 3, -2, 0, -4, 6 -> peak 3, trough -4
-		expect(new EpisodeScores([3, -5, 2, -4, 10]).maxDrawdown()).toBe(7);
+		[[3, -5, 2, -4, 10], 7],
+		// a loss on the first episode is a drawdown
+		[[-5], 5],
+		[[-5, -2], 7],
+	])("maxDrawdown of %j is %d", (values, expected) => {
+		expect(of(values).maxDrawdown()).toBe(expected);
 	});
 
-	test("should count a loss on the first episode as a drawdown", () => {
-		expect(new EpisodeScores([-5]).maxDrawdown()).toBe(5);
-		expect(new EpisodeScores([-5, -2]).maxDrawdown()).toBe(7);
-	});
-});
-
-describe("EpisodeScores - calmar", () => {
-	test("should divide the mean by the max drawdown", () => {
-		const scores = new EpisodeScores([3, -5, 2, -4, 10]);
+	test("calmar divides the mean by the max drawdown, bounded without one", () => {
+		const scores = of([3, -5, 2, -4, 10]);
 		expect(scores.calmar()).toBeCloseTo(scores.mean() / 7);
-	});
-
-	test("should return a bounded ratio without a drawdown", () => {
-		expect(new EpisodeScores([1, 2, 3]).calmar()).toBeCloseTo(10);
-		expect(new EpisodeScores([]).calmar()).toBe(0);
+		expect(of([1, 2, 3]).calmar()).toBeCloseTo(10);
+		expect(of([]).calmar()).toBe(0);
 	});
 });

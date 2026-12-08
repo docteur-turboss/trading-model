@@ -39,21 +39,34 @@ import { makeCandle } from "../../../fixtures/market-data.fixture";
 /** cumulative PnL: 3, -2, 0, -4, 6 -> drawdown 7 (peak 3, trough -4). */
 const EPISODES = [3, -5, 2, -4, 10];
 
+const makeGenome = () =>
+	createDefaultGenome("g-1", 4 as PositiveInt) as DeepReadonly<LamarckGenome>;
+
+const metaOf = (scores: number[]) => ({
+	episodesRun: scores.length as PositiveInt,
+	computeMs: DurationMs.of(1000),
+	efficiencyScore: 1 as Ratio,
+	variance: 0,
+	rawScores: new EpisodeScores(scores),
+});
+
 function summaryOf(scores?: number[]) {
-	const genome = createDefaultGenome(
-		"g-1",
-		4 as PositiveInt
-	) as DeepReadonly<LamarckGenome>;
-	return buildSummary(
-		genome,
-		1.5 as never,
-		scores && {
-			episodesRun: scores.length as PositiveInt,
-			computeMs: DurationMs.of(1000),
-			efficiencyScore: 1 as Ratio,
-			variance: 0,
-			rawScores: new EpisodeScores(scores),
-		}
+	return buildSummary(makeGenome(), 1.5 as never, scores && metaOf(scores));
+}
+
+function manifestOf(extra: object = {}) {
+	return buildModelManifest(
+		{
+			symbol: "BTCUSDT",
+			instanceId: "trader-trainer-1",
+			bestGenome: makeGenome() as never,
+			weights: new Float32Array([1]),
+			features: { dim: 1, fields: ["close"] },
+			normalization: {},
+			summary: summaryOf(EPISODES),
+			...extra,
+		},
+		{ version: "v", createdAt: new Date(0), sha256: "0".repeat(64) }
 	);
 }
 
@@ -63,7 +76,7 @@ const STORED = {
 	admissible: false,
 };
 
-async function publishedMessage(scores?: number[], version = STORED.version) {
+async function publishedMessage(scores?: number[]) {
 	const posted: { payload: Record<string, unknown>; metadata: any }[] = [];
 	const publisher = new ModelPublisher(
 		{
@@ -74,10 +87,7 @@ async function publishedMessage(scores?: number[], version = STORED.version) {
 		} as never,
 		{ trainerId: "trader-trainer", instanceId: "trader-trainer-1" }
 	);
-	await publisher.publish("BTCUSDT" as never, summaryOf(scores), {
-		...STORED,
-		version,
-	});
+	await publisher.publish("BTCUSDT" as never, summaryOf(scores), STORED);
 	return posted[0];
 }
 
@@ -127,19 +137,9 @@ describe("metrics of a trained model", () => {
 	});
 
 	it("annualises the Sharpe of the bar curve with the bars per year", () => {
-		const genome = createDefaultGenome(
-			"g-1",
-			4 as PositiveInt
-		) as DeepReadonly<LamarckGenome>;
+		const genome = makeGenome();
 		const curve = new EpisodeScores([1, -0.5, 2, 0.5, -1]);
-		const meta = {
-			episodesRun: 1,
-			computeMs: DurationMs.of(1),
-			efficiencyScore: 1 as Ratio,
-			variance: 0,
-			rawScores: new EpisodeScores([2]),
-			pnlCurve: curve,
-		};
+		const meta = { ...metaOf([2]), pnlCurve: curve };
 
 		const perBar = buildSummary(genome, 1 as never, meta as never);
 		const hourly = buildSummary(
@@ -156,18 +156,7 @@ describe("metrics of a trained model", () => {
 	});
 
 	it("the manifest metrics are the measured ones", () => {
-		const manifest = buildModelManifest(
-			{
-				symbol: "BTCUSDT",
-				instanceId: "trader-trainer-1",
-				bestGenome: createDefaultGenome("g-1", 4 as PositiveInt) as never,
-				weights: new Float32Array([1]),
-				features: { dim: 1, fields: ["close"] },
-				normalization: {},
-				summary: summaryOf(EPISODES),
-			},
-			{ version: "v", createdAt: new Date(0), sha256: "0".repeat(64) }
-		);
+		const manifest = manifestOf();
 
 		expect(manifest.metrics).toEqual({
 			metricsVersion: 7,
@@ -272,66 +261,34 @@ describe("admission of a model (ADR-0069)", () => {
 		).toBeUndefined();
 	});
 
-	it("gives no verdict under the minimum of test bars", () => {
-		const prices = [5, 4, 3, 2];
-		expect(
-			assessAdmission(testMeta(8766), bars(prices, MIN_ADMISSION_TEST_BARS - 1))
-		).toBeUndefined();
-		expect(assessAdmission(testMeta(100), bars(prices, 75))).toBeUndefined();
-		expect(assessAdmission(testMeta(8766), bars(prices))).toBeDefined();
-	});
-
-	it("asks 30 days of bars and carries the attempt rank", () => {
-		const prices = [5, 4, 3, 2];
-		const perYear = 525_600; // one-minute bars
-		const thirtyDays = 30 * 1440;
-		expect(
-			assessAdmission(testMeta(perYear), bars(prices, thirtyDays - 1))
-		).toBeUndefined();
-		expect(
-			assessAdmission(testMeta(perYear), bars(prices, thirtyDays), 2)?.attempt
-		).toBe(2);
-	});
-
-	it("asks daily bars for a year of them, not 1440", () => {
-		const prices = [5, 4, 3, 2];
-		expect(assessAdmission(testMeta(252), bars(prices, 251))).toBeUndefined();
-		expect(assessAdmission(testMeta(252), bars(prices, 252))).toBeDefined();
-	});
+	// 525 600: one-minute bars need 30 days of them; 252: daily bars a year, not 1440.
+	it.each([
+		[8766, MIN_ADMISSION_TEST_BARS - 1, MIN_ADMISSION_TEST_BARS],
+		[100, 75, MIN_ADMISSION_TEST_BARS],
+		[525_600, 30 * 1440 - 1, 30 * 1440],
+		[252, 251, 252],
+	])(
+		"gives a verdict at %i bars a year from enough test bars (%i: none, %i: one)",
+		(perYear, tooFew, enough) => {
+			const prices = [5, 4, 3, 2];
+			expect(
+				assessAdmission(testMeta(perYear), bars(prices, tooFew))
+			).toBeUndefined();
+			expect(
+				assessAdmission(testMeta(perYear), bars(prices, enough), 2)?.attempt
+			).toBe(2);
+		}
+	);
 
 	it("the manifest carries the verdict", () => {
 		const admission = assessAdmission(testMeta(100), bars([5, 4, 3]));
-		const manifest = buildModelManifest(
-			{
-				symbol: "BTCUSDT",
-				instanceId: "trader-trainer-1",
-				bestGenome: createDefaultGenome("g-1", 4 as PositiveInt) as never,
-				weights: new Float32Array([1]),
-				features: { dim: 1, fields: ["close"] },
-				normalization: {},
-				summary: summaryOf(EPISODES),
-				admission,
-			},
-			{ version: "v", createdAt: new Date(0), sha256: "0".repeat(64) }
-		);
+		const manifest = manifestOf({ admission });
 		expect(manifest.admission).toEqual(admission);
 	});
 
 	it("the manifest carries the replay window and the simulator", () => {
 		const window = { from: 0, testFrom: 600, to: 720 };
-		const manifest = buildModelManifest(
-			{
-				symbol: "BTCUSDT",
-				instanceId: "trader-trainer-1",
-				bestGenome: createDefaultGenome("g-1", 4 as PositiveInt) as never,
-				weights: new Float32Array([1]),
-				features: { dim: 1, fields: ["close"] },
-				normalization: {},
-				summary: summaryOf(EPISODES),
-				window,
-			},
-			{ version: "v", createdAt: new Date(0), sha256: "0".repeat(64) }
-		);
+		const manifest = manifestOf({ window });
 		expect(manifest.replay).toEqual({
 			...window,
 			intervalMs: 60_000,

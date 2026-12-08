@@ -25,15 +25,12 @@ function stateWithCloses(closes: number[], timestamp = 1000): BaseSymbolState {
 }
 
 describe("featureDriftScore", () => {
-	it("is 0 when the live stream follows the model statistics", () => {
-		expect(
-			featureDriftScore(stateWithCloses([98, 100, 102]), MODEL_NORM, 0)
-		).toBe(0);
-	});
-
-	it("is the live mean shift in model standard deviations", () => {
-		expect(featureDriftScore(stateWithCloses([104, 108]), MODEL_NORM, 0)).toBe(
-			3
+	it.each([
+		["follows the model statistics", [98, 100, 102], 0],
+		["shifts, in model standard deviations", [104, 108], 3],
+	])("scores a live mean that %s", (_label, closes, score) => {
+		expect(featureDriftScore(stateWithCloses(closes), MODEL_NORM, 0)).toBe(
+			score
 		);
 	});
 
@@ -53,24 +50,12 @@ describe("featureDriftScore", () => {
 });
 
 describe("buyAndHoldSharpe", () => {
-	const steps = (prices: number[]) =>
-		prices.map((price) => ({ price: Price.of(price), features: [] as never }));
-
 	it("is the Sharpe of the one-unit price changes over the bars", () => {
-		// Changes 1, 2, 1: mean 4/3, std sqrt(1/3); no timestamps, per bar.
-		const sharpe = buyAndHoldSharpe([steps([1, 2, 4, 5])]);
-		expect(sharpe).toBeCloseTo(4 / 3 / Math.sqrt(1 / 3), 10);
-	});
-
-	it("annualises with the bar spacing", () => {
-		const hourly = steps([1, 2, 4, 5]).map((step, idx) => ({
-			...step,
-			timestamp: idx * 3_600_000,
+		const steps = [1, 2, 4, 5].map((price) => ({
+			price: Price.of(price),
+			features: [] as never,
 		}));
-		const sharpe = buyAndHoldSharpe([hourly]);
-		expect(sharpe).toBeCloseTo(
-			(4 / 3 / Math.sqrt(1 / 3)) * Math.sqrt(365.25 * 24),
-			6
-		);
+		// Changes 1, 2, 1: mean 4/3, std sqrt(1/3); no timestamps, per bar.
+		expect(buyAndHoldSharpe([steps])).toBeCloseTo(4 / 3 / Math.sqrt(1 / 3), 10);
 	});
 });

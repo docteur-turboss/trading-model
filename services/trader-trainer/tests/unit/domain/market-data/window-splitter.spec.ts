@@ -5,6 +5,7 @@ import type { MarketDataContext } from "../../../../src/domain/market-data/marke
 import {
 	DEFAULT_VALIDATION_SPLIT,
 	EMBARGO_STEPS,
+	hasEnoughTrainingData,
 	MIN_TRAINING_STEPS,
 	WindowSplitter,
 } from "../../../../src/domain/market-data/window-splitter";
@@ -38,7 +39,9 @@ function expectWalkForwardInvariants(n: number, folds: number): void {
 	expect(windows).toHaveLength(folds - 1);
 	let prevTrainLen = 0;
 	let prevValEnd = -1;
+	expect(new Set(windows.map((w) => w.id)).size).toBe(windows.length);
 	for (const w of windows) {
+		expect(w.id).toMatch(/^wf_window_/);
 		const trainTs = ts(w.train);
 		const valTs = ts(w.validation);
 		expect(trainTs[0]).toBe(0);
@@ -54,82 +57,23 @@ function expectWalkForwardInvariants(n: number, folds: number): void {
 }
 
 describe("WindowSplitter.splitWalkForward", () => {
-	it("returns exactly folds-1 windows", () => {
-		for (const folds of [2, 3, 5, 20]) {
-			const w = splitter().splitWalkForward(makeSteps(PER_FOLD * folds), folds);
-			expect(w).toHaveLength(folds - 1);
-		}
+	it.each([
+		[100, 0],
+		[100, 1],
+		[PER_FOLD * 2 - 1, 2],
+		[PER_FOLD * 4 - 1, 4],
+	])("falls back to one default split (%i steps, folds=%i)", (n, folds) => {
+		const w = splitter().splitWalkForward(makeSteps(n), folds);
+		expect(w).toHaveLength(1);
+		expect(w[0].id).toMatch(/^window_/);
+		expect(w[0].train).toHaveLength(
+			Math.floor(n * (1 - DEFAULT_VALIDATION_SPLIT))
+		);
 	});
 
-	it("keeps every training timestamp strictly before every validation timestamp", () => {
-		for (const w of splitter().splitWalkForward(makeSteps(100), 5)) {
-			expect(Math.max(...ts(w.train))).toBeLessThan(
-				Math.min(...ts(w.validation))
-			);
-		}
+	it.each([2, 4])("walks forward at PER_FOLD * folds (folds=%i)", (folds) => {
+		expectWalkForwardInvariants(PER_FOLD * folds, folds);
 	});
-
-	it("starts each validation right after its training and after the previous validation", () => {
-		const w = splitter().splitWalkForward(makeSteps(100), 5);
-		w.forEach((win, k) => {
-			expect(win.validation[0].timestamp).toBe(
-				(win.train[win.train.length - 1].timestamp as number) +
-					1 +
-					EMBARGO_STEPS
-			);
-			if (k > 0) {
-				const prev = w[k - 1].validation;
-				expect(win.validation[0].timestamp).toBe(
-					(prev[prev.length - 1].timestamp as number) + 1 + EMBARGO_STEPS
-				);
-			}
-		});
-	});
-
-	it("grows the training set strictly and always starts it at step 0", () => {
-		const w = splitter().splitWalkForward(makeSteps(100), 5);
-		w.forEach((win, k) => {
-			expect(win.train[0].timestamp).toBe(0);
-			if (k > 0) {
-				expect(win.train.length).toBeGreaterThan(w[k - 1].train.length);
-			}
-		});
-	});
-
-	it("gives unique ids with the wf_window_ prefix", () => {
-		const ids = splitter()
-			.splitWalkForward(makeSteps(100), 5)
-			.map((w) => w.id);
-		for (const id of ids) {
-			expect(id).toMatch(/^wf_window_/);
-		}
-		expect(new Set(ids).size).toBe(ids.length);
-	});
-
-	it.each([[0], [1]])(
-		"falls back to one default split when folds=%i",
-		(folds) => {
-			const w = splitter().splitWalkForward(makeSteps(100), folds);
-			expect(w).toHaveLength(1);
-			expect(w[0].id).toMatch(/^window_/);
-			expect(w[0].train).toHaveLength(
-				Math.floor(100 * (1 - DEFAULT_VALIDATION_SPLIT))
-			);
-		}
-	);
-
-	it.each([[2], [4]])(
-		"falls back below (MIN_TRAINING_STEPS+EMBARGO_STEPS)*folds and walks forward at it (folds=%i)",
-		(folds) => {
-			const min = PER_FOLD * folds;
-			const below = splitter().splitWalkForward(makeSteps(min - 1), folds);
-			expect(below).toHaveLength(1);
-			expect(below[0].id).toMatch(/^window_/);
-			const at = splitter().splitWalkForward(makeSteps(min), folds);
-			expect(at).toHaveLength(folds - 1);
-			expect(at[0].id).toMatch(/^wf_window_/);
-		}
-	);
 
 	it("holds invariants 1-4 over 200 seeded random lengths and fold counts", () => {
 		const rnd = lcg(657);
@@ -155,29 +99,24 @@ describe("WindowSplitter.splitWalkForward", () => {
 	});
 });
 
+const ctx = { symbol: "BTCUSDT" } as unknown as MarketDataContext;
+const withSteps = (n: number) => {
+	const s = splitter();
+	jest.spyOn(s, "buildMarketSteps").mockReturnValue(makeSteps(n));
+	return s;
+};
+
 describe("WindowSplitter.getAllWindows", () => {
-	const ctx = { symbol: "BTCUSDT" } as unknown as MarketDataContext;
-	const withSteps = (n: number) => {
-		const s = splitter();
-		jest.spyOn(s, "buildMarketSteps").mockReturnValue(makeSteps(n));
-		return s;
-	};
-
-	it("returns an array of windows when walkForwardFolds >= 2", () => {
-		const r = withSteps(120).getAllWindows(ctx, 0.2, 4);
-		expect(r).toHaveLength(3);
-	});
-
-	it("returns one WindowSet when walkForwardFolds is 1", () => {
-		const r = withSteps(120).getAllWindows(ctx, 0.2, 1)!;
-		expect(r).toHaveLength(1);
-		expect(r[0].train).toHaveLength(81);
-	});
-
-	it("uses the default split and a single fold when called with the context only", () => {
-		const r = withSteps(120).getAllWindows(ctx);
-		expect(r).toHaveLength(1);
-		expect(r![0].train).toHaveLength(86);
+	it.each([
+		["walkForwardFolds >= 2", [0.2, 4], 3, undefined],
+		["walkForwardFolds 1", [0.2, 1], 1, 81],
+		["the context only (default split, one fold)", [], 1, 86],
+	])("returns the windows for %s", (_label, args, count, trainLength) => {
+		const r = withSteps(120).getAllWindows(ctx, ...args)!;
+		expect(r).toHaveLength(count);
+		if (trainLength) {
+			expect(r[0].train).toHaveLength(trainLength);
+		}
 	});
 
 	it("returns null with fewer than MIN_TRAINING_STEPS steps", () => {
@@ -187,15 +126,70 @@ describe("WindowSplitter.getAllWindows", () => {
 	});
 });
 
-describe("embargo between segments", () => {
-	const ctx = { symbol: "BTCUSDT" } as unknown as MarketDataContext;
-
-	it("leaves EMBARGO_STEPS steps between train, validation and test", () => {
-		const s = splitter();
-		jest.spyOn(s, "buildMarketSteps").mockReturnValue(makeSteps(120));
-		const set = s.getAllWindows(ctx, 0.2, 1)![0] as Required<WindowSet>;
+describe("train | validation | test split (issue #885)", () => {
+	it("cuts three disjoint segments in time order, an embargo between each", () => {
+		const ws = withSteps(200).getAllWindows(
+			ctx,
+			0.15,
+			1,
+			0.15
+		)![0] as Required<WindowSet>;
+		expect(ws.test).toHaveLength(30 - EMBARGO_STEPS);
+		const all = [...ts(ws.train), ...ts(ws.validation), ...ts(ws.test)];
+		expect(all).toHaveLength(200 - 2 * EMBARGO_STEPS);
+		expect(all).toEqual([...all].sort((a, b) => a - b));
 		const last = (steps: MarketStep[]) => ts(steps)[steps.length - 1];
-		expect(ts(set.validation)[0] - last(set.train)).toBe(EMBARGO_STEPS + 1);
-		expect(ts(set.test)[0] - last(set.validation)).toBe(EMBARGO_STEPS + 1);
+		expect(ts(ws.validation)[0] - last(ws.train)).toBe(EMBARGO_STEPS + 1);
+		expect(ts(ws.test)[0] - last(ws.validation)).toBe(EMBARGO_STEPS + 1);
+		for (const seg of [ws.train, ws.validation, ws.test]) {
+			expect(seg.length).toBeGreaterThanOrEqual(MIN_TRAINING_STEPS);
+		}
 	});
+
+	it("never lets train or validation reach a test timestamp, in walk-forward too", () => {
+		const sets = withSteps(200).getAllWindows(
+			ctx,
+			0.15,
+			4,
+			0.15
+		) as Required<WindowSet>[];
+		for (const ws of sets) {
+			const firstTest = Math.min(...ts(ws.test));
+			expect(Math.max(...ts(ws.train), ...ts(ws.validation))).toBeLessThan(
+				firstTest
+			);
+		}
+	});
+
+	it("returns null when the test segment would be under MIN_TRAINING_STEPS", () => {
+		expect(withSteps(40).getAllWindows(ctx, 0.15, 1, 0.1)).toBeNull();
+	});
+});
+
+describe("hasEnoughTrainingData", () => {
+	// [candles, validationSplit, folds, testSplit, expected]
+	it.each([
+		[60, 0.2, 1, 0.15, false],
+		// 99 steps: test 15 = 7 after the embargo.
+		[100, 0.2, 1, 0.15, false],
+		// 119 steps: test 18 = 10, rest 101, train 80, validation 21 = 13.
+		[120, 0.2, 1, 0.15, true],
+		// 29 steps: test 15, rest 14, train 11, validation 3.
+		[30, 0.2, 1, 0.5, false],
+		// 499 steps (default buffer): 75 test, 64 validation, 360 train.
+		[500, 0.15, 1, 0.15, true],
+		// 60 steps: test 9 < 10.
+		[61, 0.15, 1, 0.15, false],
+		// 70 steps: test 11, rest 59, validation 9 < 10.
+		[71, 0.15, 1, 0.15, false],
+		// Walk-forward ignores the configured validation split.
+		[PER_FOLD * 5 * 2 + 1, 0.99, 5, undefined, true],
+		[140, 0.99, 5, undefined, true],
+		[61, 0.99, 5, undefined, false],
+	])(
+		"%i candles, split %d, %i folds, test %s: %s",
+		(candles, split, folds, test, expected) => {
+			expect(hasEnoughTrainingData(candles, split, folds, test)).toBe(expected);
+		}
+	);
 });

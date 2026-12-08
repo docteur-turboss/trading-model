@@ -6,22 +6,16 @@ import { Price } from "@trading-model/primitives/primitives";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
 import { lamarckianUpdate } from "../../../../src/domain/genetic-algorithm/evaluation-utils";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import type {
-	LamarckGenome,
-	MarketStep,
-} from "../../../../src/domain/genetic-algorithm/genome";
+import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
 import { mutateRL } from "../../../../src/domain/genetic-algorithm/genome-rl/mutation";
 import {
 	type BackendFactory,
 	makeTradingAgentBackend,
 } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import type { DeepReadonly } from "../../../../src/domain/genetic-algorithm/shared-types";
 import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
-
-type Genome = DeepReadonly<LamarckGenome>;
+import { type Genome, genomeWithRl } from "../../../support/ga-fixtures";
 
 const BASE = createDefaultGenome("g0_0") as Genome;
-const DIM = FEATURE_DIM;
 
 /**
  * A falling market (30 % of the moves up) where feature 0 announces the next
@@ -32,7 +26,7 @@ function fallingMarket(length: number, seed: number): MarketStep[] {
 	let price = 1000;
 	return Array.from({ length }, () => {
 		const move = rng() < 0.3 ? 1 : -1;
-		const features = new Float32Array(DIM);
+		const features = new Float32Array(FEATURE_DIM);
 		features[0] = move;
 		const step = {
 			features: FeatureVector.fromFloat32Array(features),
@@ -61,10 +55,6 @@ function meanPnl(genome: Genome, validation: MarketStep[]): number {
 	return episodePnl.reduce((sum, pnl) => sum + pnl, 0) / episodePnl.length;
 }
 
-function withRL(patch: (rl: Genome["rl"]) => Partial<Genome["rl"]>): Genome {
-	return { ...BASE, rl: { ...BASE.rl, ...patch(BASE.rl) } } as Genome;
-}
-
 describe("the DQN learns from the market (CT3, ADR-0025)", () => {
 	it.each([1, 3, 4])(
 		"a trained genome beats the untrained one (market seed %i)",
@@ -87,85 +77,36 @@ describe("every RL gene changes what the agent learns", () => {
 	const DATA = fallingMarket(120, 4);
 	const baseline = train(BASE, DATA).trainedWeights as Float32Array;
 
-	it.each<[string, Genome]>([
-		["gamma", withRL(() => ({ gamma: 0.85 as never }))],
-		["learningRate", withRL(() => ({ learningRate: 0.01 as never }))],
-		[
-			"epsilonStart",
-			withRL((rl) => ({
-				discretePolicy: { ...rl.discretePolicy, epsilonStart: 0.3 as never },
-			})),
-		],
-		[
-			"epsilonDecay",
-			withRL((rl) => ({
-				discretePolicy: { ...rl.discretePolicy, epsilonDecay: 0.95 as never },
-			})),
-		],
-		[
-			"nStepReturn",
-			withRL((rl) => ({
-				horizon: { ...rl.horizon, nStepReturn: 3 as never },
-			})),
-		],
-		[
-			"frameSkip",
-			withRL((rl) => ({ horizon: { ...rl.horizon, frameSkip: 2 as never } })),
-		],
-		[
-			"batchSize",
-			withRL((rl) => ({
-				replayBuffer: { ...rl.replayBuffer, batchSize: 2 as never },
-			})),
-		],
-		[
-			"prioritized",
-			withRL((rl) => ({
-				replayBuffer: { ...rl.replayBuffer, prioritized: true },
-			})),
-		],
-		[
-			"rewardShaping.scale",
-			withRL((rl) => ({
-				rewardShaping: {
-					...rl.rewardShaping,
-					scale: true,
-					scaleFactor: 0.1 as never,
-				},
-			})),
-		],
-		[
-			"rewardShaping.sparse",
-			withRL((rl) => ({
-				rewardShaping: { ...rl.rewardShaping, sparse: true },
-			})),
-		],
-	])("%s", (_gene, genome) => {
+	it.each<[string, Record<string, unknown>]>([
+		["gamma", { gamma: 0.85 }],
+		["learningRate", { learningRate: 0.01 }],
+		["epsilonStart", { discretePolicy: { epsilonStart: 0.3 } }],
+		["epsilonDecay", { discretePolicy: { epsilonDecay: 0.95 } }],
+		["nStepReturn", { horizon: { nStepReturn: 3 } }],
+		["frameSkip", { horizon: { frameSkip: 2 } }],
+		["batchSize", { replayBuffer: { batchSize: 2 } }],
+		["prioritized", { replayBuffer: { prioritized: true } }],
+		["scale", { rewardShaping: { scale: true, scaleFactor: 0.1 } }],
+		["sparse", { rewardShaping: { sparse: true } }],
+	])("%s", (_gene, patch) => {
+		const genome = genomeWithRl(patch, BASE);
 		expect(train(genome, DATA).trainedWeights).not.toEqual(baseline);
 	});
 });
 
 describe("the GA evolves the switches of the RL genome", () => {
 	it.each([
-		["rewardShaping.clip", (rl: LamarckGenome["rl"]) => rl.rewardShaping.clip],
-		[
-			"rewardShaping.normalize",
-			(rl: LamarckGenome["rl"]) => rl.rewardShaping.normalize,
-		],
-		[
-			"rewardShaping.sparse",
-			(rl: LamarckGenome["rl"]) => rl.rewardShaping.sparse,
-		],
-		[
-			"replayBuffer.prioritized",
-			(rl: LamarckGenome["rl"]) => rl.replayBuffer.prioritized,
-		],
-	])("%s flips under mutation", (_gene, read) => {
-		const genome = createDefaultGenome("g0_0");
+		["rewardShaping", "clip"],
+		["rewardShaping", "normalize"],
+		["rewardShaping", "sparse"],
+		["replayBuffer", "prioritized"],
+	] as const)("%s.%s flips under mutation", (group, gene) => {
+		const { rl } = createDefaultGenome("g0_0");
 		const rng = makePRNG(3);
 		const seen = new Set<boolean>();
 		for (let round = 0; round < 200; round++) {
-			seen.add(read(mutateRL({ rl: genome.rl, rng })));
+			const mutated = mutateRL({ rl, rng });
+			seen.add((mutated[group] as unknown as Record<string, boolean>)[gene]);
 		}
 
 		expect(seen).toEqual(new Set([true, false]));
