@@ -15,22 +15,8 @@ declare global {
 }
 
 /**
- * mTLS Authentication Middleware
- *
- * Enforces mutual TLS (mTLS) authentication at the transport layer.
- * Rejects non-TLS connections immediately to prevent unauthenticated access.
- * Verifies that:
- *  - The socket is a valid TLS socket
- *  - The TLS handshake was successfully authorized
- *  - A valid client certificate was presented
- *  - A stable client identity can be extracted from the certificate
- *
- * The extracted identity is attached to the request object and can be used
- * downstream for authorization, auditing, or service-level authentication.
- *
- * Expected usage:
- *   - Mounted early in the middleware chain
- *   - Used on internal / service-to-service endpoints
+ * Rejects a request without an authorized TLS client certificate carrying a
+ * SPIFFE identity; sets `req.clientIdentity` otherwise.
  */
 export const MTLSAuthMiddleware = catchSync((req, _res, next) => {
 	const result = resolveMtlsIdentity(req);
