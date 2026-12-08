@@ -88,10 +88,15 @@ interface ComplexityProfile {
 	penalty: number;
 }
 
-function _computeLayerFlopsAndParams(
-	dims: number[],
-	hiddenLayers: DeepReadonly<LamarckGenome["network"]["hiddenLayers"]>
-): { flops: number; params: number } {
+export function estimateComplexity(
+	genome: DeepReadonly<LamarckGenome>
+): ComplexityProfile {
+	const { inputDim, hiddenLayers, outputDim } = genome.network;
+	const dims = [
+		inputDim,
+		...hiddenLayers.map((layer) => layer.neurons),
+		outputDim,
+	];
 	let flops = 0;
 	let params = 0;
 	for (let i = 1; i < dims.length; i++) {
@@ -101,46 +106,13 @@ function _computeLayerFlopsAndParams(
 		flops += 2 * weightCount + biasCount * (ACT_COST[act] ?? 2);
 		params += weightCount + biasCount;
 	}
-	return { flops, params };
-}
-
-function _computeReplayBytes(genome: DeepReadonly<LamarckGenome>): number {
-	return genome.rl.replayBuffer.bufferSize * genome.network.inputDim * 4 * 2;
-}
-
-function _computePenalty(
-	effectiveFlops: number,
-	paramBytes: number,
-	replayBytes: number
-): number {
-	const flopPenalty = Math.min(1, effectiveFlops / FlopSoftCapMacs);
-	const memPenalty = Math.min(1, (paramBytes + replayBytes) / MemSoftCapBytes);
-	return 0.6 * flopPenalty + 0.4 * memPenalty;
-}
-
-export function estimateComplexity(
-	genome: DeepReadonly<LamarckGenome>
-): ComplexityProfile {
-	const dims = [
-		genome.network.inputDim,
-		...genome.network.hiddenLayers.map((layer) => layer.neurons),
-		genome.network.outputDim,
-	];
-
-	const { flops, params } = _computeLayerFlopsAndParams(
-		dims,
-		genome.network.hiddenLayers
-	);
 	const effectiveFlops = flops / Math.max(1, genome.rl.horizon.frameSkip);
-	const paramBytes = params * 4;
-
+	const replayBytes = genome.rl.replayBuffer.bufferSize * inputDim * 4 * 2;
+	const flopPenalty = Math.min(1, effectiveFlops / FlopSoftCapMacs);
+	const memPenalty = Math.min(1, (params * 4 + replayBytes) / MemSoftCapBytes);
 	return {
 		inferenceFLOPs: flops,
-		penalty: _computePenalty(
-			effectiveFlops,
-			paramBytes,
-			_computeReplayBytes(genome)
-		),
+		penalty: 0.6 * flopPenalty + 0.4 * memPenalty,
 	};
 }
 

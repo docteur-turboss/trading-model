@@ -1,8 +1,3 @@
-/**
- * EvolutionEngine: Genetic operators (crossover, mutation, selection).
- * Handles both structural genome mutations and weight-level operations.
- */
-
 import { sampleGaussian } from "@trading-model/model-runtime/noise";
 
 /**
@@ -25,15 +20,13 @@ export function crossoverWeights(
 	return out;
 }
 
-export interface MutateWeightsContext {
+/** Apply Gaussian weight mutation (Box-Muller) to each element with probability `rate`. */
+export function mutateWeights(ctx: {
 	weights: Float32Array;
 	rate: number;
 	std: number;
 	rng: () => number;
-}
-
-/** Apply Gaussian weight mutation (Box-Muller) to each element with probability `rate`. */
-export function mutateWeights(ctx: MutateWeightsContext): Float32Array {
+}): Float32Array {
 	const { weights, rate, std, rng } = ctx;
 	const out = weights.slice();
 	for (let i = 0; i < out.length; i++) {

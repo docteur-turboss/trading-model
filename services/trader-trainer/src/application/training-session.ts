@@ -16,7 +16,10 @@ import type {
 	GenomeFitnessMeta,
 	LamarckGenome,
 } from "../domain/genetic-algorithm/genome";
-import { makeSeededBackendFactory } from "../domain/genetic-algorithm/rl-backend";
+import {
+	type BackendFactory,
+	makeSeededBackendFactory,
+} from "../domain/genetic-algorithm/rl-backend";
 import { weightsOf } from "../domain/genetic-algorithm/shared-trunk";
 import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import type { TrainingSettings } from "../domain/training-settings";
@@ -47,7 +50,6 @@ export type TrainingRunner = (
 	signal?: AbortSignal
 ) => Promise<TrainingSessionResult>;
 
-/** Runs the session on the calling thread. */
 export const runInProcess: TrainingRunner = (
 	windowSets,
 	settings,
@@ -66,18 +68,30 @@ class TrainingSession {
 	async run(): Promise<TrainingSessionResult> {
 		let lastCtx: GenerationContext | null = null;
 
-		const runner = this._createRunner((ctx) => {
-			lastCtx = ctx;
-			getLogger().info("Generation completed", {
-				context: {
-					generation: ctx.generation,
-					bestFitness: ctx.bestFitness,
-					avgFitness: ctx.avgFitness,
-					archiveSize: ctx.archive.length,
-					stagnation: ctx.stagnation,
-					elapsedSec: ctx.elapsedMs / 1000,
-				},
-			});
+		const initialControl = this._buildInitialControl();
+		const runner = new GeneticAlgorithmRunner({
+			windowSets: this._windowSets,
+			backendFactory: this._backendFactory(initialControl.seeding.networkSeed),
+			initialControl,
+			onGeneration: (ctx) => {
+				lastCtx = ctx;
+				getLogger().info("Generation completed", {
+					context: {
+						generation: ctx.generation,
+						bestFitness: ctx.bestFitness,
+						avgFitness: ctx.avgFitness,
+						archiveSize: ctx.archive.length,
+						stagnation: ctx.stagnation,
+						elapsedSec: ctx.elapsedMs / 1000,
+					},
+				});
+			},
+			telemetry: this._telemetry,
+			signal: this._signal,
+			eventDriven: this._settings.eventDriven,
+			inputGroups: this._settings.inputGroups,
+			protectCandleGroup: this._settings.protectCandleGroup,
+			symbolsPerGeneration: this._settings.symbolsPerGeneration,
 		});
 
 		const bestGenome = await runner.run();
@@ -98,10 +112,6 @@ class TrainingSession {
 		};
 	}
 
-	/**
-	 * Scores the published genome once on the test segment, which the training
-	 * and the selection never read (ADR-0068). Undefined without a test segment.
-	 */
 	private _symbolResults(
 		genome: DeepReadonly<LamarckGenome>
 	): TrainingSessionResult["symbols"] {
@@ -122,6 +132,10 @@ class TrainingSession {
 		);
 	}
 
+	/**
+	 * Scores the published genome once on the test segment, which the training
+	 * and the selection never read (ADR-0068). Undefined without a test segment.
+	 */
 	private _testMeta(
 		genome: DeepReadonly<LamarckGenome>,
 		windowSets = this._windowSets
@@ -135,12 +149,8 @@ class TrainingSession {
 			genome,
 			validationData: test,
 			greedy: true,
-			backendFactory: makeSeededBackendFactory(
-				genome.gaControl.seeding.networkSeed,
-				{
-					observePosition: this._settings.observePosition ?? true,
-					costs: this._settings.costs,
-				}
+			backendFactory: this._backendFactory(
+				genome.gaControl.seeding.networkSeed
 			),
 		});
 		const { meta } = computeAllResults({
@@ -183,27 +193,10 @@ class TrainingSession {
 		};
 	}
 
-	private _createRunner(
-		onGeneration: (ctx: GenerationContext) => void
-	): GeneticAlgorithmRunner {
-		const initialControl = this._buildInitialControl();
-		return new GeneticAlgorithmRunner({
-			windowSets: this._windowSets,
-			backendFactory: makeSeededBackendFactory(
-				initialControl.seeding.networkSeed,
-				{
-					observePosition: this._settings.observePosition ?? true,
-					costs: this._settings.costs,
-				}
-			),
-			initialControl,
-			onGeneration,
-			telemetry: this._telemetry,
-			signal: this._signal,
-			eventDriven: this._settings.eventDriven,
-			inputGroups: this._settings.inputGroups,
-			protectCandleGroup: this._settings.protectCandleGroup,
-			symbolsPerGeneration: this._settings.symbolsPerGeneration,
+	private _backendFactory(networkSeed: number): BackendFactory {
+		return makeSeededBackendFactory(networkSeed, {
+			observePosition: this._settings.observePosition ?? true,
+			costs: this._settings.costs,
 		});
 	}
 }
