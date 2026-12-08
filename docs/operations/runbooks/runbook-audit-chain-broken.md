@@ -1,7 +1,6 @@
 # Runbook: Audit Chain Broken or Not Verified
 
 **Severity:** L1 (`AuditChainBroken`), L2 (`AuditChainVerificationStale`, `AuditChainAnchoringStale`), L3 (`AuditChainNotAnchored`)
-**Alerts:** `AuditChainBroken`, `AuditChainVerificationStale`, `AuditChainAnchoringStale`, `AuditChainNotAnchored`
 **Decision:** [ADR-0027](../../adr/0027-audit-chain-verification-and-anchoring.md)
 
 The audit trail kept for MiFID II is a hash chain. Every 15 minutes

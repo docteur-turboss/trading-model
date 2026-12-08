@@ -24,7 +24,3 @@ Every network client has its **own client certificate** (Certificate `mysql-clie
 ## Enforcement and upgrade
 
 `require_secure_transport=ON` is set in `deploy/k8s/infra/mysql.cnf` (ConfigMap `mysql-config-<hash>`). The release that introduces it rolls the MySQL pods once and runs `db-migrate-user`, which binds the users to their certificates: pods of the previous release (plain, no client certificate) lose their MySQL connection until they are replaced by the rolling update (brief interruption, accepted by the owner, 2026-11-09). `tests/k8s/run-kind.sh verify_mysql_tls` proves in the `k8s` CI job that a plain connection and a TLS connection without client certificate are refused.
-
-## Not covered
-
-Redis, Sentinel and MongoDB are other issues (#930, #769).

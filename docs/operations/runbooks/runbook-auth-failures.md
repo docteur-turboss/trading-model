@@ -1,8 +1,6 @@
 # Runbook: Authentication Failures and ACL Denials
 
 **Severity:** L3 (warning)
-**Alerts:** `ApiAuthFailuresHigh`, `MtlsAclDenials`
-
 ## ApiAuthFailuresHigh
 
 Fires when `sum by (job) (rate(gw_auth_failures_total[5m]))` stays above
