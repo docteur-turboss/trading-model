@@ -64,6 +64,22 @@ else
 	pass "backup-k8s.sh exits 1 without recipient under BACKUP_REQUIRE_ENCRYPTION"
 fi
 
+echo "volume dumps staged by one job, adopted by the next (ADR-0094)"
+mkdir -p "$WORK/bin"
+cat >"$WORK/bin/kubectl" <<'SH'
+#!/usr/bin/env bash
+case "$1" in get) echo pod-1 ;; *) echo dump ;; esac
+SH
+chmod +x "$WORK/bin/kubectl"
+volumes() { PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/volumes" BACKUP_AGE_RECIPIENTS="$RECIPIENT" BACKUP_VOLUME_MODE="$1" \
+	bash "$ROOT/scripts/backup-k8s.sh" --components checkpoints,spire,risk >/dev/null 2>&1; }
+if ! volumes adopt && volumes stage && volumes adopt &&
+	[ "$(age -d -i "$WORK/key.txt" "$WORK"/volumes/manifests/*.age | grep -c "\"sha256\":\"$(echo dump | sha256sum | cut -d' ' -f1)\"")" -eq 3 ]; then
+	pass "adopt fails without a staged dump, then lists the 3 staged dumps in its manifest"
+else
+	failed "stage / adopt of the volume dumps"
+fi
+
 echo "metrics"
 METRICS_FILE="$WORK/metrics/backup.prom"
 mkdir -p "$WORK/metrics"

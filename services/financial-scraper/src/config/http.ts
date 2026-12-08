@@ -38,10 +38,7 @@ function _attachRetryInterceptor(instance: AxiosInstance): void {
 	});
 	instance.interceptors.response.use(undefined, (error: AxiosError) => {
 		const config = error.config as RetryConfig | undefined;
-		if (!config) {
-			throw error;
-		}
-		if (config.signal?.aborted) {
+		if (!config || config.signal?.aborted) {
 			throw error;
 		}
 		config.retryCount = config.retryCount ?? 0;
@@ -74,7 +71,6 @@ function _attachRetryInterceptor(instance: AxiosInstance): void {
 	});
 }
 
-/** Create a configured Axios instance with rate-limiting and retry logic for the given API base URL. */
 export function createHttpClient(baseURL: string): AxiosInstance {
 	const instance = axios.create({
 		baseURL,
@@ -130,7 +126,7 @@ function _attachMetricsInterceptor(instance: AxiosInstance): void {
 		if (start === undefined) {
 			return;
 		}
-		const endpoint = _extractEndpoint(config?.url ?? "");
+		const endpoint = config?.url?.match(/\/api\/v3\/(\w+)/)?.[1] ?? "unknown";
 		BINANCE_REQUESTS_TOTAL.inc({ endpoint, status: String(status) });
 		BINANCE_REQUEST_DURATION_SECONDS.observe(
 			{ endpoint },
@@ -149,12 +145,6 @@ function _attachMetricsInterceptor(instance: AxiosInstance): void {
 	);
 }
 
-function _extractEndpoint(url: string): string {
-	const match = url.match(/\/api\/v3\/(\w+)/);
-	return match?.[1] ?? "unknown";
-}
-
-/** Pre-built HTTP clients for supported data sources (e.g. Binance). */
 export const httpClients: Record<DataSource, AxiosInstance> = {
 	[DataSource.Binance]: createHttpClient(ENV.BINANCE_BASE_URL),
 };

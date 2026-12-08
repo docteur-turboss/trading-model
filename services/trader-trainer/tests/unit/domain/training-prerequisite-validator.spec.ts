@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
 import {
-	Price,
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
@@ -15,21 +14,17 @@ const WINDOWING = {
 	testSplit: 0.15,
 	walkForwardFolds: 1,
 };
-const notTraining = () => false;
+const validate = (buffer: MarketDataBuffer, isTraining = false) =>
+	validateTrainingPrerequisites(buffer, () => isTraining, BTC, WINDOWING);
+const fed = (count: number) => {
+	const buffer = new MarketDataBuffer();
+	feedCandles(buffer, "BTCUSDT", count);
+	return buffer;
+};
 
 describe("validateTrainingPrerequisites", () => {
 	it("should build the windows from a strictly increasing candle series", () => {
-		const buffer = new MarketDataBuffer();
-		feedCandles(buffer, "BTCUSDT", 130);
-
-		const result = validateTrainingPrerequisites(
-			buffer,
-			notTraining,
-			BTC,
-			WINDOWING
-		);
-
-		expect(result.ok).toBe(true);
+		expect(validate(fed(130)).ok).toBe(true);
 	});
 
 	it("should refuse a series whose contiguous run is too short", () => {
@@ -45,31 +40,18 @@ describe("validateTrainingPrerequisites", () => {
 			);
 		}
 
-		const result = validateTrainingPrerequisites(
-			buffer,
-			notTraining,
-			BTC,
-			WINDOWING
-		);
-
-		expect(result.ok).toBe(false);
+		expect(validate(buffer).ok).toBe(false);
 	});
 
 	it("should refuse a series holding the same candle twice", () => {
-		const buffer = new MarketDataBuffer();
-		feedCandles(buffer, "BTCUSDT", 100);
+		const buffer = fed(100);
 		const state = buffer.getSymbolState(BTC) as SymbolState;
 		// Writing the live state bypasses the ingestion dedup.
 		(state.candles as SymbolState["candles"][number][]).push(
 			state.candles[state.candles.length - 1]
 		);
 
-		const result = validateTrainingPrerequisites(
-			buffer,
-			notTraining,
-			BTC,
-			WINDOWING
-		);
+		const result = validate(buffer);
 
 		expect(result.ok).toBe(false);
 		if (!result.ok) {
@@ -80,23 +62,6 @@ describe("validateTrainingPrerequisites", () => {
 	});
 
 	it("should refuse while a training is already running", () => {
-		const buffer = new MarketDataBuffer();
-		buffer.addCandle(
-			BTC,
-			makeCandle({
-				symbol: BTC,
-				close: Price.of(1),
-				timestamp: UnixTimestamp.of(1),
-			})
-		);
-
-		const result = validateTrainingPrerequisites(
-			buffer,
-			() => true,
-			BTC,
-			WINDOWING
-		);
-
-		expect(result.ok).toBe(false);
+		expect(validate(fed(1), true).ok).toBe(false);
 	});
 });

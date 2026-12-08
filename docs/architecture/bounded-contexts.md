@@ -67,7 +67,7 @@ graph TD
 - **Core entities:** Genome, Agent, Wallet, Experience
 - **Consumes:** no topic; reads the stored candle window from `GET /candles/symbols/:symbol` at each session (ADR-0078)
 - **Publishes:** `training.model.published` after each versioned artifact (ADR-0022)
-- **Consumers:** audit-logger (chain) and `model-evaluator`, the offline evaluation consumer (ADR-0049 option B): it reads the artifact volume (ADR-0089), verifies the weights against the manifest, replays the model on the stored candles of its manifest window (ADR-0079) and records one evaluation per `(symbol, version)`. `decision-consumer` is the paper decision consumer (ADR-0049 option C, [ADR-0087](../adr/0087-paper-decision-consumer.md)): it also reads the artifact volume, decides only with the models of `PROMOTED_MODELS` that are `admissible`, and sends their intents to `risk-execution`.
+- **Consumers:** audit-logger (chain), `model-evaluator` (offline replay, ADR-0049 option B, ADR-0079) and `decision-consumer` (paper decisions with `admissible` models of `PROMOTED_MODELS`, [ADR-0087](../adr/0087-paper-decision-consumer.md))
 
 ### 3. Messaging Context
 
@@ -103,12 +103,4 @@ graph TD
 - **Consumes:** intents over HTTP (`POST /intents`), only `decision-consumer` sends them ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md), [ADR-0087](../adr/0087-paper-decision-consumer.md)); the last closed candle of each instrument from financial-scraper (`SCRAPER_API.candlesLatest`)
 - **Publishes:** `risk.*` events (order transitions, kill switch), chained by audit-logger
 
-## Event Enum Evolution
-
-The historical single `EnumEventMessage` enum (mixing market data, certificate, and audit topics) has been split into per-context enums:
-
-1. `TrainingEvent` — `@trading-model/contracts/training-events`
-2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
-3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
-
-`packages/messaging-client/src/messages/schemas/` holds the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.
+Event enums: `@trading-model/contracts/training-events`, `@trading-model/contracts/dlq-events`.

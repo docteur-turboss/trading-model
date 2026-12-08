@@ -1,7 +1,6 @@
 # Runbook: Market Data Stale
 
 **Severity:** L2 (the platform runs, but trades and training work on old data)
-**Alerts:** `CollectorNoLeader`, `MarketDataStale`, `TrainerMarketDataStale`, `ScrapeCyclesFailing`, `SymbolMarketDataStale`, `BinanceRestrictedLocation`, `BinanceQuarantined`, `SignalCollectionFailing`, `SignalSourceStale`
 **Affected:** financial-scraper (collector), trader-trainer
 
 The services can all be up and ready while no data flows: readiness checks
@@ -85,9 +84,8 @@ kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
 
 ## CollectorNoLeader
 
-No pod reported `fs_collector_leader` = 1 for 2 minutes: no collector holds
-the Lease `financial-scraper-collector`, so nothing is collected (ADR-0057).
-A rollout handover lasts seconds and never fires it.
+No collector holds the Lease `financial-scraper-collector`, so nothing is
+collected (ADR-0057).
 
 ```bash
 NS=trading-model
@@ -100,32 +98,38 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=financial-scraper-collect
 kubectl -n $NS logs deploy/financial-scraper-collector -c financial-scraper-collector --tail=200 | grep -i lease
 ```
 
+Then follow [Lease troubleshooting](#lease-troubleshooting), with
+`<component>` = `financial-scraper-collector`, Role
+`financial-scraper-collector-lease`, variable `COLLECTOR_LEASE_NAME`,
+NetworkPolicy `financial-scraper-collector-apiserver`. No lease log at all:
+collection is disabled (`SYMBOLS_TO_TRACK` empty and signals off), see
+[Common causes](#common-causes) 1 and 2.
+
+### Lease troubleshooting
+
+Shared with [TrainerNoLeader](runbook-trainer.md#trainernoleader).
+
 | Seen | Cause and fix |
 | --- | --- |
-| No collector pod, or not ready | Deployment scaled to 0 or crash loop: `kubectl -n $NS describe deploy financial-scraper-collector`, then its pod logs |
-| `Collector lease unreachable` with 403 | RBAC: the Role `financial-scraper-collector-lease` or its RoleBinding is missing, or the Lease name differs from `COLLECTOR_LEASE_NAME`. Apply the overlay again |
-| `Collector lease unreachable` with 404 | The Lease object is missing (the Role grants no `create`). Apply the overlay again |
-| `Collector lease unreachable` with a timeout or ECONNREFUSED | API server unreachable from the pod: NetworkPolicy `financial-scraper-collector-apiserver` (private ranges, 443/6443), or the API server is down |
-| Startup error on `/var/run/secrets/kubernetes.io/serviceaccount` | The token is not mounted: `automountServiceAccountToken: true` is missing from the collector pod template |
-| No lease log at all | Collection disabled on the collector (`SYMBOLS_TO_TRACK` empty and signals off): see Common causes 1 and 2 |
+| No pod, or not ready | Deployment scaled to 0 or crash loop: `kubectl -n $NS describe deploy <component>`, then its pod logs |
+| `lease unreachable` with 403 | RBAC: the Role or its RoleBinding is missing, or the Lease name differs from the variable. Apply the overlay again |
+| `lease unreachable` with 404 | The Lease object is missing (the Role grants no `create`). Apply the overlay again |
+| `lease unreachable` with a timeout or ECONNREFUSED | API server unreachable from the pod: the NetworkPolicy (private ranges, 443/6443), or the API server is down |
+| Startup error on `/var/run/secrets/kubernetes.io/serviceaccount` | The token is not mounted: `automountServiceAccountToken: true` is missing from the pod template |
 
 A holder that stopped renewing (frozen pod) keeps the Lease for 15 s at most.
 To hand it over at once, delete that pod; never edit the Lease by hand while
-a collector runs.
+the component runs.
 
 **Resolution check:** `max(fs_collector_leader)` is 1 again and
 `kubectl -n $NS get lease financial-scraper-collector` names a running pod.
 
 ## SymbolMarketDataStale
 
-**Severity:** L2 (alert `warning`). No candle of one tracked symbol was persisted
-for 15 minutes while the others may still flow: the cycle counts as `success`
-and `MarketDataStale` (global sum) stays silent, but that symbol gets no new
-data and the trainer stops training it (`TRAINER_MAX_DATA_AGE_MS`). The
-`symbol` label of the alert names it (issue #598: BTCUSDT failed 689 times in
-33 hours unseen). It reads `fs_candles_persisted_total{symbol}`, so it fires
-whatever the cause: the whole symbol fails (`fs_symbols_failed_total{symbol}`),
-or only its candles part does while the symbol still counts as scraped
+**Severity:** L2 (alert `warning`). One symbol (label `symbol`) gets no new
+candle for 15 minutes: the cycle still counts as `success`, `MarketDataStale`
+stays silent and the trainer stops training it. Either the whole symbol fails
+(`fs_symbols_failed_total{symbol}`) or only its candles part
 (`fs_snapshot_parts_failed_total{part="candles"}`, no `symbol` label: read the
 logs).
 
@@ -151,9 +155,6 @@ Read the `error` of the log line:
   scraped. A code fix; the candles are fetched again from the same cursor
   until then (it only moves past persisted candles).
 - **MySQL error**: see [runbook-database-failover](runbook-database-failover.md).
-
-The alert resolves within 15 minutes once a candle of the symbol is persisted
-again.
 
 ## SignalSourceStale
 

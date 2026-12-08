@@ -33,6 +33,22 @@ const steps = () =>
 		"SELECT migration_id, step FROM _migration_steps ORDER BY step"
 	);
 
+function copyMigrations(prefixes: RegExp): void {
+	const real = join(__dirname, "../../../../scripts/migrations");
+	for (const file of readdirSync(real).filter((f) => prefixes.test(f))) {
+		copyFileSync(join(real, file), join(runner.migrationsDir, file));
+	}
+}
+
+async function expectUpFails(...messages: string[]) {
+	const result = await runner.runAsync("up");
+	expect(result.code).toBe(1);
+	for (const message of messages) {
+		expect(result.output).toContain(message);
+	}
+	return result;
+}
+
 beforeAll(async () => {
 	db = await createConnection({ uri: process.env.TEST_MYSQL_URI });
 	// The other spec may leave its schema behind, foreign keys included.
@@ -76,19 +92,17 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			`${create}ALTER TABLE fx_a DROP COLUMN missing;\n`
 		);
 
-		const first = await runner.runAsync("up");
-		expect(first.code).toBe(1);
-		expect(first.output).toContain("statement 2/2 failed");
+		await expectUpFails("statement 2/2 failed");
 		await expect(appliedIds()).resolves.toEqual([]);
 		await expect(steps()).resolves.toEqual([
 			{ migration_id: "001_fixture", step: 0 },
 		]);
 
 		// Rerun as is: resumes at the failing statement, CREATE TABLE is not replayed.
-		const second = await runner.runAsync("up");
-		expect(second.code).toBe(1);
-		expect(second.output).toContain("resuming at statement 2/2");
-		expect(second.output).toContain("statement 2/2 failed");
+		const second = await expectUpFails(
+			"resuming at statement 2/2",
+			"statement 2/2 failed"
+		);
 		expect(second.output).not.toContain("already exists");
 
 		// A statement that already ran may not change.
@@ -96,9 +110,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			"001_fixture.up.sql",
 			`${create.replace("20", "30")}ALTER TABLE fx_a DROP COLUMN missing;\n`
 		);
-		const edited = await runner.runAsync("up");
-		expect(edited.code).toBe(1);
-		expect(edited.output).toContain("statement 1 already ran");
+		await expectUpFails("statement 1 already ran");
 
 		// The failed one may: fixed, the migration completes.
 		writeMigration(
@@ -121,9 +133,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		);
 		writeMigration("002_fixture.up.sql", "CREATE TABLE fx_b (id INT);\n");
 
-		const result = await runner.runAsync("up");
-		expect(result.code).toBe(1);
-		expect(result.output).toContain(
+		await expectUpFails(
 			"Applied migrations changed since they ran: 001_fixture"
 		);
 		await expect(appliedIds()).resolves.toEqual(["001_fixture"]);
@@ -170,12 +180,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 	});
 
 	it("should add the signal area to a table holding asset and sector rows, and drop the area rows on down (migration 009)", async () => {
-		const real = join(__dirname, "../../../../scripts/migrations");
-		const copy = (file: string) =>
-			copyFileSync(join(real, file), join(runner.migrationsDir, file));
-		for (const file of ["006_add_signals.up.sql", "006_add_signals.down.sql"]) {
-			copy(file);
-		}
+		copyMigrations(/^006_/);
 		runner.run("up");
 		const insert = (id: string, column: string, subject: string) =>
 			db.query(
@@ -185,12 +190,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		await insert("a", "asset_id", "BTC");
 		await insert("b", "sector", "crypto");
 
-		for (const file of [
-			"009_add_signal_area.up.sql",
-			"009_add_signal_area.down.sql",
-		]) {
-			copy(file);
-		}
+		copyMigrations(/^009_/);
 		runner.run("up");
 
 		await expect(rows("SELECT id FROM signals")).resolves.toHaveLength(2);
@@ -207,12 +207,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 	});
 
 	it("should purge signals by idx_signals_observed once migration 010 is up, and drop it on down", async () => {
-		const real = join(__dirname, "../../../../scripts/migrations");
-		for (const file of readdirSync(real).filter((f) =>
-			/^(006|009|010)_/.test(f)
-		)) {
-			copyFileSync(join(real, file), join(runner.migrationsDir, file));
-		}
+		copyMigrations(/^(006|009|010)_/);
 		runner.run("up");
 		const plan = async () =>
 			(
@@ -229,12 +224,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 	});
 
 	it("should read signal freshness from the index of migration 015, without a table scan", async () => {
-		const real = join(__dirname, "../../../../scripts/migrations");
-		for (const file of readdirSync(real).filter((f) =>
-			/^(006|009|015)_/.test(f)
-		)) {
-			copyFileSync(join(real, file), join(runner.migrationsDir, file));
-		}
+		copyMigrations(/^(006|009|015)_/);
 		runner.run("up");
 		// Enough rows per source for the optimizer to prefer one lookup per source.
 		await db.query(

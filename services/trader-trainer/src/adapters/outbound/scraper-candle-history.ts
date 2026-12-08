@@ -39,7 +39,6 @@ export class ScraperCandleHistory implements CandleHistoryPort {
 			`${base}?${window}`,
 			symbol
 		);
-		// Only candles closed by `at`.
 		return candles.filter((row) => row.closeTimestamp <= at).slice(-size);
 	}
 }
