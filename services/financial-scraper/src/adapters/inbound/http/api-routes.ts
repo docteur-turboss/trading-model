@@ -34,12 +34,10 @@ const BY_SYMBOL = z.object({
 		.transform(brand<string, TradingSymbol>(TradingSymbol.of)),
 });
 
-/** An ISO date or date-time, to epoch milliseconds. */
 const ISO_DATE_MS = z
 	.union([z.iso.datetime({ offset: true }), z.iso.date()])
 	.transform((value) => Date.parse(value));
 
-/** Candles and tickers: an ISO date or date-time. */
 const AT_DATE = z.object({
 	timestamp: ISO_DATE_MS.transform(brand(UnixTimestamp.of)),
 });
@@ -58,7 +56,6 @@ const LIMIT = z.coerce
 /** Widest window `candlesSince` reads: the `(timestamp, id)` order has no index, so the range must stay small. */
 export const MAX_SINCE_WINDOW_MS = 7 * 24 * 3600 * 1000;
 
-/** Key of the row a page ends on: (`timestamp` in epoch ms, `id`). */
 export type PageKey = NonNullable<MarketDataPage["after"]>;
 
 /** Opaque to clients: base64url of `<timestamp ms>.<id>`. */
@@ -66,7 +63,6 @@ export function encodeCursor(key: PageKey): string {
 	return Buffer.from(`${key.timestamp}.${key.id}`).toString("base64url");
 }
 
-/** The key of a cursor `encodeCursor` made, or undefined for anything else. */
 export function decodeCursor(cursor: string): PageKey | undefined {
 	const match = /^(\d{1,15})\.(\d{1,15})$/.exec(
 		Buffer.from(cursor, "base64url").toString()
@@ -213,7 +209,6 @@ export const SCRAPER_API = {
 		AT_DATE,
 		Candle
 	),
-	/** ADR-0036: every dimension, the sector and area signals of the asset included. */
 	assetSignals: defineRoute({
 		method: "GET",
 		path: "/v2/signals/assets/:assetId",

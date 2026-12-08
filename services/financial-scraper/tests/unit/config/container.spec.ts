@@ -62,6 +62,7 @@ import {
 	createScrapeScheduler,
 	createSignalScheduler,
 } from "../../../src/config/container";
+import { SIGNAL_REGISTRY } from "../../../src/config/signal-registry";
 
 const SCRAPING = {
 	SCRAPE_INTERVAL: "*/1 * * * *",
@@ -180,26 +181,10 @@ describe("config/container — createSignalScheduler", () => {
 
 		expect(scheduler).toBeInstanceOf(SignalCronScheduler);
 		expect(MOCK_LOGGER.info).toHaveBeenCalledWith("Signal collection enabled", {
-			sources: [
-				"ecb-aaa-yield-10y",
-				"treasury-par-yield-curve",
-				"ecb-hicp-annual-rate",
-				"ecb-deposit-facility-rate",
-				"ecb-euro-reference-rates",
-				"sec-edgar-eps-diluted",
-				"sec-edgar-revenue",
-				"sec-edgar-core-facts",
-				"cftc-cot-legacy",
-				"nws-kansas-wheat-belt",
-				"nasa-power-crop-regions",
-				"wikipedia-pageviews",
-				"federal-register-documents",
-				"eurostat-house-price-index",
-				"eurostat-hicp-inflation",
-				"eurostat-unemployment",
-				"dvf-commune-sales",
-				"federal-reserve-press-releases",
-			],
+			// No SIGNAL_KEY_* is set here: the sources that need one are left out.
+			sources: SIGNAL_REGISTRY.sources
+				.filter((source) => source.accessPolicy.auth === "none")
+				.map((source) => source.id),
 		});
 	});
 });

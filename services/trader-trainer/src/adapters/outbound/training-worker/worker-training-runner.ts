@@ -104,5 +104,4 @@ export function createWorkerRunner(overrides?: {
 		});
 }
 
-/** Production runner: compiled worker file. */
 export const runInWorker: TrainingRunner = createWorkerRunner();

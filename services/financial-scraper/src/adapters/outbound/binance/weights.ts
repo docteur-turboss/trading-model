@@ -1,6 +1,5 @@
 export type ApiWeight = number & { readonly brand: "ApiWeight" };
 
-/** Binance API weight values per endpoint, used for rate-limit token accounting. */
 export const BINANCE_WEIGHTS = {
 	depth: (limit = 100): ApiWeight => {
 		if (limit <= 100) {

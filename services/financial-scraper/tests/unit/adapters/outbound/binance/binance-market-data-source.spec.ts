@@ -8,32 +8,16 @@ import {
 } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
 import {
-	DataSource,
 	Limit,
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 
 jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/order-book",
-	() => ({
-		normalizeOrderBook: jest.fn<(...args: any[]) => any>(),
-	})
+	"../../../../../src/adapters/outbound/binance/normalizers/order-book"
 );
-
-jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/candles",
-	() => ({
-		normalizeCandles: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
-jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/ticker",
-	() => ({
-		normalizeTicker24h: jest.fn<(...args: any[]) => any>(),
-	})
-);
+jest.mock("../../../../../src/adapters/outbound/binance/normalizers/candles");
+jest.mock("../../../../../src/adapters/outbound/binance/normalizers/ticker");
 
 jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: {
@@ -124,10 +108,6 @@ describe("BinanceMarketDataSource", () => {
 		MOCK_NORMALIZER_TICKER24H.mockReturnValue(
 			mockNormalized.ticker24h as never
 		);
-	});
-
-	it("should identify itself as the Binance source", () => {
-		expect(source.id).toBe(DataSource.Binance);
 	});
 
 	describe("beginCycle", () => {

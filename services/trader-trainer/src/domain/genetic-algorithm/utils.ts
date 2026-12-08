@@ -1,6 +1,5 @@
 import type { GenomeId } from "@trading-model/primitives/primitives";
 
-/** Clamp a number between `lo` and `hi` inclusive. */
 export function clamp(value: number, lo: number, hi: number): number {
 	return Math.max(lo, Math.min(hi, value));
 }

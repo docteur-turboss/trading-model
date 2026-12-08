@@ -1,4 +1,5 @@
-import type { CandleData } from "@trading-model/contracts/market-data.types";
+import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
+import type { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -12,6 +13,7 @@ import {
 	type ReplayOutcome,
 	replayOutcome,
 	type SectorInput,
+	toFloats,
 	toRecord,
 } from "../domain/model-evaluation";
 
@@ -20,31 +22,40 @@ interface Store {
 	create(record: EvaluationRecord): Promise<boolean>;
 }
 
-interface Trainer {
-	manifest(symbol: string, version: string): Promise<ModelManifest>;
-	weights(symbol: string, version: string): Promise<{ bytes: Uint8Array }>;
-}
-
-interface Scraper {
-	/** Bars of `symbol` (one minute or one day long, `intervalMs`) opened in [from, to), oldest first. */
-	candles(
-		symbol: string,
-		from: number,
-		to: number,
-		intervalMs: number,
-		signal?: AbortSignal
-	): Promise<CandleData[]>;
-}
+type Trainer = Pick<TrainerClient<ModelManifest>, "manifest" | "weights">;
+type Scraper = Pick<ScraperClient, "candles">;
 
 /** Whole evaluation, under the bus handler deadline (85 s) so it stops before its redelivery starts. */
 const EVALUATION_BUDGET_MS = 75_000;
 
+/** A manifest and its weights, once they passed the checks. */
+async function loadVerified(
+	trainer: Trainer,
+	model: Parameters<typeof verifyModel>[0]["model"]
+) {
+	const [manifest, { bytes }] = await Promise.all([
+		trainer.manifest(model.symbol, model.version),
+		trainer.weights(model.symbol, model.version),
+	]);
+	verifyModel({ model, manifest, weights: bytes });
+	return { manifest, weights: bytes };
+}
+
+interface Deps {
+	store: Store;
+	trainer: Trainer;
+	scraper: Scraper;
+	now?: () => Date;
+}
+
+type Model = Awaited<ReturnType<typeof loadVerified>>;
+type Window = NonNullable<ModelManifest["replay"]>;
+
 /** Reads a sector's analysts (manifests, weights, candles) for the window (ADR-0076 §3). */
 async function loadSector(
-	deps: { trainer: Trainer; scraper: Scraper },
-	manifest: ModelManifest,
-	weights: Uint8Array,
-	window: NonNullable<ModelManifest["replay"]>,
+	deps: Deps,
+	{ manifest, weights }: Model,
+	window: Window,
 	signal: AbortSignal
 ): Promise<SectorInput | undefined> {
 	const components = (manifest.components ?? []).flatMap(
@@ -53,11 +64,10 @@ async function loadSector(
 	if (components.length === 0) {
 		return undefined;
 	}
-	const analysts = await Promise.all(
+	const assets = await Promise.all(
 		components.map(async ({ symbol, version }) => {
-			const [analyst, analystWeights, candles] = await Promise.all([
-				deps.trainer.manifest(symbol, version),
-				deps.trainer.weights(symbol, version),
+			const [analyst, candles] = await Promise.all([
+				loadVerified(deps.trainer, { symbol, version }),
 				deps.scraper.candles(
 					symbol,
 					window.from,
@@ -66,33 +76,32 @@ async function loadSector(
 					signal
 				),
 			]);
-			verifyModel({
-				model: { symbol, version },
-				manifest: analyst,
-				weights: analystWeights.bytes,
-			});
+			const { genome } = analyst.manifest;
 			return {
 				symbol,
-				genome: analyst.genome,
-				weights: analystWeights.bytes,
+				analyst: { genome, weights: toFloats(analyst.weights) },
 				candles,
 			};
 		})
 	);
 	return {
-		manager: { genome: manifest.genome, weights },
-		pooling: manifest.pooling,
-		analysts,
+		manager: { genome: manifest.genome, weights: toFloats(weights) },
+		pooling: manifest.pooling ?? "mean+max",
+		assets,
 	};
 }
 
-/** Replays a sector, or an allocator over its sectors: lower levels are read first (ADR-0076 §7). */
-async function replayComposition(
-	deps: { trainer: Trainer; scraper: Scraper },
-	manifest: ModelManifest,
-	weights: Uint8Array,
+/**
+ * Reads the window of the manifest, never later than `to`, and replays the
+ * model on it. A sector, or an allocator over its sectors: lower levels are
+ * read first (ADR-0076 §7).
+ */
+async function replay(
+	deps: Deps,
+	model: Model,
 	signal: AbortSignal
 ): Promise<ReplayOutcome> {
+	const { manifest, weights } = model;
 	const window = manifest.replay;
 	if (!window) {
 		return { replay: "failed", reason: "no-window" };
@@ -103,75 +112,39 @@ async function replayComposition(
 			reason: `unsupported-interval: ${window.intervalMs} ms`,
 		};
 	}
-	const sectors =
-		manifest.role === "allocator"
-			? await Promise.all(
-					(manifest.components ?? []).map(async ({ symbol, version }) => {
-						if (!symbol) {
-							return;
-						}
-						const [sector, sectorWeights] = await Promise.all([
-							deps.trainer.manifest(symbol, version),
-							deps.trainer.weights(symbol, version),
-						]);
-						verifyModel({
-							model: { symbol, version },
-							manifest: sector,
-							weights: sectorWeights.bytes,
-						});
-						return loadSector(
-							deps,
-							sector,
-							sectorWeights.bytes,
-							window,
-							signal
-						);
-					})
-				)
-			: [await loadSector(deps, manifest, weights, window, signal)];
-	const loaded = sectors.filter((sector) => sector !== undefined);
-	if (loaded.length === 0 || loaded.length !== sectors.length) {
-		return { replay: "failed", reason: "no-components" };
-	}
-	signal.throwIfAborted();
-	return compositionOutcome(manifest, weights, loaded);
-}
-
-/** Reads the window of the manifest, never later than `to`, and replays the model on it. */
-async function replay(
-	scraper: Scraper,
-	manifest: ModelManifest,
-	weights: Uint8Array,
-	signal: AbortSignal
-): Promise<ReplayOutcome> {
-	const window = manifest.replay;
-	if (!window) {
-		return { replay: "failed", reason: "no-window" };
-	}
-	const intervalMs = window.intervalMs;
-	if (!isSupportedInterval(intervalMs)) {
-		return {
-			replay: "failed",
-			reason: `unsupported-interval: ${intervalMs} ms`,
-		};
+	if (manifest.role === "sector" || manifest.role === "allocator") {
+		const sectors = await Promise.all(
+			manifest.role === "allocator"
+				? (manifest.components ?? []).map(async ({ symbol, version }) =>
+						symbol
+							? loadSector(
+									deps,
+									await loadVerified(deps.trainer, { symbol, version }),
+									window,
+									signal
+								)
+							: undefined
+					)
+				: [loadSector(deps, model, window, signal)]
+		);
+		const loaded = sectors.filter((sector) => sector !== undefined);
+		if (loaded.length === 0 || loaded.length !== sectors.length) {
+			return { replay: "failed", reason: "no-components" };
+		}
+		signal.throwIfAborted();
+		return compositionOutcome(window, manifest, weights, loaded);
 	}
 	// A read error propagates: the delivery fails and the bus retries it (ADR-0073).
-	const candles = await scraper.candles(
+	const candles = await deps.scraper.candles(
 		manifest.symbol,
 		window.from,
 		window.to,
-		intervalMs,
+		window.intervalMs,
 		signal
 	);
 	// A late answer must not be replayed once the delivery was abandoned.
 	signal.throwIfAborted();
-	return replayOutcome(
-		window,
-		manifest.genome,
-		weights,
-		candles,
-		manifest.riskLimits?.maxExposureFraction
-	);
+	return replayOutcome(window, manifest, weights, candles);
 }
 
 /**
@@ -179,12 +152,7 @@ async function replay(
  * on `(symbol, version)`, nothing is recorded for weights that fail the
  * checks (the delivery fails and goes through the bus retries, ADR-0073).
  */
-export function createEvaluateModel(deps: {
-	store: Store;
-	trainer: Trainer;
-	scraper: Scraper;
-	now?: () => Date;
-}) {
+export function createEvaluateModel(deps: Deps) {
 	const now = deps.now ?? (() => new Date());
 	return async (
 		event: PublishedModel,
@@ -197,17 +165,9 @@ export function createEvaluateModel(deps: {
 		if (await deps.store.has(event.symbol, event.version)) {
 			return "duplicate";
 		}
-		const manifest = await deps.trainer.manifest(event.symbol, event.version);
-		const weights = await deps.trainer.weights(event.symbol, event.version);
-		verifyModel({
-			model: event,
-			manifest,
-			weights: weights.bytes,
-		});
-		const outcome =
-			manifest.role === "sector" || manifest.role === "allocator"
-				? await replayComposition(deps, manifest, weights.bytes, signal)
-				: await replay(deps.scraper, manifest, weights.bytes, signal);
+		const model = await loadVerified(deps.trainer, event);
+		const { manifest } = model;
+		const outcome = await replay(deps, model, signal);
 		const published = manifest.admission?.criteria?.sharpe;
 		if (outcome.replay === "done" && published !== undefined) {
 			MODEL_REPLAY_SHARPE_GAP.set(

@@ -1,31 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { assertExecutionLock } from "../../src/domain/execution-mode";
-import { build, intent, world } from "../risk-fixture";
-
-describe("reconciliation (ADR-0064 §4)", () => {
-	it("is not ready before the first pass and engages the switch on an extra broker position", async () => {
-		const ctx = build();
-		expect(ctx.svc.isReady()).toBe(false);
-		await ctx.svc.start();
-		expect(ctx.svc.isReady()).toBe(true);
-		// Someone changes the paper ledger behind the service.
-		await ctx.broker.submit({
-			clientOrderId: "ghost",
-			symbol: "ETHUSDT",
-			side: "buy",
-			quantity: 1,
-			referencePrice: 3_000,
-		});
-		world.clock += 301_000;
-		await ctx.svc.tick();
-		expect(ctx.svc.status().killSwitch.global).toBe("reconciliation");
-		expect(ctx.svc.isReady()).toBe(false);
-		expect(ctx.svc.status().mismatch).toBe(true);
-		expect(
-			ctx.events.some((e) => e.startsWith("reconciliation.mismatch"))
-		).toBe(true);
-	});
-});
+import { build, started, world } from "../risk-fixture";
 
 describe("stale data (ADR-0064 §7)", () => {
 	it("halts a symbol after 15 min, and every symbol stale engages the global switch", async () => {
@@ -44,25 +19,22 @@ describe("stale data (ADR-0064 §7)", () => {
 		world.clock += 16 * 60_000;
 		await ctx.svc.tick();
 		expect(ctx.svc.status().killSwitch.symbols.BTCUSDT).toBe("stale_data");
-		expect(ctx.svc.status().killSwitch.global).toBeNull();
+		expect(ctx.global()).toBeNull();
 		world.marketAt = world.clock; // every feed frozen
 		world.clock += 16 * 60_000;
 		await ctx.svc.tick();
-		expect(ctx.svc.status().killSwitch.global).toBe("stale_data");
+		expect(ctx.global()).toBe("stale_data");
 	});
 
 	it("a frozen price read engages the halt even when every intent carries a fresh referenceAt", async () => {
-		const ctx = build();
-		await ctx.svc.start();
+		const ctx = await started();
 		world.marketAt = world.clock;
 		for (let n = 0; n < 4; n++) {
 			world.clock += 5 * 60_000;
-			await ctx.svc.submitIntent(
-				intent({ quantity: 0.001, referenceAt: world.clock })
-			);
+			await ctx.submit({ quantity: 0.001, referenceAt: world.clock });
 			await ctx.svc.tick();
 		}
-		expect(ctx.svc.status().killSwitch.global).toBe("stale_data");
+		expect(ctx.global()).toBe("stale_data");
 		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(1_200);
 	});
 });

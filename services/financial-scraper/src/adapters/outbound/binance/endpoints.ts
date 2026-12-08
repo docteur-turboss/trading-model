@@ -5,7 +5,6 @@ import type {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 
-/** Base query parameters shared across Binance market-data endpoints. */
 export interface BinanceQueryParams {
 	symbol: TradingSymbol;
 	limit?: number | PositiveInt;

@@ -6,7 +6,7 @@
 
 ## 1. System Overview
 
-The trading-model platform is a microservices-based algorithmic trading research infrastructure. It ingests market data from Binance, trains machine learning trading agents via genetic algorithms and deep Q-learning, and routes inter-service messages through an internal message bus. It has no end-user accounts; its personal data is the truncated IP of external API callers in the edge-proxy access logs (31 days), the operators' own data (register activity 8), and DVF sale rows read in memory and names in document titles (activity 1).
+The trading-model platform is a microservices-based algorithmic trading research infrastructure. It ingests market data from Binance, trains machine learning trading agents via genetic algorithms and deep Q-learning, and routes inter-service messages through an internal message bus. Its personal data is listed in §2.
 
 **Key characteristics:**
 
@@ -34,7 +34,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 | **Likelihood**  | Low — no user creation endpoints exist. Only service-to-service communication                                                                                                                                             |
 | **Impact**      | Medium — if PII accidentally entered via log messages or payloads                                                                                                                                                         |
 | **Severity**    | Acceptable                                                                                                                                                                                                                |
-| **Mitigations** | Ingress controller access log disabled (K8s prerequisite, no full IP/User-Agent/Referer on the node); edge-proxy reads the real caller IP from the controller's `X-Forwarded-For`. Edge-proxy access log truncates the caller IP and omits query string, User-Agent and X-Forwarded-For; the gateway drops `X-Real-IP`. Log redaction by `sensitive-data-sanitizer.ts` (11 sensitive-key patterns including IP/network keys, PEM stripping). Payload sanitizer anti-injection. IP addresses are anonymized at source before logging. If PII is ever introduced, this redaction applies before persistence |
+| **Mitigations** | IP truncation and access-log minimisation ([register](data-processing-register.md), activity 6). Log redaction by `sensitive-data-sanitizer.ts` before persistence (§4). Payload sanitizer anti-injection |
 
 ### Risk 2: Secret Key Exposure
 
@@ -63,25 +63,18 @@ The trading-model platform is a microservices-based algorithmic trading research
 | Storage & backup encryption      | ✅ Implemented | LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`); every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
 | Append-only audit trail          | ✅ Implemented | MongoDB hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
-| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days, backups 30 days daily (long tiers: [Data Retention Policy](data-retention-policy.md)). MySQL market data 1827 days via `db-retention` (action #2, ADR-0051), message journal 24 h |
+| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days; others: [Data Retention Policy](data-retention-policy.md) |
 | RBAC service isolation           | ✅ Implemented | K8s ServiceAccounts, Network Policies                  |
 
 ## 5. DPIA Action Items
 
-| #   | Action                                                                                               | Priority     | Deadline        |
-| --- | ---------------------------------------------------------------------------------------------------- | ------------ | --------------- |
-| 1   | ~~Extend audit trail retention from 90 days to 1827 days (5 years)~~ | ✅ Completed | Done (env.ts default: 1827) |
-| 2   | Bound MySQL market data (CronJob `db-retention`, 1827 days, ADR-0051)                                | ✅ Done      | Done 2026-11 |
-| 3   | ~~Configure MongoDB/MySQL encryption at rest~~ (storage layer: LUKS2 + Clevis/Tang data disks, age-encrypted backups, [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md)) | ✅ Completed | Done |
-| 4   | Document Binance DPA or formal third-party assessment                                                | ✅ Completed | Done            |
+No open action.
 
 ## 6. Conclusion
 
 **The trading-model platform does not require prior consultation with a supervisory authority under Art. 36 GDPR**, because:
 
-1. The personal data is a truncated caller IP kept 31 days, operator data (register activity 8), DVF sale rows read in memory and names in titles (activity 1) — no large-scale processing, no profiling, no special categories
+1. The personal data is minimal (screening above): no large-scale processing, no profiling, no special categories
 2. The residual risks (secret exposure, data transfer) are mitigated by encryption, rotation, and procedural safeguards
-3. The DPIA confirms that data protection by design and by default is effectively implemented
-4. The identified action items (audit retention, MySQL retention: done, ADR-0051) are operational improvements, not GDPR compliance gaps
 
-**Overall DPIA status:** Compliant — personal data limited to truncated caller IPs (31 days), operator data (activity 8), DVF sale rows (memory only) and public persons named in titles (activity 1).
+**Overall DPIA status:** Compliant.

@@ -22,15 +22,8 @@ const BUS_EVENTS: Record<string, RiskEvent> = {
 	"kill_switch.rearmed": RiskEvent.KillSwitchRearmed,
 };
 
-type MessageManager = BusClient;
-
-let messageManager: MessageManager | undefined;
-
 /** Built on first use: the bus journal in Redis (ADR-0073), with the service's ACL user. */
-function _messageManager(): MessageManager {
-	messageManager ??= createServiceBusClient(ENV);
-	return messageManager;
-}
+let bus: BusClient | undefined;
 
 async function _send({
 	topic,
@@ -43,7 +36,8 @@ async function _send({
 	})
 		.setDelivery({ mode: DeliveryMode.AtLeastOnce })
 		.toJSON();
-	await _messageManager().publish(fields, { ...metadata, messageId });
+	bus ??= createServiceBusClient(ENV);
+	await bus.publish(fields, { ...metadata, messageId });
 }
 
 /** Wires the outbox to the bus, the metrics and its file, then replays what a previous run kept. */

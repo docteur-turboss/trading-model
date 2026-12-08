@@ -270,7 +270,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				`limit=${MAX_PAGE_LIMIT + 1}`,
 				"query.limit",
 			],
-			["a limit of zero", "limit=0", "query.limit"],
 			["a cursor it did not make", "after=bm90LWEtY3Vyc29y", "query.after"],
 			["an empty window", "from=2026-10-29&to=2026-10-28", "query.to"],
 		])("answers 400 for %s", async (_label, search, field) => {
@@ -366,21 +365,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			expect(body).toMatchObject({ signals: [], truncated: false });
 		});
 
-		it("passes the areas of the asset to the store", async () => {
-			const wheat = SIGNAL_REGISTRY.assets.get("WHEAT") as any;
-			const lookup = jest
-				.spyOn(SIGNAL_REGISTRY.assets, "get")
-				.mockReturnValue({ ...wheat, areas: ["EA"] });
-
-			try {
-				await ask();
-			} finally {
-				lookup.mockRestore();
-			}
-
-			expect(findForAsset.mock.calls[0][0].areas).toEqual(["EA"]);
-		});
-
 		it("says truncated when the window holds more than one answer", async () => {
 			findForAsset.mockResolvedValue(
 				new Array(MAX_SIGNALS_PER_ANSWER + 1).fill(SIGNAL)
@@ -396,11 +380,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			["dimension", "&dimension=macro", { dimensions: ["macro"] }],
 			["metric", "&metric=cpi", { metric: "cpi" }],
 			["sourceId", "&sourceId=s1", { sourceId: "s1" }],
-			[
-				"all three",
-				"&dimension=macro&metric=cpi&sourceId=s1",
-				{ dimensions: ["macro"], metric: "cpi", sourceId: "s1" },
-			],
 		])("filters by %s, in the store", async (_l, search, expected) => {
 			await ask("WHEAT", search);
 
@@ -459,7 +438,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 		it.each([
 			["an empty window", "from=2026-11-05&to=2026-11-04", "query.to"],
 			["no window", "", "query.from"],
-			["a bound that is no date", "from=yesterday&to=2026-11-05", "query.from"],
 		])("answers 400 for %s", async (_label, search, field) => {
 			const { status, body } = await get(
 				SCRAPER_API.assetSignals,

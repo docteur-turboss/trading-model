@@ -102,6 +102,4 @@ Each integration point below names what fails without it. Context: the "Docker C
 
 ## Next Steps
 
-- See [Service Documentation Template](../services/README.md) for documenting your service
-- See [Deployment Guide](../deployment/DEPLOY.md) for deploying the new service
-- See [CI/CD](../ci-cd/README.md) for adding the service to the pipeline
+[Deployment Guide](../deployment/DEPLOY.md), [CI/CD](../ci-cd/README.md).

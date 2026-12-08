@@ -1,4 +1,4 @@
-import type { GARunnerConfig, GenerationContext } from "./generation-processor";
+import type { GARunnerConfig } from "./generation-processor";
 import { GenerationProcessor } from "./generation-processor";
 import type { LamarckGenome } from "./genome";
 import { checkTerminationConditions } from "./genome-control";
@@ -23,26 +23,16 @@ export class GeneticAlgorithmRunner {
 
 		while (true) {
 			const ctx = await this.processor.runGeneration(startTime);
-			if (this._cfg.signal?.aborted || this._shouldTerminate(ctx)) {
+			const { shouldStop } = checkTerminationConditions({
+				...ctx,
+				ctrl: ctx.gaControl,
+			});
+			if (this._cfg.signal?.aborted || shouldStop) {
 				break;
 			}
 		}
 
 		await this.processor.selectOnAllSymbols();
-		return this._bestGenome();
-	}
-
-	private _shouldTerminate(ctx: GenerationContext): boolean {
-		return checkTerminationConditions({
-			generation: ctx.generation,
-			bestFitness: ctx.bestFitness,
-			stagnation: ctx.stagnation,
-			elapsedMs: ctx.elapsedMs,
-			ctrl: ctx.gaControl,
-		}).shouldStop;
-	}
-
-	private _bestGenome(): DeepReadonly<LamarckGenome> {
 		return this.processor.lastBestGenome ?? this.processor.population[0];
 	}
 }

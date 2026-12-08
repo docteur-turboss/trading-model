@@ -132,11 +132,8 @@ describe("paged market selects", () => {
 		}
 	);
 
-	it.each([
-		["candles", selectCandlesBy.symbol],
-		["tickers", selectTickerBy.symbol],
-	])("adds the window and the cursor of the page (%s)", async (_n, select) => {
-		await select(connect, BTC, {
+	it("adds the window and the cursor of the page", async () => {
+		await selectCandlesBy.symbol(connect, BTC, {
 			limit: 10,
 			after: { timestamp: 5000, id: 7 },
 			from: 1000,

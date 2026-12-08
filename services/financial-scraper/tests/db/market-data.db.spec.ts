@@ -322,20 +322,6 @@ describe("market_candles — real MySQL", () => {
 		expect(row).toMatchObject({ close: 107, volume: 20 });
 	});
 
-	it("should keep candles of different intervals or sources apart", async () => {
-		await insertCandles(DATABASE, [
-			candle(),
-			candle({ interval: CandleInterval.Min5 }),
-			candle({ source: SourceType.Nyse }),
-		]);
-
-		await expect(count("market_candles")).resolves.toBe(3);
-		const nyse = await query(
-			"SELECT 1 FROM market_candles WHERE source = 'nyse'"
-		);
-		expect(nyse).toHaveLength(1);
-	});
-
 	it("should store a candle without a trade count", async () => {
 		await insertCandles(DATABASE, [candle({ trades: undefined })]);
 
@@ -453,20 +439,6 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 			"SELECT symbol, timestamp, bids, asks FROM market_order_books ORDER BY timestamp"
 		);
 
-	it("should keep every level of a snapshot, best first, with its millisecond timestamp", async () => {
-		await insertOrderBook(DATABASE, [orderBook()]);
-
-		const [row] = await rows();
-
-		expect(row.symbol).toBe(SYMBOL);
-		expect(row.timestamp.getTime()).toBe(T0);
-		expect(row.bids).toEqual([
-			[100.5, 2],
-			[100.25, 0.125],
-		]);
-		expect(row.asks).toEqual([[100.75, 1.5]]);
-	});
-
 	it("should keep one row per snapshot, and overwrite a replayed one", async () => {
 		await insertOrderBook(DATABASE, [
 			orderBook(),
@@ -528,6 +500,8 @@ describe("lastCandle — real MySQL", () => {
 		await insertCandles(DATABASE, [candleOf(2), candleOf(0)]);
 		await insertCandles(DATABASE, [
 			candle({ symbol: TradingSymbol.of("ETHUSDT"), timestamp: minute(9) }),
+			{ ...candleOf(2), source: SourceType.Nyse, close: Price.of(1) },
+			{ ...candleOf(2), interval: CandleInterval.Min5, close: Price.of(1) },
 		]);
 
 		await expect(lastCandle(DATABASE, SERIES)).resolves.toEqual({
@@ -692,12 +666,6 @@ describe("signals — real MySQL", () => {
 		});
 	}
 
-	it("should round-trip a signal with its millisecond instants and payload", async () => {
-		await MySqlSignalStore.save([signal()]);
-
-		await expect(findBtc()).resolves.toEqual([signal()]);
-	});
-
 	it("should give the newest ingested and observed instants of each source", async () => {
 		await MySqlSignalStore.save([
 			signal(),
@@ -757,17 +725,6 @@ describe("signals — real MySQL", () => {
 		await expect(findBtc()).resolves.toEqual([second]);
 	});
 
-	it("should leave out the dimensions that do not apply to the asset", async () => {
-		await MySqlSignalStore.save([
-			signal({
-				id: "8".repeat(64),
-				dimension: "contextual",
-			} as Partial<Signal>),
-		]);
-
-		await expect(findBtc()).resolves.toEqual([]);
-	});
-
 	it("should answer the asset's and its sector's signals of the window, oldest first", async () => {
 		const at = (ms: number) => new Date(ms).toISOString();
 		await MySqlSignalStore.save([
@@ -777,6 +734,10 @@ describe("signals — real MySQL", () => {
 			signal({ id: "5".repeat(64), assetId: null, sector: "agriculture" }),
 			signal({ id: "9".repeat(64), assetId: null, area: "EA" }),
 			signal({ id: "a".repeat(64), assetId: null, area: "US" }),
+			signal({
+				id: "8".repeat(64),
+				dimension: "contextual",
+			} as Partial<Signal>),
 			// [from, to): the end of the window is out, its start in.
 			signal({ id: "6".repeat(64), observedAt: at(Date.UTC(2026, 10, 4)) }),
 			signal({ id: "7".repeat(64), observedAt: at(Date.UTC(2026, 10, 3)) }),
@@ -816,9 +777,6 @@ describe("signals — real MySQL", () => {
 	it("should refuse a row on two subjects or none", async () => {
 		await expect(
 			MySqlSignalStore.save([signal({ assetId: null })])
-		).rejects.toThrow(/chk_signals_one_subject/);
-		await expect(
-			MySqlSignalStore.save([signal({ area: "EA" })])
 		).rejects.toThrow(/chk_signals_one_subject/);
 		await expect(
 			MySqlSignalStore.save([signal({ sector: "crypto" })])

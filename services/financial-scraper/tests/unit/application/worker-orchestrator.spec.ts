@@ -162,14 +162,6 @@ describe("WorkerOrchestrator", () => {
 		expect(steps).toEqual([]);
 	});
 
-	it("should not persist when the source fails", async () => {
-		fetchSnapshot.mockRejectedValueOnce(new Error("451"));
-
-		await runCycle();
-
-		expect(persist).not.toHaveBeenCalled();
-	});
-
 	it("should start the next cycle right after the last persisted candle", async () => {
 		results.push({ candles: [candleAt(1), candleAt(2)], fetchedAt: 0 });
 
@@ -256,6 +248,8 @@ describe("WorkerOrchestrator", () => {
 			expect(await symbolCount(SYMBOLS_FAILED_TOTAL, ETH)).toBe(0);
 			expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, BTC)).toBe(0);
 			expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, ETH)).toBe(1);
+			// Counters start at 0 before any cycle.
+			expect(await symbolCount(CANDLES_PERSISTED_TOTAL, BTC)).toBe(0);
 		});
 
 		it("should still persist the other symbols when one fails to persist", async () => {
@@ -268,14 +262,6 @@ describe("WorkerOrchestrator", () => {
 			expect(persist).toHaveBeenCalledTimes(2);
 			expect(await total(SYMBOLS_FAILED_TOTAL)).toBe(1);
 			expect(await total(SYMBOLS_SCRAPED_TOTAL)).toBe(1);
-		});
-
-		it("should start every symbol's counters at 0 before any cycle", async () => {
-			for (const symbol of [BTC, ETH]) {
-				expect(await symbolCount(SYMBOLS_FAILED_TOTAL, symbol)).toBe(0);
-				expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, symbol)).toBe(0);
-				expect(await symbolCount(CANDLES_PERSISTED_TOTAL, symbol)).toBe(0);
-			}
 		});
 	});
 

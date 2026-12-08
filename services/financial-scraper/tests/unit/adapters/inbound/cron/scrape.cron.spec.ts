@@ -16,32 +16,26 @@ jest.mock("p-limit", () => {
 	return pLimit;
 });
 
+const MOCK_LOGGER = {
+	info: jest.fn<(...args: any[]) => any>(),
+	warn: jest.fn<(...args: any[]) => any>(),
+	error: jest.fn<(...args: any[]) => any>(),
+	debug: jest.fn<(...args: any[]) => any>(),
+};
 jest.mock("@trading-model/runtime-http/logger", () => ({
-	logger: {
-		info: jest.fn<(...args: any[]) => any>(),
-		warn: jest.fn<(...args: any[]) => any>(),
-		error: jest.fn<(...args: any[]) => any>(),
-		debug: jest.fn<(...args: any[]) => any>(),
-	},
+	logger: MOCK_LOGGER,
 }));
 
 const MOCK_FETCH_SNAPSHOT = jest.fn<(...args: any[]) => any>();
 const MOCK_PERSIST = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@trading-model/contracts/logger-registry", () => ({
-	getLogger: () =>
-		(
-			jest.requireMock("@trading-model/runtime-http/logger") as {
-				logger: unknown;
-			}
-		).logger,
+	getLogger: () => MOCK_LOGGER,
 	setLogger: () => {},
 }));
 
-import { logger } from "@trading-model/runtime-http/logger";
 import { ScrapeCronOrchestrator } from "../../../../../src/adapters/inbound/cron/scrape.cron";
 
-const MOCK_LOGGER = jest.mocked(logger);
 const DEPS = {
 	source: { id: DataSource.Binance, fetchSnapshot: MOCK_FETCH_SNAPSHOT },
 	persist: MOCK_PERSIST,
@@ -148,22 +142,9 @@ describe("ScrapeCronOrchestrator", () => {
 	});
 
 	describe("stop", () => {
-		it("should stop the cron", async () => {
-			const task = { stop: jest.fn<(...args: any[]) => any>() };
+		it("should stop the cron and fetch nothing more once stopped during a cycle", async () => {
+			const task = { stop: jest.fn() };
 			MOCK_CRON_SCHEDULE.mockReturnValue(task);
-			const orchestrator = new ScrapeCronOrchestrator({
-				...defaultConfig,
-				symbols: [BTC],
-			});
-			orchestrator.start();
-
-			await orchestrator.stop();
-
-			expect(task.stop).toHaveBeenCalled();
-		});
-
-		it("should fetch nothing more once stopped during a cycle", async () => {
-			MOCK_CRON_SCHEDULE.mockReturnValue({ stop: jest.fn() });
 			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
 			orchestrator.start();
 
@@ -172,6 +153,7 @@ describe("ScrapeCronOrchestrator", () => {
 			await cycle;
 
 			expect(MOCK_FETCH_SNAPSHOT).not.toHaveBeenCalled();
+			expect(task.stop).toHaveBeenCalled();
 		});
 
 		it("should resolve when the cron was never started", async () => {

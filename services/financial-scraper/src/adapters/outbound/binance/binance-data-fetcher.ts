@@ -89,11 +89,10 @@ const PART_OF: Record<RawKey, SnapshotPart> = {
 };
 
 /**
- * Fetches the three endpoints of one symbol. A failed endpoint only leaves its
- * part out of the snapshot (logged, counted): an order book error must not
- * cost the candles. Rejects when every endpoint failed, with the first error
- * (a 429, 418, 403 or 451 wins over the others). `onBan` is called on a 429, 418, 403 or 451
- * from any endpoint, so a partial snapshot still opens the quarantine.
+ * A failed endpoint only leaves its part out of the snapshot (logged, counted):
+ * an order book error must not cost the candles. Rejects when every endpoint
+ * failed, with the first error (a ban wins over the others). `onBan` is called
+ * on a ban from any endpoint, so a partial snapshot still opens the quarantine.
  */
 export async function fetchAllRawData(
 	client: BinanceClient,

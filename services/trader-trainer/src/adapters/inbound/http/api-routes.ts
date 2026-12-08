@@ -80,7 +80,6 @@ const MODEL = z.object({
 const AgentOfSymbol = z.object({
 	symbol: z.string(),
 	agent: BestAgentSummary,
-	/** This symbol is the one being trained right now. */
 	training: z.boolean(),
 	generation: z.number().int(),
 });

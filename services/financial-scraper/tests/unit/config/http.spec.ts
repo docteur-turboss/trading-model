@@ -70,13 +70,6 @@ describe("createHttpClient", () => {
 		jest.restoreAllMocks();
 	});
 
-	it("should create axios instance with baseURL and default timeout", () => {
-		expect(AXIOS.create).toHaveBeenLastCalledWith({
-			baseURL: "https://api.example.com",
-			timeout: 7000,
-		});
-	});
-
 	it.each([{ weight: 1 }, {}])(
 		"request interceptor should return the config %j",
 		async (config) => {

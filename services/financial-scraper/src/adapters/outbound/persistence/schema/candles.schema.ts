@@ -7,6 +7,7 @@ import {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import type { Pool, RowDataPacket } from "mysql2";
+import { extractColumnsFrom } from "ts-sql-query/extras/utils";
 import { Table } from "ts-sql-query/Table";
 import type {
 	CandleSeries,
@@ -22,46 +23,29 @@ const T_MARKET_CANDLES = new (class TMarketCandles extends Table<
 	DBConnection,
 	"TMarketCandles"
 > {
-	symbol = this.primaryKey("symbol", "string");
-	market = this.primaryKey("market", "string");
-	source = this.primaryKey("source", "string");
-	interval = this.primaryKey("interval_value", "string");
-
+	/** AUTO_INCREMENT: tie-break of the page order (ADR-0054). */
+	id = this.column("id", "int");
 	low = this.column("low", "double");
 	open = this.column("open", "double");
 	high = this.column("high", "double");
 	close = this.column("close", "double");
+	symbol = this.primaryKey("symbol", "string");
+	market = this.primaryKey("market", "string");
+	source = this.primaryKey("source", "string");
 	volume = this.column("volume", "double");
+	interval = this.primaryKey("interval_value", "string");
 	trades = this.optionalColumn("trades", "int");
-
-	closeTimestamp = this.column("close_timestamp", "localDateTime");
 	timestamp = this.primaryKey("timestamp", "localDateTime");
-
-	/** AUTO_INCREMENT: tie-break of the page order (ADR-0054). */
-	id = this.column("id", "int");
+	closeTimestamp = this.column("close_timestamp", "localDateTime");
 
 	constructor() {
 		super("market_candles");
 	}
 })();
 
-const SELECT = {
-	id: T_MARKET_CANDLES.id,
-	low: T_MARKET_CANDLES.low,
-	open: T_MARKET_CANDLES.open,
-	high: T_MARKET_CANDLES.high,
-	close: T_MARKET_CANDLES.close,
-	symbol: T_MARKET_CANDLES.symbol,
-	market: T_MARKET_CANDLES.market,
-	source: T_MARKET_CANDLES.source,
-	volume: T_MARKET_CANDLES.volume,
-	interval: T_MARKET_CANDLES.interval,
-	trades: T_MARKET_CANDLES.trades,
-	timestamp: T_MARKET_CANDLES.timestamp,
-	closeTimestamp: T_MARKET_CANDLES.closeTimestamp,
-};
+// Every column, in the field order above (the order of the JSON rows).
+const SELECT = extractColumnsFrom(T_MARKET_CANDLES);
 
-/** Upsert candle records into the market_candles table (INSERT ... ON DUPLICATE KEY UPDATE). */
 export const insertCandles = defineUpsert<CandleData>({
 	table: "market_candles",
 	columns: [

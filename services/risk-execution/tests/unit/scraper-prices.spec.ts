@@ -15,59 +15,39 @@ import { RiskLimits } from "../../src/domain/limits";
 
 const FIND = async () => ({ host: "scraper", port: 3000 }) as never;
 const NOW = Date.parse("2026-11-20T10:00:30Z");
+const prices = new ScraperPrices({} as never, FIND, () => NOW);
+const row = (symbol: string, close: number, closeTimestamp: string) => ({
+	symbol,
+	close,
+	closeTimestamp,
+});
+const lastUrl = () => get.mock.calls[get.mock.calls.length - 1][0];
 
-it("prices all symbols with one call, dropping a candle older than the halt threshold or ahead of the clock", async () => {
+it("prices all symbols with one call to the source the models train on, dropping a candle older than the halt threshold or ahead of the clock", async () => {
 	get.mockResolvedValue({
 		rows: [
-			{
-				symbol: "BTCUSDT",
-				close: 60_100,
-				closeTimestamp: "2026-11-20T09:59:59.999Z",
-			},
-			{
-				symbol: "ETHUSDT",
-				close: 3_000,
-				closeTimestamp: "2026-11-19T09:59:59.999Z",
-			},
-			{
-				symbol: "SOLUSDT",
-				close: 150,
-				closeTimestamp: "2026-11-20T10:00:59.999Z", // ahead of this clock
-			},
+			row("BTCUSDT", 60_100, "2026-11-20T09:59:59.999Z"),
+			row("ETHUSDT", 3_000, "2026-11-19T09:59:59.999Z"),
+			row("SOLUSDT", 150, "2026-11-20T10:00:59.999Z"), // ahead of this clock
 		],
 	});
-	const prices = await new ScraperPrices({} as never, FIND, () => NOW).latest([
-		"BTCUSDT",
-		"ETHUSDT",
-		"SOLUSDT",
-	]);
-	expect(prices).toEqual({
+	expect(await prices.latest(["BTCUSDT", "ETHUSDT", "SOLUSDT"])).toEqual({
 		BTCUSDT: { price: 60_100, at: Date.parse("2026-11-20T09:59:59.999Z") },
 	});
 	expect(get).toHaveBeenCalledTimes(1);
-	expect(get.mock.calls[0][0]).toContain(
-		"/v2/candles/latest?symbols=BTCUSDT%2CETHUSDT%2CSOLUSDT"
+	expect(lastUrl()).toContain(
+		"/v2/candles/latest?symbols=BTCUSDT%2CETHUSDT%2CSOLUSDT&source=binance"
 	);
 });
 
 it("filters the read on the interval of the model's bars and keeps a candle of 2 bars", async () => {
+	// 24 h old, 2 bars of a day
 	get.mockResolvedValue({
-		rows: [
-			{
-				symbol: "BTCUSDT",
-				close: 1,
-				closeTimestamp: "2026-11-19T10:00:00.000Z", // 24 h old, 2 bars of a day
-			},
-		],
+		rows: [row("BTCUSDT", 1, "2026-11-19T10:00:00.000Z")],
 	});
-	const prices = await new ScraperPrices({} as never, FIND, () => NOW).latest(
-		["BTCUSDT"],
-		86_400_000
-	);
-	expect(get.mock.calls[get.mock.calls.length - 1][0]).toContain(
-		"&interval=1d"
-	);
-	expect(prices.BTCUSDT.price).toBe(1);
+	const read = await prices.latest(["BTCUSDT"], 86_400_000);
+	expect(lastUrl()).toContain("&interval=1d");
+	expect(read.BTCUSDT.price).toBe(1);
 });
 
 it.each([
@@ -79,29 +59,19 @@ it.each([
 ])("rethrows %s", async (_, error) => {
 	get.mockReset();
 	get.mockRejectedValue(error);
-	await expect(
-		new ScraperPrices({} as never, FIND, () => NOW).latest(["BTCUSDT"])
-	).rejects.toBe(error);
+	await expect(prices.latest(["BTCUSDT"])).rejects.toBe(error);
 	expect(get).toHaveBeenCalledTimes(1);
 });
 
 it("bounds the price call under the default submit deadline, retry included (#2299)", async () => {
 	get.mockClear();
 	get.mockResolvedValue({ rows: [] });
-	await new ScraperPrices({} as never, FIND, () => NOW).latest(["BTCUSDT"]);
+	await prices.latest(["BTCUSDT"]);
 	const { timeoutMs, retryCount } = get.mock.calls[0][1];
 	// Worst case: every attempt times out, plus the first backoff (200 ms + 20 % jitter).
 	const worstMs = timeoutMs * (retryCount + 1) + 240;
 	expect(retryCount).toBeGreaterThanOrEqual(1);
 	expect(worstMs).toBeLessThan(
 		RiskLimits.shape.submitTimeoutMs.parse(undefined)
-	);
-});
-
-it("reads the source the models train on", async () => {
-	get.mockResolvedValue({ rows: [] });
-	await new ScraperPrices({} as never, FIND, () => NOW).latest(["BTCUSDT"]);
-	expect(get.mock.calls[get.mock.calls.length - 1][0]).toContain(
-		"&source=binance"
 	);
 });

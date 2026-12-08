@@ -63,10 +63,11 @@ describe("MarketDataPersister", () => {
 		expect(count("ETHUSDT")).toBe(1);
 	});
 
-	it("should not count candles whose insert failed", async () => {
+	it("should propagate a failed candle insert and not count its candles", async () => {
 		MOCK_MODEL.insertCandles.mockRejectedValueOnce(new Error("MySQL down"));
 
-		await expect(persist({ candles: [candle()] })).rejects.toMatchObject({
+		await expect(persist(FULL)).rejects.toMatchObject({
+			message: expect.stringMatching(/Market data persist failed.*MySQL down/),
 			cause: [expect.objectContaining({ message: "MySQL down" })],
 		});
 
@@ -85,13 +86,5 @@ describe("MarketDataPersister", () => {
 		expect(
 			Object.values(MOCK_MODEL).map((insert) => insert.mock.calls.length)
 		).toEqual(calls);
-	});
-
-	it("should propagate error when candle insertion throws", async () => {
-		MOCK_MODEL.insertCandles.mockRejectedValueOnce(new Error("DB error"));
-
-		await expect(persist(FULL)).rejects.toThrow(
-			/Market data persist failed.*DB error/
-		);
 	});
 });

@@ -48,7 +48,11 @@ async function page(select: PageQuery, { limit, ...window }: MarketDataPage) {
 	});
 }
 
-function _registerTickerRoutes(router: Router, db: MarketDb): void {
+export const FINANCIAL_ROUTES = (
+	db: MarketDb,
+	registry: SignalRegistry
+): Router => {
+	const router = Router();
 	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.tickersBySymbol, ({ params, query }) =>
 		page(
@@ -62,10 +66,6 @@ function _registerTickerRoutes(router: Router, db: MarketDb): void {
 			query
 		)
 	);
-}
-
-function _registerCandleRoutes(router: Router, db: MarketDb): void {
-	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
 		page(
 			(window) => selectCandlesBy.symbol(connect, params.symbol, window),
@@ -96,13 +96,6 @@ function _registerCandleRoutes(router: Router, db: MarketDb): void {
 			query
 		);
 	});
-}
-
-function _registerSignalRoutes(
-	router: Router,
-	db: MarketDb,
-	registry: SignalRegistry
-): void {
 	const signalStore = createMySqlSignalStore(db.DATABASE);
 	mountRoute(router, SCRAPER_API.assets, () =>
 		sendResponse({ assets: [...registry.assets.values()] }, HTTP_STATUS.OK)
@@ -157,17 +150,5 @@ function _registerSignalRoutes(
 			HTTP_STATUS.OK
 		);
 	});
-}
-
-export const FINANCIAL_ROUTES = (
-	db: MarketDb,
-	registry: SignalRegistry
-): Router => {
-	const router = Router();
-
-	_registerTickerRoutes(router, db);
-	_registerCandleRoutes(router, db);
-	_registerSignalRoutes(router, db, registry);
-
 	return router;
 };

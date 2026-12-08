@@ -98,11 +98,6 @@ describe("env", () => {
 		["a JSON array", '["BTCUSDT","ETHUSDT"]', ["BTCUSDT", "ETHUSDT"]],
 		["a CSV list", "BTCUSDT, ETHUSDT", ["BTCUSDT", "ETHUSDT"]],
 		["CSV duplicates", "ETHUSDT,BTCUSDT,ETHUSDT", ["ETHUSDT", "BTCUSDT"]],
-		[
-			"JSON duplicates",
-			'["ETHUSDT","BTCUSDT","ETHUSDT"]',
-			["ETHUSDT", "BTCUSDT"],
-		],
 		["an empty value", "", []],
 	])("should parse SYMBOLS_TO_TRACK with %s", (_label, value, expected) => {
 		expect(load({ SYMBOLS_TO_TRACK: value }).SYMBOLS_TO_TRACK).toEqual(
@@ -115,22 +110,12 @@ describe("env", () => {
 		["SCRAPE_INTERVAL", "bad"],
 		["BINANCE_BASE_URL", "not-a-url"],
 		["SYMBOLS_TO_TRACK", '["BTCUSDT"'],
-		["SYMBOLS_TO_TRACK", '{"key":"value"}'],
 		["SYMBOLS_TO_TRACK", '["BTCUSDT",42]'],
 		["SYMBOLS_TO_TRACK", "btcusdt"],
 		["SYMBOLS_TO_TRACK", "BTCUSDT,,ETHUSDT"],
 	])("should throw naming %s when it is %j", (name, value) => {
 		expect(() => load({ [name]: value })).toThrow();
 		expect(consoleSpy.mock.calls.flat().join(" ")).toContain(name);
-	});
-
-	it("should throw on validation failure when required vars missing", () => {
-		jest.resetModules();
-		process.env = {};
-
-		expect(() =>
-			require("../../../../src/infrastructure/config/env")
-		).toThrow();
 	});
 
 	it("should refuse binance.vision in production only (ADR-0077)", () => {

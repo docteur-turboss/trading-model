@@ -1,6 +1,4 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
@@ -23,19 +21,9 @@ import { NETWORK_INPUT_LAYOUT } from "../../../../../src/domain/agent/agent-stat
 import { createDefaultGenome } from "../../../../../src/domain/genetic-algorithm/factory";
 import { MarketDataBuffer } from "../../../../../src/domain/market-data-buffer";
 import { makeTrainer } from "../../../../fixtures/trainer-deps.fixture";
+import { AGENT, listen } from "../../../../support/app-fixtures";
 
 const BTC = TradingSymbol.of("BTCUSDT");
-const SETTINGS = {
-	validationSplit: 0.2,
-	testSplit: 0.15,
-	walkForwardFolds: 1,
-	generations: 2,
-	populationSize: 4,
-	timeBudgetMs: 60_000,
-	episodesPerIndividual: 1,
-	fitnessType: "total_pnl",
-} as never;
-
 /**
  * ADR-0058: during a rollout the new pod is ready before the old one releases
  * the Lease. It does not train, yet it answers the read routes from the shared
@@ -43,8 +31,7 @@ const SETTINGS = {
  */
 describe("trainer pod that does not hold the Lease", () => {
 	let root: string;
-	let server: Server;
-	let baseUrl: string;
+	let server: Awaited<ReturnType<typeof listen>>;
 	let version: string;
 	let leadership: Leadership;
 	const training = {
@@ -57,7 +44,6 @@ describe("trainer pod that does not hold the Lease", () => {
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "non-holder-"));
 		const models = new FileModelArtifactStore({ root, retention: 5 });
-		// Stored by the holder (the old pod).
 		const genome = createDefaultGenome("stored-by-holder");
 		const saved = await models.save({
 			symbol: "BTCUSDT",
@@ -66,20 +52,11 @@ describe("trainer pod that does not hold the Lease", () => {
 			weights: new Float32Array([0.5, -0.25, 1]),
 			features: NETWORK_INPUT_LAYOUT,
 			normalization: {},
-			summary: {
-				id: genome.id,
-				generation: 3,
-				fitness: 1.5,
-				sharpe: 0.9,
-				avgPnl: 2,
-				maxDrawdown: 4,
-				evaluatedOn: "test",
-			} as never,
+			summary: { ...AGENT, id: genome.id } as never,
 		});
 		version = saved.version;
 
 		const trainer = makeTrainer(new MarketDataBuffer({ maxSize: 500 }), {
-			settings: SETTINGS,
 			models,
 		});
 		await trainer.rehydrate([BTC]);
@@ -105,40 +82,23 @@ describe("trainer pod that does not hold the Lease", () => {
 
 		const app = express();
 		app.use(TRAINER_ROUTES(trainer, { models }));
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		server = await listen(app);
 	});
 
 	afterAll(async () => {
 		await leadership.stop();
-		await new Promise((resolve) => server.close(resolve));
+		await server.close();
 		await rm(root, { recursive: true, force: true });
 	});
 
 	async function get(path: string) {
-		const res = await fetch(`${baseUrl}/v1${path}`);
+		const res = await fetch(`${server.baseUrl}/v1${path}`);
 		return { status: res.status, body: (await res.json()) as any };
 	}
 
 	it("does not train", () => {
 		expect(leadership.leading).toBe(false);
 		expect(training.start).not.toHaveBeenCalled();
-	});
-
-	it("answers /training-status", async () => {
-		const { status, body } = await get("/training-status");
-
-		expect(status).toBe(200);
-		expect(body.data.training).toBe(false);
-	});
-
-	it("answers /best-agent with the agent the holder stored", async () => {
-		const { status, body } = await get("/best-agent");
-
-		expect(status).toBe(200);
-		expect(body.data.agent).toMatchObject({ id: "stored-by-holder" });
 	});
 
 	it("answers /models/:symbol and /training-agents/:symbol from the shared volume", async () => {

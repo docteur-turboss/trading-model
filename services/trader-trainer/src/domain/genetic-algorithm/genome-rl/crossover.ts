@@ -1,146 +1,73 @@
 import { NumericRange } from "@trading-model/primitives/numeric-range";
-import type {
-	Percentage,
-	PositiveInt,
-	Probability,
-} from "@trading-model/primitives/primitives";
+import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { crossoverDecision } from "./decision";
-import {
-	type DiscretePolicyGenome,
-	type HorizonGenome,
-	MaxBufferSize,
-	type ReplayBufferGenome,
-	type RewardShapingGenome,
-	type RLGenome,
-	type RLScalars,
-} from "./types";
+import { MaxBufferSize, type RLGenome } from "./types";
 
-function crossoverRewardShaping(ctx: {
-	left: RewardShapingGenome;
-	right: RewardShapingGenome;
-	crossoverFn: (valueA: number, valueB: number) => number;
-	rng: () => number;
-}): RewardShapingGenome {
-	const { left, right, crossoverFn, rng } = ctx;
-	return {
-		clip: rng() < 0.5 ? left.clip : right.clip,
-		clipBounds: (() => {
-			const lo = crossoverFn(left.clipBounds.lo, right.clipBounds.lo);
-			const hi = crossoverFn(left.clipBounds.hi, right.clipBounds.hi);
-			return new NumericRange(Math.min(lo, hi - 1e-6), Math.max(hi, lo + 1e-6));
-		})(),
-		scale: rng() < 0.5 ? left.scale : right.scale,
-		scaleFactor: crossoverFn(left.scaleFactor, right.scaleFactor) as Percentage,
-		normalize: rng() < 0.5 ? left.normalize : right.normalize,
-		sparse: rng() < 0.5 ? left.sparse : right.sparse,
-	};
-}
-
-function crossoverHorizon(ctx: {
-	left: HorizonGenome;
-	right: HorizonGenome;
-	crossoverFn: (valueA: number, valueB: number) => number;
-}): HorizonGenome {
-	const { left, right, crossoverFn } = ctx;
-	return {
-		maxEpisodeLength: Math.round(
-			crossoverFn(left.maxEpisodeLength, right.maxEpisodeLength)
-		) as PositiveInt,
-		nStepReturn: Math.round(
-			crossoverFn(left.nStepReturn, right.nStepReturn)
-		) as PositiveInt,
-		frameSkip: Math.round(
-			crossoverFn(left.frameSkip, right.frameSkip)
-		) as PositiveInt,
-		...(left.decision &&
-			right.decision && {
-				decision: crossoverDecision(left.decision, right.decision, crossoverFn),
-			}),
-	};
-}
-
-function crossoverDiscretePolicy(ctx: {
-	left: DiscretePolicyGenome;
-	right: DiscretePolicyGenome;
-	crossoverFn: (valueA: number, valueB: number) => number;
-}): DiscretePolicyGenome {
-	const { left, right, crossoverFn } = ctx;
-	return {
-		epsilonStart: crossoverFn(
-			left.epsilonStart,
-			right.epsilonStart
-		) as Probability,
-		epsilonMin: crossoverFn(left.epsilonMin, right.epsilonMin) as Probability,
-		epsilonDecay: crossoverFn(
-			left.epsilonDecay,
-			right.epsilonDecay
-		) as Probability,
-	};
-}
-
-function crossoverReplayBuffer(ctx: {
-	left: ReplayBufferGenome;
-	right: ReplayBufferGenome;
-	crossoverFn: (valueA: number, valueB: number) => number;
-	rng: () => number;
-}): ReplayBufferGenome {
-	const { left, right, crossoverFn, rng } = ctx;
-	return {
-		bufferSize: Math.min(
-			MaxBufferSize,
-			Math.round(crossoverFn(left.bufferSize, right.bufferSize))
-		) as PositiveInt,
-		prioritized: rng() < 0.5 ? left.prioritized : right.prioritized,
-		alphaPER: crossoverFn(left.alphaPER, right.alphaPER) as Probability,
-		betaPER: crossoverFn(left.betaPER, right.betaPER) as Probability,
-		betaAnneal: rng() < 0.5 ? left.betaAnneal : right.betaAnneal,
-		batchSize: Math.round(
-			crossoverFn(left.batchSize, right.batchSize)
-		) as PositiveInt,
-	};
-}
-
-function _crossoverGammaAndLR(
-	left: RLGenome,
-	right: RLGenome,
-	crossoverFn: (valueA: number, valueB: number) => number
-): RLScalars {
-	return {
-		gamma: crossoverFn(left.gamma, right.gamma) as Probability,
-		learningRate: crossoverFn(
-			left.learningRate,
-			right.learningRate
-		) as Percentage,
-	};
-}
-
+/** The property order below is the PRNG draw order: never reorder it. */
 export function crossoverRL(ctx: {
 	left: RLGenome;
 	right: RLGenome;
 	rng: () => number;
 }): RLGenome {
 	const { left, right, rng } = ctx;
-	// Uniform crossover: each gene comes from either parent with probability 0.5.
-	const crossoverFn = (valueA: number, valueB: number) =>
-		rng() < 0.5 ? valueA : valueB;
-	const section = <TLeft, TRight>(left: TLeft, right: TRight) => ({
-		left,
-		right,
-		crossoverFn,
-		rng,
-	});
+	const either = <TGene>(geneA: TGene, geneB: TGene): TGene =>
+		rng() < 0.5 ? geneA : geneB;
+	const int = (geneA: number, geneB: number) =>
+		Math.round(either(geneA, geneB)) as PositiveInt;
+	const { rewardShaping: shapeA, horizon: horizonA } = left;
+	const { rewardShaping: shapeB, horizon: horizonB } = right;
+	const { discretePolicy: policyA, replayBuffer: bufferA } = left;
+	const { discretePolicy: policyB, replayBuffer: bufferB } = right;
 
 	return {
-		..._crossoverGammaAndLR(left, right, crossoverFn),
-		rewardShaping: crossoverRewardShaping(
-			section(left.rewardShaping, right.rewardShaping)
-		),
-		horizon: crossoverHorizon(section(left.horizon, right.horizon)),
-		discretePolicy: crossoverDiscretePolicy(
-			section(left.discretePolicy, right.discretePolicy)
-		),
-		replayBuffer: crossoverReplayBuffer(
-			section(left.replayBuffer, right.replayBuffer)
-		),
+		gamma: either(left.gamma, right.gamma),
+		learningRate: either(left.learningRate, right.learningRate),
+		rewardShaping: {
+			clip: either(shapeA.clip, shapeB.clip),
+			clipBounds: (() => {
+				const lo = either(shapeA.clipBounds.lo, shapeB.clipBounds.lo);
+				const hi = either(shapeA.clipBounds.hi, shapeB.clipBounds.hi);
+				return new NumericRange(
+					Math.min(lo, hi - 1e-6),
+					Math.max(hi, lo + 1e-6)
+				);
+			})(),
+			scale: either(shapeA.scale, shapeB.scale),
+			scaleFactor: either(shapeA.scaleFactor, shapeB.scaleFactor),
+			normalize: either(shapeA.normalize, shapeB.normalize),
+			sparse: either(shapeA.sparse, shapeB.sparse),
+		},
+		horizon: {
+			maxEpisodeLength: int(
+				horizonA.maxEpisodeLength,
+				horizonB.maxEpisodeLength
+			),
+			nStepReturn: int(horizonA.nStepReturn, horizonB.nStepReturn),
+			frameSkip: int(horizonA.frameSkip, horizonB.frameSkip),
+			...(horizonA.decision &&
+				horizonB.decision && {
+					decision: crossoverDecision(
+						horizonA.decision,
+						horizonB.decision,
+						either
+					),
+				}),
+		},
+		discretePolicy: {
+			epsilonStart: either(policyA.epsilonStart, policyB.epsilonStart),
+			epsilonMin: either(policyA.epsilonMin, policyB.epsilonMin),
+			epsilonDecay: either(policyA.epsilonDecay, policyB.epsilonDecay),
+		},
+		replayBuffer: {
+			bufferSize: Math.min(
+				MaxBufferSize,
+				int(bufferA.bufferSize, bufferB.bufferSize)
+			) as PositiveInt,
+			prioritized: either(bufferA.prioritized, bufferB.prioritized),
+			alphaPER: either(bufferA.alphaPER, bufferB.alphaPER),
+			betaPER: either(bufferA.betaPER, bufferB.betaPER),
+			betaAnneal: either(bufferA.betaAnneal, bufferB.betaAnneal),
+			batchSize: int(bufferA.batchSize, bufferB.batchSize),
+		},
 	};
 }

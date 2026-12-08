@@ -17,7 +17,6 @@ import { type NoOverlapTask, scheduleNoOverlap } from "./no-overlap";
 export interface CronConfig {
 	schedule: string;
 	symbols: TradingSymbol[];
-	/** Source and persistence of each symbol scrape. */
 	deps: WorkerOrchestratorDeps;
 }
 
@@ -26,7 +25,6 @@ const DEFAULT_MAX_CONCURRENCY = 8;
 
 export class ScrapeCronOrchestrator {
 	private _workerOrchestrator: WorkerOrchestrator;
-	/** Its run is a cycle: fetch and persist of every symbol. */
 	private _task?: NoOverlapTask;
 
 	constructor(private readonly _config: CronConfig) {
@@ -44,7 +42,6 @@ export class ScrapeCronOrchestrator {
 		);
 	}
 
-	/** Stops scheduling, then waits for the running cycle. */
 	public async stop(): Promise<void> {
 		await this._task?.stop();
 	}
@@ -69,8 +66,7 @@ export class ScrapeCronOrchestrator {
 			logger.error("Batch execution failed", { error: err });
 			SCRAPE_CYCLES_TOTAL.inc({ result: "error" });
 		} finally {
-			const duration = (performance.now() - start) / 1000;
-			SCRAPE_DURATION_SECONDS.observe(duration);
+			SCRAPE_DURATION_SECONDS.observe((performance.now() - start) / 1000);
 		}
 	}
 }

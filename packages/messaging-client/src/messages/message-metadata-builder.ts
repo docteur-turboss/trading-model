@@ -11,7 +11,7 @@ import {
 	IDS_METADATA_PREDICATE,
 	PUBLISHER_METADATA_CONTEXT_PREDICATE,
 	TOPIC_METADATA_PREDICATE,
-} from "../shared/barrel/message.schema";
+} from "./schemas/metadata.schema";
 
 /** Identifiers linking a message to the message it follows. */
 export interface ChainingIds {

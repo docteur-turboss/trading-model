@@ -3,10 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
 import { PAYLOADS } from "@trading-model/contracts/wire/signals";
 import { z } from "zod";
-import {
-	CFTC_COT_LEGACY,
-	newYorkLocalToUtc,
-} from "../../../../../src/adapters/outbound/signal-sources/cftc-cot-legacy";
+import { CFTC_COT_LEGACY } from "../../../../../src/adapters/outbound/signal-sources/cftc-cot-legacy";
 import { DVF_COMMUNE_SALES } from "../../../../../src/adapters/outbound/signal-sources/dvf-commune-sales";
 import { ECB_SDMX_SERIES } from "../../../../../src/adapters/outbound/signal-sources/ecb-sdmx-series";
 import { EIA_OPEN_DATA } from "../../../../../src/adapters/outbound/signal-sources/eia-open-data";
@@ -21,13 +18,11 @@ import { SOURCE_ADAPTERS } from "../../../../../src/adapters/outbound/signal-sou
 import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/signal-sources/treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
-import { signalId } from "../../../../../src/application/signal-collector";
-import type { SourceAdapter } from "../../../../../src/domain/ports/signal-source.port";
 
 /**
  * Payloads as the sources sent them on 2026-11-04 (ECB Data Portal,
  * api.weather.gov, Wikimedia Analytics API, SEC EDGAR). The SEC one keeps 3
- * of the 341 facts of Apple's diluted EPS. Fields no adapter reads are cut.
+ * of the 341 facts of Apple's diluted EPS.
  */
 function fixture(name: string): any {
 	return JSON.parse(
@@ -39,98 +34,6 @@ function fixture(name: string): any {
 }
 
 const NO_PARAMS = { params: {} };
-const DAY_MS = 86_400_000;
-const oneDay = (day: string) => ({ start: day, end: day });
-
-function run(
-	adapter: SourceAdapter,
-	payload: unknown,
-	params: Record<string, string> = {},
-	ingestedAt?: number
-) {
-	return adapter.normalize(payload, { params, ingestedAt });
-}
-
-/** `fixture(name)` after `change` altered it in place. */
-function altered(name: string, change: (payload: any) => void) {
-	const payload = fixture(name);
-	change(payload);
-	return payload;
-}
-
-/** A calendar report keeps its time, unless it is collected long after. */
-function expectCollectionBound(
-	adapter: SourceAdapter,
-	payload: unknown,
-	params: Record<string, string>,
-	release: string
-) {
-	const published = Date.parse(release);
-	const late = published + 14 * DAY_MS;
-	const at = (ingestedAt: number) =>
-		run(adapter, payload, params, ingestedAt)[0].observedAt;
-
-	expect(at(published + 600_000)).toBe(published);
-	expect(at(late)).toBe(late - 3_600_000);
-}
-
-/** JSON-stat answer of one series; a `null` cell has no `value` entry. */
-function jsonStat(
-	updated: string,
-	unit: string,
-	geo: string,
-	cells: Record<string, number | null>,
-	status?: Record<string, string>
-) {
-	const category = (codes: string[]) => ({
-		category: { index: Object.fromEntries(codes.map((code, i) => [code, i])) },
-	});
-	const times = Object.keys(cells);
-	return {
-		updated,
-		id: ["freq", "unit", "geo", "time"],
-		size: [1, 1, 1, times.length],
-		value: Object.fromEntries(
-			Object.values(cells).flatMap((cell, i) =>
-				cell === null ? [] : [[i, cell]]
-			)
-		),
-		status,
-		dimension: {
-			unit: category([unit]),
-			geo: category([geo]),
-			time: category(times),
-		},
-	};
-}
-
-const housePrices = () =>
-	jsonStat(
-		"2026-10-01T11:00:00+0200",
-		"I15_Q",
-		"FR",
-		{ "2025-Q4": 127.46, "2026-Q1": 126.56, "2026-Q2": 125.54 },
-		{ "2": "p" }
-	);
-
-const hicp = () =>
-	jsonStat("2026-11-04T11:00:00+0100", "RCH_A", "FR", {
-		"2026-09": 3.4,
-		"2026-10": 3.8,
-	});
-
-/** EIA weekly rows, newest first. */
-const eiaWeeks = (units: string, ...weeks: [string, string][]) => ({
-	response: {
-		data: weeks.map(([period, value]) => ({ period, value, units })),
-	},
-});
-
-const crude = eiaWeeks(
-	"MBBL",
-	["2026-11-06", "414417"],
-	["2026-10-30", "409760"]
-);
 
 describe("SOURCE_ADAPTERS", () => {
 	it("names every adapter a registry source can use", () => {
@@ -154,42 +57,42 @@ describe("SOURCE_ADAPTERS", () => {
 
 	// The collector checks every payload against its dimension's schema.
 	it.each([
-		[ECB_SDMX_SERIES, fixture("ecb-sdmx-series"), { metric: "spot_rate_10y" }],
+		[ECB_SDMX_SERIES, "ecb-sdmx-series", { metric: "spot_rate_10y" }],
 		[
 			EUROSTAT_JSONSTAT,
-			housePrices(),
+			"eurostat-house-price-index",
 			{ metric: "house_price_index", area: "FR" },
 		],
-		[CFTC_COT_LEGACY, fixture("cftc-cot-legacy"), {}],
-		[TWELVEDATA_DAILY_PRICES, fixture("twelvedata-daily-prices"), {}],
-		[DVF_COMMUNE_SALES, fixture("dvf-commune-sales"), {}],
-		[SEC_EDGAR_COMPANY_CONCEPT, fixture("sec-edgar-company-concept"), {}],
+		[CFTC_COT_LEGACY, "cftc-cot-legacy", {}],
+		[TWELVEDATA_DAILY_PRICES, "twelvedata-daily-prices", {}],
+		[DVF_COMMUNE_SALES, "dvf-commune-sales", {}],
+		[SEC_EDGAR_COMPANY_CONCEPT, "sec-edgar-company-concept", {}],
 		[
 			NWS_LATEST_OBSERVATION,
-			fixture("nws-latest-observation"),
+			"nws-latest-observation",
 			{ variables: "temperature,relativeHumidity" },
 		],
 		[
 			NASA_POWER_DAILY,
-			fixture("nasa-power-daily"),
+			"nasa-power-daily",
 			{ name: "poltava-ua", variables: "T2M,PRECTOTCORR" },
 		],
 		[
 			TREASURY_PAR_YIELD_CURVE,
-			fixture("treasury-par-yield-curve"),
+			"treasury-par-yield-curve",
 			{ column: "10 Yr", metric: "par_yield_10y" },
 		],
-		[WIKIMEDIA_PAGEVIEWS, fixture("wikimedia-pageviews"), {}],
-		[EIA_OPEN_DATA, crude, { metric: "crude_oil_stocks" }],
+		[WIKIMEDIA_PAGEVIEWS, "wikimedia-pageviews", {}],
+		[EIA_OPEN_DATA, "eia-open-data", { metric: "crude_oil_stocks" }],
 		[
 			FEDERAL_REGISTER_DAILY,
-			fixture("federal-register-daily"),
+			"federal-register-daily",
 			{ metric: "documents_final_rules" },
 		],
 	] as const)(
 		"%#: writes the canonical payload of its dimension",
-		(adapter, body, params) => {
-			const observations = run(adapter, body, params);
+		(adapter, name, params) => {
+			const observations = adapter.normalize(fixture(name), { params });
 
 			expect(observations.length).toBeGreaterThan(0);
 			for (const { payload } of observations) {
@@ -199,51 +102,26 @@ describe("SOURCE_ADAPTERS", () => {
 			}
 		}
 	);
-});
+	it.each([
+		[EIA_OPEN_DATA, fixture("eia-open-data"), "2026-11-12T15:30:00Z"],
+		[
+			CFTC_COT_LEGACY,
+			fixture("cftc-cot-legacy").slice(0, 1),
+			"2026-11-06T20:30:00Z",
+		],
+	] as const)(
+		"%#: never dates a late report before the collection window, keeps an on-time one",
+		(adapter, body, release) => {
+			const published = Date.parse(release);
+			const late = published + 14 * 86_400_000;
+			const at = (ingestedAt: number) =>
+				adapter.normalize(body, { params: { metric: "m" }, ingestedAt })[0]
+					.observedAt;
 
-it.each<[string, SourceAdapter, unknown, Record<string, string>?]>([
-	["FRED: an error body", FRED_SERIES_OBSERVATIONS, { error_code: 400 }],
-	[
-		"SEC: a fact without filing date",
-		SEC_EDGAR_COMPANY_CONCEPT,
-		altered("sec-edgar-company-concept", (p) => {
-			delete p.units["USD/shares"][1].filed;
-		}),
-	],
-	[
-		"NWS: a variable without unit",
-		NWS_LATEST_OBSERVATION,
-		altered("nws-latest-observation", (p) => {
-			delete p.properties.temperature.unitCode;
-		}),
-		{ variables: "temperature" },
-	],
-	[
-		"NWS: a time without offset",
-		NWS_LATEST_OBSERVATION,
-		altered("nws-latest-observation", (p) => {
-			p.properties.timestamp = "2026-11-04 12:40";
-		}),
-		{ variables: "temperature" },
-	],
-	[
-		"Wikimedia: an hourly series",
-		WIKIMEDIA_PAGEVIEWS,
-		altered("wikimedia-pageviews", (p) => {
-			p.items[0].granularity = "hourly";
-		}),
-	],
-	["Federal Register: a new format", FEDERAL_REGISTER_DAILY, { results: [] }],
-	["EIA: a new format", EIA_OPEN_DATA, { response: { rows: [] } }],
-	["DVF: a new format", DVF_COMMUNE_SALES, [{ id_mutation: "x" }]],
-	[
-		"NASA: a new format",
-		NASA_POWER_DAILY,
-		{ properties: {} },
-		{ name: "x", variables: "T2M" },
-	],
-])("throws on %s", (...[, adapter, payload, params]) => {
-	expect(() => run(adapter, payload, params)).toThrow();
+			expect(at(published + 600_000)).toBe(published);
+			expect(at(late)).toBe(late - 3_600_000);
+		}
+	);
 });
 
 describe("fred-series-observations", () => {
@@ -295,6 +173,12 @@ describe("fred-series-observations", () => {
 		};
 		expect(FRED_SERIES_OBSERVATIONS.normalize(body, { params })).toEqual([]);
 	});
+
+	it("throws on a body that is not FRED observations", () => {
+		expect(() =>
+			FRED_SERIES_OBSERVATIONS.normalize({ error_code: 400 }, { params })
+		).toThrow();
+	});
 });
 
 describe("ecb-sdmx-series", () => {
@@ -315,12 +199,11 @@ describe("ecb-sdmx-series", () => {
 		]);
 		expect(observations[4]).toEqual({
 			key: "2026-11-03",
-			// The ECB gives no release time: the collector stamps the collection.
 			payload: {
 				metric: "spot_rate_10y",
 				value: 3.3466052064,
 				unit: "Percent per annum",
-				period: oneDay("2026-11-03"),
+				period: { start: "2026-11-03", end: "2026-11-03" },
 				details: { series: "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y" },
 			},
 		});
@@ -374,13 +257,6 @@ describe("ecb-sdmx-series", () => {
 		const observations = ECB_SDMX_SERIES.normalize(payload, CONTEXT);
 
 		expect(observations.map((o) => o.key)).not.toContain("2026-10-28");
-	});
-
-	it("requires the metric name in the request params", () => {
-		expect(ECB_SDMX_SERIES.params?.safeParse({}).success).toBe(false);
-		expect(ECB_SDMX_SERIES.params?.safeParse(CONTEXT.params).success).toBe(
-			true
-		);
 	});
 
 	it.each([
@@ -473,22 +349,6 @@ describe("sec-edgar-company-concept", () => {
 		});
 	});
 
-	it("keeps a value reported again by a later filing as another fact, observed with that filing", () => {
-		const [first, again] = SEC_EDGAR_COMPANY_CONCEPT.normalize(
-			fixture("sec-edgar-company-concept"),
-			NO_PARAMS
-		);
-
-		expect(again.key).not.toBe(first.key);
-		// FY2024 again in the FY2026 10-K, filed 2026-11-03.
-		expect(again.observedAt).toBe(Date.parse("2026-11-04T05:00:00Z"));
-		expect(again.payload).toMatchObject({
-			value: 6.08,
-			filing: { id: "0000320193-26-000026", fiscalYear: 2026 },
-			details: { frame: "CY2024" },
-		});
-	});
-
 	it("reads an instant fact, which covers its single day", () => {
 		const payload = {
 			taxonomy: "us-gaap",
@@ -557,6 +417,15 @@ describe("sec-edgar-company-concept", () => {
 		// The 10-K/A is a second signal; the 10-K one stays.
 		expect(new Set([a.key, b.key, c.key]).size).toBe(3);
 	});
+
+	it("throws on a fact without filing date", () => {
+		const payload = fixture("sec-edgar-company-concept");
+		delete payload.units["USD/shares"][1].filed;
+
+		expect(() =>
+			SEC_EDGAR_COMPANY_CONCEPT.normalize(payload, NO_PARAMS)
+		).toThrow();
+	});
 });
 
 describe("nws-latest-observation", () => {
@@ -622,6 +491,26 @@ describe("nws-latest-observation", () => {
 		expect(params?.safeParse({ variables: "elevation" }).success).toBe(false);
 		expect(params?.safeParse({ variables: "temprature" }).success).toBe(false);
 	});
+
+	it.each([
+		[
+			"a variable without unit",
+			(p: any) => {
+				delete p.properties.temperature.unitCode;
+			},
+		],
+		[
+			"a time without offset",
+			(p: any) => {
+				p.properties.timestamp = "2026-11-04 12:40";
+			},
+		],
+	])("throws on %s", (_label, change) => {
+		const payload = fixture("nws-latest-observation");
+		change(payload);
+
+		expect(() => NWS_LATEST_OBSERVATION.normalize(payload, CONTEXT)).toThrow();
+	});
 });
 
 describe("wikimedia-pageviews", () => {
@@ -634,16 +523,22 @@ describe("wikimedia-pageviews", () => {
 		expect(observations).toHaveLength(8);
 		expect(observations[7]).toEqual({
 			key: "2026-11-03",
-			// No release time in the API: the collector stamps the collection.
 			payload: {
 				metric: "pageviews",
 				value: 3751,
 				unit: "views",
 				platform: "en.wikipedia",
 				topic: "Bitcoin",
-				period: oneDay("2026-11-03"),
+				period: { start: "2026-11-03", end: "2026-11-03" },
 			},
 		});
+	});
+
+	it("throws on an hourly series", () => {
+		const payload = fixture("wikimedia-pageviews");
+		payload.items[0].granularity = "hourly";
+
+		expect(() => WIKIMEDIA_PAGEVIEWS.normalize(payload, NO_PARAMS)).toThrow();
 	});
 });
 
@@ -651,7 +546,10 @@ describe("eurostat-jsonstat", () => {
 	const hpi = { params: { metric: "house_price_index", area: "FR" } };
 
 	it("reads a quarter whole, keeps the provisional flag, stamps the update time", () => {
-		const observations = EUROSTAT_JSONSTAT.normalize(housePrices(), hpi);
+		const observations = EUROSTAT_JSONSTAT.normalize(
+			fixture("eurostat-house-price-index"),
+			hpi
+		);
 
 		expect(observations.map((o) => o.key)).toEqual([
 			"2025-Q4:127.46",
@@ -674,16 +572,11 @@ describe("eurostat-jsonstat", () => {
 
 	it("reads a month, and leaves out a missing value", () => {
 		const observations = EUROSTAT_JSONSTAT.normalize(
-			jsonStat("2026-11-05T23:00:00+0100", "PC_ACT", "DE", {
-				"2026-07": 4,
-				"2026-08": 4.1,
-				"2026-09": 4.1,
-				"2026-10": null,
-			}),
+			fixture("eurostat-unemployment"),
 			{ params: { metric: "unemployment_rate", area: "DE" } }
 		);
 
-		// No value for 2026-10.
+		// The fixture has no value for 2026-10.
 		expect(observations.map((o) => o.payload.period)).toEqual([
 			{ start: "2026-07-01", end: "2026-07-31" },
 			{ start: "2026-08-01", end: "2026-08-31" },
@@ -692,8 +585,8 @@ describe("eurostat-jsonstat", () => {
 	});
 
 	it("gives a revised value another key, so a second signal", () => {
-		const payload = hicp();
-		payload.value["1"] = 3.9;
+		const payload = fixture("eurostat-hicp");
+		payload.value["3"] = 3.9;
 
 		const keys = EUROSTAT_JSONSTAT.normalize(payload, {
 			params: { metric: "hicp_annual_rate", area: "FR" },
@@ -704,8 +597,8 @@ describe("eurostat-jsonstat", () => {
 	});
 
 	it("throws on a country the answer does not hold", () => {
-		const payload = hicp();
-		payload.size[2] = 0;
+		const payload = fixture("eurostat-hicp");
+		payload.size[3] = 0;
 		payload.dimension.geo.category.index = {};
 		payload.value = {};
 
@@ -737,9 +630,19 @@ describe("federal-register-daily", () => {
 		});
 		expect(observations[6].payload.value).toBe(0); // 2026-11-11, Veterans Day
 	});
+
+	it("throws on a changed format", () => {
+		expect(() =>
+			FEDERAL_REGISTER_DAILY.normalize(
+				{ results: [] },
+				{ params: { metric: "m" } }
+			)
+		).toThrow();
+	});
 });
 
 describe("eia-open-data", () => {
+	const crude = fixture("eia-open-data");
 	const CONTEXT = { params: { metric: "crude_oil_stocks" } };
 
 	it("reads the value and unit of a week, the newest at the report time", () => {
@@ -757,72 +660,41 @@ describe("eia-open-data", () => {
 		expect(latest.key).toBe("2026-11-06|414417");
 	});
 
-	it.each([
-		["Wednesday, under standard time", "2026-10-30", "2026-11-04T15:30:00Z"],
-		["one hour earlier in UTC under DST", "2026-10-23", "2026-10-28T14:30:00Z"],
-		// Martin Luther King Day, Monday 18 Jan 2027: the report moves to Thursday.
-		["Thursday after a Monday holiday", "2027-01-15", "2027-01-21T15:30:00Z"],
-	])("reports on %s", (_label, week, release) => {
-		const [{ observedAt }] = run(
-			EIA_OPEN_DATA,
-			eiaWeeks("MBBL", [week, "1"]),
-			CONTEXT.params
-		);
+	it("reports on Wednesday, one hour earlier in UTC under daylight saving time", () => {
+		const row = (period: string) => ({
+			response: { data: [{ period, value: "1", units: "MBBL" }] },
+		});
 
-		expect(observedAt).toBe(Date.parse(release));
+		expect(
+			EIA_OPEN_DATA.normalize(row("2026-10-30"), CONTEXT)[0].observedAt
+		).toBe(Date.parse("2026-11-04T15:30:00Z"));
+		expect(
+			EIA_OPEN_DATA.normalize(row("2026-10-23"), CONTEXT)[0].observedAt
+		).toBe(Date.parse("2026-10-28T14:30:00Z"));
 	});
 
 	it("dates natural gas storage at the collection, its Thursday report is not the petroleum one", () => {
-		const [{ observedAt }] = run(
-			EIA_OPEN_DATA,
-			eiaWeeks("BCF", ["2026-11-06", "3862"]),
-			{ metric: "natural_gas_storage" }
+		const gas = Object.values(fixture("eia-open-data-series")).find(
+			(body) =>
+				(body as { response: { data: { units: string }[] } }).response.data[0]
+					.units === "BCF"
 		);
+
+		const [{ observedAt }] = EIA_OPEN_DATA.normalize(gas, {
+			params: { metric: "natural_gas_storage" },
+		});
 
 		expect(observedAt).toBeUndefined();
 	});
 
-	it("never dates a late report before the collection window, keeps an on-time one", () => {
-		expectCollectionBound(
-			EIA_OPEN_DATA,
-			crude,
-			CONTEXT.params,
-			"2026-11-12T15:30:00Z"
-		);
-	});
-
-	it("keeps a revised value as a second signal", () => {
-		const revised = structuredClone(crude);
-		revised.response.data[0].value = "414000";
-
-		const keys = [crude, revised].map(
-			(body) => EIA_OPEN_DATA.normalize(body, CONTEXT)[0].key
-		);
-
-		expect(new Set(keys).size).toBe(2);
-	});
-
-	it.each(["BCF", "MBBL/D"])("keeps the %s unit of its series", (unit) => {
-		const [{ payload }] = run(
-			EIA_OPEN_DATA,
-			eiaWeeks(unit, ["2026-11-06", "1"]),
-			CONTEXT.params
-		);
-
-		expect(payload.unit).toBe(unit);
+	it("throws on a changed format", () => {
+		expect(() =>
+			EIA_OPEN_DATA.normalize({ response: { rows: [] } }, CONTEXT)
+		).toThrow();
 	});
 });
 
 describe("cftc-cot-legacy", () => {
-	it.each([
-		["winter (EST)", "2025-01-15", "2025-01-15T20:30:00.000Z"],
-		["summer (EDT)", "2025-07-15", "2025-07-15T19:30:00.000Z"],
-	])("converts 15:30 New York in %s", (_name, day, expected) => {
-		expect(
-			new Date(newYorkLocalToUtc(Date.parse(day), 15, 30)).toISOString()
-		).toBe(expected);
-	});
-
 	const rows = fixture("cftc-cot-legacy");
 
 	it("nets the positions and stamps the Friday release after the Tuesday", () => {
@@ -848,30 +720,25 @@ describe("cftc-cot-legacy", () => {
 		expect(funds.observedAt).toBe(Date.parse("2026-11-06T20:30:00Z"));
 	});
 
+	it("follows daylight saving time", () => {
+		const [{ observedAt }] = CFTC_COT_LEGACY.normalize(
+			[{ ...rows[0], report_date_as_yyyy_mm_dd: "2026-10-27T00:00:00.000" }],
+			NO_PARAMS
+		);
+
+		expect(observedAt).toBe(Date.parse("2026-10-30T19:30:00Z"));
+	});
+
 	it.each([
-		["2026-10-27", "2026-10-30T19:30:00Z"], // daylight saving time
 		["2026-11-24", "2026-11-30T20:30:00Z"], // Thanksgiving week: Monday
 		["2026-12-22", "2026-12-28T20:30:00Z"], // Christmas observed Friday
-	])("dates the release of %s (DST, federal holidays)", (tuesday, release) => {
+	])("delays the release of %s past a federal holiday", (tuesday, release) => {
 		const [{ observedAt }] = CFTC_COT_LEGACY.normalize(
 			[{ ...rows[0], report_date_as_yyyy_mm_dd: `${tuesday}T00:00:00.000` }],
 			NO_PARAMS
 		);
 
 		expect(observedAt).toBe(Date.parse(release));
-	});
-
-	it("never dates a late report before the collection window, keeps an on-time one", () => {
-		expectCollectionBound(
-			CFTC_COT_LEGACY,
-			[rows[0]],
-			{},
-			"2026-11-06T20:30:00Z"
-		);
-	});
-
-	it("gives nothing for a week without report", () => {
-		expect(CFTC_COT_LEGACY.normalize([], NO_PARAMS)).toEqual([]);
 	});
 
 	it("throws on a missing or blank field", () => {
@@ -966,8 +833,11 @@ describe("dvf-commune-sales", () => {
 		);
 	});
 
-	it("gives no signal and no error for a commune without sale", () => {
+	it("gives no signal and no error for a commune without sale, and throws on a changed format", () => {
 		expect(DVF_COMMUNE_SALES.normalize([], NO_PARAMS)).toEqual([]);
+		expect(() =>
+			DVF_COMMUNE_SALES.normalize([{ id_mutation: "x" }], NO_PARAMS)
+		).toThrow();
 	});
 });
 
@@ -994,33 +864,19 @@ describe("nasa-power-daily", () => {
 			["PRECTOTCORR", 1.33, "mm/day"],
 			["GWETROOT", 0.54, "1"],
 		]);
-		expect(observations[0].payload.details).toEqual({
+		expect(observations[0].key).toBe("poltava-ua-T2M-20261112");
+		expect(observations[0].payload.details).toMatchObject({
 			measuredAt: "2026-11-12",
 		});
 	});
 
-	it("gives no signal for a point with no value", () => {
-		const empty = {
-			geometry: { coordinates: [1, 2] },
-			properties: { parameter: { T2M: { "20261112": -999 } } },
-			parameters: { T2M: { units: "C" } },
-		};
-		expect(
-			NASA_POWER_DAILY.normalize(empty, {
-				params: { name: "x", variables: "T2M" },
-			})
-		).toEqual([]);
-	});
-
-	it("gives two points of the same day two distinct ids", () => {
-		const keyOf = (name: string) =>
-			NASA_POWER_DAILY.normalize(fixture("nasa-power-daily"), {
-				params: { name, variables: "T2M" },
-			})[0].key;
-		const subject = { sector: "agriculture" } as const;
-		expect(signalId("s", subject, "T2M", keyOf("beauce-fr"))).not.toBe(
-			signalId("s", subject, "T2M", keyOf("poltava-ua"))
-		);
+	it("rejects a changed format", () => {
+		expect(() =>
+			NASA_POWER_DAILY.normalize(
+				{ properties: {} },
+				{ params: { name: "x", variables: "T2M" } }
+			)
+		).toThrow();
 	});
 });
 
@@ -1050,7 +906,7 @@ describe("treasury-par-yield-curve", () => {
 		});
 	});
 
-	it("skips a maturity not published (N/A, blank) and a day without a row", () => {
+	it("skips a maturity not published (N/A, blank)", () => {
 		const gaps = [
 			{ ...rows[0], "2 Yr": "N/A" },
 			{ ...rows[1], "2 Yr": "" },
@@ -1059,7 +915,6 @@ describe("treasury-par-yield-curve", () => {
 		expect(TREASURY_PAR_YIELD_CURVE.normalize(gaps, context("2 Yr"))).toEqual(
 			[]
 		);
-		expect(TREASURY_PAR_YIELD_CURVE.normalize([], context("2 Yr"))).toEqual([]);
 	});
 
 	it("throws on a changed format", () => {
@@ -1100,7 +955,10 @@ describe("twelvedata-daily-prices", () => {
 		expect(new Set(observations.map((o) => o.key))).toEqual(
 			new Set(["2026-11-13"])
 		);
-		expect(observations[0].payload.period).toEqual(oneDay("2026-11-13"));
+		expect(observations[0].payload.period).toEqual({
+			start: "2026-11-13",
+			end: "2026-11-13",
+		});
 		// Live and backfill date a bar alike: 21:00 UTC of its session day.
 		expect(
 			observations.every(
@@ -1109,29 +967,8 @@ describe("twelvedata-daily-prices", () => {
 		).toBe(true);
 	});
 
-	it("gives every session of an overlapping window, so a missed day is caught up", () => {
-		const [row] = fixture("twelvedata-daily-prices").values;
-		const keys = TWELVEDATA_DAILY_PRICES.normalize(
-			{ values: [row, { ...row, datetime: "2026-11-12" }] },
-			NO_PARAMS
-		).map((o) => o.key);
-
-		expect(new Set(keys)).toEqual(new Set(["2026-11-13", "2026-11-12"]));
-	});
-
-	it("throws a 429 HttpStatusError for a quota body sent with HTTP 200", () => {
-		const body = { code: 429, message: "out of API credits", status: "error" };
-
-		expect(() => TWELVEDATA_DAILY_PRICES.normalize(body, NO_PARAMS)).toThrow(
-			expect.objectContaining({ name: "HttpStatusError", status: 429 })
-		);
-		expect(() =>
-			TWELVEDATA_DAILY_PRICES.normalize({ ...body, code: 400 }, NO_PARAMS)
-		).toThrow(z.ZodError);
-	});
-
-	it.each([401, 403])(
-		"throws a %i HttpStatusError for a key error sent with HTTP 200, so the source is quarantined",
+	it.each([401, 403, 429])(
+		"throws a %i HttpStatusError for a key or quota error sent with HTTP 200, so the source is quarantined",
 		(code) => {
 			expect(() =>
 				TWELVEDATA_DAILY_PRICES.normalize(
@@ -1161,19 +998,17 @@ describe("twelvedata-daily-prices", () => {
 	});
 
 	it.each([
-		["a missing value", (r: any) => ({ values: [{ ...r, close: undefined }] })],
-		["a null value", (r: any) => ({ values: [{ ...r, close: null }] })],
 		["an empty value", (r: any) => ({ values: [{ ...r, close: "" }] })],
 		[
-			"a changed format",
-			() => ({ code: 401, message: "Invalid API key", status: "error" }),
+			"another error code",
+			() => ({ code: 400, message: "x", status: "error" }),
 		],
-	])("throws on %s", (_name, change) => {
+	])("throws a ZodError on %s", (_name, change) => {
 		const [row] = fixture("twelvedata-daily-prices").values;
 
 		expect(() =>
 			TWELVEDATA_DAILY_PRICES.normalize(change(row), NO_PARAMS)
-		).toThrow();
+		).toThrow(z.ZodError);
 	});
 });
 

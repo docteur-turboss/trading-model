@@ -142,22 +142,6 @@ export class BackpropEngine {
 		return deltas;
 	}
 
-	private _applyGradients(
-		context: ForwardContext,
-		allDeltas: Float32Array[]
-	): void {
-		for (let layerIdx = 0; layerIdx < this._deps.layers.length; layerIdx++) {
-			const layerInput =
-				layerIdx === 0 ? context.input : context.layerOutputs[layerIdx - 1];
-			applyLayerGradients(
-				this._deps.layers[layerIdx],
-				allDeltas[layerIdx],
-				layerInput,
-				this._deps
-			);
-		}
-	}
-
 	backprop(context: ForwardContext, target: Float32Array): void {
 		const outputDelta = this._computeOutputDelta(context, target);
 		const lastLayerIndex = this._deps.layers.length - 1;
@@ -166,7 +150,12 @@ export class BackpropEngine {
 			outputDelta,
 			context
 		);
-		this._applyGradients(context, [...hiddenDeltas, outputDelta]);
+		const allDeltas = [...hiddenDeltas, outputDelta];
+		this._deps.layers.forEach((layer, layerIdx) => {
+			const layerInput =
+				layerIdx === 0 ? context.input : context.layerOutputs[layerIdx - 1];
+			applyLayerGradients(layer, allDeltas[layerIdx], layerInput, this._deps);
+		});
 	}
 
 	computeLoss(output: Float32Array, target: Float32Array): number {

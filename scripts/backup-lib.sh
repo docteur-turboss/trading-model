@@ -900,7 +900,7 @@ gfs_plan() {
 backup_listing() {
 	find "${BACKUP_DIR}" -mindepth 2 -type f -not -path "${BACKUP_DIR}/metrics/*" \
 		-not -path "${BACKUP_DIR}/mysql/binlog/*" -not -path "${BACKUP_DIR}/mongodb/oplog/*" \
-		-not -name '*.partial' |
+		-not -path "${BACKUP_DIR}/staging/*" -not -name '*.partial' |
 		sed "s|^${BACKUP_DIR}/||"
 }
 
@@ -1130,12 +1130,15 @@ MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM informat
 # ADR-0053) or 90 days (signal documents, ADR-0084). Only the full daily `mysql` dump holds their rows; the core dump
 # ends with their structure (no rows, no DROP), so that a restore into an
 # empty instance matches `_migrations` and never touches live rows.
+# `signals` is kept without the rows of Twelve Data, whose terms require
+# deleting them after termination, which the long tiers cannot (ADR-0080).
+MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE="twelvedata-daily-prices"
 MYSQL_CORE_EXCLUDED_TABLES="financial_scraper.market_candles financial_scraper.market_order_books financial_scraper.signal_documents"
 # market_trades (unused, awaiting its DROP) is only ignored: naming it in the
 # --no-data dump would fail once it is gone.
 # shellcheck disable=SC2086 # one --ignore-table per table
 # shellcheck disable=SC2034 # expanded by the scripts that source this library
-MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.market_trades) && echo 'USE \`financial_scraper\`;' && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
+MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.market_trades financial_scraper.signals) && echo 'USE \`financial_scraper\`;' && mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=\"source_id <> '${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE}'\" financial_scraper signals && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
 
 # Filter of the core dump: CREATE TABLE IF NOT EXISTS, so the structure of an
 # excluded table never fails on a live one (kept tables are dropped first).
@@ -1151,7 +1154,7 @@ backup_mysql_core() {
 	local file="${BACKUP_DIR}/mysql-core/financial_scraper_${TIMESTAMP}.sql.gz${AGE_SUFFIX}"
 	mkdir -p "${BACKUP_DIR}/mysql-core"
 	if write_dump mysql-core "$file" "$@"; then
-		ok "MySQL core backup complete (without ${MYSQL_CORE_EXCLUDED_TABLES}): ${file}"
+		ok "MySQL core backup complete (without ${MYSQL_CORE_EXCLUDED_TABLES} and the signals of ${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE}): ${file}"
 		write_metric "mysql-core" 1
 	else
 		fail "MySQL core backup failed"

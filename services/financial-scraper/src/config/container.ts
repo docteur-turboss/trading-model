@@ -34,7 +34,6 @@ import {
 	type QuarantineStore,
 	startAfterRestore,
 } from "../application/source-quarantine";
-import type { WorkerOrchestratorDeps } from "../application/worker-orchestrator";
 import { DATABASE } from "./db";
 import { COLLECTOR_LEADER } from "./metrics";
 import { SIGNAL_REGISTRY } from "./signal-registry";
@@ -46,47 +45,20 @@ import { SIGNAL_REGISTRY } from "./signal-registry";
 const QUARANTINE_ANNOTATION = "trading-model/source-quarantine";
 const SIGNAL_QUARANTINE_ANNOTATION = "trading-model/signal-quarantine";
 
-/** Market data persistence use case backed by the MySQL repository. */
 export const MarketDataPersister = createMarketDataPersister({
 	insertCandles: (data) => insertCandles(DATABASE, data),
 	insertOrderBook: (data) => insertOrderBook(DATABASE, [data]),
 	insertTicker: (data) => insertTicker(DATABASE, data),
 });
 
-/**
- * Wires the scrape cycle: market data source and MySQL persistence.
- * Lazy: the source is only needed on the collector.
- */
-async function createWorkerOrchestratorDeps(
-	store?: QuarantineStore
-): Promise<WorkerOrchestratorDeps & { source: { restore(): Promise<void> } }> {
-	const { BinanceMarketDataSource } = await import(
-		"../adapters/outbound/binance/binance-market-data-source.js"
-	);
-	const { httpClients } = await import("./http.js");
-	return {
-		source: new BinanceMarketDataSource(
-			createBinanceClient(httpClients.binance),
-			store
-		),
-		persist: (snapshot) => MarketDataPersister.persist(snapshot),
-		lastCandle: (series) => lastCandle(DATABASE, series),
-	};
-}
-
 export interface ScrapeSchedulerSettings {
-	/** Cron expression of the scrape cycle. */
 	SCRAPE_INTERVAL: string;
 	SYMBOLS_TO_TRACK: string[];
 	/** False on HTTP-only replicas: a single collector instance runs the cron. */
 	SCRAPE_SCHEDULER_ENABLED: boolean;
 }
 
-/**
- * Builds the scrape cron, or null when this instance does not collect
- * (scheduler disabled, or no symbol tracked — the latter logged as a warning).
- * Lazy: the cron pulls in node-cron and the worker pipeline only when needed.
- */
+/** Lazy: the cron pulls in node-cron and the worker pipeline only when needed. */
 export async function createScrapeScheduler(
 	settings: ScrapeSchedulerSettings,
 	store?: QuarantineStore
@@ -108,19 +80,29 @@ export async function createScrapeScheduler(
 		symbols,
 		schedule: settings.SCRAPE_INTERVAL,
 	});
-	const [{ ScrapeCronOrchestrator }, deps] = await Promise.all([
+	const [
+		{ ScrapeCronOrchestrator },
+		{ BinanceMarketDataSource },
+		{ httpClients },
+	] = await Promise.all([
 		import("../adapters/inbound/cron/scrape.cron.js"),
-		createWorkerOrchestratorDeps(store),
+		import("../adapters/outbound/binance/binance-market-data-source.js"),
+		import("./http.js"),
 	]);
+	const source = new BinanceMarketDataSource(
+		createBinanceClient(httpClients.binance),
+		store
+	);
 	const cron = new ScrapeCronOrchestrator({
 		schedule: settings.SCRAPE_INTERVAL,
 		symbols,
-		deps,
+		deps: {
+			source,
+			persist: (snapshot) => MarketDataPersister.persist(snapshot),
+			lastCandle: (series) => lastCandle(DATABASE, series),
+		},
 	});
-	if (!store) {
-		return cron;
-	}
-	return startAfterRestore(cron, () => deps.source.restore());
+	return store ? startAfterRestore(cron, () => source.restore()) : cron;
 }
 
 export interface SignalSchedulerSettings {
@@ -183,10 +165,9 @@ export function createSignalScheduler(
 		})
 	);
 	const cron = new SignalCronScheduler(sources, collector);
-	if (!quarantineStore) {
-		return cron;
-	}
-	return startAfterRestore(cron, () => collector.restore());
+	return quarantineStore
+		? startAfterRestore(cron, () => collector.restore())
+		: cron;
 }
 
 export interface CollectorSettings

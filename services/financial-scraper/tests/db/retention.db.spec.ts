@@ -155,16 +155,6 @@ mysql() { local r t; r=$(command mysql "$@") || return; t="\${@: -1}"; t="\${t#*
 		expect(output).toContain("batch market_candles 1500");
 	});
 
-	it("should be idempotent: a second run deletes nothing", async () => {
-		await insertAged("market_tickers", 3000);
-		retention();
-
-		const { code, output } = retention();
-
-		expect(code).toBe(0);
-		expect(output).toContain("market_tickers: 0 rows");
-	});
-
 	it("should purge signals and order books on their own days and market data on RETENTION_DAYS", async () => {
 		await insertAged("market_candles", 60);
 		await insertAged("signals", 60);

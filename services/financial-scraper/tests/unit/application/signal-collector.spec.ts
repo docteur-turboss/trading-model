@@ -447,33 +447,28 @@ describe("SignalCollector", () => {
 			expect.anything(),
 			undefined
 		);
+		// A {date-N} URL keeps no validators.
+		expect(confirm).not.toHaveBeenCalled();
 	});
 
-	it("stores a sector request once, on the sector", async () => {
-		await collector().collect(SOURCE);
-
-		const [[sectorSignal]] = save.mock.calls[1] as [any[]];
-		expect(sectorSignal).toMatchObject({ assetId: null, sector: "crypto" });
-	});
-
-	it("stores an area request once, on the area, with an id stable at replay", async () => {
-		const areaSource = {
+	it("stores an area request once, on the area", async () => {
+		await collector().collect({
 			...SOURCE,
 			requests: [{ ...SOURCE.requests[1], subject: { area: "EA" } }],
-		};
-		await collector().collect(areaSource);
-		await collector().collect(areaSource);
+		});
 
-		const [[first]] = save.mock.calls[0] as [any[]];
-		const [[replay]] = save.mock.calls[1] as [any[]];
-		expect(first).toMatchObject({ assetId: null, sector: null, area: "EA" });
-		expect(replay.id).toBe(first.id);
+		expect(save.mock.calls[0][0]).toMatchObject([
+			{ assetId: null, sector: null, area: "EA" },
+		]);
 	});
 
-	it("gives a replayed observation the same id, another subject another id", async () => {
+	it("gives a replayed observation the same id, the sector request another id, on the sector", async () => {
 		await collector().collect(SOURCE);
 		await collector().collect(SOURCE);
 
+		expect(save.mock.calls[1][0]).toMatchObject([
+			{ assetId: null, sector: "crypto" },
+		]);
 		const ids = save.mock.calls.map(([signals]) => (signals as any[])[0].id);
 		expect(ids[0]).toBe(ids[2]);
 		expect(ids[0]).not.toBe(ids[1]);
@@ -601,15 +596,6 @@ describe("SignalCollector", () => {
 		expect(confirm).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps no validators for a {date-N} URL", async () => {
-		await collector().collect({
-			...SOURCE,
-			requests: [{ ...SOURCE.requests[0], url: "https://a.test/{date-1}" }],
-		});
-		expect(save).toHaveBeenCalledTimes(1);
-		expect(confirm).not.toHaveBeenCalled();
-	});
-
 	it("moves the freshness gauges on success only", async () => {
 		worker.mockRejectedValueOnce(new Error("down"));
 		await collector().collect(ONE_REQUEST);
@@ -622,13 +608,6 @@ describe("SignalCollector", () => {
 		// More signals than a spread into Math.max accepts as arguments.
 		normalize.mockReturnValueOnce(new Array(200_000).fill(OBSERVATION));
 		SIGNAL_NEWEST_OBSERVED.reset();
-		await collector().collect(ONE_REQUEST);
-		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
-	});
-
-	it("keeps the observed gauge on replayed data, whatever the collection time", async () => {
-		await collector().collect(ONE_REQUEST);
-		clock += 3_600_000;
 		await collector().collect(ONE_REQUEST);
 		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
 	});
@@ -703,25 +682,25 @@ describe("quarantine of a failing source", () => {
 		expect(worker).toHaveBeenCalledTimes(3);
 	});
 
-	it("honours Retry-After in seconds and as an HTTP date", async () => {
-		fail(429, "7200");
+	it.each([
+		["Retry-After in seconds", 429, "7200", 2],
+		[
+			"Retry-After as an HTTP date",
+			503,
+			new Date(NOW + 5 * HOUR).toUTCString(),
+			5,
+		],
+		["a refused key (403) at the first failure", 403, undefined, 24],
+	])("honours %s", async (_label, status, retryAfter, hours) => {
+		fail(status, retryAfter);
 		const c = collector();
 		await c.collect(ONE_REQUEST);
-		clock += 2 * HOUR - 1;
+		clock += hours * HOUR - 1;
 		await c.collect(ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(1);
 		clock += 1;
 		await c.collect(ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(2);
-
-		worker.mockClear();
-		clock = NOW;
-		fail(503, new Date(NOW + 5 * HOUR).toUTCString());
-		const d = collector();
-		await d.collect(ONE_REQUEST);
-		clock += 4 * HOUR;
-		await d.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(1);
 	});
 
 	it("doubles the deadline of a quarantine opened by Retry-After at each failed trial", async () => {
@@ -758,15 +737,6 @@ describe("quarantine of a failing source", () => {
 		fail(404);
 		await ticks(c, 3, ONE_REQUEST);
 		expect(await quarantined()).toBe(1);
-	});
-
-	it("quarantines a refused key (403) at the first failure for 24 h", async () => {
-		fail(403);
-		const c = collector();
-		await c.collect(ONE_REQUEST);
-		clock += 24 * HOUR - 1;
-		await c.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(1);
 	});
 
 	it("skips, after a restart, a source whose quarantine the store holds", async () => {

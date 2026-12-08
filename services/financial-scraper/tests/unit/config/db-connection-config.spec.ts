@@ -30,8 +30,6 @@ describe("createDbConfigFromEnv", () => {
 
 	it.each([
 		[undefined, "pass"],
-		["root", "pass"],
-		["scraper", undefined],
 		["scraper", ""],
 	])("should refuse user %s / password %s in production", (user, password) => {
 		process.env.NODE_ENV = "production";

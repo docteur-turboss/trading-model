@@ -40,32 +40,17 @@ interface Plan {
 	requests: Source["requests"];
 }
 
-/** Flags of the command, in the order source, asset, from, to; undefined on an unknown flag. */
-function _parseArgs(args: string[]): (string | undefined)[] | undefined {
+/** The work to do, or the message of the refusal (exit code 2). */
+function _plan(args: string[], deps: BackfillDeps): Plan | string {
 	const opts = new Map<string, string>();
 	for (let i = 0; i < args.length; i += 2) {
 		opts.set(args[i] ?? "", args[i + 1] ?? "");
 	}
 	const known = ["--source", "--asset", "--from", "--to"];
 	if ([...opts.keys()].some((flag) => !known.includes(flag))) {
-		return undefined;
-	}
-	return known.map((name) => opts.get(name));
-}
-
-function _validWindow(from: string, to: string, today: string): boolean {
-	const real = (date: string) =>
-		DATE.test(date) && _day(Date.parse(date)) === date;
-	return real(from) && real(to) && from <= to && to <= today;
-}
-
-/** The work to do, or the message of the refusal (exit code 2). */
-function _plan(args: string[], deps: BackfillDeps): Plan | string {
-	const parsed = _parseArgs(args);
-	if (!parsed) {
 		return USAGE;
 	}
-	const [sourceId, assetId, from, to] = parsed;
+	const [sourceId, assetId, from, to] = known.map((name) => opts.get(name));
 	const source = deps.registry.sources.find(({ id }) => id === sourceId);
 	if (!(source && from && to)) {
 		return USAGE;
@@ -73,7 +58,9 @@ function _plan(args: string[], deps: BackfillDeps): Plan | string {
 	if (!source.history) {
 		return `Source ${source.id} declares no history request`;
 	}
-	if (!_validWindow(from, to, _day(deps.now()))) {
+	const real = (date: string) =>
+		DATE.test(date) && _day(Date.parse(date)) === date;
+	if (!(real(from) && real(to) && from <= to && to <= _day(deps.now()))) {
 		return "Dates must be YYYY-MM-DD, from <= to, to not in the future";
 	}
 	const requests = source.requests.filter(
@@ -90,36 +77,6 @@ interface Pacing {
 	limit: number;
 	spacingMs: number;
 	sent: boolean;
-}
-
-/** Stores one page; resolves to an exit code when the run must stop. */
-async function _storePage(
-	deps: BackfillDeps,
-	source: Source,
-	request: Source["requests"][number],
-	pacing: Pacing,
-	page: { assetId: string; url: string; start: number }
-): Promise<number | undefined> {
-	const quotaKey = `quota:${source.id}:${_day(deps.now())}`;
-	const used = Number(deps.progress.get(quotaKey) ?? 0);
-	if (used >= pacing.limit) {
-		deps.err(`Daily quota reached at ${_day(page.start)}: run again tomorrow`);
-		return 1;
-	}
-	if (pacing.sent) {
-		await deps.sleep(pacing.spacingMs);
-	}
-	pacing.sent = true;
-	deps.progress.set(quotaKey, String(used + 1));
-	try {
-		await deps.collector.backfillPage(source, { ...request, url: page.url });
-	} catch (err) {
-		deps.err(
-			`Backfill of ${page.assetId} failed at ${_day(page.start)}: ${err instanceof Error ? err.message : String(err)}`
-		);
-		return 1;
-	}
-	return undefined;
 }
 
 /** Backfills one request page by page; resolves to an exit code when the run must stop. */
@@ -143,13 +100,27 @@ async function _backfillAsset(
 	let start = Date.parse(done ?? from) + (done ? DAY_MS : 0);
 	while (start <= Date.parse(to)) {
 		const end = Math.min(start + (pageDays - 1) * DAY_MS, Date.parse(to));
-		const stop = await _storePage(deps, source, request, pacing, {
-			assetId: asset.id,
-			url: template.replace("{from}", _day(start)).replace("{to}", _day(end)),
-			start,
-		});
-		if (stop !== undefined) {
-			return stop;
+		const quotaKey = `quota:${source.id}:${_day(deps.now())}`;
+		const used = Number(deps.progress.get(quotaKey) ?? 0);
+		if (used >= pacing.limit) {
+			deps.err(`Daily quota reached at ${_day(start)}: run again tomorrow`);
+			return 1;
+		}
+		if (pacing.sent) {
+			await deps.sleep(pacing.spacingMs);
+		}
+		pacing.sent = true;
+		deps.progress.set(quotaKey, String(used + 1));
+		try {
+			await deps.collector.backfillPage(source, {
+				...request,
+				url: template.replace("{from}", _day(start)).replace("{to}", _day(end)),
+			});
+		} catch (err) {
+			deps.err(
+				`Backfill of ${asset.id} failed at ${_day(start)}: ${err instanceof Error ? err.message : String(err)}`
+			);
+			return 1;
 		}
 		deps.progress.set(key, _day(end));
 		deps.out(`${asset.id} stored up to ${_day(end)}`);

@@ -16,7 +16,6 @@ export interface BinanceDepthResponse {
 	asks: BinanceDepthEntry[];
 }
 
-/** Parsed candlestick with named fields and branded types. */
 export interface BinanceCandlestickData
 	extends OhlcvFields<PriceString, VolumeString> {
 	openTime: UnixTimestamp;
@@ -40,7 +39,6 @@ export type RawBinanceCandlestick = [
 	...unread: string[],
 ];
 
-/** Convert a raw API tuple to a named-field object. */
 export function parseCandlestick(
 	raw: RawBinanceCandlestick
 ): BinanceCandlestickData {

@@ -57,15 +57,9 @@ describe("config/db", () => {
 		expect(createDBConnection()).toBeInstanceOf(MySqlConnection);
 	});
 
-	it("should create pool with expected config", () => {
-		expect(MOCK_CREATE_POOL).toHaveBeenCalledWith(
-			expect.objectContaining({ connectionLimit: 10 })
-		);
-	});
-
 	it("should bound the connect, the SELECTs and the wait for a connection", () => {
 		expect(MOCK_CREATE_POOL).toHaveBeenCalledWith(
-			expect.objectContaining({ connectTimeout: 10_000 })
+			expect.objectContaining({ connectionLimit: 10, connectTimeout: 10_000 })
 		);
 		const query = jest.fn<(...args: any[]) => any>();
 		MOCK_POOL.on.mock.calls[0]?.[1]({ query, destroy: jest.fn() });
