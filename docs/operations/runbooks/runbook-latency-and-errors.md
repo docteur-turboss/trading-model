@@ -1,9 +1,5 @@
 # Runbook: High Latency or Error Rate
 
-**Alerts:** `SLOLatencyFastBurn` (critical),
-`SLOLatencySlowBurn` (warning), `SLOAvailabilityFastBurn` (critical),
-`SLOAvailabilitySlowBurn` (warning).
-
 All of them read the shared HTTP middleware metrics of every service
 (`packages/runtime-http`, `http_request_duration_seconds` and
 `http_requests_total`, labels `method`, `path`, `status`), grouped by scrape
@@ -24,11 +20,6 @@ The histogram stops at 30 s (largest finite bucket): a P95 of 30 s means
 "30 s or more", usually timeouts.
 
 ## SLOLatencyFastBurn
-
-### Symptom
-
-A service answers, but slowly: callers time out, their circuit breakers or
-retries kick in, and 5xx often follow (`SLOAvailabilityFastBurn`).
 
 ### Diagnosis
 
@@ -79,10 +70,6 @@ The alert resolves once the 5 min P95 stays under 5 s.
 
 ## HighErrorRate
 
-### Symptom
-
-More than the target share of the requests of a job end in 5xx.
-
 ### Diagnosis
 
 ```bash
@@ -108,9 +95,8 @@ consumes error budget: apply the [error budget policy](../slo.md#error-budget-po
 
 ## ErrorLogBurst
 
-`ErrorLogBurst` (warning): more than 20 `error` log lines in 15 min on a job,
-for 10 min. `log_messages_total{level}` counts every line the logger writes, so
-it also covers failures that have no metric of their own.
+`log_messages_total{level}` counts every line the logger writes, so this also
+covers failures that have no metric of their own.
 
 ```bash
 kubectl -n $NS logs deploy/$JOB --since=15m | grep '"level":"error"\|ERROR' | sort | uniq -c | sort -rn | head
@@ -136,9 +122,5 @@ freeze except critical fixes and rollbacks, and a postmortem. Find the cause wit
 the [HighErrorRate](#higherrorrate) diagnosis; the budget recovers only as old
 errors leave the 30-day window.
 
-## Escalation
-
-- Critical burn-rate alert not resolved in 15 minutes: open an incident
-  ([incident-response.md](../incident-response.md)).
-- Slow-burn warnings only: handle during business hours, report the budget
-  consumed in the next SLO review.
+Open an [incident](../incident-response.md) if a critical burn-rate alert is not
+resolved in 15 minutes. Slow burn: business hours, report it at the SLO review.
