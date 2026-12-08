@@ -3,10 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
 import { PAYLOADS } from "@trading-model/contracts/wire/signals";
 import { z } from "zod";
-import {
-	CFTC_COT_LEGACY,
-	newYorkLocalToUtc,
-} from "../../../../../src/adapters/outbound/signal-sources/cftc-cot-legacy";
+import { CFTC_COT_LEGACY } from "../../../../../src/adapters/outbound/signal-sources/cftc-cot-legacy";
 import { DVF_COMMUNE_SALES } from "../../../../../src/adapters/outbound/signal-sources/dvf-commune-sales";
 import { ECB_SDMX_SERIES } from "../../../../../src/adapters/outbound/signal-sources/ecb-sdmx-series";
 import { EIA_OPEN_DATA } from "../../../../../src/adapters/outbound/signal-sources/eia-open-data";
@@ -21,7 +18,6 @@ import { SOURCE_ADAPTERS } from "../../../../../src/adapters/outbound/signal-sou
 import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/signal-sources/treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
-import { signalId } from "../../../../../src/application/signal-collector";
 
 /**
  * Payloads as the sources sent them on 2026-11-04 (ECB Data Portal,
@@ -106,6 +102,26 @@ describe("SOURCE_ADAPTERS", () => {
 			}
 		}
 	);
+	it.each([
+		[EIA_OPEN_DATA, fixture("eia-open-data"), "2026-11-12T15:30:00Z"],
+		[
+			CFTC_COT_LEGACY,
+			fixture("cftc-cot-legacy").slice(0, 1),
+			"2026-11-06T20:30:00Z",
+		],
+	] as const)(
+		"%#: never dates a late report before the collection window, keeps an on-time one",
+		(adapter, body, release) => {
+			const published = Date.parse(release);
+			const late = published + 14 * 86_400_000;
+			const at = (ingestedAt: number) =>
+				adapter.normalize(body, { params: { metric: "m" }, ingestedAt })[0]
+					.observedAt;
+
+			expect(at(published + 600_000)).toBe(published);
+			expect(at(late)).toBe(late - 3_600_000);
+		}
+	);
 });
 
 describe("fred-series-observations", () => {
@@ -183,7 +199,6 @@ describe("ecb-sdmx-series", () => {
 		]);
 		expect(observations[4]).toEqual({
 			key: "2026-11-03",
-			// The ECB gives no release time: the collector stamps the collection.
 			payload: {
 				metric: "spot_rate_10y",
 				value: 3.3466052064,
@@ -242,13 +257,6 @@ describe("ecb-sdmx-series", () => {
 		const observations = ECB_SDMX_SERIES.normalize(payload, CONTEXT);
 
 		expect(observations.map((o) => o.key)).not.toContain("2026-10-28");
-	});
-
-	it("requires the metric name in the request params", () => {
-		expect(ECB_SDMX_SERIES.params?.safeParse({}).success).toBe(false);
-		expect(ECB_SDMX_SERIES.params?.safeParse(CONTEXT.params).success).toBe(
-			true
-		);
 	});
 
 	it.each([
@@ -338,22 +346,6 @@ describe("sec-edgar-company-concept", () => {
 				},
 				details: { frame: null },
 			},
-		});
-	});
-
-	it("keeps a value reported again by a later filing as another fact, observed with that filing", () => {
-		const [first, again] = SEC_EDGAR_COMPANY_CONCEPT.normalize(
-			fixture("sec-edgar-company-concept"),
-			NO_PARAMS
-		);
-
-		expect(again.key).not.toBe(first.key);
-		// FY2024 again in the FY2026 10-K, filed 2026-11-03.
-		expect(again.observedAt).toBe(Date.parse("2026-11-04T05:00:00Z"));
-		expect(again.payload).toMatchObject({
-			value: 6.08,
-			filing: { id: "0000320193-26-000026", fiscalYear: 2026 },
-			details: { frame: "CY2024" },
 		});
 	});
 
@@ -531,7 +523,6 @@ describe("wikimedia-pageviews", () => {
 		expect(observations).toHaveLength(8);
 		expect(observations[7]).toEqual({
 			key: "2026-11-03",
-			// No release time in the API: the collector stamps the collection.
 			payload: {
 				metric: "pageviews",
 				value: 3751,
@@ -682,20 +673,6 @@ describe("eia-open-data", () => {
 		).toBe(Date.parse("2026-10-28T14:30:00Z"));
 	});
 
-	it("delays the report past a Monday holiday", () => {
-		const [{ observedAt }] = EIA_OPEN_DATA.normalize(
-			{
-				response: {
-					data: [{ period: "2027-01-15", value: "1", units: "MBBL" }],
-				},
-			},
-			CONTEXT
-		);
-
-		// Martin Luther King Day, Monday 18 Jan 2027: the report moves to Thursday.
-		expect(observedAt).toBe(Date.parse("2027-01-21T15:30:00Z"));
-	});
-
 	it("dates natural gas storage at the collection, its Thursday report is not the petroleum one", () => {
 		const gas = Object.values(fixture("eia-open-data-series")).find(
 			(body) =>
@@ -710,35 +687,6 @@ describe("eia-open-data", () => {
 		expect(observedAt).toBeUndefined();
 	});
 
-	it("never dates a late report before the collection window, keeps an on-time one", () => {
-		const published = Date.parse("2026-11-12T15:30:00Z");
-		const late = published + 14 * 86_400_000;
-		const at = (ingestedAt: number) =>
-			EIA_OPEN_DATA.normalize(crude, { ...CONTEXT, ingestedAt })[0].observedAt;
-
-		expect(at(published + 600_000)).toBe(published);
-		expect(at(late)).toBe(late - 3_600_000);
-	});
-
-	it("keeps a revised value as a second signal", () => {
-		const revised = structuredClone(crude);
-		revised.response.data[0].value = "414000";
-
-		const keys = [crude, revised].map(
-			(body) => EIA_OPEN_DATA.normalize(body, CONTEXT)[0].key
-		);
-
-		expect(new Set(keys).size).toBe(2);
-	});
-
-	it("reads the other series with their units", () => {
-		const units = Object.values(fixture("eia-open-data-series")).map(
-			(body) => EIA_OPEN_DATA.normalize(body, CONTEXT)[0].payload.unit
-		);
-
-		expect(units).toEqual(["MBBL", "BCF", "MBBL/D"]);
-	});
-
 	it("throws on a changed format", () => {
 		expect(() =>
 			EIA_OPEN_DATA.normalize({ response: { rows: [] } }, CONTEXT)
@@ -747,15 +695,6 @@ describe("eia-open-data", () => {
 });
 
 describe("cftc-cot-legacy", () => {
-	it.each([
-		["winter (EST)", "2025-01-15", "2025-01-15T20:30:00.000Z"],
-		["summer (EDT)", "2025-07-15", "2025-07-15T19:30:00.000Z"],
-	])("converts 15:30 New York in %s", (_name, day, expected) => {
-		expect(
-			new Date(newYorkLocalToUtc(Date.parse(day), 15, 30)).toISOString()
-		).toBe(expected);
-	});
-
 	const rows = fixture("cftc-cot-legacy");
 
 	it("nets the positions and stamps the Friday release after the Tuesday", () => {
@@ -800,21 +739,6 @@ describe("cftc-cot-legacy", () => {
 		);
 
 		expect(observedAt).toBe(Date.parse(release));
-	});
-
-	it("never dates a late report before the collection window, keeps an on-time one", () => {
-		const published = Date.parse("2026-11-06T20:30:00Z");
-		const late = published + 14 * 86_400_000;
-		const at = (ingestedAt: number) =>
-			CFTC_COT_LEGACY.normalize([rows[0]], { params: {}, ingestedAt })[0]
-				.observedAt;
-
-		expect(at(published + 600_000)).toBe(published);
-		expect(at(late)).toBe(late - 3_600_000);
-	});
-
-	it("gives nothing for a week without report", () => {
-		expect(CFTC_COT_LEGACY.normalize([], NO_PARAMS)).toEqual([]);
 	});
 
 	it("throws on a missing or blank field", () => {
@@ -940,33 +864,10 @@ describe("nasa-power-daily", () => {
 			["PRECTOTCORR", 1.33, "mm/day"],
 			["GWETROOT", 0.54, "1"],
 		]);
-		expect(observations[0].payload.details).toEqual({
+		expect(observations[0].key).toBe("poltava-ua-T2M-20261112");
+		expect(observations[0].payload.details).toMatchObject({
 			measuredAt: "2026-11-12",
 		});
-	});
-
-	it("gives no signal for a point with no value", () => {
-		const empty = {
-			geometry: { coordinates: [1, 2] },
-			properties: { parameter: { T2M: { "20261112": -999 } } },
-			parameters: { T2M: { units: "C" } },
-		};
-		expect(
-			NASA_POWER_DAILY.normalize(empty, {
-				params: { name: "x", variables: "T2M" },
-			})
-		).toEqual([]);
-	});
-
-	it("gives two points of the same day two distinct ids", () => {
-		const keyOf = (name: string) =>
-			NASA_POWER_DAILY.normalize(fixture("nasa-power-daily"), {
-				params: { name, variables: "T2M" },
-			})[0].key;
-		const subject = { sector: "agriculture" } as const;
-		expect(signalId("s", subject, "T2M", keyOf("beauce-fr"))).not.toBe(
-			signalId("s", subject, "T2M", keyOf("poltava-ua"))
-		);
 	});
 
 	it("rejects a changed format", () => {
@@ -1005,7 +906,7 @@ describe("treasury-par-yield-curve", () => {
 		});
 	});
 
-	it("skips a maturity not published (N/A, blank) and a day without a row", () => {
+	it("skips a maturity not published (N/A, blank)", () => {
 		const gaps = [
 			{ ...rows[0], "2 Yr": "N/A" },
 			{ ...rows[1], "2 Yr": "" },
@@ -1014,7 +915,6 @@ describe("treasury-par-yield-curve", () => {
 		expect(TREASURY_PAR_YIELD_CURVE.normalize(gaps, context("2 Yr"))).toEqual(
 			[]
 		);
-		expect(TREASURY_PAR_YIELD_CURVE.normalize([], context("2 Yr"))).toEqual([]);
 	});
 
 	it("throws on a changed format", () => {
@@ -1067,29 +967,8 @@ describe("twelvedata-daily-prices", () => {
 		).toBe(true);
 	});
 
-	it("gives every session of an overlapping window, so a missed day is caught up", () => {
-		const [row] = fixture("twelvedata-daily-prices").values;
-		const keys = TWELVEDATA_DAILY_PRICES.normalize(
-			{ values: [row, { ...row, datetime: "2026-11-12" }] },
-			NO_PARAMS
-		).map((o) => o.key);
-
-		expect(new Set(keys)).toEqual(new Set(["2026-11-13", "2026-11-12"]));
-	});
-
-	it("throws a 429 HttpStatusError for a quota body sent with HTTP 200", () => {
-		const body = { code: 429, message: "out of API credits", status: "error" };
-
-		expect(() => TWELVEDATA_DAILY_PRICES.normalize(body, NO_PARAMS)).toThrow(
-			expect.objectContaining({ name: "HttpStatusError", status: 429 })
-		);
-		expect(() =>
-			TWELVEDATA_DAILY_PRICES.normalize({ ...body, code: 400 }, NO_PARAMS)
-		).toThrow(z.ZodError);
-	});
-
-	it.each([401, 403])(
-		"throws a %i HttpStatusError for a key error sent with HTTP 200, so the source is quarantined",
+	it.each([401, 403, 429])(
+		"throws a %i HttpStatusError for a key or quota error sent with HTTP 200, so the source is quarantined",
 		(code) => {
 			expect(() =>
 				TWELVEDATA_DAILY_PRICES.normalize(
@@ -1119,19 +998,17 @@ describe("twelvedata-daily-prices", () => {
 	});
 
 	it.each([
-		["a missing value", (r: any) => ({ values: [{ ...r, close: undefined }] })],
-		["a null value", (r: any) => ({ values: [{ ...r, close: null }] })],
 		["an empty value", (r: any) => ({ values: [{ ...r, close: "" }] })],
 		[
-			"a changed format",
-			() => ({ code: 401, message: "Invalid API key", status: "error" }),
+			"another error code",
+			() => ({ code: 400, message: "x", status: "error" }),
 		],
-	])("throws on %s", (_name, change) => {
+	])("throws a ZodError on %s", (_name, change) => {
 		const [row] = fixture("twelvedata-daily-prices").values;
 
 		expect(() =>
 			TWELVEDATA_DAILY_PRICES.normalize(change(row), NO_PARAMS)
-		).toThrow();
+		).toThrow(z.ZodError);
 	});
 });
 

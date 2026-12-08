@@ -7,52 +7,25 @@ import {
 /** Binance sends numeric values as strings; these branded types distinguish them at the type level. */
 type PriceString = string & { readonly brand: "PriceString" };
 type VolumeString = string & { readonly brand: "VolumeString" };
-type CashString = string & { readonly brand: "CashString" };
-type PriceChangePercentString = string & {
-	readonly brand: "PriceChangePercentString";
-};
 
 /** A single depth level as sent by Binance: a `[price, quantity]` tuple. */
 export type BinanceDepthEntry = [price: PriceString, qty: VolumeString];
 
 export interface BinanceDepthResponse {
-	lastUpdateId: number;
 	bids: BinanceDepthEntry[];
 	asks: BinanceDepthEntry[];
 }
 
-/** OHLCV + last price fields shared by Binance ticker responses (all strings as received from API). */
-interface BinanceTickerBaseStats {
-	symbol: TradingSymbol;
-	priceChange: PriceString;
-	priceChangePercent: PriceChangePercentString;
-	weightedAvgPrice: PriceString;
-	lastPrice: PriceString;
-	openPrice: PriceString;
-	highPrice: PriceString;
-	lowPrice: PriceString;
-	volume: VolumeString;
-	openTime: UnixTimestamp;
-	closeTime: UnixTimestamp;
-	firstId: number;
-	lastId: number;
-	count: number;
-}
-
-/** Parsed candlestick with named fields and branded types. */
 export interface BinanceCandlestickData
 	extends OhlcvFields<PriceString, VolumeString> {
 	openTime: UnixTimestamp;
 	closeTime: UnixTimestamp;
-	quoteAssetVolume: CashString;
 	numberOfTrades: number;
-	takerBuyBaseAssetVolume: VolumeString;
-	takerBuyQuoteAssetVolume: CashString;
 }
 
 export type BinanceCandlestickDataResponse = BinanceCandlestickData[];
 
-/** Raw candlestick tuple as returned by the Binance REST API (11 positional elements). */
+/** Raw candlestick tuple of the Binance REST API; the quote and taker volumes are not read. */
 export type RawBinanceCandlestick = [
 	openTime: number,
 	open: string,
@@ -63,11 +36,9 @@ export type RawBinanceCandlestick = [
 	closeTime: number,
 	quoteAssetVolume: string,
 	numberOfTrades: number,
-	takerBuyBaseAssetVolume: string,
-	takerBuyQuoteAssetVolume: string,
+	...unread: string[],
 ];
 
-/** Convert a raw API tuple to a named-field object. */
 export function parseCandlestick(
 	raw: RawBinanceCandlestick
 ): BinanceCandlestickData {
@@ -79,32 +50,30 @@ export function parseCandlestick(
 		close,
 		volume,
 		closeTime,
-		quoteAssetVolume,
+		,
 		numberOfTrades,
-		takerBuyBaseAssetVolume,
-		takerBuyQuoteAssetVolume,
 	] = raw;
 	return {
-		openTime: UnixTimestamp.of(openTime as number),
+		openTime: UnixTimestamp.of(openTime),
 		open: open as PriceString,
 		high: high as PriceString,
 		low: low as PriceString,
 		close: close as PriceString,
 		volume: volume as VolumeString,
-		closeTime: UnixTimestamp.of(closeTime as number),
-		quoteAssetVolume: quoteAssetVolume as CashString,
-		numberOfTrades: numberOfTrades as number,
-		takerBuyBaseAssetVolume: takerBuyBaseAssetVolume as VolumeString,
-		takerBuyQuoteAssetVolume: takerBuyQuoteAssetVolume as CashString,
+		closeTime: UnixTimestamp.of(closeTime),
+		numberOfTrades,
 	};
 }
 
-export interface Binance24hrTickerStats extends BinanceTickerBaseStats {
-	prevClosePrice: PriceString;
-	bidPrice: PriceString;
-	bidQty: VolumeString;
-	askPrice: PriceString;
-	askQty: VolumeString;
+export interface Binance24hrTickerStats {
+	symbol: TradingSymbol;
+	lastPrice: PriceString;
+	openPrice: PriceString;
+	highPrice: PriceString;
+	lowPrice: PriceString;
+	volume: VolumeString;
+	openTime: UnixTimestamp;
+	closeTime: UnixTimestamp;
 }
 
 export type Binance24hrTickerStatsResponse = Binance24hrTickerStats[];

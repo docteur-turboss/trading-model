@@ -26,7 +26,11 @@ const { get24hrTickerStats, getCandlestickData, getOrderBook } =
 	createBinanceClient({ get: MOCK_GET } as never);
 
 const LIMIT_100 = Limit.of(100, 5000);
-const LIMIT_500 = Limit.of(500, 5000);
+const CANDLES = {
+	symbol: BTC,
+	limit: LIMIT_100,
+	interval: CandleInterval.Min1,
+};
 
 describe("BinanceClient", () => {
 	beforeEach(() => {
@@ -34,53 +38,16 @@ describe("BinanceClient", () => {
 		MOCK_GET.mockResolvedValue({ data: [] });
 	});
 
-	it("getOrderBook should call depth endpoint with weight", async () => {
-		await getOrderBook({ symbol: BTC, limit: LIMIT_100 });
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/depth", {
-			weight: 5,
-		} as never);
-	});
-
-	it("getOrderBook should use default limit", async () => {
-		await getOrderBook({ symbol: BTC });
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/depth", {
-			weight: 5,
-		} as never);
-	});
-
-	it("getCandlestickData should call candlesticks endpoint with weight", async () => {
-		await getCandlestickData({
-			symbol: BTC,
-			limit: LIMIT_100,
-			interval: CandleInterval.Min1,
-		});
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/klines", {
-			weight: 2,
-		} as never);
-	});
-
-	it("getCandlestickData should use default limit", async () => {
-		await getCandlestickData({
-			symbol: BTC,
-			limit: LIMIT_500,
-			interval: CandleInterval.Min1,
-		});
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/klines", {
-			weight: 2,
-		} as never);
-	});
-
-	it("get24hrTickerStats should call 24hr endpoint with weight", async () => {
-		await get24hrTickerStats([BTC]);
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/ticker/24hr", {
-			weight: 2,
-		} as never);
-	});
-
-	it("get24hrTickerStats should handle undefined symbol", async () => {
-		await get24hrTickerStats();
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/ticker/24hr", {
-			weight: 2,
-		} as never);
-	});
+	it.each([
+		["getOrderBook", () => getOrderBook({ symbol: BTC }), "depth", 5],
+		["getCandlestickData", () => getCandlestickData(CANDLES), "klines", 2],
+		["get24hrTickerStats", () => get24hrTickerStats([BTC]), "ticker/24hr", 2],
+		["get24hrTickerStats()", () => get24hrTickerStats(), "ticker/24hr", 2],
+	])(
+		"%s calls its endpoint with its weight",
+		async (_n, call, path, weight) => {
+			await call();
+			expect(MOCK_GET).toHaveBeenCalledWith(`/api/v3/${path}`, { weight });
+		}
+	);
 });

@@ -17,7 +17,6 @@ import { TREASURY_PAR_YIELD_CURVE } from "./treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "./twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "./wikimedia-pageviews";
 
-/** Source adapters by the name a registry source gives in `adapter`. */
 export const SOURCE_ADAPTERS: ReadonlyMap<
 	string,
 	SourceAdapter | DocumentAdapter
