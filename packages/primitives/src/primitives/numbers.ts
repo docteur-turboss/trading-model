@@ -36,10 +36,6 @@ export const Cash = {
 	round(value: Cash, decimals: DecimalPrecision): Cash {
 		return DecimalPrecision.round(value, decimals) as Cash;
 	},
-
-	fromProduct(volume: Volume, price: Price): Cash {
-		return (volume * price) as Cash;
-	},
 };
 
 /** An integer count that may legitimately be 0 (e.g. the trades of a quiet candle). */
@@ -79,10 +75,7 @@ export type Ratio = BrandedNumber<"Ratio">;
 export const Ratio = createNumberBrand<"Ratio">("Ratio", { finite: true });
 
 export type Reward = BrandedNumber<"Reward">;
-export const Reward = {
-	...createNumberBrand<"Reward">("Reward", { finite: true }),
-	zero: (): Reward => 0 as Reward,
-};
+export const Reward = createNumberBrand<"Reward">("Reward", { finite: true });
 
 export type SharpeRatio = BrandedNumber<"SharpeRatio">;
 export const SharpeRatio = createNumberBrand<"SharpeRatio">("SharpeRatio", {

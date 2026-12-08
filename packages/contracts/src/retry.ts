@@ -16,23 +16,6 @@ export interface RetryResult<_TResult> {
 	attempts: number;
 }
 
-async function _attemptOnce<TResult>(
-	fn: () => Promise<TResult>
-): Promise<{ ok: true; result: TResult } | { ok: false; error: Error }> {
-	try {
-		return { ok: true, result: await fn() };
-	} catch (err) {
-		return { ok: false, error: normalizeError(err) };
-	}
-}
-
-async function _sleepBackoff(
-	attempt: number,
-	config: BackoffConfig
-): Promise<void> {
-	await sleep(computeExponentialBackoffWithJitter(attempt, config));
-}
-
 export async function retryWithBackoff<_TResult>(
 	fn: () => Promise<_TResult>,
 	options: RetryOptions
@@ -45,20 +28,14 @@ export async function retryWithBackoff<_TResult>(
 	let lastError: Error | null = null;
 
 	for (let attempt = 0; attempt < maxRetries; attempt++) {
-		const outcome = await _attemptOnce(fn);
-		if (outcome.ok) {
-			return {
-				result: outcome.result,
-				lastError: null,
-				attempts: attempt + 1,
-			};
+		try {
+			return { result: await fn(), lastError: null, attempts: attempt + 1 };
+		} catch (err) {
+			lastError = normalizeError(err);
 		}
-		lastError = outcome.error;
 		if (attempt + 1 < maxRetries) {
-			await _sleepBackoff(attempt, {
-				baseDelayMs,
-				maxDelayMs,
-			});
+			const backoff = { baseDelayMs, maxDelayMs };
+			await sleep(computeExponentialBackoffWithJitter(attempt, backoff));
 		}
 	}
 	return { result: null, lastError, attempts: maxRetries };

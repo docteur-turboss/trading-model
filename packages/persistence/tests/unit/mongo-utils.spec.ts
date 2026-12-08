@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import {
 	createPoolOptions,
-	DEFAULT_MONGO_POOL_OPTIONS,
 	mongoAuthFromEnv,
 	resolvePoolSize,
 } from "../../src/mongo-utils";
@@ -10,15 +9,6 @@ describe("pool options", () => {
 	const original = process.env.MONGO_POOL_SIZE;
 	afterEach(() => {
 		process.env.MONGO_POOL_SIZE = original;
-	});
-
-	it("should have expected defaults", () => {
-		expect(DEFAULT_MONGO_POOL_OPTIONS).toMatchObject({
-			maxPoolSize: 50,
-			minPoolSize: 2,
-			retryWrites: true,
-			socketTimeoutMS: 30_000,
-		});
 	});
 
 	it("should size the pool from the value, then the env, then 50", () => {

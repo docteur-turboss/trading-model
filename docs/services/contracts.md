@@ -15,7 +15,7 @@ Subpath imports (`@trading-model/contracts/<file>`, one per entry of `exports` i
 | `@trading-model/contracts/market-data.types` | market-data types (candles, trades, tickers) | Payloads from scraper to trainer |
 | `@trading-model/contracts/http-status` | `HTTP_STATUS`, `HttpStatusCode` | Named status codes, no magic numbers |
 | `@trading-model/contracts/logger-registry` | `LoggerPort`, `setLogger`, `getLogger` | Packages log through a port; the service registers the concrete logger |
-| `@trading-model/contracts/message-types` | `Message`, `MessageMetadata`, `RoutingType`, `DeliveryType` | Message envelope on the bus |
+| `@trading-model/contracts/message-types` | `Message`, `MessageMetadata`, `DeliveryType` | Message envelope on the bus |
 
 Also: `errors` (`ErrorCode`, [catalog](../reference/error-codes.md)), `retry`, `signed-request`, `http-headers`, `event-map`, `event-routes`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `delivery-mode`, `wire/*`.
 

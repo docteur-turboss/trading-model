@@ -6,10 +6,7 @@ import {
 	type StartedTestContainer,
 	Wait,
 } from "testcontainers";
-
-const { composeImage } = require("../../../../scripts/compose-image.cjs") as {
-	composeImage: (service: string) => string;
-};
+import { composeImage } from "./support";
 
 // deploy/mongo/users.js (ADR-0067) run against a mongod with authentication
 // on, as the compose service `mongo-users` and the K8s Jobs run it.
@@ -104,33 +101,21 @@ describe("MongoDB users (deploy/mongo/users.js)", () => {
 		await anonymous.close();
 	});
 
-	it("gives audit-logger its database and nothing else", async () => {
-		expect(
-			await codeOf("audit-logger", (c) => events(c).insertOne({ a: 1 }))
-		).toBe(0);
-		expect(
-			await codeOf("audit-logger", (c) =>
-				c.db("other").collection("other_entries").findOne({})
-			)
-		).toBe(UNAUTHORIZED);
-	});
-
-	it("lets the exporter monitor but neither read nor write data", async () => {
-		expect(
-			await codeOf("exporter", (c) =>
-				c.db("admin").command({ serverStatus: 1 })
-			)
-		).toBe(0);
-		expect(await codeOf("exporter", (c) => events(c).findOne({}))).toBe(
-			UNAUTHORIZED
-		);
-	});
-
-	it("lets backup read every database but write none", async () => {
-		expect(await codeOf("backup", (c) => events(c).findOne({}))).toBe(0);
-		expect(await codeOf("backup", (c) => events(c).insertOne({ a: 3 }))).toBe(
-			UNAUTHORIZED
-		);
+	const write = (c: MongoClient) => events(c).insertOne({ a: 1 });
+	const read = (c: MongoClient) => events(c).findOne({});
+	const other = (c: MongoClient) => c.db("other").collection("x").findOne({});
+	const monitor = (c: MongoClient) =>
+		c.db("admin").command({ serverStatus: 1 });
+	// audit-logger: its database only; exporter: monitoring, no data; backup: reads all, writes none.
+	it.each([
+		["audit-logger", write, 0],
+		["audit-logger", other, UNAUTHORIZED],
+		["exporter", monitor, 0],
+		["exporter", read, UNAUTHORIZED],
+		["backup", read, 0],
+		["backup", write, UNAUTHORIZED],
+	] as const)("gives %s, action %p, code %p", async (user, action, code) => {
+		expect(await codeOf(user, action)).toBe(code);
 	});
 
 	it("applies a rotated password when it runs again", async () => {

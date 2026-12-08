@@ -7,7 +7,6 @@
   "exports": {
     "./mongo-connection-manager": "./dist/mongo-connection-manager.js",
     "./mongo-utils": "./dist/mongo-utils.js",
-    "./redis-client-builder": "./dist/redis-client-builder.js",
     "./redis-config": "./dist/redis-config.js",
     "./redis-connection-manager": "./dist/redis-connection-manager.js",
     "./redis-env": "./dist/redis-env.js",

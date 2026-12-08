@@ -16,19 +16,12 @@ export interface LoggerPort {
 }
 
 /** No-op logger: default before the concrete logger is registered, or when none is injected. */
+const noop = (): void => undefined;
 export const NoopLogger: LoggerPort = {
-	debug: () => {
-		// Intentional no-op.
-	},
-	info: () => {
-		// Intentional no-op.
-	},
-	warn: () => {
-		// Intentional no-op.
-	},
-	error: () => {
-		// Intentional no-op.
-	},
+	debug: noop,
+	info: noop,
+	warn: noop,
+	error: noop,
 };
 
 let _logger: LoggerPort = NoopLogger;

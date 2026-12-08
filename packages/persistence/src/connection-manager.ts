@@ -8,7 +8,7 @@ export interface ConnectionManagerOptions extends BackoffConfig {
 	maxRetries: number;
 }
 
-export const DEFAULT_CONNECTION_OPTIONS: ConnectionManagerOptions = {
+const DEFAULT_CONNECTION_OPTIONS: ConnectionManagerOptions = {
 	maxRetries: 10,
 	baseDelayMs: DurationMs.of(1000),
 	maxDelayMs: DurationMs.of(30000),

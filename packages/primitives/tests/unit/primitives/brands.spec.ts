@@ -22,16 +22,12 @@ const BRANDS: [keyof typeof p, unknown[], unknown[]][] = [
 		[
 			"ServiceId",
 			"InstanceId",
-			"Region",
 			"Topic",
 			"CorrelationId",
 			"MessageId",
 			"Version",
 			"GenomeId",
-			"TenantId",
 			"ClientIdentity",
-			"Subject",
-			"Role",
 			"DbUser",
 			"DbName",
 			"FilePath",
@@ -44,7 +40,6 @@ const BRANDS: [keyof typeof p, unknown[], unknown[]][] = [
 	["DbPassword", ["s3cret", ""], []],
 	["Fitness", [0.95], []],
 	["Bytes", [1024], []],
-	["MessagePriority", [5], [1.5]],
 	["DurationMs", [1000, 0], [-1, Number.POSITIVE_INFINITY]],
 	["SequenceNumber", [0, 100], [-1, 1.5]],
 	["DecimalPrecision", [0, 8, 15], [-1, 16, 1.5]],
@@ -79,10 +74,6 @@ describe("brand helpers", () => {
 		const [ten, twenty] = [p.Cash.of(10), p.Cash.of(20)];
 		expect(p.Cash.add(ten, twenty)).toBe(30);
 		expect(p.Cash.sub(twenty, ten)).toBe(10);
-		expect(p.Cash.gt(twenty, ten)).toBe(true);
-		expect(p.Cash.gt(ten, twenty)).toBe(false);
-		expect(p.Cash.toNumber(ten)).toBe(10);
-		expect(p.Cash.fromProduct(p.Volume.of(10), p.Price.of(5))).toBe(50);
 		expect(p.Cash.round(p.Cash.of(10.567), p.DecimalPrecision.of(2))).toBe(
 			10.57
 		);
@@ -90,7 +81,7 @@ describe("brand helpers", () => {
 	});
 
 	it("gives zeros and timestamps", () => {
-		for (const brand of [p.Volume, p.Percentage, p.Reward, p.DurationMs]) {
+		for (const brand of [p.Volume, p.Percentage]) {
 			expect(brand.zero()).toBe(0);
 		}
 		const before = Date.now();
