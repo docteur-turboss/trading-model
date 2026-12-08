@@ -57,7 +57,7 @@ describe("JsonFile", () => {
 		]);
 	});
 
-	it("writes unchanged content once, and again after a failed write", async () => {
+	it("rethrows a directory error other than EISDIR/EPERM, then writes unchanged content once, and again after that failed write", async () => {
 		const file = new JsonFile("/data/state.json");
 		const renames = () => calls.filter((call) => call === "rename").length;
 		dirOpenError = Object.assign(new Error("io"), { code: "EIO" });
@@ -75,12 +75,5 @@ describe("JsonFile", () => {
 		await expect(
 			new JsonFile("/data/state.json").save({})
 		).resolves.toBeUndefined();
-	});
-
-	it("rethrows any other directory error", async () => {
-		dirOpenError = Object.assign(new Error("io"), { code: "EIO" });
-		await expect(new JsonFile("/data/state.json").save({})).rejects.toThrow(
-			"io"
-		);
 	});
 });

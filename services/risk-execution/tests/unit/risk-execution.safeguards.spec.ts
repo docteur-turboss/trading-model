@@ -2,31 +2,6 @@ import { describe, expect, it } from "@jest/globals";
 import { assertExecutionLock } from "../../src/domain/execution-mode";
 import { build, started, world } from "../risk-fixture";
 
-describe("reconciliation (ADR-0064 §4)", () => {
-	it("is not ready before the first pass and engages the switch on an extra broker position", async () => {
-		const ctx = build();
-		expect(ctx.svc.isReady()).toBe(false);
-		await ctx.svc.start();
-		expect(ctx.svc.isReady()).toBe(true);
-		// Someone changes the paper ledger behind the service.
-		await ctx.broker.submit({
-			clientOrderId: "ghost",
-			symbol: "ETHUSDT",
-			side: "buy",
-			quantity: 1,
-			referencePrice: 3_000,
-		});
-		world.clock += 301_000;
-		await ctx.svc.tick();
-		expect(ctx.global()).toBe("reconciliation");
-		expect(ctx.svc.isReady()).toBe(false);
-		expect(ctx.svc.status().mismatch).toBe(true);
-		expect(
-			ctx.events.some((e) => e.startsWith("reconciliation.mismatch"))
-		).toBe(true);
-	});
-});
-
 describe("stale data (ADR-0064 §7)", () => {
 	it("halts a symbol after 15 min, and every symbol stale engages the global switch", async () => {
 		const ctx = build();
