@@ -11,7 +11,6 @@ export interface MarketDataPersister {
 	persist(payload: MarketDataSnapshot): Promise<void>;
 }
 
-/** Builds the persistence use case on top of a market data repository. */
 export function createMarketDataPersister(
 	repository: MarketDataRepositoryPort
 ): MarketDataPersister {

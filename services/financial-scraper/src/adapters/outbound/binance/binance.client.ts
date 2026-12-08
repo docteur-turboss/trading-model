@@ -12,7 +12,6 @@ import { BINANCE_WEIGHTS } from "./weights";
 
 export type BinanceClient = ReturnType<typeof createBinanceClient>;
 
-/** The three market data requests of Binance, over `http`. */
 export function createBinanceClient(http: AxiosInstance) {
 	async function getOrderBook(
 		query: BinanceQueryParams,
@@ -28,12 +27,9 @@ export function createBinanceClient(http: AxiosInstance) {
 		query: CandlestickQuery,
 		signal?: AbortSignal
 	): Promise<BinanceCandlestickDataResponse> {
-		const { symbol, interval, startTime, limit = 500 } = query;
 		const url = BINANCE_ENDPOINTS.candlesticks({
-			symbol,
-			interval,
-			startTime,
-			limit,
+			...query,
+			limit: query.limit ?? 500,
 		});
 		const raw = (
 			await http.get(url, { weight: BINANCE_WEIGHTS.candlesticks(), signal })

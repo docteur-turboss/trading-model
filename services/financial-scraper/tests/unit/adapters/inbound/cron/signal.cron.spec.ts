@@ -66,19 +66,14 @@ describe("SignalCronScheduler", () => {
 		);
 	});
 
-	it("schedules each source on its own schedule", () => {
+	it("schedules each source on its own schedule, with the cycle's AbortSignal", async () => {
 		new SignalCronScheduler([FAST, SLOW], { collect }).start();
 
 		expect(MOCK_SCHEDULE.mock.calls.map((call) => call[0])).toEqual([
 			"*/5 * * * *",
 			"17 */6 * * *",
 		]);
-	});
-
-	it("hands the cycle's AbortSignal to the collection", async () => {
-		new SignalCronScheduler([FAST], { collect }).start();
 		const run = tick(0)();
-
 		expect(collect).toHaveBeenCalledWith(FAST, expect.any(AbortSignal));
 		release();
 		await run;
