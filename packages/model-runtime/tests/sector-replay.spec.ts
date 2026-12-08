@@ -10,11 +10,11 @@ import {
 	type PoolingMode,
 	poolSignals,
 	replaySectors,
-	SIGNAL_DIM,
 	sectorDecision,
 	toAssetSignal,
 } from "../src/sector-replay";
 
+const WIDTH = 5;
 const T0 = 1_700_000_000_000;
 const candlesOf = (phase: number): CandleData[] =>
 	Array.from({ length: 300 }, (_, idx) => {
@@ -74,27 +74,31 @@ const run = (pooling: PoolingMode, assets = 3) =>
 	replaySector({
 		assets: Array.from({ length: assets }, (_, idx) => ({
 			symbol: `A${idx}`,
-			analyst: network(FEATURE_DIM, SIGNAL_DIM, idx),
+			// Different class counts: the narrower signals are padded.
+			analyst: network(FEATURE_DIM, WIDTH - idx, idx),
 			candles: candlesOf(idx),
 		})),
-		manager: network(managerInputDim(pooling), 2, 9),
+		manager: network(managerInputDim(WIDTH, pooling), 2, 9),
 		pooling,
 		testFrom: T0 + 60 * 60_000,
 		simulator: SIMULATOR,
 	});
 
 describe("sector replay (ADR-0076 step 4)", () => {
-	it("bounds the signal and pools mean and max", () => {
-		const a = toAssetSignal([5, 0, 0, 0, 0]);
-		const b = toAssetSignal([-5, 0, 0, 0, 0]);
-		expect(a.score).toBeGreaterThan(0.99);
-		expect(a.confidence).toBe(0.5);
+	it("makes a padded distribution of the classes and pools mean and max", () => {
+		const a = toAssetSignal([5, -5, -5], 5);
+		const b = toAssetSignal([0, 0, 0, 0, 0]);
+		expect(a).toHaveLength(5);
+		expect(a[0]).toBeGreaterThan(0.99);
+		expect(a.slice(3)).toEqual([0, 0]);
+		expect(b).toEqual([0.2, 0.2, 0.2, 0.2, 0.2]);
 		const mean = poolSignals([a, b], "mean");
 		const both = poolSignals([a, b], "mean+max");
-		expect(mean[0]).toBeCloseTo(0, 6);
-		expect(both).toHaveLength(managerInputDim("mean+max") - SIGNAL_DIM);
-		expect(both[SIGNAL_DIM]).toBe(a.score);
-		expect(() => toAssetSignal([1])).toThrow("analyst outputs 5");
+		expect(mean[4]).toBeCloseTo(0.1, 10);
+		expect(both).toHaveLength(managerInputDim(5, "mean+max") - 5);
+		expect(both[5]).toBe(a[0]);
+		expect(() => toAssetSignal([1])).toThrow("2 to 1 classes");
+		expect(() => toAssetSignal([1, 2, 3], 2)).toThrow("2 to 2 classes");
 	});
 
 	it("gives weights summing to 1 and an exposure in (0, 1)", () => {
@@ -145,11 +149,11 @@ describe("sector replay (ADR-0076 step 4)", () => {
 			assets: [
 				{
 					symbol: "A0",
-					analyst: idle(FEATURE_DIM, SIGNAL_DIM),
+					analyst: idle(FEATURE_DIM, WIDTH),
 					candles: bars,
 				},
 			],
-			manager: idle(managerInputDim("mean"), 2),
+			manager: idle(managerInputDim(WIDTH, "mean"), 2),
 			pooling: "mean",
 			testFrom: T0 + 60_000,
 			simulator: {
@@ -178,7 +182,7 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		const assets = [
 			{
 				symbol: "A0",
-				analyst: network(FEATURE_DIM, SIGNAL_DIM, 0),
+				analyst: network(FEATURE_DIM, WIDTH, 0),
 				candles: candlesOf(0),
 			},
 		];
@@ -232,24 +236,24 @@ describe("sector replay (ADR-0076 step 4)", () => {
 	});
 
 	it("replays two sectors under an allocator, and refuses several without one", () => {
-		const sector = (name: string, phase: number) => ({
+		const sector = (name: string, phase: number, width: number) => ({
 			assets: [0, 1].map((idx) => ({
 				symbol: `${name}${idx}`,
-				analyst: network(FEATURE_DIM, SIGNAL_DIM, idx + phase),
+				analyst: network(FEATURE_DIM, width, idx + phase),
 				candles: candlesOf(idx + phase),
 			})),
-			manager: network(managerInputDim("mean"), 2, 9 + phase),
+			manager: network(managerInputDim(width, "mean"), 2, 9 + phase),
 			pooling: "mean" as const,
 		});
 		const base = {
-			sectors: [sector("A", 0), sector("B", 3)],
+			sectors: [sector("A", 0, WIDTH), sector("B", 3, WIDTH + 2)],
 			testFrom: T0 + 60 * 60_000,
 			simulator: SIMULATOR,
 		};
 		const ratios = replaySectors({
 			...base,
 			allocator: {
-				network: network(allocatorInputDim(2), 3, 5),
+				network: network(allocatorInputDim([WIDTH, WIDTH + 2]), 3, 5),
 				limits: { maxExposureFraction: 0.5, maxConcentration: 0.3 },
 			},
 		});
@@ -260,7 +264,7 @@ describe("sector replay (ADR-0076 step 4)", () => {
 
 describe("attention pooling", () => {
 	it("sizes the manager input from the heads and refuses missing weights", () => {
-		expect(managerInputDim("attention", 2)).toBe(15);
+		expect(managerInputDim(WIDTH, "attention", 2)).toBe(15);
 		const signal = toAssetSignal([0, 0, 0, 0, 0]);
 		expect(() => poolSignals([signal], "attention")).toThrow(/heads/);
 		expect(

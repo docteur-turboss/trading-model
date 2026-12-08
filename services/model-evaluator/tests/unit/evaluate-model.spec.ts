@@ -241,14 +241,14 @@ describe("evaluate a published model", () => {
 			trainer: {
 				manifest: async (symbol, version) => {
 					const own = { ...MANIFEST, symbol, version, replay: WINDOW };
-					if (symbol === "allocator:default") {
+					if (symbol === "allocator.default") {
 						return {
 							...own,
 							role: "allocator",
-							components: [{ symbol: "sector:tech", version }],
+							components: [{ symbol: "sector.equity.technology", version }],
 						} as ModelManifest;
 					}
-					return symbol === "sector:tech"
+					return symbol === "sector.equity.technology"
 						? ({
 								...own,
 								role: "sector",
@@ -259,10 +259,10 @@ describe("evaluate a published model", () => {
 				weights: async () => ({ bytes: BYTES }),
 			},
 		});
-		await evaluate({ ...EVENT, symbol: "allocator:default" } as PublishedModel);
+		await evaluate({ ...EVENT, symbol: "allocator.default" } as PublishedModel);
 		expect(read).toEqual(["BTCUSDT"]);
 		expect(records[0]).toMatchObject({
-			symbol: "allocator:default",
+			symbol: "allocator.default",
 			replay: "done",
 		});
 		MODEL_REPLAY_SHARPE_GAP.reset();
