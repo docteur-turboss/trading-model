@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 
 /**
  * Proves on a real Node process that a request produces a server span and an
@@ -26,25 +27,20 @@ let endpoint: string;
 let spans: ExportedSpan[] = [];
 
 beforeAll(async () => {
-	receiver = createServer((req, res) => {
-		let body = "";
-		req.on("data", (chunk) => {
-			body += chunk;
-		});
-		req.on("end", () => {
-			res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
-			if (req.url !== "/v1/traces") {
-				return;
-			}
-			const payload = JSON.parse(body) as {
-				resourceSpans: { scopeSpans: { spans: ExportedSpan[] }[] }[];
-			};
-			for (const resource of payload.resourceSpans) {
-				for (const scope of resource.scopeSpans) {
-					spans.push(...scope.spans);
-				}
-			}
-		});
+	receiver = createServer(async (req, res) => {
+		const body = await text(req);
+		res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+		if (req.url !== "/v1/traces") {
+			return;
+		}
+		const payload = JSON.parse(body) as {
+			resourceSpans: { scopeSpans: { spans: ExportedSpan[] }[] }[];
+		};
+		spans.push(
+			...payload.resourceSpans
+				.flatMap((resource) => resource.scopeSpans)
+				.flatMap((scope) => scope.spans)
+		);
 	});
 	await new Promise<void>((resolve) =>
 		receiver.listen(0, "127.0.0.1", resolve)

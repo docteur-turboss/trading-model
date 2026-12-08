@@ -1,43 +1,31 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 import type { DurationMs } from "@trading-model/primitives/primitives";
 import { TimerHandle } from "../../src/timer-handle";
 
 describe("TimerHandle", () => {
-	it("should not be running initially", () => {
-		const handle = new TimerHandle();
-		expect(handle.isRunning).toBe(false);
-	});
-
-	it("should be running after startInterval", () => {
+	beforeEach(() => {
 		jest.useFakeTimers();
-		const handle = new TimerHandle();
-		handle.startInterval(
-			jest.fn<(...args: any[]) => any>(),
-			1000 as DurationMs
-		);
-		expect(handle.isRunning).toBe(true);
-		handle.stop();
+	});
+	afterEach(() => {
 		jest.useRealTimers();
 	});
 
-	it("should be running after startTimeout", () => {
-		jest.useFakeTimers();
-		const handle = new TimerHandle();
-		handle.startTimeout(jest.fn<(...args: any[]) => any>(), 1000 as DurationMs);
-		expect(handle.isRunning).toBe(true);
-		handle.stop();
-		jest.useRealTimers();
-	});
-
-	it("should stop and clear handle", () => {
-		jest.useFakeTimers();
-		const handle = new TimerHandle();
-		handle.startInterval(
-			jest.fn<(...args: any[]) => any>(),
-			1000 as DurationMs
-		);
-		handle.stop();
-		expect(handle.isRunning).toBe(false);
-		jest.useRealTimers();
-	});
+	it.each(["startInterval", "startTimeout"] as const)(
+		"runs from %s until stop",
+		(start) => {
+			const handle = new TimerHandle();
+			expect(handle.isRunning).toBe(false);
+			handle[start](jest.fn<(...args: any[]) => any>(), 1000 as DurationMs);
+			expect(handle.isRunning).toBe(true);
+			handle.stop();
+			expect(handle.isRunning).toBe(false);
+		}
+	);
 });

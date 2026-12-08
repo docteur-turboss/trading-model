@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DurationMs } from "@trading-model/primitives/primitives";
@@ -10,112 +9,72 @@ import {
 	type ReadinessCheck,
 	svidReadinessCheck,
 } from "../../src/readiness";
+import { get } from "./support/get";
 
-function makeRequest(
-	app: express.Express,
-	path: string
-): Promise<{ statusCode: number; body: string }> {
-	return new Promise((resolve, reject) => {
-		const server = http.createServer(app);
-		server.listen(0, () => {
-			const addr = server.address() as { port: number };
-			http
-				.get(`http://localhost:${addr.port}${path}`, (res) => {
-					let data = "";
-					res.on("data", (chunk: string) => {
-						data += chunk;
-					});
-					res.on("end", () => {
-						server.close();
-						resolve({ statusCode: res.statusCode ?? 0, body: data });
-					});
-				})
-				.on("error", reject);
-		});
-	});
+function ready(checks: ReadinessCheck[]) {
+	const app = express();
+	app.get("/health/ready", createReadinessHandler(checks));
+	return get(app, "/health/ready");
 }
+
+const passing = { name: "db", check: () => true };
 
 describe("createReadinessHandler", () => {
 	afterEach(() => jest.restoreAllMocks());
 
-	it("should return 200 when all checks pass", async () => {
+	it.each([
+		["sync", () => true],
+		["async", async () => true],
+	])("should return 200 when all %s checks pass", async (_kind, check) => {
 		const warn = jest.spyOn(logger, "warn");
-		const checks: ReadinessCheck[] = [
-			{ name: "db", check: () => true },
-			{ name: "redis", check: () => true },
-		];
-		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks));
-		const { statusCode, body } = await makeRequest(app, "/health/ready");
-		expect(statusCode).toBe(200);
+
+		const { status, body } = await ready([passing, { name: "redis", check }]);
+
+		expect(status).toBe(200);
 		expect(JSON.parse(body).status).toBe("ok");
 		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it("should return 503 and log the check results when a check fails", async () => {
+	it.each([
+		["returns false", () => false],
+		[
+			"throws",
+			() => {
+				throw new Error("boom");
+			},
+		],
+	])("should return 503 and log when a check %s", async (_kind, check) => {
 		const warn = jest.spyOn(logger, "warn");
-		const checks: ReadinessCheck[] = [
-			{ name: "db", check: () => true },
-			{ name: "redis", check: () => false },
-		];
-		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks));
-		const { statusCode } = await makeRequest(app, "/health/ready");
-		expect(statusCode).toBe(503);
+
+		const { status } = await ready([passing, { name: "redis", check }]);
+
+		expect(status).toBe(503);
 		expect(warn).toHaveBeenCalledWith("Readiness check failed", {
 			checks: { db: "ok", redis: "error" },
 		});
 	});
 
-	it("should return 503 when a check throws", async () => {
-		const checks: ReadinessCheck[] = [
-			{
-				name: "db",
-				check: () => {
-					throw new Error("boom");
-				},
-			},
-		];
-		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks));
-		const { statusCode } = await makeRequest(app, "/health/ready");
-		expect(statusCode).toBe(503);
-	});
-
-	it("should handle async checks", async () => {
-		const checks: ReadinessCheck[] = [
-			{ name: "async-check", check: async () => true },
-		];
-		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks));
-		const { statusCode } = await makeRequest(app, "/health/ready");
-		expect(statusCode).toBe(200);
-	});
-
 	it("should report a check that never answers as error within the bound", async () => {
-		const checks: ReadinessCheck[] = [
-			{
-				name: "hung",
-				check: () => new Promise<boolean>(() => {}),
-				timeoutMs: DurationMs.of(50),
-			},
-			{ name: "db", check: () => true },
-		];
-		const app = express();
-		app.get("/health/ready", createReadinessHandler(checks));
+		const hung = {
+			name: "hung",
+			check: () => new Promise<boolean>(() => {}),
+			timeoutMs: DurationMs.of(50),
+		};
 		const started = Date.now();
-		const { statusCode, body } = await makeRequest(app, "/health/ready");
+		const { status, body } = await ready([hung, passing]);
 		expect(Date.now() - started).toBeLessThan(1000);
-		expect(statusCode).toBe(503);
+		expect(status).toBe(503);
 		expect(JSON.parse(body).checks).toEqual({ hung: "error", db: "ok" });
 	});
 
+	const svidEnv = (file: string) => ({
+		TLS_KEY_PATH: file,
+		TLS_CERT_PATH: file,
+		TLS_CA_PATH: file,
+	});
+
 	it("svid check passes on readable files and rejects a missing one", async () => {
-		const env = {
-			TLS_KEY_PATH: __filename,
-			TLS_CERT_PATH: __filename,
-			TLS_CA_PATH: __filename,
-		};
+		const env = svidEnv(__filename);
 		await expect(svidReadinessCheck(env).check()).resolves.toBe(true);
 		await expect(
 			svidReadinessCheck({ ...env, TLS_CA_PATH: "/missing/ca.pem" }).check()
@@ -140,13 +99,10 @@ IQC2HhfiumYFB3cRq0RG73ODF2a+Uk3iR2tFt9BoanMLfQ==
 -----END CERTIFICATE-----
 `
 		);
-		const env = {
-			TLS_KEY_PATH: cert,
-			TLS_CERT_PATH: cert,
-			TLS_CA_PATH: cert,
-		};
 		try {
-			await expect(svidReadinessCheck(env).check()).resolves.toBe(false);
+			await expect(svidReadinessCheck(svidEnv(cert)).check()).resolves.toBe(
+				false
+			);
 		} finally {
 			rmSync(dir, { recursive: true });
 		}

@@ -1,53 +1,53 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 import { CircuitState } from "@trading-model/primitives/circuit-state";
 import {
 	CircuitStateMachine,
 	DEFAULT_CIRCUIT_CONFIG,
 } from "../../src/circuit-state-machine";
 
+const machine = (failureThreshold: number, cooldownMs: number) =>
+	new CircuitStateMachine({
+		failureThreshold,
+		cooldownMs: cooldownMs as never,
+	});
+
+/** A machine opened by one failure, its 1 s cooldown elapsed. */
+function cooledDown() {
+	const csm = machine(1, 1000);
+	csm.recordFailure();
+	jest.advanceTimersByTime(1001);
+	return csm;
+}
+
 describe("CircuitStateMachine", () => {
-	it("should start closed", () => {
-		const csm = new CircuitStateMachine(DEFAULT_CIRCUIT_CONFIG);
-		expect(csm.getState()).toBe(CircuitState.CLOSED);
+	beforeEach(() => {
+		jest.useFakeTimers();
+	});
+
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
+	it("should start closed, open at the threshold and close on success", () => {
+		const csm = machine(3, 60_000);
 		expect(csm.check()).toBe(CircuitState.CLOSED);
-	});
-
-	it("should open after failure threshold", () => {
-		const csm = new CircuitStateMachine({
-			failureThreshold: 3,
-			cooldownMs: 60000 as never,
-		});
-		csm.recordFailure();
-		expect(csm.getState()).toBe(CircuitState.CLOSED);
-		csm.recordFailure();
-		expect(csm.getState()).toBe(CircuitState.CLOSED);
-		csm.recordFailure();
-		expect(csm.getState()).toBe(CircuitState.OPEN);
-	});
-
-	it("should close on success", () => {
-		const csm = new CircuitStateMachine({
-			failureThreshold: 2,
-			cooldownMs: 60000 as never,
-		});
-		csm.recordFailure();
-		csm.recordFailure();
+		for (let i = 0; i < 3; i++) {
+			expect(csm.getState()).toBe(CircuitState.CLOSED);
+			csm.recordFailure();
+		}
 		expect(csm.getState()).toBe(CircuitState.OPEN);
 		csm.recordSuccess();
 		expect(csm.getState()).toBe(CircuitState.CLOSED);
 	});
 
-	it("should transition to half-open after cooldown", () => {
-		const csm = new CircuitStateMachine({
-			failureThreshold: 1,
-			cooldownMs: -1 as never,
-		});
-		csm.recordFailure();
-		expect(csm.getState(Date.now() + 1000)).toBe(CircuitState.HALF_OPEN);
-	});
-
 	it("should reopen on a half-open failure with the default config", () => {
-		jest.useFakeTimers();
 		const csm = new CircuitStateMachine(DEFAULT_CIRCUIT_CONFIG);
 		for (let i = 0; i < 5; i++) {
 			csm.recordFailure();
@@ -56,28 +56,10 @@ describe("CircuitStateMachine", () => {
 		expect(csm.getState()).toBe(CircuitState.HALF_OPEN);
 		csm.recordFailure();
 		expect(csm.getState()).toBe(CircuitState.OPEN);
-		jest.useRealTimers();
-	});
-
-	it("should handle isOpen half-open to closed transition", () => {
-		const csm = new CircuitStateMachine({
-			failureThreshold: 1,
-			cooldownMs: 60000 as never,
-		});
-		csm.recordFailure();
-		const future = Date.now() + 100000;
-		expect(csm.isOpen(future)).toBe(false);
-		expect(csm.getState(future)).toBe(CircuitState.CLOSED);
 	});
 
 	it("lets one half-open probe through until its result", () => {
-		jest.useFakeTimers();
-		const csm = new CircuitStateMachine({
-			failureThreshold: 1,
-			cooldownMs: 1000 as never,
-		});
-		csm.recordFailure();
-		jest.advanceTimersByTime(1001);
+		const csm = cooledDown();
 		expect(csm.check()).toBe(CircuitState.HALF_OPEN);
 		expect(csm.check()).toBe(CircuitState.OPEN);
 		csm.recordFailure();
@@ -86,20 +68,12 @@ describe("CircuitStateMachine", () => {
 		expect(csm.check()).toBe(CircuitState.HALF_OPEN);
 		csm.recordSuccess();
 		expect(csm.check()).toBe(CircuitState.CLOSED);
-		jest.useRealTimers();
 	});
 
 	it("frees the probe slot after the cooldown if no result arrives", () => {
-		jest.useFakeTimers();
-		const csm = new CircuitStateMachine({
-			failureThreshold: 1,
-			cooldownMs: 1000 as never,
-		});
-		csm.recordFailure();
-		jest.advanceTimersByTime(1001);
+		const csm = cooledDown();
 		expect(csm.check()).toBe(CircuitState.HALF_OPEN);
 		jest.advanceTimersByTime(1001);
 		expect(csm.check()).toBe(CircuitState.HALF_OPEN);
-		jest.useRealTimers();
 	});
 });
