@@ -39,8 +39,12 @@ import { DATABASE } from "./db";
 import { COLLECTOR_LEADER } from "./metrics";
 import { SIGNAL_REGISTRY } from "./signal-registry";
 
-/** Annotation of the collector Lease holding the Binance ban deadline. */
+/**
+ * Annotations of the collector Lease holding the ban deadlines. One per
+ * quarantine table: each `save` rewrites its whole value.
+ */
 const QUARANTINE_ANNOTATION = "trading-model/source-quarantine";
+const SIGNAL_QUARANTINE_ANNOTATION = "trading-model/signal-quarantine";
 
 /** Market data persistence use case backed by the MySQL repository. */
 export const MarketDataPersister = createMarketDataPersister({
@@ -135,7 +139,8 @@ export interface SignalSchedulerSettings {
  * this instance does not collect them.
  */
 export function createSignalScheduler(
-	settings: SignalSchedulerSettings
+	settings: SignalSchedulerSettings,
+	quarantineStore?: QuarantineStore
 ): LeaderJob | null {
 	if (!settings.SCRAPE_SCHEDULER_ENABLED) {
 		return null;
@@ -164,6 +169,7 @@ export function createSignalScheduler(
 		documents: createMySqlSignalDocumentStore(DATABASE),
 		now: Date.now,
 		sleep,
+		quarantineStore,
 	});
 	recordSourceTerms(SIGNAL_REGISTRY.sources, {
 		active: sources,
@@ -176,7 +182,11 @@ export function createSignalScheduler(
 			error: err,
 		})
 	);
-	return new SignalCronScheduler(sources, collector);
+	const cron = new SignalCronScheduler(sources, collector);
+	if (!quarantineStore) {
+		return cron;
+	}
+	return startAfterRestore(cron, () => collector.restore());
 }
 
 export interface CollectorSettings
@@ -201,18 +211,21 @@ export async function createCollector(
 	}
 	let leaseApi: LeaseApi | undefined;
 	let store: QuarantineStore | undefined;
+	let signalStore: QuarantineStore | undefined;
 	const leaseModule = settings.COLLECTOR_LEASE_NAME
 		? await import("@trading-model/runtime-http/kubernetes-lease")
 		: undefined;
 	if (leaseModule) {
 		const { kubernetesLeaseApi, leaseAnnotation } = leaseModule;
 		leaseApi = kubernetesLeaseApi(settings.COLLECTOR_LEASE_NAME);
-		const annotation = leaseAnnotation(leaseApi, QUARANTINE_ANNOTATION);
-		store = jsonQuarantineStore(annotation);
+		const storeIn = (annotation: string) =>
+			jsonQuarantineStore(leaseAnnotation(leaseApi as LeaseApi, annotation));
+		store = storeIn(QUARANTINE_ANNOTATION);
+		signalStore = storeIn(SIGNAL_QUARANTINE_ANNOTATION);
 	}
 	const schedulers = [
 		await createScrapeScheduler(settings, store),
-		createSignalScheduler(settings),
+		createSignalScheduler(settings, signalStore),
 	].filter((scheduler) => scheduler !== null);
 	if (schedulers.length === 0) {
 		return null;

@@ -6,7 +6,7 @@
 
 ## 1. System Overview
 
-The trading-model platform is a microservices-based algorithmic trading research infrastructure. It ingests market data from Binance, trains machine learning trading agents via genetic algorithms and deep Q-learning, and routes inter-service messages through an internal message bus. It has no end-user accounts; its personal data is the truncated IP of external API callers in the edge-proxy access logs (31 days) and the operators' own data (register activity 8).
+The trading-model platform is a microservices-based algorithmic trading research infrastructure. It ingests market data from Binance, trains machine learning trading agents via genetic algorithms and deep Q-learning, and routes inter-service messages through an internal message bus. It has no end-user accounts; its personal data is the truncated IP of external API callers in the edge-proxy access logs (31 days), the operators' own data (register activity 8), and DVF sale rows read in memory and names in document titles (activity 1).
 
 **Key characteristics:**
 
@@ -19,9 +19,9 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 | Question                                  | Answer | Justification                                                                                                                                                     |
 | ----------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is personal data collected?               | **Minimal** | Only the caller IP of the public API, truncated by the edge-proxy (IPv4 /24, IPv6 /48) before it is logged or forwarded, kept 31 days in Loki (register activity 6). Operators' e-mail, name, login and pseudonymous API key name: register activity 8. All other data is machine-generated |
+| Is personal data collected?               | **Minimal** | Only the caller IP of the public API, truncated by the edge-proxy (IPv4 /24, IPv6 /48) before it is logged or forwarded, kept 31 days in Loki (register activity 6). Operators' e-mail, name, login and pseudonymous API key name: register activity 8. DVF sale rows (memory only) and public persons named in document titles: activity 1 |
 | Could the system function with less data? | N/A    | The system already operates with the minimum data necessary: trading symbols + numeric market data                                                                |
-| Are data subjects informed?               | Partly | API callers are operators of the platform; the access-log processing is documented in the register (activity 6) |
+| Are data subjects informed?               | **Callers and operators only** | API callers and operators: yes, [privacy notice](privacy-notice.md) (Art. 13), cited by the OpenAPI. Persons in DVF rows and titles: not individually (Art. 14(5)(b), register activity 1) |
 | Is consent required?                      | **No** | Art. 6(1)(f) — legitimate interest applies. No human interaction occurs                                                                                           |
 | Is profiling performed?                   | **No** | The system makes no decisions about individuals. ML agents make trading decisions on synthetic/market data                                                        |
 
@@ -79,9 +79,9 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 **The trading-model platform does not require prior consultation with a supervisory authority under Art. 36 GDPR**, because:
 
-1. The personal data is a truncated caller IP kept 31 days and operator data (register activity 8) — no large-scale processing, no profiling, no special categories
+1. The personal data is a truncated caller IP kept 31 days, operator data (register activity 8), DVF sale rows read in memory and names in titles (activity 1) — no large-scale processing, no profiling, no special categories
 2. The residual risks (secret exposure, data transfer) are mitigated by encryption, rotation, and procedural safeguards
 3. The DPIA confirms that data protection by design and by default is effectively implemented
 4. The identified action items (audit retention, MySQL retention: done, ADR-0051) are operational improvements, not GDPR compliance gaps
 
-**Overall DPIA status:** Compliant — personal data limited to truncated caller IPs (31 days).
+**Overall DPIA status:** Compliant — personal data limited to truncated caller IPs (31 days), operator data (activity 8), DVF sale rows (memory only) and public persons named in titles (activity 1).

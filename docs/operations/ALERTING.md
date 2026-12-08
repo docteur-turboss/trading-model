@@ -106,6 +106,7 @@ file absent from the repository, or on an anchor that matches no heading.
 | `EdgeProxyProbeFailing` | critical | [runbook-service-down#edge-proxy-probe-failing](runbooks/runbook-service-down.md#edge-proxy-probe-failing) |
 | `ServiceTargetsMissing` | critical | [runbook-service-down#no-scrape-target](runbooks/runbook-service-down.md#no-scrape-target) |
 | `CertificateExpiry` | critical | [runbook-certificate-expiry](runbooks/runbook-certificate-expiry.md) |
+| `SpireSvidSigningFailing` | critical | [runbook-certificate-expiry#spiresvidsigningfailing](runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing) |
 | `HttpCircuitBreakerRejecting` | warning | [runbook-circuit-breaker-open#symptom](runbooks/runbook-circuit-breaker-open.md#symptom) |
 | `ErrorLogBurst` | warning | [runbook-latency-and-errors#errorlogburst](runbooks/runbook-latency-and-errors.md#errorlogburst) |
 | `HighMemoryUsage` | warning | [runbook-service-down#1-oomkilled-out-of-memory](runbooks/runbook-service-down.md#1-oomkilled-out-of-memory) |
@@ -176,6 +177,7 @@ file absent from the repository, or on an anchor that matches no heading.
 | `AuditChainCollisionsExhausted` | warning | [runbook-audit-chain-broken#auditchaincollisionsexhausted](runbooks/runbook-audit-chain-broken.md#auditchaincollisionsexhausted) |
 | `KillSwitchEngaged` | critical | [runbook-risk-execution#killswitchengaged](runbooks/runbook-risk-execution.md#killswitchengaged) |
 | `RiskDrawdownApproaching` | warning | [runbook-risk-execution#riskdrawdownapproaching](runbooks/runbook-risk-execution.md#riskdrawdownapproaching) |
+| `ModelDrawdownAboveTest` | warning | [runbook-risk-execution#modeldrawdownabovetest](runbooks/runbook-risk-execution.md#modeldrawdownabovetest) |
 | `RiskTickFailing` | warning | [runbook-risk-execution#risktickfailing](runbooks/runbook-risk-execution.md#risktickfailing) |
 | `RiskIntentSlow` | warning | [runbook-risk-execution#riskintentslow](runbooks/runbook-risk-execution.md#riskintentslow) |
 | `RiskOutboxDropped` | critical | [runbook-risk-execution#riskoutboxdropped](runbooks/runbook-risk-execution.md#riskoutboxdropped) |

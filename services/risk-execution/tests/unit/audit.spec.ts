@@ -86,6 +86,32 @@ describe("publishRiskEvent", () => {
 		expect(payload.eventId).toEqual(expect.any(String));
 	});
 
+	it("writes an event before sending it and resends it under the same messageId", async () => {
+		CREATE.mockReturnValue({ publish: POST });
+		let file = "[]";
+		const store = {
+			load: async () => JSON.parse(file) as any[],
+			save: async (doc: any[]) => {
+				file = JSON.stringify(doc);
+			},
+		};
+		await initRiskOutbox(store);
+		POST.mockReset();
+		// A send that never answers: the process stops while the bus has the event.
+		POST.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue();
+		publishRiskEvent("order.transition", { seq: 1 });
+		publishRiskEvent("order.transition", { seq: 2 });
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(JSON.parse(file)).toHaveLength(2);
+
+		await initRiskOutbox(store);
+		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
+		const [first, again] = POST.mock.calls.map(([, meta]) => meta.messageId);
+		expect(first).toEqual(expect.any(String));
+		expect(again).toBe(first);
+		expect(file).toBe("[]");
+	});
+
 	it("publishes a new event after the ones waiting", async () => {
 		CREATE.mockReturnValue({ publish: POST });
 		POST.mockReset();

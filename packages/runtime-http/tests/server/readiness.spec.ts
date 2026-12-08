@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import express from "express";
+import { logger } from "../../src/logger";
 import {
 	createReadinessHandler,
 	type ReadinessCheck,
@@ -35,7 +36,10 @@ function makeRequest(
 }
 
 describe("createReadinessHandler", () => {
+	afterEach(() => jest.restoreAllMocks());
+
 	it("should return 200 when all checks pass", async () => {
+		const warn = jest.spyOn(logger, "warn");
 		const checks: ReadinessCheck[] = [
 			{ name: "db", check: () => true },
 			{ name: "redis", check: () => true },
@@ -45,9 +49,11 @@ describe("createReadinessHandler", () => {
 		const { statusCode, body } = await makeRequest(app, "/health/ready");
 		expect(statusCode).toBe(200);
 		expect(JSON.parse(body).status).toBe("ok");
+		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it("should return 503 when a check fails", async () => {
+	it("should return 503 and log the check results when a check fails", async () => {
+		const warn = jest.spyOn(logger, "warn");
 		const checks: ReadinessCheck[] = [
 			{ name: "db", check: () => true },
 			{ name: "redis", check: () => false },
@@ -56,6 +62,9 @@ describe("createReadinessHandler", () => {
 		app.get("/health/ready", createReadinessHandler(checks));
 		const { statusCode } = await makeRequest(app, "/health/ready");
 		expect(statusCode).toBe(503);
+		expect(warn).toHaveBeenCalledWith("Readiness check failed", {
+			checks: { db: "ok", redis: "error" },
+		});
 	});
 
 	it("should return 503 when a check throws", async () => {

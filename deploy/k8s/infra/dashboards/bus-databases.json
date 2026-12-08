@@ -1,0 +1,113 @@
+{
+  "__inputs": [],
+  "__requires": [],
+  "title": "Bus, Databases and Decision Path",
+  "uid": "trading-bus-databases",
+  "panels": [
+    {
+      "title": "Bus Deliveries by Status (per second)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum by (status) (rate(mm_messages_delivered_total[5m]))", "legendFormat": "{{status}}" }
+      ]
+    },
+    {
+      "title": "Dead Letters Waiting by Topic",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        { "expr": "max by (topic) (bus_dead_letters)", "legendFormat": "{{topic}}" }
+      ]
+    },
+    {
+      "title": "Publication Failures (5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "expr": "sum by (job, topic) (increase(mm_publish_failures_total[5m]))", "legendFormat": "{{job}} {{topic}}" }
+      ]
+    },
+    {
+      "title": "Oldest Pending Message Age by Subscriber",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "max by (service, topic) (mm_journal_oldest_pending_age_seconds)", "legendFormat": "{{service}} {{topic}}" }
+      ]
+    },
+    {
+      "title": "Pending Entries by Subscriber",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
+      "targets": [
+        { "expr": "max by (service, topic) (mm_journal_pending_entries)", "legendFormat": "{{service}} {{topic}}" }
+      ]
+    },
+    {
+      "title": "Handler Duration P95",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le, service, topic) (rate(mm_handler_duration_seconds_bucket[5m])))", "legendFormat": "{{service}} {{topic}}" }
+      ]
+    },
+    {
+      "title": "Redis Memory",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        { "expr": "redis_memory_used_bytes{job=\"redis\"}", "legendFormat": "{{instance}} used" },
+        { "expr": "redis_memory_max_bytes{job=\"redis\"} > 0", "legendFormat": "{{instance}} max" }
+      ]
+    },
+    {
+      "title": "Redis Replicas and Sentinel Quorum (1 = reachable)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "targets": [
+        { "expr": "max(redis_connected_slaves{job=\"redis\"})", "legendFormat": "connected replicas" },
+        { "expr": "max by (master_name) (redis_sentinel_master_ckquorum_status)", "legendFormat": "quorum {{master_name}}" }
+      ]
+    },
+    {
+      "title": "MySQL Connections",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "targets": [
+        { "expr": "mysql_global_status_threads_connected", "legendFormat": "{{instance}} connected" },
+        { "expr": "mysql_global_variables_max_connections", "legendFormat": "{{instance}} max" }
+      ]
+    },
+    {
+      "title": "MongoDB Replica Set Member State (1 PRIMARY, 2 SECONDARY, empty on a standalone)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 24 },
+      "targets": [
+        { "expr": "max by (job, member_idx) (mongodb_members_state)", "legendFormat": "{{job}} {{member_idx}}" }
+      ]
+    },
+    {
+      "title": "Decision Bar-to-Send P95 (24h)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(decision_bar_to_send_seconds_bucket[24h])))", "legendFormat": "P95" }
+      ]
+    },
+    {
+      "title": "Model Replay Sharpe Gap (replayed - published)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 24 },
+      "targets": [
+        { "expr": "max by (symbol) (model_replay_sharpe_gap)", "legendFormat": "{{symbol}}" }
+      ]
+    }
+  ],
+  "tags": ["trading-model", "bus", "databases"],
+  "schemaVersion": 39
+}

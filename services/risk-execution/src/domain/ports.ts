@@ -57,10 +57,14 @@ export interface StatePort<Doc> {
 	save(state: Doc): Promise<void>;
 }
 
-/** ADR-0069: does the manifest of this model say `admission.admissible: true`; `barMs` is its bar length (`replay.intervalMs`), absent on older manifests. */
+/** ADR-0069: does the manifest of this model say `admission.admissible: true`; `barMs` is its bar length (`replay.intervalMs`), `testDrawdownRatio` its `metrics.maxDrawdown` over the simulator's initial cash; both absent on older manifests. */
 export interface AdmissionPort {
 	admission(
 		symbol: string,
 		version: string
-	): Promise<{ admissible: boolean; barMs?: number }>;
+	): Promise<{
+		admissible: boolean;
+		barMs?: number;
+		testDrawdownRatio?: number;
+	}>;
 }

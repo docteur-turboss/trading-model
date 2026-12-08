@@ -77,6 +77,7 @@ const startPod = (mode: "optional" | "required") =>
 		.withExposedPorts(6379, 6380)
 		.withEnvironment({
 			REDIS_TLS_MODE: mode,
+			...(mode === "required" && { REDIS_INTERNAL_PASSWORD: "internal-pw" }),
 			REDIS_HOSTS: "",
 			SENTINEL_HOSTS: "",
 		})
@@ -137,13 +138,26 @@ describe("redis-ha.sh REDIS_TLS_MODE", () => {
 		wrong.disconnect();
 	});
 
+	it("should exit non-zero naming the variable when required mode has no internal password", async () => {
+		const run = await optional.exec([
+			"env",
+			"REDIS_TLS_MODE=required",
+			"REDIS_INTERNAL_PASSWORD=",
+			"sh",
+			"/scripts/redis-ha.sh",
+			"server",
+		]);
+		expect(run.exitCode).toBe(64);
+		expect(run.output).toContain("REDIS_INTERNAL_PASSWORD");
+	});
+
 	it("should refuse clear text in required mode and serve the factory over TLS", async () => {
 		const plain = client(required, 6379, {});
 		await expect(plain.ping()).rejects.toThrow();
 		plain.disconnect();
 
 		const connection = redisConnectionFromEnv({
-			REDIS_URL: `redis://${required.getHost()}:${required.getMappedPort(6380)}`,
+			REDIS_URL: `redis://ha:internal-pw@${required.getHost()}:${required.getMappedPort(6380)}`,
 			REDIS_TLS_MODE: "required",
 			REDIS_TLS_CA: join(dir, "ca.crt"),
 		});

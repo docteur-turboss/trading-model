@@ -55,12 +55,13 @@ interface ObservedRow extends RowDataPacket {
 	observed: Date | null;
 }
 
+// The freshness reads run at collector start, with no HTTP caller: they keep 30 s over the pool's 10 s.
 /** Loose index scan of `idx_signals_source_ingested` (migration 015): one lookup per source. */
 const NEWEST_INGESTED_SQL =
-	"SELECT source_id, MAX(ingested_at) AS ingested FROM signals GROUP BY source_id";
+	"SELECT /*+ MAX_EXECUTION_TIME(30000) */ source_id, MAX(ingested_at) AS ingested FROM signals GROUP BY source_id";
 
 // 31 days (one monthly cycle) before the source's newest ingestion, not before now: a stopped source keeps its value. A restated or backfilled source may still hold all its history there.
-const NEWEST_OBSERVED_SQL = `SELECT MAX(observed_at) AS observed FROM signals
+const NEWEST_OBSERVED_SQL = `SELECT /*+ MAX_EXECUTION_TIME(30000) */ MAX(observed_at) AS observed FROM signals
 	WHERE source_id = ? AND ingested_at >= ? - INTERVAL 31 DAY AND observed_at <> ingested_at`;
 
 /** Rows were written from checked signals: the payload matches its dimension. */

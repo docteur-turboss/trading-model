@@ -56,6 +56,10 @@ SENTINEL_TLS_PORT="${SENTINEL_TLS_PORT:-26380}"
 case "$REDIS_TLS_MODE" in
 off | optional) ;;
 required)
+	if [ -z "${REDIS_INTERNAL_PASSWORD:-}" ]; then
+		echo "[redis-ha] REDIS_INTERNAL_PASSWORD must not be empty when REDIS_TLS_MODE=required (no ACL users would be created)" >&2
+		exit 64
+	fi
 	# The scripts below only talk to the TLS ports.
 	REDIS_PORT="$REDIS_TLS_PORT"
 	SENTINEL_PORT="$SENTINEL_TLS_PORT"

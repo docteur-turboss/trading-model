@@ -8,13 +8,13 @@ import { sanitizePayload } from "./payload-sanitizer";
 
 export function createMessage(
 	payload: unknown,
-	metadata: Omit<MessageMetadata, "emittedAt" | "messageId">
+	metadata: Omit<MessageMetadata, "emittedAt">
 ): Message {
 	return {
 		metadata: {
 			...metadata,
 			emittedAt: UnixTimestamp.now(),
-			messageId: MessageId.of(randomUUID()),
+			messageId: metadata.messageId ?? MessageId.of(randomUUID()),
 		},
 		payload: sanitizePayload(payload),
 	};

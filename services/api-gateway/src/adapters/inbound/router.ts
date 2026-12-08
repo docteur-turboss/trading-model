@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import { withTimeout } from "@trading-model/contracts/retry";
 import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
 import {
 	DurationMs,
@@ -59,7 +60,9 @@ async function _resolve(
 				() => lookups.delete(name) // a failure is not reused
 			);
 		}
-		const { address } = await pending;
+		// Only the wait is bounded: the entry stays, so a slow name never takes a
+		// second libuv thread.
+		const { address } = await withTimeout(pending, DurationMs.of(2000));
 		return { host: IPAddress.of(address), port: SERVICE_PORT };
 	} catch {
 		return null;

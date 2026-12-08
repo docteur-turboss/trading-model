@@ -39,7 +39,7 @@ export class KillSwitch {
 		return this._ctx.run(async () => {
 			if (this._ctx.broken) {
 				throw new RearmRefusedError(
-					"Kill switch state is unreadable: restore the state file, then restart"
+					"Kill switch state is unreadable or unwritable: fix the state file or its volume, then restart"
 				);
 			}
 			const { state, deps } = this._ctx;

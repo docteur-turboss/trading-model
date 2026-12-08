@@ -69,7 +69,7 @@ The undelivered entries of that group are lost. A group of a live topic that a s
 
 **Symptoms:** `BusDeadLetters` (warning). A dead letter is an entry of the stream `trading-model:message-manager:dead:<topic>` with its group, attempts and reason (ADR-0073). While Redis refuses the write, the journal entry stays pending (see 3) and the subscriber logs the cause.
 
-**Inspect, replay, delete** (inside an audit-logger pod; `<operator>` is recorded as the actor of the `dlq.*` audit event):
+**Inspect, replay, delete** (inside an audit-logger pod; `<operator>` is recorded as the actor of the `dlq.*` audit event: a pseudonym (`op-01`) matching `[A-Za-z0-9_-]{1,64}`):
 
 ```
 node services/audit-logger/dist/application/dlq-cli.js <operator> list <topic> [after]

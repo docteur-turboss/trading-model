@@ -21,6 +21,7 @@ describe("parseApiKey", () => {
 
 	it.each([
 		["bad name!:read:s", "key name"],
+		["first.last:read:s", "key name"],
 		["ops:admin:s", "scopes"],
 		["ops:s", "scopes"],
 		["ops:read:", "empty secret"],
@@ -55,8 +56,9 @@ describe("requiredScope", () => {
 		).toBe("risk:rearm");
 	});
 
-	it("lets risk:admin re-arm but not read the audit", () => {
-		expect(hasScope(["risk:admin"], "risk:rearm")).toBe(true);
+	it("keeps risk:admin and risk:rearm apart", () => {
+		expect(hasScope(["risk:admin"], "risk:rearm")).toBe(false);
+		expect(hasScope(["risk:rearm"], "risk:rearm")).toBe(true);
 		expect(hasScope(["risk:rearm"], "risk:admin")).toBe(false);
 		expect(hasScope(["read"], "audit:read")).toBe(false);
 	});

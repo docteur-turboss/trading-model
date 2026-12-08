@@ -99,7 +99,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ github.event.pull_request.head.sha || github.sha }}
 
       # Gate before publication: a fixable CRITICAL or HIGH vulnerability stops the job
-      # before the image gets its tree tag. Exceptions: .trivyignore.yaml (ADR-0038).
+      # before the image gets its tree tag. Exceptions: .trivyignore.yaml of the base branch on a PR (ADR-0038).
       - name: Build and push under the scan tag
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -117,10 +117,25 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           # No GHA cache: a push to main could have planted layers in its scope (ADR-0038).
 
+      # On a PR the exceptions come from the base branch, never from the PR head: a PR cannot
+      # excuse its own CVEs. A PR that edits .trivyignore.yaml is judged with the old file until it is merged.
+      - name: Read Trivy exceptions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.trivyignore.yaml?ref=$BASE_REF" > "$RUNNER_TEMP/trivyignore.yaml"
+          else
+            cp .trivyignore.yaml "$RUNNER_TEMP/trivyignore.yaml"
+          fi
+
       - name: Scan image (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
-          TRIVY_IGNOREFILE: .trivyignore.yaml
+          TRIVY_IGNOREFILE: ${{ runner.temp }}/trivyignore.yaml
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -194,7 +209,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ github.event.pull_request.head.sha || github.sha }}
 
       # Gate before publication: a fixable CRITICAL or HIGH vulnerability stops the job
-      # before the image gets its tree tag. Exceptions: .trivyignore.yaml (ADR-0038).
+      # before the image gets its tree tag. Exceptions: .trivyignore.yaml of the base branch on a PR (ADR-0038).
       - name: Build and push under the scan tag
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -209,10 +224,25 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           # No GHA cache: a cached `microdnf upgrade` layer would hide distro fixes published since.
 
+      # On a PR the exceptions come from the base branch, never from the PR head: a PR cannot
+      # excuse its own CVEs. A PR that edits .trivyignore.yaml is judged with the old file until it is merged.
+      - name: Read Trivy exceptions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.trivyignore.yaml?ref=$BASE_REF" > "$RUNNER_TEMP/trivyignore.yaml"
+          else
+            cp .trivyignore.yaml "$RUNNER_TEMP/trivyignore.yaml"
+          fi
+
       - name: Scan image (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
-          TRIVY_IGNOREFILE: .trivyignore.yaml
+          TRIVY_IGNOREFILE: ${{ runner.temp }}/trivyignore.yaml
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         with:

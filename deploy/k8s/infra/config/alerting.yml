@@ -27,14 +27,14 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
 
       - alert: SLOLatencyFastBurn
-        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5 and sum by (job) (rate(http_requests_total{path!~"/ping|/health/ready|/metrics"}[5m])) > 0.1
         for: 2m
         labels:
           severity: critical
           slo: latency
         annotations:
           summary: 'Latency SLO: p95 latency above 5 s'
-          description: 'P95 latency > 5s over 5m — exceeding 2s SLO target.'
+          description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
 
       - alert: SLOLatencySlowBurn
@@ -89,6 +89,17 @@ groups:
           summary: 'SVID close to expiry on {{ $labels.service }}'
           description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
+
+      - alert: SpireSvidSigningFailing
+        # A server that is ready but no longer issues: seen well before CertificateExpiry.
+        expr: sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid[15m])) > 0 unless sum(rate(spire_server_server_ca_sign_x509_svid[15m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'SPIRE server signs no requested SVID'
+          description: 'SVIDs are requested from the SPIRE server but none has been signed for 10 minutes: they are not renewed and mTLS calls fail when they expire.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
 
       - alert: HttpCircuitBreakerRejecting
         expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
@@ -301,6 +312,16 @@ groups:
           summary: 'Drawdown above 70 % of its limit ({{ $labels.mode }})'
           description: 'The drawdown from the high-water mark has been above 70 % of its limit for 5 min. At 100 % the kill switch engages by itself.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskdrawdownapproaching'
+
+      - alert: ModelDrawdownAboveTest
+        expr: 'max by (job, mode, symbol, model_version) (risk_model_drawdown_ratio) > on (job, mode, symbol, model_version) max by (job, mode, symbol, model_version) (risk_model_test_drawdown_ratio)'
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Promoted model {{ $labels.symbol }} {{ $labels.model_version }} draws down more than on its test segment ({{ $labels.mode }})'
+          description: 'The drawdown of the P&L of this model version, over the allocated capital, has been above its test-segment drawdown (manifest metrics.maxDrawdown over the simulator initial cash) for 15 min. The model does not behave as admitted.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#modeldrawdownabovetest'
 
       - alert: RiskTickFailing
         expr: 'sum by (job, mode) (increase(risk_tick_failures_total[10m])) > 0'

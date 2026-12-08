@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Body of risk-execution `POST /intents`, sent by the decision consumer (ADR-0064 §1). */
 export const Intent = z.object({
-	decisionId: z.string().min(1),
+	decisionId: z.string().min(1).max(128),
 	symbol: z.string().min(1),
 	side: z.enum(["buy", "sell"]),
 	quantity: z.number().positive(),

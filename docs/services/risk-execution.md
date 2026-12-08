@@ -21,7 +21,7 @@ Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-sw
 
 ## State
 
-Durable files in `RISK_STATE_DIR` (`/data/risk-execution`): `state.json` (kill switch, orders) and `paper-ledger.json`. Compose volume `risk-execution-data`; ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch.
+Durable files in `RISK_STATE_DIR` (`/data/risk-execution`): `state.json` (kill switch, orders) and `paper-ledger.json`. Compose volume `risk-execution-data`; ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch. A state write not done after `submitTimeoutMs` (5 s) leaves the pod not ready: no more writes or orders until a restart.
 
 ## Configuration
 

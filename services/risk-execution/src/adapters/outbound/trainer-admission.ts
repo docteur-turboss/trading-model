@@ -15,9 +15,18 @@ export class TrainerAdmission implements AdmissionPort {
 	async admission(
 		symbol: string,
 		version: string
-	): Promise<{ admissible: boolean; barMs?: number }> {
+	): Promise<{
+		admissible: boolean;
+		barMs?: number;
+		testDrawdownRatio?: number;
+	}> {
 		const stored = await readModelManifest(this._modelDir, symbol, version);
+		const initialCash = stored?.replay?.simulator.initialCash;
 		return {
+			testDrawdownRatio:
+				stored && initialCash
+					? stored.metrics.maxDrawdown / initialCash
+					: undefined,
 			admissible: stored?.admission?.admissible === true,
 			barMs: knownBar(stored?.replay?.intervalMs),
 		};

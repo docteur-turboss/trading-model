@@ -72,11 +72,6 @@ jest.mock(
 	})
 );
 
-jest.mock(
-	"../../../src/adapters/outbound/persistence/retired-collections",
-	() => ({ dropRetiredCollections: jest.fn<(...args: any[]) => any>() })
-);
-
 const MOCK_HTTP_SERVER = {};
 jest.mock("../../../src/application/server", () => ({
 	createServer: jest.fn((..._args: any[]) => MOCK_HTTP_SERVER),

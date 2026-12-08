@@ -13,7 +13,7 @@ Map of the regulations that apply to the platform. Processing activities: [Data 
 | **MiCA** Regulation (EU) 2023/1114, Title VI (Art. 86-92) | Market abuse in crypto-assets (BTCUSDT, ETH…) | ⚠️ Would apply to any person from the first real trading of crypto-assets; not triggered while there is no live execution | Agents could generate manipulative patterns on traded pairs. Applicability to the operating entity to be confirmed by counsel |
 | **MAR** Regulation (EU) 596/2014 | Market abuse prevention | ⚠️ Only for financial instruments (equities via Twelve Data), if operated by an investment firm / financial entity; research by a natural person today | Same agent patterns, on instruments within MAR scope |
 | **PCI-DSS** | Payment card data | ❌ No | No payment card data processed |
-| **CCPA** (California) | Consumer privacy | ❌ No | No consumer data processed; only truncated caller IPs in API access logs |
+| **CCPA** (California) | Consumer privacy | ❌ No | No consumer data processed; personal data is limited to what the [register](data-processing-register.md) lists |
 | **LGPD** (Brazil) | Data protection | ❌ No | No Brazilian personal data. GDPR equivalence sufficient |
 | **SOX** (US) | Financial reporting | ❌ No | Not a publicly traded company |
 
@@ -71,5 +71,3 @@ DORA (Regulation (EU) 2022/2554) binds authorised financial entities, not an una
 | Authority | Regulation | Notification Period |
 |---|---|---|
 | **CNIL** (FR) | GDPR | 72h for personal data breach (Art. 33) |
-
-Not applicable at current research stage — contacts listed for production deployment readiness.
