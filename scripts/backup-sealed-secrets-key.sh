@@ -5,32 +5,13 @@
 #          BACKUP_AGE_RECIPIENTS="age1... age1..." BACKUP_S3_BUCKET=s3://bucket/prefix
 #          AWS_* (+ RCLONE_S3_ENDPOINT / RCLONE_S3_PROVIDER), SEALED_SECRETS_NAMESPACE
 #
-#  The SealedSecrets committed in deploy/k8s/secrets/ only decrypt with the
-#  private keys of the controller that sealed them, which live in the cluster
-#  (Secrets labelled `sealedsecrets.bitnami.com/sealed-secrets-key` in the
-#  controller namespace, SEALED_SECRETS_NAMESPACE, default sealed-secrets, ADR-0035). Lose
-#  the cluster without them and no SealedSecret of the repository decrypts in
-#  the new one (issue #328). This script exports EVERY key Secret (the
-#  controller creates a new key every 30 days and keeps the old ones to
-#  decrypt what they sealed), encrypts the export with age for
-#  BACKUP_AGE_RECIPIENTS while it is written (no plaintext on disk), and copies
-#  it to the off-site bucket of the database backups:
-#    <BACKUP_S3_BUCKET>/sealed-secrets-key/sealed-secrets-key_<TIMESTAMP>.yaml.age
-#  Restore: scripts/restore-sealed-secrets-key.sh (docs/deployment/sealed-secrets.md).
-#
-#  Run it after every `kubeseal --rotate`, every automatic key renewal and
-#  every reinstall of the controller: a key created after the last backup is
-#  lost with the cluster, and so are the secrets sealed with it.
-#
-#  The export only keeps what the controller needs (name, labels, type,
-#  data): no uid, resourceVersion or owner, so it applies to a new cluster,
-#  in any controller namespace. Encryption and the off-site copy are
-#  mandatory: same rules as the backup CronJob (BACKUP_MIN_RECIPIENTS,
-#  scripts/backup-lib.sh). --dest DIR also keeps the encrypted file in DIR,
-#  once the off-site copy succeeded.
+#  Exports EVERY controller key Secret, encrypts it with age while it is written
+#  (no plaintext on disk) and copies it off-site (ADR-0035, issue #328,
+#  docs/deployment/sealed-secrets.md). Run it after every key renewal and every
+#  reinstall of the controller. --dest DIR also keeps the encrypted file, once
+#  the off-site copy succeeded.
 #  Exit 1, and no file left behind, when no key is found, kubectl or age
-#  fails, or the off-site copy fails. Needs kubectl (with read access to the
-#  Secrets of the controller namespace), age and rclone (or the aws CLI).
+#  fails, or the off-site copy fails. Needs kubectl, age and rclone (or aws).
 # =============================================================================
 
 set -euo pipefail

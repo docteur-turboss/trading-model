@@ -71,7 +71,7 @@ bun run test           # Jest — minimum 80% coverage
 ### 5. Commit
 
 ```bash
-bun run commit     # interactive gitmoji tool
+git commit -m ":sparkles:(scope): subject"
 ```
 
 Format and types: [Commit Standards](../standards/commit-standards.md).

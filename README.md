@@ -76,7 +76,6 @@ bun run test:contract        # Cross-service contracts (real producer/client cod
 bun run api:check            # OpenAPI and documented routes vs the real routes
 bun run test:e2e             # E2E tests (requires Docker Compose up)
 bun run docs:generate        # TypeDoc HTML
-bun run commit               # Interactive gitmoji commit CLI
 # Release: see docs/contributing/release.md (bun run release, tag vX.Y.Z → "Release" workflow)
 ```
 

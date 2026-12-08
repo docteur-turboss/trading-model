@@ -5,31 +5,12 @@
 #            [--timestamp TS] [--tier T] [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
 #          --offsite: BACKUP_S3_BUCKET + AWS_* (+ RCLONE_S3_*), as scripts/fetch-offsite.sh
 #
-#  An age file does not name the keys it is encrypted for: only decrypting it
-#  proves that a key still opens the backups (issue #327). The escrow key is
-#  checked weekly by .github/workflows/backup-key-check.yml (ADR-0034), the
-#  operator key by hand on the schedule of
-#  docs/deployment/ENCRYPTION_AT_REST.md ("Key custody"); keep its output.
-#
-#  Source of the run:
-#    --offsite (default)  fetches one run from the off-site bucket with
-#                         scripts/fetch-offsite.sh (newest complete run, or
-#                         --timestamp / --tier) into a temporary directory,
-#                         removed on exit. Only `*.age` files are fetched
-#    --dir DIR            a run already on disk, in the layout of BACKUP_DIR
-#                         (newest run manifest of DIR, or --timestamp)
-#  For that run, it decrypts the run manifest, then every requested component
-#  listed in it, whole, into sha256sum: no plaintext ever reaches the disk.
-#  A component passes when it decrypts with KEY_FILE and its size and
-#  plaintext sha256 match the manifest. Exit 1 when a single component is
-#  missing from the run or fails; 0 only when all of them pass. The report
-#  names the run (timestamp and UTC date), the key's public key and each
-#  component's result.
-#
-#  KEY_FILE is a file path, never the key itself: a key given as an argument
-#  would show in `ps`. Keep it on a tmpfs or an encrypted volume, mode 600
-#  (the script warns when group or others can read it), and delete it after
-#  the check. Needs age (and rclone for --offsite).
+#  Only decrypting proves that a key still opens the backups (issue #327,
+#  ADR-0034, docs/deployment/ENCRYPTION_AT_REST.md, "Key custody"). Every
+#  requested component is decrypted into sha256sum (no plaintext on disk) and
+#  compared with the run manifest. Exit 0 only when all of them pass.
+#  KEY_FILE is a path, never the key itself (it would show in `ps`).
+#  Needs age (and rclone for --offsite).
 # =============================================================================
 
 set -euo pipefail

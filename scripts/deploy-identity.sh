@@ -5,25 +5,11 @@
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_APP --env production     (app)
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_CLUSTER --env production (cluster)
 #
-#  app      ServiceAccount `deploy-app` in the application namespace, bound to
-#           the Role of deploy/k8s/deploy-identity/app-role.yaml: applies the
-#           overlay, migrations, rollout, smoke test, rollback. No cluster-scope
-#           right, no other namespace.
-#  cluster  ServiceAccount `deploy-cluster` (same namespace) bound to the
-#           ClusterRole cluster-role.yaml (read namespaces, the CSIDriver, the CRD
-#           check, read-only on the overlay ClusterRoles and their bindings) and to Roles in the
-#           node-agents namespace and in the Sealed Secrets controller
-#           namespace. Used by the cluster-scope steps of deploy.yml only.
-#           The script also applies, as admin, the ClusterRoles,
-#           ClusterRoleBindings, Namespaces (Pod Security labels) and node-agent
-#           DaemonSets of the overlays of --environment: the identity may read
-#           them, never create, relabel or bind them (it only updates the
-#           existing DaemonSets). Run it again when a release changes one.
-#
-#  The kubeconfig carries a bounded token (`kubectl create token --duration`),
-#  never a permanent service-account-token Secret: it expires by itself, run
-#  the script again before the end to renew it. The API server may cap the
-#  duration. stdout carries the kubeconfig only, nothing is written to disk.
+#  app: namespace-only identity; cluster: the cluster-scope steps of deploy.yml
+#  (docs/deployment/DEPLOY.md, "Deploy identities"). `cluster` also applies, as
+#  admin, the cluster-scope objects of --environment: run it again when a release
+#  changes one. The token is bounded: run again before the end to renew it.
+#  stdout carries the kubeconfig only, nothing is written to disk.
 #
 #  --namespace NS        application namespace (default trading-model)
 #  --node-namespace NS   node-agents namespace (default trading-model-node)
