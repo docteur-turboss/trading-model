@@ -3,6 +3,7 @@ import type { Order } from "@trading-model/contracts/order-intent";
 import {
 	applyFill,
 	limitBreaches,
+	modelPerformance,
 	reconciliationDiffs,
 	rollDay,
 } from "../../src/domain/accounting";
@@ -51,6 +52,29 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		expect(applyFill(s, eth, fill(0, 0, 0))).toBe(0);
 		expect(s.cash).toBeCloseTo(97_890.1, 9);
 		expect(s.day.symbols.ETHUSDT).toBeUndefined();
+	});
+
+	it("tracks P&L and drawdown per model version, a new version starting over", () => {
+		const s = newState(CAPITAL, T0);
+		mark(s, "BTCUSDT", 60_000);
+		applyFill(s, order({ modelVersion: "v1" }), fill(0.1, 6_000, 6));
+		expect(modelPerformance(s)).toEqual([
+			{ symbol: "BTCUSDT", version: "v1", pnl: -6, drawdown: 6 },
+		]);
+		mark(s, "BTCUSDT", 62_000);
+		expect(modelPerformance(s)[0]).toMatchObject({ pnl: 194, drawdown: 0 });
+		mark(s, "BTCUSDT", 61_000);
+		expect(modelPerformance(s)[0]).toMatchObject({ pnl: 94, drawdown: 100 });
+		applyFill(
+			s,
+			order({ clientOrderId: "o2", modelVersion: "v2" }),
+			fill(1, 1, 0)
+		);
+		expect(s.models?.BTCUSDT).toMatchObject({
+			version: "v2",
+			flow: -1,
+			qty: 1,
+		});
 	});
 
 	it("opens a day entry at the value of a position held before the fill", () => {

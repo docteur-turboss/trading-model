@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Intent, Order } from "@trading-model/contracts/order-intent";
-import { RISK_INTENT_DURATION_SECONDS } from "../config/metrics";
-import type { KillTarget } from "../domain/accounting";
+import {
+	RISK_INTENT_DURATION_SECONDS,
+	RISK_MODEL_TEST_DRAWDOWN_RATIO,
+} from "../config/metrics";
+import { type KillTarget, modelPerformance } from "../domain/accounting";
 import { HARD_CEILINGS, type RiskLimits } from "../domain/limits";
 import type {
 	AdmissionPort,
@@ -62,6 +65,13 @@ export interface StatusReport {
 	dailyLoss: number;
 	openOrders: number;
 	positions: RiskState["positions"];
+	/** Per symbol: the promoted model's P&L and its drawdown over the allocated capital. */
+	models: {
+		symbol: string;
+		version: string;
+		pnl: number;
+		drawdownRatio: number;
+	}[];
 	/** Oldest mark age, less the tolerance its model's bars add past `haltAgeMs`' ceiling (15 min). */
 	oldestPriceAgeSeconds: number;
 }
@@ -158,6 +168,10 @@ export class RiskExecution {
 			dailyLoss: dailyLoss(state),
 			openOrders: Object.values(state.orders).filter(isOpen).length,
 			positions: state.positions,
+			models: modelPerformance(state).map(({ drawdown, ...model }) => ({
+				...model,
+				drawdownRatio: drawdown / this._d.limits.allocatedCapital,
+			})),
 			oldestPriceAgeSeconds: Math.max(
 				0,
 				...this._ctx.pricedSymbols().map((sym) => {
@@ -180,15 +194,25 @@ export class RiskExecution {
 
 	private async _submitIntent(intent: Intent): Promise<IntentResult> {
 		// Artifact read outside the queue: a slow volume never delays an engage, a cancel or a tick.
-		const { admissible, barMs } = await this._ctx
+		const { admissible, barMs, testDrawdownRatio } = await this._ctx
 			.bounded(
 				this._d.admission.admission(intent.model.symbol, intent.model.version),
 				"admission"
 			)
-			.catch((error) => {
+			.catch((error): Awaited<ReturnType<AdmissionPort["admission"]>> => {
 				this._ctx.emit("admission.error", { error: String(error) });
-				return { admissible: false, barMs: undefined }; // fail closed
+				return { admissible: false }; // fail closed
 			});
+		if (testDrawdownRatio !== undefined) {
+			RISK_MODEL_TEST_DRAWDOWN_RATIO.set(
+				{
+					mode: this._d.mode,
+					symbol: intent.model.symbol,
+					model_version: intent.model.version,
+				},
+				testDrawdownRatio
+			);
+		}
 		return placeIntent(this._ctx, this._orders, intent, admissible, barMs);
 	}
 
@@ -221,6 +245,11 @@ export class RiskExecution {
 			undefined,
 			actor
 		);
+	}
+
+	/** Resolves once every operation queued so far has run. */
+	idle(): Promise<void> {
+		return this._ctx.run(() => Promise.resolve());
 	}
 
 	/** Prices, expiry, unknown orders, stale data, loss limits, reconciliation: called on a timer. */

@@ -1,4 +1,5 @@
 import { ServiceId } from "@trading-model/primitives/primitives";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import type { Application } from "express";
 
@@ -23,12 +24,11 @@ export function createServer() {
 		serviceId: ServiceId.of("financial-scraper"),
 		routes: _registerScraperRoutes,
 		readiness: [
+			svidReadinessCheck(ENV),
 			{
 				name: "mysql",
 				check: async () => {
-					// The callback pool's query() returns no promise: awaiting it
-					// never surfaced the result and readiness stayed down.
-					await db.DATABASE.promise().query("SELECT 1");
+					await db.pingDatabase();
 					return true;
 				},
 			},

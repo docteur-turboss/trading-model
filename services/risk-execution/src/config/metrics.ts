@@ -58,6 +58,25 @@ export const RISK_DRAWDOWN_RATIO = new promClient.Gauge({
 	labelNames: ["mode"] as const,
 });
 
+/** One series per symbol: a promoted model replaces the previous version's series (reset on every publish). */
+export const RISK_MODEL_PNL = new promClient.Gauge({
+	name: "risk_model_pnl",
+	help: "P&L of the promoted model version since its first fill (realised cash flow plus its position at the marks), in quote currency",
+	labelNames: ["mode", "symbol", "model_version"] as const,
+});
+
+export const RISK_MODEL_DRAWDOWN_RATIO = new promClient.Gauge({
+	name: "risk_model_drawdown_ratio",
+	help: "Fall of the model P&L from its peak over the allocated capital",
+	labelNames: ["mode", "symbol", "model_version"] as const,
+});
+
+export const RISK_MODEL_TEST_DRAWDOWN_RATIO = new promClient.Gauge({
+	name: "risk_model_test_drawdown_ratio",
+	help: "Max drawdown of the model on its test segment (manifest metrics.maxDrawdown over the simulator initial cash), set at each intent",
+	labelNames: ["mode", "symbol", "model_version"] as const,
+});
+
 export const RISK_OPEN_ORDERS = new promClient.Gauge({
 	name: "risk_open_orders",
 	help: "Orders not yet in a final state",

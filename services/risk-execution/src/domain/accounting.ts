@@ -38,6 +38,16 @@ export function applyFill(
 	};
 	state.day.symbols[order.symbol].flow += -sign * dQuote - dFee;
 	state.cash += -sign * dQuote - dFee;
+	if (order.modelVersion) {
+		state.models ??= {};
+		let model = state.models[order.symbol];
+		if (model?.version !== order.modelVersion) {
+			model = { version: order.modelVersion, flow: 0, qty: 0, peak: 0 };
+			state.models[order.symbol] = model;
+		}
+		model.flow += -sign * dQuote - dFee;
+		model.qty += sign * dQty;
+	}
 	state.positions[order.symbol] =
 		(state.positions[order.symbol] ?? 0) + sign * dQty;
 	Object.assign(order, {
@@ -46,6 +56,17 @@ export function applyFill(
 		fee: view.fee,
 	});
 	return dQty;
+}
+
+/** P&L (cash flow plus the model's quantity at its mark) and drawdown from its peak, per symbol; raises the peak. */
+export function modelPerformance(
+	state: RiskState
+): { symbol: string; version: string; pnl: number; drawdown: number }[] {
+	return Object.entries(state.models ?? {}).map(([symbol, model]) => {
+		const pnl = model.flow + model.qty * (state.marks[symbol]?.price ?? 0);
+		model.peak = Math.max(model.peak, pnl);
+		return { symbol, version: model.version, pnl, drawdown: model.peak - pnl };
+	});
 }
 
 /** Raises the high-water mark, then lists the limits broken, in engagement order: daily loss, drawdown, symbols. */

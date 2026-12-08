@@ -301,6 +301,28 @@ describe("router", () => {
 			expect(lookup).toHaveBeenCalledTimes(3);
 		});
 
+		it("answers 503 after 2 s of DNS silence, without a second lookup", async () => {
+			const { lookup } = require("node:dns/promises");
+			lookup.mockClear();
+			let answer: (value: unknown) => void = () => {};
+			lookup.mockReturnValueOnce(
+				new Promise((resolve) => {
+					answer = resolve;
+				})
+			);
+
+			const first = get("/v1/audit-logger/events/slow-dns");
+			await jest.advanceTimersByTimeAsync(2000);
+			expect((await first).status).toBe(503);
+
+			const second = get("/v1/audit-logger/events/slow-dns");
+			await jest.advanceTimersByTimeAsync(2000);
+			expect((await second).status).toBe(503);
+			expect(lookup).toHaveBeenCalledTimes(1);
+
+			answer({ address: "10.0.1.5", family: 4 }); // frees the shared entry
+		});
+
 		it("should return 503 on proxy error without the cause", async () => {
 			const {
 				forwardRequest,

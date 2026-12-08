@@ -77,12 +77,9 @@ export function isHttpClientTimeoutError(
 /** Retries after the first attempt when the caller sets none. */
 export const DEFAULT_RETRY_COUNT = 3 as PositiveInt;
 
-/** 5xx and 429. */
+/** 5xx. A 429 proves the target answers: it is not retried (Retry-After is not honoured). */
 export function isRetryableStatus(code: number): boolean {
-	return (
-		code >= HTTP_STATUS.INTERNAL_SERVER_ERROR ||
-		code === HTTP_STATUS.TOO_MANY_REQUESTS
-	);
+	return code >= HTTP_STATUS.INTERNAL_SERVER_ERROR;
 }
 
 /** Delay before retry `attempt`: exponential from 200 ms, at most 5 s, with jitter. */
@@ -102,7 +99,7 @@ export function shouldRetry(error: Error): boolean {
 	);
 }
 
-/** The target answered with a non-retryable HTTP status (4xx except 429): it is up. */
+/** The target answered with a non-retryable HTTP status (4xx, 429 included): it is up. */
 export function isTargetAnswer(error: Error): boolean {
 	return (
 		isHttpClientError(error) &&

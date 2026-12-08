@@ -40,11 +40,8 @@ describe("isRetryableStatus", () => {
 		expect(isRetryableStatus(503)).toBe(true);
 	});
 
-	it("should return true for 429", () => {
-		expect(isRetryableStatus(429)).toBe(true);
-	});
-
-	it("should return false for 4xx non-retryable", () => {
+	it("should return false for 4xx non-retryable, 429 included", () => {
+		expect(isRetryableStatus(429)).toBe(false);
 		expect(isRetryableStatus(400)).toBe(false);
 		expect(isRetryableStatus(404)).toBe(false);
 		expect(isRetryableStatus(403)).toBe(false);

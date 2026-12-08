@@ -6,7 +6,7 @@
 #    docker compose down -v
 # =============================================================================
 
-# mem_limit of each long-running service = resources.limits.memory of its K8s manifest (deploy/k8s); no K8s limit (spiffe-helper-*, docker-socket-proxy): none here.
+# mem_limit of each long-running service = resources.limits.memory of its K8s manifest (deploy/k8s), except jaeger (1g here, 2Gi in K8s); no K8s limit (spiffe-helper-*, docker-socket-proxy): none here.
 # Shared environment templates — reduces duplications across service blocks
 x-core-env: &core-env
   NODE_ENV: ${NODE_ENV:-production}
@@ -956,8 +956,8 @@ services:
       - '127.0.0.1:${JAEGER_PORT:-16686}:16686'
     # In-memory storage keeps every trace by default: it reached 11.5 GiB in
     # 22 h and starved the kind staging cluster sharing the Docker VM (issue
-    # #760). Oldest traces go first past MEMORY_MAX_TRACES; mem_limit is the
-    # K8s limit (deploy/k8s/infra/jaeger.yaml). Unbounded, the store sat at
+    # #760). Oldest traces go first past MEMORY_MAX_TRACES; mem_limit is 1g
+    # here, the K8s limit is 2Gi (deploy/k8s/infra/jaeger.yaml). Unbounded, the store sat at
     # 1 GiB and restarted in a loop, timing out every OTLP export (issue #962);
     # with 5000 traces it levels off at 204 MiB (20 %) under market collection.
     mem_limit: 1g

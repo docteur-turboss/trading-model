@@ -523,6 +523,22 @@ describe("HttpClient", () => {
 			);
 		});
 
+		it("should not open the circuit on 429 responses", async () => {
+			for (let i = 0; i < 6; i++) {
+				const promise = client.get(
+					URLString.of("https://cb-429.example.com/api"),
+					{ retryCount: 0 }
+				);
+				respondJson({}, 429);
+				await expect(promise).rejects.toMatchObject({ statusCode: 429 });
+			}
+			const promise = client.get(
+				URLString.of("https://cb-429.example.com/api")
+			);
+			respondJson({ ok: true });
+			await expect(promise).resolves.toEqual({ ok: true });
+		});
+
 		it("should not open the circuit on 4xx responses", async () => {
 			for (let i = 0; i < 6; i++) {
 				const promise = client.get(
