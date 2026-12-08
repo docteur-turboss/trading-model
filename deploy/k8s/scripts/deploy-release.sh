@@ -103,9 +103,13 @@ live_tls_mode() {
 }
 
 # `partition: 1` (staging-local) would keep redis-0 on `required` (port 0) under clear-text
-# sentinels, where its startup probe never passes: it rolls without a failover.
+# sentinels, where its startup probe never passes: it rolls without a failover. redis-sentinel-0
+# too: on `required` (clear port closed) no clear-text client of N-1 would reach it.
 redis_unpartition() {
-	kubectl patch statefulset redis -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+	local sts
+	for sts in $STATEFULSETS; do
+		kubectl patch statefulset "$sts" -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' || return 1
+	done
 }
 
 apply_overlay() {
@@ -193,6 +197,13 @@ redis_swap() {
 	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
 		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
 	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
+	# redis-sentinel-0, held by `partition: 1` too, would keep the TLS mode of N-1 and, across an
+	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first.
+	if [ "$(kubectl get pod redis-sentinel-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != \
+		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
+		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
+	fi
 	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
 		failover_to "$ns" redis-1 &&
