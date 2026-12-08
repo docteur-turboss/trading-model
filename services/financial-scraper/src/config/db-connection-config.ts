@@ -9,18 +9,11 @@ import {
 } from "@trading-model/primitives/primitives";
 
 /**
- * Builds a {@link DbConnectionConfig} from `process.env` (`DB_HOST`, `DB_PORT`,
- * `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL_CA`, `DB_SSL_CERT`, `DB_SSL_KEY`) with sane defaults for
- * local dev.
- *
  * `DB_SSL_CA` is the path of the PEM CA that signed the server certificate:
  * when set, the connection uses TLS and verifies the certificate and the host
  * name. An unreadable file throws: the service must not start in plain text
  * when TLS was asked for. `DB_SSL_CERT` and `DB_SSL_KEY` (paths) are the client
  * certificate of the MySQL user (issue #767): both or none.
- *
- * Reads environment variables — an infrastructure/config concern, hence it lives
- * in `config/` rather than the pure `domain/` layer.
  */
 export function createDbConfigFromEnv(
 	overrides?: Partial<DbConnectionConfig>

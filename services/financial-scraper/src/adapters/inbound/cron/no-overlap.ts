@@ -2,14 +2,14 @@ import { runJob } from "@trading-model/runtime-http/correlation-id";
 import cron from "node-cron";
 
 export interface NoOverlapTask {
-	/** Stops scheduling, aborts the run in progress, then waits for it. */
 	stop(): Promise<void>;
 }
 
 /**
  * Runs `run` (as the root span `name`) on the cron `schedule` (UTC). A tick that finds the
  * previous run still in progress is skipped and reported through `onSkip`.
- * `stop()` aborts the `signal` given to `run`, which must stop starting work once it fires.
+ * `stop()` stops scheduling, aborts the `signal` given to `run` (which must stop
+ * starting work once it fires), then waits for the run in progress.
  */
 export function scheduleNoOverlap(
 	name: string,

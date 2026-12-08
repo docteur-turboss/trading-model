@@ -9,6 +9,12 @@ import {
 import type { Source } from "../../../../../src/domain/signals";
 
 const KEY = "s3cr3t-key-value";
+const request = (url: string) => ({
+	subject: { assetId: "BTC" },
+	dimension: "market" as const,
+	url,
+	params: {},
+});
 const QUERY_AUTH = {
 	type: "api_key",
 	env: "SIGNAL_KEY_TEST",
@@ -80,12 +86,7 @@ describe("rest_api worker", () => {
 		body?: Pick<Source, "format" | "delimiter">
 	) {
 		return createRestApiWorker("trading-model-test ops@example.org", 3)(
-			{
-				subject: { assetId: "BTC" },
-				dimension: "market",
-				url: `${base}${path}`,
-				params: {},
-			},
+			request(`${base}${path}`),
 			auth,
 			body
 		);
@@ -139,12 +140,7 @@ describe("rest_api worker", () => {
 			});
 		try {
 			const call = createRestApiWorker("ua", 3)(
-				{
-					subject: { assetId: "BTC" },
-					dimension: "market",
-					url: `${base}/json`,
-					params: {},
-				},
+				request(`${base}/json`),
 				"none",
 				undefined,
 				controller.signal
@@ -202,11 +198,7 @@ describe("rest_api worker", () => {
 	it("sends confirmed validators back, 200 after a 304 replaces them, restart forgets them", async () => {
 		const worker = createRestApiWorker("ua", 3);
 		const url = `${base}/etag`;
-		const run = (w = worker) =>
-			w(
-				{ subject: { assetId: "BTC" }, dimension: "market", url, params: {} },
-				"none"
-			);
+		const run = (w = worker) => w(request(url), "none");
 		serverTag = '"v1"';
 		await expect(run()).resolves.toEqual({ n: 1 });
 		// Not confirmed (body not stored): the next call is complete.
@@ -228,10 +220,7 @@ describe("rest_api worker", () => {
 		serverTag = '"v1"';
 		const run = async (i: number) => {
 			const url = `${base}/etag?d=${i}`;
-			await worker(
-				{ subject: { assetId: "BTC" }, dimension: "market", url, params: {} },
-				"none"
-			);
+			await worker(request(url), "none");
 			return url;
 		};
 		for (let i = 0; i < 4; i++) {
@@ -269,12 +258,7 @@ describe("rest_api worker", () => {
 			expect(denied.message).toBe(`HTTP 401 from ${new URL(base).host}`);
 
 			const closed = createRestApiWorker("ua", 3)(
-				{
-					subject: { assetId: "BTC" },
-					dimension: "market",
-					url: "http://127.0.0.1:1/x",
-					params: {},
-				},
+				request("http://127.0.0.1:1/x"),
 				QUERY_AUTH
 			);
 			const failure = (await closed.catch((e: Error) => e)) as Error;

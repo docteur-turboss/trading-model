@@ -15,7 +15,7 @@ function _parseSymbols(value: string): string[] | string {
 	if (trimmed === "") {
 		return [];
 	}
-	let symbols: unknown;
+	let symbols: unknown[];
 	if (trimmed.startsWith("[")) {
 		// biome-ignore lint/plugin: the parse error is returned as the validation message
 		try {
@@ -26,14 +26,13 @@ function _parseSymbols(value: string): string[] | string {
 	} else {
 		symbols = trimmed.split(",").map((symbol) => symbol.trim());
 	}
-	const list = symbols as unknown[];
-	const invalid = list.filter(
+	const invalid = symbols.filter(
 		(symbol) => typeof symbol !== "string" || !SYMBOL_PATTERN.test(symbol)
 	);
 	if (invalid.length > 0) {
 		return `SYMBOLS_TO_TRACK contains invalid symbols ${JSON.stringify(invalid)} (expected uppercase alphanumerics, e.g. BTCUSDT)`;
 	}
-	return [...new Set(list as string[])];
+	return [...new Set(symbols as string[])];
 }
 
 const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
