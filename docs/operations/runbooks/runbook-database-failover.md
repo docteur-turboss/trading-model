@@ -154,11 +154,23 @@ recovery window. Pods started meanwhile get no identity.
 
 One replica set: `mongo-audit-*` (audit-logger). Losing one member is absorbed by the election.
 
+mongod refuses clients without TLS and credentials (ADR-0060, ADR-0067): run
+every tool through `mongo_tool` ([backup-lib.sh](../../../scripts/backup-lib.sh)),
+which takes the password from the pod's own environment. In a `bash` shell at
+the repository root, once per shell:
+
+```bash
+source scripts/backup-lib.sh
+export K8S_NAMESPACE=trading-model
+# mongo_tool root|backup <pod> mongosh --quiet --eval '<script>'   (this argument order only)
+# mongo_tool root|backup <pod> mongodump|mongorestore <options>
+```
+
 ### Symptom check
 
 ```bash
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "db.hello().primary"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "db.hello().primary"
 
 # Services see their database
 kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
@@ -169,11 +181,11 @@ kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
 
 ```bash
 # Ask the current primary to step down
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.stepDown()"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.stepDown()"
 
 # A member that will not come back: remove it; once rebuilt, its pod adds
 # itself back at start (mongodb-bootstrap sidecar, issue #2197)
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
 ```
 
 Run these against the primary (or, with no primary, a member that sees the
