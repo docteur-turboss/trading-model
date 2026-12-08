@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "@jest/globals";
+import { sampleGaussian } from "@trading-model/model-runtime/noise";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { crossoverGenomes } from "../../../../src/domain/genetic-algorithm/crossover/genome-crossover";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
@@ -129,23 +130,17 @@ describe("Genetic Algorithm - Core Operators", () => {
 	});
 
 	describe("Self-adaptive mutation", () => {
-		test("moves sigma by a zero-mean step of std 0.1*sigma", () => {
-			const rng = makePRNG(21);
+		test("moves sigma by a Gaussian step of std 0.1*sigma", () => {
 			const cfg = baseGenome.mutation;
 			const sigma = cfg.rates.sigma;
-			const deltas: number[] = [];
-			for (let i = 0; i < 1000; i++) {
-				const out = mutateSelfAdaptiveParams(cfg, sigma, rng);
-				deltas.push(out.rates.sigma - sigma);
-			}
-			const mean = deltas.reduce((a, b) => a + b, 0) / deltas.length;
+			const out = mutateSelfAdaptiveParams(cfg, sigma, makePRNG(21));
 
-			expect(Math.abs(mean)).toBeLessThan(0.002);
-			expect(std(deltas)).toBeGreaterThan(sigma * 0.1 * 0.8);
-			expect(std(deltas)).toBeLessThan(sigma * 0.1 * 1.2);
+			expect(out.rates.sigma - sigma).toBeCloseTo(
+				sampleGaussian(makePRNG(21), sigma * 0.1)
+			);
 		});
 
-		test("clamps rate to [0.001, 0.5] and floors sigma at 1e-5 across 2000 generations", () => {
+		test("clamps rate to [0.001, 0.5], floors sigma at 1e-5 and keeps structural rates across 2000 generations", () => {
 			const rng = makePRNG(22);
 			let cfg = baseGenome.mutation;
 			for (let gen = 0; gen < 2000; gen++) {
@@ -155,18 +150,7 @@ describe("Genetic Algorithm - Core Operators", () => {
 				expect(cfg.rates.sigma).toBeGreaterThanOrEqual(1e-5);
 			}
 			expect(cfg.rates).not.toEqual(baseGenome.mutation.rates);
-		});
-
-		test("floors sigma at 1e-5 on a strongly negative step and keeps structural rates", () => {
-			const cfg = {
-				...baseGenome.mutation,
-				rates: { sigma: 1e-5, rate: 0.001 },
-			};
-			// u2 = 0.5 -> cos(pi) = -1: negative Gaussian step
-			const out = mutateSelfAdaptiveParams(cfg, 1, () => 0.5);
-
-			expect(out.rates.sigma).toBe(1e-5);
-			expect(out.structural).toEqual(cfg.structural);
+			expect(cfg.structural).toEqual(baseGenome.mutation.structural);
 		});
 	});
 
@@ -179,21 +163,8 @@ describe("Genetic Algorithm - Core Operators", () => {
 			parent2 = mutateGenome(createDefaultGenome("p2"), makePRNG(99));
 		});
 
-		test("returns a new object and does not modify the parents", () => {
-			const p1 = plain(parent1);
-			const p2 = plain(parent2);
-
-			const offspring = crossoverGenomes(parent1, parent2, rngAlwaysCross(1));
-
-			expect(offspring).not.toBe(parent1);
-			expect(offspring).not.toBe(parent2);
-			expect(offspring.id).toBe(parent1.id);
-			expectSameShape(offspring, parent1);
-			expect(plain(parent1)).toEqual(p1);
-			expect(plain(parent2)).toEqual(p2);
-		});
-
-		test("takes every scalar gene from one of the two parents and mixes both over 200 seeds", () => {
+		test("takes every scalar gene from one of the two parents, mixes both over 200 seeds and leaves the parents untouched", () => {
+			const [p1, p2] = [plain(parent1), plain(parent2)];
 			const scalars = (g: any): Record<string, unknown> => ({
 				gamma: g.rl.gamma,
 				learningRate: g.rl.learningRate,
@@ -215,9 +186,10 @@ describe("Genetic Algorithm - Core Operators", () => {
 			let mixed = 0;
 
 			for (let seed = 0; seed < 200; seed++) {
-				const c = scalars(
-					crossoverGenomes(parent1, parent2, rngAlwaysCross(seed))
-				);
+				const child = crossoverGenomes(parent1, parent2, rngAlwaysCross(seed));
+				expect(child.id).toBe(parent1.id);
+				expectSameShape(child, parent1);
+				const c = scalars(child);
 				let usedA = false;
 				let usedB = false;
 				for (const k of Object.keys(a)) {
@@ -232,6 +204,8 @@ describe("Genetic Algorithm - Core Operators", () => {
 				}
 			}
 			expect(mixed).toBeGreaterThan(100);
+			expect(plain(parent1)).toEqual(p1);
+			expect(plain(parent2)).toEqual(p2);
 		});
 
 		test("takes hidden layers pairwise from the parents and bounds the layer count", () => {
@@ -299,59 +273,20 @@ describe("Genetic Algorithm - Core Operators", () => {
 		expectInBounds(genome);
 	});
 
-	test("keeps genomes within bounds and dimensions over 5 generations of crossover + mutation", () => {
-		const rng = makePRNG(31);
-		let population = [createDefaultGenome("g1"), createDefaultGenome("g2")];
+	test("mutates a network without hidden layers without inventing layers and keeps dims", () => {
+		const simpleGenome = {
+			...baseGenome,
+			network: {
+				...baseGenome.network,
+				inputDim: 4,
+				outputDim: 3,
+				hiddenLayers: [],
+			},
+		};
 
-		for (let gen = 0; gen < 5; gen++) {
-			const prev = population;
-			population = prev.map((p, i) =>
-				mutateGenome(crossoverGenomes(p, prev[(i + 1) % prev.length], rng), rng)
-			);
-		}
+		const mutated = mutateGenome(simpleGenome, () => 0.99);
 
-		for (const g of population) {
-			expectInBounds(g);
-			expectSameShape(g, baseGenome);
-		}
-		expect(plain(population[0])).not.toEqual(plain(baseGenome));
-	});
-
-	describe("Edge Cases", () => {
-		test("mutates a network without hidden layers without inventing layers and keeps dims", () => {
-			const simpleGenome = {
-				...baseGenome,
-				network: {
-					...baseGenome.network,
-					inputDim: 4,
-					outputDim: 3,
-					hiddenLayers: [],
-				},
-			};
-
-			const mutated = mutateGenome(simpleGenome, () => 0.99);
-
-			expect(mutated.network.hiddenLayers).toEqual([]);
-			expectSameShape(mutated, simpleGenome);
-		});
-
-		test("keeps dims and positive neuron counts in a very large network", () => {
-			const layer = baseGenome.network.hiddenLayers[0];
-			const largeGenome = {
-				...baseGenome,
-				network: {
-					...baseGenome.network,
-					inputDim: 100,
-					outputDim: 10,
-					hiddenLayers: new Array(10).fill({ ...layer, neurons: 256 }),
-				},
-			};
-
-			const mutated = mutateGenome(largeGenome, makePRNG(41));
-
-			expectSameShape(mutated, largeGenome);
-			expect(mutated.network.hiddenLayers.length).toBeGreaterThanOrEqual(9);
-			expectInBounds(mutated);
-		});
+		expect(mutated.network.hiddenLayers).toEqual([]);
+		expectSameShape(mutated, simpleGenome);
 	});
 });

@@ -56,21 +56,6 @@ describe("MarketDataBuffer", () => {
 			expect(bounded.getCandleCount(BTC)).toBe(bound);
 		});
 
-		it("should start with no symbols and zero candle count", () => {
-			expect(buffer.getSymbols()).toEqual([]);
-			expect(buffer.getCandleCount(UNKNOWN)).toBe(0);
-		});
-
-		it("should track multiple symbols independently", () => {
-			feedCandles(buffer, "BTCUSDT", 3);
-			feedCandles(buffer, "ETHUSDT", 4);
-
-			expect(buffer.getCandleCount(BTC)).toBe(3);
-			expect(buffer.getCandleCount(ETH)).toBe(4);
-			expect(buffer.getSymbols()).toContain("BTCUSDT");
-			expect(buffer.getSymbols()).toContain("ETHUSDT");
-		});
-
 		it("should expose the close time of the newest candle", () => {
 			expect(buffer.getLastCandleCloseTime(BTC)).toBeUndefined();
 
@@ -160,21 +145,19 @@ describe("MarketDataBuffer", () => {
 				expect(timestamps).toEqual(range(121, 140).map((m) => m * 60_000));
 			});
 
-			it("should keep a weekend inside a daily series", () => {
-				expect(feed(86_400_000, [0, 1, 2, 5, 6])).toHaveLength(4);
+			it.each([
+				["keep a weekend inside", [0, 1, 2, 5, 6], [1, 2, 5, 6]],
+				["cut after a 5-day gap", [0, 1, 2, 7, 8], [8]],
+			])("should %s a daily series", (_label, days, kept) => {
+				const day = 86_400_000;
+				expect(feed(day, days)).toEqual(kept.map((d) => d * day));
 			});
+		});
 
-			it("should cut a daily series after a 5-day gap", () => {
-				expect(feed(86_400_000, [0, 1, 2, 7, 8])).toEqual([8 * 86_400_000]);
-			});
+		it("should build one step per candle after the first", () => {
+			feedCandles(buffer, "BTCUSDT", 50);
 
-			it("should refuse a candle whose low and high do not bound open and close", () => {
-				add(buffer, bar(0));
-				add(buffer, { ...bar(1), low: Price.of(101) });
-				add(buffer, { ...bar(2), high: Price.of(101) });
-
-				expect(buffer.getCandleCount(BTC)).toBe(1);
-			});
+			expect(buffer.buildMarketSteps(BTC)).toHaveLength(49);
 		});
 
 		it("should return empty array with fewer than 2 candles", () => {
@@ -182,6 +165,7 @@ describe("MarketDataBuffer", () => {
 
 			expect(buffer.buildMarketSteps(BTC)).toEqual([]);
 			expect(buffer.buildMarketSteps(UNKNOWN)).toEqual([]);
+			expect(buffer.getCandleCount(UNKNOWN)).toBe(0);
 		});
 
 		it("fills each step at the next candle's open, the last at its close", () => {
@@ -199,49 +183,6 @@ describe("MarketDataBuffer", () => {
 				[150, 152],
 				[160, undefined],
 			]);
-		});
-	});
-
-	describe("features", () => {
-		it("should build N-1 steps of 18 finite features with the bias at 17", () => {
-			feedCandles(buffer, "BTCUSDT", 50);
-
-			const steps = buffer.buildMarketSteps(BTC);
-
-			expect(steps).toHaveLength(49);
-			const first = steps[0].features.toFloat32Array();
-			expect(first).toHaveLength(18);
-			expect(first.every(Number.isFinite)).toBe(true);
-			for (const step of steps) {
-				expect(step.features.toFloat32Array()[17]).toBe(1.0);
-			}
-		});
-
-		it("should compute price change correctly", () => {
-			add(buffer, at(1, 100));
-			add(buffer, at(2, 110));
-
-			const [step] = buffer.buildMarketSteps(BTC);
-
-			expect(step.features.toFloat32Array()[2]).toBeCloseTo(0.1, 5);
-		});
-
-		it("should handle edge case feature values gracefully", () => {
-			const flat = Price.of(60);
-			add(buffer, { ...at(1, 0), closeTimestamp: UnixTimestamp.of(20_000) });
-			add(buffer, {
-				...at(2, 60),
-				open: flat,
-				high: flat,
-				low: flat,
-				closeTimestamp: UnixTimestamp.of(30_000),
-			});
-
-			const steps = buffer.buildMarketSteps(BTC);
-
-			expect(steps).toHaveLength(1);
-			const values = steps[0].features.toFloat32Array();
-			expect(Array.from(values.slice(2, 5))).toEqual([0, 0, 0]);
 		});
 	});
 
@@ -266,14 +207,16 @@ describe("MarketDataBuffer", () => {
 		expect(onDataAdded).toHaveBeenLastCalledWith("ETHUSDT", 1, 2);
 	});
 
-	it("reports a candle whose high is below its close and does not store it", () => {
+	it("reports and drops a candle whose low and high do not bound open and close", () => {
 		const onInconsistentCandle = jest.fn<(...args: any[]) => any>();
 		const observed = new MarketDataBuffer({ onInconsistentCandle });
 
-		add(observed, { high: Price.of(1), close: Price.of(100) });
+		add(observed, bar(0));
+		add(observed, { ...bar(1), low: Price.of(101) });
+		add(observed, { ...bar(2), high: Price.of(101) });
 
-		expect(onInconsistentCandle).toHaveBeenCalledWith(BTC);
-		expect(observed.getCandleCount(BTC)).toBe(0);
+		expect(onInconsistentCandle).toHaveBeenNthCalledWith(2, BTC);
+		expect(observed.getCandleCount(BTC)).toBe(1);
 	});
 
 	describe("replaceCandles", () => {

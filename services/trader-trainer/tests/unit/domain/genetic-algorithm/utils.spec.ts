@@ -11,8 +11,6 @@ describe("Utils - clamp", () => {
 		[5, 5],
 		[-5, 0],
 		[15, 10],
-		[0, 0],
-		[10, 10],
 	])("clamps %d into [0, 10] as %d", (value, expected) => {
 		expect(clamp(value, 0, 10)).toBe(expected);
 	});

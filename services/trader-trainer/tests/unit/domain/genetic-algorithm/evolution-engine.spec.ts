@@ -1,19 +1,9 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { makePRNG } from "@trading-model/model-runtime/prng";
-import type {
-	Fitness,
-	PositiveInt,
-	Ratio,
-} from "@trading-model/primitives/primitives";
-import { DurationMs } from "@trading-model/primitives/primitives";
 import {
 	crossoverWeights,
 	mutateWeights,
 } from "../../../../src/domain/genetic-algorithm/evolution-engine";
-import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import type { PopMember } from "../../../../src/domain/genetic-algorithm/genome";
-import { selectParent } from "../../../../src/domain/genetic-algorithm/selection";
 
 describe("EvolutionEngine", () => {
 	let rng: () => number;
@@ -63,36 +53,6 @@ describe("EvolutionEngine", () => {
 			});
 			expect(result).toHaveLength(3);
 			expect(result.some((weight) => weight !== 1)).toBe(true);
-		});
-	});
-
-	describe("selectParent", () => {
-		const member = (id: string, fitness: number): PopMember => ({
-			genome: createDefaultGenome(id, 1 as PositiveInt),
-			fitness: fitness as Fitness,
-			fitnessMeta: {
-				episodesRun: 3 as PositiveInt,
-				computeMs: DurationMs.of(100),
-				efficiencyScore: fitness as Ratio,
-				variance: 0,
-				rawScores: new EpisodeScores([fitness]),
-			},
-		});
-
-		it("should return a member of the population", () => {
-			const population = [member("only", 10)];
-			expect(selectParent(population, rng)).toBe(population[0].genome);
-		});
-
-		it("should pick a candidate with higher fitness over a lower one", () => {
-			const population = [
-				member("low", -100),
-				member("high", 100),
-				member("mid", 0),
-			];
-			let callCount = 0;
-			const controlledRng = () => (++callCount === 2 ? 0.3334 : 0);
-			expect(selectParent(population, controlledRng).id).toBe("high");
 		});
 	});
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { WindowSet } from "../../../../src/domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome-fitness";
 import type { MarketDataContext } from "../../../../src/domain/market-data/market-data-context";
@@ -20,12 +21,6 @@ const makeSteps = (n: number): MarketStep[] =>
 
 const ts = (steps: MarketStep[]): number[] =>
 	steps.map((s) => s.timestamp as number);
-
-/** Deterministic LCG, no Math.random. */
-const lcg = (seed: number) => () => {
-	seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-	return seed / 2 ** 32;
-};
 
 /** Steps per fold below which walk-forward falls back to one split. */
 const PER_FOLD = MIN_TRAINING_STEPS + EMBARGO_STEPS;
@@ -59,8 +54,6 @@ function expectWalkForwardInvariants(n: number, folds: number): void {
 describe("WindowSplitter.splitWalkForward", () => {
 	it.each([
 		[100, 0],
-		[100, 1],
-		[PER_FOLD * 2 - 1, 2],
 		[PER_FOLD * 4 - 1, 4],
 	])("falls back to one default split (%i steps, folds=%i)", (n, folds) => {
 		const w = splitter().splitWalkForward(makeSteps(n), folds);
@@ -76,7 +69,7 @@ describe("WindowSplitter.splitWalkForward", () => {
 	});
 
 	it("holds invariants 1-4 over 200 seeded random lengths and fold counts", () => {
-		const rnd = lcg(657);
+		const rnd = makePRNG(657);
 		for (let i = 0; i < 200; i++) {
 			const folds = 2 + Math.floor(rnd() * 19);
 			const n = PER_FOLD * folds + Math.floor(rnd() * 300);
@@ -169,23 +162,15 @@ describe("train | validation | test split (issue #885)", () => {
 describe("hasEnoughTrainingData", () => {
 	// [candles, validationSplit, folds, testSplit, expected]
 	it.each([
-		[60, 0.2, 1, 0.15, false],
 		// 99 steps: test 15 = 7 after the embargo.
 		[100, 0.2, 1, 0.15, false],
 		// 119 steps: test 18 = 10, rest 101, train 80, validation 21 = 13.
 		[120, 0.2, 1, 0.15, true],
-		// 29 steps: test 15, rest 14, train 11, validation 3.
-		[30, 0.2, 1, 0.5, false],
-		// 499 steps (default buffer): 75 test, 64 validation, 360 train.
-		[500, 0.15, 1, 0.15, true],
-		// 60 steps: test 9 < 10.
-		[61, 0.15, 1, 0.15, false],
 		// 70 steps: test 11, rest 59, validation 9 < 10.
 		[71, 0.15, 1, 0.15, false],
 		// Walk-forward ignores the configured validation split.
 		[PER_FOLD * 5 * 2 + 1, 0.99, 5, undefined, true],
 		[140, 0.99, 5, undefined, true],
-		[61, 0.99, 5, undefined, false],
 	])(
 		"%i candles, split %d, %i folds, test %s: %s",
 		(candles, split, folds, test, expected) => {

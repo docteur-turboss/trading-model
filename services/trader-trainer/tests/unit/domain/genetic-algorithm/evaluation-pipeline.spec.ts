@@ -6,6 +6,7 @@ import {
 	evaluateGenomeAllWindows,
 	sequentialEval,
 } from "../../../../src/domain/genetic-algorithm/evaluation-pipeline";
+import { FAILED_FITNESS } from "../../../../src/domain/genetic-algorithm/evaluation-utils";
 import type { GaTelemetry } from "../../../../src/domain/genetic-algorithm/ga-telemetry";
 import {
 	ActivationType,
@@ -30,34 +31,21 @@ const MINIMAL_GENOME = {
 	},
 	...GENOME_BASE,
 	gaControl: {
-		population: { size: 20, elitismFraction: 0.1, survivorFraction: 0.5 },
-		termination: {
-			rewardThreshold: Number.POSITIVE_INFINITY,
-			stagnationPatience: 10,
-			maxGenerations: 10,
-			timeBudgetMs: 60000,
-		},
-		seeding: { envSeed: 1, mutationSeed: 1, networkSeed: 1 },
 		evaluation: { episodesPerIndividual: 2 },
 		selectionType: SelectionType.Tournament,
 		fitnessType: FitnessType.TotalPnl,
-		mutationRate: 0.1,
-		mutationStd: 0.5,
 	},
-	fitness: 0,
 };
 
-const makeStep = (features: number[]) => marketStep(features);
-
-const TRAIN = [makeStep([0.1, 0.2, 0.3]), makeStep([0.4, 0.5, 0.6])];
-const VALIDATION = [makeStep([0.7, 0.8, 0.9])];
+const TRAIN = [marketStep([0.1, 0.2, 0.3]), marketStep([0.4, 0.5, 0.6])];
+const VALIDATION = [marketStep([0.7, 0.8, 0.9])];
 
 const windows = (train = TRAIN, validation = VALIDATION) => [
 	{ id: "w1", train, validation },
 ];
 
 const ramp = (length: number) =>
-	Array.from({ length }, (_u, i) => makeStep([i * 0.1, i * 0.1, i * 0.1]));
+	Array.from({ length }, (_u, i) => marketStep([i * 0.1, i * 0.1, i * 0.1]));
 
 const factoryOf = (overrides: Partial<RLBackend> = {}) =>
 	jest.fn((..._args: any[]) =>
@@ -100,12 +88,22 @@ const makeTelemetry = () => ({
 });
 
 describe("evaluateGenomeAllWindows", () => {
-	it("should replay transitions while training", async () => {
-		// nStepReturn is 3: the first transition needs 3 rewards, so 5 bars
-		const replay = jest.fn<(...args: any[]) => any>();
-		await evaluate(MINIMAL_GENOME, windows(ramp(5)), factoryOf({ replay }));
-		expect(replay).toHaveBeenCalled();
-	});
+	// nStepReturn is 3: the first transition needs 3 rewards, so 5 bars; a single bar has no next price
+	it.each([
+		[5, true],
+		[1, false],
+	])(
+		"replays transitions while training on %i bars: %s",
+		async (bars, replayed) => {
+			const replay = jest.fn<(...args: any[]) => any>();
+			await evaluate(
+				MINIMAL_GENOME,
+				windows(ramp(bars)),
+				factoryOf({ replay })
+			);
+			expect(replay.mock.calls.length > 0).toBe(replayed);
+		}
+	);
 
 	it("keeps the PnL curve of a window too long to spread into push()", async () => {
 		const long = Array.from({ length: 150_000 }, () => VALIDATION[0]);
@@ -162,19 +160,6 @@ describe("evaluateGenomeAllWindows", () => {
 		expect(result.objectives.negFlops).toBeLessThan(0);
 	});
 
-	it("should store nothing from a single training bar (no price follows it)", async () => {
-		const replay = jest.fn<(...args: any[]) => any>();
-		const result = await evaluate(
-			MINIMAL_GENOME,
-			windows(TRAIN.slice(0, 1)),
-			factoryOf({ replay })
-		);
-		expect(result.updatedGenome.trainedWeights).toEqual(
-			new Float32Array([0.1, 0.2])
-		);
-		expect(replay).not.toHaveBeenCalled();
-	});
-
 	it("should throw invariant error when inputDim is invalid", () => {
 		const badGenome = {
 			...MINIMAL_GENOME,
@@ -220,18 +205,24 @@ describe("sequentialEval", () => {
 });
 
 describe("evaluateGenomeAllWindows — failure reporting", () => {
-	it("should report a failed evaluation to the telemetry and penalise the genome", async () => {
-		const telemetry = makeTelemetry();
-		const result = await evaluate(
-			MINIMAL_GENOME,
-			windows(),
-			throwing(new Error("backend exploded")),
-			telemetry
-		);
+	it.each([
+		[new Error("backend exploded"), makeTelemetry(), [["backend exploded"]]],
+		["not an error", undefined, undefined],
+	])(
+		"reports a failed evaluation (%s) to any telemetry and penalises the genome",
+		async (error, telemetry, calls) => {
+			const result = await evaluate(
+				MINIMAL_GENOME,
+				windows(),
+				throwing(error),
+				telemetry
+			);
 
-		expect(telemetry.evaluationFailed).toHaveBeenCalledWith("backend exploded");
-		expect(result.objectives.avgPnl).toBeLessThan(-1e8);
-	});
+			expect(telemetry?.evaluationFailed.mock.calls).toEqual(calls);
+			expect(result.meta.efficiencyScore).toBe(FAILED_FITNESS);
+			expect(result.objectives.sharpe).toBe(FAILED_FITNESS);
+		}
+	);
 
 	it("reports the duration of each genome evaluation", async () => {
 		const telemetry = makeTelemetry();
@@ -245,16 +236,6 @@ describe("evaluateGenomeAllWindows — failure reporting", () => {
 		expect(telemetry.genomeEvaluated.mock.calls[0][0]).toBeGreaterThanOrEqual(
 			0
 		);
-	});
-
-	it("should tolerate a failure without telemetry and a non-Error throw", async () => {
-		const result = await evaluate(
-			MINIMAL_GENOME,
-			windows(),
-			throwing("not an error")
-		);
-
-		expect(result.objectives.avgPnl).toBeLessThan(-1e8);
 	});
 });
 

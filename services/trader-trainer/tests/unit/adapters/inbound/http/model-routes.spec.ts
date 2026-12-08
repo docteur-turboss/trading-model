@@ -1,18 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
+import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	type ApiRoute,
 	responseIssues,
 } from "@trading-model/runtime-http/api-route/api-route";
 import express from "express";
-
-jest.mock("../../../../../src/infrastructure/config/env", () => ({
-	ENV: { INSTANCE_ID: "trader-trainer-1" },
-}));
-
-import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { TRAINER_API } from "../../../../../src/adapters/inbound/http/api-routes";
 import { TRAINER_ROUTES } from "../../../../../src/adapters/inbound/http/routes";
 import { FileModelArtifactStore } from "../../../../../src/adapters/outbound/file-model-artifact-store";
@@ -62,7 +57,6 @@ describe("trader-trainer model routes (ADR-0022)", () => {
 		await rm(root, { recursive: true, force: true });
 	});
 
-	/** GET the path, check the JSON response against the route's entry. */
 	async function get(route: ApiRoute, path: string) {
 		const res = await fetch(
 			`${server.baseUrl}${route.path.startsWith("/v1") ? "/v1" : ""}${path}`

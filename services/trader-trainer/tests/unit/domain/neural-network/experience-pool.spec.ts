@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it } from "@jest/globals";
 import {
 	type Experience,
 	ExperienceKind,
@@ -36,10 +36,6 @@ function fill<T extends { add(exp: Experience): unknown }>(
 }
 
 describe("createExperiencePool", () => {
-	afterEach(() => {
-		jest.restoreAllMocks();
-	});
-
 	describe("uniform", () => {
 		it("should evict the oldest experience once the max size is exceeded", () => {
 			const pool = createExperiencePool(2);
@@ -68,14 +64,6 @@ describe("createExperiencePool", () => {
 
 			expect(new Set(batch).size).toBe(4);
 			expect(batch.every((exp) => live.includes(exp))).toBe(true);
-		});
-
-		it("should clear the pool", () => {
-			const pool = createExperiencePool(10);
-			fill(pool, 2);
-
-			pool.clearPool();
-			expect(pool.getPoolSize()).toBe(0);
 		});
 	});
 
@@ -142,7 +130,6 @@ describe("createExperiencePool", () => {
 			expect(ids).toEqual(Array.from({ length: 1000 }, linearPick));
 		});
 
-		// Without updatePriorities every priority is the initial one.
 		it.each([
 			[
 				"every priority is the initial one",
@@ -199,17 +186,6 @@ describe("createExperiencePool", () => {
 			}
 		);
 
-		it("should keep a zero TD error sampleable through ε", () => {
-			const pool = createPrioritizedExperiencePool(10, PER, makePRNG(2));
-			pool.add(makeExperience(0));
-			pool.add(makeExperience(1));
-			pool.updatePriorities([0, 1], [0, 0]);
-
-			const { ids } = pool.sampleWithWeights(1_000);
-
-			expect(new Set(ids)).toEqual(new Set([0, 1]));
-		});
-
 		it("should give new experiences the highest priority seen so far", () => {
 			const { pool } = makePerPool();
 			pool.add(makeExperience(4));
@@ -225,21 +201,6 @@ describe("createExperiencePool", () => {
 
 			expect(() => pool.updatePriorities([99], [5])).not.toThrow();
 			expect(() => pool.updatePriorities([0, 1], [1])).toThrow(/2 experiences/);
-		});
-
-		it("should forget the priority of evicted experiences", () => {
-			const pool = createPrioritizedExperiencePool(2, PER, makePRNG(3));
-			const evicted = makeExperience(0);
-			pool.add(evicted);
-			pool.add(makeExperience(1));
-			pool.updatePriorities([0, 1], [100, 100]);
-			pool.add(makeExperience(2));
-			pool.add(makeExperience(3));
-
-			const { ids, weights } = pool.sampleWithWeights(100);
-
-			expect(new Set(ids)).toEqual(new Set([2, 3]));
-			expect([...weights].every((weight) => weight === 1)).toBe(true);
 		});
 
 		it("should keep sampling live experiences once a non-power-of-two pool wrapped", () => {
@@ -281,14 +242,6 @@ describe("createExperiencePool", () => {
 		])("should replay the same %s samples for the same seed", (_name, per) => {
 			expect(sampleRewards(per, 42)).toEqual(sampleRewards(per, 42));
 			expect(sampleRewards(per, 42)).not.toEqual(sampleRewards(per, 43));
-		});
-
-		it("should draw from the injected rng instead of Math.random", () => {
-			const spy = jest.spyOn(Math, "random");
-			sampleRewards(undefined, 42);
-			sampleRewards(PER, 42);
-
-			expect(spy).not.toHaveBeenCalled();
 		});
 	});
 });

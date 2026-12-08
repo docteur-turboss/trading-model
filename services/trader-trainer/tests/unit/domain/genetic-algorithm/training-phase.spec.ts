@@ -42,65 +42,43 @@ const genomeWith = ({ gamma = 0.5, nStepReturn = 1, sparse = false }) =>
 const bar = (transition: Transition) => transition.state[0];
 const next = (transition: Transition) => transition.nextState[0];
 
+/** Trains a genome with these genes on DATA, each decision earning 1..5. */
+function trainOn(genes: Parameters<typeof genomeWith>[0]) {
+	const recorded = recordingBackend([1, 2, 3, 4, 5]);
+	const genome = genomeWith(genes);
+	trainPhase({ backend: recorded.backend, trainData: DATA, genome });
+	return { ...recorded, genome };
+}
+
 describe("trainPhase", () => {
-	it("stores each decision with the action it played and the reward it earned", () => {
-		const { backend, stored } = recordingBackend([1, 2, 3, 4, 5]);
+	it("stores each decision with its action and reward, the window end as a truncation", () => {
+		const { stored } = trainOn({});
 
-		trainPhase({ backend, trainData: DATA, genome: genomeWith({}) });
-
+		// the last decision, which no price follows, is never stored
 		expect(stored.map(bar)).toEqual([0, 1, 2, 3]);
 		expect(stored.map((t) => t.action)).toEqual([0, 1, 2, 0]);
 		expect(stored.map((t) => t.reward)).toEqual([1, 2, 3, 4]);
 		expect(stored.map(next)).toEqual([1, 2, 3, 4]);
-	});
-
-	it("treats the end of the window as a truncation, not a terminal state", () => {
-		const { backend, stored } = recordingBackend([1, 2, 3, 4, 5]);
-
-		trainPhase({ backend, trainData: DATA, genome: genomeWith({}) });
-
-		// the last decision, which no price follows, is never stored
-		expect(stored.map(bar)).not.toContain(4);
 		expect(stored.every((t) => !t.done)).toBe(true);
 	});
 
-	it("sums n rewards discounted by gamma and bootstraps n bars later", () => {
-		const { backend, stored } = recordingBackend([1, 2, 3, 4, 5]);
-
-		trainPhase({
-			backend,
-			trainData: DATA,
-			genome: genomeWith({ gamma: 0.5, nStepReturn: 2 }),
-		});
+	it("sums n rewards discounted by gamma, bootstraps n bars later, replays with gamma^n", () => {
+		const { stored, replays, genome } = trainOn({ gamma: 0.5, nStepReturn: 2 });
 
 		expect(stored[0]).toMatchObject({ reward: 1 + 0.5 * 2, done: false });
 		expect(next(stored[0])).toBe(2);
 		// decision 3 would need the reward of decision 4, which never comes
 		expect(stored.map(bar)).toEqual([0, 1, 2]);
 		expect(stored.at(-1)).toMatchObject({ reward: 3 + 0.5 * 4 });
+		expect(replays).toHaveLength(stored.length);
+		expect(replays[0]).toEqual([genome.rl.replayBuffer.batchSize, 0.25]);
 	});
 
 	it("gives a sparse genome the episode total on its last transition only", () => {
-		const { backend, stored } = recordingBackend([1, 2, 3, 4, 5]);
-
-		trainPhase({
-			backend,
-			trainData: DATA,
-			genome: genomeWith({ sparse: true }),
-		});
+		const { stored } = trainOn({ sparse: true });
 
 		expect(stored.map((t) => t.reward)).toEqual([0, 0, 0, 10]);
 		expect(stored.map((t) => t.done)).toEqual([false, false, false, true]);
-	});
-
-	it("replays a batch of the genome's size, discounted by gamma^n, after each store", () => {
-		const { backend, stored, replays } = recordingBackend([1, 2, 3, 4, 5]);
-		const genome = genomeWith({ gamma: 0.5, nStepReturn: 2 });
-
-		trainPhase({ backend, trainData: DATA, genome });
-
-		expect(replays).toHaveLength(stored.length);
-		expect(replays[0]).toEqual([genome.rl.replayBuffer.batchSize, 0.25]);
 	});
 
 	it("starts each episode at a seeded offset so successive episodes cover the whole segment", () => {

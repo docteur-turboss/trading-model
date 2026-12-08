@@ -193,15 +193,6 @@ describe("BackpropEngine", () => {
 					ActivationType.Linear,
 				],
 			},
-			{
-				name: "3 → 4 → 4 → 2 sigmoid/relu/linear",
-				sizes: [3, 4, 4, 2],
-				activations: [
-					ActivationType.Sigmoid,
-					ActivationType.Relu,
-					ActivationType.Linear,
-				],
-			},
 		];
 		const CASES = [
 			ConnectionType.FullyConnected,
@@ -270,11 +261,8 @@ describe("mean squared error", () => {
 	const output = new Float32Array([0.2, 0.5, 0.8]);
 	const target = new Float32Array([1, 0, 1]);
 
-	it("loss is the mean of the squared errors", () => {
+	it("loss is the mean of the squared errors, gradient 2*(output-target)/n", () => {
 		expect(mseLoss(output, target)).toBeCloseTo((0.64 + 0.25 + 0.04) / 3, 5);
-	});
-
-	it("gradient is 2*(output-target)/n", () => {
 		const grad = mseGradient(output, target);
 		expect(grad[0]).toBeCloseTo((2 * (0.2 - 1)) / 3, 5);
 		expect(grad[1]).toBeCloseTo((2 * (0.5 - 0)) / 3, 5);

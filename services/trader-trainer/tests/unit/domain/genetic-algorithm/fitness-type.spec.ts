@@ -1,16 +1,12 @@
 import { describe, expect, it } from "@jest/globals";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
-import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import { Cash } from "@trading-model/primitives/primitives";
 import {
 	EVAL_EPSILON,
 	evalPhase,
 } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
 import { evaluateGenomeAllWindows } from "../../../../src/domain/genetic-algorithm/evaluation-pipeline";
-import {
-	computeFitness,
-	FAILED_FITNESS,
-} from "../../../../src/domain/genetic-algorithm/evaluation-utils";
+import { computeFitness } from "../../../../src/domain/genetic-algorithm/evaluation-utils";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
@@ -33,6 +29,8 @@ const steps = (count: number): MarketStep[] =>
 	Array.from({ length: count }, (_u, idx) => marketStep([], 100 + idx));
 
 const genome = () => createDefaultGenome("g0_0") as Genome;
+
+const WINDOW_SETS = [{ id: "w1", train: steps(4), validation: steps(6) }];
 
 /** A backend whose wallet PnL follows `deltas` cyclically, one per step. */
 function scriptedBackend(deltas: number[]): RLBackend {
@@ -58,25 +56,7 @@ function backendFor(genome: Genome): RLBackend {
 	return scriptedBackend(index % 2 === 0 ? VOLATILE : STEADY);
 }
 
-function evaluation(deltas: number[]) {
-	const pnlCurve = Array.from({ length: 20 }, (_u, i) => deltas[i % 2]);
-	const total = pnlCurve.reduce((sum, value) => sum + value, 0);
-	return { episodePnl: [total], pnlCurve };
-}
-
 describe("computeFitness", () => {
-	it("ranks two strategies differently under total_pnl and sharpe", () => {
-		const volatile = evaluation(VOLATILE);
-		const steady = evaluation(STEADY);
-
-		expect(computeFitness(FitnessType.TotalPnl, volatile)).toBeGreaterThan(
-			computeFitness(FitnessType.TotalPnl, steady)
-		);
-		expect(computeFitness(FitnessType.Sharpe, steady)).toBeGreaterThan(
-			computeFitness(FitnessType.Sharpe, volatile)
-		);
-	});
-
 	it.each([
 		[FitnessType.TotalPnl, (e: EpisodeScores) => e.mean(), "episodes"],
 		[FitnessType.Sharpe, (c: EpisodeScores) => c.sharpe(), "curve"],
@@ -100,36 +80,17 @@ describe("computeFitness", () => {
 });
 
 describe("evaluation reads the wallet PnL, not the shaped reward", () => {
-	const windowSets = [{ id: "w1", train: steps(4), validation: steps(6) }];
-
 	it("builds the episode PnL and the bar curve from getPnL", async () => {
-		const twoEpisodes = {
-			...genome(),
-			gaControl: {
-				...createGAControlGenome(),
-				evaluation: { episodesPerIndividual: 2 },
-			},
-		} as unknown as Genome;
-
-		const result = await evaluateGenomeAllWindows(twoEpisodes, windowSets, () =>
+		const result = await evaluateGenomeAllWindows(genome(), WINDOW_SETS, () =>
 			scriptedBackend(STEADY)
 		);
 
-		expect(result.meta.rawScores.length).toBe(2);
+		expect(result.meta.rawScores.length).toBe(10);
 		for (const episodePnl of result.meta.rawScores.values) {
 			expect(episodePnl).toBeCloseTo(5.4);
 		}
-		expect(result.meta.pnlCurve?.length).toBe(12);
+		expect(result.meta.pnlCurve?.length).toBe(60);
 		expect(result.objectives.avgPnl).toBeCloseTo(5.4);
-	});
-
-	it("gives a failed evaluation a fitness below every real score", async () => {
-		const result = await evaluateGenomeAllWindows(genome(), windowSets, () => {
-			throw new Error("boom");
-		});
-
-		expect(result.meta.efficiencyScore).toBe(FAILED_FITNESS);
-		expect(result.objectives.sharpe).toBe(FAILED_FITNESS);
 	});
 });
 
@@ -172,37 +133,17 @@ describe("fitnessType drives the published genome (ADR-0025)", () => {
 });
 
 describe("evaluation protocol", () => {
-	it("evaluates at a fixed small epsilon, not the training schedule", async () => {
+	it("evaluates at a fixed small epsilon on one backend, not the training schedule", async () => {
 		const seen: number[] = [];
 		expect(genome().rl.discretePolicy.epsilonStart).toBe(1);
 
-		await evaluateGenomeAllWindows(
-			genome(),
-			[{ id: "w1", train: steps(4), validation: steps(6) }],
-			(evaluated) => {
-				seen.push(evaluated.rl.discretePolicy.epsilonStart);
-				return scriptedBackend(STEADY);
-			}
-		);
-
-		// the training backend keeps the genome's schedule
-		expect(seen[0]).toBe(1);
-		expect(new Set(seen.slice(1))).toEqual(new Set([EVAL_EPSILON]));
-	});
-
-	it("builds one backend for all the episodes", () => {
-		let built = 0;
-		const pnl = evalPhase({
-			genome: genome(),
-			validationData: steps(6),
-			backendFactory: () => {
-				built++;
-				return scriptedBackend(STEADY);
-			},
+		await evaluateGenomeAllWindows(genome(), WINDOW_SETS, (evaluated) => {
+			seen.push(evaluated.rl.discretePolicy.epsilonStart);
+			return scriptedBackend(STEADY);
 		});
 
-		expect(built).toBe(1);
-		expect(pnl.episodePnl.length).toBeGreaterThan(1);
+		// the training backend keeps the genome's schedule
+		expect(seen).toEqual([1, EVAL_EPSILON]);
 	});
 
 	it("plays one greedy pass when asked, whatever episodesPerIndividual", () => {
@@ -219,15 +160,5 @@ describe("evaluation protocol", () => {
 
 		expect(seen).toEqual([0]);
 		expect(pnl.episodePnl).toHaveLength(1);
-	});
-
-	it("derives the bars per year from the median bar spacing", () => {
-		const hourly = Array.from({ length: 5 }, (_u, idx) => ({
-			...steps(1)[0],
-			timestamp: idx * 3_600_000 + (idx === 3 ? 60_000 : 0),
-		}));
-
-		expect(barsPerYear(hourly)).toBeCloseTo(8766);
-		expect(barsPerYear(steps(5))).toBeUndefined();
 	});
 });

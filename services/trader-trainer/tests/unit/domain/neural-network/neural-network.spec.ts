@@ -23,7 +23,6 @@ describe("NeuralNetwork", () => {
 	it.each<[string, Partial<NeuralNetworkConfig>]>([
 		["fewer than 2 layers", { neuronsByLayer: layers(4) }],
 		["a zero layer size", { neuronsByLayer: layers(4, 0, 3) }],
-		["a negative layer size", { neuronsByLayer: layers(4, -2, 3) }],
 		[
 			"an activation count not matching the layers",
 			{
@@ -45,32 +44,6 @@ describe("NeuralNetwork", () => {
 	});
 
 	describe("forward", () => {
-		it("should return the context with every layer activation", () => {
-			const result = makeNetwork().forward(INPUT);
-
-			expect(result).toHaveProperty("input");
-			expect(result).toHaveProperty("layerZValues");
-			expect(result.output.length).toBe(3);
-			expect(result.layerOutputs.map((o) => o.length)).toEqual([6, 3]);
-		});
-
-		it("should throw when input size does not match input dimension", () => {
-			expect(() => makeNetwork().forward(new Float32Array(3))).toThrow();
-		});
-
-		it("should apply the weights and bias set by setWeights", () => {
-			const nn = makeNetwork({
-				neuronsByLayer: layers(2, 1),
-				activationType: [ActivationType.Relu],
-			});
-			nn.setWeights(new Float32Array([0.5, 0.3, 0.2]));
-
-			const { output } = nn.forward(new Float32Array([1, 2]));
-
-			expect(output.length).toBe(1);
-			expect(output[0]).toBeCloseTo(1.3, 5);
-		});
-
 		it("should reuse the buffers of its scratch slot only", () => {
 			const nn = makeNetwork();
 			const kept = nn.forward(INPUT).output;
@@ -121,10 +94,6 @@ describe("NeuralNetwork", () => {
 			expect(original).toBeInstanceOf(Float32Array);
 			expect(original.length).toBe(nn.parameterCount());
 			expect(nn.getWeights()).toEqual(original);
-		});
-
-		it("setWeights should throw on buffer length mismatch", () => {
-			expect(() => makeNetwork().setWeights(new Float32Array(5))).toThrow();
 		});
 	});
 

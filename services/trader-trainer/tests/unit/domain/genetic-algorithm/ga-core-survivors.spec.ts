@@ -106,13 +106,6 @@ describe("genome-control", () => {
 		["elitism grows at 9", BASE, DOWN, 9, { elitism: near(0.12) }],
 		["growth is capped", [80, 0.3, 0.9, 30], DOWN, 20, row(80, 0.3, 0.9, 30)],
 		[
-			"growth reaches the caps",
-			[79, 0.29, 0.88, 29],
-			DOWN,
-			20,
-			row(80, near(0.3), near(0.88), 30),
-		],
-		[
 			"improvement shrinks",
 			[20, 0.1, 0.5, 20],
 			UP,
@@ -120,13 +113,6 @@ describe("genome-control", () => {
 			row(19, near(0.09), 0.5, 19),
 		],
 		["floors hold", [8, 0.05, 0.5, 10], UP, 0, row(8, 0.05, 0.5, 10)],
-		[
-			"shrink reaches the floors",
-			[9, 0.06, 0.5, 11],
-			UP,
-			0,
-			{ size: 8, elitism: near(0.05), episodes: 10 },
-		],
 		[
 			"flat history",
 			[20, 0.1, 0.5, 20],

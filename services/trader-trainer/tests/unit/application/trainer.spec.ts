@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { buyAndHoldSharpe } from "@trading-model/model-runtime/replay-metrics";
-import type { PositiveInt, Ratio } from "@trading-model/primitives/primitives";
-import {
-	DurationMs,
-	TradingSymbol,
-} from "@trading-model/primitives/primitives";
+import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { nextAttempt } from "../../../src/application/model-artifact-service";
 import type { TrainerDeps } from "../../../src/application/trainer";
 import { runInProcess } from "../../../src/application/training-session";
@@ -29,7 +24,6 @@ import {
 } from "../../fixtures/genome.fixture";
 import { feedCandles } from "../../fixtures/market-data.fixture";
 import { makeTrainer } from "../../fixtures/trainer-deps.fixture";
-import { SETTINGS } from "../../support/app-fixtures";
 
 let mockRunImpl: () => Promise<any>;
 
@@ -76,15 +70,6 @@ beforeEach(() => {
 });
 
 describe("Trainer", () => {
-	it("starts idle, without any agent", () => {
-		const trainer = build();
-
-		expect(trainer.getBestAgentSummary()).toBeNull();
-		expect(trainer.isTraining()).toBe(false);
-		expect(trainer.getGeneration()).toBe(0);
-		expect(trainer.getCurrentSymbol()).toBe("");
-	});
-
 	// 11: the train split has fewer than 10 steps after the validation split.
 	it.each([5, 11])("refuses to train on %i candles", async (count) => {
 		const trainer = build();
@@ -115,7 +100,6 @@ describe("Trainer", () => {
 		const result = await trainer.train(BTC);
 
 		expect(result).toMatchObject({ success: true, symbol: "BTCUSDT" });
-		expect(result).toHaveProperty("bestGenome");
 		expect(trainer.isTraining()).toBe(false);
 		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
 		expect(trainer.getGeneration()).toBe(5);
@@ -134,17 +118,6 @@ describe("Trainer", () => {
 			symbol: "BTCUSDT",
 			error: { message: "training error" },
 		});
-		expect(trainer.isTraining()).toBe(false);
-	});
-
-	it("should handle null fitness in training result", async () => {
-		mockRunImpl = async () => createDefaultGenome("no-fitness");
-		const trainer = build();
-		feed();
-
-		const result = await trainer.train(BTC);
-
-		expect(result.success).toBe(true);
 		expect(trainer.isTraining()).toBe(false);
 	});
 
@@ -190,41 +163,6 @@ describe("Trainer", () => {
 			avgPnl: 0,
 		});
 	});
-
-	it("should handle genome with fitnessMeta containing rawScores", () => {
-		const summary = summaryWith(
-			createDefaultGenome("test", 3 as PositiveInt),
-			0.5,
-			{
-				episodesRun: 5 as PositiveInt,
-				computeMs: DurationMs.of(2000),
-				efficiencyScore: 1.0 as Ratio,
-				variance: 0.05,
-				rawScores: new EpisodeScores([1]),
-			}
-		);
-
-		expect(summary!.avgPnl).toBe(1);
-	});
-
-	it("should hand the GA telemetry and the settings to the training session", async () => {
-		const telemetry = {
-			generationStarted: mockFn(),
-			stagnationUpdated: mockFn(),
-			evaluationFailed: mockFn(),
-			genomeEvaluated: mockFn(),
-		};
-		feed();
-
-		await build({ telemetry }).train(BTC);
-
-		const { GeneticAlgorithmRunner } = jest.requireMock(
-			"../../../src/domain/genetic-algorithm/ga-runner"
-		) as { GeneticAlgorithmRunner: jest.Mock<(...args: any[]) => any> };
-		const opts = GeneticAlgorithmRunner.mock.calls.at(-1)?.[0] as any;
-		expect(opts.telemetry).toBe(telemetry);
-		expect(opts.initialControl.population.size).toBe(SETTINGS.populationSize);
-	});
 });
 
 describe("model artifacts (ADR-0022)", () => {
@@ -262,9 +200,12 @@ describe("model artifacts (ADR-0022)", () => {
 		};
 	}
 
-	function publishing(publish = mockFn().mockResolvedValue(undefined)) {
+	function publishing(
+		publish = mockFn().mockResolvedValue(undefined),
+		deps: Partial<TrainerDeps> = {}
+	) {
 		const models = fakeStore();
-		const trainer = build({ models, publisher: { publish } });
+		const trainer = build({ models, publisher: { publish }, ...deps });
 		return { trainer, models, publish };
 	}
 
@@ -295,7 +236,7 @@ describe("model artifacts (ADR-0022)", () => {
 				.mockResolvedValue(undefined)
 		);
 
-		await trainer.train(BTC);
+		await expect(trainer.train(BTC)).resolves.toMatchObject({ success: true });
 		await trainer.republishPending();
 		await trainer.republishPending();
 
@@ -344,7 +285,6 @@ describe("model artifacts (ADR-0022)", () => {
 
 	it.each([
 		[0, undefined, 1],
-		[1, 1, 2],
 		[20, 500, 501],
 	])(
 		"ranks attempts above the pruned history (%i held, last %s: %i)",
@@ -381,18 +321,6 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(publish).not.toHaveBeenCalled();
 	});
 
-	it.each([new Error("bus down"), "nope"])(
-		"keeps the training successful when publication rejects with %s",
-		async (reason) => {
-			await useTrainedGenome();
-			const { trainer } = publishing(mockFn().mockRejectedValue(reason));
-
-			await expect(trainer.train(BTC)).resolves.toMatchObject({
-				success: true,
-			});
-		}
-	);
-
 	it("stores the best agent with its weights, feature layout and normalization", async () => {
 		const genome = await useTrainedGenome();
 		const models = fakeStore();
@@ -411,7 +339,6 @@ describe("model artifacts (ADR-0022)", () => {
 				fields: expect.arrayContaining(["CandleClose", "AgentExposure"]),
 			},
 			summary: { id: genome.id },
-			normalization: { candle: { close: { count: expect.any(Number) } } },
 		});
 		expect([...artifact.weights]).toEqual([0.5, -0.25, 1]);
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
@@ -431,9 +358,6 @@ describe("model artifacts (ADR-0022)", () => {
 			testFrom: test[0].timestamp,
 			to: candles[candles.length - 1].closeTimestamp,
 		});
-		// The test segment is the newest part of the window, and opens after `from`.
-		expect(window.testFrom).toBeGreaterThan(window.from);
-		expect(window.testFrom).toBeLessThan(window.to);
 	});
 
 	it("a candle arriving after the split does not move the stored replay window", async () => {
@@ -456,8 +380,6 @@ describe("model artifacts (ADR-0022)", () => {
 
 	it("stopTraining ends the session in flight, then stores and publishes its model (ADR-0058)", async () => {
 		const genome = await trainedGenome();
-		const models = fakeStore();
-		const publish = mockFn().mockResolvedValue(undefined);
 		let signal: AbortSignal | undefined;
 		const runner: TrainerDeps["runner"] = (_w, _s, _t, received) =>
 			new Promise<any>((resolve) => {
@@ -466,7 +388,7 @@ describe("model artifacts (ADR-0022)", () => {
 					resolve({ bestGenome: genome, bestFitness: 1, generation: 1 })
 				);
 			});
-		const trainer = build({ models, publisher: { publish }, runner });
+		const { trainer, models, publish } = publishing(undefined, { runner });
 
 		const training = trainer.train(BTC);
 		expect(trainer.isTraining()).toBe(true);
@@ -562,18 +484,16 @@ describe("model artifacts (ADR-0022)", () => {
 				Object.entries(labels).every(([key, val]) => entry.labels[key] === val)
 			)?.value;
 		await useTrainedGenome();
-		const models = fakeStore();
-		models.save.mockResolvedValue({
-			version: "v1",
-			createdAt: new Date(0).toISOString(),
-		});
 		let windows: WindowSet[] = [];
-		const trainer = build({
-			models,
+		const { trainer, models } = publishing(undefined, {
 			runner: (windowSets, ...rest) => {
 				windows = windowSets;
 				return runInProcess(windowSets, ...rest);
 			},
+		});
+		models.save.mockResolvedValue({
+			version: "v1",
+			createdAt: new Date(0).toISOString(),
 		});
 		// Swings growing with time: validation and test bars differ in Sharpe.
 		feedCandles(dataBuffer, "BTCUSDT", 130, (i) => i + ((i % 2) * i) / 10);

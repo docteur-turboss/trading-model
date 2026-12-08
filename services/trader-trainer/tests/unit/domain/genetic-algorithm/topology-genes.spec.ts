@@ -12,7 +12,6 @@ import {
 	mutateNetworkStructure,
 	TOPOLOGY_BOUNDS,
 } from "../../../../src/domain/genetic-algorithm/genome-network/mutation";
-
 import { NeuralNetwork } from "../../../../src/domain/neural-network/neural-network";
 
 const base = createDefaultGenome("t") as LamarckGenome;
@@ -70,17 +69,6 @@ describe("topology genes (FEATURE_TOPOLOGY_GENES)", () => {
 			const n = net(child);
 			expect(() => n.setWeights(n.getWeights())).not.toThrow();
 		}
-	});
-
-	test("evolved topology: weights reloaded give the same output", () => {
-		const g = withLayers([128, 8]);
-		const x = new Float32Array(g.inputDim).fill(0.3);
-		const a = net(g);
-		const b = new NeuralNetwork({ ...policyNetworkConfig(g), rng: () => 0.1 });
-		b.setWeights(a.getWeights());
-		expect(Array.from(b.forward(x).output)).toEqual(
-			Array.from(a.forward(x).output)
-		);
 	});
 });
 

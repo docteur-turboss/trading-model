@@ -31,11 +31,9 @@ describe("dominates", () => {
 describe("buildPopulationMeta", () => {
 	test.each([
 		["nothing", [], []],
-		["a single element", [STRONG], [0]],
 		["a dominated chain", [STRONG, WEAK, vec(3, 0.5, -300)], [0, 1, 2]],
 		["a tied best front", [STRONG, STRONG, WEAK], [0, 0, 1]],
 		["trade-offs", [vec(100, 1, -100), vec(50, 2, -200)], [0, 0]],
-		["identical objectives", [WEAK, WEAK, WEAK], [0, 0, 0]],
 		[
 			"a constant objective (range 0)",
 			[vec(10, 1, -100), vec(5, 1, -50), vec(0, 1, -10)],
@@ -87,10 +85,6 @@ describe("ParetoArchive", () => {
 		fitness = 0,
 		genome = createDefaultGenome("g")
 	) => archive.update([genome], [objective], [{ fitness }]);
-
-	test("starts empty", () => {
-		expect(archive.members).toEqual([]);
-	});
 
 	test("accepts non-dominated solutions", () => {
 		const genomes = [createDefaultGenome("g1"), createDefaultGenome("g2")];

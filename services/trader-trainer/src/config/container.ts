@@ -164,9 +164,7 @@ export function createTraderTrainerContainer(
 			),
 			windowMs: SIGNAL_WINDOW_MS,
 		},
-		new Set(dailyCosts.keys()),
-		// FEATURE_SHARED_TRUNK (ADR-0076): all the symbols train as one group.
-		settings.FEATURE_SHARED_TRUNK ? symbols : undefined
+		new Set(dailyCosts.keys())
 	);
 	return { symbols, dataBuffer, trainer, models, trainingLoop };
 }

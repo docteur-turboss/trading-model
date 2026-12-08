@@ -29,11 +29,6 @@ function makeConfig(
 			maxExposureFraction: 0.3,
 		},
 		tradeAmount: Volume.of(1),
-		stateManagerCfg: {
-			epsilonStart: 0,
-			epsilonMin: 0,
-			epsilonDecay: 0.995,
-		},
 		...overrides,
 	};
 }
@@ -57,53 +52,18 @@ describe("TradingAgent", () => {
 		agent = new TradingAgent(makeConfig());
 	});
 
-	describe("constructor", () => {
-		it("should expose forwardPass returning output", () => {
-			const { output } = agent.forwardPass(
-				new Float32Array([0.5, -0.3, 0.1, 0.8])
-			);
-			expect(output).toBeInstanceOf(Float32Array);
-			expect(output.length).toBe(3);
-		});
+	it("should reject a network without input and output layers", () => {
+		const nnConfig = makeNnConfig({ neuronsByLayer: [5] as PositiveInt[] });
 
-		it("should initialise wallet with given cash and price", () => {
-			expect(agent.wallet.getCash()).toBe(1000);
-			expect(agent.wallet.getPrice()).toBe(100);
-		});
-
-		it.each([
-			[
-				"from stateManagerCfg",
-				{ epsilonStart: 0.7, epsilonMin: 0.01, epsilonDecay: 0.995 },
-				0.7,
-			],
-			["from the default state config", undefined, 1.0],
-		])("should initialise epsilon %s", (_source, stateManagerCfg, epsilon) => {
-			const a = new TradingAgent(makeConfig({ stateManagerCfg }));
-			expect(a.state.getEpsilon()).toBe(epsilon);
-		});
+		expect(() => new TradingAgent(makeConfig({ nnConfig }))).toThrow(
+			/at least 2 entries/
+		);
 	});
 
-	describe("step", () => {
-		it("should execute a buy action when discrete output has highest value at index 2", () => {
-			const buf = new Float32Array(agent.parameterCount());
-			// 5 inputs x 6 hidden weights, then the 6 hidden biases
-			for (let idx = 30; idx < 36; idx++) {
-				buf[idx] = 1;
-			}
-			// then 6 x 3 output weights, then the 3 output biases
-			buf[54] = -5;
-			buf[55] = -5;
-			buf[56] = 5;
-			agent.setWeights(buf);
+	it("should set every parameter of its network", () => {
+		agent.setWeights(new Float32Array(agent.parameterCount()).fill(1));
 
-			const result = agent.step(
-				new Float32Array([0.5, -0.3, 0.1, 0.8]),
-				Price.of(105)
-			);
-
-			expect(result.action).toBe("buy");
-		});
+		expect(agent.getWeights().every((w) => w === 1)).toBe(true);
 	});
 
 	describe("resetEpisode", () => {

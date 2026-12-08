@@ -42,19 +42,11 @@ const WINDOW_SETS: WindowSet[] = [
 	{ id: "w2", train: makeMarket(24, 3), validation: makeMarket(12, 4) },
 ];
 
-interface RunSummary {
-	bestFitness: number[];
-	populationIds: string[][];
-	bestId: string;
-	bestWeights: number[];
-	failures: string[];
-}
-
 /** Runs the real GA (no mock) for a few generations from a single seed. */
 async function runGA(
 	seed: number,
 	costs?: { feeRate: number; executionCostRate: number }
-): Promise<RunSummary> {
+) {
 	const contexts: GenerationContext[] = [];
 	const failures: string[] = [];
 	const telemetry: GaTelemetry = {
@@ -106,55 +98,32 @@ describe("GA end-to-end replay", () => {
 		jest.restoreAllMocks();
 	});
 
-	const published = ({ bestId, bestFitness, bestWeights }: RunSummary) => ({
-		bestId,
-		bestFitness,
-		bestWeights,
-	});
-
-	it("should evaluate every genome for real (no evaluation failure)", async () => {
-		const run = await runGA(42);
-
-		expect(run.failures).toEqual([]);
-		expect(run.bestFitness).toHaveLength(GENERATIONS);
-		expect(run.bestFitness.every(Number.isFinite)).toBe(true);
-		expect(run.bestWeights.length).toBeGreaterThan(0);
-	});
-
-	it("should replay the exact same best score from the same seed", async () => {
+	it("should evaluate every genome for real, replay the same best score from the same seed without Math.random, and explore differently from another", async () => {
+		const random = jest.spyOn(Math, "random");
 		const first = await runGA(42);
 		const second = await runGA(42);
 
+		expect(first.failures).toEqual([]);
+		expect(first.bestFitness).toHaveLength(GENERATIONS);
+		expect(first.bestFitness.every(Number.isFinite)).toBe(true);
+		expect(first.bestWeights.length).toBeGreaterThan(0);
 		expect(second).toEqual(first);
+		expect(random).not.toHaveBeenCalled();
+		expect((await runGA(43)).bestWeights).not.toEqual(first.bestWeights);
 	}, 30_000);
 
-	it("should publish the same genome with the crypto costs spelled out as with none (default unchanged)", async () => {
+	it("should publish the same genome with the crypto costs spelled out as with none, and score differently with another asset class's", async () => {
 		const none = await runGA(42);
 		const explicit = await runGA(42, {
 			feeRate: SIMULATOR_PARAMS.feeRate,
 			executionCostRate: SIMULATOR_PARAMS.executionCostRate,
 		});
-		expect(published(explicit)).toEqual(published(none));
-	}, 30_000);
-
-	it("should score differently with the costs of another asset class", async () => {
-		const crypto = await runGA(42);
 		const costly = await runGA(42, { feeRate: 0.01, executionCostRate: 0.01 });
-		expect(costly.bestFitness).not.toEqual(crypto.bestFitness);
+		expect(explicit).toMatchObject({
+			bestId: none.bestId,
+			bestFitness: none.bestFitness,
+			bestWeights: none.bestWeights,
+		});
+		expect(costly.bestFitness).not.toEqual(none.bestFitness);
 	}, 30_000);
-
-	it("should explore differently from another seed", async () => {
-		const first = await runGA(42);
-		const other = await runGA(43);
-
-		expect(other.bestWeights).not.toEqual(first.bestWeights);
-	}, 30_000);
-
-	it("should not draw from Math.random anywhere in the run", async () => {
-		const spy = jest.spyOn(Math, "random");
-
-		await runGA(42);
-
-		expect(spy).not.toHaveBeenCalled();
-	});
 });

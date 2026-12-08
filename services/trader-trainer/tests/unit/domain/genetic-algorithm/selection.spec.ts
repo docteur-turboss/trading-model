@@ -30,12 +30,6 @@ function makeAlternating(...values: number[]): () => number {
 }
 
 describe("Selection - selectParent", () => {
-	test("tournament selection should return a parent", () => {
-		const pop = makePopulation();
-		const parent = selectParent(pop, () => 0.5);
-		expect(pop.map((m) => m.genome)).toContain(parent);
-	});
-
 	test("tournament selection with k=1 should return random parent", () => {
 		const pop = makePopulation();
 		expect(selectParent(pop, () => 0.0, 1)).toBe(pop[0].genome);

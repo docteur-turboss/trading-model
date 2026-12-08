@@ -12,23 +12,6 @@ import {
 } from "@trading-model/runtime-http/api-route/api-route";
 import express from "express";
 
-jest.mock("../../src/infrastructure/config/env", () => ({
-	ENV: { NODE_ENV: "test", INSTANCE_ID: "test-instance" },
-}));
-
-jest.mock("../../src/config/address-manager", () => ({
-	AddressManager: { getAddress: (): null => null },
-}));
-
-jest.mock("../../src/config/message-manager", () => ({
-	busClient: {
-		on: (): void => {},
-		subscribe: (): Promise<void> => Promise.resolve(),
-		stop: (): Promise<void> => Promise.resolve(),
-	},
-	MessageManagerListenExpress: (): void => {},
-}));
-
 import { TRAINER_API } from "../../src/adapters/inbound/http/api-routes";
 import { TRAINER_ROUTES } from "../../src/adapters/inbound/http/routes";
 import type { Trainer } from "../../src/application/trainer";
@@ -75,7 +58,6 @@ describe("Server routes", () => {
 		await server.close();
 	});
 
-	/** GET the path, check the response against the route's entry. */
 	async function get(route: ApiRoute, path: string) {
 		const res = await fetch(`${server.baseUrl}/v1${path}`);
 		const result = { status: res.status, body: (await res.json()) as unknown };
@@ -147,9 +129,6 @@ describe("Server routes", () => {
 		});
 		// Weights and populations never leave through this route (ADR-0022).
 		expect(JSON.stringify(result.body)).not.toContain("trainedWeights");
-		expect(trainer.getSnapshotForSymbol).toHaveBeenCalledWith(
-			expect.stringMatching(/^BTCUSDT$/)
-		);
 	});
 
 	it("GET /training-agents/:symbol should return 404 for an untrained symbol", async () => {

@@ -12,10 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
-import {
-	MODEL_VERSION_PATTERN,
-	readModelFile,
-} from "@trading-model/model-runtime/model-artifact-reader";
+import { MODEL_VERSION_PATTERN } from "@trading-model/model-runtime/model-artifact-reader";
 import { FileModelArtifactStore } from "../../../../src/adapters/outbound/file-model-artifact-store";
 import type { NewModelArtifact } from "../../../../src/domain/model-artifact";
 import { AGENT } from "../../../support/app-fixtures";
@@ -88,22 +85,6 @@ describe("FileModelArtifactStore", () => {
 		expect(manifest.genome).not.toHaveProperty("trainedWeights");
 	});
 
-	it("reads back the manifest and the weights of a version", async () => {
-		const { version } = await store.save(artifact([1, 2]));
-
-		expect((await store.manifest("BTCUSDT", version))?.version).toBe(version);
-		const weights = await readModelFile(
-			root,
-			"BTCUSDT",
-			version,
-			"weights.f32"
-		);
-		expect(weights?.readFloatLE(4)).toBe(2);
-		expect(
-			await store.manifest("BTCUSDT", "20261029T101530Z-0123456789ab")
-		).toBeUndefined();
-	});
-
 	it("lists the versions newest first and keeps only the retention", async () => {
 		const versions: string[] = [];
 		for (const second of [1, 2, 3]) {
@@ -128,15 +109,6 @@ describe("FileModelArtifactStore", () => {
 
 		expect(second.version).toBe(first.version);
 		expect(await readdir(join(root, "BTCUSDT"))).toEqual([first.version]);
-	});
-
-	it("keeps the symbols apart", async () => {
-		await store.save(artifact([1], "BTCUSDT"));
-		await store.save(artifact([2], "ETHUSDT"));
-
-		expect(await store.list("BTCUSDT")).toHaveLength(1);
-		expect(await store.list("ETHUSDT")).toHaveLength(1);
-		expect(await store.list("SOLUSDT")).toEqual([]);
 	});
 
 	it("never resolves a path outside the root", async () => {

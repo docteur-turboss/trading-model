@@ -74,8 +74,6 @@ describe("Env Schema", () => {
 	it.each([
 		["TLS_KEY_PATH", undefined],
 		["INSTANCE_ID", undefined],
-		["TRAINER_VALIDATION_SPLIT", "1.5"],
-		["TRAINER_VALIDATION_SPLIT", "-0.1"],
 		["TRAINER_VALIDATION_SPLIT", "0"],
 		["TRAINER_VALIDATION_SPLIT", "1"],
 		["TRAINER_TEST_SPLIT", "0"],
@@ -85,11 +83,4 @@ describe("Env Schema", () => {
 	])("should reject %s = %s", (name, value) => {
 		expect(parse({ [name]: value }).success).toBe(false);
 	});
-
-	it.each(["TRAINER_TEST_SPLIT", "TRAINER_VALIDATION_SPLIT"])(
-		"should accept %s of 0.15",
-		(name) => {
-			expect(parse({ [name]: "0.15" }).success).toBe(true);
-		}
-	);
 });

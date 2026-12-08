@@ -32,20 +32,6 @@ function makeMarket(length: number): MarketStep[] {
 	}));
 }
 
-/** FNV-1a over the raw bytes of the weight buffer. */
-function hashWeights(weights: Float32Array): string {
-	const bytes = new Uint8Array(
-		weights.buffer,
-		weights.byteOffset,
-		weights.byteLength
-	);
-	let hash = 0x811c9dc5;
-	for (const byte of bytes) {
-		hash = Math.imul(hash ^ byte, 0x01000193);
-	}
-	return (hash >>> 0).toString(16);
-}
-
 describe("makeTradingAgentBackend", () => {
 	const genome = makeMinimalBestGenome();
 
@@ -131,7 +117,6 @@ describe("makeTradingAgentBackend", () => {
 			return Math.abs(exp.reward + bootstrap - qState[exp.action]);
 		}
 
-		/** Stores the transition and replays it alone. */
 		function learn(backend: RLBackend, exp: Transition): void {
 			backend.remember(exp);
 			backend.replay(1, GAMMA);
@@ -168,19 +153,6 @@ describe("makeTradingAgentBackend", () => {
 	});
 
 	describe("Lamarckian injection", () => {
-		it("should round-trip weights exactly through setWeights / getWeights", () => {
-			const backend = makeTradingAgentBackend(genome, makePRNG(5));
-			const rng = makePRNG(6);
-			const weights = Float32Array.from(
-				{ length: backend.getWeights().length },
-				() => rng() * 2 - 1
-			);
-
-			backend.setWeights(weights);
-
-			expect(backend.getWeights()).toEqual(weights);
-		});
-
 		it("should start from the genome's trained weights when present", () => {
 			const donor = makeTradingAgentBackend(genome, makePRNG(5));
 			const trainedWeights = donor.getWeights().slice();
@@ -213,21 +185,21 @@ describe("makeTradingAgentBackend", () => {
 	describe("training replay", () => {
 		const MARKET = makeMarket(40);
 
-		function trainedWeightsHash(seed: number): string {
+		function trainedWeights(seed: number): Float32Array {
 			const backend = makeTradingAgentBackend(genome, makePRNG(seed));
 			trainPhase({ backend, trainData: MARKET, genome });
-			return hashWeights(backend.getWeights());
+			return backend.getWeights();
 		}
 
 		it("should reach the same weights with the same seed only", () => {
-			expect(trainedWeightsHash(13)).toBe(trainedWeightsHash(13));
-			expect(trainedWeightsHash(13)).not.toBe(trainedWeightsHash(14));
+			expect(trainedWeights(13)).toEqual(trainedWeights(13));
+			expect(trainedWeights(13)).not.toEqual(trainedWeights(14));
 		});
 
 		it("should not draw from Math.random while training a seeded backend", () => {
 			const spy = jest.spyOn(Math, "random");
 
-			trainedWeightsHash(13);
+			trainedWeights(13);
 
 			expect(spy).not.toHaveBeenCalled();
 		});

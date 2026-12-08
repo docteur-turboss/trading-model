@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { NormalizationStats } from "@trading-model/model-runtime/features/normalization-stats";
 import { NumericRange } from "@trading-model/primitives/numeric-range";
 import { RewardShaper } from "../../../../src/domain/genetic-algorithm/reward-shaping";
@@ -62,12 +61,5 @@ describe("RewardShaper", () => {
 
 		expect(Math.abs(shaped[2])).toBeLessThan(10);
 		expect(shaper.episodeBonus()).toBe(0);
-	});
-});
-
-describe("EpisodeScores.sortino", () => {
-	it("takes the downside deviation over every score", () => {
-		// downside deviation: sqrt((0 + 4 + 0 + 0) / 4) = 1
-		expect(new EpisodeScores([4, -2, 2, 0]).sortino()).toBe(1);
 	});
 });

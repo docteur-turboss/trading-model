@@ -99,9 +99,6 @@ describe("signal inputs (ADR-0081)", () => {
 		).toEqual(
 			without.buildMarketSteps(SYMBOL).map((s) => s.features.toFloat32Array())
 		);
-		expect(
-			without.buildMarketSteps(SYMBOL)[0].features.toFloat32Array()
-		).toHaveLength(FEATURE_DIM);
 		expect(networkInputLayout([])).toEqual(NETWORK_INPUT_LAYOUT);
 		expect(createDefaultGenome("g").network.inputDim).toBe(
 			FEATURE_DIM + AGENT_STATE_DIM

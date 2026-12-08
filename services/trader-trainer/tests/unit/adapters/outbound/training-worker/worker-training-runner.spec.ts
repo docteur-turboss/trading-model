@@ -5,6 +5,7 @@ import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { createWorkerRunner } from "../../../../../src/adapters/outbound/training-worker/worker-training-runner";
 import type { Trainer } from "../../../../../src/application/trainer";
 import { runInProcess } from "../../../../../src/application/training-session";
+import { NoopGaTelemetry } from "../../../../../src/domain/genetic-algorithm/ga-telemetry";
 import { MarketDataBuffer } from "../../../../../src/domain/market-data-buffer";
 import { validateTrainingPrerequisites } from "../../../../../src/domain/training-prerequisite-validator";
 import type { TrainingSettings } from "../../../../../src/domain/training-settings";
@@ -64,9 +65,7 @@ describe("worker training runner", () => {
 		const evaluated = jest.fn<(...args: any[]) => any>();
 		const inProcess = await makeTrainer(runInProcess).train(SYMBOL);
 		const inWorker = await makeTrainer(workerRunner, {
-			generationStarted: jest.fn<(...args: any[]) => any>(),
-			stagnationUpdated: jest.fn<(...args: any[]) => any>(),
-			evaluationFailed: jest.fn<(...args: any[]) => any>(),
+			...NoopGaTelemetry,
 			genomeEvaluated: evaluated,
 		}).train(SYMBOL);
 
@@ -127,18 +126,10 @@ describe("worker training runner", () => {
 			throw new Error("not enough data");
 		}
 		const stop = new AbortController();
-		const noop = (): void => {
-			// Not observed.
-		};
 		const result = await workerRunner(
 			validation.windowSets,
 			settings,
-			{
-				generationStarted: () => stop.abort(),
-				stagnationUpdated: noop,
-				evaluationFailed: noop,
-				genomeEvaluated: noop,
-			},
+			{ ...NoopGaTelemetry, generationStarted: () => stop.abort() },
 			stop.signal
 		);
 

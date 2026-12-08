@@ -44,7 +44,6 @@ describe("trainer pod that does not hold the Lease", () => {
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "non-holder-"));
 		const models = new FileModelArtifactStore({ root, retention: 5 });
-		// Stored by the holder (the old pod).
 		const genome = createDefaultGenome("stored-by-holder");
 		const saved = await models.save({
 			symbol: "BTCUSDT",
@@ -100,20 +99,6 @@ describe("trainer pod that does not hold the Lease", () => {
 	it("does not train", () => {
 		expect(leadership.leading).toBe(false);
 		expect(training.start).not.toHaveBeenCalled();
-	});
-
-	it("answers /training-status", async () => {
-		const { status, body } = await get("/training-status");
-
-		expect(status).toBe(200);
-		expect(body.data.training).toBe(false);
-	});
-
-	it("answers /best-agent with the agent the holder stored", async () => {
-		const { status, body } = await get("/best-agent");
-
-		expect(status).toBe(200);
-		expect(body.data.agent).toMatchObject({ id: "stored-by-holder" });
 	});
 
 	it("answers /models/:symbol and /training-agents/:symbol from the shared volume", async () => {

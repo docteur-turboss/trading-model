@@ -211,19 +211,12 @@ describe("TrainingLoop", () => {
 		expect(MOCK_LOGGER.warn).not.toHaveBeenCalled();
 	});
 
-	it("should not train on stale data and warn once per outage", async () => {
+	it("should warn once per outage of stale data, then resume and log once when fresh", async () => {
 		lastClose.set(BTC, STALE);
-
 		await runOnce();
 		await runOnce();
-
 		expect(train).not.toHaveBeenCalled();
 		expect(MOCK_LOGGER.warn.mock.calls).toEqual([STALE_WARNING]);
-	});
-
-	it("should resume and log once when fresh data arrives again", async () => {
-		lastClose.set(BTC, STALE);
-		await runOnce();
 
 		fresh(BTC);
 		await runOnce();
@@ -233,18 +226,6 @@ describe("TrainingLoop", () => {
 			"Market data is fresh again: training resumed",
 			{ context: { symbol: BTC } }
 		);
-	});
-
-	it("should skip a stale symbol, then give it its turn once eligible again", async () => {
-		lastClose.set(BTC, STALE);
-		fresh(ETH);
-		await runOnce([BTC, ETH]);
-		expect(trained()).toEqual([ETH]);
-
-		fresh(BTC);
-		await runOnce([BTC, ETH]);
-
-		expect(trained()).toEqual([ETH, BTC]);
 	});
 
 	it("should train every fresh symbol in turn", async () => {
@@ -323,31 +304,27 @@ describe("TrainingLoop", () => {
 		expect(republishPending).toHaveBeenCalledTimes(1);
 	});
 
-	it.each([
-		[WINDOWING, [1, 12, 13, 14, 20, 100]],
-		[
-			{ validationSplit: 0.99, testSplit: 0.15, walkForwardFolds: 5 },
-			[13, 14, 50, 100],
-		],
-	])(
-		"should call train() only when the validator accepts the series (%o)",
-		async (windowing, counts) => {
-			fresh(BTC);
-			makeLoop({ windowing });
-			for (const count of counts) {
-				candleCount = count;
-				train.mockClear();
-				await runOnce();
-				expect(train.mock.calls.length === 1).toBe(
-					hasEnoughTrainingData(
-						count,
-						windowing.validationSplit,
-						windowing.walkForwardFolds
-					)
-				);
-			}
+	it("should call train() only when the validator accepts the series under its windowing", async () => {
+		const windowing = {
+			validationSplit: 0.99,
+			testSplit: 0.15,
+			walkForwardFolds: 5,
+		};
+		fresh(BTC);
+		makeLoop({ windowing });
+		for (const count of [13, 14, 50, 100]) {
+			candleCount = count;
+			train.mockClear();
+			await runOnce();
+			expect(train.mock.calls.length === 1).toBe(
+				hasEnoughTrainingData(
+					count,
+					windowing.validationSplit,
+					windowing.walkForwardFolds
+				)
+			);
 		}
-	);
+	});
 
 	it("should not judge freshness while the buffer is still filling", async () => {
 		candleCount = 10;
