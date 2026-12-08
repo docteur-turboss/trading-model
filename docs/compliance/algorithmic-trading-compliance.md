@@ -10,7 +10,7 @@
 
 This document maps the GA + DQN agent pipeline against MiFID II Art. 17 and Delegated Regulation (EU) 2017/589 (RTS 6).
 
-**Platform classification:** The platform is a research and development infrastructure for algorithmic trading strategies. In production deployment, it would be classified as an **algorithmic trading system** under MiFID II Art. 17(1).
+**Classification:** research infrastructure; deployed in production it would be an **algorithmic trading system** (MiFID II Art. 17(1)).
 
 ## 2. System Characterisation (RTS 6 Art. 1)
 

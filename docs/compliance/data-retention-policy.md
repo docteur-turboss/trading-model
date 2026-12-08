@@ -38,10 +38,9 @@ Only the audit trail and the MySQL dump `mysql-core` go past 30 days, off-site (
 
 ### MiFID II (Markets in Financial Instruments Directive)
 
-The 5 years are an internal traceability choice: MiFID II does not apply to an unauthorised natural person. It is the justification if an authorised entity operates the platform.
+The 5 years are an internal choice: MiFID II does not apply to an unauthorised natural person, only if an authorised entity operates the platform.
 
 - **Art. 16(6) MiFID II and Art. 72 of Delegated Regulation (EU) 2017/565 — Record-keeping:** investment firms must retain their records for at least **5 years** (a minimum, not a maximum)
-- **Application:** If the trading-model platform is used by an investment firm for algorithmic trading decisions, all market data inputs, training records, and agent decision logs must be retained for 5 years
 
 ### MAR (Market Abuse Regulation)
 
