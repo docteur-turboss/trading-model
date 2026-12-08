@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
@@ -46,7 +47,14 @@ export async function createRiskExecutionApp() {
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);
 	const outbox = await createRiskOutbox(
-		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json"))
+		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
+		// Only `emit` below fills the outbox, so `risk` exists when this runs.
+		() =>
+			void risk.auditLost().catch((error) =>
+				getLogger().error("kill switch on dropped audit event failed", {
+					error: normalizeError(error),
+				})
+			)
 	);
 	const risk = new RiskExecution({
 		limits,
