@@ -23,16 +23,6 @@ Every microservice uses this package to send and receive messages through the bu
 
 Dead letters are read, replayed and deleted with the `audit-dlq` CLI of audit-logger (`dlq-cli.js <operator> list|replay|delete`), see [runbook-message-bus-outage](../operations/runbooks/runbook-message-bus-outage.md). Replicas of a service share the group: one of them gets each entry, never both.
 
-## Dependencies
-
-- `@trading-model/primitives` — branded messaging/service types, `sleep`
-- `@trading-model/contracts` — message envelope, event maps, DLQ events, retry, logger registry
-- `@trading-model/runtime-http` — logger, correlation id
-- `@trading-model/persistence` — Redis connection and env parsing
-- `@opentelemetry/api` — trace context
-- `prom-client` — metrics
-- `zod` — Runtime schema validation for metadata and payloads
-
 ## Main Class
 
 - **Import**: `@trading-model/messaging-client`
@@ -44,17 +34,7 @@ import BusClient from '@trading-model/messaging-client';
 
 ### Constructor
 
-```ts
-constructor({
-  journal,        // RedisMessageJournal; `busJournalFromEnv(env)` builds it from REDIS_URL / REDIS_SENTINELS and throws without them
-  instanceId,
-  serviceName,
-}: {
-  journal: RedisMessageJournal;
-  instanceId: InstanceId;
-  serviceName: ServiceInstanceName;
-})
-```
+`new BusClient({ journal, instanceId, serviceName })`, with `journal` from `busJournalFromEnv(env)`.
 
 > Prefer `createServiceBusClient(env)` (`@trading-model/messaging-client/create-message-manager`), which reads `INSTANCE_ID`, `SERVICE_NAME` and the Redis settings from the service env.
 
@@ -65,12 +45,6 @@ constructor({
 | `subscribe(topics, handle)`     | Consumes the topics in this process; each message is schema-checked, deduplicated by `messageId`, then passed to `handle`. A throw retries, then dead-letters |
 | `stop()`          | Stops the consumer loops                                                                             |
 | `publish(payload, meta)`  | Publishes with an `XADD`; resolves once the entry is durable                                         |
-
-### Publishing
-
-```ts
-await broker.publish(payload, metadata);
-```
 
 ## MetadataBuilder
 
@@ -100,73 +74,9 @@ const metadata = new HELPER.metadataBuilder('training.model.published', 'trainin
 - `EVENT_VALIDATORS` (payload schema per event type: training, dlq and risk events), `MESSAGE_PAYLOAD_SCHEMA`: applied to each consumed message; a refused payload is dead-lettered
 - `DELIVERY_METADATA_MODE_PREDICATE`, `EVENT_TYPE_METADATA_PREDICATE`, `IDS_METADATA_PREDICATE`, `PUBLISHER_METADATA_CONTEXT_PREDICATE`, `TOPIC_METADATA_PREDICATE`: metadata fields checked by `MetadataBuilder`; it applies no routing, security or traceparent predicate
 
-## Key Interfaces
+## Message envelope
 
-```ts
-interface ServiceIdentity {
-  serviceName: ServiceInstanceName;
-  instanceId: string;
-  region?: string;
-}
-
-interface RoutingType {
-  partitionKey?: string;
-  priority?: number;
-}
-
-interface DeliveryType {
-  mode: DeliveryModeEnum;
-  ttl?: number;
-}
-
-interface SecurityType {
-  authContext?: { subject: string; roles: string[]; tenantId: string };
-}
-
-interface MessageMetadata {
-  messageId?: string;
-  correlationId?: string;
-  schemaVersion: string;
-  causationId?: string;
-  eventType: string;
-  emittedAt?: Date;
-  topic: string;
-  publisher: ServiceIdentity;
-  routing?: RoutingType;
-  delivery?: DeliveryType;
-  security?: SecurityType;
-  traceparent?: string; // W3C trace context of the publish, set by the client (ADR-0073)
-}
-
-interface Message<T = unknown> {
-  metadata: MessageMetadata;
-  payload: T;
-}
-```
-
-## Usage Example
-
-```typescript
-import BusClient, { HELPER } from '@trading-model/messaging-client';
-import { busJournalFromEnv } from '@trading-model/messaging-client/create-message-manager';
-
-const broker = new BusClient({
-  journal: busJournalFromEnv(ENV),
-  instanceId: 'instance-1',
-  serviceName: 'audit-logger',
-});
-
-await broker.subscribe(['training.model.published'], async ({ metadata, payload }) => {
-  console.log(metadata.topic, payload);
-});
-
-const metadata = new HELPER.metadataBuilder('training.model.published', 'training.model.published', publisher).toJSON();
-
-await broker.publish(payload, metadata); // payload: the shape of EVENT_VALIDATORS['training.model.published']
-await broker.stop();
-```
-
-Dead letters wait in the dead stream of their topic; the audit-logger `dlq-cli` lists, replays and deletes them.
+`Message` and `MessageMetadata`: [`message-types`](../../packages/contracts/src/message-types.ts). The client sets `traceparent`, the W3C trace context of the publish (ADR-0073).
 
 ## Service addresses
 

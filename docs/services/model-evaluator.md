@@ -16,14 +16,7 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 5. Replay (ADR-0079): reads the candles (one-minute or daily bars) of the manifest window, `from` to `to` and never later, from financial-scraper, and plays the model greedily (epsilon 0) with `@trading-model/model-runtime/replay` over the test steps. A `sector` or `allocator` model is replayed over its components: their manifests, weights and candles are read and checked first (ADR-0076). The record gets `replay: "done"` with `metrics` (`policy: "greedy"`, Sharpe, Sortino, Calmar, buy and hold Sharpe of the test segment), or `replay: "failed"` with a `reason`: `no-window`, `missing-candles`, `signals-unsupported` (a model with signal inputs, which the candles do not carry), `unsupported-interval: ...`, `no-components` (sector, allocator), `replay-error: ...`. A candle read error records nothing: the delivery fails and the bus retries it.
 6. The record is created exclusively (`wx`) in `EVALUATIONS_DIR/<symbol>/<version>.json`: a redelivery never overwrites it.
 
-## Dependencies
-
-| Dependency | Type |
-| --- | --- |
-| Redis (bus journal) | Consumption of `training.model.published` |
-| PVC `trainer-checkpoints-pvc` (read-only) | Manifest and weights |
-| financial-scraper | Candles of the replay window (candles of a symbol, `/v2/candles/symbols/<symbol>`; daily bars are rebuilt from its signals) |
-| PVC `model-evaluations-pvc` | Evaluation records (one replica, `Recreate`) |
+The evaluation records live on the PVC `model-evaluations-pvc` (one replica, `Recreate`); the artifact volume is the PVC `trainer-checkpoints-pvc`.
 
 ## Configuration
 
