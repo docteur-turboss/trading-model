@@ -46,7 +46,6 @@ export interface RiskExecutionDeps {
 export interface IntentResult {
 	status: Order["status"];
 	clientOrderId: string;
-	/** Reason code when `status` is `rejected`. */
 	reason?: string;
 	/** On `duplicate_client_order_id`: the order already recorded under this id, while it is kept. */
 	original?: Pick<Order, "status" | "reason">;
@@ -129,7 +128,6 @@ export class RiskExecution {
 		return this._ctx.ready && !this._ctx.broken;
 	}
 
-	/** Operator view served by the status route. */
 	status() {
 		const { state, mismatch } = this._ctx;
 		return {
@@ -232,7 +230,6 @@ export class RiskExecution {
 		return this._ctx.run(() => Promise.resolve());
 	}
 
-	/** Prices, expiry, unknown orders, stale data, loss limits, reconciliation: called on a timer. */
 	tick(): Promise<void> {
 		// One tick at a time: the timer never stacks entries behind a slow one.
 		this._ticking ??= this._ctx
@@ -243,12 +240,10 @@ export class RiskExecution {
 		return this._ticking;
 	}
 
-	/** The flag is set at once, outside the queue; cancels and persistence follow in it. */
 	engage(scope: KillTarget, reason: string, actor: string): Promise<void> {
 		return this._kill.engage(scope, reason, actor);
 	}
 
-	/** The audit outbox dropped an event: engages the global switch (policy §4.3). */
 	auditLost(): Promise<void> {
 		return this._kill.auditLost();
 	}

@@ -18,7 +18,6 @@ export type ModelEvaluatorApp = Awaited<
 	ReturnType<typeof createModelEvaluatorApp>
 >;
 
-/** Wires the service: evaluation store, trainer and scraper clients, HTTP server and the model topic subscription. */
 export async function createModelEvaluatorApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const evaluate = createEvaluateModel({

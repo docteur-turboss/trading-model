@@ -176,7 +176,6 @@ export function createHandlers(
 	};
 }
 
-/** The risk API and `/metrics` on `app`. */
 export function mountRiskRoutes(
 	app: Application,
 	handlers: ReturnType<typeof createHandlers>
