@@ -24,8 +24,9 @@ let outbox: Awaited<ReturnType<typeof createRiskOutbox>>;
 const publishRiskEvent = (event: string, fields: Record<string, unknown>) =>
 	publish(outbox, event, fields);
 const replayRiskEvents = () => outbox.replay();
+const onDropped = jest.fn<() => void>();
 const initRiskOutbox = async (store: typeof empty) => {
-	outbox = await createRiskOutbox(store);
+	outbox = await createRiskOutbox(store, onDropped);
 };
 
 describe("publishRiskEvent", () => {
@@ -162,6 +163,7 @@ describe("publishRiskEvent", () => {
 		await new Promise((resolve) => setImmediate(resolve));
 		await replayRiskEvents();
 		expect(await value("risk_outbox_dropped_total")).toBe(1);
+		expect(onDropped).toHaveBeenCalledTimes(1);
 		expect(await value("risk_outbox_pending")).toBe(1000);
 	});
 

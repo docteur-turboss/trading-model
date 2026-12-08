@@ -131,6 +131,37 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().killSwitch.global).toBe("operator");
 	});
 
+	it("a dropped audit event engages the global switch, saved first, without looping", async () => {
+		const savedAtPublish: unknown[] = [];
+		const ctx = build({
+			// Outbox full and bus down: publishing the engagement drops another event.
+			emit: (event) => {
+				if (event === "kill_switch.engaged") {
+					savedAtPublish.push(ctx.store.value?.killSwitch.global);
+					void ctx.svc.auditLost();
+				}
+			},
+		});
+		await ctx.svc.start();
+		await ctx.svc.auditLost();
+		await ctx.svc.idle();
+		expect(savedAtPublish).toEqual(["audit_outbox_overflow"]);
+		const restarted = build();
+		restarted.store.value = ctx.store.value;
+		await restarted.svc.start();
+		expect(restarted.svc.status().killSwitch.global).toBe(
+			"audit_outbox_overflow"
+		);
+	});
+
+	it("a dropped audit event leaves an engaged switch as it is", async () => {
+		const ctx = build();
+		await ctx.svc.start();
+		await ctx.svc.engage({ scope: "global" }, "operator", "ops");
+		await ctx.svc.auditLost();
+		expect(ctx.svc.status().killSwitch.global).toBe("operator");
+	});
+
 	it("drawdown stop: only the owner re-arms", async () => {
 		const ctx = build();
 		await ctx.svc.start();
