@@ -28,7 +28,6 @@ type Scraper = Pick<ScraperClient, "candles">;
 /** Whole evaluation, under the bus handler deadline (85 s) so it stops before its redelivery starts. */
 const EVALUATION_BUDGET_MS = 75_000;
 
-/** A manifest and its weights, once they passed the checks. */
 async function loadVerified(
 	trainer: Trainer,
 	model: Parameters<typeof verifyModel>[0]["model"]
