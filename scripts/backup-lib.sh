@@ -6,15 +6,21 @@
 #
 #  Variables, run manifest, off-site copy: docs/deployment/BACKUP_DR.md. Age
 #  keys: docs/deployment/ENCRYPTION_AT_REST.md. Point-in-time recovery: ADR-0031.
-#  Metrics: METRICS_FILE, rewritten atomically at the end of each run;
-#  BACKUP_RUN adds a `run` label to every metric (the incremental job sets
-#  `incremental`), so two jobs' files can be served side by side.
 # =============================================================================
 
 declare -F log >/dev/null || log() { echo "[$(date +%H:%M:%S)] $*"; }
 declare -F ok >/dev/null || ok() { log "✓ $*"; }
 declare -F fail >/dev/null || fail() { log "✗ $*"; }
 declare -F warn >/dev/null || warn() { log "⚠ $*"; }
+
+# Run header: `$1...`, one per line, between two rules.
+banner() {
+	echo ""
+	echo "══════════════════════════════════════════════════"
+	printf '  %s\n' "$@"
+	echo "══════════════════════════════════════════════════"
+	echo ""
+}
 
 AGE_SUFFIX=""
 AGE_ARGS=()
@@ -129,12 +135,10 @@ file_size() {
 	wc -c <"$1" | tr -d ' '
 }
 
-# write_dump <key> <file> <command...>
-# Runs the command and writes its stdout, sealed, to `<file>.partial`; the
-# sha256 of the plaintext is computed on the fly (no plaintext on disk). Only
-# when every stage succeeded and the output is not empty is the partial file
-# renamed to `<file>`, registered for the off-site copy and listed in the run
-# manifest under `<key>`. Otherwise nothing is left behind and it returns 1.
+# write_dump <key> <file> <command...>: the command's stdout, sealed, through
+# `<file>.partial`, sha256 of the plaintext on the fly (no plaintext on disk);
+# kept and listed in the run manifest under `<key>` only when complete and not
+# empty (BACKUP_DR.md#run-manifest), else nothing is left and it returns 1.
 write_dump() {
 	local key="$1" file="$2"
 	shift 2
@@ -148,12 +152,8 @@ write_dump() {
 	# tee feeds the hasher through the FIFO while the dump is sealed.
 	sha256sum <"$work/plain" >"$work/sum" &
 	local hasher=$!
-	if ! "$@" | tee "$work/plain" | seal >"$partial"; then
-		written=false
-	fi
-	if ! wait "$hasher"; then
-		written=false
-	fi
+	"$@" | tee "$work/plain" | seal >"$partial" || written=false
+	wait "$hasher" || written=false
 	sum="$(cut -d' ' -f1 "$work/sum" 2>/dev/null || true)"
 	rm -rf "$work"
 	if $written && [ "${#sum}" -ne 64 ]; then
@@ -182,12 +182,9 @@ write_dump() {
 	DUMP_ROWS=""
 }
 
-# Writes this run's manifest (`manifests/manifest_<TIMESTAMP>.json`, sealed
-# like the dumps) atomically and registers it for the off-site copy. One
-# entry per line: the restore scripts read it without jq. Nothing is written
-# when no dump succeeded. Returns 1 (metric component "manifest" 0) when the
-# manifest cannot be written: the dumps of the run are then not restorable
-# without --timestamp.
+# Writes this run's manifest (`manifests/manifest_<TIMESTAMP>.json`, sealed)
+# atomically, one entry per line: the restore scripts read it without jq.
+# Returns 1 (metric component "manifest" 0) when it cannot be written.
 write_manifest() {
 	[ "${#MANIFEST_ENTRIES[@]}" -gt 0 ] || return 0
 	local dir="${BACKUP_DIR}/manifests"
@@ -204,15 +201,9 @@ write_manifest() {
 			fi
 		done
 		printf ']}\n'
-	} | seal >"${file}.partial"; then
+	} | seal >"${file}.partial" || ! mv "${file}.partial" "$file"; then
 		rm -f "${file}.partial"
 		fail "Run manifest not written: ${file}"
-		write_metric "manifest" 0
-		return 1
-	fi
-	if ! mv "${file}.partial" "$file"; then
-		rm -f "${file}.partial"
-		fail "Run manifest not renamed: ${file}"
 		write_metric "manifest" 0
 		return 1
 	fi
@@ -250,13 +241,10 @@ MANIFEST_ENTRY_RE='^\{"component":"[^"]+","path":"[^"]+","size":[0-9]+,"sha256":
 
 # Prints `<path> <size> <sha256>` of entry `$2` in manifest file `$1`
 # (nothing when the run has no such entry). Returns 1 when the manifest
-# cannot be read (decryption failed), 2 when its content is not a version 1
-# manifest as write_manifest writes it (header `{"version":1,`, one entry per
-# line, footer `]}`) or an entry path leaves BACKUP_DIR: a corrupt or
-# truncated plaintext manifest must be refused, not read as "no such entry".
-# Always called in a command substitution: it never calls `fail` itself (its
-# message and the RESTORE_FAILURES increment would stay in the subshell), its
-# caller does (read_manifest_entry).
+# cannot be read, 2 when it is not a version 1 manifest as write_manifest
+# writes it or an entry path leaves BACKUP_DIR: a corrupt or truncated
+# manifest must be refused, not read as "no such entry". Never calls `fail`:
+# run in a subshell, its message would be lost (read_manifest_entry does).
 manifest_entry() {
 	local manifest="$1" key="$2" content body line
 	content="$(open_backup "$manifest" </dev/null)" || return 1
@@ -276,11 +264,9 @@ manifest_entry() {
 		's/^{"component":"'"$key"'","path":"\([^"]*\)","size":\([0-9]*\),"sha256":"\([0-9a-f]*\)"[,}].*$/\1 \2 \3/p' | head -1
 }
 
-# read_manifest_entry <key> <manifest>
-# Sets MANIFEST_ENTRY to entry `<key>` of `<manifest>` (empty when the run has
-# no such entry). Returns 1 after `fail`, in the caller's shell, when the
-# manifest cannot be read (no or wrong BACKUP_AGE_IDENTITY, corrupt file):
-# the restore then exits 1 instead of skipping the component silently.
+# read_manifest_entry <key> <manifest>: sets MANIFEST_ENTRY (empty when the
+# run has no such entry). Returns 1 after `fail` when the manifest cannot be
+# read: the restore then exits 1 instead of skipping the component silently.
 read_manifest_entry() {
 	local key="$1" manifest="$2"
 	MANIFEST_ENTRY=""
@@ -296,29 +282,21 @@ read_manifest_entry() {
 		fi
 		;;
 	esac
-	local rc=0
+	local rc=0 why
 	MANIFEST_ENTRY="$(manifest_entry "$manifest" "$key")" || rc=$?
-	if [ "$rc" -eq 2 ]; then
-		MANIFEST_ENTRY=""
-		fail "${key}: the run manifest ${manifest} is corrupt or truncated (not a version 1 manifest): refused; restore an older run with --timestamp"
-		return 1
-	fi
 	if [ "$rc" -ne 0 ]; then
 		MANIFEST_ENTRY=""
-		fail "${key}: cannot read the run manifest ${manifest} (wrong BACKUP_AGE_IDENTITY or corrupt file): refused; restore an older run with --timestamp"
+		why="cannot read the run manifest ${manifest} (wrong BACKUP_AGE_IDENTITY or corrupt file)"
+		[ "$rc" -ne 2 ] || why="the run manifest ${manifest} is corrupt or truncated (not a version 1 manifest)"
+		fail "${key}: ${why}: refused; restore an older run with --timestamp"
 		return 1
 	fi
 }
 
-# select_common_run <key>...
-# Without an explicit run (RESTORE_TIMESTAMP=latest) and without
-# ALLOW_MIXED_RUNS=true, picks ONE run for every manifest key given: the
-# newest run (not after RESTORE_NOT_AFTER, when set) whose manifest lists all
-# of them with their files present, and sets RESTORE_TIMESTAMP to it, so each
-# component then comes from the same run (issue #330: a MySQL dump of day J-1
-# next to the SPIRE keys of day J gives a CA out of step with its journal).
-# Returns 1 (after `fail`) when no run holds them all. No-op with an explicit
-# timestamp, or when mixing is allowed (resolve_backup then warns per component).
+# select_common_run <key>...: with RESTORE_TIMESTAMP=latest, sets it to ONE
+# run holding every key (selection rule: BACKUP_DR.md#run-manifest). Issue
+# #330: a MySQL dump of day J-1 next to the SPIRE keys of day J gives a CA out
+# of step with its journal. Returns 1 (after `fail`) when no run holds them all.
 select_common_run() {
 	[ "$RESTORE_TIMESTAMP" = "latest" ] || return 0
 	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
@@ -356,17 +334,10 @@ select_common_run() {
 	return 1
 }
 
-# resolve_backup <key>
-# Sets RESOLVED_FILE, RESOLVED_SIZE, RESOLVED_SHA256 for manifest entry `<key>`:
-#   RESTORE_TIMESTAMP=latest  the newest run whose manifest lists `<key>` (a
-#                             run whose file is gone is skipped with a warning);
-#                             runs without manifest are never picked. With
-#                             RESTORE_NOT_AFTER=<ts> (restore-k8s.sh --until),
-#                             runs taken after <ts> are skipped
-#   RESTORE_TIMESTAMP=<ts>    that run: refused when its manifest does not
-#                             list `<key>`, or that has no manifest
-# Returns 1 (after `fail`) when no backup can be restored, including when a
-# manifest it has to read is unreadable: `latest` never skips such a run.
+# resolve_backup <key>: sets RESOLVED_FILE, RESOLVED_SIZE, RESOLVED_SHA256 by
+# the selection rule of BACKUP_DR.md#run-manifest (RESTORE_TIMESTAMP, and
+# RESTORE_NOT_AFTER for --until). Returns 1 (after `fail`) when no backup can
+# be restored; `latest` never skips a run whose manifest is unreadable.
 resolve_backup() {
 	local key="$1"
 	RESOLVED_FILE="" RESOLVED_SIZE="" RESOLVED_SHA256=""
@@ -416,11 +387,9 @@ resolve_backup() {
 	return 1
 }
 
-# verify_backup <file> <size> <sha256>
-# Refuses (`fail`, returns 1) a file whose size or plaintext sha256 differs
-# from its manifest entry.
-# A file already verified against the same entry by this process is not read
-# again (restore-k8s.sh checks every component before restoring them).
+# verify_backup <file> <size> <sha256>: refuses (`fail`, returns 1) a file
+# whose size or plaintext sha256 differs from its manifest entry. A file
+# already verified against the same entry is not read again.
 _VERIFIED_BACKUPS=""
 verify_backup() {
 	local file="$1" size="$2" sha="$3" actual
@@ -719,10 +688,8 @@ upload_offsite() {
 }
 
 # Registers for the off-site copy every binlog and oplog archive still on the
-# volume (backup-incremental-k8s.sh, after pruning), not only this run's: an
-# archive whose copy failed once is sent again by the next run, so the chain
-# off-site has no hole left by a transient S3 failure. rclone skips the files
-# already in the bucket (same size and modification time).
+# volume, not only this run's: a failed copy is caught up by the next run
+# (rclone skips the files already in the bucket).
 record_incremental_archives() {
 	local dir path
 	for dir in "${BACKUP_DIR}/mysql/binlog" "${BACKUP_DIR}/mongodb/oplog"; do
@@ -794,14 +761,10 @@ _GFS_AWK='
 # Reads on stdin the paths (relative to BACKUP_DIR) of the backup files and
 # run manifests and prints what the retention policy drops: `D <path>` for a
 # timestamped file to delete, `U <path>` for a file without timestamp in its
-# name (left to the caller, which falls back to its mtime). A dump is kept
-# when it is at most <daily days> old, when it is the newest complete run of
-# its component (or, for a component without any complete run, its newest
-# file), or when it is a complete run of a long component that is the first
-# of its ISO week (month) and that week (month) is one of the last <weekly
-# weeks> (<monthly months>), the current one included. A manifest is kept
-# while one of its dumps is, and at least as long as the daily tier; a PITR
-# starting point (`.pitr`) while the dump of its component and run is.
+# name (left to the caller, which falls back to its mtime). A component without
+# any complete run keeps its newest file. A manifest is kept while one of its
+# dumps is, and at least as long as the daily tier; a PITR starting point
+# (`.pitr`) while the dump of its component and run is.
 gfs_plan() {
 	awk -v now="$1" -v daily="$2" -v weeks="$3" -v months="$4" -v long="$5" "$_GFS_AWK"'
 		END {
@@ -839,11 +802,9 @@ gfs_plan() {
 	'
 }
 
-# Backup files and manifests on the volume, relative to BACKUP_DIR (no
-# metrics, no `.partial`). The binlog and oplog archives (`mysql/binlog/`,
-# `mongodb/oplog/`) are left out: backup-incremental-k8s.sh keeps them 72 h
-# (prune_incremental, ADR-0031), they are never promoted and never count as
-# the newest file of a component.
+# Backup files and manifests on the volume, relative to BACKUP_DIR. Binlog and
+# oplog archives are left out: kept 72 h by prune_incremental (ADR-0031), never
+# promoted, never the newest file of a component.
 backup_listing() {
 	find "${BACKUP_DIR}" -mindepth 2 -type f -not -path "${BACKUP_DIR}/metrics/*" \
 		-not -path "${BACKUP_DIR}/mysql/binlog/*" -not -path "${BACKUP_DIR}/mongodb/oplog/*" \
@@ -851,11 +812,8 @@ backup_listing() {
 		sed "s|^${BACKUP_DIR}/||"
 }
 
-# Deletes the backups the retention policy (gfs_plan) drops, and the
-# `*.partial` files a killed run (OOM, activeDeadlineSeconds) left behind:
-# this run renamed or deleted its own, so any older than an hour is an orphan.
-# A MongoDB run directory goes once all its archives are gone. `metrics/` is
-# never touched. Off-site copies follow the bucket's lifecycle rules.
+# Deletes the backups gfs_plan drops, and the `*.partial` files a killed run
+# (OOM, activeDeadlineSeconds) left: any older than an hour is an orphan.
 prune_old() {
 	local weeks="${RETENTION_WEEKLY_WEEKS:-0}" months="${RETENTION_MONTHLY_MONTHS:-0}"
 	log "Pruning backups: daily ${RETENTION_DAYS} days, weekly ${weeks} weeks, monthly ${months} months (${RETENTION_LONG_COMPONENTS}); the newest complete run of each component is kept"
@@ -881,17 +839,11 @@ prune_old() {
 	ok "Old backups pruned: ${deleted} file(s) deleted"
 }
 
-# offsite_tiers <path>
-# Off-site tiers (`daily`, `weekly`, `monthly`, space separated) of file
-# <path> (relative to BACKUP_DIR) of this run (TIMESTAMP) in the tiered
-# layout. Every file is daily. A dump of a RETENTION_LONG_COMPONENTS component
-# of a run with a manifest is also weekly (monthly) when no earlier complete
-# run of that component in the same ISO week (month) is on the volume: the
-# daily tier keeps those earlier runs, which needs RETENTION_DAYS >= 30 for
-# the monthly tier (a shorter one only adds monthly copies). The manifest
-# goes to every tier one of the run's dumps goes to. Binlog and oplog
-# archives and PITR starting points (`.pitr`) are daily only: a starting
-# point is useless without the archives, which live 72 h (ADR-0031).
+# offsite_tiers <path>: off-site tiers (`daily weekly monthly`, space
+# separated) of file <path> of this run (TIMESTAMP), BACKUP_DR.md#off-site-tiers.
+# "No earlier complete run in the same ISO week (month) on the volume" needs
+# RETENTION_DAYS >= 30 for the monthly tier (shorter only adds monthly copies).
+# `.pitr` starting points are daily only: useless without the archives (72 h).
 offsite_tiers() {
 	local rel="$1" other tiers="daily"
 	case "$rel" in
@@ -927,18 +879,11 @@ offsite_tiers() {
 	'
 }
 
-# offsite_catchup
-# Prints `<tier> <path>` (tier weekly or monthly, path relative to BACKUP_DIR)
-# for every dump of a RETENTION_LONG_COMPONENTS component that is the first
-# complete run of its ISO week (month) on the volume, and for its run
-# manifest, when that week (month) started at most RETENTION_DAYS days before
-# this run (TIMESTAMP): the daily tier still holds every run of it, so the
-# first one on the volume is the one offsite_tiers promoted. upload_offsite
-# copies them again (rclone skips what the bucket already has): a promoted
-# copy that failed (S3 down, expired credentials) is caught up by the next
-# daily run instead of leaving a month without monthly copy once the local
-# dump is pruned. A week (month) that started earlier is left alone, since its
-# first run may already be pruned and a later one would be promoted twice.
+# offsite_catchup: `<tier> <path>` of the weekly / monthly copies (dumps and
+# manifests) of the weeks (months) started at most RETENTION_DAYS days before
+# this run, sent again so a failed promoted copy is caught up (rclone skips
+# what the bucket has). An earlier week (month) is left alone: its first run
+# may be pruned already, and a later one would be promoted twice.
 offsite_catchup() {
 	backup_listing | awk -v now="$TIMESTAMP" -v daily="${RETENTION_DAYS:-30}" -v long="$RETENTION_LONG_COMPONENTS" "$_GFS_AWK"'
 		END {
@@ -1253,13 +1198,8 @@ oplog_chain() {
 }
 
 # --- Chain breaks (backup-incremental-k8s.sh, alert BackupPitrGap) -----------
-#
-# A binlog purged or an oplog entry overwritten before being archived breaks
-# the chain for good: from the dumps taken before the break, no point-in-time
-# restore can cross it. The archiving run that finds it fails once, the next
-# ones succeed again from after the break; these helpers tell, from the names
-# only, whether the break still matters, that is whether the newest daily dump
-# was taken before it.
+# Whether a break still matters (the newest daily dump is older), from the
+# names only: BACKUP_DR.md#point-in-time-chain-broken.
 
 # Stamp of the newest binlog archive of directory `$1` that follows a missing
 # binlog (the chain resumed there), empty when the chain is unbroken.

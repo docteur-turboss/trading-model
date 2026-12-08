@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Trading Model — Incremental Backup (Kubernetes): MySQL binlogs and MongoDB
-#  oplogs for point-in-time recovery (ADR-0031). Run every hour by the
-#  db-backup-incremental CronJob: RPO 1 h.
+#  Trading Model — Incremental Backup (Kubernetes): hourly MySQL binlog and
+#  MongoDB oplog archives (ADR-0031, RPO 1 h):
+#  docs/deployment/BACKUP_DR.md#point-in-time-archives-adr-0031.
 #  Usage:  bash scripts/backup-incremental-k8s.sh [--components mysql,mongodb-audit]
 #          BACKUP_DIR=/backups BACKUP_AGE_RECIPIENTS=age1... BACKUP_S3_BUCKET=s3://...
-#          INCREMENTAL_RETENTION_HOURS=72 (archives older than that are deleted:
-#          past 72 h only the daily dumps of backup-k8s.sh remain)
-#
-#  MySQL: FLUSH BINARY LOGS, then every closed binlog not archived yet is read
-#  from mysql-0's volume, compressed and sealed. MongoDB: the oplog entries
-#  since the end of the previous archive, from each replica set's primary.
+#          INCREMENTAL_RETENTION_HOURS=72
 #  The state is in the archive names only (see backup-lib.sh).
 #  Exits 1 when any step fails, a gap in the archives included.
 # =============================================================================
@@ -154,12 +149,8 @@ archive_oplog() {
   write_metric "$component" "$status"
 }
 
-# Publishes backup_pitr_gap for each archived store: 1 while its chain is
-# broken after the newest daily dump (a binlog purged or oplog entries
-# overwritten before being archived), so no point-in-time restore can reach
-# the instants after the break until the next daily dump. Read from the names
-# only, it stays at 1 on the next runs, which succeed again (alert
-# BackupPitrGap, BACKUP_DR.md).
+# backup_pitr_gap per archived store: 1 while its chain is broken after the
+# newest daily dump, also on the next runs (BACKUP_DR.md#point-in-time-chain-broken).
 report_pitr_gaps() {
   local part store dir component
   for part in "${PARTS[@]}"; do
@@ -197,14 +188,7 @@ prune_incremental() {
   ok "Old incremental archives pruned"
 }
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Incremental Backup (K8s)"
-echo "  Timestamp: ${TIMESTAMP}"
-echo "  Backup Dir: ${BACKUP_DIR}"
-echo "  Components: ${COMPONENTS}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Incremental Backup (K8s)" "Timestamp: ${TIMESTAMP}"   "Backup Dir: ${BACKUP_DIR}" "Components: ${COMPONENTS}"
 
 if ! init_encryption; then
   write_metric "encryption" 0

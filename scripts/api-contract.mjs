@@ -1,42 +1,6 @@
 #!/usr/bin/env bun
-// =============================================================================
-//  api-contract.mjs — HTTP API contract between the code, its OpenAPI and its
-//  documentation.
-//
-//  The routes are read from the services' Express route declarations (TypeScript
-//  AST, not regexes). From them:
-//    1. docs/services/openapi/api-gateway.yaml is generated (`--write`) from
-//       the gateway's PUBLIC_ROUTES and checked to be up to date (default):
-//       editing the spec by hand, or adding a route without regenerating it,
-//       fails CI. Every route of a proxied service must be either public or
-//       service-to-service, and every public route must exist.
-//       Routes mounted from a registry entry (`mountRoute(router, X.key, ...)`,
-//       ADR-0021) take their parameters, body and responses from the entry's
-//       Zod schemas; public routes without an entry are known gaps.
-//       Service-to-service routes must all come from an entry: they are
-//       published per service in docs/services/openapi/internal/<service>.yaml.
-//    2. The documentation cannot describe routes that do not exist: gateway
-//       URLs (`/v<major>/<service>/...`, public routes only) in any Markdown file, and the route tables
-//       of docs/services/<service>.md. Entries already broken are listed in
-//       api-contract-known-gaps.json: a new broken entry fails, and so does a
-//       listed entry that now works or no longer exists (the list can only
-//       shrink).
-//
-//    3. Every service-to-service route has a caller (CALLERS): the call is
-//       searched in the caller's sources, so a route nobody calls, or whose
-//       caller stopped calling it, fails. A route kept without a caller on
-//       purpose is listed in AWAITING_CALLER with its reason. No workspace
-//       may open a WebSocket server: the last one (audit-logger's worker
-//       protocol) had no client and was removed (ADR-0029).
-//
-//  There is no frontend consumer to check (admin-interface removed, ADR-0018).
-//
-//  Runs under bun: the registries are TypeScript, loaded from the workspace
-//  sources (no build needed, pre-push runs this before building) through the
-//  paths of scripts/api-contract.tsconfig.json.
-//
-//  Usage: bun run api:check | bun run api:write
-// =============================================================================
+// HTTP routes (TypeScript AST) vs the generated OpenAPI, the docs and the callers:
+// docs/services/openapi/README.md, ADR-0021, ADR-0029. Usage: bun run api:check | bun run api:write
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -69,10 +33,7 @@ const SERVICE_TO_SERVICE = {
 	"financial-scraper": ["GET /v2/candles/latest"],
 };
 
-/**
- * Who calls each service-to-service route, and the call that proves it: a
- * pattern searched in the caller's non-test sources.
- */
+/** Caller of each service-to-service route and the call searched in its non-test sources. */
 const CALLERS = {
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
 	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /\/intents`/ },
@@ -90,11 +51,7 @@ const AWAITING_CALLER = {
 /** A WebSocket server needs a client in the repository; none exists (ADR-0029). */
 const WEBSOCKET_SERVER = /new\s+WebSocketServer\(|\.on\(\s*["']upgrade["']|handleUpgrade\(/;
 
-/**
- * Routes a service gets from a package, when its source calls the mounting
- * function. `files` are read like service sources; `routes` are declared here
- * when the package builds the path at runtime.
- */
+/** Route files of a package, read like service sources when the service calls the mounting function. */
 const ROUTE_PROVIDERS = [
 	{
 		mountedBy: /createServiceServer\(|createSecureServer\(/,
@@ -202,13 +159,7 @@ if (typeof Bun === "undefined") {
 	process.exit(1);
 }
 
-/**
- * `@trading-model/<pkg>/<sub>` must load the package source, so nothing needs
- * building (pre-push runs this before the build, CI's lint job never builds):
- * the scripts run with --tsconfig-override=scripts/api-contract.tsconfig.json,
- * whose `paths` map every package to its `src`. Without it the registries
- * would silently use whatever `dist/` holds.
- */
+// Registries must load the package sources, never a stale dist/ (ADR-0021 step 3).
 const SOURCE_PATHS = join(ROOT, "scripts/api-contract.tsconfig.json");
 {
 	const mapped = Object.keys(JSON.parse(readFileSync(SOURCE_PATHS, "utf8")).compilerOptions.paths);
@@ -253,21 +204,6 @@ const REGISTRIES = Object.fromEntries(
 	)
 );
 
-/** Entries of the routes a package mounts for a service (ROUTE_PROVIDERS `registry`). */
-const PROVIDER_ENTRIES = new Map();
-for (const provider of ROUTE_PROVIDERS) {
-	for (const route of provider.routes ?? []) {
-		if (!route.registry) continue;
-		const { file, name, key } = route.registry;
-		const entry = (await import(join(ROOT, file)))[name]?.[key];
-		if (!isApiRoute(entry) || entry.method !== route.method || entry.path !== route.path) {
-			errors.push(`route provider: ${file} ${name}.${key} is not the entry of ${route.method} ${route.path}`);
-			continue;
-		}
-		PROVIDER_ENTRIES.set(route, { entry, operation: key });
-	}
-}
-
 /** Routes mounted with mountRoute, resolved to their entry; every entry mounted once. */
 function registryRoutes(service, mounts) {
 	const loaded = REGISTRIES[service];
@@ -311,16 +247,11 @@ function extractServiceRoutes(service) {
 	const source = files.map((file) => readFileSync(file, "utf8")).join("\n");
 	for (const provider of ROUTE_PROVIDERS) {
 		if (!provider.mountedBy.test(source)) continue;
-		if (provider.routes) {
-			routes.push(...provider.routes.map((route) => ({ ...route, ...PROVIDER_ENTRIES.get(route) })));
+		const providerFiles = provider.files.map((file) => join(ROOT, file));
+		for (const file of providerFiles) {
+			if (!existsSync(file)) errors.push(`route provider ${rel(file)} not found`);
 		}
-		if (provider.files) {
-			const providerFiles = provider.files.map((file) => join(ROOT, file));
-			for (const file of providerFiles) {
-				if (!statSync(file, { throwIfNoEntry: false })) errors.push(`route provider ${rel(file)} not found`);
-			}
-			routes.push(...declaredRoutes(providerFiles.filter((f) => statSync(f, { throwIfNoEntry: false })), constants));
-		}
+		routes.push(...declaredRoutes(providerFiles.filter(existsSync), constants));
 	}
 	const unique = new Map(routes.map((route) => [routeKey(route), route]));
 	return [...unique.values()];
@@ -364,10 +295,7 @@ function readPublicRoutes() {
 	return byService;
 }
 
-/**
- * Public routes must exist, and must not be service-to-service routes; every
- * other route must be declared internal, so a new route is a deliberate choice.
- */
+/** Every route is public or internal, so a new route is a deliberate choice. */
 function checkRouteClassification(routesByService, publicByService) {
 	for (const service of PROXIED_SERVICES) {
 		const actual = new Map(routesByService[service].map((route) => [routeKey(route), route]));
@@ -459,8 +387,7 @@ function operationId(method, path) {
 	return [method.toLowerCase(), ...words.map((w) => w[0].toUpperCase() + w.slice(1))].join("");
 }
 
-// Zod of the runtime-http package, which owns ErrorResponse: the registries' schemas
-// are converted with it.
+// Zod of runtime-http, which owns ErrorResponse.
 const { z } = createRequire(join(ROOT, "packages/runtime-http/package.json"))("zod");
 const { ErrorResponse } = await import(join(ROOT, "packages/runtime-http/src/api-route/api-route.ts"));
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
@@ -580,10 +507,7 @@ function schemaOperation(method, path, { tag, entry, operation: key }, gateway =
 	return op;
 }
 
-/**
- * Moves the schemas, parameters and responses written more than once into components (same
- * contract, one copy), rewriting `operations` in place. Returns those components.
- */
+/** Moves what is written more than once into components, rewriting `operations` in place. */
 function factorize(operations) {
 	const uses = new Map();
 	const components = { schemas: {}, parameters: {}, responses: {} };
@@ -881,10 +805,7 @@ function gatewayReason(major, path, method, publicByService, serviceNames) {
 
 const KNOWN_GAPS = JSON.parse(readFileSync(KNOWN_GAPS_PATH, "utf8"));
 
-/**
- * Reports the broken entries that are not known gaps, and the known gaps that
- * are fixed or gone: the list of gaps can only shrink.
- */
+/** New broken entries fail, and so do fixed or gone known gaps: the list can only shrink. */
 function applyKnownGaps(section, checked) {
 	const known = new Set(Object.keys(KNOWN_GAPS[section] ?? {}));
 	const seen = new Set();
@@ -935,10 +856,7 @@ function documentedGatewayUrls(publicByService, serviceNames) {
 	return checked;
 }
 
-/**
- * Routes of docs/services/<service>.md: `` `METHOD /path` `` mentions, and
- * table rows (first `/path` cell, optional method cell).
- */
+/** `` `METHOD /path` `` mentions and table rows (first `/path` cell) of docs/services/<service>.md. */
 function documentedServiceRoutes(routesByService) {
 	const checked = [];
 	for (const service of ["api-gateway", ...PROXIED_SERVICES]) {
