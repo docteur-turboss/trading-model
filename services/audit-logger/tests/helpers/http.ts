@@ -5,7 +5,9 @@ import express from "express";
 import { eventsRoutes } from "../../src/adapters/inbound/http/events.routes";
 
 /** Serves the events routes over `repo` for the current suite. */
-export function serveEvents(repo: unknown): (path: string) => Promise<Response> {
+export function serveEvents(
+	repo: unknown
+): (path: string) => Promise<Response> {
 	let server: Server;
 	beforeAll(async () => {
 		const app = express();

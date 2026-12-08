@@ -58,7 +58,6 @@ describe("audit hash chain stored in MongoDB", () => {
 		expect(chain[0].metadata).not.toHaveProperty("correlationId");
 	});
 
-
 	it("verifies the events audit-logger wrote, then resumes from its checkpoint", async () => {
 		for (let i = 1; i <= 5; i++) {
 			await repository.insert(

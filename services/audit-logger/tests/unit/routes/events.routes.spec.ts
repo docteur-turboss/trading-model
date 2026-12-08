@@ -1,18 +1,11 @@
-import { fn } from "../../helpers/mock";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import {
 	type ApiRoute,
 	responseIssues,
 } from "@trading-model/runtime-http/api-route/api-route";
-
 import { AUDIT_API } from "../../../src/adapters/inbound/http/api-routes";
 import { serveEvents } from "../../helpers/http";
+import { fn } from "../../helpers/mock";
 
 const RECEIVED = new Date("2026-10-28T12:00:00.000Z");
 

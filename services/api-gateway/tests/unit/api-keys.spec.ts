@@ -32,7 +32,6 @@ describe("parseApiKey", () => {
 		expect(result.error).toContain("bare secret");
 		expect(result.error).not.toContain("old-shared");
 	});
-
 });
 
 describe("requiredScope", () => {

@@ -1,9 +1,4 @@
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-} from "@jest/globals";
+import { beforeEach, describe, expect, it } from "@jest/globals";
 import { DateRange } from "@trading-model/primitives/date-range";
 import { Limit } from "@trading-model/primitives/primitives/page-number";
 import type { Db } from "mongodb";
@@ -39,6 +34,7 @@ function envelope(event: {
 		},
 	} as unknown as DeliveredEnvelope;
 }
+
 import { mongoClient } from "./fixtures";
 
 describe("AuditRepository reads — real MongoDB", () => {

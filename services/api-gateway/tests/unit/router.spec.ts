@@ -74,8 +74,10 @@ describe("router catch-all handler", () => {
 	/** Express leaves the query string out of `req.path` only. */
 	function call(url: string, method = "GET", apiKeyScopes?: string[]) {
 		lastRes = { locals: {} };
-		const handle = router.stack[router.stack.length - 1]
-			.handle as unknown as (req: unknown, res: unknown) => Promise<any>;
+		const handle = router.stack[router.stack.length - 1].handle as unknown as (
+			req: unknown,
+			res: unknown
+		) => Promise<any>;
 		const path = url.split("?")[0];
 		return handle(createReq({ method, path, url, apiKeyScopes }), lastRes);
 	}

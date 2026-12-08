@@ -1,5 +1,5 @@
-import { fn } from "../../helpers/mock";
 import { describe, expect, it, jest } from "@jest/globals";
+import { fn } from "../../helpers/mock";
 
 const MOCK_LOGGER = { info: fn(), warn: fn(), error: fn(), debug: fn() };
 jest.mock("@trading-model/contracts/logger-registry", () => ({

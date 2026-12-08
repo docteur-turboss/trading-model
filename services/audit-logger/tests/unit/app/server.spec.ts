@@ -1,5 +1,5 @@
-import { fn } from "../../helpers/mock";
 import { describe, expect, it, jest } from "@jest/globals";
+import { fn } from "../../helpers/mock";
 
 const MOCK_APP = { use: fn(), get: fn() };
 const MOCK_SERVER = { raw: MOCK_APP };

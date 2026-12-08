@@ -5,7 +5,6 @@ import {
 	type ChainedAuditEvent,
 	ChainVerifier,
 	computeAuditHash,
-	hashedContentOf,
 } from "../../../src/domain/audit-chain";
 import { anchorOf, chainOf } from "../../fixtures/audit-chain";
 

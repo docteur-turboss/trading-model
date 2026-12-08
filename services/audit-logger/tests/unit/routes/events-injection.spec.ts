@@ -1,13 +1,6 @@
-import { fn } from "../../helpers/mock";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
-
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { serveEvents } from "../../helpers/http";
+import { fn } from "../../helpers/mock";
 
 /**
  * Public routes (gateway PUBLIC_ROUTES): a MongoDB operator in a query or path
@@ -86,7 +79,7 @@ describe("audit-logger public routes: operator injection", () => {
 	});
 
 	it("GET /events/stats ignores a hostile query", async () => {
-		const res = await request(`/events/stats?topic[$ne]=x&$where=1`);
+		const res = await request("/events/stats?topic[$ne]=x&$where=1");
 		expect(res.status).toBe(200);
 		expect(auditRepo.getStats).toHaveBeenCalledWith();
 	});

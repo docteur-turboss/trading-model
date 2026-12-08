@@ -1,5 +1,5 @@
-import { fn } from "../../helpers/mock";
 import { describe, expect, it, jest } from "@jest/globals";
+import { fn } from "../../helpers/mock";
 
 const MOCK_LOGGER = { info: fn(), warn: fn(), error: fn(), debug: fn() };
 
@@ -94,8 +94,7 @@ jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 jest.mock("@trading-model/messaging-client", () => {
 	return {
 		__esModule: true,
-		default: fn()
-			.mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
+		default: fn().mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
 	};
 });
 

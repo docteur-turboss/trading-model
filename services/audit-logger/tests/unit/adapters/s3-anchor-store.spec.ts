@@ -1,5 +1,5 @@
 import {
-	ListObjectsV2Command,
+	type ListObjectsV2Command,
 	PutObjectCommand,
 	type S3Client,
 } from "@aws-sdk/client-s3";
@@ -100,5 +100,4 @@ describe("S3AnchorStore", () => {
 			`audit-chain/anchors/0000000000000043-${HASH}.json` > first.StartAfter!
 		).toBe(true);
 	});
-
 });

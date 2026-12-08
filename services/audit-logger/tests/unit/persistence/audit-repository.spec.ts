@@ -262,20 +262,23 @@ describe("AuditRepository", () => {
 			{
 				writeErrors: [{ index: 1, code: 11000, errmsg: "metadata.messageId" }],
 			},
-		])("should not record a redelivered message twice and go on", async (error) => {
-			MOCK_COLLECTION.insertMany
-				.mockRejectedValueOnce(error)
-				.mockResolvedValueOnce({});
+		])(
+			"should not record a redelivered message twice and go on",
+			async (error) => {
+				MOCK_COLLECTION.insertMany
+					.mockRejectedValueOnce(error)
+					.mockResolvedValueOnce({});
 
-			await expect(
-				Promise.all([1, 2, 3].map((n) => repository.insert(withId(n))))
-			).resolves.toBeDefined();
-			expect(MOCK_COLLECTION.insertMany).toHaveBeenCalledTimes(2);
-			// Event 3 was re-chained right after event 1.
-			const retried = MOCK_COLLECTION.insertMany.mock.calls[1][0] as any[];
-			expect(retried).toHaveLength(1);
-			expect(retried[0].chainSequence).toBe(2);
-		});
+				await expect(
+					Promise.all([1, 2, 3].map((n) => repository.insert(withId(n))))
+				).resolves.toBeDefined();
+				expect(MOCK_COLLECTION.insertMany).toHaveBeenCalledTimes(2);
+				// Event 3 was re-chained right after event 1.
+				const retried = MOCK_COLLECTION.insertMany.mock.calls[1][0] as any[];
+				expect(retried).toHaveLength(1);
+				expect(retried[0].chainSequence).toBe(2);
+			}
+		);
 
 		it("should keep inserting after a failed insert", async () => {
 			MOCK_COLLECTION.insertMany
@@ -355,12 +358,12 @@ describe("AuditRepository", () => {
 		it("should return statistics from counters, indexed range and a cached breakdown", async () => {
 			MOCK_COLLECTION.estimatedDocumentCount.mockResolvedValue(10);
 			mockBreakdown({
-						topics: [
-							{ _id: "topic-a", count: 6 },
-							{ _id: "topic-b", count: 4 },
-						],
-						publishers: [{ _id: "svc-a", count: 10 }],
-});
+				topics: [
+					{ _id: "topic-a", count: 6 },
+					{ _id: "topic-b", count: 4 },
+				],
+				publishers: [{ _id: "svc-a", count: 10 }],
+			});
 			mockDateRange(new Date("2024-01-01"), new Date("2024-12-31"));
 
 			const stats = await repository.getStats();
