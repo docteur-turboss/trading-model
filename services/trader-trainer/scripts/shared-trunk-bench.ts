@@ -22,7 +22,7 @@ import {
 import { weightsOf } from "../src/domain/genetic-algorithm/shared-trunk";
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
 import { assessAdmission } from "../src/domain/model-admission";
-import { arg, mean, SESSION_SETTINGS, splitTrainValidation } from "./common";
+import { arg, SESSION_SETTINGS, splitTrainValidation } from "./common";
 import { type Kline, marketSteps } from "./mt4-walk-forward";
 
 /** Tolerance on the median test fitness and share of the cost of 10 sessions (ADR-0076 section 9). */
@@ -86,7 +86,11 @@ async function measure(seed: number): Promise<SeedResult> {
 					.gaControl.seeding.networkSeed
 			),
 		});
-		return (100 * mean(episodePnl)) / SIMULATOR_PARAMS.initialCash;
+		return (
+			(100 * episodePnl.reduce((sum, value) => sum + value, 0)) /
+			episodePnl.length /
+			SIMULATOR_PARAMS.initialCash
+		);
 	};
 
 	const singleSeconds: number[] = [];
