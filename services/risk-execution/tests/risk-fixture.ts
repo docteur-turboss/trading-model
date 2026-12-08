@@ -1,12 +1,14 @@
 import { beforeEach } from "@jest/globals";
-import type { Intent } from "@trading-model/contracts/order-intent";
+import type { Intent, Order } from "@trading-model/contracts/order-intent";
 import { PaperBroker } from "../src/adapters/outbound/paper-broker";
 import {
 	RiskExecution,
 	type RiskExecutionDeps,
 } from "../src/application/risk-execution";
+import type { KillTarget } from "../src/domain/accounting";
 import { RiskLimits } from "../src/domain/limits";
 import type { BrokerPort, StatePort } from "../src/domain/ports";
+import { preTradeReject } from "../src/domain/pre-trade";
 import { newState, type RiskState } from "../src/domain/state";
 import { RestingBroker } from "./resting-broker";
 
@@ -103,8 +105,101 @@ export function build(
 		emit: (e, f) => events.push(`${e}:${f.reason ?? f.status ?? ""}`),
 		...over,
 	});
-	return { svc, store, broker, ledger, events };
+	return {
+		svc,
+		store,
+		broker,
+		ledger,
+		events,
+		submit: (i?: Partial<Intent>) => svc.submitIntent(intent(i)),
+		state: () => store.value as RiskState,
+		global: () => svc.status().killSwitch.global,
+	};
 }
+
+export async function started(over?: Parameters<typeof build>[0]) {
+	const ctx = build(over);
+	await ctx.svc.start();
+	return ctx;
+}
+
+export const GLOBAL: KillTarget = { scope: "global" };
+export const symbolTarget = (symbol: string): KillTarget => ({
+	scope: "symbol",
+	symbol,
+});
+
+export const eth = (over: Partial<Intent> = {}) =>
+	intent({
+		symbol: "ETHUSDT",
+		quantity: 1,
+		referencePrice: 3_000,
+		model: { symbol: "ETHUSDT", version: "v1" },
+		...over,
+	});
+
+export const paper = (capital = CAPITAL) =>
+	new PaperBroker(new MemoryStore<never>(), capital);
+
+/** `inner`, except the calls a test replaces. */
+export const brokerOver = (
+	over: Partial<BrokerPort>,
+	inner: BrokerPort = paper()
+): BrokerPort => ({
+	submit: (o) => inner.submit(o),
+	query: (id) => inner.query(id),
+	cancel: (id) => inner.cancel(id),
+	account: () => inner.account(),
+	haltedSymbols: async () => [],
+	...over,
+});
+
+export const rejectingBroker = brokerOver({
+	submit: async (o) => ({
+		clientOrderId: o.clientOrderId,
+		status: "rejected",
+		filledQty: 0,
+		quoteQty: 0,
+		fee: 0,
+	}),
+	query: async () => null,
+	cancel: async () => null,
+	account: async () => ({ cash: CAPITAL, positions: {}, openOrders: [] }),
+});
+
+/** An order as found in a saved state. */
+export const storedOrder = (id: string, over: Partial<Order> = {}): Order => ({
+	clientOrderId: id,
+	decisionId: id,
+	symbol: "BTCUSDT",
+	side: "buy",
+	quantity: 0.05,
+	referencePrice: 60_000,
+	status: "accepted",
+	filledQty: 0,
+	quoteQty: 0,
+	fee: 0,
+	createdAt: world.clock,
+	mode: "paper",
+	...over,
+});
+
+/** `preTradeReject` at T0 with everything else passing. */
+export const verdict = (
+	over: Partial<Intent>,
+	state: RiskState = newState(CAPITAL, T0),
+	price = 60_000
+) =>
+	preTradeReject({
+		intent: intent({ allowRepeat: false, ...over }),
+		limits: LIMITS,
+		state,
+		now: T0,
+		admissible: true,
+		reconciled: true,
+		halted: [],
+		price: { price, at: T0 },
+	});
 
 beforeEach(() => {
 	world.clock = T0;

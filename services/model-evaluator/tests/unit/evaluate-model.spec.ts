@@ -72,7 +72,6 @@ const MANIFEST = {
 		thresholds: { minSharpe: 0, minSortino: 0, minCalmar: 0 },
 	},
 } as ModelManifest;
-const NO_CANDLES = { candles: async () => [] };
 /** Two one-minute candles, the second one the test segment. */
 const WINDOW = {
 	from: 0,
@@ -108,6 +107,24 @@ jest.mock("@trading-model/model-runtime/sector-replay", () => ({
 	})),
 }));
 const EVENT = { symbol: "BTCUSDT", version: MANIFEST.version, sha256: SHA };
+/** The manifest, with the replay window and `over`. */
+const windowed = (over: object = {}) =>
+	({ ...MANIFEST, replay: WINDOW, ...over }) as ModelManifest;
+const SIGNAL_GENOME = {
+	...GENOME,
+	network: {
+		...GENOME.network,
+		inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
+	},
+};
+/** One-minute candle, or `ms` long. */
+const candle = (index: number, ms = 60_000) =>
+	({
+		timestamp: index * ms,
+		closeTimestamp: (index + 1) * ms - 1,
+	}) as CandleData;
+
+type Deps = Parameters<typeof createEvaluateModel>[0];
 
 describe("evaluate a published model", () => {
 	let dir: string;
@@ -116,76 +133,68 @@ describe("evaluate a published model", () => {
 	});
 	afterEach(() => rm(dir, { recursive: true, force: true }));
 
-	const evaluator = (bytes = BYTES) => {
-		const calls = { manifest: 0 };
-		const evaluate = createEvaluateModel({
-			store: new FileEvaluationStore(dir),
-			scraper: NO_CANDLES,
-			trainer: {
-				manifest: async () => {
-					calls.manifest++;
-					return MANIFEST;
-				},
-				weights: async () => ({ bytes }),
-			},
+	const evaluator = ({
+		manifest = async () => MANIFEST,
+		bytes = BYTES,
+		candles = async () => [],
+		store = new FileEvaluationStore(dir),
+	}: {
+		manifest?: Deps["trainer"]["manifest"];
+		bytes?: Buffer;
+		candles?: Deps["scraper"]["candles"];
+		store?: Deps["store"];
+	} = {}) =>
+		createEvaluateModel({
+			store,
+			scraper: { candles },
+			trainer: { manifest, weights: async () => ({ bytes }) },
 		});
-		return { evaluate, calls };
+	const recordFile = () => join(dir, "BTCUSDT", `${MANIFEST.version}.json`);
+	const readRecord = async () =>
+		JSON.parse(await readFile(recordFile(), "utf8"));
+	/** An in-memory run: the symbols whose candles were read and the record. */
+	const compose = async (
+		symbol: string,
+		manifest: Deps["trainer"]["manifest"],
+		candles = [candle(0), candle(1)]
+	) => {
+		const read: string[] = [];
+		const records: EvaluationRecord[] = [];
+		await evaluator({
+			manifest,
+			candles: async (asset) => {
+				read.push(asset);
+				return candles;
+			},
+			store: {
+				has: async () => false,
+				create: async (record) => records.push(record) > 0,
+			},
+		})({ ...EVENT, symbol } as PublishedModel);
+		return { read, record: records[0] };
 	};
 
 	it("replays a sector over its analysts, and records its ratios", async () => {
-		const bar = (timestamp: number) =>
-			({ timestamp, closeTimestamp: timestamp + 59_999 }) as CandleData;
-		const run = async (candles: CandleData[], analyst = MANIFEST) => {
-			const read: string[] = [];
-			const records: EvaluationRecord[] = [];
-			const evaluate = createEvaluateModel({
-				store: {
-					has: async () => false,
-					create: async (record) => records.push(record) > 0,
-				},
-				scraper: {
-					candles: async (symbol) => {
-						read.push(symbol);
-						return candles;
-					},
-				},
-				trainer: {
-					manifest: async (symbol, version) =>
-						symbol === "sector-tech"
-							? ({
-									...MANIFEST,
-									symbol,
-									version,
-									role: "sector",
-									components: [
-										{ symbol: "BTCUSDT", version: MANIFEST.version },
-									],
-									replay: WINDOW,
-								} as ModelManifest)
-							: analyst,
-					weights: async () => ({ bytes: BYTES }),
-				},
-			});
-			await evaluate({ ...EVENT, symbol: "sector-tech" } as PublishedModel);
-			return { read, record: records[0] };
-		};
+		const sector = (analyst: ModelManifest) =>
+			compose("sector-tech", async (symbol, version) =>
+				symbol === "sector-tech"
+					? windowed({
+							symbol,
+							version,
+							role: "sector",
+							components: [{ symbol: "BTCUSDT", version: MANIFEST.version }],
+						})
+					: analyst
+			);
 
-		const { read, record } = await run([bar(0), bar(60_000)]);
+		const { read, record } = await sector(MANIFEST);
 		expect(read).toEqual(["BTCUSDT"]);
 		expect(record).toMatchObject({ symbol: "sector-tech", replay: "done" });
-		const withSignals = {
-			...MANIFEST,
-			genome: {
-				...GENOME,
-				network: {
-					...GENOME.network,
-					inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
-				},
-			},
-		} as ModelManifest;
-		expect(
-			(await run([bar(0), bar(60_000)], withSignals)).record
-		).toMatchObject({ replay: "failed", reason: "signals-unsupported" });
+		const withSignals = { ...MANIFEST, genome: SIGNAL_GENOME } as ModelManifest;
+		expect((await sector(withSignals)).record).toMatchObject({
+			replay: "failed",
+			reason: "signals-unsupported",
+		});
 		MODEL_REPLAY_SHARPE_GAP.reset();
 	});
 
@@ -196,26 +205,10 @@ describe("evaluate a published model", () => {
 	])(
 		"fails a %s whose components cannot be read: %j",
 		async (role, components) => {
-			const records: EvaluationRecord[] = [];
-			const evaluate = createEvaluateModel({
-				store: {
-					has: async () => false,
-					create: async (record) => records.push(record) > 0,
-				},
-				scraper: NO_CANDLES,
-				trainer: {
-					manifest: async () =>
-						({
-							...MANIFEST,
-							role,
-							components,
-							replay: WINDOW,
-						}) as ModelManifest,
-					weights: async () => ({ bytes: BYTES }),
-				},
-			});
-			await evaluate(EVENT as PublishedModel);
-			expect(records[0]).toMatchObject({
+			const { record } = await compose("BTCUSDT", async () =>
+				windowed({ role, components })
+			);
+			expect(record).toMatchObject({
 				replay: "failed",
 				reason: "no-components",
 			});
@@ -223,45 +216,28 @@ describe("evaluate a published model", () => {
 	);
 
 	it("replays an allocator over its sectors and their analysts", async () => {
-		const read: string[] = [];
-		const records: EvaluationRecord[] = [];
-		const bar = (timestamp: number) =>
-			({ timestamp, closeTimestamp: timestamp + 59_999 }) as CandleData;
-		const evaluate = createEvaluateModel({
-			store: {
-				has: async () => false,
-				create: async (record) => records.push(record) > 0,
-			},
-			scraper: {
-				candles: async (symbol) => {
-					read.push(symbol);
-					return [bar(0), bar(60_000)];
-				},
-			},
-			trainer: {
-				manifest: async (symbol, version) => {
-					const own = { ...MANIFEST, symbol, version, replay: WINDOW };
-					if (symbol === "allocator.default") {
-						return {
+		const { read, record } = await compose(
+			"allocator.default",
+			async (symbol, version) => {
+				const own = { symbol, version };
+				if (symbol === "allocator.default") {
+					return windowed({
+						...own,
+						role: "allocator",
+						components: [{ symbol: "sector.equity.technology", version }],
+					});
+				}
+				return symbol === "sector.equity.technology"
+					? windowed({
 							...own,
-							role: "allocator",
-							components: [{ symbol: "sector.equity.technology", version }],
-						} as ModelManifest;
-					}
-					return symbol === "sector.equity.technology"
-						? ({
-								...own,
-								role: "sector",
-								components: [{ symbol: "BTCUSDT", version }],
-							} as ModelManifest)
-						: MANIFEST;
-				},
-				weights: async () => ({ bytes: BYTES }),
-			},
-		});
-		await evaluate({ ...EVENT, symbol: "allocator.default" } as PublishedModel);
+							role: "sector",
+							components: [{ symbol: "BTCUSDT", version }],
+						})
+					: MANIFEST;
+			}
+		);
 		expect(read).toEqual(["BTCUSDT"]);
-		expect(records[0]).toMatchObject({
+		expect(record).toMatchObject({
 			symbol: "allocator.default",
 			replay: "done",
 		});
@@ -270,18 +246,11 @@ describe("evaluate a published model", () => {
 
 	it("hands the bus abort signal to the candles", async () => {
 		const seen: (AbortSignal | undefined)[] = [];
-		const evaluate = createEvaluateModel({
-			store: new FileEvaluationStore(dir),
-			scraper: {
-				candles: async (_s, _f, _t, _i, signal) => {
-					seen.push(signal);
-					return [];
-				},
-			},
-			trainer: {
-				manifest: async () =>
-					({ ...MANIFEST, replay: WINDOW }) as ModelManifest,
-				weights: async () => ({ bytes: BYTES }),
+		const evaluate = evaluator({
+			manifest: async () => windowed(),
+			candles: async (_s, _f, _t, _i, signal) => {
+				seen.push(signal);
+				return [];
 			},
 		});
 		const bus = new AbortController();
@@ -302,24 +271,18 @@ describe("evaluate a published model", () => {
 			});
 		const store = new FileEvaluationStore(dir);
 		const create = jest.spyOn(store, "create");
-		const evaluate = createEvaluateModel({
+		const evaluate = evaluator({
 			store,
-			scraper: {
-				candles: (_s, _f, _t, _i, signal) =>
-					new Promise((_, reject) => {
-						// On a slow runner the 20 ms budget can expire before this call.
-						if (signal?.aborted) {
-							reject(signal.reason);
-							return;
-						}
-						signal?.addEventListener("abort", () => reject(signal.reason));
-					}),
-			},
-			trainer: {
-				manifest: async () =>
-					({ ...MANIFEST, replay: WINDOW }) as ModelManifest,
-				weights: async () => ({ bytes: BYTES }),
-			},
+			manifest: async () => windowed(),
+			candles: (_s, _f, _t, _i, signal) =>
+				new Promise((_, reject) => {
+					// On a slow runner the 20 ms budget can expire before this call.
+					if (signal?.aborted) {
+						reject(signal.reason);
+						return;
+					}
+					signal?.addEventListener("abort", () => reject(signal.reason));
+				}),
 		});
 
 		await expect(evaluate(EVENT as PublishedModel)).rejects.toThrow("budget");
@@ -349,37 +312,29 @@ describe("evaluate a published model", () => {
 	});
 
 	it("records the model of a daily asset: replay with a one-day bar and its own costs", async () => {
-		const daily = {
-			...MANIFEST,
+		const daily = windowed({
 			symbol: "AAPL",
-			replay: { ...WINDOW, intervalMs: 86_400_000 },
-		};
-		expect(ModelManifest.safeParse(daily).success).toBe(true);
-		const evaluate = createEvaluateModel({
-			store: new FileEvaluationStore(dir),
-			scraper: NO_CANDLES,
-			trainer: {
-				manifest: async () => daily as ModelManifest,
-				weights: async () => ({ bytes: BYTES }),
-			},
+			replay: { ...WINDOW, intervalMs: DAY_MS },
 		});
+		expect(ModelManifest.safeParse(daily).success).toBe(true);
+		const evaluate = evaluator({ manifest: async () => daily });
 		expect(await evaluate({ ...EVENT, symbol: "AAPL" })).toBe("recorded");
 	});
 
 	it("records one evaluation and nothing more for a redelivery", async () => {
-		const { evaluate, calls } = evaluator();
+		const manifest = jest.fn(async () => MANIFEST);
+		const evaluate = evaluator({ manifest });
 		expect(await evaluate(EVENT)).toBe("recorded");
 		expect(await evaluate(EVENT)).toBe("duplicate");
-		expect(calls.manifest).toBe(1);
+		expect(manifest).toHaveBeenCalledTimes(1);
 		expect(await readdir(join(dir, "BTCUSDT"))).toEqual([
 			`${MANIFEST.version}.json`,
 		]);
 	});
 
 	it("keeps the admission verdict; a manifest without window is not replayed", async () => {
-		await evaluator().evaluate(EVENT);
-		const file = join(dir, "BTCUSDT", `${MANIFEST.version}.json`);
-		expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+		await evaluator()(EVENT);
+		expect(await readRecord()).toMatchObject({
 			admissible: true,
 			replay: "failed",
 			reason: "no-window",
@@ -387,38 +342,24 @@ describe("evaluate a published model", () => {
 	});
 
 	describe("replay on the manifest window (ADR-0079)", () => {
-		const candle = (minute: number) =>
-			({
-				timestamp: minute * 60_000,
-				closeTimestamp: minute * 60_000 + 59_999,
-			}) as CandleData;
 		const record = async (
 			candles: () => Promise<CandleData[]>,
 			replay: object = WINDOW,
 			genome: object = GENOME
 		) => {
-			const manifest = {
-				...MANIFEST,
-				genome,
-				replay,
-			} as ModelManifest;
-			await createEvaluateModel({
-				store: new FileEvaluationStore(dir),
-				scraper: { candles },
-				trainer: {
-					manifest: async () => manifest,
-					weights: async () => ({ bytes: BYTES }),
-				},
+			await evaluator({
+				manifest: async () => windowed({ genome, replay }),
+				candles,
 			})(EVENT);
-			const file = join(dir, "BTCUSDT", `${MANIFEST.version}.json`);
-			const body = JSON.parse(await readFile(file, "utf8"));
+			const body = await readRecord();
 			await rm(join(dir, "BTCUSDT"), { recursive: true });
 			return body;
 		};
+		const twoBars = async () => [candle(0), candle(1)];
 
 		it("replays on the candles from `from` to `to`, never later, and records the ratios and the gap", async () => {
 			const read = jest.fn(async (..._args: unknown[]) =>
-				[0, 1, 2].map(candle)
+				[0, 1, 2].map((i) => candle(i))
 			);
 			expect(await record(read)).toMatchObject({
 				replay: "done",
@@ -443,36 +384,25 @@ describe("evaluate a published model", () => {
 		});
 
 		it("records why a replay failed: missing candles, replay error, signal inputs", async () => {
-			expect(await record(async () => [candle(1)])).toMatchObject({
-				replay: "failed",
-				reason: "missing-candles",
-			});
+			const failed = (reason: string) => ({ replay: "failed", reason });
+			expect(await record(async () => [candle(1)])).toMatchObject(
+				failed("missing-candles")
+			);
 			jest.mocked(replayModel).mockImplementationOnce(() => {
 				throw new Error("Expected input size 19, got 22");
 			});
-			expect(await record(async () => [0, 1].map(candle))).toMatchObject({
-				replay: "failed",
-				reason: "replay-error: Expected input size 19, got 22",
-			});
-			const withSignals = {
-				...GENOME,
-				network: {
-					...GENOME.network,
-					inputDim: FEATURE_DIM + AGENT_STATE_DIM + 3,
-				},
-			};
-			expect(
-				await record(async () => [0, 1].map(candle), WINDOW, withSignals)
-			).toMatchObject({ replay: "failed", reason: "signals-unsupported" });
+			expect(await record(twoBars)).toMatchObject(
+				failed("replay-error: Expected input size 19, got 22")
+			);
+			expect(await record(twoBars, WINDOW, SIGNAL_GENOME)).toMatchObject(
+				failed("signals-unsupported")
+			);
 		});
 
 		it("replays a daily model on the daily bars of its interval, and refuses an unknown interval with its reason", async () => {
-			const day = (index: number) =>
-				({
-					timestamp: index * DAY_MS,
-					closeTimestamp: (index + 1) * DAY_MS - 1,
-				}) as CandleData;
-			const read = jest.fn(async (..._args: unknown[]) => [0, 1].map(day));
+			const read = jest.fn(async (..._args: unknown[]) =>
+				[0, 1].map((i) => candle(i, DAY_MS))
+			);
 			const daily = { ...WINDOW, to: 2 * DAY_MS - 1, intervalMs: DAY_MS };
 			expect(await record(read, daily)).toMatchObject({ replay: "done" });
 			expect(read).toHaveBeenCalledWith(
@@ -497,19 +427,17 @@ describe("evaluate a published model", () => {
 				})
 			).rejects.toThrow("scraper down");
 			await expect(readdir(dir)).resolves.toEqual([]);
-			expect(await record(async () => [0, 1].map(candle))).toMatchObject({
-				replay: "done",
-			});
+			expect(await record(twoBars)).toMatchObject({ replay: "done" });
 		});
 	});
 
 	it("refuses weights whose sha256 differs from the manifest, and records nothing", async () => {
 		const tampered = Buffer.from(new Float32Array([9, 9, 9]).buffer);
-		await expect(evaluator(tampered).evaluate(EVENT)).rejects.toThrow(
+		await expect(evaluator({ bytes: tampered })(EVENT)).rejects.toThrow(
 			/refused/
 		);
 		await expect(
-			evaluator().evaluate({ ...EVENT, sha256: "0".repeat(64) })
+			evaluator()({ ...EVENT, sha256: "0".repeat(64) })
 		).rejects.toThrow(/refused/);
 		await expect(readdir(dir)).resolves.toEqual([]);
 	});
@@ -520,42 +448,19 @@ describe("evaluate a published model", () => {
 		expect(ModelManifest.safeParse(bad).success).toBe(false);
 	});
 
-	it("refuses a manifest of another version or a wrong weights length", async () => {
-		const other = createEvaluateModel({
-			store: new FileEvaluationStore(dir),
-			scraper: NO_CANDLES,
-			trainer: {
-				manifest: async () => ({ ...MANIFEST, version: "other" }),
-				weights: async () => ({ bytes: BYTES }),
-			},
-		});
-		await expect(other(EVENT)).rejects.toThrow(/not the expected/);
-		const short = createEvaluateModel({
-			store: new FileEvaluationStore(dir),
-			scraper: NO_CANDLES,
-			trainer: {
-				manifest: async () => ({
-					...MANIFEST,
-					weights: { ...MANIFEST.weights, length: 4 },
-				}),
-				weights: async () => ({ bytes: BYTES }),
-			},
-		});
-		await expect(short(EVENT)).rejects.toThrow(/float32/);
+	it.each([
+		[{ version: "other" }, /not the expected/],
+		[{ weights: { ...MANIFEST.weights, length: 4 } }, /float32/],
+	])("refuses a manifest that differs: %j", async (over, message) => {
+		const manifest = async () => ({ ...MANIFEST, ...over });
+		await expect(evaluator({ manifest })(EVENT)).rejects.toThrow(message);
 	});
 
 	it("records a model without admission as not admissible", async () => {
-		const evaluate = createEvaluateModel({
-			store: new FileEvaluationStore(dir),
-			scraper: NO_CANDLES,
-			trainer: {
-				manifest: async () => ({ ...MANIFEST, admission: undefined }),
-				weights: async () => ({ bytes: BYTES }),
-			},
-		});
-		await evaluate(EVENT);
-		const file = join(dir, "BTCUSDT", `${MANIFEST.version}.json`);
-		expect(JSON.parse(await readFile(file, "utf8")).admissible).toBe(false);
+		await evaluator({
+			manifest: async () => ({ ...MANIFEST, admission: undefined }),
+		})(EVENT);
+		expect((await readRecord()).admissible).toBe(false);
 	});
 
 	it("does not hide a store failure as a missing record", async () => {

@@ -88,14 +88,11 @@ const hasSignalInputs = ({ network, rl }: ModelManifest["genome"]) =>
  * any other manifest is the one sector.
  */
 export function compositionOutcome(
+	window: ReplayWindow,
 	manifest: ModelManifest,
 	weights: Uint8Array,
 	sectors: readonly SectorInput[]
 ): ReplayOutcome {
-	const window = manifest.replay;
-	if (!window) {
-		return { replay: "failed", reason: "no-window" };
-	}
 	const loaded: Parameters<typeof replaySectors>[0]["sectors"][number][] = [];
 	for (const sector of sectors) {
 		const assets: (typeof loaded)[number]["assets"][number][] = [];
@@ -126,8 +123,8 @@ export function compositionOutcome(
 		});
 	}
 	const limits = manifest.riskLimits;
-	try {
-		const ratios = replaySectors({
+	return greedy(() =>
+		replaySectors({
 			sectors: loaded,
 			allocator:
 				manifest.role === "allocator"
@@ -148,8 +145,14 @@ export function compositionOutcome(
 				...window.simulator,
 				maxExposureFraction: limits?.maxExposureFraction,
 			},
-		});
-		return { replay: "done", metrics: { policy: "greedy", ...ratios } };
+		})
+	);
+}
+
+/** A replay that throws is a recorded failure, not a failed delivery. */
+function greedy(run: () => SegmentRatios & ReplayCosts): ReplayOutcome {
+	try {
+		return { replay: "done", metrics: { policy: "greedy", ...run() } };
 	} catch (err) {
 		return {
 			replay: "failed",
@@ -177,21 +180,15 @@ export function replayOutcome(
 	if (!bars) {
 		return { replay: "failed", reason: "missing-candles" };
 	}
-	try {
-		const ratios = replayModel({
+	return greedy(() =>
+		replayModel({
 			genome,
 			weights: toFloats(weights),
 			testFrom: window.testFrom,
 			simulator: { ...window.simulator, maxExposureFraction },
 			candles: bars,
-		});
-		return { replay: "done", metrics: { policy: "greedy", ...ratios } };
-	} catch (err) {
-		return {
-			replay: "failed",
-			reason: `replay-error: ${normalizeError(err).message}`,
-		};
-	}
+		})
+	);
 }
 
 export function toRecord(

@@ -16,21 +16,34 @@ import {
 	publishRiskEvent as publish,
 } from "../../src/config/audit";
 
-const empty = {
-	load: async () => [] as any[],
-	save: async (_doc: any[]): Promise<void> => undefined,
-};
+/** An outbox file in memory. */
+function file(initial: any[] = []) {
+	const disk = {
+		saved: initial,
+		load: async () => structuredClone(disk.saved),
+		save: async (doc: any[]): Promise<void> => {
+			disk.saved = structuredClone(doc);
+		},
+	};
+	return disk;
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 let outbox: Awaited<ReturnType<typeof createRiskOutbox>>;
 const publishRiskEvent = (event: string, fields: Record<string, unknown>) =>
 	publish(outbox, event, fields);
 const replayRiskEvents = () => outbox.replay();
 const onDropped = jest.fn<() => void>();
-const initRiskOutbox = async (store: typeof empty) => {
+const initRiskOutbox = async (store: ReturnType<typeof file>) => {
 	outbox = await createRiskOutbox(store, onDropped);
 };
 
 describe("publishRiskEvent", () => {
-	beforeEach(() => initRiskOutbox(empty));
+	beforeEach(async () => {
+		POST.mockReset();
+		POST.mockResolvedValue();
+		CREATE.mockReturnValue({ publish: POST });
+		await initRiskOutbox(file());
+	});
 
 	it("does not throw when the bus client cannot be built", () => {
 		CREATE.mockImplementationOnce(() => {
@@ -44,8 +57,6 @@ describe("publishRiskEvent", () => {
 		["kill_switch.engaged", "risk.kill-switch.engaged"],
 		["kill_switch.rearmed", "risk.kill-switch.rearmed"],
 	])("publishes %s as %s with its payload", async (event, topic) => {
-		CREATE.mockReturnValue({ publish: POST });
-		POST.mockResolvedValue();
 		publishRiskEvent(event, { mode: "paper" });
 		await replayRiskEvents();
 		const [payload, metadata] =
@@ -60,107 +71,78 @@ describe("publishRiskEvent", () => {
 	});
 
 	it("keeps a refused event in the file, replays it once, then empties the file", async () => {
-		CREATE.mockReturnValue({ publish: POST });
-		let saved: unknown[] = [];
-		const store = {
-			load: async () => [] as any[],
-			save: async (doc: any[]) => {
-				saved = structuredClone(doc);
-			},
-		};
-		await initRiskOutbox(store);
+		const disk = file();
+		await initRiskOutbox(disk);
 		POST.mockRejectedValue(new Error("down"));
 		publishRiskEvent("order.transition", { mode: "paper" });
-		await new Promise((resolve) => setImmediate(resolve));
+		await settle();
 		await replayRiskEvents();
-		expect(saved).toHaveLength(1);
+		expect(disk.saved).toHaveLength(1);
 
-		POST.mockReset();
-		POST.mockResolvedValue();
-		await initRiskOutbox({
-			load: async () => saved as any[],
-			save: store.save,
-		});
-		expect(saved).toHaveLength(0);
+		POST.mockReset().mockResolvedValue();
+		await initRiskOutbox(disk);
+		expect(disk.saved).toHaveLength(0);
 		const [payload] = POST.mock.calls[0] ?? [];
 		expect(payload).toMatchObject({ mode: "paper" });
 		expect(payload.eventId).toEqual(expect.any(String));
 	});
 
 	it("writes an event before sending it and resends it under the same messageId", async () => {
-		CREATE.mockReturnValue({ publish: POST });
-		let file = "[]";
-		const store = {
-			load: async () => JSON.parse(file) as any[],
-			save: async (doc: any[]) => {
-				file = JSON.stringify(doc);
-			},
-		};
-		await initRiskOutbox(store);
+		const disk = file();
+		await initRiskOutbox(disk);
 		POST.mockReset();
 		// A send that never answers: the process stops while the bus has the event.
 		POST.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue();
 		publishRiskEvent("order.transition", { seq: 1 });
 		publishRiskEvent("order.transition", { seq: 2 });
-		await new Promise((resolve) => setImmediate(resolve));
-		expect(JSON.parse(file)).toHaveLength(2);
+		await settle();
+		expect(disk.saved).toHaveLength(2);
 
-		await initRiskOutbox(store);
+		await initRiskOutbox(disk);
 		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
 		const [first, again] = POST.mock.calls.map(([, meta]) => meta.messageId);
 		expect(first).toEqual(expect.any(String));
 		expect(again).toBe(first);
-		expect(file).toBe("[]");
+		expect(disk.saved).toEqual([]);
 	});
 
 	it("publishes a new event after the ones waiting", async () => {
-		CREATE.mockReturnValue({ publish: POST });
 		POST.mockReset();
 		POST.mockRejectedValueOnce(new Error("down")).mockResolvedValue();
 		publishRiskEvent("order.transition", { seq: 1 });
 		publishRiskEvent("order.transition", { seq: 2 });
-		await new Promise((resolve) => setImmediate(resolve));
+		await settle();
 		await replayRiskEvents();
 		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
 	});
 
 	it("writes the events published behind a waiting one without sending them", async () => {
-		CREATE.mockReturnValue({ publish: POST });
 		POST.mockReset();
 		POST.mockRejectedValue(new Error("down"));
-		let saved: unknown[] = [];
-		await initRiskOutbox({
-			load: async () => [] as any[],
-			save: async (doc: any[]) => {
-				saved = structuredClone(doc);
-			},
-		});
+		const disk = file();
+		await initRiskOutbox(disk);
 		for (const seq of [1, 2, 3]) {
 			publishRiskEvent("order.transition", { seq });
 		}
-		await new Promise((resolve) => setImmediate(resolve));
-		expect(saved).toHaveLength(3);
+		await settle();
+		expect(disk.saved).toHaveLength(3);
 		expect(POST).toHaveBeenCalledTimes(1);
 	});
 
 	it("counts the oldest event dropped when the outbox is full and tracks the depth", async () => {
-		CREATE.mockReturnValue({ publish: POST });
 		const full = Array.from({ length: 1000 }, () => ({
 			topic: "risk.order.transitioned",
 			fields: {},
 		}));
 		POST.mockReset();
 		POST.mockRejectedValue(new Error("down"));
-		await initRiskOutbox({
-			load: async () => full as any[],
-			save: async () => undefined,
-		});
+		await initRiskOutbox(file(full));
 		const value = async (name: string) =>
 			(await promClient.register.getSingleMetric(name)?.get())?.values[0]
 				?.value;
 		expect(await value("risk_outbox_pending")).toBe(1000);
 		publishRiskEvent("order.transition", {});
-		await new Promise((resolve) => setImmediate(resolve));
+		await settle();
 		await replayRiskEvents();
 		expect(await value("risk_outbox_dropped_total")).toBe(1);
 		expect(onDropped).toHaveBeenCalledTimes(1);
@@ -172,21 +154,15 @@ describe("publishRiskEvent", () => {
 		"WRONGPASS invalid username-password pair or user is disabled.",
 		"NOPERM User risk-execution has no permissions to run the 'xadd' command",
 	])("keeps an event refused by Redis auth in the file: %s", async (reply) => {
-		CREATE.mockReturnValue({ publish: POST });
-		let saved: unknown[] = [];
-		await initRiskOutbox({
-			load: async () => [] as any[],
-			save: async (doc: any[]) => {
-				saved = structuredClone(doc);
-			},
-		});
+		const disk = file();
+		await initRiskOutbox(disk);
 		POST.mockReset();
 		POST.mockRejectedValue(new Error(reply));
 		publishRiskEvent("kill_switch.engaged", { mode: "paper" });
-		await new Promise((resolve) => setImmediate(resolve));
+		await settle();
 		await replayRiskEvents();
 
-		expect(saved).toEqual([
+		expect(disk.saved).toEqual([
 			expect.objectContaining({ topic: "risk.kill-switch.engaged" }),
 		]);
 	});
