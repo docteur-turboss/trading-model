@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import type BusClient from "@trading-model/messaging-client";
-import { HELPER } from "@trading-model/messaging-client";
+import { MessageMetadataBuilder } from "@trading-model/messaging-client";
 import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
 import {
 	InstanceId,
@@ -30,7 +30,7 @@ async function _send({
 	fields,
 	messageId,
 }: PendingRiskEvent): Promise<void> {
-	const metadata = new HELPER.metadataBuilder(Topic.of(topic), topic, {
+	const metadata = new MessageMetadataBuilder(Topic.of(topic), topic, {
 		instanceId: InstanceId.of(ENV.INSTANCE_ID),
 		serviceName: ServiceId.of(ServiceInstanceName.RiskExecutionService),
 	})

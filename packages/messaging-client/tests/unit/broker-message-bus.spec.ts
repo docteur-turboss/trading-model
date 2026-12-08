@@ -7,9 +7,10 @@ import {
 	jest,
 } from "@jest/globals";
 
-import BusClient, { HELPER } from "../../src/broker-message";
+import BusClient from "../../src/broker-message";
 import { DeadStreams } from "../../src/bus/dead-streams";
 import { RedisMessageJournal } from "../../src/bus/redis-journal";
+import { MessageMetadataBuilder } from "../../src/messages/message-metadata-builder";
 import { StreamRedis } from "../fixtures/stream-redis";
 
 const TOPIC = "training.model.published";
@@ -28,7 +29,7 @@ function broker() {
 
 /** A payload no topic schema accepts, from a publisher allowed on the topic. */
 function publishInvalid(bus: BusClient, topic: string, publisher: string) {
-	const metadata = new HELPER.metadataBuilder(
+	const metadata = new MessageMetadataBuilder(
 		topic as never,
 		topic as never,
 		{
