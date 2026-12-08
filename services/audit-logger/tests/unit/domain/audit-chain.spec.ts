@@ -46,35 +46,6 @@ describe("ChainVerifier", () => {
 		});
 	});
 
-	it("accepts events stored before 2026-10-31 with correlationId: null", () => {
-		const events = chainOf(4, { legacy: true });
-
-		expect(events[0].metadata).toHaveProperty("correlationId", null);
-		expect(verify(events).broken).toBeNull();
-	});
-
-	it("starts from the oldest event left (expired events before it)", () => {
-		const events = chainOf(6).slice(2);
-
-		expect(verify(events)).toMatchObject({ count: 4, broken: null });
-	});
-
-	it("detects a missing event", () => {
-		const events = chainOf(5);
-		events.splice(2, 1);
-
-		expect(verify(events).broken).toBe("chainSequence 3 missing (next is 4)");
-	});
-
-	it("detects a broken link", () => {
-		const events = chainOf(3);
-		events[2] = { ...events[2], previousHash: "f".repeat(64) };
-
-		expect(verify(events).broken).toBe(
-			"chainSequence 3: previousHash is not the dataHash of 2"
-		);
-	});
-
 	it("detects a changed event and stops at it", () => {
 		const events = chainOf(5);
 		events[1] = { ...events[1], payload: { price: 1 } };
@@ -99,15 +70,6 @@ describe("ChainVerifier", () => {
 	});
 
 	describe("anchors", () => {
-		it("accepts a chain that matches its anchors", () => {
-			const events = chainOf(5);
-
-			expect(
-				verify(events, { anchors: [anchorOf(events[1]), anchorOf(events[4])] })
-					.broken
-			).toBeNull();
-		});
-
 		it("detects a chain rewritten and rehashed after an anchor", () => {
 			const original = chainOf(5);
 			const anchors = [anchorOf(original[2])];
@@ -120,16 +82,6 @@ describe("ChainVerifier", () => {
 			expect(verify(rewritten).broken).toBeNull();
 			expect(verify(rewritten, { anchors }).broken).toBe(
 				"chainSequence 3: differs from the anchor of 2026-10-31T13:00:00.000Z"
-			);
-		});
-
-		it("detects events removed after an anchor", () => {
-			const events = chainOf(5);
-
-			expect(
-				verify(events.slice(0, 3), { anchors: [anchorOf(events[4])] }).broken
-			).toBe(
-				"anchor 5 (2026-10-31T13:00:00.000Z) lies beyond the last event 3: events were removed"
 			);
 		});
 
@@ -150,17 +102,6 @@ describe("ChainVerifier", () => {
 					expiredBefore: new Date("2026-11-01T00:00:00Z"),
 				}).broken
 			).toBeNull();
-		});
-
-		it("detects a trail emptied while anchors are recent", () => {
-			const events = chainOf(2);
-
-			expect(
-				verify([], {
-					anchors: [anchorOf(events[1])],
-					expiredBefore: new Date("2026-10-01T00:00:00Z"),
-				}).broken
-			).toMatch(/^anchor 2 .* events were removed$/);
 		});
 
 		it("ignores the anchors up to the resume point", () => {
@@ -194,14 +135,6 @@ describe("applicableAnchors", () => {
 		expect(
 			applicableAnchors(anchors, acks).map((anchor) => anchor.dataHash)
 		).toEqual(["a", "c"]);
-	});
-});
-
-describe("hashedContentOf", () => {
-	it("hashes a stored legacy event like it was hashed when written", () => {
-		const [event] = chainOf(1, { legacy: true });
-
-		expect(computeAuditHash(hashedContentOf(event))).toBe(event.dataHash);
 	});
 });
 

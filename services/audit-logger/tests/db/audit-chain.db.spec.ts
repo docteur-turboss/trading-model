@@ -1,39 +1,13 @@
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-} from "@jest/globals";
-import { type Db, MongoClient } from "mongodb";
-import {
-	MongoAuditChainReader,
-	MongoChainState,
-} from "../../src/adapters/outbound/persistence/audit-chain-reader";
-import {
-	buildAuditDocument,
-	type DeliveredEnvelope,
-} from "../../src/adapters/outbound/persistence/audit-document-builder";
+import { beforeEach, describe, expect, it } from "@jest/globals";
+import type { Db } from "mongodb";
+import { MongoChainState } from "../../src/adapters/outbound/persistence/audit-chain-reader";
+import { buildAuditDocument } from "../../src/adapters/outbound/persistence/audit-document-builder";
 import {
 	type AuditEventDocument,
 	AuditRepository,
 } from "../../src/adapters/outbound/persistence/audit-repository";
-import { ChainAudit } from "../../src/application/audit-chain/chain-audit";
 import { computeAuditHash } from "../../src/domain/audit-chain";
-
-function envelope(i: number, correlationId?: string): DeliveredEnvelope {
-	return {
-		payload: { symbol: "BTCUSDT", price: 65000.5 + i, volume: i },
-		metadata: {
-			topic: "market.data",
-			messageId: `msg-${i}`,
-			emittedAt: new Date(Date.UTC(2026, 9, 31, 12, 0, i)).toISOString(),
-			publisher: { serviceName: "financial-scraper", instanceId: "fs-1" },
-			...(correlationId ? { correlationId } : {}),
-		},
-	} as unknown as DeliveredEnvelope;
-}
+import { chainAuditOf, envelope, mongoClient } from "./fixtures";
 
 /** The chain as anyone holding the database (an auditor, a restore) sees it. */
 async function storedChain(db: Db): Promise<AuditEventDocument[]> {
@@ -45,22 +19,17 @@ async function storedChain(db: Db): Promise<AuditEventDocument[]> {
 }
 
 describe("audit hash chain stored in MongoDB", () => {
-	let client: MongoClient;
+	const client = mongoClient();
 	let db: Db;
+	let name: string;
 	let repository: AuditRepository;
-
-	beforeAll(async () => {
-		client = await MongoClient.connect(process.env.TEST_MONGO_URI as string);
-	});
+	const chainAudit = () => chainAuditOf(client(), name);
 
 	beforeEach(async () => {
-		db = client.db(`audit-chain-${Date.now()}`);
+		name = `audit-chain-${Date.now()}`;
+		db = client().db(name);
 		repository = new AuditRepository(db);
 		await repository.ensureIndexes();
-	});
-
-	afterAll(async () => {
-		await client.close();
 	});
 
 	it("can be verified again from the stored events, with or without correlationId", async () => {
@@ -88,37 +57,7 @@ describe("audit hash chain stored in MongoDB", () => {
 		}
 		expect(chain[0].metadata).not.toHaveProperty("correlationId");
 	});
-});
 
-describe("ChainAudit on the stored trail", () => {
-	let client: MongoClient;
-	let db: Db;
-	let repository: AuditRepository;
-	const metrics = { verified: () => undefined, anchored: () => undefined };
-
-	function chainAudit(): ChainAudit {
-		return new ChainAudit({
-			reader: new MongoAuditChainReader(db),
-			state: new MongoChainState(db),
-			anchors: null,
-			retentionMs: 1827 * 86_400_000,
-			metrics,
-		});
-	}
-
-	beforeAll(async () => {
-		client = await MongoClient.connect(process.env.TEST_MONGO_URI as string);
-	});
-
-	beforeEach(async () => {
-		db = client.db(`chain-audit-${Date.now()}`);
-		repository = new AuditRepository(db);
-		await repository.ensureIndexes();
-	});
-
-	afterAll(async () => {
-		await client.close();
-	});
 
 	it("verifies the events audit-logger wrote, then resumes from its checkpoint", async () => {
 		for (let i = 1; i <= 5; i++) {
