@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import type { MessageMetadata } from "@trading-model/contracts/message-types";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
-import { HELPER } from "@trading-model/messaging-client";
+import { MessageMetadataBuilder } from "@trading-model/messaging-client";
 import type { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
 import {
 	CorrelationId,
@@ -26,7 +26,7 @@ interface PublishContext {
 }
 
 function buildMetadata(ctx: PublishContext): MessageMetadata {
-	return new HELPER.metadataBuilder(TOPIC, TrainingEvent.ModelPublished, {
+	return new MessageMetadataBuilder(TOPIC, TrainingEvent.ModelPublished, {
 		instanceId: InstanceId.of(ctx.instanceId),
 		serviceName: ServiceId.of(ctx.trainerId),
 	})
