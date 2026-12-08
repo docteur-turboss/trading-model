@@ -52,30 +52,6 @@ export interface IntentResult {
 	original?: Pick<Order, "status" | "reason">;
 }
 
-/** Operator view served by the status route. */
-export interface StatusReport {
-	mode: "paper" | "live";
-	ready: boolean;
-	mismatch: boolean;
-	killSwitch: RiskState["killSwitch"];
-	equity: number;
-	/** Drawdown from the high-water mark over its limit (drawdownPct × allocatedCapital): 1 = limit. */
-	drawdownRatio: number;
-	exposureRatio: number;
-	dailyLoss: number;
-	openOrders: number;
-	positions: RiskState["positions"];
-	/** Per symbol: the promoted model's P&L and its drawdown over the allocated capital. */
-	models: {
-		symbol: string;
-		version: string;
-		pnl: number;
-		drawdownRatio: number;
-	}[];
-	/** Oldest mark age, less the tolerance its model's bars add past `haltAgeMs`' ceiling (15 min). */
-	oldestPriceAgeSeconds: number;
-}
-
 /** The Risk/Execution context of ADR-0064: the only owner of the order flow. */
 export class RiskExecution {
 	private readonly _ctx: ExecutionContext;
@@ -153,7 +129,8 @@ export class RiskExecution {
 		return this._ctx.ready && !this._ctx.broken;
 	}
 
-	status(): StatusReport {
+	/** Operator view served by the status route. */
+	status() {
 		const { state, mismatch } = this._ctx;
 		return {
 			mode: this._d.mode,
@@ -161,6 +138,7 @@ export class RiskExecution {
 			mismatch,
 			killSwitch: state.killSwitch,
 			equity: equity(state),
+			/** Drawdown from the high-water mark over its limit (drawdownPct × allocatedCapital): 1 = limit. */
 			drawdownRatio:
 				Math.max(0, state.hwm - equity(state)) /
 				(this._d.limits.drawdownPct * this._d.limits.allocatedCapital),
@@ -168,10 +146,12 @@ export class RiskExecution {
 			dailyLoss: dailyLoss(state),
 			openOrders: Object.values(state.orders).filter(isOpen).length,
 			positions: state.positions,
+			/** Per symbol: the promoted model's P&L and its drawdown over the allocated capital. */
 			models: modelPerformance(state).map(({ drawdown, ...model }) => ({
 				...model,
 				drawdownRatio: drawdown / this._d.limits.allocatedCapital,
 			})),
+			/** Oldest mark age, less the tolerance its model's bars add past `haltAgeMs`' ceiling (15 min). */
 			oldestPriceAgeSeconds: Math.max(
 				0,
 				...this._ctx.pricedSymbols().map((sym) => {
