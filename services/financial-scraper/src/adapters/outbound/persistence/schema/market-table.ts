@@ -95,7 +95,7 @@ export function pagedSelect<
 	return (
 		pagedQuery(connect, table, filter, page)
 			.select(columns)
-			// `as never": the generic "Cols` cannot prove the two names are selected; they are in every SELECT
+			// `as never`: the generic `Cols` cannot prove the two names are selected; they are in every SELECT
 			.orderBy("timestamp" as never)
 			.orderBy("id" as never)
 			.limit(page.limit)
