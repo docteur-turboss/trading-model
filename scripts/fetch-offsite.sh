@@ -6,46 +6,12 @@
 #          BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 #          RCLONE_S3_ENDPOINT / RCLONE_S3_PROVIDER for a non-AWS store
 #
-#  After the loss of the cluster (and of the backup-data volume), the bucket
-#  written by upload_offsite (backup-lib.sh) holds the only copy. This script
-#  copies ONE run (all its files share the timestamp TS) into DIR, in the
-#  layout restore-k8s.sh reads:
-#    mongodb/<TS>/mongodb-audit.archive.gz.age   (component `mongodb-audit`, alias `mongodb`)
-#    mysql/financial_scraper_<TS>.sql.gz.age
-#    mysql-core/financial_scraper_<TS>.sql.gz.age (without the rows of the
-#      tables of MYSQL_CORE_EXCLUDED_TABLES and the Twelve Data signals,
-#      backup-lib.sh)
-#    checkpoints/checkpoints_<TS>.tar.gz.age
-#    risk/risk_<TS>.tar.gz.age                   (risk-execution state, ADR-0064)
-#    spire/data_<TS>.tar.age                     (SQLite datastore + CA keys, ADR-0065)
-#    manifests/manifest_<TS>.json.age            (run manifest, backup-lib.sh)
-#  then: BACKUP_DIR=DIR bash scripts/restore-k8s.sh --timestamp TS
-#
-#  Off-site tiers (BACKUP_OFFSITE_LAYOUT=tiered, ADR-0032): the bucket holds
-#  `daily/`, `weekly/` and `monthly/`, each in the layout above. --tier picks
-#  one (default: daily when the bucket is tiered, else the bucket root, also
-#  reachable with --tier flat). weekly/ and monthly/ only hold the audit
-#  trail, the `mysql-core` dump and the manifests: fetch them with
-#  --components mongodb-audit,mysql-core (mongodb-audit alone: the audit replica
-#  set only, without the operational one, which is never promoted).
-#
-#  --pitr (point-in-time recovery, ADR-0031): the run must also hold its
-#  starting points (`mongodb/<TS>/<replica set>.pitr.age`,
-#  `mysql/financial_scraper_<TS>.pitr.age`), and the binlog / oplog archives
-#  that can follow it are fetched too (`mysql/binlog/<server>/` archived at or
-#  after TS, `mongodb/oplog/<replica set>/` ending at or after TS), then:
-#  BACKUP_DIR=DIR bash scripts/restore-k8s.sh --until <instant>
-#  Only the daily tier holds starting points and archives (ADR-0032).
-#
-#  Run selection: --timestamp TS, or else the newest run holding every file of
-#  the requested components and its run manifest. upload_offsite only copies
-#  the dumps that succeeded (write_dump renames a dump only once it is whole),
-#  so a run missing a file had a failed dump: it is skipped (and refused with
-#  --timestamp). The manifest is fetched with the run: restore-k8s.sh checks
-#  every file against it (size, sha256). It is encrypted, so it is not read
-#  here. A run without manifest is refused. Only `*.age` files are fetched: nothing is
-#  decrypted, no plaintext is written. DIR must hold no file, so that runs are
-#  never mixed. Exits 1 when the bucket is unreachable or empty, or when no
+#  Copies ONE run into DIR (empty, so runs are never mixed), in the layout
+#  restore-k8s.sh reads, then: BACKUP_DIR=DIR bash scripts/restore-k8s.sh
+#  --timestamp TS (or --until <instant> with --pitr). Only `*.age` files are
+#  fetched: no plaintext is written. A run without manifest is refused.
+#  Tiers, --pitr and run selection: docs/deployment/BACKUP_DR.md, "From the
+#  off-site bucket". Exits 1 when the bucket is unreachable or empty, or when no
 #  run is complete for the requested components.
 # =============================================================================
 

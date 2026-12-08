@@ -4,22 +4,9 @@
 #  Usage:  bash scripts/install-sealed-secrets.sh [--dry-run]
 #          SEALED_SECRETS_NAMESPACE (default sealed-secrets)
 #
-#  Installs the upstream controller v0.27.1 (controller.yaml of
-#  bitnami-labs/sealed-secrets, sha256 pinned) in the namespace
-#  `sealed-secrets` instead of kube-system (ADR-0035). The daily key backup
-#  lists the Secrets of the controller namespace and RBAC cannot filter by
-#  label: in a namespace of its own, the backup identity reads the controller
-#  keys and its own token only, never the other Secrets of kube-system
-#  (API server serving key, node passwords of k3s).
-#
-#  The namespaced objects of controller.yaml are moved by kustomize
-#  (`namespace:`), ClusterRoleBinding subjects included; the CRD and the
-#  ClusterRole are cluster-wide and keep their names. The namespace comes
-#  from deploy/k8s/sealed-secrets/namespace.yaml (Pod Security `restricted`).
-#  Restore the keys first in a new cluster (scripts/restore-sealed-secrets-key.sh):
-#  the controller then starts with them. A cluster whose controller runs in
-#  kube-system: docs/deployment/sealed-secrets.md, "Move the controller out
-#  of kube-system".
+#  Pinned upstream controller, moved out of kube-system by kustomize so that the
+#  key backup identity reads nothing else (ADR-0035). In a new cluster, restore
+#  the keys first. Migration: docs/deployment/sealed-secrets.md.
 #
 #  --dry-run  print the rendered manifests, apply nothing
 #  Idempotent. Exit 1 when the download or its checksum fails, kubectl fails,

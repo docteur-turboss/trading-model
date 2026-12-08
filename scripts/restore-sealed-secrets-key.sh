@@ -5,30 +5,12 @@
 #          --offsite (default): BACKUP_S3_BUCKET + AWS_* (+ RCLONE_S3_*), as scripts/fetch-offsite.sh
 #          SEALED_SECRETS_NAMESPACE (default sealed-secrets), SEALED_SECRETS_CONTROLLER
 #
-#  Puts back the keys saved by scripts/backup-sealed-secrets-key.sh, so that
-#  the SealedSecrets of deploy/k8s/secrets/ decrypt in a new cluster (issue
-#  #328). Step of the total outage recovery, before the manifests are deployed
-#  (docs/deployment/BACKUP_DR.md).
-#
-#  Source of the keys:
-#    --offsite (default)  the newest `sealed-secrets-key_<TS>.yaml.age` of
-#                         <BACKUP_S3_BUCKET>/sealed-secrets-key/ (or --timestamp
-#                         TS), fetched still encrypted into a temporary
-#                         directory removed on exit
-#    --file FILE          an encrypted export already on disk
-#  The file is decrypted with KEY_FILE (an age identity: the operator key or
-#  the escrow key, ENCRYPTION_AT_REST.md "Key custody") straight into
-#  `kubectl apply`: no plaintext on disk. It is decrypted once before anything
-#  is applied, so a wrong key or a corrupt file changes nothing.
-#
-#  Order: run it BEFORE installing the controller (it then starts with the
-#  restored keys), or after: the controller Deployment
-#  (SEALED_SECRETS_CONTROLLER, default sealed-secrets-controller) is then
-#  restarted, since it only reads its keys at startup. The namespace is
-#  created when missing. Exit 1 when no file is found, it does not decrypt or
-#  holds no key, kubectl fails, a restored key is not found by name afterwards,
-#  or the restarted controller does not become ready. Needs kubectl, age (and
-#  rclone for --offsite).
+#  Puts back the keys of backup-sealed-secrets-key.sh before the manifests are
+#  deployed (docs/deployment/BACKUP_DR.md, issue #328). KEY_FILE is the operator
+#  or escrow age identity. No plaintext on disk; the file is decrypted once
+#  before anything is applied, so a wrong key changes nothing. A controller
+#  already running is restarted: it only reads its keys at startup.
+#  Exit 1 on any failure. Needs kubectl, age (and rclone for --offsite).
 # =============================================================================
 
 set -euo pipefail

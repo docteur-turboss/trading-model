@@ -43,26 +43,16 @@ Examples:
 | 🚀    | `:rocket:`              | release  | Release / version bump        |
 | 💥    | `:boom:`                | breaking | Breaking change               |
 
-For the full list including variants (🏷️ feat-types, 🎉 feat-init, 🚑 fix-hotfix, ✏️ fix-typo, 🔥 fix-remove, 📚 docs-api, 👕 style-lint, 🗑️ refactor-depr, 💥 test-breaking, 📌 chore-pin, ⬆️ chore-up, ⬇️ chore-down, 💚 ci-fix, 🛡️ security-audit), see `scripts/commit.mjs`.
+Variants: 🏷️ feat-types, 🎉 feat-init, 🚑 fix-hotfix, ✏️ fix-typo, 🔥 fix-remove, 📚 docs-api, 👕 style-lint, 🗑️ refactor-depr, 💥 test-breaking, 📌 chore-pin, ⬆️ chore-up, ⬇️ chore-down, 💚 ci-fix, 🛡️ security-audit.
 
 ## Scopes
 
-The allowed scopes are the list in [`scripts/gitmoji-scopes.mjs`](../../scripts/gitmoji-scopes.mjs), which `commitlint` enforces and `bun run commit` reads. Use the name of the workspace you touched, or `multiple` when the commit spans several.
+The allowed scopes are the list in [`scripts/gitmoji-scopes.mjs`](../../scripts/gitmoji-scopes.mjs), which `commitlint` enforces. Use the name of the workspace you touched, or `multiple` when the commit spans several.
 
 ## Body and Footer (Optional)
 
 - **Body**: Multi-line text explaining the _why_ and _how_ of the change
 - **Footer**: References to issues, tickets, or breaking changes
-
-## Recommended Tool: `bun run commit`
-
-Launches the interactive commit creation interface:
-
-```bash
-bun run commit
-```
-
-It runs `scripts/commit.mjs` (category, gitmoji, scope, subject, breaking change, body, footer).
 
 ## Automatic Validation (commitlint + Husky)
 

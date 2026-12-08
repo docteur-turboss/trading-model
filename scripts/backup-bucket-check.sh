@@ -7,42 +7,12 @@
 #          BACKUP_S3_IMMUTABILITY_CHECK=enforce|warn
 #          BACKUP_S3_ALLOWED_REGIONS="eu-west-3 fr-par ..."
 #
-#  The off-site copy is the only one left after the loss (or the compromise)
-#  of the cluster, whose namespace holds the bucket's credentials. Only
-#  Object Lock in compliance mode keeps an attacker holding those credentials,
-#  or the account owner, from deleting the copies (ADR-0033, issue #326).
-#  This script reads the bucket's Object Lock configuration
-#  (`aws s3api get-object-lock-configuration`, with --endpoint for a non-AWS
-#  store) and reports a problem when:
-#    - no bucket is given (no off-site copy at all);
-#    - the configuration cannot be read (Object Lock not enabled, provider
-#      without Object Lock, credentials without
-#      s3:GetBucketObjectLockConfiguration, store unreachable);
-#    - Object Lock has no default retention (uploaded files are not locked);
-#    - the default retention is not in COMPLIANCE mode (GOVERNANCE can be
-#      bypassed by anyone granted s3:BypassGovernanceRetention);
-#    - the default retention is shorter than --min-days (the daily backup
-#      retention, RETENTION_DAYS, default 30): a copy could be deleted while
-#      it is still one of the backups a restore relies on;
-#    - the default retention is longer than --max-days (expiry of the
-#      `daily/` lifecycle rule, default 31, ADR-0032): the daily copies of
-#      the checkpoints and SPIRE CA keys would outlive their 31 days
-#      off-site (data minimisation), and the lifecycle rules could not expire
-#      them on time;
-#    - the bucket's region (`aws s3api get-bucket-location`; `null` is
-#      us-east-1, `EU` is eu-west-1) is not in BACKUP_S3_ALLOWED_REGIONS
-#      (space-separated, default: EU regions of AWS, Scaleway and OVH) or
-#      cannot be read (S3-compatible stores may not answer): the backups
-#      stay in the EU (GDPR art. 44, docs/compliance/third-party-dpas.md);
-#    - a lifecycle rule is missing (or the configuration unreadable) for
-#      `<prefix>daily/`, `weekly/` or `monthly/` (ADR-0032): the backup job
-#      has no aws CLI, so the copies there would never expire.
-#
-#  BACKUP_S3_IMMUTABILITY_CHECK: `enforce` (default in production) turns a
-#  problem into `::error::` and exit 1; `warn` (default elsewhere) into
-#  `::warning::` and exit 0. Production can be downgraded to `warn` while the
-#  bucket is being set up: the downgrade is itself reported as a warning.
-#  There is no value that skips the check.
+#  Only Object Lock in compliance mode keeps the holder of the cluster's bucket
+#  credentials from deleting the copies (ADR-0033, issue #326). What is checked
+#  (lock, retention bounds, region, lifecycle rules):
+#  docs/deployment/BACKUP_DR.md, "Off-site immutability".
+#  BACKUP_S3_IMMUTABILITY_CHECK: `enforce` (default in production) or `warn`
+#  (default elsewhere). There is no value that skips the check.
 #  Exit codes: 0 compliant (or warned), 1 problem in enforce mode, 2 usage.
 #  Needs the aws CLI and jq (both on GitHub-hosted runners).
 # =============================================================================

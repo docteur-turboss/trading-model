@@ -5,30 +5,15 @@
 #          SEALED_SECRETS_NAMESPACE (default sealed-secrets)
 #          ... | gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup
 #
-#  The workflow .github/workflows/sealed-secrets-key-backup.yml runs
-#  scripts/backup-sealed-secrets-key.sh every day against the production
-#  cluster (ADR-0035). It must not hold an admin kubeconfig: this script
-#  creates, in the controller namespace, a ServiceAccount
-#  `sealed-secrets-key-backup` with a Role that only allows `list` on Secrets
-#  (what `kubectl get secret -l <label>` needs; no get, watch, write, nor any
-#  other resource or namespace), a RoleBinding and a token Secret, then prints
-#  a kubeconfig for that identity on stdout, to be piped straight into the
-#  GitHub secret (never written to disk by this script).
-#
-#  RBAC cannot filter by label: the identity can list every Secret of the
-#  controller namespace. That namespace must hold nothing but the controller
-#  (scripts/install-sealed-secrets.sh, namespace `sealed-secrets`): the
-#  identity then reads the controller keys and its own token only. The script
-#  refuses kube-system, where it would also read the API server serving key
-#  and the node passwords of k3s (ADR-0035, Consequences).
-#
-#  --server URL  API server address reachable from the runner (default: the
-#                server of the current kubectl context)
-#  --rotate      delete the token Secret first: the previous token stops
-#                working, a new one is issued (rotation, suspected leak)
-#  Run with an admin kubeconfig on the production cluster. Idempotent.
-#  Exit 1 when the namespace is kube-system, kubectl fails, the context has
-#  no embedded CA, or no token is issued within 60 s.
+#  Creates the identity of sealed-secrets-key-backup.yml, which may only `list`
+#  the Secrets of the controller namespace, and prints its kubeconfig on stdout
+#  (never written to disk). RBAC cannot filter by label, so kube-system is
+#  refused (ADR-0035).
+#  --server URL  API server reachable from the runner (default: current context)
+#  --rotate      delete the token Secret first (rotation, suspected leak)
+#  Run with an admin kubeconfig. Idempotent. Exit 1 when the namespace is
+#  kube-system, kubectl fails, the context has no embedded CA, or no token is
+#  issued within 60 s.
 # =============================================================================
 
 set -euo pipefail

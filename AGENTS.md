@@ -26,7 +26,6 @@ bun run compliance:check        # Gate: fails when a duration or count cited in 
 bun run test:coverage           # All tests with coverage
 bun run test:db                 # Specs against real Mongo/Redis/MySQL (Testcontainers, needs Docker)
 bun run docs:generate           # TypeDoc HTML into docs/architecture/code/ (git-ignored, local only: ADR-0037)
-bun run commit                  # Interactive gitmoji commit CLI
 bun run release                 # Bump versions, print the release notes (scripts/release.mjs); no commit, tag or push
 bun run release:publish         # Same, then commit on release/vX.Y.Z and push that branch (on development); then PR to main and `bun run release:tag` (docs/contributing/release.md)
 bun run release:test            # Version/base cases of release.mjs (--prerelease <id>: vX.Y.Z-<id>.N from the last stable tag) on a throwaway git repo
@@ -73,7 +72,6 @@ Services can then be built in any order. The root `bun run build` builds the pac
 - **`pre-push`** runs the steps listed in `.husky/pre-push` (must all pass to push)
 - **`commit-msg`** enforces gitmoji format via commitlint: `:emoji:(scope): subject`
 - Scopes are lowercased and must be from the allowed enum in `commitlint.config.mjs`
-- Use `bun run commit` for an interactive TUI that helps craft valid commits
 
 ## Linting (Biome)
 

@@ -1,45 +1,14 @@
 # shellcheck shell=bash
 # =============================================================================
-#  Trading Model — backup helpers, sourced by backup.sh, backup-k8s.sh,
-#  restore.sh and restore-k8s.sh (a caller may define log/ok/fail/warn
-#  first; the defaults below only fill in the missing ones).
+#  Trading Model — backup helpers, sourced by the backup and restore scripts
+#  (a caller may define log/ok/fail/warn first; the defaults below only fill in
+#  the missing ones).
 #
-#  Encryption (age, https://age-encryption.org):
-#    BACKUP_AGE_RECIPIENTS      age public keys (age1..., space or newline
-#                               separated). Every dump is piped through age
-#                               while it is written: no plaintext copy ever
-#                               reaches the disk. Files get the `.age` suffix
-#    BACKUP_REQUIRE_ENCRYPTION  true: refuse to back up without recipients
-#    BACKUP_MIN_RECIPIENTS      minimum number of distinct valid recipients
-#                               (default 1; 2 in production: operator key +
-#                               escrow key, docs/deployment/ENCRYPTION_AT_REST.md
-#                               "Key custody"). Fewer: no backup written
-#    BACKUP_AGE_IDENTITY        private key file, read by the restore scripts
-#                               to decrypt `*.age` files
-#  Off-site copy (only encrypted files ever leave):
-#    BACKUP_S3_BUCKET           s3://bucket/prefix; rclone reads the AWS_*
-#                               credentials, RCLONE_S3_ENDPOINT/PROVIDER for a
-#                               non-AWS store (MinIO, B2, Scaleway, OVH...)
-#    BACKUP_S3_SECONDARY_BUCKET optional second bucket at another provider: the
-#                               same files, metric component="offsite-secondary";
-#                               its own _ACCESS_KEY_ID, _SECRET_ACCESS_KEY,
-#                               _REGION, _ENDPOINT, _PROVIDER (ADR-0033)
-#    BACKUP_REQUIRE_OFFSITE     true: a run without off-site copy fails
-#                               (backup_last_status{component="offsite"} 0)
-#  Metrics: METRICS_FILE, rewritten atomically at the end of each run.
-#    BACKUP_RUN                 label `run` added to every metric (the
-#                               incremental job sets `incremental`), so two
-#                               jobs' files can be served side by side
-#  Point-in-time recovery (ADR-0031): binlog and oplog archives written by
-#  backup-incremental-k8s.sh, replayed by restore-k8s.sh --until.
-#
-#  Run manifest (docs/deployment/BACKUP_DR.md, "Run manifest"): every dump is
-#  written to `<file>.partial` and renamed only once the whole pipeline
-#  succeeded, so a failed or killed dump never leaves a final file. Each run
-#  then writes `manifests/manifest_<TIMESTAMP>.json[.age]` listing the dumps
-#  that succeeded (path, size on disk, sha256 of the plaintext); the restore
-#  scripts pick the newest run whose manifest lists the component and check
-#  the file against it before applying it.
+#  Variables, run manifest, off-site copy: docs/deployment/BACKUP_DR.md. Age
+#  keys: docs/deployment/ENCRYPTION_AT_REST.md. Point-in-time recovery: ADR-0031.
+#  Metrics: METRICS_FILE, rewritten atomically at the end of each run;
+#  BACKUP_RUN adds a `run` label to every metric (the incremental job sets
+#  `incremental`), so two jobs' files can be served side by side.
 # =============================================================================
 
 declare -F log >/dev/null || log() { echo "[$(date +%H:%M:%S)] $*"; }
@@ -265,6 +234,17 @@ manifests_newest_first() {
 		\( -name 'manifest_*.json' -o -name 'manifest_*.json.age' \) 2>/dev/null | sort -r
 }
 
+# `<stamp> <manifest>` of every run not after RESTORE_NOT_AFTER, newest first.
+candidate_runs() {
+	local manifest stamp
+	while read -r manifest; do
+		stamp="${manifest##*/manifest_}"
+		stamp="${stamp%%.json*}"
+		[ -n "${RESTORE_NOT_AFTER:-}" ] && [[ "$stamp" > "$RESTORE_NOT_AFTER" ]] && continue
+		echo "$stamp $manifest"
+	done < <(manifests_newest_first)
+}
+
 # One manifest entry line, as written by write_dump (trailing comma optional).
 MANIFEST_ENTRY_RE='^\{"component":"[^"]+","path":"[^"]+","size":[0-9]+,"sha256":"[0-9a-f]{64}"(,"rows":\{[^{}]*\})?\},?$'
 
@@ -344,13 +324,7 @@ select_common_run() {
 	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
 	[ "$#" -gt 0 ] || return 0
 	local manifest stamp key entry path found=false complete
-	while read -r manifest; do
-		[ -n "$manifest" ] || continue
-		stamp="${manifest##*/manifest_}"
-		stamp="${stamp%%.json*}"
-		if [ -n "${RESTORE_NOT_AFTER:-}" ] && [[ "$stamp" > "$RESTORE_NOT_AFTER" ]]; then
-			continue
-		fi
+	while read -r stamp manifest; do
 		found=true
 		complete=true
 		for key in "$@"; do
@@ -373,7 +347,7 @@ select_common_run() {
 			log "Restoring run ${stamp}: it holds every requested component ($*)"
 			return 0
 		fi
-	done < <(manifests_newest_first)
+	done < <(candidate_runs)
 	if ! $found; then
 		fail "no run manifest in ${BACKUP_DIR}/manifests${RESTORE_NOT_AFTER:+ taken at or before ${RESTORE_NOT_AFTER}}; runs without a manifest are no longer restorable"
 	else
@@ -398,15 +372,8 @@ resolve_backup() {
 	RESOLVED_FILE="" RESOLVED_SIZE="" RESOLVED_SHA256=""
 	local manifest entry path
 	if [ "$RESTORE_TIMESTAMP" = "latest" ]; then
-		local found=false
-		local stamp
-		while read -r manifest; do
-			[ -n "$manifest" ] || continue
-			if [ -n "${RESTORE_NOT_AFTER:-}" ]; then
-				stamp="${manifest##*/manifest_}"
-				stamp="${stamp%%.json*}"
-				[[ "$stamp" > "$RESTORE_NOT_AFTER" ]] && continue
-			fi
+		local found=false stamp
+		while read -r stamp manifest; do
 			found=true
 			read_manifest_entry "$key" "$manifest" || return 1
 			entry="$MANIFEST_ENTRY"
@@ -418,11 +385,10 @@ resolve_backup() {
 			fi
 			RESOLVED_FILE="${BACKUP_DIR}/${path}"
 			if [ "${ALLOW_MIXED_RUNS:-false}" = "true" ]; then
-				stamp="${manifest##*/manifest_}"
-				warn "${key}: taken from run ${stamp%%.json*} on its own (--allow-mixed-runs): it may not match the other components"
+				warn "${key}: taken from run ${stamp} on its own (--allow-mixed-runs): it may not match the other components"
 			fi
 			return 0
-		done < <(manifests_newest_first)
+		done < <(candidate_runs)
 		if ! $found; then
 			fail "${key}: no run manifest in ${BACKUP_DIR}/manifests${RESTORE_NOT_AFTER:+ taken at or before ${RESTORE_NOT_AFTER}}; runs without a manifest are no longer restorable"
 		else
@@ -512,29 +478,46 @@ verify_mysql_dump_complete() {
 	return 1
 }
 
+_metrics_open() {
+	[ -z "$_METRICS_TMP" ] || return 0
+	mkdir -p "$(dirname "$METRICS_FILE")"
+	_METRICS_TMP="${METRICS_FILE}.tmp"
+	: >"$_METRICS_TMP"
+}
+
+# Appends the `name[{labels}] value` lines of stdin to this run's metrics, with
+# the `run` label. Callers echo the names in full: observability-gate reads them.
+_emit() {
+	local name value run="${BACKUP_RUN:+run=\"${BACKUP_RUN}\"}"
+	while read -r name value; do
+		case "${run:+$name}" in
+		"") ;;
+		*\}) name="${name%\}},${run}}" ;;
+		*) name="${name}{${run}}" ;;
+		esac
+		echo "$name $value" >>"$_METRICS_TMP"
+	done
+}
+
 write_metric() {
 	local component="$1" status="$2" last_success labels
 	[ "$status" -eq 1 ] || BACKUP_FAILURES=$((BACKUP_FAILURES + 1))
 	[ -n "${METRICS_FILE:-}" ] || return 0
-	if [ -z "$_METRICS_TMP" ]; then
-		mkdir -p "$(dirname "$METRICS_FILE")"
-		_METRICS_TMP="${METRICS_FILE}.tmp"
-		: >"$_METRICS_TMP"
-	fi
-	labels="component=\"${component}\"${BACKUP_RUN:+,run=\"${BACKUP_RUN}\"}"
+	_metrics_open
+	labels="component=\"${component}\""
 	if [ "$status" -eq 1 ]; then
 		last_success="$(date +%s)"
 	else
 		# A failure keeps the previous success time, so the staleness alert fires.
 		# No metrics file yet (first run on a new volume): grep fails, and under
 		# `set -e -o pipefail` that would end the run before the metric is written.
-		last_success="$(grep -F "backup_last_success_timestamp{${labels}}" "$METRICS_FILE" 2>/dev/null | awk '{print $2}' | tail -1 || true)"
+		last_success="$(grep -F "backup_last_success_timestamp{${labels}${BACKUP_RUN:+,run=\"${BACKUP_RUN}\"}}" "$METRICS_FILE" 2>/dev/null | awk '{print $2}' | tail -1 || true)"
 		last_success="${last_success:-0}"
 	fi
 	{
 		echo "backup_last_success_timestamp{${labels}} ${last_success}"
 		echo "backup_last_status{${labels}} ${status}"
-	} >>"$_METRICS_TMP"
+	} | _emit
 }
 
 # write_pitr_gap <component> <0|1>: whether the archive chain of the
@@ -542,12 +525,8 @@ write_metric() {
 # alert BackupPitrGap). Counted as neither a success nor a failure.
 write_pitr_gap() {
 	[ -n "${METRICS_FILE:-}" ] || return 0
-	if [ -z "$_METRICS_TMP" ]; then
-		mkdir -p "$(dirname "$METRICS_FILE")"
-		_METRICS_TMP="${METRICS_FILE}.tmp"
-		: >"$_METRICS_TMP"
-	fi
-	echo "backup_pitr_gap{component=\"$1\"${BACKUP_RUN:+,run=\"${BACKUP_RUN}\"}} $2" >>"$_METRICS_TMP"
+	_metrics_open
+	echo "backup_pitr_gap{component=\"$1\"} $2" | _emit
 }
 
 # write_sealed_key_timestamp: epoch of the newest off-site
@@ -581,11 +560,7 @@ write_volume_usage() {
 		return 0
 	}
 	ratio="$(awk -v u="$used" -v t="$total" 'BEGIN {printf "%.4f", u / t}')"
-	if [ -n "${BACKUP_RUN:-}" ]; then
-		echo "backup_volume_used_ratio{run=\"${BACKUP_RUN}\"} ${ratio}" >>"$_METRICS_TMP"
-	else
-		echo "backup_volume_used_ratio ${ratio}" >>"$_METRICS_TMP"
-	fi
+	echo "backup_volume_used_ratio ${ratio}" | _emit
 }
 
 # Publishes this run's metrics (replacing the previous run's).
@@ -594,13 +569,8 @@ finalize_metrics() {
 	local encrypted=0
 	write_volume_usage
 	[ -n "$AGE_SUFFIX" ] && encrypted=1
-	if [ -n "${BACKUP_RUN:-}" ]; then
-		echo "backup_encrypted{run=\"${BACKUP_RUN}\"} ${encrypted}" >>"$_METRICS_TMP"
-		echo "backup_last_run_timestamp{run=\"${BACKUP_RUN}\"} $(date +%s)" >>"$_METRICS_TMP"
-	else
-		echo "backup_encrypted ${encrypted}" >>"$_METRICS_TMP"
-		echo "backup_last_run_timestamp $(date +%s)" >>"$_METRICS_TMP"
-	fi
+	echo "backup_encrypted ${encrypted}" | _emit
+	echo "backup_last_run_timestamp $(date +%s)" | _emit
 	mv "$_METRICS_TMP" "$METRICS_FILE"
 	ok "Metrics written to ${METRICS_FILE}"
 }
@@ -717,11 +687,7 @@ write_offsite_size() {
 	fi
 	bytes="$(sed -nE 's/.*"bytes":([0-9]+).*/\1/p' <<<"$json")"
 	[ -n "$bytes" ] || return 0
-	if [ -n "${BACKUP_RUN:-}" ]; then
-		echo "backup_offsite_bytes{run=\"${BACKUP_RUN}\"} ${bytes}" >>"$_METRICS_TMP"
-	else
-		echo "backup_offsite_bytes ${bytes}" >>"$_METRICS_TMP"
-	fi
+	echo "backup_offsite_bytes ${bytes}" | _emit
 }
 
 upload_offsite() {
@@ -773,31 +739,12 @@ record_incremental_archives() {
 
 # --- Retention: grandfather-father-son (ADR-0032) ----------------------------
 #
-#  RETENTION_DAYS             daily tier: every run is kept this many days
-#                             (default 30)
-#  RETENTION_WEEKLY_WEEKS     weekly tier on the local volume: the first
-#                             complete run of each ISO week (Monday-Sunday) is
-#                             kept this many weeks (default 0: none)
-#  RETENTION_MONTHLY_MONTHS   monthly tier on the local volume: the first
-#                             complete run of each calendar month is kept this
-#                             many months (default 0: none)
-#  RETENTION_LONG_COMPONENTS  components promoted to the weekly and monthly
-#                             tiers, locally and off-site (manifest keys,
-#                             default "mongodb-audit mysql-core": the full
-#                             `mysql` dump stays daily, ADR-0032)
-#  BACKUP_OFFSITE_LAYOUT      flat: `<bucket>/<path>` (SealedSecrets key
-#                             backup); tiered (default):
-#                             `<bucket>/daily/<path>` for every file, plus
-#                             `weekly/` and `monthly/` copies of the promoted
-#                             dumps and their manifest, so that one lifecycle
-#                             rule per prefix applies the policy in the bucket
-#
-#  A run is complete for a component when its manifest exists and its final
-#  dump file exists (write_dump only renames a dump that succeeded; the
-#  manifest is written at the end of the run). Only complete runs are
-#  promoted. The newest complete run of each component is never deleted,
-#  whatever its age. Ages come from the timestamp in the file name, never
-#  from the mtime (a copy or a fetch from the bucket changes the mtime).
+#  Variables and tiers: docs/deployment/BACKUP_DR.md, "Retention" and "Off-site
+#  tiers". A run is complete for a component when its manifest exists and its
+#  final dump file exists; only complete runs are promoted. The newest complete
+#  run of each component is never deleted, whatever its age. Ages come from the
+#  timestamp in the file name, never from the mtime (a copy or a fetch from the
+#  bucket changes the mtime).
 
 RETENTION_LONG_COMPONENTS="${RETENTION_LONG_COMPONENTS:-mongodb-audit mysql-core}"
 
