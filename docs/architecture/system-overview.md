@@ -86,7 +86,7 @@ flowchart TB
     ing["Ingress gateway / grafana"] --> edge["Deployment edge-proxy"]
     edge --> svc
     subgraph apps["Application Deployments"]
-      svc["Deployments: api-gateway,<br/>financial-scraper, audit-logger<br/>(HPA, PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica, own PVC;<br/>financial-scraper-collector: 1 replica, crons on the Lease holder only (ADR-0057)"]
+      svc["Deployments: api-gateway,<br/>financial-scraper<br/>(HPA, PDB, topologySpreadConstraints);<br/>audit-logger: 2 fixed replicas (PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica, own PVC;<br/>financial-scraper-collector: 1 replica, crons on the Lease holder only (ADR-0057)"]
       tt["Deployment trader-trainer: 1 replica,<br/>training on the Lease holder only (ADR-0058)"]
       re["Deployment risk-execution: 1 replica, own PVC"]
       dc["Deployment decision-consumer: 1 replica"]

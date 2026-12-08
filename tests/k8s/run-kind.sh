@@ -346,7 +346,7 @@ migrations() {
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
 	release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
-	local scopes="read+risk:admin"
+	local scopes="read+risk:admin+risk:rearm"
 	[ "$1" = "$ROOT" ] || scopes="read"
 	CI_RENDER_SCOPES="$scopes" node "$ROOT/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
 	rm -f "$3.raw"
@@ -935,15 +935,16 @@ exporter_users() {
 
 # Every configured job must have active targets, all up: a scrape pool Prometheus
 # failed to create (missing tls_config file at startup) has no target at all.
+# `$1`: a job left out (stopped on purpose).
 prometheus_targets_down() {
 	local config
 	config="$($K -n "$NS" exec prometheus-0 -c prometheus -- wget -qO- 'http://localhost:9090/api/v1/status/config')" || return 1
 	$K -n "$NS" exec prometheus-0 -c prometheus -- 		wget -qO- 'http://localhost:9090/api/v1/targets?state=active' |
-		CONFIG="$config" node -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8")).data.activeTargets;
+		CONFIG="$config" IGNORE="${1:-}" node -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8")).data.activeTargets;
 			const jobs=[...JSON.parse(process.env.CONFIG).data.yaml.matchAll(/job_name: *(\S+)/g)].map((m)=>m[1].replace(/^["\x27]|["\x27]$/g,""));
 			const seen=new Set(t.map((x)=>x.labels.job));
-			const missing=jobs.filter((j)=>!seen.has(j));
-			const down=t.filter((x)=>x.health!=="up");
+			const missing=jobs.filter((j)=>!seen.has(j) && j!==process.env.IGNORE);
+			const down=t.filter((x)=>x.health!=="up" && x.labels.job!==process.env.IGNORE);
 			for (const j of missing) console.error(`${j}: no active target (scrape pool not created?)`);
 			for (const x of down) console.error(`${x.labels.job}: ${x.health} ${x.lastError}`);
 			process.exit(jobs.length>0 && missing.length===0 && down.length===0 ? 0 : 1)'
@@ -1065,9 +1066,34 @@ verify_observability() {
 	log "Loki receives the pod logs (promtail)"
 	wait_for 180 "$K -n $NS get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
+	verify_spire_server_outage
 	verify_alerts
 	verify_release
 	verify_canary
+}
+
+wait_spire_server_healthy() {
+	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+}
+
+# Issue #3599 (ADR-0085: one spire-server pod): during a short outage the
+# services stay ready and mTLS works on the cached SVIDs (4 h TTL: expiry is not covered).
+verify_spire_server_outage() {
+	log "spire-server stopped for 2 min: services ready, mTLS scrapes up"
+	$K -n "$NS" scale deployment/spire-server --replicas=0
+	$K -n "$NS" wait --for=delete pod -l app.kubernetes.io/component=spire-server --timeout=120s
+	sleep 120
+	local deployment deployments
+	deployments="$($K -n "$NS" get deployment -o name)"
+	for deployment in $deployments; do
+		$K -n "$NS" rollout status "$deployment" --timeout=10s
+	done
+	wait_for 60 'prometheus_targets_down spire-server'
+	$K -n "$NS" scale deployment/spire-server --replicas=1
+	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
+	wait_spire_server_healthy
+	wait_for 60 prometheus_targets_down
+	log "  spire-server back and healthy"
 }
 
 # Restore drill (skipped on PRs that touch no backup code, SKIP_BACKUP_DRILL=true),
@@ -1092,7 +1118,7 @@ verify_identity_without_mysql() {
 	$K -n "$NS" wait --for=delete pod mysql-0 --timeout=300s
 	$K -n "$NS" rollout restart deployment/spire-server
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
-	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+	wait_spire_server_healthy
 	# A datastore read: the entries are served from SQLite, not MySQL.
 	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server entry count -socketPath /run/spire/server-sockets/api.sock | grep -Eq '[1-9]'"
 	log "  SPIRE server healthy without MySQL"
@@ -1487,7 +1513,7 @@ inspector() {
 }
 
 # risk-execution admin route `$1` as scripts/risk-admin.sh: `status` from its own pod (service SVID),
-# `kill-switch[/rearm]` with body `$2` through edge-proxy and the risk:admin key, actor = key name (ADR-0059).
+# `kill-switch[/rearm]` with body `$2` through edge-proxy and the risk:admin + risk:rearm key, actor = key name (ADR-0059).
 risk_admin() {
 	if [ "$1" = status ]; then
 		$K -n "$NS" exec deployment/risk-execution -c risk-execution -- node -e 'const f=require("fs"),d="/run/spire/svid/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
@@ -1579,8 +1605,8 @@ verify_backup() {
 	mysql_root "INSERT INTO financial_scraper.market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('DRILLEXP', 'spot', 'drill', 1, 1, 1, 1, 1, NOW() - INTERVAL 2000 DAY, NOW() - INTERVAL 2000 DAY);"
 	local bundle_before
 	bundle_before="$(spire_bundle)"
-	# risk:admin only now: in the Secret from the N-1 deploy on, the upgrade under probe dropped requests (N-1 refuses the unknown scope).
-	$K -n "$NS" patch secret trading-model-secrets -p "{\"stringData\":{\"AUTH_TOKENS\":\"dev:read+risk:admin:$API_KEY\"}}" >/dev/null
+	# risk:admin + risk:rearm only now: in the Secret from the N-1 deploy on, the upgrade under probe dropped requests (N-1 refuses the unknown scope).
+	$K -n "$NS" patch secret trading-model-secrets -p "{\"stringData\":{\"AUTH_TOKENS\":\"dev:read+risk:admin+risk:rearm:$API_KEY\"}}" >/dev/null
 	$K -n "$NS" rollout restart deployment/api-gateway >/dev/null
 	$K -n "$NS" rollout status deployment/api-gateway --timeout=240s >/dev/null
 	# Engaged before the backup, re-armed after it: the restore must bring it back (issue #1933).
@@ -1763,7 +1789,7 @@ verify_backup() {
 	echo "$claim" | $K -n "$NS" apply -f -
 	$K -n "$NS" scale deployment/spire-server --replicas=1
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
-	wait_for 60 "$K -n $NS exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock"
+	wait_spire_server_healthy
 	[ "$(spire_bundle)" != "$bundle_before" ] || {
 		log "the SPIRE server kept its CA after losing its volume: the drill tests nothing"
 		return 1

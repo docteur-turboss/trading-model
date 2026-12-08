@@ -12,6 +12,8 @@ const DECISION_CONSUMER_ENV_SHAPE = {
 	PROMOTED_MODELS: z.string().default(""),
 	/** Pass over the promoted models, which decides once per closed bar. */
 	DECISION_TICK_MS: z.coerce.number().int().positive().default(10_000),
+	/** Same value as risk-execution: orders are sized on the capital its limits are shares of. */
+	RISK_ALLOCATED_CAPITAL: z.coerce.number().positive().default(10_000),
 	/** Bars of the window a decision is computed on. */
 	DECISION_WINDOW_BARS: z.coerce
 		.number()

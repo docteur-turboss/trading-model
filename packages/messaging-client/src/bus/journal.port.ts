@@ -57,7 +57,7 @@ export interface MessageJournalPort {
 		blockMs?: number
 	): Promise<JournalEntry[]>;
 	/** Ends the reads waiting in `blockMs` and frees their connections. */
-	close?(): void;
+	close(): void;
 	/**
 	 * Pending entries whose last attempt is older than `dueAfterMs(deliveries)`
 	 * (never below `floorMs`), taken over by `consumer`: whichever replica
@@ -73,9 +73,9 @@ export interface MessageJournalPort {
 	): Promise<JournalEntry[]>;
 	/**
 	 * Backlog of every group: a bounded number of calls per group, none per
-	 * message. Absent when the journal cannot tell (in memory).
+	 * message.
 	 */
-	lag?(): Promise<JournalGroupLag[]>;
+	lag(): Promise<JournalGroupLag[]>;
 	/** The entry is settled (delivered, dead-lettered or dropped for good). */
 	ack(group: JournalGroup, id: string): Promise<void>;
 }

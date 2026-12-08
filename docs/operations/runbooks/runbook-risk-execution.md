@@ -81,11 +81,18 @@ A price older than 15 min (2 bars of its model when longer; `risk_market_data_ag
 1. Read `GET /admin/status` (`equity`, positions) and the `risk_equity` gauge: which positions lose.
 2. Decide before the limit: engage a symbol switch by hand, or let the stop act.
 
+## ModelDrawdownAboveTest
+
+`risk_model_drawdown_ratio` (fall of the promoted model's P&L from its peak, over the allocated capital) stayed above `risk_model_test_drawdown_ratio` (its `metrics.maxDrawdown` on the manifest over the simulator initial cash, set at each intent) for 15 min. `risk_model_pnl` is its P&L since its first fill. The ratio is an approximation: the test run used all of its cash, the live model only a share of the allocated capital.
+
+1. Read `risk_model_pnl` and `GET /admin/status` (`models`): is the loss steady or one bad fill?
+2. Past the paper-phase exit criterion (ADR-0064 §9) this is a reason not to leave paper. Demotion stays a manual decision: engage a symbol switch, or ask trader-trainer for another version.
+
 ## RiskTickFailing
 
 The periodic tick threw for 5 min (`risk tick failed` log line, counter `risk_tick_failures_total`). Gauges are still republished from memory, so a switch engaged during the failure shows in `KillSwitchEngaged`; what is lost is persistence.
 
-1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable.
+1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (stuck volume): the pod stays not ready and never writes again; fix the volume, then restart it.
 2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the daily backup may be older).
 
 ## RiskIntentSlow
@@ -97,7 +104,7 @@ p95 of `submitIntent` (`risk_intent_duration_seconds`) over 1 h is above 2.5 s. 
 
 ## RiskOutboxPending
 
-Order or kill switch events the bus refused, and those published behind them, wait in the outbox file (gauge `risk_outbox_pending`, `risk event kept for replay` and `risk outbox replay stopped` log lines). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
+Every order or kill switch event is written to the outbox file before it is sent; those the bus refused, and those published behind them, wait there (gauge `risk_outbox_pending`, `risk outbox replay stopped` log line). They replay at every tick and at restart; past 1000 the oldest is dropped (`RiskOutboxDropped`).
 
 1. Find why the bus refuses: Redis down or failing over, or an ACL error (`WRONGPASS`, `NOPERM` in the `risk outbox replay stopped` error).
 2. Fix the bus. The next tick replays the file and the gauge returns to 0.

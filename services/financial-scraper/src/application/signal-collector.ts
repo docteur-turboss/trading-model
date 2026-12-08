@@ -38,7 +38,7 @@ import {
 	type SourceRequest,
 	type Subject,
 } from "../domain/signals";
-import { SourceQuarantine } from "./source-quarantine";
+import { type QuarantineStore, SourceQuarantine } from "./source-quarantine";
 
 const FAILURES = [
 	"fetch_error",
@@ -156,6 +156,8 @@ export interface SignalCollectorDeps {
 	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
+	/** Keeps the quarantines across restarts and leader changes. */
+	quarantineStore?: QuarantineStore;
 }
 
 const DAY_MS = 86_400_000;
@@ -227,8 +229,8 @@ function _toDocuments(
  * counted (`fs_signal_collections_total`), the next ones go on: `collect`
  * never rejects.
  *
- * A source whose fetches keep failing is quarantined (in memory, a restart
- * clears it): after `QUARANTINE_AFTER` failed ticks, at once on 401/403 or on
+ * A source whose fetches keep failing is quarantined (kept by
+ * `quarantineStore`; without one a restart clears it): after `QUARANTINE_AFTER` failed ticks, at once on 401/403 or on
  * a `Retry-After`, its ticks are skipped until a deadline that doubles from
  * 1 h to 24 h (never earlier than `Retry-After`). The first tick after the
  * deadline is the trial: a tick without fetch failure closes the quarantine.
@@ -240,8 +242,14 @@ export class SignalCollector {
 	private readonly _quarantine = new SourceQuarantine(
 		HOUR_MS,
 		QUARANTINE_AFTER,
-		() => this._deps.now()
+		() => this._deps.now(),
+		this._deps.quarantineStore
 	);
+
+	/** Reads the stored quarantines back; call before the first `collect`. */
+	restore(): Promise<void> {
+		return this._quarantine.restore();
+	}
 
 	async collect(source: Source, signal?: AbortSignal): Promise<void> {
 		if (this._quarantine.isOpen(source.id)) {

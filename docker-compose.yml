@@ -6,7 +6,7 @@
 #    docker compose down -v
 # =============================================================================
 
-# mem_limit of each long-running service = resources.limits.memory of its K8s manifest (deploy/k8s); no K8s limit (spiffe-helper-*, docker-socket-proxy): none here.
+# mem_limit of each long-running service = resources.limits.memory of its K8s manifest (deploy/k8s), except jaeger (1g here, 2Gi in K8s); no K8s limit (spiffe-helper-*, docker-socket-proxy): none here.
 # Shared environment templates — reduces duplications across service blocks
 x-core-env: &core-env
   NODE_ENV: ${NODE_ENV:-production}
@@ -142,7 +142,7 @@ services:
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
     container_name: trading-mysql
     stop_grace_period: 2m
     restart: unless-stopped
@@ -186,6 +186,7 @@ services:
       DB_USER: root
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     networks:
       - data-net
     depends_on:
@@ -207,6 +208,7 @@ services:
       DB_USER: ${MYSQL_USER:-root}
       DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     networks:
       - data-net
     depends_on:
@@ -767,7 +769,7 @@ services:
   # creates it. Idempotent: runs at every `up`.
   mysql-exporter-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
     container_name: trading-mysql-exporter-user
     restart: "no"
     environment:
@@ -808,7 +810,7 @@ services:
   # One standalone mongod serves audit-logger in compose: no replica set collector.
   mongodb-exporter:
     logging: *default-logging
-    image: percona/mongodb_exporter:0.54.0@sha256:934e9db87e85e0fa63654e73c3504845993a254e898783ca905e65a68848b5a4
+    image: percona/mongodb_exporter:0.55.0@sha256:97036738a551ced8134e4fb5e742df9dcac1a94a654b3a4cd9027c20ce59bb2a
     container_name: trading-mongodb-exporter
     restart: unless-stopped
     mem_limit: 128m
@@ -914,7 +916,7 @@ services:
 
   loki:
     logging: *default-logging
-    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     container_name: trading-loki
     restart: unless-stopped
     mem_limit: 1g
@@ -954,8 +956,8 @@ services:
       - '127.0.0.1:${JAEGER_PORT:-16686}:16686'
     # In-memory storage keeps every trace by default: it reached 11.5 GiB in
     # 22 h and starved the kind staging cluster sharing the Docker VM (issue
-    # #760). Oldest traces go first past MEMORY_MAX_TRACES; mem_limit is the
-    # K8s limit (deploy/k8s/infra/jaeger.yaml). Unbounded, the store sat at
+    # #760). Oldest traces go first past MEMORY_MAX_TRACES; mem_limit is 1g
+    # here, the K8s limit is 2Gi (deploy/k8s/infra/jaeger.yaml). Unbounded, the store sat at
     # 1 GiB and restarted in a loop, timing out every OTLP export (issue #962);
     # with 5000 traces it levels off at 204 MiB (20 %) under market collection.
     mem_limit: 1g

@@ -29,6 +29,7 @@ describe("SourceQuarantine with a store", () => {
 		let now = 1_000;
 		const first = new SourceQuarantine(5_000, 1, () => now, store);
 		first.fail("binance", 60_000);
+		await new Promise(setImmediate);
 		expect(saved).toEqual({ binance: 61_000 });
 
 		const restarted = new SourceQuarantine(5_000, 1, () => now, store);
@@ -110,6 +111,7 @@ describe("startAfterRestore", () => {
 		expect(cron.start).toHaveBeenCalledTimes(1);
 
 		quarantine.fail("binance", 60_000);
+		await Promise.resolve();
 		expect(value.set).toHaveBeenCalledWith('{"binance":61000}');
 	});
 });

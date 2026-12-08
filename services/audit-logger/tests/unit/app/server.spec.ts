@@ -67,6 +67,10 @@ describe("createServer", () => {
 
 		secureServerOptions.routes(MOCK_APP);
 
+		expect(secureServerOptions.readiness).toContainEqual(
+			expect.objectContaining({ name: "svid" })
+		);
+
 		const mongoCheck = secureServerOptions.readiness.find(
 			(c: { name: string } | undefined) => c?.name === "mongo"
 		);

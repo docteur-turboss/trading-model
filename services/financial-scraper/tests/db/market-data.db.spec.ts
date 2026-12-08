@@ -39,7 +39,12 @@ import {
 	selectTickerBy,
 } from "../../src/adapters/outbound/persistence/schema/ticker24h.schema";
 import { createMySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
-import { createDBConnection, DATABASE } from "../../src/config/db";
+import {
+	closeDatabase,
+	createDBConnection,
+	DATABASE,
+	pingDatabase,
+} from "../../src/config/db";
 import type {
 	CandleData,
 	OrderBookData,
@@ -167,7 +172,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-	await DATABASE.promise().end();
+	await closeDatabase();
 	runner.cleanup();
 });
 
@@ -913,4 +918,19 @@ describe("index-build — paged symbol reads (ADR-0088)", () => {
 		);
 		expect(redundant).toHaveLength(0);
 	}, 60_000);
+});
+
+describe("pingDatabase — real MySQL", () => {
+	it("should answer while the 10 connections of the query pool are taken", async () => {
+		const taken = await Promise.all(
+			Array.from({ length: 10 }, () => DATABASE.promise().getConnection())
+		);
+		try {
+			await expect(pingDatabase()).resolves.toBeUndefined();
+		} finally {
+			for (const connection of taken) {
+				connection.release();
+			}
+		}
+	});
 });

@@ -65,16 +65,17 @@ function sized(
 	order: { side: string; quantity: number },
 	held: number,
 	price: number,
-	manifest: ModelManifest
+	manifest: ModelManifest,
+	capital: number
 ): number {
 	const cap =
-		(manifest.replay?.simulator.initialCash ?? 0) *
+		capital *
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room = order.side === "buy" ? Math.max(0, cap / price - held) : held;
 	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
 
-/** Smallest order notional, as a fraction of the manifest's simulated capital: below it the gap is rounding dust. */
+/** Smallest order notional, as a fraction of the allocated capital: below it the gap is rounding dust. */
 const MIN_GAP_FRACTION = 0.0001;
 
 // The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
@@ -94,6 +95,8 @@ export function createDecisionTick(deps: {
 	audit: Audit;
 	/** Bars of the window the model decides on (features normalise from its first bar). */
 	windowBars: number;
+	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
+	allocatedCapital: number;
 	now?: () => number;
 }) {
 	const now = deps.now ?? Date.now;
@@ -186,6 +189,7 @@ export function createDecisionTick(deps: {
 				weights: current.weights,
 				simulator: {
 					...replay.simulator,
+					initialCash: deps.allocatedCapital,
 					maxExposureFraction: manifest.riskLimits?.maxExposureFraction,
 				},
 				candles,
@@ -204,14 +208,14 @@ export function createDecisionTick(deps: {
 			{ side, quantity: Math.abs(gap) },
 			held,
 			decision.price,
-			manifest
+			manifest,
+			deps.allocatedCapital
 		);
 		// A target of zero closes the position whatever its size.
 		const closes = decision.position === 0;
 		const minQuantity = closes
 			? 0
-			: ((replay?.simulator.initialCash ?? 0) * MIN_GAP_FRACTION) /
-				decision.price;
+			: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
 		if (quantity > 0 && quantity >= minQuantity) {
 			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
 			const sent = await deps.risk.send({
@@ -289,20 +293,19 @@ export function createDecisionTick(deps: {
 	};
 }
 
-/** Runs `tick` every `intervalMs`; returns the stop. */
+/** Runs `tick` every `intervalMs`; returns the stop, which resolves once the pass in flight ends. */
 export function startDecisionLoop(
 	tick: () => Promise<unknown>,
 	intervalMs: DurationMs
-): () => void {
-	let running = false;
+): () => Promise<void> {
+	let running: Promise<unknown> | undefined;
 	const timer = new TimerHandle();
 	timer.startInterval(() => {
 		// A slow pass is not stacked on itself.
-		if (running) {
+		if (running !== undefined) {
 			return;
 		}
-		running = true;
-		void runJob("decision-consumer.tick", tick)
+		running = runJob("decision-consumer.tick", tick)
 			.catch((error: unknown) => {
 				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
 				getLogger().error("decision pass failed", {
@@ -310,8 +313,11 @@ export function startDecisionLoop(
 				});
 			})
 			.finally(() => {
-				running = false;
+				running = undefined;
 			});
 	}, intervalMs);
-	return () => timer.stop();
+	return async () => {
+		timer.stop();
+		await running;
+	};
 }

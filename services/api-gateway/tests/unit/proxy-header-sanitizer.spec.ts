@@ -67,6 +67,24 @@ describe("safeHeaders", () => {
 		expect(headers["x-actor"]).toBeUndefined();
 	});
 
+	it.each([
+		[
+			"a valid id",
+			"9f1c2d3e-4a5b-4c6d-8e7f-0123456789ab",
+			"9f1c2d3e-4a5b-4c6d-8e7f-0123456789ab",
+		],
+		["too long", "a".repeat(129), /^[0-9a-f-]{36}$/],
+		["with spaces or control chars", "abc\r\ninjected", /^[0-9a-f-]{36}$/],
+		["a repeated header", ["a", "b"], /^[0-9a-f-]{36}$/],
+	])("request id: %s", (_name, value, expected) => {
+		const headers = safeHeaders(
+			createReq({ headers: { "x-request-id": value as string } }),
+			"x-api-key"
+		);
+
+		expect(headers["x-request-id"]).toMatch(expected);
+	});
+
 	it("drops the configured AUTH_TOKEN_HEADER, whatever its name", () => {
 		const headers = safeHeaders(
 			createReq({ headers: { "x-gateway-key": "secret", accept: "a" } }),
