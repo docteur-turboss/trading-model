@@ -50,8 +50,6 @@ export interface BusConsumerOptions {
 	deadStreams: DeadStreams;
 	/** Consumer group: the subscriber service, one group per service. */
 	service: string;
-	/** Name of this replica in the group. */
-	consumer?: string;
 	/** Throws to retry; `signal` aborts at the handler deadline (stop the work, it is redelivered); a `DeadLetterError` dead-letters at once. */
 	handle: (message: Message, signal: AbortSignal) => Promise<void>;
 	/** Called once an entry is in the dead stream. */
@@ -70,13 +68,14 @@ export interface BusConsumerOptions {
  * Replicas of a service share the group: one of them gets each entry.
  */
 export class BusConsumer {
+	/** Name of this replica in the group. */
 	private readonly _consumer: string;
 	private readonly _loops: Promise<void>[] = [];
 	private _stopped = true;
 	private _lagTimer?: NodeJS.Timeout;
 
 	constructor(private readonly _options: BusConsumerOptions) {
-		this._consumer = _options.consumer ?? `${_options.service}-${randomUUID()}`;
+		this._consumer = `${_options.service}-${randomUUID()}`;
 	}
 
 	/** Creates the groups (messages wait for a service that is down), then starts one loop per topic. */

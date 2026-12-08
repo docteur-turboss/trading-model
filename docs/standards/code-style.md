@@ -121,7 +121,7 @@ import { z } from 'zod';
 
 // 3. Workspace packages (sub-path exports)
 import { logger } from '@trading-model/runtime-http/logger';
-import AddressManager from '@trading-model/messaging-client';
+import BusClient from '@trading-model/messaging-client';
 
 // 4. Internal relative imports
 import { ServiceRegistry } from '../domain/service-registry';

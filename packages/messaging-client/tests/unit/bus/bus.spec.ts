@@ -106,7 +106,10 @@ describe("publishToBus", () => {
 				...METADATA,
 				delivery: { requireSubscriber: true },
 			} as never)
-		).rejects.toThrow("No subscriber");
+		).rejects.toMatchObject({
+			message: expect.stringContaining("No subscriber"),
+			httpStatus: 503,
+		});
 
 		expect(unrouted).not.toHaveBeenCalled();
 		expect(redis.streams.size).toBe(0);
@@ -460,9 +463,8 @@ describe("BusConsumer", () => {
 		await c.start([TOPIC]);
 		await redis.call("XADD", journal.stream(TOPIC), "*", "message", "not-json");
 		await redis.call("XADD", journal.stream(TOPIC), "*", "message", "{}");
-		const done = () => handled.length === 1 && pendingOf(redis) === 0;
 		await publishToBus(journal, "ok", METADATA);
-		await until(done);
+		await until(() => handled.length === 1 && pendingOf(redis) === 0);
 		await c.stop();
 
 		expect(handled).toEqual(["ok"]);

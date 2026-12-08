@@ -97,30 +97,26 @@ export default class BusClient {
 		if (isDlqEventTopic(topic)) {
 			return;
 		}
-		void this._postBus(DlqEvent.EntryAdded, {
+		const metadata = new MessageMetadataBuilder(
+			Topic.of(DlqEvent.EntryAdded),
+			DlqEvent.EntryAdded,
+			{
+				instanceId: this._instanceId,
+				serviceName: ServiceId.of(this._serviceName),
+			}
+		)
+			.setDelivery({ mode: DeliveryMode.AtLeastOnce })
+			.toJSON();
+		const event: DlqEventMap[DlqEvent.EntryAdded] = {
 			entryId,
 			topic,
 			reason,
 			actor: null,
-		}).catch((err: unknown) =>
+		};
+		void this.publish(event, metadata).catch((err: unknown) =>
 			getLogger().error("Dead-letter event not published", {
 				context: { topic, entryId, error: normalizeError(err).message },
 			})
-		);
-	}
-
-	private _postBus<TEvent extends DlqEvent>(
-		event: TEvent,
-		payload: DlqEventMap[TEvent]
-	): Promise<void> {
-		return this.publish(
-			payload,
-			new MessageMetadataBuilder(Topic.of(event), event, {
-				instanceId: this._instanceId,
-				serviceName: ServiceId.of(this._serviceName),
-			})
-				.setDelivery({ mode: DeliveryMode.AtLeastOnce })
-				.toJSON()
 		);
 	}
 

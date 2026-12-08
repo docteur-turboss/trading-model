@@ -282,7 +282,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 			await this._recoverNoGroup(err, group);
 			return [];
 		}
-		return this._parse(group, reply?.[0]?.[1] ?? null, () => 1);
+		return this._parse(group, reply?.[0]?.[1] ?? null);
 	}
 
 	async claimDue(
@@ -338,7 +338,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 					String(minIdle),
 					...ids
 				)) as StreamReply;
-				return this._parse(group, claimed, () => 1);
+				return this._parse(group, claimed);
 			})
 		);
 		// Back to the XPENDING order, each entry with its own delivery count.
@@ -476,8 +476,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 	/** Parses entries; acks trimmed ones (no body) so they leave the pending list on any Redis version. */
 	private async _parse(
 		group: JournalGroup,
-		reply: StreamReply,
-		deliveries: () => number
+		reply: StreamReply
 	): Promise<JournalEntry[]> {
 		const entries: JournalEntry[] = [];
 		const labels = { topic: group.topic, service: group.service };
@@ -504,7 +503,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 					await this.ack(group, id);
 					continue;
 				}
-				entries.push({ id, message, deliveries: deliveries() });
+				entries.push({ id, message, deliveries: 1 });
 			} else {
 				// Trimmed (24 h) before delivery: the message is gone for good, so it is counted, logged and alerted.
 				JOURNAL_TRIMMED_PENDING_TOTAL.inc(labels);
