@@ -47,8 +47,8 @@ describe("Utils - makeGenomeId", () => {
 describe("Utils - NormalizationStats", () => {
 	test("should have default std of 0 and mu of 0", () => {
 		const stats = new NormalizationStats();
-		expect(stats.std).toBe(0);
-		expect(stats.mu).toBe(0);
+		expect(stats.getStd()).toBe(0);
+		expect(stats.getMean()).toBe(0);
 	});
 
 	test("should compute mean and std correctly", () => {
@@ -57,8 +57,8 @@ describe("Utils - NormalizationStats", () => {
 		stats.update(2);
 		stats.update(3);
 
-		expect(stats.mu).toBe(2);
-		expect(stats.std).toBeGreaterThan(0);
+		expect(stats.getMean()).toBe(2);
+		expect(stats.getStd()).toBeGreaterThan(0);
 	});
 
 	test("should normalize values", () => {

@@ -1,11 +1,10 @@
 import {
-	type Cash,
+	Cash,
 	type Price,
-	Volume,
+	type Volume,
 } from "@trading-model/primitives/primitives";
-import { computePnL, computeValuation } from "./portfolio-valuation";
-import { TradeExecutor } from "./trade-executor";
-import { WalletConfig, type WalletConfigParams } from "./wallet-config";
+import { MultiAssetWallet } from "./multi-asset-wallet";
+import { resolveWalletConfig, type WalletConfigParams } from "./wallet-config";
 
 export type { WalletConfigParams as WalletConfig };
 
@@ -25,31 +24,22 @@ export interface WalletAPI {
 	reset: () => void;
 }
 
+const ASSET = "asset";
+
 export const createWallet = (params: WalletConfigParams): WalletAPI => {
-	const config = new WalletConfig(params);
-	const executor = new TradeExecutor(config, {
-		price: config.initialPrice,
-		cash: config.initialCash,
-		position: Volume.zero(),
-	});
-	const getValuation = (): Cash =>
-		computeValuation(
-			executor.cash,
-			executor.position,
-			executor.price,
-			config.decimals
-		);
+	const { initialCash, decimals } = resolveWalletConfig(params);
+	const wallet = new MultiAssetWallet(params, [ASSET]);
 	return {
-		buy: (amount, fillPrice) => executor.buy(amount, fillPrice),
-		sell: (amount, fillPrice) => executor.sell(amount, fillPrice),
-		setPrice: (newPrice) => executor.setPrice(newPrice),
-		getPosition: () => executor.position,
-		getCash: () => executor.cash,
-		getValuation,
-		getPrice: () => executor.price,
+		buy: (amount, fillPrice) => wallet.buy(ASSET, amount, fillPrice),
+		sell: (amount, fillPrice) => wallet.sell(ASSET, amount, fillPrice),
+		setPrice: (newPrice) => wallet.setPrice(ASSET, newPrice),
+		getPosition: () => wallet.position(ASSET),
+		getCash: () => wallet.cash,
+		getValuation: () => wallet.valuation(),
+		getPrice: () => wallet.price(ASSET),
 		getPnL: () =>
-			computePnL(getValuation(), config.initialCash, config.decimals),
-		getCostsPaid: () => executor.costsPaid,
-		reset: () => executor.reset(),
+			Cash.round(Cash.sub(wallet.valuation(), initialCash), decimals),
+		getCostsPaid: () => wallet.costsPaid,
+		reset: () => wallet.reset(),
 	};
 };
