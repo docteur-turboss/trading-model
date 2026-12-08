@@ -29,11 +29,10 @@ Data shall be retained only as long as necessary for the purposes for which it i
 
 ### Backups and data minimisation
 
-Only the backups of the records kept 5 years go past 30 days (ADR-0032): the audit trail (`mongodb-audit`) and the MySQL dump `mysql-core`, which holds no rows of `market_candles`, `market_order_books`, `signal_documents` (`MYSQL_CORE_EXCLUDED_TABLES`) or `market_trades`. The backups of the model checkpoints and of the SPIRE CA private keys (`spire/keys_*`) are never promoted and are gone after 30 days locally, 31 days off-site. Weekly and monthly `mysql-core` copies taken before `signal_documents` was excluded keep its rows until they expire: the off-site credentials have no delete right (ADR-0033).
+Only the audit trail and the MySQL dump `mysql-core` go past 30 days, off-site (ADR-0032); SPIRE keys, checkpoints and point-in-time archives are never promoted. Copies taken before a table was excluded, or before ADR-0065 (`spire` database, no private key), keep it until they expire: the off-site credentials have no delete right (ADR-0033).
 
-- The MySQL dumps taken before ADR-0065 also hold the `spire` database (registration entries and trust bundle, no private key): their monthly copies keep those for 5 years. Low stakes, accepted by ADR-0032. Since ADR-0065 the SPIRE datastore is in the `spire` tar, never promoted (until the contract step drops the `spire` database, the MySQL dump still carries its frozen copy).
-- The point-in-time archives (MySQL binlogs, MongoDB oplog slices, ADR-0031) hold every write: they are kept 72 h locally and 3 days off-site, never promoted, and the `.pitr` starting points never go to the weekly or monthly tiers.
-- A monthly backup keeps what it contains for up to 60 months after it was taken: an audit event may thus outlive its 5-year retention in the live database by up to 5 years, in an encrypted backup. The 5 years (the MiFID II minimum, if it applies) are a minimum, and the backups hold no personal data beyond the pseudonymous API key name in the audit trail (data processing register, activity 8) and names in document titles (activity 1, `signal_documents` is in `mysql-core`), so this is accepted; a restore of such a backup must not bring back data past its retention: `restore-k8s.sh` runs the `db-retention` purge right after the MySQL restore (`--no-retention` to skip, [BACKUP_DR.md](../deployment/BACKUP_DR.md#rows-past-their-retention-after-a-restore)).
+- A monthly backup may keep an audit event up to 5 years past its live retention, encrypted. Accepted: the 5 years are a minimum, and the only personal data is the pseudonymous `actor` and names in document titles (register activities 8 and 1).
+- A restore must not bring back data past its retention: `restore-k8s.sh` runs the purge after the MySQL restore ([BACKUP_DR.md](../deployment/BACKUP_DR.md#rows-past-their-retention-after-a-restore)).
 
 ## Financial Regulatory Justification
 

@@ -118,12 +118,7 @@ Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`
 
 ## 9. Communications Security
 
-| Requirement | Implementation |
-|---|---|
-| **Network segmentation** | Docker Compose networks (`backend-net`, internal `data-net`). K8s Network Policies |
-| **mTLS enforcement** | TLS 1.3 mutual authentication mandatory between services (databases: §5.1). ACL enforced on attested SVID identities |
-| **Service mesh** | Not deployed; mTLS handled at application layer via Express middleware |
-| **API gateway isolation** | External traffic enters only through edge-proxy (host port 8449), the only caller the api-gateway ACL admits. All other ports are internal |
+Docker Compose networks (`backend-net`, internal `data-net`) and K8s Network Policies; no service mesh. mTLS and ACL: §5.1. External traffic enters only through edge-proxy (host port 8449).
 
 ## 10. Software Development Security
 
@@ -159,11 +154,7 @@ See [Business Continuity Policy](business-continuity-policy.md) for detailed BCP
 
 ## 13. Compliance
 
-The platform is designed to comply with:
-- **GDPR** — Minimal personal data; IP anonymization + context sanitization (see [DPIA](dpia.md))
-- **MiFID II** — Record-keeping Art. 72 (see [Algorithmic Trading Compliance](algorithmic-trading-compliance.md))
-- **MAR** — Market abuse prevention Art. 16
-- **DORA** — good-practice reference only, not binding (see [Compliance Framework](compliance-framework.md))
+[Compliance Framework](compliance-framework.md).
 
 ## 14. Policy Review & Enforcement
 

@@ -68,12 +68,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 ## 5. DPIA Action Items
 
-| #   | Action                                                                                               | Priority     | Deadline        |
-| --- | ---------------------------------------------------------------------------------------------------- | ------------ | --------------- |
-| 1   | ~~Extend audit trail retention from 90 days to 1827 days (5 years)~~ | ✅ Completed | Done (env.ts default: 1827) |
-| 2   | Bound MySQL market data (CronJob `db-retention`, 1827 days, ADR-0051)                                | ✅ Done      | Done 2026-11 |
-| 3   | ~~Configure MongoDB/MySQL encryption at rest~~ (storage layer: LUKS2 + Clevis/Tang data disks, age-encrypted backups, [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md)) | ✅ Completed | Done |
-| 4   | Document Binance DPA or formal third-party assessment                                                | ✅ Completed | Done            |
+No open action: audit retention (1827 days), MySQL retention (ADR-0051), [encryption at rest](../deployment/ENCRYPTION_AT_REST.md) and the Binance assessment are done.
 
 ## 6. Conclusion
 
@@ -81,7 +76,5 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 1. The personal data is a truncated caller IP kept 31 days, operator data (register activity 8), DVF sale rows read in memory and names in titles (activity 1) — no large-scale processing, no profiling, no special categories
 2. The residual risks (secret exposure, data transfer) are mitigated by encryption, rotation, and procedural safeguards
-3. The DPIA confirms that data protection by design and by default is effectively implemented
-4. The identified action items (audit retention, MySQL retention: done, ADR-0051) are operational improvements, not GDPR compliance gaps
 
 **Overall DPIA status:** Compliant.

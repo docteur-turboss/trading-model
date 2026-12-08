@@ -32,22 +32,6 @@ All tables live in the `financial_scraper` database (configurable via `DB_NAME` 
 
 No longer collected or read since issue #2693 (it held a sample of 100 trades per minute, not the trades); not purged or indexed any more; the table is dropped in a later release.
 
-| Column | Type | Constraints | Description |
-| ------ | ---- | ----------- | ----------- |
-| `id` | `BIGINT UNSIGNED` | `AUTO_INCREMENT` | Surrogate key (migration 012; was `INT`) |
-| `symbol` | `VARCHAR(32)` | `NOT NULL`, `PK` | Trading pair / ticker |
-| `market` | `VARCHAR(16)` | `NOT NULL`, `PK` | Market type |
-| `source` | `VARCHAR(32)` | `NOT NULL`, `PK` | Data provider |
-| `trade_id` | `BIGINT` | `NOT NULL`, `PK` | Exchange-assigned trade ID |
-| `price` | `DECIMAL(20,10)` | `NOT NULL` | Execution price |
-| `quantity` | `DECIMAL(30,10)` | `NOT NULL` | Executed quantity |
-| `side` | `ENUM('buy','sell')` | `NOT NULL` | Trade direction |
-| `timestamp` | `DATETIME(3)` | `NOT NULL`, `PK` | Trade timestamp |
-
-**Composite PK:** `(symbol, market, source, trade_id, timestamp)`
-
-No TS entity: the `TradeData` contract type was removed with the collection (#2693).
-
 ### `market_tickers` — 24-hour ticker statistics
 
 | Column | Type | Constraints | Description |
