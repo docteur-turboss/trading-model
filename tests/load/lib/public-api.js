@@ -21,16 +21,6 @@ export const SLO_THRESHOLDS = {
   http_req_failed: ['rate<0.01'],
 };
 
-// Per-route scenarios: 2 min ramp to 25 VUs, SLO thresholds.
-export const SCENARIO_OPTIONS = {
-  stages: [
-    { duration: '30s', target: 10 },
-    { duration: '1m', target: 25 },
-    { duration: '30s', target: 0 },
-  ],
-  thresholds: SLO_THRESHOLDS,
-};
-
 /** GET `path` through the edge and require a 200. */
 export function get(path) {
   const res = http.get(`${BASE_URL}${path}`, { headers: { 'x-api-key': API_KEY } });
