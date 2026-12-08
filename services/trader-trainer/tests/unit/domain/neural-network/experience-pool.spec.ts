@@ -186,6 +186,17 @@ describe("createExperiencePool", () => {
 			}
 		);
 
+		it("should keep a zero TD error sampleable through ε", () => {
+			const pool = createPrioritizedExperiencePool(10, PER, makePRNG(2));
+			pool.add(makeExperience(0));
+			pool.add(makeExperience(1));
+			pool.updatePriorities([0, 1], [0, 0]);
+
+			const { ids } = pool.sampleWithWeights(1_000);
+
+			expect(new Set(ids)).toEqual(new Set([0, 1]));
+		});
+
 		it("should give new experiences the highest priority seen so far", () => {
 			const { pool } = makePerPool();
 			pool.add(makeExperience(4));

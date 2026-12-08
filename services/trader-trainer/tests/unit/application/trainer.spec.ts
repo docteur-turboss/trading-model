@@ -24,6 +24,7 @@ import {
 } from "../../fixtures/genome.fixture";
 import { feedCandles } from "../../fixtures/market-data.fixture";
 import { makeTrainer } from "../../fixtures/trainer-deps.fixture";
+import { SETTINGS } from "../../support/app-fixtures";
 
 let mockRunImpl: () => Promise<any>;
 
@@ -104,6 +105,11 @@ describe("Trainer", () => {
 		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
 		expect(trainer.getGeneration()).toBe(5);
 		expect(trainer.getBestAgentSummary()?.id).toBe("mock-result");
+		const { GeneticAlgorithmRunner } = jest.requireMock<{
+			GeneticAlgorithmRunner: jest.Mock<(...args: any[]) => any>;
+		}>("../../../src/domain/genetic-algorithm/ga-runner");
+		const [opts] = GeneticAlgorithmRunner.mock.calls.at(-1) as any[];
+		expect(opts.initialControl.population.size).toBe(SETTINGS.populationSize);
 	});
 
 	it("should return failure result with error details when training throws", async () => {
