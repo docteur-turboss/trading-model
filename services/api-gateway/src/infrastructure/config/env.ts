@@ -28,44 +28,34 @@ const API_GATEWAY_ENV_SHAPE = {
 const API_GATEWAY_ENV_SCHEMA = BaseEnvSchema.extend(
 	API_GATEWAY_ENV_SHAPE
 ).superRefine((data, ctx) => {
-	if (data.NODE_ENV === "production" && !data.ALLOWED_PROXY_CIDRS) {
-		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
-			message:
-				"ALLOWED_PROXY_CIDRS cannot be empty in production — proxy target validation would be disabled",
-			path: ["ALLOWED_PROXY_CIDRS"],
-		});
+	const refuse = (path: string, message: string) =>
+		ctx.addIssue({ code: "custom", message, path: [path] });
+	const production = data.NODE_ENV === "production";
+	if (production && !data.ALLOWED_PROXY_CIDRS) {
+		refuse(
+			"ALLOWED_PROXY_CIDRS",
+			"ALLOWED_PROXY_CIDRS cannot be empty in production — proxy target validation would be disabled"
+		);
 	}
-	for (const entry of parseCommaSeparated(data.AUTH_TOKENS)) {
+	const entries = parseCommaSeparated(data.AUTH_TOKENS);
+	for (const entry of entries) {
 		const key = parseApiKey(entry);
 		if ("error" in key) {
-			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
-				message: `AUTH_TOKENS: ${key.error} (format name:scope1+scope2:secret, ADR-0059)`,
-				path: ["AUTH_TOKENS"],
-			});
+			refuse(
+				"AUTH_TOKENS",
+				`AUTH_TOKENS: ${key.error} (format name:scope1+scope2:secret, ADR-0059)`
+			);
 			continue;
 		}
 		const weak = ["development", "test"].includes(data.NODE_ENV)
 			? undefined
 			: weakSecretReason(key.secret);
 		if (weak) {
-			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
-				message: `AUTH_TOKENS: key "${key.name}" secret ${weak}`,
-				path: ["AUTH_TOKENS"],
-			});
+			refuse("AUTH_TOKENS", `AUTH_TOKENS: key "${key.name}" secret ${weak}`);
 		}
 	}
-	if (data.NODE_ENV !== "production") {
-		return;
-	}
-	if (parseCommaSeparated(data.AUTH_TOKENS).length === 0) {
-		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
-			message: "AUTH_TOKENS cannot be empty in production",
-			path: ["AUTH_TOKENS"],
-		});
+	if (production && entries.length === 0) {
+		refuse("AUTH_TOKENS", "AUTH_TOKENS cannot be empty in production");
 	}
 });
 

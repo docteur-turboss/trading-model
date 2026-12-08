@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { HttpStatusCode } from "@trading-model/contracts/http-status";
 import type { DurationMs } from "@trading-model/primitives/primitives";
 import { ResponseCache } from "../../src/infrastructure/cache";
 
 describe("ResponseCache", () => {
 	let cache: ResponseCache;
+
+	const set = (key: string, data: unknown, chars?: number) =>
+		cache.set(key, { data, status: 200 as never, chars });
 
 	beforeEach(() => {
 		jest.useFakeTimers();
@@ -15,23 +17,21 @@ describe("ResponseCache", () => {
 		jest.useRealTimers();
 	});
 
-	it("should store and retrieve a cached entry", () => {
-		cache.set("/v1/test", {
+	it("stores an entry until its TTL", () => {
+		expect(cache.get("/v1/test")).toBeUndefined();
+		set("/v1/test", { foo: "bar" });
+		jest.advanceTimersByTime(999);
+		expect(cache.get("/v1/test")).toMatchObject({
 			data: { foo: "bar" },
-			status: 200 as HttpStatusCode,
+			status: 200,
 		});
-		const entry = cache.get("/v1/test");
-		expect(entry).toBeDefined();
-		expect(entry!.data).toEqual({ foo: "bar" });
-		expect(entry!.status).toBe(200);
+		jest.advanceTimersByTime(501);
+		expect(cache.get("/v1/test")).toBeUndefined();
 	});
 
 	it("drops the oldest entry past 1000 keys", () => {
 		for (let page = 0; page <= 1000; page++) {
-			cache.set(`/v1/test?page=${page}`, {
-				data: page,
-				status: 200 as HttpStatusCode,
-			});
+			set(`/v1/test?page=${page}`, page);
 		}
 		expect(cache.get("/v1/test?page=0")).toBeUndefined();
 		expect(cache.get("/v1/test?page=1")?.data).toBe(1);
@@ -40,65 +40,14 @@ describe("ResponseCache", () => {
 
 	it("drops the oldest entries past 32 MB of bodies", () => {
 		const mb = 1024 * 1024;
-		cache.set("/a", {
-			data: "a",
-			status: 200 as HttpStatusCode,
-			chars: 20 * mb,
-		});
-		cache.set("/b", {
-			data: "b",
-			status: 200 as HttpStatusCode,
-			chars: 10 * mb,
-		});
-		cache.set("/c", {
-			data: "c",
-			status: 200 as HttpStatusCode,
-			chars: 10 * mb,
-		});
+		set("/a", "a", 20 * mb);
+		set("/b", "b", 10 * mb);
+		set("/c", "c", 10 * mb);
 		expect(cache.get("/a")).toBeUndefined();
 		expect(cache.get("/b")?.data).toBe("b");
 
-		cache.set("/huge", {
-			data: "h",
-			status: 200 as HttpStatusCode,
-			chars: 33 * mb,
-		});
+		set("/huge", "h", 33 * mb);
 		expect(cache.get("/huge")).toBeUndefined();
 		expect(cache.get("/c")?.data).toBe("c");
-	});
-
-	it("should return undefined for a missing key", () => {
-		const entry = cache.get("/v1/missing");
-		expect(entry).toBeUndefined();
-	});
-
-	it("should use default TTL when not specified", () => {
-		cache.set("/v1/test", {
-			data: { foo: "bar" },
-			status: 200 as HttpStatusCode,
-		});
-		jest.advanceTimersByTime(1500);
-		const entry = cache.get("/v1/test");
-		expect(entry).toBeUndefined();
-	});
-
-	it("should not expire before TTL", () => {
-		cache.set("/v1/test", {
-			data: { foo: "bar" },
-			status: 200 as HttpStatusCode,
-		});
-		jest.advanceTimersByTime(999);
-		const entry = cache.get("/v1/test");
-		expect(entry).toBeDefined();
-		expect(entry!.data).toEqual({ foo: "bar" });
-	});
-
-	it("should not cache POST requests (not a cache concern — caller decides)", () => {
-		cache.set("/v1/data", {
-			data: { saved: true },
-			status: 201 as HttpStatusCode,
-		});
-		const entry = cache.get("/v1/data");
-		expect(entry!.status).toBe(201);
 	});
 });

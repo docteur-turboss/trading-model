@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { MongoClient } from "mongodb";
+import { describe, expect, it } from "@jest/globals";
 import { AuditRepository } from "../../src/adapters/outbound/persistence/audit-repository";
+import { mongoClient } from "./fixtures";
 
 /** `AUDIT_SCALE_EVENTS=1000000` reproduces the 10^6 measurement of issue #566. */
 const EVENTS = Number(process.env.AUDIT_SCALE_EVENTS ?? 100_000);
@@ -14,18 +14,10 @@ async function timed<T>(run: () => Promise<T>): Promise<[T, number]> {
 }
 
 describe("AuditRepository reads at scale — real MongoDB", () => {
-	let client: MongoClient;
-
-	beforeAll(async () => {
-		client = await MongoClient.connect(process.env.TEST_MONGO_URI as string);
-	});
-
-	afterAll(async () => {
-		await client.close();
-	});
+	const client = mongoClient();
 
 	it("should serve stats and an unfiltered page without scanning the collection", async () => {
-		const db = client.db(`audit-scale-${Date.now()}`);
+		const db = client().db(`audit-scale-${Date.now()}`);
 		const events = db.collection("audit_events");
 		// As on an upgraded trail: the N-1 index exists before the new one.
 		await events.createIndex({ chainSequence: 1 }, { unique: true });

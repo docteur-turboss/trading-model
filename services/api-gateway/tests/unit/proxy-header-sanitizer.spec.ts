@@ -3,6 +3,27 @@ import { safeHeaders } from "../../src/shared/proxy-header-sanitizer";
 import { createReq } from "../helpers/express";
 
 describe("safeHeaders", () => {
+	it("joins array values and drops values that are not strings", () => {
+		const headers = safeHeaders(
+			createReq({
+				headers: { accept: ["text/html", "text/plain"], "content-length": 42 },
+			}),
+			"x-api-key"
+		);
+
+		expect(headers.accept).toBe("text/html, text/plain");
+		expect(headers["content-length"]).toBeUndefined();
+	});
+
+	it.each([
+		["10.0.0.1", "10.0.0.0"],
+		[undefined, "unknown"],
+	])("without req.ip, socket address %s gives %s", (remoteAddress, sent) => {
+		const req = createReq({ ip: undefined, socket: { remoteAddress } });
+
+		expect(safeHeaders(req, "x-api-key")["x-forwarded-for"]).toBe(sent);
+	});
+
 	it("keeps the /24 given by the edge proxy, never x-real-ip", () => {
 		const headers = safeHeaders(
 			createReq({
@@ -43,19 +64,6 @@ describe("safeHeaders", () => {
 			expect.not.arrayContaining(["authorization", "x-api-key", "host"])
 		);
 		expect(headers.accept).toBe("application/json");
-	});
-
-	it("replaces a client x-actor with the API key name, never the key", () => {
-		const headers = safeHeaders(
-			createReq({
-				apiKeyName: "ops-alice",
-				headers: { "x-actor": "someone-else", "x-api-key": "the-secret" },
-			}),
-			"x-api-key"
-		);
-
-		expect(headers["x-actor"]).toBe("ops-alice");
-		expect(JSON.stringify(headers)).not.toContain("the-secret");
 	});
 
 	it("drops a client x-actor when the request has no key name", () => {

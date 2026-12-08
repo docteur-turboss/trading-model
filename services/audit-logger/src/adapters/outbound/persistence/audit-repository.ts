@@ -171,11 +171,15 @@ export class AuditRepository {
 				collisions: 0,
 				enqueuedAt: Date.now(),
 			});
-			if (!this._draining) {
-				this._draining = true;
-				void this._drain();
-			}
+			this._startDrain();
 		});
+	}
+
+	private _startDrain(): void {
+		if (!this._draining) {
+			this._draining = true;
+			void this._drain();
+		}
 	}
 
 	/**
@@ -219,9 +223,8 @@ export class AuditRepository {
 			if (held) {
 				await this._release(owner);
 			}
-			if (this._pending.length > 0 && !this._draining) {
-				this._draining = true;
-				void this._drain();
+			if (this._pending.length > 0) {
+				this._startDrain();
 			}
 		}
 	}

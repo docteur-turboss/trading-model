@@ -1,8 +1,8 @@
 import type { HttpStatusCode } from "@trading-model/contracts/http-status";
 import type { DurationMs } from "@trading-model/primitives/primitives";
 
-export interface ResponseCacheEntry<TData = unknown> {
-	data: TData;
+interface ResponseCacheEntry {
+	data: unknown;
 	status: HttpStatusCode;
 	/** JSON body length in UTF-16 code units (not bytes), counted against `MAX_BYTES`. */
 	chars?: number;
@@ -18,13 +18,9 @@ export class ResponseCache {
 	private readonly _store = new Map<string, ResponseCacheEntry>();
 	private _bytes = 0;
 
-	private readonly _defaultTtlMs: DurationMs;
+	constructor(private readonly _defaultTtlMs: DurationMs) {}
 
-	constructor(defaultTtlMs: DurationMs) {
-		this._defaultTtlMs = defaultTtlMs;
-	}
-
-	get<TData = unknown>(key: string): ResponseCacheEntry<TData> | undefined {
+	get(key: string): ResponseCacheEntry | undefined {
 		const entry = this._store.get(key);
 		if (!entry) {
 			return;
@@ -35,13 +31,10 @@ export class ResponseCache {
 			return;
 		}
 
-		return entry as ResponseCacheEntry<TData>;
+		return entry;
 	}
 
-	set<TData = unknown>(
-		key: string,
-		value: Omit<ResponseCacheEntry<TData>, "expiresAt">
-	): void {
+	set(key: string, value: Omit<ResponseCacheEntry, "expiresAt">): void {
 		this._remove(key);
 		const bytes = value.chars ?? 0;
 		if (bytes > MAX_BYTES) {

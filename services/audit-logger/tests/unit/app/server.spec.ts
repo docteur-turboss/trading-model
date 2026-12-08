@@ -1,16 +1,9 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
+import { fn } from "../../helpers/mock";
 
-const MOCK_APP = {
-	use: jest.fn<(...args: any[]) => any>(),
-	post: jest.fn<(...args: any[]) => any>(),
-	get: jest.fn<(...args: any[]) => any>(),
-};
-
-const MOCK_SERVER = {
-	raw: MOCK_APP,
-};
-
-const MOCK_EVENTS_ROUTES = jest.fn<(...args: any[]) => any>();
+const MOCK_APP = { use: fn(), get: fn() };
+const MOCK_SERVER = { raw: MOCK_APP };
+const MOCK_EVENTS_ROUTES = fn();
 jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 	createServiceServer: jest.fn((..._args: any[]) =>
 		Promise.resolve(MOCK_SERVER)
@@ -38,12 +31,8 @@ import { eventsRoutes } from "../../../src/adapters/inbound/http/events.routes";
 import { createServer } from "../../../src/application/server";
 
 describe("createServer", () => {
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
-
 	it("should create a secure server and register all routes", async () => {
-		const auditRepo = { insert: jest.fn<(...args: any[]) => any>() } as any;
+		const auditRepo = { insert: fn() } as any;
 		let ready = false;
 		const mongoManager = {
 			isConnected: jest.fn((..._args: any[]) => true),
