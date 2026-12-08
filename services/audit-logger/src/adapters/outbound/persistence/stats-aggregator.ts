@@ -29,27 +29,19 @@ async function aggregateCounts(
 async function readDateRange(
 	col: Collection<AuditEventDocument>
 ): Promise<DateBounds<Date>> {
-	const [oldest, newest] = await Promise.all([
-		col
+	const edge = async (direction: 1 | -1) => {
+		const [doc] = await col
 			.find({}, { projection: { receivedAt: 1 } })
-			.sort({ receivedAt: 1 })
+			.sort({ receivedAt: direction })
 			.limit(1)
-			.toArray(),
-		col
-			.find({}, { projection: { receivedAt: 1 } })
-			.sort({ receivedAt: -1 })
-			.limit(1)
-			.toArray(),
-	]);
-	return {
-		earliest: oldest[0]?.receivedAt ?? null,
-		latest: newest[0]?.receivedAt ?? null,
+			.toArray();
+		return doc?.receivedAt ?? null;
 	};
+	const [earliest, latest] = await Promise.all([edge(1), edge(-1)]);
+	return { earliest, latest };
 }
 
-function toMap(
-	items: Array<{ _id: string; count: number }>
-): Record<string, number> {
+function toMap(items: Counts): Record<string, number> {
 	return Object.fromEntries(items.map((item) => [item._id, item.count]));
 }
 

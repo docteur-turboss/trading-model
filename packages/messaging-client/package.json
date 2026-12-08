@@ -6,23 +6,13 @@
   "type": "commonjs",
   "exports": {
     ".": "./dist/index.js",
-    "./bus/backoff": "./dist/bus/backoff.js",
-    "./bus/consumer": "./dist/bus/consumer.js",
     "./bus/dead-streams": "./dist/bus/dead-streams.js",
-    "./bus/delivery-error-classifier": "./dist/bus/delivery-error-classifier.js",
-    "./bus/delivery-metadata-extractor": "./dist/bus/delivery-metadata-extractor.js",
-    "./bus/journal.port": "./dist/bus/journal.port.js",
-    "./bus/message-factory": "./dist/bus/message-factory.js",
-    "./bus/metrics": "./dist/bus/metrics.js",
     "./bus/publisher": "./dist/bus/publisher.js",
-    "./bus/redis-journal": "./dist/bus/redis-journal.js",
     "./config/address-manager-env": "./dist/config/address-manager-env.js",
     "./create-message-manager": "./dist/create-message-manager.js",
     "./create-service-address-manager": "./dist/create-service-address-manager.js",
     "./messages.controller": "./dist/messages.controller.js",
-    "./shared/barrel/message.schema": "./dist/shared/barrel/message.schema.js",
-    "./shared/errors": "./dist/shared/errors.js",
-    "./shared/trace-context": "./dist/shared/trace-context.js"
+    "./shared/errors": "./dist/shared/errors.js"
   },
   "dependencies": {
     "@trading-model/primitives": "*",

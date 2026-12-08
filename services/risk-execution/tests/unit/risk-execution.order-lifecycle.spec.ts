@@ -3,7 +3,7 @@ import type { Order, OrderStatus } from "@trading-model/contracts/order-intent";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
 import { FINAL, transition } from "../../src/domain/order";
 import type { BrokerOrderView } from "../../src/domain/ports";
-import { newState, type RiskState } from "../../src/domain/state";
+import { newState } from "../../src/domain/state";
 import {
 	brokerOver,
 	build,
@@ -36,28 +36,16 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 	}) as OrderStatus[];
 
 	it("final states have no way out, and an illegal transition is an error", () => {
+		const move = (status: OrderStatus, to: OrderStatus) => () =>
+			transition({ status, clientOrderId: "x" } as Order, to);
 		for (const from of states.filter((s) => FINAL.has(s))) {
 			for (const to of states) {
-				expect(() =>
-					transition({ status: from, clientOrderId: "x" } as Order, to)
-				).toThrow(/Illegal order transition/);
+				expect(move(from, to)).toThrow(/Illegal order transition/);
 			}
 		}
-		expect(() =>
-			transition({ status: "received", clientOrderId: "x" } as Order, "filled")
-		).toThrow();
-		expect(() =>
-			transition(
-				{ status: "accepted", clientOrderId: "x" } as Order,
-				"submitted"
-			)
-		).not.toThrow();
-		expect(() =>
-			transition(
-				{ status: "acknowledged", clientOrderId: "x" } as Order,
-				"broker_rejected"
-			)
-		).not.toThrow();
+		expect(move("received", "filled")).toThrow();
+		expect(move("accepted", "submitted")).not.toThrow();
+		expect(move("acknowledged", "broker_rejected")).not.toThrow();
 	});
 
 	it("persists the order before the broker sees it, in one write", async () => {
@@ -81,38 +69,7 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		]);
 	});
 
-	it("crash between accepted and submitted: restart sends one broker order with the same id", async () => {
-		const a = await started();
-		// The process dies after the durable write of `accepted`.
-		a.state().orders = { "rx-crash": storedOrder("rx-crash") };
-		const b = await started({ store: a.store, broker: a.broker });
-		await b.svc.start();
-		const account = await a.broker.account();
-		expect(account.positions.BTCUSDT).toBeCloseTo(0.05);
-		expect(Object.keys(a.state().orders)).toEqual(["rx-crash"]);
-		expect(a.state().orders["rx-crash"].status).toBe("filled");
-	});
-
-	it.each([
-		["paper", "submitted", "expired", null],
-		["paper", "cancel_requested", "expired", null],
-		["live", "submitted", "cancel_requested", "reconciliation"],
-		["live", "cancel_requested", "cancel_requested", "reconciliation"],
-	] as const)(
-		"restart on an order the %s broker never received, left %s: %s",
-		async (mode, left, status, killReason) => {
-			const a = build();
-			const state = a.store.value as RiskState;
-			// The process dies before the broker records the order.
-			state.orders = { lost: storedOrder("lost", { status: left, mode }) };
-			const b = await started({ store: a.store, broker: a.broker, mode });
-			expect(a.state().orders.lost.status).toBe(status);
-			expect(b.global()).toBe(killReason);
-			expect(b.svc.isReady()).toBe(killReason === null);
-		}
-	);
-
-	it("restart: the broker is reconciled before an accepted order is sent", async () => {
+	it("crash between accepted and submitted: restart reconciles the broker, then sends one order with the same id", async () => {
 		const a = await started();
 		const calls: string[] = [];
 		const broker = brokerOver(
@@ -128,17 +85,37 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 			},
 			a.broker
 		);
-		const state = a.store.value as RiskState;
-		state.orders = { acc: storedOrder("acc") };
-		await build({ store: a.store, broker }).svc.start();
+		// The process dies after the durable write of `accepted`.
+		a.state().orders = { "rx-crash": storedOrder("rx-crash") };
+		await started({ store: a.store, broker });
 		expect(calls.slice(0, 2)).toEqual(["account", "submit"]);
+		expect((await a.broker.account()).positions.BTCUSDT).toBeCloseTo(0.05);
+		expect(Object.keys(a.state().orders)).toEqual(["rx-crash"]);
+		expect(a.state().orders["rx-crash"].status).toBe("filled");
 	});
+
+	it.each([
+		["paper", "submitted", "expired", null],
+		["paper", "cancel_requested", "expired", null],
+		["live", "submitted", "cancel_requested", "reconciliation"],
+		["live", "cancel_requested", "cancel_requested", "reconciliation"],
+	] as const)(
+		"restart on an order the %s broker never received, left %s: %s",
+		async (mode, left, status, killReason) => {
+			const a = build();
+			// The process dies before the broker records the order.
+			a.state().orders = { lost: storedOrder("lost", { status: left, mode }) };
+			const b = await started({ store: a.store, broker: a.broker, mode });
+			expect(a.state().orders.lost.status).toBe(status);
+			expect(b.global()).toBe(killReason);
+			expect(b.svc.isReady()).toBe(killReason === null);
+		}
+	);
 
 	it("restart: an accepted order too old or under a switch expires unsent", async () => {
 		const a = await started();
 		await a.svc.engage(symbolTarget("ETHUSDT"), "operator", "ops");
-		const state = a.store.value as RiskState;
-		state.orders = {
+		a.state().orders = {
 			old: storedOrder("old"),
 			off: storedOrder("off", {
 				symbol: "ETHUSDT",
@@ -202,13 +179,7 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 	});
 
 	it("sums partial fills from the broker, not from the requested quantity", async () => {
-		let view: BrokerOrderView = {
-			clientOrderId: "",
-			status: "open",
-			filledQty: 0,
-			quoteQty: 0,
-			fee: 0,
-		};
+		let view!: BrokerOrderView;
 		const broker = brokerOver({
 			submit: async (o) => {
 				view = {
@@ -221,8 +192,6 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 				return view;
 			},
 			query: async () => view,
-			cancel: async () => ({ ...view, status: "cancelled" }),
-			account: async () => ({ cash: CAPITAL, positions: {}, openOrders: [] }),
 		});
 		const ctx = await started({ broker });
 		await ctx.submit();
@@ -252,24 +221,14 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 	});
 
 	it("the paper broker forgets final orders after 7 days, never open ones", async () => {
-		const store = new MemoryStore<{
-			cash: number;
-			positions: Record<string, number>;
-			orders: Record<string, { status: string }>;
-		}>();
+		const store = new MemoryStore<any>();
 		// Written by N-1: no `at`, aged from the first write that sees them.
 		store.value = {
 			cash: 500,
 			positions: { BTCUSDT: 1 },
 			orders: { old: { status: "filled" }, resting: { status: "open" } },
 		};
-		const broker = new PaperBroker(
-			store as never,
-			CAPITAL,
-			0,
-			0,
-			() => world.clock
-		);
+		const broker = new PaperBroker(store, CAPITAL, 0, 0, () => world.clock);
 		const buy = (clientOrderId: string) =>
 			broker.submit({
 				clientOrderId,

@@ -2,22 +2,12 @@ import { describe, expect, it } from "@jest/globals";
 import { sanitizePayload } from "../../../src/bus/payload-sanitizer";
 
 describe("sanitizePayload", () => {
-	it("should return primitives unchanged", () => {
-		expect(sanitizePayload(42)).toBe(42);
-		expect(sanitizePayload("hello")).toBe("hello");
-		expect(sanitizePayload(true)).toBe(true);
-		expect(sanitizePayload(null)).toBe(null);
-	});
-
-	it("should sanitize nested objects recursively", () => {
-		const input = { a: { b: { c: 1 } } };
-		expect(sanitizePayload(input)).toEqual({ a: { b: { c: 1 } } });
-	});
-
-	it("should sanitize arrays", () => {
-		const input = [1, [2, 3], { key: "value" }];
-		expect(sanitizePayload(input)).toEqual([1, [2, 3], { key: "value" }]);
-	});
+	it.each([42, "hello", true, null, [1, [2, 3], { a: { b: 1 } }]])(
+		"should return %j unchanged",
+		(value) => {
+			expect(sanitizePayload(value)).toEqual(value);
+		}
+	);
 
 	it("should throw on MongoDB operator keys", () => {
 		expect(() => sanitizePayload({ $where: "malicious" })).toThrow(
@@ -34,27 +24,13 @@ describe("sanitizePayload", () => {
 		expect(sanitizePayload(input)).toEqual(input);
 	});
 
-	it("should throw when exceeding maximum nesting depth", () => {
-		const deep: Record<string, unknown> = {};
-		let current = deep;
-		for (let i = 0; i < 11; i++) {
-			current.nested = {};
-			current = current.nested as Record<string, unknown>;
-		}
+	const nested = (depth: number): object =>
+		depth === 0 ? {} : { nested: nested(depth - 1) };
 
-		expect(() => sanitizePayload(deep)).toThrow(
+	it("should throw only past the maximum nesting depth", () => {
+		expect(() => sanitizePayload(nested(9))).not.toThrow();
+		expect(() => sanitizePayload(nested(11))).toThrow(
 			"Payload exceeds maximum nesting depth"
 		);
-	});
-
-	it("should not throw at depth just below max", () => {
-		const deep: Record<string, unknown> = {};
-		let current = deep;
-		for (let i = 0; i < 9; i++) {
-			current.nested = {};
-			current = current.nested as Record<string, unknown>;
-		}
-
-		expect(() => sanitizePayload(deep)).not.toThrow();
 	});
 });

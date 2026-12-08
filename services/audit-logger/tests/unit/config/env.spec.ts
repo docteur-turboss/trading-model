@@ -18,12 +18,7 @@ describe("env validation", () => {
 				ENV: Record<string, unknown>;
 			};
 
-			expect(ENV.NODE_ENV).toBe("test");
-			expect(ENV.TLS_KEY_PATH).toBe("/some/key.pem");
-			expect(ENV.TLS_CERT_PATH).toBe("/some/cert.pem");
-			expect(ENV.TLS_CA_PATH).toBe("/some/ca.pem");
-			expect(ENV.SERVICE_NAME).toBe("audit");
-			expect(ENV.INSTANCE_ID).toBe("instance-1");
+			expect(ENV).toMatchObject(REQUIRED_ENV);
 		});
 	});
 

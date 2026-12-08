@@ -64,7 +64,7 @@ function _holeValue(asset: Asset, hole: string): string | undefined {
 		: undefined;
 }
 
-/** Fills the asset holes of a URL (URL-encoded); undefined when the asset lacks one. */
+/** Undefined when the asset lacks a hole of the URL. */
 export function fillAssetHoles(url: string, asset: Asset): string | undefined {
 	const holes = [...url.matchAll(HOLE)].map((match) => match[1] as string);
 	return holes.some((hole) => _holeValue(asset, hole) === undefined)
@@ -74,7 +74,6 @@ export function fillAssetHoles(url: string, asset: Asset): string | undefined {
 			);
 }
 
-/** Unfolds the templates of a source into requests; every problem goes to `problems`. */
 function _expandTemplates(
 	source: { id: string; templates: readonly SourceTemplate[] },
 	assets: readonly Asset[],
@@ -135,7 +134,6 @@ function _duplicates(ids: readonly string[]): string[] {
 	return ids.filter((id, index) => ids.indexOf(id) !== index);
 }
 
-/** The assets a request is about: its asset, or every asset of its sector or area. */
 function _subjectAssets(
 	request: SourceRequest,
 	assets: readonly Asset[]
@@ -198,13 +196,7 @@ function _requestProblems(
 	});
 }
 
-/**
- * Parses the registry and checks what its schema alone cannot: unique ids,
- * known subjects and adapters, valid schedules, dimensions
- * covered by the source and applicable to the subject, adapter params, URL
- * placeholders. Throws with every problem found, so a broken registry stops
- * the service at startup.
- */
+/** Throws with every problem found, so a broken registry stops the service at startup. */
 export function parseSignalRegistry(raw: unknown): SignalRegistry {
 	const file = RegistryFile.parse(raw);
 	const problems = [

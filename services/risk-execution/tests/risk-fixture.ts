@@ -123,6 +123,21 @@ export async function started(over?: Parameters<typeof build>[0]) {
 	return ctx;
 }
 
+/** A caller with the SVID of `service`. */
+export const caller = (service: string) =>
+	({
+		clientIdentity: `spiffe://trading-model.local/ns/trading-model/sa/${service}`,
+	}) as never;
+/** Through the gateway: its SVID and the API key name in x-actor. */
+export const viaGateway = (actor?: string) =>
+	({
+		...(caller("api-gateway") as object),
+		headers: actor ? { "x-actor": actor } : {},
+	}) as never;
+/** The validated input of a route handler. */
+export const input = (body?: unknown, params?: unknown) =>
+	({ body, params, query: undefined }) as never;
+
 export const GLOBAL: KillTarget = { scope: "global" };
 export const symbolTarget = (symbol: string): KillTarget => ({
 	scope: "symbol",
@@ -162,9 +177,6 @@ export const rejectingBroker = brokerOver({
 		quoteQty: 0,
 		fee: 0,
 	}),
-	query: async () => null,
-	cancel: async () => null,
-	account: async () => ({ cash: CAPITAL, positions: {}, openOrders: [] }),
 });
 
 /** An order as found in a saved state. */

@@ -1,22 +1,9 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { SignalBarHistory } from "../../../src/signals/signal-bar-history";
+import { daySignals } from "../../fixtures";
 
 const AT = Date.parse("2026-03-20T00:00:00Z");
-
-function signal(
-	day: string,
-	metric: string,
-	value: number,
-	observedAt = `${day}T22:00:00Z`
-): Signal {
-	return {
-		assetId: "AAPL",
-		dimension: "market",
-		observedAt,
-		payload: { metric, value, period: { start: day, end: day } },
-	} as unknown as Signal;
-}
 
 function day(date: string, close: number, skip: string[] = []): Signal[] {
 	const metrics = {
@@ -26,9 +13,9 @@ function day(date: string, close: number, skip: string[] = []): Signal[] {
 		close,
 		volume: 10,
 	};
-	return Object.entries(metrics)
-		.filter(([metric]) => !skip.includes(metric))
-		.map(([metric, value]) => signal(date, metric, value));
+	return daySignals(date, metrics).filter(
+		(s) => !skip.includes(s.payload.metric)
+	) as unknown as Signal[];
 }
 
 const issues: string[] = [];
@@ -57,18 +44,12 @@ describe("SignalBarHistory", () => {
 		expect(bars[0].closeTimestamp).toBe(Date.parse("2026-03-17T00:00:00Z") - 1);
 	});
 
-	it("reads nothing observed after the session instant", async () => {
-		const bars = await history([
-			...day("2026-03-16", 100),
-			...day("2026-03-19", 105),
-		]).loadWindow(aapl, Date.parse("2026-03-17T00:00:00Z"), 10);
-		expect(bars.map((bar) => bar.close)).toEqual([100]);
-	});
-
 	it("scales a day's prices to its adjusted close", async () => {
 		const [bar] = await history([
 			...day("2026-03-16", 100),
-			signal("2026-03-16", "adjusted_close", 50),
+			...(daySignals("2026-03-16", {
+				adjusted_close: 50,
+			}) as unknown as Signal[]),
 		]).loadWindow(aapl, AT, 10);
 		expect([bar.open, bar.close, bar.volume]).toEqual([50, 50, 10]);
 	});

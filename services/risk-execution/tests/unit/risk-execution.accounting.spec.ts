@@ -9,23 +9,14 @@ import {
 } from "../../src/domain/accounting";
 import type { BrokerAccount, BrokerOrderView } from "../../src/domain/ports";
 import { newState, type RiskState } from "../../src/domain/state";
-import { CAPITAL, LIMITS, T0 } from "../risk-fixture";
+import { CAPITAL, LIMITS, storedOrder, T0 } from "../risk-fixture";
 
 describe("accounting effects (ADR-0064 §4-§5)", () => {
 	const mark = (s: RiskState, symbol: string, price: number) => {
 		s.marks[symbol] = { price, at: T0 };
 	};
-	const order = (over: Partial<Order>): Order =>
-		({
-			clientOrderId: "o1",
-			symbol: "BTCUSDT",
-			side: "buy",
-			status: "submitted",
-			filledQty: 0,
-			quoteQty: 0,
-			fee: 0,
-			...over,
-		}) as Order;
+	const order = (over: Partial<Order>) =>
+		storedOrder("o1", { status: "submitted", ...over });
 	const fill = (filledQty: number, quoteQty: number, fee: number) =>
 		({ filledQty, quoteQty, fee }) as BrokerOrderView;
 
@@ -112,54 +103,25 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		});
 	});
 
-	it.each<[string, (s: RiskState) => void, string[]]>([
-		[
-			"daily loss at the limit",
-			(s) => {
-				s.cash = 98_000;
-			},
-			["daily_loss"],
-		],
-		[
-			"daily loss under the limit",
-			(s) => {
-				s.cash = 98_000.01;
-			},
-			[],
-		],
-		[
-			"drawdown at the limit",
-			(s) => {
-				s.hwm = 110_000;
-			},
-			["drawdown"],
-		],
-		[
-			"drawdown under the limit",
-			(s) => {
-				s.hwm = 109_999.99;
-			},
-			[],
-		],
-		[
-			"symbol loss at the limit",
-			(s) => {
-				s.day.symbols.BTCUSDT = { startValue: 1_000, flow: 0 };
-			},
-			["daily_loss_symbol"],
-		],
-		[
-			"symbol loss under the limit",
-			(s) => {
-				s.day.symbols.BTCUSDT = { startValue: 999.99, flow: 0 };
-			},
-			[],
-		],
-	])("limitBreaches: %s", (_n, edit, reasons) => {
-		const s = newState(CAPITAL, T0);
-		edit(s);
-		expect(limitBreaches(s, LIMITS).map((b) => b.reason)).toEqual(reasons);
-	});
+	it.each<
+		[string, { cash?: number; hwm?: number; startValue?: number }, string[]]
+	>([
+		["daily loss at the limit", { cash: 98_000 }, ["daily_loss"]],
+		["daily loss under the limit", { cash: 98_000.01 }, []],
+		["drawdown at the limit", { hwm: 110_000 }, ["drawdown"]],
+		["drawdown under the limit", { hwm: 109_999.99 }, []],
+		["symbol loss at the limit", { startValue: 1_000 }, ["daily_loss_symbol"]],
+		["symbol loss under the limit", { startValue: 999.99 }, []],
+	])(
+		"limitBreaches: %s",
+		(_n, { cash = CAPITAL, hwm = CAPITAL, startValue }, reasons) => {
+			const s = { ...newState(CAPITAL, T0), cash, hwm };
+			if (startValue) {
+				s.day.symbols.BTCUSDT = { startValue, flow: 0 };
+			}
+			expect(limitBreaches(s, LIMITS).map((b) => b.reason)).toEqual(reasons);
+		}
+	);
 
 	it("limitBreaches raises the high-water mark and names the symbol", () => {
 		const s = newState(CAPITAL, T0);
@@ -171,69 +133,60 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		expect(s.hwm).toBe(120_000);
 	});
 
-	it.each<[string, (s: RiskState) => BrokerAccount, string[]]>([
-		["matching", () => ({ cash: CAPITAL, positions: {}, openOrders: [] }), []],
-		[
-			"position drift of 1e-9",
-			() => ({ cash: CAPITAL, positions: { BTCUSDT: 1e-9 }, openOrders: [] }),
-			[],
-		],
+	it.each<[string, Partial<BrokerAccount>, Partial<RiskState>, string[]]>([
+		["matching", {}, {}, []],
+		["position drift of 1e-9", { positions: { BTCUSDT: 1e-9 } }, {}, []],
 		[
 			"position drift of 2e-9",
-			() => ({ cash: CAPITAL, positions: { BTCUSDT: 2e-9 }, openOrders: [] }),
+			{ positions: { BTCUSDT: 2e-9 } },
+			{},
 			["position:BTCUSDT"],
 		],
 		[
 			"position held only by us",
-			(s) => {
-				s.positions.ETHUSDT = 1;
-				return { cash: CAPITAL, positions: {}, openOrders: [] };
-			},
+			{},
+			{ positions: { ETHUSDT: 1 } },
 			["position:ETHUSDT"],
 		],
 		[
 			"open order missing at the broker",
-			(s) => {
-				s.orders.o1 = order({});
-				return { cash: CAPITAL, positions: {}, openOrders: [] };
-			},
+			{},
+			{ orders: { o1: order({}) } },
 			["open_orders"],
 		],
 		[
 			"open order only at the broker",
-			() => ({ cash: CAPITAL, positions: {}, openOrders: ["x"] }),
+			{ openOrders: ["x"] },
+			{},
 			["open_orders"],
 		],
 		[
 			"different open order at the broker",
-			(s) => {
-				s.orders.o1 = order({});
-				return { cash: CAPITAL, positions: {}, openOrders: ["x"] };
-			},
+			{ openOrders: ["x"] },
+			{ orders: { o1: order({}) } },
 			["open_orders"],
 		],
 		[
 			"same open order, final orders ignored",
-			(s) => {
-				s.orders.o1 = order({ status: "partially_filled" });
-				s.orders.o2 = order({ clientOrderId: "o2", status: "filled" });
-				return { cash: CAPITAL, positions: {}, openOrders: ["o1"] };
+			{ openOrders: ["o1"] },
+			{
+				orders: {
+					o1: order({ status: "partially_filled" }),
+					o2: order({ clientOrderId: "o2", status: "filled" }),
+				},
 			},
 			[],
 		],
-		[
-			"balance drift at the tolerance",
-			() => ({ cash: CAPITAL + 100, positions: {}, openOrders: [] }),
-			[],
-		],
+		["balance drift at the tolerance", { cash: CAPITAL + 100 }, {}, []],
 		[
 			"balance drift over the tolerance",
-			() => ({ cash: CAPITAL - 100.01, positions: {}, openOrders: [] }),
+			{ cash: CAPITAL - 100.01 },
+			{},
 			["balance"],
 		],
-	])("reconciliationDiffs: %s", (_n, setup, diffs) => {
-		const s = newState(CAPITAL, T0);
-		const account = setup(s);
-		expect(reconciliationDiffs(s, account, LIMITS)).toEqual(diffs);
+	])("reconciliationDiffs: %s", (_n, account, ours, diffs) => {
+		const s = { ...newState(CAPITAL, T0), ...ours };
+		const broker = { cash: CAPITAL, positions: {}, openOrders: [], ...account };
+		expect(reconciliationDiffs(s, broker, LIMITS)).toEqual(diffs);
 	});
 });

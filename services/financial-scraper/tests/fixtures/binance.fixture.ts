@@ -7,7 +7,6 @@ import type {
 
 // Wire format of GET /api/v3/depth: levels are [price, quantity] string tuples.
 export const mockDepthResponse: BinanceDepthResponse = {
-	lastUpdateId: 1027024,
 	bids: [
 		["0.0024", "10.0"],
 		["0.0023", "5.0"],
@@ -27,33 +26,19 @@ export const mockCandlestickResponse: BinanceCandlestickData[] = [
 		close: "0.01577100" as any,
 		volume: "148976.11427815" as any,
 		closeTime: 1499644799999 as any,
-		quoteAssetVolume: "2434.19055334" as any,
 		numberOfTrades: 308,
-		takerBuyBaseAssetVolume: "1756.87402397" as any,
-		takerBuyQuoteAssetVolume: "28.46694368" as any,
 	},
 ];
 
 export const mock24hrTickerResponse: Binance24hrTickerStats[] = [
 	{
 		symbol: "BTCUSDT" as any,
-		priceChange: "-94.99999800" as any,
-		priceChangePercent: "-95.960" as any,
-		weightedAvgPrice: "0.29628482" as any,
-		prevClosePrice: "99.00000000" as any,
 		openPrice: "99.00000000" as any,
 		highPrice: "100.00000000" as any,
 		lowPrice: "0.10000000" as any,
 		lastPrice: "4.00000200" as any,
-		bidPrice: "4.00000000" as any,
-		bidQty: "10.00000000" as any,
-		askPrice: "4.00000200" as any,
-		askQty: "10.00000000" as any,
 		volume: "8913.30000000" as any,
 		openTime: 1499783040000 as any,
 		closeTime: 1499869440000 as any,
-		firstId: 28385,
-		lastId: 28460,
-		count: 76,
 	},
 ];

@@ -2,36 +2,7 @@
 
 Routes, model artifacts, market data, training loop and environment: [docs/services/trader-trainer.md](../../docs/services/trader-trainer.md). GA, network and training pipeline: [docs/reference/](../../docs/reference/). This file holds the module layout and the design decisions.
 
-## System Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                   Trader-Trainer Service                │
-├─────────────────────────────────────────────────────────┤
-│  ┌──────────────────────────────────────────────────┐  │
-│  │          Genetic Algorithm Runner (GA)            │  │
-│  │  - Population management                          │  │
-│  │  - Selection, Mutation, Crossover                │  │
-│  │  - Adaptive control & termination                │  │
-│  └──────────────────────────────────────────────────┘  │
-│              ↕                           ↕               │
-│  ┌──────────────────────┐    ┌──────────────────────┐  │
-│  │   Trading Agent      │    │   Neural Network     │  │
-│  │  - Wallet mgmt       │    │  - Forward/Backward  │  │
-│  │  - Action mapping    │    │  - Weight updates    │  │
-│  │  - Reward calc       │    │  - Batch processing  │  │
-│  └──────────────────────┘    └──────────────────────┘  │
-│         ↕                               ↕                │
-│  ┌──────────────────────┐    ┌──────────────────────┐  │
-│  │  Wallet Manager      │    │   State Manager      │  │
-│  │  - Buy/Sell trades   │    │  - Epsilon decay     │  │
-│  │  - PnL tracking      │    │  - RL hyperparams    │  │
-│  │  - Metrics calc      │    │  - Policy storage    │  │
-│  └──────────────────────┘    └──────────────────────┘  │
-└─────────────────────────────────────────────────────────┘
-      ↑ candles read from financial-scraper (ADR-0044)
-      ↓ versioned model export (ADR-0022)
-```
+Candles are read from financial-scraper (ADR-0044); models are exported as versioned artifacts (ADR-0022).
 
 ## Termination Conditions
 

@@ -2,134 +2,53 @@ import { describe, expect, test } from "@jest/globals";
 import { ACTIVATIONS } from "../../src/neural-network/activation";
 
 describe("Activation Functions", () => {
-	describe("sigmoid", () => {
-		test("fn should return 0.5 for input 0", () => {
-			expect(ACTIVATIONS.sigmoid.fn(0)).toBeCloseTo(0.5, 5);
-		});
-
-		test("fn should approach 1 for large positive input", () => {
-			expect(ACTIVATIONS.sigmoid.fn(10)).toBeCloseTo(1, 4);
-		});
-
-		test("fn should approach 0 for large negative input", () => {
-			expect(ACTIVATIONS.sigmoid.fn(-10)).toBeCloseTo(0, 4);
-		});
-
-		test("derivative should be a*(1-a)", () => {
-			expect(ACTIVATIONS.sigmoid.derivative(0.5, 0)).toBeCloseTo(0.25, 5);
-		});
+	test.each([
+		["linear", -3.5, -3.5],
+		["tanh", 0, 0],
+		["relu", -5, 0],
+		["relu", 5, 5],
+		["leakyReLu", 5, 5],
+		["elu", 5, 5],
+	] as const)("%s(%p) is exactly %p", (name, x, expected) => {
+		expect(ACTIVATIONS[name].fn(x)).toBe(expected);
 	});
 
-	describe("linear", () => {
-		test("fn should be the identity", () => {
-			expect(ACTIVATIONS.linear.fn(-3.5)).toBe(-3.5);
-			expect(ACTIVATIONS.linear.fn(42)).toBe(42);
-		});
-
-		test("derivative should be 1", () => {
-			expect(ACTIVATIONS.linear.derivative(7, -2)).toBe(1);
-		});
+	test.each([
+		["sigmoid", 0, 0.5, 5],
+		["sigmoid", 10, 1, 4],
+		["sigmoid", -10, 0, 4],
+		["tanh", 10, 1, 4],
+		["leakyReLu", -5, -0.05, 5],
+		["elu", -1, 0.01 * (Math.exp(-1) - 1), 5],
+		["gelu", 0, 0, 1],
+	] as const)("%s(%p) is close to %p", (name, x, expected, digits) => {
+		expect(ACTIVATIONS[name].fn(x)).toBeCloseTo(expected, digits);
 	});
 
-	describe("tanh", () => {
-		test("fn should return 0 for input 0", () => {
-			expect(ACTIVATIONS.tanh.fn(0)).toBe(0);
-		});
-
-		test("fn should approach 1 for large positive input", () => {
-			expect(ACTIVATIONS.tanh.fn(10)).toBeCloseTo(1, 4);
-		});
-
-		test("derivative should be 1 - a^2", () => {
-			expect(ACTIVATIONS.tanh.derivative(0.5, 0)).toBeCloseTo(0.75, 5);
-		});
+	// derivative(a = activation, z = pre-activation)
+	test.each([
+		["linear", 7, -2, 1],
+		["relu", 5, 3, 1],
+		["relu", 0, -3, 0],
+		["leakyReLu", 5, 3, 1],
+		["leakyReLu", 0, -3, 0.01],
+		["elu", 5, 2, 1],
+	] as const)("%s'(%p, %p) is exactly %p", (name, a, z, expected) => {
+		expect(ACTIVATIONS[name].derivative(a, z)).toBe(expected);
 	});
 
-	describe("relu", () => {
-		test("fn should return 0 for negative input", () => {
-			expect(ACTIVATIONS.relu.fn(-5)).toBe(0);
-		});
-
-		test("fn should return input for positive input", () => {
-			expect(ACTIVATIONS.relu.fn(5)).toBe(5);
-		});
-
-		test("derivative should be 1 for positive z", () => {
-			expect(ACTIVATIONS.relu.derivative(5, 3)).toBe(1);
-		});
-
-		test("derivative should be 0 for negative z", () => {
-			expect(ACTIVATIONS.relu.derivative(0, -3)).toBe(0);
-		});
+	test.each([
+		["sigmoid", 0.5, 0, 0.25],
+		["tanh", 0.5, 0, 0.75],
+		["elu", 0, -1, 0.01 * Math.exp(-1)],
+	] as const)("%s'(%p, %p) is close to %p", (name, a, z, expected) => {
+		expect(ACTIVATIONS[name].derivative(a, z)).toBeCloseTo(expected, 5);
 	});
 
-	describe("leakyReLu", () => {
-		test("fn should return input for positive input", () => {
-			expect(ACTIVATIONS.leakyReLu.fn(5)).toBe(5);
-		});
-
-		test("fn should return 0.01*x for negative input", () => {
-			expect(ACTIVATIONS.leakyReLu.fn(-5)).toBeCloseTo(-0.05, 5);
-		});
-
-		test("derivative should be 1 for positive z", () => {
-			expect(ACTIVATIONS.leakyReLu.derivative(5, 3)).toBe(1);
-		});
-
-		test("derivative should be 0.01 for negative z", () => {
-			expect(ACTIVATIONS.leakyReLu.derivative(0, -3)).toBe(0.01);
-		});
-	});
-
-	describe("elu", () => {
-		test("fn should return input for non-negative input", () => {
-			expect(ACTIVATIONS.elu.fn(5)).toBe(5);
-		});
-
-		test("fn should return 0.01*(exp(x)-1) for negative input", () => {
-			const result = ACTIVATIONS.elu.fn(-1);
-			expect(result).toBeCloseTo(0.01 * (Math.exp(-1) - 1), 5);
-		});
-
-		test("derivative should be 1 for positive z", () => {
-			expect(ACTIVATIONS.elu.derivative(5, 2)).toBe(1);
-		});
-
-		test("derivative should be 0.01*exp(z) for negative z", () => {
-			const result = ACTIVATIONS.elu.derivative(0, -1);
-			expect(result).toBeCloseTo(0.01 * Math.exp(-1), 5);
-		});
-	});
-
-	describe("gelu", () => {
-		test("fn should return finite value for positive input", () => {
-			expect(Number.isFinite(ACTIVATIONS.gelu.fn(1))).toBe(true);
-		});
-
-		test("fn should return finite value for negative input", () => {
-			expect(Number.isFinite(ACTIVATIONS.gelu.fn(-1))).toBe(true);
-		});
-
-		test("fn should be roughly 0 for 0", () => {
-			expect(ACTIVATIONS.gelu.fn(0)).toBeCloseTo(0, 1);
-		});
-
-		test("derivative should be finite", () => {
-			expect(Number.isFinite(ACTIVATIONS.gelu.derivative(1, 1))).toBe(true);
-		});
-	});
-
-	describe("mish", () => {
-		test("fn should return finite value for positive input", () => {
-			expect(Number.isFinite(ACTIVATIONS.mish.fn(1))).toBe(true);
-		});
-
-		test("fn should return finite value for negative input", () => {
-			expect(Number.isFinite(ACTIVATIONS.mish.fn(-1))).toBe(true);
-		});
-
-		test("derivative should be finite", () => {
-			expect(Number.isFinite(ACTIVATIONS.mish.derivative(1, 1))).toBe(true);
-		});
+	test.each(["gelu", "mish"] as const)("%s stays finite", (name) => {
+		const { fn, derivative } = ACTIVATIONS[name];
+		for (const value of [fn(1), fn(-1), derivative(1, 1)]) {
+			expect(Number.isFinite(value)).toBe(true);
+		}
 	});
 });

@@ -1,57 +1,33 @@
 import { describe, expect, it } from "@jest/globals";
 import { matchPublicRoute } from "../../src/shared/public-routes";
 
-const isPublicRoute = (...args: Parameters<typeof matchPublicRoute>) =>
-	matchPublicRoute(...args) !== undefined;
-
-describe("isPublicRoute", () => {
-	it("returns the route pattern, never the raw path", () => {
-		expect(matchPublicRoute("GET", 1, "audit-logger", "/events/abc-123")).toBe(
-			"/v1/audit-logger/events/:messageId"
-		);
-	});
-
-	it("accepts a public route, its parameters bound to any segment", () => {
-		expect(isPublicRoute("GET", 1, "audit-logger", "/events")).toBe(true);
-		expect(isPublicRoute("GET", 1, "audit-logger", "/events/abc-123")).toBe(
-			true
-		);
+describe("matchPublicRoute", () => {
+	it.each([
+		["/events", "/v1/audit-logger/events"],
+		["/events/abc-123", "/v1/audit-logger/events/:messageId"],
+	])("returns the route pattern of %s, never the raw path", (path, pattern) => {
+		expect(matchPublicRoute("GET", 1, "audit-logger", path)).toBe(pattern);
 	});
 
 	// ADR-0072: a service answers only the majors PUBLIC_ROUTES lists for it.
-	it("refuses a major the service does not serve", () => {
-		expect(
-			isPublicRoute("GET", 1, "financial-scraper", "/candles/symbols/BTCUSDT")
-		).toBe(false);
-		expect(isPublicRoute("GET", 2, "audit-logger", "/events")).toBe(false);
-	});
-
-	it("refuses service-to-service routes", () => {
-		expect(isPublicRoute("POST", 1, "audit-logger", "/message")).toBe(false);
-	});
-
-	it("refuses another method on a public path", () => {
-		expect(isPublicRoute("DELETE", 1, "audit-logger", "/events")).toBe(false);
-	});
-
-	it("refuses extra, missing or empty segments", () => {
-		expect(isPublicRoute("GET", 1, "audit-logger", "/events/a/b")).toBe(false);
-		expect(isPublicRoute("GET", 1, "audit-logger", "/")).toBe(false);
-		expect(isPublicRoute("GET", 1, "audit-logger", "/events/")).toBe(false);
-		expect(isPublicRoute("GET", 1, "audit-logger", "/events//stats")).toBe(
-			false
-		);
-	});
-
-	it("refuses a path that URL normalization would rewrite", () => {
-		for (const path of [
-			"/events/../stats",
-			"/events/%2e%2e/stats",
-			"/events/%2E./stats",
-			"/events/./x",
-			"/events\\..\\stats",
-		]) {
-			expect(isPublicRoute("GET", 1, "audit-logger", path)).toBe(false);
-		}
+	it.each([
+		["GET", 1, "financial-scraper", "/candles/symbols/BTCUSDT"],
+		["GET", 2, "audit-logger", "/events"],
+		// Service-to-service route, then another method on a public path.
+		["POST", 1, "audit-logger", "/message"],
+		["DELETE", 1, "audit-logger", "/events"],
+		// Extra, missing or empty segments.
+		["GET", 1, "audit-logger", "/events/a/b"],
+		["GET", 1, "audit-logger", "/"],
+		["GET", 1, "audit-logger", "/events/"],
+		["GET", 1, "audit-logger", "/events//stats"],
+		// Paths that URL normalization would rewrite.
+		["GET", 1, "audit-logger", "/events/../stats"],
+		["GET", 1, "audit-logger", "/events/%2e%2e/stats"],
+		["GET", 1, "audit-logger", "/events/%2E./stats"],
+		["GET", 1, "audit-logger", "/events/./x"],
+		["GET", 1, "audit-logger", "/events\\..\\stats"],
+	])("refuses %s v%i %s %s", (method, major, service, path) => {
+		expect(matchPublicRoute(method, major, service, path)).toBeUndefined();
 	});
 });

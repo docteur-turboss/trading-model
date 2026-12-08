@@ -139,6 +139,7 @@ describe("TradingAgent", () => {
 		};
 		return { agent, step, position: () => Number(agent.wallet.getPosition()) };
 	}
+	const sized = () => make({ actionSet: "sized_50_100" }, 5);
 
 	it("shows its exposure and rewards the PnL change of the previous decision", () => {
 		const { step } = make();
@@ -208,7 +209,7 @@ describe("TradingAgent", () => {
 	});
 
 	it("sizes a share of the room left under the exposure cap, or of the position", () => {
-		const { step, position } = make({ actionSet: "sized_50_100" }, 5);
+		const { step, position } = sized();
 
 		step(3);
 		expect(position()).toBe(2.5);
@@ -219,7 +220,7 @@ describe("TradingAgent", () => {
 	});
 
 	it("never buys past the exposure cap, nor sells what it does not hold", () => {
-		const { step, position } = make({ actionSet: "sized_50_100" }, 5);
+		const { step, position } = sized();
 
 		expect(step(0).action).toBe("none");
 		step(4);
@@ -229,11 +230,11 @@ describe("TradingAgent", () => {
 
 	it("sizes a partial buy on the marked close, reduced to the cap at a dearer fill", () => {
 		const filledAt = (fill: number) => {
-			const { step, position } = make({ actionSet: "sized_50_100" }, 5);
+			const { step, position } = sized();
 			step(3, 100, fill);
 			return position();
 		};
-		const dear = make({ actionSet: "sized_50_100" }, 5);
+		const dear = sized();
 
 		expect(filledAt(90)).toBe(filledAt(99));
 		dear.step(4, 100, 110);

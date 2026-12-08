@@ -10,6 +10,13 @@ export const MAX_ATTENTION_TOKENS = 100;
 
 type Matrix = number[][];
 
+export function softmax(values: readonly number[]): number[] {
+	const top = Math.max(...values);
+	const exps = values.map((value) => Math.exp(value - top));
+	const total = exps.reduce((sum, value) => sum + value, 0);
+	return exps.map((value) => value / total);
+}
+
 /** Parameters of one head: Wq, Wk, Wv, each `dim × dim`, row-major, back to back. */
 const headSize = (dim: number): number => 3 * dim * dim;
 
@@ -71,16 +78,14 @@ export function attentionForward(
 		const qry = project(tok, weights, base, dim);
 		const key = project(tok, weights, base + dim * dim, dim);
 		const val = project(tok, weights, base + 2 * dim * dim, dim);
-		const att = qry.map((qrow) => {
-			const scores = key.map(
-				(krow) =>
-					qrow.reduce((sum, value, fld) => sum + value * krow[fld], 0) * scale
-			);
-			const top = Math.max(...scores);
-			const exps = scores.map((sc) => Math.exp(sc - top));
-			const total = exps.reduce((sum, ex) => sum + ex, 0);
-			return exps.map((ex) => ex / total);
-		});
+		const att = qry.map((qrow) =>
+			softmax(
+				key.map(
+					(krow) =>
+						qrow.reduce((sum, value, fld) => sum + value * krow[fld], 0) * scale
+				)
+			)
+		);
 		for (let fld = 0; fld < dim; fld++) {
 			let sum = 0;
 			for (let ti = 0; ti < count; ti++) {
@@ -95,7 +100,7 @@ export function attentionForward(
 	return { pooled, cache: { tok, heads: cache } };
 }
 
-/** Gradients of the loss wts.rr.tt. the tokens and the weights, from `dPooled` (gradient of the pooled view). */
+/** Gradients of the loss with respect to the tokens and the weights, from `dPooled` (gradient of the pooled view). */
 export function attentionBackward(
 	cache: AttentionCache,
 	weights: ArrayLike<number>,

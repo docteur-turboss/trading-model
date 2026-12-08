@@ -179,19 +179,6 @@ function _expandUrl(url: string, ingestedAt: number): string {
 	});
 }
 
-/** Same source, subject, metric and key give the same id: a replay stores nothing twice. */
-export function signalId(
-	sourceId: string,
-	subject: Subject,
-	metric: string,
-	key: string
-): string {
-	return createHash("sha256")
-		.update(JSON.stringify([sourceId, subject, metric, key]))
-		.digest("hex");
-}
-
-/** Throws when the reread history misses a stored session. */
 function _assertCovered(
 	stored: readonly Signal[],
 	signals: readonly Signal[]
@@ -206,19 +193,16 @@ function _assertCovered(
 	}
 }
 
-/** Document ids hash the source and the item key: a replay stores nothing twice. */
-function _toDocuments(
-	source: Source,
-	adapter: DocumentAdapter,
-	payload: unknown
-) {
-	return adapter.normalizeDocuments(payload).map(({ key, ...record }) => ({
-		...record,
-		id: createHash("sha256")
-			.update(JSON.stringify([source.id, key]))
-			.digest("hex"),
-		sourceId: source.id,
-	}));
+/** Same source, subject, metric and key give the same id: a replay stores nothing twice. */
+export function signalId(
+	sourceId: string,
+	subject: Subject,
+	metric: string,
+	key: string
+): string {
+	return createHash("sha256")
+		.update(JSON.stringify([sourceId, subject, metric, key]))
+		.digest("hex");
 }
 
 /**
@@ -229,12 +213,10 @@ function _toDocuments(
  * counted (`fs_signal_collections_total`), the next ones go on: `collect`
  * never rejects.
  *
- * A source whose fetches keep failing is quarantined (kept by
- * `quarantineStore`; without one a restart clears it): after `QUARANTINE_AFTER` failed ticks, at once on 401/403 or on
- * a `Retry-After`, its ticks are skipped until a deadline that doubles from
- * 1 h to 24 h (never earlier than `Retry-After`). The first tick after the
- * deadline is the trial: a tick without fetch failure closes the quarantine.
- * `invalid_payload` and `store_error` do not count: the source answers.
+ * A source whose fetches keep failing is quarantined (`SourceQuarantine`):
+ * after `QUARANTINE_AFTER` failed ticks, at once on 401/403 (24 h) or on a
+ * `Retry-After`. `invalid_payload` and `store_error` do not count: the source
+ * answers.
  */
 export class SignalCollector {
 	constructor(private readonly _deps: SignalCollectorDeps) {}
@@ -273,21 +255,17 @@ export class SignalCollector {
 			fetchFailure ??= failure;
 		}
 		// A cut cycle says nothing about the source: no quarantine step.
-		if (!signal?.aborted) {
-			this._track(source.id, fetchFailure);
+		if (signal?.aborted) {
+			return;
 		}
-	}
-
-	/** Opens, extends or closes the quarantine of a source after a tick. */
-	private _track(sourceId: string, fetchFailure: Error | undefined): void {
 		if (!fetchFailure) {
-			this._quarantine.clear(sourceId);
+			this._quarantine.clear(source.id);
 			return;
 		}
 		const http = fetchFailure instanceof HttpStatusError ? fetchFailure : null;
 		const refused = http?.status === 401 || http?.status === 403;
 		this._quarantine.fail(
-			sourceId,
+			source.id,
 			refused ? 24 * HOUR_MS : retryAfterMs(http?.retryAfter, this._deps.now())
 		);
 	}
@@ -298,8 +276,11 @@ export class SignalCollector {
 	 * first collection, a backfilled value would claim today (ADR-0030).
 	 */
 	async backfillPage(source: Source, request: SourceRequest): Promise<void> {
-		const worker = this._deps.workers[source.protocol];
-		const payload = await worker(request, source.accessPolicy.auth, source);
+		const payload = await this._deps.workers[source.protocol](
+			request,
+			source.accessPolicy.auth,
+			source
+		);
 		if (payload === NOT_MODIFIED) {
 			return;
 		}
@@ -338,7 +319,16 @@ export class SignalCollector {
 			let count: number;
 			const adapter = this._deps.adapters.get(source.adapter);
 			if (adapter && "normalizeDocuments" in adapter) {
-				const documents = _toDocuments(source, adapter, payload);
+				// Document ids hash the source and the item key: a replay stores nothing twice.
+				const documents = adapter
+					.normalizeDocuments(payload)
+					.map(({ key, ...record }) => ({
+						...record,
+						id: createHash("sha256")
+							.update(JSON.stringify([source.id, key]))
+							.digest("hex"),
+						sourceId: source.id,
+					}));
 				result = "store_error";
 				await this._deps.documents.save(documents);
 				count = documents.length;
@@ -593,7 +583,6 @@ export class SignalCollector {
 	}
 }
 
-/** How the signal sources see the platform. */
 const SIGNAL_CLIENT = "automated news analysis";
 
 /**

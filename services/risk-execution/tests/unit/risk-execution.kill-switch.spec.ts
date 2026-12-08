@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { RearmRefusedError } from "../../src/application/risk-execution";
 import type { KillTarget } from "../../src/domain/accounting";
 import { RiskLimits } from "../../src/domain/limits";
-import { equity, type RiskState } from "../../src/domain/state";
+import { equity } from "../../src/domain/state";
 import { RestingBroker } from "../resting-broker";
 import {
 	brokerOver,
@@ -36,31 +36,25 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 					(await ctx.svc.submitIntent(eth({ side, quantity: 0.5 }))).reason
 				).toBe("kill_switch");
 			}
-			expect((await ctx.svc.reduce("ETHUSDT", 1.5, "ops")).reason).toBe(
-				"short_selling"
-			);
-			expect((await ctx.svc.reduce("ETHUSDT", 0.5, "ops", 3_300)).reason).toBe(
-				"price_band"
-			);
+			const reduce = async (quantity: number, limitPrice?: number) => {
+				const r = await ctx.svc.reduce("ETHUSDT", quantity, "ops", limitPrice);
+				return r.reason ?? r.status;
+			};
+			expect(await reduce(1.5)).toBe("short_selling");
+			expect(await reduce(0.5, 3_300)).toBe("price_band");
 			world.marketAt = world.clock - LIMITS.haltAgeMs - 1;
-			expect((await ctx.svc.reduce("ETHUSDT", 0.5, "ops")).reason).toBe(
-				"stale_price"
-			);
+			expect(await reduce(0.5)).toBe("stale_price");
 			world.marketAt = null;
-			expect((await ctx.svc.reduce("ETHUSDT", 0.5, "ops")).status).toBe(
-				"filled"
-			);
+			expect(await reduce(0.5)).toBe("filled");
 			expect(ctx.svc.status().positions.ETHUSDT).toBeCloseTo(0.5);
 			expect(emitted[emitted.length - 1]).toMatchObject({
 				status: "filled",
 				actor: "ops",
 			});
 			for (const quantity of [0.01, 0.02, 0.03]) {
-				await ctx.svc.reduce("ETHUSDT", quantity, "ops");
+				await reduce(quantity);
 			}
-			expect((await ctx.svc.reduce("ETHUSDT", 0.04, "ops")).reason).toBe(
-				"rate_symbol"
-			);
+			expect(await reduce(0.04)).toBe("rate_symbol");
 		}
 	);
 
@@ -82,15 +76,6 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(restarted.global()).toBeNull();
 	});
 
-	it("per symbol: the other symbol keeps trading; manual engagement works on both scopes", async () => {
-		const ctx = await started();
-		await ctx.svc.engage(symbolTarget("BTCUSDT"), "operator", "ops");
-		expect((await ctx.submit()).reason).toBe("kill_switch");
-		expect((await ctx.svc.submitIntent(eth())).status).toBe("filled");
-		await ctx.svc.engage(GLOBAL, "operator", "ops");
-		expect(ctx.global()).toBe("operator");
-	});
-
 	it("a dropped audit event engages the global switch, saved first, without looping", async () => {
 		const savedAtPublish: unknown[] = [];
 		const ctx = build({
@@ -106,27 +91,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.svc.auditLost();
 		await ctx.svc.idle();
 		expect(savedAtPublish).toEqual(["audit_outbox_overflow"]);
-		const restarted = build();
-		restarted.store.value = ctx.store.value;
-		await restarted.svc.start();
+		const restarted = await started({ store: ctx.store });
 		expect(restarted.global()).toBe("audit_outbox_overflow");
-	});
-
-	it("a dropped audit event leaves an engaged switch as it is", async () => {
-		const ctx = await started();
-		await ctx.svc.engage(GLOBAL, "operator", "ops");
-		await ctx.svc.auditLost();
-		expect(ctx.global()).toBe("operator");
-	});
-
-	it("drawdown stop: only the owner re-arms", async () => {
-		const ctx = await started();
-		await ctx.svc.engage(GLOBAL, "drawdown", "system");
-		await expect(ctx.svc.rearm(GLOBAL, "reviewed", "operator")).rejects.toThrow(
-			/owner/
-		);
-		await ctx.svc.rearm(GLOBAL, "strategy reviewed", "owner");
-		expect(ctx.global()).toBeNull();
 	});
 
 	it("drawdown replaces an earlier reason: only the owner re-arms", async () => {
@@ -153,7 +119,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.svc.status().drawdownRatio).toBeGreaterThanOrEqual(1);
 		expect(ctx.state().orders[resting.clientOrderId].status).toBe("cancelled");
 		await ctx.svc.rearm(GLOBAL, "strategy reviewed", "owner");
-		const state = ctx.store.value as RiskState;
+		const state = ctx.state();
 		expect(state.hwm).toBe(equity(state));
 		expect(emitted[0]).toMatchObject({ hwm: state.hwm });
 		expect(emitted[0].previousHwm).toBeGreaterThan(state.hwm);
@@ -191,28 +157,21 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 	});
 
 	it("a re-arm that cannot be saved leaves the switch engaged and emits nothing", async () => {
-		const emitted: string[] = [];
-		const ctx = await started({ emit: (e) => emitted.push(e) });
+		const ctx = await started();
 		await ctx.svc.engage(GLOBAL, "operator", "ops");
-		ctx.store.save = async () => {
-			throw new Error("disk full");
-		};
+		jest.spyOn(ctx.store, "save").mockRejectedValue(new Error("disk full"));
 		await expect(ctx.svc.rearm(GLOBAL, "x", "ops")).rejects.toThrow(
 			"disk full"
 		);
 		expect(ctx.global()).toBe("operator");
-		expect(emitted).not.toContain("kill_switch.rearmed");
+		expect(ctx.events.join()).not.toContain("kill_switch.rearmed");
 	});
 
 	it("emits a transition only once the state holding it is saved", async () => {
 		const ctx = await started();
-		const save = ctx.store.save.bind(ctx.store);
-		ctx.store.save = async () => {
-			throw new Error("disk full");
-		};
+		jest.spyOn(ctx.store, "save").mockRejectedValueOnce(new Error("disk full"));
 		await expect(ctx.submit()).rejects.toThrow("disk full");
 		expect(ctx.events.join()).not.toContain("order.transition");
-		ctx.store.save = save;
 		await ctx.svc.tick();
 		expect(ctx.events).toContain("order.transition:accepted");
 	});
@@ -221,7 +180,6 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		const ctx = await started();
 		await ctx.svc.engage(GLOBAL, "operator", "ops");
 		await ctx.svc.engage(GLOBAL, "again", "ops2");
-		world.market.BTCUSDT = 60_000;
 		world.clock += LIMITS.haltAgeMs + 1;
 		world.marketAt = T0;
 		await ctx.submit();

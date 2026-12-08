@@ -11,7 +11,6 @@ export type {
 	PopMember,
 } from "./genome-fitness";
 export type { MutationGenome } from "./genome-mutation";
-export type { LayerGenome } from "./genome-network/types";
 export {
 	ActivationType,
 	ConnectionType,

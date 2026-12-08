@@ -11,35 +11,19 @@ export class StagnationTracker {
 	private _stagnation = 0;
 	private readonly _efficiencyHistory: number[] = [];
 
-	private _findBestMember(popWithMeta: PopMember[]): PopMember {
-		return popWithMeta.reduce((best, member) =>
-			member.fitness > best.fitness ? member : best
-		);
-	}
-
-	private _handleImprovement(
-		bestScalar: number,
-		popWithMeta: PopMember[],
-		avgEff: number
-	): TrackResult {
-		this._bestFitness = bestScalar;
-		const bestMember = this._findBestMember(popWithMeta);
-		this._stagnation = 0;
-		this._efficiencyHistory.push(avgEff);
-		return { genome: bestMember.genome, meta: bestMember.fitnessMeta };
-	}
-
-	private _handleStagnation(avgEff: number): void {
-		this._stagnation++;
-		this._efficiencyHistory.push(avgEff);
-	}
-
 	track(popWithMeta: PopMember[], avgEff: number): TrackResult | undefined {
 		const bestScalar = Math.max(...popWithMeta.map((member) => member.fitness));
-		if (bestScalar > this._bestFitness + 1e-6) {
-			return this._handleImprovement(bestScalar, popWithMeta, avgEff);
+		this._efficiencyHistory.push(avgEff);
+		if (!(bestScalar > this._bestFitness + 1e-6)) {
+			this._stagnation++;
+			return;
 		}
-		this._handleStagnation(avgEff);
+		this._bestFitness = bestScalar;
+		this._stagnation = 0;
+		const best = popWithMeta.reduce((top, member) =>
+			member.fitness > top.fitness ? member : top
+		);
+		return { genome: best.genome, meta: best.fitnessMeta };
 	}
 
 	get bestFitness(): number {

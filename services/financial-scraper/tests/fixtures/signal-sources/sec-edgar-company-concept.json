@@ -1,10 +1,6 @@
 {
-	"cik": 320193,
 	"taxonomy": "us-gaap",
 	"tag": "EarningsPerShareDiluted",
-	"label": "Earnings Per Share, Diluted",
-	"description": "The amount of net income (loss) for the period available to each share of common stock or common unit outstanding during the reporting period and to each share or unit that would have been outstanding assuming the issuance of common shares or units for all dilutive potential common shares or units outstanding during the reporting period.",
-	"entityName": "Apple Inc.",
 	"units": {
 		"USD/shares": [
 			{

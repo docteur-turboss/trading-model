@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { MessageMetadata } from "@trading-model/contracts/message-types";
+import type {
+	Message,
+	MessageMetadata,
+} from "@trading-model/contracts/message-types";
+import { MessageId, UnixTimestamp } from "@trading-model/primitives/primitives";
 import { messageManagerError } from "../shared/errors";
 import { withTraceparent } from "../shared/trace-context";
-import { createMessage } from "./message-factory";
 import { MESSAGES_UNROUTED_TOTAL, PUBLISH_FAILURES_TOTAL } from "./metrics";
+import { sanitizePayload } from "./payload-sanitizer";
 import type { RedisMessageJournal } from "./redis-journal";
 
 /**
@@ -16,8 +21,13 @@ export async function publishToBus(
 	payload: unknown,
 	metadata: Omit<MessageMetadata, "emittedAt">
 ): Promise<void> {
-	const message = createMessage(payload, withTraceparent(metadata));
-	const { topic, messageId } = message.metadata;
+	const traced = withTraceparent(metadata);
+	const messageId = traced.messageId ?? MessageId.of(randomUUID());
+	const message: Message = {
+		metadata: { ...traced, emittedAt: UnixTimestamp.now(), messageId },
+		payload: sanitizePayload(payload),
+	};
+	const { topic } = message.metadata;
 	const countFailure = (err: unknown): never => {
 		PUBLISH_FAILURES_TOTAL.inc({ topic });
 		throw err;

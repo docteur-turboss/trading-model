@@ -7,7 +7,7 @@ import {
 	ConnectionType,
 	InitialisationType,
 	NormalisationType,
-} from "./neural-network/type/enums";
+} from "./neural-network/type";
 
 const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
 

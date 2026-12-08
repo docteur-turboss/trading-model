@@ -4,12 +4,6 @@
 **Alert:** `ServiceDown`  
 **Affected:** Any trading-model service
 
-## Detection
-
-- Prometheus alert `ServiceDown` fires
-- Grafana dashboard shows `up == 0` for a target
-- Clients report connection errors to a specific service
-
 ## Initial Triage
 
 ```bash
@@ -63,12 +57,7 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 # 5. E2E smoke tests pass
 ```
 
-## Escalation
-
-If the service does not recover within 15 minutes:
-
-1. Open an incident ([incident-response.md](../incident-response.md))
-2. In severe cases, route traffic away from affected service
+Not recovered within 15 minutes: open an [incident](../incident-response.md).
 
 ## No scrape target
 
