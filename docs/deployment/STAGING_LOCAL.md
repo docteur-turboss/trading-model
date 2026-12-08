@@ -183,7 +183,9 @@ backs up the controller keys of this cluster, on the same runner (repository
 variable `SEALED_SECRETS_BACKUP_RUNNER=trading-staging`; kubectl, age and
 rclone are installed on it, no Docker). Environment `sealed-secrets-key-backup`:
 `SEALED_SECRETS_BACKUP_KUBECONFIG` from
-`bash scripts/sealed-secrets-backup-identity.sh --server https://trading-staging-control-plane:6443`,
+`bash scripts/sealed-secrets-backup-identity.sh --server https://trading-staging-control-plane:6443`
+(stored by `bootstrap.sh identities`, hence also by `rebuild`, while the
+variable is `trading-staging`),
 the `staging-backup` MinIO user and the `BACKUP_*` variables of `staging`,
 `BACKUP_MIN_RECIPIENTS=1` (one age key here). The copy lands in the local
 MinIO, on the same machine: it survives the loss of the cluster, not of the
