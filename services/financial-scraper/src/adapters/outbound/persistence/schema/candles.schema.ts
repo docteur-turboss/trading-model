@@ -46,24 +46,46 @@ const T_MARKET_CANDLES = new (class TMarketCandles extends Table<
 // Every column, in the field order above (the order of the JSON rows).
 const SELECT = extractColumnsFrom(T_MARKET_CANDLES);
 
-export const insertCandles = defineUpsert<CandleData>(
-	"market_candles",
-	["symbol", "market", "source", "interval_value", "timestamp"],
-	{
-		symbol: (item) => item.symbol,
-		market: (item) => item.market,
-		source: (item) => item.source,
-		interval_value: (item) => item.interval,
-		open: (item) => item.open,
-		high: (item) => item.high,
-		low: (item) => item.low,
-		close: (item) => item.close,
-		volume: (item) => item.volume,
-		trades: (item) => item.trades ?? null,
-		timestamp: (item) => new Date(item.timestamp),
-		close_timestamp: (item) => new Date(item.closeTimestamp),
-	}
-);
+export const insertCandles = defineUpsert<CandleData>({
+	table: "market_candles",
+	columns: [
+		"symbol",
+		"market",
+		"source",
+		"interval_value",
+		"open",
+		"high",
+		"low",
+		"close",
+		"volume",
+		"trades",
+		"timestamp",
+		"close_timestamp",
+	],
+	update: [
+		"open",
+		"high",
+		"low",
+		"close",
+		"volume",
+		"trades",
+		"close_timestamp",
+	],
+	mapRow: (item) => [
+		item.symbol,
+		item.market,
+		item.source,
+		item.interval,
+		item.open,
+		item.high,
+		item.low,
+		item.close,
+		item.volume,
+		item.trades ?? null,
+		new Date(item.timestamp),
+		new Date(item.closeTimestamp),
+	],
+});
 
 /** Query helpers for the market_candles table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
 export const selectCandlesBy = {

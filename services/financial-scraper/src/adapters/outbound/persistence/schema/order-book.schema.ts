@@ -14,18 +14,19 @@ function levels(side: Set<OrderBookLevel>): string {
  * Upsert order book snapshots into market_order_books, kept for historical
  * replay (ADR-0053), read back by `selectOrderBooks`. No API route reads them.
  */
-export const insertOrderBook = defineUpsert<OrderBookData>(
-	"market_order_books",
-	["symbol", "market", "source", "timestamp"],
-	{
-		symbol: (item) => item.symbol,
-		market: (item) => item.market,
-		source: (item) => item.source,
-		timestamp: (item) => new Date(item.timestamp),
-		bids: (item) => levels(item.bids),
-		asks: (item) => levels(item.asks),
-	}
-);
+export const insertOrderBook = defineUpsert<OrderBookData>({
+	table: "market_order_books",
+	columns: ["symbol", "market", "source", "timestamp", "bids", "asks"],
+	update: ["bids", "asks"],
+	mapRow: (item) => [
+		item.symbol,
+		item.market,
+		item.source,
+		new Date(item.timestamp),
+		levels(item.bids),
+		levels(item.asks),
+	],
+});
 
 /** One stored snapshot: `[price, quantity]` pairs, best level first. */
 export interface StoredOrderBook {
