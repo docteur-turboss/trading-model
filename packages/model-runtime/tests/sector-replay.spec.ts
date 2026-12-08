@@ -236,24 +236,24 @@ describe("sector replay (ADR-0076 step 4)", () => {
 	});
 
 	it("replays two sectors under an allocator, and refuses several without one", () => {
-		const sector = (name: string, phase: number) => ({
+		const sector = (name: string, phase: number, width: number) => ({
 			assets: [0, 1].map((idx) => ({
 				symbol: `${name}${idx}`,
-				analyst: network(FEATURE_DIM, WIDTH, idx + phase),
+				analyst: network(FEATURE_DIM, width, idx + phase),
 				candles: candlesOf(idx + phase),
 			})),
-			manager: network(managerInputDim(WIDTH, "mean"), 2, 9 + phase),
+			manager: network(managerInputDim(width, "mean"), 2, 9 + phase),
 			pooling: "mean" as const,
 		});
 		const base = {
-			sectors: [sector("A", 0), sector("B", 3)],
+			sectors: [sector("A", 0, WIDTH), sector("B", 3, WIDTH + 2)],
 			testFrom: T0 + 60 * 60_000,
 			simulator: SIMULATOR,
 		};
 		const ratios = replaySectors({
 			...base,
 			allocator: {
-				network: network(allocatorInputDim([WIDTH, WIDTH]), 3, 5),
+				network: network(allocatorInputDim([WIDTH, WIDTH + 2]), 3, 5),
 				limits: { maxExposureFraction: 0.5, maxConcentration: 0.3 },
 			},
 		});

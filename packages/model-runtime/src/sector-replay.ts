@@ -317,7 +317,7 @@ export function replaySectors(input: {
 			// An analyst observes no position: inputs past the market features stay 0.
 			const padded = new Float32Array(network.inputDim);
 			padded.set(market.subarray(0, network.inputDim));
-			return engine.forward(padded).output.slice();
+			return engine.forward(padded).output;
 		});
 		const decided = sectors.map((sector, idx) => {
 			const own = outputs
