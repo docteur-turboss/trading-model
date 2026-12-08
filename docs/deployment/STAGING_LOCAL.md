@@ -304,7 +304,7 @@ Then run the smoke test: `bash deploy/k8s/scripts/deploy-k8s.sh -n trading-model
 
 While it is down:
 
-- `db-backup` (daily 02:00), `db-backup-incremental` (hourly, minute 30),
+- `db-backup-volumes` (daily 01:00), `db-backup` (daily 02:00), `db-backup-incremental` (hourly, minute 30),
   `db-retention` (daily 03:30) and the audit-chain verification and anchoring
   (every 15 min, ADR-0027) do not run. No alert fires either, since Prometheus
   and Alertmanager are down.
