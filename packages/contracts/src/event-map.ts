@@ -7,7 +7,3 @@ export interface EventMap extends TrainingEventMap, DlqEventMap, RiskEventMap {}
 
 /** Union of all valid event message string values. */
 export type EventEnumMap = `${TrainingEvent}` | `${DlqEvent}` | `${RiskEvent}`;
-
-/** Extracts the payload type for a given event message. */
-export type EventMessagesArgs<TValue extends EventEnumMap> =
-	TValue extends keyof EventMap ? EventMap[TValue] : never;

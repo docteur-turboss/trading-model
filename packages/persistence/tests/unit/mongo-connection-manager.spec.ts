@@ -38,6 +38,12 @@ function createMockClient(): MockClient {
 	};
 }
 
+const manager = () =>
+	new MongoConnectionManager({
+		uri: URLString.of("mongodb://localhost:27017"),
+		dbName: "test",
+	});
+
 describe("MongoConnectionManager", () => {
 	beforeEach(() => {
 		MockMongoClient.mockClear();
@@ -56,19 +62,13 @@ describe("MongoConnectionManager", () => {
 	});
 
 	it("should send no auth option without credentials", async () => {
-		await new MongoConnectionManager({
-			uri: "mongodb://localhost:27017",
-			dbName: "test",
-		}).getConnection();
+		await manager().getConnection();
 		expect(MockMongoClient.mock.calls[0][1]).not.toHaveProperty("auth");
 	});
 
 	// The real driver behaviour is in tests/db/mongo-outage.db.spec.ts.
 	it("should follow the data-bearing servers of the monitored topology", async () => {
-		const mgr = new MongoConnectionManager({
-			uri: URLString.of("mongodb://localhost:27017"),
-			dbName: "test",
-		});
+		const mgr = manager();
 		await mgr.getConnection();
 		expect(mgr.isConnected()).toBe(true);
 
@@ -83,35 +83,18 @@ describe("MongoConnectionManager", () => {
 		expect(mgr.isConnected()).toBe(true);
 	});
 
-	it("getDb should call client.db with the configured dbName", async () => {
-		const mgr = new MongoConnectionManager({
-			uri: URLString.of("mongodb://localhost:27017"),
-			dbName: "test",
-		});
+	it("getDb should open the configured dbName once and cache it", async () => {
+		const mgr = manager();
 		const db = await mgr.getDb();
 
 		expect(db).toEqual({});
+		await expect(mgr.getDb()).resolves.toBe(db);
+		expect(mockClient.db).toHaveBeenCalledTimes(1);
 		expect(mockClient.db).toHaveBeenCalledWith("test");
 	});
 
-	it("getDb should cache the db instance across calls", async () => {
-		const mgr = new MongoConnectionManager({
-			uri: URLString.of("mongodb://localhost:27017"),
-			dbName: "test",
-		});
-
-		const db1 = await mgr.getDb();
-		const db2 = await mgr.getDb();
-
-		expect(db1).toBe(db2);
-		expect(mockClient.db).toHaveBeenCalledTimes(1);
-	});
-
 	it("resetState should clear state so the next getDb calls client.db again", async () => {
-		const mgr = new MongoConnectionManager({
-			uri: URLString.of("mongodb://localhost:27017"),
-			dbName: "test",
-		});
+		const mgr = manager();
 
 		const db1 = await mgr.getDb();
 		expect(mockClient.db).toHaveBeenCalledTimes(1);

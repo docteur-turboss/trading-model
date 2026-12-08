@@ -4,83 +4,44 @@ import { z } from "zod";
 import { BaseEnvSchema } from "../../../src/config/env";
 import { validateEnv } from "../../../src/config/validate-env";
 
+const TLS = {
+	TLS_KEY_PATH: "/key.pem",
+	TLS_CERT_PATH: "/cert.pem",
+	TLS_CA_PATH: "/ca.pem",
+};
+const parse = (env: Record<string, string | undefined>) =>
+	BaseEnvSchema.parse({ ...TLS, ...env });
+
 describe("BaseEnvSchema", () => {
-	it("uses defaults for optional fields", () => {
-		const result = BaseEnvSchema.parse({
-			TLS_KEY_PATH: "/key.pem",
-			TLS_CERT_PATH: "/cert.pem",
-			TLS_CA_PATH: "/ca.pem",
-		});
-		expect(result.PORT).toBe(3000);
-		expect(result.LOG_LEVEL).toBe("info");
-		expect(result.NODE_ENV).toBe("development");
+	it.each([
+		[
+			"defaults",
+			{},
+			{ PORT: 3000, LOG_LEVEL: "info", NODE_ENV: "development" },
+		],
+		[
+			"all fields",
+			{ NODE_ENV: "production", PORT: "443", LOG_LEVEL: "error" },
+			{ NODE_ENV: "production", PORT: 443, LOG_LEVEL: "error" },
+		],
+		// like the global logger
+		["LOG_LEVEL in any case", { LOG_LEVEL: "DEBUG" }, { LOG_LEVEL: "debug" }],
+	])("parses %s", (_name, env, expected) => {
+		expect(parse(env)).toMatchObject(expected);
 	});
 
-	it("parses valid input with all fields", () => {
-		const result = BaseEnvSchema.parse({
-			NODE_ENV: "production",
-			PORT: "443",
-			TLS_KEY_PATH: "/key.pem",
-			TLS_CERT_PATH: "/cert.pem",
-			TLS_CA_PATH: "/ca.pem",
-			LOG_LEVEL: "error",
-		});
-		expect(result.NODE_ENV).toBe("production");
-		expect(result.PORT).toBe(443);
-		expect(result.LOG_LEVEL).toBe("error");
-	});
-
-	it("accepts LOG_LEVEL in any case, like the global logger", () => {
-		const result = BaseEnvSchema.parse({
-			TLS_KEY_PATH: "/key.pem",
-			TLS_CERT_PATH: "/cert.pem",
-			TLS_CA_PATH: "/ca.pem",
-			LOG_LEVEL: "DEBUG",
-		});
-		expect(result.LOG_LEVEL).toBe("debug");
-	});
-
-	it("rejects invalid NODE_ENV", () => {
-		expect(() =>
-			BaseEnvSchema.parse({
-				NODE_ENV: "invalid",
-				TLS_KEY_PATH: "/key.pem",
-				TLS_CERT_PATH: "/cert.pem",
-				TLS_CA_PATH: "/ca.pem",
-			})
-		).toThrow();
-	});
-
-	it("rejects non-positive PORT", () => {
-		expect(() =>
-			BaseEnvSchema.parse({
-				PORT: "0",
-				TLS_KEY_PATH: "/key.pem",
-				TLS_CERT_PATH: "/cert.pem",
-				TLS_CA_PATH: "/ca.pem",
-			})
-		).toThrow();
-	});
-
-	it("rejects empty TLS paths", () => {
-		expect(() =>
-			BaseEnvSchema.parse({
-				TLS_KEY_PATH: "",
-				TLS_CERT_PATH: "/cert.pem",
-				TLS_CA_PATH: "/ca.pem",
-			})
-		).toThrow();
-	});
+	it.each([{ NODE_ENV: "invalid" }, { PORT: "0" }, { TLS_KEY_PATH: "" }])(
+		"rejects %o",
+		(env) => {
+			expect(() => parse(env)).toThrow();
+		}
+	);
 });
 
 describe("validateEnv", () => {
 	it("returns parsed data on success", () => {
-		process.env.TLS_KEY_PATH = "/key.pem";
-		process.env.TLS_CERT_PATH = "/cert.pem";
-		process.env.TLS_CA_PATH = "/ca.pem";
-		const result = validateEnv(BaseEnvSchema);
-		expect(result).toBeDefined();
-		expect(result.TLS_KEY_PATH).toBe("/key.pem");
+		Object.assign(process.env, TLS);
+		expect(validateEnv(BaseEnvSchema).TLS_KEY_PATH).toBe("/key.pem");
 	});
 
 	it("logs the field errors and throws a configuration error on failure", () => {

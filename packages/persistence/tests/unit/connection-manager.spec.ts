@@ -4,78 +4,54 @@ import {
 	DEFAULT_CONNECTION_OPTIONS,
 } from "../../src/connection-manager";
 
+function setup(maxRetries?: number) {
+	const connect = jest.fn<() => Promise<string>>().mockResolvedValue("conn");
+	const disconnect = jest
+		.fn<(conn: string) => Promise<void>>()
+		.mockResolvedValue(undefined);
+	const cm = new ConnectionManager<string>(
+		connect,
+		disconnect,
+		maxRetries === undefined ? undefined : { maxRetries }
+	);
+	return { cm, connect, disconnect };
+}
+
 describe("ConnectionManager", () => {
 	it("should have default options", () => {
-		expect(DEFAULT_CONNECTION_OPTIONS.maxRetries).toBe(10);
-		expect(DEFAULT_CONNECTION_OPTIONS.baseDelayMs).toBe(1000);
-		expect(DEFAULT_CONNECTION_OPTIONS.maxDelayMs).toBe(30000);
+		expect(DEFAULT_CONNECTION_OPTIONS).toMatchObject({
+			maxRetries: 10,
+			baseDelayMs: 1000,
+			maxDelayMs: 30000,
+		});
 	});
 
-	it("should call connectFn and cache connection", async () => {
-		const connectFn = jest
-			.fn<() => Promise<string>>()
-			.mockResolvedValue("connected");
-		const disconnectFn = jest
-			.fn<(conn: string) => Promise<void>>()
-			.mockResolvedValue(undefined);
-		const cm = new ConnectionManager<string>(connectFn, disconnectFn);
+	it("should call connectFn once and cache the connection", async () => {
+		const { cm, connect } = setup();
+		expect(cm.isConnected()).toBe(false);
 
-		const conn1 = await cm.getConnection();
-		const conn2 = await cm.getConnection();
+		await expect(cm.getConnection()).resolves.toBe("conn");
+		await expect(cm.getConnection()).resolves.toBe("conn");
 
-		expect(conn1).toBe("connected");
-		expect(conn2).toBe("connected");
-		expect(connectFn).toHaveBeenCalledTimes(1);
+		expect(cm.isConnected()).toBe(true);
+		expect(connect).toHaveBeenCalledTimes(1);
 	});
 
 	it("should not cache a failed connection: the next call retries", async () => {
-		const connectFn = jest
-			.fn<() => Promise<string>>()
-			.mockRejectedValueOnce(new Error("down"))
-			.mockResolvedValue("conn");
-		const cm = new ConnectionManager<string>(
-			connectFn,
-			jest.fn<(conn: string) => Promise<void>>().mockResolvedValue(undefined),
-			{ maxRetries: 1 }
-		);
+		const { cm, connect } = setup(1);
+		connect.mockRejectedValueOnce(new Error("down"));
 		await expect(cm.getConnection()).rejects.toThrow("down");
 		await expect(cm.getConnection()).resolves.toBe("conn");
 	});
 
-	it("should report isConnected after connection", async () => {
-		const cm = new ConnectionManager<string>(
-			jest.fn<() => Promise<string>>().mockResolvedValue("conn"),
-			jest.fn<(conn: string) => Promise<void>>().mockResolvedValue(undefined)
-		);
-		expect(cm.isConnected()).toBe(false);
-		await cm.getConnection();
-		expect(cm.isConnected()).toBe(true);
-	});
-
-	it("should reset state and disconnect", async () => {
-		const disconnectFn = jest
-			.fn<(conn: string) => Promise<void>>()
-			.mockResolvedValue(undefined);
-		const cm = new ConnectionManager<string>(
-			jest.fn<() => Promise<string>>().mockResolvedValue("conn"),
-			disconnectFn
-		);
-		await cm.getConnection();
-		await cm.resetState();
-		expect(disconnectFn).toHaveBeenCalledWith("conn");
-		expect(cm.isConnected()).toBe(false);
-	});
-
-	it("should close and disconnect", async () => {
-		const disconnectFn = jest
-			.fn<(conn: string) => Promise<void>>()
-			.mockResolvedValue(undefined);
-		const cm = new ConnectionManager<string>(
-			jest.fn<() => Promise<string>>().mockResolvedValue("conn"),
-			disconnectFn
-		);
-		await cm.getConnection();
-		await cm.close();
-		expect(disconnectFn).toHaveBeenCalledWith("conn");
-	});
+	it.each(["resetState", "close"] as const)(
+		"should disconnect on %s",
+		async (method) => {
+			const { cm, disconnect } = setup();
+			await cm.getConnection();
+			await cm[method]();
+			expect(disconnect).toHaveBeenCalledWith("conn");
+			expect(cm.isConnected()).toBe(false);
+		}
+	);
 });

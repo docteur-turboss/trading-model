@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
 import Redis from "ioredis";
 import {
-	BASE_REDIS_OPTIONS,
 	BASE_RETRY_STRATEGY,
 	buildFromConfig,
 	createFromUrl,
 	createSentinel,
 	SENTINEL_RETRY_STRATEGY,
 } from "../../src/redis-client-factories";
+import { createRedisClient } from "../../src/redis-connection-manager";
 
 jest.mock("ioredis", () => {
 	class MockRedis {
@@ -42,6 +42,14 @@ jest.mock("ioredis", () => {
 	};
 });
 
+const lastOptions = () =>
+	(Redis as unknown as { lastOptions: Record<string, any> }).lastOptions;
+const URL = "redis://localhost:6379" as never;
+const sentinel = (port = 26379) => ({
+	sentinels: [{ host: "127.0.0.1" as never, port: port as never }],
+	name: "mymaster",
+});
+
 describe("BASE_RETRY_STRATEGY", () => {
 	it("should return backoff within bounds", () => {
 		expect(BASE_RETRY_STRATEGY(1)).toBe(200);
@@ -62,44 +70,25 @@ describe("SENTINEL_RETRY_STRATEGY", () => {
 	});
 });
 
-describe("BASE_REDIS_OPTIONS", () => {
-	it("should default to lazyConnect with retry strategy", () => {
-		expect(BASE_REDIS_OPTIONS.lazyConnect).toBe(true);
-		expect(BASE_REDIS_OPTIONS.retryStrategy).toBe(BASE_RETRY_STRATEGY);
-	});
-});
-
 describe("createFromUrl", () => {
-	it("should create a Redis client from a URL", () => {
-		const client = createFromUrl("redis://localhost:6379" as never);
+	it("should create a lazy client and merge extra options", () => {
+		const client = createFromUrl(URL, { maxRetriesPerRequest: 3 });
 		expect(client).toBeInstanceOf(Redis);
-	});
-
-	it("should merge extra options", () => {
-		createFromUrl("redis://localhost:6379" as never, {
+		expect(lastOptions()).toMatchObject({
+			lazyConnect: true,
+			retryStrategy: BASE_RETRY_STRATEGY,
 			maxRetriesPerRequest: 3,
 		});
-		const options = (Redis as unknown as { lastOptions: Record<string, any> })
-			.lastOptions;
-		expect(options.maxRetriesPerRequest).toBe(3);
 	});
 });
 
 describe("command deadline", () => {
 	it.each([
-		["url", () => createFromUrl("redis://localhost:6379" as never)],
-		[
-			"sentinel",
-			() =>
-				createSentinel({
-					sentinels: [{ host: "127.0.0.1" as never, port: 26379 as never }],
-					name: "mymaster",
-				}),
-		],
+		["url", () => createFromUrl(URL)],
+		["sentinel", () => createSentinel(sentinel())],
 	])("should bound commands and retries in %s mode", (_mode, build) => {
 		build();
-		const options = (Redis as unknown as { lastOptions: Record<string, any> })
-			.lastOptions;
+		const options = lastOptions();
 		expect(options.connectTimeout).toBe(2000);
 		expect(options.commandTimeout).toBe(2000);
 		expect(options.maxRetriesPerRequest).toBe(5);
@@ -108,10 +97,7 @@ describe("command deadline", () => {
 
 describe("createSentinel", () => {
 	it("should retire the failover detector when the connection closes", () => {
-		const client = createSentinel({
-			sentinels: [{ host: "127.0.0.1" as never, port: 26379 as never }],
-			name: "mymaster",
-		}) as unknown as {
+		const client = createSentinel(sentinel()) as unknown as {
 			connector?: {
 				failoverDetector: {
 					cleanup: jest.Mock<(...args: any[]) => any>;
@@ -136,12 +122,10 @@ describe("createSentinel with TLS", () => {
 		const caPath = join(dir, "ca.crt");
 		writeFileSync(caPath, "PEM");
 		createSentinel({
-			sentinels: [{ host: "127.0.0.1" as never, port: 26380 as never }],
-			name: "mymaster",
+			...sentinel(26380),
 			tls: { caPath, servername: "redis" },
 		});
-		const options = (Redis as unknown as { lastOptions: Record<string, any> })
-			.lastOptions;
+		const options = lastOptions();
 		expect(options.enableTLSForSentinelMode).toBe(true);
 		for (const tls of [options.tls, options.sentinelTLS]) {
 			expect(tls.servername).toBe("redis");
@@ -155,23 +139,14 @@ describe("createSentinel with TLS", () => {
 	});
 });
 
-describe("buildFromConfig", () => {
-	it("should build a single-mode client", () => {
-		const client = buildFromConfig({
-			mode: "single",
-			url: "redis://localhost:6379" as never,
-		});
-		expect(client).toBeInstanceOf(Redis);
-	});
-
-	it("should build a sentinel-mode client", () => {
-		const client = buildFromConfig({
-			mode: "sentinel",
-			config: {
-				sentinels: [{ host: "127.0.0.1" as never, port: 26379 as never }],
-				name: "mymaster",
-			},
-		});
-		expect(client).toBeInstanceOf(Redis);
-	});
+describe("buildFromConfig and createRedisClient", () => {
+	it.each([buildFromConfig, createRedisClient])(
+		"%p should build a client in both modes",
+		(build) => {
+			expect(build({ mode: "single", url: URL })).toBeInstanceOf(Redis);
+			expect(build({ mode: "sentinel", config: sentinel() })).toBeInstanceOf(
+				Redis
+			);
+		}
+	);
 });
