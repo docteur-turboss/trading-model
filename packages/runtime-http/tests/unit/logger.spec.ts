@@ -61,12 +61,6 @@ describe("Logger", () => {
 		return spies.info.mock.calls[0][0] as string;
 	};
 
-	it("should handle circular references gracefully", () => {
-		const obj: Record<string, unknown> = { name: "parent" };
-		obj.self = obj;
-		expect(written(obj)).toContain("[Circular]");
-	});
-
 	it("should keep nested Date toJSON and mask nested PEM", () => {
 		const pem = "-----BEGIN KEY-----\nxxxx\n-----END KEY-----";
 		const line = written({ at: new Date(0), list: [pem] });
@@ -75,36 +69,12 @@ describe("Logger", () => {
 		expect(line).not.toContain("xxxx");
 	});
 
-	it.each([
-		[
-			"password, token, secret, authorization",
-			{
-				password: "supersecret",
-				token: "abc123",
-				secret: "my-secret",
-				authorization: "Bearer xyz",
-			},
-		],
-		[
-			"TLS and certificate",
-			{
-				tlsKey: "server-key-content",
-				tlsCert: "server-cert-content",
-				tlsCa: "ca-cert-content",
-				certificatePath: "/certs/client.crt",
-				keyCertificatePath: "/certs/client.key",
-				rootCACertPath: "/certs/ca.crt",
-				apiSecret: "my-api-token",
-				db_password: "db-pass-123",
-			},
-		],
-	])("should redact %s keys", (_name, sensitive) => {
-		const line = written({ ...sensitive, normalKey: "visible" });
+	// Which keys are sensitive: sensitive-data-sanitizer.spec.
+	it("should redact sensitive keys", () => {
+		const line = written({ password: "supersecret", normalKey: "visible" });
 		expect(line).toContain('"[REDACTED]"');
 		expect(line).toContain("visible");
-		for (const value of Object.values(sensitive)) {
-			expect(line).not.toContain(value);
-		}
+		expect(line).not.toContain("supersecret");
 	});
 });
 

@@ -14,21 +14,13 @@ export interface TlsPaths {
 	keyPath: FilePath;
 }
 
-/** Environment variable names for TLS configuration.
- *  Services that read TLS_KEY_PATH, TLS_CERT_PATH, TLS_CA_PATH from env
- *  should use this interface instead of redeclaring them individually. */
-export interface TlsEnvVars {
-	TLS_KEY_PATH: string;
-	TLS_CERT_PATH: string;
-	TLS_CA_PATH: string;
-}
-
-/** Zod schema for the TLS env trio, keyed to `TlsEnvVars`. */
+/** Zod schema for the TLS env trio. */
 export const TlsEnvVarsSchema = z.object({
 	TLS_KEY_PATH: z.string().min(1),
 	TLS_CERT_PATH: z.string().min(1),
 	TLS_CA_PATH: z.string().min(1),
 });
+export type TlsEnvVars = z.infer<typeof TlsEnvVarsSchema>;
 
 /** In-memory TLS PEM content (key, certificate, CA chain). */
 export interface TlsPemBundle {
@@ -48,10 +40,7 @@ export function toSecureContextOptions(
 	};
 }
 
-/**
- * Build a TlsPaths object from an env dictionary that contains
- * TLS_CERT_PATH, TLS_KEY_PATH, and TLS_CA_PATH keys.
- */
+/** TlsPaths of the TLS env trio. */
 export function buildTlsFromEnv(env: TlsEnvVars): TlsPaths {
 	return {
 		certPath: FilePath.of(env.TLS_CERT_PATH),

@@ -263,13 +263,6 @@ describe("HttpClient", () => {
 			expect(mockReq.destroy).toHaveBeenCalled();
 		});
 
-		it("should reject on JSON parse error", async () => {
-			const promise = client.get(API);
-			simulateResponse(200, "{invalid json}", "application/json");
-
-			await expect(promise).rejects.toThrow(SyntaxError);
-		});
-
 		it("should clear the deadline timer when the request closes", async () => {
 			const clearSpy = jest.spyOn(global, "clearTimeout");
 			const promise = client.get(API, { timeoutMs: 1000 as DurationMs });
@@ -332,17 +325,15 @@ describe("HttpClient", () => {
 		});
 
 		it.each([
-			["JSON", '{"data":123}', json, data],
-			["text", "actual", undefined, z.literal("expected")],
-		])(
-			"should reject %s not matching the schema",
-			async (_case, body, type, schema) => {
-				const promise = client.get(API, undefined, schema as z.ZodType);
-				simulateResponse(200, body, type);
+			["JSON not matching the schema", '{"data":123}', json, data, z.ZodError],
+			["text not matching", "actual", undefined, z.literal("x"), z.ZodError],
+			["invalid JSON", "{invalid json}", json, undefined, SyntaxError],
+		])("should reject %s", async (_case, body, type, schema, error) => {
+			const promise = client.get(API, undefined, schema as z.ZodType);
+			simulateResponse(200, body, type);
 
-				await expect(promise).rejects.toThrow(z.ZodError);
-			}
-		);
+			await expect(promise).rejects.toThrow(error);
+		});
 	});
 
 	describe("TLS", () => {
@@ -387,23 +378,29 @@ describe("HttpClient", () => {
 			jest.useFakeTimers();
 		});
 
-		it("should reject with circuit open after 5 consecutive failures", async () => {
-			const target = url("cb-sequential");
-			await failCalls(target, 5);
+		// EHOSTUNREACH: a socket error outside the retry list opens it too.
+		it.each(["econnreset", "ehostunreach"])(
+			"should reject with circuit open after 5 %s failures",
+			async (error) => {
+				const target = url(`cb-${error}`);
+				await failCalls(target, 5, {}, error.toUpperCase());
 
-			const promise = client.get(target, { retryCount: 0 });
-			await expect(promise).rejects.toMatchObject({ name: "HttpClientError" });
-			await expect(promise).rejects.toThrow(
-				"Circuit breaker open for cb-sequential.example.com"
-			);
-			const { values } = await circuitBreakerRejectionsTotal.get();
-			expect(values).toContainEqual(
-				expect.objectContaining({
-					labels: { target: "cb-sequential.example.com", kind: "hostname" },
-					value: 1,
-				})
-			);
-		});
+				const promise = client.get(target, { retryCount: 0 });
+				await expect(promise).rejects.toMatchObject({
+					name: "HttpClientError",
+				});
+				await expect(promise).rejects.toThrow(
+					`Circuit breaker open for cb-${error}.example.com`
+				);
+				const { values } = await circuitBreakerRejectionsTotal.get();
+				expect(values).toContainEqual(
+					expect.objectContaining({
+						labels: { target: `cb-${error}.example.com`, kind: "hostname" },
+						value: 1,
+					})
+				);
+			}
+		);
 
 		it.each([429, 404])(
 			"should not open the circuit on %i responses",
@@ -420,14 +417,6 @@ describe("HttpClient", () => {
 				await expectOk(client.get(target));
 			}
 		);
-
-		it("should open the circuit on socket errors outside the retry list", async () => {
-			const target = url("cb-unreach");
-			await failCalls(target, 5, {}, "EHOSTUNREACH");
-			await expect(client.get(target, { retryCount: 0 })).rejects.toThrow(
-				"Circuit breaker open"
-			);
-		});
 
 		it("should reopen the circuit on a half-open failure", async () => {
 			const target = url("cb-reopen");
