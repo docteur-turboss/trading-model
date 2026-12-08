@@ -13,7 +13,8 @@
 #    mongodb/<TS>/mongodb-audit.archive.gz.age   (component `mongodb-audit`, alias `mongodb`)
 #    mysql/financial_scraper_<TS>.sql.gz.age
 #    mysql-core/financial_scraper_<TS>.sql.gz.age (without the rows of the
-#      tables of MYSQL_CORE_EXCLUDED_TABLES, backup-lib.sh)
+#      tables of MYSQL_CORE_EXCLUDED_TABLES and the Twelve Data signals,
+#      backup-lib.sh)
 #    checkpoints/checkpoints_<TS>.tar.gz.age
 #    risk/risk_<TS>.tar.gz.age                   (risk-execution state, ADR-0064)
 #    spire/data_<TS>.tar.age                     (SQLite datastore + CA keys, ADR-0065)
