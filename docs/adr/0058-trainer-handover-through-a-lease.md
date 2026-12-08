@@ -8,9 +8,7 @@
 
 ## Context
 
-ADR-0044 made `trader-trainer` a `Recreate` singleton. Each release stopped the old pod (preStop 10 s, grace 60 s), then started the new one (startup probe from 30 s). The Service had no endpoint meanwhile, so the six public read routes (best agent, models, training agents and status) failed through edge-proxy on every release; the trainer image changes with every release. Release v3.1.0 targets no service interruption on staging (issue #716). The kind availability probe only called discovery-server, so CI did not see the cut.
-
-The read routes need no training: models are read from the ReadWriteMany checkpoint volume (ADR-0022), and the best-agent summaries are rehydrated from the newest manifests at startup (issue #533). Only the training must run on one pod.
+Under ADR-0044's `Recreate`, every release cut the public trainer read routes (issue #716). The reads need no training (models are on the shared volume, ADR-0022); only training must run on one pod.
 
 ## Decision
 

@@ -46,12 +46,6 @@ The 13.09 audit (Décision 6) relayed a draft mentioning the closure of Binance 
 
 ## Consequences
 
-### Positive
-
-- The platform keeps its reference source without a connector project.
-- A geo-block is named within minutes by its own alert instead of being inferred from stale data.
-- The scraper no longer turns a WAF violation or an IP ban into a longer ban.
-
 ### Negative
 
 - The continuity risk remains: if Binance geo-blocks the EEA for public data too, collection stops until a fallback is applied. Fallback 1 is minutes of work but probably shares the same block; fallback 2 is an adapter to write (another exchange's payloads, symbols and rate limits), no longer a refactoring of the cycle.

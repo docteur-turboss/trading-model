@@ -7,14 +7,7 @@
 
 ## Context
 
-The 13.09 audit (Décision 4, CT3) found three competing pieces of fitness code and a `fitnessType` gene with no effect. The decision taken was to wire `fitnessType` to the implementation actually used while keeping the diversity of the Pareto front. Checked against the code on 2026-10-30:
-
-- `fitness.ts`, the only code that mapped `FitnessType` to a metric (`total`, `sharpe`, `sortino`, `calmar`, `composite`), had been deleted as unused code on 2026-10-12 (`728fe448`). The fitness in use was `evaluation-utils.ts`: the mean of the episode scores times a complexity penalty. `reward-shaping.ts` shapes the training reward; it is not a fitness, but it had lost the `scaleFactor` that `fitness.ts` applied.
-- `fitnessType` was always `total_pnl`: no setting reached it and it is never mutated. It was nevertheless published in every model summary, artifact and `training.model.published` event.
-- The episode scores were the sum of the **shaped** reward. Clipping, scaling and z-score normalisation are genes of the genome being judged, so a genome could rescale its own score (normalised rewards average to about 0 whatever the strategy). Both NSGA-II objectives `avgPnl` and `sharpe` were read from those scores.
-- The GA actually runs three selections: NSGA-II ranking on (`avgPnl`, `sharpe`, `negFlops`), a scalar score (`efficiencyScore`) for tournament/roulette/rank selection, stagnation and the reward threshold, and the published genome, which was `archive.members[0]`, an arbitrary member of the front.
-- Each evaluation episode replays the same validation window. Episodes only differ by exploration noise, so a ratio computed across 3 episodes measured that noise, not a market return.
-- The complexity penalty multiplied the fitness by `1 - λ·p`, which raises a negative fitness: a costlier losing network ranked higher.
+The 13.09 audit (Décision 4, CT3) found competing fitness code and a `fitnessType` gene with no effect. The scores summed the **shaped** reward, which a genome could rescale itself; ratios across replays of one window measured exploration noise; and the complexity penalty raised a negative fitness.
 
 ## Decision
 

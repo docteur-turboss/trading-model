@@ -6,7 +6,7 @@
 
 ## Context
 
-The platform needs to train autonomous trading agents that can adapt to changing market conditions. The agents must balance exploration (finding new strategies) with exploitation (using known profitable strategies) across an action space of buy, sell and hold (discrete since [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md): Q-learning cannot learn a continuous policy).
+The platform needs to train autonomous trading agents that adapt to changing market conditions, balancing exploration and exploitation over the actions buy, sell and hold (discrete since [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md): Q-learning cannot learn a continuous policy).
 
 ## Decision
 
@@ -32,21 +32,6 @@ Use a hybrid approach combining **Genetic Algorithms (GA)** for population-level
 
 ## Consequences
 
-### Positive
-
-- Population diversity prevents premature convergence
-- GA discovers novel architectures, DQN optimizes weights within each generation
-- Parallel evaluation of agents maps naturally to multi-core / distributed compute
-- Composite fitness captures multiple trading objectives
-
-### Negative
-
-- Increased computational cost vs. single-agent RL
-- Longer training time per generation (each agent evaluates on market windows)
-- Complex hyperparameter space (GA params + DQN params + fitness weights)
-
-### Mitigations
-
-- Memory-aware population sizing (auto-scales based on available RAM)
-- Adaptive control system adjusts mutation/crossover rates automatically
+- Higher compute cost and longer generations than single-agent RL, and a large hyperparameter space (GA, DQN, fitness).
+- Population size is memory-aware (auto-scales on available RAM) and mutation/crossover rates adapt automatically.
 - Pareto archiving preserves non-dominated solutions across generations. *Amendment (issue #3432): at most 32 genomes are kept (lowest fitness dropped first); a dropped one leaves its objective vector on the front. With rotating symbol subsets the final selection rescores every member, so all genomes are kept, without metrics or PnL curve: memory there still follows the front size (owner decision on #3432).*

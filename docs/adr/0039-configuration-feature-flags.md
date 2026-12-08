@@ -7,7 +7,7 @@
 
 ## Context
 
-No way to turn a risky behaviour on or off without a new image (audit deploiement 2026-11-05, M9, issue #426). The only "flag" was the `FEATURE_FLAGS` of `deploy-k8s.sh`, unrelated to the application.
+No way to turn a risky behaviour on or off without a new image (issue #426).
 
 ## Decision
 

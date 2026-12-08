@@ -75,25 +75,8 @@ This restores the **"application/index.ts = runtime entrypoint"** convention alr
 
 ## Consequences
 
-### Positive
-
-- 19.7 % → ~0 % unreachable code; ~270 files / well over 7,000 lines removed across the monorepo.
-- The running architecture is now readable straight from the code: HTTP-only broker, HTTP discovery, file-based DLQ fallback.
-- `message-manager` boots a real HTTPS server from its Docker entrypoint — fixes a critical restart-loop / healthcheck failure.
-- Test and build surface shrinks proportionally; fewer dependencies and faster CI.
-- The reachability analysis is reproducible, so regressions (new dead code, or entrypoints drifting away from the bootstrap) can be detected continuously.
-
-### Negative
-
-- Reintroducing a removed subsystem (e.g. Mongo message persistence, WSS push) requires rewriting rather than re-wiring; git history is the recovery path.
+- Reintroducing a removed subsystem means rewriting it; Git history is the recovery path.
 - Early ADRs (0002, 0003, 0008) now describe intents that are not (or no longer) implemented in code — this ADR explicitly records that gap.
-- Ambient `.d.ts` files are invisible to the static analysis: `financial-scraper/src/types/axios.d.ts` is a known, deliberate exception and must be kept even though it looks unreachable.
-
-### Mitigations
-
-- Reintroduction conditions are documented below, tied to measurable triggers.
-- Git history preserves the removed implementations for reference.
-- The reachability check can be added as a CI gate on the 3.9 %→0 % baseline to prevent accumulation.
 
 ## Conditions for Reintroduction
 

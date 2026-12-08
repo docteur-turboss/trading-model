@@ -6,12 +6,6 @@
 **Related:** [ADR-0046](./0046-simplification-trajectory.md) (step 2), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand/contract), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (route registries), [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md), issues #1202, #1208, #1112, #1156
 **Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/messaging-client/tests/unit/create-service-address-manager.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
 
-## Context
-
-Since ADR-0045 the address of a service already came from the platform DNS (Kubernetes Service, compose service name); discovery-server's registry only said whether a major version was alive. Pod readiness already removes a dead pod from its Service, so the registry duplicated it and added its own failures: a Redis restart emptied it and the gateway answered 404 for healthy services (issues #1112, #1156; ADR-0071 and the `redis-last` rollout order only softened it).
-
-The owner accepted the retirement of discovery-server (ADR-0046 step 2, issue #1202) and chose where the major API version lives (issue #1208, "option 5"): in the services themselves, not in the registry, nor in a Service name, nor in a static gateway table.
-
 ## Decision
 
 1. **Address = DNS name.** The gateway resolves the canonical service name (`normalizeServiceName`) to an IP with the platform resolver, checks it against `ALLOWED_PROXY_CIDRS`, and proxies to port 3000. A name that does not resolve answers 503. Services find each other the same way (`FIND_A_SERVICE` of `createServiceAddressManager`: DNS name, or `DNS_NAME_MAP` outside Docker and Kubernetes, port 3000; the gateway does not read `DNS_NAME_MAP`). No registry is asked, no instance is picked: kube-proxy and compose DNS spread the connections over ready pods; calls follow their keep-alive connection (`keepAlive: true`, `packages/runtime-http/src/http-utils.ts`), so the spread is per connection, not per call (the canary bias of issue #724). A GET answered from the gateway's response cache needs no lookup. The address-manager's instance cache, health checker and circuit breaker go (the shared HTTP client keeps its own breaker).

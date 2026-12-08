@@ -7,7 +7,7 @@
 
 ## Context
 
-During a rolling deployment releases N-1 and N run together (ADR-0040 states it for the schema). Nothing compared the public OpenAPI or the bus message schemas with the previous release: a required field added to an event, or a field removed from a public response, broke the instances of the other version (audit strategie-tests 2026-11-08, A17, issue #654).
+N-1 and N run together during a rolling deployment; nothing compared the public API or bus schemas with the previous release (issue #654).
 
 ## Decision
 
