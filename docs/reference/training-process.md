@@ -1,9 +1,5 @@
 # Training Process — Implementation Reference
 
-> **New to training concepts?** See [Training Process — Concepts](../concepts/training-process.md) for explanations of walk-forward validation, feature engineering, and reward shaping before reading this implementation reference.
-
-## End-to-End Flow
-
 ## 1. Service Initialization (`src/application/index.ts`)
 
 On startup:
@@ -35,6 +31,10 @@ For each symbol, `getAllWindows()`:
    - **Point in time** (ADR-0030): a candle's features read only what was known at its close: the candles closed by then, and normalisation statistics of those candles only. Later data never changes an earlier step. Only the candles feed the features (ADR-0078): a new pod and an old one build the same steps
 2. Cuts off the newest steps as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068), then splits the rest into train/validation sets (`TRAINER_VALIDATION_SPLIT`)
 
+With `FEATURE_SIGNAL_INPUTS`, each signal of `TRAINER_SIGNAL_FEATURES` adds a value, an age and a confidence input (ADR-0081). With `TRAINER_WALK_FORWARD_FOLDS` ≥ 2, the data before the test segment is cut into folds instead of one train/validation split.
+
+Behind `FEATURE_EVENT_DRIVEN_DECISIONS` (default off) the agent decides only on bars where a detector fires (price move or volume spike), at least `minGap` bars apart; thresholds and `minGap` are genes, the network sees the bars since its last decision, and returns are discounted by the bars elapsed. Off: it decides on the bars whose number (open time / interval) is a multiple of `frameSkip`, so training, replay and live decisions use the same bars (ADR-0076 §5).
+
 **Feature vector** (`FEATURE_DIM` = 18 dimensions):
 
 | Index | Feature                                          |
@@ -60,42 +60,9 @@ For each symbol, `getAllWindows()`:
 
 2. Calls `runner.run()` which executes the full GA evolution loop
 
-## 5. Per-Genome Evaluation
+Genome evaluation and the generation loop: [GA Loop](genetic-algorithm.md#ga-loop-generation-cycle).
 
-Each genome is evaluated on **all window sets**:
-
-```
-evaluateGenomeAllWindows(genome, windowSets, factory):
-  for each window set:
-    1. Create training backend → play the training data, store each decision
-       with its own n-step return, replay a minibatch after each store
-    2. Extract Lamarckian weights → freeze into genome
-    3. Create eval backend → run on the whole validation window (epsilon 0.05)
-    5. Collect wallet PnL: per episode and per bar (not the shaped reward)
-
-  Compute (ADR-0025):
-  - Fitness of TRAINER_FITNESS_TYPE: total_pnl (mean episode PnL) or
-    sharpe / sortino / calmar / composite (bar PnL curve)
-  - Complexity penalty (FLOPs + memory)
-  - Adjusted fitness = fitness - |fitness| * 0.15 * complexity
-  - Objectives: avgPnl (episode PnL), sharpe (bar curve), negFlops
-```
-
-## 6. Generation Loop
-
-Repeated until termination:
-
-1. **Evaluate** all genomes one after the other (`sequentialEval`)
-2. **NSGA-II sort** the population by Pareto rank + crowding distance
-3. **Update archive** with non-dominated solutions
-4. **Select elites** (top `elitismFraction`)
-5. **Select parents** (tournament)
-6. **Crossover** parents → child genomes (structural + weight-level)
-7. **Mutate** children (structural + weight-level)
-8. **Adapt** GA control parameters
-9. **Check termination** conditions
-
-## 7. Post-Training
+## 5. Post-Training
 
 After training completes:
 

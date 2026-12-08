@@ -20,12 +20,7 @@ Prometheus itself ─┘                                                        
 
 Alertmanager reads the credential files when it sends, so a changed Secret
 needs no restart. A deploy of staging or production fails at its first step
-("Check alert notification secrets") and lists every missing one of the four
-secrets `ALERTMANAGER_SLACK_WEBHOOK_URL`, `ALERTMANAGER_DEADMAN_URL`,
-`ALERTMANAGER_PUSHOVER_USER_KEY`, `ALERTMANAGER_PUSHOVER_TOKEN`: a receiver
-reading an absent file fails each notification and fires
-`AlertmanagerNotificationsFailing`. Pushover is required too, so a real Pushover
-outage in production is never masked by a skipped receiver.
+("Check alert notification secrets") while one of the four is missing.
 
 ### Dead man's switch
 
@@ -38,18 +33,14 @@ Slack is down: configure that external check to notify someone directly
 
 ## Alerts on the alerting path
 
-- `Watchdog`: the whole pipeline (through the external dead man's switch)
-- `AlertmanagerNotificationsFailing`: a receiver that rejects notifications (wrong webhook, missing Pushover key): at least 50 % of an integration's attempts failed over 15 min. One transient failure (DNS timeout) retried by the next send does not fire; an integration with no traffic does not fire
-- `PrometheusRuleEvaluationFailures`: a rule that cannot be evaluated
-- `ServiceDown`: a scrape target that is down, Alertmanager and Prometheus included
-- `EdgeProxyProbeFailing`: the edge-proxy `/ping` probe fails (it has no `up` series, so `ServiceDown` cannot see it)
-- `ServiceTargetsMissing`: an application service with no `up` series at all (0 replicas, Pending pods, broken scrape config), which `up == 0` cannot see
+- `AlertmanagerNotificationsFailing`: a receiver rejects notifications. Check the webhook and keys in the credentials above
+- `PrometheusRuleEvaluationFailures`: a rule cannot be evaluated. See the Prometheus UI, Status > Rule health
 
 Dead man's switch margin: `Watchdog` is re-sent every minute (`repeat_interval: 1m`), so an isolated failed send is made up the next minute. Configure the heartbeat service with a 1 min period and a grace period of at least 10 min, or one transient failure pages as a false positive.
 
 ## High availability (production)
 
-ADR-0062: production runs Prometheus ×2 and Alertmanager ×2 (cluster on port 9094), so a drain or a release does not stop evaluation or notifications. Check: `kubectl exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers. Grafana, Loki, Jaeger, blackbox-exporter and kube-state-metrics stay at one replica (consultation or a missed scrape, not detection). Deduplication relies on `alert_relabel_configs` dropping the `replica` label (expanded by default since Prometheus 3): both Prometheus send identical alerts to every ready pod (Service `alertmanager-ready`). Staging runs 1 of each.
+Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
 
 ## Loki and the trace pipeline
 
@@ -58,42 +49,21 @@ than 744 h (31 days), Jaeger keeps traces 72 h on its PVC (Badger), and the
 OTel collector refuses data (`memory_limiter`) before an OOM kill. Observability
 data is not backed up (`BACKUP_DR.md`).
 
-- `LokiPushFailing`: Loki answers 5xx on push or discards samples for 10 min. Do: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
-- `LokiRetentionStale`: the compactor has not applied retention for 3 h. Do: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run
-
-`LokiRetentionStale` has no `absent()` twin: if Loki is down or the compactor
-metric disappears, the expression is empty and the alert stays silent. A down
-Loki is already reported by `ServiceDown`.
+- `LokiPushFailing`: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
+- `LokiRetentionStale`: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
 
 ### OtelSpanExportFailing
 
-The collector (K8s only; compose exports straight to Jaeger, so the rule stays
-silent there) reports `otelcol_exporter_send_failed_spans` on `:8888`. Spans
-are being dropped between collector and Jaeger. The exporter retries for 15
-minutes, so a Jaeger restart on a rollout (Badger start, up to 5 minutes) drops
-nothing; the alert means Jaeger stayed unreachable longer.
+K8s only. Spans are dropped between collector and Jaeger after 15 minutes of
+retries (a Jaeger restart drops nothing).
 
 1. `kubectl logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
 2. Check the `jaeger` Service has ready endpoints.
 3. Once Jaeger answers, the alert clears after 10 minutes; dropped spans are not replayed.
 
-## Business alerts that health checks miss
-
-A service can answer `/health/ready` while doing nothing useful: from launch to
-2026-10-26 the scraper tracked no symbol and nobody was told.
-
-The business alerts (collector and trainer leases, market data, signals, bus,
-audit chain, risk-execution, decision-consumer, retention) are listed with
-their severity in [Alert → runbook](#alert--runbook); the runbook section of
-each alert says when it fires.
-
 ## Alert → runbook
 
-Every rule carries `annotations.runbook_url`: the absolute GitHub URL, on
-`main`, of its procedure (with the section anchor when the file covers several
-alerts). Alertmanager passes it to Slack and Pushover, so the page links the
-procedure. `scripts/observability-gate.mjs` fails on a rule without it, on a
-file absent from the repository, or on an anchor that matches no heading.
+Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 
 | Alert | Severity | Runbook |
 | --- | --- | --- |
@@ -205,18 +175,8 @@ file absent from the repository, or on an anchor that matches no heading.
   needs `(numerator or denominator * 0)`, otherwise it never fires.
 - `histogram_quantile` needs `sum by (job, le)` and never returns more than the
   largest finite bucket: the HTTP histogram goes up to 30s.
-- Every rule change goes with a case in `tests/alerts/alerting.test.yml`
-  (`bash tests/alerts/run.sh`, CI job `observability`). The same tests fail on
-  the rules as they were before 2026-10-28.
-- Every rule has a `runbook_url` to a procedure of the repository (add a
-  section to a runbook, or a new runbook in `runbooks/`, in the same change),
-  and a line in the table above.
-- `scripts/observability-gate.mjs` checks that every metric a rule
-  reads is emitted and that every `runbook_url` leads to an existing file and
-  heading, and refuses inline receiver credentials. It also fails on a dashboard
-  query (named by file and panel) that reads a metric nobody emits, on a
-  Grafana datasource whose host is no compose service / K8s Service, and on a
-  `probe_*` rule without a blackbox job (`metrics_path: /probe`) in compose or K8s.
+- Test case, `runbook_url` and gate: see "Alerting" in
+  [AGENTS.md](../../AGENTS.md#alerting). Add a line to the table above.
 
 ## Compose observability stack (parity with K8s)
 

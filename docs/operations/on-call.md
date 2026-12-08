@@ -5,9 +5,6 @@
 Single maintainer, best effort: no weekly rotation and no handoff. Escalation
 is described in [incident-response.md](incident-response.md#escalation-matrix).
 
-> If a team exists one day: add a rotation here (shift length, handoff, backup)
-> and update the escalation matrix. Until then, this section stays as is.
-
 ## Responsibilities
 
 1. Respond to alerts as fast as possible (target 15 min L1, 1 hour L2, no guarantee outside working hours: see [slo.md](slo.md#outside-working-hours))
@@ -16,11 +13,7 @@ is described in [incident-response.md](incident-response.md#escalation-matrix).
 4. Keep the incident timeline updated
 5. Document all actions for the post-mortem
 
-### Daily check
-
-- [ ] Review open incidents
-- [ ] Check dashboards for anomalies
-- [ ] Verify alert routing works (`Watchdog` reaches the dead man's switch)
+Daily: open incidents, dashboard anomalies, `Watchdog` reaches the dead man's switch.
 
 ## Quick Reference
 
@@ -68,26 +61,11 @@ curl -sf http://localhost:8449/ping   # Kubernetes (port-forward) or Compose (ho
 ### Useful commands
 
 ```bash
-# Get pod status
 kubectl get pods -n trading-model
-
-# View logs
 kubectl logs -n trading-model deployment/<service-name> --tail=100
-
-# Restart deployment
 kubectl rollout restart -n trading-model deployment/<service-name>
-
-# Rollback deployment
 kubectl rollout undo -n trading-model deployment/<service-name>
-
-# Check rollout status
 kubectl rollout status -n trading-model deployment/<service-name>
-
-# Port forward for debugging
-kubectl port-forward -n trading-model pod/<pod-name> 3000:3000
-
-# Exec into container
-kubectl exec -n trading-model -it deployment/<service-name> -- sh
 ```
 
 ### Silence an alert (maintenance)

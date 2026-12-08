@@ -42,10 +42,8 @@ by hand (`kubectl get pvc -n trading-model` first, and mount each one to confirm
 Losing `mysql-0` stops market data ingestion
 (financial-scraper, financial-scraper-collector).
 
-It no longer touches workload identity: the SPIRE server keeps its datastore
-in SQLite on its own volume ([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
-SVIDs keep being issued and pods restarted meanwhile get their identity
-(checked by `tests/k8s/run-kind.sh`, step `verify_identity_without_mysql`).
+Workload identity is not affected: SPIRE has its own datastore
+([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
 
 ### Symptom check
 
@@ -106,10 +104,6 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
    ```bash
    kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=<overlay replicas>
    ```
-
-The dump also holds the `spire` database of the releases before ADR-0065.
-Nothing reads it any more except a rollback of the SPIRE server to such a
-release; it goes away with the contract step of ADR-0065.
 
 ## SPIRE server
 
@@ -272,24 +266,4 @@ Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_D
 (SealedSecrets keys first, then `fetch-offsite.sh`, then MongoDB, MySQL,
 the SPIRE datastore and CA keys, checkpoints).
 
-## Tested by
-
-The CI job `k8s` (`tests/k8s/run-kind.sh`) runs this restore path on kind:
-backup, data destroyed (audit database, `market_candles`, SPIRE
-volume), run fetched off-site by `tests/k8s/restore-runner.yaml`
-(`fetch-offsite.sh --pitr`, no `backup-data` mount), `restore-k8s.sh --until`,
-then the checks of `verify-restore-k8s.sh`
-([BACKUP_DR.md, Backup Verification](../../deployment/BACKUP_DR.md#backup-verification-cicd)).
-The same job stops every MySQL pod (`mysql-0` included) and checks that the
-SPIRE server restarts and a restarted pod gets an SVID
-(`verify_identity_without_mysql`). The rescheduling of `mysql-0` on another
-node is not drilled.
-
-## Post-Recovery
-
-- [ ] Verify all services show healthy
-- [ ] Run E2E smoke tests
-- [ ] Check Prometheus alerts resolve (all targets `up` means mTLS works)
-- [ ] Audit trail restored: loss acknowledged, compliance informed
-- [ ] Document root cause
-- [ ] Update backup retention if needed
+The rescheduling of `mysql-0` on another node is not drilled in CI.

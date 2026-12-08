@@ -3,13 +3,9 @@
 **Severity:** L1 (if detected)  
 **Alert:** Manual detection or anomaly in data
 
-## Detection
-
-- Financial scraper returns inconsistent market data
-- Audit logger shows gap in event sequence
-- Dead letters with unparseable payloads ([runbook-message-bus-outage#4](runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost))
-- MySQL checksum mismatch
-- MongoDB replica set inconsistency
+Detected by hand: inconsistent market data, a gap in the audit sequence,
+unparseable [dead letters](runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost),
+a MySQL checksum or MongoDB replica set mismatch.
 
 ## Immediate Response
 
@@ -88,35 +84,17 @@ kubectl scale deployment -n trading-model <deployment> --replicas=<noted count>
 
 Scale back every deployment stopped in step 1, to the counts noted there.
 
-**Redis:**
-Redis data is ephemeral and can be rebuilt. If corruption is detected:
-
-No ACL user may run `FLUSHALL`: drop the volumes
-([runbook-database-failover.md, Full Redis data loss](runbook-database-failover.md#full-redis-data-loss)).
-Services repopulate the cache from source data.
+**Redis:** drop the volumes
+([Full Redis data loss](runbook-database-failover.md#full-redis-data-loss), which
+says what is lost for good).
 
 ## Root Cause Investigation
 
-### Database corruption causes:
-
-1. Hardware failure (disk errors)
-2. Software bug in write path
-3. Concurrent write conflict
-4. Incomplete transaction (crash during write)
-5. Malicious data injection
-
-### Check for software bugs:
+Usual causes: disk errors, a bug in a write path, a concurrent write, a crash
+during a write, malicious data.
 
 ```bash
-# Check service logs around corruption time window
+# Service logs around the corruption time window
 kubectl logs -n trading-model deployment/financial-scraper \
   --since=<corruption-detection-time - 1h> | grep -i "error\|warn\|exception"
 ```
-
-## Prevention
-
-- Enable MySQL `innodb_checksum_algorithm=crc32`
-- MongoDB default checksums on WiredTiger
-- Redis RDB persistence (900s + 300s checkpoints)
-- Regular backup verification (monthly test restores)
-- Database health monitoring in Prometheus

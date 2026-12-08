@@ -118,12 +118,7 @@ Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`
 
 ## 9. Communications Security
 
-| Requirement | Implementation |
-|---|---|
-| **Network segmentation** | Docker Compose networks (`backend-net`, internal `data-net`). K8s Network Policies |
-| **mTLS enforcement** | TLS 1.3 mutual authentication mandatory between services (databases: §5.1). ACL enforced on attested SVID identities |
-| **Service mesh** | Not deployed; mTLS handled at application layer via Express middleware |
-| **API gateway isolation** | External traffic enters only through edge-proxy (host port 8449), the only caller the api-gateway ACL admits. All other ports are internal |
+Docker Compose networks (`backend-net`, internal `data-net`) and K8s Network Policies; no service mesh. mTLS and ACL: §5.1. External traffic enters only through edge-proxy (host port 8449).
 
 ## 10. Software Development Security
 
@@ -159,39 +154,10 @@ See [Business Continuity Policy](business-continuity-policy.md) for detailed BCP
 
 ## 13. Compliance
 
-The platform is designed to comply with:
-- **GDPR** — Minimal personal data; IP anonymization + context sanitization (see [DPIA](dpia.md))
-- **MiFID II** — Record-keeping Art. 72 (see [Algorithmic Trading Compliance](algorithmic-trading-compliance.md))
-- **MAR** — Market abuse prevention Art. 16
-- **DORA** — good-practice reference only, not binding (see [Compliance Framework](compliance-framework.md))
+[Compliance Framework](compliance-framework.md).
 
 ## 14. Policy Review & Enforcement
 
 - This policy is reviewed annually or after any significant security incident
 - Compliance is enforced through CI/CD gates (pre-push hooks, automated security scanning)
 - Violations are documented and remediated via the incident response process
-
----
-
-## Appendix A: Control Mapping (ISO 27001:2022)
-
-| ISO Control | Title | Platform Implementation |
-|---|---|---|
-| **5.1** | Information security policy | This document |
-| **5.2** | Information security roles and responsibilities | Section 3 |
-| **5.9** | Inventory of information and other associated assets | Section 4.2 |
-| **6.8** | Information security event reporting | Section 11 + audit-logger |
-| **8.1** | User endpoint devices | Not applicable — no user endpoints |
-| **8.2** | Privileged access rights | mTLS + ACL middleware |
-| **8.5** | Secure authentication | mTLS, API keys (Section 5.2) |
-| **8.8** | Management of technical vulnerabilities | CI dependency scanning, annual review |
-| **8.9** | Configuration management | Infrastructure as Code (Docker + K8s) |
-| **8.10** | Information deletion | TTL-based retention (see data retention policy) |
-| **8.11** | Data masking | Log redaction (Section 8.2) |
-| **8.12** | Prevention of data leakage | Network Policies, mTLS isolation |
-| **8.15** | Logging | Audit-logger, structured logging (Section 8.1) |
-| **8.16** | Monitoring activities | Prometheus + Grafana |
-| **8.24** | Use of cryptography | Section 6 |
-| **8.25** | Secure development lifecycle | Section 10.1 |
-| **8.29** | Security testing in development and acceptance | CI test suite, contract tests |
-| **8.30** | Outsourced development | No outsourced development |
