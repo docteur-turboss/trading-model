@@ -1,11 +1,11 @@
 ﻿import type { SymbolInterval } from "@trading-model/contracts/candlestick-query";
-import { logger } from "@trading-model/http/logger";
 import {
 	NonNegativeInt,
 	Price,
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
+import { logger } from "@trading-model/runtime-http/logger";
 import type { CandleData } from "../../../../domain/market-data.types";
 import { MarketType, SourceType } from "../../../../domain/market-data.types";
 import type { BinanceCandlestickDataResponse } from "../binance.api";
@@ -15,19 +15,29 @@ export function normalizeCandles(
 	payload: BinanceCandlestickDataResponse
 ): CandleData[] {
 	const valid = payload.filter((candle) => {
-		const [open, high, low, close] = [
+		const [open, high, low, close, volume] = [
 			candle.open,
 			candle.high,
 			candle.low,
 			candle.close,
-		].map((price) => (price === "" ? Number.NaN : Number(price)));
+			candle.volume,
+		].map((value) => (value === "" ? Number.NaN : Number(value)));
+		const trades = candle.numberOfTrades;
 		return (
-			low > 0 && low <= open && low <= close && high >= open && high >= close
+			low > 0 &&
+			low <= open &&
+			low <= close &&
+			high >= open &&
+			high >= close &&
+			volume >= 0 &&
+			Number.isFinite(volume) &&
+			Number.isInteger(trades) &&
+			trades >= 0
 		);
 	});
 	if (valid.length < payload.length) {
 		logger.warn(
-			"Binance candles dropped: empty prices or low/high not bounding open/close",
+			"Binance candles dropped: invalid prices, volume or trade count",
 			{
 				context: {
 					symbol: query.symbol,

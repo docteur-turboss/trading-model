@@ -6,7 +6,6 @@
 #  v3.2.1 db-migrate). This workflow builds the same images locally (no push) and
 #  scans them with the same settings as release-candidate.yml scan-services / scan-tools:
 #    - on a pull request to development that touches an image input,
-#    - on every push to development,
 #    - daily, to catch a CVE published after the last build.
 #  Lists: services from deploy.yml IMAGES (like release-candidate.yml), tools from the
 #  scan-tools matrix of release-candidate.yml, so neither can drift from the release.
@@ -22,8 +21,6 @@ on:
       - "bun.lock"
       - ".trivyignore.yaml"
       - ".github/workflows/image-scan.yml"
-  push:
-    branches: [development]
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:

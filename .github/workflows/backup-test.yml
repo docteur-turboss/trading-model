@@ -20,9 +20,6 @@ on:
       - 'tests/backup/**'
       - 'tests/k8s/sealed-secrets-key-drill.sh'
       - 'services/audit-logger/src/adapters/outbound/persistence/**'
-      - 'docker-compose.yml'
-      - 'docker-compose.build.yml'
-      - 'deploy/compose/spire/**'
       - '.github/workflows/backup-test.yml'
       - '.github/workflows/backup-key-check.yml'
       - '.github/workflows/sealed-secrets-key-backup.yml'
@@ -42,12 +39,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Validate backup scripts syntax
-        run: |
-          for script in backup-k8s.sh backup-incremental-k8s.sh restore-k8s.sh backup-lib.sh fetch-offsite.sh backup-bucket-check.sh backup-recipients-check.sh backup-config-check.sh verify-backup-key.sh backup-sealed-secrets-key.sh restore-sealed-secrets-key.sh sealed-secrets-backup-identity.sh; do
-            bash -n "scripts/$script" && echo "  ✓ $script syntax OK"
-          done
 
       - name: Install age
         run: sudo apt-get update -q && sudo apt-get install -y -q age

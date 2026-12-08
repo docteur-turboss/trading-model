@@ -1,14 +1,14 @@
 {
   "name": "@trading-model/contracts",
   "version": "1.0.0",
-  "description": "Shared contracts (events, market-data, http constants, logger port) extracted from @trading-model/common",
+  "description": "Shared contracts (events, market-data, http constants, logger port)",
   "license": "ISC",
   "type": "commonjs",
   "exports": {
-    "./audit-events": "./dist/audit-events.js",
     "./candlestick-query": "./dist/candlestick-query.js",
     "./delivery-mode": "./dist/delivery-mode.js",
     "./dlq-events": "./dist/dlq-events.js",
+    "./errors": "./dist/errors.js",
     "./event-map": "./dist/event-map.js",
     "./event-routes": "./dist/event-routes.js",
     "./http-headers": "./dist/http-headers.js",
@@ -17,12 +17,11 @@
     "./market-data.types": "./dist/market-data.types.js",
     "./message-types": "./dist/message-types.js",
     "./order-intent": "./dist/order-intent.js",
-    "./publish-timeout": "./dist/publish-timeout.js",
+    "./retry": "./dist/retry.js",
     "./risk-events": "./dist/risk-events.js",
     "./signed-request": "./dist/signed-request.js",
     "./training-events": "./dist/training-events.js",
     "./wire/brand": "./dist/wire/brand.js",
-    "./wire/contract-shape": "./dist/wire/contract-shape.js",
     "./wire/primitives": "./dist/wire/primitives.js",
     "./wire/service-resolver.types": "./dist/wire/service-resolver.types.js",
     "./wire/signals": "./dist/wire/signals.js"
@@ -34,7 +33,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3"

@@ -10,13 +10,13 @@ import {
 	Dimension,
 } from "@trading-model/contracts/wire/signals";
 import {
-	defineRoute,
-	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
-import {
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
+import {
+	defineRoute,
+	ErrorResponse,
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 import type { MarketDataPage } from "../../../domain/market-data.types";
 import { Source } from "../../../domain/signals";
@@ -171,7 +171,7 @@ export const SCRAPER_API = {
 	),
 	tickersAt: query(
 		"/v2/ticker/timestamp/:timestamp",
-		"24h tickers opened at exactly this instant",
+		"Latest 24h ticker of each symbol opened at or before this instant",
 		AT_DATE,
 		Ticker
 	),

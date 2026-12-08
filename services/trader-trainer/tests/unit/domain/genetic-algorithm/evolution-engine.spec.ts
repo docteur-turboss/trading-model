@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import type {
 	Fitness,
 	PositiveInt,

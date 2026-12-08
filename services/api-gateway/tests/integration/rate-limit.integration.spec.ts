@@ -20,7 +20,7 @@ const ENV: any = {
 	ALLOWED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8",
 };
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: {
 		info: jest.fn<(...args: any[]) => any>(),
 		warn: jest.fn<(...args: any[]) => any>(),
@@ -151,8 +151,11 @@ describe("API Gateway — Rate Limiting Integration", () => {
 		expect((await request(server, path, "bad")).status).toBe(401);
 		expect((await request(server, path, "bad")).status).toBe(401);
 		expect((await request(server, path, "bad")).status).toBe(429);
-		expect(
-			(await request(server, path, "test-token", "198.51.100.0")).status
-		).toBe(200);
+		// Same /24 as the flood, then another one.
+		expect((await request(server, path)).status).toBe(200);
+		expect((await request(server, path, "bad")).status).toBe(429);
+		expect((await request(server, path, "bad", "198.51.100.0")).status).toBe(
+			401
+		);
 	});
 });

@@ -1,4 +1,4 @@
-import { runCli } from "@trading-model/common/utils/run-cli";
+import { runCli } from "@trading-model/runtime-http/run-cli";
 
 /**
  * Operator command (ADR-0053): prints the stored order book snapshots of a
@@ -20,9 +20,10 @@ async function _main(): Promise<number> {
 	const { selectOrderBooks } = await import(
 		"../adapters/outbound/persistence/schema/order-book.schema.js"
 	);
-	const { closeDatabase } = await import("../config/db.js");
+	const { closeDatabase, DATABASE } = await import("../config/db.js");
 	try {
 		for (const book of await selectOrderBooks(
+			DATABASE,
 			symbol,
 			market,
 			source,

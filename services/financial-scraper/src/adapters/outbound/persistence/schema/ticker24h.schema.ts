@@ -4,12 +4,11 @@ import type {
 } from "@trading-model/primitives/primitives";
 import { Table } from "ts-sql-query/Table";
 
-import type { DBConnection } from "../../../../config/db";
 import type {
 	MarketDataPage,
 	TickerData,
 } from "../../../../domain/market-data.types";
-import { defineUpsert, pagedSelect } from "./market-table";
+import { type DBConnection, defineUpsert, pagedSelect } from "./market-table";
 
 const T_MARKET_TICKER = new (class TMarketTicker extends Table<
 	DBConnection,
@@ -82,18 +81,51 @@ export const insertTicker = defineUpsert<TickerData>({
 
 /** Query helpers for the market_tickers table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
 export const selectTickerBy = {
-	symbol: (symbol: TradingSymbol, page: MarketDataPage) =>
+	symbol: (
+		connect: () => DBConnection,
+		symbol: TradingSymbol,
+		page: MarketDataPage
+	) =>
 		pagedSelect(
+			connect,
 			T_MARKET_TICKER,
 			SELECT,
 			T_MARKET_TICKER.symbol.equals(symbol),
 			page
 		),
-	timestamp: (timestamp: UnixTimestamp, page: MarketDataPage) =>
-		pagedSelect(
+	at: (
+		connect: () => DBConnection,
+		timestamp: UnixTimestamp,
+		page: MarketDataPage
+	) => {
+		const db = connect();
+		// GROUP BY symbol is a loose scan of `(symbol, timestamp, id)`: one probe per symbol, not the table.
+		const latest = db
+			.selectFrom(T_MARKET_TICKER)
+			.where(T_MARKET_TICKER.timestamp.lessOrEquals(new Date(timestamp)))
+			.select({
+				symbol: T_MARKET_TICKER.symbol,
+				at: db.max(T_MARKET_TICKER.timestamp),
+			})
+			.groupBy("symbol")
+			.forUseInQueryAs("latest");
+		const newest = T_MARKET_TICKER.as("newest");
+		const ids = db
+			.selectFrom(newest)
+			.innerJoin(latest)
+			.on(
+				newest.symbol
+					.equals(latest.symbol)
+					.and(newest.timestamp.equals(latest.at))
+			)
+			.selectOneColumn(newest.id);
+		return pagedSelect(
+			connect,
 			T_MARKET_TICKER,
 			SELECT,
-			T_MARKET_TICKER.timestamp.equals(new Date(timestamp)),
+			// `as never`: the subquery widens the filter type to "no table required"
+			T_MARKET_TICKER.id.in(ids) as never,
 			page
-		),
+		);
+	},
 };

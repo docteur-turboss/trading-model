@@ -1,7 +1,8 @@
-import { createDbConfigFromEnv } from "@trading-model/common/config/db-connection-config";
 import { createPool, type Pool } from "mysql2";
 import { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
 import { MySql2PoolQueryRunner } from "ts-sql-query/queryRunners/MySql2PoolQueryRunner";
+import type { DBConnection } from "../adapters/outbound/persistence/schema/market-table";
+import { createDbConfigFromEnv } from "./db-connection-config";
 
 /** Longest legitimate read (paginated SELECT); the server aborts it past this. */
 const QUERY_TIMEOUT_MS = 30_000;
@@ -15,8 +16,8 @@ const POOL: Pool = createPool({
 	// Fail past 100 waiting queries (10x the pool) instead of queueing without bound.
 	queueLimit: 100,
 	connectTimeout: CONNECT_TIMEOUT_MS,
-	// BIGINT columns (market_trades.trade_id) past Number.MAX_SAFE_INTEGER come
-	// back as strings, which ts-sql-query turns into exact bigints.
+	// BIGINT columns past Number.MAX_SAFE_INTEGER come back as strings, which
+	// ts-sql-query turns into exact bigints.
 	supportBigNumbers: true,
 	// DATETIME columns hold UTC: do not follow the container TZ (driver default "local").
 	timezone: "Z",
@@ -66,8 +67,6 @@ const DbConnection = class extends MySqlConnection<"DBConnection"> {
 		super(POOL_RUNNER);
 	}
 };
-
-export type DBConnection = MySqlConnection<"DBConnection">;
 
 export function createDBConnection(): DBConnection {
 	return new DbConnection();

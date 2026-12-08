@@ -1,10 +1,10 @@
 # @trading-model/persistence — Redis and MongoDB Plumbing
 
-Connection managers, client factories, store adapters and key builders for Redis and MongoDB. Redis HA (Sentinel) is resolved here from the environment.
+Connection managers, client factories and readiness checks for Redis and MongoDB. Redis HA (Sentinel) is resolved here from the environment.
 
 ## Dependency rule
 
-Depends on `common`, `primitives`, `contracts` plus `ioredis` and `mongodb`. Nothing above it (`http`, `validation`, …) may be imported.
+Depends on `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothing above it (`runtime-http`, …) may be imported.
 
 ## Main exports
 
@@ -13,7 +13,7 @@ Depends on `common`, `primitives`, `contracts` plus `ioredis` and `mongodb`. Not
 | `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`, `parseRedisNodes`, `RedisEnv` | Builds the connection from `REDIS_SENTINELS` or `REDIS_URL` |
 | `@trading-model/persistence/redis-connection-manager` | `createRedisClient`, `RedisConnectionConfig` | Redis client creation |
 | `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`, `MongoConnectionConfig` | MongoDB client lifecycle |
-| `@trading-model/persistence/store-adapter.interface` | store adapter port | Redis / in-memory stores behind one interface |
+| `@trading-model/persistence/mongo-utils` | `mongoAuthFromEnv` | Mongo pool options and authentication |
 
 ## Example
 
@@ -23,4 +23,4 @@ import { redisConnectionFromEnv } from "@trading-model/persistence/redis-env";
 
 ## See also
 
-[AGENTS.md](../../AGENTS.md) "Databases & migrations", [common.md](./common.md).
+[AGENTS.md](../../AGENTS.md) "Databases & migrations".

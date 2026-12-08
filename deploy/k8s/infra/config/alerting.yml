@@ -165,7 +165,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupIncrementalMissing
-        expr: '(absent(backup_last_success_timestamp{component="mysql-binlog",run="incremental"}) or absent(backup_last_success_timestamp{component="mongodb-oplog",run="incremental"}) or absent(backup_last_success_timestamp{component="mongodb-audit-oplog",run="incremental"}))'
+        expr: '(absent(backup_last_success_timestamp{component="mysql-binlog",run="incremental"}) or absent(backup_last_success_timestamp{component="mongodb-audit-oplog",run="incremental"}))'
         for: 2h
         labels:
           severity: warning
@@ -177,7 +177,7 @@ groups:
       # A run of a flux failed (S3, pod, oplog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|mongodb-oplog|mongodb-audit-oplog"} == 0'
+        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|mongodb-audit-oplog"} == 0'
         for: 5m
         labels:
           severity: warning
@@ -347,8 +347,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: 'Reference price older than 15 minutes ({{ $labels.mode }})'
-          description: 'An allowed instrument has no price newer than 15 min: its orders halt (kill switch on that symbol, global when every symbol is stale).'
+          summary: 'Reference price past its staleness tolerance ({{ $labels.mode }})'
+          description: 'An allowed instrument has no price within its tolerance (15 min, or 2 bars of its model when longer): its orders halt (kill switch on that symbol, global when every symbol is stale).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskmarketdatastale'
 
       - alert: RiskRejectRatioHigh
@@ -362,12 +362,13 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskrejectratiohigh'
 
       - alert: DecisionIntentsRejected
-        expr: 'sum by (job, reason) (increase(decision_intents_total{outcome="rejected"}[1h])) >= 3'
+        # 4d: a daily model sends one intent a day. A series born in the window adds its smallest value: increase() drops the first sample.
+        expr: 'sum by (job, reason) ((increase(decision_intents_total{outcome="rejected"}[4d]) + (min_over_time(decision_intents_total{outcome="rejected"}[4d]) unless last_over_time(decision_intents_total{outcome="rejected"}[1d] offset 4d))) or increase(decision_intents_total{outcome="rejected"}[4d]) or (min_over_time(decision_intents_total{outcome="rejected"}[4d]) unless last_over_time(decision_intents_total{outcome="rejected"}[1d] offset 4d))) >= 3'
         labels:
           severity: warning
         annotations:
-          summary: 'risk-execution rejected 3 or more intents of the decision consumer in 1 hour ({{ $labels.reason }})'
-          description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in an hour are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
+          summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days ({{ $labels.reason }})'
+          description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
 
       - alert: DecisionPassFailing
@@ -473,7 +474,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Messages dropped on {{ $labels.topic }}: no subscriber'
-          description: 'The bus library drops the messages published on {{ $labels.topic }}: no service subscribed to it (no journal group). audit-logger subscribes to the audit and training topics: check that the subscribers are up and consuming, and that Redis answers.'
+          description: 'The bus library drops the messages published on {{ $labels.topic }}: no service subscribed to it (no journal group). audit-logger subscribes to the training, dlq and risk topics: check that the subscribers are up and consuming, and that Redis answers.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic'
 
       - alert: JournalEntriesTrimmed
@@ -622,15 +623,15 @@ groups:
 
       # The 451 counter stops growing while the source is quarantined (no call
       # between probes, up to 24 h), so this rule keeps the block visible; it
-      # also covers the 429 and 418 bans, which has no other alert.
+      # also covers the 429, 418 and 403 bans, which has no other alert.
       - alert: BinanceQuarantined
         expr: max(fs_signal_source_quarantined{source="binance"}) == 1
         for: 0m
         labels:
           severity: critical
         annotations:
-          summary: 'Binance quarantined after a 429, 418 or 451'
-          description: 'financial-scraper makes no Binance call until the quarantine ends (Retry-After or doubling backoff, 5 min to 24 h): market data collection is blocked. Check fs_binance_requests_total{status=~"429|418|451"} and runbook-market-data-stale.'
+          summary: 'Binance quarantined after a 429, 418, 403 or 451'
+          description: 'financial-scraper makes no Binance call until the quarantine ends (Retry-After or doubling backoff, 5 min to 24 h): market data collection is blocked. Check fs_binance_requests_total{status=~"429|418|403|451"} and runbook-market-data-stale.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
 
       # ADR-0036: the signal sources publish daily (SEC, Wikimedia), on working
@@ -975,7 +976,7 @@ groups:
 
       # Redis runs with maxmemory (75 % of the container limit) and noeviction:
       # at 100 % it refuses every write, so a publish fails. The journal is only
-      # trimmed by age (MINID 24 h, ADR-0048), so a burst fills it.
+      # trimmed by age (MINID 24 h, ADR-0073), so a burst fills it.
       - alert: RedisMemoryHigh
         expr: sum by (pod) (redis_memory_used_bytes{job="redis"}) / sum by (pod) (redis_memory_max_bytes{job="redis"} > 0) > 0.8
         for: 10m
@@ -995,7 +996,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Redis master has fewer replicas than the StatefulSet'
-          description: 'The Redis master has {{ $value }} connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0048) fewer copies.'
+          description: 'The Redis master has {{ $value }} connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0073) fewer copies.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisreplicasmissing'
 
       # CKQUORUM: enough sentinels reachable to agree on a failover. Staging

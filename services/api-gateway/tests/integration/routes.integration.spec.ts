@@ -28,7 +28,7 @@ const ENV: any = {
 	ALLOWED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8",
 };
 
-jest.mock("@trading-model/http/logger", () => ({
+jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: {
 		info: jest.fn<(...args: any[]) => any>(),
 		warn: jest.fn<(...args: any[]) => any>(),

@@ -43,7 +43,7 @@ A CronJob `db-backup-incremental` runs `scripts/backup-incremental-k8s.sh` every
 
 `mysqlbinlog` is in neither the mysql image (server minimal) nor alpine (MariaDB's client does not read MySQL 8.4 binlogs): the `backup-tools` image moves to Oracle Linux 10 slim, with `mysql-community-client` from the official MySQL repository at the server's version (checked with the key the mysql image ships), age and rclone from Oracle's EPEL mirror. No new image.
 
-Monitoring: `backup_last_success_timestamp` / `backup_last_status` with `run="incremental"` and components `mysql-binlog`, `mongodb-oplog`, `mongodb-audit-oplog` (separate metrics file, served by the same exporter); alerts `BackupIncrementalStale` (2 h, twice the interval), `BackupIncrementalMissing` and `BackupIncrementalFailed` (a failed run, retried by the next one). A gap is not visible in those once the next run succeeds, so every run also publishes `backup_pitr_gap`, derived from the archive names (a break after the newest daily dump of the store), and `BackupPitrGap` fires until a daily dump taken after the break exists.
+Monitoring: `backup_last_success_timestamp` / `backup_last_status` with `run="incremental"` and components `mysql-binlog`, `mongodb-audit-oplog` (separate metrics file, served by the same exporter); alerts `BackupIncrementalStale` (2 h, twice the interval), `BackupIncrementalMissing` and `BackupIncrementalFailed` (a failed run, retried by the next one). A gap is not visible in those once the next run succeeds, so every run also publishes `backup_pitr_gap`, derived from the archive names (a break after the newest daily dump of the store), and `BackupPitrGap` fires until a daily dump taken after the break exists.
 
 ## Alternatives Considered
 

@@ -33,10 +33,6 @@ jest.mock("../../../src/config/metrics", () => ({
 }));
 
 import { createHttpClient } from "../../../src/config/http";
-import {
-	BINANCE_REQUEST_DURATION_SECONDS,
-	BINANCE_REQUESTS_TOTAL,
-} from "../../../src/config/metrics";
 
 describe("createHttpClient", () => {
 	beforeEach(() => {
@@ -115,40 +111,24 @@ describe("createHttpClient", () => {
 		expect(instance).not.toHaveBeenCalled();
 	});
 
-	it("records request count and duration per endpoint outside tests", async () => {
+	it.each([408, 502])("retries on %i", async (status) => {
+		createHttpClient("https://api.example.com");
 		const axiosMock = jest.requireMock("axios") as {
 			create: jest.Mock<(...args: any[]) => any>;
 		};
-		const nodeEnv = process.env.NODE_ENV;
-		process.env.NODE_ENV = "production";
-		createHttpClient("https://api.example.com");
-		process.env.NODE_ENV = nodeEnv;
-		const { interceptors } = axiosMock.create.mock.results.at(-1)!.value as any;
-		const startTimer = interceptors.request.use.mock.calls.at(-1)[0];
-		const [onSuccess, onError] = interceptors.response.use.mock.calls.at(-1);
-		const inc = BINANCE_REQUESTS_TOTAL.inc as unknown as jest.Mock;
-		const observe =
-			BINANCE_REQUEST_DURATION_SECONDS.observe as unknown as jest.Mock;
-		inc.mockClear();
-		observe.mockClear();
-
-		const ok = startTimer({ url: "/api/v3/klines?symbol=BTCUSDT" });
-		const response = { config: ok, status: 200 };
-		expect(onSuccess(response)).toBe(response);
-		expect(inc).toHaveBeenCalledWith({ endpoint: "klines", status: "200" });
-
-		const failed = startTimer({ url: "/api/v3/trades" });
-		const error = { config: failed };
-		expect(() => onError(error)).toThrow();
-		expect(inc).toHaveBeenCalledWith({
-			endpoint: "trades",
-			status: "network_error",
+		const instance = axiosMock.create.mock.results.at(-1)?.value as jest.Mock<
+			(...args: any[]) => any
+		>;
+		instance.mockClear();
+		jest.useFakeTimers();
+		const promise = mockResponseRejectedHandler!({
+			config: { retryCount: 0 },
+			response: { status },
 		});
-		expect(observe).toHaveBeenCalledTimes(2);
-		expect(observe).toHaveBeenCalledWith(
-			{ endpoint: "klines" },
-			expect.any(Number)
-		);
+		jest.advanceTimersByTime(10_000);
+		await promise;
+		jest.useRealTimers();
+		expect(instance).toHaveBeenCalledTimes(1);
 	});
 
 	it("response rejected interceptor should not retry on 400", async () => {

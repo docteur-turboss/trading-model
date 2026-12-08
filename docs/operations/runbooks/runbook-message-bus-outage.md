@@ -14,6 +14,7 @@ The bus is a library in each service over the shared Redis ([ADR-0073](../../adr
 An outage affects:
 
 - audit-logger (receives no events: gap in the audit trail)
+- model-evaluator (receives no `training.model.published`: new models are not evaluated)
 
 ## Detection
 
@@ -26,14 +27,10 @@ An outage affects:
 
 ## Initial Triage
 
-```bash
-# 1. Redis. Any pod of the HA group can be master: find it
-REDIS_MASTER=$(for p in redis-0 redis-1 redis-2; do
-  [ "$(kubectl exec -n trading-model "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --user ha --raw ROLE' | head -n 1)" = master ] && echo "$p"
-done)
-kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --user ha ping'
+1. Redis master and sentinels: [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
+2. Logs of the publisher or subscriber:
 
-# 2. Logs of the publisher or subscriber
+```bash
 kubectl logs -n trading-model deployment/<service> --tail=50
 ```
 
@@ -42,14 +39,7 @@ kubectl logs -n trading-model deployment/<service> --tail=50
 ### 1. Redis down
 
 **Symptoms:** publishers and subscribers log Redis errors, readiness fails on `redis`.  
-**Fix:**
-
-```bash
-# Sentinel status: is a master elected?
-kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli -p 26379 sentinel master mymaster'
-# If the master is stuck, delete it: sentinel promotes a replica
-kubectl delete pod -n trading-model "$REDIS_MASTER"
-```
+**Fix:** [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
 
 Consumers reconnect on their own once Redis answers. Publishes refused meanwhile fail at the publisher, which logs them.
 
@@ -63,14 +53,14 @@ Consumers reconnect on their own once Redis answers. Publishes refused meanwhile
 **Symptoms:** `XPENDING <journal key> <service>` shows old entries; the subscriber is down or its handler throws.  
 **Fix:** bring the service back; the backlog drains by itself, oldest first. Past 24 h the entries are trimmed and lost: recover what it missed from the source (re-scrape the candles for `market.*` topics; for `audit-logger`, accept the gap and run `chain-cli.js acknowledge-loss` if its chain reports a loss, runbook-audit-chain-broken).
 
-**Retired topic or a service that dropped a topic (issue #2479):** a consumer group lives until an operator removes it (ADR-0073 §2), so its backlog never drains. A topic no longer in the contracts (`EVENT_VALIDATORS`) leaves the gauges by itself, and a service's consumer reports only the topics it consumes. The group and its stream stay in Redis. Remove them by hand once the code without the topic runs everywhere (no N-1 left that publishes or reads it). Run this in the `redis` container of the master (`$REDIS_MASTER`, found above) as the ACL user `message-manager` (kept until issue #2619), once per group of the topic:
+**Retired topic or a service that dropped a topic (issue #2479):** a consumer group lives until an operator removes it (ADR-0073 §2), so its backlog never drains. A topic no longer in the contracts (`EVENT_VALIDATORS`) leaves the gauges by itself, and a service's consumer reports only the topics it consumes. The group and its stream stay in Redis. Remove them by hand once the code without the topic runs everywhere (no N-1 left that publishes or reads it). Run this in the `redis` container of the master (`$REDIS_MASTER`, found above) as the ACL user `operator` (password `REDIS_INTERNAL_PASSWORD`, limited to `XGROUP` and `SREM` under the bus prefix), once per group of the topic:
 
 ```sh
 kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- sh -c '
 P=trading-model:message-manager
-export REDISCLI_AUTH="$REDIS_MESSAGE_MANAGER_PASSWORD"
-redis-cli --user message-manager XGROUP DESTROY "$P:journal:<topic>" <service>
-redis-cli --user message-manager SREM "$P:journal-groups" "<topic>|<service>"'
+export REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD"
+redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user operator XGROUP DESTROY "$P:journal:<topic>" <service>
+redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user operator SREM "$P:journal-groups" "<topic>|<service>"'
 ```
 
 The undelivered entries of that group are lost. A group of a live topic that a subscriber still declares is recreated at its next start: remove it only after that service stopped consuming the topic.
@@ -92,13 +82,13 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 ### 5. Journal entries trimmed before delivery
 
 **Symptoms:** `JournalEntriesTrimmed` (critical) with `topic` and `service`; the subscriber logs `Journal entry trimmed before delivery: message lost` with the entry id.
-**Cause:** `service` did not receive its messages for more than 24 h (ADR-0048). They are gone from the journal and not dead-lettered. Only the named `service` is affected: the other groups of the topic keep their own entries.
+**Cause:** `service` did not receive its messages for more than 24 h (ADR-0073). They are gone from the journal and not dead-lettered. Only the named `service` is affected: the other groups of the topic keep their own entries.
 **Fix:** bring `service` back up. Then recover what it missed from the source: re-scrape the candles for `market.*` topics; for `audit-logger`, accept the gap and run `chain-cli.js acknowledge-loss` if its chain reports a loss (runbook-audit-chain-broken).
 
 ### 6. No subscriber on a topic
 
 **Symptoms:** `MessagesUnrouted` (warning) with `topic`: publishers drop the messages of a topic no service subscribed to (counted in `mm_messages_unrouted_total`, logged `Message dropped: no subscriber for its topic`). A service that is only down keeps its group, so its messages wait up to 24 h instead.
-**Fix:** check that the subscribing service is up and that its logs show no subscription or Redis error. audit-logger subscribes to the audit and training topics: if all of them are unrouted, look at audit-logger and Redis first.
+**Fix:** check that the subscribing service is up and that its logs show no subscription or Redis error. audit-logger subscribes to the training, dlq and risk topics: if all of them are unrouted, look at audit-logger and Redis first.
 
 ### 7. Entries dropped: unreadable or publisher rejected
 
@@ -109,7 +99,7 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 
 ```bash
 # 1. Readiness of the affected service
-kubectl exec -n trading-model deployment/<service> -- node -e "$SVID_GET" https://localhost:3000/health/ready
+kubectl exec -n trading-model deployment/<service> -- wget -qO- http://localhost:3001/health/ready
 
 # 2. Pending entries drain: `XPENDING <journal key> <service>` falls to 0, JournalBacklogOld resolves
 ```

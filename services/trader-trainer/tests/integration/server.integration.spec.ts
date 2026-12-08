@@ -10,7 +10,7 @@ import {
 import {
 	type ApiRoute,
 	responseIssues,
-} from "@trading-model/http/api-route/api-route";
+} from "@trading-model/runtime-http/api-route/api-route";
 import express from "express";
 
 jest.mock<{
@@ -174,12 +174,10 @@ describe("Server routes", () => {
 					latest: async () => undefined,
 					list: async () => [],
 					manifest: async () => undefined,
-					weights: async () => undefined,
 					save: async () => {
 						throw new Error("not used");
 					},
 				},
-				downloadCallers: [],
 			})
 		);
 		return new Promise<void>((resolve) => {

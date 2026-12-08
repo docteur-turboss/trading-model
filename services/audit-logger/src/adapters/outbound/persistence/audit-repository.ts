@@ -3,11 +3,11 @@ import {
 	ErrorCode,
 	errorProp,
 	makeErrorCode,
-} from "@trading-model/common/utils/errors";
-import { sleep } from "@trading-model/common/utils/sleep";
+} from "@trading-model/contracts/errors";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { ServiceId, Topic } from "@trading-model/primitives/primitives";
+import { sleep } from "@trading-model/primitives/sleep";
 import type { Collection, Db } from "mongodb";
 import {
 	CHAIN_COLLISIONS_TOTAL,
@@ -18,7 +18,7 @@ import {
 	computeAuditHash,
 	hashedContentOf,
 } from "../../../domain/audit-chain";
-import type { DateRange } from "../../../domain/date-range";
+import type { DateBounds } from "../../../domain/date-range";
 import { EVENTS_COLLECTION, MongoAuditChainReader } from "./audit-chain-reader";
 import { type AuditPage, AuditQuerier } from "./audit-querier";
 import {
@@ -34,7 +34,7 @@ export interface AuditStats {
 	totalEvents: number;
 	eventsByTopic: Record<Topic, number>;
 	eventsByPublisher: Record<ServiceId, number>;
-	dateRange: DateRange<Date>;
+	dateRange: DateBounds<Date>;
 }
 
 const agentError = makeErrorCode(

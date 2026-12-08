@@ -1,4 +1,4 @@
-import type { DeliveredMessage } from "@trading-model/broker-message/messages.controller";
+import type { DeliveredMessage } from "@trading-model/messaging-client/messages.controller";
 import { EVENTS_INGESTED_TOTAL } from "../../../config/metrics";
 import {
 	buildAuditDocument,

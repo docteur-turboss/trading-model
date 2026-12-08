@@ -10,16 +10,15 @@ import {
 } from "./helpers";
 
 /**
- * Training to download: Binance stub → scraper → trainer buffer → short GA run
+ * Training to evaluation: Binance stub → scraper → trainer buffer → short GA run
  * → stored model + `training.model.published` → read through the gateway →
- * weights downloadable only by MODEL_DOWNLOAD_CALLERS (ADR-0022). Needs the E2E
+ * evaluated by model-evaluator from the artifact volume (ADR-0089). Needs the E2E
  * overlay, which shrinks the training (tests/e2e/docker-compose.e2e.yml).
  */
 
 const TRAINING_TIMEOUT_MS = 240_000;
 const POLL = { timeoutMs: TRAINING_TIMEOUT_MS, intervalMs: 5_000 };
 const SYMBOL = "BTCUSDT";
-const TRAINER = "https://trader-trainer:3000";
 const AUDIT = "https://audit-logger:3000";
 const AUTH = { "x-api-key": GATEWAY_API_KEY };
 
@@ -109,31 +108,6 @@ describe("Model training flow E2E", () => {
 			POLL
 		);
 		expect(found.length).toBeGreaterThan(0);
-	});
-
-	it("lets a MODEL_DOWNLOAD_CALLERS service download the weights", () => {
-		const { status, body } = meshRequest(
-			CALLER.gateway,
-			`${TRAINER}/models/${SYMBOL}/${version}/weights`
-		);
-		expect(status).toBe(200);
-		expect(body.length).toBeGreaterThan(0);
-	});
-
-	it("refuses the weights to a service that is not listed", () => {
-		const { status } = meshRequest(
-			CALLER.risk,
-			`${TRAINER}/models/${SYMBOL}/${version}/weights`
-		);
-		expect(status).toBe(403);
-	});
-
-	it("does not expose the weights through the gateway", async () => {
-		const { status } = await externalRequest(
-			`/v1/trader-trainer/models/${SYMBOL}/${version}/weights`,
-			{ headers: AUTH }
-		);
-		expect(status).toBe(404);
 	});
 
 	it("has model-evaluator record the published model", async () => {

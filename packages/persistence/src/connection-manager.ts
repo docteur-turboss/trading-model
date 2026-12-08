@@ -1,7 +1,7 @@
-import type { BackoffConfig } from "@trading-model/common/utils/backoff-config";
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { retryWithBackoff } from "@trading-model/common/utils/retry";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { retryWithBackoff } from "@trading-model/contracts/retry";
+import type { BackoffConfig } from "@trading-model/primitives/backoff-config";
 import { DurationMs } from "@trading-model/primitives/primitives";
 
 export interface ConnectionManagerOptions extends BackoffConfig {

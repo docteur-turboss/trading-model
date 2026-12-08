@@ -21,9 +21,8 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
   expires ([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
 - `spiffe-helper` sidecars re-fetch SVIDs and rewrite `svid.pem`,
   `svid_key.pem`, `bundle.pem` in the shared volume.
-- The service TLS watcher hot-reloads the files on change
-  (`packages/http/src/tls-watcher.ts`); outbound
-  `HttpClient` re-reads them per request.
+- Servers and outbound clients re-check the files every 5 s and reload them
+  when one changed (`packages/runtime-http/src/http-tls-loader.ts`).
 
 ## Manual Renewal
 
@@ -32,41 +31,43 @@ SPIRE manages SVID lifecycle automatically (ADR-0011):
 ```bash
 # 1. Check SPIRE Server and Agent are healthy
 kubectl rollout status -n trading-model deployment/spire-server --timeout=60s
-kubectl get pods -n trading-model -l app.kubernetes.io/component=spire-agent
+kubectl get pods -n trading-model-node -l app.kubernetes.io/component=spire-agent
 
-# 2. Check the SVID the workload currently presents
-kubectl exec -n trading-model deployment/audit-logger -- \
-  openssl x509 -in /run/spire/svid/svid.pem -noout -enddate
+# 2. Check the SVID the workload currently presents (no openssl CLI in service images)
+kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
+  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/run/spire/svid/svid.pem")).validTo)'
 
 # 3. Force SVID re-fetch by restarting the spiffe-helper sidecar (or the pod)
 kubectl rollout restart -n trading-model deployment/audit-logger
 kubectl rollout status -n trading-model deployment/audit-logger
 
 # 4. Verify the renewed SVID
-kubectl exec -n trading-model deployment/audit-logger -- \
-  openssl x509 -in /run/spire/svid/svid.pem -noout -enddate
+kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
+  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/run/spire/svid/svid.pem")).validTo)'
 ```
 
 ### Full trust bundle renewal (SPIRE root CA):
 
 ```bash
-# SPIRE Server manages its own CA (ca_manager). To rotate the root key/cert:
-# 1. Trigger rotation on the SPIRE server
-kubectl exec -n trading-model deployment/spire-server -- \
-  /opt/spire/bin/spire-server rotate -registrationUDSPath /run/spire/server-sockets/admin.sock
+# SPIRE Server manages its own CA (ca_manager). To rotate the X.509 authority by hand:
+# 1. Show the active, prepared and old authorities
+kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
+  /opt/spire/bin/spire-server localauthority x509 show -socketPath /run/spire/server-sockets/api.sock
 
-# 2. Agents/helpers pick up the new bundle automatically via the Workload API
+# 2. Prepare a new authority (new key, its CA certificate added to the bundle); note its authority ID
+kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
+  /opt/spire/bin/spire-server localauthority x509 prepare -socketPath /run/spire/server-sockets/api.sock
+
+# 3. Once agents and helpers have the new bundle (bundle.pem rewritten), activate it
+kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
+  /opt/spire/bin/spire-server localauthority x509 activate -authorityID <ID> -socketPath /run/spire/server-sockets/api.sock
 ```
+
+After a key compromise, `localauthority x509 taint` then `revoke` the old
+authority (same flags) once every SVID it signed has been renewed.
 
 ## SPIRE Certificate Management
 
 - SVID TTL: 4 hours (`default_x509_svid_ttl`), renewed by the agent at half-life.
 - CA TTL: 168h (`ca_ttl`), managed by SPIRE's `ca_manager`.
 - Trust bundle is served to all agents through the Workload API.
-
-## Prevention
-
-- SPIRE agent + `spiffe-helper` handle renewal; watch agent logs for
-  attestation/rotation errors.
-- Monitor the `certificate_last_renewed_seconds` / agent rotation metrics in
-  Grafana.

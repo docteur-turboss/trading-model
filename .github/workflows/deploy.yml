@@ -479,18 +479,13 @@ jobs:
           # Exporter users (ADR-0056): optional keys for the pods, but without
           # them MySQLDown / RedisDown fire and verify-release rolls back.
           missing=""
-          for key in REDIS_INTERNAL_PASSWORD REDIS_DISCOVERY_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD MYSQL_EXPORTER_PASSWORD REDIS_EXPORTER_PASSWORD MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_AUDIT_KEYFILE; do
+          for key in REDIS_INTERNAL_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD MYSQL_EXPORTER_PASSWORD REDIS_EXPORTER_PASSWORD MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_AUDIT_KEYFILE; do
             grep -qE "^ +$key: " <<<"$rendered" || missing="$missing $key"
           done
           if [ -n "$missing" ]; then
             echo "::error::trading-model-secrets of $ENV lacks:$missing (run bash scripts/init-sealed-secrets.sh and commit deploy/k8s/secrets)"
             exit 1
           fi
-          # Keys of the retired message-manager, dlq-service and mongo-dlq (#1241): optional,
-          # kept one release for N-1 pods and a rollback (ADR-0040); removed by issue #2619.
-          for key in REDIS_MESSAGE_MANAGER_PASSWORD REDIS_DLQ_PASSWORD MONGO_DLQ_PASSWORD MONGO_DLQ_KEYFILE DLQ_AUTH_HMAC_SECRET; do
-            grep -qE "^ +$key: " <<<"$rendered" || echo "::warning::trading-model-secrets of $ENV lacks $key: a release N-1 pod restart or a rollback would fail (CreateContainerConfigError)"
-          done
           # A SealedSecret the controller cannot sync (e.g. the Secret exists but is
           # not managed by it) leaves the Secret frozen: new keys never arrive and
           # removed ones are never deleted. Absent on a first deploy: nothing to check.
@@ -1025,9 +1020,11 @@ jobs:
           bash deploy/k8s/scripts/deploy-release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG" |
             bash scripts/split-cluster-scope.sh app >"$RUNNER_TEMP/app.yaml"
           bash deploy/k8s/scripts/deploy-release.sh prepull "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
-          # Redis last ("Wait for rollout"): it never restarts under the previous release (issue #1156).
-          bash deploy/k8s/scripts/deploy-release.sh without-redis "$NAMESPACE" <"$RUNNER_TEMP/app.yaml" |
-            kubectl apply -f -
+          # Redis last ("Wait for rollout", issue #1156), except when REDIS_TLS_MODE changes
+          # (issue #2529). A rollback target predates the verb: the workflow's own script.
+          script=deploy/k8s/scripts/deploy-release.sh
+          [ "${{ inputs.rollback }}" != true ] || script="workflow-src/$script"
+          bash "$script" apply-overlay "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
           # Full rollback: NetworkPolicies only N has (default-deny-all) would cut N-1 pods off DNS.
           if [ "${{ inputs.rollback }}" = true ]; then
             bash workflow-src/deploy/k8s/scripts/deploy-release.sh prune-network-policies "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"

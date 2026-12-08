@@ -7,7 +7,7 @@
 #  the daily dumps remain. Restore: restore-k8s.sh --until <instant>.
 #
 #  Metrics: /backups/metrics/backup-incremental.prom, every series labelled
-#  run="incremental" (components mysql-binlog, mongodb-oplog,
+#  run="incremental" (components mysql-binlog,
 #  mongodb-audit-oplog), served next to the daily job's by
 #  backup-metrics-exporter. Alerts: BackupIncrementalStale (2 h),
 #  BackupIncrementalFailed, BackupPitrGap (backup_pitr_gap: chain broken
@@ -22,7 +22,7 @@ metadata:
     app.kubernetes.io/component: backup
     app.kubernetes.io/part-of: trading-model
   annotations:
-    description: "Hourly archive of MySQL binlogs and MongoDB oplogs (dlq + audit) for point-in-time recovery"
+    description: "Hourly archive of MySQL binlogs and MongoDB oplogs (audit) for point-in-time recovery"
 spec:
   schedule: "30 * * * *"
   concurrencyPolicy: Forbid

@@ -1,5 +1,6 @@
 import {
 	AreaId,
+	type Asset,
 	AssetId,
 	AssetType,
 	Dimension,
@@ -218,4 +219,10 @@ export function dailyRequests(source: {
 		(product, size) => product * size,
 		source.requests.length
 	);
+}
+
+/** The source registry (`signal-registry.json`, ADR-0036), checked. */
+export interface SignalRegistry {
+	assets: ReadonlyMap<string, Asset>;
+	sources: readonly Source[];
 }

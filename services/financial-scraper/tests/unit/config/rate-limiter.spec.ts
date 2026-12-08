@@ -13,6 +13,10 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 
 import { AxiosError } from "axios";
 import { createHttpClient } from "../../../src/config/http";
+import {
+	BINANCE_REQUEST_DURATION_SECONDS,
+	BINANCE_REQUESTS_TOTAL,
+} from "../../../src/config/metrics";
 import { acquireToken } from "../../../src/config/rate-limiter";
 
 describe("acquireToken", () => {
@@ -21,6 +25,43 @@ describe("acquireToken", () => {
 	});
 	afterEach(() => {
 		jest.useRealTimers();
+	});
+
+	it("counts each attempt once and times the network call, not the token wait", async () => {
+		const url = "https://metrics.test";
+		const inc = jest.spyOn(BINANCE_REQUESTS_TOTAL, "inc");
+		const observe = jest.spyOn(BINANCE_REQUEST_DURATION_SECONDS, "observe");
+		const nodeEnv = process.env.NODE_ENV;
+		process.env.NODE_ENV = "production";
+		const client = createHttpClient(url);
+		process.env.NODE_ENV = nodeEnv;
+		let attempts = 0;
+		client.defaults.adapter = async (config) => {
+			const status = ++attempts === 1 ? 500 : 200;
+			const response = {
+				data: {},
+				status,
+				statusText: "",
+				headers: {},
+				config,
+			};
+			if (status === 500) {
+				throw new AxiosError("down", "ERR", config, null, response);
+			}
+			return response;
+		};
+		await acquireToken(url, 1200);
+		const request = client.get("/api/v3/klines");
+		await jest.advanceTimersByTimeAsync(5000);
+		await request;
+		expect(inc.mock.calls).toEqual([
+			[{ endpoint: "klines", status: "500" }],
+			[{ endpoint: "klines", status: "200" }],
+		]);
+		expect(observe.mock.calls).toEqual([
+			[{ endpoint: "klines" }, 0],
+			[{ endpoint: "klines" }, 0],
+		]);
 	});
 
 	it("serves a heavy request before the light ones that arrived after it", async () => {
@@ -59,13 +100,12 @@ describe("acquireToken", () => {
 			};
 			await client.get("/x").catch(() => undefined);
 			let served = false;
-			const waiting = acquireToken(url, 100).then(() => {
+			void acquireToken(url, 100).then(() => {
 				served = true;
 			});
 			await jest.advanceTimersByTimeAsync(1000);
 			expect(served).toBe(false);
 			await jest.advanceTimersByTimeAsync(4000);
-			await waiting;
 			expect(served).toBe(true);
 		}
 	);

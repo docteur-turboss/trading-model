@@ -62,6 +62,12 @@ export interface SegmentRatios {
 	buyAndHoldSharpe: number;
 }
 
+/**
+ * Bound of the published annualised Calmar: without drawdown the per-bar ratio
+ * is 10 (EpisodeScores floor), millions once annualised on one-minute bars.
+ */
+const MAX_ANNUALISED_CALMAR = 100;
+
 /** Ratios of the bar-by-bar PnL `curve` of `steps`, with `perYear` bars a year. */
 export function segmentRatios(
 	curve: EpisodeScores,
@@ -71,7 +77,10 @@ export function segmentRatios(
 	return {
 		sharpe: curve.sharpe() * Math.sqrt(perYear),
 		sortino: curve.sortino() * Math.sqrt(perYear),
-		calmar: curve.calmar() * perYear,
+		calmar: Math.max(
+			-MAX_ANNUALISED_CALMAR,
+			Math.min(MAX_ANNUALISED_CALMAR, curve.calmar() * perYear)
+		),
 		buyAndHoldSharpe: buyAndHoldSharpe([steps]),
 	};
 }

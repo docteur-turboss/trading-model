@@ -1,3 +1,4 @@
+import { DEFAULT_FEE_BPS, DEFAULT_SLIPPAGE_BPS } from "../../domain/limits";
 import type {
 	BrokerAccount,
 	BrokerOrderRequest,
@@ -5,21 +6,24 @@ import type {
 	BrokerPort,
 	StatePort,
 } from "../../domain/ports";
+import { SEEN_HORIZON_MS } from "../../domain/state";
 
 interface Ledger {
 	cash: number;
 	positions: Record<string, number>;
 	orders: Record<
 		string,
-		BrokerOrderView & { side: "buy" | "sell"; symbol: string }
+		// `at`: time of the last status change; absent from a ledger written by N-1.
+		BrokerOrderView & { side: "buy" | "sell"; symbol: string; at?: number }
 	>;
 }
 
 /**
  * Simulated broker (ADR-0064 §6): an internal paper ledger, no exchange, no key.
  * Fills at the reference price moved against the order by `slippageBps`, with
- * `feeBps` of fee (the simulator's costs, rl-backend.ts); a limit that is not
+ * `feeBps` of fee (defaults: the simulator's costs); a limit that is not
  * marketable is cancelled at once (no matching engine would ever fill it).
+ * Final orders leave the ledger SEEN_HORIZON_MS after their last status change.
  * shortcut: fills are all-or-nothing, partial fills come with a real adapter.
  */
 export class PaperBroker implements BrokerPort {
@@ -28,8 +32,9 @@ export class PaperBroker implements BrokerPort {
 	constructor(
 		private readonly _store: StatePort<Ledger>,
 		private readonly _capital: number,
-		private readonly _feeBps = 10,
-		private readonly _slippageBps = 5
+		private readonly _feeBps = DEFAULT_FEE_BPS,
+		private readonly _slippageBps = DEFAULT_SLIPPAGE_BPS,
+		private readonly _now: () => number = Date.now
 	) {}
 
 	private async _load(): Promise<Ledger> {
@@ -39,6 +44,18 @@ export class PaperBroker implements BrokerPort {
 			orders: {},
 		};
 		return this._ledger;
+	}
+
+	/** Drops the old final orders (their effect stays in `cash` and `positions`), then writes. */
+	private async _save(ledger: Ledger): Promise<void> {
+		const now = this._now();
+		for (const [id, order] of Object.entries(ledger.orders)) {
+			order.at ??= now;
+			if (order.status !== "open" && order.at < now - SEEN_HORIZON_MS) {
+				delete ledger.orders[id];
+			}
+		}
+		await this._store.save(ledger);
 	}
 
 	async submit(order: BrokerOrderRequest): Promise<BrokerOrderView> {
@@ -76,7 +93,7 @@ export class PaperBroker implements BrokerPort {
 				(ledger.positions[order.symbol] ?? 0) + sign * order.quantity;
 		}
 		ledger.orders[order.clientOrderId] = view;
-		await this._store.save(ledger);
+		await this._save(ledger);
 		return view;
 	}
 
@@ -89,7 +106,8 @@ export class PaperBroker implements BrokerPort {
 		const order = ledger.orders[id];
 		if (order?.status === "open") {
 			order.status = "cancelled";
-			await this._store.save(ledger);
+			order.at = this._now();
+			await this._save(ledger);
 		}
 		return order ?? null;
 	}

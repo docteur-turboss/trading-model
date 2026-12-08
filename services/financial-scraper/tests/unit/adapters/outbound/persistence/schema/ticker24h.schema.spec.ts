@@ -4,20 +4,16 @@ import {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import {
+	insertTicker,
+	selectTickerBy,
+} from "../../../../../../src/adapters/outbound/persistence/schema/ticker24h.schema";
+import {
+	createDbMock,
 	expectPagedSelect,
 	MOCK_QUERY,
 	MOCK_SQL,
 	SQL_OF,
 } from "../../../../../support/sql-mock";
-
-jest.mock("../../../../../../src/config/db", () =>
-	require("../../../../../support/sql-mock").createDbMock()
-);
-
-import {
-	insertTicker,
-	selectTickerBy,
-} from "../../../../../../src/adapters/outbound/persistence/schema/ticker24h.schema";
 
 const MAKE_TICKER = (overrides: Record<string, unknown> = {}) => ({
 	symbol: "BTCUSDT",
@@ -33,6 +29,8 @@ const MAKE_TICKER = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
+const { DATABASE, createDBConnection: CONNECT } = createDbMock() as any;
+
 describe("ticker24h-schema", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
@@ -41,13 +39,13 @@ describe("ticker24h-schema", () => {
 	describe("insertTicker", () => {
 		it("should insert ticker data successfully", async () => {
 			const data: never[] = [MAKE_TICKER() as never];
-			await insertTicker(data);
+			await insertTicker(DATABASE, data);
 			expect(MOCK_QUERY).toHaveBeenCalled();
 		});
 
 		it("should do nothing when data array is empty", async () => {
 			const data: never[] = [];
-			await insertTicker(data);
+			await insertTicker(DATABASE, data);
 			expect(MOCK_QUERY).not.toHaveBeenCalled();
 		});
 
@@ -56,7 +54,7 @@ describe("ticker24h-schema", () => {
 				MAKE_TICKER({ symbol: "BTCUSDT" }) as never,
 				MAKE_TICKER({ symbol: "ETHUSDT" }) as never,
 			];
-			await insertTicker(data);
+			await insertTicker(DATABASE, data);
 			expect(MOCK_QUERY).toHaveBeenCalled();
 		});
 	});
@@ -68,20 +66,20 @@ describe("ticker24h-schema", () => {
 
 		it("pages symbol in (timestamp, id) order, limit applied", () =>
 			expectPagedSelect(
-				(o) => selectTickerBy.symbol(TradingSymbol.of("BTCUSDT"), o),
+				(o) => selectTickerBy.symbol(CONNECT, TradingSymbol.of("BTCUSDT"), o),
 				"market_tickers",
 				"symbol = ?"
 			));
-		it("pages timestamp in (timestamp, id) order, limit applied", () =>
+		it("pages the latest rows at an instant in (timestamp, id) order, limit applied", () =>
 			expectPagedSelect(
 				(o) =>
-					selectTickerBy.timestamp(UnixTimestamp.of(Date.UTC(2024, 0, 1)), o),
+					selectTickerBy.at(CONNECT, UnixTimestamp.of(Date.UTC(2024, 0, 1)), o),
 				"market_tickers",
-				"timestamp = ?"
+				"timestamp <= ?"
 			));
 
 		it("adds the window and the cursor of the page", async () => {
-			await selectTickerBy.symbol(TradingSymbol.of("BTCUSDT"), {
+			await selectTickerBy.symbol(CONNECT, TradingSymbol.of("BTCUSDT"), {
 				limit: 10,
 				after: { timestamp: 5000, id: 7 },
 				from: 1000,

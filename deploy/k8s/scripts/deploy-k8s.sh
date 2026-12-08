@@ -5,7 +5,7 @@
 #    ./deploy-k8s.sh [-n <namespace>] apply           # Apply all manifests (dev cluster only, ALLOW_DEV_APPLY=1)
 #    ./deploy-k8s.sh [-n <namespace>] apply <service> # Apply a single service
 #    ./deploy-k8s.sh [-n <namespace>] status          # Show deployment status
-#    ./deploy-k8s.sh [-n <namespace>] migrate-down [count|all]
+#    MIGRATE_IMAGE=<ref> ./deploy-k8s.sh [-n <namespace>] migrate-down [count|all]
 #    ./deploy-k8s.sh [-n <namespace>] canary <service> [image-tag] [percentage]
 #    ./deploy-k8s.sh [-n <namespace>] canary-all <image-tag> <percentage> <service>...
 #    ./deploy-k8s.sh [-n <namespace>] smoke-test      # Run smoke tests
@@ -146,6 +146,9 @@ cmd_status() {
 cmd_migrate_down() {
   local count="${1:-1}"
 
+  # No default: `latest` may lack the .down.sql of the migrations to roll back.
+  : "${MIGRATE_IMAGE:?set it to the db-migrate image (digest) of the release that applied the migrations}"
+
   if [[ "$count" != "all" && ! "$count" =~ ^[1-9][0-9]*$ ]]; then
     err "Invalid rollback count: $count (use a positive integer or 'all')"
     exit 1
@@ -157,9 +160,6 @@ cmd_migrate_down() {
   # deploy has reached yet, the rollback would fail with Access denied).
   bash "$(dirname "${BASH_SOURCE[0]}")/run-migrations.sh" "$NAMESPACE" user-only
 
-  # The migrations come from the db-migrate image. Pin MIGRATE_IMAGE to the
-  # digest of the release whose migrations are rolled back (an older image
-  # lacks the .down.sql of newer migrations).
   # ROLLBACK_COUNT lives in its own ConfigMap, required by the job.
   kubectl create configmap migration-rollback -n "$NAMESPACE" \
     --from-literal=ROLLBACK_COUNT="$count" \
@@ -170,7 +170,7 @@ cmd_migrate_down() {
 
   log "Starting migration rollback job..."
   # activeDeadlineSeconds follows the wait-job.sh timeout (DEPLOY_TIMEOUT_FACTOR, issue #760).
-  sed -e "s#ghcr.io/trading-model/db-migrate:latest#${MIGRATE_IMAGE:-ghcr.io/trading-model/db-migrate:latest}#" \
+  sed -e "s#ghcr.io/trading-model/db-migrate:latest#${MIGRATE_IMAGE}#" \
     "${K8S_DIR}/jobs/migration-job-down.yaml" |
     awk -v f="${DEPLOY_TIMEOUT_FACTOR:-1}" '/^ *activeDeadlineSeconds: *[0-9]+ *$/ { sub(/[0-9]+ *$/, $2 * f) } 1' |
     kubectl apply -n "$NAMESPACE" -f -
@@ -424,6 +424,30 @@ cmd_canary_cleanup() {
   fi
 }
 
+CANARY_API_PATH="/v1/trader-trainer/training-status"
+
+# Authenticated GET of CANARY_API_PATH through edge-proxy with the key of Secret gateway-canary-key
+# (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY: the secret part of a gateway API key,
+# so deploy-app need not read trading-model-secrets, issue #2791). Prints the key on success
+# (verify-release reuses it); logs go to stderr. Shared by smoke-test and verify-release.
+canary_api_check() {
+  local key code
+  key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
+  if [[ -z "$key" ]]; then
+    err "  ✗ no gateway API key in Secret gateway-canary-key (GATEWAY_CANARY_KEY)"
+    return 1
+  fi
+  # The key goes through stdin, never on a command line or in a log.
+  code="$(printf '%s' "$key" | kubectl exec -i -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
+    node -e 'let k="";process.stdin.on("data",d=>k+=d).on("end",()=>require("http").get(process.argv[1],{headers:{"x-api-key":k}},r=>{console.log(r.statusCode);r.resume()}).on("error",()=>console.log("000")))' "http://edge-proxy:8080${CANARY_API_PATH}")" || code="000"
+  if [[ "$code" != "200" ]]; then
+    err "  ✗ GET ${CANARY_API_PATH} through edge-proxy with the key of Secret gateway-canary-key answered ${code}, expected 200"
+    return 1
+  fi
+  log "  ✓ API through edge-proxy: 200" >&2
+  printf '%s' "$key"
+}
+
 cmd_smoke_test() {
   log "Running smoke tests..."
 
@@ -461,20 +485,21 @@ cmd_smoke_test() {
 
   # Every Redis node must know each bus user (redis-ha.sh bus_user): a node on an older template
   # lacks the newer ones while every readiness probe stays green (issue #2882).
-  # shortcut: clear port only (REDIS_TLS_MODE optional); add --tls with the required step (ADR-0047).
   local users="" user pod
   for user in $(sed -n 's/^\tbus_user \([a-z-]*\) .*/\1/p' "$K8S_DIR/infra/redis-ha.sh"); do
     [[ " ${SMOKE_SKIP:-} " == *" $user "* ]] || users+=" $user"
   done
   for pod in $(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=redis -o name); do
     # shellcheck disable=SC2016,SC2086 # expanded in the pod; one argument per user
-    if kubectl exec -n "$NAMESPACE" "$pod" -c redis -- sh -c 'for u; do eval "p=\${REDIS_$(echo "$u" | tr a-z- A-Z_)_PASSWORD:-}"; [ "$(REDISCLI_AUTH="$p" redis-cli --user "$u" PING 2>&1)" = PONG ] || { echo "bus user $u refused"; exit 1; }; done' sh $users; then
+    if kubectl exec -n "$NAMESPACE" "$pod" -c redis -- sh -c 'for u; do eval "p=\${REDIS_$(echo "$u" | tr a-z- A-Z_)_PASSWORD:-}"; [ "$(REDISCLI_AUTH="$p" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user "$u" PING 2>&1)" = PONG ] || { echo "bus user $u refused"; exit 1; }; done' sh $users; then
       log "  ✓ ${pod#pod/} accepts the bus users:$users"
     else
       err "  ✗ ${pod#pod/} refuses a bus user: restart it on the current template (redis-last)"
       failed=$((failed + 1))
     fi
   done
+
+  canary_api_check >/dev/null || failed=$((failed + 1))
 
   if [[ "$failed" -eq 0 ]]; then
     log "All smoke tests passed!"
@@ -564,22 +589,8 @@ alert_names() {
 release_checks_once() {
   local strict="$1" key code critical fresh
 
-  # Dedicated Secret (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY): the secret part of a
-  # gateway API key, so deploy-app need not read trading-model-secrets (issue #2791).
-  key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
-  if [[ -z "$key" ]]; then
-    err "  ✗ no gateway API key in Secret gateway-canary-key (GATEWAY_CANARY_KEY)"
-    return 1
-  fi
-  # The key goes through stdin, never on a command line or in a log.
-  local path="/v1/trader-trainer/training-status"
-  code="$(printf '%s' "$key" | kubectl exec -i -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
-    node -e 'let k="";process.stdin.on("data",d=>k+=d).on("end",()=>require("http").get(process.argv[1],{headers:{"x-api-key":k}},r=>{console.log(r.statusCode);r.resume()}).on("error",()=>console.log("000")))' "http://edge-proxy:8080${path}")" || code="000"
-  if [[ "$code" != "200" ]]; then
-    err "  ✗ GET ${path} through edge-proxy answered ${code}, expected 200"
-    return 1
-  fi
-  log "  ✓ API through edge-proxy: 200"
+  key="$(canary_api_check)" || return 1
+  local path="$CANARY_API_PATH"
 
   # Optional: the real ingress host, once defined (VERIFY_EXTERNAL_URL=https://host).
   if [[ -n "${VERIFY_EXTERNAL_URL:-}" ]]; then
@@ -658,8 +669,6 @@ cmd_verify_release() {
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
-check_prereqs
-
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -n|--namespace)
@@ -675,6 +684,8 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+check_prereqs
 
 case "${1:-help}" in
   apply)
@@ -714,7 +725,7 @@ case "${1:-help}" in
     echo "Usage:"
     echo "  $0 [-n namespace] apply [service]       Apply manifests"
     echo "  $0 [-n namespace] status                Show cluster status"
-    echo "  $0 [-n namespace] migrate-down [N|all]  Rollback N DB migrations (default: 1)"
+    echo "  $0 [-n namespace] migrate-down [N|all]  Rollback N DB migrations (default: 1; needs MIGRATE_IMAGE)"
     echo "  $0 [-n namespace] canary <srv> [tag] [pct]     Canary deployment"
     echo "  $0 [-n namespace] canary-all <tag> <pct> <srv>...  Canaries in parallel, one gate window"
     echo "  $0 [-n namespace] canary-cleanup <srv>  Remove canary deployment"

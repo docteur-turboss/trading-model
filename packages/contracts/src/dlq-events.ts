@@ -22,6 +22,8 @@ export interface DlqReplayCompletedPayload {
 	batchId: string;
 	/** Topic the replay was restricted to, null for every topic. */
 	topic: string | null;
+	/** Ids of the replayed entries, absent from an N-1 publisher (ADR-0061). */
+	ids?: string[];
 	replayed: number;
 	failed: number;
 	/** API key name of a manual replay (ADR-0059), null for the auto-retry. */

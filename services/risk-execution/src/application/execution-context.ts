@@ -1,0 +1,109 @@
+import type { Order } from "@trading-model/contracts/order-intent";
+import { withTimeout } from "@trading-model/contracts/retry";
+import { DurationMs } from "@trading-model/primitives/primitives";
+import { transition } from "../domain/order";
+import type { MarketPrice } from "../domain/ports";
+import { pruneFinalOrders, type RiskState } from "../domain/state";
+import type { RiskExecutionDeps } from "./risk-execution";
+
+/** The state and the single serial queue shared by the use cases of `RiskExecution`. */
+export class ExecutionContext {
+	state!: RiskState;
+	ready = false;
+	broken = false;
+	/** True when the last reconciliation found differences (not when the broker was unreachable). */
+	mismatch = false;
+	lastReconcile = 0;
+	private _tail: Promise<unknown> = Promise.resolve();
+	/** Transitions not yet persisted: the audit trail only records saved facts. */
+	private readonly _unsaved: Record<string, unknown>[] = [];
+	readonly now: () => number;
+
+	constructor(readonly deps: RiskExecutionDeps) {
+		this.now = deps.now ?? Date.now;
+	}
+
+	/** Runs one operation at a time: a single replica owns the state. */
+	run<Result>(fn: () => Promise<Result>): Promise<Result> {
+		const result = this._tail.then(fn);
+		// biome-ignore lint/plugin: the error reaches the caller through `result`; the chain only keeps going
+		this._tail = result.catch(() => undefined);
+		return result;
+	}
+
+	/** Every call out of the service has a deadline: none holds the queue without bound. */
+	bounded<Result>(call: Promise<Result>, what: string): Promise<Result> {
+		const ms = this.deps.limits.submitTimeoutMs;
+		return withTimeout(
+			call,
+			DurationMs.of(ms),
+			`${what} timeout after ${ms} ms`
+		);
+	}
+
+	/**
+	 * Applies an order transition; it is emitted by the next successful `save`,
+	 * so a `kill_switch.engaged` it causes may be published before it.
+	 */
+	move(order: Order, to: Order["status"]): void {
+		transition(order, to);
+		this._unsaved.push({
+			clientOrderId: order.clientOrderId,
+			symbol: order.symbol,
+			status: to,
+			reason: order.reason,
+			actor: order.actor,
+		});
+	}
+
+	emit(event: string, fields: Record<string, unknown>): void {
+		this.deps.emit?.(event, { ...fields, mode: this.deps.mode });
+	}
+
+	/**
+	 * Prunes and persists the state (not when it was unreadable), then emits the
+	 * transitions. Called inside `run`.
+	 */
+	async save(): Promise<void> {
+		if (!this.broken) {
+			// Final orders older than the longest window read by the pre-trade checks (rate: 60 s, duplicates).
+			const keepMs = Math.max(60_000, this.deps.limits.duplicateWindowMs);
+			pruneFinalOrders(this.state, this.now(), keepMs);
+			await this.deps.store.save(this.state);
+		}
+		for (const fields of this._unsaved.splice(0)) {
+			this.emit("order.transition", fields);
+		}
+	}
+
+	/** Allowed instruments that ever had a price: a symbol never read is not stale data. */
+	pricedSymbols(): string[] {
+		return Object.keys(this.deps.limits.instruments).filter(
+			(sym) => this.state.marks[sym]
+		);
+	}
+
+	/** Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given); none when the read failed. */
+	async readPrices(
+		symbols: string[],
+		barMs?: number
+	): Promise<Record<string, MarketPrice>> {
+		try {
+			const read = await this.bounded(
+				this.deps.prices.latest(symbols, barMs),
+				"price read"
+			);
+			for (const [symbol, mark] of Object.entries(read)) {
+				if (mark.at >= (this.state.marks[symbol]?.at ?? 0)) {
+					this.state.marks[symbol] = barMs
+						? { ...mark, maxAgeMs: 2 * barMs }
+						: mark;
+				}
+			}
+			return read;
+		} catch (error) {
+			this.emit("prices.error", { error: String(error) });
+			return {};
+		}
+	}
+}

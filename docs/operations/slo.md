@@ -87,8 +87,8 @@ exceed the threshold. Thresholds are the burn rate times the budget (1%, about 7
 
 A quantile has no error budget to burn, so the alerts stay single-window:
 
-- Fast burn: P95 > 5s for 5m.
-- Slow burn: P95 > 3s for 1h.
+- Fast burn: P95 over 5m > 5s, `for: 2m`.
+- Slow burn: P95 over 1h > 3s, `for: 10m`.
 
 ## Outside working hours
 

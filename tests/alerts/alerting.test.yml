@@ -802,8 +802,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical}
             exp_annotations:
-              summary: 'Binance quarantined after a 429, 418 or 451'
-              description: 'financial-scraper makes no Binance call until the quarantine ends (Retry-After or doubling backoff, 5 min to 24 h): market data collection is blocked. Check fs_binance_requests_total{status=~"429|418|451"} and runbook-market-data-stale.'
+              summary: 'Binance quarantined after a 429, 418, 403 or 451'
+              description: 'financial-scraper makes no Binance call until the quarantine ends (Retry-After or doubling backoff, 5 min to 24 h): market data collection is blocked. Check fs_binance_requests_total{status=~"429|418|403|451"} and runbook-market-data-stale.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
       - eval_time: 50m
         alertname: BinanceQuarantined
@@ -1023,7 +1023,7 @@ tests:
           - exp_labels: {severity: warning, topic: market.ticker}
             exp_annotations:
               summary: 'Messages dropped on market.ticker: no subscriber'
-              description: 'The bus library drops the messages published on market.ticker: no service subscribed to it (no journal group). audit-logger subscribes to the audit and training topics: check that the subscribers are up and consuming, and that Redis answers.'
+              description: 'The bus library drops the messages published on market.ticker: no service subscribed to it (no journal group). audit-logger subscribes to the training, dlq and risk topics: check that the subscribers are up and consuming, and that Redis answers.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic'
 
   - name: journal entries trimmed before delivery
@@ -1193,8 +1193,6 @@ tests:
     input_series:
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
         values: '0x59 3600x140'
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-oplog",run="incremental"}'
-        values: '0+60x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
         values: '0+60x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
@@ -1215,13 +1213,11 @@ tests:
         alertname: BackupIncrementalMissing
         exp_alerts: []
 
-  # The audit oplog is not reported at all (component dropped from the job).
+  # mysql-binlog is not reported at all (component dropped from the job); mongodb-audit-oplog is.
   - name: an incremental component that never reports fires after 2 h
     interval: 1m
     input_series:
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
-        values: '0+60x200'
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-oplog",run="incremental"}'
+      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
         values: '0+60x200'
     alert_rule_test:
       - eval_time: 110m
@@ -1230,10 +1226,10 @@ tests:
       - eval_time: 130m
         alertname: BackupIncrementalMissing
         exp_alerts:
-          - exp_labels: {severity: warning, component: mongodb-audit-oplog, run: incremental}
+          - exp_labels: {severity: warning, component: mysql-binlog, run: incremental}
             exp_annotations:
-              summary: 'A binlog or oplog is no longer archived: mongodb-audit-oplog'
-              description: 'db-backup-incremental reported nothing for mongodb-audit-oplog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
+              summary: 'A binlog or oplog is no longer archived: mysql-binlog'
+              description: 'db-backup-incremental reported nothing for mysql-binlog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
   # The risk-execution state stops being backed up.
@@ -1946,7 +1942,7 @@ tests:
           - exp_labels: {severity: warning}
             exp_annotations:
               summary: 'Redis master has fewer replicas than the StatefulSet'
-              description: 'The Redis master has 1 connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0048) fewer copies.'
+              description: 'The Redis master has 1 connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0073) fewer copies.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisreplicasmissing'
 
   # Staging: one Redis node, one sentinel (quorum 2 never reachable): silent.
@@ -2141,8 +2137,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job: risk-execution, mode: paper}
             exp_annotations:
-              summary: 'Reference price older than 15 minutes (paper)'
-              description: 'An allowed instrument has no price newer than 15 min: its orders halt (kill switch on that symbol, global when every symbol is stale).'
+              summary: 'Reference price past its staleness tolerance (paper)'
+              description: 'An allowed instrument has no price within its tolerance (15 min, or 2 bars of its model when longer): its orders halt (kill switch on that symbol, global when every symbol is stale).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskmarketdatastale'
 
   - name: risk-execution drawdown approaching
@@ -2252,8 +2248,53 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job: decision-consumer, reason: price_band}
             exp_annotations:
-              summary: 'risk-execution rejected 3 or more intents of the decision consumer in 1 hour (price_band)'
-              description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in an hour are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
+              summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (price_band)'
+              description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
+
+  - name: a daily model rejected 3 days in a row fires DecisionIntentsRejected, a single rejection does not
+    interval: 5m
+    input_series:
+      - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="max_quantity"}'
+        values: '_x12 1x287 2x287 3x287'
+      - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="price_gap"}'
+        values: '_x12 1x863'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: DecisionIntentsRejected
+        exp_alerts: []
+      - eval_time: 50h
+        alertname: DecisionIntentsRejected
+        exp_alerts:
+          - exp_labels: {severity: warning, job: decision-consumer, reason: max_quantity}
+            exp_annotations:
+              summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (max_quantity)'
+              description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
+
+  # At 100h: an old quiet series with a 1 h scrape gap at t-4d, an old series with 3 new rejections, a young series with a counter reset.
+  - name: DecisionIntentsRejected on old series, a scrape gap and a counter reset
+    interval: 5m
+    input_series:
+      - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="max_position"}'
+        values: '5x41 _x12 5x1150'
+      - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="price_band"}'
+        values: '5x99 6x20 7x20 8x1060'
+      - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="stale_price"}'
+        values: '_x300 1 2 1x900'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: DecisionIntentsRejected
+        exp_alerts:
+          - exp_labels: {severity: warning, job: decision-consumer, reason: price_band}
+            exp_annotations:
+              summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (price_band)'
+              description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
+          - exp_labels: {severity: warning, job: decision-consumer, reason: stale_price}
+            exp_annotations:
+              summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (stale_price)'
+              description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
 
   - name: a failed decision pass fires DecisionPassFailing

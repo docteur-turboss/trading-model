@@ -13,16 +13,8 @@ import {
 /**
  * Admission contract: trader-trainer's `FileModelArtifactStore` writes the
  * manifest, risk-execution's `TrainerAdmission` reads `admission.admissible`
- * from the same artifact directory. Only mTLS and discovery are replaced; the
- * store hit comes before any HTTP call.
+ * from the same artifact directory.
  */
-jest.mock("@trading-model/http/http-client", () => ({
-	HttpClient: { createWithTls: () => ({}) },
-}));
-jest.mock("../../services/risk-execution/src/config/address-manager", () => ({
-	FIND_A_SERVICE: jest.fn(),
-}));
-
 const admission = (admissible: boolean): ModelAdmission => ({
 	admissible,
 	evaluatedOn: "test",
@@ -43,7 +35,7 @@ describe("admission contract: trader-trainer → risk-execution", () => {
 			retention: 5,
 			now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)),
 		});
-		reader = new TrainerAdmission({} as never, root);
+		reader = new TrainerAdmission(root);
 	});
 
 	afterAll(() => rm(root, { recursive: true, force: true }));

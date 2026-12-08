@@ -17,9 +17,11 @@
 #   deploy-release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
 #       Prints the overlay with every first-party image pinned by digest
 #       ("<image> <sha256:...>" per line); the caller pipes it to kubectl apply.
-#   deploy-release.sh without-redis <namespace> < app-scope.yaml
-#       Prints the render on stdin without the Redis StatefulSets once they
-#       exist (all of it on a first deploy); the caller pipes it to kubectl apply.
+#   deploy-release.sh apply-overlay <namespace> < app-scope.yaml
+#       Applies the render on stdin without the Redis StatefulSets once they exist
+#       (`redis-last` rolls them). All of it on a first deploy, or when REDIS_TLS_MODE
+#       changes (issue #2529): the clients of one mode cannot reach the other. Back to
+#       `optional`, a partitioned redis-0 rolls too.
 #   deploy-release.sh prepull <namespace> < app-scope.yaml
 #       Before the apply: pulls image N of the Recreate Deployments (RECREATE_DEPLOYMENTS) onto
 #       the node of their current pod, through a throwaway pod. A failure only warns.
@@ -29,7 +31,7 @@
 #       restarts under the pods of this release only: those of a release older
 #       than issue #1112 lose the registry when Redis restarts under them (ADR-0045,
 #       issue #1156). Clients of this release run against the previous Redis meanwhile
-#       (REDIS_TLS_MODE=optional, same ACL users). A partitioned redis-0 on an older
+#       (same TLS mode, same ACL users). A partitioned redis-0 on an older
 #       template (staging-local) is then replaced through a Sentinel failover (issue #2882).
 #   deploy-release.sh dry-run <namespace> <node-agents-dir> < rendered.yaml
 #       Preflight (issue #805): `kubectl apply --dry-run=server` of the render
@@ -95,8 +97,32 @@ redis_statefulsets() {
 	END { flush() }'
 }
 
-without_redis() {
-	if kubectl get statefulset redis -n "$1" >/dev/null 2>&1; then redis_statefulsets 0; else cat; fi
+live_tls_mode() {
+	kubectl get statefulset redis -n "$1" --ignore-not-found \
+		-o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].env[?(@.name=="REDIS_TLS_MODE")].value}'
+}
+
+# `partition: 1` (staging-local) would keep redis-0 on `required` (port 0) under clear-text
+# sentinels, where its startup probe never passes: it rolls without a failover. redis-sentinel-0
+# too: on `required` (clear port closed) no clear-text client of N-1 would reach it.
+redis_unpartition() {
+	local sts
+	for sts in $STATEFULSETS; do
+		kubectl patch statefulset "$sts" -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' || return 1
+	done
+}
+
+apply_overlay() {
+	local ns="$1" render live next
+	render="$(cat)"
+	live="$(live_tls_mode "$ns")" || return 1
+	next="$(redis_statefulsets 1 <<<"$render" | awk '/name: REDIS_TLS_MODE$/ && !seen { getline; print $2; seen = 1 }')"
+	if [ -n "$live" ] && [ "$live" = "$next" ]; then
+		redis_statefulsets 0 <<<"$render" | kubectl apply -f -
+		return
+	fi
+	kubectl apply -f - <<<"$render" || return 1
+	[ "$live" != required ] || [ "$next" != optional ] || redis_unpartition "$ns"
 }
 
 redis_last() {
@@ -113,11 +139,12 @@ redis_last() {
 }
 
 # redis-cli in container $3 of Redis pod $2, with the password of its start script (redis-ha.sh).
-# shortcut: clear ports only (REDIS_TLS_MODE optional); add --tls with the required step (ADR-0047).
 redis_cli() {
 	local ns="$1" pod="$2" container="$3"
 	shift 3
-	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --raw "$@"' sh "$@"
+	# Redis listens in TLS on 6380 only (port 0), the sentinel calls pass -p 26380.
+	[ "$container" != redis ] || set -- -p 6380 "$@"
+	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis --raw "$@"' sh "$@"
 }
 
 repl_offset() {
@@ -132,7 +159,7 @@ repl_offset() {
 failover_to() {
 	local ns="$1" pod="$2" old="redis-$((1 - ${2#redis-}))" ip paused="" waited=0 offset
 	ip=$(kubectl get pod "$pod" -n "$ns" -o jsonpath='{.status.podIP}') || return 1
-	until [ "$(redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL get-master-addr-by-name mymaster | head -n 1)" = "$ip" ]; do
+	until [ "$(redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL get-master-addr-by-name mymaster | head -n 1)" = "$ip" ]; do
 		# Writes are held 30 passes at most.
 		if [ "$waited" -ge $((300 * FACTOR)) ] || { [ -n "$paused" ] && [ $((waited - paused)) -ge 30 ]; }; then
 			echo "::error::The sentinel did not make $pod the Redis master in $waited s"
@@ -141,23 +168,23 @@ failover_to() {
 		fi
 		# Paused only once the sentinel can promote: replica linked and listed (else NOGOODSLAVE).
 		if redis_cli "$ns" "$pod" redis --user ha INFO replication | grep '^master_link_status:up' >/dev/null &&
-			redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL replicas mymaster | grep -x "$ip" >/dev/null; then
+			redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL replicas mymaster | grep -x "$ip" >/dev/null; then
 			# Re-armed each pass; expires by itself if this run dies. Any other answer: next pass.
 			case "$(redis_cli "$ns" "$old" redis --user ha CLIENT PAUSE 30000 WRITE 2>&1)" in
 			OK)
 				paused=${paused:-$waited}
 				offset=$(repl_offset "$ns" "$pod")
 				[ -n "$offset" ] && [ "$offset" = "$(repl_offset "$ns" "$old")" ] &&
-					redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL FAILOVER mymaster
+					redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL FAILOVER mymaster
 				;;
-			*NOPERM*) redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL FAILOVER mymaster ;;
+			*NOPERM*) redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL FAILOVER mymaster ;;
 			esac
 		fi
 		sleep 1
 		waited=$((waited + 1))
 	done
 	[ -n "$paused" ] || return 0
-	redis_cli "$ns" "$old" redis --user ha REPLICAOF "$ip" 6379 >/dev/null &&
+	redis_cli "$ns" "$old" redis --user ha REPLICAOF "$ip" 6380 >/dev/null &&
 		redis_cli "$ns" "$old" redis --user ha CLIENT UNPAUSE >/dev/null
 }
 
@@ -170,6 +197,13 @@ redis_swap() {
 	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
 		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
 	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
+	# redis-sentinel-0, held by `partition: 1` too, would keep the TLS mode of N-1 and, across an
+	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first.
+	if [ "$(kubectl get pod redis-sentinel-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != \
+		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
+		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
+	fi
 	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
 		failover_to "$ns" redis-1 &&
@@ -178,7 +212,7 @@ redis_swap() {
 		redis_unswap "$ns" &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
 		# The sentinel would keep the IPs of the replaced pods in its replica list.
-		redis_cli "$ns" redis-sentinel-0 sentinel -p 26379 SENTINEL RESET mymaster >/dev/null
+		redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL RESET mymaster >/dev/null
 }
 
 # Ends a swap (annotation trading-model/redis-swap), also one a stopped run left with the master on
@@ -224,22 +258,38 @@ spec:
 }
 
 usage() {
-	echo "usage: $0 without-redis <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
+	echo "usage: $0 apply-overlay <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
 	exit 64
 }
 
 # Revision each Deployment runs before the overlay: the rollback returns to
 # exactly it (image and hashed ConfigMap), not to "the one before the
 # current", which is older than N for a Deployment the overlay left as is.
-# Kept in ConfigMap deploy-revisions until `forget` or a successful rollback: a re-run
-# after a rollback that could not finish (API server down) must return to N-1, not
-# to the half-applied N it now finds (issue #1192). Delete it after a manual fix.
+# Kept in ConfigMap deploy-revisions until `forget` or a successful rollback (a failed
+# one renumbers what it undid): a re-run after a rollback that could not finish (API
+# server down) must return to N-1, not to the half-applied N it now finds (issue #1192).
+# Delete it after a manual fix.
 record() {
-	local ns="$1" file="$2" dep rev sts cr
+	local ns="$1" file="$2" dep rev sts cr target stale=0
 	kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.data.revisions}' >"$file" || return 1
 	if [ -s "$file" ]; then
 		echo "Revisions recorded by an unfinished deploy (configmap/$REVISIONS_CM):"
 		cat "$file"
+		# A partial rollback renumbers what it undid (run 46323355137): if it could not write the new
+		# numbers (API down), the record no longer leads back to N-1.
+		while read -r dep rev; do
+			[ "$rev" != none ] || continue
+			target="$dep"
+			[[ $dep == */* ]] || target="deployment/$dep"
+			kubectl rollout history "$target" -n "$ns" --revision="$rev" >/dev/null || {
+				echo "::error::Revision $rev of $dep is no longer in its history"
+				stale=1
+			}
+		done <"$file"
+		[ "$stale" = 0 ] || {
+			echo "::error::Stale configmap/$REVISIONS_CM: check the cluster, then run '$0 forget $ns'"
+			return 1
+		}
 		return
 	fi
 	{
@@ -261,10 +311,6 @@ record() {
 
 forget() {
 	kubectl delete configmap "$REVISIONS_CM" -n "$1" --ignore-not-found
-	# discovery-server (retired, ADR-0072): the apply no longer carries it. Removed only after a
-	# good release: pods of release N need it to be Ready, so a rollback to N must still find it.
-	kubectl delete deployment/discovery-server service/discovery-server hpa/discovery-server-hpa pdb/discovery-server-pdb networkpolicy/discovery-server-network-policy serviceaccount/discovery-server -n "$1" --ignore-not-found
-	kubectl delete vpa/discovery-server-vpa -n "$1" --ignore-not-found 2>/dev/null || true
 }
 
 # Deployments driven by an HPA carry no spec.replicas in the overlay. A
@@ -280,11 +326,6 @@ release_replicas() {
 	# run again from the overlay.
 	# shellcheck disable=SC2086
 	kubectl delete job $INIT_JOBS -n "$ns" --ignore-not-found
-	# podManagementPolicy is immutable (issue #2202, now Parallel): drop the old
-	# StatefulSet without its pods or PVCs; the apply recreates it and adopts them.
-	if [ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.podManagementPolicy}' --ignore-not-found)" = OrderedReady ]; then
-		kubectl delete statefulset redis -n "$ns" --cascade=orphan
-	fi
 	for dep in $(kubectl get hpa -n "$ns" \
 		-o jsonpath='{range .items[?(@.spec.scaleTargetRef.kind=="Deployment")]}{.spec.scaleTargetRef.name}{"\n"}{end}'); do
 		last=$(kubectl get deployment "$dep" -n "$ns" -o json | jq -r --arg a "$ann" '.metadata.annotations[$a] // empty')
@@ -337,6 +378,28 @@ render() {
 	rm -f "$rendered"
 }
 
+# Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
+# Role is dry-run (its rights are checked), its binding is left to the deploy.
+dry_run_apply() {
+	local roles
+	roles=$(kubectl get roles -n "$1" -o name) || return 1
+	awk -v jobs=" $INIT_JOBS " -v roles=" $(echo $roles) " '
+function flush() {
+	if (kind == "Role" && !index(roles, "/" name " ")) added[name] = 1
+	if (kind == "RoleBinding" && (ref in added)) print "::notice::RoleBinding " name " not dry-run: its Role is new" > "/dev/stderr"
+	else if (doc != "" && !(kind == "Job" && index(jobs, " " name " "))) { printf "%s%s", sep, doc; sep = "---\n" }
+	doc = ""; kind = ""; name = ""; ref = ""
+}
+/^[^ -]/ { inref = /^roleRef:/ }
+inref && /^  name:[ \t]/ { ref = $2 }
+/^---[ \t]*$/ { flush(); next }
+/^kind:[ \t]/ && kind == "" { kind = $2 }
+/^  name:[ \t]/ && name == "" { name = $2 }
+{ doc = doc $0 "\n" }
+END { flush() }
+' | kubectl apply --dry-run=server -f -
+}
+
 # Server-side dry-run of what "Apply cluster-scope objects", "Apply SPIFFE node
 # components" and "Apply overlay" send, each with its own identity: admission,
 # schemas, immutable fields and RBAC are checked by the API server, nothing is
@@ -353,7 +416,8 @@ dry_run() {
 	echo "Cluster-scope objects (deploy-cluster):"
 	bash "$split" cluster <<<"$rendered" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
 	echo "SPIFFE node components (deploy-cluster):"
-	kubectl kustomize "$agents" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
+	agents="$(kubectl kustomize "$agents")"
+	KUBECONFIG="$CLUSTER_KUBECONFIG" dry_run_apply "$(sed -n '/^  namespace: /{s///p;q}' <<<"$agents")" <<<"$agents"
 	# Only NotFound means "first deploy": Forbidden or an unreachable API fails.
 	if ! out=$(KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl get namespace "$ns" -o name 2>&1); then
 		grep -q NotFound <<<"$out" || {
@@ -364,21 +428,7 @@ dry_run() {
 		return 0
 	fi
 	echo "Overlay (deploy-app):"
-	# StatefulSet redis still OrderedReady: podManagementPolicy is immutable and
-	# release-replicas recreates it (issue #2202), so the dry-run leaves it out.
-	local skip_redis=0
-	[ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.podManagementPolicy}' --ignore-not-found)" = OrderedReady ] && skip_redis=1
-	bash "$split" app <<<"$rendered" | awk -v jobs=" $INIT_JOBS " -v skip="$skip_redis" '
-function flush() {
-	if (doc != "" && !(kind == "Job" && index(jobs, " " name " ")) && !(skip == 1 && kind == "StatefulSet" && name == "redis")) { printf "%s%s", sep, doc; sep = "---\n" }
-	doc = ""; kind = ""; name = ""
-}
-/^---[ \t]*$/ { flush(); next }
-/^kind:[ \t]/ && kind == "" { kind = $2 }
-/^  name:[ \t]/ && name == "" { name = $2 }
-{ doc = doc $0 "\n" }
-END { flush() }
-' | kubectl apply --dry-run=server -f -
+	bash "$split" app <<<"$rendered" | dry_run_apply "$ns"
 }
 
 # Why a rollout did not finish (slow or broken), printed before the caller
@@ -446,7 +496,7 @@ replace_stuck_pods() {
 		return 1
 	pods=$(awk -v upd="$upd" '$2 != upd && $3 != "True" {print $1}' <<<"$pods")
 	# shellcheck disable=SC2086
-	[ -z "$pods" ] || kubectl delete pod $pods -n "$ns"
+	[ -z "$pods" ] || kubectl delete pod $pods -n "$ns" --ignore-not-found
 }
 
 # `rollout undo` restores the pod template but not last-applied-configuration: the next
@@ -472,7 +522,7 @@ resync_last_applied() {
 # back alone restarts while the sentinels still name its old pod IP, waits for
 # that dead master and fails its startup probe (PR #579).
 rollback() {
-	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes
+	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes created recorded
 	# The apply may have failed because the API server went down (run 43665338171): wait for it.
 	until kubectl get deployments -n "$ns" >/dev/null; do
 		[ "$waited" -lt $((300 * FACTOR)) ] || {
@@ -487,11 +537,15 @@ rollback() {
 		failed=1
 		unswapped=no
 	}
+	recorded=$(kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') || recorded=""
 	while read -r dep rev; do
 		[[ $dep == statefulset/redis && $unswapped == no ]] && continue
 		target="$dep"
 		[[ $dep == */* ]] || target="deployment/$dep"
-		if [ "$rev" = none ]; then
+		if [ "$rev" = none ] && created=$(kubectl get "$target" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') &&
+			[ -n "$created" ] && [ -n "$recorded" ] && [[ $created < $recorded ]]; then
+			echo "::warning::$dep was created at $created, before the record ($recorded): not removed"
+		elif [ "$rev" = none ]; then
 			# Created by this release: no N-1 revision to go back to, so remove it (the next apply recreates it).
 			kubectl delete "$target" -n "$ns" --ignore-not-found || {
 				echo "::error::Could not remove $dep: it did not exist before this deploy"
@@ -501,6 +555,10 @@ rollback() {
 			echo "::error::Could not roll back $dep to revision $rev"
 			failed=1
 		else
+			if [ "$target" = statefulset/redis ] && [ "$(live_tls_mode "$ns")" = optional ] && ! redis_unpartition "$ns"; then
+				echo "::error::Could not unpartition statefulset/redis"
+				failed=1
+			fi
 			if [[ $target == deployment/* ]] && ! resync_last_applied "$ns" "$dep"; then
 				echo "::error::Could not resync last-applied-configuration of $dep"
 				failed=1
@@ -522,8 +580,32 @@ rollback() {
 			failed=1
 		fi
 	done
-	[ "$failed" = 1 ] || forget "$ns"
-	return "$failed"
+	[ "$failed" = 1 ] || {
+		forget "$ns"
+		return 0
+	}
+	# Each undo gave its N-1 template a new number (issue #3214): patched, not recreated
+	# (its creationTimestamp dates the record), so a re-run still returns to N-1.
+	local revisions="" cr
+	while read -r dep rev; do
+		target="$dep"
+		[[ $dep == */* ]] || target="deployment/$dep"
+		if [[ " ${undone[*]} " == *" $target $dep $rev "* ]]; then
+			if [[ $target == statefulset/* ]]; then
+				cr=$(kubectl get "$target" -n "$ns" -o jsonpath='{.status.updateRevision}') &&
+					rev=$(kubectl get controllerrevision "$cr" -n "$ns" -o jsonpath='{.revision}')
+			else
+				rev=$(kubectl get deployment "$dep" -n "$ns" -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')
+			fi && [ -n "$rev" ] || {
+				echo "::error::Could not read the new revision of $dep: configmap/$REVISIONS_CM left as is"
+				return 1
+			}
+		fi
+		revisions+="$dep $rev"$'\n'
+	done <"$file"
+	kubectl patch configmap "$REVISIONS_CM" -n "$ns" --type=merge -p "$(jq -nc --arg r "$revisions" '{data: {revisions: $r}}')" ||
+		echo "::error::Could not renumber configmap/$REVISIONS_CM: a re-run refuses it"
+	return 1
 }
 
 # A destructive migration cannot be undone by migrate-down or the rollback: this dump is the restore point.
@@ -580,7 +662,7 @@ pre-migrate-backup) [ $# -eq 4 ] || usage; pre_migrate_backup "$2" "$3" "$4" ;;
 record) [ $# -eq 3 ] || usage; record "$2" "$3" ;;
 release-replicas) [ $# -eq 2 ] || usage; release_replicas "$2" ;;
 render) [ $# -ge 4 ] && [ $# -le 5 ] || usage; render "$2" "$3" "$4" "${5:-}" ;;
-without-redis) [ $# -eq 2 ] || usage; without_redis "$2" ;;
+apply-overlay) [ $# -eq 2 ] || usage; apply_overlay "$2" ;;
 redis-last) [ $# -eq 2 ] || usage; redis_last "$2" ;;
 prepull) [ $# -eq 2 ] || usage; prepull "$2" ;;
 dry-run) [ $# -eq 3 ] || usage; dry_run "$2" "$3" ;;

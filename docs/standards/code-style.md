@@ -4,29 +4,6 @@
 
 Ensure readability, maintainability, and compatibility with automated tools (Biome, JSDoc generation). Uniform writing conventions reduce cognitive load during code reviews and ease onboarding for new contributors.
 
-## Code Style (Biome)
-
-Configuration `biome.json` applied across the entire monorepo:
-
-```json
-{
-  "formatter": {
-    "indentStyle": "tab",
-    "indentWidth": 2,
-    "lineWidth": 80,
-    "lineEnding": "lf",
-    "bracketSpacing": true
-  },
-  "javascript": {
-    "formatter": {
-      "trailingCommas": "es5"
-    }
-  }
-}
-```
-
-Run: `bunx @biomejs/biome check .` (CI) / `bunx @biomejs/biome check --write .` (local fix).
-
 ## Naming Conventions
 
 | Element                | Convention        | Example                                |
@@ -80,7 +57,7 @@ export interface service_registry {} // snake_case
 // ✓ CORRECT - Directories and files
 services/audit-logger/
 services/financial-scraper/        // Not "scrapper"
-packages/address-manager/
+packages/messaging-client/
 
 // ✗ INCORRECT
 services/AuditLogger/
@@ -115,8 +92,10 @@ Configuration in `biome.json` at the monorepo root — Biome replaces both ESLin
     "indentStyle": "tab",
     "indentWidth": 2,
     "lineWidth": 80,
-    "lineEnding": "lf"
-  }
+    "lineEnding": "lf",
+    "bracketSpacing": true
+  },
+  "javascript": { "formatter": { "trailingCommas": "es5" } }
 }
 ```
 
@@ -127,32 +106,7 @@ Configuration in `biome.json` at the monorepo root — Biome replaces both ESLin
 
 ## Code Organization
 
-The monorepo uses bun workspaces:
-
-```
-trading-model/
-├── packages/     # Shared libraries (@trading-model/*)
-├── services/     # Microservices (kebab-case directory names)
-│   └── <service>/
-│       ├── src/
-│       │   ├── application/      # Entry point (index.ts), server, use-case orchestration
-│       │   ├── domain/           # Entities, domain services, ports (interfaces)
-│       │   ├── adapters/         # Controllers, routes (inbound) and clients (outbound)
-│       │   │   ├── inbound/
-│       │   │   └── outbound/
-│       │   ├── infrastructure/   # External integrations (Redis, MongoDB, HTTP)
-│       │   ├── config/           # env.ts — Zod validation of environment variables
-│       │   └── shared/           # Shared types, constants, utils
-│       ├── tests/
-│       │   ├── unit/
-│       │   ├── integration/
-│       │   └── fixtures/
-│       └── docs/
-├── docs/         # Centralized documentation
-└── scripts/      # Automation scripts
-```
-
-> Legacy layouts (`app/`, `core/`, `controllers/`, `middleware/`, `types/`) may still coexist in some services during the hexagonal migration (ADR-0010). New code follows the `domain/` + `application/` + `adapters/` + `infrastructure/` layout.
+Service layout: [Architecture Standards](./architecture-standards.md#service-structure).
 
 ## Import Order
 
@@ -166,8 +120,8 @@ import express, { Request, Response } from 'express';
 import { z } from 'zod';
 
 // 3. Workspace packages (sub-path exports)
-import { logger } from '@trading-model/http/logger';
-import AddressManager from '@trading-model/address-manager';
+import { logger } from '@trading-model/runtime-http/logger';
+import AddressManager from '@trading-model/messaging-client';
 
 // 4. Internal relative imports
 import { ServiceRegistry } from '../domain/service-registry';
@@ -181,68 +135,9 @@ import './setup-tests';
 
 Refer to the full document: [JSDoc Standards](./jsdoc-standards.md)
 
-### Rule Summary
+## Code Examples
 
-- **3rd person singular verb**: Returns, Parses, Validates, Creates
-- **No `@param` type** — TypeScript already provides it
-- **No `@returns` type** — TypeScript already provides it
-- **Dash separator** for `@param`: `@param name - Description`
-- **`@throws`** only for non-obvious cases
-- **One line** if the description fits: `/** Parse a JWT and return the payload. */`
-- **No `@typedef`** — write real TypeScript types
-- **No `@example`** unless the usage is truly non-obvious
-
-### Examples
-
-#### Good JSDoc
-
-```typescript
-/** Fetch candle data from Binance for the given symbol and interval. */
-export async function fetchCandles(symbol: string, interval: string): Promise<Candle[]> {
-
-/**
- * Subscribe a service to a topic of the message bus.
- * Creates the service's consumer group on the topic stream in Redis.
- *
- * @param subscription - Topic and service to subscribe.
- * @returns The subscription state.
- * @throws If Redis is unreachable after 3 retries.
- */
-export async function subscribe(subscription: Subscription): Promise<SubscriptionResponse> {
-
-/**
- * Decay the learning rate over time using a cosine schedule.
- *
- * @param step - Current training step (0-indexed).
- * @param totalSteps - Total steps in the schedule.
- * @returns The decayed learning rate in [0, 1].
- */
-export function cosineDecay(step: number, totalSteps: number): number {
-```
-
-#### Bad JSDoc
-
-```typescript
-/**
- * Add function
- * @param a - The first number
- * @param b - The second number
- * @returns The result
- */
-export function add(a: number, b: number): number { return a + b; }
-// Why: The signature says it all. JSDoc is redundant.
-
-/**
- * @param url - Url
- * @returns Promise with data
- */
-export async function get<T>(url: string): Promise<T> { ... }
-// Why: Parameters and return just repeat the types.
-```
-
-### Code Examples
-
-#### Good Code
+### Good Code
 
 ```typescript
 import { z } from 'zod';
@@ -264,7 +159,7 @@ export class UserService {
 }
 ```
 
-#### Bad Code
+### Bad Code
 
 ```typescript
 const userRepository = new UserRepository();
@@ -281,31 +176,9 @@ const config = {
 }; // No validation — silent errors
 ```
 
-## TypeScript Configuration (Strict)
+## TypeScript Configuration
 
-```json
-{
-  "compilerOptions": {
-    "target": "ES2020",
-    "module": "node16",
-    "declaration": true,
-    "outDir": "./dist",
-    "rootDir": "./src",
-    "strict": true,
-    "noImplicitAny": true,
-    "strictNullChecks": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "moduleResolution": "node16"
-  },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "src/tests/**/*", "src/**/*.test.ts"]
-}
-```
-
-Path aliases (`@/`, `@lib/`, etc.) have been removed. Services use direct workspace package imports (`@trading-model/*`) or relative imports.
+Shared compiler options (`strict`, target es2020) live in the root `tsconfig.base.json`; per-workspace module settings: [AGENTS.md](../../AGENTS.md#typescript).
 
 ## References
 

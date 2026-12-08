@@ -1,6 +1,6 @@
 {
   "name": "model-evaluator",
-  "version": "3.4.2",
+  "version": "3.5.0",
   "description": "Offline evaluation consumer of trained models: verifies and replays each published model and records one evaluation per (symbol, version)",
   "license": "ISC",
   "type": "commonjs",
@@ -12,11 +12,9 @@
     "dev": "ts-node src/application/index.ts"
   },
   "dependencies": {
-    "@trading-model/address-manager": "*",
-    "@trading-model/broker-message": "*",
-    "@trading-model/common": "*",
+    "@trading-model/messaging-client": "*",
     "@trading-model/contracts": "*",
-    "@trading-model/http": "*",
+    "@trading-model/runtime-http": "*",
     "@trading-model/model-runtime": "*",
     "@trading-model/persistence": "*",
     "@trading-model/primitives": "*",
@@ -26,7 +24,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",

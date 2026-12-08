@@ -40,20 +40,18 @@ trading-model/
 ├── packages/     # shared libraries (@trading-model/*)
 │   ├── primitives/           # Branded types, domain primitives (zero dependencies)
 │   ├── contracts/            # Shared contracts, http-status/headers, logger-registry
-│   ├── reliability/          # Circuit breakers, heartbeat, leader lease
-│   ├── common/               # Residual config, cross-cutting utilities, shared schemas
 │   ├── persistence/          # Redis/Mongo stores
-│   ├── http/                 # Middleware, HTTP client, logger
-│   ├── validation/           # Zod schemas, DTOs, env validation
-│   ├── crypto/               # Hashing, signature, crypto primitives
-│   ├── jobs/                 # Worker protocol, orphan recovery
-│   ├── address-manager/      # DNS service resolution client
-│   └── broker-message/       # Message bus protocol types
+│   ├── runtime-http/         # Middleware, HTTP client, logger
+│   ├── messaging-client/     # Message bus and service address client
+│   └── model-runtime/        # Forward pass, feature codec, portfolio simulator
 ├── services/     # microservices (kebab-case directory names)
 │   ├── financial-scraper/
 │   ├── trader-trainer/      # bun name: trader-trainer
 │   ├── api-gateway/
-│   └── audit-logger/
+│   ├── audit-logger/
+│   ├── model-evaluator/
+│   ├── risk-execution/
+│   └── decision-consumer/
 ├── deploy/       # K8s manifests + nginx configs
 ├── docs/         # Centralized documentation
 └── scripts/      # Automation scripts
@@ -90,7 +88,7 @@ File naming: `kebab-case` descriptive names; `.controller.ts`/`.service.ts`/`.re
 
 - **Framework**: Jest with `ts-jest` (every workspace)
 - **Convention**: Single `.spec.ts` suffix
-- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `broker-message` 75%)
+- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `messaging-client` 75%)
 - **Structure**: Tests mirror source under `tests/unit/`, `tests/integration/`, `tests/e2e/`
 
 ---
@@ -162,8 +160,8 @@ See [`docs/standards/pr-standards.md`](../standards/pr-standards.md) for the tem
 
 ### 8. Review
 
-- All CI checks must be green
-- At least **1 approval** required
+- The required check `k8s-result` must be green (it aggregates the CI jobs)
+- No approval is required by the rulesets
 - All comments must be resolved before merging
 
 ### 9. Merge
@@ -172,7 +170,7 @@ See [`docs/standards/pr-standards.md`](../standards/pr-standards.md) for the tem
 
 ### 10. Release
 
-1. On `development`, run `bun run release:publish`: it bumps versions, writes the CHANGELOG and pushes the branch `release/vX.Y.Z`.
+1. On `development`, run `bun run release:publish`: it bumps versions, prints the release notes and pushes the branch `release/vX.Y.Z`.
 2. Merge that branch into `main` via a pull request and into `development` (merge commit), then run `bun run release:tag` on `main`: it tags `vX.Y.Z` and pushes the tag. The tag triggers the **Release** workflow (full CI, then the images).
 
 Details, flags and workflow jobs: [release.md](release.md).

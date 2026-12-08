@@ -18,7 +18,7 @@
 # signed images pulled from this registry instead of built; needs cosign; CI
 # sets both to the last stable tag with published images),
 # KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
-# the data StatefulSets partitioned, issue #1066, e.g. with KIND_PREVIOUS_REF=v3.1.0-rc.1),
+# the data StatefulSets partitioned, issue #1066),
 # KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
 # Needs docker, git, kubectl, node, jq.
 #
@@ -40,12 +40,10 @@ NS="trading-model-staging"
 K="kubectl --context kind-${CLUSTER}"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
-API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+dlq:write:<secret> injected by ci-render.mjs
+API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+risk:admin:<secret> injected by ci-render.mjs
 SERVICES="$(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$ROOT/deploy/k8s/services/kustomization.yaml" | grep -vx edge-proxy | tr '\n' ' ')" # edge-proxy is not a first-party image
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES spire-tools backup-tools db-migrate"
-# Services only release N-1 runs (retired by #1244 and #1241): built for N-1 only; drop once N-1 is the release after.
-RETIRED="discovery-server message-manager dlq-service"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
 # Release N-1 checkout, image digests, recorded revisions: kept between the
 # steps of the CI job, removed by `delete`.
@@ -58,9 +56,8 @@ export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"
 export MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-kind-ci}"
-export DLQ_AUTH_HMAC_SECRET="${DLQ_AUTH_HMAC_SECRET:-kind-ci-dlq-hmac-0123456789abcdefghij}"
-# compose interpolates these (ADR-0067) even for `build` (N-1 still has MONGO_DLQ_PASSWORD)
-for v in MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_DLQ_PASSWORD; do
+# compose interpolates these (ADR-0067) even for `build`
+for v in MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD; do
 	export "$v=${!v:-kind-ci}"
 done
 
@@ -158,12 +155,6 @@ previous_checkout() {
 	mkdir -p "$WORK"
 	git -C "$ROOT" worktree add --detach "$PREVIOUS" "$PREVIOUS_REF" >/dev/null
 	local file
-	# Only what N-1 still runs: a retired service it predates or already dropped is not built.
-	local svc kept=""
-	for svc in $RETIRED; do
-		if grep -q "^  $svc:" "$PREVIOUS/docker-compose.yml"; then kept="$kept $svc"; fi
-	done
-	RETIRED="${kept# }"
 	for file in "$PREVIOUS"/deploy/k8s/config/*.properties; do
 		printf '\nKIND_RELEASE_MARKER=previous\n' >>"$file"
 	done
@@ -200,7 +191,7 @@ pull_previous_images() {
 	local img ref digest repo="${GITHUB_REPOSITORY:-docteur-turboss/trading-model}" missing=""
 	local released=" $(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml" | tr '\n' ' ') spire-tools backup-tools "
 	[ ! -f "$PREVIOUS/deploy/migrate/Dockerfile" ] || released="${released}db-migrate "
-	for img in $IMAGES $RETIRED; do
+	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
 			continue
@@ -234,17 +225,17 @@ images() {
 		pull_previous_images
 	else
 		log "building the images of release N-1"
-		build_images "$PREVIOUS" previous "$RETIRED"
+		build_images "$PREVIOUS" previous
 	fi
 	# Same sources build the same image: a label keeps N-1 digests apart from N.
-	for img in $IMAGES $RETIRED; do
+	for img in $IMAGES; do
 		echo "FROM ghcr.io/trading-model/$img:previous" |
 			docker build -q --label trading-model.kind-release=previous -t "ghcr.io/trading-model/$img:previous" - >/dev/null
 	done
 	log "  release N-1 images built in $((SECONDS - started)) s"
 	log "building the images of release N (this checkout)"
 	build_images "$ROOT" latest
-	local images="" ; for img in $RETIRED; do images="$images ghcr.io/trading-model/$img:previous"; done
+	local images=""
 	for img in $IMAGES; do images="$images ghcr.io/trading-model/$img:latest ghcr.io/trading-model/$img:previous"; done
 	# One archive for every cluster job (ci.yml `k8s-images`): built once, loaded by `load`.
 	log "saving the images to $IMAGE_ARCHIVE"
@@ -261,7 +252,7 @@ load() {
 	# Also into the docker daemon: the drills run `docker run` on backup-tools:latest.
 	docker load -i "$IMAGE_ARCHIVE" >/dev/null
 	"$KIND" load image-archive --name "$CLUSTER" "$IMAGE_ARCHIVE"
-	node_digests previous "$RETIRED" >"$WORK/digests-previous"
+	node_digests previous >"$WORK/digests-previous"
 	node_digests latest >"$WORK/digests-current"
 }
 
@@ -355,9 +346,8 @@ migrations() {
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
 	release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
-	# dlq:write kept in N: N-1 tokens carry it, N must start with them and ignore it (#1241).
-	local scopes="read+dlq:write+risk:admin"
-	[ "$1" = "$ROOT" ] || scopes="read+dlq:write"
+	local scopes="read+risk:admin"
+	[ "$1" = "$ROOT" ] || scopes="read"
 	CI_RENDER_SCOPES="$scopes" node "$ROOT/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
 	rm -f "$3.raw"
 }
@@ -368,7 +358,9 @@ apply_release() {
 	render_kind "$1" "$2" "$file" || return 1
 	rendered="$(cat "$file")"
 	rm -f "$file"
-	[ "$1" != "$PREVIOUS" ] || rendered="$(sed -E -e '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' \
+	# N-1 without the exporter keys (issue #698). Not in staging-local: mysql-0, held by `partition: 1`,
+	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
+	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] || rendered="$(sed -E -e '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' \
 		-e 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
 	if [ ! -f "$WORK/app.kubeconfig" ]; then
 		echo "$rendered" | $K apply -f -
@@ -382,9 +374,8 @@ apply_release() {
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" |
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
 	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
-	# Redis last, as deploy.yml: `release` applies it after the rollout (issue #1156).
-	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" without-redis "$NS" <"$WORK/app.yaml" |
-		kubectl --kubeconfig "$WORK/app.kubeconfig" apply -f -
+	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
+	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" apply-overlay "$NS" <"$WORK/app.yaml"
 }
 
 # Release #924 never creates the MongoDB root user on an empty cluster (its
@@ -549,6 +540,12 @@ probe_failure_report() {
 _release_under_probe() {
 	local stop="$WORK/probe.stop" out="$WORK/probe.count" max="${PROBE_MAX_FAILURES:-0}" pid gap_pid start rc=0 began svc pod
 	local requests failures row candles gap need
+	# Issue #2529, accepted cut (owner, 2026-11-30): when Redis goes optional (N-1) → required (N),
+	# N-1 pods lose Redis and leave the endpoints before N is ready; a few 503 allowed, this crossing only.
+	if [ -z "${PROBE_MAX_FAILURES:-}" ] && grep -A1 'name: REDIS_TLS_MODE' "$PREVIOUS/deploy/k8s/infra/redis.yaml" 2>/dev/null | grep -q 'value: optional' &&
+		grep -A1 'name: REDIS_TLS_MODE' "$ROOT/deploy/k8s/infra/redis.yaml" | grep -q 'value: required'; then
+		max=5
+	fi
 	rm -f "$stop" "$out" "$out.err"
 	echo "0 0" >"$out"
 	probe_wait_ready || return 1
@@ -651,7 +648,8 @@ upgrade() {
 		log "release N-1 applied no migration"
 		return 1
 	}
-	[ "$(exporter_users)" = 0 ] || {
+	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
+	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || {
 		log "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698"
 		return 1
 	}
@@ -752,7 +750,7 @@ upgrade() {
 	local applied last
 	applied="$(applied_migrations)"
 	last="$(echo "$applied" | tail -1 | cut -f1)"
-	deploy_script migrate-down 1
+	MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest deploy_script migrate-down 1
 	[ "$(applied_migrations)" = "$(echo "$applied" | sed '$d')" ] || {
 		log "migrate-down 1 did not undo exactly $last: $(applied_migrations | cut -f1 | tr '\n' ' ')"
 		return 1
@@ -833,9 +831,9 @@ upgrade() {
 # N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
 # whole with no migration, and NetworkPolicies and CronJobs are N-1's. Ends back on N.
 # wait, smoke-test and forget come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
-# N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse, and N's forget
-# deletes discovery-server, N-1's probe point (issue #3070). N-1's smoke-test has no probe
-# timeout before #3070: bounded here, so a silent drop fails in 5 min, not at the job timeout.
+# N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse (issue #3070).
+# N-1's smoke-test has no probe timeout before #3070: bounded here, so a silent drop fails in
+# 5 min, not at the job timeout.
 full_rollback() {
 	local drift unknown migrations_before out
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
@@ -846,15 +844,13 @@ full_rollback() {
 	fi
 	mysql_root "DELETE FROM financial_scraper._migrations WHERE id = '999_unknown_to_n1'" || return 1
 	unknown="$(comm -23 <(applied_migrations | cut -f1 | sort) <(ls "$PREVIOUS/scripts/migrations" | sed -n 's/\.up\.sql$//p' | sort) | wc -l)"
-	[ "$unknown" = 0 ] || deploy_script migrate-down "$unknown"
+	[ "$unknown" = 0 ] || MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest deploy_script migrate-down "$unknown"
 	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" || return 1
 	migrations_before="$(applied_migrations)"
 	out="$WORK/full-rollback.log"
 	{
 		release_script record "$NS" "$WORK/revisions" &&
 			release_script release-replicas "$NS" &&
-			# N-1 predates podManagementPolicy: Parallel (immutable): as release-replicas does for the other way round.
-			{ [ "$($K get statefulset redis -n "$NS" -o jsonpath='{.spec.podManagementPolicy}')" != Parallel ] || [ -n "$(grep -s podManagementPolicy "$PREVIOUS/deploy/k8s/infra/redis.yaml")" ] || $K delete statefulset redis -n "$NS" --cascade=orphan --timeout=120s; } &&
 			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
 			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh wait "$NS") &&
@@ -1031,9 +1027,8 @@ verify_ha() {
 	local old new
 	old="$(master)"
 	[ -n "$old" ] || { log "Sentinel names no Redis master"; return 1; }
-	# message-manager's ACL user: HSET under its prefix, then the replicas that hold it.
-	# shortcut: that user is kept one release only (redis-ha.sh, expand/contract); move the probe to a bus user when it goes.
-	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_MESSAGE_MANAGER_PASSWORD redis-cli $tls -p 6380 --user message-manager --raw \"\$@\"; }; c HSET trading-model:message-manager:ha-probe a 1 >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
+	# A bus user's SADD (idempotent member), then the replicas that hold it.
+	[ "$($K -n "$NS" exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $tls -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'dlq.entry.added|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
 		log "WAIT 1 on $old: no replica acknowledged"
 		return 1
 	}
@@ -1146,11 +1141,13 @@ verify_traces() {
 	TRACE_ID="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 	wait_for 30 'curl -s -o /dev/null http://localhost:18451/ && curl -s -o /dev/null http://localhost:18686/' || result=1
 	# ci-render.mjs samples 100 % and the sent traceparent is sampled: all requests join one trace.
+	# The query keys a new api-gateway cache entry (CACHE_TTL_MS 30 s): the smoke step that just ran
+	# GETs the same path, and a cached answer never reaches trader-trainer (issue #3139).
 	if [ "$result" = 0 ]; then
 		codes="$(for _ in $(seq 30); do
 			curl -s -o /dev/null -w '%{http_code}\n' -H "x-api-key: $API_KEY" \
 				-H "traceparent: 00-$TRACE_ID-00f067aa0ba902b7-01" \
-				http://localhost:18451/v1/trader-trainer/training-status
+				"http://localhost:18451/v1/trader-trainer/training-status?trace=$TRACE_ID"
 		done | sort | uniq -c | tr '\n' ' ')"
 	fi
 	# Batch exporter (5 s), tail_sampling decision_wait (10 s) then collector batch (1 s): a few polls at most.
@@ -1248,8 +1245,8 @@ tcp_probe() {
 # NetworkPolicy, not from the image or the name.
 verify_db_ingress() {
 	local target host label
-	log "MySQL 3306, Redis 6379 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26379:audit-logger api-gateway:3000:edge-proxy; do
+	log "MySQL 3306, Redis 26380 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
+	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26380:audit-logger api-gateway:3000:edge-proxy; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || {
@@ -1298,8 +1295,8 @@ verify_redis_tls() {
 # Entries of journal streams audit-logger reads in N-1 and N, summed (on redis-0, as audit-logger).
 journal_len() {
 	# shellcheck disable=SC2016 # expanded in the pod
-	$K -n "$NS" exec redis-0 -c redis -- sh -c 'for t in audit.heartbeat training.model.published risk.order.transitioned; do
-		REDISCLI_AUTH=$REDIS_AUDIT_LOGGER_PASSWORD redis-cli --user audit-logger XLEN "trading-model:message-manager:journal:$t"; done' |
+	$K -n "$NS" exec redis-0 -c redis -- sh -c 'for t in dlq.entry.added training.model.published risk.order.transitioned; do
+		REDISCLI_AUTH=$REDIS_AUDIT_LOGGER_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user audit-logger XLEN "trading-model:message-manager:journal:$t"; done' |
 		awk '!/^[0-9]+$/ { bad = 1 } { s += $1 } END { if (bad || NR != 3) exit 1; print s }'
 }
 
@@ -1315,10 +1312,10 @@ risk_outbox_len() {
 verify_bus() {
 	local key=trading-model:message-manager:journal:training.model.published
 	log "bus: BusConsumer of model-evaluator, audit-dlq in audit-logger"
-	wait_for 120 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO CONSUMERS $key model-evaluator' | grep -q '^model-evaluator-'"
+	wait_for 120 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO CONSUMERS $key model-evaluator' | grep -q '^model-evaluator-'"
 	# Release N-1 workers may have read the entry first: assert on the group (read, nothing pending, no lag), not on this pod's counter.
-	wait_for 600 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
-		$K -n "$NS" exec redis-0 -c redis -- sh -c "REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --user model-evaluator XINFO GROUPS $key" 2>&1 | tail -40
+	wait_for 600 "$K -n $NS exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
+		$K -n "$NS" exec redis-0 -c redis -- sh -c "REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO GROUPS $key" 2>&1 | tail -40
 		$K -n "$NS" get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
 		$K -n "$NS" logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
 		return 1
@@ -1580,7 +1577,7 @@ verify_backup() {
 	local bundle_before
 	bundle_before="$(spire_bundle)"
 	# risk:admin only now: in the Secret from the N-1 deploy on, the upgrade under probe dropped requests (N-1 refuses the unknown scope).
-	$K -n "$NS" patch secret trading-model-secrets -p "{\"stringData\":{\"AUTH_TOKENS\":\"dev:read+dlq:write+risk:admin:$API_KEY\"}}" >/dev/null
+	$K -n "$NS" patch secret trading-model-secrets -p "{\"stringData\":{\"AUTH_TOKENS\":\"dev:read+risk:admin:$API_KEY\"}}" >/dev/null
 	$K -n "$NS" rollout restart deployment/api-gateway >/dev/null
 	$K -n "$NS" rollout status deployment/api-gateway --timeout=240s >/dev/null
 	# Engaged before the backup, re-armed after it: the restore must bring it back (issue #1933).
@@ -1606,7 +1603,21 @@ verify_backup() {
 	$K -n "$NS" create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -
 	$K -n "$NS" delete job backup-ci --ignore-not-found
-	local step_started=$SECONDS
+	local step_started=$SECONDS target
+	# ADR-0094: backup-runner execs into the database pods only.
+	for target in mysql-0:yes mongo-audit-2:yes redis-0:no; do
+		[ "$($K -n "$NS" auth can-i create "pods/${target%:*}" --subresource=exec \
+			--as="system:serviceaccount:$NS:backup-runner" || true)" = "${target#*:}" ] || {
+			log "backup-runner exec right on ${target%:*} is not '${target#*:}'"
+			return 1
+		}
+	done
+	$K -n "$NS" delete job backup-volumes-ci --ignore-not-found
+	$K -n "$NS" create job backup-volumes-ci --from=cronjob/db-backup-volumes
+	if ! $K -n "$NS" wait --for=condition=complete job/backup-volumes-ci --timeout=600s; then
+		$K -n "$NS" logs job/backup-volumes-ci --tail=60 || true
+		return 1
+	fi
 	$K -n "$NS" create job backup-ci --from=cronjob/db-backup
 	if ! $K -n "$NS" wait --for=condition=complete job/backup-ci --timeout=600s; then
 		$K -n "$NS" logs job/backup-ci --tail=60 || true

@@ -6,6 +6,7 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import { BSON } from "mongodb";
 import { MS_PER_DAY } from "../../../domain/audit-chain";
 import type { AuditEventDocument } from "./audit-repository";
 
@@ -16,7 +17,7 @@ export interface DeliveredEnvelope {
 		eventType?: EventEnumMap;
 		messageId?: string;
 		correlationId?: string;
-		emittedAt?: string;
+		emittedAt?: string | number;
 		publisher?: { serviceName?: string; instanceId?: string };
 	};
 	payload?: unknown;
@@ -30,8 +31,10 @@ export function buildAuditDocument(
 	if (!metadata.messageId) {
 		throw new Error(`Audit event on ${metadata.topic} has no messageId`);
 	}
-	return {
-		receivedAt: metadata.emittedAt ? new Date(metadata.emittedAt) : new Date(),
+	// No schema validates emittedAt: an unreadable one would be stored as 1970.
+	const emittedAt = new Date(metadata.emittedAt || Number.NaN);
+	const document: AuditEventDocument = {
+		receivedAt: Number.isNaN(emittedAt.getTime()) ? new Date() : emittedAt,
 		ttl: new Date(Date.now() + ttlDays * MS_PER_DAY),
 		dataHash: "",
 		previousHash: "",
@@ -49,4 +52,9 @@ export function buildAuditDocument(
 		},
 		payload,
 	};
+	// The hash must cover what a read returns, and BSON does not keep everything
+	// (a lone UTF-16 surrogate comes back as U+FFFD).
+	return BSON.deserialize(
+		BSON.serialize(document, { ignoreUndefined: true })
+	) as AuditEventDocument;
 }

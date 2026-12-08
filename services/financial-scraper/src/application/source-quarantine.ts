@@ -1,4 +1,6 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { sleep } from "@trading-model/primitives/sleep";
+import type { LeaderJob } from "@trading-model/runtime-http/leadership";
 import { SIGNAL_SOURCE_QUARANTINED } from "../config/metrics";
 
 const MAX_BACKOFF_MS = 24 * 3_600_000;
@@ -14,6 +16,28 @@ interface Entry {
 export interface QuarantineStore {
 	load(): Promise<Record<string, number>>;
 	save(until: Record<string, number>): Promise<void>;
+}
+
+/**
+ * Store of the deadlines as JSON in one text value. A failed read throws; an
+ * unreadable value is logged and read as empty, so the next `save` rewrites it.
+ */
+export function jsonQuarantineStore(value: {
+	get(): Promise<string | undefined>;
+	set(value: string): Promise<void>;
+}): QuarantineStore {
+	return {
+		load: async () => {
+			const text = (await value.get()) ?? "{}";
+			try {
+				return JSON.parse(text);
+			} catch (error) {
+				getLogger().error("Source quarantine unreadable, ignored", { error });
+				return {};
+			}
+		},
+		save: (until) => value.set(JSON.stringify(until)),
+	};
 }
 
 /**
@@ -101,4 +125,44 @@ export class SourceQuarantine {
 		}
 		SIGNAL_SOURCE_QUARANTINED.set({ source: key }, 0);
 	}
+}
+
+const QUARANTINE_RESTORE_RETRY_MS = 2000;
+
+/**
+ * `job`, started only once `restore` has read the ban deadline back: a cycle
+ * before that would call Binance during a ban. A failed read is retried, never
+ * skipped.
+ */
+export function startAfterRestore(
+	job: LeaderJob,
+	restore: () => Promise<void>
+): LeaderJob {
+	// One per start and stop: the loop of an earlier term ends without starting.
+	let term = 0;
+	return {
+		start: () => {
+			const started = ++term;
+			void (async () => {
+				while (started === term) {
+					try {
+						await restore();
+						break;
+					} catch (error) {
+						getLogger().error("Binance quarantine not restored, retrying", {
+							error,
+						});
+						await sleep(QUARANTINE_RESTORE_RETRY_MS);
+					}
+				}
+				if (started === term) {
+					job.start();
+				}
+			})();
+		},
+		stop: () => {
+			term++;
+			return job.stop();
+		},
+	};
 }

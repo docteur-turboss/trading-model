@@ -49,11 +49,6 @@ Evolutionary algorithm inspired by natural selection. A population of candidate 
 **Genome**
 Encoded representation of a candidate solution in a GA. In the trader-trainer, a genome encodes neural network architecture, RL hyperparameters, and mutation/crossover configuration.
 
-## H
-
-**HMAC (Hash-based Message Authentication Code)**
-Used to sign service-to-service requests (signed `POST /dlq`).
-
 ## L
 
 **Lamarckian Inheritance**
@@ -82,7 +77,7 @@ Machine learning paradigm where an agent learns by interacting with an environme
 ## S
 
 **Service Discovery**
-Mechanism allowing services to find each other by DNS name (`address-manager`, `findService`).
+Mechanism allowing services to find each other by DNS name (`messaging-client`, `findService`).
 
 **Sharpe Ratio**
 Risk-adjusted return metric: `(return - risk_free_rate) / standard_deviation_of_returns`. Higher values indicate better risk-adjusted performance.
@@ -101,4 +96,4 @@ Rate-limiting algorithm used by the financial-scraper to respect Binance API rat
 ## W
 
 **Walk-Forward Validation**
-Time-series validation technique where market data is split into training (80%) and validation (20%) windows. The agent trains on the training window via Q-learning; fitness is computed only on the held-out validation window.
+Time-series validation technique where market data is split into training, validation and test windows. The agent trains on the training window via Q-learning; fitness is computed only on the held-out validation window.

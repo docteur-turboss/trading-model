@@ -1,37 +1,22 @@
 import { join } from "node:path";
-import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
-import { normalizeError } from "@trading-model/common/utils/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import { mountRoute } from "@trading-model/http/api-route/mount-route";
-import { runJob } from "@trading-model/http/correlation-id";
-import { createServiceServer } from "@trading-model/http/service-server-factory";
-import { ServiceId } from "@trading-model/primitives/primitives";
-import { Router } from "express";
-import { RISK_API } from "../adapters/inbound/api-routes";
-import { createHandlers } from "../adapters/inbound/handlers";
+import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
+import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
+import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
 import { JsonFile } from "../adapters/outbound/json-file";
 import { PaperBroker } from "../adapters/outbound/paper-broker";
 import { ScraperPrices } from "../adapters/outbound/scraper-prices";
 import { TrainerAdmission } from "../adapters/outbound/trainer-admission";
 import { RiskExecution } from "../application/risk-execution";
+import { startRiskLoop } from "../application/risk-loop";
 import { assertExecutionLock } from "../domain/execution-mode";
 import { RiskLimits } from "../domain/limits";
 import type { RiskState } from "../domain/state";
 import { ENV } from "../infrastructure/config/env";
+import { FIND_A_SERVICE } from "./address-manager";
 import { createRiskOutbox, publishRiskEvent } from "./audit";
-import {
-	metricsHandler,
-	RISK_DAILY_LOSS,
-	RISK_DRAWDOWN_RATIO,
-	RISK_EQUITY,
-	RISK_EXPOSURE_RATIO,
-	RISK_KILL_SWITCH,
-	RISK_MARKET_DATA_AGE_SECONDS,
-	RISK_OPEN_ORDERS,
-	RISK_ORDERS_TOTAL,
-	RISK_RECONCILIATION_MISMATCH,
-	RISK_TICK_FAILURES,
-} from "./metrics";
+import { RISK_ORDERS_TOTAL } from "./metrics";
 
 export type RiskExecutionApp = Awaited<
 	ReturnType<typeof createRiskExecutionApp>
@@ -74,8 +59,8 @@ export async function createRiskExecutionApp() {
 			limits.slippageBps
 		),
 		store: new JsonFile<RiskState>(join(ENV.RISK_STATE_DIR, "state.json")),
-		admission: new TrainerAdmission(tls, ENV.TRAINER_MODEL_DIR),
-		prices: new ScraperPrices(tls),
+		admission: new TrainerAdmission(ENV.TRAINER_MODEL_DIR),
+		prices: new ScraperPrices(tls, FIND_A_SERVICE),
 		emit: (event, fields) => {
 			getLogger().info(event, fields);
 			publishRiskEvent(outbox, event, fields);
@@ -83,43 +68,12 @@ export async function createRiskExecutionApp() {
 	});
 	await risk.start();
 
-	const publish = () => {
-		const snapshot = risk.status();
-		RISK_KILL_SWITCH.set(
-			{ mode, scope: "global" },
-			snapshot.killSwitch.global ? 1 : 0
-		);
-		RISK_KILL_SWITCH.set(
-			{ mode, scope: "symbol" },
-			Object.keys(snapshot.killSwitch.symbols).length > 0 ? 1 : 0
-		);
-		RISK_RECONCILIATION_MISMATCH.set({ mode }, snapshot.mismatch ? 1 : 0);
-		RISK_EXPOSURE_RATIO.set({ mode }, snapshot.exposureRatio);
-		RISK_DAILY_LOSS.set({ mode }, snapshot.dailyLoss);
-		RISK_EQUITY.set({ mode }, snapshot.equity);
-		RISK_DRAWDOWN_RATIO.set({ mode }, snapshot.drawdownRatio);
-		RISK_OPEN_ORDERS.set({ mode }, snapshot.openOrders);
-		RISK_MARKET_DATA_AGE_SECONDS.set({ mode }, snapshot.oldestPriceAgeSeconds);
-	};
-	publish();
-	RISK_TICK_FAILURES.inc({ mode }, 0);
-	const timer = setInterval(() => {
-		void outbox.replay();
-		// The switch may engage in memory during a failed tick: republish the gauges either way.
-		// biome-ignore lint/plugin: onError below already logs and counts the failure
-		void runJob(
-			"risk-execution.tick",
-			() => risk.tick(),
-			(error) => {
-				const { message, stack } = normalizeError(error);
-				getLogger().error("risk tick failed", { error: message, stack });
-				RISK_TICK_FAILURES.inc({ mode });
-			}
-		)
-			.catch(() => undefined)
-			.then(publish);
-	}, ENV.RISK_TICK_MS);
-	timer.unref();
+	const stop = startRiskLoop({
+		risk,
+		outbox,
+		mode,
+		intervalMs: DurationMs.of(ENV.RISK_TICK_MS),
+	});
 
 	const handlers = createHandlers(
 		risk,
@@ -129,19 +83,8 @@ export async function createRiskExecutionApp() {
 	const server = await createServiceServer({
 		env: ENV,
 		serviceId: ServiceId.of("risk-execution"),
-		routes: (app) => {
-			const router = Router();
-			mountRoute(router, RISK_API.intent, handlers.intent);
-			mountRoute(router, RISK_API.cancel, handlers.cancel);
-			mountRoute(router, RISK_API.position, handlers.position);
-			mountRoute(router, RISK_API.adminStatus, handlers.adminStatus);
-			mountRoute(router, RISK_API.adminEngage, handlers.adminEngage);
-			mountRoute(router, RISK_API.adminRearm, handlers.adminRearm);
-			mountRoute(router, RISK_API.adminReduce, handlers.adminReduce);
-			app.use(router);
-			app.get("/metrics", metricsHandler);
-		},
+		routes: (app) => mountRiskRoutes(app, handlers),
 		readiness: [{ name: "reconciliation", check: () => risk.isReady() }],
 	});
-	return { server, stop: () => clearInterval(timer) };
+	return { server, stop };
 }

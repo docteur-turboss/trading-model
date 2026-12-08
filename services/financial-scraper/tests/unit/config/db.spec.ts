@@ -3,7 +3,6 @@ import { describe, expect, it, jest } from "@jest/globals";
 process.env.TLS_KEY_PATH = "/etc/tls/key.pem";
 process.env.TLS_CERT_PATH = "/etc/tls/cert.pem";
 process.env.TLS_CA_PATH = "/etc/tls/ca.pem";
-process.env.APP_NAME = "financial-scraper";
 process.env.SERVICE_NAME = "financial-scraper";
 process.env.INSTANCE_ID = "instance-1";
 

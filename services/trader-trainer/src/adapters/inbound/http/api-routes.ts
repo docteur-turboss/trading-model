@@ -1,10 +1,5 @@
 import { brand } from "@trading-model/contracts/wire/brand";
 import {
-	binary,
-	defineRoute,
-	ErrorResponse,
-} from "@trading-model/http/api-route/api-route";
-import {
 	MODEL_SYMBOL_PATTERN,
 	MODEL_VERSION_PATTERN,
 } from "@trading-model/model-runtime/model-artifact-reader";
@@ -13,14 +8,18 @@ import {
 	ModelMetricsSchema,
 } from "@trading-model/model-runtime/model-manifest";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
+import {
+	defineRoute,
+	ErrorResponse,
+} from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
 
 /**
  * HTTP API of trader-trainer (ADR-0021): what the trainer has learnt, and
  * the model artifacts it keeps (ADR-0022). Each entry mounts its route
  * (`routes.ts`), validates its input and documents it in the OpenAPI.
- * Successful JSON responses are wrapped in `{ data }`. Everything is public
- * except the weights, which only leave through a service-to-service route.
+ * Successful JSON responses are wrapped in `{ data }`. No route sends weights:
+ * readers mount the artifact volume (ADR-0089).
  */
 
 /** Everything needed to rebuild and deploy the best agent of a symbol. */
@@ -161,21 +160,6 @@ export const TRAINER_API = {
 		responses: {
 			200: z.object({ data: ModelManifestSchema }),
 			400: ErrorResponse,
-			404: ErrorResponse,
-		},
-	}),
-	/** Service-to-service only, and only for MODEL_DOWNLOAD_CALLERS (ADR-0022). */
-	getModelWeights: defineRoute({
-		method: "GET",
-		path: "/models/:symbol/:version/weights",
-		summary:
-			"Weights of a model version: raw float32 little-endian, sha256 in x-model-sha256",
-		params: MODEL,
-		responses: {
-			200: binary("application/octet-stream"),
-			400: ErrorResponse,
-			401: ErrorResponse,
-			403: ErrorResponse,
 			404: ErrorResponse,
 		},
 	}),

@@ -49,7 +49,7 @@ const ts = require("typescript");
 const ROOT = resolve(import.meta.dirname, "..");
 const SPEC_PATH = join(ROOT, "docs/services/openapi/api-gateway.yaml");
 const KNOWN_GAPS_PATH = join(ROOT, "scripts/api-contract-known-gaps.json");
-const IDENTITY_PATH = join(ROOT, "packages/common/src/config/workload-identity.ts");
+const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/config/workload-identity.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 const API_MAJOR_VERSION = 1;
 
@@ -66,8 +66,6 @@ const PROXIED_SERVICES = [
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
 const SERVICE_TO_SERVICE = {
 	"risk-execution": ["POST /intents", "POST /orders/:clientOrderId/cancel", "GET /positions/:symbol", "GET /admin/status"],
-	// Model weights: never through the gateway (ADR-0022).
-	"trader-trainer": ["GET /models/:symbol/:version/weights"],
 	"financial-scraper": ["GET /v2/candles/latest"],
 };
 
@@ -76,7 +74,6 @@ const SERVICE_TO_SERVICE = {
  * pattern searched in the caller's non-test sources.
  */
 const CALLERS = {
-	"trader-trainer GET /models/:symbol/:version/weights": { caller: "packages/model-runtime", call: /\/weights`/ },
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
 	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /\/intents`/ },
 	"risk-execution GET /positions/:symbol": { caller: "services/decision-consumer", call: /\/positions\// },
@@ -101,7 +98,7 @@ const WEBSOCKET_SERVER = /new\s+WebSocketServer\(|\.on\(\s*["']upgrade["']|handl
 const ROUTE_PROVIDERS = [
 	{
 		mountedBy: /createServiceServer\(|createSecureServer\(/,
-		files: ["packages/http/src/configure-app.ts"],
+		files: ["packages/runtime-http/src/configure-app.ts"],
 	},
 ];
 
@@ -221,10 +218,10 @@ const SOURCE_PATHS = join(ROOT, "scripts/api-contract.tsconfig.json");
 		}
 	}
 	const probe = Bun.resolveSync(
-		"@trading-model/http/api-route/api-route",
+		"@trading-model/runtime-http/api-route/api-route",
 		join(ROOT, "services/audit-logger/src")
 	);
-	if (!probe.replaceAll("\\", "/").includes("/packages/http/src/")) {
+	if (!probe.replaceAll("\\", "/").includes("/packages/runtime-http/src/")) {
 		console.error(`@trading-model/* resolves to ${probe}, not to the sources: run through \`bun run api:check\``);
 		process.exit(1);
 	}
@@ -462,10 +459,10 @@ function operationId(method, path) {
 	return [method.toLowerCase(), ...words.map((w) => w[0].toUpperCase() + w.slice(1))].join("");
 }
 
-// Zod of the http package, which owns ErrorResponse: the registries' schemas
+// Zod of the runtime-http package, which owns ErrorResponse: the registries' schemas
 // are converted with it.
-const { z } = createRequire(join(ROOT, "packages/http/package.json"))("zod");
-const { ErrorResponse } = await import(join(ROOT, "packages/http/src/api-route/api-route.ts"));
+const { z } = createRequire(join(ROOT, "packages/runtime-http/package.json"))("zod");
+const { ErrorResponse } = await import(join(ROOT, "packages/runtime-http/src/api-route/api-route.ts"));
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
 /** JSON Schema of a Zod schema, OpenAPI 3.0 flavour, without Zod's noise. */
@@ -542,41 +539,6 @@ const STATUS_TEXT = {
 	503: "Service unavailable",
 };
 
-/** OpenAPI security schemes of the credentials an entry declares (ApiRoute `security`). */
-const SECURITY_SCHEMES = {
-	SignedRequest: {
-		ServiceName: {
-			type: "apiKey",
-			in: "header",
-			name: "x-service-name",
-			description: "Calling service of a signed request (must be allowed by the target service)",
-		},
-		RequestTimestamp: {
-			type: "apiKey",
-			in: "header",
-			name: "x-timestamp",
-			description: "Epoch milliseconds of a signed request (5 minutes of validity)",
-		},
-		RequestSignature: {
-			type: "apiKey",
-			in: "header",
-			name: "x-signature",
-			description:
-				"Hex HMAC-SHA256(secret, '<x-service-name>:<x-timestamp>:<sha256 hex of the JSON body, or of {} without body>:<METHOD>:<service path>')",
-		},
-	},
-};
-
-/** Security requirement of an operation: the gateway API key, then the entry's credentials. */
-function securityOf(entry, gateway) {
-	const requirement = gateway ? { ApiKeyAuth: [] } : {};
-	for (const credential of entry.security ?? []) {
-		if (!SECURITY_SCHEMES[credential]) throw new Error(`unknown security "${credential}" in ${entry.method} ${entry.path}`);
-		for (const name of Object.keys(SECURITY_SCHEMES[credential])) requirement[name] = [];
-	}
-	return requirement;
-}
-
 /** Operation of a route mounted from its registry entry; `gateway` adds the gateway's own answers. */
 function schemaOperation(lines, method, path, { tag, entry, operation: key }, gateway = true) {
 	const op = {
@@ -586,9 +548,6 @@ function schemaOperation(lines, method, path, { tag, entry, operation: key }, ga
 		"x-registry-entry": key,
 	};
 	if (entry.deprecated) op.deprecated = true;
-	if (entry.security?.length) {
-		op.security = [securityOf(entry, gateway)];
-	}
 	const params = [];
 	const pathSchema = entry.params ? jsonSchema(entry.params, "input") : { properties: {} };
 	for (const name of pathParams(path)) {
@@ -607,10 +566,7 @@ function schemaOperation(lines, method, path, { tag, entry, operation: key }, ga
 	const responses = {};
 	for (const [status, schema] of Object.entries(entry.responses)) {
 		responses[status] = { description: STATUS_TEXT[status] ?? `HTTP ${status}` };
-		if (schema?.binary) {
-			// ApiRoute `binary(mediaType)`: bytes, not JSON.
-			responses[status].content = { [schema.binary]: { schema: { type: "string", format: "binary" } } };
-		} else if (schema) {
+		if (schema) {
 			responses[status].content = { "application/json": { schema: responseSchema(schema) } };
 		}
 	}
@@ -682,7 +638,6 @@ function buildSpec(routesByService, publicByService) {
 		"      type: apiKey",
 		"      in: header",
 		"      name: x-api-key",
-		...yaml(SECURITY_SCHEMES.SignedRequest, 4),
 		"  schemas:",
 		"    ErrorResponse:",
 		...yaml(ERROR_RESPONSE_SCHEMA, 6),
@@ -741,8 +696,6 @@ function buildInternalSpecs(routesByService) {
 			}
 		}
 		const documented = routes.filter((route) => route.entry);
-		const credentials = new Set(documented.flatMap((route) => route.entry.security ?? []));
-		const schemes = Object.assign({}, ...[...credentials].sort().map((credential) => SECURITY_SCHEMES[credential]));
 		const lines = [
 			`# GENERATED by scripts/api-contract.mjs from the registry entries of ${service}.`,
 			"# Do not edit: run `bun run api:write` after changing a route.",
@@ -762,7 +715,6 @@ function buildInternalSpecs(routesByService) {
 			"      host:",
 			`        default: ${JSON.stringify(service)}`,
 			"components:",
-			...(Object.keys(schemes).length > 0 ? ["  securitySchemes:", ...yaml(schemes, 4)] : []),
 			"  schemas:",
 			"    ErrorResponse:",
 			...yaml(ERROR_RESPONSE_SCHEMA, 6),

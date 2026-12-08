@@ -3,15 +3,23 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const decideOnLastBar = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/model-runtime/replay", () => ({ decideOnLastBar }));
+const warn = jest.fn();
+const error = jest.fn();
 jest.mock("@trading-model/contracts/logger-registry", () => ({
-	getLogger: () => ({ warn: jest.fn(), error: jest.fn(), info: jest.fn() }),
+	getLogger: () => ({ warn, error, info: jest.fn() }),
 }));
 
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { verifyModel } from "@trading-model/model-runtime/model-manifest";
-import { createDecisionTick } from "../../src/application/decide";
-import { DECISION_INTENTS_TOTAL } from "../../src/config/metrics";
+import {
+	createDecisionTick,
+	startDecisionLoop,
+} from "../../src/application/decide";
+import {
+	DECISION_INTENTS_TOTAL,
+	DECISION_SKIPPED_TOTAL,
+} from "../../src/config/metrics";
 import { parsePromoted } from "../../src/domain/decision";
 
 const HOUR = 3_600_000;
@@ -35,7 +43,7 @@ function manifest(admissible: boolean, intervalMs = 60_000, signals = 0) {
 	} as never;
 }
 
-function build(over: { admissible?: boolean; header?: string } = {}) {
+function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 	const risk = {
 		position: jest.fn<(...args: any[]) => any>(async () => 0.005),
 		send: jest.fn<(...args: any[]) => any>(async () => ({
@@ -49,8 +57,7 @@ function build(over: { admissible?: boolean; header?: string } = {}) {
 			manifest(over.admissible ?? true)
 		),
 		weights: jest.fn<(...args: any[]) => any>(async () => ({
-			bytes: WEIGHTS,
-			sha256: over.header ?? SHA,
+			bytes: over.bytes ?? WEIGHTS,
 		})),
 	};
 	const scraper = { candles: jest.fn<(...args: any[]) => any>(async () => []) };
@@ -79,12 +86,16 @@ function build(over: { admissible?: boolean; header?: string } = {}) {
 beforeEach(() => {
 	jest.clearAllMocks();
 	DECISION_INTENTS_TOTAL.reset();
+	DECISION_SKIPPED_TOTAL.reset();
 	decideOnLastBar.mockReturnValue({
 		barTimestamp: BAR,
 		price: 60_000,
-		order: { side: "buy", quantity: 0.012345678912 },
+		position: 0.017345678912,
 	});
 });
+
+const target = (barTimestamp: number, position = 0.5) =>
+	decideOnLastBar.mockReturnValue({ barTimestamp, price: 60_000, position });
 
 describe("decision tick", () => {
 	it("sends no intent for a model that is not admissible", async () => {
@@ -150,7 +161,9 @@ describe("decision tick", () => {
 	});
 
 	it("refuses weights that differ from the manifest", async () => {
-		const { tick, risk } = build({ header: "0".repeat(64) });
+		const { tick, risk } = build({
+			bytes: new Uint8Array(WEIGHTS.length).fill(9),
+		});
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
 	});
@@ -159,7 +172,7 @@ describe("decision tick", () => {
 		decideOnLastBar.mockReturnValue({
 			barTimestamp: BAR,
 			price: 60_000,
-			order: { side: "sell", quantity: 0.012 },
+			position: 0,
 		});
 		const { tick, risk } = build();
 		await tick();
@@ -174,6 +187,11 @@ describe("decision tick", () => {
 
 	it("bounds a buy by the room left under the exposure cap", async () => {
 		// cap = 1_000_000 x 0.1 / 60_000 = 1.667 coin; 1.66 already held
+		decideOnLastBar.mockReturnValue({
+			barTimestamp: BAR,
+			price: 60_000,
+			position: 3,
+		});
 		const { tick, risk } = build();
 		risk.position.mockResolvedValue(1.66);
 		await tick();
@@ -184,6 +202,34 @@ describe("decision tick", () => {
 		full.risk.position.mockResolvedValue(2);
 		await full.tick();
 		expect(full.risk.send).not.toHaveBeenCalled();
+	});
+
+	// Minimum gap: 1_000_000 x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
+	it.each([
+		["a buy gap below the minimum", 0.50000002, 0.5, "below-min-gap"],
+		["a sale gap below the minimum", 0.499, 0.5, "below-min-gap"],
+		["a room below the minimum", 3, 1.666666, "no-room"],
+		["a residue left by a close", 0, 9.99999949513608e-9, "below-min-gap"],
+		["a negative residue", 0, -9.99999949513608e-9, "below-min-gap"],
+	])("holds on %s", async (_case, position, held, reason) => {
+		target(BAR, position);
+		const { tick, risk } = build();
+		risk.position.mockResolvedValue(held);
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect((await DECISION_INTENTS_TOTAL.get()).values).toEqual([
+			expect.objectContaining({ labels: { outcome: "hold", reason } }),
+		]);
+	});
+
+	it("closes a position smaller than the minimum gap", async () => {
+		target(BAR, 0);
+		const { tick, risk } = build();
+		risk.position.mockResolvedValue(0.000001);
+		await tick();
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "sell", quantity: 0.000001 })
+		);
 	});
 
 	it("sends one intent per bar with a decision id fixed by model and bar", async () => {
@@ -217,28 +263,33 @@ describe("decision tick", () => {
 		decideOnLastBar.mockReturnValue({
 			barTimestamp: BAR + 60_000,
 			price: 1,
-			order: { side: "sell", quantity: 1 },
+			position: 0,
 		});
 		setNow(NOW + 60_000);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(2);
 	});
 
-	it("counts a duplicate client order id as received, not rejected", async () => {
+	it.each([
+		// No `original`: order pruned, or a risk-execution of the previous release.
+		[undefined, { outcome: "received", reason: "" }],
+		[{ status: "filled" }, { outcome: "received", reason: "" }],
+		[
+			{ status: "rejected", reason: "stale_price" },
+			{ outcome: "rejected", reason: "stale_price" },
+		],
+		[{ status: "broker_rejected" }, { outcome: "broker_rejected", reason: "" }],
+	])("counts a duplicate whose first order is %j", async (original, labels) => {
 		const { tick, risk } = build();
 		risk.send.mockResolvedValueOnce({
 			status: "rejected",
 			reason: "duplicate_client_order_id",
 			clientOrderId: "o1",
+			original,
 		});
 		await tick();
 		const counts = (await DECISION_INTENTS_TOTAL.get()).values;
-		expect(counts).toEqual([
-			expect.objectContaining({
-				labels: { outcome: "received", reason: "" },
-				value: 1,
-			}),
-		]);
+		expect(counts).toEqual([expect.objectContaining({ labels, value: 1 })]);
 	});
 
 	it("counts a rejection by its reason and a hold without sending", async () => {
@@ -249,7 +300,11 @@ describe("decision tick", () => {
 			clientOrderId: "o2",
 		});
 		await tick();
-		decideOnLastBar.mockReturnValue({ barTimestamp: BAR + 60_000, price: 1 });
+		decideOnLastBar.mockReturnValue({
+			barTimestamp: BAR + 60_000,
+			price: 1,
+			position: 0.005,
+		});
 		setNow(NOW + 60_000);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
@@ -268,6 +323,72 @@ describe("decision tick", () => {
 		);
 	});
 
+	it("sends the full gap again on the next bar after a rejected order", async () => {
+		target(BAR);
+		const { tick, risk, setNow } = build();
+		risk.position.mockResolvedValue(0);
+		risk.send.mockResolvedValueOnce({
+			status: "rejected",
+			reason: "price_band",
+			clientOrderId: "o1",
+		});
+		await tick();
+		target(BAR + 60_000);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(2);
+		expect(risk.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.5 })
+		);
+	});
+
+	it("catches up the gap after a skipped pass (missing-bar)", async () => {
+		target(BAR - 60_000);
+		const { tick, risk, setNow } = build();
+		risk.position.mockResolvedValue(0.1);
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		target(BAR + 60_000);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(1);
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.4 })
+		);
+	});
+
+	it("sends only the remaining gap after a restart with a partial position", async () => {
+		target(BAR);
+		const first = build();
+		first.risk.position.mockResolvedValue(0);
+		await first.tick();
+		expect(first.risk.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ quantity: 0.5 })
+		);
+		// New tick: nothing remembered, the real position is half filled.
+		const restarted = build();
+		restarted.risk.position.mockResolvedValue(0.25);
+		await restarted.tick();
+		expect(restarted.risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.25 })
+		);
+	});
+
+	it("buys up to the target for a model already long in its window, then holds", async () => {
+		target(BAR);
+		const { tick, risk, setNow } = build();
+		risk.position.mockResolvedValue(0);
+		await tick();
+		expect(risk.send).toHaveBeenCalledWith(
+			expect.objectContaining({ side: "buy", quantity: 0.5 })
+		);
+		risk.position.mockResolvedValue(0.5);
+		target(BAR + 60_000);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(1);
+	});
+
 	it("decides nothing when the last bar is not in yet, and retries", async () => {
 		const { tick, risk } = build();
 		decideOnLastBar.mockReturnValueOnce({
@@ -278,6 +399,34 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
+	});
+
+	it("counts every skip and logs it only when it changes", async () => {
+		const { tick, risk, setNow } = build();
+		decideOnLastBar.mockReturnValue(undefined);
+		await tick();
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect((await DECISION_SKIPPED_TOTAL.get()).values).toEqual([
+			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
+		]);
+		const failed = (from: number) =>
+			new Error(`HTTP 503 on GET /candles?from=${from}`);
+		risk.position.mockRejectedValueOnce(failed(1));
+		risk.position.mockRejectedValueOnce(failed(2));
+		target(BAR);
+		await tick();
+		await tick();
+		expect(warn).toHaveBeenCalledTimes(2);
+		expect(error).toHaveBeenCalledTimes(1);
+		// A decision clears the state: the same skip is logged again.
+		risk.position.mockResolvedValue(0.5);
+		await tick();
+		decideOnLastBar.mockReturnValue(undefined);
+		setNow(NOW + 60_000);
+		await tick();
+		expect(warn).toHaveBeenCalledTimes(3);
 	});
 });
 
@@ -297,7 +446,6 @@ describe("domain", () => {
 				model: { symbol: "ETHUSDT", version: "v1" },
 				manifest: m as never,
 				weights: WEIGHTS,
-				headerSha256: SHA,
 			})
 		).toThrow(/not the expected/);
 		m.weights.length = 3;
@@ -306,8 +454,33 @@ describe("domain", () => {
 				model: MODEL,
 				manifest: m as never,
 				weights: WEIGHTS,
-				headerSha256: SHA,
 			})
 		).toThrow(/float32/);
+	});
+});
+
+describe("startDecisionLoop", () => {
+	it("does not stack passes, survives a failed one and stops", async () => {
+		jest.useFakeTimers();
+		let fail: (error: Error) => void = () => {};
+		const tick = jest.fn(
+			() =>
+				new Promise<void>((_resolve, reject) => {
+					fail = reject;
+				})
+		);
+		const stop = startDecisionLoop(tick, 10 as never);
+		await jest.advanceTimersByTimeAsync(30);
+		expect(tick).toHaveBeenCalledTimes(1);
+
+		fail(new Error("down"));
+		await jest.advanceTimersByTimeAsync(10);
+		expect(tick).toHaveBeenCalledTimes(2);
+
+		stop();
+		fail(new Error("down"));
+		await jest.advanceTimersByTimeAsync(30);
+		expect(tick).toHaveBeenCalledTimes(2);
+		jest.useRealTimers();
 	});
 });

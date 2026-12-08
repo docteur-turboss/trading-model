@@ -35,9 +35,9 @@ const promDays = [
 });
 const lokiDays = Number.parseInt(lokiHours, 10) / 24;
 const POLICY = 'docs/compliance/information-security-policy.md';
-const journalH = grab('packages/broker-message/src/bus/journal.port.ts', /JOURNAL_RETENTION_MS = (\d+) \* 60 \* 60 \* 1000/)[1];
+const journalH = grab('packages/messaging-client/src/bus/journal.port.ts', /JOURNAL_RETENTION_MS = (\d+) \* 60 \* 60 \* 1000/)[1];
 const mysqlDays = grab('scripts/retention-mysql.sh', /RETENTION_DAYS="\$\{RETENTION_DAYS:-(\d+)\}"/)[1];
-const keyPatterns = grab('packages/http/src/sensitive-data-sanitizer.ts', /SENSITIVE_KEY_PATTERNS = \[([\s\S]*?)\n\];/)[1]
+const keyPatterns = grab('packages/runtime-http/src/sensitive-data-sanitizer.ts', /SENSITIVE_KEY_PATTERNS = \[([\s\S]*?)\n\];/)[1]
   .split('\n')
   .filter((l) => l.trim().startsWith('/')).length;
 

@@ -5,7 +5,7 @@
 `SLOAvailabilitySlowBurn` (warning).
 
 All of them read the shared HTTP middleware metrics of every service
-(`packages/http`, `http_request_duration_seconds` and
+(`packages/runtime-http`, `http_request_duration_seconds` and
 `http_requests_total`, labels `method`, `path`, `status`), grouped by scrape
 `job`. Targets and error budgets: [slo.md](../slo.md).
 
@@ -46,13 +46,12 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=$JOB
 # 3. Dependencies: errors and timeouts in the logs
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "timeout|ECONN|slow|circuit"
 
-# 4. The service itself (mTLS only: use its SVID, `SVID_GET` from on-call.md; prefix with `time` for the latency)
+# 4. The service itself (prefix with `time` for the latency)
 kubectl exec -n $NS deployment/$JOB -c $JOB -- \
-  node -e "$SVID_GET" https://localhost:3000/health/ready
+  wget -qO- http://localhost:3001/health/ready
 ```
 
-Compose: `docker exec <container> node -e "$SVID_GET"
-https://localhost:3000/<route>` (containers and routes:
+Compose: `docker exec <container> wget -qO- http://localhost:3001/<route>` (containers and routes:
 [on-call.md](../on-call.md#health-check-endpoints)).
 
 Common causes:
@@ -64,8 +63,8 @@ Common causes:
    of step 1 names it.
 2. **CPU throttling or GC pressure**: `kubectl top` near the limit, or
    `HighMemoryUsage` firing on the same job.
-3. **A heavy request**: one `path` alone is slow (large `GET /dlq` page, a
-   market data range without limit).
+3. **A heavy request**: one `path` alone is slow (a market data range
+   without limit).
 4. **A recent deploy**: compare with `kubectl -n $NS rollout history deploy/$JOB`.
 
 ### Remediation
@@ -94,7 +93,8 @@ kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error
 ```
 
 - `503` on `/health/ready` or every route: a dependency is down (readiness
-  check names it in the response body).
+  check names it in the response body, which `wget` drops on a 503: read it with
+  `kubectl -n $NS exec deploy/$JOB -c $JOB -- node -e 'fetch("http://localhost:3001/health/ready").then(r=>r.text()).then(console.log)'`).
 - `502` / `504` from api-gateway: the target service is down or slow
   (`ServiceDown`, `SLOLatencyFastBurn` on that job).
 - `500` on one route: a bug; the log line carries the stack.
@@ -139,7 +139,6 @@ errors leave the 30-day window.
 ## Escalation
 
 - Critical burn-rate alert not resolved in 15 minutes: open an incident
-  ([incident-response.md](../incident-response.md)), escalate to the
-  Engineering Manager.
+  ([incident-response.md](../incident-response.md)).
 - Slow-burn warnings only: handle during business hours, report the budget
   consumed in the next SLO review.

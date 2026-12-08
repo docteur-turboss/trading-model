@@ -1,10 +1,10 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { ResponseProtocol } from "@trading-model/http/response-protocol";
+import { ResponseProtocol } from "@trading-model/runtime-http/response-protocol";
 import express from "express";
 import { ScraperSignalHistory } from "../../packages/model-runtime/src/signals/scraper-signal-history";
 import { FINANCIAL_ROUTES } from "../../services/financial-scraper/src/adapters/inbound/http/routes";
-import { MySqlSignalStore } from "../../services/financial-scraper/src/adapters/outbound/persistence/signal-store";
+import { SIGNAL_REGISTRY } from "../../services/financial-scraper/src/config/signal-registry";
 
 /**
  * Signal contract: trader-trainer's `ScraperSignalHistory` → financial-scraper's
@@ -14,7 +14,12 @@ import { MySqlSignalStore } from "../../services/financial-scraper/src/adapters/
  */
 
 let baseUrl = "";
-jest.mock("@trading-model/http/http-client", () => ({
+const findForAsset = jest.fn<(query: any) => Promise<any>>();
+jest.mock(
+	"../../services/financial-scraper/src/adapters/outbound/persistence/signal-store",
+	() => ({ createMySqlSignalStore: () => ({ findForAsset }) })
+);
+jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: {
 		createWithTls: () => ({
 			get: async (url: string, _options: unknown, schema: any) => {
@@ -49,7 +54,7 @@ describe("signal contract: trader-trainer → financial-scraper", () => {
 
 	beforeAll(async () => {
 		const app = express();
-		app.use(FINANCIAL_ROUTES());
+		app.use(FINANCIAL_ROUTES({} as never, SIGNAL_REGISTRY));
 		app.use(ResponseProtocol);
 		await new Promise<void>((resolve) => {
 			server = app.listen(0, "127.0.0.1", resolve);
@@ -68,18 +73,15 @@ describe("signal contract: trader-trainer → financial-scraper", () => {
 
 	it("reads a window the route cuts, once each, and rejects an unknown asset", async () => {
 		const all = Array.from({ length: 5002 }, (_, n) => SIGNAL(n));
-		jest
-			.spyOn(MySqlSignalStore, "findForAsset")
-			.mockImplementation(
-				async ({ from, to, limit }: any) =>
-					all
-						.filter(
-							(s) =>
-								Date.parse(s.observedAt) >= from &&
-								Date.parse(s.observedAt) < to
-						)
-						.slice(0, limit) as never
-			);
+		findForAsset.mockImplementation(
+			async ({ from, to, limit }: any) =>
+				all
+					.filter(
+						(s) =>
+							Date.parse(s.observedAt) >= from && Date.parse(s.observedAt) < to
+					)
+					.slice(0, limit) as never
+		);
 
 		const signals = await history.loadWindow(
 			"BTC",

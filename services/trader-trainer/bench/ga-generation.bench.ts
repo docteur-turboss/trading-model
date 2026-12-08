@@ -9,9 +9,10 @@
  * Data and PRNG seeds are fixed, so the same settings give the same generation
  * count and fitness; only the times and heap vary. JSON on stdout, progress on stderr.
  */
-import { makePRNG } from "@trading-model/crypto/prng";
+
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import { Price } from "@trading-model/primitives/primitives";
 import { runInProcess } from "../src/application/training-session";
 import type { WindowSet } from "../src/domain/genetic-algorithm/ga-runner";

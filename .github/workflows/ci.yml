@@ -14,10 +14,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Only a newer commit of the same PR cancels a run: every push (merge to development or main,
-  # release tag; github.event_name is the caller's in a called workflow) runs to the end.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # edited has its own group: a title or body edit never cancels the run testing the commit (#3066), and an edited
+  # run (it waits for the tested run, up to ~50 min) is never cancelled by a newer edit: a cancelled k8s-result would stay in the rollup (#3168).
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
+  # Only a newer commit of the same PR cancels a run, but GitHub keeps one pending run per group: on a push
+  # (github.event_name is the caller's in a called workflow) a run still queued is replaced by the next one,
+  # so development is tested in batches of merges; k8s-result lists the commits a verdict covers.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' }}
 
 jobs:
   # Decides once which jobs run (a skipped gate skips every job that needs it) and whether the
@@ -66,15 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       - run: bun run lint
       - run: bun run deps:check
       - run: bun run deps:third-party
@@ -114,10 +109,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       # The PR title becomes the squash message: release.mjs reads its gitmoji. Dependabot titles ("Bump x") have none.
       # Title read at run time, not from the event: a re-run replays the original payload, so a PR renamed after
       # its run (Dependabot title fixed by an agent) stayed red on every re-run (#2543).
@@ -137,10 +129,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       - run: bun audit --audit-level=high
       # The action only scans the commits of the event; a push (branch or release tag) scans the whole history.
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
@@ -167,15 +156,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       - name: Build packages and services
         run: bun run build:ts
       - name: Type-check the test files of every workspace
@@ -186,22 +167,36 @@ jobs:
     # Also on the merge push to development (gate skipped, see its if): two green PRs can still break the unit tests together.
     if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+          fetch-depth: 0 # release tags, for the contract compatibility checks
+      - uses: ./.github/actions/setup-bun
       - run: bun run build
       - run: bun run test:coverage
+      - run: bun run test:contract
+      - name: Message schema snapshot up to date (ADR-0061)
+        run: bun run contracts:check
+      - name: Message schemas compatible with the last release (ADR-0061)
+        run: bun run contracts:compat
+      - name: Public OpenAPI compatible with the last release (ADR-0061)
+        run: |
+          tag=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
+          if [ -z "$tag" ] || ! git cat-file -e "$tag:docs/services/openapi/api-gateway.yaml" 2>/dev/null; then
+            echo "No stable release tag with a public OpenAPI: nothing to compare"
+            exit 0
+          fi
+          git show "$tag:docs/services/openapi/api-gateway.yaml" > "$RUNNER_TEMP/base.yaml"
+          v=1.37.0
+          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tgz" "https://github.com/oasdiff/oasdiff/releases/download/v${v}/oasdiff_${v}_linux_amd64.tar.gz"
+          echo "eac87307d31d08c36800c58a409c247f1c5db37fbb72e2544402f22a87cbca3c  $RUNNER_TEMP/oasdiff.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oasdiff.tgz" -C "$RUNNER_TEMP" oasdiff
+          ignore=()
+          [ -s docs/services/openapi/oasdiff-ignore.txt ] && ignore=(--err-ignore docs/services/openapi/oasdiff-ignore.txt)
+          echo "Comparing against $tag"
+          "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/base.yaml" docs/services/openapi/api-gateway.yaml --fail-on ERR "${ignore[@]}"
 
   db-integration:
     needs: gate
@@ -211,15 +206,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       - run: bun run build
       - name: Run specs against real databases (Testcontainers)
         run: bun run test:db:coverage
@@ -232,15 +219,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       - name: Observability gate
         run: bun scripts/observability-gate.mjs
       # promtool: both rule files parse, and each alert fires (or stays
@@ -270,6 +249,8 @@ jobs:
         run: node tests/k8s/check-deploy-commands.mjs
       - name: Deploy identities (stub kubectl)
         run: bash tests/k8s/deploy-identity.test.sh
+      - name: Test the release N-1 resolution (stub git and docker)
+        run: bash tests/k8s/resolve-previous-release.test.sh
       - name: Test the canary gate
         run: bash tests/k8s/canary-gate.test.sh
       - name: Test the release verification
@@ -295,49 +276,6 @@ jobs:
       - name: Test the risk-admin operator script (JSON escaping, scope)
         run: bash tests/ops/risk-admin.test.sh
 
-  contract:
-    needs: gate
-    # Also on the merge push to development (gate skipped, see its if), like test.
-    if: ${{ !cancelled() && (needs.gate.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # release tags, for the compatibility checks below
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: bun run test:contract
-      - name: Message schema snapshot up to date (ADR-0061)
-        run: bun run contracts:check
-      - name: Message schemas compatible with the last release (ADR-0061)
-        run: bun run contracts:compat
-      - name: Public OpenAPI compatible with the last release (ADR-0061)
-        run: |
-          tag=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
-          if [ -z "$tag" ] || ! git cat-file -e "$tag:docs/services/openapi/api-gateway.yaml" 2>/dev/null; then
-            echo "No stable release tag with a public OpenAPI: nothing to compare"
-            exit 0
-          fi
-          git show "$tag:docs/services/openapi/api-gateway.yaml" > "$RUNNER_TEMP/base.yaml"
-          v=1.37.0
-          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tgz" "https://github.com/oasdiff/oasdiff/releases/download/v${v}/oasdiff_${v}_linux_amd64.tar.gz"
-          echo "eac87307d31d08c36800c58a409c247f1c5db37fbb72e2544402f22a87cbca3c  $RUNNER_TEMP/oasdiff.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/oasdiff.tgz" -C "$RUNNER_TEMP" oasdiff
-          ignore=()
-          [ -s docs/services/openapi/oasdiff-ignore.txt ] && ignore=(--err-ignore docs/services/openapi/oasdiff-ignore.txt)
-          echo "Comparing against $tag"
-          "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/base.yaml" docs/services/openapi/api-gateway.yaml --fail-on ERR "${ignore[@]}"
-
   e2e:
     needs: gate
     runs-on: ubuntu-24.04
@@ -357,15 +295,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', '.bun-version') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun
       - run: bun run build
       # Services only accept SPIFFE mTLS clients: readiness is read from the
       # container healthchecks (they present the SVID), not curled from the host.
@@ -461,7 +391,7 @@ jobs:
   # Images of release N-1 (pulled) and N (built), saved once for the three k8s groups (run-kind.sh images).
   k8s-images:
     needs: gate
-    # The merge push to development skips gate (see its if): kind, typecheck, test and contract still run there, the other jobs stay skipped.
+    # The merge push to development skips gate (see its if): kind, typecheck, and test still run there, the other jobs stay skipped.
     if: ${{ !cancelled() && (needs.gate.outputs.k8s == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/development' && github.event.head_commit.committer.name == 'GitHub')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -485,25 +415,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # Release N-1 = the last stable tag with published images (manifests of its tag, its signed images),
       # what production can run: a broken main no longer fails every PR, a release that failed before
-      # publishing (v3.2.0) is skipped. HEAD^1: on a release tag, the one before.
+      # publishing (v3.2.0) is skipped, a registry error is not (#3271). HEAD^1: on a release tag, the one before.
       - name: Resolve release N-1 (last stable tag with published images)
         id: previous
         env:
-          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          registry="${IMAGE_REGISTRY:-ghcr.io/$OWNER}"
-          registry="${registry,,}"
-          for tag in $(git tag --merged HEAD^1 --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); do
-            if err=$(docker manifest inspect "$registry/api-gateway:${tag#v}" 2>&1 >/dev/null); then
-              { echo "tag=$tag"; echo "registry=$registry"; } >> "$GITHUB_OUTPUT"
-              echo "Release N-1: $tag ($registry)"
-              exit 0
-            fi
-            echo "::warning::Release N-1: $tag skipped, no image $registry/api-gateway:${tag#v} ($err)"
-          done
-          echo "::error::Release N-1: no stable tag merged in HEAD^1 has published images in $registry"
-          exit 1
+          REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+        run: bash tests/k8s/resolve-previous-release.sh
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Pull release N-1, build release N
@@ -639,12 +556,12 @@ jobs:
         if: failure()
         run: bash tests/k8s/run-kind.sh dump
 
-  # Release PR only (development -> main): the overlay really deployed in staging (staging-local, partitioned
+  # Release PR only (release/vX.Y.Z -> main): the overlay really deployed in staging (staging-local, partitioned
   # data StatefulSets), from the release running there (repository variable STAGING_RELEASE_VERSION, e.g. v3.2.2,
   # to update after each staging deploy; issue #3013). Not in k8s-result: advisory until it proves stable.
   k8s-staging-local:
     needs: gate
-    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'development' }}
+    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -713,13 +630,59 @@ jobs:
   # name: renaming it breaks the rulesets. A skipped k8s matrix reports "k8s (${{ matrix.group }})",
   # never "k8s (network)", so a required matrix name would wait forever on a PR the gate spares from kind.
   k8s-result:
-    needs: [gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s]
+    needs: [gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, e2e, k8s-images, k8s]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.event.action == 'edited' && 60 || 5 }} # edited: waits for the tested run (kind ~40 min)
+    permissions:
+      checks: read # edited: reads the k8s-result of the runs that tested this commit
+      actions: read # push to development: finds the last run that ran kind
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, contract, e2e, k8s-images, k8s: $RESULTS"
+          echo "gate, pr-title, lint, security, typecheck, test, db-integration, observability, k8s-overlays, e2e, k8s-images, k8s: $RESULTS"
           case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+      # Batched merges: names the commits since the last run that ran kind (its k8s-images succeeded). Informative:
+      # never fails the job (no such run, compare error).
+      - name: Commits covered by this verdict (push to development)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' && needs.k8s-images.result == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          base=
+          while read -r id sha; do
+            [ "$sha" != "$GITHUB_SHA" ] || continue
+            ok=$(gh api "$api/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.name == "k8s-images" and .conclusion == "success")] | length')
+            if [ "$ok" != 0 ]; then base=$sha; break; fi
+          done < <(gh api "$api/actions/workflows/ci.yml/runs?branch=development&event=push&status=success&per_page=30" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          [ -n "$base" ] || { echo "No earlier verdict found, covered commits not listed"; exit 0; }
+          covered=$(gh api "$api/compare/$base...$GITHUB_SHA" --jq '[.commits[].sha[0:9]] | join(" ")')
+          [ -z "$covered" ] || echo "Verdict covers (since $base): $covered" | tee -a "$GITHUB_STEP_SUMMARY"
+      # An edited run tests nothing (gate skipped), but its k8s-result is the newest check of the commit, the one
+      # the rulesets read: it carries the verdict of the latest run whose gate ran. While that run is still going it waits for it
+      # (two runs are two check suites: a red edited k8s-result would stay in the rollup, #3168); it fails when no
+      # run was tested after 10 min (a tested run whose gate is not created yet is not missing). Without this an edit turned a red PR green (#3066).
+      - name: Verdict of the last tested run (edited)
+        if: ${{ github.event.action == 'edited' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # --slurp refuses --jq: jq reads the pages instead.
+          for i in $(seq 50); do
+            verdict=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?filter=all&per_page=100" | jq -r '
+              [.[].check_runs[] | select(.name == "gate" or .name == "k8s-result")
+                | .run = (.details_url | capture("/runs/(?<id>[0-9]+)/").id)] as $c
+              | [$c[] | select(.name == "gate" and .conclusion != "skipped") | .run] as $tested
+              | [$c[] | select(.name == "k8s-result" and (.run | IN($tested[])))] | sort_by(.started_at) | last
+              | .conclusion // (if ($tested | length) > 0 then "pending" else "none" end)')
+            # none: an edit right after a push can run before the gate job of the tested run exists (queued
+            # runner): wait 10 min for it before failing.
+            [ "$verdict" = pending ] || { [ "$verdict" = none ] && [ "$i" -le 10 ]; } || break
+            sleep 60
+          done
+          echo "k8s-result of the last tested run of $SHA: $verdict"
+          [ "$verdict" = success ]

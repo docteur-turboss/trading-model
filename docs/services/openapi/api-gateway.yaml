@@ -31,21 +31,6 @@ components:
       type: apiKey
       in: header
       name: x-api-key
-    ServiceName:
-      type: "apiKey"
-      in: "header"
-      name: "x-service-name"
-      description: "Calling service of a signed request (must be allowed by the target service)"
-    RequestTimestamp:
-      type: "apiKey"
-      in: "header"
-      name: "x-timestamp"
-      description: "Epoch milliseconds of a signed request (5 minutes of validity)"
-    RequestSignature:
-      type: "apiKey"
-      in: "header"
-      name: "x-signature"
-      description: "Hex HMAC-SHA256(secret, '<x-service-name>:<x-timestamp>:<sha256 hex of the JSON body, or of {} without body>:<METHOD>:<service path>')"
   schemas:
     ErrorResponse:
       type: "object"
@@ -78,7 +63,7 @@ paths:
     get:
       operationId: getPing
       tags: [api-gateway]
-      summary: "Handled by the gateway (packages/http/src/configure-app.ts)"
+      summary: "Handled by the gateway (packages/runtime-http/src/configure-app.ts)"
       security: []
       responses:
         "2XX": { description: Success }
@@ -1045,6 +1030,12 @@ paths:
                         properties:
                           maxExposureFraction:
                             type: "number"
+                            minimum: 0
+                            maximum: 1
+                          maxConcentration:
+                            type: "number"
+                            minimum: 0
+                            maximum: 1
                         required:
                           - "maxExposureFraction"
                         additionalProperties: false
@@ -1127,6 +1118,7 @@ paths:
                         enum:
                           - "asset"
                           - "sector"
+                          - "allocator"
                       components:
                         type: "array"
                         items:
@@ -1144,6 +1136,7 @@ paths:
                         enum:
                           - "mean"
                           - "mean+max"
+                          - "attention"
                       replay:
                         type: "object"
                         properties:
@@ -3093,7 +3086,7 @@ paths:
       operationId: "getV2FinancialScraperTickerTimestampTimestamp"
       tags:
         - "financial-scraper"
-      summary: "24h tickers opened at exactly this instant"
+      summary: "Latest 24h ticker of each symbol opened at or before this instant"
       x-registry-entry: "tickersAt"
       parameters:
         - name: "timestamp"

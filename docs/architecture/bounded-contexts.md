@@ -11,7 +11,6 @@ graph TD
     end
     subgraph "Training Context"
         TT["trader-trainer"]
-        TS["trading-agent (RL + NN)"]
         ME["model-evaluator"]
     end
     subgraph "Messaging Context"
@@ -30,6 +29,9 @@ graph TD
     subgraph "Execution Context"
         RE["risk-execution"]
     end
+    subgraph "Decision Context"
+        DC["decision-consumer (paper, ADR-0087)"]
+    end
 
     TT -->|"training.model.published"| BUS
     TT -->|"GET /candles (ADR-0078)"| FS
@@ -37,11 +39,15 @@ graph TD
     ME -->|"weights"| TT
     ME -->|"candles for replay"| FS
     BUS -->|"events"| AL
-    AL -.->|"subscribe (audit, training, dlq, risk topics)"| BUS
+    AL -.->|"subscribe (training, dlq, risk topics)"| BUS
     BUS -->|"dead letters"| DS2
     DS2 -->|"replay"| BUS
     RE -->|"risk.* events"| BUS
     RE -.->|"model admission"| TT
+    DC -->|"manifest + weights"| TT
+    DC -->|"candles"| FS
+    DC -->|"POST /intents"| RE
+    DC -->|"risk.promotion.loaded"| BUS
 ```
 
 ## Contexts Defined
@@ -61,11 +67,11 @@ graph TD
 - **Core entities:** Genome, Agent, Wallet, Experience
 - **Consumes:** no topic; reads the stored candle window from `GET /candles/symbols/:symbol` at each session (ADR-0078)
 - **Publishes:** `training.model.published` after each versioned artifact (ADR-0022)
-- **Consumers:** audit-logger (chain) and `model-evaluator`, the offline evaluation consumer (ADR-0049 option B): it is the only entry of `MODEL_DOWNLOAD_CALLERS`, verifies the weights against the manifest, replays the model on the stored candles of its manifest window (ADR-0079) and records one evaluation per `(symbol, version)`. `decision-consumer` is the paper decision consumer (ADR-0049 option C, [ADR-0087](../adr/0087-paper-decision-consumer.md)): it also lists in `MODEL_DOWNLOAD_CALLERS`, decides only with the models of `PROMOTED_MODELS` that are `admissible`, and sends their intents to `risk-execution`.
+- **Consumers:** audit-logger (chain) and `model-evaluator`, the offline evaluation consumer (ADR-0049 option B): it reads the artifact volume (ADR-0089), verifies the weights against the manifest, replays the model on the stored candles of its manifest window (ADR-0079) and records one evaluation per `(symbol, version)`. `decision-consumer` is the paper decision consumer (ADR-0049 option C, [ADR-0087](../adr/0087-paper-decision-consumer.md)): it also reads the artifact volume, decides only with the models of `PROMOTED_MODELS` that are `admissible`, and sends their intents to `risk-execution`.
 
 ### 3. Messaging Context
 
-- **Owner:** `@trading-model/broker-message`, a library every service links (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
+- **Owner:** `@trading-model/messaging-client`, a library every service links (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
 - **Core entities:** Message, ConsumerGroup, DeliveryAttempt, DeadLetterEntry
 - **Responsibilities:** Publish (`XADD`), in-process consumption per consumer group, retry with backoff, dead-letter storage in dead streams, replay by the operator CLI. Accepted messages stay in the Redis Streams journal until delivered (ADR-0048, ADR-0073)
 - **Internal interfaces:** `MessageJournalPort`
@@ -81,8 +87,7 @@ graph TD
 
 - **Owner:** `audit-logger`
 - **Core entities:** AuditEvent
-- **Consumes:** audit, training, dlq and risk topics (market data is not chained)
-- **Internal events:** `audit.heartbeat`, `audit.gap.detected`
+- **Consumes:** training, dlq and risk topics (market data is not chained)
 
 ### 6. Gateway Context
 
@@ -90,7 +95,7 @@ graph TD
 - **Core entities:** Route, CacheEntry
 - **Responsibilities:** Auth, rate limiting, caching, proxying
 
-### 8. Execution Context
+### 7. Execution Context
 
 - **Owner:** `risk-execution` ([ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md)), separate from the model and from the decision consumer
 - **Core entities:** Intent, Order, Position, KillSwitch
@@ -98,22 +103,12 @@ graph TD
 - **Consumes:** intents over HTTP (`POST /intents`), only `decision-consumer` sends them ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md), [ADR-0087](../adr/0087-paper-decision-consumer.md)); the last closed candle of each instrument from financial-scraper (`SCRAPER_API.candlesLatest`)
 - **Publishes:** `risk.*` events (order transitions, kill switch), chained by audit-logger
 
-## Integration Patterns
-
-| Relationship           | Pattern              | Implementation                        |
-| ---------------------- | -------------------- | ------------------------------------- |
-| Market Data → Training | Request/Reply (sync) | Candle read route of financial-scraper (ADR-0078) |
-| Any → Audit            | Pub/Sub (async)      | Audit-logger subscribes to audit, training, dlq and risk topics |
-| Services → Security    | Request/Reply (sync) | SPIFFE/SPIRE workload attestation + Workload API |
-| External → Platform    | Proxy (sync)         | API Gateway                           |
-
 ## Event Enum Evolution
 
 The historical single `EnumEventMessage` enum (mixing market data, certificate, and audit topics) has been split into per-context enums:
 
-1. `AuditEvent` — `@trading-model/contracts/audit-events`
-2. `TrainingEvent` — `@trading-model/contracts/training-events`
-3. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
-4. Certificate/security events were **removed** with the CA decommission (ADR-0011)
+1. `TrainingEvent` — `@trading-model/contracts/training-events`
+2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
+3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
 
-Per-context Zod schemas live in `@trading-model/broker-message/messages/schemas` (metadata, message payload, market events, audit events).
+`@trading-model/messaging-client/shared/barrel/message.schema` exports the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.

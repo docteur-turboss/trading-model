@@ -1,15 +1,19 @@
-import { extractCanonicalServiceName } from "@trading-model/common/utils/spiffe";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import type { ApiRouteHandler } from "@trading-model/http/api-route/mount-route";
-import { sendResponse } from "@trading-model/http/response-exception";
-import type { Request } from "express";
+import {
+	type ApiRouteHandler,
+	mountRoute,
+} from "@trading-model/runtime-http/api-route/mount-route";
+import { sendResponse } from "@trading-model/runtime-http/response-exception";
+import { extractCanonicalServiceName } from "@trading-model/runtime-http/spiffe";
+import { type Application, type Request, Router } from "express";
 import {
 	RearmRefusedError,
 	type RiskExecution,
 } from "../../application/risk-execution";
+import { metricsHandler } from "../../config/metrics";
 import type { KillTarget } from "../../domain/accounting";
-import type { RISK_API } from "./api-routes";
+import { RISK_API } from "./api-routes";
 
 /** Callers by route (ADR-0064 §1): the ACL lets them in, each route keeps its own. */
 const OPERATOR = "risk-execution";
@@ -174,4 +178,21 @@ export function createHandlers(
 		adminRearm,
 		adminReduce,
 	};
+}
+
+/** The risk API and `/metrics` on `app`. */
+export function mountRiskRoutes(
+	app: Application,
+	handlers: ReturnType<typeof createHandlers>
+): void {
+	const router = Router();
+	mountRoute(router, RISK_API.intent, handlers.intent);
+	mountRoute(router, RISK_API.cancel, handlers.cancel);
+	mountRoute(router, RISK_API.position, handlers.position);
+	mountRoute(router, RISK_API.adminStatus, handlers.adminStatus);
+	mountRoute(router, RISK_API.adminEngage, handlers.adminEngage);
+	mountRoute(router, RISK_API.adminRearm, handlers.adminRearm);
+	mountRoute(router, RISK_API.adminReduce, handlers.adminReduce);
+	app.use(router);
+	app.get("/metrics", metricsHandler);
 }

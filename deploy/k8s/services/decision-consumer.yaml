@@ -134,6 +134,9 @@ spec:
             - name: redis-tls
               mountPath: /etc/redis-tls
               readOnly: true
+            - name: trainer-models
+              mountPath: /data/checkpoints
+              readOnly: true
           livenessProbe:
             httpGet:
               path: /ping
@@ -183,6 +186,10 @@ spec:
             items:
               - key: ca.crt
                 path: ca.crt
+        - name: trainer-models
+          persistentVolumeClaim:
+            claimName: trainer-checkpoints-pvc
+            readOnly: true
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -206,7 +213,7 @@ spec:
         - port: 3000
           protocol: TCP
   egress:
-    # trader-trainer, financial-scraper and risk-execution (HTTPS on 3000), Redis and its sentinels (bus, ADR-0073).
+    # financial-scraper and risk-execution (HTTPS on 3000), Redis and its sentinels (bus, ADR-0073).
     - to:
         - podSelector: {}
       ports:

@@ -1,6 +1,6 @@
-import { createServiceServer } from "@trading-model/http/service-server-factory";
 import type { MongoConnectionManager } from "@trading-model/persistence/mongo-connection-manager";
 import { ServiceId } from "@trading-model/primitives/primitives";
+import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import type { Application } from "express";
 import { eventsRoutes } from "../adapters/inbound/http/events.routes";
 import type { AuditRepository } from "../adapters/outbound/persistence/audit-repository";

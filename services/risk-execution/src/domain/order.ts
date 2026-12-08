@@ -12,7 +12,13 @@ const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
 		"filled",
 		"cancel_requested",
 	],
-	acknowledged: ["partially_filled", "filled", "cancel_requested", "expired"],
+	acknowledged: [
+		"broker_rejected",
+		"partially_filled",
+		"filled",
+		"cancel_requested",
+		"expired",
+	],
 	unknown: [
 		"acknowledged",
 		"broker_rejected",

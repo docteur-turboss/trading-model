@@ -13,7 +13,7 @@ On startup:
 
 ## 2. Training Trigger
 
-Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol. A 60-second interval timer then runs training sessions:
+Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol. A timer of `TRAINER_INTERVAL_MS` (4 h by default) then runs training sessions:
 
 ```
 startTrainingLoop():
@@ -31,11 +31,11 @@ The scan is round-robin: every eligible symbol gets its turn, and a symbol whose
 For each symbol, `getAllWindows()`:
 
 1. Calls `buildMarketSteps()` to convert raw market data into `MarketStep[]`
-   - Each step contains: `price`, `features` (18-dim Float32Array), `timestamp`
+   - Each step contains: `price`, `features` (Float32Array of `FEATURE_DIM` values), `timestamp`
    - **Point in time** (ADR-0030): a candle's features read only what was known at its close: the candles closed by then, and normalisation statistics of those candles only. Later data never changes an earlier step. Only the candles feed the features (ADR-0078): a new pod and an old one build the same steps
-2. Splits into train/validation sets using `TRAINER_VALIDATION_SPLIT`
+2. Cuts off the newest steps as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068), then splits the rest into train/validation sets (`TRAINER_VALIDATION_SPLIT`)
 
-**Feature vector** (18 dimensions):
+**Feature vector** (`FEATURE_DIM` = 18 dimensions):
 
 | Index | Feature                                          |
 | ----- | ------------------------------------------------ |
@@ -55,7 +55,7 @@ For each symbol, `getAllWindows()`:
    - `windowSets`: train/validation split of market data
    - `backendFactory`: function that creates RLBackends from genomes
    - `initialControl`: population size, generations, time budget, episodes
-   - `onGeneration` callback: logs progress, stores best genome
+   - `onGeneration` callback: logs progress
    - archive updated with the Pareto front each generation
 
 2. Calls `runner.run()` which executes the full GA evolution loop
@@ -85,7 +85,7 @@ evaluateGenomeAllWindows(genome, windowSets, factory):
 
 Repeated until termination:
 
-1. **Evaluate** all genomes in parallel (pooled, concurrency=4)
+1. **Evaluate** all genomes one after the other (`sequentialEval`)
 2. **NSGA-II sort** the population by Pareto rank + crowding distance
 3. **Update archive** with non-dominated solutions
 4. **Select elites** (top `elitismFraction`)
@@ -99,9 +99,8 @@ Repeated until termination:
 
 After training completes:
 
-- Best genome is stored in `Trainer.bestGenome`
-- Accessible via `GET /best-agent` endpoint
-- The next 60-second interval will trigger training on the next symbol
+- The best agent's summary is served by `GET /best-agent`
+- The next `TRAINER_INTERVAL_MS` tick will trigger training on the next symbol
 
 ---
 
@@ -121,12 +120,7 @@ After training completes:
 
 ## Wallet Simulation
 
-Each evaluation creates a `WalletManager` simulating a trading account:
-
-- **Initial state**: 1000 cash, no position
-- **Trading**: Buy/sell at market price with configurable fee rate
-- **Constraints**: Max position limit, cash sufficiency checks
-- **Metrics**: PnL, return %, peak valuation, drawdown, fee tracking
+Each evaluation trades a simulated wallet (`createWallet`, parameters `SIMULATOR_PARAMS`, with the costs of the asset class for daily assets, ADR-0083): a decision fills at the open of the next bar, the last bar at its close, and pays the fee and the execution cost (ADR-0066).
 
 ### Reward Calculation
 

@@ -41,6 +41,10 @@ if run; then pass "passes"; else failed "should pass"; cat "$WORK/out"; fi
 grep -qx "secret-key" "$WORK/stdin" && pass "canary key sent on stdin" || failed "key not sent"
 grep -q "secret-key" "$WORK/kubectl.log" && failed "key on a command line" || pass "key not on a command line"
 
+echo "-n reaches the prerequisite check (issue #3299)"
+: >"$WORK/kubectl.log"; bash "$DEPLOY" -n other firing-critical >/dev/null 2>&1 || true
+grep -qx "auth can-i get deployments -n other" "$WORK/kubectl.log" && pass "checks the -n namespace" || failed "prerequisite check ignored -n"
+
 echo "API call fails"
 if STUB_CODE=401 run; then failed "401 should fail"; else pass "fails"; fi
 grep -q "answered 401" "$WORK/out" && pass "names the status" || failed "no status in message"

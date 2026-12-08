@@ -19,7 +19,7 @@ The 9 public reads of financial-scraper (`trade`, `ticker`, `candles` × `source
 ## Consequences
 
 - Breaking change of the public contract: the 9 routes answer an object instead of an array, and a client that read "everything" now reads 500 rows unless it follows `nextCursor`. The OpenAPI (`docs/services/openapi/api-gateway.yaml`) is regenerated from the schemas.
-- Migration 007 (issue #555) made the single-column `timestamp` indexes visible, so `ORDER BY timestamp, id` and the window/cursor predicates can use them. ADR-0088 adds `(symbol, timestamp, id)` so a symbol page reads `limit` rows without filesort; the `timestamp` routes still scan their range.
+- Migration 007 (issue #555) made the single-column `timestamp` indexes visible, so `ORDER BY timestamp, id` and the window/cursor predicates can use them. ADR-0088 adds `(symbol, timestamp, id)` so a symbol page reads `limit` rows without filesort; the candle `timestamp` routes still scan their range, the ticker one answers the latest row of each symbol at or before the instant (issue #3361).
 - Keyset limit: a row inserted during a pagination with a `timestamp` earlier than the cursor is skipped (for example a symbol read while its candles are backfilled). "No gap, no duplicate" holds on a stable snapshot only.
 - An upstream answer larger than the cap is lost for the client (502); raising `PROXY_MAX_RESPONSE_BYTES` costs gateway memory (several times the answer size).
 - A new paged public read follows this convention (`limit` / `after` / `nextCursor` / `truncated`).

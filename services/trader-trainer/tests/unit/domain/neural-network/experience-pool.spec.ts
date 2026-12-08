@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
-import { makePRNG } from "@trading-model/crypto/prng";
 import {
 	type Experience,
 	ExperienceKind,
 } from "@trading-model/model-runtime/neural-network/type";
+import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	createExperiencePool,
 	createPrioritizedExperiencePool,

@@ -224,7 +224,11 @@ revision it ran before the overlay (`rollout undo --to-revision`, see
 previous image even when both deploys used `latest`. Those revisions stay in
 ConfigMap `deploy-revisions` until a deploy or a rollback succeeds, so a re-run
 after an unfinished rollback still returns to them; delete it after repairing the
-cluster by hand.
+cluster by hand (`deploy-release.sh forget <ns>`). An undo renumbers the revision it
+returns to: a failed rollback writes the new numbers of what it undid into the
+ConfigMap. A re-run refuses a record whose revisions left the history (that write
+failed), and the rollback never removes a resource recorded `none` but created
+before the record.
 
 Two cases:
 
@@ -240,24 +244,6 @@ Two cases:
   "Release replicas of autoscaled Deployments".
 
 ---
-
-## Using pre-built images (development Compose host)
-
-> **Not production.** Production runs on Kubernetes (see above). This Compose
-> pull is for development hosts only, with no real data.
-
-Pull published images from GHCR (what the base file runs):
-
-```bash
-# Authenticate to GitHub Container Registry
-echo $GITHUB_TOKEN | docker login ghcr.io -u <USERNAME> --password-stdin
-
-# Pull all services
-IMAGE_TAG=2.0.3 docker compose pull
-
-# Or pull a specific service
-docker pull ghcr.io/<owner>/api-gateway:2.0.3
-```
 
 ## Production deployment
 
@@ -309,7 +295,7 @@ canary or a real rollout (the preflight never starts a pod).
 ### Each production release
 
 1. Fill the `Controller` and `Contact` fields of the [data processing register](../compliance/data-processing-register.md) (Art. 30(1)(a); first production deploy only, see "Before the first production deploy" above)
-2. `bun run release:publish` (on `development`) bumps the versions and writes the CHANGELOG on `release/vX.Y.Z`; after its PR is merged into `main`, `bun run release:tag` pushes the tag `vX.Y.Z` ([release.md](../contributing/release.md))
+2. `bun run release:publish` (on `development`) bumps the versions on `release/vX.Y.Z` and prints the release notes; after its PR is merged into `main`, `bun run release:tag` pushes the tag `vX.Y.Z` ([release.md](../contributing/release.md))
 3. `release.yml` takes the digests scanned by the newest `release-candidate.yml` run of the tag's tree (no CI replay), then publishes those digests to `ghcr.io/<owner>` as `X.Y.Z`, and as `latest` when it is the highest stable release; its last job, `verify-images`, fails if `deploy.yml` cannot resolve one of them.
 4. The `Deploy` workflow is run against the `production` environment (canary enabled for staged rollout)
 
@@ -324,7 +310,7 @@ increment written by Redis 7.4.11 (3.0.x), and the pod then crash-loops:
 
 The base RDB loads; the increment fails (on staging, at an `XADD <journal> MINID =`
 of the bus journal; issue #2407). Emptying the AOF loses the bus journal
-(ADR-0048), so rewrite it under 7.4 before the first start on 8.x: the increment
+(ADR-0073), so rewrite it under 7.4 before the first start on 8.x: the increment
 is then empty. No ACL user may run `BGREWRITEAOF` (`redis-ha.sh`), so the
 rewrite is offline, once per data volume, with `scripts/redis-aof-rewrite.sh`
 in a throwaway `redis:7.4.11` container. It prints the key count; the node on
@@ -347,7 +333,7 @@ done
 
 Then run the `Deploy` of 3.1.x: its apply brings the StatefulSet back to 3 pods
 on 8.x. A StatefulSet held by `partition` (staging-local) is restarted by hand
-instead (`docs/deployment/STAGING_LOCAL.md`).
+instead ([STAGING_LOCAL.md](STAGING_LOCAL.md#database-pods-across-releases)).
 
 Compose, before `docker compose up` on 3.1.x:
 
@@ -409,7 +395,12 @@ What the rollback restores:
   the namespace: nothing prunes them, so every ReplicaSet revision finds its
   own. A configuration change alone also rolls the Deployments that read it.
 
-The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS.
+The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input:
+
+```bash
+gh workflow run deploy.yml --ref v<N> \
+  -f environment=production -f image_tag=v<N-1> -f rollback=true
+```
 
 What the automatic rollback does not restore (still at N+1):
 
@@ -425,12 +416,23 @@ What the automatic rollback does not restore (still at N+1):
   The next `kubectl apply` computes its patch from it; the next release's
   apply works (the kind job upgrades again after its rollback).
 
-To bring everything back to N, run the `Deploy` workflow again from the git
-ref of release N with its image tag: it re-applies the overlay of N, pinned to
-the digests of N.
-
 A Deployment created by the failed deploy has no earlier revision: the step
 deletes it (the next deploy recreates it).
+
+By hand, per service (also when GHCR or Sigstore is unavailable and the
+workflow fails at `Resolve image digests` / `Verify image signatures`; images
+stay cached on the nodes). `kubectl set image` would only change the image and
+keep the new configuration. Each service's `<route>`:
+[on-call.md](../operations/on-call.md#health-check-endpoints).
+
+```bash
+kubectl rollout history -n trading-model deployment/<service-name>
+# Previous revision, image and its hashed ConfigMap (--to-revision=<N> for another one)
+kubectl rollout undo -n trading-model deployment/<service-name>
+kubectl rollout status -n trading-model deployment/<service-name>
+kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
+  wget -qO- http://localhost:3001/<route>
+```
 
 The canary (`deploy-k8s.sh canary`) copies the running pod template, so it runs
 the new image with the configuration of the current release, not the new one. With `CANARY_DIGESTS_FILE` (set by `deploy.yml` to the cosign-verified `image-digests`) it runs only the digest listed there for the service and fails when it is missing; without it (manual use) it resolves the tag, falling back to the tag.
@@ -496,12 +498,6 @@ there, missing market data only warns (`Verify market data resumed`).
 | `VERIFY_EXTERNAL_URL` | unset | Optional real ingress URL (`https://host`) also called with the key, once hosts are defined |
 
 Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` runs the same command.
-
-For a manual rollback, revert a service to a previous revision:
-
-```bash
-kubectl rollout undo deployment/<service> -n trading-model
-```
 
 Schema: `deploy-k8s.sh migrate-down [N|all]`, see the runbook
 [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).

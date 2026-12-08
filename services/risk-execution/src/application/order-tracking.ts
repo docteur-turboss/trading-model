@@ -1,0 +1,204 @@
+import type { Order } from "@trading-model/contracts/order-intent";
+import { applyFill, reconciliationDiffs } from "../domain/accounting";
+import { FINAL } from "../domain/order";
+import type { BrokerAccount, BrokerOrderView } from "../domain/ports";
+import { isOpen } from "../domain/state";
+import type { ExecutionContext } from "./execution-context";
+import type { KillSwitch } from "./kill-switch";
+
+function targetStatus(order: Order, view: BrokerOrderView): Order["status"] {
+	switch (view.status) {
+		case "filled":
+			return "filled";
+		case "rejected":
+			return "broker_rejected";
+		case "cancelled":
+			return "cancelled";
+		default:
+			if (view.filledQty > 0) {
+				return "partially_filled";
+			}
+			// still open at the broker: no way back to acknowledged (ADR-0064 §3)
+			return order.status === "cancel_requested"
+				? order.status
+				: "acknowledged";
+	}
+}
+
+/**
+ * Broker submission, order follow-up, cancellation and reconciliation. Every
+ * method but `cancel` is called from inside the queue.
+ */
+export class OrderTracking {
+	constructor(
+		private readonly _ctx: ExecutionContext,
+		private readonly _kill: KillSwitch
+	) {}
+
+	cancel(clientOrderId: string): Promise<Order["status"] | "not_found"> {
+		return this._ctx.run(async () => {
+			const order = this._ctx.state.orders[clientOrderId];
+			if (!order) {
+				return "not_found";
+			}
+			if (isOpen(order)) {
+				await this._cancelAtBroker(order);
+			}
+			await this._ctx.save();
+			return order.status;
+		});
+	}
+
+	async submit(order: Order): Promise<void> {
+		this._ctx.move(order, "submitted");
+		await this._ctx.save();
+		try {
+			const view = await this._ctx.bounded(
+				this._ctx.deps.broker.submit({
+					clientOrderId: order.clientOrderId,
+					symbol: order.symbol,
+					side: order.side,
+					quantity: order.quantity,
+					limitPrice: order.limitPrice,
+					referencePrice: order.referencePrice,
+				}),
+				"broker"
+			);
+			await this._apply(order, view);
+		} catch (error) {
+			// Never resent: the broker is asked by client order id (ADR-0064 §3).
+			this._emitBrokerError(order, error);
+			this._ctx.move(order, "unknown");
+			await this._kill.failure(order.symbol);
+			await this.resolve(order);
+			await this.reconcile();
+		}
+		await this._ctx.save();
+	}
+
+	/** Asks the broker where the order stands. */
+	async resolve(order: Order): Promise<void> {
+		try {
+			const view = await this._ctx.bounded(
+				this._ctx.deps.broker.query(order.clientOrderId),
+				"broker"
+			);
+			if (view) {
+				return await this._apply(order, view);
+			}
+			if (order.status === "submitted") {
+				this._ctx.move(order, "unknown");
+			}
+			// The paper ledger is the whole broker: absent there, never received (ADR-0064 §3).
+			if (
+				this._ctx.deps.mode === "paper" &&
+				(order.status === "unknown" || order.status === "cancel_requested")
+			) {
+				this._ctx.move(order, "expired");
+			}
+		} catch (error) {
+			this._emitBrokerError(order, error);
+			if (order.status === "submitted") {
+				this._ctx.move(order, "unknown");
+			}
+		}
+	}
+
+	async expire(order: Order): Promise<void> {
+		if (order.status === "accepted") {
+			return this._ctx.move(order, "expired");
+		}
+		await this._brokerCancel(order, (view) => view.filledQty > order.filledQty);
+		if (!FINAL.has(order.status)) {
+			this._ctx.move(order, "expired");
+		}
+	}
+
+	async cancelOpen(symbol: string | null): Promise<void> {
+		for (const order of Object.values(this._ctx.state.orders).filter(
+			(candidate) =>
+				isOpen(candidate) && (symbol === null || candidate.symbol === symbol)
+		)) {
+			await this._cancelAtBroker(order);
+		}
+	}
+
+	async reconcile(): Promise<void> {
+		const ctx = this._ctx;
+		let acct: BrokerAccount;
+		try {
+			acct = await ctx.bounded(ctx.deps.broker.account(), "broker");
+		} catch (error) {
+			// Not ready, no new intent, retried at the next tick (ADR-0064 §7, broker unreachable).
+			ctx.ready = false;
+			ctx.lastReconcile = 0;
+			ctx.emit("reconciliation.error", { error: String(error) });
+			return;
+		}
+		ctx.lastReconcile = ctx.now();
+		const diffs = reconciliationDiffs(ctx.state, acct, ctx.deps.limits);
+		ctx.mismatch = diffs.length > 0;
+		ctx.ready = !ctx.mismatch;
+		if (diffs.length) {
+			// The store is never "fixed" to match the broker: the operator decides.
+			ctx.emit("reconciliation.mismatch", { diffs });
+			await this._kill.trigger(null, "reconciliation");
+		}
+	}
+
+	private _emitBrokerError(order: Order, error: unknown): void {
+		this._ctx.emit("broker.error", {
+			clientOrderId: order.clientOrderId,
+			error: String(error),
+		});
+	}
+
+	/** Applies the delta of the broker's cumulative fills: the position follows the fills, not the request. */
+	private async _apply(order: Order, view: BrokerOrderView): Promise<void> {
+		const dQty = applyFill(this._ctx.state, order, view);
+		const target = targetStatus(order, view);
+		if (
+			order.status !== target ||
+			(target === "partially_filled" && dQty > 0)
+		) {
+			if (target === "cancelled" && order.status !== "cancel_requested") {
+				this._ctx.move(order, "cancel_requested");
+			}
+			this._ctx.move(order, target);
+		}
+		if (target === "broker_rejected") {
+			await this._kill.failure(order.symbol);
+		}
+		if (dQty > 0) {
+			await this._kill.checkLimits();
+		}
+	}
+
+	private async _cancelAtBroker(order: Order): Promise<void> {
+		if (order.status === "accepted") {
+			return this._ctx.move(order, "expired");
+		}
+		if (order.status !== "cancel_requested") {
+			this._ctx.move(order, "cancel_requested");
+		}
+		await this._brokerCancel(order, () => true);
+	}
+
+	/** Cancels at the broker and applies its fill view when `wanted`; a broker error is emitted, not thrown. */
+	private async _brokerCancel(
+		order: Order,
+		wanted: (view: BrokerOrderView) => boolean
+	): Promise<void> {
+		try {
+			const view = await this._ctx.bounded(
+				this._ctx.deps.broker.cancel(order.clientOrderId),
+				"broker"
+			);
+			if (view && wanted(view)) {
+				await this._apply(order, view);
+			}
+		} catch (error) {
+			this._emitBrokerError(order, error);
+		}
+	}
+}

@@ -51,6 +51,38 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/startupProbe/failureThreshold
         value: 180
+      # Disk wear on the HDD of Docker (owner, 2026-12-02): flush the redo log and
+      # the binlog about once a second instead of an fsync per commit. A crash of
+      # the node loses up to ~1 s of commits; backups and PITR are unchanged.
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "--innodb-flush-log-at-trx-commit=2"
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "--sync-binlog=0"
+  # Same reason: the MongoDB journal syncs every 500 ms (default 100 ms).
+  - target:
+      kind: StatefulSet
+      name: ^mongo-audit$
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "--journalCommitInterval"
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "500"
+  # Same reason: the AOF is left to the kernel writeback instead of an fsync
+  # every second (bus journal entries of the last ~30 s lost on a node crash).
+  - target:
+      kind: StatefulSet
+      name: ^redis$
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "--appendfsync"
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: "no"
   - target:
       kind: StatefulSet
       name: grafana
@@ -89,6 +121,59 @@ patches:
           type: RollingUpdate
           rollingUpdate:
             partition: 1
+
+  # Disk of the kind node (#3123). Jaeger already keeps its traces in /tmp
+  # (../staging): unmount the PVC jaeger-data it no longer reads.
+  - target:
+      kind: Deployment
+      name: jaeger
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: jaeger
+      spec:
+        template:
+          spec:
+            containers:
+              - name: jaeger
+                volumeMounts:
+                  - mountPath: /badger
+                    $patch: delete
+            volumes:
+              - name: badger
+                $patch: delete
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: jaeger-data
+  # Prometheus: 7 days and 4 GB instead of 30 days and 40 GB (2.3 GB in 6 days on
+  # 2026-11-29). Same launch command as deploy/k8s/infra/prometheus.yaml, retention only.
+  - target:
+      kind: StatefulSet
+      name: prometheus
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/args/0
+        value: |
+          for f in bundle.pem svid.pem svid_key.pem; do
+            until [ -s "/run/spire/svid/$f" ]; do echo "waiting for /run/spire/svid/$f"; sleep 2; done
+          done
+          exec /bin/prometheus \
+            --config.file=/etc/prometheus/prometheus.yml \
+            --storage.tsdb.path=/prometheus \
+            --storage.tsdb.retention.time=7d \
+            --storage.tsdb.retention.size=4GB \
+            --enable-feature=exemplar-storage
+  # Each failed backup or retention Job keeps its pods; one is enough to read the logs.
+  - target:
+      kind: CronJob
+    patch: |-
+      - op: replace
+        path: /spec/failedJobsHistoryLimit
+        value: 1
 
   # Secrets sealed with the key of the kind cluster's controller, not the
   # placeholders of ../staging (OVERLAY=staging-local bash scripts/init-sealed-secrets.sh).

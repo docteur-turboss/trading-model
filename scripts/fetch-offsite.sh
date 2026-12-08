@@ -16,8 +16,7 @@
 #      of MYSQL_CORE_EXCLUDED_TABLES, backup-lib.sh)
 #    checkpoints/checkpoints_<TS>.tar.gz.age
 #    risk/risk_<TS>.tar.gz.age                   (risk-execution state, ADR-0064)
-#    spire/data_<TS>.tar.age                     (SQLite datastore + CA keys, ADR-0065;
-#      spire/keys_<TS>.json.age in runs taken before it)
+#    spire/data_<TS>.tar.age                     (SQLite datastore + CA keys, ADR-0065)
 #    manifests/manifest_<TS>.json.age            (run manifest, backup-lib.sh)
 #  then: BACKUP_DIR=DIR bash scripts/restore-k8s.sh --timestamp TS
 #
@@ -97,14 +96,7 @@ component_files() {
       ;;
     mysql-core) echo "mysql-core/financial_scraper_$2.sql.gz.age" ;;
     checkpoints|risk) echo "$1/$1_$2.tar.gz.age" ;;
-    # data_ since ADR-0065 (datastore + CA keys), keys_ before it.
-    spire)
-      if grep -qxF "spire/data_$2.tar.age" <<<"$LISTING"; then
-        echo "spire/data_$2.tar.age"
-      else
-        echo "spire/keys_$2.json.age"
-      fi
-      ;;
+    spire) echo "spire/data_$2.tar.age" ;;
   esac
 }
 
@@ -141,7 +133,7 @@ manifest_file() {
 
 # Timestamps of the runs present in the listing on stdin, oldest first.
 run_timestamps() {
-  grep -oE "^(mongodb/${TS_PATTERN}/|mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|spire/(keys|data)_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
+  grep -oE "^(mongodb/${TS_PATTERN}/|mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|spire/data_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
     grep -oE "$TS_PATTERN" | sort -u
 }
 

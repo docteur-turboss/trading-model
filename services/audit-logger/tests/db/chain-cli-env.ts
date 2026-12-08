@@ -35,7 +35,6 @@ export function serviceEnv(): Record<string, string> {
 		TLS_KEY_PATH: key,
 		TLS_CERT_PATH: cert,
 		TLS_CA_PATH: cert,
-		APP_NAME: "audit-logger",
 		SERVICE_NAME: "audit-logger",
 		INSTANCE_ID: "audit-logger-cli-test",
 	};

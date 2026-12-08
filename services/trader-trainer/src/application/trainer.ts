@@ -1,4 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { inputGroupNames } from "@trading-model/model-runtime/agent/input-mask";
 import { buyAndHoldSharpe } from "@trading-model/model-runtime/replay-metrics";

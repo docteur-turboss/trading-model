@@ -1,17 +1,18 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
-import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
-import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
+import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
-import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	isSupportedInterval,
 	type ModelManifest,
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
+import type { DurationMs } from "@trading-model/primitives/primitives";
+import { runJob } from "@trading-model/runtime-http/correlation-id";
+import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 import {
 	DECISION_INTENTS_TOTAL,
 	DECISION_SKIPPED_TOTAL,
@@ -20,10 +21,7 @@ import { decisionId, type PromotedModel } from "../domain/decision";
 
 interface Trainer {
 	manifest(symbol: string, version: string): Promise<ModelManifest>;
-	weights(
-		symbol: string,
-		version: string
-	): Promise<{ bytes: Uint8Array; sha256: string | undefined }>;
+	weights(symbol: string, version: string): Promise<{ bytes: Uint8Array }>;
 }
 
 interface Scraper {
@@ -37,9 +35,12 @@ interface Scraper {
 
 interface Risk {
 	position(symbol: string): Promise<number>;
-	send(
-		intent: Intent
-	): Promise<{ status: string; clientOrderId: string; reason?: string }>;
+	send(intent: Intent): Promise<{
+		status: string;
+		clientOrderId: string;
+		reason?: string;
+		original?: { status: string; reason?: string };
+	}>;
 }
 
 interface Audit {
@@ -71,11 +72,11 @@ function sized(
 	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
 }
 
-/** Records why a model did not decide this time; logged once per change by the caller's tick. */
-const skip = (model: PromotedModel, reason: string): void => {
-	DECISION_SKIPPED_TOTAL.inc({ reason });
-	getLogger().warn("Promoted model skipped", { ...model, reason });
-};
+/** Smallest order notional, as a fraction of the manifest's simulated capital: below it the gap is rounding dust. */
+const MIN_GAP_FRACTION = 0.0001;
+
+// The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
+const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
 /**
  * One pass over the promoted models (ADR-0087). Per model: load it once (manifest
@@ -99,6 +100,21 @@ export function createDecisionTick(deps: {
 	const refused = new Map<string, string>();
 	const audited = new Set<string>();
 	const decided = new Map<string, number>();
+	/** Symbol -> last skip logged, cleared by a decision. */
+	const skipped = new Map<string, string>();
+
+	/** Counts why a model did not decide; logs and answers true only when that changes. */
+	function skip(model: PromotedModel, reason: string): boolean {
+		DECISION_SKIPPED_TOTAL.inc({ reason });
+		// No error message in the key: it carries the candle window URL, new at every bar.
+		const state = `${model.version}:${reason}`;
+		if (skipped.get(model.symbol) === state) {
+			return false;
+		}
+		skipped.set(model.symbol, state);
+		getLogger().warn("Promoted model skipped", { ...model, reason });
+		return true;
+	}
 
 	async function load(model: PromotedModel): Promise<Loaded | undefined> {
 		const key = model.symbol;
@@ -126,11 +142,7 @@ export function createDecisionTick(deps: {
 		}
 		// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 		const { network } = manifest.genome;
-		const expectedDim =
-			FEATURE_DIM +
-			AGENT_STATE_DIM +
-			(isEventDriven(manifest.genome.rl.horizon) ? 1 : 0);
-		if (network.inputDim !== expectedDim) {
+		if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon)) {
 			refuse("incompatible-features");
 			return undefined;
 		}
@@ -139,7 +151,6 @@ export function createDecisionTick(deps: {
 			model,
 			manifest,
 			weights: weights.bytes,
-			headerSha256: weights.sha256,
 		});
 		const value = {
 			manifest,
@@ -175,38 +186,54 @@ export function createDecisionTick(deps: {
 				},
 				candles,
 			});
-		// The bar is not in yet (or a gap cut the window): try again on the next pass.
+		// The bar is not in yet, or a gap left too few bars: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {
 			skip(model, "missing-bar");
 			return;
 		}
-		// Sized on the real position (ADR-0087 §3): a sale never exceeds it, a buy fits in what is left of
-		// the model's exposure cap. A failed read throws: no intent, retried next pass.
-		const held = decision.order ? await deps.risk.position(model.symbol) : 0;
-		const quantity = decision.order
-			? sized(decision.order, held, decision.price, manifest)
-			: 0;
-		if (decision.order && quantity > 0) {
+		// Target position (ADR-0087 §3): the order is the gap to the real position, a sale never exceeds
+		// it, a buy fits in what is left of the exposure cap. A failed read throws: no intent, retried next pass.
+		const held = await deps.risk.position(model.symbol);
+		const gap = decision.position - held;
+		const side = gap > 0 ? "buy" : "sell";
+		const quantity = sized(
+			{ side, quantity: Math.abs(gap) },
+			held,
+			decision.price,
+			manifest
+		);
+		// A target of zero closes the position whatever its size.
+		const closes = decision.position === 0;
+		const minQuantity = closes
+			? 0
+			: ((replay?.simulator.initialCash ?? 0) * MIN_GAP_FRACTION) /
+				decision.price;
+		if (quantity > 0 && quantity >= minQuantity) {
 			const sent = await deps.risk.send({
 				decisionId: decisionId(model, bar),
 				symbol: model.symbol,
-				side: decision.order.side,
+				side,
 				quantity,
 				referencePrice: decision.price,
 				// Decision time, not the bar close: a daily bar lands ~1 h 30 after its close (ADR-0087 §5).
 				referenceAt: now(),
 				model,
 			});
-			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout): success.
-			const result =
-				sent.reason === "duplicate_client_order_id"
-					? { ...sent, status: "received", reason: undefined }
-					: sent;
+			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
+			// success, unless it says that first order was rejected.
+			let result = sent;
+			if (sent.reason === "duplicate_client_order_id") {
+				const { original } = sent;
+				result =
+					original && REJECTIONS.has(original.status)
+						? { ...sent, status: original.status, reason: original.reason }
+						: { ...sent, status: "received", reason: undefined };
+			}
 			DECISION_INTENTS_TOTAL.inc({
 				outcome: result.status,
 				reason: result.reason ?? "",
 			});
-			if (result.status === "rejected") {
+			if (REJECTIONS.has(result.status)) {
 				getLogger().warn("Intent rejected by risk-execution", {
 					...model,
 					decisionId: result.clientOrderId,
@@ -214,12 +241,18 @@ export function createDecisionTick(deps: {
 				});
 			}
 		} else {
-			DECISION_INTENTS_TOTAL.inc({
-				outcome: "hold",
-				reason: decision.order ? "no-room" : "",
-			});
+			let reason = "";
+			if (gap !== 0) {
+				// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
+				reason =
+					Math.abs(gap) < Math.max(minQuantity, 1e-8)
+						? "below-min-gap"
+						: "no-room";
+			}
+			DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
 		}
 		decided.set(model.symbol, bar);
+		skipped.delete(model.symbol);
 	}
 
 	return async (): Promise<void> => {
@@ -238,12 +271,40 @@ export function createDecisionTick(deps: {
 				}
 				await decide(model, current);
 			} catch (error) {
-				skip(model, "error");
-				getLogger().error("Decision failed", {
-					...model,
-					error: normalizeError(error),
-				});
+				if (skip(model, "error")) {
+					getLogger().error("Decision failed", {
+						...model,
+						error: normalizeError(error),
+					});
+				}
 			}
 		}
 	};
+}
+
+/** Runs `tick` every `intervalMs`; returns the stop. */
+export function startDecisionLoop(
+	tick: () => Promise<unknown>,
+	intervalMs: DurationMs
+): () => void {
+	let running = false;
+	const timer = new TimerHandle();
+	timer.startInterval(() => {
+		// A slow pass is not stacked on itself.
+		if (running) {
+			return;
+		}
+		running = true;
+		void runJob("decision-consumer.tick", tick)
+			.catch((error: unknown) => {
+				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
+				getLogger().error("decision pass failed", {
+					error: normalizeError(error),
+				});
+			})
+			.finally(() => {
+				running = false;
+			});
+	}, intervalMs);
+	return () => timer.stop();
 }

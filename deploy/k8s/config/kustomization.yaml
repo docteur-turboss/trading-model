@@ -4,7 +4,7 @@ kind: Kustomization
 # HPA, PDB, NetworkPolicy and ServiceAccount of each service (autoscaling.yaml).
 resources:
   - financial-scraper-autoscaling.yaml
-  - trader-trainer-autoscaling.yaml
+  - trader-trainer-policies.yaml
   - api-gateway-autoscaling.yaml
   - audit-logger-autoscaling.yaml
   - edge-proxy-autoscaling.yaml
