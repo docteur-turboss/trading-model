@@ -6,13 +6,8 @@
 #          BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 #          RCLONE_S3_ENDPOINT / RCLONE_S3_PROVIDER for a non-AWS store
 #
-#  Copies ONE run into DIR (empty, so runs are never mixed), in the layout
-#  restore-k8s.sh reads, then: BACKUP_DIR=DIR bash scripts/restore-k8s.sh
-#  --timestamp TS (or --until <instant> with --pitr). Only `*.age` files are
-#  fetched: no plaintext is written. A run without manifest is refused.
-#  Tiers, --pitr and run selection: docs/deployment/BACKUP_DR.md, "From the
-#  off-site bucket". Exits 1 when the bucket is unreachable or empty, or when no
-#  run is complete for the requested components.
+#  Copies ONE run, `*.age` files only, into empty DIR for restore-k8s.sh:
+#  docs/deployment/BACKUP_DR.md#from-the-off-site-bucket.
 # =============================================================================
 
 set -euo pipefail
@@ -44,14 +39,13 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 COMPONENTS="$(normalize_components "$COMPONENTS")"
+die() { fail "$*"; exit 1; }
 
 TS_PATTERN='[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
 
 # Relative paths (inside the bucket prefix) of component `$1` for run `$2`,
 # with its PITR starting points when --pitr.
 component_files() {
-  # shellcheck disable=SC2034 # label is read by component_files branches per component
-  local label
   case "$1" in
     mongodb-audit)
       echo "mongodb/$2/mongodb-audit.archive.gz.age"
@@ -118,63 +112,48 @@ missing_files() {
 }
 
 if [ -z "$DEST" ] && ! $DRY_RUN; then
-  fail "--dest is required: the directory to fetch the run into"
-  exit 1
+  die "--dest is required: the directory to fetch the run into"
 fi
 if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^${TS_PATTERN}$ ]]; then
-  fail "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-  exit 1
+  die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
 fi
 case "$TIER" in
   ""|flat|daily|weekly|monthly) ;;
-  *) fail "--tier must be daily, weekly, monthly or flat, not '${TIER}'"; exit 1 ;;
+  *) die "--tier must be daily, weekly, monthly or flat, not '${TIER}'" ;;
 esac
 PARTS=()
 IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
 for part in "${REQUESTED[@]}"; do
   case "$part" in
     mongodb-audit|mysql|mysql-core|checkpoints|spire|risk) PARTS+=("$part") ;;
-    *) fail "Unknown component: ${part}"; exit 1 ;;
+    *) die "Unknown component: ${part}" ;;
   esac
 done
 if [ "${#PARTS[@]}" -eq 0 ]; then
-  fail "No component to fetch"
-  exit 1
+  die "No component to fetch"
 fi
 
 BUCKET="${BACKUP_S3_BUCKET:-}"
 if [ -z "$BUCKET" ]; then
-  fail "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch from (s3://bucket/prefix)"
-  exit 1
+  die "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch from (s3://bucket/prefix)"
 fi
 if ! command -v rclone >/dev/null; then
-  fail "rclone is not installed"
-  exit 1
+  die "rclone is not installed"
 fi
 # Same remote and credentials as upload_offsite (backup-lib.sh).
 REMOTE="$(offsite_remote "$BUCKET")"
 export RCLONE_S3_ENV_AUTH=true
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Fetch Off-site Backup"
-echo "  Bucket: ${BUCKET}"
-echo "  Timestamp: ${TIMESTAMP:-latest complete run}"
-echo "  Components: ${PARTS[*]}"
-echo "  Destination: ${DEST:-(dry run)}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Fetch Off-site Backup" "Bucket: ${BUCKET}" "Timestamp: ${TIMESTAMP:-latest complete run}"   "Components: ${PARTS[*]}" "Destination: ${DEST:-(dry run)}"
 
 if [ -n "$DEST" ] && [ -d "$DEST" ] && [ -n "$(find "$DEST" -type f -print -quit)" ]; then
-  fail "${DEST} already holds files: fetch into an empty directory so that runs are never mixed"
-  exit 1
+  die "${DEST} already holds files: fetch into an empty directory so that runs are never mixed"
 fi
 
 log "Listing ${BUCKET}..."
 LISTING=""
 if ! LISTING="$(rclone lsf -R --files-only "$REMOTE")"; then
-  fail "Cannot list ${BUCKET}: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT, or no such bucket or prefix"
-  exit 1
+  die "Cannot list ${BUCKET}: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT, or no such bucket or prefix"
 fi
 # Only encrypted files ever leave the cluster (upload_offsite).
 LISTING="$(grep -E '\.age$' <<<"$LISTING" || true)"
@@ -262,13 +241,11 @@ printf '%s\n' "${FILES[@]}" >"$LIST"
 started=$SECONDS
 log "Fetching ${#FILES[@]} file(s) into ${DEST}..."
 if ! rclone copy --s3-no-check-bucket --files-from "$LIST" "$REMOTE" "$DEST"; then
-  fail "Fetch from ${BUCKET} failed"
-  exit 1
+  die "Fetch from ${BUCKET} failed"
 fi
 for file in "${FILES[@]}"; do
   if [ ! -s "${DEST}/${file}" ]; then
-    fail "${file} is missing or empty after the fetch"
-    exit 1
+    die "${file} is missing or empty after the fetch"
   fi
 done
 

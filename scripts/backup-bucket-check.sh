@@ -11,8 +11,6 @@
 #  credentials from deleting the copies (ADR-0033, issue #326). What is checked
 #  (lock, retention bounds, region, lifecycle rules):
 #  docs/deployment/BACKUP_DR.md, "Off-site immutability".
-#  BACKUP_S3_IMMUTABILITY_CHECK: `enforce` (default in production) or `warn`
-#  (default elsewhere). There is no value that skips the check.
 #  Exit codes: 0 compliant (or warned), 1 problem in enforce mode, 2 usage.
 #  Needs the aws CLI and jq (both on GitHub-hosted runners).
 # =============================================================================
@@ -140,8 +138,7 @@ prefix="${prefix#"$name"}"
 prefix="${prefix#/}"
 [ -z "$prefix" ] || prefix="${prefix%/}/"
 if ! rules="$(aws "${endpoint[@]}" s3api get-bucket-lifecycle-configuration --bucket "$name" --output json 2>"$err")"; then
-	problem "Lifecycle rules of bucket ${name} not readable (none set, credentials without s3:GetLifecycleConfiguration, or store without the call): $(tr '
-' ' ' <"$err")"
+	problem "Lifecycle rules of bucket ${name} not readable (none set, credentials without s3:GetLifecycleConfiguration, or store without the call): $(tr '\n' ' ' <"$err")"
 fi
 for tier in daily weekly monthly; do
 	grep -qF "\"${prefix}${tier}/\"" <<<"$rules" ||

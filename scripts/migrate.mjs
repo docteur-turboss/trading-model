@@ -338,17 +338,9 @@ async function migrate(connection) {
       return;
     }
 
-    const rawCount = restArgs[0];
-    const count =
-      rawCount === undefined || rawCount === '' || rawCount === 'all'
-        ? rawCount === 'all'
-          ? appliedSorted.length
-          : 1
-        : Number.parseInt(rawCount, 10);
-    const limit =
-      Number.isInteger(count) && count > 0
-        ? Math.min(count, appliedSorted.length)
-        : 1;
+    // No count, or not a positive integer: one migration.
+    const count = restArgs[0] === 'all' ? appliedSorted.length : Number.parseInt(restArgs[0] ?? '', 10);
+    const limit = Number.isInteger(count) && count > 0 ? Math.min(count, appliedSorted.length) : 1;
     // Newest first: a down script may depend on what later migrations added.
     const toRollback = appliedSorted.slice(-limit).reverse();
 
@@ -403,6 +395,17 @@ async function indexBuild(connection) {
   }
 }
 
+/** Runs `fn` holding the server-wide named lock `name`, waiting up to `seconds` for it. */
+async function withLock(connection, name, seconds, busy, fn) {
+  const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, ?) AS locked', [name, seconds]);
+  if (locked !== 1) throw new Error(busy);
+  try {
+    await fn();
+  } finally {
+    await connection.query('SELECT RELEASE_LOCK(?)', [name]);
+  }
+}
+
 async function run() {
   const connection = await mysql.createConnection(getDbConfig());
   try {
@@ -412,29 +415,11 @@ async function run() {
     }
     if (command === 'index-build') {
       // Own lock, not schema_migrations: a build of hours must not stop a migration, and two builds must not overlap.
-      const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, 0) AS locked', [INDEX_LOCK_NAME]);
-      if (locked !== 1) throw new Error('another index-build is running');
-      try {
-        await indexBuild(connection);
-      } finally {
-        await connection.query('SELECT RELEASE_LOCK(?)', [INDEX_LOCK_NAME]);
-      }
+      await withLock(connection, INDEX_LOCK_NAME, 0, 'another index-build is running', () => indexBuild(connection));
       return;
     }
-    const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, ?) AS locked', [
-      LOCK_NAME,
-      LOCK_TIMEOUT_SECONDS,
-    ]);
-    if (locked !== 1) {
-      throw new Error(
-        `Lock ${LOCK_NAME} not obtained within ${LOCK_TIMEOUT_SECONDS}s: another migration is running`
-      );
-    }
-    try {
-      await migrate(connection);
-    } finally {
-      await connection.query('SELECT RELEASE_LOCK(?)', [LOCK_NAME]);
-    }
+    const busy = `Lock ${LOCK_NAME} not obtained within ${LOCK_TIMEOUT_SECONDS}s: another migration is running`;
+    await withLock(connection, LOCK_NAME, LOCK_TIMEOUT_SECONDS, busy, () => migrate(connection));
   } finally {
     await connection.end();
   }

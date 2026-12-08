@@ -12,6 +12,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { walk } from './lib/fs.mjs';
 
 const ROOT = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -81,27 +82,12 @@ for (const [file, re] of SCANNED) {
 // Code identifiers cited in docs/compliance/ must exist in the code (issue #733).
 // shortcut: whole-tree substring search, so a name used only in a comment still passes; upgrade if that bites.
 const CODE_DIRS = ['services', 'packages', 'deploy', 'scripts', 'observability', 'tests', '.github'];
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage', '.git']);
 // Identifiers allowed without a match in code. Each needs a reason.
 const IDENTIFIER_EXCEPTIONS = new Set([
   // none yet
 ]);
-const files = [];
-const walk = (dir) => {
-  for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
-    if (SKIP_DIRS.has(e.name)) continue;
-    if (e.isDirectory()) walk(join(dir, e.name));
-    else files.push(join(dir, e.name));
-  }
-};
-for (const d of CODE_DIRS) {
-  try {
-    walk(d);
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
-  }
-}
-const corpus = files.map((f) => read(f)).join('\n');
+const files = CODE_DIRS.flatMap((d) => walk(join(ROOT, d), () => true));
+const corpus = files.map((f) => readFileSync(f, 'utf8')).join('\n');
 const baseNames = new Set(files.map((f) => basename(f)));
 const IDENT = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:[A-Z][a-z0-9]*)+)$/;
 for (const doc of readdirSync(join(ROOT, 'docs/compliance')).filter((f) => f.endsWith('.md'))) {
