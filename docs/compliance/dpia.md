@@ -74,7 +74,7 @@ No open action.
 
 **The trading-model platform does not require prior consultation with a supervisory authority under Art. 36 GDPR**, because:
 
-1. The personal data is a truncated caller IP kept 31 days, operator data (register activity 8), DVF sale rows read in memory and names in titles (activity 1) — no large-scale processing, no profiling, no special categories
+1. The personal data is minimal (screening above): no large-scale processing, no profiling, no special categories
 2. The residual risks (secret exposure, data transfer) are mitigated by encryption, rotation, and procedural safeguards
 
 **Overall DPIA status:** Compliant.
