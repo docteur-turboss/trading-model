@@ -1,7 +1,7 @@
 # ADR-0075: Free Personal-Use Signal Sources Are Admitted, Tagged by Their Terms
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #1264, owner decision of 2026-11-15)
 **Related:** [ADR-0036](./0036-multi-dimension-signals-mvp.md) (decision 2 amended here)
 **Verified by:** `services/financial-scraper/tests/unit/config/signal-registry.spec.ts`, `services/financial-scraper/tests/unit/application/signal-collector.spec.ts`
 

@@ -1,7 +1,7 @@
 # ADR-0087: Paper Decision Consumer (ADR-0049 Option C)
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #2318, the four open points decided by the owner on 2026-11-23)
 **Amended (issue #2689):** the intent is dated at the decision time, no longer at the bar close time (§5), so a daily model passes the 1 min maximum age of ADR-0064 §7.
 **Amended (issue #3370):** the decision id no longer carries the model version (§5): one order per symbol and bar while a rollout changes the version.
 **Related:** [ADR-0049](./0049-downstream-context-for-models-and-signals.md) (option C), [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md) (Risk/Execution), [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md) (admissible), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (audit), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point-in-time), [ADR-0079](./0079-replay-window-in-the-model-manifest.md) (replay)

@@ -1,7 +1,7 @@
 # ADR-0092: Blocking PodDisruptionBudgets for mysql-0 and risk-execution
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #2816; the owner revisited the ADR-0085 rejection on 2026-11-26)
 **Related:** [ADR-0085](./0085-single-mysql-and-spire-server-pods-accepted.md) (its "B, blocking PDB now" rejection is replaced here for MySQL; the single pods stay accepted), [ADR-0024](./0024-pod-spread-across-nodes.md) (spread and PDBs)
 **Verified by:** `tests/k8s/check-overlays.mjs` (production keeps maxUnavailable 0 on mysql-pdb and risk-execution-pdb; staging and staging-local render maxUnavailable 1)
 

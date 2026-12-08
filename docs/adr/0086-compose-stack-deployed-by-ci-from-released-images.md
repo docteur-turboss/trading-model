@@ -1,7 +1,7 @@
 # ADR-0086: The Compose Stack Is Deployed by the CI From Released Images
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #2312; context: #358, #1903, #1906)
 **Related:** [ADR-0011](./0011-spiffe-spire-workload-identity.md) (SPIRE), [ADR-0041](./0041-least-privilege-deploy-identities.md) (deploy identities); ADR-0040 (migrations expand/contract)
 **Verified by:** `bun run config:check`; manual review 2026-11-22 of the deploy-compose workflow (first run on the host pending)
 
