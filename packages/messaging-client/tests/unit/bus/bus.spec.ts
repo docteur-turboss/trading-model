@@ -188,19 +188,16 @@ describe("BusConsumer", () => {
 	it("should reject and count a message published under a name the topic does not allow", async () => {
 		const handled: unknown[] = [];
 		const rejected = jest.spyOn(PUBLISHER_REJECTED_TOTAL, "inc");
-		const topic = "training.model.published";
-		const parts = bus();
 		const {
 			consumer: c,
 			journal,
 			redis,
 		} = consumer(async (m) => {
 			handled.push(m.payload);
-		}, parts);
-		await c.start([topic]);
+		});
+		await c.start([TOPIC]);
 		await publishToBus(journal, "forged", {
 			...METADATA,
-			topic,
 			publisher: { ...METADATA.publisher, serviceName: "financial-scraper" },
 		} as never);
 		await until(() => rejected.mock.calls.length === 1);
@@ -208,13 +205,10 @@ describe("BusConsumer", () => {
 
 		expect(handled).toEqual([]);
 		expect(rejected.mock.calls[0]?.[0]).toEqual({
-			topic,
+			topic: TOPIC,
 			publisher: "financial-scraper",
 		});
-		expect(
-			redis.streams.get(`p:journal:${topic}`)?.groups.get(GROUP.service)
-				?.pending.size
-		).toBe(0);
+		expect(pendingOf(redis)).toBe(0);
 		rejected.mockRestore();
 	});
 

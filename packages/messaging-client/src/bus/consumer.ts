@@ -234,15 +234,14 @@ export class BusConsumer {
 		try {
 			const publisher = entry.message?.metadata?.publisher?.serviceName;
 			if (typeof publisher !== "string") {
-				const reason =
-					"invalid envelope: metadata.publisher.serviceName missing";
-				await deadLetter(reason);
+				await deadLetter(
+					"invalid envelope: metadata.publisher.serviceName missing"
+				);
 				return;
 			}
 			// Only a crash gets here past the limit: the classifier below never saw those deliveries.
 			if (entry.deliveries > MAX_RETRIES) {
-				const reason = DlqReason.MaxRetriesExceeded;
-				await deadLetter(reason);
+				await deadLetter(DlqReason.MaxRetriesExceeded);
 				return;
 			}
 			if (!isExpectedPublisher(group.topic, publisher)) {
