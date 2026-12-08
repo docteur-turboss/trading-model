@@ -13,9 +13,6 @@ const CORE_SERVICE_NAMES = new Set<ServiceInstanceName>(
 	Object.values(ServiceInstanceName)
 );
 
-export const ALL_SERVICE_NAMES: ReadonlySet<ServiceInstanceName> =
-	CORE_SERVICE_NAMES;
-
 export function parseServiceName(value: string): ServiceInstanceName {
 	if (!CORE_SERVICE_NAMES.has(value as ServiceInstanceName)) {
 		throw new Error(
