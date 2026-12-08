@@ -223,13 +223,8 @@ async function runSegment(
 	};
 }
 
-function std(values: number[]): number {
-	const mu = mean(values);
-	return Math.sqrt(
-		values.reduce((sum, value) => sum + (value - mu) ** 2, 0) /
-			Math.max(1, values.length - 1)
-	);
-}
+const std = (values: number[]) =>
+	Math.sqrt(new EpisodeScores(values).variance());
 
 interface TrackRecord {
 	sharpe: number;

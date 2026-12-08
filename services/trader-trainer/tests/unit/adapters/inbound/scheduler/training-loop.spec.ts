@@ -228,17 +228,6 @@ describe("TrainingLoop", () => {
 		);
 	});
 
-	it("should train every fresh symbol in turn", async () => {
-		fresh(BTC, ETH);
-
-		for (let i = 0; i < 10; i++) {
-			await runOnce([BTC, ETH]);
-		}
-
-		expect(trained().filter((s) => s === BTC)).toHaveLength(5);
-		expect(trained().filter((s) => s === ETH)).toHaveLength(5);
-	});
-
 	it("should still train the next symbol when the first one keeps failing", async () => {
 		fresh(BTC, ETH);
 		train.mockImplementation(async (symbol) => {

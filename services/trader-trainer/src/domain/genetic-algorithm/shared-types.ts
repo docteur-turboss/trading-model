@@ -1,10 +1,5 @@
 import type { Genome } from "./genome";
 
-export type {
-	Genome,
-	LamarckGenome,
-} from "./genome";
-
 export type DeepReadonly<TValue> = TValue extends (infer UValue)[]
 	? readonly DeepReadonly<UValue>[]
 	: TValue extends

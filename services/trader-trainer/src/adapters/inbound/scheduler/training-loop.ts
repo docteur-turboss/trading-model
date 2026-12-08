@@ -210,16 +210,7 @@ export class TrainingLoop {
 		LAST_CANDLE_AGE_SECONDS.set({ symbol }, ageMs / 1000);
 		const fresh =
 			ageMs <= (this._daily.has(symbol) ? DAILY_MAX_DATA_AGE_MS : maxDataAgeMs);
-		this._reportFreshnessChange(symbol, fresh, lastClose);
-		return fresh;
-	}
-
-	/** Logs only transitions, not every cycle of a long outage. */
-	private _reportFreshnessChange(
-		symbol: TradingSymbol,
-		fresh: boolean,
-		lastClose: number
-	): void {
+		// Logs only transitions, not every cycle of a long outage.
 		const wasStale = this._staleSymbols.has(symbol);
 		if (!(fresh || wasStale)) {
 			this._staleSymbols.add(symbol);
@@ -232,6 +223,7 @@ export class TrainingLoop {
 				context: { symbol },
 			});
 		}
+		return fresh;
 	}
 
 	/**

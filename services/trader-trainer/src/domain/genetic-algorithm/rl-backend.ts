@@ -14,7 +14,8 @@ import {
 import type { Cash, Price } from "@trading-model/primitives/primitives";
 import { Reward } from "@trading-model/primitives/primitives";
 import { TradingAgent, type TradingAgentConfig } from "../agent/trading-agent";
-import type { DeepReadonly, LamarckGenome } from "./shared-types";
+import type { LamarckGenome } from "./genome";
+import type { DeepReadonly } from "./shared-types";
 
 interface StepInput {
 	features: FeatureVector;

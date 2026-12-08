@@ -1,7 +1,10 @@
 import { actionLabels } from "@trading-model/model-runtime/agent/action-mapper";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import { WEIGHTS_FILE } from "@trading-model/model-runtime/model-artifact-reader";
-import type { ManifestGenome } from "@trading-model/model-runtime/model-manifest";
+import type {
+	ManifestGenome,
+	ModelManifestData,
+} from "@trading-model/model-runtime/model-manifest";
 import { EVAL_EPSILON } from "./genetic-algorithm/evaluation-phase";
 import type { LamarckGenome } from "./genetic-algorithm/genome-fitness";
 import { SIMULATOR_PARAMS } from "./genetic-algorithm/rl-backend";
@@ -31,16 +34,7 @@ const CANDLE_INTERVAL_MS = 60_000;
  */
 const MODEL_METRICS_VERSION = 7;
 
-interface ModelMetrics {
-	metricsVersion?: number;
-	generation: number;
-	fitness: number;
-	sharpe: number;
-	avgPnl: number;
-	maxDrawdown: number;
-	/** Segment sharpe, avgPnl and maxDrawdown come from; absent: validation. */
-	evaluatedOn?: "validation" | "test";
-}
+type ModelMetrics = ModelManifestData["metrics"];
 
 /** Candle window a model was trained on, epoch ms. */
 export interface ModelReplayWindow {

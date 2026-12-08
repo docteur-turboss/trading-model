@@ -289,8 +289,7 @@ export class Trainer {
 		windowSets: WindowSet[],
 		signal: AbortSignal
 	): Promise<TrainingSessionResult> {
-		const run: TrainingRunner = this._deps.runner;
-		const result = await run(
+		const result = await this._deps.runner(
 			windowSets,
 			{ ...this._deps.settings, costs: this._deps.dailyCosts(symbol) },
 			this._deps.telemetry,
@@ -397,9 +396,8 @@ export class Trainer {
 		summary: BestAgentSummary,
 		stored: StoredModelRef
 	): Promise<void> {
-		const publisher = this._deps.publisher;
 		try {
-			await publisher.publish(symbol, summary, stored);
+			await this._deps.publisher.publish(symbol, summary, stored);
 			// A slower call for an older version must not touch a newer entry.
 			if (this._unpublished.get(symbol)?.ref.version === stored.version) {
 				this._unpublished.delete(symbol);

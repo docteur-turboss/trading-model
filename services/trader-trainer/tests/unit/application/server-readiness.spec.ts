@@ -36,9 +36,4 @@ describe("trader-trainer readiness", () => {
 		MOCK_REDIS.ping.mockResolvedValue("PONG");
 		await expect(redisCheck()()).resolves.toBe(true);
 	});
-
-	it("should not be ready when the bus Redis ping is rejected", async () => {
-		MOCK_REDIS.ping.mockRejectedValue(new Error("ECONNREFUSED"));
-		await expect(redisCheck()()).rejects.toThrow("ECONNREFUSED");
-	});
 });

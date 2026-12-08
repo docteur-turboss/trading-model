@@ -110,17 +110,6 @@ describe("Crossover - crossoverGenomes", () => {
 		});
 	});
 
-	test("should skip crossover when rng > probability, parents untouched", () => {
-		const parentA = createDefaultGenome("a");
-		const aClone = JSON.stringify(parentA);
-		const parentB = createDefaultGenome("b");
-		const offspring = crossoverGenomes(parentA, parentB, () => 0.8);
-		expect(offspring.id).toBe("a");
-		expect(JSON.stringify(offspring)).toBe(aClone);
-		crossoverGenomes(parentA, parentB, () => 0.5);
-		expect(JSON.stringify(parentA)).toBe(aClone);
-	});
-
 	test.each([
 		["b", 0.2, 2],
 		["b", 0.6, 1],

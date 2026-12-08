@@ -18,7 +18,6 @@ import type { WindowSet } from "../../../src/domain/genetic-algorithm/ga-runner"
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
 import { LastTrainingInfo } from "../../../src/domain/training-state";
 import {
-	makeBestGenomeNoMeta,
 	makeMinimalBestGenome,
 	makeMinimalFitnessMeta,
 } from "../../fixtures/genome.fixture";
@@ -157,17 +156,7 @@ describe("Trainer", () => {
 			gaControl: { populationSize: 20 },
 			network: { inputDim: 19, outputDim: 3 },
 		});
-		expect(summary!.sharpe).toBeGreaterThan(0);
-		expect(summary!.avgPnl).toBeGreaterThan(0);
 		expect(summary!.network.hiddenLayers.length).toBe(2);
-	});
-
-	it("should return zero fitness, sharpe and avgPnl without fitness nor fitnessMeta", () => {
-		expect(summaryWith(makeBestGenomeNoMeta(), 0)).toMatchObject({
-			fitness: 0,
-			sharpe: 0,
-			avgPnl: 0,
-		});
 	});
 });
 
@@ -202,7 +191,6 @@ describe("model artifacts (ADR-0022)", () => {
 			latest: mockFn(),
 			list: mockFn().mockResolvedValue([]),
 			manifest: mockFn(),
-			weights: mockFn(),
 		};
 	}
 

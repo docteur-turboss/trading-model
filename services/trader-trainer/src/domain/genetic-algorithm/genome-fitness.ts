@@ -69,9 +69,7 @@ export interface MarketStep {
 const FlopSoftCapMacs = 5_000_000;
 const MemSoftCapBytes = 200_000_000;
 
-type ActivationName = ActivationType | "swish";
-
-const ACT_COST: Record<ActivationName, number> = {
+const ACT_COST: Record<ActivationType, number> = {
 	[ActivationType.Relu]: 1,
 	[ActivationType.Sigmoid]: 4,
 	[ActivationType.Tanh]: 4,
@@ -80,7 +78,6 @@ const ACT_COST: Record<ActivationName, number> = {
 	[ActivationType.Elu]: 3,
 	[ActivationType.Mish]: 8,
 	[ActivationType.Linear]: 1,
-	swish: 6,
 };
 
 interface ComplexityProfile {

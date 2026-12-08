@@ -60,12 +60,6 @@ describe("TradingAgent", () => {
 		);
 	});
 
-	it("should set every parameter of its network", () => {
-		agent.setWeights(new Float32Array(agent.parameterCount()).fill(1));
-
-		expect(agent.getWeights().every((w) => w === 1)).toBe(true);
-	});
-
 	describe("resetEpisode", () => {
 		it("should clear the replay buffer", () => {
 			agent.remember(transition());

@@ -5,16 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { Leadership } from "@trading-model/runtime-http/leadership";
 import express from "express";
-
-jest.mock("@trading-model/contracts/logger-registry", () => ({
-	getLogger: () => ({
-		info: jest.fn(),
-		warn: jest.fn(),
-		error: jest.fn(),
-		debug: jest.fn(),
-	}),
-}));
-
 import { TRAINER_ROUTES } from "../../../../../src/adapters/inbound/http/routes";
 import { FileModelArtifactStore } from "../../../../../src/adapters/outbound/file-model-artifact-store";
 import { NETWORK_INPUT_LAYOUT } from "../../../../../src/domain/agent/agent-state";

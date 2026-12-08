@@ -26,12 +26,6 @@ import { rotatingWindowSets } from "./shared-trunk";
 import { type DeepReadonly, deepFreeze } from "./shared-types";
 import { StagnationTracker } from "./stagnation-tracker";
 
-export type {
-	GARunnerConfig,
-	GenerationContext,
-	WindowSet,
-} from "./generation-types";
-
 export class GenerationProcessor {
 	private _population: DeepReadonly<LamarckGenome>[] = [];
 	private _generation = 0;
@@ -151,7 +145,7 @@ export class GenerationProcessor {
 			this._stagnationTracker.efficiencyHistory,
 			this._stagnationTracker.stagnation
 		);
-		const trackResult = this._stagnationTracker.track(
+		const bestMeta = this._stagnationTracker.track(
 			paretoResult.popWithMeta,
 			paretoResult.avgFit
 		);
@@ -172,7 +166,7 @@ export class GenerationProcessor {
 			population: this._population,
 			archive: this._archive.members,
 			bestFitness: this._stagnationTracker.bestFitness,
-			bestFitnessMeta: trackResult?.meta,
+			bestFitnessMeta: bestMeta,
 			avgFitness: paretoResult.avgFit,
 			elapsedMs: Date.now() - (startTime ?? Date.now()),
 			stagnation: this._stagnationTracker.stagnation,
