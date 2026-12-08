@@ -301,6 +301,18 @@ describe("eurostat-jsonstat", () => {
 			{ start: "2026-09-01", end: "2026-09-30" },
 		]);
 	});
+
+	it("gives a revised value another key, so a second signal", () => {
+		const payload = fixture("eurostat-hicp");
+		payload.value["3"] = 3.9;
+
+		const keys = EUROSTAT_JSONSTAT.normalize(payload, {
+			params: { metric: "hicp_annual_rate", area: "FR" },
+		}).map((o) => o.key);
+
+		expect(keys).toContain("2026-10:3.9");
+		expect(keys).not.toContain("2026-10:3.8");
+	});
 });
 
 describe("federal-register-daily", () => {
