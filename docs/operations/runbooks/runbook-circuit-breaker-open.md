@@ -41,3 +41,6 @@ Common causes:
 Fix the target with the runbook of the cause above. The breaker lets a probe
 call through after its timeout and closes by itself after a successful call:
 no restart of the caller is needed.
+
+Open an [incident](../incident-response.md) if not resolved in 30 minutes, or if
+every caller of a service is refused.

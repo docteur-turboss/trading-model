@@ -75,7 +75,7 @@ Common causes:
 
 The max (`nodejs_eventloop_lag_max_seconds`, reset at each scrape) shows
 isolated long blocks. The GA runs in a worker thread: a slow genome evaluation
-does not block the loop.
+does not block the loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
 NS=trading-model

@@ -57,6 +57,8 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 # 5. E2E smoke tests pass
 ```
 
+Not recovered within 15 minutes: open an [incident](../incident-response.md).
+
 ## No scrape target
 
 **Alert:** `ServiceTargetsMissing` (critical, 5 min). Fires when a job has no `up` series, so `ServiceDown` (`up == 0`) stays silent. Covers the 7 application services; the two alerts never fire together for a job (series absent vs series at 0). `financial-scraper-collector` (K8s only) is covered by `CollectorNoLeader` and `MarketDataStale`.

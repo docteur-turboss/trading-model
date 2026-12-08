@@ -121,3 +121,6 @@ Apply the [error budget policy](../slo.md#error-budget-policy): below 20%, full
 freeze except critical fixes and rollbacks, and a postmortem. Find the cause with
 the [HighErrorRate](#higherrorrate) diagnosis; the budget recovers only as old
 errors leave the 30-day window.
+
+Open an [incident](../incident-response.md) if a critical burn-rate alert is not
+resolved in 15 minutes. Slow burn: business hours, report it at the SLO review.
