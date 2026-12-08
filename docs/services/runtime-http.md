@@ -25,13 +25,6 @@ Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`
 | `@trading-model/runtime-http/spiffe` | `extractCanonicalServiceName`, `parseSpiffeId` | SPIFFE IDs of the platform ([ADR-0011](../adr/0011-spiffe-spire-workload-identity.md)) |
 | `@trading-model/runtime-http/config/tls-paths` | `TlsPaths`, `TlsEnvVarsSchema`, `buildTlsFromEnv` | SPIRE SVID file paths |
 
-## Example
-
-```typescript
-import { logger } from "@trading-model/runtime-http/logger";
-import { sendResponse } from "@trading-model/runtime-http/response-exception";
-```
-
 ## See also
 
 [Health endpoints](../standards/health-endpoints.md), [api-gateway.md](./api-gateway.md), [Error handling](../standards/error-handling.md).

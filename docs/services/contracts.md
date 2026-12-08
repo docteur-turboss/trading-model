@@ -19,13 +19,6 @@ Subpath imports (`@trading-model/contracts/<file>`, one per entry of `exports` i
 
 Also: `errors` (`ErrorCode`, [catalog](../reference/error-codes.md)), `retry`, `signed-request`, `http-headers`, `event-map`, `event-routes`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `delivery-mode`, `wire/*`.
 
-## Example
-
-```typescript
-import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import { getLogger } from "@trading-model/contracts/logger-registry";
-```
-
 ## See also
 
 [primitives.md](./primitives.md), [ADR-0016](../adr/0016-shared-contracts-ownership.md).
