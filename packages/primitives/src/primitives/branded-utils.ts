@@ -13,8 +13,6 @@ interface AmountBrand<Tag extends string> extends NumberBrand<Tag> {
 	zero(): BrandedNumber<Tag>;
 	add(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): BrandedNumber<Tag>;
 	sub(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): BrandedNumber<Tag>;
-	gt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean;
-	toNumber(value: BrandedNumber<Tag>): number;
 }
 
 interface NumberBrandOptions {
@@ -91,8 +89,6 @@ function createAmountBrand<Tag extends string>(tag: Tag): AmountBrand<Tag> {
 		zero: () => 0 as BrandedNumber<Tag>,
 		add: (left, right) => (left + right) as BrandedNumber<Tag>,
 		sub: (left, right) => (left - right) as BrandedNumber<Tag>,
-		gt: (left, right) => left > right,
-		toNumber: (value) => value,
 	};
 }
 

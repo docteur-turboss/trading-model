@@ -3,7 +3,7 @@ import { type AddressInfo, connect, createServer } from "node:net";
 import { afterAll, describe, expect, it } from "@jest/globals";
 import { URLString } from "@trading-model/primitives/primitives";
 import { MongoConnectionManager } from "../../src/mongo-connection-manager";
-import { createFromUrl } from "../../src/redis-client-factories";
+import { createFromUrl } from "../../src/redis-connection-manager";
 
 describe("MongoConnectionManager — real MongoDB", () => {
 	const manager = new MongoConnectionManager({

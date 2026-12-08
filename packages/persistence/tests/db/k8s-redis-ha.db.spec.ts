@@ -106,18 +106,15 @@ const serviceReply = (
 
 const role = async (node: StartedTestContainer) => (await cli(node, "ROLE"))[0];
 
+/** `SENTINEL <args> mymaster` on a sentinel. */
+const sentinelCli = (sentinel: StartedTestContainer, ...args: string[]) =>
+	cli(sentinel, "-p", String(SENTINEL_PORT), "SENTINEL", ...args, "mymaster");
+
 async function sentinelField(
 	sentinel: StartedTestContainer,
 	field: string
 ): Promise<string> {
-	const fields = await cli(
-		sentinel,
-		"-p",
-		String(SENTINEL_PORT),
-		"SENTINEL",
-		"master",
-		"mymaster"
-	);
+	const fields = await sentinelCli(sentinel, "master");
 	return fields[fields.indexOf(field) + 1];
 }
 
@@ -366,14 +363,7 @@ describe("K8s Redis HA start script — real failovers", () => {
 			cli(old, "CLIENT", "PAUSE", "30000", "WRITE")
 		).resolves.toEqual(["OK"]);
 		const held = setDuringFailover(client, key);
-		await cli(
-			sentinels[0],
-			"-p",
-			String(SENTINEL_PORT),
-			"SENTINEL",
-			"FAILOVER",
-			"mymaster"
-		);
+		await sentinelCli(sentinels[0], "FAILOVER");
 		await eventually(async () => (await masterIp()) !== ipOf(old));
 		await cli(old, "REPLICAOF", await masterIp(), String(REDIS_PORT));
 		await expect(cli(old, "CLIENT", "UNPAUSE")).resolves.toEqual(["OK"]);
@@ -401,16 +391,9 @@ describe("K8s Redis HA start script — real failovers", () => {
 		sentinels[1] = await startSentinel(network, 1);
 		expect(ipOf(sentinels[1])).not.toBe(oldIp);
 		await eventually(async () =>
-			(
-				await cli(
-					sentinels[0],
-					"-p",
-					String(SENTINEL_PORT),
-					"SENTINEL",
-					"sentinels",
-					"mymaster"
-				)
-			).includes(ipOf(sentinels[1]))
+			(await sentinelCli(sentinels[0], "sentinels")).includes(
+				ipOf(sentinels[1])
+			)
 		);
 
 		for (const sentinel of sentinels) {

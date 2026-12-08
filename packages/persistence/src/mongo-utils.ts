@@ -1,14 +1,6 @@
-export interface MongoPoolOptions {
-	maxPoolSize: number;
-	minPoolSize: number;
-	serverSelectionTimeoutMS: number;
-	connectTimeoutMS: number;
-	socketTimeoutMS: number;
-	retryWrites: boolean;
-	retryReads: boolean;
-}
+import type { MongoClientOptions } from "mongodb";
 
-export const DEFAULT_MONGO_POOL_OPTIONS: MongoPoolOptions = {
+const DEFAULT_MONGO_POOL_OPTIONS = {
 	maxPoolSize: 50,
 	minPoolSize: 2,
 	serverSelectionTimeoutMS: 5000,
@@ -16,7 +8,7 @@ export const DEFAULT_MONGO_POOL_OPTIONS: MongoPoolOptions = {
 	socketTimeoutMS: 30_000,
 	retryWrites: true,
 	retryReads: true,
-};
+} satisfies MongoClientOptions;
 
 export function resolvePoolSize(poolSizeParam?: number): number {
 	return (
@@ -27,7 +19,7 @@ export function resolvePoolSize(poolSizeParam?: number): number {
 export function createPoolOptions(
 	poolSize: number,
 	minPoolSize?: number
-): MongoPoolOptions {
+): MongoClientOptions {
 	return {
 		...DEFAULT_MONGO_POOL_OPTIONS,
 		maxPoolSize: poolSize,

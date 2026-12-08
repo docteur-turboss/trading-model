@@ -9,15 +9,15 @@ import {
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { retryWithBackoff, withTimeout } from "../../src/retry";
 
+beforeEach(() => {
+	jest.useFakeTimers();
+});
+
+afterEach(() => {
+	jest.useRealTimers();
+});
+
 describe("retryWithBackoff", () => {
-	beforeEach(() => {
-		jest.useFakeTimers();
-	});
-
-	afterEach(() => {
-		jest.useRealTimers();
-	});
-
 	it("should return result on first success", async () => {
 		const fn = jest.fn<() => Promise<string>>().mockResolvedValue("ok");
 		const promise = retryWithBackoff(fn, { maxRetries: 3 });
@@ -86,14 +86,6 @@ describe("retryWithBackoff", () => {
 });
 
 describe("withTimeout", () => {
-	beforeEach(() => {
-		jest.useFakeTimers();
-	});
-
-	afterEach(() => {
-		jest.useRealTimers();
-	});
-
 	it("should resolve if promise completes before timeout", async () => {
 		const promise = Promise.resolve("ok");
 		const result = await withTimeout(promise, DurationMs.of(1000));
@@ -101,17 +93,13 @@ describe("withTimeout", () => {
 		expect(jest.getTimerCount()).toBe(0);
 	});
 
-	it("should reject if promise takes too long", async () => {
+	it.each([
+		[undefined, "Operation timed out"],
+		["Custom timeout", "Custom timeout"],
+	])("should reject a slow promise (message %p)", async (message, expected) => {
 		const slow = new Promise<string>(() => {});
-		const promise = withTimeout(slow, DurationMs.of(100));
+		const promise = withTimeout(slow, DurationMs.of(100), message);
 		jest.advanceTimersByTime(200);
-		await expect(promise).rejects.toThrow("Operation timed out");
-	});
-
-	it("should use custom timeout message", async () => {
-		const slow = new Promise<string>(() => {});
-		const promise = withTimeout(slow, DurationMs.of(100), "Custom timeout");
-		jest.advanceTimersByTime(200);
-		await expect(promise).rejects.toThrow("Custom timeout");
+		await expect(promise).rejects.toThrow(expected);
 	});
 });

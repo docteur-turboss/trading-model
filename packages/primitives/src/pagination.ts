@@ -1,12 +1,8 @@
 import type { DateRange } from "./date-range";
-import type { Limit, PageNumber } from "./primitives/page-number";
+import type { Limit } from "./primitives/page-number";
 
-export interface PaginationQuery {
-	page?: PageNumber;
+/** Page limit and optional date range of the audit queries. */
+export interface QueryEnvelope {
 	limit?: Limit;
-}
-
-/** Common pattern: pagination + optional date range. Used by audit queries and log queries. */
-export interface QueryEnvelope extends PaginationQuery {
 	dateRange?: DateRange;
 }

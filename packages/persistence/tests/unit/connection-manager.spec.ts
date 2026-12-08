@@ -1,8 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import {
-	ConnectionManager,
-	DEFAULT_CONNECTION_OPTIONS,
-} from "../../src/connection-manager";
+import { ConnectionManager } from "../../src/connection-manager";
 
 function setup(maxRetries?: number) {
 	const connect = jest.fn<() => Promise<string>>().mockResolvedValue("conn");
@@ -18,14 +15,6 @@ function setup(maxRetries?: number) {
 }
 
 describe("ConnectionManager", () => {
-	it("should have default options", () => {
-		expect(DEFAULT_CONNECTION_OPTIONS).toMatchObject({
-			maxRetries: 10,
-			baseDelayMs: 1000,
-			maxDelayMs: 30000,
-		});
-	});
-
 	it("should call connectFn once and cache the connection", async () => {
 		const { cm, connect } = setup();
 		expect(cm.isConnected()).toBe(false);

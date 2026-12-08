@@ -13,29 +13,17 @@ import type {
 	RedisTlsConfig,
 } from "./redis-config";
 
-/**
- * How a service reaches Redis. With REDIS_SENTINELS set it goes through the
- * sentinels (HA); REDIS_URL is the single-node fallback for dev and tests.
- * Turned into a connection by `redisConnectionFromEnv`.
- */
+/** How a service reaches Redis; each variable is described in docs/deployment/ENV.md. */
 export const RedisEnvSchema = z.object({
-	/** Single-node connection, used when no sentinel is configured. */
 	REDIS_URL: z.string().optional(),
-	/** Comma-separated sentinels, `host:port` with an IP or DNS name (`[ipv6]:port`). */
 	REDIS_SENTINELS: z.string().optional(),
 	REDIS_SENTINEL_MASTER_NAME: z.string().optional(),
-	/** ACL user of the service (K8s: one per service, limited to its key prefix). */
 	REDIS_USERNAME: z.string().optional(),
 	REDIS_PASSWORD: z.string().optional(),
-	/** Password of the sentinels, when they require one. */
 	REDIS_SENTINEL_PASSWORD: z.string().optional(),
-	/** `optional` (default): clear connections. `required`: TLS to nodes and sentinels, REDIS_TLS_CA needed (ADR-0047, issue #930). */
 	REDIS_TLS_MODE: z.enum(["optional", "required"]).optional(),
-	/** Path of the PEM CA of the Redis server certificates. */
 	REDIS_TLS_CA: z.string().optional(),
-	/** Name the server certificate carries (default `redis`). */
 	REDIS_TLS_SERVERNAME: z.string().optional(),
-	/** Replicas that must hold a bus write before it is accepted (`WAIT`, ADR-0073): 0 on one node, 1+ with Sentinel. */
 	JOURNAL_MIN_REPLICAS: z.coerce.number().int().min(0).default(0),
 });
 

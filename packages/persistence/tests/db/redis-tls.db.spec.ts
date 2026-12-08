@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import Redis from "ioredis";
 import type { StartedTestContainer } from "testcontainers";
-import { buildFromConfig } from "../../src/redis-client-factories";
+import { createRedisClient } from "../../src/redis-connection-manager";
 import { redisConnectionFromEnv } from "../../src/redis-env";
 import { haPod } from "./support";
 
@@ -154,7 +154,7 @@ describe("redis-ha.sh REDIS_TLS_MODE", () => {
 		if (!connection) {
 			throw new Error("no connection");
 		}
-		const secure = buildFromConfig(connection, { lazyConnect: true });
+		const secure = createRedisClient(connection, { lazyConnect: true });
 		await expect(secure.ping()).resolves.toBe("PONG");
 		secure.disconnect();
 	});

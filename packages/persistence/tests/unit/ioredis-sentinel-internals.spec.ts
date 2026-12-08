@@ -1,5 +1,5 @@
 import Redis from "ioredis";
-import { createSentinel } from "../../src/redis-client-factories";
+import { createSentinel } from "../../src/redis-connection-manager";
 
 // createSentinel retires the failover detector through ioredis private fields
 // with optional chaining: a rename in an ioredis update would turn that fix

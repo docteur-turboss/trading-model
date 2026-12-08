@@ -5,12 +5,11 @@ import { describe, expect, it } from "@jest/globals";
 import Redis from "ioredis";
 import {
 	BASE_RETRY_STRATEGY,
-	buildFromConfig,
 	createFromUrl,
+	createRedisClient,
 	createSentinel,
 	SENTINEL_RETRY_STRATEGY,
-} from "../../src/redis-client-factories";
-import { createRedisClient } from "../../src/redis-connection-manager";
+} from "../../src/redis-connection-manager";
 
 jest.mock("ioredis", () => {
 	class MockRedis {
@@ -139,14 +138,14 @@ describe("createSentinel with TLS", () => {
 	});
 });
 
-describe("buildFromConfig and createRedisClient", () => {
-	it.each([buildFromConfig, createRedisClient])(
-		"%p should build a client in both modes",
-		(build) => {
-			expect(build({ mode: "single", url: URL })).toBeInstanceOf(Redis);
-			expect(build({ mode: "sentinel", config: sentinel() })).toBeInstanceOf(
-				Redis
-			);
-		}
-	);
+describe("createRedisClient", () => {
+	it("should build a client in both modes, which survives error events", () => {
+		const single = createRedisClient({ mode: "single", url: URL });
+		const config = { mode: "sentinel", config: sentinel() } as const;
+		expect(createRedisClient(config)).toBeInstanceOf(Redis);
+		const { listeners } = single as unknown as {
+			listeners: Record<string, (err: Error) => void>;
+		};
+		expect(() => listeners.error(new Error("boom"))).not.toThrow();
+	});
 });
