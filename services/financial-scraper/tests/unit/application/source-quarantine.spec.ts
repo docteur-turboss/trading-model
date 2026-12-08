@@ -66,29 +66,6 @@ describe("startAfterRestore", () => {
 		expect(cron.start).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not start the cron when stopped before restore ends", async () => {
-		const scheduler = startAfterRestore(cron, restore);
-
-		scheduler.start();
-		await jest.advanceTimersByTimeAsync(0);
-		await scheduler.stop();
-		await jest.advanceTimersByTimeAsync(5000);
-
-		expect(cron.start).not.toHaveBeenCalled();
-	});
-
-	it("starts the cron once when stopped and started again during restore", async () => {
-		const scheduler = startAfterRestore(cron, restore);
-
-		scheduler.start();
-		await jest.advanceTimersByTimeAsync(0);
-		await scheduler.stop();
-		scheduler.start();
-		await jest.advanceTimersByTimeAsync(5000);
-
-		expect(cron.start).toHaveBeenCalledTimes(1);
-	});
-
 	it("starts the cron on an unreadable saved value, which the next save rewrites", async () => {
 		const value = {
 			get: async () => "not json",

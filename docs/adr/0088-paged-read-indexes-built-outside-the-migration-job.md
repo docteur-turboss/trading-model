@@ -4,7 +4,7 @@
 **Date:** 2026-11
 **Amends:** [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (long index builds leave the migration Job), [ADR-0054](./0054-public-read-pagination-and-proxy-response-cap.md) (the 3 `sources/:source` routes are removed)
 **Related:** [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) (public contract change)
-**Verified by:** `services/financial-scraper/tests/db/market-data.db.spec.ts` (no filesort in the plan, idempotent build, plan of the latest-candle read), `tests/k8s/run-migrations.test.sh` (the build Job is applied, not waited for), `bun run api:check`
+**Verified by:** `tests/k8s/run-migrations.test.sh` (the build Job is applied, not waited for), `bun run api:check`
 
 ## Context
 

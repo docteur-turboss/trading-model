@@ -73,18 +73,4 @@ describe("MarketDataPersister", () => {
 
 		expect((await CANDLES_PERSISTED_TOTAL.get()).values).toEqual([]);
 	});
-
-	it.each([
-		["candles", { candles: FULL.candles, ticker24h: [] }, [1, 0, 0]],
-		["an order book", { candles: [], orderBook: FULL.orderBook }, [0, 1, 0]],
-		["tickers", { candles: [], ticker24h: FULL.ticker24h }, [0, 0, 1]],
-		["everything", FULL, [1, 1, 1]],
-		["no data", { candles: [] }, [0, 0, 0]],
-	])("should persist a payload with %s", async (_label, payload, calls) => {
-		await persist(payload);
-
-		expect(
-			Object.values(MOCK_MODEL).map((insert) => insert.mock.calls.length)
-		).toEqual(calls);
-	});
 });

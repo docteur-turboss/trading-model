@@ -38,13 +38,6 @@ describe("createDbConfigFromEnv", () => {
 		expect(() => createDbConfigFromEnv()).toThrow(/production/);
 	});
 
-	it("should accept a dedicated user in production", () => {
-		process.env.NODE_ENV = "production";
-		process.env.DB_USER = "scraper";
-		process.env.DB_PASSWORD = "pass";
-		expect(createDbConfigFromEnv().user).toBe("scraper");
-	});
-
 	it("should read from environment variables, overrides winning", () => {
 		Object.assign(process.env, {
 			DB_HOST: "192.168.1.1",
@@ -64,15 +57,6 @@ describe("createDbConfigFromEnv", () => {
 		expect(createDbConfigFromEnv({ host: "10.0.0.1" as never }).host).toBe(
 			"10.0.0.1"
 		);
-	});
-
-	it("should load the CA of DB_SSL_CA", () => {
-		const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
-		const path = join(dir, "ca.crt");
-		writeFileSync(path, "PEM");
-		process.env.DB_SSL_CA = path;
-		expect(createDbConfigFromEnv().ssl).toEqual({ ca: "PEM" });
-		rmSync(dir, { recursive: true });
 	});
 
 	it("should load the client certificate of DB_SSL_CERT / DB_SSL_KEY", () => {

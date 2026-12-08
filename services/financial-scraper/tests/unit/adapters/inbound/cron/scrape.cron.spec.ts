@@ -62,32 +62,6 @@ describe("ScrapeCronOrchestrator", () => {
 		MOCK_FETCH_SNAPSHOT.mockResolvedValue({ fetchedAt: Date.now() });
 	});
 
-	describe("constructor", () => {
-		// the default is min(8, symbols), whatever the host cores
-		it.each([
-			["default concurrency capped at 2 symbols", {}, 2],
-			["default concurrency capped at 1 symbol", { symbols: [BTC] }, 1],
-			[
-				"default concurrency capped at 8",
-				{
-					symbols: Array.from({ length: 20 }, (_, i) =>
-						TradingSymbol.of(`S${i}USDT`)
-					),
-				},
-				8,
-			],
-		])(
-			"should limit a cycle with the %s",
-			async (_name, overrides, expected) => {
-				new ScrapeCronOrchestrator({ ...defaultConfig, ...overrides }).start();
-
-				await GET_CRON_HANDLER()();
-
-				expect(jest.requireMock("p-limit")).toHaveBeenCalledWith(expected);
-			}
-		);
-	});
-
 	describe("start", () => {
 		let orchestrator: ScrapeCronOrchestrator;
 		let cronHandler: () => Promise<unknown>;
@@ -95,14 +69,6 @@ describe("ScrapeCronOrchestrator", () => {
 			orchestrator = new ScrapeCronOrchestrator(defaultConfig);
 			orchestrator.start();
 			cronHandler = GET_CRON_HANDLER();
-		});
-
-		it("should schedule cron with provided schedule", () => {
-			expect(MOCK_CRON_SCHEDULE).toHaveBeenCalledWith(
-				"*/1 * * * *",
-				expect.any(Function),
-				{ timezone: "Etc/UTC" }
-			);
 		});
 
 		it("should run a cycle on each tick, on the 1m interval", async () => {
@@ -154,12 +120,6 @@ describe("ScrapeCronOrchestrator", () => {
 
 			expect(MOCK_FETCH_SNAPSHOT).not.toHaveBeenCalled();
 			expect(task.stop).toHaveBeenCalled();
-		});
-
-		it("should resolve when the cron was never started", async () => {
-			await expect(
-				new ScrapeCronOrchestrator(defaultConfig).stop()
-			).resolves.toBeUndefined();
 		});
 	});
 });

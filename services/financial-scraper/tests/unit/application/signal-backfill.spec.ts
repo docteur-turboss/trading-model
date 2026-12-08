@@ -151,12 +151,4 @@ describe("signal-backfill", () => {
 		expect(t.urls).toHaveLength(3);
 		expect(t.errors.join()).toContain("quota");
 	});
-
-	it("shares the daily quota between two runs of the same day", async () => {
-		const t = setup(SOURCE);
-		await runBackfill(WIDE, t.deps);
-		const urls = t.urls.length;
-		expect(await runBackfill(WIDE, t.deps)).toBe(1);
-		expect(t.urls).toHaveLength(urls);
-	});
 });

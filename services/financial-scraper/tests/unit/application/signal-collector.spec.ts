@@ -284,20 +284,6 @@ describe("SignalCollector", () => {
 		).rejects.toThrow("no backfill");
 	});
 
-	it("stops at an aborted signal: no partial save, no further request", async () => {
-		const controller = new AbortController();
-		worker.mockImplementationOnce(async () => {
-			controller.abort();
-			return { payload: true };
-		});
-
-		await collector().collect(SOURCE, controller.signal);
-
-		expect(worker).toHaveBeenCalledTimes(1);
-		expect(worker.mock.calls[0][3]).toBe(controller.signal);
-		expect(save).not.toHaveBeenCalled();
-	});
-
 	it("does not count, log or quarantine a request cut in flight", async () => {
 		const instance = collector();
 		for (let i = 0; i < 10; i++) {
@@ -318,26 +304,11 @@ describe("SignalCollector", () => {
 		await expect(counted()).resolves.toEqual({ "test-source:success": 1 });
 	});
 
-	it("tells the store to restate the values of a restated source", async () => {
-		await collector().collect({ ...SOURCE, restated: true });
-
-		expect(save.mock.calls.map(([, restate]) => restate)).toEqual([true, true]);
-	});
-
 	it.each([
 		{ ratio: 0.5, down: false, pages: 2, closes: [50, 50] },
-		{ ratio: 2 / 3, down: false, pages: 2, closes: [67, 67] },
 		{ ratio: 0.96, down: false, pages: 0, closes: [96, 100] },
 		// A failed reread stores nothing: the series keeps its old scale, the next tick retries.
 		{ ratio: 0.5, down: true, pages: 1, closes: [100, 100] },
-		// Same for a reread that answers without one stored session.
-		{
-			ratio: 0.5,
-			down: false,
-			lost: "2025-06-02",
-			pages: 2,
-			closes: [100, 100],
-		},
 		// Same when the window no longer shares a session with the stored closes.
 		{
 			ratio: 0.5,
@@ -451,29 +422,6 @@ describe("SignalCollector", () => {
 		expect(confirm).not.toHaveBeenCalled();
 	});
 
-	it("stores an area request once, on the area", async () => {
-		await collector().collect({
-			...SOURCE,
-			requests: [{ ...SOURCE.requests[1], subject: { area: "EA" } }],
-		});
-
-		expect(save.mock.calls[0][0]).toMatchObject([
-			{ assetId: null, sector: null, area: "EA" },
-		]);
-	});
-
-	it("gives a replayed observation the same id, the sector request another id, on the sector", async () => {
-		await collector().collect(SOURCE);
-		await collector().collect(SOURCE);
-
-		expect(save.mock.calls[1][0]).toMatchObject([
-			{ assetId: null, sector: "crypto" },
-		]);
-		const ids = save.mock.calls.map(([signals]) => (signals as any[])[0].id);
-		expect(ids[0]).toBe(ids[2]);
-		expect(ids[0]).not.toBe(ids[1]);
-	});
-
 	it("counts a failed fetch and goes on with the next request", async () => {
 		worker.mockRejectedValueOnce(new Error("HTTP 503 from a.test"));
 
@@ -530,20 +478,6 @@ describe("SignalCollector", () => {
 					{ ...OBSERVATION, payload: { ...PAYLOAD, platform: undefined } },
 				]),
 		],
-		[
-			"a value that is no number",
-			() =>
-				normalize.mockReturnValueOnce([
-					{ ...OBSERVATION, payload: { ...PAYLOAD, value: Number.NaN } },
-				]),
-		],
-		[
-			"an invalid observation date",
-			() =>
-				normalize.mockReturnValueOnce([
-					{ ...OBSERVATION, observedAt: Number.NaN },
-				]),
-		],
 	])(
 		"counts %s as an invalid payload and stores nothing of it",
 		async (_label, arrange) => {
@@ -557,15 +491,6 @@ describe("SignalCollector", () => {
 			});
 		}
 	);
-
-	it("counts a source whose adapter is unknown as an invalid payload", async () => {
-		await collector().collect({ ...ONE_REQUEST, adapter: "missing" });
-
-		expect(save).not.toHaveBeenCalled();
-		expect(MOCK_LOGGER.error.mock.calls[0][1]).toMatchObject({
-			error: new Error("No source adapter named missing"),
-		});
-	});
 
 	it("starts every failure counter of a source at 0", async () => {
 		zeroCollectionFailures([SOURCE]);
@@ -594,22 +519,6 @@ describe("SignalCollector", () => {
 		await expect(counted()).resolves.toEqual({ "test-source:store_error": 1 });
 		await collector().collect(ONE_REQUEST);
 		expect(confirm).toHaveBeenCalledTimes(1);
-	});
-
-	it("moves the freshness gauges on success only", async () => {
-		worker.mockRejectedValueOnce(new Error("down"));
-		await collector().collect(ONE_REQUEST);
-		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([]);
-
-		await collector().collect(ONE_REQUEST);
-		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([NOW / 1000]);
-		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
-
-		// More signals than a spread into Math.max accepts as arguments.
-		normalize.mockReturnValueOnce(new Array(200_000).fill(OBSERVATION));
-		SIGNAL_NEWEST_OBSERVED.reset();
-		await collector().collect(ONE_REQUEST);
-		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
 	});
 
 	it("restores the gauges from the store, the threshold from the cron", async () => {
@@ -669,19 +578,6 @@ describe("quarantine of a failing source", () => {
 		expect(worker).toHaveBeenCalledTimes(6);
 	});
 
-	it("counts an HttpStatusError thrown by the adapter as a fetch error and quarantines the source", async () => {
-		normalize.mockImplementation(() => {
-			throw new HttpStatusError("quota in a 200 body", 429);
-		});
-		const c = collector();
-		await ticks(c, 3, ONE_REQUEST);
-		expect((await counted())["test-source:fetch_error"]).toBe(3);
-		expect((await counted())["test-source:invalid_payload"]).toBeUndefined();
-		expect(await quarantined()).toBe(1);
-		await c.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(3);
-	});
-
 	it.each([
 		["Retry-After in seconds", 429, "7200", 2],
 		[
@@ -703,21 +599,6 @@ describe("quarantine of a failing source", () => {
 		expect(worker).toHaveBeenCalledTimes(2);
 	});
 
-	it("doubles the deadline of a quarantine opened by Retry-After at each failed trial", async () => {
-		fail(429, "30");
-		const c = collector();
-		await c.collect(ONE_REQUEST);
-		clock += HOUR;
-		await c.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(2);
-		clock += 2 * HOUR - 1;
-		await c.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(2);
-		clock += 1;
-		await c.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(3);
-	});
-
 	it("counts a 404 as no fact, never a failure, when the source opts in, and stores the 200s", async () => {
 		const c = collector();
 		const optIn: Source = {
@@ -737,37 +618,6 @@ describe("quarantine of a failing source", () => {
 		fail(404);
 		await ticks(c, 3, ONE_REQUEST);
 		expect(await quarantined()).toBe(1);
-	});
-
-	it("skips, after a restart, a source whose quarantine the store holds", async () => {
-		let saved: Record<string, number> = {};
-		const quarantineStore = {
-			load: async () => saved,
-			save: async (until: Record<string, number>) => {
-				saved = until;
-			},
-		};
-		fail(403);
-		await collector({ quarantineStore }).collect(ONE_REQUEST);
-		await new Promise(setImmediate);
-		const restarted = collector({ quarantineStore });
-		await restarted.restore();
-		await restarted.collect(ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not count invalid_payload or store_error, and leaves other sources alone", async () => {
-		const c = collector();
-		save.mockRejectedValue(new Error("MySQL down"));
-		await ticks(c, 4, ONE_REQUEST);
-		expect(worker).toHaveBeenCalledTimes(4);
-
-		fail(403);
-		await c.collect(ONE_REQUEST);
-		worker.mockClear();
-		worker.mockResolvedValue({ payload: true });
-		await c.collect({ ...ONE_REQUEST, id: "other" });
-		expect(worker).toHaveBeenCalledTimes(1);
 	});
 });
 

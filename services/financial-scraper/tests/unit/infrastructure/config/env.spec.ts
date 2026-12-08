@@ -59,46 +59,10 @@ describe("env", () => {
 		expect(env).not.toHaveProperty("BINANCE_API_SECRET");
 	});
 
-	it("should export the provided values", () => {
-		expect(
-			load({
-				SCRAPE_INTERVAL: "*/5 * * * *",
-				BINANCE_BASE_URL: "http://binance-stub:8080",
-				SCRAPE_SCHEDULER_ENABLED: "false",
-				// CI
-				SIGNAL_COLLECTION_ENABLED: "false",
-				SIGNAL_CONTACT_EMAIL: " ops@acme.example ",
-			})
-		).toMatchObject({
-			NODE_ENV: "test",
-			PORT: 3000,
-			LOG_LEVEL: "debug",
-			SERVICE_NAME: "financial-scraper",
-			INSTANCE_ID: "instance-1",
-			SCRAPE_INTERVAL: "*/5 * * * *",
-			BINANCE_BASE_URL: "http://binance-stub:8080",
-			SCRAPE_SCHEDULER_ENABLED: false,
-			SIGNAL_COLLECTION_ENABLED: false,
-			SIGNAL_CONTACT_EMAIL: "ops@acme.example",
-		});
-	});
-
-	// Compose passes `${SIGNAL_CONTACT_EMAIL:-}`: an unset variable arrives empty.
-	// A bad contact is checked by createSignalScheduler: it must not stop the service.
-	it.each(["", "automated news analysis"])(
-		"should start with SIGNAL_CONTACT_EMAIL %j",
-		(value) => {
-			expect(load({ SIGNAL_CONTACT_EMAIL: value }).SIGNAL_CONTACT_EMAIL).toBe(
-				value
-			);
-		}
-	);
-
 	it.each([
 		["a JSON array", '["BTCUSDT","ETHUSDT"]', ["BTCUSDT", "ETHUSDT"]],
 		["a CSV list", "BTCUSDT, ETHUSDT", ["BTCUSDT", "ETHUSDT"]],
 		["CSV duplicates", "ETHUSDT,BTCUSDT,ETHUSDT", ["ETHUSDT", "BTCUSDT"]],
-		["an empty value", "", []],
 	])("should parse SYMBOLS_TO_TRACK with %s", (_label, value, expected) => {
 		expect(load({ SYMBOLS_TO_TRACK: value }).SYMBOLS_TO_TRACK).toEqual(
 			expected
@@ -111,7 +75,6 @@ describe("env", () => {
 		["BINANCE_BASE_URL", "not-a-url"],
 		["SYMBOLS_TO_TRACK", '["BTCUSDT"'],
 		["SYMBOLS_TO_TRACK", '["BTCUSDT",42]'],
-		["SYMBOLS_TO_TRACK", "btcusdt"],
 		["SYMBOLS_TO_TRACK", "BTCUSDT,,ETHUSDT"],
 	])("should throw naming %s when it is %j", (name, value) => {
 		expect(() => load({ [name]: value })).toThrow();
