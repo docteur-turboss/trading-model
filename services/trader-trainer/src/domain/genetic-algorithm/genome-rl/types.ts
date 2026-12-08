@@ -11,7 +11,7 @@ export const MaxBatchSize = 64;
 /** Upper bound of the replay buffer: its PER trees are allocated up front. */
 export const MaxBufferSize = 100_000;
 
-export interface RewardShapingGenome {
+interface RewardShapingGenome {
 	clipBounds: ClipBounds;
 	clip: boolean;
 	scale: boolean;
@@ -35,7 +35,7 @@ export interface DecisionGenome {
 	minGap: PositiveInt;
 }
 
-export interface HorizonGenome {
+interface HorizonGenome {
 	maxEpisodeLength: PositiveInt;
 	nStepReturn: PositiveInt;
 	frameSkip: PositiveInt;
@@ -43,13 +43,13 @@ export interface HorizonGenome {
 	decision?: DecisionGenome;
 }
 
-export interface DiscretePolicyGenome {
+interface DiscretePolicyGenome {
 	epsilonStart: Probability;
 	epsilonMin: Probability;
 	epsilonDecay: Probability;
 }
 
-export interface ReplayBufferGenome {
+interface ReplayBufferGenome {
 	bufferSize: PositiveInt;
 	prioritized: boolean;
 	alphaPER: Probability;
@@ -59,12 +59,9 @@ export interface ReplayBufferGenome {
 	batchSize: PositiveInt;
 }
 
-export interface RLScalars {
+export interface RLGenome {
 	gamma: Probability;
 	learningRate: Percentage;
-}
-
-export interface RLGenome extends RLScalars {
 	rewardShaping: RewardShapingGenome;
 	horizon: HorizonGenome;
 	discretePolicy: DiscretePolicyGenome;

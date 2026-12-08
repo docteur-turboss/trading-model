@@ -16,12 +16,6 @@ import {
 import type { NeuralNetwork } from "./neural-network";
 import { computeReplayTarget } from "./q-value-computer";
 
-function _isPrioritized(
-	pool: ExperiencePoolPort
-): pool is PrioritizedExperiencePoolPort {
-	return "sampleWithWeights" in pool;
-}
-
 function _trainReplayed(
 	nn: NeuralNetwork,
 	exp: Experience,
@@ -77,12 +71,13 @@ export class AgentExperienceHandler {
 		if (batchSize < 1 || this._pool.getPoolSize() < batchSize) {
 			return 0;
 		}
-		if (_isPrioritized(this._pool)) {
-			const sample = this._pool.sampleWithWeights(batchSize);
+		if ("sampleWithWeights" in this._pool) {
+			const pool = this._pool as PrioritizedExperiencePoolPort;
+			const sample = pool.sampleWithWeights(batchSize);
 			const tdErrors = sample.experiences.map((exp, idx) =>
 				_trainReplayed(nn, exp, discount, sample.weights[idx])
 			);
-			this._pool.updatePriorities(sample.ids, tdErrors);
+			pool.updatePriorities(sample.ids, tdErrors);
 			return tdErrors.length;
 		}
 		const batch = this._pool.samplePool(batchSize);

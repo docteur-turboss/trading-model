@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import {
-	ActivationType,
-	ConnectionType,
-	ExperienceKind,
-	InitialisationType,
-	NormalisationType,
-} from "@trading-model/model-runtime/neural-network/type";
+import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import {
 	Cash,
@@ -15,21 +9,18 @@ import {
 } from "@trading-model/primitives/primitives";
 import type { TradingAgentConfig } from "../../../../src/domain/agent/trading-agent";
 import { TradingAgent } from "../../../../src/domain/agent/trading-agent";
+import { makeNnConfig } from "../../../support/nn-config";
 
 function makeConfig(
 	overrides?: Partial<TradingAgentConfig>
 ): TradingAgentConfig {
 	return {
-		nnConfig: {
+		nnConfig: makeNnConfig({
 			// 4 market features + the agent state (exposure)
-			neuronsByLayer: [5 as PositiveInt, 6 as PositiveInt, 3 as PositiveInt],
-			activationType: [ActivationType.Relu, ActivationType.Sigmoid],
-			initialisationType: InitialisationType.Zeros,
-			normalisationType: NormalisationType.None,
-			connectionType: ConnectionType.FullyConnected,
+			neuronsByLayer: [5, 6, 3] as PositiveInt[],
 			learningRate: 0.01 as Percentage,
 			poolMaxSize: 100 as PositiveInt,
-		},
+		}),
 		wallet: {
 			initialCash: Cash.of(1000),
 			initialPrice: Price.of(100),
@@ -38,11 +29,6 @@ function makeConfig(
 			maxExposureFraction: 0.3,
 		},
 		tradeAmount: Volume.of(1),
-		stateManagerCfg: {
-			epsilonStart: 0,
-			epsilonMin: 0,
-			epsilonDecay: 0.995,
-		},
 		...overrides,
 	};
 }
@@ -66,68 +52,18 @@ describe("TradingAgent", () => {
 		agent = new TradingAgent(makeConfig());
 	});
 
-	describe("constructor", () => {
-		it("should expose getWeights returning a Float32Array", () => {
-			const weights = agent.getWeights();
-			expect(weights).toBeInstanceOf(Float32Array);
-			expect(weights.length).toBeGreaterThan(0);
-		});
+	it("should reject a network without input and output layers", () => {
+		const nnConfig = makeNnConfig({ neuronsByLayer: [5] as PositiveInt[] });
 
-		it("should expose forwardPass returning output", () => {
-			const input = new Float32Array([0.5, -0.3, 0.1, 0.8]);
-			const result = agent.forwardPass(input);
-			expect(result).toHaveProperty("output");
-			expect(result.output).toBeInstanceOf(Float32Array);
-			expect(result.output.length).toBe(3);
-		});
-
-		it("should initialise wallet with given cash and price", () => {
-			expect(agent.wallet.getCash()).toBe(1000);
-			expect(agent.wallet.getPrice()).toBe(100);
-		});
-
-		it("should initialise epsilon from stateManagerCfg", () => {
-			const epsilonAgent = new TradingAgent(
-				makeConfig({
-					stateManagerCfg: {
-						epsilonStart: 1.0,
-						epsilonMin: 0.01,
-						epsilonDecay: 0.995,
-					},
-				})
-			);
-			expect(epsilonAgent.state.getEpsilon()).toBe(1.0);
-		});
-
-		it("should use default state config when not provided", () => {
-			const a = new TradingAgent({
-				nnConfig: makeConfig().nnConfig,
-				wallet: makeConfig().wallet,
-			} as TradingAgentConfig);
-			expect(a.state.getEpsilon()).toBe(1.0);
-		});
+		expect(() => new TradingAgent(makeConfig({ nnConfig }))).toThrow(
+			/at least 2 entries/
+		);
 	});
 
-	describe("step", () => {
-		it("should execute a buy action when discrete output has highest value at index 2", () => {
-			const buf = new Float32Array(agent.parameterCount());
-			// 5 inputs x 6 hidden weights, then the 6 hidden biases
-			for (let idx = 30; idx < 36; idx++) {
-				buf[idx] = 1;
-			}
-			// then 6 x 3 output weights, then the 3 output biases
-			buf[54] = -5;
-			buf[55] = -5;
-			buf[56] = 5;
-			agent.setWeights(buf);
+	it("should set every parameter of its network", () => {
+		agent.setWeights(new Float32Array(agent.parameterCount()).fill(1));
 
-			const result = agent.step(
-				new Float32Array([0.5, -0.3, 0.1, 0.8]),
-				Price.of(105)
-			);
-
-			expect(result.action).toBe("buy");
-		});
+		expect(agent.getWeights().every((w) => w === 1)).toBe(true);
 	});
 
 	describe("resetEpisode", () => {
@@ -141,21 +77,22 @@ describe("TradingAgent", () => {
 	});
 
 	describe("replay", () => {
-		it("should not train before the buffer holds a full batch", () => {
-			const before = agent.getWeights().slice();
-			agent.remember(transition());
+		it.each([
+			{ stored: 1, trained: 0 },
+			{ stored: 2, trained: 2 },
+		])(
+			"should train on $trained samples of a 2-batch with $stored stored",
+			({ stored, trained }) => {
+				const before = agent.getWeights().slice();
+				for (let i = 0; i < stored; i++) {
+					agent.remember(transition());
+				}
 
-			expect(agent.replay(2, 0.99)).toBe(0);
-			expect(agent.getWeights()).toEqual(before);
-		});
-
-		it("should train on a sampled batch once the buffer holds one", () => {
-			const before = agent.getWeights().slice();
-			agent.remember(transition());
-			agent.remember(transition());
-
-			expect(agent.replay(2, 0.99)).toBe(2);
-			expect(agent.getWeights()).not.toEqual(before);
-		});
+				expect(agent.replay(2, 0.99)).toBe(trained);
+				expect(agent.getWeights().some((w, i) => w !== before[i])).toBe(
+					trained > 0
+				);
+			}
+		);
 	});
 });

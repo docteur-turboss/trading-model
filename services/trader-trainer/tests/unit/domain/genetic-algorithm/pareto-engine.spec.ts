@@ -1,4 +1,4 @@
-import { describe, expect, test } from "@jest/globals";
+import { beforeEach, describe, expect, test } from "@jest/globals";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import {
 	MAX_ARCHIVE_MEMBERS,
@@ -8,219 +8,131 @@ import type { ObjectiveVector } from "../../../../src/domain/genetic-algorithm/p
 import { dominates } from "../../../../src/domain/genetic-algorithm/pareto/domination";
 import { buildPopulationMeta } from "../../../../src/domain/genetic-algorithm/pareto/nsga2";
 
+const vec = (
+	avgPnl: number,
+	sharpe: number,
+	negFlops: number
+): ObjectiveVector => ({ avgPnl, sharpe, negFlops });
+const STRONG = vec(10, 2, -100);
+const WEAK = vec(5, 1, -200);
+
 describe("dominates", () => {
-	test("returns true when a strictly dominates b in all objectives", () => {
-		const a: ObjectiveVector = { avgPnl: 10, sharpe: 2, negFlops: -100 };
-		const b: ObjectiveVector = { avgPnl: 5, sharpe: 1, negFlops: -200 };
-		expect(dominates(a, b)).toBe(true);
-	});
-
-	test("returns false when b dominates a", () => {
-		const a: ObjectiveVector = { avgPnl: 5, sharpe: 1, negFlops: -200 };
-		const b: ObjectiveVector = { avgPnl: 10, sharpe: 2, negFlops: -100 };
-		expect(dominates(a, b)).toBe(false);
-	});
-
-	test("returns false when vectors are equal", () => {
-		const a: ObjectiveVector = { avgPnl: 5, sharpe: 1, negFlops: -100 };
-		const b: ObjectiveVector = { avgPnl: 5, sharpe: 1, negFlops: -100 };
-		expect(dominates(a, b)).toBe(false);
-	});
-
-	test("returns false when a is better in one but worse in another", () => {
-		const a: ObjectiveVector = { avgPnl: 10, sharpe: 0.5, negFlops: -100 };
-		const b: ObjectiveVector = { avgPnl: 5, sharpe: 2, negFlops: -100 };
-		expect(dominates(a, b)).toBe(false);
-	});
-
-	test("returns false when a is equal in all objectives", () => {
-		const a: ObjectiveVector = { avgPnl: 5, sharpe: 1, negFlops: -100 };
-		const b: ObjectiveVector = { avgPnl: 5, sharpe: 1, negFlops: -50 };
-		expect(dominates(a, b)).toBe(false);
+	test.each([
+		["a is better everywhere", STRONG, WEAK, true],
+		["b is better everywhere", WEAK, STRONG, false],
+		["vectors are equal", WEAK, WEAK, false],
+		["each is better somewhere", vec(10, 0.5, -100), vec(5, 2, -100), false],
+		["a ties but is worse once", vec(5, 1, -100), vec(5, 1, -50), false],
+	])("when %s", (_label, a, b, expected) => {
+		expect(dominates(a, b)).toBe(expected);
 	});
 });
 
 describe("buildPopulationMeta", () => {
-	test("assigns rank 0 to non-dominated and higher ranks to dominated individuals", () => {
-		const objs: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-			{ avgPnl: 8, sharpe: 1.5, negFlops: -150 },
-			{ avgPnl: 3, sharpe: 0.5, negFlops: -300 },
-		];
-		const meta = buildPopulationMeta(objs);
-		expect(meta.paretoRank[0]).toBe(0);
-		expect(meta.paretoRank[1]).toBeGreaterThanOrEqual(0);
-		expect(meta.paretoRank[2]).toBeGreaterThanOrEqual(meta.paretoRank[1]);
+	test.each([
+		["nothing", [], []],
+		["a dominated chain", [STRONG, WEAK, vec(3, 0.5, -300)], [0, 1, 2]],
+		["a tied best front", [STRONG, STRONG, WEAK], [0, 0, 1]],
+		["trade-offs", [vec(100, 1, -100), vec(50, 2, -200)], [0, 0]],
+		[
+			"a constant objective (range 0)",
+			[vec(10, 1, -100), vec(5, 1, -50), vec(0, 1, -10)],
+			[0, 0, 0],
+		],
+	])("ranks %s", (_label, objectives, ranks) => {
+		const meta = buildPopulationMeta(objectives);
+		expect(meta.paretoRank).toEqual(ranks);
+		expect(meta.crowdingDist).toHaveLength(objectives.length);
 	});
 
-	test("assigns rank 0 to non-dominated and rank 1 to dominated individuals (equal front)", () => {
-		const objs: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-			{ avgPnl: 3, sharpe: 0.5, negFlops: -300 },
-		];
-		const meta = buildPopulationMeta(objs);
-		expect(meta.paretoRank[0]).toBe(0);
-		expect(meta.paretoRank[1]).toBe(0);
-		expect(meta.paretoRank[2]).toBeGreaterThan(0);
-	});
-
-	test("crowding distance is Infinity for single front with <= 2 members", () => {
-		const objs: ObjectiveVector[] = [{ avgPnl: 10, sharpe: 2, negFlops: -100 }];
-		const meta = buildPopulationMeta(objs);
-		expect(meta.crowdingDist[0]).toBe(Number.POSITIVE_INFINITY);
-	});
-
-	test("crowding distance is finite for interior points on a front", () => {
-		const objs: ObjectiveVector[] = [
-			{ avgPnl: 0, sharpe: 0, negFlops: 0 },
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-			{ avgPnl: 5, sharpe: 1, negFlops: -50 },
-		];
-		const meta = buildPopulationMeta(objs);
+	test("crowding distance is Infinity at the edges, finite inside a front", () => {
+		expect(buildPopulationMeta([STRONG]).crowdingDist[0]).toBe(
+			Number.POSITIVE_INFINITY
+		);
+		const meta = buildPopulationMeta([
+			vec(0, 0, 0),
+			vec(10, 2, -100),
+			vec(5, 1, -50),
+		]);
 		expect(meta.crowdingDist[0]).toBe(Number.POSITIVE_INFINITY);
 		expect(meta.crowdingDist[1]).toBe(Number.POSITIVE_INFINITY);
 		expect(meta.crowdingDist[2]).toBeGreaterThan(0);
 		expect(meta.crowdingDist[2]).toBeLessThan(Number.POSITIVE_INFINITY);
 	});
 
-	test("crowding handles range === 0 when all values are equal for an objective", () => {
-		const objs: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 1, negFlops: -100 },
-			{ avgPnl: 5, sharpe: 1, negFlops: -50 },
-			{ avgPnl: 0, sharpe: 1, negFlops: -10 },
-		];
-		const meta = buildPopulationMeta(objs);
-		expect(meta.paretoRank.every((r) => r === 0)).toBe(true);
-		expect(meta.crowdingDist).toHaveLength(3);
+	test("breaks objective ties by ascending index inside a front", () => {
+		// Indices 1 and 2 tie on both objectives: the stable sorts keep them in
+		// front order, so the lower index gets the larger crowding distance.
+		const meta = buildPopulationMeta([
+			vec(1, 4, 0),
+			vec(2, 3, 0),
+			vec(2, 3, 0),
+			vec(3, 1, 0),
+		]);
+		expect(meta.paretoRank).toEqual([0, 0, 0, 0]);
+		expect(meta.crowdingDist[1]).toBeCloseTo(0.5 + 2 / 3, 10);
+		expect(meta.crowdingDist[2]).toBeCloseTo(0.5 + 1 / 3, 10);
 	});
 });
 
 describe("ParetoArchive", () => {
-	test("starts empty", () => {
-		const archive = new ParetoArchive();
-		expect(archive.members.length).toBe(0);
-		expect(archive.members).toEqual([]);
+	let archive: ParetoArchive;
+	beforeEach(() => {
+		archive = new ParetoArchive();
 	});
+	const add = (
+		objective: ObjectiveVector,
+		fitness = 0,
+		genome = createDefaultGenome("g")
+	) => archive.update([genome], [objective], [{ fitness }]);
 
 	test("accepts non-dominated solutions", () => {
-		const archive = new ParetoArchive();
-		const g1 = createDefaultGenome("g1");
-		const g2 = createDefaultGenome("g2");
-		const objs: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 0.5, negFlops: -100 },
-			{ avgPnl: 5, sharpe: 2, negFlops: -200 },
-		];
-		const changed = archive.update([g1, g2], objs);
-		expect(changed).toBe(true);
-		expect(archive.members.length).toBe(2);
+		const genomes = [createDefaultGenome("g1"), createDefaultGenome("g2")];
+		const objectives = [vec(10, 0.5, -100), vec(5, 2, -200)];
+		expect(archive.update(genomes, objectives)).toBe(true);
+		expect(archive.members).toHaveLength(2);
 	});
 
 	test("rejects dominated solutions", () => {
-		const archive = new ParetoArchive();
-		const g1 = createDefaultGenome("g1");
-		const g2 = createDefaultGenome("g2");
-		const objs: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-			{ avgPnl: 5, sharpe: 1, negFlops: -200 },
-		];
-		archive.update([g1], [objs[0]]);
-		const changed = archive.update([g2], [objs[1]]);
-		expect(changed).toBe(false);
-		expect(archive.members.length).toBe(1);
+		expect(add(STRONG)).toBe(true);
+		expect(add(WEAK)).toBe(false);
+		expect(archive.members).toHaveLength(1);
 	});
 
 	test("evicts archive members dominated by a new candidate", () => {
-		const archive = new ParetoArchive();
-		const g1 = createDefaultGenome("g1");
-		const g2 = createDefaultGenome("g2");
-		const weakObjs: ObjectiveVector[] = [
-			{ avgPnl: 5, sharpe: 1, negFlops: -200 },
-		];
-		const strongObjs: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-		];
-		archive.update([g1], weakObjs);
-		expect(archive.members.length).toBe(1);
-		const changed = archive.update([g2], strongObjs);
-		expect(changed).toBe(true);
-		expect(archive.members.length).toBe(1);
-		expect(archive.members[0]).toBe(g2);
-	});
-
-	test("returns true when archive changes and false when dominated", () => {
-		const archive = new ParetoArchive();
-		const g1 = createDefaultGenome("g1");
-		const g2 = createDefaultGenome("g2");
-		const strong: ObjectiveVector[] = [
-			{ avgPnl: 10, sharpe: 2, negFlops: -100 },
-		];
-		const weak: ObjectiveVector[] = [
-			{ avgPnl: 3, sharpe: 0.5, negFlops: -300 },
-		];
-		expect(archive.update([g1], strong)).toBe(true);
-		expect(archive.update([g2], weak)).toBe(false);
+		const winner = createDefaultGenome("g2");
+		add(WEAK);
+		expect(add(STRONG, 0, winner)).toBe(true);
+		expect(archive.members).toHaveLength(1);
+		expect(archive.members[0]).toBe(winner);
 	});
 
 	test("ignores a candidate with the same objective vector as a member", () => {
-		const archive = new ParetoArchive();
-		const g1 = createDefaultGenome("g1");
-		const vec: ObjectiveVector = { avgPnl: 10, sharpe: 2, negFlops: -100 };
-		archive.update([g1], [vec], [{ fitness: 1 }]);
-		const changed = archive.update(
-			[createDefaultGenome("g2")],
-			[{ ...vec }],
-			[{ fitness: 5 }]
-		);
-		expect(changed).toBe(false);
-		expect(archive.members.length).toBe(1);
-		expect(archive.best()?.genome).toBe(g1);
+		const first = createDefaultGenome("g1");
+		add(STRONG, 1, first);
+		expect(add({ ...STRONG }, 5)).toBe(false);
+		expect(archive.members).toHaveLength(1);
+		expect(archive.best()?.genome).toBe(first);
 	});
 
 	test("stays bounded over generations and keeps the highest fitness", () => {
-		const archive = new ParetoArchive();
 		const best = createDefaultGenome("best");
-		archive.update(
-			[best],
-			[{ avgPnl: 0, sharpe: 0, negFlops: 0 }],
-			[{ fitness: 1 }]
-		);
+		add(vec(0, 0, 0), 1, best);
 		// Trade-offs: none of these dominates another.
 		for (let gen = 1; gen <= 3 * MAX_ARCHIVE_MEMBERS; gen++) {
-			archive.update(
-				[createDefaultGenome(`g${gen}`)],
-				[{ avgPnl: gen, sharpe: -gen, negFlops: 0 }],
-				[{ fitness: 0 }]
-			);
+			add(vec(gen, -gen, 0));
 		}
 		expect(archive.members).toHaveLength(MAX_ARCHIVE_MEMBERS);
 		expect(archive.best()?.genome).toBe(best);
 	});
 
 	test("a member dropped past the cap still rejects what it dominates", () => {
-		const archive = new ParetoArchive();
-		const add = (avgPnl: number, sharpe: number, fitness: number) =>
-			archive.update(
-				[createDefaultGenome("g")],
-				[{ avgPnl, sharpe, negFlops: 0 }],
-				[{ fitness }]
-			);
 		for (let idx = 1; idx <= MAX_ARCHIVE_MEMBERS; idx++) {
-			add(idx, -idx, 1);
+			add(vec(idx, -idx, 0), 1);
 		}
-		add(100, -100, 0); // lowest fitness: dropped at once
+		add(vec(100, -100, 0), 0); // lowest fitness: dropped at once
 
-		expect(add(99.5, -100, 99)).toBe(false);
+		expect(add(vec(99.5, -100, 0), 99)).toBe(false);
 		expect(archive.best()?.fitness).toBe(1);
-	});
-
-	test("members getter returns readonly array", () => {
-		const archive = new ParetoArchive();
-		const g = createDefaultGenome("g");
-		const objs: ObjectiveVector[] = [{ avgPnl: 10, sharpe: 2, negFlops: -100 }];
-		archive.update([g], objs);
-		const members = archive.members;
-		expect(members).toHaveLength(1);
-		expect(members[0]).toBe(g);
 	});
 });

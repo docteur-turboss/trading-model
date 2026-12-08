@@ -99,7 +99,6 @@ export class MarketDataBuffer {
 		return this._stateManager.getCandleCount(symbol);
 	}
 
-	/** Close time of the newest buffered candle, undefined without candles. */
 	getLastCandleCloseTime(symbol: TradingSymbol): number | undefined {
 		const candles = this._stateManager.getSymbolState(symbol)?.candles ?? [];
 		return candles[candles.length - 1]?.closeTimestamp;
