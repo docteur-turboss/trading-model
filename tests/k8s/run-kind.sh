@@ -648,7 +648,8 @@ upgrade() {
 		log "release N-1 applied no migration"
 		return 1
 	}
-	[ "$(exporter_users)" = 0 ] || {
+	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
+	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || {
 		log "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698"
 		return 1
 	}
