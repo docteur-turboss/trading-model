@@ -79,37 +79,6 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: trader-trainer
-      initContainers:
-        - name: spiffe-helper
-          image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-          imagePullPolicy: IfNotPresent
-          restartPolicy: Always
-          startupProbe:
-            httpGet:
-              path: /ready
-              port: 8081
-            periodSeconds: 1
-            failureThreshold: 120
-          args:
-            - -config
-            - /etc/spiffe-helper/helper.conf
-          volumeMounts:
-            - name: spiffe-helper-config
-              mountPath: /etc/spiffe-helper
-              readOnly: true
-            - name: spire-agent-socket
-              mountPath: /run/spire/agent-sockets
-            - name: svid
-              mountPath: /run/spire/svid
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
       containers:
         - name: trader-trainer
           image: ghcr.io/trading-model/trader-trainer:latest
@@ -196,17 +165,6 @@ spec:
                   - -c
                   - sleep 10
       volumes:
-        - name: spiffe-helper-config
-          configMap:
-            name: spiffe-helper-config
-        # Workload API socket from the SPIFFE CSI driver (node-agents): the
-        # restricted Pod Security profile forbids a hostPath.
-        - name: spire-agent-socket
-          csi:
-            driver: csi.spiffe.io
-            readOnly: true
-        - name: svid
-          emptyDir: {}
         - name: tmp
           emptyDir: {}
         - name: redis-tls
