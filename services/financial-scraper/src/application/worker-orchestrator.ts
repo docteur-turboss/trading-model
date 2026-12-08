@@ -33,11 +33,6 @@ export interface LastCandle {
 	close: number;
 }
 
-type LimitFunction = <TArgs extends unknown[], TResult>(
-	fn: (...args: TArgs) => PromiseLike<TResult> | TResult,
-	...args: TArgs
-) => Promise<TResult>;
-
 interface SymbolState {
 	/** Open time of the next candle to fetch. */
 	cursor?: UnixTimestamp;
@@ -83,7 +78,9 @@ export class WorkerOrchestrator {
 		this._deps.source.beginCycle?.(this._symbols, signal);
 		// as unknown as: dynamic ESM import of p-limit has no CJS typing
 		const { default: pLimit } = (await import("p-limit")) as unknown as {
-			default: (concurrency: number) => LimitFunction;
+			default: (
+				concurrency: number
+			) => (run: () => Promise<void>) => Promise<void>;
 		};
 		const limiter = pLimit(this._maxConcurrency);
 
@@ -176,11 +173,8 @@ export class WorkerOrchestrator {
 	}
 
 	private _stateOf(symbol: TradingSymbol): SymbolState {
-		let state = this._states.get(symbol);
-		if (!state) {
-			state = { cursorLoaded: false };
-			this._states.set(symbol, state);
-		}
+		const state = this._states.get(symbol) ?? { cursorLoaded: false };
+		this._states.set(symbol, state);
 		return state;
 	}
 

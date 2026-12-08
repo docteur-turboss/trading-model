@@ -118,11 +118,9 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 	}
 
 	it.each([
-		[SCRAPER_API.tickersBySymbol, "/ticker/symbols/BTCUSDT"],
 		[SCRAPER_API.tickersAt, "/ticker/timestamp/2026-10-28"],
 		[SCRAPER_API.candlesBySymbol, "/candles/symbols/BTCUSDT"],
 	] as const)("%#: %s answers documented rows", async (route, path) => {
-		selectTickerBy.symbol.mockResolvedValue([TICKER]);
 		selectTickerBy.at.mockResolvedValue([TICKER]);
 		selectCandlesBy.symbol.mockResolvedValue([
 			{ ...CANDLE, trades: undefined },
@@ -176,33 +174,27 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				timestamp: new Date(AT.getTime() + i),
 			}));
 
-		it.each([
-			[
-				"tickers",
+		it("answers limit rows and a cursor when more rows are left", async () => {
+			// The repository is asked for limit + 1: it found that many.
+			selectTickerBy.symbol.mockResolvedValue(rows(TICKER, 4));
+
+			const { status, body } = await get(
 				SCRAPER_API.tickersBySymbol,
-				"/ticker/symbols/BTCUSDT",
-				() => selectTickerBy.symbol,
-				TICKER,
-			],
-		] as const)(
-			"%s: more rows than limit answer limit rows and a cursor",
-			async (_family, route, path, select, row) => {
-				// The repository is asked for limit + 1: it found that many.
-				select().mockResolvedValue(rows(row, 4));
+				"/ticker/symbols/BTCUSDT?limit=3"
+			);
 
-				const { status, body } = await get(route, `${path}?limit=3`);
-
-				expect(status).toBe(200);
-				expect(select()).toHaveBeenCalledWith(CONNECT, "BTCUSDT", { limit: 4 });
-				expect(body.rows).toHaveLength(3);
-				expect(body.rows[0]).not.toHaveProperty("id");
-				expect(body.truncated).toBe(true);
-				expect(decodeCursor(body.nextCursor)).toEqual({
-					timestamp: AT.getTime() + 2,
-					id: 3,
-				});
-			}
-		);
+			expect(status).toBe(200);
+			expect(selectTickerBy.symbol).toHaveBeenCalledWith(CONNECT, "BTCUSDT", {
+				limit: 4,
+			});
+			expect(body.rows).toHaveLength(3);
+			expect(body.rows[0]).not.toHaveProperty("id");
+			expect(body.truncated).toBe(true);
+			expect(decodeCursor(body.nextCursor)).toEqual({
+				timestamp: AT.getTime() + 2,
+				id: 3,
+			});
+		});
 
 		it("resumes after the cursor, within the window", async () => {
 			selectTickerBy.symbol.mockResolvedValue(rows(TICKER, 2));
@@ -324,27 +316,13 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 		});
 
 		it("lists the assets and the sources without key variables", async () => {
-			const real = SIGNAL_REGISTRY.sources[0] as any;
-			const spy = jest.replaceProperty(SIGNAL_REGISTRY, "sources", [
-				{
-					...real,
-					accessPolicy: {
-						...real.accessPolicy,
-						auth: { env: "SECRET_KEY_VAR" },
-					},
-				},
-			] as any);
-			let sources: any;
-			try {
-				sources = await get(SCRAPER_API.sources, "/signals/sources");
-			} finally {
-				spy.restore();
-			}
+			const sources = await get(SCRAPER_API.sources, "/signals/sources");
 			const assets = await get(SCRAPER_API.assets, "/signals/assets");
 
 			expect(assets.body.assets.map((a: any) => a.id)).toContain("WHEAT");
 			expect(sources.body.sources[0]).toHaveProperty("termsUrl");
-			expect(JSON.stringify(sources.body)).not.toContain("SECRET_KEY_VAR");
+			// The shipped registry holds keyed sources (SIGNAL_KEY_FRED...).
+			expect(JSON.stringify(sources.body)).not.toContain("SIGNAL_KEY_");
 		});
 	});
 });

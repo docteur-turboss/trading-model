@@ -31,10 +31,7 @@ describe("acquireToken", () => {
 		const url = "https://metrics.test";
 		const inc = jest.spyOn(BINANCE_REQUESTS_TOTAL, "inc");
 		const observe = jest.spyOn(BINANCE_REQUEST_DURATION_SECONDS, "observe");
-		const nodeEnv = process.env.NODE_ENV;
-		process.env.NODE_ENV = "production";
 		const client = createHttpClient(url);
-		process.env.NODE_ENV = nodeEnv;
 		let attempts = 0;
 		client.defaults.adapter = async (config) => {
 			const status = ++attempts === 1 ? 500 : 200;

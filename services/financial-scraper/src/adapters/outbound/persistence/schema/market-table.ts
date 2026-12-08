@@ -20,27 +20,30 @@ export interface MarketDb {
 
 /**
  * Build the batch upsert of a market table: one multi-row
- * `INSERT ... ON DUPLICATE KEY UPDATE`, each `update` column taking the new value.
- * `mapRow` returns the values in `columns` order.
+ * `INSERT ... ON DUPLICATE KEY UPDATE`, each column outside `key` taking the new value.
+ * `columns` maps each column, in statement order, to its value in an item.
  */
-export function defineUpsert<Item>(spec: {
-	table: string;
-	columns: readonly string[];
-	update: readonly string[];
-	mapRow: (item: Item) => unknown[];
-}): (db: Pool, data: Item[]) => Promise<void> {
+export function defineUpsert<Item>(
+	table: string,
+	key: readonly string[],
+	columns: Record<string, (item: Item) => unknown>
+): (db: Pool, data: Item[]) => Promise<void> {
+	const names = Object.keys(columns);
+	const update = names.filter((col) => !key.includes(col));
 	const sql = `
-	INSERT INTO ${spec.table}
-		(${spec.columns.join(", ")})
+	INSERT INTO ${table}
+		(${names.join(", ")})
 	VALUES ?
 	ON DUPLICATE KEY UPDATE
-		${spec.update.map((col) => `${col} = VALUES(${col})`).join(",\n\t\t")}
+		${update.map((col) => `${col} = VALUES(${col})`).join(",\n\t\t")}
 `;
+	const values = Object.values(columns);
 	return async (db, data) => {
 		if (!data.length) {
 			return;
 		}
-		await db.promise().query(sql, [data.map(spec.mapRow)]);
+		const rows = data.map((item) => values.map((value) => value(item)));
+		await db.promise().query(sql, [rows]);
 	};
 }
 
@@ -92,7 +95,7 @@ export function pagedSelect<
 	return (
 		pagedQuery(connect, table, filter, page)
 			.select(columns)
-			// `as never`: the generic `Cols` cannot prove the two names are selected; they are in every SELECT
+			// `as never": the generic "Cols` cannot prove the two names are selected; they are in every SELECT
 			.orderBy("timestamp" as never)
 			.orderBy("id" as never)
 			.limit(page.limit)

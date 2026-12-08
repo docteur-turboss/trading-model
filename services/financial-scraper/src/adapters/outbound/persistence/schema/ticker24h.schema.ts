@@ -36,34 +36,22 @@ const T_MARKET_TICKER = new (class TMarketTicker extends Table<
 // Every column, in the field order above (the order of the JSON rows).
 const SELECT = extractColumnsFrom(T_MARKET_TICKER);
 
-export const insertTicker = defineUpsert<TickerData>({
-	table: "market_tickers",
-	columns: [
-		"symbol",
-		"market",
-		"source",
-		"open",
-		"high",
-		"low",
-		"last",
-		"volume",
-		"timestamp",
-		"close_time",
-	],
-	update: ["open", "high", "low", "last", "volume", "close_time"],
-	mapRow: (item) => [
-		item.symbol,
-		item.market,
-		item.source,
-		item.open,
-		item.high,
-		item.low,
-		item.last,
-		item.volume,
-		new Date(item.timestamp),
-		new Date(item.closeTimestamp),
-	],
-});
+export const insertTicker = defineUpsert<TickerData>(
+	"market_tickers",
+	["symbol", "market", "source", "timestamp"],
+	{
+		symbol: (item) => item.symbol,
+		market: (item) => item.market,
+		source: (item) => item.source,
+		open: (item) => item.open,
+		high: (item) => item.high,
+		low: (item) => item.low,
+		last: (item) => item.last,
+		volume: (item) => item.volume,
+		timestamp: (item) => new Date(item.timestamp),
+		close_time: (item) => new Date(item.closeTimestamp),
+	}
+);
 
 /** Query helpers for the market_tickers table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
 export const selectTickerBy = {
