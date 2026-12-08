@@ -30,6 +30,7 @@ const EVENT_WINDOW = 5;
 /** Network input shown for a gap this long or longer (and for the first decision). */
 export const MAX_BARS_SINCE_DECISION = 50;
 
+/** Whether the genome decides on market events instead of on a fixed cadence. */
 export function isEventDriven(horizon: HorizonGenome): boolean {
 	return horizon.decision?.mode === "on_event";
 }

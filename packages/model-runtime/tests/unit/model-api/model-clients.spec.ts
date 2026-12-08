@@ -18,10 +18,6 @@ jest.mock("@trading-model/primitives/service-identity", () => ({
 
 import { ScraperClient } from "../../../src/model-api/scraper-client";
 import { TrainerClient } from "../../../src/model-api/trainer-client";
-import {
-	PriceSchema,
-	VolumeSchema,
-} from "../../../src/schemas/primitives.schema";
 
 const TLS = { keyPath: "k", certPath: "c", caPath: "ca" } as never;
 
@@ -129,10 +125,4 @@ describe("ScraperClient", () => {
 
 		expect(bars.map((bar) => bar.close)).toEqual([2, 3]);
 	});
-});
-
-it("brands a parsed price and volume without changing them", () => {
-	expect([PriceSchema.parse(100.5), VolumeSchema.parse(10)]).toEqual([
-		100.5, 10,
-	]);
 });

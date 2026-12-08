@@ -1,27 +1,42 @@
 import {
 	type CandleData,
 	CandleInterval,
+	MarketType,
+	SourceType,
 } from "@trading-model/contracts/market-data.types";
 import {
 	NonNegativeInt,
+	Price,
 	ServiceId,
 	TradingSymbol,
 	UnixTimestamp,
 	URLString,
+	Volume,
 } from "@trading-model/primitives/primitives";
 import type { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
-import { BaseMarketDataShape, OhlcvShape } from "../schemas/market-data-schema";
+
+const price = z.number().transform((value) => Price.of(value));
 
 const Page = z.object({
 	rows: z.array(
 		z.object({
-			source: BaseMarketDataShape.source,
-			market: BaseMarketDataShape.market,
+			source: z.enum(
+				SourceType.values() as [SourceType, ...SourceType[]],
+				`Source is required and must be part of: ${SourceType.values().join(", ")}`
+			),
+			market: z.enum(
+				MarketType.values() as [MarketType, ...MarketType[]],
+				`Market is required and must be part of: ${MarketType.values().join(", ")}`
+			),
 			interval: z.enum(
 				CandleInterval.values() as [CandleInterval, ...CandleInterval[]]
 			),
-			...OhlcvShape,
+			low: price,
+			open: price,
+			high: price,
+			close: price,
+			volume: z.number().transform((value) => Volume.of(value)),
 			trades: z.number().int().optional(),
 			timestamp: z.iso.datetime(),
 			closeTimestamp: z.iso.datetime(),

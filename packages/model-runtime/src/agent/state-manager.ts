@@ -1,5 +1,6 @@
 import { Probability } from "@trading-model/primitives/primitives";
 
+/** Configuration for epsilon-greedy exploration decay and discount factor. */
 export interface StateManagerConfig {
 	epsilonStart?: number;
 	epsilonMin?: number;
