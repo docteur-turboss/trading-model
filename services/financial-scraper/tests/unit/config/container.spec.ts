@@ -108,6 +108,13 @@ describe("config/container — createSignalScheduler", () => {
 		jest.clearAllMocks();
 	});
 
+	it.each(["SCRAPE_SCHEDULER_ENABLED", "SIGNAL_COLLECTION_ENABLED"])(
+		"collects no signal when %s is false",
+		(flag) => {
+			expect(createSignalScheduler({ ...ENABLED, [flag]: false })).toBeNull();
+		}
+	);
+
 	it("collects no signal with a contact that is no e-mail", () => {
 		expect(
 			createSignalScheduler({
@@ -145,6 +152,17 @@ describe("config/container — createCollector", () => {
 
 	beforeEach(() => {
 		jest.clearAllMocks();
+	});
+
+	it("returns null on an HTTP-only replica: no lease is even read", async () => {
+		await expect(
+			createCollector({
+				...COLLECTING,
+				SCRAPE_SCHEDULER_ENABLED: false,
+				COLLECTOR_LEASE_NAME: "lease",
+			})
+		).resolves.toBeNull();
+		expect(MOCK_LEASE_API).not.toHaveBeenCalled();
 	});
 
 	it("elects through the named Kubernetes Lease, as INSTANCE_ID", async () => {

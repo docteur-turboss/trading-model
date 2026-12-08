@@ -29,7 +29,10 @@ import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/bi
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
-import { SNAPSHOT_PARTS_FAILED_TOTAL } from "../../../../../src/config/metrics";
+import {
+	CANDLES_REJECTED_TOTAL,
+	SNAPSHOT_PARTS_FAILED_TOTAL,
+} from "../../../../../src/config/metrics";
 
 const binanceClient: jest.Mocked<BinanceClient> = {
 	getOrderBook: jest.fn(),
@@ -62,7 +65,7 @@ const failAll = (error: Error) => {
 };
 
 const expectCounted = async (
-	counter: typeof SNAPSHOT_PARTS_FAILED_TOTAL,
+	counter: typeof CANDLES_REJECTED_TOTAL | typeof SNAPSHOT_PARTS_FAILED_TOTAL,
 	labels: Record<string, string>
 ) =>
 	expect((await counter.get()).values).toEqual([
@@ -149,6 +152,21 @@ describe("BinanceMarketDataSource", () => {
 			expect(result.candles).toEqual([closed]);
 		});
 
+		it("drops and counts a lone candle jumping from the reference close", async () => {
+			CANDLES_REJECTED_TOTAL.reset();
+			MOCK_NORMALIZER_CANDLES.mockReturnValue([
+				{ symbol: BTC, close: 1000, closeTimestamp: 1 },
+			] as never);
+
+			const result = await source.fetchSnapshot({
+				...request,
+				referenceClose: 100,
+			});
+
+			expect(result.candles).toEqual([]);
+			await expectCounted(CANDLES_REJECTED_TOTAL, { reason: "price_jump" });
+		});
+
 		it("should keep the other parts when one endpoint fails", async () => {
 			SNAPSHOT_PARTS_FAILED_TOTAL.reset();
 			MOCK_GET_ORDER_BOOK.mockRejectedValueOnce(new Error("depth 500"));
@@ -195,6 +213,19 @@ describe("BinanceMarketDataSource", () => {
 					expect(MOCK_GET_ORDER_BOOK).toHaveBeenCalledTimes(1);
 				}
 			);
+
+			it("quarantines on a 418 of one endpoint while the others answer", async () => {
+				const banned = new BinanceMarketDataSource(binanceClient);
+				MOCK_GET_ORDER_BOOK.mockRejectedValueOnce(ban(418));
+				await banned.fetchSnapshot(request);
+				MOCK_GET_ORDER_BOOK.mockClear();
+
+				banned.beginCycle([BTC]);
+				await expect(banned.fetchSnapshot(request)).rejects.toThrow(
+					"quarantined"
+				);
+				expect(MOCK_GET_ORDER_BOOK).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

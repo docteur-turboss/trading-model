@@ -187,6 +187,16 @@ describe("WorkerOrchestrator", () => {
 		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(1);
 	});
 
+	it("should fetch the same candles again when persistence fails", async () => {
+		results.push({ candles: [candleAt(1)], fetchedAt: 0 });
+		persist.mockRejectedValueOnce(new Error("mysql down"));
+
+		await runCycle();
+		await runCycle();
+
+		expect(startTimeOfCall(1)).toBeUndefined();
+	});
+
 	describe("symbol isolation", () => {
 		beforeEach(() => {
 			orchestrator = newOrchestrator([BTC, ETH], 2);

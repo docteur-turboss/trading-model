@@ -189,4 +189,19 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(output).toContain("RETENTION_DAYS must be >= 1");
 		expect(await count("market_candles")).toBe(1);
 	});
+
+	it("should keep purging the other tables and exit 1 when one table fails", async () => {
+		await db.query("RENAME TABLE market_tickers TO market_tickers_off");
+		try {
+			await insertAged("signals", 3000);
+
+			const { code, output } = retention();
+
+			expect(code).toBe(1);
+			expect(output).toContain("ERROR market_tickers");
+			expect(await count("signals")).toBe(0);
+		} finally {
+			await db.query("RENAME TABLE market_tickers_off TO market_tickers");
+		}
+	});
 });
