@@ -367,37 +367,12 @@ render() {
 	rm -f "$rendered"
 }
 
-# Server-side dry-run of what "Apply cluster-scope objects", "Apply SPIFFE node
-# components" and "Apply overlay" send, each with its own identity: admission,
-# schemas, immutable fields and RBAC are checked by the API server, nothing is
-# persisted. The init Jobs are left out: the real deploy deletes them first.
-dry_run() {
-	local ns="$1" agents="$2" rendered split out roles
-	: "${CLUSTER_KUBECONFIG:?deploy-release.sh dry-run: CLUSTER_KUBECONFIG must name the deploy-cluster kubeconfig}"
-	split="$(dirname "$0")/../../../scripts/split-cluster-scope.sh"
-	rendered="$(cat)"
-	[ -n "$rendered" ] || {
-		echo "deploy-release.sh: no manifest on stdin" >&2
-		return 64
-	}
-	echo "Cluster-scope objects (deploy-cluster):"
-	bash "$split" cluster <<<"$rendered" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
-	echo "SPIFFE node components (deploy-cluster):"
-	kubectl kustomize "$agents" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
-	# Only NotFound means "first deploy": Forbidden or an unreachable API fails.
-	if ! out=$(KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl get namespace "$ns" -o name 2>&1); then
-		grep -q NotFound <<<"$out" || {
-			echo "$out" >&2
-			return 1
-		}
-		echo "::warning::Namespace $ns does not exist yet (first deploy): the application part is not dry-run, the deploy creates it"
-		return 0
-	fi
-	echo "Overlay (deploy-app):"
-	# Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
-	# Role is dry-run (its rights are checked), its binding is left to the deploy.
-	roles=$(kubectl get roles -n "$ns" -o name) || return 1
-	bash "$split" app <<<"$rendered" | awk -v jobs=" $INIT_JOBS " -v roles=" $(echo $roles) " '
+# Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
+# Role is dry-run (its rights are checked), its binding is left to the deploy.
+dry_run_apply() {
+	local roles
+	roles=$(kubectl get roles -n "$1" -o name) || return 1
+	awk -v jobs=" $INIT_JOBS " -v roles=" $(echo $roles) " '
 function flush() {
 	if (kind == "Role" && !index(roles, "/" name " ")) added[name] = 1
 	if (kind == "RoleBinding" && (ref in added)) print "::notice::RoleBinding " name " not dry-run: its Role is new" > "/dev/stderr"
@@ -412,6 +387,37 @@ inref && /^  name:[ \t]/ { ref = $2 }
 { doc = doc $0 "\n" }
 END { flush() }
 ' | kubectl apply --dry-run=server -f -
+}
+
+# Server-side dry-run of what "Apply cluster-scope objects", "Apply SPIFFE node
+# components" and "Apply overlay" send, each with its own identity: admission,
+# schemas, immutable fields and RBAC are checked by the API server, nothing is
+# persisted. The init Jobs are left out: the real deploy deletes them first.
+dry_run() {
+	local ns="$1" agents="$2" rendered split out
+	: "${CLUSTER_KUBECONFIG:?deploy-release.sh dry-run: CLUSTER_KUBECONFIG must name the deploy-cluster kubeconfig}"
+	split="$(dirname "$0")/../../../scripts/split-cluster-scope.sh"
+	rendered="$(cat)"
+	[ -n "$rendered" ] || {
+		echo "deploy-release.sh: no manifest on stdin" >&2
+		return 64
+	}
+	echo "Cluster-scope objects (deploy-cluster):"
+	bash "$split" cluster <<<"$rendered" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
+	echo "SPIFFE node components (deploy-cluster):"
+	agents="$(kubectl kustomize "$agents")"
+	KUBECONFIG="$CLUSTER_KUBECONFIG" dry_run_apply "$(sed -n '/^  namespace: /{s///p;q}' <<<"$agents")" <<<"$agents"
+	# Only NotFound means "first deploy": Forbidden or an unreachable API fails.
+	if ! out=$(KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl get namespace "$ns" -o name 2>&1); then
+		grep -q NotFound <<<"$out" || {
+			echo "$out" >&2
+			return 1
+		}
+		echo "::warning::Namespace $ns does not exist yet (first deploy): the application part is not dry-run, the deploy creates it"
+		return 0
+	fi
+	echo "Overlay (deploy-app):"
+	bash "$split" app <<<"$rendered" | dry_run_apply "$ns"
 }
 
 # Why a rollout did not finish (slow or broken), printed before the caller
