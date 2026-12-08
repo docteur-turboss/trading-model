@@ -1,14 +1,7 @@
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-} from "@jest/globals";
+import { beforeEach, describe, expect, it } from "@jest/globals";
 import { DateRange } from "@trading-model/primitives/date-range";
 import { Limit } from "@trading-model/primitives/primitives/page-number";
-import { type Db, MongoClient } from "mongodb";
+import type { Db } from "mongodb";
 import {
 	buildAuditDocument,
 	type DeliveredEnvelope,
@@ -42,8 +35,10 @@ function envelope(event: {
 	} as unknown as DeliveredEnvelope;
 }
 
+import { mongoClient } from "./fixtures";
+
 describe("AuditRepository reads — real MongoDB", () => {
-	let client: MongoClient;
+	const client = mongoClient();
 	let repository: AuditRepository;
 	let db: Db;
 
@@ -58,18 +53,10 @@ describe("AuditRepository reads — real MongoDB", () => {
 		return docs.map((doc) => doc.metadata.messageId);
 	}
 
-	beforeAll(async () => {
-		client = await MongoClient.connect(process.env.TEST_MONGO_URI as string);
-	});
-
 	beforeEach(async () => {
-		db = client.db(`audit-query-${Date.now()}`);
+		db = client().db(`audit-query-${Date.now()}`);
 		repository = new AuditRepository(db);
 		await repository.ensureIndexes();
-	});
-
-	afterAll(async () => {
-		await client.close();
 	});
 
 	it("should filter on topic, publisher, correlation id and the received range, newest first", async () => {

@@ -1,10 +1,5 @@
 # Deployment — Complete Guide
 
-> Table of contents for all deployment procedures, standards, and configurations
-> related to the trading-model monorepo (microservices + infrastructure).
-
----
-
 ## Table of Contents
 
 | Topic                                  | Description                                                                               |
@@ -26,31 +21,5 @@
 | [Troubleshooting](../troubleshooting/README.md) | Symptom to runbook index; local Compose and Git issues                             |
 
 ---
-
-## Overview
-
-```
-                    ┌──────────┐
-                    │   Code   │
-                    └────┬─────┘
-                         │ push / PR
-                         ▼
-              ┌──────────────────────────┐
-              │  CI (ci.yml)             │
-              │  lint → typecheck → test │
-              └──────────┬───────────────┘
-                         │ tag v*
-                         ▼
-              ┌──────────────────────────────────────┐
-              │  CD (release.yml)                    │
-              │  full CI → docker (images :X.Y.Z)     │
-              └──────────┬───────────────────────────┘
-                         │ images on ghcr.io
-                         ▼
-              ┌──────────────────────────────┐
-              │  Deploy (deploy.yml, manual) │
-              │  Kubernetes, images by digest│
-              └──────────────────────────────┘
-```
 
 To get started, see [Setup Guide](SETUP.md).

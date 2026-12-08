@@ -372,7 +372,7 @@ render() {
 # schemas, immutable fields and RBAC are checked by the API server, nothing is
 # persisted. The init Jobs are left out: the real deploy deletes them first.
 dry_run() {
-	local ns="$1" agents="$2" rendered split out
+	local ns="$1" agents="$2" rendered split out roles
 	: "${CLUSTER_KUBECONFIG:?deploy-release.sh dry-run: CLUSTER_KUBECONFIG must name the deploy-cluster kubeconfig}"
 	split="$(dirname "$0")/../../../scripts/split-cluster-scope.sh"
 	rendered="$(cat)"
@@ -394,11 +394,18 @@ dry_run() {
 		return 0
 	fi
 	echo "Overlay (deploy-app):"
-	bash "$split" app <<<"$rendered" | awk -v jobs=" $INIT_JOBS " '
+	# Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
+	# Role is dry-run (its rights are checked), its binding is left to the deploy.
+	roles=$(kubectl get roles -n "$ns" -o name) || return 1
+	bash "$split" app <<<"$rendered" | awk -v jobs=" $INIT_JOBS " -v roles=" $(echo $roles) " '
 function flush() {
-	if (doc != "" && !(kind == "Job" && index(jobs, " " name " "))) { printf "%s%s", sep, doc; sep = "---\n" }
-	doc = ""; kind = ""; name = ""
+	if (kind == "Role" && !index(roles, "/" name " ")) added[name] = 1
+	if (kind == "RoleBinding" && (ref in added)) print "::notice::RoleBinding " name " not dry-run: its Role is new" > "/dev/stderr"
+	else if (doc != "" && !(kind == "Job" && index(jobs, " " name " "))) { printf "%s%s", sep, doc; sep = "---\n" }
+	doc = ""; kind = ""; name = ""; ref = ""
 }
+/^[^ -]/ { inref = /^roleRef:/ }
+inref && /^  name:[ \t]/ { ref = $2 }
 /^---[ \t]*$/ { flush(); next }
 /^kind:[ \t]/ && kind == "" { kind = $2 }
 /^  name:[ \t]/ && name == "" { name = $2 }

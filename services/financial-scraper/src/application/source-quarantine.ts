@@ -76,10 +76,9 @@ export class SourceQuarantine {
 	}
 
 	private _persist(): void {
-		const until: Record<string, number> = {};
-		for (const [key, entry] of this._entries) {
-			until[key] = entry.until;
-		}
+		const until = Object.fromEntries(
+			[...this._entries].map(([key, entry]) => [key, entry.until])
+		);
 		// One at a time: a retried older write must not replace a newer table.
 		this._saved = this._saved
 			.then(() => this._store?.save(until))

@@ -3,11 +3,7 @@ import {
 	DecimalPrecision,
 	Percentage,
 	Price,
-	type Volume,
 } from "@trading-model/primitives/primitives";
-import type { BuyCostResult, SellProceedsResult } from "./wallet-costs";
-import { TradeCostParams } from "./wallet-costs";
-import { validateConfig } from "./wallet-validation";
 
 /**
  * Default exposure cap (ADR-0025): the position is worth at most 10 % of the
@@ -35,52 +31,36 @@ export interface WalletConfigParams {
 	decimals?: DecimalPrecision;
 }
 
-export class WalletConfig {
-	readonly initialCash: Cash;
-	readonly initialPrice: Price;
-	readonly feeRate: Percentage;
-	readonly executionCostRate: Percentage;
-	readonly maxExposureFraction: number;
-	readonly decimals: DecimalPrecision;
-
-	constructor(params: WalletConfigParams) {
-		const resolved: Required<WalletConfigParams> = {
-			initialCash: Cash.of(params.initialCash),
-			initialPrice: Price.of(params.initialPrice),
-			feeRate: Percentage.of(params.feeRate),
-			executionCostRate: Percentage.of(params.executionCostRate),
-			maxExposureFraction:
-				params.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
-			decimals: params.decimals ?? DecimalPrecision.of(8),
-		};
-		validateConfig(resolved);
-		this.initialCash = resolved.initialCash;
-		this.initialPrice = resolved.initialPrice;
-		this.feeRate = resolved.feeRate;
-		this.executionCostRate = resolved.executionCostRate;
-		this.maxExposureFraction = resolved.maxExposureFraction;
-		this.decimals = resolved.decimals;
+/** The params with their defaults; throws on an invalid value. */
+export function resolveWalletConfig(
+	params: WalletConfigParams
+): Required<WalletConfigParams> {
+	const config = {
+		initialCash: Cash.of(params.initialCash),
+		initialPrice: Price.of(params.initialPrice),
+		feeRate: Percentage.of(params.feeRate),
+		executionCostRate: Percentage.of(params.executionCostRate),
+		maxExposureFraction:
+			params.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
+		decimals: params.decimals ?? DecimalPrecision.of(8),
+	};
+	const { initialPrice, maxExposureFraction, decimals } = config;
+	if (!Number.isFinite(initialPrice) || initialPrice <= 0) {
+		throw new Error(`Invalid initialPrice: ${initialPrice}`);
 	}
-
-	roundValue(value: number): number {
-		return DecimalPrecision.round(value, this.decimals);
+	for (const name of ["feeRate", "executionCostRate"] as const) {
+		const rate = config[name];
+		if (!Number.isFinite(rate) || rate < 0 || rate >= 1) {
+			throw new Error(`Invalid ${name}: ${rate}. Must be in [0, 1[`);
+		}
 	}
-
-	private _buildTradeParams(amount: Volume, price: Price): TradeCostParams {
-		return new TradeCostParams(
-			amount,
-			price,
-			this.feeRate,
-			this.decimals,
-			this.executionCostRate
+	if (!Number.isFinite(maxExposureFraction) || maxExposureFraction <= 0) {
+		throw new Error(`Invalid maxExposureFraction: ${maxExposureFraction}`);
+	}
+	if (!Number.isInteger(decimals) || decimals < 1 || decimals > 15) {
+		throw new Error(
+			`Invalid decimals: ${decimals}. Must be an integer in [1, 15]`
 		);
 	}
-
-	computeBuyCosts(amount: Volume, price: Price): BuyCostResult {
-		return this._buildTradeParams(amount, price).computeBuyCosts();
-	}
-
-	computeSellProceeds(amount: Volume, price: Price): SellProceedsResult {
-		return this._buildTradeParams(amount, price).computeSellProceeds();
-	}
+	return config;
 }

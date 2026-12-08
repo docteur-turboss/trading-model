@@ -1,7 +1,5 @@
 # Operations
 
-This directory contains operational procedures, policies, and runbooks for the Trading Model platform.
-
 ## Policies & Procedures
 
 | Document                               | Purpose                                                    |

@@ -32,6 +32,18 @@ const MOCK_MODEL = {
 	insertTicker: jest.mocked(insertTicker),
 };
 
+const candle = (symbol = "BTCUSDT") => ({
+	symbol,
+	interval: CandleInterval.Min1,
+});
+const FULL = {
+	candles: [candle()],
+	orderBook: { symbol: "BTCUSDT" },
+	ticker24h: [{ symbol: "BTCUSDT" }],
+};
+const persist = (payload: object) =>
+	MarketDataPersister.persist({ fetchedAt: Date.now(), ...payload } as any);
+
 describe("MarketDataPersister", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
@@ -40,16 +52,9 @@ describe("MarketDataPersister", () => {
 
 	// Issue #598: SymbolMarketDataStale reads the candles persisted per symbol.
 	it("should count persisted candles per symbol", async () => {
-		const candle = (symbol: string) => ({
-			symbol,
-			interval: CandleInterval.Min1,
+		await persist({
+			candles: [candle(), candle(), candle("ETHUSDT")],
 		});
-		const payload: any = {
-			candles: [candle("BTCUSDT"), candle("BTCUSDT"), candle("ETHUSDT")],
-			fetchedAt: Date.now(),
-		};
-
-		await MarketDataPersister.persist(payload);
 
 		const values = (await CANDLES_PERSISTED_TOTAL.get()).values;
 		const count = (symbol: string) =>
@@ -58,109 +63,28 @@ describe("MarketDataPersister", () => {
 		expect(count("ETHUSDT")).toBe(1);
 	});
 
-	it("should not count candles whose insert failed", async () => {
+	it("should propagate a failed candle insert and not count its candles", async () => {
 		MOCK_MODEL.insertCandles.mockRejectedValueOnce(new Error("MySQL down"));
-		const payload: any = {
-			candles: [{ symbol: "BTCUSDT", interval: CandleInterval.Min1 }],
-			fetchedAt: Date.now(),
-		};
 
-		await expect(MarketDataPersister.persist(payload)).rejects.toMatchObject({
+		await expect(persist(FULL)).rejects.toMatchObject({
+			message: expect.stringMatching(/Market data persist failed.*MySQL down/),
 			cause: [expect.objectContaining({ message: "MySQL down" })],
 		});
 
 		expect((await CANDLES_PERSISTED_TOTAL.get()).values).toEqual([]);
 	});
 
-	it("should persist candles when payload has candles", async () => {
-		const payload: any = {
-			candles: [{ symbol: "BTCUSDT", interval: CandleInterval.Min1 }],
-			orderBook: undefined,
-			ticker24h: [],
-			fetchedAt: Date.now(),
-		};
+	it.each([
+		["candles", { candles: FULL.candles, ticker24h: [] }, [1, 0, 0]],
+		["an order book", { candles: [], orderBook: FULL.orderBook }, [0, 1, 0]],
+		["tickers", { candles: [], ticker24h: FULL.ticker24h }, [0, 0, 1]],
+		["everything", FULL, [1, 1, 1]],
+		["no data", { candles: [] }, [0, 0, 0]],
+	])("should persist a payload with %s", async (_label, payload, calls) => {
+		await persist(payload);
 
-		await MarketDataPersister.persist(payload);
-
-		expect(MOCK_MODEL.insertCandles).toHaveBeenCalledTimes(1);
-		expect(MOCK_MODEL.insertOrderBook).not.toHaveBeenCalled();
-		expect(MOCK_MODEL.insertTicker).not.toHaveBeenCalled();
-	});
-
-	it("should persist orderBook when payload has orderBook", async () => {
-		const payload: any = {
-			candles: [],
-			orderBook: { symbol: "BTCUSDT" },
-			ticker24h: [],
-			fetchedAt: Date.now(),
-		};
-
-		await MarketDataPersister.persist(payload);
-
-		expect(MOCK_MODEL.insertOrderBook).toHaveBeenCalledTimes(1);
-		expect(MOCK_MODEL.insertCandles).not.toHaveBeenCalled();
-		expect(MOCK_MODEL.insertTicker).not.toHaveBeenCalled();
-	});
-
-	it("should persist ticker24h when payload has ticker24h", async () => {
-		const payload: any = {
-			candles: [],
-			orderBook: undefined,
-			ticker24h: [{ symbol: "BTCUSDT" }],
-			fetchedAt: Date.now(),
-		};
-
-		await MarketDataPersister.persist(payload);
-
-		expect(MOCK_MODEL.insertTicker).toHaveBeenCalledTimes(1);
-		expect(MOCK_MODEL.insertCandles).not.toHaveBeenCalled();
-		expect(MOCK_MODEL.insertOrderBook).not.toHaveBeenCalled();
-	});
-
-	it("should persist all data types when payload has everything", async () => {
-		const payload: any = {
-			candles: [{ symbol: "BTCUSDT", interval: CandleInterval.Min1 }],
-			orderBook: { symbol: "BTCUSDT" },
-			ticker24h: [{ symbol: "BTCUSDT" }],
-			fetchedAt: Date.now(),
-		};
-
-		await MarketDataPersister.persist(payload);
-
-		expect(MOCK_MODEL.insertCandles).toHaveBeenCalledTimes(1);
-		expect(MOCK_MODEL.insertOrderBook).toHaveBeenCalledTimes(1);
-		expect(MOCK_MODEL.insertTicker).toHaveBeenCalledTimes(1);
-	});
-
-	it("should do nothing when payload has no data", async () => {
-		const payload: any = {
-			candles: [],
-			orderBook: undefined,
-			ticker24h: undefined,
-			fetchedAt: Date.now(),
-		};
-
-		await MarketDataPersister.persist(payload);
-
-		expect(MOCK_MODEL.insertCandles).not.toHaveBeenCalled();
-		expect(MOCK_MODEL.insertOrderBook).not.toHaveBeenCalled();
-		expect(MOCK_MODEL.insertTicker).not.toHaveBeenCalled();
-	});
-
-	it("should propagate error when candle insertion throws", async () => {
-		MOCK_MODEL.insertCandles.mockRejectedValue(new Error("DB error"));
-		MOCK_MODEL.insertOrderBook.mockResolvedValue(undefined);
-		MOCK_MODEL.insertTicker.mockResolvedValue(undefined);
-
-		const payload: any = {
-			candles: [{ symbol: "BTCUSDT", interval: CandleInterval.Min1 }],
-			orderBook: { symbol: "BTCUSDT" },
-			ticker24h: [{ symbol: "BTCUSDT" }],
-			fetchedAt: Date.now(),
-		};
-
-		await expect(MarketDataPersister.persist(payload)).rejects.toThrow(
-			/Market data persist failed.*DB error/
-		);
+		expect(
+			Object.values(MOCK_MODEL).map((insert) => insert.mock.calls.length)
+		).toEqual(calls);
 	});
 });

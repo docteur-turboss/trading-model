@@ -1,54 +1,18 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
+import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import {
 	type ApiRoute,
 	responseIssues,
 } from "@trading-model/runtime-http/api-route/api-route";
 import express from "express";
-
-jest.mock("../../../../../src/infrastructure/config/env", () => ({
-	ENV: { INSTANCE_ID: "trader-trainer-1" },
-}));
-
-import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
 import { TRAINER_API } from "../../../../../src/adapters/inbound/http/api-routes";
 import { TRAINER_ROUTES } from "../../../../../src/adapters/inbound/http/routes";
 import { FileModelArtifactStore } from "../../../../../src/adapters/outbound/file-model-artifact-store";
 import { createDefaultGenome } from "../../../../../src/domain/genetic-algorithm/factory";
-
-const AGENT = {
-	id: "g-1",
-	generation: 3,
-	fitness: 1.2,
-	sharpe: 0.8,
-	avgPnl: 12.5,
-	maxDrawdown: 3.5,
-	evaluatedOn: "test",
-	gaControl: {
-		populationSize: 5,
-		elitismFraction: 0.1,
-		survivorFraction: 0.5,
-		episodesPerIndividual: 2,
-		selectionType: "tournament",
-		fitnessType: "sharpe",
-	},
-	network: {
-		inputDim: 32,
-		outputDim: 3,
-		hiddenLayers: [{ neurons: 16, activation: "relu" }],
-	},
-	rl: {
-		gamma: 0.99,
-		learningRate: 0.001,
-		epsilonStart: 1,
-		epsilonMin: 0.05,
-		epsilonDecay: 0.995,
-	},
-};
+import { AGENT, listen } from "../../../../support/app-fixtures";
 
 /** A trainer that trained BTCUSDT and nothing else. */
 const trainer = {
@@ -65,8 +29,7 @@ const trainer = {
 
 describe("trader-trainer model routes (ADR-0022)", () => {
 	let root: string;
-	let server: Server;
-	let baseUrl: string;
+	let server: Awaited<ReturnType<typeof listen>>;
 	let version: string;
 	let sha256: string;
 
@@ -82,26 +45,21 @@ describe("trader-trainer model routes (ADR-0022)", () => {
 			normalization: { candle: { close: { count: 3, mean: 1, m2: 0 } } },
 			summary: AGENT as never,
 		});
-		version = saved.version;
-		sha256 = saved.sha256;
+		({ version, sha256 } = saved);
 
 		const app = express();
 		app.use(TRAINER_ROUTES(trainer, { models }));
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		server = await listen(app);
 	});
 
 	afterAll(async () => {
-		await new Promise((resolve) => server.close(resolve));
+		await server.close();
 		await rm(root, { recursive: true, force: true });
 	});
 
-	/** GET the path, check the JSON response against the route's entry. */
 	async function get(route: ApiRoute, path: string) {
 		const res = await fetch(
-			`${baseUrl}${route.path.startsWith("/v1") ? "/v1" : ""}${path}`
+			`${server.baseUrl}${route.path.startsWith("/v1") ? "/v1" : ""}${path}`
 		);
 		const body = (await res.json()) as any;
 		expect(responseIssues(route, res.status, body)).toEqual([]);

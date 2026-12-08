@@ -20,41 +20,37 @@ beforeAll(async () => {
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
 
+const read = (symbol: string, version = VERSION, file = "weights.f32") =>
+	readModelFile(root, symbol, version, file);
+
 describe("readModelFile", () => {
 	it("reads an existing file", async () => {
-		const bytes = await readModelFile(root, "BTC-USDT", VERSION, "weights.f32");
-		expect(bytes?.toString()).toBe("abc");
+		expect((await read("BTC-USDT"))?.toString()).toBe("abc");
 	});
 
-	it("returns undefined on ENOENT", async () => {
-		expect(await readModelFile(root, "ETH-USDT", VERSION, "weights.f32")).toBe(
-			undefined
-		);
+	it("rethrows any error but ENOENT", async () => {
+		// a directory read fails with EISDIR
+		await expect(read("BTC-USDT", VERSION, ".")).rejects.toMatchObject({
+			code: "EISDIR",
+		});
 	});
 
-	it("rethrows any other error", async () => {
-		// a directory read fails with EISDIR, not ENOENT
-		await expect(
-			readModelFile(root, "BTC-USDT", VERSION, ".")
-		).rejects.toMatchObject({ code: "EISDIR" });
+	it.each([
+		["an absent file", "ETH-USDT", VERSION],
+		["an invalid version", "BTC-USDT", "v1"],
+		["the symbol ..", "..", VERSION],
+		["the symbol .", ".", VERSION],
+	])("returns undefined for %s", async (_name, symbol, version) => {
+		expect(await read(symbol, version)).toBe(undefined);
 	});
 
-	it("returns undefined for an invalid version", async () => {
-		expect(await readModelFile(root, "BTC-USDT", "v1", "weights.f32")).toBe(
-			undefined
-		);
-	});
-
-	it.each(["..", "."])("refuses the symbol %p", async (symbol) => {
-		expect(MODEL_SYMBOL_PATTERN.test(symbol)).toBe(false);
-		expect(await readModelFile(root, symbol, VERSION, "weights.f32")).toBe(
-			undefined
-		);
-	});
-
-	it("accepts real symbols", () => {
-		expect(MODEL_SYMBOL_PATTERN.test("BTC-USDT")).toBe(true);
-		expect(MODEL_SYMBOL_PATTERN.test("BTCUSDT")).toBe(true);
+	it.each([
+		["BTC-USDT", true],
+		["BTCUSDT", true],
+		["..", false],
+		[".", false],
+	])("symbol pattern on %p: %p", (symbol, valid) => {
+		expect(MODEL_SYMBOL_PATTERN.test(symbol)).toBe(valid);
 	});
 });
 

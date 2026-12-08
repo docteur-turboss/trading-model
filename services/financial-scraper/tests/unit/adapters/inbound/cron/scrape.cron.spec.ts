@@ -16,32 +16,26 @@ jest.mock("p-limit", () => {
 	return pLimit;
 });
 
+const MOCK_LOGGER = {
+	info: jest.fn<(...args: any[]) => any>(),
+	warn: jest.fn<(...args: any[]) => any>(),
+	error: jest.fn<(...args: any[]) => any>(),
+	debug: jest.fn<(...args: any[]) => any>(),
+};
 jest.mock("@trading-model/runtime-http/logger", () => ({
-	logger: {
-		info: jest.fn<(...args: any[]) => any>(),
-		warn: jest.fn<(...args: any[]) => any>(),
-		error: jest.fn<(...args: any[]) => any>(),
-		debug: jest.fn<(...args: any[]) => any>(),
-	},
+	logger: MOCK_LOGGER,
 }));
 
 const MOCK_FETCH_SNAPSHOT = jest.fn<(...args: any[]) => any>();
 const MOCK_PERSIST = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@trading-model/contracts/logger-registry", () => ({
-	getLogger: () =>
-		(
-			jest.requireMock("@trading-model/runtime-http/logger") as {
-				logger: unknown;
-			}
-		).logger,
+	getLogger: () => MOCK_LOGGER,
 	setLogger: () => {},
 }));
 
-import { logger } from "@trading-model/runtime-http/logger";
 import { ScrapeCronOrchestrator } from "../../../../../src/adapters/inbound/cron/scrape.cron";
 
-const MOCK_LOGGER = jest.mocked(logger);
 const DEPS = {
 	source: { id: DataSource.Binance, fetchSnapshot: MOCK_FETCH_SNAPSHOT },
 	persist: MOCK_PERSIST,
@@ -85,7 +79,6 @@ describe("ScrapeCronOrchestrator", () => {
 		])(
 			"should limit a cycle with the %s",
 			async (_name, overrides, expected) => {
-				MOCK_PERSIST.mockResolvedValue(undefined);
 				new ScrapeCronOrchestrator({ ...defaultConfig, ...overrides }).start();
 
 				await GET_CRON_HANDLER()();
@@ -96,9 +89,15 @@ describe("ScrapeCronOrchestrator", () => {
 	});
 
 	describe("start", () => {
-		it("should schedule cron with provided schedule", () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
+		let orchestrator: ScrapeCronOrchestrator;
+		let cronHandler: () => Promise<unknown>;
+		beforeEach(() => {
+			orchestrator = new ScrapeCronOrchestrator(defaultConfig);
 			orchestrator.start();
+			cronHandler = GET_CRON_HANDLER();
+		});
+
+		it("should schedule cron with provided schedule", () => {
 			expect(MOCK_CRON_SCHEDULE).toHaveBeenCalledWith(
 				"*/1 * * * *",
 				expect.any(Function),
@@ -106,127 +105,46 @@ describe("ScrapeCronOrchestrator", () => {
 			);
 		});
 
-		it("should execute batch when cron fires", async () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
-
-			const cronHandler = GET_CRON_HANDLER();
-			MOCK_FETCH_SNAPSHOT.mockResolvedValue({ fetchedAt: Date.now() });
-			MOCK_PERSIST.mockResolvedValue(undefined);
+		it("should run a cycle on each tick, on the 1m interval", async () => {
+			await cronHandler();
+			expect(MOCK_FETCH_SNAPSHOT).toHaveBeenCalledWith(
+				expect.objectContaining({ interval: CandleInterval.Min1 })
+			);
+			expect(MOCK_PERSIST).toHaveBeenCalledTimes(2);
 
 			await cronHandler();
-
-			expect(MOCK_FETCH_SNAPSHOT).toHaveBeenCalledTimes(2);
-			expect(MOCK_PERSIST).toHaveBeenCalledTimes(2);
+			expect(MOCK_LOGGER.warn).not.toHaveBeenCalled();
+			expect(MOCK_FETCH_SNAPSHOT).toHaveBeenCalledTimes(4);
 		});
 
 		it("should skip execution if already running", async () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
-
-			const cronHandler = GET_CRON_HANDLER();
-
-			let resolveFirstRun: () => void;
-			const firstRunPromise = new Promise<void>((resolve) => {
-				resolveFirstRun = resolve;
-			});
-
-			MOCK_FETCH_SNAPSHOT.mockImplementationOnce(
-				() =>
-					new Promise<void>((resolve) =>
-						setTimeout(() => {
-							resolve();
-							resolveFirstRun!();
-						}, 100)
-					)
-			);
-			MOCK_PERSIST.mockResolvedValue(undefined);
-
 			const run1 = cronHandler();
-			const run2 = cronHandler();
-
-			await firstRunPromise;
+			await cronHandler();
 			await run1;
-			await run2;
 
 			expect(MOCK_LOGGER.warn).toHaveBeenCalledWith(
 				"Previous execution still running"
 			);
 		});
 
-		it("should handle errors during batch execution", async () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
+		it.each([new Error("Worker failed"), "String error"])(
+			"should resolve and log when a scrape fails with %s",
+			async (error) => {
+				MOCK_FETCH_SNAPSHOT.mockRejectedValue(error as never);
 
-			const cronHandler = GET_CRON_HANDLER();
-			MOCK_FETCH_SNAPSHOT.mockRejectedValue(new Error("Worker failed"));
-
-			await expect(cronHandler()).resolves.toBeUndefined();
-			expect(MOCK_LOGGER.error).toHaveBeenCalled();
-		});
-
-		it("should handle unknown errors during batch execution", async () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
-
-			const cronHandler = GET_CRON_HANDLER();
-			MOCK_FETCH_SNAPSHOT.mockRejectedValue("String error" as never);
-
-			await expect(cronHandler()).resolves.toBeUndefined();
-			expect(MOCK_LOGGER.error).toHaveBeenCalledWith("Symbol scrape failed", {
-				context: { source: DataSource.Binance, symbol: BTC },
-				error: "String error",
-			});
-		});
-
-		it("should reset isRunning after execution", async () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
-
-			const cronHandler = GET_CRON_HANDLER();
-			MOCK_FETCH_SNAPSHOT.mockResolvedValue({ fetchedAt: Date.now() });
-			MOCK_PERSIST.mockResolvedValue(undefined);
-
-			await cronHandler();
-			await cronHandler();
-
-			expect(MOCK_LOGGER.warn).not.toHaveBeenCalled();
-			expect(MOCK_FETCH_SNAPSHOT).toHaveBeenCalledTimes(4);
-		});
-
-		it("should use default candle interval when not provided", async () => {
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
-
-			const cronHandler = GET_CRON_HANDLER();
-			MOCK_FETCH_SNAPSHOT.mockResolvedValue({ fetchedAt: Date.now() });
-			MOCK_PERSIST.mockResolvedValue(undefined);
-
-			await cronHandler();
-
-			expect(MOCK_FETCH_SNAPSHOT).toHaveBeenCalledWith(
-				expect.objectContaining({ interval: CandleInterval.Min1 })
-			);
-		});
+				await expect(cronHandler()).resolves.toBeUndefined();
+				expect(MOCK_LOGGER.error).toHaveBeenCalledWith("Symbol scrape failed", {
+					context: { source: DataSource.Binance, symbol: BTC },
+					error,
+				});
+			}
+		);
 	});
 
 	describe("stop", () => {
-		it("should stop the cron", async () => {
-			const task = { stop: jest.fn<(...args: any[]) => any>() };
+		it("should stop the cron and fetch nothing more once stopped during a cycle", async () => {
+			const task = { stop: jest.fn() };
 			MOCK_CRON_SCHEDULE.mockReturnValue(task);
-			const orchestrator = new ScrapeCronOrchestrator({
-				...defaultConfig,
-				symbols: [BTC],
-			});
-			orchestrator.start();
-
-			await orchestrator.stop();
-
-			expect(task.stop).toHaveBeenCalled();
-		});
-
-		it("should fetch nothing more once stopped during a cycle", async () => {
-			MOCK_CRON_SCHEDULE.mockReturnValue({ stop: jest.fn() });
 			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
 			orchestrator.start();
 
@@ -235,6 +153,7 @@ describe("ScrapeCronOrchestrator", () => {
 			await cycle;
 
 			expect(MOCK_FETCH_SNAPSHOT).not.toHaveBeenCalled();
+			expect(task.stop).toHaveBeenCalled();
 		});
 
 		it("should resolve when the cron was never started", async () => {

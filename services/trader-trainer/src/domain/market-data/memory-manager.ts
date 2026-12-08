@@ -1,8 +1,12 @@
 import { EvictionPolicy } from "../eviction-policy";
 import type { TradingSymbol } from "../market-data-types";
-import type { MemoryConfig } from "../memory-config";
 
-/** Manages in-memory state limits with configurable eviction. */
+export interface MemoryConfig {
+	maxSize: number;
+	maxMemoryBytes: number;
+	evictionPolicy: EvictionPolicy;
+}
+
 export class MemoryManager {
 	private readonly _maxSize: number;
 	private readonly _maxMemoryBytes: number;
