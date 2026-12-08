@@ -70,6 +70,7 @@ async function codeOf(
 }
 
 const UNAUTHORIZED = 13;
+const events = (c: MongoClient) => c.db("audit").collection("audit_events");
 
 describe("MongoDB users (deploy/mongo/users.js)", () => {
 	beforeAll(async () => {
@@ -97,17 +98,15 @@ describe("MongoDB users (deploy/mongo/users.js)", () => {
 		const anonymous = await new MongoClient(`mongodb://${host}`, {
 			directConnection: true,
 		}).connect();
-		await expect(
-			anonymous.db("audit").collection("audit_events").findOne({})
-		).rejects.toMatchObject({ code: UNAUTHORIZED });
+		await expect(events(anonymous).findOne({})).rejects.toMatchObject({
+			code: UNAUTHORIZED,
+		});
 		await anonymous.close();
 	});
 
 	it("gives audit-logger its database and nothing else", async () => {
 		expect(
-			await codeOf("audit-logger", (c) =>
-				c.db("audit").collection("audit_events").insertOne({ a: 1 })
-			)
+			await codeOf("audit-logger", (c) => events(c).insertOne({ a: 1 }))
 		).toBe(0);
 		expect(
 			await codeOf("audit-logger", (c) =>
@@ -122,24 +121,16 @@ describe("MongoDB users (deploy/mongo/users.js)", () => {
 				c.db("admin").command({ serverStatus: 1 })
 			)
 		).toBe(0);
-		expect(
-			await codeOf("exporter", (c) =>
-				c.db("audit").collection("audit_events").findOne({})
-			)
-		).toBe(UNAUTHORIZED);
+		expect(await codeOf("exporter", (c) => events(c).findOne({}))).toBe(
+			UNAUTHORIZED
+		);
 	});
 
 	it("lets backup read every database but write none", async () => {
-		expect(
-			await codeOf("backup", (c) =>
-				c.db("audit").collection("audit_events").findOne({})
-			)
-		).toBe(0);
-		expect(
-			await codeOf("backup", (c) =>
-				c.db("audit").collection("audit_events").insertOne({ a: 3 })
-			)
-		).toBe(UNAUTHORIZED);
+		expect(await codeOf("backup", (c) => events(c).findOne({}))).toBe(0);
+		expect(await codeOf("backup", (c) => events(c).insertOne({ a: 3 }))).toBe(
+			UNAUTHORIZED
+		);
 	});
 
 	it("applies a rotated password when it runs again", async () => {

@@ -24,7 +24,6 @@ Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config
 
 ```typescript
 import { Subject } from "@trading-model/primitives/primitives";
-import { parseServiceName } from "@trading-model/primitives/service-instance-name";
 
 const id: Subject = Subject.of("alice");
 ```

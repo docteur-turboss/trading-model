@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import type Redis from "ioredis";
 import {
@@ -6,19 +5,14 @@ import {
 	Network,
 	type StartedNetwork,
 	type StartedTestContainer,
-	Wait,
 } from "testcontainers";
 import type { RedisConnectionConfig } from "../../src/redis-config";
 import { createRedisClient } from "../../src/redis-connection-manager";
 import { redisConnectionFromEnv } from "../../src/redis-env";
+import { composeImage, eventually, haPod } from "./support";
 
-const { composeImage } = require("../../../../scripts/compose-image.cjs") as {
-	composeImage: (service: string) => string;
-};
-
-// The start script of the K8s Redis HA StatefulSets, run here on a Docker
-// network where each container plays a pod: same hostnames, same DNS names.
-const HA_SCRIPT = join(__dirname, "../../../../deploy/k8s/infra/redis-ha.sh");
+// The K8s Redis HA start script, run here on a Docker network where each
+// container plays a pod: same hostnames, same DNS names.
 const ORDINALS = [0, 1, 2];
 const REDIS_PORT = 6379;
 const SENTINEL_PORT = 26379;
@@ -37,13 +31,12 @@ const PASSWORDS = {
 const journal = (topic: string) =>
 	`trading-model:message-manager:journal:${topic}`;
 const HA_ENV = {
-	REDIS_INTERNAL_PASSWORD: PASSWORDS.internal,
-	REDIS_AUDIT_LOGGER_PASSWORD: PASSWORDS["audit-logger"],
-	REDIS_TRADER_TRAINER_PASSWORD: PASSWORDS["trader-trainer"],
-	REDIS_MODEL_EVALUATOR_PASSWORD: PASSWORDS["model-evaluator"],
-	REDIS_RISK_EXECUTION_PASSWORD: PASSWORDS["risk-execution"],
-	REDIS_DECISION_CONSUMER_PASSWORD: PASSWORDS["decision-consumer"],
-	REDIS_EXPORTER_PASSWORD: PASSWORDS.exporter,
+	...Object.fromEntries(
+		Object.entries(PASSWORDS).map(([user, password]) => [
+			`REDIS_${user.toUpperCase().replace("-", "_")}_PASSWORD`,
+			password,
+		])
+	),
 	REDIS_HOSTS: ORDINALS.map((n) => `redis-${n}`).join(" "),
 	SENTINEL_HOSTS: ORDINALS.map((n) => `redis-sentinel-${n}`).join(" "),
 	DOWN_AFTER_MS: "1000",
@@ -51,43 +44,28 @@ const HA_ENV = {
 	SENTINEL_CONF: "/tmp/sentinel.conf",
 };
 
-function startPod(
+const startPod = (
 	network: StartedNetwork,
 	name: string,
-	role: "server" | "sentinel",
 	port: number,
-	readyLog: string
-): Promise<StartedTestContainer> {
-	const args = role === "server" ? ["--appendonly", "no"] : [];
-	return new GenericContainer(composeImage("redis"))
+	command: string[],
+	readyLog?: string
+) =>
+	haPod(HA_ENV, command, readyLog)
 		.withNetwork(network)
 		.withHostname(name)
 		.withNetworkAliases(name)
 		.withExposedPorts(port)
-		.withEnvironment(HA_ENV)
-		.withCopyFilesToContainer([
-			{ source: HA_SCRIPT, target: "/scripts/redis-ha.sh" },
-		])
-		.withCommand(["sh", "/scripts/redis-ha.sh", role, ...args])
-		.withWaitStrategy(Wait.forLogMessage(readyLog))
-		.withStartupTimeout(120_000)
 		.start();
-}
 
 const startRedis = (network: StartedNetwork, n: number) =>
-	startPod(
-		network,
-		`redis-${n}`,
-		"server",
-		REDIS_PORT,
-		"Ready to accept connections"
-	);
+	startPod(network, `redis-${n}`, REDIS_PORT, ["server", "--appendonly", "no"]);
 const startSentinel = (network: StartedNetwork, n: number) =>
 	startPod(
 		network,
 		`redis-sentinel-${n}`,
-		"sentinel",
 		SENTINEL_PORT,
+		["sentinel"],
 		"+monitor master"
 	);
 
@@ -112,11 +90,19 @@ async function cliAs(
 const cli = (node: StartedTestContainer, ...args: string[]) =>
 	cliAs(node, args[0] === "-p" ? undefined : "ha", PASSWORDS.internal, ...args);
 
-const asService = (
+/** First reply line of a space-separated command run as `user`. */
+const reply = async (
+	node: StartedTestContainer,
+	user: string | undefined,
+	command: string,
+	password = PASSWORDS.internal
+) => (await cliAs(node, user, password, ...command.split(" ")))[0];
+
+const serviceReply = (
 	node: StartedTestContainer,
 	service: keyof typeof PASSWORDS,
-	...args: string[]
-) => cliAs(node, service, PASSWORDS[service], ...args);
+	command: string
+) => reply(node, service, command, PASSWORDS[service]);
 
 const role = async (node: StartedTestContainer) => (await cli(node, "ROLE"))[0];
 
@@ -133,19 +119,6 @@ async function sentinelField(
 		"mymaster"
 	);
 	return fields[fields.indexOf(field) + 1];
-}
-
-async function eventually(
-	check: () => Promise<boolean>,
-	timeoutMs = 60_000
-): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	while (!(await check())) {
-		if (Date.now() > deadline) {
-			throw new Error("condition not met in time");
-		}
-		await new Promise((resolve) => setTimeout(resolve, 250));
-	}
 }
 
 /** Commands fail fast while Redis is unreachable (issue #1740): a write during a failover is retried. */
@@ -236,209 +209,126 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await client.xadd(journal("dlq.entry.added"), "*", "f", "1");
 		await eventually(
 			async () =>
-				(
-					await asService(
-						redis[1],
-						"audit-logger",
-						"XLEN",
-						journal("dlq.entry.added")
-					)
-				)[0] === "1"
+				(await serviceReply(
+					redis[1],
+					"audit-logger",
+					`XLEN ${journal("dlq.entry.added")}`
+				)) === "1"
 		);
 	});
 
 	it("should keep each service on its own key prefix and commands", async () => {
 		const master = await masterNode();
-		const first = async (service: "audit-logger", ...args: string[]) =>
-			(await asService(master, service, ...args))[0];
-		const foreign = journal("dlq.entry.added");
-
-		await expect(
-			first("audit-logger", "XADD", journal("dlq.entry.added"), "*", "f", "1")
-		).resolves.toMatch(/^\d+-\d+$/);
-		await expect(
-			first("audit-logger", "XADD", "other:key", "*", "f", "1")
-		).resolves.toMatch(/^NOPERM/);
-		await expect(first("audit-logger", "FLUSHALL")).resolves.toMatch(/^NOPERM/);
-		await expect(first("audit-logger", "GET", foreign)).resolves.toMatch(
-			/^NOPERM/
-		);
-		// The bus (ADR-0073): Redis Streams under the bus prefix.
-		await expect(
-			first(
+		const own = journal("dlq.entry.added");
+		const bus = journal("");
+		const denied = /^NOPERM/;
+		// Anything but a refusal.
+		const allowed = /^(?!NOPERM)/;
+		const added = /^\d+-\d+$/;
+		type User = keyof typeof PASSWORDS | "operator";
+		const checks: [User, string, RegExp][] = [
+			["audit-logger", `XADD ${own} * f 1`, added],
+			["audit-logger", "XADD other:key * f 1", denied],
+			["audit-logger", "FLUSHALL", denied],
+			["audit-logger", `GET ${own}`, denied],
+			// The journal backlog gauges (issue #606): XINFO / XPENDING / XRANGE on its own prefix only.
+			["audit-logger", `XGROUP CREATE ${own} g 0`, /^OK$/],
+			["audit-logger", `XINFO GROUPS ${own}`, allowed],
+			// The operator removes a retired group and its registration, nothing else.
+			["operator", `XGROUP DESTROY ${own} g`, /^1$/],
+			["operator", `SREM ${bus.slice(0, -1)}-groups x`, /^\d+$/],
+			["operator", `GET ${own}`, denied],
+			["audit-logger", `XGROUP CREATE ${own} g 0`, /^OK$/],
+			["audit-logger", `XPENDING ${own} g`, allowed],
+			["audit-logger", `XRANGE ${own} - + COUNT 1`, allowed],
+			// Dead stream length (XLEN) of a subscribed topic.
+			[
 				"audit-logger",
-				"XADD",
-				"trading-model:message-manager:journal:dlq.entry.added",
-				"*",
-				"m",
-				"1"
-			)
-		).resolves.toMatch(/^\d+-\d+$/);
-		// The journal backlog gauges (issue #606): XINFO / XPENDING / XRANGE on its own prefix only.
-		const journalKey = "trading-model:message-manager:journal:dlq.entry.added";
-		await first("audit-logger", "XGROUP", "CREATE", journalKey, "g", "0");
-		await expect(
-			first("audit-logger", "XINFO", "GROUPS", journalKey)
-		).resolves.not.toMatch(/^NOPERM/);
-		// The operator removes a retired group and its registration, nothing else.
-		const operator = async (...args: string[]) =>
-			(await cliAs(master, "operator", PASSWORDS.internal, ...args))[0];
-		await expect(operator("XGROUP", "DESTROY", journalKey, "g")).resolves.toBe(
-			"1"
-		);
-		await expect(
-			operator("SREM", "trading-model:message-manager:journal-groups", "x")
-		).resolves.toMatch(/^\d+$/);
-		await expect(operator("GET", journalKey)).resolves.toMatch(/^NOPERM/);
-		await first("audit-logger", "XGROUP", "CREATE", journalKey, "g", "0");
-		await expect(
-			first("audit-logger", "XPENDING", journalKey, "g")
-		).resolves.not.toMatch(/^NOPERM/);
-		await expect(
-			first("audit-logger", "XRANGE", journalKey, "-", "+", "COUNT", "1")
-		).resolves.not.toMatch(/^NOPERM/);
-		// Dead stream length (XLEN) of a subscribed topic.
-		await expect(
-			first(
+				"XLEN trading-model:message-manager:dead:dlq.entry.added",
+				allowed,
+			],
+			["audit-logger", "XINFO GROUPS other:stream", denied],
+			// Bus users (#1620): the trainer writes its own topics only and acknowledges no other group.
+			["trader-trainer", `XADD ${bus}training.model.published * m 1`, added],
+			["trader-trainer", `XADD ${bus}market.trade.recent.fetch * m 1`, denied],
+			[
+				"trader-trainer",
+				`XACK ${bus}training.model.published model-evaluator 0-1`,
+				denied,
+			],
+			// The evaluator acknowledges the topic it subscribes to.
+			[
+				"model-evaluator",
+				`XACK ${bus}training.model.published model-evaluator 0-1`,
+				/^0$/,
+			],
+			// Risk publishers (#2676): order events for risk-execution, promotion for decision-consumer, nothing else.
+			["risk-execution", `XADD ${bus}risk.order.transitioned * m 1`, added],
+			["risk-execution", `XADD ${bus}risk.promotion.loaded * m 1`, denied],
+			["decision-consumer", `XADD ${bus}risk.promotion.loaded * m 1`, added],
+			["decision-consumer", `XADD ${bus}risk.order.transitioned * m 1`, denied],
+			[
 				"audit-logger",
-				"XLEN",
-				"trading-model:message-manager:dead:dlq.entry.added"
-			)
-		).resolves.not.toMatch(/^NOPERM/);
-		await expect(
-			first("audit-logger", "XINFO", "GROUPS", "other:stream")
-		).resolves.toMatch(/^NOPERM/);
-		// Bus users (#1620): the trainer writes its own topics only and acknowledges no other group.
-		const bus = "trading-model:message-manager:journal:";
-		const trainer = async (...args: string[]) =>
-			(await asService(master, "trader-trainer", ...args))[0];
-		await expect(
-			trainer("XADD", `${bus}training.model.published`, "*", "m", "1")
-		).resolves.toMatch(/^\d+-\d+$/);
-		await expect(
-			trainer("XADD", `${bus}market.trade.recent.fetch`, "*", "m", "1")
-		).resolves.toMatch(/^NOPERM/);
-		await expect(
-			trainer(
-				"XACK",
-				`${bus}training.model.published`,
-				"model-evaluator",
-				"0-1"
-			)
-		).resolves.toMatch(/^NOPERM/);
-		// The evaluator acknowledges the topic it subscribes to.
-		await expect(
-			asService(
-				master,
-				"model-evaluator",
-				"XACK",
-				`${bus}training.model.published`,
-				"model-evaluator",
-				"0-1"
-			)
-		).resolves.toEqual(["0"]);
-		// Risk publishers (#2676): order events for risk-execution, promotion for decision-consumer, nothing else.
-		for (const [service, own, other] of [
-			["risk-execution", "risk.order.transitioned", "risk.promotion.loaded"],
-			["decision-consumer", "risk.promotion.loaded", "risk.order.transitioned"],
-		] as const) {
-			await expect(
-				asService(master, service, "XADD", `${bus}${own}`, "*", "m", "1")
-			).resolves.toEqual([expect.stringMatching(/^\d+-\d+$/)]);
-			await expect(
-				asService(master, service, "XADD", `${bus}${other}`, "*", "m", "1")
-			).resolves.toEqual([expect.stringMatching(/^NOPERM/)]);
+				`XGROUP DESTROY ${bus}training.model.published model-evaluator`,
+				denied,
+			],
+			[
+				"audit-logger",
+				`XGROUP CREATE ${bus}training.model.published audit-logger 0 MKSTREAM`,
+				/^OK$/,
+			],
+		];
+		for (const [user, command, expected] of checks) {
+			const password = user === "operator" ? undefined : PASSWORDS[user];
+			// The command is in the compared object so a failure names it.
+			expect({
+				command,
+				reply: await reply(master, user, command, password),
+			}).toEqual({ command, reply: expect.stringMatching(expected) });
 		}
-		await expect(
-			(
-				await asService(
-					master,
-					"audit-logger",
-					"XGROUP",
-					"DESTROY",
-					`${bus}training.model.published`,
-					"model-evaluator"
-				)
-			)[0]
-		).toMatch(/^NOPERM/);
-		await expect(
-			(
-				await asService(
-					master,
-					"audit-logger",
-					"XGROUP",
-					"CREATE",
-					`${bus}training.model.published`,
-					"audit-logger",
-					"0",
-					"MKSTREAM"
-				)
-			)[0]
-		).toBe("OK");
 		// The default user is off; the internal user reaches no key.
-		expect((await cliAs(master, undefined, "", "PING"))[0]).toMatch(
-			/NOAUTH|WRONGPASS/
-		);
-		expect((await cli(master, "GET", foreign))[0]).toMatch(/^NOPERM/);
+		const anonymous = /NOAUTH|WRONGPASS/;
+		expect(await reply(master, undefined, "PING", "")).toMatch(anonymous);
+		expect((await cli(master, "GET", own))[0]).toMatch(denied);
 		// Sentinels refuse a client without credentials too.
 		expect(
-			(
-				await cliAs(
-					sentinels[0],
-					undefined,
-					"",
-					"-p",
-					String(SENTINEL_PORT),
-					"SENTINEL",
-					"masters"
-				)
-			)[0]
-		).toMatch(/NOAUTH|WRONGPASS/);
+			await reply(
+				sentinels[0],
+				undefined,
+				`-p ${SENTINEL_PORT} SENTINEL masters`,
+				""
+			)
+		).toMatch(anonymous);
 	});
 
 	// The redis_exporter sidecars (ADR-0056): metrics only, on nodes and sentinels.
 	it("should let the exporter user read metrics and nothing else", async () => {
 		const master = await masterNode();
-		const exporter = async (node: StartedTestContainer, ...args: string[]) =>
-			(await cliAs(node, "exporter", PASSWORDS.exporter, ...args))[0];
-
-		await expect(exporter(master, "INFO", "replication")).resolves.toMatch(
-			/^# Replication/
-		);
-		await expect(exporter(master, "SLOWLOG", "LEN")).resolves.toMatch(/^\d+$/);
-		await expect(
-			exporter(master, "GET", journal("dlq.entry.added"))
-		).resolves.toMatch(/^NOPERM/);
-		// CONFIG GET would hand out masterauth, the internal password.
-		await expect(
-			exporter(master, "CONFIG", "GET", "masterauth")
-		).resolves.toMatch(/^NOPERM/);
-		await expect(exporter(master, "REPLICAOF", "NO", "ONE")).resolves.toMatch(
-			/^NOPERM/
-		);
-
-		const port = String(SENTINEL_PORT);
-		await expect(
-			exporter(sentinels[0], "-p", port, "SENTINEL", "CKQUORUM", "mymaster")
-		).resolves.toMatch(/^OK 3 usable Sentinels/);
-		await expect(
-			exporter(sentinels[0], "-p", port, "SENTINEL", "MASTERS")
-		).resolves.toBe("name");
-		await expect(
-			exporter(sentinels[0], "-p", port, "SENTINEL", "FAILOVER", "mymaster")
-		).resolves.toMatch(/^NOPERM/);
-		await expect(
-			exporter(
-				sentinels[0],
-				"-p",
-				port,
-				"SENTINEL",
-				"SET",
-				"mymaster",
-				"quorum",
-				"1"
-			)
-		).resolves.toMatch(/^NOPERM/);
+		const sentinel = sentinels[0];
+		const port = `-p ${SENTINEL_PORT}`;
+		const denied = /^NOPERM/;
+		const checks: [StartedTestContainer, string, RegExp][] = [
+			[master, "INFO replication", /^# Replication/],
+			[master, "SLOWLOG LEN", /^\d+$/],
+			[master, `GET ${journal("dlq.entry.added")}`, denied],
+			// CONFIG GET would hand out masterauth, the internal password.
+			[master, "CONFIG GET masterauth", denied],
+			[master, "REPLICAOF NO ONE", denied],
+			[
+				sentinel,
+				`${port} SENTINEL CKQUORUM mymaster`,
+				/^OK 3 usable Sentinels/,
+			],
+			[sentinel, `${port} SENTINEL MASTERS`, /^name$/],
+			[sentinel, `${port} SENTINEL FAILOVER mymaster`, denied],
+			[sentinel, `${port} SENTINEL SET mymaster quorum 1`, denied],
+		];
+		for (const [node, command, expected] of checks) {
+			expect({
+				command,
+				reply: await serviceReply(node, "exporter", command),
+			}).toEqual({ command, reply: expect.stringMatching(expected) });
+		}
 	});
 
 	it("should fail over when the master pod is deleted, then rejoin it as a replica", async () => {
@@ -459,14 +349,11 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await eventually(
 			async () =>
 				Number(
-					(
-						await asService(
-							redis[0],
-							"audit-logger",
-							"XLEN",
-							journal("dlq.replay.completed")
-						)
-					)[0]
+					await serviceReply(
+						redis[0],
+						"audit-logger",
+						`XLEN ${journal("dlq.replay.completed")}`
+					)
 				) >= 1
 		);
 	});
@@ -492,11 +379,10 @@ describe("K8s Redis HA start script — real failovers", () => {
 		await expect(cli(old, "CLIENT", "UNPAUSE")).resolves.toEqual(["OK"]);
 
 		await expect(held).resolves.toBeUndefined();
-		const [len] = await asService(
+		const len = await serviceReply(
 			await masterNode(),
 			"audit-logger",
-			"XLEN",
-			key
+			`XLEN ${key}`
 		);
 		expect(Number(len)).toBeGreaterThanOrEqual(1);
 		await eventually(async () => (await role(old)) === "slave");
@@ -548,6 +434,18 @@ describe("K8s Redis HA start script — real failovers", () => {
 describe("K8s Redis HA start script — cold start", () => {
 	let network: StartedNetwork;
 	let pods: StartedTestContainer[] = [];
+	const dataKey = journal("dlq.entries.deleted");
+	// AOF on, so the volume holds data across a restart.
+	const coldPod = (name: string, graceSeconds: string) =>
+		haPod({ ...HA_ENV, COLD_START_GRACE_SECONDS: graceSeconds }, [
+			"server",
+			"--appendonly",
+			"yes",
+		]).withHostname(name);
+	const write = (pod: StartedTestContainer) =>
+		serviceReply(pod, "audit-logger", `XADD ${dataKey} * f 1`);
+	const length = (pod: StartedTestContainer) =>
+		serviceReply(pod, "audit-logger", `XLEN ${dataKey}`);
 
 	afterAll(async () => {
 		await Promise.all(pods.map((pod) => pod.stop().catch(() => {})));
@@ -556,26 +454,12 @@ describe("K8s Redis HA start script — cold start", () => {
 
 	it("should promote the node that was master, not redis-0, after every pod restarts together", async () => {
 		network = await new Network().start();
-		// No sentinel: nodes find each other through ROLE; AOF on, so the volume holds data.
+		// No sentinel: nodes find each other through ROLE.
 		pods = await Promise.all(
 			ORDINALS.map((n) =>
-				new GenericContainer(composeImage("redis"))
+				coldPod(`redis-${n}`, "10")
 					.withNetwork(network)
-					.withHostname(`redis-${n}`)
 					.withNetworkAliases(`redis-${n}`)
-					.withEnvironment({ ...HA_ENV, COLD_START_GRACE_SECONDS: "10" })
-					.withCopyFilesToContainer([
-						{ source: HA_SCRIPT, target: "/scripts/redis-ha.sh" },
-					])
-					.withCommand([
-						"sh",
-						"/scripts/redis-ha.sh",
-						"server",
-						"--appendonly",
-						"yes",
-					])
-					.withWaitStrategy(Wait.forLogMessage("Ready to accept connections"))
-					.withStartupTimeout(120_000)
 					.start()
 			)
 		);
@@ -584,15 +468,7 @@ describe("K8s Redis HA start script — cold start", () => {
 		await cli(pods[1], "REPLICAOF", "NO", "ONE");
 		await cli(pods[0], "REPLICAOF", "redis-1", String(REDIS_PORT));
 		await eventually(async () => (await role(pods[0])) === "slave");
-		await asService(
-			pods[1],
-			"audit-logger",
-			"XADD",
-			journal("dlq.entries.deleted"),
-			"*",
-			"f",
-			"1"
-		);
+		await write(pods[1]);
 		const marked = async (pod: StartedTestContainer) =>
 			(await pod.exec(["test", "-e", "/data/was-master"])).exitCode === 0;
 		await eventually(
@@ -604,59 +480,16 @@ describe("K8s Redis HA start script — cold start", () => {
 		await eventually(async () => (await role(pods[1])) === "master", 90_000);
 		await eventually(async () => (await role(pods[0])) === "slave", 90_000);
 		// A replica is empty while its full resync from the new master loads.
-		await eventually(
-			async () =>
-				(
-					await asService(
-						pods[0],
-						"audit-logger",
-						"XLEN",
-						journal("dlq.entries.deleted")
-					)
-				)[0] === "1",
-			60_000
-		);
+		await eventually(async () => (await length(pods[0])) === "1");
 	}, 240_000);
 
 	it("should fall back to redis-0 after the grace when no node carries the marker", async () => {
-		const pod = await new GenericContainer(composeImage("redis"))
-			.withHostname("redis-0")
-			.withEnvironment({ ...HA_ENV, COLD_START_GRACE_SECONDS: "3" })
-			.withCopyFilesToContainer([
-				{ source: HA_SCRIPT, target: "/scripts/redis-ha.sh" },
-			])
-			.withCommand([
-				"sh",
-				"/scripts/redis-ha.sh",
-				"server",
-				"--appendonly",
-				"yes",
-			])
-			.withWaitStrategy(Wait.forLogMessage("Ready to accept connections"))
-			.withStartupTimeout(120_000)
-			.start();
+		const pod = await coldPod("redis-0", "3").start();
 		pods.push(pod);
-		await asService(
-			pod,
-			"audit-logger",
-			"XADD",
-			journal("dlq.entries.deleted"),
-			"*",
-			"f",
-			"1"
-		);
+		await write(pod);
 		await pod.exec(["rm", "-f", "/data/was-master"]);
 		await pod.restart();
-		await eventually(async () => (await role(pod)) === "master", 60_000);
-		expect(
-			(
-				await asService(
-					pod,
-					"audit-logger",
-					"XLEN",
-					journal("dlq.entries.deleted")
-				)
-			)[0]
-		).toBe("1");
+		await eventually(async () => (await role(pod)) === "master");
+		expect(await length(pod)).toBe("1");
 	}, 180_000);
 });
