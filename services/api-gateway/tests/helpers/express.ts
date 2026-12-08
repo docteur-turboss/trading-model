@@ -8,5 +8,3 @@ export const createReq = (overrides: Record<string, unknown> = {}): any => ({
 });
 
 export const createRes = (): any => ({ setHeader: () => undefined });
-
-export const createNext = () => undefined;

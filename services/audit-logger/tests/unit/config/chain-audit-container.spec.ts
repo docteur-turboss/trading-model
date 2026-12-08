@@ -1,14 +1,10 @@
 import { describe, expect, it, jest } from "@jest/globals";
+import { fn } from "../../helpers/mock";
 
-const MOCK_LOGGER = {
-	info: jest.fn<(...args: any[]) => any>(),
-	warn: jest.fn<(...args: any[]) => any>(),
-	error: jest.fn<(...args: any[]) => any>(),
-	debug: jest.fn<(...args: any[]) => any>(),
-};
+const MOCK_LOGGER = { info: fn(), warn: fn(), error: fn(), debug: fn() };
 jest.mock("@trading-model/contracts/logger-registry", () => ({
 	getLogger: () => MOCK_LOGGER,
-	setLogger: jest.fn<(...args: any[]) => any>(),
+	setLogger: fn(),
 }));
 jest.mock("../../../src/infrastructure/config/env", () => ({
 	ENV: {

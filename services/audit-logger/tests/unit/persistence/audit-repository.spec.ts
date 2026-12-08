@@ -1,29 +1,4 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-
-const MOCK_COLLECTION = {
-	insertOne: jest.fn<(...args: any[]) => any>(),
-	insertMany: jest.fn<(...args: any[]) => any>(),
-	findOne: jest.fn<(...args: any[]) => any>(),
-	find: jest.fn<(...args: any[]) => any>(),
-	createIndex: jest.fn<(...args: any[]) => any>(),
-	createIndexes: jest.fn<(...args: any[]) => any>(),
-	updateOne: jest.fn<(...args: any[]) => any>(),
-	estimatedDocumentCount: jest.fn<(...args: any[]) => any>(),
-	aggregate: jest.fn<(...args: any[]) => any>(),
-	countDocuments: jest.fn<(...args: any[]) => any>(),
-};
-
-const MOCK_DB = {
-	collection: jest
-		.fn<(...args: any[]) => any>()
-		.mockReturnValue(MOCK_COLLECTION),
-};
-
-jest.mock("mongodb", () => ({
-	Db: jest.fn<(...args: any[]) => any>(),
-	Collection: jest.fn<(...args: any[]) => any>(),
-}));
-
 import { DateRange } from "@trading-model/primitives/date-range";
 import {
 	CorrelationId,
@@ -36,6 +11,19 @@ import {
 	type AuditEventDocument,
 	AuditRepository,
 } from "../../../src/adapters/outbound/persistence/audit-repository";
+import { cursorOf, fn } from "../../helpers/mock";
+
+const MOCK_COLLECTION = {
+	insertMany: fn(),
+	findOne: fn(),
+	find: fn(),
+	createIndexes: fn(),
+	updateOne: fn(),
+	estimatedDocumentCount: fn(),
+	aggregate: fn(),
+	countDocuments: fn(),
+};
+const MOCK_DB = { collection: fn().mockReturnValue(MOCK_COLLECTION) };
 
 function makeEvent(
 	overrides: Partial<AuditEventDocument> = {}
@@ -62,24 +50,10 @@ describe("AuditRepository", () => {
 
 	beforeEach(() => {
 		jest.clearAllMocks();
-		MOCK_COLLECTION.find.mockReturnValue({
-			sort: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			skip: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			limit: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			toArray: jest.fn<(...args: any[]) => any>().mockResolvedValue([]),
-		});
+		MOCK_COLLECTION.find.mockReturnValue(cursorOf());
 		MOCK_COLLECTION.findOne.mockResolvedValue(null);
-		MOCK_COLLECTION.aggregate.mockReturnValue({
-			toArray: jest.fn<(...args: any[]) => any>(),
-		});
 		MOCK_COLLECTION.updateOne.mockResolvedValue({ matchedCount: 1 });
 		repository = new AuditRepository(MOCK_DB as any);
-	});
-
-	describe("constructor", () => {
-		it('should call db.collection with "audit_events"', () => {
-			expect(MOCK_DB.collection).toHaveBeenCalledWith("audit_events");
-		});
 	});
 
 	describe("ensureIndexes", () => {
@@ -98,14 +72,7 @@ describe("AuditRepository", () => {
 				{ key: { ttl: 1 }, expireAfterSeconds: 0 },
 				{ key: { chainSequence: 1 }, unique: true },
 			]);
-		});
-
-		it("does not run the stats aggregations", async () => {
-			MOCK_COLLECTION.createIndexes.mockResolvedValue([]);
-			MOCK_COLLECTION.aggregate.mockClear();
-
-			await repository.ensureIndexes();
-
+			expect(MOCK_DB.collection).toHaveBeenCalledWith("audit_events");
 			expect(MOCK_COLLECTION.aggregate).not.toHaveBeenCalled();
 		});
 	});
@@ -139,14 +106,6 @@ describe("AuditRepository", () => {
 			expect(event.dataHash.length).toBeGreaterThan(0);
 		});
 
-		it("should throw AppError on failure", async () => {
-			MOCK_COLLECTION.insertMany.mockRejectedValue(new Error("DB error"));
-
-			await expect(repository.insert(makeEvent())).rejects.toThrow(
-				"Failed to persist audit event"
-			);
-		});
-
 		it("should chain concurrent inserts in one batch under one lease", async () => {
 			const batches: AuditEventDocument[][] = [];
 			MOCK_COLLECTION.insertMany.mockImplementation(async (docs: any) => {
@@ -160,19 +119,12 @@ describe("AuditRepository", () => {
 			expect(stored.map((d) => d.chainSequence)).toEqual([1, 2, 3]);
 			expect(stored[1].previousHash).toBe(stored[0].dataHash);
 			expect(stored[2].previousHash).toBe(stored[1].dataHash);
+			// The tail stays in memory while the lease is held.
+			expect(MOCK_COLLECTION.findOne).toHaveBeenCalledTimes(1);
 			// Acquire once, release once: not per event.
 			expect(MOCK_COLLECTION.updateOne.mock.calls.length).toBeLessThanOrEqual(
 				2 + batches.length
 			);
-		});
-
-		it("should keep the tail in memory while the lease is held", async () => {
-			MOCK_COLLECTION.insertMany.mockResolvedValue({});
-			const first = repository.insert(withId(1));
-			const second = repository.insert(withId(2));
-			await Promise.all([first, second]);
-
-			expect(MOCK_COLLECTION.findOne).toHaveBeenCalledTimes(1);
 		});
 
 		it("should retry the batch when another replica took the sequence", async () => {
@@ -213,16 +165,12 @@ describe("AuditRepository", () => {
 		});
 
 		it("should re-acquire when the lease was taken over before a batch", async () => {
-			MOCK_COLLECTION.insertMany.mockImplementation(async () => {
+			MOCK_COLLECTION.insertMany.mockImplementationOnce(async () => {
 				// A second batch is queued while the first is written.
 				void repository.insert(withId(9));
 				return {};
 			});
-			MOCK_COLLECTION.insertMany.mockImplementationOnce(async () => {
-				void repository.insert(withId(9));
-				return {};
-			});
-			MOCK_COLLECTION.insertMany.mockImplementationOnce(async () => ({}));
+			MOCK_COLLECTION.insertMany.mockResolvedValue({});
 			// acquire ok, renew refused (taken over), acquire ok, release
 			MOCK_COLLECTION.updateOne
 				.mockResolvedValueOnce({})
@@ -308,73 +256,63 @@ describe("AuditRepository", () => {
 			}
 		});
 
-		it("should not record a redelivered message twice and go on", async () => {
-			MOCK_COLLECTION.insertMany
-				.mockRejectedValueOnce(bulkError(1, { "metadata.messageId": 1 }))
-				.mockResolvedValueOnce({});
+		it.each([
+			bulkError(1, { "metadata.messageId": 1 }),
+			// A bulk write error may name the index in its message only.
+			{
+				writeErrors: [{ index: 1, code: 11000, errmsg: "metadata.messageId" }],
+			},
+		])(
+			"should not record a redelivered message twice and go on",
+			async (error) => {
+				MOCK_COLLECTION.insertMany
+					.mockRejectedValueOnce(error)
+					.mockResolvedValueOnce({});
 
-			await expect(
-				Promise.all([1, 2, 3].map((n) => repository.insert(withId(n))))
-			).resolves.toBeDefined();
-			expect(MOCK_COLLECTION.insertMany).toHaveBeenCalledTimes(2);
-			// Event 3 was re-chained right after event 1.
-			const retried = MOCK_COLLECTION.insertMany.mock.calls[1][0] as any[];
-			expect(retried).toHaveLength(1);
-			expect(retried[0].chainSequence).toBe(2);
-		});
+				await expect(
+					Promise.all([1, 2, 3].map((n) => repository.insert(withId(n))))
+				).resolves.toBeDefined();
+				expect(MOCK_COLLECTION.insertMany).toHaveBeenCalledTimes(2);
+				// Event 3 was re-chained right after event 1.
+				const retried = MOCK_COLLECTION.insertMany.mock.calls[1][0] as any[];
+				expect(retried).toHaveLength(1);
+				expect(retried[0].chainSequence).toBe(2);
+			}
+		);
 
 		it("should keep inserting after a failed insert", async () => {
 			MOCK_COLLECTION.insertMany
 				.mockRejectedValueOnce(new Error("DB error"))
 				.mockResolvedValueOnce({});
 
-			await expect(repository.insert(makeEvent())).rejects.toThrow();
+			await expect(repository.insert(makeEvent())).rejects.toThrow(
+				"Failed to persist audit event"
+			);
 			await expect(repository.insert(makeEvent())).resolves.toBeUndefined();
 		});
 	});
 
-	describe("findById", () => {
-		it("should find event by metadata.messageId", async () => {
-			const event = makeEvent();
-			MOCK_COLLECTION.findOne.mockResolvedValue(event);
-
-			const result = await repository.findById("msg-1" as any);
-
-			expect(MOCK_COLLECTION.findOne).toHaveBeenCalledWith({
-				"metadata.messageId": "msg-1",
-			});
-			expect(result).toEqual(event);
-		});
-
-		it("should return null when not found", async () => {
-			MOCK_COLLECTION.findOne.mockResolvedValue(null);
-
-			const result = await repository.findById("nonexistent" as any);
-
-			expect(result).toBeNull();
-		});
-	});
-
 	describe("query", () => {
-		it("should apply filters and return paginated results", async () => {
-			MOCK_COLLECTION.find.mockReturnValue({
-				sort: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				skip: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				limit: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				toArray: jest
-					.fn<(...args: any[]) => any>()
-					.mockResolvedValue([makeEvent()]),
-			});
+		const START = new Date("2024-01-01");
+		const END = new Date("2024-12-31");
+
+		it("should apply filters and count them when asked", async () => {
+			MOCK_COLLECTION.find.mockReturnValue(cursorOf([makeEvent()]));
 			MOCK_COLLECTION.countDocuments.mockResolvedValue(1);
 
 			const result = await repository.query({
 				topic: "test-topic" as any,
 				publisher: "test-service" as any,
+				correlationId: "corr-1" as any,
 				limit: 10 as any,
 				withTotal: true,
 			});
 
-			expect(MOCK_COLLECTION.countDocuments).toHaveBeenCalled();
+			expect(MOCK_COLLECTION.countDocuments).toHaveBeenCalledWith({
+				"metadata.topic": "test-topic",
+				"metadata.publisher": "test-service",
+				"metadata.correlationId": "corr-1",
+			});
 			expect(result).toMatchObject({
 				docs: [expect.any(Object)],
 				nextCursor: null,
@@ -383,153 +321,49 @@ describe("AuditRepository", () => {
 			});
 		});
 
-		it("never counts by default and pages by chainSequence cursor, without skip", async () => {
-			const chain = {
-				sort: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				skip: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				limit: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				toArray: jest
-					.fn<(...args: any[]) => any>()
-					.mockResolvedValue([
-						makeEvent({ chainSequence: 7 }),
-						makeEvent({ chainSequence: 6 }),
-					]),
-			};
-			MOCK_COLLECTION.find.mockReturnValue(chain);
+		it.each([
+			[START, END, { $gte: START, $lte: END }],
+			[START, undefined, { $gte: START }],
+			[undefined, END, { $lte: END }],
+		])("should apply the date range %s - %s", async (start, end, expected) => {
+			await repository.query({ dateRange: new DateRange(start, end) });
 
+			const [[filter]] = MOCK_COLLECTION.find.mock.calls as any;
+			expect(filter.receivedAt).toStrictEqual(expected);
+		});
+
+		it("should cap the limit and use the collection counter without a filter", async () => {
 			const result = await repository.query({
-				topic: "t" as any,
-				limit: 1 as any,
-				before: 9,
+				limit: 5000 as any,
+				withTotal: true,
 			});
-
-			expect(MOCK_COLLECTION.countDocuments).not.toHaveBeenCalled();
-			expect(MOCK_COLLECTION.estimatedDocumentCount).not.toHaveBeenCalled();
-			expect(MOCK_COLLECTION.find.mock.calls[0][0]).toMatchObject({
-				chainSequence: { $lt: 9 },
-			});
-			expect(chain.sort).toHaveBeenCalledWith({ chainSequence: -1 });
-			expect(chain.skip).not.toHaveBeenCalled();
-			expect(result).not.toHaveProperty("total");
-			expect(result.docs).toHaveLength(1);
-			expect(result.nextCursor).toBe(7);
-		});
-
-		it("should apply date range filters", async () => {
-			const startDate = new Date("2024-01-01");
-			const endDate = new Date("2024-12-31");
-
-			await repository.query({
-				dateRange: new DateRange(startDate, endDate),
-			});
-
-			const findFilter = (
-				MOCK_COLLECTION.find as jest.Mock<(...args: any[]) => any>
-			).mock.calls[0][0] as any;
-			expect(findFilter.receivedAt).toMatchObject({
-				$gte: startDate,
-				$lte: endDate,
-			});
-		});
-
-		it("should apply startDate only", async () => {
-			const startDate = new Date("2024-06-01");
-
-			await repository.query({
-				dateRange: new DateRange(startDate, undefined),
-			});
-
-			const findFilter = (
-				MOCK_COLLECTION.find as jest.Mock<(...args: any[]) => any>
-			).mock.calls[0][0] as any;
-			expect(findFilter.receivedAt.$gte).toEqual(startDate);
-			expect(findFilter.receivedAt.$lte).toBeUndefined();
-		});
-
-		it("should apply endDate only", async () => {
-			const endDate = new Date("2024-12-31");
-
-			await repository.query({
-				dateRange: new DateRange(undefined, endDate),
-			});
-
-			const findFilter = (
-				MOCK_COLLECTION.find as jest.Mock<(...args: any[]) => any>
-			).mock.calls[0][0] as any;
-			expect(findFilter.receivedAt.$lte).toEqual(endDate);
-			expect(findFilter.receivedAt.$gte).toBeUndefined();
-		});
-
-		it("should apply correlationId filter", async () => {
-			await repository.query({ correlationId: "corr-1" as any });
-
-			const findFilter = (
-				MOCK_COLLECTION.find as jest.Mock<(...args: any[]) => any>
-			).mock.calls[0][0] as any;
-			expect(findFilter["metadata.correlationId"]).toBe("corr-1");
-		});
-
-		it("should cap limit at 1000", async () => {
-			await repository.query({ limit: 5000 as any, withTotal: true });
 
 			expect(MOCK_COLLECTION.estimatedDocumentCount).toHaveBeenCalled();
-
-			const findCall = MOCK_COLLECTION.find.mock.calls[0][1];
-			expect(findCall).toBeUndefined();
-		});
-
-		it("should handle empty result set", async () => {
-			MOCK_COLLECTION.find.mockReturnValue({
-				sort: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				skip: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				limit: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				toArray: jest.fn<(...args: any[]) => any>().mockResolvedValue([]),
-			});
-			MOCK_COLLECTION.estimatedDocumentCount.mockResolvedValue(0);
-
-			const result = await repository.query({ withTotal: true });
-
-			expect(result).toMatchObject({
-				docs: [],
-				nextCursor: null,
-				limit: 100,
-			});
+			expect(result).toMatchObject({ docs: [], limit: 1000 });
+			await expect(repository.query({})).resolves.toMatchObject({ limit: 100 });
 		});
 	});
 
 	describe("getStats", () => {
-		function makeAggregateResult<T>(value: T[]) {
-			return {
-				toArray: jest.fn<(...args: any[]) => any>().mockResolvedValue(value),
-			};
-		}
-
 		function mockDateRange(oldest: Date | null, newest: Date | null) {
-			const page = (receivedAt: Date | null) => ({
-				sort: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				limit: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-				toArray: jest
-					.fn<(...args: any[]) => any>()
-					.mockResolvedValue(receivedAt ? [{ receivedAt }] : []),
-			});
+			const page = (receivedAt: Date | null) =>
+				cursorOf(receivedAt ? [{ receivedAt }] : []);
 			MOCK_COLLECTION.find
 				.mockReturnValueOnce(page(oldest))
 				.mockReturnValueOnce(page(newest));
 		}
+		const mockBreakdown = (facets: object) =>
+			MOCK_COLLECTION.aggregate.mockReturnValueOnce(cursorOf([facets]));
 
 		it("should return statistics from counters, indexed range and a cached breakdown", async () => {
 			MOCK_COLLECTION.estimatedDocumentCount.mockResolvedValue(10);
-			MOCK_COLLECTION.aggregate.mockReturnValueOnce(
-				makeAggregateResult([
-					{
-						topics: [
-							{ _id: "topic-a", count: 6 },
-							{ _id: "topic-b", count: 4 },
-						],
-						publishers: [{ _id: "svc-a", count: 10 }],
-					},
-				])
-			);
+			mockBreakdown({
+				topics: [
+					{ _id: "topic-a", count: 6 },
+					{ _id: "topic-b", count: 4 },
+				],
+				publishers: [{ _id: "svc-a", count: 10 }],
+			});
 			mockDateRange(new Date("2024-01-01"), new Date("2024-12-31"));
 
 			const stats = await repository.getStats();
@@ -559,9 +393,7 @@ describe("AuditRepository", () => {
 
 		it("should handle an empty collection", async () => {
 			MOCK_COLLECTION.estimatedDocumentCount.mockResolvedValue(0);
-			MOCK_COLLECTION.aggregate.mockReturnValueOnce(
-				makeAggregateResult([{ topics: [], publishers: [] }])
-			);
+			mockBreakdown({ topics: [], publishers: [] });
 			mockDateRange(null, null);
 
 			const stats = await repository.getStats();

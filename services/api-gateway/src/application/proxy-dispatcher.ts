@@ -1,7 +1,4 @@
-import {
-	HTTP_STATUS,
-	type HttpStatusCode,
-} from "@trading-model/contracts/http-status";
+import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
 import type { ServiceId } from "@trading-model/primitives/primitives";
@@ -14,6 +11,7 @@ import type { Request } from "express";
 import {
 	type ProxyDeps,
 	ProxyOverloadedError,
+	type ProxyResult,
 	type ResponseCachePort,
 	UpstreamResponseTooLargeError,
 	UpstreamTimeoutError,
@@ -70,7 +68,7 @@ async function forwardOrError(
 		// An answer carrying them is not cached: a replay would repeat a stale directive.
 		const hasRelayed = Object.keys(relayed).length > 0;
 		if (!hasRelayed) {
-			tryCacheResponse(req, ctx, result, /json/i.test(type ?? ""), cache);
+			tryCacheResponse(req, ctx.cacheKey, result, type, cache);
 		}
 		// Relayed as received: no parse, no re-serialization.
 		return {
@@ -79,8 +77,7 @@ async function forwardOrError(
 			...(hasRelayed && { headers: relayed }),
 		};
 	} catch (err: unknown) {
-		const tooLarge = err instanceof UpstreamResponseTooLargeError;
-		if (tooLarge) {
+		if (err instanceof UpstreamResponseTooLargeError) {
 			getLogger().warn("Upstream response too large", {
 				context: {
 					serviceName: ctx.serviceName,
@@ -99,16 +96,17 @@ async function forwardOrError(
 
 function tryCacheResponse(
 	req: Request,
-	ctx: ProxyContext,
-	result: { status: HttpStatusCode; body: string },
-	isJson: boolean,
+	cacheKey: string,
+	{ status, body }: ProxyResult,
+	type: string | undefined,
 	cache: ResponseCachePort
 ): void {
-	if (req.method === "GET" && result.status === HTTP_STATUS.OK && isJson) {
-		cache.set(ctx.cacheKey, {
-			data: result.body,
-			status: result.status,
-			chars: result.body.length,
+	const isJson = /json/i.test(type ?? "");
+	if (req.method === "GET" && status === HTTP_STATUS.OK && isJson) {
+		cache.set(cacheKey, {
+			data: body,
+			status,
+			chars: body.length,
 		});
 	}
 }

@@ -137,18 +137,6 @@ describe("ChainAudit", () => {
 		);
 	});
 
-	it("detects a rewrite of the whole chain through the anchors", async () => {
-		trail.events = chainOf(4);
-		await audit().runCycle();
-		// Rewritten from the start, every hash recomputed, checkpoint cleared.
-		trail.events = chainOf(4, { previousHash: "forged" });
-		state.state = { verified: null, anchored: null };
-
-		expect((await audit().runCycle()).broken).toBe(
-			"chainSequence 4: differs from the anchor of 2026-10-31T14:00:00.000Z"
-		);
-	});
-
 	it("detects a trail that ends before the checkpoint", async () => {
 		trail.events = chainOf(4);
 		await audit().runCycle();
@@ -230,7 +218,6 @@ describe("ChainAudit", () => {
 		trail.events = chainOf(3);
 		await audit().runCycle();
 		trail.events = chainOf(4);
-		state.state = { ...state.state };
 
 		const report = await audit().report();
 

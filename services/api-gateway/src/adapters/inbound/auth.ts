@@ -1,5 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import {
+	HTTP_STATUS,
+	type HttpStatusCode,
+} from "@trading-model/contracts/http-status";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
 import { catchSync } from "@trading-model/runtime-http/catch-error";
@@ -18,12 +21,12 @@ export interface AuthenticatedRequest {
 	apiKeyScopes: readonly ApiScope[];
 }
 
-let parsedFrom: string | undefined;
 const sha256 = (value: string): Buffer =>
 	createHash("sha256").update(value).digest();
 
 /** A key with the sha256 of its secret, computed once per AUTH_TOKENS value. */
 type HashedKey = ApiKey & { digest: Buffer };
+let parsedFrom: string | undefined;
 let parsedKeys: HashedKey[] = [];
 
 /** The valid keys of AUTH_TOKENS, parsed again only when it changes. */
@@ -77,34 +80,30 @@ export function hasValidKey(req: Request, env: AuthSettings): boolean {
 	return findKey(sha256(token), getValidKeys(env.AUTH_TOKENS)) !== undefined;
 }
 
+function refuse(error: string, status: HttpStatusCode) {
+	AUTH_FAILURES_TOTAL.inc();
+	return sendResponse({ error }, status);
+}
+
 export const createAuthMiddleware = (env: AuthSettings): RequestHandler =>
 	catchSync((req, res, next) => {
 		const token = presentedToken(req, env);
 
 		if (!token) {
-			AUTH_FAILURES_TOTAL.inc();
-			return sendResponse(
-				{ error: "Missing authentication token" },
-				HTTP_STATUS.UNAUTHORIZED
-			);
+			return refuse("Missing authentication token", HTTP_STATUS.UNAUTHORIZED);
 		}
 
 		const digest = sha256(token);
 		const validKeys = getValidKeys(env.AUTH_TOKENS);
 		if (validKeys.length === 0) {
-			AUTH_FAILURES_TOTAL.inc();
-			return sendResponse(
-				{ error: "Server misconfiguration: no valid tokens configured" },
+			return refuse(
+				"Server misconfiguration: no valid tokens configured",
 				HTTP_STATUS.SERVICE_UNAVAILABLE
 			);
 		}
 		const key = findKey(digest, validKeys);
 		if (!key) {
-			AUTH_FAILURES_TOTAL.inc();
-			return sendResponse(
-				{ error: "Invalid authentication token" },
-				HTTP_STATUS.UNAUTHORIZED
-			);
+			return refuse("Invalid authentication token", HTTP_STATUS.UNAUTHORIZED);
 		}
 
 		const auth = authOf(req);

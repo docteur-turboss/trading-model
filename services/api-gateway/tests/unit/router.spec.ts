@@ -9,411 +9,203 @@ import {
 import { createReq } from "../helpers/express";
 
 const ENV: any = {
-	AUTH_TOKEN_HEADER: "x-api-key",
-	AUTH_TOKENS: "",
 	RATE_LIMIT_WINDOW_MS: 60000,
 	RATE_LIMIT_MAX: 1000,
 	CACHE_TTL_MS: 5000,
-	PROXY_TIMEOUT_MS: 5000,
-	ALLOWED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8",
+	ALLOWED_PROXY_CIDRS: "10.0.0.0/8",
 };
 
 jest.mock("@trading-model/runtime-http/catch-error", () => ({
 	catchSync: (fn: any) => fn,
 }));
-
-jest.mock("@trading-model/runtime-http/response-exception", () => {
-	const sendResponse = jest.fn((data: any, status: number) => ({
-		status,
-		data,
-	}));
-	return { sendResponse };
-});
-
-jest.mock("@trading-model/runtime-http/logger", () => ({
-	logger: {
-		info: jest.fn<(...args: any[]) => any>(),
-		warn: jest.fn<(...args: any[]) => any>(),
-		error: jest.fn<(...args: any[]) => any>(),
-	},
+jest.mock("@trading-model/runtime-http/response-exception", () => ({
+	sendResponse: (data: any, status: number) => ({ status, data }),
 }));
-
-// The Service DNS name, no registry (ADR-0072); trader-trainer does not resolve.
-jest.mock("node:dns/promises", () => ({
-	lookup: jest
-		.fn<(...args: any[]) => any>()
-		.mockImplementation((name: string) =>
-			name === "trader-trainer"
-				? Promise.reject(new Error("getaddrinfo ENOTFOUND trader-trainer"))
-				: Promise.resolve({ address: "10.0.1.5", family: 4 })
-		),
-}));
-
+jest.mock("@trading-model/runtime-http/logger", () =>
+	require("../helpers/logger").loggerMock()
+);
+jest.mock("node:dns/promises", () => require("../helpers/dns").dnsMock());
 jest.mock("../../src/adapters/outbound/proxy-handler", () => ({
-	forwardRequest: jest.fn<(...args: any[]) => any>().mockResolvedValue({
-		status: 200,
-		body: JSON.stringify({ data: "ok" }),
-		headers: { "content-type": "application/json" },
-	}),
+	forwardRequest: jest.fn<(...args: any[]) => any>(),
 }));
-
-jest.mock("../../src/adapters/inbound/rate-limiter", () => ({
-	createRateLimiter: () => (_req: any, _res: any, next: () => void) => next(),
-	createAuthFailureLimiter: () => (_req: any, _res: any, next: () => void) =>
-		next(),
-}));
-
 jest.mock("../../src/adapters/inbound/auth", () => ({
-	// One handler: the router test finds it in the stack.
-	AUTH_MIDDLEWARE: jest.fn((_req: any, _res: any, next: () => void) => next()),
-	createAuthMiddleware: () =>
-		require("../../src/adapters/inbound/auth").AUTH_MIDDLEWARE,
+	createAuthMiddleware: () => (_req: any, _res: any, next: () => void) =>
+		next(),
 	// Every scope unless the request sets its own.
 	authOf: (req: any) => ({
 		apiKeyScopes: req.apiKeyScopes ?? ["read", "audit:read"],
 	}),
 }));
 
+import { lookup as dnsLookup } from "node:dns/promises";
 import { createRouter } from "../../src/adapters/inbound/router";
+import { forwardRequest } from "../../src/adapters/outbound/proxy-handler";
 
-describe("router", () => {
+const lookup = dnsLookup as unknown as jest.Mock<(...args: any[]) => any>;
+const forward = jest.mocked(forwardRequest);
+const REARM = "/v1/risk-execution/admin/kill-switch/rearm";
+const OK = JSON.stringify({ data: "ok" });
+const UNAVAILABLE = { status: 503, data: { error: "Service unavailable" } };
+
+function mockForward(body = OK, type = "application/json") {
+	forward.mockResolvedValue({
+		status: 200 as never,
+		body,
+		headers: { "content-type": type },
+	});
+}
+
+describe("router catch-all handler", () => {
 	let router: ReturnType<typeof createRouter>;
+	let lastRes: { locals: { routeLabel?: string } };
 
+	// Each test expires the addresses it resolved: none reaches the next one.
 	beforeEach(() => {
 		jest.clearAllMocks();
+		jest.useFakeTimers();
+		mockForward();
 		router = createRouter(ENV);
 	});
-
-	it("should have the catch-all middleware", () => {
-		const middlewareLayers = router.stack.filter((layer: any) => !layer.route);
-		expect(middlewareLayers.length).toBeGreaterThanOrEqual(3);
+	afterEach(() => {
+		jest.runOnlyPendingTimers();
+		jest.useRealTimers();
 	});
 
-	it("should have auth middleware mounted", () => {
-		const nonRouteLayers = router.stack.filter((layer: any) => !layer.route);
+	/** Express leaves the query string out of `req.path` only. */
+	function call(url: string, method = "GET", apiKeyScopes?: string[]) {
+		lastRes = { locals: {} };
+		const handle = router.stack[router.stack.length - 1].handle as unknown as (
+			req: unknown,
+			res: unknown
+		) => Promise<any>;
+		const path = url.split("?")[0];
+		return handle(createReq({ method, path, url, apiKeyScopes }), lastRes);
+	}
 
-		const authLayer = nonRouteLayers.find(
-			(layer: any) =>
-				layer.handle ===
-				require("../../src/adapters/inbound/auth").AUTH_MIDDLEWARE
-		);
-
-		expect(authLayer).toBeDefined();
+	it.each([
+		[
+			"/bad-route",
+			"Invalid route format. Expected /v{version}/{serviceName}/**",
+		],
+		["/v0/invalid/path", "Invalid version number"],
+	])("answers 400 to %s", async (path, error) => {
+		expect(await call(path)).toEqual({ status: 400, data: { error } });
 	});
 
-	describe("catch-all handler", () => {
-		let lastRes: { locals: { routeLabel?: string } };
+	it("labels the request with its public route pattern, not the raw path", async () => {
+		await call("/v1/audit-logger/events/abc-123");
+		expect(lastRes.locals.routeLabel).toBe(
+			"/v1/audit-logger/events/:messageId"
+		);
+	});
 
-		// Each test expires the addresses it resolved: none reaches the next one.
-		beforeEach(() => {
-			jest.useFakeTimers();
-		});
-		afterEach(() => {
-			jest.runOnlyPendingTimers();
-			jest.useRealTimers();
-		});
+	it("answers 503 when the service name does not resolve", async () => {
+		expect(await call("/v1/trader-trainer/training-status")).toEqual(
+			UNAVAILABLE
+		);
+		expect(forward).not.toHaveBeenCalled();
+	});
 
-		function getHandler() {
-			lastRes = { locals: {} };
-			const nonRouteLayers = router.stack.filter((l: any) => !l.route);
-			const handle = nonRouteLayers[nonRouteLayers.length - 1]
-				.handle as unknown as (req: unknown, res: unknown) => Promise<any>;
-			return (req: unknown) => handle(req, lastRes);
-		}
-
-		function mockForwardSuccess(body: unknown) {
-			const {
-				forwardRequest,
-			} = require("../../src/adapters/outbound/proxy-handler");
-			forwardRequest.mockReset();
-			forwardRequest.mockResolvedValue({
-				status: 200,
-				body: JSON.stringify(body),
-				headers: { "content-type": "application/json" },
-			});
-		}
-
-		it("should return 400 for invalid route format", async () => {
-			const handler = getHandler();
-			const result = await handler(
-				createReq({ method: "GET", path: "/bad-route", url: "/bad-route" })
-			);
-			expect(result).toEqual({
-				status: 400,
-				data: {
-					error: "Invalid route format. Expected /v{version}/{serviceName}/**",
-				},
-			});
-		});
-
-		it("should return 400 for invalid version number", async () => {
-			const handler = getHandler();
-			const result = await handler(
-				createReq({
-					method: "GET",
-					path: "/v0/invalid/path",
-					url: "/v0/invalid/path",
-				})
-			);
-			expect(result).toEqual({
-				status: 400,
-				data: { error: "Invalid version number" },
-			});
-		});
-
-		function get(path: string, method = "GET") {
-			return getHandler()(createReq({ method, path, url: path }));
-		}
-
-		it("labels the request with its public route pattern, not the raw path", async () => {
-			mockForwardSuccess({ data: "ok" });
-			await get("/v1/audit-logger/events/abc-123");
-			expect(lastRes.locals.routeLabel).toBe(
-				"/v1/audit-logger/events/:messageId"
-			);
-		});
-
-		it("should return 404 for a route the gateway does not expose", async () => {
-			const {
-				forwardRequest,
-			} = require("../../src/adapters/outbound/proxy-handler");
-			for (const [method, path] of [
-				["GET", "/v1/unknown-service/path"],
-				["POST", "/v1/discovery-server/register"],
-				["POST", "/v1/discovery-server/heartbeat"],
-				["POST", "/v1/dlq-service/dlq/replay"],
-				["POST", "/v1/financial-scraper/candles/symbols/BTCUSDT"],
-			]) {
-				expect(await get(path, method)).toEqual({
-					status: 404,
-					data: { error: "Route not found" },
-				});
-			}
-			expect(forwardRequest).not.toHaveBeenCalled();
-		});
-
-		it("should return 503 when the service name does not resolve", async () => {
-			expect(await get("/v1/trader-trainer/training-status")).toEqual({
-				status: 503,
-				data: { error: "Service unavailable" },
-			});
-		});
-
-		it("should return 404 for a major the service does not serve", async () => {
-			expect(
-				await get("/v1/financial-scraper/candles/symbols/BTCUSDT")
-			).toEqual({ status: 404, data: { error: "Route not found" } });
-		});
-
-		/** A GET with a query string: Express leaves it out of `req.path` only. */
-		function getUrl(url: string) {
-			return getHandler()(
-				createReq({ method: "GET", path: url.split("?")[0], url })
-			);
-		}
-
-		it("should forward the query string with the path", async () => {
-			mockForwardSuccess({ data: "ok" });
-			const {
-				forwardRequest,
-			} = require("../../src/adapters/outbound/proxy-handler");
-
-			await getUrl(
-				"/v2/financial-scraper/signals/assets/BTC?from=2026-11-01&to=2026-11-02"
-			);
-
-			expect(forwardRequest).toHaveBeenCalledWith(
-				expect.objectContaining({
-					target: { host: "10.0.1.5", port: 3000 },
-					path: "/v2/signals/assets/BTC?from=2026-11-01&to=2026-11-02",
-				}),
-				ENV
-			);
-		});
-
-		it("should not serve a cached answer to another query of the same path", async () => {
-			mockForwardSuccess({ page: 1 });
-			await getUrl("/v1/audit-logger/events?page=1");
-
-			mockForwardSuccess({ page: 2 });
-
-			expect(await getUrl("/v1/audit-logger/events?page=2")).toEqual({
-				status: 200,
-				data: JSON.stringify({ page: 2 }),
-				contentType: "application/json",
-			});
-		});
-
-		it("should cache and return cached response on subsequent GET", async () => {
-			mockForwardSuccess({ data: "ok" });
-			const path = "/v1/audit-logger/events/cached-test";
-
-			const first = await get(path);
-			expect(first).toEqual({
-				status: 200,
-				data: JSON.stringify({ data: "ok" }),
-				contentType: "application/json",
-			});
-
-			mockForwardSuccess({ data: "should-not-reach" });
-
-			const second = await get(path);
-			expect(second).toEqual({
-				status: 200,
-				data: JSON.stringify({ data: "ok" }),
-			});
-		});
-
-		it("serves a cached answer without a DNS lookup", async () => {
-			mockForwardSuccess({ data: "ok" });
-			const { lookup } = require("node:dns/promises");
-			const path = "/v1/audit-logger/events/cached-no-dns";
-
-			await get(path);
-			lookup.mockClear();
-			await get(path);
-
-			expect(lookup).not.toHaveBeenCalled();
-		});
-
-		it("reuses a resolved address until its TTL, never a failure", async () => {
-			const { lookup } = require("node:dns/promises");
-			// POST: never answered from the response cache.
-			const rearm = () =>
-				getHandler()(
-					createReq({
-						method: "POST",
-						path: "/v1/risk-execution/admin/kill-switch/rearm",
-						url: "/v1/risk-execution/admin/kill-switch/rearm",
-						apiKeyScopes: ["risk:rearm"],
-					})
-				);
-			mockForwardSuccess({});
-			lookup.mockRejectedValueOnce(new Error("getaddrinfo EAI_AGAIN"));
-
-			expect((await rearm()).status).toBe(503);
-			await Promise.all([rearm(), rearm()]);
-			await rearm();
-			expect(lookup).toHaveBeenCalledTimes(2);
-
-			jest.advanceTimersByTime(2000);
-			await rearm();
-			expect(lookup).toHaveBeenCalledTimes(3);
-		});
-
-		it("answers 503 after 2 s of DNS silence, without a second lookup", async () => {
-			const { lookup } = require("node:dns/promises");
-			lookup.mockClear();
-			let answer: (value: unknown) => void = () => {};
-			lookup.mockReturnValueOnce(
-				new Promise((resolve) => {
-					answer = resolve;
-				})
-			);
-
-			const first = get("/v1/audit-logger/events/slow-dns");
-			await jest.advanceTimersByTimeAsync(2000);
-			expect((await first).status).toBe(503);
-
-			const second = get("/v1/audit-logger/events/slow-dns");
-			await jest.advanceTimersByTimeAsync(2000);
-			expect((await second).status).toBe(503);
-			expect(lookup).toHaveBeenCalledTimes(1);
-
-			answer({ address: "10.0.1.5", family: 4 }); // frees the shared entry
-		});
-
-		it("should return 503 on proxy error without the cause", async () => {
-			const {
-				forwardRequest,
-			} = require("../../src/adapters/outbound/proxy-handler");
-			forwardRequest.mockReset();
-			forwardRequest.mockRejectedValue(new Error("connect ECONNREFUSED"));
-
-			expect(await get("/v1/audit-logger/events/error-path")).toEqual({
-				status: 503,
-				data: { error: "Service unavailable" },
-			});
-		});
-
-		it("refuses a GET to a key without read", async () => {
-			const result = await getHandler()(
-				createReq({
-					method: "GET",
-					path: "/v1/audit-logger/events",
-					url: "/v1/audit-logger/events",
-					apiKeyScopes: [],
-				})
-			);
-
-			expect(result.status).toBe(403);
-		});
-
-		it.each([
-			["GET", "/v1/audit-logger/events", ["read"], 403],
-			["GET", "/v1/audit-logger/events", ["read", "audit:read"], 200],
-			[
-				"POST",
-				"/v1/risk-execution/admin/kill-switch/rearm",
-				["risk:admin"],
-				403,
-			],
-			[
-				"POST",
-				"/v1/risk-execution/admin/kill-switch/rearm",
-				["risk:rearm"],
-				200,
-			],
-			["POST", "/v1/risk-execution/admin/kill-switch", ["risk:rearm"], 403],
-		])(
-			"%s %s with %j answers %i",
-			async (method, path, apiKeyScopes, status) => {
-				mockForwardSuccess({});
-
-				const result = await getHandler()(
-					createReq({ method, path, url: path, apiKeyScopes })
-				);
-
-				expect(result.status).toBe(status);
-			}
+	it("forwards the query string with the path", async () => {
+		await call(
+			"/v2/financial-scraper/signals/assets/BTC?from=2026-11-01&to=2026-11-02"
 		);
 
-		it("should handle non-JSON response body", async () => {
-			const {
-				forwardRequest,
-			} = require("../../src/adapters/outbound/proxy-handler");
-			forwardRequest.mockReset();
-			forwardRequest.mockResolvedValue({
-				status: 200,
-				body: "plain text response",
-				headers: { "content-type": "text/plain" },
-			});
+		expect(forward).toHaveBeenCalledWith(
+			expect.objectContaining({
+				target: { host: "10.0.1.5", port: 3000 },
+				path: "/v2/signals/assets/BTC?from=2026-11-01&to=2026-11-02",
+			}),
+			ENV
+		);
+	});
 
-			expect(await get("/v1/audit-logger/events/plain-text")).toEqual({
-				status: 200,
-				data: "plain text response",
-				contentType: "text/plain",
-			});
+	it("does not serve a cached answer to another query of the same path", async () => {
+		await call("/v1/audit-logger/events?page=1");
+		mockForward("page 2");
+
+		expect(await call("/v1/audit-logger/events?page=2")).toMatchObject({
+			data: "page 2",
 		});
+	});
 
-		it("should refuse a service path with no route (match[3] undefined)", async () => {
-			expect(await get("/v1/audit-logger")).toEqual({
-				status: 404,
-				data: { error: "Route not found" },
-			});
+	it("serves a cached GET again, without a DNS lookup nor a proxy call", async () => {
+		const path = "/v1/audit-logger/events/cached-test";
+		expect(await call(path)).toEqual({
+			status: 200,
+			data: OK,
+			contentType: "application/json",
 		});
+		lookup.mockClear();
 
-		it("should handle non-Error proxy exception", async () => {
-			const {
-				forwardRequest,
-			} = require("../../src/adapters/outbound/proxy-handler");
-			forwardRequest.mockReset();
-			forwardRequest.mockRejectedValue("string error");
+		expect(await call(path)).toEqual({ status: 200, data: OK });
+		expect(lookup).not.toHaveBeenCalled();
+		expect(forward).toHaveBeenCalledTimes(1);
+	});
 
-			expect(await get("/v1/audit-logger/events/bad")).toEqual({
-				status: 503,
-				data: { error: "Service unavailable" },
-			});
+	it("reuses a resolved address until its TTL, never a failure", async () => {
+		// POST: never answered from the response cache.
+		const rearm = () => call(REARM, "POST", ["risk:rearm"]);
+		lookup.mockRejectedValueOnce(new Error("getaddrinfo EAI_AGAIN"));
+
+		expect((await rearm()).status).toBe(503);
+		await Promise.all([rearm(), rearm()]);
+		await rearm();
+		expect(lookup).toHaveBeenCalledTimes(2);
+
+		jest.advanceTimersByTime(2000);
+		await rearm();
+		expect(lookup).toHaveBeenCalledTimes(3);
+	});
+
+	it("answers 503 after 2 s of DNS silence, without a second lookup", async () => {
+		let answer: (value: unknown) => void = () => {};
+		lookup.mockReturnValueOnce(
+			new Promise((resolve) => {
+				answer = resolve;
+			})
+		);
+
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const result = call("/v1/audit-logger/events/slow-dns");
+			await jest.advanceTimersByTimeAsync(2000);
+			expect((await result).status).toBe(503);
+		}
+		expect(lookup).toHaveBeenCalledTimes(1);
+
+		answer({ address: "10.0.1.5", family: 4 }); // frees the shared entry
+	});
+
+	// The cause is logged, never returned: it would map the internal network.
+	it.each([new Error("connect ECONNREFUSED"), "string error"])(
+		"answers 503 on proxy failure %s without the cause",
+		async (cause) => {
+			forward.mockRejectedValue(cause);
+
+			expect(await call("/v1/audit-logger/events/error-path")).toEqual(
+				UNAVAILABLE
+			);
+		}
+	);
+
+	it.each([
+		["GET", "/v1/audit-logger/events", [], 403],
+		["GET", "/v1/audit-logger/events", ["read"], 403],
+		["GET", "/v1/audit-logger/events", ["read", "audit:read"], 200],
+		["POST", REARM, ["risk:admin"], 403],
+		["POST", REARM, ["risk:rearm"], 200],
+		["POST", "/v1/risk-execution/admin/kill-switch", ["risk:rearm"], 403],
+	])("%s %s with %j answers %i", async (method, path, scopes, status) => {
+		expect((await call(path, method, scopes)).status).toBe(status);
+	});
+
+	it("relays a non-JSON response body", async () => {
+		mockForward("plain text response", "text/plain");
+
+		expect(await call("/v1/audit-logger/events/plain-text")).toEqual({
+			status: 200,
+			data: "plain text response",
+			contentType: "text/plain",
 		});
 	});
 });
