@@ -349,7 +349,7 @@ groups:
           severity: critical
         annotations:
           summary: 'risk-execution dropped audit events (outbox full)'
-          description: 'The bus kept refusing order or kill switch events until the outbox file hit its bound: the oldest events are lost from the audit chain (ADR-0027).'
+          description: 'The bus kept refusing order or kill switch events until the outbox file hit its bound: the oldest events are lost from the audit chain (ADR-0027) and the global kill switch is engaged.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskoutboxdropped'
 
       - alert: RiskOutboxPending

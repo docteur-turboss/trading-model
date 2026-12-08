@@ -268,6 +268,11 @@ export class RiskExecution {
 		return this._kill.engage(scope, reason, actor);
 	}
 
+	/** The audit outbox dropped an event: engages the global switch (policy §4.3). */
+	auditLost(): Promise<void> {
+		return this._kill.auditLost();
+	}
+
 	rearm(target: KillTarget, reason: string, actor: string): Promise<void> {
 		return this._kill.rearm(target, reason, actor);
 	}

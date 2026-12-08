@@ -48,13 +48,17 @@ async function _send({
 
 /** Wires the outbox to the bus, the metrics and its file, then replays what a previous run kept. */
 export async function createRiskOutbox(
-	store: StatePort<PendingRiskEvent[]>
+	store: StatePort<PendingRiskEvent[]>,
+	onDropped: () => void
 ): Promise<RiskOutbox> {
 	const outbox = new RiskOutbox({
 		store,
 		send: _send,
 		setPending: (depth) => RISK_OUTBOX_PENDING.set(depth),
-		onDropped: () => RISK_OUTBOX_DROPPED.inc(),
+		onDropped: () => {
+			RISK_OUTBOX_DROPPED.inc();
+			onDropped();
+		},
 	});
 	await outbox.init();
 	return outbox;
