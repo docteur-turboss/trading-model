@@ -140,15 +140,7 @@ Loop exits when any condition is met (checked each generation):
 
 ---
 
-## Genetic Operators Reference
-
-### Mutation noise (`noise.ts`)
-
-Gaussian `N(0, σ²)` (Box-Muller). σ is the genome's `mutation.rates.sigma`; each mutation perturbs sigma itself with `N(0, (0.1·σ)²)` (floor 1e-5) and the rate with `N(0, 0.01²)` (clamped to [0.001, 0.5]).
-
-### Crossover (`genome-network/crossover.ts`, `genome-rl/crossover.ts`)
-
-Uniform: each scalar comes from either parent with probability 0.5. `crossover.probability` (0.7) gates the whole structural crossover.
+Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which evolves with the genome (floor 1e-5; rate clamped to [0.001, 0.5]). `crossover.probability` (0.7) gates the structural crossover.
 
 ---
 

@@ -16,7 +16,7 @@ MongoDB 7 is used by audit-logger via the native `mongodb` driver (no Mongoose):
 | ------- | ------ |
 | **audit-logger** | Audit event persistence (replica set `mongo-audit`, database `audit` in K8s, `audit-logger` in compose) |
 
-Network access (K8s, issue #727): the NetworkPolicies are a barrier next to the authentication and TLS below. Port 27017 of the replica set accepts only its owner service, its own members and its init Job (`mongo-audit-network-policy`: `audit-logger`, `mongodb-audit`, `mongodb-audit-init`), and port 9216 (exporter) only Prometheus. Backups and restores go through `kubectl exec` into the members, not the network. A new client is a label in that policy, checked on kind by `verify_mongo_ingress` (`tests/k8s/run-kind.sh`).
+Network access (K8s, issues #727, #747): each database port accepts only its listed clients (`deploy/k8s/base/network-policies.yaml`). A new client is a label there, checked on kind by `verify_mongo_ingress` / `verify_db_ingress`. Backups and restores go through `kubectl exec`.
 
 Authentication (ADR-0067): a `keyFile` per replica set, and one user per client, all in `admin` (clients connect with `authSource=admin`), created by `deploy/mongo/users.js` (Jobs `mongo-*-users`, compose `mongo-users`):
 
@@ -27,15 +27,9 @@ Authentication (ADR-0067): a `keyFile` per replica set, and one user per client,
 | `backup` | `backup` | `mongodump` and the hourly oplog archives |
 | `root` | `root` | restore (oplog replay), user administration |
 
-mongod enforces authentication and `requireTLS`: anonymous and clear-text clients are refused (3.1.0 ran `--transitionToAuth` and `preferTLS`). `packages/persistence/tests/db/mongo-users.db.spec.ts` proves each user gets `Unauthorized` outside its scope.
+mongod enforces authentication and `requireTLS`; `packages/persistence/tests/db/mongo-users.db.spec.ts` proves each user gets `Unauthorized` outside its scope.
 
-Redis and Sentinel TLS (K8s, issue #930): listeners on 6380 / 26380 only, clear text closed (`REDIS_TLS_MODE`, `docs/deployment/REDIS_TLS.md`).
-
-> SPIRE Server (ADR-0011) keeps its datastore in SQLite on its own volume (`spire-server-data`, ADR-0065), not in MySQL: losing `mysql-0` stops market data ingestion only, SVIDs keep being issued. The `spire` database of the releases before ADR-0065 stays in MySQL, read by nothing but a rollback of the SPIRE server; it goes with the contract step.
-
-Network access (K8s, issue #747): ports 3306 / 33061 of MySQL accept only `financial-scraper`, `financial-scraper-collector`, `spire-server` (only for a rollback to a release before ADR-0065), the Jobs `db-migrate`, `db-migrate-down`, `db-migrate-user`, the `retention` CronJob and the `mysql` members; Redis ports 6379 / 26379 and 6380 / 26380 accept only `audit-logger`, `trader-trainer`, `risk-execution`, `decision-consumer`, `model-evaluator` and the Redis pods. Backups go through `kubectl exec`. A new client is a label in `mysql-network-policy` / `redis-network-policy`, checked on kind by `verify_db_ingress`.
-
-MySQL client TLS (K8s, issue #767): server certificate from cert-manager, clients verify the host name; `require_secure_transport=ON`, and each user (`root`, `scraper`, `migrator`, `retention`, `exporter`) is bound to its own cert-manager client certificate (`REQUIRE ISSUER / SUBJECT`) (`docs/deployment/MYSQL_TLS.md`).
+TLS: [MySQL](../deployment/MYSQL_TLS.md), [Redis](../deployment/REDIS_TLS.md). SPIRE keeps its datastore in SQLite, not in MySQL ([ADR-0065](../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
 
 ## Redis — who uses it, with which keys
 

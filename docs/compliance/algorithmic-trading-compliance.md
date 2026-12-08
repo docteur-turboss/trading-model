@@ -38,7 +38,7 @@ The platform must demonstrate that algorithmic trading systems conform to specif
 
 | Scenario | Platform Response |
 |---|---|
-| **Market data feed loss** — Binance API unavailable or geo-blocked ([ADR-0026](../adr/0026-binance-public-market-data-kept.md)) | No circuit breaker on the Binance client: 5xx, 429, 408 and network errors are retried with exponential backoff (5 attempts); 403 (WAF), 418 (IP ban) and 451 (restricted location) are not. A failed cycle persists and publishes nothing, so no message reaches a dead stream. Detected by `BinanceRestrictedLocation` (451), `ScrapeCyclesFailing` and `MarketDataStale`; fallbacks in [runbook-market-data-stale](../operations/runbooks/runbook-market-data-stale.md). The trainer stops training a symbol whose newest candle is older than `TRAINER_MAX_DATA_AGE_MS` (15 min) and resumes when fresh data arrives |
+| **Market data feed loss** — Binance API unavailable or geo-blocked ([ADR-0026](../adr/0026-binance-public-market-data-kept.md)) | Retries with backoff, alerts and fallbacks: [runbook-market-data-stale](../operations/runbooks/runbook-market-data-stale.md). No circuit breaker on the Binance client. The trainer skips a symbol whose newest candle is older than `TRAINER_MAX_DATA_AGE_MS` |
 | **Extreme volatility** — rapid price movements | Agent uses normalised feature vectors; outlier detection in `feature-builder.ts`. No live execution risk in simulation |
 | **High message volume** — HTTP broker with a durable Redis journal ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)) | Per-subscriber circuit breaker, exponential backoff (10 attempts), dead letters counted and alerted (`BusDeadLetters`), audit-logger with back-pressure management via job queue. Accepted messages are journaled in Redis (AOF + replication): a broker restart loses none |
 
@@ -49,7 +49,7 @@ The platform should undergo an annual review covering:
 - Market data feature engineering correctness
 - Training checkpoint integrity (`file-model-artifact-store.ts`)
 - Validation methodology (train/validation split adequacy)
-- MT4 walk-forward state against the [ADR-0030](../adr/0030-mt4-point-in-time-features-and-success-criteria.md) criteria (§6 item 11). As of 2026-11-11: the last run (2026-10-31) fails every criterion for every fitness, it predates realistic trading costs (#883) and is no longer reproducible as is since PR #589, and the paper trading criterion is open (no paper-trading runner exists)
+- MT4 walk-forward state (§6 item 11)
 
 ## 4. Algorithmic Trading-Specific Risk Controls (RTS 6 Art. 12-18)
 
@@ -95,7 +95,7 @@ When transitioning from research/simulation to production algorithmic trading, t
 | 1 | Register with competent authority as algorithmic trading firm | N/A — infrastructure provider responsibility |
 | 2 | Implement pre-trade risk controls (Art. 12-15) | In a Risk/Execution service separate from the model and the decision consumer, never in the api-gateway (the order path does not cross it): [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §2 (Accepted, option A) |
 | 3 | Deploy market-making obligations if applicable (Art. 17-18) | Not planned |
-| 4 | Implement kill switch functionality | Implemented in `risk-execution` (paper), drill passed 2026-11-20 ([risk-drill-log](risk-drill-log.md)); policy [Loss Limits and Kill Switch Policy](risk-limits-policy.md) §8 (Status); architecture in [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §5 (Accepted, option A). Order and kill switch events are not lost when the bus refuses: a local outbox (`risk-event-outbox.json` in `RISK_STATE_DIR`, 1000 events) is replayed on the next success, tick and restart, with a stable `eventId`; its volume must be backed up (#1933) |
+| 4 | Implement kill switch functionality | Implemented in `risk-execution` (paper): [Loss Limits and Kill Switch Policy](risk-limits-policy.md) §8. The volume of its event outbox must be backed up (#1933) |
 | 5 | Annual RTS 6 conformance testing | Schedule via CI/CD pipeline |
 | 6 | MiCA Title VI market abuse assessment of the agents (crypto-assets) and MAR suspicious transaction reporting (financial instruments) | Integrate audit-logger with regulatory reporting |
 | 7 | Maintain algorithmic trading register | See [data-processing-register.md](data-processing-register.md) |

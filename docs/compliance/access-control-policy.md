@@ -66,8 +66,8 @@ The default ACL maps each target service to the callers allowed to reach it. Its
 
 | Resource | Access Method | Authentication | Authorisation |
 |---|---|---|---|
-| Database (MySQL) | TLS 1.2+ (cert-manager server certificate, host name verified; plain TCP refused: `require_secure_transport=ON`, issue #767) | Username/password + SealedSecret **and** a cert-manager client certificate per user (`REQUIRE ISSUER / SUBJECT`) | NetworkPolicy: ports 3306 / 33061 only from the listed client components ([databases.md](../architecture/databases.md)); SQL grants |
-| Database (MongoDB) | TLS `requireTLS` in the cluster; operators through `kubectl exec` | One user per service, replica-set `keyFile` (ADR-0067, authentication enforced) | NetworkPolicy: port 27017 only from the owner service, the replica set members and the init Job ([databases.md](../architecture/databases.md#mongodb--audit), which also covers auth and TLS); `kubectl exec` through Kubernetes RBAC |
+| Database (MySQL) | TLS, plain TCP refused | Password (SealedSecret) and a client certificate per user ([MYSQL_TLS.md](../deployment/MYSQL_TLS.md)) | NetworkPolicy, SQL grants |
+| Database (MongoDB) | TLS `requireTLS`; operators through `kubectl exec` | One user per service, replica-set `keyFile` (ADR-0067) | NetworkPolicy ([databases.md](../architecture/databases.md#mongodb--audit)), Kubernetes RBAC |
 | Grafana (metrics, Loki logs) | HTTPS through the ingress | OIDC, one account per person (ADR-0063); local `admin` kept for break-glass only | Role `Viewer` by default, no sign-up, no anonymous access; Admin granted by hand |
 | Kubernetes API | kubectl + client cert | mTLS certificate | RBAC roles + SealedSecrets |
 

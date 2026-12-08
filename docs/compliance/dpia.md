@@ -34,7 +34,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 | **Likelihood**  | Low — no user creation endpoints exist. Only service-to-service communication                                                                                                                                             |
 | **Impact**      | Medium — if PII accidentally entered via log messages or payloads                                                                                                                                                         |
 | **Severity**    | Acceptable                                                                                                                                                                                                                |
-| **Mitigations** | Ingress controller access log disabled (K8s prerequisite, no full IP/User-Agent/Referer on the node); edge-proxy reads the real caller IP from the controller's `X-Forwarded-For`. Edge-proxy access log truncates the caller IP and omits query string, User-Agent and X-Forwarded-For; the gateway drops `X-Real-IP`. Log redaction by `sensitive-data-sanitizer.ts` (11 sensitive-key patterns including IP/network keys, PEM stripping). Payload sanitizer anti-injection. IP addresses are anonymized at source before logging. If PII is ever introduced, this redaction applies before persistence |
+| **Mitigations** | IP truncation and access-log minimisation ([register](data-processing-register.md), activity 6). Log redaction by `sensitive-data-sanitizer.ts` before persistence (§4). Payload sanitizer anti-injection |
 
 ### Risk 2: Secret Key Exposure
 
