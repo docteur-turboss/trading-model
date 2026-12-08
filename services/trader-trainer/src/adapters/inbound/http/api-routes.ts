@@ -1,4 +1,5 @@
 import { brand } from "@trading-model/contracts/wire/brand";
+import { RlParamsSchema } from "@trading-model/messaging-client/messages/schemas/training-event.schema";
 import {
 	MODEL_SYMBOL_PATTERN,
 	MODEL_VERSION_PATTERN,
@@ -50,13 +51,7 @@ const BestAgentSummary = z.object({
 			z.object({ neurons: z.number().int(), activation: z.string() })
 		),
 	}),
-	rl: z.object({
-		gamma: z.number(),
-		learningRate: z.number(),
-		epsilonStart: z.number(),
-		epsilonMin: z.number(),
-		epsilonDecay: z.number(),
-	}),
+	rl: RlParamsSchema,
 });
 
 const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);

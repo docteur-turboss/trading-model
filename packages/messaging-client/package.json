@@ -11,6 +11,7 @@
     "./config/address-manager-env": "./dist/config/address-manager-env.js",
     "./create-message-manager": "./dist/create-message-manager.js",
     "./create-service-address-manager": "./dist/create-service-address-manager.js",
+    "./messages/schemas/training-event.schema": "./dist/messages/schemas/training-event.schema.js",
     "./messages.controller": "./dist/messages.controller.js",
     "./shared/errors": "./dist/shared/errors.js"
   },
