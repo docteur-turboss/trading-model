@@ -1,144 +1,85 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { NextFunction, Request, Response } from "express";
+import { describe, expect, it, jest } from "@jest/globals";
+import type { Request, Response } from "express";
 import { MTLSAuthMiddleware } from "../../src/mtls-auth";
 import { mtlsDenialsTotal } from "../../src/outbound-metrics";
 
-jest.mock("@trading-model/runtime-http/catch-error", () => ({
-	catchSync: jest.fn((fn) => fn),
-}));
+const svid = (ns: string, sa: string, td = "trading-model.local") =>
+	`URI:spiffe://${td}/ns/${ns}/sa/${sa}`;
 
-jest.mock("@trading-model/runtime-http/response-exception", () => ({
-	ResponseException: (data: any) => ({
-		forbidden: () => {
-			throw Object.assign(
-				new Error(JSON.stringify({ error: "mTLS authorization failed", data })),
-				{
-					status: 403,
-				}
-			);
-		},
-		unauthorized: () => {
-			throw Object.assign(
-				new Error(
-					JSON.stringify(data ?? { error: "Client certificate required" })
-				),
-				{
-					status: 401,
-				}
-			);
-		},
-	}),
-}));
+const tlsSocket = (peer: unknown, authorized = true) => ({
+	authorized,
+	getPeerCertificate: () => peer,
+	getCertificate: () => ({ subjectaltname: svid("prod", "me") }),
+});
+const withSan = (subjectaltname: string) => tlsSocket({ subjectaltname });
+
+async function run(socket: unknown) {
+	const req = { socket } as Request;
+	const next = jest.fn<(...args: any[]) => any>();
+	await MTLSAuthMiddleware(req, {} as Response, next);
+	return { req, next };
+}
+
+const countDenial = async (reason: string) =>
+	(await mtlsDenialsTotal.get()).values.find((v) => v.labels.reason === reason)
+		?.value ?? 0;
 
 describe("MTLSAuthMiddleware", () => {
-	let req: any;
-	let res: any;
-	let next: jest.Mock<(...args: any[]) => any>;
-
-	beforeEach(() => {
-		req = { socket: {} };
-		res = {};
-		next = jest.fn<(...args: any[]) => any>();
-	});
-
-	it("should throw Forbidden when socket is not a TLSSocket", () => {
-		req.socket = { constructor: { name: "Socket" } };
-
-		expect(() => MTLSAuthMiddleware(req, res, next)).toThrow();
-	});
-
-	it("should throw Forbidden when socket is not authorized", () => {
-		req.socket = {
-			authorized: false,
-			authorizationError: "unauthorized client",
-			getPeerCertificate: jest.fn<(...args: any[]) => any>(),
-		};
-
-		expect(() => MTLSAuthMiddleware(req, res, next)).toThrow();
-	});
-
-	it("should throw Unauthorized when no client certificate", () => {
-		req.socket = {
-			authorized: true,
-			authorizationError: undefined,
-			getPeerCertificate: jest.fn((..._args: any[]) => ({})),
-		};
-
-		expect(() => MTLSAuthMiddleware(req, res, next)).toThrow();
-	});
-
-	const svid = (ns: string, sa: string, td = "trading-model.local") =>
-		`URI:spiffe://${td}/ns/${ns}/sa/${sa}`;
-	const withCert = (
-		peer: unknown,
-		own: unknown = { subjectaltname: svid("prod", "me") }
-	) => {
-		req.socket = {
-			authorized: true,
-			authorizationError: undefined,
-			getPeerCertificate: jest.fn((..._args: any[]) => peer),
-			getCertificate: jest.fn((..._args: any[]) => own),
-		};
-	};
-
-	it("should extract the SPIFFE ID of a peer in our namespace", () => {
-		withCert({ subjectaltname: `DNS:x, ${svid("prod", "risk-execution")}` });
-
-		void MTLSAuthMiddleware(req, res, next);
+	it("should extract the SPIFFE ID of a peer in our namespace", async () => {
+		const { req, next } = await run(
+			withSan(`DNS:x, ${svid("prod", "risk-execution")}`)
+		);
 
 		expect(req.clientIdentity).toBe(
 			"spiffe://trading-model.local/ns/prod/sa/risk-execution"
 		);
-		expect(next).toHaveBeenCalled();
+		expect(next).toHaveBeenCalledWith();
 	});
 
+	const unresolved = "identity_unresolved";
+
 	it.each([
-		[
-			"a CN only",
-			{ subjectaltname: undefined, subject: { CN: "risk-execution" } },
-		],
-		["a non-SPIFFE SAN", { subjectaltname: "DNS:risk-execution" }],
+		["a non-TLS socket", {}, 403, "non_tls"],
+		["a bad handshake", tlsSocket({}, false), 403, "unauthorized_handshake"],
+		["no client certificate", tlsSocket({}), 401, "no_client_certificate"],
+		["a CN only", tlsSocket({ subject: { CN: "x" } }), 401, unresolved],
+		["a non-SPIFFE SAN", withSan("DNS:risk-execution"), 401, unresolved],
 		[
 			"another trust domain",
-			{ subjectaltname: svid("prod", "api-gateway", "other.domain") },
+			withSan(svid("prod", "api-gateway", "other.domain")),
+			401,
+			unresolved,
 		],
-		["another namespace", { subjectaltname: svid("autre", "api-gateway") }],
-	])("should reject a peer with %s", (_name, peer) => {
-		withCert(peer);
+		[
+			"another namespace",
+			withSan(svid("autre", "api-gateway")),
+			401,
+			unresolved,
+		],
+	])("should reject and count %s", async (_case, socket, status, reason) => {
+		const before = await countDenial(reason);
 
-		expect(() => MTLSAuthMiddleware(req, res, next)).toThrow();
-		expect(next).not.toHaveBeenCalled();
+		const { next } = await run(socket);
+
+		expect(next).toHaveBeenCalledTimes(1);
+		expect(next).toHaveBeenCalledWith(expect.objectContaining({ status }));
+		expect(await countDenial(reason)).toBe(before + 1);
 	});
 });
 
-const countDenial = async (reason: string) =>
-	(await mtlsDenialsTotal.get()).values.find((v) => v.labels.reason === reason)
-		?.value;
-
 describe("mtlsDenialsTotal", () => {
-	it("exposes all 9 reasons at 0 after import", async () => {
+	it("exposes all 9 reasons after import", async () => {
 		const values = (await mtlsDenialsTotal.get()).values;
-		expect(values.map((v) => v.labels.reason).sort()).toEqual(
-			[
-				"caller_not_allowed",
-				"caller_unresolved",
-				"identity_unresolved",
-				"no_client_certificate",
-				"no_policy",
-				"non_tls",
-				"publisher_not_allowed",
-				"unauthenticated",
-				"unauthorized_handshake",
-			].sort()
-		);
-	});
-
-	it("counts a non-TLS connection", async () => {
-		const before = (await countDenial("non_tls")) ?? 0;
-		const next = (() => undefined) as NextFunction;
-		expect(() =>
-			MTLSAuthMiddleware({ socket: {} } as Request, {} as Response, next)
-		).toThrow();
-		expect(await countDenial("non_tls")).toBe(before + 1);
+		expect(values.map((v) => v.labels.reason).sort()).toEqual([
+			"caller_not_allowed",
+			"caller_unresolved",
+			"identity_unresolved",
+			"no_client_certificate",
+			"no_policy",
+			"non_tls",
+			"publisher_not_allowed",
+			"unauthenticated",
+			"unauthorized_handshake",
+		]);
 	});
 });

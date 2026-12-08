@@ -19,33 +19,18 @@ afterEach(() => {
 });
 
 describe("CircuitBreaker", () => {
-	it("starts in closed state for any key", () => {
-		const cb = new CircuitBreaker();
-		expect(cb.check("svc-a")).toBe("closed");
-	});
-
-	it("opens after exceeding failure threshold", () => {
-		const cb = new CircuitBreaker({
-			failureThreshold: 3,
-			cooldownMs: 60000 as DurationMs,
+	const breaker = (failureThreshold: number) =>
+		new CircuitBreaker({
+			failureThreshold,
+			cooldownMs: DurationMs.of(60_000),
 		});
 
-		expect(cb.check("svc-a")).toBe("closed");
-		cb.recordFailure("svc-a");
-		expect(cb.check("svc-a")).toBe("closed");
-		cb.recordFailure("svc-a");
-		expect(cb.check("svc-a")).toBe("closed");
-		cb.recordFailure("svc-a");
-		expect(cb.check("svc-a")).toBe("open");
-	});
-
-	it("closes again after recordSuccess", () => {
-		const cb = new CircuitBreaker({
-			failureThreshold: 1,
-			cooldownMs: 60000 as DurationMs,
-		});
-
-		cb.recordFailure("svc-a");
+	it("opens at the failure threshold, then closes on recordSuccess", () => {
+		const cb = breaker(3);
+		for (let i = 0; i < 3; i++) {
+			expect(cb.check("svc-a")).toBe("closed");
+			cb.recordFailure("svc-a");
+		}
 		expect(cb.check("svc-a")).toBe("open");
 
 		cb.recordSuccess("svc-a");
@@ -54,48 +39,27 @@ describe("CircuitBreaker", () => {
 
 	it("uses default config when no options provided", () => {
 		const cb = new CircuitBreaker();
-
-		expect(cb.check("svc")).toBe("closed");
 		for (let i = 0; i < 5; i++) {
 			cb.recordFailure("svc");
 		}
 		expect(cb.check("svc")).toBe("open");
 	});
 
-	it("tracks keys independently", () => {
-		const cb = new CircuitBreaker({
-			failureThreshold: 2,
-			cooldownMs: 60000 as DurationMs,
-		});
-
-		cb.recordFailure("svc-a");
+	it("tracks keys independently, one reused machine per key", () => {
+		const cb = breaker(1);
 		cb.recordFailure("svc-a");
 		expect(cb.check("svc-a")).toBe("open");
 		expect(cb.check("svc-b")).toBe("closed");
+		expect(cb.getMachine("svc-a")).toBe(cb.getMachine("svc-a"));
+		expect(cb.getMachine("svc-b")).not.toBe(cb.getMachine("svc-a"));
 	});
 
 	it("transitions to half-open after cooldown", () => {
-		const cb = new CircuitBreaker({
-			failureThreshold: 1,
-			cooldownMs: 10 as DurationMs,
-		});
-
+		const cb = breaker(1);
 		cb.recordFailure("svc-a");
 		expect(cb.check("svc-a")).toBe("open");
 
-		jest.advanceTimersByTime(15);
+		jest.advanceTimersByTime(60_001);
 		expect(cb.check("svc-a")).toBe("half-open");
-	});
-});
-
-describe("CircuitBreaker machine registry", () => {
-	it("should create and reuse machines per key", () => {
-		const registry = new CircuitBreaker({
-			failureThreshold: 5,
-			cooldownMs: DurationMs.of(30_000),
-		});
-		const a = registry.getMachine("a");
-		expect(registry.getMachine("a")).toBe(a);
-		expect(registry.getMachine("b")).not.toBe(a);
 	});
 });

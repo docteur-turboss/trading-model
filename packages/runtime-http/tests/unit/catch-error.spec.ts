@@ -1,76 +1,56 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { catchSync } from "@trading-model/runtime-http/catch-error";
 
+const mock = () => jest.fn<(...args: any[]) => any>();
+
 describe("catchSync", () => {
-	let req: any;
-	let res: any;
-	let next: jest.Mock<(...args: any[]) => any>;
+	const req = {} as any;
+	const res = {} as any;
 
-	beforeEach(() => {
-		req = {};
-		res = {};
-		next = jest.fn<(...args: any[]) => any>();
-	});
+	it("should call the handler with req, res, next and not call next itself", async () => {
+		const handler = mock();
+		const next = mock();
 
-	it("should call the wrapped function with req, res, next", async () => {
-		const handler = jest.fn<(...args: any[]) => any>();
-		const wrapped = catchSync(handler as any);
-
-		await wrapped(req, res, next);
+		await catchSync(handler as any)(req, res, next);
 
 		expect(handler).toHaveBeenCalledWith(req, res, next);
-	});
-
-	it("should forward synchronous errors to next", async () => {
-		const error = new Error("sync error");
-		const handler = () => {
-			throw error;
-		};
-		const wrapped = catchSync(handler as any);
-
-		await wrapped(req as any, res as any, next);
-
-		expect(next).toHaveBeenCalledWith(error);
-	});
-
-	it("should catch asynchronous errors and pass to next", async () => {
-		const error = new Error("async error");
-		const handler = () => {
-			throw error;
-		};
-		const wrapped = catchSync(handler as any);
-
-		await wrapped(req, res, next);
-
-		expect(next).toHaveBeenCalledWith(error);
-	});
-
-	it("should not call next if handler succeeds", async () => {
-		const handler = jest.fn<(...args: any[]) => any>();
-		const wrapped = catchSync(handler as any);
-
-		await wrapped(req, res, next);
-
 		expect(next).not.toHaveBeenCalled();
 	});
 
-	it("should send response object via res when handler returns ResponseObject", async () => {
-		const mockRes = {
-			status: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			set: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			type: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			json: jest.fn<(...args: any[]) => any>().mockReturnThis(),
-			send: jest.fn<(...args: any[]) => any>().mockReturnThis(),
+	const error = new Error("boom");
+
+	it.each([
+		[
+			"synchronous",
+			() => {
+				throw error;
+			},
+		],
+		["asynchronous", () => Promise.reject(error)],
+	])("should forward %s errors to next", async (_case, handler) => {
+		const next = mock();
+
+		await catchSync(handler)(req, res, next);
+
+		expect(next).toHaveBeenCalledWith(error);
+	});
+
+	it("should send a returned ResponseObject via res", async () => {
+		const reply = {
+			status: mock().mockReturnThis(),
+			set: mock().mockReturnThis(),
+			type: mock().mockReturnThis(),
+			send: mock().mockReturnThis(),
 		};
+		const next = mock();
 		const handler = () => ({ status: 201, data: { id: "abc" } });
-		const wrapped = catchSync(handler as any);
 
-		await wrapped(req, mockRes as any, next);
+		await catchSync(handler as any)(req, reply as any, next);
 
-		expect(mockRes.status).toHaveBeenCalledWith(201);
-		expect(mockRes.send).toHaveBeenCalledWith({ id: "abc" });
-		expect(mockRes.type).toHaveBeenCalledWith("json");
-		expect(mockRes.set).toHaveBeenCalledWith({});
+		expect(reply.status).toHaveBeenCalledWith(201);
+		expect(reply.send).toHaveBeenCalledWith({ id: "abc" });
+		expect(reply.type).toHaveBeenCalledWith("json");
+		expect(reply.set).toHaveBeenCalledWith({});
 		expect(next).not.toHaveBeenCalled();
 	});
 });

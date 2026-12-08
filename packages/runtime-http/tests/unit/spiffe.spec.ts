@@ -7,41 +7,32 @@ const buildSpiffeId = (name: string): string =>
 	`spiffe://${TRUST_DOMAIN}/ns/trading-model/sa/${name}`;
 
 describe("extractCanonicalServiceName", () => {
-	it("should refuse another trust domain, path shape, namespace, CN or client: name", () => {
-		for (const id of [
-			"spiffe://other.domain/ns/autre/sa/api-gateway",
-			"spiffe://trading-model.local/api-gateway",
-			"spiffe://trading-model.local/ns/trading-model/sa/x/api-gateway",
-			"direct-name",
-			"discovery-service",
-			"client:admin",
-		]) {
-			expect(extractCanonicalServiceName(id)).toBeNull();
-		}
-		expect(
-			extractCanonicalServiceName(buildSpiffeId("api-gateway"), "autre")
-		).toBeNull();
+	it.each([
+		"spiffe://other.domain/ns/autre/sa/api-gateway",
+		"spiffe://trading-model.local/api-gateway",
+		"spiffe://trading-model.local/ns/trading-model/sa/x/api-gateway",
+		"direct-name",
+		"discovery-service",
+		"client:admin",
+		"",
+	])("should refuse %j", (id) => {
+		expect(extractCanonicalServiceName(id)).toBeNull();
 	});
 
-	it("should find the SPIFFE ID in a peer certificate SAN list", () => {
+	it("should refuse another namespace", () => {
+		const id = buildSpiffeId("api-gateway");
+		expect(extractCanonicalServiceName(id, "autre")).toBeNull();
+	});
+
+	it.each([
+		["api-gateway", buildSpiffeId("api-gateway")],
+		["trader-trainer", `URI:${buildSpiffeId("trader-trainer")}`],
 		// Node reports subjectaltname as "DNS:<name>, URI:spiffe://...".
-		expect(
-			extractCanonicalServiceName(
-				`DNS:financial-scraper, URI:${buildSpiffeId("financial-scraper")}`
-			)
-		).toBe(ServiceId.of("financial-scraper"));
-		expect(
-			extractCanonicalServiceName(`URI:${buildSpiffeId("trader-trainer")}`)
-		).toBe(ServiceId.of("trader-trainer"));
-	});
-
-	it("should extract last segment from SPIFFE identities", () => {
-		expect(extractCanonicalServiceName(buildSpiffeId("api-gateway"))).toBe(
-			ServiceId.of("api-gateway")
-		);
-	});
-
-	it("should return null for empty string", () => {
-		expect(extractCanonicalServiceName("")).toBeNull();
+		[
+			"financial-scraper",
+			`DNS:financial-scraper, URI:${buildSpiffeId("financial-scraper")}`,
+		],
+	])("should find %s in %s", (name, id) => {
+		expect(extractCanonicalServiceName(id)).toBe(ServiceId.of(name));
 	});
 });
