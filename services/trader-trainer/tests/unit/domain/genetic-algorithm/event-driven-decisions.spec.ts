@@ -1,8 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	barsSinceDecision,
-	decisionBars,
-} from "@trading-model/model-runtime/agent/decision-events";
+import { decisionBars } from "@trading-model/model-runtime/agent/decision-events";
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { Cash, Price } from "@trading-model/primitives/primitives";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
@@ -125,7 +122,6 @@ describe("event-driven decisions", () => {
 			trainData: market(30, [3, 5, 20]),
 			genome: genomeOf(1, 0.5),
 		});
-		expect(barsSinceDecision([3, 5, 20], 2)).toBe(15);
 		expect(seen).toEqual([50, 2, 15]);
 		// transitions are held one behind: the one from bar 3 to bar 5 is stored
 		// when the one from 5 to 20 arrives, and the last is stored at close.

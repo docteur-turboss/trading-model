@@ -1,5 +1,5 @@
-import type { GARunnerConfig } from "./generation-processor";
 import { GenerationProcessor } from "./generation-processor";
+import type { GARunnerConfig } from "./generation-types";
 import type { LamarckGenome } from "./genome";
 import { checkTerminationConditions } from "./genome-control";
 import type { DeepReadonly } from "./shared-types";
@@ -8,7 +8,7 @@ export type {
 	GARunnerConfig,
 	GenerationContext,
 	WindowSet,
-} from "./generation-processor";
+} from "./generation-types";
 
 export class GeneticAlgorithmRunner {
 	public readonly processor: GenerationProcessor;

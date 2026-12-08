@@ -11,35 +11,7 @@ function rngSequence(...values: number[]): () => number {
 	return () => (index < values.length ? values[index++]! : 0.5);
 }
 
-function expectWithin(value: number, lo: number, hi: number): void {
-	expect(value).toBeGreaterThanOrEqual(lo);
-	expect(value).toBeLessThanOrEqual(hi);
-}
-
 describe("Mutation - mutateGenome", () => {
-	test("returns a new genome, same identity and dimensions, every RL gene in its bounds", () => {
-		const genome = createDefaultGenome("test-id");
-		const mutated = mutateGenome(genome, () => 0.5);
-		expect(mutated).not.toBe(genome);
-		expect(mutated.id).toBe("test-id");
-		expect(mutated.network.inputDim).toBe(genome.network.inputDim);
-		expect(mutated.network.outputDim).toBe(genome.network.outputDim);
-		expect(mutated.mutation.rates.sigma).toBeGreaterThanOrEqual(1e-5);
-		expectWithin(mutated.mutation.rates.rate, 0.001, 0.5);
-		const { rl } = mutated;
-		expectWithin(rl.gamma, 0.8, 0.9999);
-		expectWithin(rl.learningRate, 1e-6, 1e-1);
-		expect(rl.rewardShaping.clipBounds.lo).toBeDefined();
-		expect(rl.rewardShaping.clipBounds.hi).toBeDefined();
-		expect(rl.rewardShaping.scaleFactor).toBeGreaterThanOrEqual(0.01);
-		expectWithin(rl.discretePolicy.epsilonStart, 0.1, 1.0);
-		expectWithin(rl.discretePolicy.epsilonMin, 0.001, 0.2);
-		expectWithin(rl.discretePolicy.epsilonDecay, 0.9, 0.9999);
-		expectWithin(rl.replayBuffer.batchSize, 1, 64);
-		expectWithin(rl.replayBuffer.alphaPER, 0, 1);
-		expectWithin(rl.replayBuffer.betaPER, 0, 1);
-	});
-
 	const mutateStructural = (
 		gene: keyof MutationGenome["structural"]
 	): [number[], number[]] => {

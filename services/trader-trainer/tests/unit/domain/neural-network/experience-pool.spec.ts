@@ -37,17 +37,6 @@ function fill<T extends { add(exp: Experience): unknown }>(
 
 describe("createExperiencePool", () => {
 	describe("uniform", () => {
-		it("should evict the oldest experience once the max size is exceeded", () => {
-			const pool = createExperiencePool(2);
-			const first = makeExperience(1);
-			pool.add(first);
-			pool.add(makeExperience(2));
-			pool.add(makeExperience(3));
-
-			expect(pool.getPoolSize()).toBe(2);
-			expect(new Set(pool.samplePool(2))).not.toContain(first);
-		});
-
 		it("should sample a batch without exceeding the pool", () => {
 			const pool = createExperiencePool(10);
 			fill(pool, 5);

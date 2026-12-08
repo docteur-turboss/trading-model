@@ -24,10 +24,3 @@ export function makeMinimalFitnessMeta(): GenomeFitnessMeta {
 		rawScores: new EpisodeScores([1.0, 1.2, 1.4, 1.6, 1.8]),
 	};
 }
-
-export function makeBestGenomeNoMeta(): DeepReadonly<LamarckGenome> {
-	return createDefaultGenome(
-		"test-no-meta",
-		3 as PositiveInt
-	) as DeepReadonly<LamarckGenome>;
-}

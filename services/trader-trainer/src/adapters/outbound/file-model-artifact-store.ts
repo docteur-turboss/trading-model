@@ -47,10 +47,6 @@ function toLittleEndian(weights: Float32Array): Buffer {
 	return bytes;
 }
 
-function isMissing(err: unknown): boolean {
-	return (err as NodeJS.ErrnoException)?.code === "ENOENT";
-}
-
 /** `undefined` when the path is missing; any other error is rethrown. */
 async function unlessMissing<TValue>(
 	op: Promise<TValue>
@@ -58,7 +54,7 @@ async function unlessMissing<TValue>(
 	try {
 		return await op;
 	} catch (err) {
-		if (isMissing(err)) {
+		if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
 			return;
 		}
 		throw err;

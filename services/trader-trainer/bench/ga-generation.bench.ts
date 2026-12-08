@@ -1,18 +1,5 @@
-/**
- * GA generation benchmark (issue #647). Not a Jest test, not run in CI: wall time
- * depends on the machine. Run from the repo root:
- *
- *   bun run --cwd services/trader-trainer bench > ga-bench.json
- *
- * which runs `node -r ts-node/register/transpile-only bench/ga-generation.bench.ts`.
- *
- * Env (all optional): BENCH_GENERATIONS (10), BENCH_POPULATION (20),
- * BENCH_EPISODES (1), BENCH_STEPS (500 training bars per window),
- * BENCH_VALIDATION (validation bars per window, BENCH_STEPS / 4), BENCH_SEED (0).
- * Data and PRNG seeds are fixed, so the same settings give the same generation
- * count and fitness; only the times and heap vary. JSON on stdout, progress on stderr.
- */
-
+// GA generation benchmark (issue #647), not run in CI: usage, env and output in
+// tests/load/README.md ("GA benchmark").
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { makePRNG } from "@trading-model/model-runtime/prng";

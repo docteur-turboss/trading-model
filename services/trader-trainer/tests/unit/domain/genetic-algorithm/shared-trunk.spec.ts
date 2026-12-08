@@ -8,7 +8,6 @@ import {
 import * as pipeline from "../../../../src/domain/genetic-algorithm/evaluation-pipeline";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
-import { FitnessType } from "../../../../src/domain/genetic-algorithm/genome";
 import { MAX_ARCHIVE_MEMBERS } from "../../../../src/domain/genetic-algorithm/pareto/archive";
 import { makeSeededBackendFactory } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import {
@@ -21,31 +20,17 @@ import {
 	buildModelManifest,
 	type NewModelArtifact,
 } from "../../../../src/domain/model-artifact";
-import {
-	symbolsPerGeneration,
-	type TrainingSettings,
-} from "../../../../src/domain/training-settings";
+import { symbolsPerGeneration } from "../../../../src/domain/training-settings";
 import { feedCandles } from "../../../fixtures/market-data.fixture";
 import { makeTrainer } from "../../../fixtures/trainer-deps.fixture";
+import { SETTINGS as APP_SETTINGS } from "../../../support/app-fixtures";
 
-jest.mock("../../../../src/config/metrics", () => {
-	const metric = {
-		set: jest.fn<(...args: any[]) => any>(),
-		inc: jest.fn<(...args: any[]) => any>(),
-		observe: jest.fn<(...args: any[]) => any>(),
-	};
-	return new Proxy({}, { get: () => metric });
-});
-
-const SETTINGS: TrainingSettings = {
-	validationSplit: 0.2,
-	testSplit: 0.15,
-	walkForwardFolds: 1,
+const SETTINGS = {
+	...APP_SETTINGS,
 	generations: 2,
 	populationSize: 4,
 	timeBudgetMs: 120_000,
 	episodesPerIndividual: 1,
-	fitnessType: FitnessType.TotalPnl,
 };
 const A = TradingSymbol.of("BTCUSDT");
 const B = TradingSymbol.of("ETHUSDT");

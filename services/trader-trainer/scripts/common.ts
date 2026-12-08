@@ -1,3 +1,4 @@
+import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import type { MarketStep } from "../src/domain/genetic-algorithm/genome";
 import { FitnessType } from "../src/domain/genetic-algorithm/genome-control";
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
@@ -26,11 +27,7 @@ export function arg(
 	return value;
 }
 
-export function mean(values: number[]): number {
-	return values.length === 0
-		? 0
-		: values.reduce((sum, value) => sum + value, 0) / values.length;
-}
+export const mean = (values: number[]) => new EpisodeScores(values).mean();
 
 /** 80 % train, then an embargo, then validation. */
 export function splitTrainValidation(steps: MarketStep[]): {

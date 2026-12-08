@@ -1,26 +1,18 @@
 import { describe, expect, test } from "@jest/globals";
-import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import type {
 	Fitness,
 	PositiveInt,
-	Ratio,
 } from "@trading-model/primitives/primitives";
-import { DurationMs } from "@trading-model/primitives/primitives";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { PopMember } from "../../../../src/domain/genetic-algorithm/genome";
 import { selectParent } from "../../../../src/domain/genetic-algorithm/selection";
+import { makeMinimalFitnessMeta } from "../../../fixtures/genome.fixture";
 
 function makePopulation(fitnesses = [0.1, 0.5, 0.8, 0.3, 0.6]): PopMember[] {
 	return fitnesses.map((fitness, i) => ({
 		genome: createDefaultGenome(`g${i}`, 1 as PositiveInt),
 		fitness: fitness as Fitness,
-		fitnessMeta: {
-			episodesRun: 3 as PositiveInt,
-			computeMs: DurationMs.of(100),
-			efficiencyScore: fitness as Ratio,
-			variance: 0.1,
-			rawScores: new EpisodeScores([fitness, fitness * 0.9, fitness * 1.1]),
-		},
+		fitnessMeta: makeMinimalFitnessMeta(),
 	}));
 }
 
