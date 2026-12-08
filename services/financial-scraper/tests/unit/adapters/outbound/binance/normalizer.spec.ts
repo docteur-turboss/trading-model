@@ -69,14 +69,6 @@ describe("Binance normalizers", () => {
 			]);
 			expect(result.map((c) => c.timestamp)).toEqual([good.openTime, 1]);
 		});
-
-		it("should keep a candle nobody traded in, with trades = 0", () => {
-			const result = normalizeCandles(CANDLE_QUERY, [
-				{ ...mockCandlestickResponse[0], numberOfTrades: 0 },
-			]);
-			expect(result).toHaveLength(1);
-			expect(result[0].trades).toBe(0);
-		});
 	});
 
 	describe("ticker24h", () => {

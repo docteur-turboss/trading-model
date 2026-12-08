@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it } from "@jest/globals";
 import {
 	createPoolOptions,
 	DEFAULT_MONGO_POOL_OPTIONS,
@@ -6,45 +6,35 @@ import {
 	resolvePoolSize,
 } from "../../src/mongo-utils";
 
-describe("DEFAULT_MONGO_POOL_OPTIONS", () => {
-	it("should have expected defaults", () => {
-		expect(DEFAULT_MONGO_POOL_OPTIONS.maxPoolSize).toBe(50);
-		expect(DEFAULT_MONGO_POOL_OPTIONS.minPoolSize).toBe(2);
-		expect(DEFAULT_MONGO_POOL_OPTIONS.retryWrites).toBe(true);
-		expect(DEFAULT_MONGO_POOL_OPTIONS.socketTimeoutMS).toBe(30_000);
-	});
-});
-
-describe("resolvePoolSize", () => {
-	it("should use provided value", () => {
-		expect(resolvePoolSize(25)).toBe(25);
-	});
-
-	it("should use env var fallback", () => {
-		const original = process.env.MONGO_POOL_SIZE;
-		process.env.MONGO_POOL_SIZE = "10";
-		expect(resolvePoolSize()).toBe(10);
+describe("pool options", () => {
+	const original = process.env.MONGO_POOL_SIZE;
+	afterEach(() => {
 		process.env.MONGO_POOL_SIZE = original;
 	});
 
-	it("should use default when nothing is set", () => {
-		const original = process.env.MONGO_POOL_SIZE;
+	it("should have expected defaults", () => {
+		expect(DEFAULT_MONGO_POOL_OPTIONS).toMatchObject({
+			maxPoolSize: 50,
+			minPoolSize: 2,
+			retryWrites: true,
+			socketTimeoutMS: 30_000,
+		});
+	});
+
+	it("should size the pool from the value, then the env, then 50", () => {
+		process.env.MONGO_POOL_SIZE = "10";
+		expect(resolvePoolSize(25)).toBe(25);
+		expect(resolvePoolSize()).toBe(10);
 		delete process.env.MONGO_POOL_SIZE;
 		expect(resolvePoolSize()).toBe(50);
-		process.env.MONGO_POOL_SIZE = original;
-	});
-});
-
-describe("createPoolOptions", () => {
-	it("should create options with pool size", () => {
-		const opts = createPoolOptions(20);
-		expect(opts.maxPoolSize).toBe(20);
-		expect(opts.minPoolSize).toBe(2);
 	});
 
-	it("should respect custom minPoolSize", () => {
-		const opts = createPoolOptions(20, 10);
-		expect(opts.minPoolSize).toBe(10);
+	it("should apply the pool sizes", () => {
+		expect(createPoolOptions(20)).toMatchObject({
+			maxPoolSize: 20,
+			minPoolSize: 2,
+		});
+		expect(createPoolOptions(20, 10).minPoolSize).toBe(10);
 	});
 });
 

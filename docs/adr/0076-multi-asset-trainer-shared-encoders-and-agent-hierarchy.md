@@ -21,13 +21,7 @@ The goal is many assets across classes (equities, ETFs, bonds, real estate, cryp
 
 Machine: the owner's workstation, Bun, one thread, no other load. Numbers are an order of magnitude; rerun them on the target machine before committing a budget.
 
-| Measure | Result |
-| --- | --- |
-| Forward pass, 33-64-32-3 dense | 3.3 to 3.5 us (about 2.5 GFLOP/s effective: 8.7 kFLOP per pass) |
-| Forward + backpropagation (`NeuralNetwork.train`) | 9.8 to 17.5 us over two runs (backpropagation 6.5 to 14 us) |
-| One generation, population 20, 10 episodes, 500 bars | 2.0 s |
-| One generation, population 20, 10 episodes, 2 000 bars | 4.0 s |
-| One session, 50 generations (`TRAINER_GENERATIONS`) | 100 to 200 s, inside `TRAINER_TIME_BUDGET_MS` (300 s) |
+One session of 50 generations (`TRAINER_GENERATIONS`) takes 100 to 200 s, inside `TRAINER_TIME_BUDGET_MS` (300 s). Table of timings (issue #1306): `git show d6dd89526:docs/adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md`.
 
 **How to redo it.** From `services/trader-trainer`, a throwaway script (not committed) imports `NeuralNetwork` (`src/domain/neural-network/neural-network.ts`) and times 20 000 calls of `forward(x)` and `train(x, t)` after 2 000 warm-up calls. For the session it builds `WindowSet[]` of random `MarketStep` as in `tests/unit/domain/genetic-algorithm/ga-replay.spec.ts` and times `runInProcess(windowSets, settings)` with population 20, 10 episodes, `generations` 3; the generation time is the total divided by the generation count. Random features measure the compute, not the quality.
 

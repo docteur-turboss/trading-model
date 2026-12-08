@@ -39,7 +39,6 @@ export type ReplayOutcome =
 	  }
 	| { replay: "failed"; reason: string };
 
-/** One evaluation per `(symbol, version)`. */
 export type EvaluationRecord = {
 	symbol: string;
 	version: string;

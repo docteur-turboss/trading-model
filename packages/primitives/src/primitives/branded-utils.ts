@@ -14,7 +14,6 @@ interface AmountBrand<Tag extends string> extends NumberBrand<Tag> {
 	add(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): BrandedNumber<Tag>;
 	sub(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): BrandedNumber<Tag>;
 	gt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean;
-	lt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean;
 	toNumber(value: BrandedNumber<Tag>): number;
 }
 
@@ -23,7 +22,7 @@ interface NumberBrandOptions {
 	integer?: boolean;
 	min?: number;
 	max?: number;
-	message?: string | ((value: number) => string);
+	message?: (value: number) => string;
 }
 
 type NumberBrandConfig = NumberBrandOptions | ((value: number) => void);
@@ -89,30 +88,11 @@ function createNumberBrand<Tag extends string>(
 function createAmountBrand<Tag extends string>(tag: Tag): AmountBrand<Tag> {
 	return {
 		...createNumberBrand<Tag>(tag, { finite: true, min: 0 }),
-		zero(): BrandedNumber<Tag> {
-			return 0 as BrandedNumber<Tag>;
-		},
-		add(
-			left: BrandedNumber<Tag>,
-			right: BrandedNumber<Tag>
-		): BrandedNumber<Tag> {
-			return (left + right) as BrandedNumber<Tag>;
-		},
-		sub(
-			left: BrandedNumber<Tag>,
-			right: BrandedNumber<Tag>
-		): BrandedNumber<Tag> {
-			return (left - right) as BrandedNumber<Tag>;
-		},
-		gt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean {
-			return left > right;
-		},
-		lt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean {
-			return left < right;
-		},
-		toNumber(value: BrandedNumber<Tag>): number {
-			return value;
-		},
+		zero: () => 0 as BrandedNumber<Tag>,
+		add: (left, right) => (left + right) as BrandedNumber<Tag>,
+		sub: (left, right) => (left - right) as BrandedNumber<Tag>,
+		gt: (left, right) => left > right,
+		toNumber: (value) => value,
 	};
 }
 
@@ -122,9 +102,7 @@ function buildNumberBrandMessage<Tag extends string>(
 	value: number
 ): string {
 	if (options.message !== undefined) {
-		return typeof options.message === "function"
-			? options.message(value)
-			: options.message;
+		return options.message(value);
 	}
 
 	const integer = options.integer === true;

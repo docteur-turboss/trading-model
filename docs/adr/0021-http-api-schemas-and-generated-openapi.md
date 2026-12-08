@@ -98,14 +98,5 @@ One service at a time, each step leaving `api:check`, `build` and the test suite
 
 ## Consequences
 
-### Positive
-
-- A route, its validation, its types and its documentation come from one declaration; the OpenAPI cannot lag behind.
-- Shapes shared across services are checked by the compiler on both sides.
-- Hand-parsed inputs (audit-logger, dlq-service queries, discovery, trainer) get real validation.
-
-### Negative
-
-- Response schemas for 27 routes are the bulk of the work, and they must be kept in step with handlers (enforced by the controller specs).
+- Response schemas must be kept in step with handlers (enforced by the controller specs).
 - `api-contract.mjs` needs bun, like `observability-gate.mjs`, and its source mapping (`scripts/api-contract.tsconfig.json`) must list every package (checked).
-- Until the ratchet is empty, the OpenAPI is complete for some services only.

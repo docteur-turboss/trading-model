@@ -6,10 +6,6 @@
 **Amended by:** [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) (decision 6)
 **Verified by:** `packages/model-runtime/tests/unit/signals/signal-bar-history.spec.ts`, `services/trader-trainer/tests/unit/adapters/inbound/scheduler/training-loop.spec.ts`, `bun run config:check`
 
-## Context
-
-The trainer only knew crypto symbols on one-minute candles. Equities and ETFs of the registry have daily prices in `signals` (ADR-0080) and no candles.
-
 ## Decision
 
 1. **Second bar source.** `SignalBarHistory` implements `CandleHistoryPort` over the asset's own `market` signals: `open`, `high`, `low`, `close`, `volume` sharing a `period` give one `1d` bar. A day missing a metric is dropped and counted (`tt_daily_bar_issues_total{issue="incomplete_day"}`). Only signals observed at or before the session instant are read (ADR-0030).

@@ -8,7 +8,7 @@
 
 ## Context
 
-ADR-0042 kept `financial-scraper-collector` as a `Recreate` singleton: each release stopped the old pod (grace 60 s, publishes in flight drained), then started the new one (SPIFFE, discovery, readiness). No market data was collected in between. Candles were caught up by the publish backlog, but the trades, tickers and order books of that window were lost. The release of v3.1.0 targets no service interruption, and the deployment audit of 2026-11 lists the gap (M3, issue #702). ADR-0042 already named leader election as the way out if the gap became unacceptable.
+Under the `Recreate` singleton of ADR-0042, each release left a collection gap that lost trades, tickers and order books (issue #702).
 
 ## Decision
 

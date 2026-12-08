@@ -7,9 +7,7 @@
 
 ## Context
 
-The production secrets are SealedSecrets committed in `deploy/k8s/secrets/`. Only the private keys of the Sealed Secrets controller decrypt them, and those keys lived in the cluster only (Secrets labelled `sealedsecrets.bitnami.com/sealed-secrets-key` in `kube-system`). The total outage recovery of `docs/deployment/BACKUP_DR.md` started with "deploy the manifests from git", which fails on every SealedSecret in a new cluster (audit sauvegarde-restauration 2026-11-01, finding A5, issue #328).
-
-`scripts/backup-sealed-secrets-key.sh` (export of every key, sealed with age for `BACKUP_AGE_RECIPIENTS`, copied to the off-site bucket) and `scripts/restore-sealed-secrets-key.sh` close the gap for one run. The question left was who runs the backup, and when. The controller creates a new key every 30 days and keeps the old ones: a key never backed up is lost with the cluster, together with every secret sealed with it. Automating the backup gives something the right to read private keys of the controller namespace. Four options were put to the project owner: operator procedure only, a step of `deploy.yml`, a CronJob in the cluster, a scheduled GitHub Actions workflow. The owner chose the scheduled workflow (issue #328, 2026-11-03).
+Only the Sealed Secrets controller keys decrypt the committed SealedSecrets, and they lived in the cluster only (finding A5, issue #328). The controller renews them every 30 days; the owner chose a scheduled workflow to back them up (2026-11-03).
 
 ## Decision
 

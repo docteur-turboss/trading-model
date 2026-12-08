@@ -60,10 +60,7 @@ Real HA is a separate decision, not taken here. The options are known: either fi
 
 ## Consequences
 
-### Positive
-
-- Runbooks and incident response can rely on the ADR: `mysql-0` is a single point of failure, MongoDB is two replica sets in K8s.
-- Production runs one MySQL pod: the topology matches what it provides. Existing PVCs `mysql-data-mysql-1` / `mysql-data-mysql-2` are not deleted by the scale-down; the operator removes them by hand (runbook-database-failover).
+- Existing PVCs `mysql-data-mysql-1` / `mysql-data-mysql-2` are not deleted by the scale-down; the operator removes them by hand (runbook-database-failover).
 
 ### Negative
 

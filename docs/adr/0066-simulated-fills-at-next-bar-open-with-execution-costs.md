@@ -5,15 +5,6 @@
 **Amends:** [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md) (item 16: what a trade pays), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (criteria read after these costs)
 **Verified by:** `packages/model-runtime/tests/env/wallet-manager.spec.ts`, `services/trader-trainer/tests/unit/domain/market-data-buffer.spec.ts`, `packages/model-runtime/tests/agent/agent.spec.ts`, `services/trader-trainer/tests/unit/domain/point-in-time.spec.ts`
 
-## Context
-
-The trainer's simulator was optimistic (audit risque trading 2026-11-11, C2, issue #883):
-
-- the decision of a bar read the features known at its close and was filled **at that same close**: the order could only leave after the close, at a price the decision never saw;
-- a trade paid the 0.1 % taker fee only: no spread, no slippage. Each trade moves 10 % of the initial cash (ADR-0025 item 16), so every round trip of the learned policy hid these costs.
-
-The order book features exist, but no order book history covers the MT4 runs (ADR-0030, ADR-0053): a measured spread cannot be the cost.
-
 ## Decision
 
 1. **Next-open fill.** `MarketStep.fillPrice` is the open of the next candle (`WindowSplitter.buildMarketSteps`). The decision of bar t is still taken on what its close knew and marked at its close (`price`); the trade fills at `fillPrice`. The trade is sized on the close, the only price known at decision time. Features are unchanged: they read nothing after the close of t (`point-in-time.spec.ts`).

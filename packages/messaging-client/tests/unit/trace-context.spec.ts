@@ -1,5 +1,4 @@
 import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
-import { TRACEPARENT_METADATA_PREDICATE } from "../../src/shared/barrel/message.schema";
 import {
 	runInMessageTraceContext,
 	withTraceparent,
@@ -51,13 +50,5 @@ describe("runInMessageTraceContext", () => {
 
 		expect(runInMessageTraceContext({}, () => "done")).toBe("done");
 		expect(withContext).not.toHaveBeenCalled();
-	});
-});
-
-describe("TRACEPARENT_METADATA_PREDICATE", () => {
-	it("keeps a W3C traceparent and drops anything else", () => {
-		expect(TRACEPARENT_METADATA_PREDICATE.parse(TRACEPARENT)).toBe(TRACEPARENT);
-		expect(TRACEPARENT_METADATA_PREDICATE.parse("00-xyz")).toBeUndefined();
-		expect(TRACEPARENT_METADATA_PREDICATE.parse(undefined)).toBeUndefined();
 	});
 });

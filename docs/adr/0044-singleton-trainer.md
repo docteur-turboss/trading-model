@@ -7,7 +7,7 @@
 
 ## Context
 
-`Trainer` keeps its training state in the pod's memory: status, last training snapshot, per-symbol snapshots (`services/trader-trainer/src/application/trainer.ts`), and so are the market-data buffer and the training loop. The production HPA `trader-trainer-hpa` allowed 1 to 3 pods. Each pod trained every symbol on the share of the market data it received, so models diverged and CPU cost grew with the pod count. The gateway round-robins over the registered instances, so `GET /v1/trader-trainer/training-status`, `/best-agent` and `/training-agents` answered according to the pod hit (audit architecture 2026-11-06, A2, issue #501). The only shared state is the ReadWriteMany checkpoint volume (ADR-0022).
+The training state, data buffer and loop live in the pod's memory. Under an HPA of 1 to 3 pods, models diverged, CPU cost grew and the read routes answered according to the pod hit (issue #501).
 
 ## Decision
 

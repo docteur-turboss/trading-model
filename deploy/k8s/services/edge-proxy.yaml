@@ -69,37 +69,6 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: edge-proxy
-      initContainers:
-        - name: spiffe-helper
-          image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-          imagePullPolicy: IfNotPresent
-          restartPolicy: Always
-          startupProbe:
-            httpGet:
-              path: /ready
-              port: 8081
-            periodSeconds: 1
-            failureThreshold: 120
-          args:
-            - -config
-            - /etc/spiffe-helper/helper.conf
-          volumeMounts:
-            - name: spiffe-helper-config
-              mountPath: /etc/spiffe-helper
-              readOnly: true
-            - name: spire-agent-socket
-              mountPath: /run/spire/agent-sockets
-            - name: svid
-              mountPath: /run/spire/svid
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
       containers:
         - name: edge-proxy
           image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
@@ -186,20 +155,9 @@ spec:
         - name: nginx-conf
           configMap:
             name: edge-proxy-nginx
-        - name: spiffe-helper-config
-          configMap:
-            name: spiffe-helper-config
         - name: nginx-cache
           emptyDir: {}
         - name: nginx-run
           emptyDir: {}
         - name: tmp
-          emptyDir: {}
-        # Workload API socket from the SPIFFE CSI driver (node-agents): the
-        # restricted Pod Security profile forbids a hostPath.
-        - name: spire-agent-socket
-          csi:
-            driver: csi.spiffe.io
-            readOnly: true
-        - name: svid
           emptyDir: {}

@@ -76,7 +76,6 @@ export class OrderTracking {
 		await this._ctx.save();
 	}
 
-	/** Asks the broker where the order stands. */
 	async resolve(order: Order): Promise<void> {
 		try {
 			const view = await this._ctx.bounded(

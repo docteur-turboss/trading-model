@@ -16,12 +16,10 @@ describe("workload-identity", () => {
 			expect(isSpiffeId(buildSpiffeId("audit-logger"))).toBe(true);
 		});
 
-		it("should reject non-SPIFFE identities", () => {
-			expect(isSpiffeId("client:gateway")).toBe(false);
-			expect(isSpiffeId("direct-name")).toBe(false);
-			expect(isSpiffeId("spiffe://")).toBe(false);
-			expect(isSpiffeId("")).toBe(false);
-		});
+		it.each(["client:gateway", "direct-name", "spiffe://", ""])(
+			"should reject %j",
+			(id) => expect(isSpiffeId(id)).toBe(false)
+		);
 	});
 
 	describe("parseSpiffeId", () => {
@@ -39,27 +37,19 @@ describe("workload-identity", () => {
 
 		it("should tolerate unknown path shapes and keep the last segment", () => {
 			const parsed = parseSpiffeId("spiffe://example.org/team/eng/svc");
-			expect(parsed).not.toBeNull();
 			expect(parsed?.trustDomain).toBe("example.org");
 			expect(parsed?.namespace).toBeUndefined();
 			expect(parsed?.serviceName).toBe(ServiceId.of("svc"));
 		});
 
-		it("should return null for malformed identities", () => {
-			expect(parseSpiffeId("https://example.org/svc")).toBeNull();
-			expect(parseSpiffeId("spiffe://")).toBeNull();
-			expect(parseSpiffeId("")).toBeNull();
-		});
+		it.each(["https://example.org/svc", "spiffe://", ""])(
+			"should return null for %j",
+			(id) => expect(parseSpiffeId(id)).toBeNull()
+		);
 	});
 
-	describe("normalizeServiceName", () => {
-		it("should pass through canonical and unknown names", () => {
-			expect(normalizeServiceName("api-gateway")).toBe(
-				ServiceId.of("api-gateway")
-			);
-			expect(normalizeServiceName("some-future-service")).toBe(
-				ServiceId.of("some-future-service")
-			);
-		});
-	});
+	it.each(["api-gateway", "some-future-service"])(
+		"normalizeServiceName passes through %s",
+		(name) => expect(normalizeServiceName(name)).toBe(ServiceId.of(name))
+	);
 });

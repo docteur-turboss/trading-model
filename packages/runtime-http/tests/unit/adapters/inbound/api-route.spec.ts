@@ -49,14 +49,14 @@ const addEntry = defineRoute({
 	responses: { 201: null, 400: ErrorResponse },
 });
 
+const AT = "2026-10-28T00:00:00Z";
+const entry = { topic: "t", limit: 5, at: AT };
+
 describe("parseRequest", () => {
 	it("returns the parsed values, defaults and coercions applied", () => {
-		const parsed = parseRequest(listEntries, {
-			params: { topic: "t" },
-			query: { limit: "5" },
-		});
+		const request = { params: { topic: "t" }, query: { limit: "5" } };
 
-		expect(parsed).toEqual({
+		expect(parseRequest(listEntries, request)).toEqual({
 			success: true,
 			input: { params: { topic: "t" }, query: { limit: 5 }, body: undefined },
 		});
@@ -87,19 +87,12 @@ describe("parseRequest", () => {
 });
 
 describe("responseIssues", () => {
-	it("accepts a body that matches after the JSON round trip", () => {
-		const data = { topic: "t", limit: 5, at: new Date("2026-10-28T00:00:00Z") };
+	const prefix = "GET /entries/:topic →";
 
-		expect(responseIssues(listEntries, 200, data)).toEqual([]);
-	});
-
-	it("accepts a body already serialized", () => {
-		const data = JSON.stringify({
-			topic: "t",
-			limit: 5,
-			at: "2026-10-28T00:00:00Z",
-		});
-
+	it.each([
+		["after the JSON round trip", { ...entry, at: new Date(AT) }],
+		["already serialized", JSON.stringify(entry)],
+	])("accepts a body that matches %s", (_case, data) => {
 		expect(responseIssues(listEntries, 200, data)).toEqual([]);
 	});
 
@@ -113,15 +106,8 @@ describe("responseIssues", () => {
 	});
 
 	it("names the fields the schema does not declare, nested ones included", () => {
-		const data = {
-			topic: "t",
-			limit: 5,
-			at: "2026-10-28T00:00:00Z",
-			_id: "abc",
-		};
-
-		expect(responseIssues(listEntries, 200, data)).toEqual([
-			"GET /entries/:topic → 200: _id: not in the response schema",
+		expect(responseIssues(listEntries, 200, { ...entry, _id: "a" })).toEqual([
+			`${prefix} 200: _id: not in the response schema`,
 		]);
 		const nested = defineRoute({
 			method: "GET",
@@ -136,7 +122,7 @@ describe("responseIssues", () => {
 
 	it("rejects an undeclared status", () => {
 		expect(responseIssues(listEntries, 404, {})).toEqual([
-			"GET /entries/:topic → 404: status not declared in the route's responses",
+			`${prefix} 404: status not declared in the route's responses`,
 		]);
 	});
 
@@ -151,6 +137,15 @@ describe("responseIssues", () => {
 describe("mountRoute", () => {
 	let baseUrl: string;
 	let server: ReturnType<ReturnType<typeof express>["listen"]>;
+
+	const call = (path: string, init?: RequestInit) =>
+		fetch(`${baseUrl}${path}`, init);
+	const post = (name: string) =>
+		call("/entries", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ name }),
+		});
 
 	beforeAll(async () => {
 		const router = express.Router();
@@ -189,7 +184,7 @@ describe("mountRoute", () => {
 	});
 
 	it("serves the parsed input to the handler", async () => {
-		const res = await fetch(`${baseUrl}/entries/market?limit=3`);
+		const res = await call("/entries/market?limit=3");
 
 		expect(res.status).toBe(200);
 		const body = await res.json();
@@ -202,7 +197,7 @@ describe("mountRoute", () => {
 	});
 
 	it("answers 400 with an ErrorResponse before calling the handler", async () => {
-		const res = await fetch(`${baseUrl}/entries/market?limit=0`);
+		const res = await call("/entries/market?limit=0");
 
 		expect(res.status).toBe(400);
 		expect(responseIssues(listEntries, res.status, await res.json())).toEqual(
@@ -211,36 +206,22 @@ describe("mountRoute", () => {
 	});
 
 	it("mounts the entry's method", async () => {
-		const res = await fetch(`${baseUrl}/entries`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ name: "a" }),
-		});
-
-		expect(res.status).toBe(201);
-		expect((await fetch(`${baseUrl}/entries`)).status).toBe(404);
+		expect((await post("a")).status).toBe(201);
+		expect((await call("/entries")).status).toBe(404);
 	});
 
-	it("sends a binary body with its media type and headers", async () => {
-		const res = await fetch(`${baseUrl}/v2/files/a.bin`);
+	it("sends a binary body with its media type and headers, only at its /v<major> path", async () => {
+		const res = await call("/v2/files/a.bin");
 
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toBe("application/octet-stream");
 		expect(res.headers.get("x-checksum")).toBe("abc");
 		expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([0, 1, 255]);
-	});
-
-	it("mounts a versioned route only at its /v<major> path", async () => {
-		expect((await fetch(`${baseUrl}/v2/files/x`)).status).toBe(200);
-		expect((await fetch(`${baseUrl}/files/x`)).status).toBe(404);
+		expect((await call("/files/a.bin")).status).toBe(404);
 	});
 
 	it("passes a handler error to the Express error handler", async () => {
-		const res = await fetch(`${baseUrl}/entries`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ name: "boom" }),
-		});
+		const res = await post("boom");
 
 		expect(res.status).toBe(500);
 		expect(await res.json()).toEqual({ error: "handler failure" });

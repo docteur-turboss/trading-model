@@ -8,7 +8,7 @@
 
 ## Context
 
-The 9 public reads of financial-scraper (`trade`, `ticker`, `candles` × `sources/:source`, `symbols/:symbol`, `timestamp/:timestamp`, all in `PUBLIC_ROUTES`; the `sources/:source` ones were removed by ADR-0088) ran a `SELECT` with neither `LIMIT` nor `ORDER BY` and answered the whole result as one JSON array. The tables only grow (about 288 000 trades a day, kept 1 827 days): one authenticated request under the rate limit could exhaust the scraper (512 Mi) and then the gateway (256 Mi), which buffers, parses and re-serializes every upstream answer (issue #552). Only `signals` was bounded (`MAX_SIGNALS_PER_ANSWER`). No internal service reads these routes. The owner chose options A3 + B1 of the issue.
+The public market data reads had neither `LIMIT` nor `ORDER BY` on ever-growing tables: one request could exhaust the scraper and the gateway, which buffers every answer (issue #552). The owner chose options A3 + B1.
 
 ## Decision
 

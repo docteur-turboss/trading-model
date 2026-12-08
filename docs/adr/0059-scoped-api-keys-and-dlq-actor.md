@@ -10,9 +10,7 @@
 
 ## Context
 
-The compliance audit of 2026-11-09 (finding C2, issue #729) found that every key of the gateway's `AUTH_TOKENS` could do everything: a key used to read market data could also delete DLQ entries (`DELETE /dlq-service/dlq`) or replay them into the training chain (`POST /dlq-service/dlq/replay`). The identity computed for the key only fed the rate limiter. The events `dlq.entries.deleted` and `dlq.replay.completed` did not say who acted, and their publish was not awaited: when message-manager refused one, the action was done and the audit trail silently lost it (a `warn` log). No least privilege and no accountability for destructive human actions (RD 2017/565 art. 72).
-
-The owner chose, in the issue: the 502 on a refused audit event (option A1) and every scope for the old key format during the transition release (option B1).
+Every gateway key could do everything, destructive writes included, and audit events did not say who acted (issue #729, RD 2017/565 art. 72).
 
 ## Decision
 
@@ -27,10 +25,10 @@ The owner chose, in the issue: the 502 on a refused audit event (option A1) and 
 
 ## Alternatives considered
 
-- **Refuse before acting (A2):** an intent event (`dlq.entries.delete-requested`) accepted before the action. No action without a trace, but two more topics, and the DLQ could not be cleaned during a bus outage. Not chosen.
-- **Outbox in MongoDB (A3):** action and event in one transaction, a relay with its lease. No loss and no refusal, but 2 to 3 days of code and an unbounded delay during an outage. Possible later if `DlqAuditEventLost` fires for real.
-- **One shared key with its digest logged:** attributable, but no least privilege.
-- **`read` only for old keys (B2):** least privilege at once, but every operator purging or replaying the DLQ with an old key would get 403 on the upgrade.
+- Intent event accepted before acting (A2): two more topics, no DLQ cleanup during a bus outage.
+- Outbox in MongoDB (A3): 2 to 3 days of code, unbounded delay during an outage.
+- One shared key with its digest logged: no least privilege.
+- `read` only for old keys (B2): operators would get 403 on upgrade.
 
 ## Consequences
 

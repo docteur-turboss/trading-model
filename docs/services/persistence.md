@@ -15,12 +15,6 @@ Depends on `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothin
 | `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`, `MongoConnectionConfig` | MongoDB client lifecycle |
 | `@trading-model/persistence/mongo-utils` | `mongoAuthFromEnv` | Mongo pool options and authentication |
 
-## Example
-
-```typescript
-import { redisConnectionFromEnv } from "@trading-model/persistence/redis-env";
-```
-
 ## See also
 
 [AGENTS.md](../../AGENTS.md) "Databases & migrations".

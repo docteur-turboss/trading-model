@@ -7,9 +7,7 @@
 
 ## Context
 
-The architecture audit of 2026-09-13, re-verified on 2026-10-22, closed two findings (`common` is no longer a god package; message-manager has its hexagonal layers) and left one open: the domain layer was **missing or impure** in trader-trainer (`core/`, 171 files), financial-scraper, audit-logger, dlq-service and discovery-server.
-
-Measured against the layer rules of the [Architecture Standards](../standards/architecture-standards.md) (domain purity, application isolation, service layout), the codebase carried **145** violations at the start of the work: 8 domain-purity, 119 application-isolation, 18 legacy top-level directories.
+After [ADR-0010](./0010-clean-architecture-migration.md), the domain layer was still missing or impure in most backend services.
 
 ## Decision
 
@@ -59,20 +57,8 @@ The 74 remaining application-isolation findings are all in **shared packages and
 
 ## Consequences
 
-### Positive
-
-- Every service reads the same way: pure `domain/`, port-driven `application/`, `adapters/`, `infrastructure/`, one `config/container.ts`.
-- Domain and application code is unit-testable without `jest.mock` on infrastructure module paths: the reworked specs build the use cases with in-memory port implementations.
-- Two latent defects were fixed along the way: the discovery cleaner timer (process kept alive, loop started after `stop()`), and trader-trainer ignoring the GA settings passed to its container.
-
-### Negative
-
 - More files (ports, containers) and one level of indirection in the wiring.
-- `shared/` facades in dlq-service (`auto-retry.ts`, `replay-pipeline.ts`, `controller-reexports.ts`) now re-export container-bound functions; they remain for the inbound adapters and are candidates for removal.
-
-### Mitigations
-
-- No compatibility shims were added; every importer was migrated in the same change, so the old paths fail fast.
+- Domain and application code is unit-testable with in-memory port implementations, without `jest.mock` on infrastructure paths.
 
 ## Composition Root and Startup (decided 2026-10-22)
 
@@ -98,12 +84,12 @@ dlq-service and message-manager entry points already did startup only (connectio
 
 ## Enforcement
 
-`bun run arch:check` (`scripts/architecture-check.mjs`, spec `tests/architecture/architecture-check.test.mjs`; `.husky/pre-push` and the CI `lint` job) reinstates, in a lighter form, the gate removed during this work. Over `packages/*/src` and `services/*/src` it reports:
+`bun run arch:check` (`scripts/architecture-check.mjs`, spec `tests/architecture/architecture-check.test.mjs`; `.husky/pre-push` and the CI `lint` job) reports, over `packages/*/src` and `services/*/src`:
 
 - **runtime import cycles** (strongly connected components; `import type` / `export type` are ignored);
 - **layer violations** (services only): an `application/` file importing `adapters/` or `infrastructure/` (relative or `@trading-model/<pkg>/adapters|infrastructure/...`, type imports included). `application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt. An `adapters/` file importing `config/` (`config/metrics` excepted, type imports included) fails too: what it needs is a parameter.
 
-The findings that existed when the gate came back are listed in `scripts/architecture-baseline.json` (ratchet): a finding absent from it fails, and a baseline entry that no longer exists fails too, so the baseline only shrinks. Never add an entry to let new code in: fix the import. Dynamic `import()` / `require()` edges are not followed.
+`scripts/architecture-baseline.json` is a ratchet: a finding absent from it fails, and a baseline entry that no longer exists fails too, so the baseline only shrinks. Never add an entry to let new code in: fix the import. Dynamic `import()` / `require()` edges are not followed.
 
 ## Amendment (2026-11-15, issue #1212): library packages are flat
 

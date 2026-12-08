@@ -7,7 +7,7 @@
 
 ## Context
 
-`release.yml` pushed 9 images with no vulnerability scan, no SBOM, no provenance and no signature, and `deploy.yml` deployed whatever digest the tag resolved to. A vulnerable or altered image could be published and deployed unnoticed (audit deploiement 2026-11-05, M6, issue #423).
+Images were published and deployed with no scan, SBOM, provenance or signature (issue #423).
 
 ## Decision
 

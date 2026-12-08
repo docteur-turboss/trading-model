@@ -5,7 +5,7 @@ import { MESSAGES_UNKNOWN_TOPIC_TOTAL } from "./bus/metrics";
 import {
 	EVENT_VALIDATORS,
 	MESSAGE_PAYLOAD_SCHEMA,
-} from "./shared/barrel/message.schema";
+} from "./messages/schemas/message-payload.schema";
 
 // One warning per topic and process; the counter carries the volume.
 // shortcut: unbounded, topics come from internal producers; cap it if a producer can mint topics.
