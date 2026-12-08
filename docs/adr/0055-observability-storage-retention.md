@@ -7,7 +7,7 @@
 
 ## Context
 
-On K8s, Jaeger `all-in-one` kept traces in memory (lost on every restart, often during the incident), Loki had no retention (the 10 Gi PVC filled up, ingestion stopped, log retention was unbounded: edge logs hold truncated IPs) and the OTel collector had no `memory_limiter` (issue #608, audit M7). The compose already bounds Loki at `744h`.
+On K8s, Jaeger kept traces in memory, Loki had no retention and the OTel collector no `memory_limiter` (issue #608).
 
 ## Decision
 

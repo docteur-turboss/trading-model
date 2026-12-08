@@ -540,7 +540,7 @@ const STATUS_TEXT = {
 };
 
 /** Operation of a route mounted from its registry entry; `gateway` adds the gateway's own answers. */
-function schemaOperation(lines, method, path, { tag, entry, operation: key }, gateway = true) {
+function schemaOperation(method, path, { tag, entry, operation: key }, gateway = true) {
 	const op = {
 		operationId: operationId(method, path),
 		tags: [tag],
@@ -577,7 +577,76 @@ function schemaOperation(lines, method, path, { tag, entry, operation: key }, ga
 		responses["404"] ??= { $ref: "#/components/responses/NotFound" };
 	}
 	op.responses = responses;
-	lines.push(`    ${method.toLowerCase()}:`, ...yaml(op, 6));
+	return op;
+}
+
+/**
+ * Moves the schemas, parameters and responses written more than once into components (same
+ * contract, one copy), rewriting `operations` in place. Returns those components.
+ */
+function factorize(operations) {
+	const uses = new Map();
+	const components = { schemas: {}, parameters: {}, responses: {} };
+	const names = new Map();
+	let counting = true;
+	const share = (kind, node, hint, children) => {
+		if (node.$ref) return node;
+		const key = JSON.stringify(node);
+		if (counting) {
+			uses.set(key, (uses.get(key) ?? 0) + 1);
+			// Once per distinct node: what only repeats inside a shared parent stays inline.
+			if (uses.get(key) === 1) children(node);
+			return node;
+		}
+		// A $ref takes one line: sharing a node of one or two lines saves nothing.
+		if (uses.get(key) < 2 || yaml(node, 0).length < 3) return children(node);
+		if (!names.has(key)) {
+			const base = hint[0].toUpperCase() + hint.slice(1).replace(/\W/g, "");
+			let name = base;
+			for (let i = 2; name in components[kind] || name === "ErrorResponse"; i++) name = `${base}${i}`;
+			names.set(key, name);
+			components[kind][name] = {};
+			components[kind][name] = children(node);
+		}
+		return { $ref: `#/components/${kind}/${names.get(key)}` };
+	};
+	const schema = (node, hint) =>
+		share("schemas", node, hint, (n) => {
+			const out = { ...n };
+			if (n.properties) {
+				out.properties = Object.fromEntries(Object.entries(n.properties).map(([k, v]) => [k, schema(v, k)]));
+			}
+			for (const key of ["items", "additionalProperties"]) {
+				if (typeof n[key] === "object") out[key] = schema(n[key], hint);
+			}
+			for (const key of ["anyOf", "oneOf", "allOf"]) {
+				if (n[key]) out[key] = n[key].map((v) => schema(v, hint));
+			}
+			return out;
+		});
+	const body = (holder, hint) => {
+		const json = holder?.content?.["application/json"];
+		return json ? { ...holder, content: { "application/json": { schema: schema(json.schema, hint) } } } : holder;
+	};
+	for (counting of [true, false]) {
+		for (const op of operations) {
+			const parameters = op.parameters?.map((p) =>
+				share("parameters", p, p.name, (n) => ({ ...n, schema: schema(n.schema, n.name) }))
+			);
+			const requestBody = body(op.requestBody, `${op.operationId}Body`);
+			const responses = Object.fromEntries(
+				Object.entries(op.responses).map(([status, response]) => [
+					status,
+					share("responses", response, `Status${status}`, (r) => body(r, `${op.operationId}Response`)),
+				])
+			);
+			if (counting) continue;
+			if (parameters) op.parameters = parameters;
+			if (requestBody) op.requestBody = requestBody;
+			op.responses = responses;
+		}
+	}
+	return components;
 }
 
 function operation(lines, method, path, { tag, summary, auth }) {
@@ -638,13 +707,6 @@ function buildSpec(routesByService, publicByService) {
 		"      type: apiKey",
 		"      in: header",
 		"      name: x-api-key",
-		"  schemas:",
-		"    ErrorResponse:",
-		...yaml(ERROR_RESPONSE_SCHEMA, 6),
-		"  responses:",
-		"    Unauthorized: { description: Missing or invalid API key }",
-		"    NotFound: { description: \"Unknown route, or a major the service does not serve\" }",
-		"paths:",
 	];
 
 	const gatewayRoutes = routesByService["api-gateway"].filter(isGatewayExternal);
@@ -668,12 +730,30 @@ function buildSpec(routesByService, publicByService) {
 	];
 
 	const byPath = Map.groupBy(entries, (entry) => toOpenApiPath(entry.path));
-	for (const path of [...byPath.keys()].sort()) {
+	const paths = [...byPath.keys()].sort();
+	for (const path of paths) byPath.get(path).sort((a, b) => a.method.localeCompare(b.method));
+	for (const entry of entries) {
+		if (entry.meta.entry) entry.op = schemaOperation(entry.method, entry.path, entry.meta);
+	}
+	const shared = factorize(paths.flatMap((path) => byPath.get(path)).flatMap((entry) => entry.op ?? []));
+	lines.push(
+		"  schemas:",
+		"    ErrorResponse:",
+		...yaml(ERROR_RESPONSE_SCHEMA, 6),
+		...yaml(shared.schemas, 4),
+		"  parameters:",
+		...yaml(shared.parameters, 4),
+		"  responses:",
+		"    Unauthorized: { description: Missing or invalid API key }",
+		"    NotFound: { description: \"Unknown route, or a major the service does not serve\" }",
+		...yaml(shared.responses, 4),
+		"paths:"
+	);
+	for (const path of paths) {
 		lines.push(`  ${path}:`);
-		const ops = byPath.get(path).sort((a, b) => a.method.localeCompare(b.method));
-		for (const op of ops) {
-			if (op.meta.entry) schemaOperation(lines, op.method, op.path, op.meta);
-			else operation(lines, op.method, op.path, op.meta);
+		for (const { op, method, path: route, meta } of byPath.get(path)) {
+			if (op) lines.push(`    ${method.toLowerCase()}:`, ...yaml(op, 6));
+			else operation(lines, method, route, meta);
 		}
 	}
 	return `${lines.join("\n")}\n`;
@@ -714,18 +794,33 @@ function buildInternalSpecs(routesByService) {
 			"    variables:",
 			"      host:",
 			`        default: ${JSON.stringify(service)}`,
+		];
+		const byPath = Map.groupBy(documented, (route) => toOpenApiPath(route.path));
+		const operations = [...byPath.keys()].sort().map((path) => [
+			path,
+			byPath
+				.get(path)
+				.sort((a, b) => a.method.localeCompare(b.method))
+				.map(({ method, path, entry, operation }) => [
+					method,
+					schemaOperation(method, path, { tag: service, entry, operation }, false),
+				]),
+		]);
+		const shared = factorize(operations.flatMap(([, ops]) => ops.map(([, op]) => op)));
+		lines.push(
 			"components:",
 			"  schemas:",
 			"    ErrorResponse:",
 			...yaml(ERROR_RESPONSE_SCHEMA, 6),
-			"paths:",
-		];
-		const byPath = Map.groupBy(documented, (route) => toOpenApiPath(route.path));
-		for (const path of [...byPath.keys()].sort()) {
+			...yaml(shared.schemas, 4)
+		);
+		for (const kind of ["parameters", "responses"]) {
+			if (Object.keys(shared[kind]).length > 0) lines.push(`  ${kind}:`, ...yaml(shared[kind], 4));
+		}
+		lines.push("paths:");
+		for (const [path, ops] of operations) {
 			lines.push(`  ${path}:`);
-			for (const route of byPath.get(path).sort((a, b) => a.method.localeCompare(b.method))) {
-				schemaOperation(lines, route.method, route.path, { tag: service, entry: route.entry, operation: route.operation }, false);
-			}
+			for (const [method, op] of ops) lines.push(`    ${method.toLowerCase()}:`, ...yaml(op, 6));
 		}
 		specs.set(`${service}.yaml`, `${lines.join("\n")}\n`);
 	}

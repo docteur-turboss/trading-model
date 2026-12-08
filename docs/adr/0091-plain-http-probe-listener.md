@@ -7,7 +7,7 @@
 
 ## Context
 
-The service port 3000 rejects any client without an SVID at the TLS handshake (ADR-0011), and a kubelet `httpGet` probe presents none. The three probes of every Node service therefore ran `node /app/probe.js` through `exec`: measured on staging kind (issue #2712), 75 to 91 ms of CPU and about 59 MB RSS per run, about 14m of CPU per pod at rest (14 % of the 100m request the HPA targets) and a transient 59 MB inside a 256 Mi limit.
+A kubelet probe presents no SVID, so probes ran `node` through `exec`: about 59 MB RSS and 14m of CPU per pod at rest (issue #2712).
 
 ## Decision
 

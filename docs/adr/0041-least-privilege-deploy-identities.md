@@ -7,9 +7,7 @@
 
 ## Context
 
-`deploy.yml` authenticated with one static kubeconfig per environment (`KUBECONFIG_STAGING` / `KUBECONFIG_PRODUCTION`, base64 in a GitHub environment secret), without OIDC or any short-lived identity. The same job creates namespaces, applies privileged DaemonSets, a CSIDriver and ClusterRoles (node-agents, SPIRE server), so the kubeconfig had to be cluster-admin. One leaked secret meant control of the production cluster (audit déploiement 2026-11-05, M11, issue #418).
-
-Rendering the overlays shows that very little of what the deploy applies is cluster-scope: `Namespace`, the `ClusterRole` / `ClusterRoleBinding` of the SPIRE server, and in the node-agents overlay the `CSIDriver`, two ClusterRoles and their bindings. All the rest (Deployments, StatefulSets, CronJobs, Services, ConfigMaps, Secrets, Ingresses, NetworkPolicies, HPA/VPA, PDB, SealedSecrets, PVCs, namespaced Roles) lives in the application namespace.
+`deploy.yml` used one static cluster-admin kubeconfig per environment: one leaked secret meant control of production (issue #418). Very little of what it applies is cluster-scope.
 
 ## Decision
 

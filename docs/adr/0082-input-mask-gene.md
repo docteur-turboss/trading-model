@@ -5,10 +5,6 @@
 **Related:** [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md) (genes), [ADR-0039](./0039-configuration-feature-flags.md) (feature flags), [ADR-0081](./0081-signal-inputs-to-the-network.md) (signal inputs)
 **Verified by:** `services/trader-trainer/tests/unit/domain/genetic-algorithm/genome-network/input-mask.spec.ts`, `packages/model-runtime/tests/agent/agent.spec.ts`, `bun run config:check`
 
-## Context
-
-The GA evolves layers, learning genes and its own control, not what the network looks at. With signal inputs (ADR-0081) the metrics are picked by hand.
-
 ## Decision
 
 1. **Flag.** `FEATURE_INPUT_MASK_GENE` (default `false`). Off: no mask, no extra random draw, same genome and manifest as before.

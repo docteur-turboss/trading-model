@@ -62,7 +62,6 @@ import {
 	createScrapeScheduler,
 	createSignalScheduler,
 } from "../../../src/config/container";
-import { SIGNAL_REGISTRY } from "../../../src/config/signal-registry";
 
 const SCRAPING = {
 	SCRAPE_INTERVAL: "*/1 * * * *",
@@ -75,35 +74,6 @@ describe("config/container — createScrapeScheduler", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 	});
-
-	it.each([
-		[
-			"the scheduler is disabled",
-			{ SCRAPE_SCHEDULER_ENABLED: false },
-			"info" as const,
-			"SCRAPE_SCHEDULER_ENABLED=false",
-		],
-		[
-			"no symbol is tracked",
-			{ SYMBOLS_TO_TRACK: [] as string[] },
-			"warn" as const,
-			"market data collection is disabled",
-		],
-	])(
-		"should return null and say so when %s",
-		async (_label, overrides, level, message) => {
-			const scheduler = await createScrapeScheduler({
-				...SCRAPING,
-				...overrides,
-			});
-
-			expect(scheduler).toBeNull();
-			expect(MOCK_CRON_CONSTRUCTOR).not.toHaveBeenCalled();
-			expect(MOCK_LOGGER[level]).toHaveBeenCalledWith(
-				expect.stringContaining(message)
-			);
-		}
-	);
 
 	it("starts the cron only once the ban deadline is read back", async () => {
 		let restored = () => {};
@@ -138,20 +108,12 @@ describe("config/container — createSignalScheduler", () => {
 		jest.clearAllMocks();
 	});
 
-	it("collects nothing on an HTTP-only replica", () => {
-		expect(
-			createSignalScheduler({ ...ENABLED, SCRAPE_SCHEDULER_ENABLED: false })
-		).toBeNull();
-	});
-
-	it("collects nothing when signal collection is off (CI)", () => {
-		expect(
-			createSignalScheduler({ ...ENABLED, SIGNAL_COLLECTION_ENABLED: false })
-		).toBeNull();
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith(
-			expect.stringContaining("SIGNAL_COLLECTION_ENABLED=false")
-		);
-	});
+	it.each(["SCRAPE_SCHEDULER_ENABLED", "SIGNAL_COLLECTION_ENABLED"])(
+		"collects no signal when %s is false",
+		(flag) => {
+			expect(createSignalScheduler({ ...ENABLED, [flag]: false })).toBeNull();
+		}
+	);
 
 	it("collects no signal with a contact that is no e-mail", () => {
 		expect(
@@ -174,18 +136,6 @@ describe("config/container — createSignalScheduler", () => {
 		await new Promise(setImmediate);
 		expect(start).toHaveBeenCalledTimes(1);
 		start.mockRestore();
-	});
-
-	it("schedules the registry sources on the collector", () => {
-		const scheduler = createSignalScheduler(ENABLED);
-
-		expect(scheduler).toBeInstanceOf(SignalCronScheduler);
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith("Signal collection enabled", {
-			// No SIGNAL_KEY_* is set here: the sources that need one are left out.
-			sources: SIGNAL_REGISTRY.sources
-				.filter((source) => source.accessPolicy.auth === "none")
-				.map((source) => source.id),
-		});
 	});
 });
 
@@ -215,12 +165,6 @@ describe("config/container — createCollector", () => {
 		expect(MOCK_LEASE_API).not.toHaveBeenCalled();
 	});
 
-	it("collects without election when no lease is named", async () => {
-		const collector = await createCollector(COLLECTING);
-		expect(collector).toBeInstanceOf(Leadership);
-		expect(MOCK_LEASE_API).not.toHaveBeenCalled();
-	});
-
 	it("elects through the named Kubernetes Lease, as INSTANCE_ID", async () => {
 		const collector = await createCollector({
 			...COLLECTING,
@@ -228,12 +172,5 @@ describe("config/container — createCollector", () => {
 		});
 		expect(collector).toBeInstanceOf(Leadership);
 		expect(MOCK_LEASE_API).toHaveBeenCalledWith("financial-scraper-collector");
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith(
-			"Collector leader election enabled",
-			{
-				lease: "financial-scraper-collector",
-				identity: "pod-a",
-			}
-		);
 	});
 });

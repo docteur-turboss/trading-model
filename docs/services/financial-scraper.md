@@ -17,12 +17,9 @@ All market data endpoints are **GET**, return one bounded **page** (ADR-0054), a
 400 with `{ "error": "Validation failed", "details": [...] }` on an invalid
 parameter. Their parameters and responses are declared in
 `src/adapters/inbound/http/api-routes.ts` (`SCRAPER_API`, ADR-0021) and
-published in the [OpenAPI](openapi/api-gateway.yaml); through the gateway they
-are reached under the service prefix `financial-scraper` of the gateway API (v2 since release 3.0.0).
-
-A client of 2.x must migrate: see [Breaking changes in 3.0.0](#breaking-changes-in-300-gateway-api-v2).
-
-The routes, parameters and answers are listed in the generated [internal OpenAPI](openapi/internal/financial-scraper.yaml).
+published in the [OpenAPI](openapi/api-gateway.yaml), under the service prefix
+`financial-scraper` of the gateway API (v2); the service-to-service route is in the
+[internal OpenAPI](openapi/internal/financial-scraper.yaml).
 
 Every answer is bounded (ADR-0054). Query parameters:
 
@@ -36,70 +33,20 @@ Tickers and candles answer `{ "rows": [...], "nextCursor": "..." | null,
 "truncated": boolean }`, rows oldest first (ties in insertion order); follow
 `nextCursor` as `after` until it is `null`. The signals route is described in [Signals](#signals-adr-0036).
 
-Tickers and candles come from MySQL: their instants are ISO date-times:
-
-```json
-{
-  "rows": [
-  {
-    "symbol": "BTCUSDT",
-    "market": "crypto",
-    "source": "binance",
-    "interval": "1m",
-    "open": 49990.0,
-    "high": 50010.0,
-    "low": 49985.0,
-    "close": 50000.0,
-    "volume": 12.5,
-    "timestamp": "2024-01-15T10:40:00.000Z",
-    "closeTimestamp": "2024-01-15T10:40:59.999Z"
-  }
-  ],
-  "nextCursor": "MTcwNTMxNTIwMDAwMC40Mg",
-  "truncated": true
-}
-```
-
-Tickers carry `open`, `high`, `low`, `last`, `volume`, `timestamp` and
-`closeTimestamp`; candles carry `interval`, `open`, `high`, `low`, `close`,
-`volume`, `trades` (absent when unknown), `timestamp` and `closeTimestamp`.
-
 Order books have no route (ADR-0053): the collector writes each snapshot to
 `market_order_books` for historical replay; nothing reads them yet. No process keeps them in memory.
 
-### Breaking changes in 3.0.0 (gateway API v2)
-
-Release 3.0.0 moves the public routes of the service from the version prefix
-`v1` to `v2`: it serves major version 2
-(`APP_VERSION=2.0.0`), so the gateway serves it under `v2` only and the same
-route under `v1` answers 404. The signals route is unchanged apart from that
-prefix. A client of 2.x must change:
-
-- **Removed** (#577, ADR-0053), answer 404: `/orderbook/after/timestamp/{timestamp}`,
-  `/orderbook/before/timestamp/{timestamp}`, `/orderbook/sources/{source}`,
-  `/orderbook/symbols/{symbol}`.
-- **Paged** (#576, ADR-0054): the ticker and candle routes above
-  answered the whole result as a JSON array. They now answer
-  `{ rows, nextCursor, truncated }` with at most `limit` rows (default 500):
-  read `rows`, and follow `nextCursor` as `after` until it is `null` to get
-  everything.
+Release 3.0.0 moved the public routes from `v1` to `v2` (`v1` answers 404),
+removed the `/orderbook/*` routes (ADR-0053) and paged the ticker and candle
+routes, which answered a JSON array before (ADR-0054).
 
 ## MySQL Tables
 
 All tables live in the `financial_scraper` database (configurable via `DB_NAME` env var). The ORM is `ts-sql-query` with a custom `DBConnection` wrapper.
 
-Four tables store market data:
+Market data goes to `market_candles`, `market_tickers` and `market_order_books` (ADR-0053); `signals` holds the signals of every dimension ([Signals](#signals-adr-0036)). `market_trades` is no longer collected, read or purged (issue #2693); a later release drops it (ADR-0040).
 
-| Table              | Content                   |
-| ------------------ | ------------------------- |
-| `market_candles`   | OHLCV candle data         |
-| `market_trades`    | No longer collected or read (issue #2693; it only held a sample of 100 trades per minute); not purged any more, the table is dropped in a later release (ADR-0040) |
-| `market_tickers`   | 24-hour ticker statistics |
-| `market_order_books` | Order book depth snapshots (migration 008, ADR-0053): `bids` / `asks` as JSON `[price, quantity]` pairs, best first; no API route reads them |
-
-`signals` (migration 006) holds the signals of every dimension ([Signals](#signals-adr-0036)).
-
-See [`docs/architecture/databases.md`](../architecture/databases.md#mysql--financial-scraper) for the full column definitions, SQL DDL, composite primary keys, index conventions, and TypeScript interfaces.
+See [`docs/architecture/databases.md`](../architecture/databases.md#mysql--financial-scraper) for the column definitions, keys and indexes.
 
 ## Background Jobs (Scheduled Tasks)
 
@@ -253,55 +200,3 @@ picks what it uses. Internal consumers call this route directly over mTLS
 (`model-evaluator` and `decision-consumer` for daily bars). The trainer calls it
 one training window at a time, maps its symbols to registry assets (`BTCUSDT` → `BTC`) and chooses its
 dimensions and metrics: nothing changes here (ADR-0036, decision 14).
-
-```json
-{
-  "asset": {
-    "id": "WHEAT",
-    "name": "Wheat, through the Teucrium Wheat Fund",
-    "assetType": "commodity_proxy",
-    "identifier": { "scheme": "ticker", "ticker": "WEAT", "exchange": "ARCX" },
-    "applicableDimensions": ["market", "contextual", "macro"],
-    "sector": "agriculture"
-  },
-  "signals": [
-    {
-      "id": "2be2…",
-      "schemaVersion": 1,
-      "sourceId": "nws-kansas-wheat-belt",
-      "dimension": "contextual",
-      "assetId": null,
-      "sector": "agriculture",
-      "observedAt": "2026-11-04T13:05:00.412Z",
-      "ingestedAt": "2026-11-04T13:05:00.412Z",
-      "confidenceScore": 0.8,
-      "payload": {
-        "metric": "temperature",
-        "value": 4,
-        "unit": "wmoUnit:degC",
-        "location": { "latitude": 38.07, "longitude": -97.87, "name": "KHUT" },
-        "details": { "qualityControl": "V", "measuredAt": "2026-11-04T12:40:00+00:00" }
-      }
-    }
-  ],
-  "truncated": false
-}
-```
-
-## Architecture
-
-```
-HTTP Server
-  ├── Financial routes (/v2/ticker/*, /v2/candles/*, /v2/signals/*)
-  └── Probes and metrics (/ping, /health/ready, /metrics)
-
-Background
-  ├── WorkerOrchestrator (per symbol)
-  │     ├── MarketDataSourcePort → Binance public API (token bucket)
-  │     └── MySQL write
-  └── SignalCronScheduler (per registry source)
-        └── SignalCollector: rest_api worker → source adapter → schema check → MySQL signals
-
-Dependencies
-  └── MySQL (persistence)
-```

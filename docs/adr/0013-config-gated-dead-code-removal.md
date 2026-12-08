@@ -7,19 +7,7 @@
 
 ## Context
 
-[ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) removed the code that was unreachable from the real runtime entrypoints, based on a **static import reachability analysis**. That method reasons on the **import graph**: a file is dead when nothing reachable imports it.
-
-This method has a blind spot. Code that is **imported but never activated at runtime** — because a **configuration flag is never set** to the value that would enable it — still has a valid import edge from a reachable module. It therefore appears "reachable" and escapes the ADR-0012 analysis entirely. The module, its factory, its wiring and its tests stay alive while the feature is effectively never exercised in any real deployment.
-
-A subsequent **value-aware audit** (reasoning about configuration values, not only imports) found exactly one such residue in the monorepo: the **discovery WebSocket client** in `packages/address-manager`. It is the client-side counterpart of the discovery WS **server** that ADR-0012 already removed, and it is gated behind `WS_URL`, a configuration value that is never satisfied.
-
-### Evidence
-
-- `packages/address-manager/src/adapters/outbound/ws-client.factory.ts`: `maybeCreateWsClient()` returns `undefined` when `config.wsUrl` is absent (around lines 77–83).
-- `packages/address-manager/src/application/create-address-manager.ts` (around line 74): wires `wsUrl: env.WS_URL` and `wsSubscribedServices` from `env.WS_SUBSCRIBED_SERVICES`.
-- `WS_URL` / `WS_SUBSCRIBED_SERVICES` are **defined in no `.env.example`, no `docker-compose.yml`, and no k8s manifest** (grep shows 0 occurrences outside the package itself and its own tests). Therefore `config.wsUrl` is always `undefined` in real deployments, and the WS client is never instantiated — the factory short-circuits before any socket is created.
-- The server on the other side (the `discovery-server` WebSocket server) was **removed by ADR-0012**, so even a wired client would have no peer.
-- An orphan audit confirms the residue is not an import orphan: **0 / 780 `src/` files** are referenced only by tests. The client is imported by reachable modules, which is precisely why import reachability could not see it — it is code **frozen by configuration**, invisible to the ADR-0012 method.
+[ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) analyses the **import graph**. Code that is imported but never activated, because no deployment sets the configuration value that enables it, looks reachable. One such residue was found: the discovery WebSocket client of `address-manager`, gated behind `WS_URL`, which no `.env.example`, compose file or K8s manifest set, and whose server ADR-0012 had already removed.
 
 ## Decision
 
@@ -72,23 +60,7 @@ Remove the `wsClient` / `wsUrl` / `WS_URL` / `WS_SUBSCRIBED_SERVICES` / `Discove
 
 ## Consequences
 
-### Positive
-
-- Smaller maintenance surface: the discovery WS client stack (~10 `src/` files), its shared plumbing in `common`/`validation`, and ~4 spec files plus the WS test cases are removed.
-- The `ws` dependency (and `@types/ws`) is dropped from `common` and `address-manager`, and the `./ws/*` export subpath disappears — fewer third-party dependencies and faster CI.
-- The architecture is again readable from the code: address-manager talks to discovery over HTTP only, matching the HTTP-only discovery documented in ADR-0012.
-- The config-gated dead-code class is now explicitly documented, so the same blind spot is recognized in future audits.
-
-### Negative
-
-- Reintroducing the discovery WS client requires a **rewrite**, not a re-wire; git history is the recovery path.
-- The removal does not by itself prevent new config-gated dead code: the underlying detection gap (import analysis vs. runtime activation) remains unless a value-aware check is added.
-
-### Mitigations
-
-- Reintroduction conditions are documented below, tied to measurable triggers and to the ADR-0012 "WSS transport" trigger.
-- Git history preserves the removed client implementation for reference.
-- A **value-aware CI guard** is recommended (see below) so that configuration flags that are never satisfiable in any deployment are detected the same way ADR-0012 detects import orphans.
+- Reintroducing the client requires a rewrite; Git history is the recovery path.
 
 ## Conditions for Reintroduction
 

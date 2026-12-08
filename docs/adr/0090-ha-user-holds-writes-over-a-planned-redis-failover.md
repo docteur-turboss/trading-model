@@ -7,7 +7,7 @@
 
 ## Context
 
-In staging-local, `redis-0` is held by `partition: 1` and keeps the template of an older release, so the ACL users it lacks (risk-execution, decision-consumer in v3.2.x) never appear. `deploy-release.sh redis-last` replaces it without stopping the master: `redis-1` joins on the new template, `SENTINEL FAILOVER` promotes it, `redis-0` is updated as its replica and takes the master role back (issue #2882). With `JOURNAL_MIN_REPLICAS=0` (one node), a bus entry the old master accepts between the promotion and the moment its clients follow `+switch-master` is lost when it resyncs, while the publisher got `OK` (risk-execution drops it from its outbox). The `ha` user had neither `CLIENT PAUSE` nor `FAILOVER` to close that window.
+`deploy-release.sh redis-last` swaps the master by `SENTINEL FAILOVER` (issue #2882). With `JOURNAL_MIN_REPLICAS=0`, an entry the old master accepts after the promotion is lost although the publisher got `OK`.
 
 ## Decision
 

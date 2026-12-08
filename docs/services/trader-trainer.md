@@ -27,85 +27,7 @@ Training service for trading agents using genetic algorithms and neural networks
 | `/v1/models/:symbol/:version` | GET    | Manifest of a model version (no weights)            |
 | `/metrics`                 | GET    | Prometheus metrics                                  |
 
-### `GET /ping`
-
-**Response** `200 OK`:
-
-```json
-{
-  "status": "ok",
-  "service": "Trader Trainer",
-  "timestamp": "..."
-}
-```
-
-### `GET /v1/training-status`
-
-**Response** `200 OK`:
-
-```json
-{
-  "data": {
-    "training": true,
-    "symbol": "BTCUSDT",
-    "generation": 42
-  }
-}
-```
-
-### `GET /v1/best-agent`
-
-Returns the best trained agent summary from the most recent generation. After a restart, until the first new training, it is the summary of the newest stored model manifest (`/v1/training-agents/:symbol` also returns it as `model`).
-
-**Response** `200 OK`:
-
-```json
-{
-  "data": {
-    "agent": {
-      "id": "a1b2c3d4",
-      "generation": 42,
-      "fitness": 1.8345,
-      "sharpe": 1.92,
-      "avgPnl": 145.32,
-      "maxDrawdown": 38.5,
-      "evaluatedOn": "test",
-      "gaControl": {
-        "populationSize": 20,
-        "elitismFraction": 0.1,
-        "survivorFraction": 0.5,
-        "episodesPerIndividual": 10,
-        "selectionType": "tournament",
-        "fitnessType": "total_pnl"
-      },
-      "network": {
-        "inputDim": 19,
-        "outputDim": 3,
-        "hiddenLayers": [
-          { "neurons": 64, "activation": "ReLu" },
-          { "neurons": 32, "activation": "ReLu" }
-        ]
-      },
-      "rl": {
-        "gamma": 0.9,
-        "learningRate": 0.001,
-        "epsilonStart": 1.0,
-        "epsilonMin": 0.05,
-        "epsilonDecay": 0.995
-      }
-    },
-    "training": false,
-    "symbol": "BTCUSDT",
-    "generation": 42
-  }
-}
-```
-
-**Response** `404 Not Found`:
-
-```json
-{ "error": "No trained agent available at the moment." }
-```
+`/v1/best-agent` returns the summary of the most recent generation ([fields](#bestagentsummary-type)). After a restart, until the first new training, it is the summary of the newest stored model manifest (`/v1/training-agents/:symbol` also returns it as `model`).
 
 Successful responses are wrapped in `{ "data": ... }`; errors are not. Parameters and responses are declared in `src/adapters/inbound/http/api-routes.ts` (`TRAINER_API`, ADR-0021) and published in the [OpenAPI](openapi/api-gateway.yaml). Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`. `GET /v1/training-agents/:symbol` sends the agent and `model`, the latest stored artifact of the symbol (version, sha256, metrics), never the population or weights.
 
@@ -165,6 +87,8 @@ The trader-trainer implements a **self-adaptive multi-objective genetic algorith
 
 ## Environment Variables (TRAINER\_\*)
 
+Defaults, and the TLS paths: [ENV.md](../deployment/ENV.md).
+
 | Variable              | Description                                     |
 | --------------------- | ----------------------------------------------- |
 | `TRAINER_SYMBOLS`     | Symbols to trade (comma-separated)              |
@@ -173,13 +97,3 @@ The trader-trainer implements a **self-adaptive multi-objective genetic algorith
 | `TRAINER_MODEL_DIR`   | Model artifacts directory (`/data/checkpoints/models`) |
 | `TRAINER_MODEL_RETENTION` | Versions kept per symbol (default 20)        |
 | `FEATURE_SIGNAL_INPUTS` | `true`: the signals of `TRAINER_SIGNAL_FEATURES` enter the network as value, age and confidence inputs (default `false`, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md); GA input mask `FEATURE_INPUT_MASK_GENE`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
-
-## TLS
-
-All connections require TLS mutual authentication:
-
-| Variable        | Description           |
-| --------------- | --------------------- |
-| `TLS_KEY_PATH`  | Server private key    |
-| `TLS_CERT_PATH` | Server certificate    |
-| `TLS_CA_PATH`   | CA certificate bundle |

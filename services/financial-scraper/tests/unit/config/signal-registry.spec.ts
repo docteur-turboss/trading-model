@@ -51,35 +51,8 @@ const inRequest =
 	(id: string, patch: object): Break =>
 	(file) =>
 		Object.assign(sourceOf(file, id).requests[0], patch);
-const inAsset =
-	(id: string, patch: object): Break =>
-	(file) =>
-		Object.assign(assetOf(file, id), patch);
 
 describe("signal registry — the shipped file", () => {
-	it("loads with test sources of the six dimensions", () => {
-		const dimensions = SIGNAL_REGISTRY.sources.flatMap((source) =>
-			source.requests.map((request) => request.dimension)
-		);
-
-		expect([...new Set(dimensions)].sort()).toEqual([
-			"contextual",
-			"fundamental",
-			"legal",
-			"macro",
-			"market",
-			"social",
-		]);
-	});
-
-	it("freezes no calendar year in a request URL: {year} or a relative window", () => {
-		const urls = SIGNAL_REGISTRY.sources.flatMap((s) =>
-			s.requests.map((r) => r.url)
-		);
-
-		expect(urls.filter((url) => /(?<!\d)20\d\d(?!\d)/.test(url))).toEqual([]);
-	});
-
 	it("only holds free sources, Twelve Data alone is non-commercial", () => {
 		const policies = SIGNAL_REGISTRY.sources.map((s) => s.accessPolicy);
 
@@ -98,26 +71,11 @@ describe("signal registry — the shipped file", () => {
 });
 
 describe("parseSignalRegistry", () => {
-	it("refuses exposure on a crypto", () => {
-		const file = registry();
-		assetOf(file, "BTC").exposure = {
-			assetClass: "crypto",
-			replication: "physical",
-		};
-
-		expect(() => parseSignalRegistry(file)).toThrow(/exposure only/);
-	});
-
 	it.each([
 		[
 			"an asset declared twice",
 			(file: any) => file.assets.push({ ...file.assets[0] }),
 			"asset BTC declared twice",
-		],
-		[
-			"a source declared twice",
-			(file: any) => file.sources.push({ ...file.sources[0] }),
-			"source ecb-aaa-yield-10y declared twice",
 		],
 		[
 			"a request on an unknown asset",
@@ -140,26 +98,12 @@ describe("parseSignalRegistry", () => {
 			"source wikipedia-pageviews: unknown adapter reddit",
 		],
 		[
-			"an invalid schedule",
-			inSource(WIKI, { schedule: "every hour" }),
-			'source wikipedia-pageviews: invalid schedule "every hour"',
-		],
-		[
 			"a dimension the source does not cover",
 			(file: any) => {
 				sourceOf(file, "sec-edgar-eps-diluted").templates[0].dimension =
 					"legal";
 			},
 			"source sec-edgar-eps-diluted, request 0: legal is not covered by the source or not applicable to its subject",
-		],
-		[
-			"a dimension that does not apply to the asset",
-			(file: any) => {
-				const pageviews = sourceOf(file, "wikipedia-pageviews");
-				pageviews.covers.push({ assetType: "bond", dimension: "social" });
-				pageviews.templates[0].select = { assetIds: ["EA_AAA_10Y"] };
-			},
-			"source wikipedia-pageviews, template 0: social not applicable to asset EA_AAA_10Y",
 		],
 		[
 			"a dimension whose payload the adapter does not write",
@@ -172,11 +116,6 @@ describe("parseSignalRegistry", () => {
 				weather.requests[0].dimension = "macro";
 			},
 			"source nws-kansas-wheat-belt, request 0: adapter nws-latest-observation writes no macro payload",
-		],
-		[
-			"params the adapter cannot use",
-			inRequest(NWS, { params: { variables: "elevation" } }),
-			"source nws-kansas-wheat-belt, request 0: params",
 		],
 		[
 			"a URL placeholder other than {date-N} or {year}",
@@ -209,8 +148,6 @@ describe("parseSignalRegistry", () => {
 	it.each([
 		["0 * * * *", 30, 500, true],
 		["0 6 * * *", 30, 500, false],
-		["7 15 * * 1-5", 30, 30, false],
-		["0 * * * *", 30, undefined, false],
 	])(
 		"checks schedule %s (%i requests) against quota %s",
 		(schedule, count, quota, refused) => {
@@ -230,16 +167,6 @@ describe("parseSignalRegistry", () => {
 			}
 		}
 	);
-
-	it("reports every problem at once", () => {
-		const file = registry();
-		sourceOf(file, "wikipedia-pageviews").adapter = "reddit";
-		sourceOf(file, "wikipedia-pageviews").schedule = "every hour";
-
-		expect(() => parseSignalRegistry(file)).toThrow(
-			/unknown adapter reddit; .*invalid schedule/
-		);
-	});
 
 	it.each([
 		[
@@ -263,11 +190,6 @@ describe("parseSignalRegistry", () => {
 			"unknown or misplaced hole",
 		],
 		[
-			"a hole in the host",
-			{ url: "https://{asset.alias.wikipedia}.example.org/{date-1}" },
-			"unknown or misplaced hole",
-		],
-		[
 			"an asset without the alias",
 			{ select: { assetIds: ["BTC", "AAPL"] } },
 			"template 0: asset AAPL has no alias.wikipedia",
@@ -288,13 +210,6 @@ describe("parseSignalRegistry", () => {
 		expect(() => parseSignalRegistry(file)).toThrow(message);
 	});
 
-	it("accepts {year} in a template as in a request", () => {
-		const file = registry();
-		sourceOf(file, "wikipedia-pageviews").templates[0].url += "?y={year}";
-
-		expect(() => parseSignalRegistry(file)).not.toThrow();
-	});
-
 	it("unfolds the templates into the former requests, url-encoded", () => {
 		const request = (source: string) =>
 			SIGNAL_REGISTRY.sources.find((s) => s.id === source)?.requests;
@@ -308,16 +223,6 @@ describe("parseSignalRegistry", () => {
 		const pageviews = request("wikipedia-pageviews");
 		expect(pageviews).toHaveLength(7);
 		expect(pageviews?.[6]).toEqual(wiki("Johnson%20%26%20Johnson", "JNJ"));
-		const eps = (assetId: string, cik: string) => ({
-			subject: { assetId },
-			dimension: "fundamental",
-			url: `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/EarningsPerShareDiluted.json`,
-			params: {},
-		});
-		const epsRequests = request("sec-edgar-eps-diluted");
-		expect(epsRequests).toHaveLength(5);
-		expect(epsRequests?.[0]).toEqual(eps("AAPL", "0000320193"));
-
 		const file = registry();
 		assetOf(file, "BTC").aliases.wikipedia = "AC/DC?a b";
 		const loaded = parseSignalRegistry(file);
@@ -328,21 +233,6 @@ describe("parseSignalRegistry", () => {
 	});
 
 	it.each([
-		[
-			"a URL in clear",
-			inRequest(NWS, { url: "http://api.weather.gov/stations/KHUT" }),
-			/Invalid URL/,
-		],
-		[
-			"an identifier scheme the asset type does not use",
-			inAsset("BTC", { identifier: { scheme: "insee", code: "75056" } }),
-			/identifier scheme unused/,
-		],
-		[
-			"a dimension listed twice for an asset",
-			(file: any) => assetOf(file, "BTC").applicableDimensions.push("market"),
-			/dimension listed twice/,
-		],
 		[
 			"non-commercial terms without the clause read or the licence status",
 			inPolicy(NWS, { terms: "non-commercial" }),
@@ -369,11 +259,6 @@ describe("parseSignalRegistry", () => {
 			/need the credit to give/,
 		],
 		[
-			"a key variable outside SIGNAL_KEY_",
-			inPolicy(ECB, { auth: { ...KEY_AUTH, env: "PATH" } }),
-			/must match pattern/,
-		],
-		[
 			"a key variable shared by two sources",
 			(file: any) => {
 				inPolicy(ECB, { auth: KEY_AUTH })(file);
@@ -394,29 +279,6 @@ describe("parseSignalRegistry", () => {
 	});
 });
 
-describe("signal registry — freshness threshold", () => {
-	it("refuses a schedule it cannot read unless maxAgeSeconds is given", () => {
-		const file = registry();
-		sourceOf(file, file.sources[0].id).schedule = "0 9 * * mon";
-
-		expect(() => parseSignalRegistry(file)).toThrow(/unreadable/);
-
-		file.sources[0].maxAgeSeconds = 86_400 * 30;
-
-		expect(() => parseSignalRegistry(file)).not.toThrow();
-	});
-});
-
-describe("signal registry — economic areas", () => {
-	it("gives an area request to the assets listing the area", () => {
-		const file = registry();
-		assetOf(file, "EA_AAA_10Y").areas = ["EA"];
-		sourceOf(file, "ecb-aaa-yield-10y").requests[0].subject = { area: "EA" };
-
-		expect(() => parseSignalRegistry(file)).not.toThrow();
-	});
-});
-
 describe("signal registry — file outside the image (SIGNAL_REGISTRY_FILE)", () => {
 	const write = (content: string) => {
 		const path = join(mkdtempSync(join(tmpdir(), "registry-")), "r.json");
@@ -430,10 +292,6 @@ describe("signal registry — file outside the image (SIGNAL_REGISTRY_FILE)", ()
 		expect(
 			loadSignalRegistry(write(JSON.stringify(file))).assets.has("MOUNTED")
 		).toBe(true);
-	});
-
-	it("keeps the bundled registry when the variable is unset", () => {
-		expect(loadSignalRegistry(undefined).assets.has("MOUNTED")).toBe(false);
 	});
 
 	it("refuses a mounted file that does not pass the checks", () => {

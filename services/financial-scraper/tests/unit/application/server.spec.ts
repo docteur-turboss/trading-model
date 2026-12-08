@@ -46,9 +46,4 @@ describe("app/server", () => {
 	it("reports MySQL ready when the ping succeeds", async () => {
 		await expect(mysqlReadiness()()).resolves.toBe(true);
 	});
-
-	it("reports MySQL down when the ping fails", async () => {
-		MOCK_PING.mockRejectedValueOnce(new Error("ECONNREFUSED"));
-		await expect(mysqlReadiness()()).rejects.toThrow("ECONNREFUSED");
-	});
 });

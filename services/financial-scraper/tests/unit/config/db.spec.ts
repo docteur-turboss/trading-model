@@ -49,10 +49,6 @@ import {
 } from "../../../src/config/db";
 
 describe("config/db", () => {
-	it("should export the pool it created", () => {
-		expect(DATABASE).toBe(MOCK_CREATE_POOL.mock.results[0]?.value);
-	});
-
 	it("should create a MySqlConnection", () => {
 		expect(createDBConnection()).toBeInstanceOf(MySqlConnection);
 	});

@@ -1,13 +1,9 @@
 # ADR-0081: Signals Enter the Network as Value, Age and Confidence Inputs
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #1298)
 **Related:** [ADR-0022](./0022-versioned-model-artifacts.md) (model artifacts), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point in time), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (signals: confidence and age are inputs, never filters), [ADR-0039](./0039-configuration-feature-flags.md) (feature flags), [ADR-0078](./0078-trainer-features-from-candles-only.md) (18 market inputs)
 **Verified by:** `services/trader-trainer/tests/unit/domain/signal-inputs.spec.ts`, `services/model-evaluator/tests/unit/evaluate-model.spec.ts`, `bun run config:check`
-
-## Context
-
-The network sees 18 market inputs plus the agent exposure. ADR-0036 (decision 3) says a signal's confidence and age are inputs, never filters; until issue #1298 no signal reached the model.
 
 ## Decision
 

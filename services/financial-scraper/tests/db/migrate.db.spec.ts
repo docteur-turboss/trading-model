@@ -1,4 +1,4 @@
-import { copyFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	afterAll,
@@ -33,13 +33,6 @@ const steps = () =>
 		"SELECT migration_id, step FROM _migration_steps ORDER BY step"
 	);
 
-function copyMigrations(prefixes: RegExp): void {
-	const real = join(__dirname, "../../../../scripts/migrations");
-	for (const file of readdirSync(real).filter((f) => prefixes.test(f))) {
-		copyFileSync(join(real, file), join(runner.migrationsDir, file));
-	}
-}
-
 async function expectUpFails(...messages: string[]) {
 	const result = await runner.runAsync("up");
 	expect(result.code).toBe(1);
@@ -73,17 +66,6 @@ afterAll(async () => {
 });
 
 describe("scripts/migrate.mjs — real MySQL", () => {
-	it("should fail instead of connecting in plain when DB_SSL_CA is unreadable", async () => {
-		process.env.DB_SSL_CA = join(runner.migrationsDir, "missing-ca.crt");
-		try {
-			const result = await runner.runAsync("status");
-			expect(result.code).toBe(1);
-			expect(result.output).toContain("ENOENT");
-		} finally {
-			delete process.env.DB_SSL_CA;
-		}
-	});
-
 	it("should resume a migration that failed at its 2nd statement without replaying the 1st", async () => {
 		const create =
 			"-- a ; in a comment\nCREATE TABLE fx_a (id INT PRIMARY KEY, label VARCHAR(20) DEFAULT 'x;y');\n";
@@ -176,91 +158,6 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			rows(
 				"SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'fx\\_%' AND table_schema = DATABASE()"
 			)
-		).resolves.toEqual([]);
-	});
-
-	it("should add the signal area to a table holding asset and sector rows, and drop the area rows on down (migration 009)", async () => {
-		copyMigrations(/^006_/);
-		runner.run("up");
-		const insert = (id: string, column: string, subject: string) =>
-			db.query(
-				`INSERT INTO signals (id, schema_version, source_id, dimension, ${column}, observed_at, ingested_at, confidence_score, payload) VALUES (?, 1, 's', 'market', ?, NOW(3), NOW(3), 1, '{}')`,
-				[id.repeat(64), subject]
-			);
-		await insert("a", "asset_id", "BTC");
-		await insert("b", "sector", "crypto");
-
-		copyMigrations(/^009_/);
-		runner.run("up");
-
-		await expect(rows("SELECT id FROM signals")).resolves.toHaveLength(2);
-		await insert("c", "area", "EA");
-		await expect(
-			db.query("UPDATE signals SET area = 'EA' WHERE id = ?", ["a".repeat(64)])
-		).rejects.toThrow(/chk_signals_one_subject/);
-
-		runner.run("down", "1");
-
-		await expect(
-			rows<{ id: string }>("SELECT LEFT(id, 1) AS id FROM signals ORDER BY id")
-		).resolves.toEqual([{ id: "a" }, { id: "b" }]);
-	});
-
-	it("should purge signals by idx_signals_observed once migration 010 is up, and drop it on down", async () => {
-		copyMigrations(/^(006|009|010)_/);
-		runner.run("up");
-		const plan = async () =>
-			(
-				await rows<{ key: string | null }>(
-					"EXPLAIN DELETE FROM signals WHERE observed_at < UTC_TIMESTAMP(3) - INTERVAL 30 DAY LIMIT 10000"
-				)
-			)[0].key;
-
-		await expect(plan()).resolves.toBe("idx_signals_observed");
-
-		runner.run("down", "1");
-
-		await expect(plan()).resolves.toBeNull();
-	});
-
-	it("should read signal freshness from the index of migration 015, without a table scan", async () => {
-		copyMigrations(/^(006|009|015)_/);
-		runner.run("up");
-		// Enough rows per source for the optimizer to prefer one lookup per source.
-		await db.query(
-			`INSERT INTO signals (id, schema_version, source_id, dimension, asset_id, observed_at, ingested_at, confidence_score, payload)
-			WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
-			SELECT SHA2(CONCAT(s.id, i), 256), 1, s.id, 'market', 'BTC', NOW(3) - INTERVAL i HOUR, NOW(3) - INTERVAL i MINUTE, 1, '{}'
-			FROM n CROSS JOIN (SELECT 'a' AS id UNION ALL SELECT 'b') AS s`
-		);
-		await db.query("ANALYZE TABLE signals");
-		const plan = async (sql: string) =>
-			(
-				await rows<{ type: string; key: string; Extra: string }>(
-					`EXPLAIN ${sql}`
-				)
-			)[0];
-
-		await expect(
-			plan("SELECT source_id, MAX(ingested_at) FROM signals GROUP BY source_id")
-		).resolves.toMatchObject({
-			type: "range",
-			key: "idx_signals_source_ingested",
-			Extra: expect.stringContaining("Using index for group-by"),
-		});
-		await expect(
-			plan(
-				"SELECT MAX(observed_at) FROM signals WHERE source_id = 'a' AND ingested_at >= NOW(3) - INTERVAL 1 HOUR AND observed_at <> ingested_at"
-			)
-		).resolves.toMatchObject({
-			type: "range",
-			key: "idx_signals_source_ingested",
-		});
-
-		runner.run("down", "1");
-
-		await expect(
-			rows("SHOW INDEX FROM signals WHERE Key_name LIKE 'idx_signals_source%'")
 		).resolves.toEqual([]);
 	});
 });

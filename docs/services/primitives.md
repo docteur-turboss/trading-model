@@ -19,14 +19,6 @@ Imports use the subpaths listed in `package.json#exports`. The 5 most used by se
 
 Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`, `backoff-config`, `comma-separated`, `sleep`.
 
-## Example
-
-```typescript
-import { Subject } from "@trading-model/primitives/primitives";
-
-const id: Subject = Subject.of("alice");
-```
-
 ## See also
 
 Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain), [ADR-0007](../adr/0007-common-package-split.md), ADR-0016.

@@ -7,9 +7,7 @@
 
 ## Context
 
-Prometheus scraped the services, otel-collector, blackbox, backup metrics, itself and Alertmanager, nothing else (issue #601, observability audit 2026-11-08, C5). A full MySQL disk, broken Redis replication or Sentinel quorum, a MongoDB replica set without primary, a full node disk, an OOMKill or a CrashLoopBackOff went unseen until the services failed, and diagnosing them needed privileged `kubectl`. `HighMemoryUsage` only sees the V8 heap. The owner chose option 1 of the issue (2026-11-08).
-
-Constraints: no Helm (kube-prometheus-stack is out), the application namespace enforces Pod Security `restricted`, the deploy identities hold no RBAC write at cluster scope (ADR-0041), and MongoDB ran without authentication (ADR-0067).
+Prometheus saw no infrastructure: full disks, broken replication or quorum, OOMKills went unnoticed (issue #601, owner chose option 1). Constraints: no Helm, `restricted` application namespace, no cluster-scope RBAC write for deploy identities (ADR-0041).
 
 ## Decision
 

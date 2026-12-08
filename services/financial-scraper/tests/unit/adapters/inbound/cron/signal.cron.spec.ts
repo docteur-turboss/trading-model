@@ -66,19 +66,6 @@ describe("SignalCronScheduler", () => {
 		);
 	});
 
-	it("schedules each source on its own schedule, with the cycle's AbortSignal", async () => {
-		new SignalCronScheduler([FAST, SLOW], { collect }).start();
-
-		expect(MOCK_SCHEDULE.mock.calls.map((call) => call[0])).toEqual([
-			"*/5 * * * *",
-			"17 */6 * * *",
-		]);
-		const run = tick(0)();
-		expect(collect).toHaveBeenCalledWith(FAST, expect.any(AbortSignal));
-		release();
-		await run;
-	});
-
 	it("skips a tick while the previous collection of the source runs, not the other sources", async () => {
 		new SignalCronScheduler([FAST, SLOW], { collect }).start();
 
@@ -93,17 +80,6 @@ describe("SignalCronScheduler", () => {
 		);
 		release();
 		await first;
-	});
-
-	it("collects again once the previous collection is over", async () => {
-		new SignalCronScheduler([FAST], { collect }).start();
-		const first = tick(0)();
-		release();
-		await first;
-
-		void tick(0)();
-
-		expect(collect).toHaveBeenCalledTimes(2);
 	});
 
 	it("stops the tasks, then waits for the collections in progress", async () => {

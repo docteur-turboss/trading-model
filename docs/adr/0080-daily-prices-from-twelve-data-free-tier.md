@@ -8,15 +8,7 @@
 
 ## Context
 
-No equity or ETF price is collected: ADR-0036 found no source free for any use. ADR-0075 admits rank 2 (personal or research use) only when no rank 1 source gives the same data. Terms read on 2026-11-16; the owner's reading of 2026-11-16 excluded Tiingo (free plan: no persistent storage, no model training):
-
-| Source | Terms read | Free quota | Coverage | Adjusted close | Rank |
-| --- | --- | --- | --- | --- | --- |
-| Stooq | No terms found; a JavaScript proof-of-work page answers any non-browser client | n/a | US, Europe | no | inadmissible |
-| Alpha Vantage ([terms](https://www.alphavantage.co/terms_of_service/)) | "for personal, non-commercial use, unless you and Alpha Vantage have agreed otherwise in writing" | 25 requests a day | US + some | premium only | 2, quota too small |
-| Twelve Data ([terms](https://twelvedata.com/terms)) | §2.2(a) store Data "solely for Internal Use"; §2.2(c) "Create Derived Data that cannot be reverse-engineered"; §6.2 "Customer retains rights to Derived Data"; §2.3(l) no "Use Free Tier data for commercial purposes" | 800 requests a day, 8 a minute | Basic plan: US only (Europe from the Pro plan) | split-adjusted `close` only | 2 |
-| Finnhub ([terms](https://finnhub.io/terms-of-service)) | "strictly for personal use unless explicitly stated otherwise" | 60 requests a minute | US | no | 2 |
-| Tiingo (terms page unreadable: 403) | Free plan: no persistent storage, no training (owner's reading) | 1000 requests a day | US | yes | excluded |
+No equity or ETF price is collected: ADR-0036 found no source free for any use. ADR-0075 admits rank 2 (personal or research use) only when no rank 1 source gives the same data. Terms read on 2026-11-16; the owner's reading of 2026-11-16 excluded Tiingo (free plan: no persistent storage, no model training). Compared: Stooq, Alpha Vantage, Twelve Data, Finnhub, Tiingo; table of terms, quotas and coverage (issue #1272): `git show d6dd89526:docs/adr/0080-daily-prices-from-twelve-data-free-tier.md`.
 
 Marketstack was dropped: its terms redirect to a page of links, nothing to read. No source reaches rank 1. Twelve Data is the only rank 2 source that gives the quota, stores for internal use and keeps the rights on derived data (model weights).
 
