@@ -33,30 +33,12 @@ interface ModelSummary {
 
 const PUBLISHED = "training.model.published";
 
-/** Async poll with an explicit deadline (`eventually` takes a sync probe). */
-async function pollUntil<T>(
-	description: string,
-	probe: () => Promise<T | undefined>
-): Promise<T> {
-	const deadline = Date.now() + POLL.timeoutMs;
-	while (Date.now() < deadline) {
-		const value = await probe().catch(() => undefined);
-		if (value !== undefined) {
-			return value;
-		}
-		await new Promise((resolve) => setTimeout(resolve, POLL.intervalMs));
-	}
-	throw new Error(
-		`Timed out after ${POLL.timeoutMs}ms waiting for ${description}`
-	);
-}
-
 let latest: ModelSummary;
 let version = "";
 
 describe("Model training flow E2E", () => {
 	beforeAll(async () => {
-		[latest] = await pollUntil(
+		[latest] = await eventually(
 			`a ${SYMBOL} model via the gateway`,
 			async () => {
 				const { status, body } = await externalRequest(
@@ -68,7 +50,8 @@ describe("Model training flow E2E", () => {
 						? (JSON.parse(body) as { data: ModelSummary[] }).data
 						: [];
 				return data.length > 0 ? data : undefined;
-			}
+			},
+			POLL
 		);
 		version = latest.version;
 	});
@@ -111,17 +94,20 @@ describe("Model training flow E2E", () => {
 	});
 
 	it("has model-evaluator record the published model", async () => {
-		const record = await pollUntil("the evaluation record", async () =>
-			execFileSync(
-				"docker",
-				[
-					"exec",
-					"trading-model-evaluator",
-					"cat",
-					`/data/evaluations/${SYMBOL}/${version}.json`,
-				],
-				{ encoding: "utf8" }
-			)
+		const record = await eventually(
+			"the evaluation record",
+			() =>
+				execFileSync(
+					"docker",
+					[
+						"exec",
+						"trading-model-evaluator",
+						"cat",
+						`/data/evaluations/${SYMBOL}/${version}.json`,
+					],
+					{ encoding: "utf8" }
+				),
+			POLL
 		);
 		expect(JSON.parse(record)).toMatchObject({ symbol: SYMBOL, version });
 	});

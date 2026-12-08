@@ -26,7 +26,8 @@ tests:
       - eval_time: 4m
         alertname: ServiceDown
         exp_alerts:
-          - exp_labels: {severity: critical, job: api-gateway, instance: dead}
+          - &api-gateway-is-down
+            exp_labels: {severity: critical, job: api-gateway, instance: dead}
             exp_annotations:
               summary: 'api-gateway is down'
               description: 'Service api-gateway has been unreachable for over 1 minute.'
@@ -34,11 +35,7 @@ tests:
       - eval_time: 10m
         alertname: ServiceDown
         exp_alerts:
-          - exp_labels: {severity: critical, job: api-gateway, instance: dead}
-            exp_annotations:
-              summary: 'api-gateway is down'
-              description: 'Service api-gateway has been unreachable for over 1 minute.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md'
+          - *api-gateway-is-down
           - exp_labels: {severity: critical, job: model-evaluator, instance: dead}
             exp_annotations:
               summary: 'model-evaluator is down'
@@ -63,7 +60,7 @@ tests:
         alertname: SLOAvailabilityFastBurn
         exp_alerts:
           - exp_labels: {severity: critical, slo: availability, job: model-evaluator}
-            exp_annotations:
+            exp_annotations: &availability-slo-fast-burn-rate-exceeded
               summary: 'Availability SLO fast burn rate exceeded'
               description: '5xx ratio > 14.4% over both 1h and 5m (14.4x the 1% budget of the 99% SLO). Probes (/ping, /health/ready, /metrics) are not counted.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
@@ -94,10 +91,7 @@ tests:
         alertname: SLOAvailabilityFastBurn
         exp_alerts:
           - exp_labels: {severity: critical, slo: availability, job: steady}
-            exp_annotations:
-              summary: 'Availability SLO fast burn rate exceeded'
-              description: '5xx ratio > 14.4% over both 1h and 5m (14.4x the 1% budget of the 99% SLO). Probes (/ping, /health/ready, /metrics) are not counted.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
+            exp_annotations: *availability-slo-fast-burn-rate-exceeded
       - eval_time: 419m
         alertname: SLOAvailabilitySlowBurn
         exp_alerts:
@@ -134,7 +128,7 @@ tests:
         values: '0+10x40'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",method="GET",path="/slow",le="+Inf"}'
         values: '0+10x40'
-    alert_rule_test:
+    alert_rule_test: &latency-slo-p95-latency-above-5-s
       - eval_time: 20m
         alertname: SLOLatencyFastBurn
         exp_alerts:
@@ -175,22 +169,15 @@ tests:
         values: '0+200x40'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="+Inf"}'
         values: '0+200x40'
-    alert_rule_test:
-      - eval_time: 20m
-        alertname: SLOLatencyFastBurn
-        exp_alerts:
-          - exp_labels: {severity: critical, slo: latency, job: api-gateway}
-            exp_annotations:
-              summary: 'Latency SLO: p95 latency above 5 s'
-              description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
+    alert_rule_test: *latency-slo-p95-latency-above-5-s
 
   - name: half of the training sessions fail
     interval: 1m
     input_series:
       - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="success"}'
         values: '0+1x120'
-      - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
+      - &tt-training-sessions-total
+        series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
         values: '0+1x120'
     alert_rule_test:
       - eval_time: 100m
@@ -201,7 +188,8 @@ tests:
               summary: 'Training completion rate below 95%'
               description: 'Trainer completion rate is 50% over 12h.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainingcompletionratelow'
-      - eval_time: 100m
+      - &trainingcompletionratecritical
+        eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts: []
 
@@ -235,8 +223,7 @@ tests:
     input_series:
       - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="success"}'
         values: '0+4x120'
-      - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
-        values: '0+1x120'
+      - *tt-training-sessions-total
     alert_rule_test:
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
@@ -246,9 +233,7 @@ tests:
               summary: 'Training completion rate below 95%'
               description: 'Trainer completion rate is 80% over 12h.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainingcompletionratelow'
-      - eval_time: 100m
-        alertname: TrainingCompletionRateCritical
-        exp_alerts: []
+      - *trainingcompletionratecritical
 
   # 4 h interval: one failure among three sessions of the 12 h window warns, never pages.
   - name: one failed training session out of three does not page
@@ -256,8 +241,7 @@ tests:
     input_series:
       - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="success"}'
         values: '0+2x120'
-      - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
-        values: '0+1x120'
+      - *tt-training-sessions-total
     alert_rule_test:
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
@@ -267,9 +251,7 @@ tests:
               summary: 'Training completion rate below 95%'
               description: 'Trainer completion rate is 66.67% over 12h.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainingcompletionratelow'
-      - eval_time: 100m
-        alertname: TrainingCompletionRateCritical
-        exp_alerts: []
+      - *trainingcompletionratecritical
 
   - name: every training session succeeds
     interval: 1m
@@ -282,9 +264,7 @@ tests:
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
         exp_alerts: []
-      - eval_time: 100m
-        alertname: TrainingCompletionRateCritical
-        exp_alerts: []
+      - *trainingcompletionratecritical
 
   # p99 lag of the gateway above 200 ms for 5 min; a 3 min spike on the trainer stays silent.
   - name: event loop lag p99 is high on one service
@@ -329,8 +309,7 @@ tests:
   - name: every training session fails
     interval: 1m
     input_series:
-      - series: 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
-        values: '0+1x120'
+      - *tt-training-sessions-total
     alert_rule_test:
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
@@ -597,7 +576,8 @@ tests:
       - series: 'tt_last_candle_age_seconds{job="trader-trainer",instance="t",symbol="BTCUSDT"}'
         values: '60x40'
     alert_rule_test:
-      - eval_time: 25m
+      - &marketdatastale
+        eval_time: 25m
         alertname: MarketDataStale
         exp_alerts: []
       - eval_time: 25m
@@ -648,7 +628,8 @@ tests:
       - eval_time: 25m
         alertname: SymbolMarketDataStale
         exp_alerts:
-          - exp_labels: {severity: warning, symbol: BTCUSDT}
+          - &no-candle-persisted-for-btcusdt-for-15-m
+            exp_labels: {severity: warning, symbol: BTCUSDT}
             exp_annotations:
               summary: 'No candle persisted for BTCUSDT for 15 minutes'
               description: 'financial-scraper persisted no BTCUSDT candle in 15 minutes, while the other symbols may still flow. The error is in the "Symbol scrape failed", "Market data part fetch failed" or "Market data part normalization failed" logs of that symbol.'
@@ -661,9 +642,7 @@ tests:
       - eval_time: 25m
         alertname: ScrapeCyclesFailing
         exp_alerts: []
-      - eval_time: 25m
-        alertname: MarketDataStale
-        exp_alerts: []
+      - *marketdatastale
 
   # K8s: the HTTP-only replicas export the series at 0 too; the collector
   # candles of the symbol keep it quiet (sum across jobs). A candle at 11m
@@ -682,11 +661,7 @@ tests:
       - eval_time: 35m
         alertname: SymbolMarketDataStale
         exp_alerts:
-          - exp_labels: {severity: warning, symbol: BTCUSDT}
-            exp_annotations:
-              summary: 'No candle persisted for BTCUSDT for 15 minutes'
-              description: 'financial-scraper persisted no BTCUSDT candle in 15 minutes, while the other symbols may still flow. The error is in the "Symbol scrape failed", "Market data part fetch failed" or "Market data part normalization failed" logs of that symbol.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#symbolmarketdatastale'
+          - *no-candle-persisted-for-btcusdt-for-15-m
 
   # ADR-0036: a source that failed once in 24 hours alerts, by source, then
   # resolves a day later; a source that only succeeds does not. The failure
@@ -873,7 +848,7 @@ tests:
         exp_alerts: []
       - eval_time: 250m
         alertname: TrainerNoModelStored
-        exp_alerts:
+        exp_alerts: &trader-trainer-has-stored-no-model-for-h
           - exp_labels: {severity: critical, job: trader-trainer}
             exp_annotations:
               summary: 'trader-trainer has stored no model for hours'
@@ -898,12 +873,7 @@ tests:
         exp_alerts: []
       - eval_time: 820m
         alertname: TrainerNoModelStored
-        exp_alerts:
-          - exp_labels: {severity: critical, job: trader-trainer}
-            exp_annotations:
-              summary: 'trader-trainer has stored no model for hours'
-              description: 'No model artifact stored for at least 13 hours (4 hours after a start) while a trainer holds the Lease: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernomodelstored'
+        exp_alerts: *trader-trainer-has-stored-no-model-for-h
 
   # Models stored regularly, or no leader at all (TrainerNoLeader's case):
   # TrainerNoModelStored stays quiet.
@@ -1049,7 +1019,8 @@ tests:
       - series: 'mm_journal_trimmed_pending_total{job="audit-logger",instance="m",topic="market.candle",service="trader-trainer"}'
         values: '0 0 3 3 3 3'
     alert_rule_test:
-      - eval_time: 3m
+      - &messages-lost-on-market-candle-for-trade
+        eval_time: 3m
         alertname: JournalEntriesTrimmed
         exp_alerts:
           - exp_labels: {severity: critical, topic: market.candle, service: trader-trainer}
@@ -1068,14 +1039,7 @@ tests:
       - series: 'mm_journal_trimmed_pending_total{job="audit-logger",instance="m",topic="market.candle",service="trader-trainer"}'
         values: '_ _ 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
     alert_rule_test:
-      - eval_time: 3m
-        alertname: JournalEntriesTrimmed
-        exp_alerts:
-          - exp_labels: {severity: critical, topic: market.candle, service: trader-trainer}
-            exp_annotations:
-              summary: 'Messages lost on market.candle for trader-trainer: journal trimmed before delivery'
-              description: 'trader-trainer stayed unreachable for more than 24 h: the bus trimmed undelivered market.candle entries from its journal and they are gone. Check the service, then republish what it missed from the source.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#5-journal-entries-trimmed-before-delivery'
+      - *messages-lost-on-market-candle-for-trade
       - eval_time: 19m
         alertname: JournalEntriesTrimmed
         exp_alerts: []
@@ -1329,7 +1293,8 @@ tests:
       - eval_time: 40h
         alertname: SealedSecretsKeyBackupStale
         exp_alerts: []
-      - eval_time: 51h
+      - &sealedsecrets-key-backup-is-older-than-4
+        eval_time: 51h
         alertname: SealedSecretsKeyBackupStale
         exp_alerts:
           - exp_labels: {severity: warning, job: backup-metrics}
@@ -1344,14 +1309,7 @@ tests:
       - series: 'backup_sealed_secrets_key_timestamp{job="backup-metrics"}'
         values: '0x3100'
     alert_rule_test:
-      - eval_time: 51h
-        alertname: SealedSecretsKeyBackupStale
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics}
-            exp_annotations:
-              summary: 'SealedSecrets key backup is older than 48 hours (or missing)'
-              description: 'The newest sealed-secrets-key_<TS>.yaml.age of the off-site bucket is more than 48 hours old, none exists, or the bucket prefix cannot be listed: sealed-secrets-key-backup.yml stopped (schedule disabled, run held, kubeconfig expired).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#sealedsecretskeybackupstale'
+      - *sealedsecrets-key-backup-is-older-than-4
 
   # The audit oplog was overwritten before being archived: the run that found
   # it failed (status 0 for one hour), the next ones succeed again from after
@@ -1372,7 +1330,7 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: BackupPitrGap
-        exp_alerts:
+        exp_alerts: &point-in-time-recovery-broken-mongodb-au
           - exp_labels: {severity: critical, job: backup-metrics, component: mongodb-audit-oplog, run: incremental}
             exp_annotations:
               summary: 'Point-in-time recovery broken: mongodb-audit-oplog'
@@ -1380,12 +1338,7 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#point-in-time-chain-broken'
       - eval_time: 250m
         alertname: BackupPitrGap
-        exp_alerts:
-          - exp_labels: {severity: critical, job: backup-metrics, component: mongodb-audit-oplog, run: incremental}
-            exp_annotations:
-              summary: 'Point-in-time recovery broken: mongodb-audit-oplog'
-              description: 'The mongodb-audit-oplog archives have a gap after the newest daily dump (binlog purged or oplog overwritten before being archived): no restore --until past the gap until the next daily dump succeeds. Take a dump now (BACKUP_DR.md, "Point-in-time chain broken").'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#point-in-time-chain-broken'
+        exp_alerts: *point-in-time-recovery-broken-mongodb-au
       - eval_time: 250m
         alertname: BackupIncrementalFailed
         exp_alerts: []
@@ -1510,14 +1463,12 @@ tests:
       # Old samples still in the window: the 0 guard must not mask the fallback.
       - expr: round(slo:sli_error:ratio_rate1h)
         eval_time: 100m
-        exp_samples:
+        exp_samples: &block
           - labels: '{job="api-gateway"}'
             value: 1
       - expr: round(slo:sli_error:ratio_rate5m)
         eval_time: 200m
-        exp_samples:
-          - labels: '{job="api-gateway"}'
-            value: 1
+        exp_samples: *block
 
   # Budget remaining = (1 - error ratio / 0.01) * 100 over the window:
   # no 5xx = 100% (no alert; 5xx on /ping ignored), 0.9% of 5xx = 10% (fires, with the real job).
@@ -1559,7 +1510,8 @@ tests:
       - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki"}'
         values: '0x30'
     alert_rule_test:
-      - eval_time: 25m
+      - &loki-rejects-or-drops-log-lines
+        eval_time: 25m
         alertname: LokiPushFailing
         exp_alerts:
           - exp_labels: {severity: warning}
@@ -1590,14 +1542,7 @@ tests:
               summary: 'Loki retention has not run for 3 hours'
               description: 'The compactor has not applied retention (744h): the Loki PVC fills up and ingestion will stop. Check the Loki logs for compactor errors and the PVC usage.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#loki-and-the-trace-pipeline'
-      - eval_time: 25m
-        alertname: LokiPushFailing
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'Loki rejects or drops log lines'
-              description: 'Loki answers 5xx on push or discards samples: logs are being lost. Check the Loki pod and its PVC (full disk, rate limits).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#loki-and-the-trace-pipeline'
+      - *loki-rejects-or-drops-log-lines
 
   # One probe per service (compose and K8s): the alert names the service whose
   # SVID is about to expire, and only that one.
@@ -1611,7 +1556,7 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: CertificateExpiry
-        exp_alerts:
+        exp_alerts: &svid-close-to-expiry-on-model-evaluator
           - exp_labels: {severity: critical, job: blackbox-exporter, instance: 'https://model-evaluator:3000/ping', service: model-evaluator}
             exp_annotations:
               summary: 'SVID close to expiry on model-evaluator'
@@ -1638,20 +1583,10 @@ tests:
         exp_alerts: []
       - eval_time: 156m
         alertname: CertificateExpiry
-        exp_alerts:
-          - exp_labels: {severity: critical, job: blackbox-exporter, instance: 'https://model-evaluator:3000/ping', service: model-evaluator}
-            exp_annotations:
-              summary: 'SVID close to expiry on model-evaluator'
-              description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
+        exp_alerts: *svid-close-to-expiry-on-model-evaluator
       - eval_time: 350m
         alertname: CertificateExpiry
-        exp_alerts:
-          - exp_labels: {severity: critical, job: blackbox-exporter, instance: 'https://model-evaluator:3000/ping', service: model-evaluator}
-            exp_annotations:
-              summary: 'SVID close to expiry on model-evaluator'
-              description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
+        exp_alerts: *svid-close-to-expiry-on-model-evaluator
 
   # ── Infrastructure (issue #601, ADR-0056) ────────────────────────────
 
@@ -2310,7 +2245,8 @@ tests:
       - eval_time: 80m
         alertname: DecisionIntentsRejected
         exp_alerts:
-          - exp_labels: {severity: warning, job: decision-consumer, reason: price_band}
+          - &risk-execution-rejected-3-or-more-intent
+            exp_labels: {severity: warning, job: decision-consumer, reason: price_band}
             exp_annotations:
               summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (price_band)'
               description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
@@ -2350,11 +2286,7 @@ tests:
       - eval_time: 100h
         alertname: DecisionIntentsRejected
         exp_alerts:
-          - exp_labels: {severity: warning, job: decision-consumer, reason: price_band}
-            exp_annotations:
-              summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (price_band)'
-              description: 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
+          - *risk-execution-rejected-3-or-more-intent
           - exp_labels: {severity: warning, job: decision-consumer, reason: stale_price}
             exp_annotations:
               summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (stale_price)'

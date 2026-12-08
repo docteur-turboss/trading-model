@@ -2,14 +2,10 @@
 # scripts/compose-secrets.sh with real age: good file accepted, corrupt / missing key / wrong identity
 # refused with no plaintext left.   bash tests/backup/compose-secrets.test.sh
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
 # shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
+source "$(dirname "$0")/test-lib.sh"
 cd "$WORK"
-age-keygen -o id.txt 2>/dev/null; age-keygen -o other.txt 2>/dev/null
+age_keys id other
 pub=$(age-keygen -y id.txt)
 printf 'services:\n  a:\n    environment:\n      X: ${A_PASS:?set A}\n      Y: ${B_PASS:?set B}\n' >compose.yml
 run() { bash "$ROOT/scripts/compose-secrets.sh" "$1" "${2:-id.txt}" compose.yml out.env 2>/dev/null; }

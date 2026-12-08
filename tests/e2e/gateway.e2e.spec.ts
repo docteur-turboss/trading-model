@@ -5,19 +5,13 @@ const AUTH = { "x-api-key": GATEWAY_API_KEY };
 
 /** External clients reach the gateway through the edge proxy (/v1 -> gateway). */
 describe("API Gateway E2E", () => {
-	it("rejects proxy requests without an API key", async () => {
-		const { status } = await externalRequest(
-			"/v1/trader-trainer/training-status"
-		);
-		expect(status).toBe(401);
-	});
-
-	it("rejects an unknown API key", async () => {
+	it.each<[string, Record<string, string>]>([
+		["proxy requests without an API key", {}],
+		["an unknown API key", { "x-api-key": "not-a-key" }],
+	])("rejects %s", async (_name, headers) => {
 		const { status } = await externalRequest(
 			"/v1/trader-trainer/training-status",
-			{
-				headers: { "x-api-key": "not-a-key" },
-			}
+			{ headers }
 		);
 		expect(status).toBe(401);
 	});

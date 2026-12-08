@@ -2,22 +2,15 @@
 # deploy/k8s/scripts/notify-slack.sh (issue #435) with a stub curl:
 # started / succeeded / failed / rolled-back, no webhook, failed delivery, hostile version.
 #   bash tests/k8s/notify-slack.test.sh
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 SCRIPT="$ROOT/deploy/k8s/scripts/notify-slack.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/curl" <<'STUB'
+stub curl <<'STUB'
 #!/usr/bin/env bash
 # Records every argument on its own line; exit code from $STUB_CURL_RC.
 printf '%s\n' "$@" >>"$STUB_LOG"
 exit "${STUB_CURL_RC:-0}"
 STUB
-chmod +x "$WORK/bin/curl"
 
 run() { # run <event> [version]; env: SLACK, STUB_CURL_RC
   : >"$WORK/log"

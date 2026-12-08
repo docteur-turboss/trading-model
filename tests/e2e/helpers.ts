@@ -126,14 +126,14 @@ export function containerHealth(container: string): string {
 /** Polls `probe` until it returns a value; a throwing probe counts as not ready yet. */
 export async function eventually<T>(
 	description: string,
-	probe: () => T | undefined,
+	probe: () => T | undefined | Promise<T | undefined>,
 	{ timeoutMs = e2eTestTimeout, intervalMs = 1000 } = {}
 ): Promise<T> {
 	const deadline = Date.now() + timeoutMs;
 	let lastError: unknown;
 	while (Date.now() < deadline) {
 		try {
-			const value = probe();
+			const value = await probe();
 			if (value !== undefined) {
 				return value;
 			}
@@ -145,6 +145,18 @@ export async function eventually<T>(
 	throw new Error(
 		`Timed out after ${timeoutMs}ms waiting for ${description}` +
 			(lastError ? `: ${String(lastError)}` : "")
+	);
+}
+
+/** Waits until Docker reports `container` healthy. */
+export function untilHealthy(
+	container: string,
+	options?: { timeoutMs: number; intervalMs: number }
+): Promise<true> {
+	return eventually(
+		`${container} healthy`,
+		() => (containerHealth(container) === "healthy" ? true : undefined),
+		options
 	);
 }
 
