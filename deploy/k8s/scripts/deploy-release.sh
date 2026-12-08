@@ -193,6 +193,13 @@ redis_swap() {
 	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
 		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
 	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
+	# redis-sentinel-0, held by `partition: 1` too, would keep the TLS mode of N-1 and, across an
+	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first.
+	if [ "$(kubectl get pod redis-sentinel-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != \
+		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
+		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
+	fi
 	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
 		failover_to "$ns" redis-1 &&
