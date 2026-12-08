@@ -1,4 +1,4 @@
-import { HttpMethod } from "@trading-model/contracts/signed-request";
+import type { HttpMethod } from "@trading-model/contracts/signed-request";
 import type {
 	DurationMs,
 	ServiceId,
@@ -25,8 +25,7 @@ interface HttpRequestOptions {
 	signal?: AbortSignal;
 }
 
-export type { HttpRequestOptions };
-export { HttpMethod };
+export type { HttpMethod, HttpRequestOptions };
 
 /** Combines HTTP request options with optional TLS PEM bundle for mTLS connections. */
 export type TlsHttpOptions = HttpRequestOptions & Partial<TlsPemBundle>;

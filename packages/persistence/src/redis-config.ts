@@ -33,8 +33,6 @@ export interface RedisSentinelConfig {
 	tls?: RedisTlsConfig;
 }
 
-export type RedisConnectionMode = RedisConnectionConfig["mode"];
-
 export type RedisConnectionConfig =
 	| { mode: "single"; url: URLString; tls?: RedisTlsConfig }
 	| { mode: "sentinel"; config: RedisSentinelConfig };

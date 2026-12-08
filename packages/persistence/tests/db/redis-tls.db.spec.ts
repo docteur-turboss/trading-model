@@ -4,21 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import Redis from "ioredis";
-import {
-	GenericContainer,
-	type StartedTestContainer,
-	Wait,
-} from "testcontainers";
+import type { StartedTestContainer } from "testcontainers";
 import { buildFromConfig } from "../../src/redis-client-factories";
 import { redisConnectionFromEnv } from "../../src/redis-env";
-
-const { composeImage } = require("../../../../scripts/compose-image.cjs") as {
-	composeImage: (service: string) => string;
-};
+import { haPod } from "./support";
 
 // redis-ha.sh with REDIS_TLS_MODE (issue #930, ADR-0047) on one pod: the
 // optional step still listens in clear text, the required step does not.
-const HA_SCRIPT = join(__dirname, "../../../../deploy/k8s/infra/redis-ha.sh");
 const dir = mkdtempSync(join(tmpdir(), "redis-tls-spec-"));
 const openssl = (...args: string[]) =>
 	execFileSync("openssl", args, { cwd: dir, stdio: "pipe" });
@@ -72,26 +64,24 @@ function makeCertificates(): void {
 }
 
 const startPod = (mode: "optional" | "required") =>
-	new GenericContainer(composeImage("redis"))
-		.withHostname("redis-0")
-		.withExposedPorts(6379, 6380)
-		.withEnvironment({
+	haPod(
+		{
 			REDIS_TLS_MODE: mode,
 			...(mode === "required" && { REDIS_INTERNAL_PASSWORD: "internal-pw" }),
 			REDIS_HOSTS: "",
 			SENTINEL_HOSTS: "",
-		})
-		.withCopyFilesToContainer([
-			{ source: HA_SCRIPT, target: "/scripts/redis-ha.sh" },
-			...["tls.crt", "tls.key", "ca.crt"].map((f) => ({
+		},
+		["server", "--appendonly", "no"]
+	)
+		.withHostname("redis-0")
+		.withExposedPorts(6379, 6380)
+		.withCopyFilesToContainer(
+			["tls.crt", "tls.key", "ca.crt"].map((f) => ({
 				source: join(dir, f),
 				target: `/etc/redis-tls/${f}`,
 				mode: 0o644,
-			})),
-		])
-		.withCommand(["sh", "/scripts/redis-ha.sh", "server", "--appendonly", "no"])
-		.withWaitStrategy(Wait.forLogMessage("Ready to accept connections"))
-		.withStartupTimeout(60_000)
+			}))
+		)
 		.start();
 
 const client = (node: StartedTestContainer, port: number, options: object) =>

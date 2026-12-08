@@ -6,6 +6,7 @@ import {
 } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { MongoConnectionManager } from "../../src/mongo-connection-manager";
+import { eventually } from "./support";
 
 /** A TCP hop between the driver and MongoDB that can drop like a network partition. */
 class Partition {
@@ -38,19 +39,6 @@ class Partition {
 
 	heal(): void {
 		this._open = true;
-	}
-}
-
-async function until(
-	condition: () => boolean,
-	timeoutMs: number
-): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	while (!condition()) {
-		if (Date.now() > deadline) {
-			throw new Error(`condition not met within ${timeoutMs} ms`);
-		}
-		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
 }
 
@@ -88,10 +76,10 @@ describe("MongoConnectionManager — MongoDB unreachable", () => {
 		partition.cut();
 		// audit-logger answers 503 STORAGE_UNAVAILABLE from this flag instead of
 		// holding each write for the server selection timeout.
-		await until(() => !manager.isConnected(), 5000);
+		await eventually(() => !manager.isConnected(), 5000);
 
 		partition.heal();
-		await until(() => manager.isConnected(), 20_000);
+		await eventually(() => manager.isConnected(), 20_000);
 		await expect(smoke.countDocuments()).resolves.toBe(1);
 	});
 });
