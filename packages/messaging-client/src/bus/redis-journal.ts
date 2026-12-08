@@ -58,8 +58,7 @@ export interface RedisMessageJournalDeps {
 const WAIT_REPLICAS_TIMEOUT_MS = 2000;
 /**
  * Options of the `XADD` + `WAIT` connection. `commandTimeout` is above the 2 s of `WAIT`.
- * No offline queue: ioredis does not drop a command rejected by `commandTimeout` from that queue
- * and writes it on reconnection, so a queued `XADD` would land after the 503 and the publisher's retry would duplicate it.
+ * No offline queue: an `XADD` queued offline could land after the 503 and the publisher's retry would duplicate it.
  * Offline, a write fails at once. `lazyConnect` off: a lazy client has no stream yet and would reject the first write.
  */
 export const JOURNAL_WRITE_OPTIONS = {

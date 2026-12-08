@@ -442,7 +442,9 @@ database, ADR-0053) and `signal_documents` (kept 90 days, ADR-0084). The full `m
 restoring `mysql-core` recreates those three tables empty when they are missing
 (`CREATE TABLE IF NOT EXISTS`, matching `_migrations`), never touches their
 existing rows, and logs it. `market_trades` (unused, awaiting its drop) is left
-out of `mysql-core` too, structure included: it is not recreated. No
+out of `mysql-core` too, structure included: it is not recreated. `signals` is
+held without the rows of `twelvedata-daily-prices` (ADR-0080): restoring
+`mysql-core` replaces the table, so none of those rows remain. No
 checkpoints, no CA keys, and no `.pitr` starting
 point (useless once the binlogs and oplogs, kept 72 h, are gone). The
 incremental job (`db-backup-incremental`) uses the tiered layout too: its

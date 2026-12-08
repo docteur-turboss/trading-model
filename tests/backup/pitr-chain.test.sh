@@ -335,7 +335,8 @@ else
 	failed "mysql-core with --until: $(tail -8 "$R/out")"
 fi
 # The core dump command, run against stub clients that print their arguments:
-# rows of the excluded tables ignored, their structure added without DROP.
+# rows of the excluded tables ignored, their structure added without DROP,
+# signals dumped apart without the Twelve Data rows (ADR-0080).
 printf '#!/bin/sh\necho financial_scraper\n' >"$STUB/mysql"
 printf '#!/bin/sh\necho "mysqldump $*"\n[ "$2" = --no-data ] && echo "CREATE TABLE \\`market_candles\\` ("\nexit 0\n' >"$STUB/mysqldump"
 chmod +x "$STUB/mysql" "$STUB/mysqldump"
@@ -344,6 +345,9 @@ if grep -q -- "--ignore-table=financial_scraper.market_order_books" <<<"$got" &&
 	grep -q -- "--ignore-table=financial_scraper.market_trades" <<<"$got" &&
 	grep -q -- "--ignore-table=financial_scraper.signal_documents" <<<"$got" &&
 	grep -qx -- 'USE `financial_scraper`;' <<<"$got" &&
+	grep -q -- "--ignore-table=financial_scraper.signals$" <<<"$got" &&
+	grep -qx -- "mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=source_id <> 'twelvedata-daily-prices' financial_scraper signals" <<<"$got" &&
+	grep -q '"id": "twelvedata-daily-prices"' "$ROOT/services/financial-scraper/src/config/signal-registry.json" &&
 	grep -qx -- "mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper market_candles market_order_books signal_documents" <<<"$got" &&
 	grep -qx -- 'CREATE TABLE IF NOT EXISTS `market_candles` (' <<<"$got"; then
 	pass "mysql-core dump adds the structure of the excluded tables, CREATE TABLE IF NOT EXISTS, no DROP"
