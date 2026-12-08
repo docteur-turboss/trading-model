@@ -32,11 +32,11 @@ describe("NormalizationStats", () => {
 	};
 
 	test("tracks the running mean and std", () => {
-		expect(statsOf().mu).toBe(0);
-		expect(statsOf().std).toBe(0);
-		expect(statsOf(42).std).toBe(0);
-		expect(statsOf(10, 20, 30).mu).toBe(20);
-		expect(statsOf(10, 20).std).toBeGreaterThan(0);
+		expect(statsOf().getMean()).toBe(0);
+		expect(statsOf().getStd()).toBe(0);
+		expect(statsOf(42).getStd()).toBe(0);
+		expect(statsOf(10, 20, 30).getMean()).toBe(20);
+		expect(statsOf(10, 20).getStd()).toBeGreaterThan(0);
 	});
 
 	test("normalizes to finite values, 0 when std is below epsilon", () => {
