@@ -209,23 +209,20 @@ export async function createCollector(
 	if (!settings.SCRAPE_SCHEDULER_ENABLED) {
 		return null; // no lease is read on an HTTP-only replica
 	}
-	let leaseApi: LeaseApi | undefined;
-	let store: QuarantineStore | undefined;
-	let signalStore: QuarantineStore | undefined;
 	const leaseModule = settings.COLLECTOR_LEASE_NAME
 		? await import("@trading-model/runtime-http/kubernetes-lease")
 		: undefined;
-	if (leaseModule) {
-		const { kubernetesLeaseApi, leaseAnnotation } = leaseModule;
-		leaseApi = kubernetesLeaseApi(settings.COLLECTOR_LEASE_NAME);
-		const storeIn = (annotation: string) =>
-			jsonQuarantineStore(leaseAnnotation(leaseApi as LeaseApi, annotation));
-		store = storeIn(QUARANTINE_ANNOTATION);
-		signalStore = storeIn(SIGNAL_QUARANTINE_ANNOTATION);
-	}
+	const leaseApi = leaseModule?.kubernetesLeaseApi(
+		settings.COLLECTOR_LEASE_NAME
+	);
+	const storeIn = (annotation: string) =>
+		leaseModule &&
+		jsonQuarantineStore(
+			leaseModule.leaseAnnotation(leaseApi as LeaseApi, annotation)
+		);
 	const schedulers = [
-		await createScrapeScheduler(settings, store),
-		createSignalScheduler(settings, signalStore),
+		await createScrapeScheduler(settings, storeIn(QUARANTINE_ANNOTATION)),
+		createSignalScheduler(settings, storeIn(SIGNAL_QUARANTINE_ANNOTATION)),
 	].filter((scheduler) => scheduler !== null);
 	if (schedulers.length === 0) {
 		return null;

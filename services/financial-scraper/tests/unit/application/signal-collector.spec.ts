@@ -145,25 +145,36 @@ async function counted(): Promise<Record<string, number>> {
 	);
 }
 
+async function gauge(metric: typeof SIGNAL_LAST_SUCCESS): Promise<number[]> {
+	return (await metric.get()).values.map((v) => v.value);
+}
+
+async function ticks(c: SignalCollector, count: number, source: Source) {
+	for (let i = 0; i < count; i++) {
+		await c.collect(source);
+	}
+}
+
 const ONE_REQUEST: Source = { ...SOURCE, requests: [SOURCE.requests[0]] };
 
 describe("recordSourceTerms", () => {
-	it("counts sources by terms and commercial licence", async () => {
-		const restricted = {
+	const restricted: Source = {
+		...SOURCE,
+		id: "paid-feed",
+		accessPolicy: {
 			...SOURCE.accessPolicy,
 			terms: "non-commercial",
-			restrictions: "personal use (read 2026-11-15)",
+			restrictions: "personal use",
 			commercialLicence: "unknown",
-		} as const;
+		},
+	};
 
-		recordSourceTerms(
-			[
-				SOURCE,
-				{ ...SOURCE, accessPolicy: restricted },
-				{ ...SOURCE, accessPolicy: restricted },
-			],
-			{ active: [], accepted: "", production: true }
-		);
+	it("counts sources by terms and commercial licence", async () => {
+		recordSourceTerms([SOURCE, restricted, restricted], {
+			active: [],
+			accepted: "",
+			production: true,
+		});
 
 		expect(MOCK_LOGGER.warn).toHaveBeenCalledWith(
 			expect.any(String),
@@ -180,47 +191,24 @@ describe("recordSourceTerms", () => {
 		);
 	});
 
-	describe("non-commercial guard", () => {
-		const restricted: Source = {
-			...SOURCE,
-			id: "paid-feed",
-			accessPolicy: {
-				...SOURCE.accessPolicy,
-				terms: "non-commercial",
-				restrictions: "personal use",
-				commercialLicence: "available",
-			},
-		};
-
-		it("refuses an active unaccepted source in production", () => {
-			expect(() =>
-				recordSourceTerms([restricted], {
-					active: [restricted],
-					accepted: "other",
-					production: true,
-				})
-			).toThrow(/paid-feed.*SIGNAL_NON_COMMERCIAL_ACCEPTED/);
+	const start = (accepted: string, production: boolean) => () =>
+		recordSourceTerms([restricted], {
+			active: [restricted],
+			accepted,
+			production,
 		});
 
-		it("starts when the operator accepted it", () => {
-			expect(() =>
-				recordSourceTerms([restricted], {
-					active: [restricted],
-					accepted: "x, paid-feed",
-					production: true,
-				})
-			).not.toThrow();
-		});
+	it("refuses an active unaccepted source in production", () => {
+		expect(start("other", true)).toThrow(
+			/paid-feed.*SIGNAL_NON_COMMERCIAL_ACCEPTED/
+		);
+	});
 
-		it("only warns outside production", () => {
-			expect(() =>
-				recordSourceTerms([restricted], {
-					active: [restricted],
-					accepted: "",
-					production: false,
-				})
-			).not.toThrow();
-		});
+	it.each([
+		["starts when the operator accepted it", "x, paid-feed", true],
+		["only warns outside production", "", false],
+	])("%s", (_label, accepted, production) => {
+		expect(start(accepted, production)).not.toThrow();
 	});
 });
 
@@ -272,6 +260,8 @@ describe("SignalCollector", () => {
 			],
 			undefined
 		);
+		// 30 a minute: 2 s between the two requests, none before the first.
+		expect(sleep.mock.calls).toEqual([[2000]]);
 		await expect(counted()).resolves.toEqual({ "test-source:success": 2 });
 	});
 
@@ -439,13 +429,6 @@ describe("SignalCollector", () => {
 		}
 	);
 
-	it("spaces the requests of a source by its maxRequestsPerMinute", async () => {
-		await collector().collect(SOURCE);
-
-		// 30 a minute: 2 s between the two requests, none before the first.
-		expect(sleep.mock.calls).toEqual([[2000]]);
-	});
-
 	it("puts the dates of the collection in place of the {date-N} placeholders", async () => {
 		const url =
 			"https://a.test/pageviews/daily/{date-8}/{date-1}?today={date-0}&y={year}";
@@ -527,7 +510,7 @@ describe("SignalCollector", () => {
 		expect(save.mock.calls[0][0]).toMatchObject([
 			{ observedAt: "2026-11-04T12:03:00.000Z" },
 		]);
-		expect((await SIGNAL_NEWEST_OBSERVED.get()).values).toEqual([]);
+		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([]);
 	});
 
 	it.each([
@@ -606,15 +589,14 @@ describe("SignalCollector", () => {
 		expect(normalize).not.toHaveBeenCalled();
 		expect(save).not.toHaveBeenCalled();
 		expect((await counted())[`${SOURCE.id}:not_modified`]).toBe(1);
-		expect(
-			(await SIGNAL_LAST_SUCCESS.get()).values.map((v) => v.value)
-		).toEqual([NOW / 1000]);
+		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([NOW / 1000]);
 	});
 
 	it("confirms the validators after the save only, not on a store error", async () => {
 		save.mockRejectedValueOnce(new Error("mysql down"));
 		await collector().collect(ONE_REQUEST);
 		expect(confirm).not.toHaveBeenCalled();
+		await expect(counted()).resolves.toEqual({ "test-source:store_error": 1 });
 		await collector().collect(ONE_REQUEST);
 		expect(confirm).toHaveBeenCalledTimes(1);
 	});
@@ -629,8 +611,6 @@ describe("SignalCollector", () => {
 	});
 
 	it("moves the freshness gauges on success only", async () => {
-		const gauge = async (g: typeof SIGNAL_LAST_SUCCESS) =>
-			(await g.get()).values.map((v) => v.value);
 		worker.mockRejectedValueOnce(new Error("down"));
 		await collector().collect(ONE_REQUEST);
 		expect(await gauge(SIGNAL_LAST_SUCCESS)).toEqual([]);
@@ -650,9 +630,7 @@ describe("SignalCollector", () => {
 		await collector().collect(ONE_REQUEST);
 		clock += 3_600_000;
 		await collector().collect(ONE_REQUEST);
-		expect(
-			(await SIGNAL_NEWEST_OBSERVED.get()).values.map((v) => v.value)
-		).toEqual([OBSERVED_AT / 1000]);
+		expect(await gauge(SIGNAL_NEWEST_OBSERVED)).toEqual([OBSERVED_AT / 1000]);
 	});
 
 	it("restores the gauges from the store, the threshold from the cron", async () => {
@@ -675,16 +653,6 @@ describe("SignalCollector", () => {
 			empty: 259_200,
 		});
 	});
-
-	it("counts a store failure", async () => {
-		save.mockRejectedValueOnce(new Error("MySQL down"));
-
-		await collector().collect(ONE_REQUEST);
-
-		await expect(counted()).resolves.toEqual({
-			"test-source:store_error": 1,
-		});
-	});
 });
 
 describe("quarantine of a failing source", () => {
@@ -697,9 +665,7 @@ describe("quarantine of a failing source", () => {
 	it("opens after 3 failed ticks, skips ticks, doubles on a failed trial and closes on success", async () => {
 		const c = collector();
 		fail();
-		for (let i = 0; i < 3; i++) {
-			await c.collect(ONE_REQUEST);
-		}
+		await ticks(c, 3, ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(3);
 		expect(await quarantined()).toBe(1);
 
@@ -725,14 +691,11 @@ describe("quarantine of a failing source", () => {
 	});
 
 	it("counts an HttpStatusError thrown by the adapter as a fetch error and quarantines the source", async () => {
-		worker.mockResolvedValue({ payload: true });
 		normalize.mockImplementation(() => {
 			throw new HttpStatusError("quota in a 200 body", 429);
 		});
 		const c = collector();
-		for (let i = 0; i < 3; i++) {
-			await c.collect(ONE_REQUEST);
-		}
+		await ticks(c, 3, ONE_REQUEST);
 		expect((await counted())["test-source:fetch_error"]).toBe(3);
 		expect((await counted())["test-source:invalid_payload"]).toBeUndefined();
 		expect(await quarantined()).toBe(1);
@@ -782,8 +745,6 @@ describe("quarantine of a failing source", () => {
 			...SOURCE,
 			accessPolicy: { ...SOURCE.accessPolicy, notFoundIsEmpty: true },
 		};
-		normalize.mockReturnValue([OBSERVATION]);
-		save.mockResolvedValue(undefined);
 		for (let i = 0; i < 3; i++) {
 			worker
 				.mockRejectedValueOnce(new HttpStatusError("HTTP", 404))
@@ -795,9 +756,7 @@ describe("quarantine of a failing source", () => {
 		expect(await quarantined()).toBe(0);
 		expect((await counted())["test-source:not_found"]).toBe(3);
 		fail(404);
-		for (let i = 0; i < 3; i++) {
-			await c.collect(ONE_REQUEST);
-		}
+		await ticks(c, 3, ONE_REQUEST);
 		expect(await quarantined()).toBe(1);
 	});
 
@@ -830,9 +789,7 @@ describe("quarantine of a failing source", () => {
 	it("does not count invalid_payload or store_error, and leaves other sources alone", async () => {
 		const c = collector();
 		save.mockRejectedValue(new Error("MySQL down"));
-		for (let i = 0; i < 4; i++) {
-			await c.collect(ONE_REQUEST);
-		}
+		await ticks(c, 4, ONE_REQUEST);
 		expect(worker).toHaveBeenCalledTimes(4);
 
 		fail(403);
@@ -860,18 +817,18 @@ describe("scheduledSources", () => {
 		},
 	} as Source;
 
-	const gauge = () =>
+	const disabled = () =>
 		SIGNAL_SOURCE_DISABLED.get().then((m) => JSON.stringify(m.values));
 
 	it("skips a source without its key, flags it, and keeps the others", async () => {
 		expect(scheduledSources([keyed, second], {})).toEqual([second]);
-		expect(await gauge()).toContain(
+		expect(await disabled()).toContain(
 			`"value":1,"labels":{"source":"${first.id}","reason":"missing_key"}`
 		);
 		expect(scheduledSources([keyed, second], { SIGNAL_KEY_FRED: "k" })).toEqual(
 			[keyed, second]
 		);
-		expect(await gauge()).toContain(
+		expect(await disabled()).toContain(
 			`"value":0,"labels":{"source":"${first.id}","reason":"missing_key"}`
 		);
 	});

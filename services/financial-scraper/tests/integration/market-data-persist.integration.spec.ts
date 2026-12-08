@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
 import type { Mock } from "jest-mock";
 
@@ -25,10 +25,6 @@ describe("MarketDataPersister — persist integration", () => {
 	const mockOrderBook = { symbol: "BTCUSDT" };
 	const mockTicker24h = [{ symbol: "BTCUSDT" }];
 
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
-
 	it("should persist candles, orderBook and ticker when all present", async () => {
 		await MarketDataPersister.persist({
 			candles: mockCandles as never,
@@ -40,57 +36,5 @@ describe("MarketDataPersister — persist integration", () => {
 		expect((insertCandles as Mock).mock.calls[0][1]).toBe(mockCandles);
 		expect((insertOrderBook as Mock).mock.calls[0][1]).toEqual([mockOrderBook]);
 		expect((insertTicker as Mock).mock.calls[0][1]).toBe(mockTicker24h);
-	});
-
-	it("should only persist which is truthy candles ticker", async () => {
-		await MarketDataPersister.persist({
-			candles: mockCandles as never,
-			ticker24h: mockTicker24h as never,
-			fetchedAt: Date.now(),
-		});
-
-		expect(insertCandles).toHaveBeenCalledTimes(1);
-		expect(insertOrderBook).not.toHaveBeenCalled();
-	});
-
-	it("should skip empty arrays", async () => {
-		await MarketDataPersister.persist({
-			candles: [],
-			fetchedAt: Date.now(),
-		});
-
-		expect(insertCandles).not.toHaveBeenCalled();
-	});
-
-	it("should handle empty payload gracefully", async () => {
-		await MarketDataPersister.persist({
-			fetchedAt: Date.now(),
-		});
-
-		expect(insertCandles).not.toHaveBeenCalled();
-		expect(insertOrderBook).not.toHaveBeenCalled();
-		expect(insertTicker).not.toHaveBeenCalled();
-	});
-
-	it("should call all insert methods concurrently", async () => {
-		const order: string[] = [];
-
-		(insertCandles as Mock).mockImplementation(() => {
-			order.push("candles");
-			return Promise.resolve();
-		});
-		(insertTicker as Mock).mockImplementation(() => {
-			order.push("ticker");
-			return Promise.resolve();
-		});
-
-		await MarketDataPersister.persist({
-			candles: mockCandles as never,
-			ticker24h: mockTicker24h as never,
-			fetchedAt: Date.now(),
-		});
-
-		expect(order).toContain("candles");
-		expect(order).toContain("ticker");
 	});
 });

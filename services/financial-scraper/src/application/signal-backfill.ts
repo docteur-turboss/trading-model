@@ -98,7 +98,7 @@ async function _storePage(
 	source: Source,
 	request: Source["requests"][number],
 	pacing: Pacing,
-	page: { assetId: string; url: string; start: number; end: number }
+	page: { assetId: string; url: string; start: number }
 ): Promise<number | undefined> {
 	const quotaKey = `quota:${source.id}:${_day(deps.now())}`;
 	const used = Number(deps.progress.get(quotaKey) ?? 0);
@@ -147,7 +147,6 @@ async function _backfillAsset(
 			assetId: asset.id,
 			url: template.replace("{from}", _day(start)).replace("{to}", _day(end)),
 			start,
-			end,
 		});
 		if (stop !== undefined) {
 			return stop;

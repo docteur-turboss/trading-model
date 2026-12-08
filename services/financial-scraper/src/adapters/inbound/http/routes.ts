@@ -19,7 +19,6 @@ import {
 	SCRAPER_API,
 } from "./api-routes";
 
-/** 200 with the rows as JSON. */
 function json(body: unknown) {
 	return sendResponse(JSON.stringify(body, toJsonWire), HTTP_STATUS.OK);
 }
@@ -160,7 +159,6 @@ function _registerSignalRoutes(
 	});
 }
 
-/** Create an Express Router with all financial-data query endpoints (tickers, candles, signals). */
 export const FINANCIAL_ROUTES = (
 	db: MarketDb,
 	registry: SignalRegistry

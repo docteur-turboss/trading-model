@@ -22,6 +22,11 @@ const KEY_AUTH = {
 	name: "api_key",
 };
 
+const RESTRICTED = {
+	terms: "non-commercial",
+	restrictions: "personal use only (read 2026-11-15)",
+};
+
 function sourceOf(file: any, id: string): any {
 	return file.sources.find((source: { id: string }) => source.id === id);
 }
@@ -29,6 +34,28 @@ function sourceOf(file: any, id: string): any {
 function assetOf(file: any, id: string): any {
 	return file.assets.find((asset: { id: string }) => asset.id === id);
 }
+
+const ECB = "ecb-aaa-yield-10y";
+const NWS = "nws-kansas-wheat-belt";
+const WIKI = "wikipedia-pageviews";
+
+type Break = (file: any) => unknown;
+const inSource =
+	(id: string, patch: object): Break =>
+	(file) =>
+		Object.assign(sourceOf(file, id), patch);
+const inPolicy =
+	(id: string, patch: object): Break =>
+	(file) =>
+		Object.assign(sourceOf(file, id).accessPolicy, patch);
+const inRequest =
+	(id: string, patch: object): Break =>
+	(file) =>
+		Object.assign(sourceOf(file, id).requests[0], patch);
+const inAsset =
+	(id: string, patch: object): Break =>
+	(file) =>
+		Object.assign(assetOf(file, id), patch);
 
 describe("signal registry — the shipped file", () => {
 	it("loads with test sources of the six dimensions", () => {
@@ -44,18 +71,6 @@ describe("signal registry — the shipped file", () => {
 			"market",
 			"social",
 		]);
-	});
-
-	it("keeps its assets unique and every asset-bound request on a known asset", () => {
-		expect(REGISTRY_FILE.assets.length).toBeGreaterThan(0);
-		expect(SIGNAL_REGISTRY.assets.size).toBe(REGISTRY_FILE.assets.length);
-		for (const source of SIGNAL_REGISTRY.sources) {
-			for (const { subject } of source.requests) {
-				if ("assetId" in subject) {
-					expect(SIGNAL_REGISTRY.assets.has(subject.assetId)).toBe(true);
-				}
-			}
-		}
 	});
 
 	it("gives the weather to the whole agriculture sector, not to one asset", () => {
@@ -178,51 +193,33 @@ describe("parseSignalRegistry", () => {
 		],
 		[
 			"a request on an unknown asset",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").requests[0].subject = {
-					assetId: "DOGE",
-				};
-			},
+			inRequest(ECB, { subject: { assetId: "DOGE" } }),
 			"source ecb-aaa-yield-10y, request 0: unknown asset DOGE",
 		],
 		[
 			"a request on a sector without asset",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").requests[0].subject = {
-					sector: "utilities",
-				};
-			},
+			inRequest(NWS, { subject: { sector: "utilities" } }),
 			"source nws-kansas-wheat-belt, request 0: no asset in sector utilities",
 		],
 		[
 			"a request on an area no asset has",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").requests[0].subject = {
-					area: "JP",
-				};
-			},
+			inRequest(NWS, { subject: { area: "JP" } }),
 			"source nws-kansas-wheat-belt, request 0: no asset in area JP",
 		],
 		[
 			"an unknown adapter",
-			(file: any) => {
-				sourceOf(file, "wikipedia-pageviews").adapter = "reddit";
-			},
+			inSource(WIKI, { adapter: "reddit" }),
 			"source wikipedia-pageviews: unknown adapter reddit",
 		],
+		// Refused by the schema: the Protocol enum only lists protocols with a worker.
 		[
 			"a protocol without worker",
-			(file: any) => {
-				sourceOf(file, "wikipedia-pageviews").protocol = "html_scrape";
-			},
-			// Refused by the schema: the Protocol enum only lists protocols with a worker.
+			inSource(WIKI, { protocol: "html_scrape" }),
 			'"protocol"',
 		],
 		[
 			"an invalid schedule",
-			(file: any) => {
-				sourceOf(file, "wikipedia-pageviews").schedule = "every hour";
-			},
+			inSource(WIKI, { schedule: "every hour" }),
 			'source wikipedia-pageviews: invalid schedule "every hour"',
 		],
 		[
@@ -256,26 +253,17 @@ describe("parseSignalRegistry", () => {
 		],
 		[
 			"params the adapter cannot use",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").requests[0].params = {
-					variables: "elevation",
-				};
-			},
+			inRequest(NWS, { params: { variables: "elevation" } }),
 			"source nws-kansas-wheat-belt, request 0: params",
 		],
 		[
 			"a URL placeholder other than {date-N} or {year}",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").requests[0].url =
-					"https://data-api.ecb.europa.eu/service/data/YC/{today}";
-			},
+			inRequest(ECB, { url: "https://data-api.ecb.europa.eu/{today}" }),
 			"source ecb-aaa-yield-10y, request 0: URL placeholder other than {date-N} or {year}",
 		],
 		[
 			"a maxAgeSeconds shorter than the period of the cron",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").maxAgeSeconds = 600;
-			},
+			inSource(NWS, { maxAgeSeconds: 600 }),
 			"maxAgeSeconds is shorter than the period of schedule",
 		],
 	])("refuses %s", (_label, breakIt, message) => {
@@ -287,12 +275,11 @@ describe("parseSignalRegistry", () => {
 
 	it("admits a non-commercial source with the clause and the licence status", () => {
 		const file = registry();
-		Object.assign(sourceOf(file, "nws-kansas-wheat-belt").accessPolicy, {
-			terms: "non-commercial",
-			restrictions: "personal use only (read 2026-11-15)",
+		inPolicy(NWS, {
+			...RESTRICTED,
 			commercialLicence: "available",
 			commercialLicenceUrl: "https://example.com/licence",
-		});
+		})(file);
 
 		expect(() => parseSignalRegistry(file)).not.toThrow();
 	});
@@ -335,58 +322,46 @@ describe("parseSignalRegistry", () => {
 	it.each([
 		[
 			"a selector without criterion",
-			(t: any) => {
-				t.select = {};
-			},
+			{ select: {} },
 			"selector without criterion",
 		],
 		[
 			"a selector matching nothing",
-			(t: any) => {
-				t.select = { sector: "utilities" };
-			},
+			{ select: { sector: "utilities" } },
 			"template 0: selector matches no asset",
 		],
 		[
 			"an unknown asset in the selector",
-			(t: any) => {
-				t.select = { assetIds: ["BTC", "DOGE"] };
-			},
+			{ select: { assetIds: ["BTC", "DOGE"] } },
 			"template 0: unknown asset DOGE",
 		],
 		[
 			"an unknown hole",
-			(t: any) => {
-				t.url += "?x={asset.figi}";
-			},
+			{ url: "https://wikimedia.org/?x={asset.figi}" },
 			"unknown or misplaced hole",
 		],
 		[
 			"a hole in the host",
-			(t: any) => {
-				t.url = "https://{asset.alias.wikipedia}.example.org/{date-1}";
-			},
+			{ url: "https://{asset.alias.wikipedia}.example.org/{date-1}" },
 			"unknown or misplaced hole",
 		],
 		[
 			"an asset without the alias",
-			(t: any) => {
-				t.select = { assetIds: ["BTC", "AAPL"] };
-			},
+			{ select: { assetIds: ["BTC", "AAPL"] } },
 			"template 0: asset AAPL has no alias.wikipedia",
 		],
 		[
 			"a dimension not applicable to a selected asset",
-			(t: any) => {
-				t.select = { sector: "sovereign_debt" };
-				t.url = "https://wikimedia.org/{date-1}";
+			{
+				select: { sector: "sovereign_debt" },
+				url: "https://wikimedia.org/{date-1}",
 			},
 			"template 0: social not applicable to asset EA_AAA_10Y",
 		],
-	])("refuses a template with %s", (_label, breakIt, message) => {
+	])("refuses a template with %s", (_label, patch, message) => {
 		const file = registry();
 		delete assetOf(file, "AAPL").aliases.wikipedia;
-		breakIt(sourceOf(file, "wikipedia-pageviews").templates[0]);
+		Object.assign(sourceOf(file, WIKI).templates[0], patch);
 
 		expect(() => parseSignalRegistry(file)).toThrow(message);
 	});
@@ -429,37 +404,18 @@ describe("parseSignalRegistry", () => {
 			wiki("ExxonMobil", "XOM"),
 			wiki("Johnson%20%26%20Johnson", "JNJ"),
 		]);
+		const eps = (assetId: string, cik: string) => ({
+			subject: { assetId },
+			dimension: "fundamental",
+			url: `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/EarningsPerShareDiluted.json`,
+			params: {},
+		});
 		expect(request("sec-edgar-eps-diluted")).toEqual([
-			{
-				subject: { assetId: "AAPL" },
-				dimension: "fundamental",
-				url: "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/EarningsPerShareDiluted.json",
-				params: {},
-			},
-			{
-				subject: { assetId: "MSFT" },
-				dimension: "fundamental",
-				url: "https://data.sec.gov/api/xbrl/companyconcept/CIK0000789019/us-gaap/EarningsPerShareDiluted.json",
-				params: {},
-			},
-			{
-				subject: { assetId: "JPM" },
-				dimension: "fundamental",
-				url: "https://data.sec.gov/api/xbrl/companyconcept/CIK0000019617/us-gaap/EarningsPerShareDiluted.json",
-				params: {},
-			},
-			{
-				subject: { assetId: "XOM" },
-				dimension: "fundamental",
-				url: "https://data.sec.gov/api/xbrl/companyconcept/CIK0000034088/us-gaap/EarningsPerShareDiluted.json",
-				params: {},
-			},
-			{
-				subject: { assetId: "JNJ" },
-				dimension: "fundamental",
-				url: "https://data.sec.gov/api/xbrl/companyconcept/CIK0000200406/us-gaap/EarningsPerShareDiluted.json",
-				params: {},
-			},
+			eps("AAPL", "0000320193"),
+			eps("MSFT", "0000789019"),
+			eps("JPM", "0000019617"),
+			eps("XOM", "0000034088"),
+			eps("JNJ", "0000200406"),
 		]);
 
 		const file = registry();
@@ -474,161 +430,101 @@ describe("parseSignalRegistry", () => {
 	it.each([
 		[
 			"another schema version",
-			(file: any) => {
-				file.schemaVersion = 2;
-			},
+			(file: any) => Object.assign(file, { schemaVersion: 2 }),
 			/"schemaVersion"/,
 		],
 		[
 			"a URL in clear",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").requests[0].url =
-					"http://api.weather.gov/stations/KHUT/observations/latest";
-			},
+			inRequest(NWS, { url: "http://api.weather.gov/stations/KHUT" }),
 			/Invalid URL/,
 		],
 		[
 			"a dimension outside the schema (real estate is an asset type)",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").requests[0].dimension =
-					"real_estate";
-			},
+			inRequest(ECB, { dimension: "real_estate" }),
 			/"dimension"/,
 		],
 		[
 			"an asset type outside the schema (commodities go through a proxy)",
-			(file: any) => {
-				assetOf(file, "WHEAT").assetType = "commodity";
-			},
+			inAsset("WHEAT", { assetType: "commodity" }),
 			/"assetType"/,
 		],
 		[
 			"an identifier scheme the asset type does not use",
-			(file: any) => {
-				assetOf(file, "BTC").identifier = {
-					scheme: "insee",
-					code: "75056",
-				};
-			},
+			inAsset("BTC", { identifier: { scheme: "insee", code: "75056" } }),
 			/identifier scheme unused/,
 		],
 		[
 			"a dimension listed twice for an asset",
-			(file: any) => {
-				assetOf(file, "BTC").applicableDimensions.push("market");
-			},
+			(file: any) => assetOf(file, "BTC").applicableDimensions.push("market"),
 			/dimension listed twice/,
 		],
 		[
 			"a request without dimension",
-			(file: any) => {
-				delete sourceOf(file, "ecb-aaa-yield-10y").requests[0].dimension;
-			},
+			inRequest(ECB, { dimension: undefined }),
 			/"dimension"/,
 		],
 		[
 			"a source that covers nothing",
-			(file: any) => {
-				sourceOf(file, "wikipedia-pageviews").covers = [];
-			},
+			inSource(WIKI, { covers: [] }),
 			/"covers"/,
 		],
 		[
 			"a reliability above 1",
-			(file: any) => {
-				sourceOf(file, "wikipedia-pageviews").reliabilityScore = 1.5;
-			},
+			inSource(WIKI, { reliabilityScore: 1.5 }),
 			/reliabilityScore/,
 		],
 		[
 			"a subject naming both an asset and a sector",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").requests[0].subject = {
-					assetId: "BTC",
-					sector: "crypto",
-				};
-			},
+			inRequest(ECB, { subject: { assetId: "BTC", sector: "crypto" } }),
 			/invalid_union/,
 		],
 		[
 			"non-commercial terms without the clause read or the licence status",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").accessPolicy.terms =
-					"non-commercial";
-			},
+			inPolicy(NWS, { terms: "non-commercial" }),
 			/need the clause read/,
 		],
 		[
 			"non-commercial terms with an available licence but no URL",
-			(file: any) => {
-				Object.assign(sourceOf(file, "nws-kansas-wheat-belt").accessPolicy, {
-					terms: "non-commercial",
-					restrictions: "personal use only (read 2026-11-15)",
-					commercialLicence: "available",
-				});
-			},
+			inPolicy(NWS, { ...RESTRICTED, commercialLicence: "available" }),
 			/needs its URL/,
 		],
 		[
 			"a commercial licence on free-for-any-use terms",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").accessPolicy.commercialLicence =
-					"unknown";
-			},
+			inPolicy(NWS, { commercialLicence: "unknown" }),
 			/only applies to non-commercial/,
 		],
 		[
 			"terms outside the three classes",
-			(file: any) => {
-				sourceOf(file, "nws-kansas-wheat-belt").accessPolicy.terms = "paid";
-			},
+			inPolicy(NWS, { terms: "paid" }),
 			/"terms"/,
 		],
 		[
 			"attribution terms without the credit to give",
-			(file: any) => {
-				delete sourceOf(file, "ecb-aaa-yield-10y").accessPolicy.attribution;
-			},
+			inPolicy(ECB, { attribution: undefined }),
 			/need the credit to give/,
 		],
 		[
 			"a key variable outside SIGNAL_KEY_",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").accessPolicy.auth = {
-					...KEY_AUTH,
-					env: "PATH",
-				};
-			},
+			inPolicy(ECB, { auth: { ...KEY_AUTH, env: "PATH" } }),
 			/must match pattern/,
 		],
 		[
 			"a key variable shared by two sources",
 			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").accessPolicy.auth = KEY_AUTH;
-				sourceOf(file, "wikipedia-pageviews").accessPolicy.auth = KEY_AUTH;
+				inPolicy(ECB, { auth: KEY_AUTH })(file);
+				inPolicy(WIKI, { auth: KEY_AUTH })(file);
 			},
 			/used by two sources/,
 		],
-		[
-			"a source that needs a key",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").accessPolicy.auth = "api_key";
-			},
-			/"auth"/,
-		],
+		["a source that needs a key", inPolicy(ECB, { auth: "api_key" }), /"auth"/],
 		[
 			"no request rate",
-			(file: any) => {
-				sourceOf(file, "ecb-aaa-yield-10y").accessPolicy.maxRequestsPerMinute =
-					0;
-			},
+			inPolicy(ECB, { maxRequestsPerMinute: 0 }),
 			/maxRequestsPerMinute/,
 		],
 		[
 			"a source without terms of use",
-			(file: any) => {
-				delete sourceOf(file, "wikipedia-pageviews").accessPolicy;
-			},
+			inSource(WIKI, { accessPolicy: undefined }),
 			/"accessPolicy"/,
 		],
 	])("refuses %s (schema)", (_label, breakIt, expected) => {

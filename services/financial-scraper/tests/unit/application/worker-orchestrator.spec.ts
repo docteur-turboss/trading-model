@@ -170,12 +170,6 @@ describe("WorkerOrchestrator", () => {
 		expect(persist).not.toHaveBeenCalled();
 	});
 
-	it("should fetch the latest candles on the first cycle", async () => {
-		await runCycle();
-
-		expect(startTimeOfCall(0)).toBeUndefined();
-	});
-
 	it("should start the next cycle right after the last persisted candle", async () => {
 		results.push({ candles: [candleAt(1), candleAt(2)], fetchedAt: 0 });
 

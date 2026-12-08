@@ -40,10 +40,7 @@ export function banOf(
 	error: unknown
 ): { status: number; retryAfter?: string } | undefined {
 	const response = (error as AxiosError | undefined)?.response;
-	return response?.status === 429 ||
-		response?.status === 418 ||
-		response?.status === 451 ||
-		response?.status === 403
+	return response && [429, 418, 403, 451].includes(response.status)
 		? { status: response.status, retryAfter: response.headers?.["retry-after"] }
 		: undefined;
 }
@@ -104,8 +101,7 @@ export async function fetchAllRawData(
 	tickers?: TickerBatch,
 	onBan?: (ban: NonNullable<ReturnType<typeof banOf>>) => void
 ): Promise<RawBinanceData> {
-	const { symbol, candleLimit, candleStartTime, orderBookLimit } = opts;
-	const { signal } = opts;
+	const { symbol, candleLimit, candleStartTime, orderBookLimit, signal } = opts;
 	const interval = opts.interval ?? CandleInterval.Min1;
 	const requests: Record<RawKey, () => Promise<unknown>> = {
 		orderBookRaw: () =>
@@ -192,8 +188,7 @@ export function buildResponse(
 	referenceClose?: number
 ): MarketDataSnapshot {
 	const fetchedAt = Date.now();
-	const { orderBookRaw, candlesRaw } = raw;
-	const { ticker24hRaw } = raw;
+	const { orderBookRaw, candlesRaw, ticker24hRaw } = raw;
 	return {
 		orderBook:
 			orderBookRaw &&
