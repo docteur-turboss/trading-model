@@ -3,12 +3,8 @@
 **Alert:** `CertificateExpiry`  
 **Severity:** L1 (critical)
 
-## Detection
-
-- Prometheus alert: `CertificateExpiry` fires when an SVID is near expiry
-- mTLS handshake failures between services
-- Logs show "certificate expired" or "x509: certificate has expired"
-- `spiffe-helper` sidecars fail to renew against the Workload API
+Symptoms: mTLS handshake failures, "x509: certificate has expired" in the logs,
+`spiffe-helper` sidecars failing to renew.
 
 ## Automated Renewal
 
@@ -56,9 +52,7 @@ kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
 kubectl rollout restart -n trading-model deployment/audit-logger
 kubectl rollout status -n trading-model deployment/audit-logger
 
-# 4. Verify the renewed SVID
-kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
-  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/run/spire/svid/svid.pem")).validTo)'
+# 4. Run step 2 again: the date must have moved
 ```
 
 ### Full trust bundle renewal (SPIRE root CA):
@@ -81,8 +75,4 @@ kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
 After a key compromise, `localauthority x509 taint` then `revoke` the old
 authority (same flags) once every SVID it signed has been renewed.
 
-## SPIRE Certificate Management
-
-- SVID TTL: 4 hours (`default_x509_svid_ttl`), renewed by the agent at half-life.
-- CA TTL: 168h (`ca_ttl`), managed by SPIRE's `ca_manager`.
-- Trust bundle is served to all agents through the Workload API.
+CA TTL: 168h (`ca_ttl`), managed by SPIRE's `ca_manager`.

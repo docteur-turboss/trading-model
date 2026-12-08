@@ -5,7 +5,7 @@
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
 > **Last review:** 2026-11-20
 
-> **Status: Implemented in the `risk-execution` service (paper only, simulated broker), issue #1695.** The values below are the hard ceilings of `services/risk-execution/src/domain/limits.ts` and its defaults; a configuration above them refuses to start. No live adapter exists: live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. The only flag named "kill switch" elsewhere (`FEATURE_RISK_ADJUSTED_FITNESS`, [ADR-0039](../adr/0039-configuration-feature-flags.md)) changes how the GA scores agents and stops nothing. Every number below was validated by the project owner on 2026-11-20 (issue #1652).
+> **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. `FEATURE_RISK_ADJUSTED_FITNESS` is not a kill switch. Every number was validated by the project owner on 2026-11-20 (issue #1652).
 
 ## 1. Purpose
 
@@ -88,12 +88,12 @@ The kill switch and the limits live in the Risk/Execution service, outside the m
 
 The automatic triggers stop new orders and cancel open orders; they do not close positions (§4.1). The loss of an unattended period is therefore the limit reached (2 % daily, 10 % drawdown, plus slippage between the trigger and the cancellation of open orders) **plus the loss of the positions still held**, which stay exposed to the market until an operator acts. Spot only, no leverage (ADR-0064 §2): those positions can lose at most their value at the trigger. The global exposure cap is checked on intents only (§3.1), so a price rise after the last intent can carry that value above 10 %. The bound depends on its reference:
 
-- **Against the allocated capital: up to 20 %** with these values (drawdown stop plus global exposure cap), plus slippage and fees. At the last intent, equity was at least the allocated capital minus 10 % (the high-water mark is never below the allocated capital) and positions at most 10 %, so cash was at least 80 % of the allocated capital; with no new intent, cash does not fall, and positions cannot go below zero.
-- **Against the high-water mark: no fixed percentage.** The loss is the drawdown stop plus the whole value held at the trigger, which gains since the last intent can push above the cap. Example with 100 allocated: 10 bought, the price triples (equity 120), falls until equity is 110 (drawdown stop: 20 held), then to zero: equity 90, 30 below the high-water mark, 10 below the allocated capital.
+- **Against the allocated capital: up to 20 %** (drawdown stop plus global exposure cap), plus slippage and fees.
+- **Against the high-water mark: no fixed percentage:** gains since the last intent can push the value held above the cap.
 
 The stale data, reconciliation and reject triggers cover the cases where the loss cannot be measured. If the Risk/Execution service itself is down, no new order is sent (it is the only holder of the broker keys), but open positions stay exposed the same way: the service must therefore hold no resting order without an expiry, and its down alert pages an operator (§2).
 
-**Decision (project owner, 2026-11-23, issue #2194): option C, no automatic reduction, global exposure cap lowered to 10 % for the first live tier.** Positions are still never closed automatically (§4.1, ADR-0064 §5 unchanged), so the worst case of an unattended period is **about 20 % of the allocated capital** (10 % drawdown stop plus 10 % of positions, plus slippage and fees), 2 000 USDT with the 10 000 of `RISK_ALLOCATED_CAPITAL`; against the high-water mark it stays without a fixed percentage. Stop orders resting at the exchange or a forced close on the drawdown stop were not chosen: they would change §4.1 and ADR-0064 §5. Raising the cap above 10 % is a limit change (§3) that must recompute this section.
+**Decision (project owner, 2026-11-23, issue #2194): option C, no automatic reduction, global exposure cap lowered to 10 % for the first live tier** (worst case about 2 000 USDT with the 10 000 of `RISK_ALLOCATED_CAPITAL`). Resting stop orders or a forced close were not chosen: they would change §4.1 and ADR-0064 §5. Raising the cap above 10 % is a limit change (§3) that must recompute this section.
 
 **Operator present (issue #2801).** The reduction of §4.1 bounds the loss of the positions to the market move until the operator acts, plus at most the price band (1 %, ceiling 5 %) and fees on the value sold. With the 10 % cap and the 5 % order notional, a symbol at the cap closes in two orders, within the order rate. The unattended worst case above is unchanged.
 

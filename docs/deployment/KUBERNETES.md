@@ -1,8 +1,6 @@
 # Kubernetes Deployment Guide
 
-## Overview
-
-This guide covers deploying the Trading Model platform on Kubernetes. The K8s manifests are located in `deploy/k8s/` and are designed to be applied with `kubectl` or Kustomize.
+Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `overlays/<env>/node-agents`).
 
 ## Prerequisites
 
@@ -32,36 +30,12 @@ This guide covers deploying the Trading Model platform on Kubernetes. The K8s ma
 - An age public key in the GitHub environment variable `BACKUP_AGE_RECIPIENTS`:
   the `db-backup` CronJob refuses to write unencrypted backups
 
-## Directory Structure
-
-```
-deploy/k8s/
-  base/                       # Kustomize base overlay
-    namespace.yaml            # trading-model namespace (Pod Security: restricted)
-    kustomization.yaml        # Resource list
-  config/                     # <service>.properties -> hashed <service>-config ConfigMaps (+ HPA, PDB, NetworkPolicy, ServiceAccount)
-  secrets/                    # Kubernetes Secrets (placeholder values)
-  services/                   # Deployments + Services per microservice
-  infra/                      # Infrastructure: MySQL, MongoDB, Redis, OTel, Jaeger, Prometheus, Grafana, Loki, SPIRE server
-  node-agents/                # Namespace trading-model-node (privileged): SPIRE agent, SPIFFE CSI driver, promtail
-  overlays/<env>/             # Application overlay per environment
-  overlays/<env>/node-agents/ # Node agents pointed at that environment's namespace
-  ingress/                    # Ingress rules: public API (→ edge-proxy), Grafana
-  ingress/hosts/              # Component: copies overlays/<env>/ingress-hosts.yaml into the Ingress hosts
-  monitoring/                 # PrometheusRules for alerting
-  scripts/                    # deploy-k8s.sh, run-migrations.sh
-```
-
 ## Quick Start
 
 ### 1. mTLS via SPIRE (default)
 
-mTLS identities are issued by SPIRE (ADR-0011) — mandatory and enabled by
-default in the base kustomization. Every workload runs a `spiffe-helper`
-sidecar that writes its SVID into `/run/spire/svid`
-(`svid.pem`, `svid_key.pem`, `bundle.pem`) and `TLS_*_PATH` points at those
-files. No manual certificate generation or `trading-model-tls` secret is
-required for services:
+mTLS identities come from SPIRE ([Workload Identity](#workload-identity-spire)):
+no certificate or TLS secret to create for services.
 
 ```bash
 # 1. Node agents (SPIRE agent, SPIFFE CSI driver, promtail), once per cluster
@@ -78,18 +52,11 @@ bash deploy/k8s/scripts/run-migrations.sh trading-model-staging
 - **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: `minAvailable: 2`, or the `maxUnavailable: 0` of `mysql-pdb` and `risk-execution-pdb` (ADR-0092), would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699): `maxUnavailable: 1` would stop the only pod before its replacement is ready. `tests/k8s/check-overlays.mjs` fails on a Deployment that can run one pod with an effective `maxUnavailable` above 0.
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
-The CI `k8s` job runs the same sequence on kind for release N-1 (the last stable
-tag: its manifests and its signed release images), upgrades it to N through the release steps of
-`deploy.yml` (`deploy/k8s/scripts/deploy-release.sh`: images pinned by digest,
-migrations, rollout, rollback), first with a forced failure that must roll every
-Deployment back to N-1, and runs `migrate-down 1` then the migrations again; then the two gates of
-`deploy.yml` (`deploy-k8s.sh smoke-test`, and the canary on api-gateway with
-traffic through edge-proxy, which must also fail without traffic), and checks
-the stack (`tests/k8s/run-kind.sh`). On the release PR (`development` to `main`), the advisory job
-`k8s-staging-local` runs the same upgrade with the `staging-local` overlay from the version staging runs:
-the PR body marker `<!-- staging-deployed: vX.Y.Z -->`, else the variable `STAGING_RELEASE_VERSION`
-(the body is read when the PR is opened or pushed, not on an edit). The `deploy.yml` workflow runs these steps (migrations go before the rollout,
-or right after the overlay on a first deploy, when MySQL does not exist yet).
+The CI `k8s` job rehearses the release upgrade from N-1 on kind
+(`tests/k8s/run-kind.sh`). On the release PR the advisory job `k8s-staging-local`
+does it with the `staging-local` overlay from the version staging runs: PR body
+marker `<!-- staging-deployed: vX.Y.Z -->`, else variable `STAGING_RELEASE_VERSION`
+(the body is read when the PR is opened or pushed, not on an edit).
 
 > **Public API path:** the nginx ingress controller (installed outside this
 > repo) terminates TLS for the `api` host of the overlay (see
@@ -112,13 +79,10 @@ or right after the overlay on a first deploy, when MySQL does not exist yet).
 > controller's `error_log` keeps no request line but may show the peer IP: keep
 > node log rotation at 7 days or less.
 >
-> **The controller must see the caller's address.** Behind a NodePort or a
-> Docker port mapping with `externalTrafficPolicy: Cluster` the source is
-> rewritten (SNAT): on staging-local the controller saw `10.244.0.1`, the node's
-> bridge, for every caller, so the edge-proxy truncates that address, not the
-> caller's. In production expose the controller with `externalTrafficPolicy:
-> Local` or a load balancer that keeps the source (PROXY protocol needs
-> `use-proxy-protocol`), and check once with a `curl` from a known address.
+> **The controller must see the caller's address.** In production expose it with
+> `externalTrafficPolicy: Local` or a load balancer that keeps the source (PROXY
+> protocol needs `use-proxy-protocol`), else the source is rewritten (SNAT), and
+> check once with a `curl` from a known address.
 >
 > **Rate limit at the edge.** `default.conf` applies `limit_req` (20 r/s per real
 > client address, burst 60) and `limit_conn` (50) on `/v<n>/`, answering 429;
@@ -134,7 +98,7 @@ or right after the overlay on a first deploy, when MySQL does not exist yet).
 See the [Sealed Secrets guide](sealed-secrets.md) (sealing, key backup,
 rotation).
 
-Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it. The former `secret-rotation` CronJob only restarted two Deployments and held write rights on every Secret (issue #424). The CronJob no longer exists since v3.1.0 and no deployment removes it. On a cluster older than that, delete it once by hand (add `-n <namespace>`):
+Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it (issue #424). On a cluster older than v3.1.0, delete the former `secret-rotation` CronJob once by hand (add `-n <namespace>`):
 
 ```bash
 kubectl delete cronjob/secret-rotation role/secret-rotator-role \
@@ -143,16 +107,9 @@ kubectl delete cronjob/secret-rotation role/secret-rotator-role \
 
 ### 3. Set the Ingress hosts
 
-The base Ingresses ship `example.com` placeholders. Each overlay sets its
-public host names once, in `deploy/k8s/overlays/<env>/ingress-hosts.yaml`
-(keys `api` and `grafana`); the component `deploy/k8s/ingress/hosts` copies
-them into the `rules` and `tls.hosts` of both Ingresses. That ConfigMap is
-annotated `config.kubernetes.io/local-config`, so it is never applied.
-
-`deploy.yml` (step "Check ingress hosts") refuses to deploy production while
-the rendered overlay still contains `example.com`, before anything is applied:
-cert-manager would keep failing Let's Encrypt orders for those names (rate
-limits) and the API would have no external entry. Staging only gets a warning.
+Each overlay sets its public host names once, in
+`deploy/k8s/overlays/<env>/ingress-hosts.yaml` (keys `api` and `grafana`).
+`deploy.yml` refuses production while `example.com` is left (staging: warning).
 DNS records, cert-manager and the ingress controller stay outside this repo.
 The production ingress is not reachable from the Internet (home network):
 the `letsencrypt-prod` ClusterIssuer must use a DNS-01 solver (zone on
@@ -166,24 +123,11 @@ Staging and production deploy only through the `deploy.yml` workflow (digests, o
 ```bash
 # Local development cluster only
 ALLOW_DEV_APPLY=1 ./deploy/k8s/scripts/deploy-k8s.sh apply
-
-# Verify deployment
 ./deploy/k8s/scripts/deploy-k8s.sh status
-```
-
-### 5. Run smoke tests
-
-```bash
 ./deploy/k8s/scripts/deploy-k8s.sh smoke-test
 ```
 
 ## Deployment Strategy
-
-### Standard deployment
-
-Run `deploy.yml`. `deploy-k8s.sh apply <service-name>` exists for local development clusters only (`ALLOW_DEV_APPLY=1`).
-
-### Canary and rollback
 
 `deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
 
@@ -198,12 +142,6 @@ HPAs are configured in `deploy/k8s/config/<service>-autoscaling.yaml` (`audit-lo
 | api-gateway           | 2   | 8   | CPU 70%                          |
 | financial-scraper     | 2   | 6   | CPU 70%                          |
 | edge-proxy            | 2   | 5   | CPU 70%                          |
-
-### Manual scaling
-
-```bash
-kubectl scale deployment -n trading-model <service-name> --replicas=5
-```
 
 ## Capacity and cost
 
@@ -284,79 +222,43 @@ The other external dependencies are free under the conditions below.
 
 ## Infrastructure Components
 
-### MySQL
+### Databases
 
-- StatefulSet (MySQL 8.4) as a single primary with no automatic failover ([ADR-0020](../adr/0020-database-topology-as-deployed.md)); per-pod `server_id` passed
-  as a mysqld argument
-- 20Gi PVC (`data-mysql-0`)
-- Retention: CronJob `db-retention` purges market data and signals older than `RETENTION_DAYS` as MySQL user `retention` (key `MYSQL_RETENTION_PASSWORD` of `trading-model-secrets`, to seal before the first production deploy; `db-migrate-user` runs again after the migrations to grant it per table). Operation: [BACKUP_DR.md](BACKUP_DR.md#retention-job), ADR-0051
-- Schema from the `db-migrate` Job (`run-migrations.sh`), the same migrations as compose: no second copy of the schema. The Job runs the released `db-migrate` image (`deploy/migrate`: `migrate.mjs`, `scripts/migrations`, `mysql2` locked by its `bun.lock`; pinned by digest by `deploy.yml`): nothing is installed at run time. It connects as the MySQL user `migrator` (DDL/DML on `financial_scraper` only, password `MYSQL_MIGRATE_PASSWORD`), created or updated on every deploy by the idempotent Job `db-migrate-user` (the only one that reads `MYSQL_ROOT_PASSWORD`; works on a database initialised before the user existed). The password must match `[A-Za-z0-9_.@%+=-]`
-- PodDisruptionBudget: maxUnavailable 0, an exception to the non-blocking PDBs of #917 ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md), also on `risk-execution-pdb`): a drain is refused until the operator forces it ([runbook](../operations/runbooks/runbook-database-failover.md#loss-of-mysql-0-pod-or-node)); staging keeps maxUnavailable 1
+Stores and users: [databases.md](../architecture/databases.md); topology:
+[ADR-0020](../adr/0020-database-topology-as-deployed.md).
 
-### MongoDB (Replica Set)
-
-- StatefulSet with 3 replicas (Community edition)
-- 10Gi PVC per replica
-- Replica set initialized via an idempotent init Job (members: the pods that
-  answer, so scaled-down overlays work)
-- Headless service for DNS-based discovery
-- PodDisruptionBudget: minAvailable 2
-
-### Redis + Sentinel
-
-- Redis primary: StatefulSet, 1 replica, 10Gi PVC
-- Redis sentinel: StatefulSet, 3 replicas, anti-affinity
-- Sentinel configuration via ConfigMap
-- Services for primary and sentinel discovery
+- MySQL: single primary, no automatic failover. `mysql-pdb` and `risk-execution-pdb`
+  use `maxUnavailable: 0` ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md)):
+  a drain is refused until the operator forces it
+  ([runbook](../operations/runbooks/runbook-database-failover.md#loss-of-mysql-0-pod-or-node)); staging keeps 1
+- `MYSQL_RETENTION_PASSWORD` must be sealed before the first production deploy
+  ([Retention job](BACKUP_DR.md#retention-job), ADR-0051)
+- Schema: Job `db-migrate` as user `migrator`; `MYSQL_MIGRATE_PASSWORD` must match
+  `[A-Za-z0-9_.@%+=-]`
 
 ### Observability Stack
 
-- **OpenTelemetry Collector:** 2 replicas, accepts OTLP HTTP (traces only, no metrics
-  pipeline), exposes its own telemetry on :8888 (`OtelSpanExportFailing`), health on
-  :13133
-- **Jaeger:** 1 replica, OTLP gRPC receiver
-- **Prometheus:** StatefulSet, 50Gi PVC, 30d retention, mTLS scrape
-  (`kubelet` / `cadvisor` jobs: the kubelet certificate is verified by the cluster
-  CA in production, so the nodes need `serverTLSBootstrap: true` and approved
-  `kubelet-serving` CSRs; staging overlays skip the check. See
-  [runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))
-- **Grafana:** StatefulSet, 10Gi PVC, Prometheus + Jaeger datasources
-- **Loki + promtail:** promtail is a node agent (`trading-model-node`) tailing
-  `/var/log/pods` of the application namespace
-- **Alertmanager:** credentials read from files (`slack_api_url_file`,
-  `routing_key_file`, `url_file`) of the `alertmanager-credentials` Secret,
-  written by `deploy.yml` from the GitHub environment (production refuses to
-  deploy without a Slack webhook and a dead man's switch). Alertmanager expands
-  no environment variables. See [Alerting](../operations/ALERTING.md)
+- **Prometheus** `kubelet` / `cadvisor` jobs: production verifies the kubelet
+  certificate with the cluster CA, so nodes need `serverTLSBootstrap: true` and
+  approved `kubelet-serving` CSRs; staging overlays skip the check
+  ([runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))
+- **Alertmanager** reads credentials from files of the Secret
+  `alertmanager-credentials`, written by `deploy.yml` ([Alerting](../operations/ALERTING.md))
 
 ### Workload Identity (SPIRE)
 
-Per [ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) the platform uses SPIFFE/SPIRE instead of the former
-in-house CA:
+[ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) and
+[ADR-0065](../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md):
 
-- **SPIRE Server:** Deployment in the application namespace (SQLite datastore
-  and CA keys on its PVC `spire-server-data`, ADR-0065; SVID TTL 4 h). Agents
-  bootstrap again by themselves when the server CA changes (`rebootstrap_mode`). Config rendered with `-expandEnv` (the official images
-  have no shell). The `k8sbundle` notifier publishes the trust bundle into the
-  `spire-bundle` ConfigMap of `trading-model-node`
-- **SPIRE Agent:** DaemonSet in `trading-model-node` (`hostPID` +
-  `hostNetwork`) with the `k8s_psat` node attestor (projected token, audience
-  `spire-server`, bootstrapped from `spire-bundle`) + `k8s` workload attestor
-- **SPIFFE CSI driver:** DaemonSet in `trading-model-node` exposing the agent
-  socket to pods as a `csi.spiffe.io` ephemeral volume. The application
-  namespace enforces the `restricted` Pod Security profile, which forbids
-  hostPath: the agent and the driver need the host and live in the privileged
-  node namespace
-- **Registration:** the `spire-entries` sidecar of the server pod
-  (`ghcr.io/trading-model/spire-tools`, built from `deploy/spire/` by the
-  release) reconciles the agent node alias and one workload entry per service
-  account (`spiffe://trading-model.local/ns/<namespace>/sa/<sa>`) at start and
-  every 10 minutes
-- **Consumption:** `spiffe-helper` sidecars (config file only: ConfigMap
-  `spiffe-helper-config`) write `svid.pem`/`svid_key.pem`/`bundle.pem`
-  consumed via the standard `TLS_*` paths (`/run/spire/svid`) — part of the base
-  kustomization, applied to all workloads (services, prometheus, blackbox-exporter)
-- **Metrics:** the `prometheus` identity may only `GET /metrics` on the services
+- SPIRE Server runs in the application namespace and publishes the trust bundle to
+  the `spire-bundle` ConfigMap of `trading-model-node`
+- Agent and SPIFFE CSI driver are DaemonSets of the privileged `trading-model-node`
+  (`restricted` forbids hostPath in the application namespace)
+- The `spire-entries` sidecar reconciles one entry per service account
+  (`spiffe://trading-model.local/ns/<namespace>/sa/<sa>`) at start and every 10 minutes
+- `spiffe-helper` sidecars write `svid.pem` / `svid_key.pem` / `bundle.pem` to
+  `/run/spire/svid` (`TLS_*_PATH`)
+- The `prometheus` identity may only `GET /metrics` on the services
 
 ## Security
 
@@ -374,14 +276,10 @@ All services have NetworkPolicies that restrict ingress/egress:
   policy adds its own ports (a workload without one reaches nothing)
 - External egress: only for financial-scraper (Binance API)
 
-### Encryption at Rest
-
-Node data disks (LUKS2 + Clevis/Tang) and age-encrypted backups: [Encryption at Rest](ENCRYPTION_AT_REST.md).
-
 ### Secrets Management
 
 - **Application secrets:** SealedSecrets in every overlay ([Sealed Secrets](sealed-secrets.md)); the CI kind job alone uses plain test values
-- **TLS certificates:** cert-manager ClusterIssuer manages only the **public ingress** certs (api-gateway, Grafana). MySQL client TLS uses a cert-manager Issuer of the namespace (`docs/deployment/MYSQL_TLS.md`). Inter-service mTLS is entirely SPIRE-based (ADR-0011): SVIDs issued by SPIRE Server, consumed via `spiffe-helper` sidecars — no manual TLS secrets for internal traffic.
+- **TLS certificates:** the cert-manager ClusterIssuer covers only the public Ingresses; [MySQL TLS](MYSQL_TLS.md) has its own Issuer; inter-service mTLS is SPIRE
 
 ### Service Accounts
 
@@ -389,16 +287,10 @@ Each service has a dedicated ServiceAccount with `automountServiceAccountToken: 
 
 ## Known Limitations (current version)
 
-1. **Encryption at rest lives below the databases** — no database-level
-   encryption; nothing in the cluster can tell whether the nodes' disks are
-   encrypted: run `deploy/host/check-encryption.sh` on each node
-   ([Encryption at Rest](ENCRYPTION_AT_REST.md))
-2. **MySQL has no failover** — single primary (`mysql-0`), no replica to
-   promote (ADR-0020, accepted by ADR-0085)
-3. **Grafana is single-instance** — dashboard provisioning but no HA
-4. **Jaeger is single-instance** — Badger storage on the 5Gi PVC `jaeger-data`, traces kept 72 h (not Elasticsearch/Cassandra, ADR-0055)
-5. **Off-site backups need a bucket** — the `db-backup` CronJob copies the
-   age-encrypted files with rclone once the `trading-model-backup-s3` secret
-   exists; without it they stay on the in-cluster `backup-data` volume
-6. **Pod Security admission** — the application namespace enforces
-   `restricted`; `trading-model-node` is `privileged` (node agents)
+1. **Encryption at rest lives below the databases** — nothing in the cluster can
+   tell whether the nodes' disks are encrypted: run `deploy/host/check-encryption.sh`
+   on each node ([Encryption at Rest](ENCRYPTION_AT_REST.md))
+2. **Grafana is single-instance**
+3. **Jaeger is single-instance** — Badger storage on PVC `jaeger-data`, traces kept 72 h (ADR-0055)
+4. **Off-site backups need a bucket** — without the `trading-model-backup-s3` secret
+   they stay on the in-cluster `backup-data` volume

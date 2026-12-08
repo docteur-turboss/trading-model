@@ -29,7 +29,6 @@ interface AdapterContext {
  * payload is not what the source documents: never a silent partial result.
  */
 export interface SourceAdapter {
-	/** Dimensions whose canonical payload this adapter writes. */
 	readonly dimensions: readonly Dimension[];
 	/** What each request of the source must give in `params`, checked when the registry loads. */
 	readonly params?: z.ZodType;

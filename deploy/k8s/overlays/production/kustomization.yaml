@@ -59,6 +59,10 @@ patches:
       kind: CronJob
       name: db-backup-incremental
     patch: *min-recipients
+  - target:
+      kind: CronJob
+      name: db-backup-volumes
+    patch: *min-recipients
   # Alert SealedSecretsKeyBackupStale: the daily job lists the key backups of the bucket.
   - target:
       kind: CronJob

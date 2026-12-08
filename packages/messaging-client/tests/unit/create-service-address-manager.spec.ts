@@ -1,18 +1,17 @@
-import { describe, expect, it, jest } from "@jest/globals";
-
-const AM = { findService: jest.fn<(...args: any[]) => any>(() => "svc") };
-
-jest.mock("../../src/create-address-manager", () => ({
-	createAddressManager: jest.fn<(...args: any[]) => any>(() => AM),
-}));
-
+import { describe, expect, it } from "@jest/globals";
 import { createServiceAddressManager } from "../../src/create-service-address-manager";
 
 describe("createServiceAddressManager", () => {
-	it("exposes the manager and a lookup bound to it", () => {
-		const out = createServiceAddressManager({});
-		expect(out.AddressManager).toBe(AM);
-		expect(out.FIND_A_SERVICE("api-gateway" as never)).toBe("svc");
-		expect(AM.findService).toHaveBeenCalledWith("api-gateway");
+	it.each([
+		["its canonical DNS name", "financial-scraper", "financial-scraper"],
+		["DNS_NAME_MAP when mapped", "api-gateway", "127.0.0.1"],
+	])("finds a service at %s, on port 3000", async (_name, service, host) => {
+		const { FIND_A_SERVICE } = createServiceAddressManager({
+			DNS_NAME_MAP: { "api-gateway": "127.0.0.1" },
+		});
+		await expect(FIND_A_SERVICE(service as never)).resolves.toEqual({
+			host,
+			port: 3000,
+		});
 	});
 });

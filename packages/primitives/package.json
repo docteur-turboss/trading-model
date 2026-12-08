@@ -22,8 +22,7 @@
     "./primitives/time-ids": "./dist/primitives/time-ids.js",
     "./service-identity": "./dist/service-identity.js",
     "./service-instance-name": "./dist/service-instance-name.js",
-    "./sleep": "./dist/sleep.js",
-    "./topic-binding": "./dist/topic-binding.js"
+    "./sleep": "./dist/sleep.js"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",

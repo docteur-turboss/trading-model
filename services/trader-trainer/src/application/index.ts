@@ -17,13 +17,11 @@ import { createServer } from "./server";
 
 let leadership: Leadership | null = null;
 
-const CONTAINER = createTraderTrainerContainer(
+const { trainer, trainingLoop, symbols, models } = createTraderTrainerContainer(
 	ENV,
 	new ScraperCandleHistory(buildTlsFromEnv(ENV), FIND_A_SERVICE),
 	new ScraperSignalHistory(buildTlsFromEnv(ENV), FIND_A_SERVICE)
 );
-
-const { trainer, trainingLoop, symbols, models } = CONTAINER;
 
 createBootstrap({
 	name: "Trader Trainer",

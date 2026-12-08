@@ -1,5 +1,16 @@
 import type { MarketStep } from "../src/domain/genetic-algorithm/genome";
+import { FitnessType } from "../src/domain/genetic-algorithm/genome-control";
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
+
+/** Settings of one offline session on a window the script split itself. */
+export const SESSION_SETTINGS = {
+	validationSplit: 0.2,
+	testSplit: 0,
+	walkForwardFolds: 1,
+	timeBudgetMs: 3_600_000,
+	episodesPerIndividual: 10,
+	fitnessType: FitnessType.TotalPnl,
+};
 
 /** Value of `--name` in `argv`, else `fallback`; throws when neither exists. */
 export function arg(

@@ -91,7 +91,16 @@ function setup(source: Source, dated = true, failOn?: string) {
 	};
 	return { deps, saved, urls, sleeps, errors };
 }
-const ARGS = ["--source", "s", "--from", "2026-01-01", "--to", "2026-01-25"];
+const args = (from: string, to: string) => [
+	"--source",
+	"s",
+	"--from",
+	from,
+	"--to",
+	to,
+];
+const ARGS = args("2026-01-01", "2026-01-25");
+const WIDE = args("2026-01-01", "2026-02-15");
 
 describe("signal-backfill", () => {
 	it("pages the range, spaced by maxRequestsPerMinute, with ids a normal collection gives", async () => {
@@ -114,22 +123,13 @@ describe("signal-backfill", () => {
 		const undated = setup(SOURCE, false);
 		expect(await runBackfill(ARGS, undated.deps)).toBe(1);
 		expect(undated.saved).toHaveLength(0);
-		for (const range of [
+		for (const [from, to] of [
 			["2026-02-01", "2026-01-01"],
 			["2026-01-01", "2026-12-01"],
 			["x", "2026-01-01"],
 			["2026-02-31", "2026-03-05"],
-		]) {
-			const t = setup(SOURCE);
-			const args = [
-				"--source",
-				"s",
-				"--from",
-				range[0] as string,
-				"--to",
-				range[1] as string,
-			];
-			expect(await runBackfill(args, t.deps)).toBe(2);
+		] as const) {
+			expect(await runBackfill(args(from, to), setup(SOURCE).deps)).toBe(2);
 		}
 	});
 
@@ -147,32 +147,16 @@ describe("signal-backfill", () => {
 	it("stops at the daily quota left by the normal collection", async () => {
 		// quota 4, collection 1 a day: 3 pages fit, a 4th is refused.
 		const t = setup(SOURCE);
-		const wide = [
-			"--source",
-			"s",
-			"--from",
-			"2026-01-01",
-			"--to",
-			"2026-02-15",
-		];
-		expect(await runBackfill(wide, t.deps)).toBe(1);
+		expect(await runBackfill(WIDE, t.deps)).toBe(1);
 		expect(t.urls).toHaveLength(3);
 		expect(t.errors.join()).toContain("quota");
 	});
 
 	it("shares the daily quota between two runs of the same day", async () => {
 		const t = setup(SOURCE);
-		const wide = [
-			"--source",
-			"s",
-			"--from",
-			"2026-01-01",
-			"--to",
-			"2026-02-15",
-		];
-		await runBackfill(wide, t.deps);
+		await runBackfill(WIDE, t.deps);
 		const urls = t.urls.length;
-		expect(await runBackfill(wide, t.deps)).toBe(1);
+		expect(await runBackfill(WIDE, t.deps)).toBe(1);
 		expect(t.urls).toHaveLength(urls);
 	});
 });
