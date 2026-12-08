@@ -5,40 +5,26 @@
 #   bash tests/backup/backup-stderr.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-
 # shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
+source "$(dirname "$0")/test-lib.sh"
+
 # shellcheck source=../../scripts/backup-lib.sh
 source "$ROOT/scripts/backup-lib.sh"
 
 # Fake kubectl: prints a diagnostic on stderr and fails.
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'EOF'
+stub kubectl <<'EOF'
 #!/usr/bin/env bash
 echo "mongodump: Failed: authentication failed" >&2
 exit 1
 EOF
-chmod +x "$WORK/bin/kubectl"
 export PATH="$WORK/bin:$PATH"
 K8S_NAMESPACE=test
 
+on_failure() { indent "$out"; }
 out="$(kubectl_exec pod -- mongodump 2>&1 >/dev/null || true)"
-if [[ "$out" == *"authentication failed"* ]]; then
-	pass "kubectl_exec keeps the tool's stderr"
-else
-	failed "kubectl_exec hid stderr: '$out'"
-fi
-
+check "kubectl_exec keeps the tool's stderr" grep -qF "authentication failed" <<<"$out"
 out="$(kubectl_exec_probe pod -- mongosh 2>&1 >/dev/null || true)"
-if [[ -z "$out" ]]; then
-	pass "kubectl_exec_probe hides stderr"
-else
-	failed "kubectl_exec_probe leaked stderr: '$out'"
-fi
+check "kubectl_exec_probe hides stderr" test -z "$out"
 
 if declare -f mysql_root_sh | grep -q 'MYSQL_PWD' && ! declare -f mysql_root_sh | grep -q 'MYSQL_ROOT_PASSWORD}'; then
 	pass "mysql_root_sh reads the password inside the pod (never on a command line)"
@@ -52,7 +38,7 @@ fi
 SECRET="s3cr3t-root-pw"
 export MYSQL_ROOT_PASSWORD="$SECRET"
 
-cat >"$WORK/bin/kubectl" <<'EOF'
+stub kubectl <<'EOF'
 #!/usr/bin/env bash
 all="$*"
 if [ "$1" = get ]; then
@@ -73,17 +59,12 @@ case "$all" in
 esac
 exit 0
 EOF
-chmod +x "$WORK/bin/kubectl"
 
 check_output() {
 	local name="$1" out="$2" marker
 	shift 2
 	for marker in "$@"; do
-		if [[ "$out" == *"$marker"* ]]; then
-			pass "$name shows ${marker}"
-		else
-			failed "$name hid ${marker}"
-		fi
+		check "$name shows ${marker}" grep -qF "$marker" <<<"$out"
 	done
 	if [[ "$out" == *"$SECRET"* ]]; then
 		failed "$name leaked the root password"

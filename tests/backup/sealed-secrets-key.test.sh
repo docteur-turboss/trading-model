@@ -16,21 +16,12 @@
 #   bash tests/backup/sealed-secrets-key.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=test-lib.sh
+source "$(dirname "$0")/test-lib.sh"
 BACKUP="$ROOT/scripts/backup-sealed-secrets-key.sh"
 RESTORE="$ROOT/scripts/restore-sealed-secrets-key.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
 
-# shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
-
-for k in operator escrow foreign; do
-	age-keygen -o "$WORK/$k.txt" 2>/dev/null
-	chmod 600 "$WORK/$k.txt"
-done
-pub() { sed -n 's/^# public key: //p' "$WORK/$1.txt"; }
+age_keys operator escrow foreign
 OPERATOR="$(pub operator)" ESCROW="$(pub escrow)"
 
 # Plaintext marker of the fake private keys: must never be found on disk
@@ -45,7 +36,7 @@ mkdir -p "$WORK/bin" "$WORK/tmp"
 # applied key is missing but the cluster holds a key of its own (same count). Calls are logged in
 # $STUB_STATE/calls, applied manifests in $STUB_STATE/applied.yaml (the stub
 # cluster: plaintext there is expected).
-cat >"$WORK/bin/kubectl" <<'EOF'
+stub kubectl <<'EOF'
 #!/usr/bin/env bash
 echo "kubectl $*" >>"$STUB_STATE/calls"
 args=" $* "
@@ -81,7 +72,7 @@ case "$args" in
 esac
 EOF
 # --- stub rclone: `:s3:<path>` is $STUB_S3/<path> --------------------------------
-cat >"$WORK/bin/rclone" <<'EOF'
+stub rclone <<'EOF'
 #!/usr/bin/env bash
 [ "${STUB_RCLONE_FAIL:-0}" = 1 ] && { echo "stub rclone: unreachable" >&2; exit 1; }
 path() { echo "$STUB_S3/${1#:s3:}"; }
@@ -98,10 +89,8 @@ copyto) cp "$(path "$2")" "$3" ;;
 esac
 EOF
 mkdir -p "$WORK/nosleep"
-printf '#!/bin/sh
-exit 0
-' >"$WORK/nosleep/sleep"
-chmod +x "$WORK/bin/kubectl" "$WORK/bin/rclone" "$WORK/nosleep/sleep"
+printf '#!/bin/sh\nexit 0\n' >"$WORK/nosleep/sleep"
+chmod +x "$WORK/nosleep/sleep"
 
 export PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" MARKER
 export BACKUP_S3_BUCKET="s3://bucket/prefix"
@@ -128,34 +117,32 @@ backup() {
 backups() { find "$STUB_S3" -name '*.yaml.age' 2>/dev/null | wc -l | tr -d ' '; }
 
 echo "backup-sealed-secrets-key.sh"
+on_failure() { indent "$(cat "$WORK/out.log")"; }
+said() { grep -q -- "$1" "$WORK/out.log"; }
+called() { grep -q -- "$1" "$STUB_STATE/calls"; }
+applied() { grep -q "$1" "$STUB_STATE/applied.yaml"; }
 fresh
-if STUB_KEYS=3 backup --dest "$WORK/dest"; then
-	pass "3 keys: exit 0"
-else
-	failed "3 keys: exit 1"; cat "$WORK/out.log"
-fi
+STUB_KEYS=3 check "3 keys: exit 0" backup --dest "$WORK/dest"
 FILE="$(find "$BUCKET_DIR" -name 'sealed-secrets-key_*.yaml.age' 2>/dev/null | head -1)"
-if [[ "$(basename "${FILE:-none}")" =~ ^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$ ]]; then
-	pass "copied to <bucket>/sealed-secrets-key/sealed-secrets-key_<TIMESTAMP>.yaml.age"
-else
-	failed "no sealed-secrets-key_<TIMESTAMP>.yaml.age in the bucket"
-fi
+check "copied to <bucket>/sealed-secrets-key/sealed-secrets-key_<TIMESTAMP>.yaml.age" \
+	grep -qE '^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$' <<<"$(basename "${FILE:-none}")"
+decrypts_all() {
+	[ -n "$FILE" ] &&
+		[ "$(age -d -i "$WORK/$1.txt" "$FILE" | grep -c "tls.key: ${MARKER}")" -eq 3 ]
+}
 for k in operator escrow; do
-	if [ -n "$FILE" ] && [ "$(age -d -i "$WORK/$k.txt" "$FILE" | grep -c "tls.key: ${MARKER}")" -eq 3 ]; then
-		pass "the ${k} key decrypts all 3 keys"
-	else
-		failed "the ${k} key does not decrypt the 3 keys"
-	fi
+	check "the ${k} key decrypts all 3 keys" decrypts_all "$k"
 done
-[ -n "$FILE" ] && cmp -s "$FILE" "$WORK/dest/$(basename "$FILE")" && pass "--dest keeps the same encrypted file" || failed "--dest copy missing"
+same_dest() { [ -n "$FILE" ] && cmp -s "$FILE" "$WORK/dest/$(basename "$FILE")"; }
+check "--dest keeps the same encrypted file" same_dest
 no_plaintext "successful backup"
-[ -z "$(ls -A "$WORK/tmp")" ] && pass "temporary directory removed" || failed "temporary files left in TMPDIR"
-grep -q -- "-n sealed-secrets get secret" "$STUB_STATE/calls" && pass "reads the default controller namespace sealed-secrets" || failed "sealed-secrets not read"
-[ "$(grep -c "get secret" "$STUB_STATE/calls")" -eq 1 ] && pass "one read of the cluster: count, log and export agree" || failed "the keys are read more than once"
-grep -q "3 key(s): sealed-secrets-key1 sealed-secrets-key2 sealed-secrets-key3" "$WORK/out.log" && pass "logs the names of the exported keys" || failed "key names not logged"
+check "temporary directory removed" test -z "$(ls -A "$WORK/tmp")"
+check "reads the default controller namespace sealed-secrets" called "-n sealed-secrets get secret"
+check "one read of the cluster: count, log and export agree" test "$(grep -c "get secret" "$STUB_STATE/calls")" -eq 1
+check "logs the names of the exported keys" said "3 key(s): sealed-secrets-key1 sealed-secrets-key2 sealed-secrets-key3"
 fresh
 SEALED_SECRETS_NAMESPACE=other-ns STUB_KEYS=1 backup >/dev/null 2>&1 || true
-grep -q -- "-n other-ns get secret" "$STUB_STATE/calls" && pass "SEALED_SECRETS_NAMESPACE picks the namespace" || failed "SEALED_SECRETS_NAMESPACE ignored"
+check "SEALED_SECRETS_NAMESPACE picks the namespace" called "-n other-ns get secret"
 
 # refused <name> <env...>: the backup exits 1 and leaves no file in the bucket.
 refused() {
@@ -179,11 +166,7 @@ refused "invalid recipient (age fails)" STUB_KEYS=2 RECIPIENTS=age1notakey
 refused "fewer recipients than BACKUP_MIN_RECIPIENTS" STUB_KEYS=2 RECIPIENTS="$OPERATOR" BACKUP_MIN_RECIPIENTS=2
 refused "no off-site bucket" STUB_KEYS=2 BACKUP_S3_BUCKET=
 fresh
-if STUB_KEYS=2 STUB_RCLONE_FAIL=1 backup; then
-	failed "off-site copy fails: exit 0"
-else
-	pass "off-site copy fails: exit 1"
-fi
+STUB_KEYS=2 STUB_RCLONE_FAIL=1 check "off-site copy fails: exit 1" not backup
 no_plaintext "failed copy"
 
 echo "restore-sealed-secrets-key.sh"
@@ -206,62 +189,40 @@ restore() {
 }
 applied_keys() { grep -c '^  kind: Secret$' "$STUB_STATE/applied.yaml" 2>/dev/null || echo 0; }
 
-if restore --identity "$WORK/escrow.txt" && [ "$(applied_keys)" -eq 2 ]; then
-	pass "newest backup restored (2 keys) with the escrow key"
-else
-	failed "newest backup not restored"; cat "$WORK/out.log"
-fi
+# restores <number of keys> <restore args...>
+restores() {
+	local keys="$1"
+	shift
+	restore "$@" &&
+		[ "$(applied_keys)" -eq "$keys" ]
+}
+check "newest backup restored (2 keys) with the escrow key" restores 2 --identity "$WORK/escrow.txt"
 no_plaintext "restore" >/dev/null
-[ -z "$(ls -A "$WORK/tmp")" ] && pass "restore leaves no temporary file" || failed "restore left temporary files"
-grep -q "rollout restart" "$STUB_STATE/calls" && failed "restarted a controller that does not exist" || pass "no controller yet: not restarted"
-if restore --identity "$WORK/operator.txt" --timestamp 2026-01-01_000000 && [ "$(applied_keys)" -eq 1 ]; then
-	pass "--timestamp restores that backup"
-else
-	failed "--timestamp ignored"
-fi
-if STUB_CONTROLLER=1 restore --identity "$WORK/operator.txt" && grep -q "rollout restart deployment sealed-secrets-controller" "$STUB_STATE/calls"; then
-	pass "running controller restarted"
-else
-	failed "running controller not restarted"
-fi
+check "restore leaves no temporary file" test -z "$(ls -A "$WORK/tmp")"
+check "no controller yet: not restarted" not called "rollout restart"
+OPERATOR_KEY=(--identity "$WORK/operator.txt")
+check "--timestamp restores that backup" restores 1 "${OPERATOR_KEY[@]}" --timestamp 2026-01-01_000000
+restarted() {
+	restore "${OPERATOR_KEY[@]}" &&
+		called "rollout restart deployment sealed-secrets-controller"
+}
+STUB_CONTROLLER=1 check "running controller restarted" restarted
 if restore --identity "$WORK/foreign.txt" || [ -f "$STUB_STATE/applied.yaml" ]; then
 	failed "a key that does not decrypt the backup: accepted or applied"
 else
 	pass "a key that does not decrypt the backup: exit 1, nothing applied"
 fi
-if restore --identity "$WORK/operator.txt" --timestamp 2025-01-01_000000; then
-	failed "absent --timestamp: exit 0"
-else
-	pass "absent --timestamp: exit 1"
-fi
-if STUB_LOST=1 restore --identity "$WORK/operator.txt"; then
-	failed "keys missing after apply: exit 0"
-else
-	pass "keys missing after apply: exit 1"
-fi
-if STUB_PARTIAL=1 restore --identity "$WORK/operator.txt"; then
-	failed "a restored key missing, hidden by a key of the new controller: exit 0"
-elif grep -q "missing in sealed-secrets after the restore: sealed-secrets-key2" "$WORK/out.log"; then
-	pass "a restored key missing, hidden by a key of the new controller: exit 1, named"
-else
-	failed "missing key not named"; cat "$WORK/out.log"
-fi
-if BACKUP_S3_BUCKET=s3://bucket/empty restore --identity "$WORK/operator.txt"; then
-	failed "empty bucket: exit 0"
-else
-	pass "empty bucket: exit 1"
-fi
+check "absent --timestamp: exit 1" not restore "${OPERATOR_KEY[@]}" --timestamp 2025-01-01_000000
+STUB_LOST=1 check "keys missing after apply: exit 1" not restore "${OPERATOR_KEY[@]}"
+partial_named() {
+	! restore "${OPERATOR_KEY[@]}" &&
+		said "missing in sealed-secrets after the restore: sealed-secrets-key2"
+}
+STUB_PARTIAL=1 check "a restored key missing, hidden by a key of the new controller: exit 1, named" partial_named
+BACKUP_S3_BUCKET=s3://bucket/empty check "empty bucket: exit 1" not restore "${OPERATOR_KEY[@]}"
 NEWEST="$(find "$SAVED_S3" -name '*.yaml.age' | sort | tail -1)"
-if restore --identity "$WORK/operator.txt" --file "$NEWEST" && [ "$(applied_keys)" -eq 2 ]; then
-	pass "--file restores a local encrypted export"
-else
-	failed "--file failed"
-fi
-if restore --identity "$WORK/operator.txt" --file "$NEWEST" --offsite; then
-	failed "--file with --offsite: exit 0"
-else
-	pass "--file with --offsite: exit 1"
-fi
+check "--file restores a local encrypted export" restores 2 "${OPERATOR_KEY[@]}" --file "$NEWEST"
+check "--file with --offsite: exit 1" not restore "${OPERATOR_KEY[@]}" --file "$NEWEST" --offsite
 
 echo "sealed-secrets-backup-identity.sh"
 IDENTITY="$ROOT/scripts/sealed-secrets-backup-identity.sh"
@@ -270,85 +231,63 @@ identity() {
 	fresh
 	bash "$IDENTITY" "$@" >"$WORK/identity.out" 2>"$WORK/identity.log"
 }
-if identity; then
-	pass "exit 0"
-else
-	failed "exit 1"; cat "$WORK/identity.log"
-fi
+on_failure() { indent "$(cat "$WORK/identity.log" "$WORK/identity.out")"; }
+check "exit 0" identity
 # The Role: list on secrets, nothing else.
 RULES="$(sed -n '/^kind: Role$/,/^---$/p' "$STUB_STATE/applied.yaml" | sed -n '/^rules:/,/^---$/p')"
-if grep -qF 'resources: ["secrets"]' <<<"$RULES" && grep -qF 'verbs: ["list"]' <<<"$RULES" &&
-	[ "$(grep -c 'verbs:' <<<"$RULES")" -eq 1 ] && [ "$(grep -c 'resources:' <<<"$RULES")" -eq 1 ]; then
-	pass "Role allows list on secrets only"
-else
-	failed "Role is not list-secrets only: $RULES"
-fi
-grep -q '^  namespace: sealed-secrets$' "$STUB_STATE/applied.yaml" && pass "objects in sealed-secrets" || failed "objects not in sealed-secrets"
-grep -q '^type: kubernetes.io/service-account-token$' "$STUB_STATE/applied.yaml" && pass "token Secret bound to the ServiceAccount" || failed "no token Secret"
-if grep -q '^      token: stub-sa-token$' "$WORK/identity.out" &&
-	grep -q '^      server: https://api.example.net:6443$' "$WORK/identity.out" &&
-	grep -q '^      certificate-authority-data: Q0EtREFUQQ==$' "$WORK/identity.out" &&
-	grep -q '^current-context: sealed-secrets-key-backup$' "$WORK/identity.out"; then
-	pass "stdout is the kubeconfig of the ServiceAccount (server, CA, token)"
-else
-	failed "kubeconfig incomplete"; cat "$WORK/identity.out"
-fi
-grep -q 'stub-sa-token' "$WORK/identity.log" && failed "token in the messages" || pass "token only on stdout"
-grep -q '^apiVersion: v1$' "$WORK/identity.out" && ! grep -qE '^\[|✓|✗' "$WORK/identity.out" && pass "messages kept off stdout" || failed "messages on stdout"
+list_secrets_only() {
+	grep -qF 'resources: ["secrets"]' <<<"$RULES" &&
+		grep -qF 'verbs: ["list"]' <<<"$RULES" &&
+		[ "$(grep -c 'verbs:' <<<"$RULES")" -eq 1 ] &&
+		[ "$(grep -c 'resources:' <<<"$RULES")" -eq 1 ]
+}
+check "Role allows list on secrets only" list_secrets_only
+check "objects in sealed-secrets" applied '^  namespace: sealed-secrets$'
+check "token Secret bound to the ServiceAccount" applied '^type: kubernetes.io/service-account-token$'
+# printed <line pattern>: the kubeconfig on stdout holds it.
+printed() { grep -q "$1" "$WORK/identity.out"; }
+kubeconfig() {
+	printed '^      token: stub-sa-token$' &&
+		printed '^      server: https://api.example.net:6443$' &&
+		printed '^      certificate-authority-data: Q0EtREFUQQ==$' &&
+		printed '^current-context: sealed-secrets-key-backup$'
+}
+check "stdout is the kubeconfig of the ServiceAccount (server, CA, token)" kubeconfig
+check "token only on stdout" not grep -q 'stub-sa-token' "$WORK/identity.log"
+clean_stdout() { printed '^apiVersion: v1$' && ! grep -qE '^\[|✓|✗' "$WORK/identity.out"; }
+check "messages kept off stdout" clean_stdout
 identity --server https://10.0.0.1:6443 >/dev/null 2>&1 || true
-grep -q '^      server: https://10.0.0.1:6443$' "$WORK/identity.out" && pass "--server overrides the context server" || failed "--server ignored"
+check "--server overrides the context server" printed '^      server: https://10.0.0.1:6443$'
 SEALED_SECRETS_NAMESPACE=other-ns identity >/dev/null 2>&1 || true
-grep -q '^  namespace: other-ns$' "$STUB_STATE/applied.yaml" && pass "SEALED_SECRETS_NAMESPACE picks the namespace" || failed "SEALED_SECRETS_NAMESPACE ignored"
+check "SEALED_SECRETS_NAMESPACE picks the namespace" applied '^  namespace: other-ns$'
 identity --rotate >/dev/null 2>&1 || true
-grep -q 'delete secret sealed-secrets-key-backup-token' "$STUB_STATE/calls" && pass "--rotate deletes the previous token" || failed "--rotate kept the token"
-if SEALED_SECRETS_NAMESPACE=kube-system identity; then
-	failed "kube-system: exit 0"
-elif [ -s "$WORK/identity.out" ] || [ -f "$STUB_STATE/applied.yaml" ]; then
-	failed "kube-system: something applied or printed"
-else
-	pass "kube-system refused (it would list every Secret there): exit 1, nothing applied"
-fi
-if STUB_NO_CONTEXT=1 identity; then
-	failed "no server or CA in the context: exit 0"
-elif [ -s "$WORK/identity.out" ] || [ -f "$STUB_STATE/applied.yaml" ]; then
-	failed "no server or CA in the context: something applied or printed"
-else
-	pass "no server or CA in the context: exit 1, nothing applied"
-fi
-if STUB_NO_TOKEN=1 PATH="$WORK/nosleep:$PATH" identity; then
-	failed "no token issued: exit 0"
-elif [ -s "$WORK/identity.out" ]; then
-	failed "no token issued: a kubeconfig was printed"
-else
-	pass "no token issued: exit 1, no kubeconfig"
-fi
+check "--rotate deletes the previous token" called 'delete secret sealed-secrets-key-backup-token'
+# Exit 1, no kubeconfig, nothing applied.
+identity_refused() {
+	! identity &&
+		[ ! -s "$WORK/identity.out" ] &&
+		[ ! -f "$STUB_STATE/applied.yaml" ]
+}
+SEALED_SECRETS_NAMESPACE=kube-system check "kube-system refused (it would list every Secret there): exit 1, nothing applied" identity_refused
+STUB_NO_CONTEXT=1 check "no server or CA in the context: exit 1, nothing applied" identity_refused
+no_token() { ! identity && [ ! -s "$WORK/identity.out" ]; }
+STUB_NO_TOKEN=1 PATH="$WORK/nosleep:$PATH" check "no token issued: exit 1, no kubeconfig" no_token
 
 echo "install-sealed-secrets.sh"
 INSTALL="$ROOT/scripts/install-sealed-secrets.sh"
 # stub curl: writes a controller.yaml that is not the pinned release.
-cat >"$WORK/bin/curl" <<'EOF'
+stub curl <<'EOF'
 #!/usr/bin/env bash
 while [ "$1" != "-fsSLo" ]; do shift; done
 echo "kind: Tampered" >"$2"
 EOF
-chmod +x "$WORK/bin/curl"
+on_failure() { indent "$(cat "$WORK/out.log")"; }
+install() { bash "$INSTALL" >"$WORK/out.log" 2>&1; }
+install_refused() { ! install && [ ! -s "$STUB_STATE/calls" ]; }
 fresh
-if SEALED_SECRETS_NAMESPACE=kube-system bash "$INSTALL" >"$WORK/out.log" 2>&1; then
-	failed "kube-system: exit 0"
-else
-	[ ! -s "$STUB_STATE/calls" ] && pass "kube-system refused: exit 1, kubectl never called" || failed "kube-system: kubectl called"
-fi
+SEALED_SECRETS_NAMESPACE=kube-system check "kube-system refused: exit 1, kubectl never called" install_refused
 fresh
-if bash "$INSTALL" >"$WORK/out.log" 2>&1; then
-	failed "controller.yaml checksum mismatch: exit 0"
-elif grep -q "does not match its pinned sha256" "$WORK/out.log" && [ ! -s "$STUB_STATE/calls" ]; then
-	pass "controller.yaml checksum mismatch: exit 1, nothing applied"
-else
-	failed "checksum mismatch not reported"; cat "$WORK/out.log"
-fi
+tampered() { install_refused && said "does not match its pinned sha256"; }
+check "controller.yaml checksum mismatch: exit 1, nothing applied" tampered
 
-if [ "$FAILED" -ne 0 ]; then
-	echo "FAILED"
-	exit 1
-fi
-echo "All SealedSecrets key backup tests passed"
+finish "All SealedSecrets key backup tests passed"

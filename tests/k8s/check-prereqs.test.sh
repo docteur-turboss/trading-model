@@ -3,17 +3,11 @@
 # real staging and production renders against a cluster that has everything,
 # then one that has nothing, then one that lacks only the VPA CRD.
 #   bash tests/k8s/check-prereqs.test.sh
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 CHECK="$ROOT/deploy/k8s/scripts/check-prereqs.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
 
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 # $STUB_CRDS: CRDs "group/Kind" served; $STUB_HAVE: "resource/name" objects present.
 if [ "$2" = apiservice ]; then [ -z "$STUB_ERR" ] || { echo "Error from server (Forbidden): apiservices" >&2; exit 1; }; [ -n "$STUB_METRICS" ] && printf True; exit 0; fi
@@ -22,9 +16,7 @@ if [ "$1" = -n ]; then [ -n "${STUB_ACCESS_LOG:-}" ] && printf '%s' "$STUB_ACCES
 if [ "$1" = get ]; then case " $STUB_HAVE " in *" $2/$3 "*) exit 0 ;; esac; exit 1; fi
 exit 2
 STUB
-chmod +x "$WORK/bin/kubectl"
 export STUB_METRICS=1
-export PATH="$WORK/bin:$PATH"
 
 ALL_CRDS='autoscaling.k8s.io/VerticalPodAutoscaler
 bitnami.com/SealedSecret

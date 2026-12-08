@@ -75,6 +75,10 @@ fail_summary() {
 	return "$rc"
 }
 
+summary() {
+	[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$1" >>"$GITHUB_STEP_SUMMARY"
+}
+
 # Step timings of the restore drill (JSON, job summary, budget).
 # shellcheck source=../backup/drill-timings.sh
 source "$(dirname "$0")/../backup/drill-timings.sh"
@@ -159,8 +163,7 @@ previous_checkout() {
 		printf '\nKIND_RELEASE_MARKER=previous\n' >>"$file"
 	done
 	log "release N-1: $PREVIOUS_REF = $(git -C "$PREVIOUS" log -1 --format='%h %s')"
-	[ -z "${GITHUB_STEP_SUMMARY:-}" ] ||
-		echo "Release N-1: $PREVIOUS_REF = $(git -C "$PREVIOUS" rev-parse HEAD)" >>"$GITHUB_STEP_SUMMARY"
+	summary "Release N-1: $PREVIOUS_REF = $(git -C "$PREVIOUS" rev-parse HEAD)"
 }
 
 # "<image> <digest>" of the images tagged `$1` in the kind node, as deploy.yml
@@ -217,6 +220,11 @@ pull_previous_images() {
 	[ -z "$missing" ] || retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
 }
 
+release_images() {
+	local img
+	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:latest ghcr.io/trading-model/$img:previous"; done
+}
+
 images() {
 	local started=$SECONDS img
 	previous_checkout
@@ -235,13 +243,11 @@ images() {
 	log "  release N-1 images built in $((SECONDS - started)) s"
 	log "building the images of release N (this checkout)"
 	build_images "$ROOT" latest
-	local images=""
-	for img in $IMAGES; do images="$images ghcr.io/trading-model/$img:latest ghcr.io/trading-model/$img:previous"; done
 	# One archive for every cluster job (ci.yml `k8s-images`): built once, loaded by `load`.
 	log "saving the images to $IMAGE_ARCHIVE"
 	mkdir -p "$(dirname "$IMAGE_ARCHIVE")"
-	# shellcheck disable=SC2086
-	docker save --platform linux/amd64 -o "$IMAGE_ARCHIVE" $images
+	# shellcheck disable=SC2046
+	docker save --platform linux/amd64 -o "$IMAGE_ARCHIVE" $(release_images)
 }
 
 # Loads the images saved by `images` into the kind cluster and records their
@@ -425,6 +431,13 @@ previous_mongo_rs() {
 	$K -n "$NS" wait --for=condition=complete job/mongo-audit-users --timeout=300s
 }
 
+wait_node_agents() {
+	local workload
+	for workload in $($K -n trading-model-node get daemonset -o name); do
+		$K -n trading-model-node rollout status "$workload" --timeout=300s
+	done
+}
+
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
 	log "release N-1: node agents (SPIRE agent, SPIFFE CSI driver, promtail)"
@@ -468,9 +481,7 @@ deploy() {
 	for workload in $($K -n "$NS" get deployment,statefulset -o name); do
 		$K -n "$NS" rollout status "$workload" --timeout=600s
 	done
-	for workload in $($K -n trading-model-node get daemonset -o name); do
-		$K -n trading-model-node rollout status "$workload" --timeout=300s
-	done
+	wait_node_agents
 }
 
 # Applied migrations: "<id> <checksum>" per line.
@@ -582,8 +593,7 @@ _release_under_probe() {
 	log "  risk-execution had no ready pod for about $(cat "$WORK/risk-down" 2>/dev/null || echo '?') s during the upgrade (Recreate)"
 	read -r requests failures <"$out"
 	log "  availability during the upgrade: $requests requests, $failures failed (threshold $max)"
-	[ -z "${GITHUB_STEP_SUMMARY:-}" ] ||
-		echo "Availability probe during the upgrade to N (edge-proxy, $PROBE_ROUTES): $requests requests, $failures failed (threshold $max)" >>"$GITHUB_STEP_SUMMARY"
+	summary "Availability probe during the upgrade to N (edge-proxy, $PROBE_ROUTES): $requests requests, $failures failed (threshold $max)"
 	[ "$rc" = 0 ] || return "$rc"
 	[ "$requests" -gt 0 ] || {
 		log "the availability probe sent no request"
@@ -820,8 +830,7 @@ upgrade() {
 		full_rollback || return 1
 	fi
 	log "OK: upgrade N-1 → N, forced failure and rollback, migrate-down 1 and up in $((SECONDS - started)) s"
-	[ -z "${GITHUB_STEP_SUMMARY:-}" ] ||
-		echo "Upgrade N-1 → N with forced failure and rollback: $((SECONDS - started)) s" >>"$GITHUB_STEP_SUMMARY"
+	summary "Upgrade N-1 → N with forced failure and rollback: $((SECONDS - started)) s"
 }
 
 # deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a schema
@@ -905,7 +914,7 @@ verify_collection_gap() {
 	}
 	gap="$(collection_gap "$since")"
 	log "  $label: longest market data gap ${gap} s (limit 30 s)"
-	[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "Collector handover ($label): longest market data gap ${gap} s" >>"$GITHUB_STEP_SUMMARY"
+	summary "Collector handover ($label): longest market data gap ${gap} s"
 	awk -v g="${gap:-999}" 'BEGIN { exit !(g < 30) }'
 }
 
@@ -1211,44 +1220,46 @@ verify_egress() {
 	fi
 }
 
-# mongosh ping of `$3` from a throwaway pod `$1` with labels `$2` (none when
-# empty). Restricted Pod Security: the security context is spelled out.
-mongo_ping() {
-	local img uri
-	img="$(grep -m1 -oE 'mongo(:[^@ ]+)?@sha256:[0-9a-f]+' "$ROOT/deploy/k8s/infra/mongo-audit.yaml")"
-	# Probe only checks reachability under NetworkPolicy; the CA is not mounted in this pod.
-	uri="mongodb://$3:27017/?directConnection=true&tls=true&tlsAllowInvalidCertificates=true&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000"
-	$K -n "$NS" run "$1" --rm -i --restart=Never --quiet --image="$img" ${2:+--labels="$2"} --overrides="{
+# Throwaway pod `$1` with labels `$2` (none when empty) running the JSON
+# command `$4` in image `$3`. Restricted
+# Pod Security: the security context is spelled out.
+probe_pod() {
+	$K -n "$NS" run "$1" --rm -i --restart=Never --quiet --image="$3" ${2:+--labels="$2"} --overrides="{
 		\"apiVersion\": \"v1\",
 		\"spec\": {
 			\"securityContext\": {\"runAsNonRoot\": true, \"runAsUser\": 999, \"seccompProfile\": {\"type\": \"RuntimeDefault\"}},
 			\"containers\": [{
-				\"name\": \"$1\", \"image\": \"$img\",
-				\"command\": [\"mongosh\", \"--quiet\", \"$uri\", \"--eval\", \"db.adminCommand({ping: 1}).ok\"],
+				\"name\": \"$1\", \"image\": \"$3\",
+				\"command\": $4,
 				\"securityContext\": {\"allowPrivilegeEscalation\": false, \"capabilities\": {\"drop\": [\"ALL\"]}}
 			}]
 		}
 	}"
 }
 
+# mongosh ping of host `$3` from probe pod `$1` / labels `$2`.
+mongo_ping() {
+	local img uri
+	img="$(grep -m1 -oE 'mongo(:[^@ ]+)?@sha256:[0-9a-f]+' "$ROOT/deploy/k8s/infra/mongo-audit.yaml")"
+	# Probe only checks reachability under NetworkPolicy; the CA is not mounted in this pod.
+	uri="mongodb://$3:27017/?directConnection=true&tls=true&tlsAllowInvalidCertificates=true&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000"
+	probe_pod "$1" "$2" "$img" "[\"mongosh\", \"--quiet\", \"$uri\", \"--eval\", \"db.adminCommand({ping: 1}).ok\"]"
+}
+
 # Only the listed components reach 27017 of the Mongo replica sets (issue
 # #727). Control: the same pod labelled as the init Job connects, so the
 # refusal comes from the NetworkPolicy, not from the image or the name.
 verify_mongo_ingress() {
-	local host component
+	local host=mongo-audit-0.mongo-audit-headless component=mongodb-audit-init
 	log "MongoDB 27017: refused to an unlisted pod, allowed to the init Job label"
-	for host in mongo-audit-0.mongo-audit-headless:mongodb-audit-init; do
-		component="${host#*:}"
-		host="${host%%:*}"
-		retry 3 mongo_ping mongo-probe-allowed "app.kubernetes.io/component=$component" "$host" >/dev/null || {
-			log "  a $component pod could not reach $host: the check proves nothing"
-			return 1
-		}
-		if mongo_ping mongo-probe-denied "" "$host" >/dev/null 2>&1; then
-			log "  a pod without component label reached $host:27017"
-			return 1
-		fi
-	done
+	retry 3 mongo_ping mongo-probe-allowed "app.kubernetes.io/component=$component" "$host" >/dev/null || {
+		log "  a $component pod could not reach $host: the check proves nothing"
+		return 1
+	}
+	if mongo_ping mongo-probe-denied "" "$host" >/dev/null 2>&1; then
+		log "  a pod without component label reached $host:27017"
+		return 1
+	fi
 }
 
 # TCP connect of `$3` (host:port) from a throwaway pod `$1` with labels `$2`
@@ -1256,17 +1267,7 @@ verify_mongo_ingress() {
 tcp_probe() {
 	local img
 	img="$(grep -m1 -oE 'mysql(:[^@ ]+)?@sha256:[0-9a-f]+' "$ROOT/deploy/k8s/infra/mysql.yaml")"
-	$K -n "$NS" run "$1" --rm -i --restart=Never --quiet --image="$img" ${2:+--labels="$2"} --overrides="{
-		\"apiVersion\": \"v1\",
-		\"spec\": {
-			\"securityContext\": {\"runAsNonRoot\": true, \"runAsUser\": 999, \"seccompProfile\": {\"type\": \"RuntimeDefault\"}},
-			\"containers\": [{
-				\"name\": \"$1\", \"image\": \"$img\",
-				\"command\": [\"timeout\", \"5\", \"bash\", \"-c\", \"exec 3<>/dev/tcp/${3%:*}/${3#*:}\"],
-				\"securityContext\": {\"allowPrivilegeEscalation\": false, \"capabilities\": {\"drop\": [\"ALL\"]}}
-			}]
-		}
-	}"
+	probe_pod "$1" "$2" "$img" "[\"timeout\", \"5\", \"bash\", \"-c\", \"exec 3<>/dev/tcp/${3%:*}/${3#*:}\"]"
 }
 
 # Only the listed components reach MySQL and Redis (issue #747). Control: the
@@ -1576,6 +1577,32 @@ audit_metric() {
 MONGO_WRITERS="audit-logger"
 MYSQL_WRITERS="financial-scraper financial-scraper-collector"
 
+# Creates job `$1` from CronJob `$2` and waits for it.
+run_cronjob() {
+	$K -n "$NS" create job "$1" --from="cronjob/$2" || return 1
+	if ! $K -n "$NS" wait --for=condition=complete "job/$1" --timeout=600s; then
+		$K -n "$NS" logs "job/$1" --tail=60 || true
+		return 1
+	fi
+}
+
+no_clear_files() {
+	local clear
+	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*'")" || return 1
+	[ -z "$clear" ] || {
+		log "$1: $clear"
+		return 1
+	}
+}
+
+# Chain JSON `$1` has no break; `$2` is the failure message.
+audit_intact() {
+	[ "$(echo "$1" | json_field broken)" = "null" ] || {
+		log "$2: $1"
+		return 1
+	}
+}
+
 # Restore drill: seeds known data, records the real audit trail (hash chain
 # written by audit-logger from the live flow), runs the
 # db-backup CronJob once (age key generated here, off-site copy to an
@@ -1594,12 +1621,9 @@ MYSQL_WRITERS="financial-scraper financial-scraper-collector"
 verify_backup() {
 	drill_begin kind
 	log "restore drill: seeding known data"
-	local label
-	for label in mongodb-audit; do
-		mongo_eval "$label" "db.getSiblingDB('restore_drill').markers.insertMany([{_id: 1}, {_id: 2}, {_id: 3}])" >/dev/null
-		# Its password changes after the instant (issue #1050): the restore must keep the current one.
-		mongo_eval "$label" "const a = db.getSiblingDB('admin'); try { a.dropUser('drill') } catch (e) {} a.createUser({user: 'drill', pwd: 'drill-old', roles: []})" >/dev/null
-	done
+	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertMany([{_id: 1}, {_id: 2}, {_id: 3}])" >/dev/null
+	# Its password changes after the instant (issue #1050): the restore must keep the current one.
+	mongo_eval mongodb-audit "const a = db.getSiblingDB('admin'); try { a.dropUser('drill') } catch (e) {} a.createUser({user: 'drill', pwd: 'drill-old', roles: []})" >/dev/null
 	mysql_root "CREATE DATABASE restore_drill; CREATE TABLE restore_drill.markers (id INT PRIMARY KEY); INSERT INTO restore_drill.markers VALUES (1), (2), (3);"
 	# Past retention (1827 days) and in the dump: restore-k8s.sh must purge it (issue #743).
 	mysql_root "INSERT INTO financial_scraper.market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('DRILLEXP', 'spot', 'drill', 1, 1, 1, 1, 1, NOW() - INTERVAL 2000 DAY, NOW() - INTERVAL 2000 DAY);"
@@ -1616,10 +1640,7 @@ verify_backup() {
 	audit_grows count 0
 	local audit_before audit_last
 	audit_before="$(audit_chain)"
-	[ "$(echo "$audit_before" | json_field broken)" = "null" ] || {
-		log "the audit chain is broken before any backup: $audit_before"
-		return 1
-	}
+	audit_intact "$audit_before" "the audit chain is broken before any backup" || return 1
 	audit_last="$(echo "$audit_before" | json_field last)"
 	log "  audit chain verified: $(echo "$audit_before" | json_field count) events up to sequence $audit_last"
 
@@ -1642,16 +1663,8 @@ verify_backup() {
 		}
 	done
 	$K -n "$NS" delete job backup-volumes-ci --ignore-not-found
-	$K -n "$NS" create job backup-volumes-ci --from=cronjob/db-backup-volumes
-	if ! $K -n "$NS" wait --for=condition=complete job/backup-volumes-ci --timeout=600s; then
-		$K -n "$NS" logs job/backup-volumes-ci --tail=60 || true
-		return 1
-	fi
-	$K -n "$NS" create job backup-ci --from=cronjob/db-backup
-	if ! $K -n "$NS" wait --for=condition=complete job/backup-ci --timeout=600s; then
-		$K -n "$NS" logs job/backup-ci --tail=60 || true
-		return 1
-	fi
+	run_cronjob backup-volumes-ci db-backup-volumes || return 1
+	run_cronjob backup-ci db-backup || return 1
 	drill_record backup_daily $((SECONDS - step_started))
 	$K -n "$NS" logs job/backup-ci | grep -E '✓|✗|⚠' | sed 's/^/  /'
 
@@ -1660,12 +1673,7 @@ verify_backup() {
 	$K -n "$NS" wait --for=condition=ready pod/restore-runner pod/backup-inspector --timeout=120s
 	# Paths stay inside `sh -c` strings: Git Bash (local runs on Windows)
 	# rewrites bare /paths arguments into Windows paths.
-	local clear
-	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*'")"
-	if [ -n "$clear" ]; then
-		log "unencrypted backup files: $clear"
-		return 1
-	fi
+	no_clear_files "unencrypted backup files" || return 1
 	inspector "grep -qx 'backup_encrypted 1' /backups/metrics/backup.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\"} 1' /backups/metrics/backup.prom"
 	local offsite
@@ -1688,9 +1696,7 @@ verify_backup() {
 	log "point-in-time: writes after the daily dump (markers, audit events)"
 	local audit_dumped
 	audit_dumped="$(audit_chain | json_field last)"
-	for label in mongodb-audit; do
-		mongo_eval "$label" "db.getSiblingDB('restore_drill').markers.insertOne({_id: 4})" >/dev/null
-	done
+	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertOne({_id: 4})" >/dev/null
 	mysql_root "INSERT INTO restore_drill.markers VALUES (4);"
 	# Audit events written by audit-logger after the dump.
 	audit_grows last "$audit_dumped"
@@ -1716,36 +1722,23 @@ verify_backup() {
 	# The state to get back: everything written up to the instant.
 	local audit_pitr until
 	audit_pitr="$(audit_chain)"
-	[ "$(echo "$audit_pitr" | json_field broken)" = "null" ] || {
-		log "the audit chain is broken before the incremental backup: $audit_pitr"
-		return 1
-	}
+	audit_intact "$audit_pitr" "the audit chain is broken before the incremental backup" || return 1
 	sleep 2
 	until="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	sleep 2
 	# After the instant: archived, but must not come back.
-	for label in mongodb-audit; do
-		mongo_eval "$label" "db.getSiblingDB('restore_drill').markers.insertOne({_id: 5})" >/dev/null
-		mongo_eval "$label" "db.getSiblingDB('admin').updateUser('drill', {pwd: 'drill-new'})" >/dev/null
-	done
+	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertOne({_id: 5})" >/dev/null
+	mongo_eval mongodb-audit "db.getSiblingDB('admin').updateUser('drill', {pwd: 'drill-new'})" >/dev/null
 	mysql_root "INSERT INTO restore_drill.markers VALUES (5);"
 	log "  instant $until: audit chain up to sequence $(echo "$audit_pitr" | json_field last) (dump: $audit_dumped)"
 
 	log "point-in-time: binlog and oplog archives (db-backup-incremental CronJob)"
 	$K -n "$NS" delete job backup-incremental-ci --ignore-not-found
 	step_started=$SECONDS
-	$K -n "$NS" create job backup-incremental-ci --from=cronjob/db-backup-incremental
-	if ! $K -n "$NS" wait --for=condition=complete job/backup-incremental-ci --timeout=600s; then
-		$K -n "$NS" logs job/backup-incremental-ci --tail=60 || true
-		return 1
-	fi
+	run_cronjob backup-incremental-ci db-backup-incremental || return 1
 	drill_record backup_incremental $((SECONDS - step_started))
 	$K -n "$NS" logs job/backup-incremental-ci | grep -E '✓|✗|⚠' | sed 's/^/  /'
-	clear="$(inspector "find /backups -type f ! -name '*.age' ! -path '/backups/metrics/*'")"
-	if [ -n "$clear" ]; then
-		log "unencrypted or partial backup files: $clear"
-		return 1
-	fi
+	no_clear_files "unencrypted or partial backup files" || return 1
 	for component in mysql-binlog mongodb-audit-oplog; do
 		inspector "grep -qx 'backup_last_status{component=\"$component\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom" || {
 			log "incremental archive of $component did not succeed"
@@ -1856,20 +1849,18 @@ verify_backup() {
 	log "restore drill: checking the restored data"
 	step_started=$SECONDS
 	# Markers 1-3 from the dump, 4 from the replay, never 5 (after the instant).
-	for label in mongodb-audit; do
-		local markers
-		markers="$(mongo_eval "$label" "print(db.getSiblingDB('restore_drill').markers.find().sort({_id: 1}).toArray().map((m) => m._id).join(','))")"
-		[ "$markers" = "1,2,3,4" ] || {
-			log "MongoDB $label: drill markers $markers instead of 1,2,3,4"
-			return 1
-		}
-		# The dump holds drill-old: the restore must keep the Secret-era password (issue #1050).
-		$K -n "$NS" exec "$(mongo_primary "$label")" -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt -u drill -p drill-new --authenticationDatabase admin \
-			--eval "db.runCommand({connectionStatus: 1}).authInfo.authenticatedUsers.length" | grep -qx 1 || {
-			log "MongoDB $label: the user changed after the dump no longer authenticates with its current password"
-			return 1
-		}
-	done
+	local markers
+	markers="$(mongo_eval mongodb-audit "print(db.getSiblingDB('restore_drill').markers.find().sort({_id: 1}).toArray().map((m) => m._id).join(','))")"
+	[ "$markers" = "1,2,3,4" ] || {
+		log "MongoDB mongodb-audit: drill markers $markers instead of 1,2,3,4"
+		return 1
+	}
+	# The dump holds drill-old: the restore must keep the Secret-era password (issue #1050).
+	$K -n "$NS" exec "$(mongo_primary mongodb-audit)" -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt -u drill -p drill-new --authenticationDatabase admin \
+		--eval "db.runCommand({connectionStatus: 1}).authInfo.authenticatedUsers.length" | grep -qx 1 || {
+		log "MongoDB mongodb-audit: the user changed after the dump no longer authenticates with its current password"
+		return 1
+	}
 	local mysql_markers
 	mysql_markers="$(mysql_root "SELECT GROUP_CONCAT(id ORDER BY id) FROM restore_drill.markers")"
 	[ "$mysql_markers" = "1,2,3,4" ] || {
@@ -1900,10 +1891,7 @@ verify_backup() {
 	# the same hashes, and every dead letter.
 	local audit_restored
 	audit_restored="$(audit_chain)"
-	[ "$(echo "$audit_restored" | json_field broken)" = "null" ] || {
-		log "the restored audit chain is broken: $audit_restored"
-		return 1
-	}
+	audit_intact "$audit_restored" "the restored audit chain is broken" || return 1
 	local field
 	for field in count first last digest; do
 		[ "$(echo "$audit_restored" | json_field "$field")" = "$(echo "$audit_pitr" | json_field "$field")" ] || {
@@ -1976,9 +1964,7 @@ verify_backup() {
 	step_started=$SECONDS
 	log "restore drill: SPIRE agents re-attested against the restored CA"
 	$K -n trading-model-node rollout restart daemonset/spire-agent
-	for workload in $($K -n trading-model-node get daemonset -o name); do
-		$K -n trading-model-node rollout status "$workload" --timeout=300s
-	done
+	wait_node_agents
 
 	drill_record spire_agents_reattest $((SECONDS - step_started))
 	step_started=$SECONDS
@@ -1995,10 +1981,7 @@ verify_backup() {
 	audit_grows last "$restored_last"
 	local audit_after
 	audit_after="$(audit_chain)"
-	[ "$(echo "$audit_after" | json_field broken)" = "null" ] || {
-		log "audit-logger broke the chain after the restore: $audit_after"
-		return 1
-	}
+	audit_intact "$audit_after" "audit-logger broke the chain after the restore" || return 1
 	log "  audit-logger extends the restored chain (sequence $(echo "$audit_after" | json_field last))"
 	# Its own verifier (ADR-0027) must agree: every pod verified the restored
 	# chain and found it whole.
@@ -2022,10 +2005,8 @@ delete() {
 	"$KIND" delete cluster --name "$CLUSTER" || true
 	# shellcheck disable=SC2086
 	docker compose -f "$ROOT/docker-compose.yml" down --rmi local --volumes --remove-orphans >/dev/null 2>&1 || true
-	local images="" img
-	for img in $IMAGES; do images="$images ghcr.io/trading-model/$img:latest ghcr.io/trading-model/$img:previous"; done
-	# shellcheck disable=SC2086
-	docker rmi $images >/dev/null 2>&1 || true
+	# shellcheck disable=SC2046
+	docker rmi $(release_images) >/dev/null 2>&1 || true
 	git -C "$ROOT" worktree remove --force "$PREVIOUS" >/dev/null 2>&1 || true
 	rm -rf "$WORK"
 	git -C "$ROOT" worktree prune || true

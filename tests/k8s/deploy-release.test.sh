@@ -4,14 +4,10 @@
 # `record` and `rollback` against a stub kubectl. The cluster path (upgrade,
 # failure, rollback on kind) is `tests/k8s/run-kind.sh upgrade`.
 #   bash tests/k8s/deploy-release.test.sh
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 SCRIPT="$ROOT/deploy/k8s/scripts/deploy-release.sh"
-WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK" "$ROOT"/deploy/k8s/overlays/.deploy-staging "$ROOT"/deploy/k8s/overlays/.deploy-production' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
 
 IMAGES="financial-scraper trader-trainer api-gateway audit-logger model-evaluator risk-execution decision-consumer spire-tools backup-tools"
 for img in $IMAGES; do
@@ -37,8 +33,7 @@ bash "$SCRIPT" render "$ROOT/deploy/k8s/overlays/staging" r "$WORK/empty" >/dev/
 	ko "render accepted an empty digest file" || ok "render refuses an empty digest file"
 
 bash "$SCRIPT" render "$ROOT/deploy/k8s/overlays/staging" r "$WORK/digests" >"$WORK/render.yaml"
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 # Revisions: $STUB_REVS "dep=rev" (absent: no Deployment). Undo of $STUB_UNDO_FAILS fails.
 # Grace periods: $STUB_GRACE "dep=seconds" (absent: none in the template).
@@ -117,8 +112,7 @@ if [ "$1" = apply ]; then cat >>"$STUB_APPLIED"; exit 0; fi
 [ "$1" = wait ] && exit 0
 exit 2
 STUB
-chmod +x "$WORK/bin/kubectl"
-export PATH="$WORK/bin:$PATH" STUB_LOG="$WORK/log" STUB_APPLIED="$WORK/applied"
+export STUB_LOG="$WORK/log" STUB_APPLIED="$WORK/applied"
 log_line() { grep -n "$1" "$WORK/log" | tail -1 | cut -d: -f1; }
 
 STUB_REVS="trader-trainer=4 api-gateway=7" bash "$SCRIPT" record ns "$WORK/revs" >/dev/null
@@ -133,8 +127,7 @@ STUB_UNDO_FAILS="" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
 	grep -q "rollout undo deployment/api-gateway -n ns --to-revision=7" "$WORK/log" &&
 	ok "rollback undoes to the recorded revision" || ko "rollback: $(cat "$WORK/log")"
 
-printf '#!/bin/sh\necho "sleep $*" >>"$STUB_LOG"\n' >"$WORK/bin/sleep"
-chmod +x "$WORK/bin/sleep"
+printf '#!/bin/sh\necho "sleep $*" >>"$STUB_LOG"\n' | stub sleep
 
 echo 2 >"$WORK/api-down"
 : >"$WORK/log"
@@ -245,8 +238,7 @@ sts_names() { awk '/^---/ { k = "" } /^kind:/ { k = $2 } k == "StatefulSet" && /
 	[ "$(log_line 'apply -f -')" -lt "$(log_line 'rollout status statefulset/redis ')" ]; } &&
 	ok "Redis StatefulSets left out of the overlay, applied after the Deployment rollouts and redis-tls, then waited for" ||
 	ko "redis last: $(cat "$WORK/log")"
-printf '#!/bin/sh\n' >"$WORK/bin/sleep"
-chmod +x "$WORK/bin/sleep"
+printf '#!/bin/sh\n' | stub sleep
 echo ip-redis-0 >"$WORK/master"
 : >"$WORK/log"
 export STUB_SWAP="$WORK/swap"
@@ -356,11 +348,10 @@ CLUSTER_KUBECONFIG=/dev/null bash "$SCRIPT" dry-run ns agents <"$WORK/render.yam
 
 # Token expiry check of the "Configure kubeconfigs" step of deploy.yml (issue #1978): fake kubeconfigs holding only a JWT.
 jwt() { printf '{"exp":%s}' "$1" | base64 -w0 | tr '+/' '-_' | tr -d '='; }
-mkdir -p "$WORK/kube" "$WORK/bin"
+mkdir "$WORK/kube"
 printf '#!/bin/sh
 cat "$KUBECONFIG"
-' >"$WORK/bin/kubectl"
-chmod +x "$WORK/bin/kubectl"
+' | stub kubectl
 sed -n '/# token-expiry:begin/,/# token-expiry:end/p' "$ROOT/.github/workflows/deploy.yml" | sed 's/^ *//' >"$WORK/expiry.sh"
 expiry() { # $1 exp of the app token, cluster token always valid
 	echo "h.$(jwt "$1").s" >"$WORK/kube/config"; echo "h.$(jwt $(($(date +%s) + 999999))).s" >"$WORK/kube/cluster"
