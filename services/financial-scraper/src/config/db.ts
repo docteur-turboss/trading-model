@@ -94,7 +94,6 @@ export function createDBConnection(): DBConnection {
 	return new DbConnection();
 }
 
-/** Shared MySQL connection pool for direct driver access (migrations, raw queries). */
 export const DATABASE = POOL;
 
 /**
