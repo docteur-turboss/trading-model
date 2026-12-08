@@ -66,6 +66,7 @@ describe("ResponseProtocol", () => {
 		[configurationError("Config error"), 500, "Config error"],
 		// pre-formatted response objects
 		[{ status: 418, data: "teapot" }, 418, "teapot"],
+		[{ status: 500, data: "Internal error" }, 500, "Internal error"],
 		[{ status: 401, data: { error: "Missing token" } }, 401, "Missing token"],
 	])("answers %o with %i", (err, status, error) => {
 		handle(err);

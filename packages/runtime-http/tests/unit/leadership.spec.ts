@@ -241,6 +241,7 @@ describe("Leadership", () => {
 		await leadership.stop();
 		expect(events).toEqual(["a:start", "a:stop"]);
 	});
+
 	it("releases a lease acquired while stopping", async () => {
 		const { events, lease, job, leadership } = setup();
 		let acquire: (held: boolean) => void = () => undefined;

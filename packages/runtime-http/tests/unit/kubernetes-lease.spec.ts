@@ -166,7 +166,6 @@ describe("KubernetesLease", () => {
 
 	it("release leaves a lease held by another instance untouched", async () => {
 		const { leaseApi } = podA({ holderIdentity: "pod-b" });
-		// default clock
 		await new KubernetesLease("pod-a", leaseApi).release();
 		expect(leaseApi.update).not.toHaveBeenCalled();
 	});
