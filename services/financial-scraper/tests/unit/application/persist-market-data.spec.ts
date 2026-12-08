@@ -1,36 +1,14 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/candles.schema",
-	() => ({
-		insertCandles: jest.fn<(...args: any[]) => any>(),
-	})
-);
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/order-book.schema",
-	() => ({
-		insertOrderBook: jest.fn<(...args: any[]) => any>(),
-	})
-);
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/ticker24h.schema",
-	() => ({
-		insertTicker: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
-import { insertCandles } from "../../../src/adapters/outbound/persistence/schema/candles.schema";
-import { insertOrderBook } from "../../../src/adapters/outbound/persistence/schema/order-book.schema";
-import { insertTicker } from "../../../src/adapters/outbound/persistence/schema/ticker24h.schema";
-import { MarketDataPersister } from "../../../src/config/container";
+import { createMarketDataPersister } from "../../../src/application/persist-market-data";
 import { CANDLES_PERSISTED_TOTAL } from "../../../src/config/metrics";
 
-const MOCK_MODEL = {
-	insertCandles: jest.mocked(insertCandles),
-	insertOrderBook: jest.mocked(insertOrderBook),
-	insertTicker: jest.mocked(insertTicker),
-};
+const insertCandles = jest.fn<(...args: any[]) => any>();
+const persister = createMarketDataPersister({
+	insertCandles,
+	insertOrderBook: jest.fn<(...args: any[]) => any>(),
+	insertTicker: jest.fn<(...args: any[]) => any>(),
+});
 
 const candle = (symbol = "BTCUSDT") => ({
 	symbol,
@@ -42,7 +20,7 @@ const FULL = {
 	ticker24h: [{ symbol: "BTCUSDT" }],
 };
 const persist = (payload: object) =>
-	MarketDataPersister.persist({ fetchedAt: Date.now(), ...payload } as any);
+	persister.persist({ fetchedAt: Date.now(), ...payload } as any);
 
 describe("MarketDataPersister", () => {
 	beforeEach(() => {
@@ -64,7 +42,7 @@ describe("MarketDataPersister", () => {
 	});
 
 	it("should propagate a failed candle insert and not count its candles", async () => {
-		MOCK_MODEL.insertCandles.mockRejectedValueOnce(new Error("MySQL down"));
+		insertCandles.mockRejectedValueOnce(new Error("MySQL down"));
 
 		await expect(persist(FULL)).rejects.toMatchObject({
 			message: expect.stringMatching(/Market data persist failed.*MySQL down/),

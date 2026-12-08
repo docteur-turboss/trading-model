@@ -58,13 +58,11 @@ type CollectionResult =
  * would miss that failure.
  */
 export function zeroCollectionFailures(sources: readonly Source[]): void {
-	for (const { id } of sources) {
-		for (const result of FAILURES) {
-			SIGNAL_COLLECTIONS_TOTAL.inc({ source: id, result }, 0);
-		}
-		SIGNAL_SOURCE_QUARANTINED.set({ source: id }, 0);
-	}
 	for (const source of sources) {
+		for (const result of FAILURES) {
+			SIGNAL_COLLECTIONS_TOTAL.inc({ source: source.id, result }, 0);
+		}
+		SIGNAL_SOURCE_QUARANTINED.set({ source: source.id }, 0);
 		SIGNAL_SOURCE_DAILY_REQUESTS.set(
 			{ source: source.id },
 			dailyRequests(source)
@@ -163,7 +161,6 @@ export interface SignalCollectorDeps {
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
-/** Consecutive failed ticks that quarantine a source. */
 const QUARANTINE_AFTER = 3;
 /** A received close this far from the stored one of the same session is a split (ADR-0093). */
 const RESTATEMENT_TOLERANCE = 0.05;
@@ -384,7 +381,7 @@ export class SignalCollector {
 				return undefined;
 			}
 			if (err instanceof HttpStatusError) {
-				// `result` is already "invalid_payload" here: without this, an HTTP failure an adapter finds in a 200 body would skip `_track` and never quarantine.
+				// `result` is already "invalid_payload" here: without this, an HTTP failure an adapter finds in a 200 body would never quarantine.
 				result = "fetch_error";
 			}
 			if (err instanceof InvalidPayloadError) {
@@ -447,7 +444,6 @@ export class SignalCollector {
 			return;
 		}
 		const times = signals.map(({ observedAt }) => Date.parse(observedAt));
-		// Every stored close of the asset, oldest first.
 		const stored = await this._deps.store.findForAsset({
 			assetId: subject.assetId,
 			sector: "",
@@ -583,17 +579,13 @@ export class SignalCollector {
 	}
 }
 
-const SIGNAL_CLIENT = "automated news analysis";
-
 /**
  * User-Agent of every signal request: "<client> <contact e-mail>", the form
  * SEC EDGAR's fair access policy asks for; without e-mail, the repository URL
  * is the contact NWS and Wikimedia accept.
  */
 export function signalUserAgent(contactEmail: string): string {
-	return contactEmail
-		? `${SIGNAL_CLIENT} ${contactEmail}`
-		: `${SIGNAL_CLIENT} (+https://github.com/docteur-turboss/trading-model)`;
+	return `automated news analysis ${contactEmail || "(+https://github.com/docteur-turboss/trading-model)"}`;
 }
 
 /**

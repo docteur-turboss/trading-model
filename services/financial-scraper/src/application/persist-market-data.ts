@@ -7,13 +7,9 @@ import {
 import type { MarketDataSnapshot } from "../domain/market-data-snapshot";
 import type { MarketDataRepositoryPort } from "../domain/ports/market-data-repository.port";
 
-export interface MarketDataPersister {
-	persist(payload: MarketDataSnapshot): Promise<void>;
-}
-
 export function createMarketDataPersister(
 	repository: MarketDataRepositoryPort
-): MarketDataPersister {
+) {
 	return {
 		async persist(payload: MarketDataSnapshot): Promise<void> {
 			const { candles, orderBook, ticker24h } = payload;

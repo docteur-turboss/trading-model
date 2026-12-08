@@ -79,13 +79,11 @@ describe("createDbConfigFromEnv", () => {
 		rmSync(dir, { recursive: true });
 	});
 
-	it("should throw when only one of DB_SSL_CERT / DB_SSL_KEY is set", () => {
-		process.env.DB_SSL_CERT = "/x/tls.crt";
-		expect(() => createDbConfigFromEnv()).toThrow(/together/);
-	});
-
-	it("should throw when the CA file is unreadable", () => {
-		process.env.DB_SSL_CA = "/nonexistent/ca.crt";
-		expect(() => createDbConfigFromEnv()).toThrow(/ENOENT/);
+	it.each([
+		["DB_SSL_CERT", "/x/tls.crt", /together/],
+		["DB_SSL_CA", "/nonexistent/ca.crt", /ENOENT/],
+	])("should throw when %s alone is %s", (name, path, error) => {
+		process.env[name] = path;
+		expect(() => createDbConfigFromEnv()).toThrow(error);
 	});
 });

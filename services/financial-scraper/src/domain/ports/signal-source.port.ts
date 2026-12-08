@@ -36,7 +36,7 @@ export interface SourceAdapter {
 }
 
 /** What a document adapter reads of one feed item; the collector completes it into a stored document (ADR-0084). */
-interface DocumentRecord {
+export interface DocumentRecord {
 	/** Feed item id, else URL; a replay yields the same key. */
 	key: string;
 	url: string;

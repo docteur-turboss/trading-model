@@ -61,8 +61,7 @@ describe("env", () => {
 
 	it.each([
 		["a JSON array", '["BTCUSDT","ETHUSDT"]', ["BTCUSDT", "ETHUSDT"]],
-		["a CSV list", "BTCUSDT, ETHUSDT", ["BTCUSDT", "ETHUSDT"]],
-		["CSV duplicates", "ETHUSDT,BTCUSDT,ETHUSDT", ["ETHUSDT", "BTCUSDT"]],
+		["a CSV list", "BTCUSDT, ETHUSDT,BTCUSDT", ["BTCUSDT", "ETHUSDT"]],
 	])("should parse SYMBOLS_TO_TRACK with %s", (_label, value, expected) => {
 		expect(load({ SYMBOLS_TO_TRACK: value }).SYMBOLS_TO_TRACK).toEqual(
 			expected

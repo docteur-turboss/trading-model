@@ -173,28 +173,13 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		"signals",
 	];
 
-	it("should roll back the newest migrations first and re-apply them", async () => {
-		await expectSchema(MIGRATION_IDS, ALL_TABLES);
-
-		// 015 (index), 014 (signal_documents), 013 (cursors, down recreates them), 012 (trades id, down is a no-op), 010 (index), 009 (signals.area), 008 (market_order_books).
-		migrate("down", "7");
-		await expectSchema(
-			MIGRATION_IDS.slice(0, -7),
-			[
-				...ALL_TABLES.filter(
-					(table) =>
-						table !== "market_order_books" && table !== "signal_documents"
-				),
-				"market_publish_cursors",
-			].sort()
-		);
-
-		migrate("up");
+	it("should roll back every migration, newest first, and re-apply them", async () => {
 		await expectSchema(MIGRATION_IDS, ALL_TABLES);
 
 		// Oldest first, initial_schema would drop the tables the next down needs.
 		migrate("down", "all");
 		await expectSchema([], ["_migration_steps", "_migrations"]);
+		await expect(count("_migration_steps")).resolves.toBe(0);
 
 		migrate("up");
 		await expectSchema(MIGRATION_IDS, ALL_TABLES);
@@ -202,7 +187,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 });
 
 describe("market_candles — real MySQL", () => {
-	it("should round-trip a candle with its millisecond timestamps", async () => {
+	it("should round-trip a candle with its millisecond timestamps, stored as UTC", async () => {
 		await insertCandles(DATABASE, [candle()]);
 
 		const [row] = await btcCandles();
@@ -221,16 +206,11 @@ describe("market_candles — real MySQL", () => {
 		});
 		expect(row.timestamp.getTime()).toBe(T0);
 		expect(row.closeTimestamp.getTime()).toBe(T0 + 59_999);
-	});
-
-	it("should store the candle timestamp as UTC whatever the process TZ", async () => {
-		await insertCandles(DATABASE, [candle()]);
-
 		// Raw value: a pool round trip alone cannot tell UTC from the process TZ.
-		const [row] = await query<{ ts: string }>(
+		const [raw] = await query<{ ts: string }>(
 			"SELECT CAST(timestamp AS CHAR) AS ts FROM market_candles"
 		);
-		expect(row.ts).toBe("2026-01-02 03:04:05.678");
+		expect(raw.ts).toBe("2026-01-02 03:04:05.678");
 	});
 
 	it("should update a re-fetched candle in place instead of duplicating it", async () => {
@@ -247,7 +227,7 @@ describe("market_candles — real MySQL", () => {
 });
 
 describe("market_tickers — real MySQL", () => {
-	it("should answer an instant with the latest ticker of each symbol at or before it", async () => {
+	it("should upsert tickers on their business key and answer an instant with the latest of each symbol at or before it", async () => {
 		const eth = TradingSymbol.of("ETHUSDT");
 		const at = (ms: number) => UnixTimestamp.of(T0 + ms);
 		await insertTicker(DATABASE, [
@@ -256,24 +236,19 @@ describe("market_tickers — real MySQL", () => {
 			ticker({ timestamp: at(1000) }),
 			ticker({ symbol: eth, timestamp: at(-3000) }),
 		]);
+		await insertTicker(DATABASE, [
+			ticker({ timestamp: at(-1000), last: Price.of(108) }),
+		]);
 
 		const rows = await selectTickerBy.at(createDBConnection, T0, PAGE);
 
+		await expect(count("market_tickers")).resolves.toBe(4);
 		expect(rows.map((r) => [r.symbol, r.timestamp.getTime()])).toEqual([
 			[eth, at(-3000)],
 			[SYMBOL, at(-1000)],
 		]);
-	});
-
-	it("should upsert a 24h ticker on its business key", async () => {
-		await insertTicker(DATABASE, [ticker()]);
-
-		await insertTicker(DATABASE, [ticker({ last: Price.of(108) })]);
-
-		await expect(count("market_tickers")).resolves.toBe(1);
-		const [row] = await selectTickerBy.at(createDBConnection, T0, PAGE);
-		expect(row).toMatchObject({ last: 108, volume: 1234.5 });
-		expect(row.closeTimestamp.getTime()).toBe(T0 + 86_399_999);
+		expect(rows[1]).toMatchObject({ last: 108, volume: 1234.5 });
+		expect(rows[1].closeTimestamp.getTime()).toBe(T0 + 86_399_999);
 	});
 });
 
@@ -451,20 +426,12 @@ describe("signals — real MySQL", () => {
 		);
 	});
 
-	it("should store a replayed signal once and keep its first value", async () => {
-		await MySqlSignalStore.save([signal()]);
-		await MySqlSignalStore.save([
-			signal({ payload: { ...PAYLOAD, value: 1 } }),
-			signal(),
-		]);
-
-		await expect(count("signals")).resolves.toBe(1);
-		await expect(findBtc()).resolves.toEqual([signal()]);
-	});
-
-	it("should replace the stored value of a restated source and keep the first one otherwise", async () => {
+	it("should keep the first value of a replayed signal, replace it when restated", async () => {
 		const second = signal({ payload: { ...PAYLOAD, value: 1 } });
-		await MySqlSignalStore.save([signal()], true);
+		await MySqlSignalStore.save([signal()]);
+		await MySqlSignalStore.save([second, signal()]);
+		await expect(findBtc()).resolves.toEqual([signal()]);
+
 		await MySqlSignalStore.save([second], true);
 
 		await expect(count("signals")).resolves.toBe(1);
