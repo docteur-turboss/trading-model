@@ -480,6 +480,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 		deliveries: () => number
 	): Promise<JournalEntry[]> {
 		const entries: JournalEntry[] = [];
+		const labels = { topic: group.topic, service: group.service };
 		for (const [id, fields] of reply ?? []) {
 			const at = fields?.indexOf(FIELD) ?? -1;
 			const only = fields?.indexOf(ONLY_FIELD) ?? -1;
@@ -494,13 +495,9 @@ export class RedisMessageJournal implements MessageJournalPort {
 					message = JSON.parse(fields[at + 1] as string) as Message;
 				} catch (err) {
 					// Not JSON: no `Message` to dead-letter, so it is counted, logged and acked; the others go on.
-					JOURNAL_UNREADABLE_TOTAL.inc({
-						topic: group.topic,
-						service: group.service,
-					});
+					JOURNAL_UNREADABLE_TOTAL.inc(labels);
 					logger.error("Journal entry unreadable: dropped", {
-						topic: group.topic,
-						service: group.service,
+						...labels,
 						entryId: id,
 						error: normalizeError(err),
 					});
@@ -510,13 +507,9 @@ export class RedisMessageJournal implements MessageJournalPort {
 				entries.push({ id, message, deliveries: deliveries() });
 			} else {
 				// Trimmed (24 h) before delivery: the message is gone for good, so it is counted, logged and alerted.
-				JOURNAL_TRIMMED_PENDING_TOTAL.inc({
-					topic: group.topic,
-					service: group.service,
-				});
+				JOURNAL_TRIMMED_PENDING_TOTAL.inc(labels);
 				logger.error("Journal entry trimmed before delivery: message lost", {
-					topic: group.topic,
-					service: group.service,
+					...labels,
 					entryId: id,
 				});
 				await this.ack(group, id);

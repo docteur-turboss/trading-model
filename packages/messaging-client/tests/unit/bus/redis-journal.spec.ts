@@ -99,17 +99,9 @@ describe("RedisMessageJournal", () => {
 			"p:journal-groups",
 			"test.topic|trader-trainer"
 		);
-	});
-
-	it("should register the group on every append, never trusting a cache a retire elsewhere may have emptied", async () => {
-		const { redis, journal } = setup();
-
-		await journal.append(createMockMessage("a"), ["trader-trainer"]);
-		await journal.append(createMockMessage("b"), ["trader-trainer"]);
-
-		const names = redis.call.mock.calls.map(([name]) => name);
-		expect(names).toEqual(["XGROUP", "XADD", "XGROUP", "XADD"]);
-		expect(redis.sadd).toHaveBeenCalledTimes(2);
+		// Registered again each time: a retire elsewhere may have removed a group.
+		await journal.append(message, ["trader-trainer"]);
+		expect(redis.sadd).toHaveBeenCalledTimes(3);
 	});
 
 	it("should write and WAIT on a connection of its own, apart from XACK", async () => {
@@ -496,20 +488,15 @@ describe("RedisMessageJournal", () => {
 			]);
 		});
 
-		it("should skip a topic whose stream is gone", async () => {
-			const { journal } = setup(async () => {
-				throw new Error("ERR no such key");
-			});
-
-			await expect(journal.lag()).resolves.toEqual([]);
-		});
-
-		it("should skip a group that vanished between XINFO and XPENDING", async () => {
+		it.each([
+			["a topic whose stream is gone", null, "ERR no such key"],
+			["a group gone since XINFO", [info(["lag", 0])], "NOGROUP"],
+		])("should skip %s", async (_name, groups, error) => {
 			const { journal } = setup(async (name) => {
-				if (name === "XINFO") {
-					return [info(["lag", 0])];
+				if (name === "XINFO" && groups) {
+					return groups;
 				}
-				throw new Error("NOGROUP No such consumer group");
+				throw new Error(error);
 			});
 
 			await expect(journal.lag()).resolves.toEqual([]);

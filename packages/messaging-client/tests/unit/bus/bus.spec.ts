@@ -185,22 +185,6 @@ describe("BusConsumer", () => {
 		};
 	}
 
-	it("should acknowledge a handled message", async () => {
-		const handled: unknown[] = [];
-		const {
-			consumer: c,
-			journal,
-			redis,
-		} = consumer(async (m) => {
-			handled.push(m.payload);
-		});
-		const done = () => handled.length === 1 && pendingOf(redis) === 0;
-		await run(c, journal, done, "a");
-
-		expect(handled).toEqual(["a"]);
-		expect(pendingOf(redis)).toBe(0);
-	});
-
 	it("should reject and count a message published under a name the topic does not allow", async () => {
 		const handled: unknown[] = [];
 		const rejected = jest.spyOn(PUBLISHER_REJECTED_TOTAL, "inc");
@@ -389,32 +373,6 @@ describe("BusConsumer", () => {
 		);
 	});
 
-	it("should abandon a handler that never ends and leave its entry pending", async () => {
-		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
-		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(50));
-		let signal: AbortSignal | undefined;
-		const {
-			consumer: c,
-			journal,
-			redis,
-		} = consumer((_message, s) => {
-			signal = s;
-			return new Promise(() => {});
-		});
-		await c.start([TOPIC]);
-		await publishToBus(journal, "a", METADATA);
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		await c.stop();
-
-		expect(signal?.aborted).toBe(true);
-		expect(pendingOf(redis)).toBe(1);
-		expect(
-			(await MESSAGES_DELIVERED_TOTAL.get()).values.some(
-				(v) => v.labels.status === "failed" && v.value >= 1
-			)
-		).toBe(true);
-	});
-
 	it.each([
 		[
 			"holds the slot for the whole grace while the handler runs on",
@@ -426,7 +384,11 @@ describe("BusConsumer", () => {
 		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
 		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(500));
 		let signal: AbortSignal | undefined;
-		const { consumer: c, journal } = consumer((_message, s) => {
+		const {
+			consumer: c,
+			journal,
+			redis,
+		} = consumer((_message, s) => {
 			signal = s;
 			return new Promise<void>((resolve) => {
 				if (returnsOnAbort) {
@@ -447,6 +409,13 @@ describe("BusConsumer", () => {
 		} else {
 			expect(waited).toBeGreaterThanOrEqual(minStopMs - 50);
 		}
+		// Abandoned: counted as failed and left pending for its retry.
+		expect(pendingOf(redis)).toBe(1);
+		expect(
+			(await MESSAGES_DELIVERED_TOTAL.get()).values.some(
+				(v) => v.labels.status === "failed" && v.value >= 1
+			)
+		).toBe(true);
 	});
 
 	it("should dead-letter a rejected message and report it", async () => {

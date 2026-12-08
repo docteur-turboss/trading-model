@@ -172,17 +172,16 @@ Dead letters wait in the dead stream of their topic; the audit-logger `dlq-cli` 
 
 Where the other services are ([ADR-0072](../adr/0072-dns-routing-and-majors-served-by-services.md)).
 
-- **Addresses:** `findService(name)` answers the service's DNS name (compose service, Kubernetes Service; `DNS_NAME_MAP` overrides a name outside Docker and Kubernetes) on port 3000. No registry is asked, no instance is picked: the platform spreads the connections over ready pods (keep-alive: per connection, not per call).
+- **Addresses:** `FIND_A_SERVICE(name)` answers the service's DNS name (compose service, Kubernetes Service; `DNS_NAME_MAP` overrides a name outside Docker and Kubernetes) on port 3000. No registry is asked, no instance is picked: the platform spreads the connections over ready pods (keep-alive: per connection, not per call).
 
 ### Factory
 
 ```ts
 import { createServiceAddressManager } from '@trading-model/messaging-client/create-service-address-manager';
 
-const { AddressManager, FIND_A_SERVICE } = createServiceAddressManager(ENV);
+const { FIND_A_SERVICE } = createServiceAddressManager(ENV);
 ```
 
 | Export                       | Description                                                       |
 | ---------------------------- | ----------------------------------------------------------------- |
-| `AddressManager`             | The instance (`findService`)                                    |
 | `FIND_A_SERVICE(name)`       | `Promise<{ host, port }>`: the DNS name of the service, port 3000 |
