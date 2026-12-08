@@ -1,11 +1,9 @@
+import type { Message } from "@trading-model/contracts/message-types";
 import type {
-	DurationMs,
 	PositiveInt,
 	SequenceNumber,
-	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import { isDeadLetterError } from "../shared/errors";
-import type { DeliveryParams } from "./delivery-params";
 
 export enum DlqReason {
 	NoReason = "NO_REASON",
@@ -27,14 +25,14 @@ export type ErrorAction =
 export function classifyDeliveryError(
 	err: unknown,
 	deliveryAttempt: SequenceNumber,
-	{ ttl, emittedAt }: DeliveryParams
+	{ metadata }: Message
 ): ErrorAction {
 	if (isDeadLetterError(err)) {
 		const reason = err.reason ?? DlqReason.NoReason;
 		return { action: ErrorActionType.DLQ, reason };
 	}
 
-	if (isExpired(ttl, emittedAt)) {
+	if (isExpired(metadata)) {
 		return { action: ErrorActionType.DLQ, reason: DlqReason.TtlExpired };
 	}
 
@@ -48,8 +46,10 @@ export function classifyDeliveryError(
 	return { action: ErrorActionType.RETRY };
 }
 
-function isExpired(ttl: DurationMs, emittedAt: UnixTimestamp): boolean {
-	if (ttl <= 0 || emittedAt <= 0) {
+function isExpired({ delivery, emittedAt: at }: Message["metadata"]): boolean {
+	const ttl = delivery?.ttl ?? 0;
+	const emittedAt = new Date(at ?? 0).getTime();
+	if (ttl <= 0 || !(emittedAt > 0)) {
 		return false;
 	}
 	return emittedAt + ttl < Date.now();

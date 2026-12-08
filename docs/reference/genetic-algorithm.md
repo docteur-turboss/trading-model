@@ -1,10 +1,6 @@
 # Genetic Algorithm Module — Implementation Reference
 
-> **New to GA concepts?** See [Genetic Algorithm — Concepts](../concepts/genetic-algorithm.md) for an explanation of NSGA-II, Pareto fronts, selection strategies, and evolutionary operators before reading this implementation reference.
-
-## Overview
-
-This document describes the GA module (`src/domain/genetic-algorithm/`) implementation. It covers the TypeScript API, module structure, code conventions, and configuration defaults.
+The GA (`services/trader-trainer/src/domain/genetic-algorithm/`) evolves network architecture and RL hyperparameters together. Selection is NSGA-II; trained weights are written back into the genome before reproduction (Lamarckian inheritance). With `FEATURE_INPUT_MASK_GENE`, each genome carries one flag per input group (candle, sliding window, one per signal metric); a group switched off is zeroed at the network input, whose size does not change (ADR-0082). The metric `tt_input_group_active` shows which groups survive.
 
 ---
 
@@ -120,6 +116,8 @@ Two types of crossover applied sequentially:
 
 **Weight-level mutation** (`evolution-engine.ts`): Gaussian perturbation of trained weights.
 
+Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which evolves with the genome (floor 1e-5; rate clamped to [0.001, 0.5]). `crossover.probability` (0.7) gates the structural crossover.
+
 ### 8. Adaptive Control
 
 `adaptGAControl` adjusts GA meta-parameters based on stagnation and improvement:
@@ -141,18 +139,6 @@ Loop exits when any condition is met (checked each generation):
 - `stagnationPatience` exceeded
 - `maxGenerations` reached
 - `timeBudgetMs` exhausted
-
----
-
-## Genetic Operators Reference
-
-### Mutation noise (`noise.ts`)
-
-Gaussian `N(0, σ²)` (Box-Muller). σ is the genome's `mutation.rates.sigma`; each mutation perturbs sigma itself with `N(0, (0.1·σ)²)` (floor 1e-5) and the rate with `N(0, 0.01²)` (clamped to [0.001, 0.5]).
-
-### Crossover (`genome-network/crossover.ts`, `genome-rl/crossover.ts`)
-
-Uniform: each scalar comes from either parent with probability 0.5. `crossover.probability` (0.7) gates the whole structural crossover.
 
 ---
 

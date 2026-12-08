@@ -1,16 +1,6 @@
-/**
- * EvaluationPipeline: Orchestrates RL training and evaluation phases.
- * Trains each genome on its own experience (training-phase), keeps the
- * trained weights (Lamarckian update), then scores it on the wallet PnL of the
- * validation data (evaluation-phase).
- */
-
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
-import type {
-	EvaluationResult,
-	GenomeEvaluationContext,
-} from "./evaluation-phase";
+import type { EvaluationResult } from "./evaluation-phase";
 import { evalPhase } from "./evaluation-phase";
 import { computeAllResults, lamarckianUpdate } from "./evaluation-utils";
 import {
@@ -26,12 +16,6 @@ import type { DeepReadonly } from "./shared-types";
 import { deepFreeze } from "./shared-types";
 import { trainPhase } from "./training-phase";
 
-export type { GenomeFitnessMeta };
-
-/**
- * Evaluate a single genome on a single window set.
- * Pure function (no side effects): returns new genome + scores.
- */
 function evaluateSingleGenomeOnWindow(
 	genome: DeepReadonly<LamarckGenome>,
 	windowSet: WindowSet,
@@ -57,12 +41,11 @@ function evaluateSingleGenomeOnWindow(
 			symbol ? keepHead(trained, symbol) : trained
 		);
 
-		const evalCtx: GenomeEvaluationContext = {
+		const evalResult = evalPhase({
 			genome: updatedGenome,
 			validationData: windowSet.validation,
 			backendFactory,
-		};
-		const evalResult = evalPhase(evalCtx);
+		});
 
 		validateEvalResult(evalResult);
 
@@ -83,11 +66,8 @@ function evaluateSingleGenomeOnWindow(
 }
 
 /**
- * Evaluate a single genome across all window sets:
- * - Train phase on each window's training data
- * - Eval phase on each window's validation data (wallet PnL, not shaped reward)
- * - Lamarckian weight persistence across windows
- * - Returns updated genome + fitness meta + objectives
+ * Trains then scores one genome on each window in turn (validation wallet PnL,
+ * not the shaped reward); trained weights carry over (Lamarckian).
  */
 export function evaluateGenomeAllWindows(
 	genome: DeepReadonly<LamarckGenome>,
@@ -158,7 +138,7 @@ export async function sequentialEval<TItem, TResult>(
 	return results;
 }
 
-interface EvaluateFitnessContext {
+export async function evaluateFitness(ctx: {
 	population: DeepReadonly<LamarckGenome>[];
 	windowSets: WindowSet[];
 	backendFactory: BackendFactory;
@@ -166,41 +146,27 @@ interface EvaluateFitnessContext {
 	rng?: () => number;
 	/** Tested between two genomes: the generation then keeps those evaluated. */
 	shouldStop?: () => boolean;
-}
-
-function _makeEvalFn(
-	windowSets: WindowSet[],
-	backendFactory: BackendFactory,
-	telemetry?: GaTelemetry,
-	rng?: () => number
-): (
-	genome: DeepReadonly<LamarckGenome>
-) => ReturnType<typeof evaluateGenomeAllWindows> {
-	return async (genome: DeepReadonly<LamarckGenome>) => {
-		const start = performance.now();
-		const result = await evaluateGenomeAllWindows(
-			genome,
-			windowSets,
-			backendFactory,
-			telemetry,
-			rng
-		);
-		telemetry?.genomeEvaluated(performance.now() - start);
-		return result;
-	};
-}
-
-export async function evaluateFitness(ctx: EvaluateFitnessContext): Promise<{
+}): Promise<{
 	updatedPop: DeepReadonly<LamarckGenome>[];
 	objectives: { avgPnl: number; sharpe: number; negFlops: number }[];
 	metas: GenomeFitnessMeta[];
 }> {
-	const { population, windowSets, backendFactory, telemetry, rng, shouldStop } =
-		ctx;
+	const { population, windowSets, backendFactory, telemetry, rng } = ctx;
 	const evalResults = await sequentialEval(
 		population,
-		_makeEvalFn(windowSets, backendFactory, telemetry, rng),
-		shouldStop
+		async (genome) => {
+			const start = performance.now();
+			const result = await evaluateGenomeAllWindows(
+				genome,
+				windowSets,
+				backendFactory,
+				telemetry,
+				rng
+			);
+			telemetry?.genomeEvaluated(performance.now() - start);
+			return result;
+		},
+		ctx.shouldStop
 	);
 
 	return {

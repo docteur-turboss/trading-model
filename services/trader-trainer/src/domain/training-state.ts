@@ -11,6 +11,7 @@ import type {
 import type { DeepReadonly } from "./genetic-algorithm/shared-types";
 import { buildSummary } from "./genome-summary-builder";
 import type { TradingSymbol } from "./market-data-types";
+import type { TrainingSuccess } from "./training-types";
 
 /** Summary of the best trained agent for API responses. */
 export interface BestAgentSummary {
@@ -47,14 +48,6 @@ export interface BestAgentSummary {
 	};
 }
 
-interface LastTrainingInfoData {
-	symbol: TradingSymbol;
-	bestGenome: DeepReadonly<LamarckGenome>;
-	bestFitness: Fitness;
-	bestFitnessMeta: GenomeFitnessMeta | undefined;
-	generation: NonNegativeInt;
-}
-
 export interface TrainingSnapshot {
 	readonly symbol: TradingSymbol;
 	readonly generation: NonNegativeInt;
@@ -77,7 +70,7 @@ export class LastTrainingInfo implements TrainingSnapshot {
 	readonly bestFitnessMeta: GenomeFitnessMeta | undefined;
 	readonly generation: NonNegativeInt;
 
-	constructor(data: LastTrainingInfoData) {
+	constructor(data: Omit<TrainingSuccess, "success">) {
 		this.symbol = data.symbol;
 		this.bestGenome = data.bestGenome;
 		this.bestFitness = data.bestFitness;

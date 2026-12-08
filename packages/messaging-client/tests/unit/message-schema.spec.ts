@@ -6,7 +6,7 @@ import { TrainingEvent } from "@trading-model/contracts/training-events";
 import {
 	EVENT_VALIDATORS,
 	MESSAGE_PAYLOAD_SCHEMA,
-} from "../../src/shared/barrel/message.schema";
+} from "../../src/messages/schemas/message-payload.schema";
 
 describe("training and DLQ events", () => {
 	const model = {

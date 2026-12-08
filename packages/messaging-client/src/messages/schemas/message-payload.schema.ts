@@ -25,6 +25,3 @@ export const MESSAGE_PAYLOAD_SCHEMA = z.discriminatedUnion(
 		// as unknown as: Zod union needs a non-empty tuple type, built from a runtime list
 	) as unknown as [z.ZodObject<z.ZodRawShape>, ...z.ZodObject<z.ZodRawShape>[]]
 );
-
-/** Payload of a message, as validated by MESSAGE_PAYLOAD_SCHEMA. */
-export type MessagePayload = z.infer<typeof MESSAGE_PAYLOAD_SCHEMA>;
