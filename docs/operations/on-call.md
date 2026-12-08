@@ -13,6 +13,8 @@ is described in [incident-response.md](incident-response.md#escalation-matrix).
 4. Keep the incident timeline updated
 5. Document all actions for the post-mortem
 
+Daily: open incidents, dashboard anomalies, `Watchdog` reaches the dead man's switch.
+
 ## Quick Reference
 
 ### Health check endpoints

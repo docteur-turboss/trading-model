@@ -1,7 +1,6 @@
 # Runbook: Message Bus Outage
 
-**Alerts:** `MessageDeliveryLowSuccessRate`, `BusDeadLetters`, `MessagesUnrouted`, `JournalBacklogOld`, `JournalEntriesTrimmed`  
-**Severity:** L1
+**Severity:** L1 (`MessageDeliveryLowSuccessRate` and the alerts of the sections below)
 
 ## Architecture Context
 

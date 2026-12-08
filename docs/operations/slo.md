@@ -20,17 +20,12 @@ Proportion of `http_requests_total` whose status is not 5xx.
 Proportion of HTTP responses with status 5xx.
 
 ### 4. Message Delivery Success Rate
-- **Definition:** Proportion of delivery outcomes that succeed: a message accepted but not delivered (subscriber down, retries pending) no longer counts as success once it is dead-lettered.
-- **Measurement:** Prometheus `rate(mm_messages_delivered_total{status="success"}[5m]) /
-(rate(mm_messages_delivered_total{status="success"}[5m]) + rate(mm_messages_dlq_total[5m]))`.
-- **Source:** the bus library of each subscriber service.
+Successful deliveries over successes plus dead letters, measured by the bus
+library of each subscriber: a message still retrying is not yet counted.
 
 ### 5. Training Completion Rate
 
-- **Definition:** Proportion of training sessions that complete successfully.
-- **Measurement:** Prometheus `rate(tt_training_sessions_total{result="success"}[12h]) /
-rate(tt_training_sessions_total[12h])`.
-- **Source:** trader-trainer.
+Successful sessions over all sessions of trader-trainer.
 
 ### 6. Data Freshness
 
@@ -54,7 +49,7 @@ dead-lettered message already raises `BusDeadLetters`, and the existing
 alert on each SLI catches sustained loss. Adding them needs a minimum-volume
 guard first.
 
-The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which exclude `/ping`, `/health/ready` and `/metrics` and fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
+The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
 
 Availability alerts are multi-window: the long and the short window must both
 exceed the burn rate times the 1% budget (about 7 h 12 min over 30 days). A

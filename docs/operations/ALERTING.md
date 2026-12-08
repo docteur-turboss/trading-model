@@ -33,18 +33,14 @@ Slack is down: configure that external check to notify someone directly
 
 ## Alerts on the alerting path
 
-- `Watchdog`: the whole pipeline (through the external dead man's switch)
-- `AlertmanagerNotificationsFailing`: a receiver that rejects notifications (wrong webhook, missing Pushover key): at least 50 % of an integration's attempts failed over 15 min. One transient failure (DNS timeout) retried by the next send does not fire; an integration with no traffic does not fire
-- `PrometheusRuleEvaluationFailures`: a rule that cannot be evaluated
-- `ServiceDown`: a scrape target that is down, Alertmanager and Prometheus included
-- `EdgeProxyProbeFailing`: the edge-proxy `/ping` probe fails (it has no `up` series, so `ServiceDown` cannot see it)
-- `ServiceTargetsMissing`: an application service with no `up` series at all (0 replicas, Pending pods, broken scrape config), which `up == 0` cannot see
+- `AlertmanagerNotificationsFailing`: a receiver rejects notifications. Check the webhook and keys in the credentials above
+- `PrometheusRuleEvaluationFailures`: a rule cannot be evaluated. See the Prometheus UI, Status > Rule health
 
 Dead man's switch margin: `Watchdog` is re-sent every minute (`repeat_interval: 1m`), so an isolated failed send is made up the next minute. Configure the heartbeat service with a 1 min period and a grace period of at least 10 min, or one transient failure pages as a false positive.
 
 ## High availability (production)
 
-ADR-0062: production runs Prometheus ×2 and Alertmanager ×2 (cluster on port 9094), so a drain or a release does not stop evaluation or notifications. Check: `kubectl exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers. Grafana, Loki, Jaeger, blackbox-exporter and kube-state-metrics stay at one replica (consultation or a missed scrape, not detection). Deduplication relies on `alert_relabel_configs` dropping the `replica` label (expanded by default since Prometheus 3): both Prometheus send identical alerts to every ready pod (Service `alertmanager-ready`). Staging runs 1 of each.
+Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
 
 ## Loki and the trace pipeline
 
@@ -53,8 +49,8 @@ than 744 h (31 days), Jaeger keeps traces 72 h on its PVC (Badger), and the
 OTel collector refuses data (`memory_limiter`) before an OOM kill. Observability
 data is not backed up (`BACKUP_DR.md`).
 
-- `LokiPushFailing`: Loki answers 5xx on push or discards samples for 10 min. Do: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
-- `LokiRetentionStale`: the compactor has not applied retention for 3 h. Do: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run
+- `LokiPushFailing`: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
+- `LokiRetentionStale`: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
 
 ### OtelSpanExportFailing
 

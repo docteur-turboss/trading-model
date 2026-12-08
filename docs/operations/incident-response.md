@@ -4,7 +4,7 @@ Operational checklist. Severity levels (L1 to L4), the response lifecycle, roles
 
 ## Incident Response Process
 
-### 2. Triage (first 5 minutes)
+### 1. Triage (first 5 minutes)
 
 ```
 Who is affected?        → All users / subset / internal only
@@ -13,14 +13,14 @@ What service is down?   → [service name]
 Is there a known cause? → Recent deploy / config change / upstream outage
 ```
 
-### 3. Mitigation (first 15 minutes)
+### 2. Mitigation (first 15 minutes)
 
 - **L1/L2:** Immediately rollback if caused by recent deployment
 - **L1:** Restore from backup if data loss
 - **L1:** Isolate affected service if cascading failure
 - Document all actions in the incident timeline (no dedicated channel: see [Communication Channels](#communication-channels))
 
-### 4. Resolution
+### 3. Resolution
 
 - Apply fix or mitigation
 - Verify service health via:

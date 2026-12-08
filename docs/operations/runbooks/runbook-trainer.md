@@ -90,6 +90,7 @@ pod. Remediation: raise the CPU limit, lower `TRAINER_POPULATION_SIZE`.
 
 No trainer pod holds the Lease `trader-trainer`, so none trains (ADR-0058);
 the read routes still answer from the stored models.
+`TrainerNoLeaderProlonged` (30 min, far beyond a rollout handover): same steps.
 
 ```bash
 NS=trading-model

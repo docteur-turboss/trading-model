@@ -81,6 +81,6 @@ kubectl describe pod -n trading-model -l app.kubernetes.io/component=<service-na
 
 After the rollback: health endpoints return 200, the smoke test passes
 (`deploy/k8s/scripts/deploy-k8s.sh smoke-test`), alerts resolve, post-mortem
-written. Redeploy only once the cause is fixed and CI is green, staging first,
-with a canary for major changes. `deploy.yml` verifies the release and rolls back
+written. Redeploy only once the cause is fixed and CI is green: staging first
+(watch it 30 minutes), then production, with a canary for major changes. `deploy.yml` verifies the release and rolls back
 by itself ([DEPLOY.md](../../deployment/DEPLOY.md), "Release verification").

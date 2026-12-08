@@ -7,8 +7,8 @@ kube-state-metrics, kubelet/cAdvisor, node-exporter and one exporter sidecar per
 database pod. In compose, the rules on `kube_*`, `kubelet_*` and Sentinel have
 no data.
 
-An exporter that cannot log in reports its database down: `MySQLDown` and
-`RedisDown` also fire when the `exporter` user is missing or has another
+An exporter that cannot log in reports its database down: `MySQLDown`,
+`RedisDown` and `MongoDBDown` also fire when the `exporter` user is missing or has another
 password. Look at the exporter logs first:
 
 ```bash
@@ -205,7 +205,7 @@ stable id, a restart of the StatefulSet clears them
 
 ## MongoDBDown
 
-The exporter sidecar cannot reach `mongod` on `127.0.0.1:27017` of its pod:
+The exporter sidecar cannot reach or log in to `mongod` on `127.0.0.1:27017` of its pod:
 check the exporter logs ([above](#where-the-metrics-come-from)), then
 [runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
 
