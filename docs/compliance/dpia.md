@@ -63,12 +63,12 @@ The trading-model platform is a microservices-based algorithmic trading research
 | Storage & backup encryption      | ✅ Implemented | LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`); every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
 | Append-only audit trail          | ✅ Implemented | MongoDB hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
-| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days, backups 30 days daily (long tiers: [Data Retention Policy](data-retention-policy.md)). MySQL market data 1827 days via `db-retention` (action #2, ADR-0051), message journal 24 h |
+| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days; others: [Data Retention Policy](data-retention-policy.md) |
 | RBAC service isolation           | ✅ Implemented | K8s ServiceAccounts, Network Policies                  |
 
 ## 5. DPIA Action Items
 
-No open action: audit retention (1827 days), MySQL retention (ADR-0051), [encryption at rest](../deployment/ENCRYPTION_AT_REST.md) and the Binance assessment are done.
+No open action.
 
 ## 6. Conclusion
 
