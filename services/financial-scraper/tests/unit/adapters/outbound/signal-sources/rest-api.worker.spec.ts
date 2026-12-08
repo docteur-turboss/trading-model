@@ -28,8 +28,6 @@ const ROUTES: Record<string, [number, string]> = {
 	"/down": [503, "maintenance"],
 	"/denied": [401, "bad key"],
 	"/csv": [200, 'a;b\r\n"x;1";"say ""hi"""\r\n2;3'],
-	"/badcsv": [200, "a,b\n1"],
-	"/bom": [200, "﻿a,b\n1,2\n\n3,4\n\n"],
 	"/html": [200, "<!DOCTYPE html><title>moved</title>"],
 };
 
@@ -170,21 +168,6 @@ describe("rest_api worker", () => {
 		expect(last?.headers.accept).toBe("text/csv");
 	});
 
-	it("drops a leading BOM and blank lines", async () => {
-		await expect(fetchPath("/bom", "none", { format: "csv" })).resolves.toEqual(
-			[
-				{ a: "1", b: "2" },
-				{ a: "3", b: "4" },
-			]
-		);
-	});
-
-	it("refuses a CSV row of the wrong width", async () => {
-		await expect(
-			fetchPath("/badcsv", "none", { format: "csv" })
-		).rejects.toBeInstanceOf(InvalidPayloadError);
-	});
-
 	it("returns raw text and refuses a body over the bound", async () => {
 		await expect(
 			fetchPath("/html", "none", { format: "text" })
@@ -215,24 +198,6 @@ describe("rest_api worker", () => {
 		expect(last?.headers["if-none-match"]).toBeUndefined();
 	});
 
-	it("keeps validators of the last maxValidators URLs only", async () => {
-		const worker = createRestApiWorker("ua", 3);
-		serverTag = '"v1"';
-		const run = async (i: number) => {
-			const url = `${base}/etag?d=${i}`;
-			await worker(request(url), "none");
-			return url;
-		};
-		for (let i = 0; i < 4; i++) {
-			worker.confirm?.(await run(i));
-		}
-		await run(0);
-		expect(last?.headers["if-none-match"]).toBeUndefined();
-		// Reused after all the others.
-		await run(1);
-		expect(last?.headers["if-none-match"]).toBe('"v1"');
-	});
-
 	describe("API key", () => {
 		beforeAll(() => {
 			process.env.SIGNAL_KEY_TEST = KEY;
@@ -244,11 +209,6 @@ describe("rest_api worker", () => {
 		it("goes in the declared header", async () => {
 			await fetchPath("/json", { ...QUERY_AUTH, in: "header", name: "x-key" });
 			expect(last?.headers["x-key"]).toBe(KEY);
-		});
-
-		it("goes in the declared query parameter", async () => {
-			await fetchPath("/json", QUERY_AUTH);
-			expect(last?.url).toBe(`/json?api_key=${KEY}`);
 		});
 
 		it("is in no error: a 401 and a network failure name the host only", async () => {

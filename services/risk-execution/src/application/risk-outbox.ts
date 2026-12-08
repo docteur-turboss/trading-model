@@ -13,7 +13,6 @@ export interface PendingRiskEvent {
 }
 
 export interface RiskOutboxDeps {
-	/** File that keeps the waiting events across restarts. */
 	store: StatePort<PendingRiskEvent[]>;
 	/** Posts one event on the bus; rejects when the bus refuses it. */
 	send: (entry: PendingRiskEvent) => Promise<void>;
@@ -56,7 +55,6 @@ export class RiskOutbox {
 		return this._chain;
 	}
 
-	/** Resolves once the sends and file writes asked so far are done. */
 	idle(): Promise<void> {
 		return this._chain.then(() => this._writes);
 	}

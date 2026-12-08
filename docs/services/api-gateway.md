@@ -15,17 +15,7 @@ Single external entry point for the system. Routes, authenticates, rate-limits, 
 
 ### Health Check
 
-**`GET /ping`**
-
-Lightweight health check.
-
-**Response:** `200 OK`
-
-```json
-{
-  "status": "ok"
-}
-```
+`GET /ping`: lightweight health check, no authentication.
 
 ### Proxy Routes
 
@@ -81,10 +71,6 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 
 ## Architecture
 
-```
-Client → edge-proxy (HTTP, /v{major}) → mTLS → API Gateway → auth → rate-limit → DNS name → proxy mTLS → service
-```
-
 - **Versioned Routing:** Pattern `/v{major}/{serviceName}/**`, allowed when `PUBLIC_ROUTES` lists it; each service serves its majors itself, an old major is removed one release after its successor (ADR-0072). The path is forwarded with its `/v{major}`
 - **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000; no registry, the platform spreads connections over ready pods (keep-alive: per connection). A cached GET needs no lookup; a resolved address is reused for 2 s (a failed lookup is not). A request waits at most 2 s for a lookup, then gets `503`; no second lookup of that name starts while one is pending. The gateway does not read `DNS_NAME_MAP`
 - **Proxy:** Forwards HTTPS request via `https.request`, strips sensitive headers (`x-api-key`, `authorization`, `host`, `connection`), injects `x-forwarded-for` (the address given by the edge proxy, else the caller's, anonymized), `x-forwarded-proto`, `x-request-id`
@@ -92,15 +78,4 @@ Client → edge-proxy (HTTP, /v{major}) → mTLS → API Gateway → auth → ra
 
 ## Environment Variables
 
-| Variable                | Default                         | Description                  |
-| ----------------------- | ------------------------------- | ---------------------------- |
-| `PORT`                  | `3000`                          | Service listen port          |
-| `RATE_LIMIT_WINDOW_MS`  | `60000`                         | Rate limit window (ms)       |
-| `RATE_LIMIT_MAX`        | `100`                           | Max requests per window      |
-| `ALLOWED_PROXY_CIDRS`   | private ranges                  | CIDRs the resolved target IP must be in; required non-empty in production ([ENV.md](../deployment/ENV.md)) |
-| `CACHE_TTL_MS`          | `30000`                         | In-memory cache TTL (ms)     |
-| `AUTH_TOKEN_HEADER`     | `x-api-key`                     | Header name for auth token   |
-| `AUTH_TOKENS`           | `''`                            | Comma-separated API keys `name:scope1+scope2:secret` (ADR-0059); required in production (the gateway refuses to start, as with a malformed key) |
-| `PROXY_TIMEOUT_MS`      | `10000`                         | Proxy total deadline (ms)  |
-| `PROXY_MAX_CONCURRENT`  | `16`                        | Proxied requests in flight; past it 503 `Retry-After` |
-| `PROXY_MAX_RESPONSE_BYTES` | `8388608` (8 MiB)          | Largest upstream answer; past it 502 `Upstream response too large` (ADR-0054) |
+See [ENV.md](../deployment/ENV.md) (rows marked `GW` or `All`).

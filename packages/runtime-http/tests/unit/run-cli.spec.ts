@@ -1,33 +1,32 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { runCli } from "../../src/run-cli";
 
 describe("runCli", () => {
-	const flush = () => new Promise((r) => setImmediate(r));
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
 
-	it("exits with the code of main", async () => {
+	async function run(main: () => Promise<number>) {
 		const exit = jest
 			.spyOn(process, "exit")
 			.mockImplementation((() => undefined) as never);
-		runCli(async () => 3);
-		await flush();
-		expect(exit).toHaveBeenCalledWith(3);
-		exit.mockRestore();
+		runCli(main);
+		await new Promise((r) => setImmediate(r));
+		return exit;
+	}
+
+	it("exits with the code of main", async () => {
+		expect(await run(async () => 3)).toHaveBeenCalledWith(3);
 	});
 
 	it("logs the message and exits 1 on rejection", async () => {
-		const exit = jest
-			.spyOn(process, "exit")
-			.mockImplementation((() => undefined) as never);
 		const err = jest
 			.spyOn(console, "error")
 			.mockImplementation(() => undefined);
-		runCli(async () => {
+		const exit = await run(async () => {
 			throw new Error("boom");
 		});
-		await flush();
 		expect(err).toHaveBeenCalledWith("boom");
 		expect(exit).toHaveBeenCalledWith(1);
-		exit.mockRestore();
-		err.mockRestore();
 	});
 });

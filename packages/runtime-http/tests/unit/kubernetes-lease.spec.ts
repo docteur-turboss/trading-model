@@ -33,6 +33,12 @@ function api(lease: Lease) {
 
 const T0 = Date.UTC(2026, 10, 8, 12, 0, 0, 123);
 
+/** pod-a facing a Lease with this spec, at T0. */
+function podA(spec?: Lease["spec"], now = () => T0) {
+	const leaseApi = api({ metadata: { name: "c", resourceVersion: "1" }, spec });
+	return { leaseApi, lease: new KubernetesLease("pod-a", leaseApi, now) };
+}
+
 describe("leaseAnnotation", () => {
 	const lease: Lease = {
 		metadata: { name: "c", resourceVersion: "1", annotations: { other: "x" } },
@@ -72,8 +78,7 @@ describe("leaseAnnotation", () => {
 
 describe("KubernetesLease", () => {
 	it("takes a lease nobody holds, in MicroTime, counting the transition", async () => {
-		const leaseApi = api({ metadata: { name: "c", resourceVersion: "1" } });
-		const lease = new KubernetesLease("pod-a", leaseApi, () => T0);
+		const { leaseApi, lease } = podA();
 
 		await expect(lease.tryAcquireOrRenew()).resolves.toBe(true);
 
@@ -90,36 +95,28 @@ describe("KubernetesLease", () => {
 	});
 
 	it("renews its own lease, keeping acquireTime and the transition count", async () => {
-		const leaseApi = api({
-			metadata: { name: "c", resourceVersion: "7" },
-			spec: {
-				holderIdentity: "pod-a",
-				leaseDurationSeconds: 15,
-				acquireTime: "then",
-				leaseTransitions: 4,
-			},
+		const kept = { acquireTime: "then", leaseTransitions: 4 };
+		const { leaseApi, lease } = podA({
+			holderIdentity: "pod-a",
+			leaseDurationSeconds: 15,
+			...kept,
 		});
-		const lease = new KubernetesLease("pod-a", leaseApi, () => T0);
 
 		await expect(lease.tryAcquireOrRenew()).resolves.toBe(true);
-		expect(leaseApi.update.mock.calls[0][0].spec).toMatchObject({
-			acquireTime: "then",
-			leaseTransitions: 4,
-		});
+		expect(leaseApi.update.mock.calls[0][0].spec).toMatchObject(kept);
 	});
 
 	it("leaves a lease another instance renewed, until it expires by its own clock", async () => {
 		let now = T0;
-		const leaseApi = api({
-			metadata: { name: "c", resourceVersion: "3" },
-			// renewTime far in the past by this clock: skew must not matter.
-			spec: {
+		// renewTime far in the past by this clock: skew must not matter.
+		const { leaseApi, lease } = podA(
+			{
 				holderIdentity: "pod-b",
 				leaseDurationSeconds: 15,
 				renewTime: "2000-01-01T00:00:00.000000Z",
 			},
-		});
-		const lease = new KubernetesLease("pod-a", leaseApi, () => now);
+			() => now
+		);
 
 		await expect(lease.tryAcquireOrRenew()).resolves.toBe(false);
 		now += 14_999;
@@ -130,9 +127,8 @@ describe("KubernetesLease", () => {
 	});
 
 	it("loses a concurrent update (409)", async () => {
-		const leaseApi = api({ metadata: { name: "c", resourceVersion: "1" } });
+		const { leaseApi, lease } = podA();
 		leaseApi.update.mockResolvedValue("conflict");
-		const lease = new KubernetesLease("pod-a", leaseApi, () => T0);
 
 		await expect(lease.tryAcquireOrRenew()).resolves.toBe(false);
 	});
@@ -141,14 +137,11 @@ describe("KubernetesLease", () => {
 		["renews after reading again", 1, true],
 		["throws, not lost, while it keeps conflicting", 3, "update conflict"],
 	])("holder hit by a 409 %s", async (_name, conflicts, expected) => {
-		const leaseApi = api({
-			metadata: { name: "c", resourceVersion: "1" },
-			spec: { holderIdentity: "pod-a" },
-		});
+		const { leaseApi, lease } = podA({ holderIdentity: "pod-a" });
 		for (let i = 0; i < conflicts; i++) {
 			leaseApi.update.mockResolvedValueOnce("conflict");
 		}
-		const result = new KubernetesLease("pod-a", leaseApi).tryAcquireOrRenew();
+		const result = lease.tryAcquireOrRenew();
 
 		await (expected === true
 			? expect(result).resolves.toBe(true)
@@ -157,15 +150,12 @@ describe("KubernetesLease", () => {
 	});
 
 	it("release clears the holder so a successor takes it at once", async () => {
-		const leaseApi = api({
-			metadata: { name: "c", resourceVersion: "1" },
-			spec: {
-				holderIdentity: "pod-a",
-				leaseDurationSeconds: 15,
-				leaseTransitions: 2,
-			},
+		const { leaseApi, lease } = podA({
+			holderIdentity: "pod-a",
+			leaseDurationSeconds: 15,
+			leaseTransitions: 2,
 		});
-		await new KubernetesLease("pod-a", leaseApi, () => T0).release();
+		await lease.release();
 
 		expect(leaseApi.update.mock.calls[0][0].spec).toEqual({
 			leaseDurationSeconds: 1,
@@ -175,20 +165,13 @@ describe("KubernetesLease", () => {
 	});
 
 	it("release leaves a lease held by another instance untouched", async () => {
-		const leaseApi = api({
-			metadata: { name: "c", resourceVersion: "1" },
-			spec: { holderIdentity: "pod-b" },
-		});
+		const { leaseApi } = podA({ holderIdentity: "pod-b" });
 		await new KubernetesLease("pod-a", leaseApi).release();
 		expect(leaseApi.update).not.toHaveBeenCalled();
 	});
 
 	it("release re-reads and retries after a 409, then throws if it persists", async () => {
-		const leaseApi = api({
-			metadata: { name: "c", resourceVersion: "1" },
-			spec: { holderIdentity: "pod-a" },
-		});
-		const lease = new KubernetesLease("pod-a", leaseApi);
+		const { leaseApi, lease } = podA({ holderIdentity: "pod-a" });
 
 		leaseApi.update.mockResolvedValueOnce("conflict");
 		await lease.release();

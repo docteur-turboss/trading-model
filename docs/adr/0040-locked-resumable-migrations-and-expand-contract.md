@@ -7,7 +7,7 @@
 
 ## Context
 
-`scripts/migrate.mjs` sent each file as one multi-statement query and wrote its `_migrations` row only after the whole file succeeded. MySQL DDL commits on its own, so a failure half-way through a file (e.g. `004`: two `DELETE`, then two `ALTER`) left the schema changed with no trace, and the rerun failed on, or replayed, the statements that had already run. Nothing stopped two runs at once. A changed checksum was only shown by `status`; `up` ignored it. `deploy.yml` runs the migrations before the canary and the rollout, so release N-1 runs on schema N during the rollout and after a rollback, with no written rule that keeps that safe (audit deploiement 2026-11-05, C3, issue #412).
+A migration file ran as one query and was journaled only when whole: since MySQL DDL commits on its own, a half-way failure left no trace; nothing stopped two runs, `up` ignored a changed checksum, and N-1 runs on schema N during a rollout with no written rule (issue #412).
 
 ## Decision
 

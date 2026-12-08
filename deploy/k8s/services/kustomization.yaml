@@ -10,3 +10,6 @@ resources:
   - risk-execution.yaml
   - decision-consumer.yaml
   - edge-proxy.yaml
+
+components:
+  - ../spiffe-helper

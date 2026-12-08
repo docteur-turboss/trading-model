@@ -117,7 +117,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: "docker"
-    directory: "/deploy/k8s/services"
+    directories: ["/deploy/k8s/services", "/deploy/k8s/spiffe-helper"]
     target-branch: "development"
     schedule:
       interval: "weekly"

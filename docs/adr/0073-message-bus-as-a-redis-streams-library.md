@@ -8,12 +8,6 @@
 
 Accepted with release N (issue #1240): it supersedes ADR-0048 (journal, groups, retries, backoff and limits: kept, moved into the library) and ADR-0043 (once per service: kept). Release N+1 (issue #1241) removed message-manager, dlq-service and `mongo-dlq`: ADR-0070 is superseded, ADR-0029 and ADR-0059 are amended (their DLQ parts are gone), and the MongoDB entries were importable once by `dlq-cli import-mongo`, removed with the contract step (issue #2619; the import is moot, no environment holds `mongo-dlq` entries).
 
-## Context
-
-ADR-0048, folded into ADR-0073, already made Redis Streams the journal of the bus: one stream per topic, one consumer group per subscriber service, retries and crash recovery from the pending list (`XPENDING`, `XCLAIM`). message-manager only adds an HTTP hop around it: publishers `POST /message`, it `XADD`s, its workers `XREADGROUP` and `POST` the callback of each subscriber service, then dead letters go to dlq-service (MongoDB replica set `mongo-dlq`, Redis list `dlq:queue`, automatic replay). message-manager (2 454 lines), dlq-service (4 146) and `packages/broker-message` (1 136) carry one business flow: scraper → trainer → evaluator, every topic also to audit-logger.
-
-The owner chose on 2026-11-15 (issue #1202): **Redis Streams used as a library** (no broker service, no new infrastructure), the journal **in the shared HA Redis**, and dead letters in **dead streams** with dlq-service retired.
-
 ## Decision
 
 0. **Keys.** The bus keeps the keys message-manager writes today (`trading-model:message-manager:journal:<topic>`, `…:journal-groups`); dead streams are `trading-model:message-manager:dead:<topic>`. Renaming a stream under traffic loses entries, so the prefix stays even after message-manager is gone.

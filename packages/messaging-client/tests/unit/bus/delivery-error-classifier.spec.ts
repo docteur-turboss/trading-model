@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { deadLetterError } from "@trading-model/messaging-client/shared/errors";
 import {
-	DurationMs,
 	type SequenceNumber,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
@@ -11,14 +10,12 @@ import {
 	ErrorActionType,
 	MAX_RETRIES,
 } from "../../../src/bus/delivery-error-classifier";
+import { createMockMessage } from "../../fixtures/broker.fixture";
 
 const transient = new Error("Transient error");
 
 function params() {
-	return {
-		ttl: DurationMs.of(60_000),
-		emittedAt: UnixTimestamp.now(),
-	};
+	return createMockMessage("x", { emittedAt: UnixTimestamp.now() });
 }
 
 describe("classifyDeliveryError", () => {

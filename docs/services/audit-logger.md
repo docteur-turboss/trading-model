@@ -15,21 +15,7 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 
 ### Health
 
-**`GET /ping`**
-
-Lightweight health check.
-
-**Response:** `200 OK`
-
-```json
-{
-  "status": "ok"
-}
-```
-
-**`GET /health/ready`**
-
-Readiness (SVID not expired, MongoDB ping).
+`GET /ping` is the lightweight health check; `GET /health/ready` is the readiness (SVID not expired, MongoDB ping).
 
 ### Audit Events
 
@@ -50,58 +36,11 @@ List and filter audit events, newest first. Parameters and responses are declare
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
 | `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 1000) |
 
-**Response:** `200 OK`
-
-```json
-{
-  "docs": [
-    {
-      "_id": "6720f0aa0000000000000001",
-      "receivedAt": "2025-01-15T10:30:00.000Z",
-      "ttl": "2026-01-15T10:30:00.000Z",
-      "dataHash": "9f2c…",
-      "previousHash": "41ab…",
-      "chainSequence": 1234,
-      "metadata": {
-        "topic": "training.model.published",
-        "eventType": "training.model.published",
-        "publisher": "trader-service",
-        "instanceId": "trader-service-1",
-        "messageId": "msg-uuid-123",
-        "correlationId": "corr-uuid-456"
-      },
-      "payload": { "modelId": "model-123" }
-    }
-  ],
-  "nextCursor": 1135,
-  "limit": 100
-}
-```
-
 `nextCursor` is `null` on the last page; `total` only appears with `withTotal=true`.
 
 **`GET /v1/events/stats`**
 
 Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is the whole collection).
-
-**Response:** `200 OK`
-
-```json
-{
-  "totalEvents": 50000,
-  "eventsByTopic": {
-    "training.model.published": 15000,
-    "dlq.entry.added": 12000
-  },
-  "eventsByPublisher": {
-    "trader-service": 30000
-  },
-  "dateRange": {
-    "earliest": "2025-01-01T00:00:00Z",
-    "latest": "2025-01-15T10:30:00Z"
-  }
-}
-```
 
 **`GET /v1/events/:messageId`**
 

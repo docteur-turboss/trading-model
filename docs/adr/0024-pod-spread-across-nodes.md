@@ -59,14 +59,9 @@ The required anti-affinity of `trader-trainer` and the preferred one of `otel-co
 
 ## Consequences
 
-### Positive
-
-- Losing one node takes at most `ceil(replicas / nodes)` pods of a service, never all of them.
-- HPAs keep scaling past the node count.
-- A new multi-replica Deployment without the constraint fails CI.
+- Losing one node takes at most `ceil(replicas / nodes)` pods of a service, never all of them; HPAs keep scaling past the node count.
 
 ### Negative
 
 - `DoNotSchedule` can leave a pod `Pending` when the only nodes it may use without exceeding the skew are full; HPA scale-up then waits for capacity. The fix is capacity, not loosening the constraint.
-- Two `trader-trainer` pods may now share a node when nodes are fewer than pods (previously the extra pod stayed `Pending`).
 - Needs Kubernetes 1.27+ (`matchLabelKeys`, `nodeTaintsPolicy` on by default).

@@ -7,7 +7,7 @@
 
 ## Context
 
-Each scrape put the order book snapshot (100 bids + 100 asks per symbol) in a process-wide `Map` and its indexes, with no eviction (issue #554, performance audit 2026-11-07, C2): the singleton collector grew about 47 MB a day for 2 symbols until OOMKill. In K8s the HTTP replicas never scrape, so the four `/orderbook/...` routes reading that `Map` always answered `[]`. No service and no contract test calls them; the trainer gets order books on the bus. Unlike candles, trades and tickers, order books were never written to MySQL, so no history existed for a later replay.
+Order book snapshots accumulated in an unbounded in-memory `Map` in the collector (about 47 MB a day), the `/orderbook/...` routes reading it always answered `[]` in K8s, and no history existed for a replay (issue #554).
 
 ## Decision
 

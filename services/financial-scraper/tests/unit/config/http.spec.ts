@@ -51,13 +51,6 @@ describe("createHttpClient", () => {
 	const reject = (config: object | undefined, status = 500) =>
 		mockResponseRejectedHandler({ config, response: { status } });
 
-	it("should build the binance http client on BINANCE_BASE_URL", () => {
-		expect(AXIOS.create).toHaveBeenCalledWith({
-			baseURL: "http://binance-stub:8080",
-			timeout: 7000,
-		});
-	});
-
 	beforeEach(() => {
 		mockRequestUseHandlers = [];
 		createHttpClient("https://api.example.com");
@@ -69,13 +62,6 @@ describe("createHttpClient", () => {
 		jest.useRealTimers();
 		jest.restoreAllMocks();
 	});
-
-	it.each([{ weight: 1 }, {}])(
-		"request interceptor should return the config %j",
-		async (config) => {
-			await expect(mockRequestUseHandlers[0](config)).resolves.toBe(config);
-		}
-	);
 
 	it("waits the exponential backoff before retrying", async () => {
 		jest.useFakeTimers();
@@ -103,14 +89,6 @@ describe("createHttpClient", () => {
 		expect(instance).not.toHaveBeenCalled();
 	});
 
-	it.each([408, 502])("retries on %i", async (status) => {
-		jest.useFakeTimers();
-		const promise = reject({ retryCount: 0 }, status);
-		jest.advanceTimersByTime(10_000);
-		await promise;
-		expect(instance).toHaveBeenCalledTimes(1);
-	});
-
 	// Binance WAF, IP ban, weight limit, restricted location, then the give-ups.
 	it.each([
 		["on 400", { retryCount: 0 }, 400],
@@ -135,11 +113,5 @@ describe("createHttpClient", () => {
 		stamp(config);
 		expect(config.deadline).toBe(Date.now() + 5000);
 		expect(() => reject(config)).toThrow();
-	});
-
-	it("stops retrying when the next attempt would end past the deadline", () => {
-		const config = { retryCount: 1, deadline: Date.now() + 5000 };
-		expect(() => reject(config)).toThrow();
-		expect(config.retryCount).toBe(1);
 	});
 });

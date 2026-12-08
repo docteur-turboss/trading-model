@@ -49,7 +49,6 @@ interface Audit {
 	promotionLoaded(fields: PromotedModel & { sha256: string }): Promise<void>;
 }
 
-/** A promoted model once verified and audited. */
 interface Loaded {
 	manifest: ModelManifest;
 	weights: Float32Array;
@@ -296,7 +295,6 @@ export function startDecisionLoop(
 	let running: Promise<unknown> | undefined;
 	const timer = new TimerHandle();
 	timer.startInterval(() => {
-		// A slow pass is not stacked on itself.
 		if (running !== undefined) {
 			return;
 		}
