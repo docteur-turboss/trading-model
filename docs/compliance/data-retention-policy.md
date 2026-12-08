@@ -29,7 +29,7 @@ Data shall be retained only as long as necessary for the purposes for which it i
 
 ### Backups and data minimisation
 
-Only the audit trail and the MySQL dump `mysql-core` go past 30 days, off-site (ADR-0032); SPIRE keys, checkpoints and point-in-time archives are never promoted. Copies taken before a table was excluded, or before ADR-0065 (`spire` database, no private key), keep it until they expire: the off-site credentials have no delete right (ADR-0033).
+Only the audit trail and the MySQL dump `mysql-core` go past 30 days, off-site (ADR-0032); SPIRE keys and checkpoints are never promoted (30 days locally, 31 days off-site), nor are point-in-time archives (72 h locally, 3 days off-site). Copies taken before a table was excluded, or before ADR-0065 (`spire` database, no private key), keep it until they expire: the off-site credentials have no delete right (ADR-0033).
 
 - A monthly backup may keep an audit event up to 5 years past its live retention, encrypted. Accepted: the 5 years are a minimum, and the only personal data is the pseudonymous `actor` and names in document titles (register activities 8 and 1).
 - A restore must not bring back data past its retention: `restore-k8s.sh` runs the purge after the MySQL restore ([BACKUP_DR.md](../deployment/BACKUP_DR.md#rows-past-their-retention-after-a-restore)).

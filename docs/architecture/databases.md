@@ -16,7 +16,7 @@ MongoDB 7 is used by audit-logger via the native `mongodb` driver (no Mongoose):
 | ------- | ------ |
 | **audit-logger** | Audit event persistence (replica set `mongo-audit`, database `audit` in K8s, `audit-logger` in compose) |
 
-Network access (K8s, issues #727, #747): each database port accepts only its listed clients (`deploy/k8s/base/network-policies.yaml`). A new client is a label there, checked on kind by `verify_mongo_ingress` / `verify_db_ingress`. Backups and restores go through `kubectl exec`.
+Network access (K8s, issues #727, #747): each database port accepts only its listed clients (`mysql-network-policy`, `redis-network-policy`, `mongo-audit-network-policy` in `deploy/k8s/infra/mysql.yaml`, `redis.yaml`, `mongo-audit.yaml`). A new client is a label there, checked on kind by `verify_mongo_ingress` / `verify_db_ingress`. Backups and restores go through `kubectl exec`.
 
 Authentication (ADR-0067): a `keyFile` per replica set, and one user per client, all in `admin` (clients connect with `authSource=admin`), created by `deploy/mongo/users.js` (Jobs `mongo-*-users`, compose `mongo-users`):
 

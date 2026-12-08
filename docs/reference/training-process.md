@@ -62,7 +62,7 @@ Behind `FEATURE_EVENT_DRIVEN_DECISIONS` (default off) the agent decides only on 
 
 Genome evaluation and the generation loop: [GA Loop](genetic-algorithm.md#ga-loop-generation-cycle).
 
-## 7. Post-Training
+## 5. Post-Training
 
 After training completes:
 

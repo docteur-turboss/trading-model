@@ -116,6 +116,8 @@ Two types of crossover applied sequentially:
 
 **Weight-level mutation** (`evolution-engine.ts`): Gaussian perturbation of trained weights.
 
+Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which evolves with the genome (floor 1e-5; rate clamped to [0.001, 0.5]). `crossover.probability` (0.7) gates the structural crossover.
+
 ### 8. Adaptive Control
 
 `adaptGAControl` adjusts GA meta-parameters based on stagnation and improvement:
@@ -137,10 +139,6 @@ Loop exits when any condition is met (checked each generation):
 - `stagnationPatience` exceeded
 - `maxGenerations` reached
 - `timeBudgetMs` exhausted
-
----
-
-Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which evolves with the genome (floor 1e-5; rate clamped to [0.001, 0.5]). `crossover.probability` (0.7) gates the structural crossover.
 
 ---
 
