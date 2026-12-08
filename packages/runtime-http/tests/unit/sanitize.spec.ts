@@ -15,19 +15,7 @@ describe("sanitizeForLog", () => {
 		expect(sanitizeForLog(pemStr)).toBe("some text\n[REDACTED PEM]\nmore text");
 	});
 
-	it("should return strings without PEM content unchanged", () => {
-		expect(sanitizeForLog("hello world")).toBe("hello world");
-	});
-
-	it("should convert Error objects to safe shape", () => {
-		const err = new Error("test error");
-		const result = sanitizeForLog(err) as Record<string, unknown>;
-		expect(result).toHaveProperty("name", "Error");
-		expect(result).toHaveProperty("message", "test error");
-		expect(result).toHaveProperty("stack");
-	});
-
-	it("should keep the cause chain and error code of wrapped errors", () => {
+	it("should keep the shape, cause chain and error code of wrapped errors", () => {
 		const root = Object.assign(new Error("connect ECONNREFUSED"), {
 			code: "ECONNREFUSED",
 		});
@@ -35,35 +23,31 @@ describe("sanitizeForLog", () => {
 			cause: root,
 		});
 
-		const result = sanitizeForLog(wrapped) as Record<string, unknown>;
-
-		expect(result.cause).toMatchObject({
-			message: "connect ECONNREFUSED",
-			code: "ECONNREFUSED",
+		expect(sanitizeForLog(wrapped)).toMatchObject({
+			name: "Error",
+			message: "Failed to publish",
+			stack: expect.any(String),
+			cause: { message: "connect ECONNREFUSED", code: "ECONNREFUSED" },
 		});
 	});
 
-	it("should handle Error instances without a stack property", () => {
-		const err = new Error("test");
-		Object.defineProperty(err, "stack", { value: undefined });
-		const result = sanitizeForLog(err) as Record<string, unknown>;
-		expect(result).toHaveProperty("name", "Error");
-		expect(result).toHaveProperty("message", "test");
+	const noStack = Object.defineProperty(new Error("bad"), "stack", {
+		value: undefined,
+	});
+
+	it.each([
+		["Error", noStack],
+		["TypeError", { name: "TypeError", message: "bad" }],
+	])("should add no stack to a %s without one", (name, err) => {
+		const result = sanitizeForLog(err);
+		expect(result).toMatchObject({ name, message: "bad" });
 		expect(result).not.toHaveProperty("stack");
 	});
 
-	it("should handle plain objects with name/message but not Error instances", () => {
-		const err = { name: "TypeError", message: "bad" };
-		const result = sanitizeForLog(err) as Record<string, unknown>;
-		expect(result).toHaveProperty("name", "TypeError");
-		expect(result).toHaveProperty("message", "bad");
-		expect(result).not.toHaveProperty("stack");
-	});
-
-	it("should return primitives unchanged", () => {
-		expect(sanitizeForLog(42)).toBe(42);
-		expect(sanitizeForLog(true)).toBe(true);
-		expect(sanitizeForLog(null)).toBeNull();
-		expect(sanitizeForLog(undefined)).toBeUndefined();
-	});
+	it.each(["hello world", 42, true, null, undefined])(
+		"should return %s unchanged",
+		(value) => {
+			expect(sanitizeForLog(value)).toBe(value);
+		}
+	);
 });

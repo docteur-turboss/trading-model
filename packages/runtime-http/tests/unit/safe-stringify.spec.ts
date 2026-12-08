@@ -1,25 +1,22 @@
 import { describe, expect, it } from "@jest/globals";
 import { safeStringify } from "../../src/safe-stringify";
 
+const shared = { a: 1 };
+const circular: Record<string, unknown> = { a: 1 };
+circular.self = circular;
+
 describe("safeStringify", () => {
-	it("should stringify normal objects", () => {
-		expect(safeStringify({ a: 1, b: "hello" })).toBe('{"a":1,"b":"hello"}');
-	});
-
-	it("should handle BigInt values", () => {
-		expect(safeStringify({ big: BigInt(123) })).toBe('{"big":"123"}');
-	});
-
-	it("should handle circular references", () => {
-		const obj: Record<string, unknown> = { a: 1 };
-		obj.self = obj;
-		const result = safeStringify(obj);
-		expect(result).toContain("[Circular]");
-	});
-
-	it("should not flag shared non-circular references", () => {
-		const o = { a: 1 };
-		expect(safeStringify({ x: o, y: o })).toBe('{"x":{"a":1},"y":{"a":1}}');
+	it.each([
+		["normal objects", { a: 1, b: "hello" }, '{"a":1,"b":"hello"}'],
+		["BigInt values", { big: BigInt(123) }, '{"big":"123"}'],
+		["circular references", circular, '{"a":1,"self":"[Circular]"}'],
+		[
+			"shared non-circular references",
+			{ x: shared, y: shared },
+			'{"x":{"a":1},"y":{"a":1}}',
+		],
+	])("should stringify %s", (_case, value, expected) => {
+		expect(safeStringify(value)).toBe(expected);
 	});
 
 	it("should use custom replacer", () => {
@@ -30,7 +27,6 @@ describe("safeStringify", () => {
 	});
 
 	it("should handle pretty printing", () => {
-		const result = safeStringify({ a: 1 }, 2);
-		expect(result).toContain("\n");
+		expect(safeStringify({ a: 1 }, 2)).toContain("\n");
 	});
 });

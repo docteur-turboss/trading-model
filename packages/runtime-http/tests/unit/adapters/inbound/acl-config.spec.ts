@@ -3,51 +3,29 @@ import { ServiceInstanceName } from "@trading-model/primitives/service-instance-
 import { DEFAULT_ACL } from "../../../../src/acl-config";
 
 describe("DEFAULT_ACL", () => {
-	it("should contain entries for all known services", () => {
-		expect(DEFAULT_ACL[ServiceInstanceName.AuditLoggerService]).toBeDefined();
-		expect(
-			DEFAULT_ACL[ServiceInstanceName.FinancialScraperService]
-		).toBeDefined();
-		expect(DEFAULT_ACL[ServiceInstanceName.TraderTrainerService]).toBeDefined();
-		expect(DEFAULT_ACL[ServiceInstanceName.ApiGatewayService]).toBeDefined();
-	});
-
-	it("should only let the gateway reach the trainer", () => {
+	it.each([
 		// Models are read on the artifact volume (ADR-0089).
-		expect(DEFAULT_ACL[ServiceInstanceName.TraderTrainerService]).toEqual([
-			"api-gateway",
-		]);
+		[ServiceInstanceName.TraderTrainerService, ["api-gateway"]],
+		[ServiceInstanceName.AuditLoggerService, ["api-gateway"]],
+		[ServiceInstanceName.ApiGatewayService, ["edge-proxy"]],
+		// Only the decision consumer (and the operator) sends intents.
+		[
+			ServiceInstanceName.RiskExecutionService,
+			["risk-execution", "api-gateway", "decision-consumer"],
+		],
+	])("should allow exactly the listed callers on %s", (service, callers) => {
+		expect(DEFAULT_ACL[service]).toEqual(callers);
 	});
 
-	it("should let only the decision consumer (and the operator) send intents to risk-execution", () => {
-		expect(DEFAULT_ACL[ServiceInstanceName.RiskExecutionService]).toEqual([
-			"risk-execution",
-			"api-gateway",
-			"decision-consumer",
-		]);
-		expect(DEFAULT_ACL[ServiceInstanceName.FinancialScraperService]).toContain(
-			"decision-consumer"
-		);
-	});
-
-	it("should let the trainer read the data supply", () => {
-		// Its inputs change in the trainer only (ADR-0036).
-		expect(DEFAULT_ACL[ServiceInstanceName.FinancialScraperService]).toContain(
-			"trader-trainer"
-		);
-	});
-
-	it("should refuse other workloads on audit-logger", () => {
-		expect(DEFAULT_ACL[ServiceInstanceName.AuditLoggerService]).toEqual([
-			"api-gateway",
-		]);
-	});
-
-	it("should only let the edge proxy reach the gateway", () => {
-		expect(DEFAULT_ACL[ServiceInstanceName.ApiGatewayService]).toEqual([
-			"edge-proxy",
-		]);
-	});
+	// The trainer inputs change in the trainer only (ADR-0036).
+	it.each(["trader-trainer", "decision-consumer"])(
+		"should let %s read the data supply",
+		(caller) => {
+			expect(
+				DEFAULT_ACL[ServiceInstanceName.FinancialScraperService]
+			).toContain(caller);
+		}
+	);
 
 	it("should have at least one ServiceId per service but those nobody calls", () => {
 		const uncalled: string[] = [

@@ -7,26 +7,17 @@ import { formatLogEntry } from "../../../src/console-formatter";
 describe("formatLogEntry", () => {
 	const timestamp = new Date("2024-01-15T10:30:00.000Z").getTime();
 
-	it("should format log entry without context", () => {
-		const result = formatLogEntry({
-			label: "INFO",
-			timestamp,
-			message: "hello world",
-		});
-		expect(result).toBe(
-			'{"ts":"2024-01-15T10:30:00.000Z","level":"INFO","msg":"hello world"}'
-		);
-	});
-
-	it("should format log entry with context merged into the JSON record", () => {
-		const result = formatLogEntry({
-			label: "ERROR",
-			timestamp,
-			message: "something went wrong",
-			context: { error: "timeout", id: 42 },
-		});
-		expect(result).toBe(
-			'{"ts":"2024-01-15T10:30:00.000Z","level":"ERROR","msg":"something went wrong","error":"timeout","id":42}'
+	it.each([
+		["without context", undefined, ""],
+		[
+			"with context merged into the record",
+			{ error: "timeout", id: 42 },
+			',"error":"timeout","id":42',
+		],
+	])("should format log entry %s", (_name, context, tail) => {
+		const entry = { label: "INFO", timestamp, message: "hello", context };
+		expect(formatLogEntry(entry)).toBe(
+			`{"ts":"2024-01-15T10:30:00.000Z","level":"INFO","msg":"hello"${tail}}`
 		);
 	});
 
@@ -50,8 +41,14 @@ describe("formatLogEntry", () => {
 
 	describe("ambient fields", () => {
 		const base = { label: "INFO", timestamp, message: "m" };
-		const parse = (c?: Record<string, string>) =>
-			JSON.parse(formatLogEntry({ ...base, context: c }));
+		const parse = (c?: Record<string, string | undefined>) =>
+			JSON.parse(formatLogEntry({ ...base, context: c as never }));
+		const correlated = (c?: Record<string, string | undefined>) =>
+			runWithCorrelationId(CorrelationId.of("corr-1"), () => parse(c));
+		const setService = (service: string, instance: string) => {
+			process.env.SERVICE_NAME = service;
+			process.env.INSTANCE_ID = instance;
+		};
 		const spanContext = {
 			traceId: "0af7651916cd43dd8448eb211c80319c",
 			spanId: "b7ad6b7169203331",
@@ -65,8 +62,7 @@ describe("formatLogEntry", () => {
 		});
 
 		it("adds service and instance from the environment", () => {
-			process.env.SERVICE_NAME = "api-gateway";
-			process.env.INSTANCE_ID = "gw-1";
+			setService("api-gateway", "gw-1");
 			expect(parse()).toMatchObject({
 				service: "api-gateway",
 				instance: "gw-1",
@@ -75,10 +71,7 @@ describe("formatLogEntry", () => {
 
 		it("adds correlationId inside the async context only", () => {
 			expect(parse()).not.toHaveProperty("correlationId");
-			const id = CorrelationId.of("corr-1");
-			expect(runWithCorrelationId(id, () => parse())).toMatchObject({
-				correlationId: "corr-1",
-			});
+			expect(correlated()).toMatchObject({ correlationId: "corr-1" });
 		});
 
 		it("adds trace_id and span_id with an active span, omits them otherwise", () => {
@@ -87,22 +80,18 @@ describe("formatLogEntry", () => {
 			jest
 				.spyOn(trace, "getActiveSpan")
 				.mockReturnValue(trace.wrapSpanContext(spanContext));
-			const out = parse();
-			expect(out).toMatchObject({
+			expect(parse()).toMatchObject({
 				trace_id: spanContext.traceId,
 				span_id: spanContext.spanId,
 			});
 		});
 
 		it("lets an explicit context field win over the ambient one", () => {
-			const id = CorrelationId.of("corr-1");
-			const out = runWithCorrelationId(id, () => parse({ correlationId: "x" }));
-			expect(out.correlationId).toBe("x");
+			expect(correlated({ correlationId: "x" }).correlationId).toBe("x");
 		});
 
 		it("never lets context override service and instance", () => {
-			process.env.SERVICE_NAME = "audit-logger";
-			process.env.INSTANCE_ID = "mm-1";
+			setService("audit-logger", "mm-1");
 			expect(parse({ service: "dest", instance: "other" })).toMatchObject({
 				service: "audit-logger",
 				instance: "mm-1",
@@ -114,14 +103,8 @@ describe("formatLogEntry", () => {
 		});
 
 		it("does not let an undefined context value erase an ambient field", () => {
-			const id = CorrelationId.of("corr-1");
-			const out = runWithCorrelationId(id, () =>
-				formatLogEntry({
-					...base,
-					context: { correlationId: undefined as unknown as string },
-				})
-			);
-			expect(JSON.parse(out).correlationId).toBe("corr-1");
+			const out = correlated({ correlationId: undefined });
+			expect(out.correlationId).toBe("corr-1");
 		});
 	});
 });

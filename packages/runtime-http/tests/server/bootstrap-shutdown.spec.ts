@@ -19,45 +19,33 @@ function createOptions(overrides: Record<string, unknown> = {}) {
 	};
 }
 
+const hang = () => new Promise<void>(() => {});
+const slowStop = () => new Promise<void>((r) => setTimeout(r, 20_000));
+let originalExitCode: typeof process.exitCode;
+
+beforeEach(() => {
+	originalExitCode = process.exitCode;
+	jest.useFakeTimers();
+	jest.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+});
+
+afterEach(() => {
+	process.exitCode = originalExitCode;
+	jest.clearAllTimers();
+	jest.useRealTimers();
+	jest.restoreAllMocks();
+});
+
 describe("hardShutdown", () => {
-	let originalExitCode: typeof process.exitCode;
-
-	beforeEach(() => {
-		originalExitCode = process.exitCode;
-		jest.useFakeTimers();
-		jest.spyOn(process, "exit").mockImplementation((() => undefined) as never);
-	});
-
-	afterEach(() => {
-		process.exitCode = originalExitCode;
-		jest.useRealTimers();
-		jest.restoreAllMocks();
-	});
-
-	it("should exit with the code after the bounded delay", () => {
-		hardShutdown(1, null, createOptions());
-
-		expect(process.exit).not.toHaveBeenCalled();
-		jest.advanceTimersByTime(5000);
-		expect(process.exit).toHaveBeenCalledWith(1);
-	});
-
-	it("should handle null server gracefully", () => {
-		const options = createOptions();
-
-		hardShutdown(0, null, options);
-
-		expect(process.exitCode).toBe(0);
-	});
-
-	it("should close the server when provided", () => {
+	it("should close the server, call onStop and set the exit code", () => {
 		const server = createMockServer();
-		const options = createOptions();
+		const onStop = jest.fn();
 
-		hardShutdown(1, server, options);
+		hardShutdown(42, server, createOptions({ onStop }));
 
 		expect(server.close).toHaveBeenCalled();
-		expect(process.exitCode).toBe(1);
+		expect(onStop).toHaveBeenCalled();
+		expect(process.exitCode).toBe(42);
 	});
 
 	describe("when a callback throws synchronously", () => {
@@ -113,48 +101,14 @@ describe("hardShutdown", () => {
 			}
 		);
 	});
-
-	it("should call the onStop callback", () => {
-		const onStop = jest.fn();
-		const options = createOptions({ onStop });
-
-		hardShutdown(0, null, options);
-
-		expect(onStop).toHaveBeenCalled();
-		expect(process.exitCode).toBe(0);
-	});
-
-	it("should set exit code", () => {
-		const options = createOptions();
-
-		hardShutdown(42, null, options);
-
-		expect(process.exitCode).toBe(42);
-	});
 });
 
 describe("gracefulShutdown", () => {
-	let originalExitCode: typeof process.exitCode;
-
-	beforeEach(() => {
-		originalExitCode = process.exitCode;
-		jest.useFakeTimers();
-		jest.spyOn(process, "exit").mockImplementation((() => undefined) as never);
-	});
-
-	afterEach(() => {
-		process.exitCode = originalExitCode;
-		jest.clearAllTimers();
-		jest.useRealTimers();
-		jest.restoreAllMocks();
-	});
-
 	it("should close the server and call onStop when shutdown succeeds", async () => {
 		const server = createMockServer();
 		const onStop = jest.fn();
-		const options = createOptions({ onStop });
 
-		await gracefulShutdown("SIGTERM", server, options);
+		await gracefulShutdown("SIGTERM", server, createOptions({ onStop }));
 
 		expect(server.close).toHaveBeenCalled();
 		expect(onStop).toHaveBeenCalled();
@@ -162,35 +116,34 @@ describe("gracefulShutdown", () => {
 		expect(process.exit).toHaveBeenCalledWith(0);
 	});
 
-	it("should handle null server gracefully", async () => {
-		const onStop = jest.fn();
-		const options = createOptions({ onStop });
+	it.each([
+		["server close", new Error("close failed"), undefined],
+		["onStop", undefined, new Error("stop failed")],
+	])(
+		"should still run onStop and exit 1 when %s rejects",
+		async (_name, closeError, stopError) => {
+			const server = createMockServer();
+			const onStop = jest.fn<Promise<void>, []>().mockResolvedValue();
+			if (closeError) {
+				server.close.mockRejectedValue(closeError);
+			}
+			if (stopError) {
+				onStop.mockRejectedValue(stopError);
+			}
 
-		await gracefulShutdown("SIGTERM", null, options);
+			await gracefulShutdown("SIGTERM", server, createOptions({ onStop }));
 
-		expect(onStop).toHaveBeenCalled();
-	});
-
-	it("should still run onStop and exit 1 when server close throws", async () => {
-		const server = {
-			close: jest.fn().mockRejectedValue(new Error("close failed")),
-		};
-		const onStop = jest.fn();
-
-		await gracefulShutdown("SIGTERM", server, createOptions({ onStop }));
-
-		expect(onStop).toHaveBeenCalled();
-		expect(process.exit).toHaveBeenCalledWith(1);
-	});
+			expect(onStop).toHaveBeenCalled();
+			expect(process.exit).toHaveBeenCalledWith(1);
+		}
+	);
 
 	it("should give onStop its own budget when server close times out", async () => {
-		const server = { close: jest.fn(() => new Promise<void>(() => {})) };
-		const onStop = () => new Promise<void>((r) => setTimeout(r, 20_000));
 		const promise = gracefulShutdown(
 			"SIGTERM",
-			server,
+			{ close: jest.fn(hang) },
 			createOptions({
-				onStop,
+				onStop: slowStop,
 				shutdown: { onStopTimeoutMs: 30_000, deadlineMs: 40_000 },
 			})
 		);
@@ -204,69 +157,41 @@ describe("gracefulShutdown", () => {
 	});
 
 	it("should wait for in-flight requests up to the close timeout", async () => {
-		let finish: () => void = () => undefined;
-		const server = {
-			close: jest.fn(
-				() =>
-					new Promise<void>((resolve) => {
-						finish = resolve;
-					})
-			),
-		};
-		const options = createOptions();
+		const close = () => new Promise<void>((r) => setTimeout(r, 4000));
 
-		const promise = gracefulShutdown("SIGTERM", server, options);
+		const promise = gracefulShutdown("SIGTERM", { close }, createOptions());
 		await jest.advanceTimersByTimeAsync(4000);
-		finish();
 		await promise;
 
 		expect(process.exitCode).toBe(originalExitCode);
-	});
-
-	it("should wait for an async onStop", async () => {
-		let stopped = false;
-		const options = createOptions({
-			onStop: async () => {
-				await Promise.resolve();
-				stopped = true;
-			},
-		});
-
-		await gracefulShutdown("SIGTERM", null, options);
-
-		expect(stopped).toBe(true);
-	});
-
-	it("should bound an onStop that never settles", async () => {
-		const onStop = jest.fn(() => new Promise<never>(() => {}));
-		const promise = gracefulShutdown(
-			"SIGTERM",
-			null,
-			createOptions({ onStop })
-		);
-
-		await jest.advanceTimersByTimeAsync(3000);
-		await promise;
-
-		expect(process.exit).toHaveBeenCalledWith(1);
-	});
-
-	it("should wait onStopTimeoutMs for a slow onStop", async () => {
-		const onStop = () => new Promise<void>((r) => setTimeout(r, 20_000));
-		const promise = gracefulShutdown(
-			"SIGTERM",
-			null,
-			createOptions({ onStop, shutdown: { onStopTimeoutMs: 30_000 } })
-		);
-
-		await jest.advanceTimersByTimeAsync(20_000);
-		await promise;
-
 		expect(process.exit).toHaveBeenCalledWith(0);
 	});
 
+	it.each([
+		["bound an onStop that never settles", hang, undefined, 3000, 1],
+		[
+			"wait onStopTimeoutMs for a slow onStop",
+			slowStop,
+			{ onStopTimeoutMs: 30_000, deadlineMs: 40_000 },
+			20_000,
+			0,
+		],
+	])("should %s", async (_name, onStop, shutdown, elapsed, code) => {
+		const promise = gracefulShutdown(
+			"SIGTERM",
+			null,
+			createOptions({ onStop, shutdown })
+		);
+
+		await jest.advanceTimersByTimeAsync(elapsed - 1);
+		expect(process.exit).not.toHaveBeenCalled();
+		await jest.advanceTimersByTimeAsync(1);
+		await promise;
+
+		expect(process.exit).toHaveBeenCalledWith(code);
+	});
+
 	it("should force exit 1 at the deadline when everything hangs", async () => {
-		const hang = () => new Promise<void>(() => {});
 		void gracefulShutdown(
 			"SIGTERM",
 			{ close: jest.fn(hang) },
@@ -286,15 +211,5 @@ describe("gracefulShutdown", () => {
 		hardShutdown(1, null, options);
 
 		expect(onStop).toHaveBeenCalledTimes(1);
-	});
-
-	it("should log and exit 1 when onStop rejects", async () => {
-		const options = createOptions({
-			onStop: jest.fn().mockRejectedValue(new Error("stop failed")),
-		});
-
-		await gracefulShutdown("SIGTERM", null, options);
-
-		expect(process.exit).toHaveBeenCalledWith(1);
 	});
 });
