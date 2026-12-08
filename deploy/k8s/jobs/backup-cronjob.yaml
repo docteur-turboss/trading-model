@@ -273,7 +273,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 2
-      activeDeadlineSeconds: 900
+      activeDeadlineSeconds: 3000
       ttlSecondsAfterFinished: 86400
       template:
         metadata:
@@ -282,6 +282,17 @@ spec:
         spec:
           serviceAccountName: backup-volumes-runner
           restartPolicy: Never
+          # backup-data is ReadWriteOnce: run next to the daily job's volume
+          # users (exporter), on the same node when possible.
+          affinity:
+            podAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/component: backup-metrics
+                    topologyKey: kubernetes.io/hostname
           containers:
             - name: backup
               image: ghcr.io/trading-model/backup-tools:latest
