@@ -53,7 +53,7 @@ function pick<TValue>(arr: TValue[], rng: () => number): TValue {
 	return arr[Math.floor(rng() * arr.length)];
 }
 
-export function mutateLayer(
+function mutateLayer(
 	layer: LayerGenome,
 	mutation: MutationGenome,
 	rng: () => number
