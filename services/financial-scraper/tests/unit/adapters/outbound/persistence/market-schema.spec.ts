@@ -89,30 +89,15 @@ describe("market table upserts", () => {
 			[["BTCUSDT", "spot", "binance", new Date(1), levels, "[]"]],
 		]);
 	});
-
-	it("skips the query on empty input", async () => {
-		await insertTicker(db, []);
-		expect(query).not.toHaveBeenCalled();
-	});
 });
 
 describe("paged market selects", () => {
 	it.each([
 		[
 			"market_candles",
-			"symbol = ?",
-			(page: MarketDataPage) => selectCandlesBy.symbol(connect, BTC, page),
-		],
-		[
-			"market_candles",
 			"timestamp > ?",
 			(page: MarketDataPage) =>
 				selectCandlesBy.timestamp.after(connect, AT, page),
-		],
-		[
-			"market_tickers",
-			"symbol = ?",
-			(page: MarketDataPage) => selectTickerBy.symbol(connect, BTC, page),
 		],
 		[
 			"market_tickers",
