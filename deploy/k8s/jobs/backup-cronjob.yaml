@@ -265,7 +265,7 @@ metadata:
     app.kubernetes.io/part-of: trading-model
 spec:
   # Before db-backup (02:00), which adopts the staged dumps.
-  schedule: "45 1 * * *"
+  schedule: "0 1 * * *"
   concurrencyPolicy: Forbid
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3

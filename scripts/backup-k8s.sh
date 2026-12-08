@@ -221,12 +221,12 @@ backup_spire() {
 VOLUME_MODE="${BACKUP_VOLUME_MODE:-}"
 
 stage_dumps() {
-  local entry key path sum
+  local entry re='"component":"([^"]+)","path":"([^"]+)".*"sha256":"([0-9a-f]+)"'
   mkdir -p "${BACKUP_DIR}/staging"
   for entry in ${MANIFEST_ENTRIES[@]+"${MANIFEST_ENTRIES[@]}"}; do
-    IFS='"' read -r _ _ _ key _ _ _ path _ _ _ _ _ sum _ <<<"$entry"
-    rm -f "${BACKUP_DIR}/staging/${key}_"*
-    mv "${BACKUP_DIR}/${path}" "${BACKUP_DIR}/staging/${key}_$(date +%s)_${sum}${AGE_SUFFIX}"
+    [[ $entry =~ $re ]]
+    rm -f "${BACKUP_DIR}/staging/${BASH_REMATCH[1]}_"*
+    mv "${BACKUP_DIR}/${BASH_REMATCH[2]}" "${BACKUP_DIR}/staging/${BASH_REMATCH[1]}_$(date +%s)_${BASH_REMATCH[3]}${AGE_SUFFIX}"
   done
 }
 
@@ -234,6 +234,10 @@ stage_dumps() {
 # deadline of the job, so a retry still finds it). A link, not a move.
 adopt_dump() {
   local key="$1" file="${BACKUP_DIR}/$2" staged epoch sum
+  if $DRY_RUN; then
+    warn "[DRY-RUN] Would adopt the staged ${key} dump"
+    return
+  fi
   staged=$(echo "${BACKUP_DIR}/staging/${key}_"*)
   IFS='_.' read -r epoch sum _ <<<"${staged##*/"${key}"_}"
   mkdir -p "$(dirname "$file")"

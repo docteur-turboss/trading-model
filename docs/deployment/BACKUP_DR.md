@@ -84,7 +84,7 @@ mysqlbinlog)
 and the scripts from the `backup-scripts` ConfigMap.
 
 `checkpoints`, `spire` and `risk` are dumped by the CronJob
-`db-backup-volumes` at 1:45 into `staging/` on `backup-data`; `db-backup`
+`db-backup-volumes` at 1:00 into `staging/` on `backup-data`; `db-backup`
 takes into its run the dumps staged less than 4 h before (ADR-0094).
 
 ```bash

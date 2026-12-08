@@ -18,7 +18,7 @@ The Role `backup-runner` allowed `pods/exec` on every pod: a compromised backup 
 ## Consequences
 
 - A new database replica must be added to `resourceNames`.
-- The volume dumps are up to 15 minutes older than the database dumps of the same run.
+- The volume dumps are about 1 h older than the database dumps of the same run.
 - A manual `db-backup` needs a `db-backup-volumes` run first.
 - The wide exec right still exists, in a job that holds no S3 credentials.
 
