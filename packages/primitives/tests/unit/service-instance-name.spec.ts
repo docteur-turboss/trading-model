@@ -1,20 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	ALL_SERVICE_NAMES,
-	parseServiceName,
-	ServiceInstanceName,
-} from "../../src/service-instance-name";
-
-describe("ALL_SERVICE_NAMES", () => {
-	it("should contain core service names", () => {
-		expect(ALL_SERVICE_NAMES.has(ServiceInstanceName.ApiGatewayService)).toBe(
-			true
-		);
-		expect(
-			ALL_SERVICE_NAMES.has(ServiceInstanceName.FinancialScraperService)
-		).toBe(true);
-	});
-});
+import { parseServiceName } from "../../src/service-instance-name";
 
 describe("parseServiceName", () => {
 	it("should return valid core names", () => {

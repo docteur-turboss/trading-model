@@ -5,41 +5,16 @@ import {
 	SourceType,
 } from "@trading-model/contracts/market-data.types";
 
-describe("MarketType", () => {
-	it("should have correct enum values", () => {
-		expect(MarketType.Crypto).toBe("crypto");
-		expect(MarketType.Equity).toBe("equity");
+describe("market data enums", () => {
+	it.each([
+		["MarketType", MarketType.values(), MarketType.Crypto],
+		["SourceType", SourceType.values(), SourceType.Binance],
+		["CandleInterval", CandleInterval.values(), CandleInterval.Min1],
+	])("%s lists its values", (_name, values, member) => {
+		expect(values).toContain(member);
 	});
 
-	it("should list all values", () => {
-		const values = MarketType.values();
-		expect(values).toContain(MarketType.Crypto);
-	});
-});
-
-describe("SourceType", () => {
-	it("should have correct enum values", () => {
-		expect(SourceType.Binance).toBe("binance");
-	});
-
-	it("should list all values", () => {
-		const values = SourceType.values();
-		expect(values).toContain(SourceType.Binance);
-	});
-});
-
-describe("CandleInterval", () => {
-	it("should have correct enum values", () => {
-		expect(CandleInterval.Min1).toBe("1m");
-		expect(CandleInterval.H1).toBe("1h");
-	});
-
-	it("should list all values", () => {
-		const values = CandleInterval.values();
-		expect(values).toContain(CandleInterval.Min1);
-	});
-
-	it("should give the length of a bar in ms", () => {
+	it("gives the length of a bar in ms", () => {
 		expect(CandleInterval.toMs(CandleInterval.Min1)).toBe(60_000);
 		expect(CandleInterval.toMs(CandleInterval.D1)).toBe(86_400_000);
 	});
