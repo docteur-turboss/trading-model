@@ -7,23 +7,9 @@
 
 ## Context
 
-`services/admin-interface` was a React 19 + Vite + MUI SPA served by nginx. It talked to the backend only through the api-gateway, with an admin token sent as `x-api-key`. It covered the service registry, DLQ, audit events, jobs, training, market data, gateway cache and worker monitoring.
+The `admin-interface` SPA did not work: **none of its 24 API calls reached a route** (wrong path prefixes, or endpoints no service exposes: jobs, workers, cache administration, discovery config, training control), while its tests mocked the API client. It still cost a separate toolchain, an image and deployment, a public ingress, and an admin token readable in the bundle (`VITE_ADMIN_TOKEN`). Fixing it was product work with no user.
 
-The doc/runtime drift guard added on 2026-10-27 (`bun run api:check`, `scripts/api-contract.mjs`) checks every `request("METHOD", path)` call of the SPA against the routes the gateway really serves. **None of the 24 calls reached a route.** They were frozen as known gaps in `scripts/api-contract-known-gaps.json`:
-
-- **Wrong path prefix (10 calls):** the SPA prefixed its calls with `scraper`, `trainer`, `audit`, `discovery` and `messages/dlq`. The gateway proxies by service name: `/v2/financial-scraper/*`, `/v1/trader-trainer/*`, `/v1/audit-logger/*`; the dlq-service routes were removed with the service (ADR-0073).
-- **Endpoints that no service exposes (14 calls):** jobs and workers, gateway cache administration, discovery config/stats and instance removal, training results and training start/stop.
-
-So the frontend did not work against any deployed backend. Its tests stayed green because they mocked the API client. On top of that, it cost the rest of the monorepo:
-
-- a separate toolchain (Vitest, Vite, jsdom, ESM-only workspace) with its own conventions in `AGENTS.md`, the testing standards and the Jest workspace mapper;
-- an image, a compose service and a SPIRE identity (`spiffe-helper-admin`, `svid-admin`), and K8s manifests (Deployment, HPA, PDB, NetworkPolicy, Ingress, ServiceAccount entry), all built, scanned and deployed on every release;
-- an entry in the gateway mTLS ACL (`api-gateway ← admin-interface`) and a public ingress, which is attack surface for an application that could not do anything;
-- the admin token passed to the bundle as `VITE_ADMIN_TOKEN`, so anyone who could load the page could read it.
-
-The SPA's nginx had a second role, unrelated to the UI: it was the only external entry point to the gateway. The gateway accepts only SPIFFE mTLS clients (ADR-0011), and the nginx forwarded `/v1` to it with its own SVID. The ACL (`api-gateway ← admin-interface`), the E2E `gateway`, `security` and `smoke` suites (host port 8449) and the kind smoke test all used that path. It loaded its SVID once at startup, so after the first rotation (1 h TTL) it presented an expired certificate.
-
-Fixing it meant rewriting the API layer *and* adding the missing backend endpoints first (jobs, cache, training control). That is product work. There is no user for it right now, and the backend is the priority.
+Its nginx was also the only external entry point to the gateway, which accepts only SPIFFE mTLS clients ([ADR-0011](./0011-spiffe-spire-workload-identity.md)), and it never reloaded its SVID.
 
 ## Decision
 
@@ -44,21 +30,8 @@ Fixing it meant rewriting the API layer *and* adding the missing backend endpoin
 
 ## Consequences
 
-### Positive
-
-- The platform builds and releases 7 application images instead of 8. The public admin ingress is gone, and the gateway's only external client is a proxy with no application code.
-- The external entry point survives SVID rotation, which the SPA's nginx did not.
-- The public API Ingress goes through the gateway. It used to route `/v1/<prefix>` straight to the services, skipping auth and rate limiting, and needed a hand-minted client certificate (`trading-model-tls`). The gateway rate limit is now per API client, since every external request arrives from the proxy's address.
-- One toolchain: every workspace is Jest + `ts-jest` + CommonJS/Node16, and the Vitest/Vite exceptions disappear from the conventions.
-- `api:check` no longer carries 24 frozen consumer gaps: what remains in the known-gaps file is documentation only.
-
-### Negative
-
-- No graphical console. Registry, DLQ, audit and market data are read through the gateway API (`curl` with an API token) or directly in the databases, and training is only visible through its metrics and logs.
-- Features that existed only in the SPA's mocks (jobs, cache administration, training start/stop) leave no trace in the running code. They are listed above for whoever specifies the next frontend.
-
-### Neutral
-
-- `edge-proxy` is a workload to deploy, scale (HPA 2–5) and register in SPIRE, like the SPA's nginx before it.
+- No graphical console: data is read through the gateway API (`curl` with an API token) or in the databases, and training is only visible through its metrics and logs.
+- The public API Ingress goes through the gateway, so auth and rate limiting apply; the rate limit is per API client, since every external request arrives from the proxy's address.
+- `edge-proxy` is a workload to deploy, scale (HPA 2–5) and register in SPIRE.
 - The api-gateway keeps its public HTTP API (`AUTH_TOKENS` / `x-api-key`), which is what scripts and a later frontend use.
 - Earlier ADRs that mention `admin-interface` (ADR-0007, ADR-0012, ADR-0016) are left unchanged: they describe the state at the time.

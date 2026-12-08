@@ -39,6 +39,7 @@ Zod 4.5.4 is installed in every workspace and exports JSON Schema natively (`z.t
 
 - **A route's schemas belong to the service that serves it.** Each service declares its HTTP routes, public and service-to-service alike, in one registry module in its inbound HTTP adapter: `src/adapters/inbound/http/api-routes.ts` (or `src/adapters/inbound/api-routes.ts` where the service has no `http/` folder). An entry gives the method, the path, and the Zod schemas of the path params, query, body and of each response status. Zod belongs in an inbound adapter (ADR-0015); domain and application code receive parsed values.
 - **A payload exchanged between workspaces** (today `DlqEntry`; next the message envelope checked by message-manager's `PUBLISH_SCHEMA`) keeps its type in `contracts` and gets **one** Zod schema in `@trading-model/validation`, under `src/wire/`, used by both the producer and the consumer. The schema file asserts at compile time (`validation/src/wire/contract-shape.ts`) that the schema **accepts** the contract (the contract's JSON shape, brands removed, is assignable to the schema's input) and **yields** it (the schema's output, brands applied by `.transform(X.of)`, is the contract type). A drift becomes a `tsc` error in `bun run build`. A contract test (`tests/contract`) runs the real producer against the real consumer's validation, so the runtime path is covered too.
+- Since then `@trading-model/validation` was merged away: shared wire schemas are in `packages/contracts/src/wire/`.
 - **The gateway does not know the schemas.** `PUBLIC_ROUTES` stays the allowlist of what the gateway proxies. The OpenAPI joins the allowlist with the services' registries.
 
 ### 2. One declaration per route
@@ -98,14 +99,5 @@ One service at a time, each step leaving `api:check`, `build` and the test suite
 
 ## Consequences
 
-### Positive
-
-- A route, its validation, its types and its documentation come from one declaration; the OpenAPI cannot lag behind.
-- Shapes shared across services are checked by the compiler on both sides.
-- Hand-parsed inputs (audit-logger, dlq-service queries, discovery, trainer) get real validation.
-
-### Negative
-
-- Response schemas for 27 routes are the bulk of the work, and they must be kept in step with handlers (enforced by the controller specs).
+- Response schemas must be kept in step with handlers (enforced by the controller specs).
 - `api-contract.mjs` needs bun, like `observability-gate.mjs`, and its source mapping (`scripts/api-contract.tsconfig.json`) must list every package (checked).
-- Until the ratchet is empty, the OpenAPI is complete for some services only.

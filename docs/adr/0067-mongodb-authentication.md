@@ -5,10 +5,6 @@
 **Related:** [ADR-0056](./0056-infrastructure-metrics-exporters.md) (§4: the `exporter` user it deferred), [ADR-0047](./0047-redis-isolation-per-service.md) (same model for Redis), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) and [ADR-0050](./0050-audit-chain-single-writer-lease.md) (the audit trail this protects), [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (oplog archives), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand / contract)
 **Verified by:** `packages/persistence/tests/db/mongo-users.db.spec.ts`, `packages/persistence/tests/unit/mongo-connection-manager.spec.ts`, `tests/k8s/run-kind.sh`, `tests/k8s/check-overlays.mjs`
 
-## Context
-
-MongoDB ran without authentication in K8s (`mongo-dlq`, `mongo-audit`) and in compose. Any client reaching port 27017 had every right, including on the audit trail (`audit_events`, `audit_chain_state`, `audit_chain_lease`) and on the dead letters. Only the NetworkPolicies limited who could connect. ADR-0056 §4 ran the `mongodb_exporter` sidecars without a user for that reason and deferred the `clusterMonitor` user to this decision (issue #669, validated by the owner on 2026-11-08).
-
 ## Decision
 
 1. **Internal authentication.** Each replica set has a `keyFile` (Secret keys `MONGO_DLQ_KEYFILE`, `MONGO_AUDIT_KEYFILE` of `trading-model-secrets`). mongod refuses a keyFile readable by its group, and the data volume's `fsGroup` adds group read to a mounted Secret file, so an init container copies the key from an environment variable to a `0400` file of an in-memory `emptyDir`, owned by the mongod user (Pod Security `restricted`, no root).

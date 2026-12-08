@@ -7,9 +7,7 @@
 
 ## Context
 
-Six services shared one Redis HA instance (audit architecture 2026-11-06, A7, issue #506). One outage, failover included, degraded discovery, the bus and the DLQ together, and nothing stopped a service from reading or deleting another's keys. Inventory (`docs/architecture/databases.md`): audit-logger, financial-scraper and trader-trainer used Redis only through address-manager's `RedisServiceCache`; discovery-server, message-manager and dlq-service use it for their own data.
-
-The project owner chose (issue #506, 2026-11-06): ACL users per service (option 1) combined with removing the DLQ rate limiter from Redis (option 3).
+Services shared one Redis HA instance with no access control between them (issue #506). The owner chose ACL users per service plus removing the DLQ rate limiter from Redis.
 
 ## Decision
 
@@ -31,9 +29,9 @@ The project owner chose (issue #506, 2026-11-06): ACL users per service (option 
 
 ## Alternatives Considered
 
-* Logical databases (db 0/1/2): no security isolation (`SELECT`, `FLUSHDB`).
-* A Redis instance per usage: best blast radius, a second HA group to run.
-* Keep the DLQ rate limiter shared: needs a fourth reason to stay on Redis.
+* Logical databases: no security isolation (`SELECT`, `FLUSHDB`).
+* A Redis instance per usage: a second HA group to run.
+* Keep the DLQ rate limiter shared: one more reason to stay on Redis.
 
 ## Amendment 2026-11 (issue #930): Redis and Sentinel TLS
 

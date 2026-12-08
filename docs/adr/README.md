@@ -102,16 +102,10 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0092](./0092-blocking-pdb-for-mysql-and-risk-execution.md) | Blocking PodDisruptionBudgets for mysql-0 and risk-execution | Accepted | 2026-11 |
 | [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) | A Split Rewrites the Whole Stored Price History of the Asset | Accepted | 2026-12 |
 
-**Numbering gaps.** ADR-0014 and ADR-0028 do not exist. No file with either number has ever been committed on any branch, and no document refers to them, so they were skipped when the numbers were assigned and carry no decision. Do not reuse them for unrelated records.
+**Numbering gaps.** ADR-0014 and ADR-0028 never existed; do not reuse them.
 
 ## Keeping ADRs true to the runtime
 
-`bun run adr:check` (`scripts/adr-check.mjs`, run by pre-push and CI) enforces:
+`bun run adr:check` (pre-push and CI) enforces the rules written at the top of `scripts/adr-check.mjs`: status values, two-way supersession, a `**Verified by:**` line, this index, links and cited symbols. When a change replaces what an ADR decided, write the superseding ADR in the same change.
 
-- **Status** is one of Proposed, Accepted, Implemented, Deprecated, or `Superseded by [ADR-NNNN](./NNNN-<title>.md)`.
-- **Supersession goes both ways.** The successor has a `**Supersedes:**` line linking back, and every ADR it supersedes says so. When a change removes or replaces what an ADR decided (as ADR-0012 did for ADR-0002/0008), write the superseding ADR in the same change.
-- **Every Accepted or Implemented ADR has a `**Verified by:**` line** naming, in backticks, what proves it today: a `bun run <script>`, a test file, or a script run by a gate. When nothing automated can, write `manual review YYYY-MM-DD`; reviews older than 180 days are reported.
-- This index lists every ADR once, with its status.
-- **Architecture pages cite real symbols.** A PascalCase `Name` in code in `docs/architecture/*.md` must appear in `services/` or `packages/` (exceptions: `SYMBOL_EXCEPTIONS`).
-
-The check proves that each decision is tied to a live check, not that the check covers every sentence of the ADR: when you change what an ADR describes, update the check it names.
+The check ties each decision to a live check, not every sentence: update the check when you change what an ADR describes.

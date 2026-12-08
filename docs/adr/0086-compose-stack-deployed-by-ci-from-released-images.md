@@ -5,10 +5,6 @@
 **Related:** [ADR-0011](./0011-spiffe-spire-workload-identity.md) (SPIRE), [ADR-0041](./0041-least-privilege-deploy-identities.md) (deploy identities); ADR-0040 (migrations expand/contract)
 **Verified by:** `bun run config:check`; manual review 2026-11-22 of the deploy-compose workflow (first run on the host pending)
 
-## Context
-
-Issue #2312: the compose stack of the host ran from an operator's clone, compiled from its sources, and stayed on `v3.1.0-rc.2` while `v3.1.0` was out (SPIRE agent loop, #1903/#1906). #358 had removed compose from the production docs in favour of K8s.
-
 ## Decision
 
 - Compose is a **deployed environment**, next to `staging` (kind) and production (K8s), changed only by the `deploy-compose.yml` workflow on the self-hosted runner. It differs from `staging`: same host, plain Docker, project `trading-model`, its volumes kept across releases only so a redeploy does not re-trigger collection: they hold no reference data (audit trail, market history live in K8s) and are not backed up, so the stack stays disposable.

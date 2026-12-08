@@ -5,10 +5,6 @@
 **Related:** [ADR-0022](./0022-versioned-model-artifacts.md) (model artifacts), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point in time), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (signals: confidence and age are inputs, never filters), [ADR-0039](./0039-configuration-feature-flags.md) (feature flags), [ADR-0078](./0078-trainer-features-from-candles-only.md) (18 market inputs)
 **Verified by:** `services/trader-trainer/tests/unit/domain/signal-inputs.spec.ts`, `services/model-evaluator/tests/unit/evaluate-model.spec.ts`, `bun run config:check`
 
-## Context
-
-The network sees 18 market inputs plus the agent exposure. ADR-0036 (decision 3) says a signal's confidence and age are inputs, never filters; until issue #1298 no signal reached the model.
-
 ## Decision
 
 1. **Flag and list.** `FEATURE_SIGNAL_INPUTS` (default `false`) and `TRAINER_SIGNAL_FEATURES`, a list of `SUBJECT:dimension:metric` (`BTC:social:pageviews`; the subject is the asset, its sector or its area, all served by the asset route). Flag off or list empty: the vector, the genome and the manifest are those of ADR-0078.

@@ -5,10 +5,6 @@
 **Related:** [ADR-0036](./0036-multi-dimension-signals-mvp.md) (decision 2 amended here)
 **Verified by:** `services/financial-scraper/tests/unit/config/signal-registry.spec.ts`, `services/financial-scraper/tests/unit/application/signal-collector.spec.ts`
 
-## Context
-
-ADR-0036 decision 2 only admits sources free for any use. No source of equity, ETF or crypto prices passes that test, while the project targets several asset classes. Owner decision (issue #1264, 2026-11-15): no source may cost money for the use made, and sources are preferred in this order.
-
 ## Decision
 
 1. **Rank 1**: commercial use allowed for free (`accessPolicy.terms` `public-domain` or `attribution`). Every source should reach it.

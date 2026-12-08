@@ -8,7 +8,7 @@
 
 ## Context
 
-The paged reads (`pagedSelect`) run `WHERE symbol = ? ORDER BY timestamp, id LIMIT n`. No index serves that order: MySQL reads and sorts every row of the symbol (filesort), per page. No index starts with `source` either, so `.../sources/:source` scanned the whole table. Issue #1378 added the composite indexes in a migration; issue #1473 removed it because on `market_candles` (9.66 M rows on staging-local) the online builds took 973 s for 2 M rows, past the 720 s of the `db-migrate` Job (issue #2057).
+No index served the paged reads (filesort per page), and building one on `market_candles` outlasts the 720 s of the `db-migrate` Job (issues #1473, #2057).
 
 ## Decision
 

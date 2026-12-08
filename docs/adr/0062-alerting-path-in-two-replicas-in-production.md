@@ -7,7 +7,7 @@
 
 ## Context
 
-Prometheus and Alertmanager ran one pod each. During a node drain, an eviction or a release no business rule was evaluated and no notification was sent; only the `Watchdog` dead man's switch reported the silence (audit exploitation 2026-11-10, M4, issue #809).
+With one pod each of Prometheus and Alertmanager, a drain or release left no rule evaluation or notification (issue #809).
 
 ## Decision
 

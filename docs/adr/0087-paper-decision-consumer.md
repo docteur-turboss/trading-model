@@ -7,10 +7,6 @@
 **Related:** [ADR-0049](./0049-downstream-context-for-models-and-signals.md) (option C), [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md) (Risk/Execution), [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md) (admissible), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (audit), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point-in-time), [ADR-0079](./0079-replay-window-in-the-model-manifest.md) (replay)
 **Verified by:** `services/decision-consumer/tests/unit/decide.spec.ts` (non-admissible or non-promoted model: no intent; same bar: same decision id whatever the version, and decision time; rejection counted by reason), `packages/model-runtime/tests/replay.spec.ts` (last-bar decision, frameSkip cadence in absolute time), `tests/contract/decision-consumer-routes.spec.ts` (real client against the real intents route, other identities 403, daily model accepted at 01:45 UTC for the bar of the day before), `services/risk-execution/tests/unit/handlers.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/acl-config.spec.ts`, `tests/alerts/alerting.test.yml`, `packages/model-runtime/tests/unit/model-api/model-clients.spec.ts` (shared trainer and scraper clients), `bun run api:check`
 
-## Context
-
-ADR-0049 chose option B (offline `model-evaluator`) and left option C (paper trading) for after the Risk/Execution context existed. `risk-execution` exists (ADR-0064) but no decision reaches `POST /intents` (issue #2318). The owner decided the four open points on the issue (2026-11-23).
-
 ## Decision
 
 1. **New service `decision-consumer`**, with its own SPIFFE identity and `INSTANCE_ID`. `model-evaluator` (offline replay, no side effect) keeps an SVID that cannot send an order. The ACL of `risk-execution` lists `risk-execution` (operator, from the pod) and `decision-consumer`; any other identity gets 403. It never holds a broker key, calls a broker, reads or changes the kill switch, or chooses the mode (ADR-0064 §1, §5, §6): paper is the only mode of `risk-execution`.

@@ -14,12 +14,7 @@
 
 ## Context
 
-`@trading-model/common` has grown to 69 files across 14 unrelated domains (server bootstrapping, middleware, crypto, worker protocols, recovery, validation, contracts, feature flags, circuit breakers, etc.). This God Object antipattern causes:
-
-- Every change to common triggers a rebuild of all 14 workspaces
-- No independent versioning of subdomains
-- Test matrix explosion (14× per change)
-- Navigation difficulty for new contributors
+`@trading-model/common` had grown into a God package (69 files, 14 unrelated domains): every change rebuilt and retested all workspaces.
 
 ## Decision
 
@@ -56,15 +51,4 @@ During migration, `@trading-model/common` will re-export from the new packages u
 
 ## Consequences
 
-### Positive
-
-- Isolated rebuilds: changing worker code only rebuilds `@trading-model/jobs`
-- Independent versioning per domain
-- Clear package purpose for new contributors
-- Reduced test matrix per change
-
-### Negative
-
-- Migration requires updating imports across 14 workspaces
-- Package dependency chain becomes more complex
-- Initial overhead of creating 4 new packages + CI updates
+- A longer package dependency chain.

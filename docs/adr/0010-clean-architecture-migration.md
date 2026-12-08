@@ -14,7 +14,7 @@
 
 ## Context
 
-The `services/message-manager/src/messaging/core/` directory contains 25+ imports of infrastructure dependencies (ioredis, mongodb, node:fs, config/env, config/redis). The domain layer is entirely contaminated with infrastructure concerns. A message broker's core logic (pub/sub, delivery guarantees, deduplication) should not know about Redis Streams, MongoDB drivers, or filesystem fallbacks.
+The core of the former `message-manager` service imported Redis, MongoDB, filesystem and env code directly: domain logic was not testable or replaceable apart from infrastructure.
 
 ## Decision
 
@@ -78,17 +78,3 @@ services/message-manager/src/
 | ---------------------- | -------------------------------------------------------------------------- |
 | Keep current structure | Tech debt accumulates. Every config change requires touching "domain" code |
 | Full rewrite           | Too risky. Incremental migration preserves existing test coverage          |
-
-## Current State (Post-Extraction)
-
-- `persistence-queue.ts` — extracted from dispatcher.ts (retry queue, self-contained)
-- `memory-wal-flusher.ts` — created for future integration (WAL buffer flush)
-- `dispatcher.ts` — uses `CircuitBreaker` from `@trading-model/common/reliability`
-
-## Dependencies on This Migration
-
-The 3 SPOFs identified in the architecture audit (message-manager, certificate-authority, discovery-server) would benefit from hexagonal refactoring to support:
-
-- Multiple storage backends (Redis, Kafka, NATS — pluggable via ports)
-- Graceful degradation (no-database mode via fallback adapters)
-- Testability (domain logic testable without Redis/MongoDB)

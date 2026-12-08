@@ -7,7 +7,7 @@
 
 ## Context
 
-Since issue #1209 each session replaces the candles of a symbol with the window stored in MySQL, but trades, order books, book tickers, 24h tickers and prices still came from the bus and lived in the pod's memory. Every candle older than the pod had empty microstructure features, the recent ones had them, and the test segment alone was fully filled. Each restart or Lease handover (ADR-0058) put about 8 h (500 candles) of training on incomplete inputs, and two pods started at different times built different `MarketStep`s for the same instant (issue #1252, audit M1/m1). The scraper has no read route for order books or book tickers.
+Candles came from MySQL but the microstructure inputs came from the bus and lived in pod memory: older candles had empty features, and two pods built different `MarketStep`s for the same instant (issue #1252). No read route exists for order books or book tickers.
 
 ## Decision
 

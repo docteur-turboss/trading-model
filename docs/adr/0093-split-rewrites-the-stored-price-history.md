@@ -24,6 +24,4 @@ Twelve Data only serves split-adjusted prices (ADR-0080) and the daily collectio
 
 ## Alternatives Considered
 
-- Serve only the bars after the break: the asset loses its history for months.
-- Keep dated versions of each value: schema and read changes, no gain for scale-invariant inputs.
-- Multiply the stored history by the observed ratio: stores our values, not the source's.
+Rejected (owner, #3351): serving only the bars after the break (loses months of history); dated versions of each value (schema change, no gain for scale-invariant inputs); multiplying history by the ratio (stores our values, not the source's).

@@ -7,9 +7,7 @@
 
 ## Context
 
-In Kubernetes the SPIRE server (1 replica, `Recreate`) kept its datastore in the `spire` database of the market data MySQL (ADR-0011), reached through `mysql-primary`, a Service pinned to the pod `mysql-0` with no failover (ADR-0020). Losing `mysql-0` or its node stopped SVID issuance at once. With `default_x509_svid_ttl = "1h"` every SVID expired within the hour: the whole mTLS mesh went down, and any pod started meanwhile got no identity. One database pod took down every service, and recovery needed a human (volume recovery or encrypted restore). Exploitation audit of 2026-11-10, finding C1 (critical), issue #802.
-
-Compose already ran the server on SQLite next to its CA keys (`deploy/compose/spire/server.conf`).
+The K8s SPIRE server kept its datastore in the market data MySQL, which has no failover: losing `mysql-0` stopped SVID issuance and, with a 1 h TTL, took down the whole mTLS mesh (issue #802).
 
 ## Decision
 
@@ -35,7 +33,7 @@ Compose already ran the server on SQLite next to its CA keys (`deploy/compose/sp
 
 ## Alternatives Considered
 
-- **A dedicated MySQL instance for SPIRE.** Removes the coupling with market data but adds a database to run, back up, monitor and secure, and stays a single point.
-- **SPIRE HA on a real MySQL failover (InnoDB Cluster / operator).** Also gives ingestion a failover; an infrastructure project of its own, to be decided separately.
-- **Only a longer TTL.** Buys time but keeps the dependency on `mysql-0`: rejected by the audit.
-- **Copy the MySQL datastore into SQLite to keep the CA.** SPIRE has no datastore migration tool; converting tables by hand is fragile. The one-time CA change is absorbed by the agents' rebootstrap.
+- A dedicated MySQL instance for SPIRE: one more database, still a single point.
+- SPIRE HA on a real MySQL failover: an infrastructure project of its own.
+- Only a longer TTL: keeps the dependency on `mysql-0`.
+- Copy the MySQL datastore into SQLite to keep the CA: no SPIRE migration tool, fragile by hand.

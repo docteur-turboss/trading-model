@@ -125,17 +125,11 @@ Its first run found two routes without a client:
 
 ## Consequences
 
-### Positive
-
-- 0 unreachable `src` lines and 0 phantom tests across the 18 workspaces, enforced on every push.
-- audit-logger does one thing: record, verify and anchor the audit trail. No WebSocket upgrade path, eight fewer settings, four fewer constant metrics, about 2,100 fewer lines.
-- The build has one package fewer; broker-message no longer depends on a job package for an event emitter.
-
 ### Negative
 
 - Reintroducing a job system is a rewrite (git history: `git show 73e9f877:packages/jobs`).
-- The gates are static. `api:check` proves that a caller's code contains the call, not that the call happens at runtime; the E2E data-flow tests and the DB specs cover that.
-- `config:check` matches variable names in the profile text. A profile that names a variable without setting it to a useful value passes, except for `false`-default switches, whose value is checked.
+- The gates are static: `api:check` proves the caller contains the call, not that it runs (E2E and DB specs cover that).
+- `config:check` matches variable names in the profile text. Naming a variable without a useful value passes, except for `false`-default switches.
 - A file reached only through a computed path (`require(variable)`) fails the gate; it must be declared as an entry point or loaded through a literal path.
 
 ## Conditions for Reintroduction
