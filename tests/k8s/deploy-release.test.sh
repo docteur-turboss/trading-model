@@ -250,10 +250,12 @@ export STUB_SWAP="$WORK/swap"
 : >"$STUB_SWAP"
 held="CLIENT PAUSE SENTINEL FAILOVER REPLICAOF CLIENT UNPAUSE"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
-	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
+	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"partition\":0 \"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
+	[ "$(log_line 'patch statefulset redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis-sentinel')" ] &&
+	[ "$(log_line 'rollout status statefulset/redis-sentinel')" -lt "$(log_line 'SENTINEL FAILOVER')" ] &&
 	[ "$(cat "$WORK/master")" = ip-redis-0 ] &&
 	[ ! -s "$STUB_SWAP" ] && grep -q "SENTINEL RESET mymaster" "$WORK/log" &&
-	ok "partitioned redis-0 on an older template: writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
+	ok "partitioned redis-0 on an older template: sentinel rolled first, writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
 : >"$WORK/log"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
