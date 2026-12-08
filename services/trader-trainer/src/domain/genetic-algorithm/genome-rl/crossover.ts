@@ -10,7 +10,6 @@ export function crossoverRL(ctx: {
 	rng: () => number;
 }): RLGenome {
 	const { left, right, rng } = ctx;
-	// Uniform crossover: each gene comes from either parent with probability 0.5.
 	const either = <TGene>(geneA: TGene, geneB: TGene): TGene =>
 		rng() < 0.5 ? geneA : geneB;
 	const int = (geneA: number, geneB: number) =>

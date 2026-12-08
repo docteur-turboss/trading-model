@@ -73,7 +73,6 @@ export interface RLBackend {
 		/** The network input the decision was taken on. */
 		state: Float32Array;
 	};
-	/** Stores a transition in the replay buffer. */
 	remember(transition: Transition): void;
 	/** One minibatch update from the replay buffer, bootstrapping with `discount`. */
 	replay(batchSize: number, discount: number): void;

@@ -19,7 +19,6 @@ import type { MarketDataContext } from "./market-data-context";
 
 export { contiguousCandles };
 
-/** Minimum number of market steps required before training can start. */
 export const MIN_TRAINING_STEPS = PositiveInt.of(10);
 
 /** Default fraction of the steps held out for validation (selection). */

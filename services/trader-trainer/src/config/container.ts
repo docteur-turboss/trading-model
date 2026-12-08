@@ -43,7 +43,6 @@ import {
 	TRAINING_LEADER,
 } from "./metrics";
 
-/** Binds the GA engine hooks to the Prometheus collectors. */
 const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 	generationStarted(generation) {
 		CURRENT_GENERATION.set(generation);
@@ -62,7 +61,6 @@ const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 /** How far back from the session instant the signal window reaches. */
 const SIGNAL_WINDOW_MS = 30 * 24 * 3_600_000;
 
-/** Builds the service container from the environment settings. */
 export function createTraderTrainerContainer(
 	settings: typeof ENV,
 	history: CandleHistoryPort,

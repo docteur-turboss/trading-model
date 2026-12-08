@@ -9,7 +9,6 @@ export function crossoverNetwork(ctx: {
 	rng: () => number;
 }): NetworkGenome {
 	const { left, right, rng } = ctx;
-	// Uniform crossover: each gene comes from either parent with probability 0.5.
 	const either = <TGene>(geneA: TGene, geneB: TGene): TGene =>
 		rng() < 0.5 ? geneA : geneB;
 

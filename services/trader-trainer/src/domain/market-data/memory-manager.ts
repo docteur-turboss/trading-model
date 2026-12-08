@@ -7,7 +7,6 @@ export interface MemoryConfig {
 	evictionPolicy: EvictionPolicy;
 }
 
-/** Manages in-memory state limits with configurable eviction. */
 export class MemoryManager {
 	private readonly _maxSize: number;
 	private readonly _maxMemoryBytes: number;

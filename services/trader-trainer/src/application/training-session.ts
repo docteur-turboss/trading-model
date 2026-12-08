@@ -50,7 +50,6 @@ export type TrainingRunner = (
 	signal?: AbortSignal
 ) => Promise<TrainingSessionResult>;
 
-/** Runs the session on the calling thread. */
 export const runInProcess: TrainingRunner = (
 	windowSets,
 	settings,
