@@ -24,7 +24,7 @@ Service unreachable, last resort: revoke the broker API key at the exchange, or 
 
 ## KillSwitchEngaged
 
-1. `GET /admin/status`: `killSwitch.global` / `killSwitch.symbols` name the reason: `daily_loss`, `daily_loss_symbol`, `drawdown`, `stale_data`, `reconciliation`, `rejects`, `state_missing`, `state_unreadable`, `operator`.
+1. `GET /admin/status`: `killSwitch.global` / `killSwitch.symbols` name the reason: `daily_loss`, `daily_loss_symbol`, `drawdown`, `stale_data`, `reconciliation`, `rejects`, `state_missing`, `state_unreadable`, `audit_outbox_overflow`, `operator`.
 2. Check the cause is gone, then re-arm (policy §4.4):
    - `daily_loss`, `daily_loss_symbol`: the limit restarts at 00:00 UTC but the switch does not; re-arm after review.
    - `drawdown`: only the owner (`RISK_OWNER_ACTOR`) re-arms, after reviewing the strategy.
@@ -111,11 +111,12 @@ Every order or kill switch event is written to the outbox file before it is sent
 
 ## RiskOutboxDropped
 
-The outbox hit 1000 events: the oldest were dropped (`risk outbox full: oldest event dropped` error log, counter `risk_outbox_dropped_total`). Those order or kill switch events are missing from the audit chain (ADR-0027).
+The outbox hit 1000 events: the oldest were dropped (`risk outbox full: oldest event dropped` error log, counter `risk_outbox_dropped_total`). Those order or kill switch events are missing from the audit chain (ADR-0027). The global kill switch is engaged (reason `audit_outbox_overflow`, unless it was already on).
 
 1. Read the `dropped` field of each log line: it holds the full event (topic, fields, `eventId`).
 2. Fix the bus as in [RiskOutboxPending](#riskoutboxpending).
 3. Record the lost events (order transitions, kill switch changes) in the incident log; they cannot be replayed.
+4. Once `risk_outbox_pending` is 0, re-arm by hand (policy §4.4). Re-arming while the outbox is still full engages the switch again.
 
 ## Drill
 

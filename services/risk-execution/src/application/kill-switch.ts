@@ -94,6 +94,32 @@ export class KillSwitch {
 		});
 	}
 
+	/**
+	 * An audit event was dropped (policy §4.3): engages the global switch, saved
+	 * before its own event is published. No-op once on, so that event dropping
+	 * another one cannot loop.
+	 */
+	auditLost(): Promise<void> {
+		const ks = this._ctx.state.killSwitch;
+		if (ks.global) {
+			return Promise.resolve();
+		}
+		const reason = "audit_outbox_overflow";
+		ks.global = reason;
+		return this._ctx.run(async () => {
+			// A rearm queued before may have cleared the flag set above.
+			ks.global ??= reason;
+			try {
+				await this._ctx.save();
+			} finally {
+				// A failed write still cancels: the switch stays on in memory.
+				this._emitEngaged(null, reason, "system");
+				await this._cancelOpen(null);
+			}
+			await this._ctx.save();
+		});
+	}
+
 	/** Automatic engagement: cancels the open orders when the switch was off. */
 	async trigger(
 		symbol: string | null,
