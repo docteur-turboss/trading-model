@@ -5,10 +5,8 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 ## Prerequisites
 
 - Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
-- `kubectl` configured with cluster access
 - Ingress controller (nginx-ingress recommended)
 - cert-manager for TLS certificate management
-- Prometheus Operator (optional, for enhanced alerting)
 - Default StorageClass for the ReadWriteOnce PVCs (MySQL, MongoDB, Redis,
   Prometheus, Grafana, Loki, SPIRE)
 - A ReadWriteMany StorageClass named `rwx-csi` (NFS, EFS, Azure Files...) for
@@ -26,7 +24,8 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 - One environment per cluster: the node agents (SPIRE agent, promtail) serve a
   single application namespace
 - Self-hosted nodes: data disk encrypted with LUKS2 + Clevis/Tang
-  (`deploy/host/`, see [Encryption at Rest](ENCRYPTION_AT_REST.md))
+  ([Encryption at Rest](ENCRYPTION_AT_REST.md)); nothing in the cluster checks it:
+  run `deploy/host/check-encryption.sh` on each node
 - An age public key in the GitHub environment variable `BACKUP_AGE_RECIPIENTS`:
   the `db-backup` CronJob refuses to write unencrypted backups
 
@@ -48,8 +47,8 @@ bash deploy/k8s/scripts/run-migrations.sh trading-model-staging
 
 ### Staging secrets, PDBs and access (issue #417)
 
-- **Secrets:** staging reads a SealedSecret (`overlays/staging/sealed-secrets.yaml`, placeholders `AgCHANGE_ME` in git). Until a human seals it on the staging cluster with `OVERLAY=staging bash scripts/init-sealed-secrets.sh` (then commits the file), `deploy.yml` refuses to deploy staging ("placeholder SealedSecrets"). The CI `k8s` job replaces it with a Secret of public test values (`tests/k8s/ci-render.mjs`): kind has no controller.
-- **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: `minAvailable: 2`, or the `maxUnavailable: 0` of `mysql-pdb` and `risk-execution-pdb` (ADR-0092), would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699): `maxUnavailable: 1` would stop the only pod before its replacement is ready. `tests/k8s/check-overlays.mjs` fails on a Deployment that can run one pod with an effective `maxUnavailable` above 0.
+- **Secrets:** staging reads a SealedSecret (`overlays/staging/sealed-secrets.yaml`, placeholders `AgCHANGE_ME` in git). Until a human seals it with `OVERLAY=staging bash scripts/init-sealed-secrets.sh` (then commits the file), `deploy.yml` refuses to deploy staging. CI replaces it with public test values (`tests/k8s/ci-render.mjs`).
+- **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; enforced by `tests/k8s/check-overlays.mjs`).
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
 The CI `k8s` job rehearses the release upgrade from N-1 on kind
@@ -59,23 +58,16 @@ marker `<!-- staging-deployed: vX.Y.Z -->`, else variable `STAGING_RELEASE_VERSI
 (the body is read when the PR is opened or pushed, not on an edit).
 
 > **Public API path:** the nginx ingress controller (installed outside this
-> repo) terminates TLS for the `api` host of the overlay (see
-> [Set the Ingress hosts](#3-set-the-ingress-hosts)) and forwards plain
-> HTTP to the `edge-proxy`, which calls the api-gateway over mTLS with its own
-> SPIRE SVID ([ADR-0018](../adr/0018-temporary-frontend-removal.md)). The
-> controller needs no client certificate, and no request reaches a service
-> without going through the gateway (auth, rate limit per API client).
+> repo) terminates TLS for the `api` host ([Set the Ingress hosts](#3-set-the-ingress-hosts))
+> and forwards plain HTTP to the `edge-proxy` ([ADR-0018](../adr/0018-temporary-frontend-removal.md)).
 >
 > **Controller prerequisites (personal data, register activity 6):** in
-> ConfigMap `ingress-nginx-controller` set `disable-access-log: "true"` (the
-> default format logs full caller IP, User-Agent and Referer to the node, with a
-> retention and access nobody controls; `deploy/staging-local/bootstrap.sh
-> prereqs` does it; `check-prereqs.sh` fails a production deploy otherwise) and leave `use-forwarded-headers` unset, so the controller
+> ConfigMap `ingress-nginx-controller` set `disable-access-log: "true"` (full caller IP, User-Agent
+> and Referer otherwise; `deploy/staging-local/bootstrap.sh prereqs` does it; `check-prereqs.sh` fails a production deploy otherwise) and leave `use-forwarded-headers` unset, so the controller
 > overwrites any `X-Forwarded-For` sent by the caller. The edge-proxy trusts that
 > header only from the pod CIDR of each overlay (`realip.inc` next to its
 > `kustomization.yaml`, merged into ConfigMap `edge-proxy-nginx`; set the
-> production one to the cluster's real pod CIDR before the first deploy;
-> `tests/k8s/realip.test.sh` checks trusted and untrusted peers) and logs the caller IP truncated (31 days in Loki). The
+> production one to the cluster's real pod CIDR before the first deploy) and logs the caller IP truncated (31 days in Loki). The
 > controller's `error_log` keeps no request line but may show the peer IP: keep
 > node log rotation at 7 days or less.
 >
@@ -84,14 +76,9 @@ marker `<!-- staging-deployed: vX.Y.Z -->`, else variable `STAGING_RELEASE_VERSI
 > protocol needs `use-proxy-protocol`), else the source is rewritten (SNAT), and
 > check once with a `curl` from a known address.
 >
-> **Rate limit at the edge.** `default.conf` applies `limit_req` (20 r/s per real
-> client address, burst 60) and `limit_conn` (50) on `/v<n>/`, answering 429;
-> `/ping` and `/health/ready` are not limited. The limit is per edge-proxy pod:
-> the effective limit is 20 r/s × replicas (2 to 5), i.e. 40 to 100 r/s, never
-> above the Ingress `limit-rps: 100` (`deploy/k8s/ingress/gateway-ingress.yaml`,
-> per client address too): the edge limit is the tighter one for 1 to 5 replicas
-> and the only one in compose. The gateway keeps its own `RATE_LIMIT_*` per
-> client identity.
+> **Rate limit at the edge.** `limit_req` / `limit_conn` of
+> `deploy/edge-proxy/default.conf` apply per edge-proxy pod; the three layers:
+> [api-gateway.md](../services/api-gateway.md).
 
 ### 2. Configure secrets
 
@@ -127,21 +114,11 @@ ALLOW_DEV_APPLY=1 ./deploy/k8s/scripts/deploy-k8s.sh apply
 ./deploy/k8s/scripts/deploy-k8s.sh smoke-test
 ```
 
-## Deployment Strategy
-
-`deploy.yml` runs the canary gate and rolls back on failure: [DEPLOY.md](DEPLOY.md#canary-gate), [Rollback](DEPLOY.md#rollback). Schema: [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
-
 ## Scaling
 
 ### Autoscaling
 
-HPAs are configured in `deploy/k8s/config/<service>-autoscaling.yaml` (`audit-logger` and `trader-trainer` have none: two and one fixed replicas):
-
-| Service               | Min | Max | Metric                           |
-| --------------------- | --- | --- | -------------------------------- |
-| api-gateway           | 2   | 8   | CPU 70%                          |
-| financial-scraper     | 2   | 6   | CPU 70%                          |
-| edge-proxy            | 2   | 5   | CPU 70%                          |
+HPAs (min, max, CPU target) are in `deploy/k8s/config/<service>-autoscaling.yaml` (`audit-logger` and `trader-trainer` have none: two and one fixed replicas).
 
 ## Capacity and cost
 
@@ -184,14 +161,12 @@ Persistent volumes: **311 GiB**, in the same rendering (`volumeClaimTemplates` �
 | Grafana, Loki         | 10 each          | 20  |
 | Jaeger, Alertmanager (2 × 1), SPIRE | 5 + 2 + 1 | 8 |
 
-Trainer checkpoints: measured 2026-11-23 in staging, about 28 KB per model (1.1 MB for 2 symbols × 20 models, `TRAINER_MODEL_RETENTION=20`); 100 symbols stay under 60 MB. The production overlay requests 1Gi (about 17× margin over 100 symbols). Staging keeps its 50Gi: a bound PVC cannot shrink, so `kubectl apply` would fail (issue #2393).
+Trainer checkpoints: about 28 KB per model (staging, 2026-11-23); 100 symbols × 20 models stay under 60 MB, so production requests 1Gi. Staging keeps its 50Gi: a bound PVC cannot shrink (issue #2393).
 
 ### External dependencies
 
 Monthly cost and minimal return (project owner, 2026-11-23, issue #2219). Production
-runs on a server at home (no cloud provider, no exposed IP: Ingress via
-Cloudflare DNS-01). Figures marked *estimate*: the server is estimated from the
-current stack, and the S3 price is a list price, not a quote.
+runs on a server at home. *Estimate*: not a quote.
 
 | Item | Basis | € / month |
 | ---- | ----- | --------- |
@@ -204,9 +179,7 @@ current stack, and the S3 price is a list price, not a quote.
 Allocated capital of the first live tier: 10 000 USDT (`RISK_ALLOCATED_CAPITAL`),
 about 9 000 € at 1 USDT ≈ 0.90 € (*estimate*). Minimal return to pay the
 infrastructure and the AI agents: 396 / 9 000 ≈ **4.4 % per month** net of fees, about 68 % per
-year compounded. The electricity line is an upper bound (1 000 W is the high
-load, not the average): measure the average draw to lower it. The threshold
-falls in proportion to the capital, and more symbols share the same fixed cost.
+year compounded (measure the average draw to lower the electricity bound).
 Compare it with the walk-forward returns net of fees of model-evaluator
 (ADR-0030, ADR-0066, `executionCostPaid`) before going live.
 
@@ -216,7 +189,7 @@ The other external dependencies are free under the conditions below.
 | ---------- | ------------ | ----- |
 | GitHub Actions (CI, 16 116 job-minutes over 390 readable runs in the 4.03 days 2026-12-03 to 2026-12-07, about 1.2×10^5 per month extrapolated; re-measure: `gh run list --limit 1000 --json databaseId,createdAt`, then sum the job durations of `gh run view <id> --json jobs`) | the repository stays **public**; private repositories bill minutes | `.github/workflows/` |
 | GHCR images (`ghcr.io/<owner>`) | the packages stay public | `release.yml` |
-| Data sources | each `accessPolicy.terms` is `public-domain` or `attribution`, or `non-commercial` used only for personal or research purposes (Twelve Data) | `services/financial-scraper/src/config/signal-registry.json`, ADR-0036, ADR-0075 |
+| Data sources | the source rules of ADR-0075 are kept | `services/financial-scraper/src/config/signal-registry.json`, ADR-0036, ADR-0075 |
 | Off-site backup bucket (S3, Object Lock) | never: paid storage, provider not chosen | [BACKUP_DR.md](BACKUP_DR.md), ADR-0033 |
 | Audit anchor bucket (S3, Object Lock) | never: paid storage, provider not chosen | ADR-0027 |
 
@@ -231,8 +204,6 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
   use `maxUnavailable: 0` ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md)):
   a drain is refused until the operator forces it
   ([runbook](../operations/runbooks/runbook-database-failover.md#loss-of-mysql-0-pod-or-node)); staging keeps 1
-- `MYSQL_RETENTION_PASSWORD` must be sealed before the first production deploy
-  ([Retention job](BACKUP_DR.md#retention-job), ADR-0051)
 - Schema: Job `db-migrate` as user `migrator`; `MYSQL_MIGRATE_PASSWORD` must match
   `[A-Za-z0-9_.@%+=-]`
 
@@ -248,17 +219,10 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 ### Workload Identity (SPIRE)
 
 [ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) and
-[ADR-0065](../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md):
-
-- SPIRE Server runs in the application namespace and publishes the trust bundle to
-  the `spire-bundle` ConfigMap of `trading-model-node`
-- Agent and SPIFFE CSI driver are DaemonSets of the privileged `trading-model-node`
-  (`restricted` forbids hostPath in the application namespace)
-- The `spire-entries` sidecar reconciles one entry per service account
-  (`spiffe://trading-model.local/ns/<namespace>/sa/<sa>`) at start and every 10 minutes
-- `spiffe-helper` sidecars write `svid.pem` / `svid_key.pem` / `bundle.pem` to
-  `/run/spire/svid` (`TLS_*_PATH`)
-- The `prometheus` identity may only `GET /metrics` on the services
+[ADR-0065](../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md). The
+`spire-entries` sidecar reconciles one entry per service account
+(`spiffe://trading-model.local/ns/<namespace>/sa/<sa>`) every 10 minutes; the
+`prometheus` identity may only `GET /metrics` on the services.
 
 ## Security
 
@@ -270,16 +234,9 @@ All services have NetworkPolicies that restrict ingress/egress:
   in other namespaces such as `trading-model-staging` work), except api-gateway
   (ingress controller) and edge-proxy (any namespace, port 8080). edge-proxy may
   only egress to the api-gateway
-- Default deny: `default-deny-all` (`deploy/k8s/base/network-policies.yaml`)
-  isolates every pod for Ingress and Egress. `allow-dns-and-telemetry-egress`
-  gives every pod cluster DNS and OTLP to the collector; each component's
-  policy adds its own ports (a workload without one reaches nothing)
+- Default deny (`deploy/k8s/base/network-policies.yaml`): every pod gets DNS and
+  OTLP only; each component's policy adds its own ports
 - External egress: only for financial-scraper (Binance API)
-
-### Secrets Management
-
-- **Application secrets:** SealedSecrets in every overlay ([Sealed Secrets](sealed-secrets.md)); the CI kind job alone uses plain test values
-- **TLS certificates:** the cert-manager ClusterIssuer covers only the public Ingresses; [MySQL TLS](MYSQL_TLS.md) has its own Issuer; inter-service mTLS is SPIRE
 
 ### Service Accounts
 
@@ -287,10 +244,5 @@ Each service has a dedicated ServiceAccount with `automountServiceAccountToken: 
 
 ## Known Limitations (current version)
 
-1. **Encryption at rest lives below the databases** — nothing in the cluster can
-   tell whether the nodes' disks are encrypted: run `deploy/host/check-encryption.sh`
-   on each node ([Encryption at Rest](ENCRYPTION_AT_REST.md))
-2. **Grafana is single-instance**
-3. **Jaeger is single-instance** — Badger storage on PVC `jaeger-data`, traces kept 72 h (ADR-0055)
-4. **Off-site backups need a bucket** — without the `trading-model-backup-s3` secret
-   they stay on the in-cluster `backup-data` volume
+1. **Grafana is single-instance**
+2. **Jaeger is single-instance** — Badger storage on PVC `jaeger-data`, traces kept 72 h (ADR-0055)

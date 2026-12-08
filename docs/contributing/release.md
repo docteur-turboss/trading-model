@@ -19,9 +19,9 @@ A release is a git tag `vX.Y.Z` pushed to `origin`. The tag triggers the **Relea
 
 Automatic bump: a breaking commit (`:boom:`, `!:`) is major, a feature commit (`:sparkles:`, `:tada:`, `:label:`) is minor, anything else is patch.
 
-Prerelease tags never serve as a base: versions are computed from the last **stable** tag. An unknown option or a missing value stops the script before anything is written; `bun run release:test` runs these cases.
+Prerelease tags never serve as a base: versions are computed from the last **stable** tag. `bun run release:test` runs the version cases.
 
-`--publish` and `--tag` stop with exit 1, the failing command and its stderr when `git switch`, `add`, `commit`, `tag` or `push` fails; `--tag` checks with `git ls-remote --tags origin vX.Y.Z` that the tag reached `origin` before printing "published".
+`--tag` checks with `git ls-remote` that the tag reached `origin` before printing "published".
 
 ## 2. Workflow "Release"
 
@@ -40,4 +40,4 @@ A release that adds or changes a ClusterRole, a ClusterRoleBinding or the Role `
 
 ## Compatibility with the previous release (ADR-0061)
 
-CI fails a PR that breaks the public OpenAPI (`oasdiff breaking`) or a bus message schema against the last stable tag. Locally: `bun run contracts:write` after changing a message schema, then `bun run contracts:compat`. Allowed: optional fields and routes added, enum values added to the public API. A forbidden change is split over two releases (an enum value added to a bus message: N accepts it without emitting it and declares the exception, N+1 emits it); an intentional break is declared in `docs/services/events/breaking-exceptions.json` (messages, the exact line printed) or `docs/services/openapi/oasdiff-ignore.txt` (OpenAPI), reviewed in the PR.
+CI fails a PR that breaks the public OpenAPI (`oasdiff breaking`) or a bus message schema against the last stable tag (locally: `bun run contracts:write`, then `bun run contracts:compat`). Allowed: optional fields, routes and public enum values added. A forbidden change is split over two releases (a bus enum value: N accepts it, N+1 emits it); an intentional break is declared in `docs/services/events/breaking-exceptions.json` (messages, the exact line printed) or `docs/services/openapi/oasdiff-ignore.txt` (OpenAPI), reviewed in the PR.

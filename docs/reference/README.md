@@ -1,7 +1,5 @@
 # Implementation Reference
 
-This section documents the internal implementation of key modules. These are not general concept explanations — they describe how specific modules in the codebase work.
-
 | Document | Description | Module |
 | -------- | ----------- | ------ |
 | [Genetic Algorithm](genetic-algorithm.md) | GA module: genome structure, operators, NSGA-II, adaptive control | `trader-trainer` GA module |

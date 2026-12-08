@@ -7,15 +7,7 @@
 
 ## Context
 
-The 13.09 audit recommends generating the OpenAPI from Zod to stop the drift between the documented API and the runtime. Part of that drift is already guarded: `scripts/api-contract.mjs` (`bun run api:check`) generates `docs/services/openapi/api-gateway.yaml` from the Express routes, so a documented **path** cannot point to a route that does not exist. Nothing guards the **shapes**: the spec has no request body, no query schema and no response schema. State on 2026-10-28, over the 27 routes of `PUBLIC_ROUTES`:
-
-| Service | Public routes | Input validated by Zod | Response schema |
-| --- | --- | --- | --- |
-| financial-scraper | 13 | path params (`controller-utils.ts`) | none |
-| dlq-service | 4 | POST and DELETE bodies; list and replay queries parsed by hand | none |
-| audit-logger | 3 | none (query parsed by hand, `query-params.ts`) | none |
-| discovery-server | 3 | none (path params used as is) | none |
-| trader-trainer | 4 | none | none |
+The 13.09 audit recommends generating the OpenAPI from Zod to stop the drift between the documented API and the runtime. Part of that drift is already guarded: `scripts/api-contract.mjs` (`bun run api:check`) generates `docs/services/openapi/api-gateway.yaml` from the Express routes, so a documented **path** cannot point to a route that does not exist. Nothing guarded the **shapes**: on 2026-10-28 the spec had no request body, no query schema and no response schema, and most of the 27 routes of `PUBLIC_ROUTES` parsed input by hand or not at all.
 
 Three facts constrain where the schemas can live and how they are checked:
 
@@ -69,22 +61,12 @@ Parsing every response costs CPU on every request for a failure that only a code
 
 ## Migration
 
-One service at a time, each step leaving `api:check`, `build` and the test suites green:
+Done 2026-10-28 to 2026-10-29, one service at a time (step detail: `git show d6dd89526:docs/adr/0021-http-api-schemas-and-generated-openapi.md`). Typing the responses exposed bugs no test caught (BIGINT trade ids thrown by `JSON.stringify`, Sets sent as `{}`, 500 instead of 400 or 404), each fixed with a regression test on a real Express app. What stays:
 
-1. **Done 2026-10-28.** Shared pieces: `ErrorResponse`, `defineRoute`, `parseRequest`, `mountRoute` and the response check `responseIssues` in `@trading-model/http/adapters/inbound/api-route/`; `validation/src/wire/` with the accept/yield assertions; `DlqEntryWire`, now used by dlq-service `POST /dlq` (the `as unknown as DlqEntry` cast that hid the drift is gone), checked by `tests/contract/bus-library.spec.ts`. `timestamp` takes epoch milliseconds, and still ISO dates and epoch strings (E2E, older callers); `deliveryAttempt` must be ≥ 1 as the contract says.
-2. Services, one at a time: registry, `mountRoute`, input schemas for the hand-parsed routes, response schemas checked in the route specs.
-   - **dlq-service, done 2026-10-29.** `DLQ_API` (`src/adapters/inbound/api-routes.ts`), mounted after `serviceAuth` and the rate limiters (the signature covers the raw body). The list query is now validated (a non-numeric `limit` is a 400 instead of silently becoming 100; above 1000 it is still capped), invalid input answers the standard `ErrorResponse`, and every response of the routes integration spec is checked against the registry. Typing the responses exposed `StoredDlqEntry.createdAt`, an ISO string cast to `UnixTimestamp`: now typed as a string.
-   - **financial-scraper, audit-logger, discovery-server, trader-trainer, done 2026-10-29.** Typing and checking the responses exposed bugs no test caught, all fixed with a regression test on a real Express app:
-     - `GET /trade/*` answered 500 as soon as a trade existed: `trade_id` is a BIGINT that ts-sql-query returns as a `bigint`, and `JSON.stringify` throws on it. Rows now go through `toJsonWire` (decimal string).
-     - `GET /orderbook/*` sent every level as `{}`: bids and asks are Sets. Same fix (arrays); an unknown key now answers `[]` instead of `null`.
-     - `GET /services/<unknown>` answered 500 (`parseServiceName` throws) where 404 was meant; `GET /services/:name/:id` returned an instance of another service, or an expired lease.
-     - audit-logger `page=abc` became a NaN skip sent to MongoDB; financial-scraper took any string as a source and a negative order book timestamp threw (500).
-     - Specs that pinned the old behaviour (`expect(status).toBe(500)`, a trainer spec re-implementing the routes it claimed to test) were rewritten against the real routes.
-   - Also: `brand(X.of)` (a rejected brand is a 400, not a thrown 500) and `responseIssues` now reports fields a response sends but its schema does not declare.
-   - **Service-to-service routes, done 2026-10-29.** discovery `/register`, `/heartbeat`, `/token/rotate`, `/unregister` (`DISCOVERY_API`, credential `InstanceToken`), message-manager `/message` and `/subscribe` (`BROKER_API`, the `VALIDATE_SCHEMA` middleware and the controller's second parse removed), the broker callback mounted by every subscriber (`BROKER_CALLBACK_API` in `broker-message`, resolved by the generator through its route provider) and audit-logger's own `/message` (a permissive envelope: any topic, unknown fields kept, the old nested format still accepted). `ApiRoute.security` replaces `signedRequest` (`SignedRequest`, `InstanceToken`). The contract tests now deliver through the route schema, then the handler; a callback schema the producer does not satisfy fails them. Found on the way: the register schema reported an unknown service at `serviceName.serviceName`, and a callback without `payload` (a void event, dropped by JSON) would have been refused (Zod 4 makes `z.unknown()` keys required).
-   - **Error bodies.** The platform error handler (`ResponseProtocol`) sent a thrown reason with `type("json").send(<string>)`: not JSON, under a JSON content type. And an unexpected error answered 500 with its raw message (driver errors, hosts). It now answers `{ "error": ... }` (`reason` kept for mTLS and ACL refusals), and `"Internal server error"` for an error that is not an `AppError`, the message staying in the logs. `ResponseException` keeps an object reason as the body instead of stringifying it.
-3. **Generator, done 2026-10-29.** `api-contract.mjs` runs under bun, resolves `mountRoute(router, REGISTRY.key, ...)` calls (AST) to their entry, fails on an entry declared but not mounted, and emits parameters, request body, responses, the `ErrorResponse` component and the signed-request security schemes. Public routes without an entry are listed under `schemas` in `scripts/api-contract-known-gaps.json` (23 left), which may only shrink. Registries are loaded from the workspace sources (tsconfig `paths` of `scripts/api-contract.tsconfig.json`, passed with `--tsconfig-override`): they must stay free of side effects. The first version relied on a `Bun.plugin` resolver that bun never called: the registries silently loaded the packages' `dist/`, stale before a build and absent in CI's lint job. The script now refuses to run unless `@trading-model/*` resolves to the sources, and `api:check` was verified with every `dist/` removed. Health and metrics routes stay outside the registries, like the other infrastructure routes.
-4. **Accepted 2026-10-29**: the `schemas` ratchet is empty, `bun run api:check` keeps it so.
+- `api-contract.mjs` loads the registries from the workspace sources (`scripts/api-contract.tsconfig.json`, `--tsconfig-override`) and refuses to run unless `@trading-model/*` resolves to them: a stale or absent `dist/` once loaded silently. Registries must stay free of side effects.
+- It fails on an entry declared but not mounted. Health and metrics routes stay outside the registries.
+- The platform error handler answers `{ "error": ... }` and `"Internal server error"` for an error that is not an `AppError`, the message staying in the logs.
+- **Accepted 2026-10-29**: the `schemas` ratchet of `scripts/api-contract-known-gaps.json` is empty, `bun run api:check` keeps it so.
 
 ## Alternatives Considered
 

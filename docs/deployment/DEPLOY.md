@@ -2,7 +2,7 @@
 
 ## Local deployment (development)
 
-See the [quickstart](../getting-started/quickstart.md). The base `docker-compose.yml` only references released images (`IMAGE_REGISTRY`, `IMAGE_TAG`); build from sources with `-f docker-compose.build.yml`. The long-running compose stack is deployed by the `deploy-compose.yml` workflow from a release tag, never by `git checkout` + `docker compose up` on the host (ADR-0086).
+See the [quickstart](../getting-started/quickstart.md). Images and registry: [DOCKER.md](DOCKER.md#images-and-registry). The long-running compose stack is deployed by the `deploy-compose.yml` workflow from a release tag, never by `git checkout` + `docker compose up` on the host (ADR-0086).
 
 ## Kubernetes deployment (GitHub Actions)
 
@@ -15,9 +15,9 @@ Open the **Actions** tab → **Deploy** → **Run workflow**, then select:
 | Input | Description |
 |-------|-------------|
 | `environment` | `staging` or `production` |
-| `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prerelease `v1.2.3-rc.1` or `1.2.3-rc.1` too). Staging also accepts `latest` (the highest stable release); production refuses anything but a release, before the cluster is reached. Resolved to image digests before anything is applied |
+| `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prereleases too). Staging also accepts `latest` (the highest stable release); production refuses anything but a release, before the cluster is reached. Resolved to image digests before anything is applied |
 | `canary` | Run canary + smoke test with automatic rollback on failure |
-| `rollback` | Full rollback: `image_tag` is the previous release; applies the whole overlay of that tag and waits, smoke and verify-release as an upgrade, with no backup, migration or canary. Refused when the live schema has migrations that tag lacks (run `migrate-down` first, never automatic). Deployments get annotation `trading-model.dev/rollback-of` |
+| `rollback` | Full rollback to the previous release `image_tag`, with no backup, migration or canary: see [Rollback](#rollback) |
 | `preflight_only` | Run every prerequisite guard and a server-side dry-run of the apply, change nothing: see [Preflight](#preflight) |
 
 ### Preflight
@@ -53,9 +53,7 @@ self-hosted runner: [STAGING_LOCAL.md](STAGING_LOCAL.md) (`STAGING_RUNNER`, `K8S
 Add the cluster kubeconfigs (two per environment, see
 [Deploy identities](#deploy-identities)) as base64-encoded secrets of the GitHub
 **environment** (Settings → Environments → `staging` / `production`), never as
-repository secrets: a repository secret can be read by any workflow of any
-branch, an environment secret only by a job that passes the environment's
-protection rules.
+repository secrets.
 
 | Secret | Environment | Purpose |
 |--------|-------------|---------|
@@ -72,18 +70,13 @@ Protect the `production` environment (Settings → Environments → `production`
   rule `v*` only. A deploy dispatched from a working branch is then refused
   before any secret is read: pick the release tag in "Use workflow from".
 
-These settings are made by hand in GitHub, then checked: the `check-environment`
-job of `deploy.yml` (no `environment:`, so it runs before any approval or
-secret) fails a production deploy when the environment is missing, has no
-required reviewer, allows self-review or has no `v*` tag rule
-(`scripts/check-environment-protection.mjs`). Reading these settings needs
-admin rights, so create the repository secret `ENVIRONMENT_READ_TOKEN`
-(fine-grained PAT, repository permission "Administration: read", this
+These settings are made by hand, then checked by the `check-environment` job
+of `deploy.yml` (`scripts/check-environment-protection.mjs`), which fails a
+production deploy on any gap. It needs the repository secret
+`ENVIRONMENT_READ_TOKEN` (fine-grained PAT, "Administration: read", this
 repository only).
 
-Also limit the other two environments that hold secrets (issue #847; without a
-branch rule anyone with write access can push a branch whose workflow names the
-environment and prints its secrets):
+Also limit the other environments that hold secrets (issue #847):
 
 - `staging` (`KUBECONFIG_STAGING_*`, `BACKUP_S3_*`, `AUDIT_ANCHOR_*`): "Selected
   branches and tags" with exactly the branches `development`, `main` and
@@ -123,28 +116,19 @@ A release that changes `app-role.yaml` needs both commands again before its depl
 | `deploy-app` | Role `deploy/k8s/deploy-identity/app-role.yaml` in the application namespace | every step except the four below |
 | `deploy-cluster` | ClusterRole `cluster-role.yaml` (read-only on ClusterRoles and their bindings) + Roles in the node-agents and Sealed Secrets namespaces | "Apply cluster-scope objects", "Check sealed secrets" (CRD, controller), "Check cluster prerequisites" (CRDs, StorageClass, IngressClass, ClusterIssuer), "Apply SPIFFE node components" |
 
-- **Token rotation.** The token is bounded (`--duration`, default 168 h; the
-  API server may cap it). Rerun the script and replace the secret before expiry.
-  An expired token fails the deploy at "Configure kubeconfigs", before any
-  change. On a suspected leak add `--revoke`: the ServiceAccount is recreated and every
-  token issued before stops working.
-- **Workload ClusterRoles.** The cluster script also applies, as admin, the
-  ClusterRoles and ClusterRoleBindings of the overlays of `--environment`
-  (`spire-server`, `spire-agent`, `promtail`): `deploy-cluster` can only read
-  them, so it cannot grant itself `nodes/proxy` (kubelet API). When a release
-  changes one of them, run the cluster script again before the deploy, or it
-  fails at "Apply cluster-scope objects" / "Apply SPIFFE node components"
-  (forbidden).
+- **Token rotation.** The token lasts `--duration` (default 168 h): rerun the
+  script and replace the secret before expiry (an expired token fails at
+  "Configure kubeconfigs", before any change). On a suspected leak add
+  `--revoke`: every token issued before stops working.
+- **Workload ClusterRoles** (`spire-server`, `spire-agent`, `promtail`) are
+  applied by the cluster script as admin; `deploy-cluster` can only read them.
+  When a release changes one, run the cluster script again before the deploy,
+  or it fails (forbidden).
 - **The cluster secret stays sensitive.** `deploy-cluster` deploys the node
   agents (DaemonSets in the privileged `trading-model-node` namespace): a leak
   is close to root on every node (ADR-0041). Prefer a short `--duration` for
   production (for example `24h`, renewed before each deploy).
-- **A new kind in an overlay** fails `node tests/k8s/check-overlays.mjs` until
-  the role file lists it; rerun the script to update the Role in the cluster.
-- **OIDC** (recommended when the provider allows it): bind the GitHub Actions
-  `repo` + `environment` claims to the same Role and ClusterRole and drop the
-  static secrets. Not done by the repository.
-- **Grafana access**: the `production` variable `GRAFANA_ALLOWED_CIDRS` (comma-separated CIDRs, no spaces) is the only source range `grafana-ingress` accepts; `deploy.yml` refuses production without it. Behind a CDN or proxy the controller sees the proxy address: list that. Also check by hand that the sealed Secret has `GRAFANA_OIDC_ENABLED=true` and a non-empty `GRAFANA_OIDC_ALLOWED_DOMAINS` (`check-grafana-oidc.sh` only checks the keys exist).
+- **Grafana access**: `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Also check by hand that the sealed Secret has `GRAFANA_OIDC_ENABLED=true` and a non-empty `GRAFANA_OIDC_ALLOWED_DOMAINS` (`check-grafana-oidc.sh` only checks the keys exist).
 - **Human settings** (cannot be checked by the workflow): required reviewer on
   `production` (above), and a second CODEOWNER on `/.github/`, `/deploy/` and
   `/deploy/k8s/secrets/` in `.github/CODEOWNERS` (only `@docteur-turboss` today).
@@ -200,10 +184,7 @@ the repository can check, and lists every gap in one run. What stays manual
 
 0. **Production-ready objective**: the deploy refuses production until the
    pinned issue labelled `objectif` reads `n/n audits` (every audit of the
-   objective has a green decision and a score of at least 80). A stable
-   `vX.Y.Z` tag says the version is stable (expand/contract, contract
-   baseline), not that production is ready: releases ship to staging before
-   the objective is met.
+   objective has a green decision and a score of at least 80).
 1. **GitHub environment `production`** and `ENVIRONMENT_READ_TOKEN`:
    [Prerequisites](#prerequisites-secrets).
 2. **Cluster**: the operators and classes of
@@ -225,15 +206,14 @@ the repository can check, and lists every gap in one run. What stays manual
 6. **Compliance**: the `Controller` and `Contact` fields of the
    [data processing register](../compliance/data-processing-register.md);
    the provider, region and DPA of every operator-chosen service of
-   [third-party-dpas.md](../compliance/third-party-dpas.md#operator-chosen-services)
-   (no "to be confirmed by the operator" left).
+   [third-party-dpas.md](../compliance/third-party-dpas.md#operator-chosen-services).
 
 Not checked by the preflight: the register, a canary or a real rollout.
 
 ### Each production release
 
 1. `bun run release:publish` (on `development`), merge its PR into `main`, then `bun run release:tag` ([release.md](../contributing/release.md))
-2. Wait for `release.yml` (publishes the scanned digests of the tag's tree)
+2. Wait for `release.yml`
 3. Run the `Deploy` workflow against `production`, canary enabled
 
 ### Upgrading from 3.0.x: rewrite the Redis AOF first
@@ -304,7 +284,7 @@ What the rollback restores:
 - the service configuration: pod templates name content-hashed ConfigMaps
   (`<service>-config`, edge-proxy nginx), which are never pruned.
 
-The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`, run with `schema-check` from the workflow's own revision, so any published tag is a valid target): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input:
+The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; smoke and verify-release as for an upgrade; annotation `trading-model.dev/rollback-of`; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input:
 
 ```bash
 gh workflow run deploy.yml --ref v<N> \
@@ -341,10 +321,9 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 ```
 
 The canary (`deploy-k8s.sh canary`) copies the running pod template, so it runs
-the new image with the configuration of the current release, not the new one. With `CANARY_DIGESTS_FILE` (set by `deploy.yml` to the cosign-verified `image-digests`) it runs only the digest listed there for the service and fails when it is missing; without it (manual use) it resolves the tag, falling back to the tag.
+the new image with the configuration of the current release, not the new one.
 
-`deploy-k8s.sh migrate-down` provisions `migrator` itself (job `db-migrate-user`) before rolling the schema back; pass `MIGRATE_IMAGE` of the release being rolled back. Outside `deploy.yml`, set `SEALED_SECRETS_FILE` (the environment's SealedSecret file) when it carries a key the live Secret lacks: it is applied and waited for before the Jobs. `SEED_MIGRATE_PASSWORD=true` (random password) exists for the kind CI only, which has no Sealed Secrets controller.
-
+`deploy-k8s.sh migrate-down` provisions `migrator` itself (job `db-migrate-user`) before rolling the schema back; pass `MIGRATE_IMAGE` of the release being rolled back. Outside `deploy.yml`, set `SEALED_SECRETS_FILE` (the environment's SealedSecret file) when it carries a key the live Secret lacks: it is applied and waited for before the Jobs.
 Redeploying an old tag runs that tag's own `deploy.yml` and manifests, not the current ones.
 
 ### Canary gate

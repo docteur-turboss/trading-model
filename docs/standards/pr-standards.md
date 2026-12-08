@@ -14,7 +14,7 @@ Branch names: [Workflow](../contributing/workflow.md#branch-strategy).
 
 ## PR Template
 
-A PR template exists at `.github/PULL_REQUEST_TEMPLATE.md`. GitHub uses this template automatically when creating a PR.
+`.github/PULL_REQUEST_TEMPLATE.md`, applied by GitHub.
 
 ## Required Checks
 

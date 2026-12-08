@@ -10,12 +10,7 @@
 
 Checking the 13.09 audit finding on ADR/runtime drift (2026-10-28) showed that the two database ADRs no longer describe what is deployed.
 
-**ADR-0004 (MySQL)** says: MySQL 8, Group Replication in **multi-primary** mode, "automatic failover with multi-primary writes". The manifests say:
-
-- `group_replication_single_primary_mode=on` (`deploy/k8s/infra/mysql.yaml`): single primary, not multi-primary.
-- `group_replication_start_on_boot=off`, and the `mysql-cluster-init` Job bootstraps the group on `mysql-0` **only**. Nothing runs `START GROUP_REPLICATION` on `mysql-1` and `mysql-2`: in production (3 replicas, until issue #814) they were standalone servers that received no data. The group had one member.
-- Every client (financial-scraper, SPIRE server, migration Jobs) connects through the `mysql-primary` Service, whose selector is pinned to the pod `mysql-0`. Even with a healthy group, a primary election would not move the Service.
-- Staging and the kind smoke test run 1 replica; compose runs one MySQL without Group Replication.
+**ADR-0004 (MySQL)** says: MySQL 8, Group Replication in **multi-primary** mode, "automatic failover with multi-primary writes". The manifests ran a single primary: the group was bootstrapped on `mysql-0` only, `mysql-1` and `mysql-2` never joined it, and every client connected through the `mysql-primary` Service pinned to `mysql-0`.
 
 So there is **no automatic failover**: losing `mysql-0` stops market data ingestion and the SPIRE server (its datastore), until the pod comes back with its volume. *Amended by [ADR-0065](./0065-spire-datastore-sqlite-and-4h-svid-ttl.md): the SPIRE datastore is SQLite on the server's own volume, so losing `mysql-0` only stops ingestion.*
 

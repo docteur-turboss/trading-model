@@ -10,38 +10,7 @@
 
 The 2026-09-13 architecture audit asked for a formal decision on every orphan subsystem (short-term roadmap item CT8): "~40-50 % dead code per service cannot stay in a no man's land; each subsystem must be removed or wired." Expected result: a removal ADR or a wiring ticket for each one. Done criterion: the orphan share measured by a later audit goes down verifiably.
 
-### Measurement
-
-`scripts/reachability.mjs` (entry points: each service's `main`; edges: static and dynamic imports, `require`, `new Worker`) run on the tree of the audit date and today:
-
-| Workspace | 2026-09-13 | 2026-10-31, before this ADR | After this ADR |
-| --------- | ---------- | --------------------------- | -------------- |
-| financial-scraper | 84 % | 0 % | 0 % |
-| message-manager | 81 % | 0 % | 0 % |
-| discovery-server | 64 % | 0 % | 0 % |
-| jobs | 53 % | 0 % (but see below) | package removed |
-| broker-message | 35 % | 0 % | 0 % |
-| audit-logger | 24 % | 2 % (`chain-cli.ts`) | 0 % |
-| http | 22 % | 2 % | 0 % |
-| validation | 2 % | 57 % (admin DTOs) | 0 % |
-| others | 0-7 % | 0 % | 0 % |
-| **Monorepo** | **30 %** (17,107 / 57,427 lines) | **1 %** (501 / 45,097) | **0 %** (0 / 42,531) |
-
-The audit's "40-50 % per service" held for the four or five worst services; the monorepo figure was 30 %.
-
-### Decisions already taken
-
-| Orphan subsystem (audit date) | Decision | Where |
-| ----------------------------- | -------- | ----- |
-| message-manager: Redis Streams, WAL, Mongo archive, WSS server, ACL Redis, DLQ HTTP client | Removed (the DLQ hand-off to dlq-service was later rewired over HTTP) | ADR-0012, ADR-0019 |
-| discovery-server: WebSocket server, cached registry, pub-sub invalidator, Redis health monitor | Removed; Redis registry wired | ADR-0012, ADR-0023 |
-| broker-message WSS client stack | Removed | ADR-0012 |
-| jobs worker client stack | Removed | ADR-0012 |
-| http error-tracking stack | Removed | ADR-0012 |
-| address-manager load-balancing strategies; discovery WS client | Removed | ADR-0012, ADR-0013 |
-| common utilities and barrels | Removed | ADR-0012, ADR-0007 |
-| financial-scraper collection pipeline (Binance client, worker, cron: 84 % of the service) | **Wired** to the entry point, not removed | ADR-0026, `market-data-flow.e2e.spec.ts` |
-| trader-trainer GA shims, dlq-service lock/decision modules | Removed | ADR-0012 |
+`scripts/reachability.mjs` (entry points: each service's `main`; edges: static and dynamic imports, `require`, `new Worker`) measured 30 % of the monorepo unreachable at the audit date (17,107 / 57,427 lines), 1 % (501 / 45,097) before this ADR and 0 % after it. Earlier orphans were removed or wired by ADR-0007, ADR-0012, ADR-0013, ADR-0019, ADR-0023 and ADR-0026. Per-workspace table: `git show d6dd89526:docs/adr/0029-orphan-subsystems-retired-and-reachability-gate.md`.
 
 ### What was left without a decision
 
@@ -49,7 +18,7 @@ The audit's "40-50 % per service" held for the four or five worst services; the 
    - `JobScheduler.submit()` had no caller: no route, no bus subscription, no internal producer;
    - no service implemented a worker: the client stack was removed by ADR-0012, and no workspace opened a WebSocket to audit-logger.
 
-   ADR-0012 calls this server side "operational". It was instantiated, not operational: a server with no peer and a queue with no producer, the class ADR-0013 describes. Its `/health` reported a queue depth that was always 0 and its metrics (`audit_job_count`, `audit_backpressure_ratio`, `audit_worker_count`, `audit_orphan_jobs_total`) stayed constant. It still added a WebSocket upgrade path on the service's HTTPS server, six environment variables and about 2,100 lines (1,450 in audit-logger, 650 in `jobs`) with their tests.
+   ADR-0012 calls this server side "operational". It was instantiated, not operational: a server with no peer and a queue with no producer, the class ADR-0013 describes. Its metrics stayed constant, and it added a WebSocket upgrade path on the service's HTTPS server, six environment variables and about 2,100 lines with their tests.
 2. **`@trading-model/validation/adapters/inbound/admin`** (9 files, 379 lines): request/response DTOs of the removed `admin-interface`. ADR-0018 removed the frontend but not them.
 3. **`@trading-model/http/adapters/inbound/validate-schema.ts`**: superseded by the route registry of ADR-0021, imported only by its own spec.
 4. **`services/audit-logger/src/application/chain-cli.ts`**: a false positive. It is the operator CLI of ADR-0027 (`runbook-audit-chain-broken.md`), run with `node dist/application/chain-cli.js`, but it was nobody's `main`.
@@ -59,9 +28,9 @@ The audit's "40-50 % per service" held for the four or five worst services; the 
 
 ### 1. Remove the job scheduler and the worker protocol
 
-Removed from audit-logger: `application/scheduler/`, `domain/scheduler/`, `adapters/outbound/worker/`, the job persistence (`job-repository`, `job-document*`, `job-filter-builder`, `job-status-updater`), `domain/job.types.ts`, the ports `job-repository`, `re-allocator`, `worker-protocol`, `logger-port`, the metrics `audit_job_count`, `audit_backpressure_ratio`, `audit_worker_count`, `audit_orphan_jobs_total`, and the variables `MAX_QUEUE_DEPTH`, `MAX_WORKER_LOAD_RATIO`, `ACK_TIMEOUT_MS`, `MAX_RETRIES_PER_JOB`, `ORPHAN_SCAN_INTERVAL_MS`, `WORKER_HEARTBEAT_TTL_MS` (plus `GAP_DETECTION_INTERVAL_MS` and `LOG_RETENTION_DAYS`, parsed but read by nothing). `GET /health` now returns `{ status, timestamp }`.
+Removed from audit-logger: the scheduler, the worker protocol, the job persistence, their ports, the metrics `audit_job_count`, `audit_backpressure_ratio`, `audit_worker_count`, `audit_orphan_jobs_total`, and their six environment variables. `GET /health` now returns `{ status, timestamp }`.
 
-Removed with it: the whole `@trading-model/jobs` package (worker protocol, WS manager, registry, health monitor, load balancer, orphan detector, re-allocator), the contracts `recovery-types` and `worker-protocol-types`, the primitives `JobId`/`JobType` and `RetryPolicy`, and the `JobStatusError` error code. `TypedEventEmitter`, the only piece used elsewhere, moves into `@trading-model/broker-message` (its only consumer). The repository now has 11 shared packages.
+Removed with it: the whole `@trading-model/jobs` package and its contracts, primitives and error code (file list: `git show 73e9f877`).
 
 The `audit_jobs` collection is no longer created. Earlier versions created it at every startup (index creation) and only read it (recovery of non-terminal jobs). No version ever wrote to it: since audit-logger was added (2026-06-10), `submit()` never had a caller, and the `job-scheduler` and `crypto-worker` services removed on 2026-07-01 never contacted audit-logger. Versions v2.1.0 to v3.4.2 dropped it at startup when it was empty (`dropRetiredCollections`) and kept it, with a warning, when it held documents. That step has since been removed (issue #3500): on a database that never started such a version, drop it by hand.
 

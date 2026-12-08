@@ -2,7 +2,7 @@
 
 Four views of the system, each node checkable in `docker-compose.yml`, `deploy/k8s/` or the code. Related: [ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) (SPIRE), [ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md) (bus), [ADR-0072](../adr/0072-dns-routing-and-majors-served-by-services.md) (DNS routing), [Databases](databases.md), [Bounded Contexts](bounded-contexts.md).
 
-> **Paper only.** `risk-execution` owns every order, with a simulated broker. Flows between contexts: [Bounded Contexts](bounded-contexts.md).
+> **Paper only.** `risk-execution` owns every order, with a simulated broker.
 
 ## 1. C4 level 1 — Context
 
@@ -76,7 +76,7 @@ flowchart TB
   prom -.->|"scrape /metrics"| services
 ```
 
-The bus is a library linked in each service (ADR-0073): the durable message journal and the dead streams are Redis Streams (ADR-0048), consumed in process, with no broker service in between. MongoDB belongs to audit-logger: compose runs one `mongo` container (database `audit-logger`); K8s runs one StatefulSet, `mongo-audit`.
+The bus is a library in each service, over Redis Streams (ADR-0073). MongoDB belongs to audit-logger: compose runs one `mongo` container (database `audit-logger`); K8s runs one StatefulSet, `mongo-audit`.
 
 ## 3. Kubernetes deployment
 
@@ -142,4 +142,4 @@ sequenceDiagram
   end
 ```
 
-Recoveries: dead letters can be replayed or deleted with the operator CLI `audit-dlq` (audit-logger `dlq-cli.js`); audit-logger is idempotent on `messageId`. See [runbook-message-bus-outage](../operations/runbooks/runbook-message-bus-outage.md).
+Dead letters: [runbook-message-bus-outage](../operations/runbooks/runbook-message-bus-outage.md); audit-logger is idempotent on `messageId`.

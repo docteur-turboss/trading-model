@@ -1,7 +1,5 @@
 # Contributing
 
-Guides for contributing to the trading-model project.
-
 | Document | Content |
 | -------- | ------- |
 | [Workflow](workflow.md) | Full contribution lifecycle: branch, commit, PR, review, release |

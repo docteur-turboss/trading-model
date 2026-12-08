@@ -2,9 +2,8 @@
 
 ## SLIs
 
-The three HTTP SLIs cover every HTTP service and exclude the technical routes
-`/ping`, `/health/ready` and `/metrics` (in the alert rules, so dashboards keep
-the raw counters).
+The HTTP SLIs exclude `/ping`, `/health/ready` and `/metrics` (in the alert
+rules only: dashboards keep the raw counters).
 
 ### 1. API Availability
 
@@ -15,19 +14,15 @@ Proportion of `http_requests_total` whose status is not 5xx.
 95th percentile of `http_request_duration_seconds`, every response included
 (add `{status_class="2xx"}` for successes only).
 
-### 3. Error Rate (SLI of the availability SLO)
-
-Proportion of HTTP responses with status 5xx.
-
-### 4. Message Delivery Success Rate
+### 3. Message Delivery Success Rate
 Successful deliveries over successes plus dead letters, measured by the bus
 library of each subscriber: a message still retrying is not yet counted.
 
-### 5. Training Completion Rate
+### 4. Training Completion Rate
 
 Successful sessions over all sessions of trader-trainer.
 
-### 6. Data Freshness
+### 5. Data Freshness
 
 - **Definition:** Age of the newest candle financial-scraper persists.
 - **Measurement:** Prometheus `fs_candles_persisted_total`, alert `MarketDataStale` (no candle persisted). `TrainerMarketDataStale` (`tt_last_candle_age_seconds`, sampled at each 4 h session) only tells that the trainer cannot read what is persisted: it is not the SLI.
@@ -44,10 +39,8 @@ Successful sessions over all sessions of trader-trainer.
 | Data Freshness      | ≤ 15 min | 30d    | `MarketDataStale` |
 
 The Message Delivery and Training SLOs have no slow-burn alert: their
-traffic is low and bursty, so a 1h ratio flaps on a handful of events. A
-dead-lettered message already raises `BusDeadLetters`, and the existing
-alert on each SLI catches sustained loss. Adding them needs a minimum-volume
-guard first.
+traffic is low and bursty, so a 1h ratio flaps (a slow burn needs a
+minimum-volume guard first).
 
 The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
 
@@ -57,9 +50,8 @@ quantile has no budget to burn, so latency alerts are single-window.
 
 ## Outside working hours
 
-Service outside working hours is an owner decision (issue #1613, option B): no backup person and no paging
-escalation. Losses during the hours nobody watches are accepted, as listed
-below.
+Owner decision (issue #1613, option B): no backup person and no paging
+escalation; the losses below are accepted.
 
 - **Covered hours:** Monday to Friday, 09:00-19:00 Europe/Paris, public
   holidays excluded. Inside them, the targets of
@@ -71,11 +63,8 @@ below.
   Monday 09:00).
 - **Error budget:** time lost outside covered hours counts against the SLOs
   above like any other time. A night incident that burns more than the budget
-  policy allows triggers the same freeze and postmortem. The availability
-  target is 99% rather than 99.9% for this reason (issue #2735): a 43-minute
-  budget would be spent by any night incident, so the freeze would never end.
-  An incident that lasts a whole weekend still exceeds the 7 h 12 min budget,
-  by design.
+  policy allows triggers the same freeze and postmortem. Hence the 99%
+  target (issue #2735).
 
 ### Losses accepted while nobody reacts
 
@@ -98,10 +87,6 @@ good (point-in-time sources, ADR-0036).
 The table follows `services/financial-scraper/src/config/signal-registry.json`:
 a new source gets a row here. No source has a `history` block yet, so
 `signal-backfill` cannot recover a gap.
-
-A value collected late (after a weekend, for instance) gets a later
-`observedAt` than if it had been collected on time: features stay
-point-in-time correct, but they see the value later.
 
 ## Error Budget Policy
 

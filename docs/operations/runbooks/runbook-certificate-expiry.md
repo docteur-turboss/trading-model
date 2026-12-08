@@ -8,17 +8,10 @@ Symptoms: mTLS handshake failures, "x509: certificate has expired" in the logs,
 
 ## Automated Renewal
 
-SPIRE manages SVID lifecycle automatically (ADR-0011):
-
-- `spire-server` issues short-lived X.509-SVIDs (`default_x509_svid_ttl = "4h"`,
-  ADR-0065); the SPIRE agent rotates them at half-life (2 h left).
-  `CertificateExpiry` fires below 90 min left: rotation has been stalled for
-  over 30 minutes. A stopped SPIRE server leaves about 2 h before the first SVID
-  expires ([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
-- `spiffe-helper` sidecars re-fetch SVIDs and rewrite `svid.pem`,
-  `svid_key.pem`, `bundle.pem` in the shared volume.
-- Servers and outbound clients re-check the files every 5 s and reload them
-  when one changed (`packages/runtime-http/src/http-tls-loader.ts`).
+SVIDs live 4 h and rotate at half-life. `CertificateExpiry` fires below 90 min
+left: rotation has been stalled for over 30 minutes. A stopped SPIRE server
+leaves about 2 h ([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
+`spiffe-helper` rewrites `svid.pem`, `svid_key.pem`, `bundle.pem`; services reload them within 5 s.
 
 ## SpireSvidSigningFailing
 
@@ -32,12 +25,9 @@ kubectl logs -n trading-model deployment/spire-server -c spire-server --since=30
 ```
 
 The log error names the cause: CA or its key on the `spire-server-data` volume,
-datastore, rate limit or authorization. A signing error leaves the RPC `status`
-`OK`. A failure that still lets some SVIDs be signed does not fire this alert.
+datastore, rate limit or authorization.
 
 ## Manual Renewal
-
-### If automatic renewal failed:
 
 ```bash
 # 1. Check SPIRE Server and Agent are healthy

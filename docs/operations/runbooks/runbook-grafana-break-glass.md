@@ -1,8 +1,6 @@
 # Runbook: Grafana break-glass (identity provider down)
 
-**When:** OIDC is on (`GRAFANA_OIDC_ENABLED=true`) and nobody can log in. With OIDC on, the local login form and basic auth are off (`GF_AUTH_DISABLE_LOGIN_FORM`, `GF_AUTH_BASIC_ENABLED=false`; checked on the pinned image: `POST /login` returns 400, `Authorization: Basic` returns 401). A port-forward does not bring them back. ADR-0063, `access-control-policy.md` 5.3.
-
-**Production setting:** with OIDC on, the Secret `trading-model-secrets` must carry `GRAFANA_OIDC_ENABLED=true` and `GRAFANA_BASIC_AUTH_ENABLED=false`.
+**When:** OIDC is on (`GRAFANA_OIDC_ENABLED=true`) and nobody can log in. With OIDC on, the local login form and basic auth are off, even through a port-forward. ADR-0063, `access-control-policy.md` 5.3.
 
 ## Steps
 

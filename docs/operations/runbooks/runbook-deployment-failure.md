@@ -18,9 +18,8 @@ N+1 migrations broke N (images already back on N).
 
 Prerequisites:
 
-1. A recent backup exists (`db-backup` CronJob, daily; hourly archives for PITR).
-2. Images first: services on N must run before the schema goes back, or N+1
-   code hits a schema it does not know.
+1. A recent backup exists.
+2. Images first: services on N must run before the schema goes back.
 3. `MIGRATE_IMAGE` pinned to the digest of the release that **applied** the
    migrations (an older image lacks the `.down.sql` of newer ones).
 
@@ -43,8 +42,6 @@ Limits:
   down re-adds `id` to the primary keys, not what the up step discarded.
   Restore instead: `restore-k8s.sh --until <instant>` (PITR, RPO 1 h,
   [ADR-0031](../../adr/0031-point-in-time-recovery-hourly-archives.md)).
-- Expand/contract (ADR-0040): N+1 only adds, so N normally runs on the N+1
-  schema and a schema rollback is rarely needed.
 - A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
 
 ## Root Cause Investigation
@@ -52,7 +49,6 @@ Limits:
 ### 1. Check what changed
 
 ```bash
-# Compare current vs previous deployment
 # <env> = staging | production. Kustomize first: raw manifests are not what deploy.yml applies.
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<env> \
   | kubectl diff -n trading-model -f -
@@ -61,26 +57,13 @@ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<en
 kubectl get deployment -n trading-model <service-name> -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
-### 2. Check logs
+### 2. Check logs and pod events
 
-```bash
-# Previous pod logs (before crash)
-kubectl logs -n trading-model deployment/<service-name> --previous --tail=100
-
-# Current pod logs
-kubectl logs -n trading-model deployment/<service-name> --tail=100
-```
-
-### 3. Check resource issues
-
-```bash
-kubectl describe pod -n trading-model -l app.kubernetes.io/component=<service-name>
-```
+As in [runbook-service-down, Initial Triage](runbook-service-down.md#initial-triage).
 
 ## Post-Recovery
 
 After the rollback: health endpoints return 200, the smoke test passes
 (`deploy/k8s/scripts/deploy-k8s.sh smoke-test`), alerts resolve, post-mortem
 written. Redeploy only once the cause is fixed and CI is green: staging first
-(watch it 30 minutes), then production, with a canary for major changes. `deploy.yml` verifies the release and rolls back
-by itself ([DEPLOY.md](../../deployment/DEPLOY.md), "Release verification").
+(watch it 30 minutes), then production, with a canary for major changes.

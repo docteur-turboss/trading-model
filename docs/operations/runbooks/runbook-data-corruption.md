@@ -1,7 +1,6 @@
 # Runbook: Data Corruption
 
 **Severity:** L1 (if detected)  
-**Alert:** Manual detection or anomaly in data
 
 Detected by hand: inconsistent market data, a gap in the audit sequence,
 unparseable [dead letters](runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost),
@@ -11,9 +10,7 @@ a MySQL checksum or MongoDB replica set mismatch.
 
 ### 1. Isolate the affected data
 
-Stop every writer of the database you will restore (the SPIRE server no longer
-writes to MySQL: its datastore is SQLite on its own volume, ADR-0065). Note the
-replica counts first, to scale back to them afterwards.
+Stop every writer of the database you will restore. Note the replica counts first.
 
 ```bash
 kubectl get deployment -n trading-model -o wide   # note the replica counts
@@ -23,15 +20,11 @@ kubectl scale deployment -n trading-model financial-scraper financial-scraper-co
 kubectl scale deployment -n trading-model audit-logger --replicas=0
 ```
 
-`trader-trainer` does not write these databases but read
-what is corrupted: scale `trader-trainer` to 0 as well while market data is
-suspect.
+Scale `trader-trainer` to 0 as well while market data is suspect.
 
 ### 2. Take forensic snapshot
 
-MySQL runs only on `mysql-0` (behind `mysql-primary`, ADR-0020): never use
-`statefulset/mysql`. Run the dumps
-**before** the restore: the restore overwrites the corrupted data.
+Run the dumps **before** the restore: the restore overwrites the corrupted data.
 
 ```bash
 # MySQL dump (root password from the container's own environment)
@@ -53,9 +46,7 @@ encrypted disk and delete them once the investigation is closed.
 
 ### 3. Restore from backup
 
-Backups are age-encrypted (`*.age`), chosen from the run manifest and restored
-only by `scripts/restore-k8s.sh`. Never restore a plaintext dump by hand
-(`mysql < file.sql`, `mongorestore` on a directory). Prerequisites and fetch:
+Restore only with `scripts/restore-k8s.sh`, never a plaintext dump by hand. Prerequisites and fetch:
 [runbook-database-failover.md, Before any restore](runbook-database-failover.md#before-any-restore).
 
 **Pick the instant.** Corruption has a start: restore the state just before it
@@ -82,16 +73,11 @@ K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh   # exit 1 on any
 kubectl scale deployment -n trading-model <deployment> --replicas=<noted count>
 ```
 
-Scale back every deployment stopped in step 1, to the counts noted there.
-
 **Redis:** drop the volumes
 ([Full Redis data loss](runbook-database-failover.md#full-redis-data-loss), which
 says what is lost for good).
 
 ## Root Cause Investigation
-
-Usual causes: disk errors, a bug in a write path, a concurrent write, a crash
-during a write, malicious data.
 
 ```bash
 # Service logs around the corruption time window

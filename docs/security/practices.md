@@ -13,16 +13,7 @@ service's SVID and write it to `/run/spire/svid` (`svid.pem`, `svid_key.pem`,
 `bundle.pem`), consumed via `TLS_*_PATH`. No manual certificate generation is
 required.
 
-Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring):
-
-- `api-gateway`
-- `audit-logger`
-- `decision-consumer`
-- `edge-proxy`
-- `financial-scraper`
-- `model-evaluator`
-- `risk-execution`
-- `trader-trainer`
+Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring).
 
 ## Environment Variable Validation (Zod)
 
@@ -39,7 +30,7 @@ Every environment variable is validated with Zod at startup; the service fails f
 
 Docker Compose overrides, with example values: [`.env.example`](../../.env.example). The gateway API keys are `GATEWAY_AUTH_TOKENS` there (`AUTH_TOKENS` inside the api-gateway container).
 
-The gateway accepts the token as `x-api-key: <token>` or `Authorization: Bearer <token>`. Tokens are compared as SHA-256 digests with `timingSafeEqual`; the client identity (rate-limit key) is derived from the digest, never from the raw token. Key format and the other variables: [ENV.md](../deployment/ENV.md).
+Token handling: [api-gateway.md](../services/api-gateway.md#proxy-routes); key format and the other variables: [ENV.md](../deployment/ENV.md).
 
 ## Dependencies
 

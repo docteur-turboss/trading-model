@@ -13,41 +13,7 @@
 
 **Remove** the discovery WebSocket client subsystem from `@trading-model/address-manager` and its now-unused WebSocket plumbing in `@trading-model/common` and `@trading-model/validation`. This is consistent with the "WSS transport" reintroduction condition already established by ADR-0012: such transports should only be reintroduced if a real need for **server-initiated push** emerges.
 
-### Source files removed
-
-| File | Rationale |
-| ---- | --------- |
-| `packages/address-manager/src/adapters/outbound/client/websocket-client.ts` | The WS client implementation; only reachable through the config-gated factory. |
-| `packages/address-manager/src/adapters/outbound/ws-client.factory.ts` | `maybeCreateWsClient()` short-circuits to `undefined` because `config.wsUrl` is never set. |
-| `packages/address-manager/src/application/ws-auth-failure-handler.ts` | Only referenced by the WS client stack. |
-| `packages/address-manager/src/infrastructure/client/ws-connection.ts` | Connection transport used only by the WS client. |
-| `packages/common/src/ws/base-ws-connection.ts` | Shared WS base used only by the removed client stack. |
-| `packages/common/src/ws/default-ws-reconnector.ts` | Reconnection strategy used only by the removed client stack. |
-| `packages/common/src/ws/i-ws-connection.ts` | Interface for the removed connection. |
-| `packages/common/src/ws/i-ws-reconnector.ts` | Interface for the removed reconnector. |
-| `packages/common/src/ws/ws-close-codes.ts` | Close-code constants used only by the removed stack. |
-| `packages/validation/src/adapters/inbound/discovery-ws-message.types.ts` | `DiscoveryWsMessageType` types for the removed discovery WS protocol. |
-
-### Source files edited (plumbing removed)
-
-Remove the `wsClient` / `wsUrl` / `WS_URL` / `WS_SUBSCRIBED_SERVICES` / `DiscoveryWsMessageType` plumbing only; no behavioural change to the remaining (HTTP-based) code paths:
-
-- `packages/address-manager/src/application/types.ts` — remove `wsClient` from `ServiceClientDeps` / `ShutdownHandlerDeps` / `LifecycleDeps`.
-- `packages/address-manager/src/application/address-manager-factory.ts` — remove `buildWsClient` and its wiring.
-- `packages/address-manager/src/application/lifecycle-manager.ts` (and `lifecycle-builder.ts`).
-- `packages/address-manager/src/application/heartbeat-manager.ts`, `heartbeat-failure-handler.ts`, `registration-attempt-handler.ts`, `registration-heartbeat-builder.ts`.
-- `packages/address-manager/src/infrastructure/shutdown-handler.ts`.
-- `packages/address-manager/src/infrastructure/config/address-manager-env.ts` — remove `WS_URL`, `WS_SUBSCRIBED_SERVICES`, `resolveWsSubscribedServices`.
-- `packages/address-manager/src/domain/config/address-manager-config.ts` — remove `wsUrl`, `wsSubscribedServices`.
-- `packages/address-manager/package.json` and `packages/common/package.json` — remove the `./ws/*` export subpath and the `ws` dependency (plus `@types/ws`) once no other usage remains in `common`.
-
-### Tests removed
-
-- `packages/address-manager/tests/unit/websocket-client.spec.ts`
-- `packages/address-manager/tests/unit/ws-connection.spec.ts`
-- `packages/common/tests/unit/ws/base-ws-connection.spec.ts`
-- `packages/common/tests/unit/ws/default-ws-reconnector.spec.ts`
-- WS cases in `packages/address-manager/tests/unit/address-manager.spec.ts`, `packages/address-manager/tests/unit/create-address-manager.spec.ts`, and the `DiscoveryWsMessageType` block in `packages/validation/tests/event-enums.spec.ts`.
+The removed files (WS client, factory, auth-failure handler, connection, the `common/ws` base and reconnector, the `DiscoveryWsMessageType` types) and their tests are listed in `git show d6dd89526:docs/adr/0013-config-gated-dead-code-removal.md`. The edits only removed the `wsClient` / `wsUrl` / `WS_URL` / `WS_SUBSCRIBED_SERVICES` plumbing, with no behavioural change to the HTTP code paths, and the `ws` dependency.
 
 ## Alternatives Considered
 
@@ -73,6 +39,6 @@ Any reintroduction must wire the client into a **runtime entrypoint** and be cov
 
 ## Recommendation: Value-Aware Detection in CI
 
-The ADR-0012 reachability gate operates on the **import graph** and cannot detect code that is imported but never activated. This ADR shows that class is real and non-empty. To close the gap, a **value-aware** check should complement the import analysis: for every configuration flag read by the code (e.g. `WS_URL`), assert that the flag is either (a) defined in at least one deployment profile (`.env.example` / `docker-compose.yml` / k8s manifests) or (b) acknowledged as intentionally optional. Flags with **no definition anywhere** are candidates for removal — the same signal used to identify the discovery WS client here. This guard should be added alongside, not instead of, the existing reachability analysis.
+The ADR-0012 reachability gate operates on the **import graph** and cannot detect code that is imported but never activated. A **value-aware** check should complement it: every configuration flag read by the code must be defined in at least one deployment profile or acknowledged as intentionally optional.
 
-> **Implemented (2026-10-31, [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md)):** `bun run config:check` (`scripts/config-flags-check.mjs`, pre-push and CI) is this guard. It also fails on two cases this ADR did not name: a switch whose default is `false` that no profile turns on, and a variable read from a parsed env (`env.X`) that no Zod schema declares, which is always undefined since Zod drops unknown keys. Since 2026-11-04 (issue #355) it also fails when a variable the code reads is not documented in `docs/deployment/ENV.md`.
+> **Implemented (2026-10-31, [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md)):** `bun run config:check` is this guard; its checks are listed in ADR-0029 §5.

@@ -6,20 +6,7 @@ The GA (`services/trader-trainer/src/domain/genetic-algorithm/`) evolves network
 
 ## Genome Structure
 
-A `LamarckGenome` contains everything needed to create and train a trading agent:
-
-```
-LamarckGenome {
-  id: string
-  generation: number
-  network: NetworkGenome          # Architecture
-  rl: RLGenome                    # RL hyperparameters
-  mutation: MutationGenome        # Self-adaptive mutation params
-  crossover: CrossoverGenome      # Crossover config
-  gaControl: GAControlGenome      # GA meta-parameters
-  trainedWeights?: Float32Array   # Lamarckian weight snapshot
-}
-```
+`LamarckGenome` (`genome-fitness.ts`) holds the network, RL, mutation, crossover and GA-control genomes, plus the trained weights. Defaults: `factory.ts`.
 
 ### NetworkGenome
 
@@ -43,18 +30,6 @@ Controls Q-learning behavior. Every field is evolved by the GA (mutation and cro
 | `replayBuffer`   | bufferSize, batchSize, prioritized, alphaPER, betaPER, betaAnneal | Experience replay (minibatch, PER)  |
 
 The agent picks among three discrete actions (sell / hold / buy): Q-learning cannot learn a continuous policy, so the genome has no continuous-policy genes.
-
-### Default Configuration
-
-Defined in `factory.ts`. Key defaults:
-
-- 2 hidden layers: [64, 32] with ReLU activation
-- Input: `NETWORK_INPUT_LAYOUT.dim` = `FEATURE_DIM` (18) market features + the agent's exposure
-- Q-learning: gamma=0.9, learning rate 1e-3, 1-step return
-- Epsilon-greedy: start=1.0, min=0.05, decay=0.995
-- Replay buffer: 10,000 experiences, minibatch of 8
-- Population: 20 individuals, 50 max generations
-- Mutation rate: 0.1, sigma: 0.05
 
 ---
 
@@ -120,16 +95,7 @@ Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which
 
 ### 8. Adaptive Control
 
-`adaptGAControl` adjusts GA meta-parameters based on stagnation and improvement:
-
-| Condition       | Adjustment                              |
-| --------------- | --------------------------------------- |
-| Stagnation > 5  | Increase population size (up to 80)     |
-| Improving       | Decrease population size (down to 8)    |
-| Stagnation > 8  | Increase elitism (up to 0.3)            |
-| Improving       | Decrease elitism (down to 0.05)         |
-| Stagnation > 6  | More episodes per individual (up to 30) |
-| Improving       | Fewer episodes (down to 10)             |
+`adaptGAControl` grows population (up to 80), elitism (up to 0.3) and episodes (up to 30) on stagnation, and shrinks them (down to 8, 0.05, 10) while fitness improves.
 
 ### 9. Termination Check
 

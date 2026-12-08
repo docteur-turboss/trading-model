@@ -1,7 +1,5 @@
 # Services
 
-This directory documents every package and service in the **trading-model** monorepo.
-
 > See [Architecture Standards](../standards/architecture-standards.md) for the dependency graph and tech stack, and [Security](../security/README.md) for the security model.
 
 ## Packages

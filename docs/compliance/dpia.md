@@ -8,13 +8,6 @@
 
 The trading-model platform is a microservices-based algorithmic trading research infrastructure. It ingests market data from Binance, trains machine learning trading agents via genetic algorithms and deep Q-learning, and routes inter-service messages through an internal message bus. Its personal data is listed in §2.
 
-**Key characteristics:**
-
-- Backend microservices (Node.js/TypeScript/Express)
-- Event-driven architecture (bus library in each service, durable Redis Streams journal 24 h, ADR-0048, ADR-0073)
-- mTLS via SPIFFE/SPIRE workload identity (ADR-0011)
-- Self-hosted databases (MongoDB, MySQL, Redis)
-
 ## 2. Necessity and Proportionality Assessment
 
 | Question                                  | Answer | Justification                                                                                                                                                     |
@@ -52,7 +45,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 | **Likelihood**  | Low — data is market prices, not personal                                                                                    |
 | **Impact**      | Low — no personal data transferred                                                                                           |
 | **Severity**    | Negligible                                                                                                                   |
-| **Mitigations** | Data transferred is strictly market data (symbols, prices, volumes). No personal identifiers. See third-party DPA assessment |
+| **Mitigations** | Market data only, no personal identifier: [third-party assessment](third-party-dpas.md) |
 
 ## 4. Data Protection by Design Measures
 

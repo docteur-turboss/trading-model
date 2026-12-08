@@ -52,12 +52,6 @@ Replace the in-house CA and the shared static certificate bundle with a **SPIRE*
 - New operational dependency (SPIRE Server/Agent) on both K8s and Compose.
 - Docker Compose attestation requires the Docker API (CI caveat, join-token fallback). Amendment (issue #846): the agent and promtail no longer mount `/var/run/docker.sock`; `docker-socket-proxy` (digest-pinned nginx + njs, `deploy/docker-socket-proxy/`, issue #2409; `wollomatic/socket-proxy` until then, issue #1623) is its only holder, read-only, GET allow-list `/_ping`, `/version`, `/containers/json`, `/networks`, `/containers/{id}/json`, `/containers/{id}/logs` only (`archive`, `export`, POST: 403), on the internal network `docker-api-net`. Only the containers of the compose project (label `com.docker.compose.project`) are listed, inspected or have their logs read (403 otherwise), and inspect never returns `Config.Env`: the attestor only needs the `docker:label` selectors, so a compromised agent or promtail no longer reads another project's secrets or logs on a shared Docker host. The agent reaches it with `docker_socket_path = "tcp://docker-socket-proxy:2375"`.
 
-### Mitigations
-
-- File-based SVID consumption reuses the existing TLS watcher → minimal per-service code change.
-- `checkServerIdentity` override is centralized in the shared outbound TLS configuration.
-- Phased rollout: identity primitives → SVID file reload → SPIRE infra → decommission CA → enforce ACL.
-
 ## Amendment 2026-11 (issue #767): MySQL client TLS
 
 See [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) (MySQL part done).

@@ -6,35 +6,7 @@ Forward pass, activations, normalizers, serialization and types live in `package
 
 ### `NeuralNetwork` (`neural-network.ts`)
 
-The core network class. Structure: `Input → Hidden Layer × N → Output`.
-
-Configuration: `NeuralNetworkConfig` in the same module.
-
-#### Forward Pass (`forward`)
-
-Stateless computation returning a `ForwardContext` containing all intermediate values:
-
-1. **Normalize** input vector
-2. For each layer:
-   - Compute pre-activations: `z = W @ input + b`
-   - Apply activation: `output = activation(z)`
-   - Apply connection strategy (skip/residual if configured)
-3. Return output + layerZValues + layerOutputs
-
-#### Backward Pass (`backprop`)
-
-Standard chain rule, then plain SGD.
-
-#### Training
-
-`train(input, target)`: single-sample forward + backprop, returns the loss before the step.
-
-#### Weight Serialization
-
-- `getWeights()` → Flat `Float32Array` of all weights + biases
-- `setWeights(buffer)` → Load from flat array
-
----
+`Input → Hidden Layer × N → Output`, configured by `NeuralNetworkConfig`. `forward` is stateless and returns a `ForwardContext` (pre-activations and outputs of every layer, skip/residual connections applied); `backprop` is the chain rule then plain SGD; `train(input, target)` is one forward + backprop, returning the loss before the step. `getWeights()` / `setWeights(buffer)`: flat `Float32Array` of weights and biases.
 
 ### `AgentExperienceHandler` (`domain/neural-network/agent-experience-handler.ts`)
 
@@ -48,31 +20,11 @@ target[a] = r + γ · max_a' Q(s', a')   (non-terminal)
 target[a] = r                            (terminal)
 ```
 
----
-
 ### `TradingAgent` (`agent/trading-agent.ts`)
 
-Orchestrates NeuralNetwork + Wallet + StateManager for the training loop:
-
-```
-step(features, price):
-  1. wallet.setPrice(price)
-  2. reward = PnL now - PnL just before the previous decision's trade
-     # the previous decision's reward: its trading cost + the price move it was exposed to
-  3. state = [features..., exposure]       # market features + agent state (agent-state.ts)
-     output = nn.forward(state)
-  4. action = epsilon-greedy over output     # 0=sell, 1=hold, 2=buy
-  5. wallet.buy/sell(amount)
-  6. state.decayEpsilon()
-  7. return { state, action, actionIndex, reward, metrics }
-
-remember(transition)          # replay buffer
-replay(batchSize, discount)   # minibatch Q-learning update (PER weights when prioritized)
-```
+Orchestrates NeuralNetwork + Wallet + StateManager for the training loop. `step(features, price)` sets the wallet price, computes the previous decision's reward ([Reward Calculation](training-process.md#reward-calculation)), runs the network on `[features..., exposure]` (`agent-state.ts`), picks an action epsilon-greedy, trades it and decays epsilon; `remember` / `replay` feed and train the replay buffer.
 
 **Action mapping**: one Q-value per action, `0=sell, 1=hold, 2=buy`; a random action with probability epsilon, the argmax otherwise.
-
----
 
 ### Activation Functions (`activation.ts`)
 
@@ -86,19 +38,11 @@ replay(batchSize, discount)   # minibatch Q-learning update (PER weights when pr
 | **Mish**      | ≈(-0.3, ∞)    | Self-regularized        |
 | **LeakyReLU** | (-∞, ∞)       | Avoids dead neurons     |
 
----
-
-### Optimizer (`backprop-engine.ts`)
+### Optimizer and loss (`backprop-engine.ts`)
 
 Plain SGD: `θ = θ - lr · ∇θ`, on the weights and, when `useBias`, on the biases.
 
----
-
-### Loss (`backprop-engine.ts`)
-
-Mean squared error: `mean((t - o)²)`, gradient `2 (o - t) / n`. Output and target lengths must match (`RangeError` otherwise).
-
----
+Loss: mean squared error `mean((t - o)²)`, gradient `2 (o - t) / n`; output and target lengths must match (`RangeError` otherwise).
 
 ### Weight Initializers (`initializers.ts`)
 
@@ -109,8 +53,6 @@ Mean squared error: `mean((t - o)²)`, gradient `2 (o - t) / n`. Output and targ
 | **He**      | `N(0, √(2/fanIn))`        | ReLU activations         |
 | **Xavier**  | `U(±√(6/(fanIn+fanOut)))` | Tanh/Sigmoid activations |
 | **LeCun**   | `N(0, √(1/fanIn))`        | LeCun-style              |
-
----
 
 ### Normalization Strategies (`normalizers.ts`)
 

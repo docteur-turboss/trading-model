@@ -26,7 +26,7 @@ All tables live in the `financial_scraper` database (configurable via `DB_NAME` 
 | `timestamp` | `DATETIME(3)` | `NOT NULL`, `PK` | Candle open time |
 | `close_timestamp` | `DATETIME(3)` | `NOT NULL` | Candle close time |
 
-**Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`). Migration 004 replaced the original `(id, ...)` key, which let every scrape insert the same candles again.
+**Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`) again.
 
 ### `market_trades` — Individual trade data
 
@@ -48,7 +48,7 @@ No longer collected or read since issue #2693 (it held a sample of 100 trades pe
 | `timestamp` | `DATETIME(3)` | `NOT NULL` | Snapshot timestamp |
 | `close_time` | `DATETIME(3)` | `NOT NULL` | 24h window close time |
 
-**Primary key:** `(symbol, market, timestamp, source)` since migration 004 (was `(id, ...)`, see `market_candles`); `id` keeps `idx_tickers_id`.
+**Primary key:** `(symbol, market, timestamp, source)`; `id` keeps `idx_tickers_id`.
 
 ### `market_order_books` — order book depth snapshots
 

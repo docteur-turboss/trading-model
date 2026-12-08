@@ -9,17 +9,6 @@
 
 The 13.09 operations audit (A16) noted that HPA and anti-affinity were missing. HPAs and PDBs exist, but no application Deployment constrained where its pods land, except `trader-trainer` (required anti-affinity) and `otel-collector` (preferred anti-affinity):
 
-| Deployment | Replicas (prod) | HPA max | Placement before |
-| --- | --- | --- | --- |
-| discovery-server | 3 | 10 | none |
-| message-manager | 3 | 12 | none |
-| api-gateway | 2 | 8 | none |
-| audit-logger, edge-proxy | 2 | 5 | none |
-| dlq-service | 2 | 4 | none |
-| financial-scraper | 2 | 6 | none |
-| trader-trainer | 2 | 3 | required anti-affinity |
-| otel-collector | 2 | — | preferred anti-affinity |
-
 The scheduler's default spreading is a scoring preference: under resource pressure, after a drain or over successive rollouts, every replica of a service can end up on one node, whose loss then stops the service. PDBs (`minAvailable`) only cover voluntary disruptions, not a node crash.
 
 Three mechanisms were compared:

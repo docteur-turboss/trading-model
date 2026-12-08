@@ -1,9 +1,7 @@
 # Runbook: High Latency or Error Rate
 
-All of them read the shared HTTP middleware metrics of every service
-(`packages/runtime-http`, `http_request_duration_seconds` and
-`http_requests_total`, labels `method`, `path`, `status`), grouped by scrape
-`job`. Targets and error budgets: [slo.md](../slo.md).
+Metrics `http_request_duration_seconds` and `http_requests_total` (labels
+`method`, `path`, `status`), by `job`. Targets: [slo.md](../slo.md).
 
 ## Which alert tells what
 
@@ -14,10 +12,7 @@ All of them read the shared HTTP middleware metrics of every service
 | `SLOAvailabilityFastBurn` | 5xx ratio above 14.4% over 1 h **and** 5 min, for 2 min |
 | `SLOAvailabilitySlowBurn` | 5xx ratio above 6% over 6 h **and** 30 min, for 15 min |
 
-`/ping`, `/health/ready` and `/metrics` are excluded from the SLO ratios and from the latency P95.
-
-The histogram stops at 30 s (largest finite bucket): a P95 of 30 s means
-"30 s or more", usually timeouts.
+A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 
 ## SLOLatencyFastBurn
 
@@ -42,8 +37,7 @@ kubectl exec -n $NS deployment/$JOB -c $JOB -- \
   wget -qO- http://localhost:3001/health/ready
 ```
 
-Compose: `docker exec <container> wget -qO- http://localhost:3001/<route>` (containers and routes:
-[on-call.md](../on-call.md#health-check-endpoints)).
+Compose: see [on-call.md](../on-call.md#health-check-endpoints).
 
 Common causes:
 
@@ -95,9 +89,6 @@ consumes error budget: apply the [error budget policy](../slo.md#error-budget-po
 
 ## ErrorLogBurst
 
-`log_messages_total{level}` counts every line the logger writes, so this also
-covers failures that have no metric of their own.
-
 ```bash
 kubectl -n $NS logs deploy/$JOB --since=15m | grep '"level":"error"\|ERROR' | sort | uniq -c | sort -rn | head
 ```
@@ -110,15 +101,12 @@ message instead of raising the threshold.
 
 ### Symptom
 
-`SLOErrorBudgetLow`: less than 20% of the 30-day availability error budget
-(99%) remains for a job. Budget remaining = `(1 - error ratio / 0.01) * 100`,
-from the recording rule `slo:sli_error:ratio_rate30d` (Grafana: SLO dashboard,
-"Error Budget Remaining").
+`SLOErrorBudgetLow`: less than 20% of the 30-day error budget remains for a
+job (Grafana: SLO dashboard, "Error Budget Remaining").
 
 ### Remediation
 
-Apply the [error budget policy](../slo.md#error-budget-policy): below 20%, full
-freeze except critical fixes and rollbacks, and a postmortem. Find the cause with
+Apply the [error budget policy](../slo.md#error-budget-policy). Find the cause with
 the [HighErrorRate](#higherrorrate) diagnosis; the budget recovers only as old
 errors leave the 30-day window.
 

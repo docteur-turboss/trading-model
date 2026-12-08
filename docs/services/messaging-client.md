@@ -4,13 +4,11 @@ Message bus library: publish to and consume from the Redis Streams journal, in p
 
 ## Overview
 
-**@trading-model/messaging-client** is the inter-service messaging SDK for the platform. It provides topic-based publish/consume over the Redis Streams journal (one stream per topic, one consumer group per service, dead streams), a fluent metadata builder, and Zod schemas that check each payload when it is consumed (publishing does not check it).
-
-Every microservice uses this package to send and receive messages through the bus; no broker service sits in between.
+Topic-based publish/consume over the Redis Streams journal (one stream per topic, one consumer group per service, dead streams), a fluent metadata builder, and Zod schemas that check each payload when it is consumed (publishing does not check it). No broker service sits in between.
 
 ## Bus library (`src/bus/`)
 
-`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, `REDIS_SENTINEL_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_PASSWORD`, `REDIS_TLS_MODE`, `REDIS_TLS_CA`, `REDIS_TLS_SERVERNAME`, plus `JOURNAL_MIN_REPLICAS`). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
+`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, other `REDIS_*` and `JOURNAL_MIN_REPLICAS`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
 
 | Module (`src/bus/`) | Role |
 | ---------------------------------------------- | ---- |

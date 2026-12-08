@@ -51,8 +51,6 @@ Out of reach of an agent: any step that changes the deployed topology of product
 
 ## Consequences
 
-- Each step needs its own issue; this ADR is the map.
-- Until the ADR of a step is accepted, the existing ADRs stay as they are.
 - Step 2 supersedes the remaining parts of ADR-0023, ADR-0045 and ADR-0071 (issue #1208); step 4 supersedes ADR-0019, its amendment ADR-0043 and ADR-0048. Both need a later ADR (ADR-0072, ADR-0073).
 - ADR-0044 fixes the trainer at one pod: the "training worker" of option B already is a single process, so B gains nothing more there.
 

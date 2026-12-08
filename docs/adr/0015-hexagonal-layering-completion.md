@@ -31,29 +31,9 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 - **Reclassify before abstracting**: a file that builds HTTP responses is an inbound adapter, a file that queries MongoDB is an outbound adapter, whatever folder it lived in. Ports are introduced only for the orchestration that genuinely belongs to the application layer.
 - Entry points are `src/application/index.ts` in every service (dlq-service and trader-trainer moved from `infrastructure/…`); `package.json` `main`/`dev`, Dockerfile `CMD` and the TypeDoc config were updated accordingly.
 
-### Changes per workspace
-
-| Workspace | What changed |
-| --------- | ------------ |
-| discovery-server | `DiscoveryMetricsPort` + `TokenCryptoPort`; `ServiceRegistry`, `InstanceTokenManager`, `StaleInstanceCleaner`, `LeaseManager` receive them by injection; `config/container.ts` (`createServiceRegistry()`); `controllers/` + `routes/` → `adapters/inbound/http/`. Also fixed: the cleaner's start jitter timer was neither `unref()`'d nor cancelled by `stop()`. |
-| dlq-service | Eviction policy (MongoDB) → `adapters/outbound/`; HTTP handlers (`add-entry-pipeline`, `dlq-replay-service/response`, `dlq-service`) → `adapters/inbound/`; Mongo `claim-manager` → `adapters/outbound/`; `redis-queue-processor` → inbound adapter; `shutdown-manager` → `config/`; `dlq/shared/*`, `app/*` reclassified. Replay ports (`domain/ports/replay.ports.ts`: claim, claim release, retry ledger, queuable entries, replay queue, entry delivery, message-manager locator, replay audit, settings); `auto-retry-cycle`, `auto-retry-queue`, `claim-release-service`, `redis-claim-replay-orchestrator`, `replay-batch`, `replay-drain-service` are factories/classes over those ports, wired in `config/container.ts`. |
-| address-manager (package) | Domain `dns-resolver` no longer re-exports the application `MapResolver`. |
-| audit-logger | `JobRepositoryPort`, `WorkerProtocolPort`, `ReAllocatorPort`, `LoggerPort` in `domain/ports/`; scheduler orchestration (`JobScheduler`, assignment, lifecycle, status, failure handling) in `application/scheduler/` with an injected `SchedulerConfig` and orphan-job metric; pure `BackPressure`/`InternalQueue`/job types in `domain/`; controllers/routes/query parsing → `adapters/inbound/http/`; persistence → `adapters/outbound/persistence/`; wiring in `config/container.ts`. |
-| message-manager | Broker wiring `application/broker-module.ts` → `config/container.ts`; application services log via `getLogger()`. |
-| financial-scraper | `MarketDataRepositoryPort`; `createMarketDataPersister(repository)`; `WorkerOrchestrator` receives `runWorker`/`persist`; `clients/binance` → `adapters/outbound/binance`, `clients/http` → `adapters/inbound/http`, `infra/…/schema` → `adapters/outbound/persistence/schema`, `job/cron` → `adapters/inbound/cron` + `application/worker-orchestrator.ts`, `job/worker` → `adapters/outbound/binance-worker`; normalized snapshot types → `domain/market-data-snapshot.ts`; obsolete path aliases (`infra/*`, `clients/*`, `job/*`, `types/*`, `utils/*`) removed. |
-| trader-trainer | `core/` (pure computation) → `domain/`; `Trainer` and `TrainingSession` → `application/` with injected `TrainingSettings`, `ModelPublisherPort` and `GaTelemetry` (they previously read `ENV` directly and ignored the container's configuration); `model-publisher` → `adapters/outbound/`; `app/event-*` → `adapters/inbound/events/`; training loop → `adapters/inbound/scheduler/`; container → `config/container.ts`. The GA engine (`ga-runner`, `generation-processor`, `evaluation-pipeline`, `evolution-engine`) stays in the domain: it is algorithm code, impure only through logging/metrics, now provided by ports. Dead manual mock `src/config/__mocks__/env.ts` removed. |
-| common / contracts / validation | `config/event.types` facade removed (see ADR-0007 outcome); `EventMap` unions → `@trading-model/contracts/event-map`; canonical `Optimizer` enum → `@trading-model/contracts/training-events`. |
-
 ### Result
 
-| Rule | Before | After |
-| ---- | -----: | ----: |
-| domain-purity | 8 | **0** |
-| service-layout | 18 | **0** |
-| application-isolation | 119 | **74** |
-| **Total** | **145** | **74** |
-
-The 74 remaining application-isolation findings are all in **shared packages and api-gateway**, outside the scope of this migration: address-manager 41, api-gateway 7, http 7, crypto 7, server-utils 5, broker-message 4, jobs 2, validation 1. They are typically application services importing a sibling package's `adapters/outbound/http-client` or `express` types.
+`arch:check` findings went from 145 to 74 (domain-purity 8 to 0, service-layout 18 to 0, application-isolation 119 to 74); the 74 left were all in shared packages and api-gateway, outside this migration. Per-workspace changes: `git show d6dd89526:docs/adr/0015-hexagonal-layering-completion.md`.
 
 ## Consequences
 
@@ -70,17 +50,7 @@ Two conventions coexisted: `src/application/{index,server,container}.ts` as exem
 - **Startup** (bootstrap, telemetry, mounting routes, readiness checks, bus subscriptions, opening/closing connections, starting/stopping loops) lives **only** in `src/application/index.ts` and `src/application/server.ts`, the only `application/` files allowed to touch adapters/infrastructure. They get their collaborators from the container. `application/container.ts` is no longer a recognised exception (no service had one).
 - Containers receive environment values as parameters instead of importing `ENV`, so tests can import them without environment validation.
 
-Applied the same day:
-
-| Service | Wiring moved from the entry point to `config/container.ts` |
-| ------- | ---------------------------------------------------------- |
-| discovery-server | instance store selection (in-memory / Redis), Redis client, registry, lease manager → `createDiscoveryApp(ENV)` |
-| audit-logger | MongoDB repositories (`infrastructure/repository-factory.ts` removed), subscriber message handler (was built in `server.ts`), whole assembly → `createAuditLoggerApp()` |
-| financial-scraper | Binance cron orchestrator → `createScrapeScheduler(ENV)` |
-| trader-trainer | ENV → container configuration → `createTraderTrainerContainer(ENV)` (also exposes the parsed symbols for the training loop) |
-| api-gateway | readiness HTTP client (was `new HttpClient()` in `server.ts`) → `config/container.ts` |
-
-dlq-service and message-manager entry points already did startup only (connection open/close, schedulers, readiness probes) and were left unchanged. `bun run arch:check` enforces the application boundary of this convention; see [Enforcement](#enforcement).
+Applied the same day to discovery-server, audit-logger, financial-scraper, trader-trainer and api-gateway; dlq-service and message-manager entry points already did startup only. `bun run arch:check` enforces the application boundary of this convention; see [Enforcement](#enforcement).
 
 ## Enforcement
 

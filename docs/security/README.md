@@ -1,7 +1,5 @@
 # Security
 
-Security documentation for the trading-model platform.
-
 | Document | Content |
 | -------- | ------- |
 | [Security Practices](practices.md) | mTLS, API keys, env validation, secrets management |

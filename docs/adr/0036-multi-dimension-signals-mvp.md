@@ -7,15 +7,7 @@
 
 ## Context
 
-The platform collects one dimension from one source: Binance market data (ADR-0026), in Binance's shape, consumed per symbol by the trainer. A design note asks to widen collection to every kind of data that moves an asset: `market`, `fundamental`, `macro`, real estate, `contextual` (weather, agriculture, news), `social`, `legal`, from free sources only. Its MVP is meant to validate the abstraction, not to cover sources:
-
-1. a frozen, versioned `Asset` / `Dimension` / `Source` / `Signal` schema;
-2. a static source registry (JSON or YAML, no admin UI);
-3. one worker per protocol, `rest_api` first, with four test sources, one per dimension (`market`, `fundamental`, `contextual`, `social`; the note's examples: Binance, SEC EDGAR, Open-Meteo, RSS or Reddit);
-4. a simple scheduler (a cron is enough);
-5. a normalizer with one adapter per test source;
-6. basic storage ("a TSDB for market data, a document store for the rest", no graph store);
-7. a serving API: the signals of an `asset_id`, every dimension, over a time window.
+The platform collects one dimension from one source: Binance market data (ADR-0026), in Binance's shape, consumed per symbol by the trainer. A design note asks to widen collection to every kind of data that moves an asset: `market`, `fundamental`, `macro`, real estate, `contextual` (weather, agriculture, news), `social`, `legal`, from free sources only. Its MVP validates the abstraction (schema, static registry, one worker per protocol, cron, one adapter per source, basic storage, a serving API), not source coverage.
 
 Success criterion: a fifth source, of any dimension, needs a registry entry and an adapter, and no change to the scheduler, the bus or the store.
 
@@ -36,8 +28,6 @@ The project owner then asked that every source be free for any use: no "non-comm
 | ECB Data Portal | ECB statistics: free reuse "irrespective of any subsequent commercial or non-commercial use", source quoted, unmodified | Yes |
 | US National Weather Service (`api.weather.gov`) | Public domain, "without charge for any lawful purpose" | Yes |
 | Wikimedia Analytics API (page views) | CC0 1.0 | Yes |
-
-Also checked: no exchange publishes crypto or equity prices under such terms; ECB, SEC, NWS and Wikimedia answer 200 without key. SEC EDGAR answers 403 ("Undeclared Automated Tool") to a User-Agent without a contact e-mail (fair access policy, at most 10 requests/s); NWS and Wikimedia require a User-Agent and accept a contact URL in it. The platform has MySQL (market data, backed up daily with hourly PITR archives) and MongoDB (audit, DLQ), no time-series database; financial-scraper only talks to MySQL and already splits HTTP replicas from a single collector pod. No Analyst or Sector Manager exists: the trainer is a GA + DQN per symbol, fed by market data only.
 
 ## Decision
 
@@ -97,13 +87,6 @@ Adding a source of a known format is an entry in `signal-registry.json` with its
 
 ## Consequences
 
-### Positive
-
-- Four sources of four dimensions and three asset classes share one worker, one scheduler, one store and one API: a fifth source is a registry entry, plus an adapter for a new format.
-- Every source in the registry may be used for anything, trading included; the schema refuses the others.
-- Every row carries a point-in-time `observedAt` and a confidence: features built later can use them without collecting again.
-- A source that changes its format shows up in `fs_signal_collections_total{result="invalid_payload"}` and the logs instead of being stored wrong.
-
 ### Negative
 
 - Deferred to the production phase of the note: retry with backoff, adaptive rate limiting, caching, DLQ routing of invalid payloads, per-dimension staleness alerts, a reliability dashboard. No alert reads `fs_signal_collections_total` yet: a failing source fails at each tick, logged and counted.
@@ -114,6 +97,5 @@ Adding a source of a known format is an entry in `signal-registry.json` with its
 - The canonical payloads were designed with the MVP sources (the note leaves them open): `macro` has none yet, so its payload is a first guess, to confirm with its first source before production. `legal` is confirmed unchanged by the Federal Register counts (`jurisdiction` `US`, unit `documents`).
 - SEC EDGAR answers 403 where `SIGNAL_CONTACT_EMAIL` is unset (each environment needs the GitHub secret). The `attribution` sources must be credited wherever their data is published: the signals API serves the credit (`attribution`, `terms`, `termsUrl`) on its sources route; a client that publishes outside gives that text.
 - Periods are dates: an intraday period (rain over the last hour) stays in the metric name.
-- The registry is bundled: a new adapter needs a release. A registry entry of a known format only needs a deploy, since deployments mount the repository file (issue #1308); it still goes through a PR and CI.
 - Values are numbers: text (posts, filing text) needs schema v2 with an enrichment step.
 - No per-source secret exists: none of the test sources has a key. The first keyed source adds one, separate per source.
