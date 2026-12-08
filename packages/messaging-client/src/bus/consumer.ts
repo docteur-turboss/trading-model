@@ -24,7 +24,6 @@ import {
 	ErrorActionType,
 	MAX_RETRIES,
 } from "./delivery-error-classifier";
-import { extractDeliveryParams } from "./delivery-metadata-extractor";
 import type { JournalEntry, JournalGroup } from "./journal.port";
 import {
 	BUS_DEAD_LETTERS,
@@ -267,7 +266,7 @@ export class BusConsumer {
 				const action = classifyDeliveryError(
 					err,
 					entry.deliveries as SequenceNumber,
-					extractDeliveryParams(entry.message)
+					entry.message
 				);
 				if (action.action === ErrorActionType.DLQ) {
 					await deadLetter(action.reason);

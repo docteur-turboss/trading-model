@@ -12,14 +12,14 @@ Every microservice uses this package to send and receive messages through the bu
 
 `busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, `REDIS_SENTINEL_MASTER_NAME`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_SENTINEL_PASSWORD`, `REDIS_TLS_MODE`, `REDIS_TLS_CA`, `REDIS_TLS_SERVERNAME`, plus `JOURNAL_MIN_REPLICAS`). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
 
-| Export (`@trading-model/messaging-client/bus/…`) | Role |
+| Module (`src/bus/`) | Role |
 | ---------------------------------------------- | ---- |
 | `publisher` — `publishToBus` | `XADD` into the topic stream; rejects when Redis refuses the write or when `delivery.requireSubscriber` is set and nobody subscribes |
-| `consumer` — `BusConsumer` | One loop per topic, `XREADGROUP` + `XCLAIM` retries, `XACK` on success; one consumer group per subscriber service |
-| `redis-journal`, `journal.port` | Journal over Redis Streams (`RedisMessageJournal`, `MessageJournalPort`) |
+| `consumer` — `BusConsumer` (internal) | One loop per topic, `XREADGROUP` + `XCLAIM` retries, `XACK` on success; one consumer group per subscriber service |
+| `redis-journal`, `journal.port` (internal) | Journal over Redis Streams (`RedisMessageJournal`, `MessageJournalPort`) |
 | `dead-streams` — `DeadStreams` | Entries over the delivery limit (10 for `at-least-once`) expired TTL, or rejected with a `DeadLetterError` are copied to `trading-model:message-manager:dead:<topic>`, entries older than 7 days trimmed on each new dead letter (`DEAD_LETTER_RETENTION_MS`) |
-| `metrics` | `mm_messages_delivered_total`, `mm_messages_dlq_total`, `mm_journal_*`, `mm_handler_duration_seconds`, `mm_publish_failures_total`, `bus_dead_letters`, `bus_publisher_rejected_total` |
-| `backoff`, `delivery-error-classifier`, `delivery-metadata-extractor`, `message-factory` | Retry delay, error classification, delivery metadata, message construction |
+| `metrics` (internal) | `mm_messages_delivered_total`, `mm_messages_dlq_total`, `mm_journal_*`, `mm_handler_duration_seconds`, `mm_publish_failures_total`, `bus_dead_letters`, `bus_publisher_rejected_total` |
+| `backoff`, `delivery-error-classifier` (internal) | Retry delay, error classification |
 
 Dead letters are read, replayed and deleted with the `audit-dlq` CLI of audit-logger (`dlq-cli.js <operator> list|replay|delete`), see [runbook-message-bus-outage](../operations/runbooks/runbook-message-bus-outage.md). Replicas of a service share the group: one of them gets each entry, never both.
 
@@ -95,7 +95,7 @@ const metadata = new HELPER.metadataBuilder('training.model.published', 'trainin
 
 ## Zod Schemas
 
-- **Import**: `@trading-model/messaging-client/shared/barrel/message.schema`
+- **Source**: `src/messages/schemas/` (internal, not exported)
 
 - `EVENT_VALIDATORS` (payload schema per event type: training, dlq and risk events), `MESSAGE_PAYLOAD_SCHEMA`: applied to each consumed message; a refused payload is dead-lettered
 - `DELIVERY_METADATA_MODE_PREDICATE`, `EVENT_TYPE_METADATA_PREDICATE`, `IDS_METADATA_PREDICATE`, `PUBLISHER_METADATA_CONTEXT_PREDICATE`, `TOPIC_METADATA_PREDICATE`: metadata fields checked by `MetadataBuilder`; it applies no routing, security or traceparent predicate

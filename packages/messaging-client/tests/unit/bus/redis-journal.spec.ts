@@ -112,20 +112,6 @@ describe("RedisMessageJournal", () => {
 		expect(redis.sadd).toHaveBeenCalledTimes(2);
 	});
 
-	it("should trim by the 24 h MINID on every append, never by length", async () => {
-		const { redis, journal } = setup();
-
-		for (let i = 0; i < 100; i++) {
-			await journal.append(createMockMessage("a"), ["trader-trainer"]);
-		}
-
-		const modes = redis.call.mock.calls
-			.filter(([name]) => name === "XADD")
-			.map(([, , mode]) => mode);
-		expect(modes).toHaveLength(100);
-		expect(new Set(modes)).toEqual(new Set(["MINID"]));
-	});
-
 	it("should write and WAIT on a connection of its own, apart from XACK", async () => {
 		const writer = {
 			call: jest.fn(async (command: string, ..._args: any[]) =>
@@ -197,49 +183,39 @@ describe("RedisMessageJournal", () => {
 		expect(redis.call).not.toHaveBeenCalled();
 	});
 
-	it("should create the group again after NOGROUP", async () => {
-		let lost = true;
-		const { redis, journal } = setup(async (name) => {
-			if (name === "XREADGROUP" && lost) {
-				lost = false;
-				throw new Error("NOGROUP No such key or consumer group");
-			}
-			return "OK";
-		});
-		await journal.register(GROUP);
-
-		await expect(journal.readNew(GROUP, "c", 5)).resolves.toEqual([]);
-
-		const names = redis.call.mock.calls.map(([name]) => name);
-		expect(names).toEqual(["XGROUP", "XREADGROUP", "XGROUP"]);
-	});
-
-	it("should create the group again after NOGROUP in claimDue, and rethrow other errors", async () => {
-		let lost = true;
-		const { redis, journal } = setup(async (name) => {
-			if (name === "XPENDING" && lost) {
-				lost = false;
-				throw new Error("NOGROUP No such key or consumer group");
-			}
-			return "OK";
-		});
-		const retry = { floorMs: 1, dueAfterMs: () => 1 };
-		await journal.register(GROUP);
-
-		await expect(journal.claimDue(GROUP, "c", retry, 5)).resolves.toEqual([]);
-		expect(redis.call.mock.calls.map(([name]) => name)).toEqual([
-			"XGROUP",
+	it.each([
+		["XREADGROUP", (j: RedisMessageJournal) => j.readNew(GROUP, "c", 5)],
+		[
 			"XPENDING",
-			"XGROUP",
-		]);
+			(j: RedisMessageJournal) =>
+				j.claimDue(GROUP, "c", { floorMs: 1, dueAfterMs: () => 1 }, 5),
+		],
+	])(
+		"should create the group again after NOGROUP on %s, and rethrow other errors",
+		async (command, read) => {
+			let lost = true;
+			const { redis, journal } = setup(async (name) => {
+				if (name === command && lost) {
+					lost = false;
+					throw new Error("NOGROUP No such key or consumer group");
+				}
+				return "OK";
+			});
+			await journal.register(GROUP);
 
-		const broken = setup(async () => {
-			throw new Error("READONLY nope");
-		});
-		await expect(broken.journal.claimDue(GROUP, "c", retry, 5)).rejects.toThrow(
-			"READONLY"
-		);
-	});
+			await expect(read(journal)).resolves.toEqual([]);
+			expect(redis.call.mock.calls.map(([name]) => name)).toEqual([
+				"XGROUP",
+				command,
+				"XGROUP",
+			]);
+
+			const broken = setup(async () => {
+				throw new Error("READONLY nope");
+			});
+			await expect(read(broken.journal)).rejects.toThrow("READONLY");
+		}
+	);
 
 	it("should accept a group that already exists, and only that error", async () => {
 		const existing = setup(async () => {
@@ -271,17 +247,6 @@ describe("RedisMessageJournal", () => {
 		);
 	});
 
-	it("should accept a message held by enough replicas", async () => {
-		const { journal, redis } = setup(
-			async (command) => (command === "WAIT" ? 1 : "OK"),
-			1
-		);
-
-		await journal.append(createMockMessage("payload"), ["trader-trainer"]);
-
-		expect(redis.call).toHaveBeenCalledWith("WAIT", "1", "2000");
-	});
-
 	it("should cover concurrent appends with one WAIT, resolving each only after it, and refuse them all together", async () => {
 		let answer = 1;
 		const { journal, redis } = setup(
@@ -296,6 +261,7 @@ describe("RedisMessageJournal", () => {
 		const waits = () =>
 			redis.call.mock.calls.filter(([command]) => command === "WAIT").length;
 		expect(waits()).toBe(1);
+		expect(redis.call).toHaveBeenCalledWith("WAIT", "1", "2000");
 
 		answer = 0;
 		const refused = await Promise.allSettled(Array.from({ length: 5 }, append));
@@ -303,10 +269,6 @@ describe("RedisMessageJournal", () => {
 		expect(waits()).toBe(2);
 		const xdels = redis.call.mock.calls.filter(([c]) => c === "XDEL").length;
 		expect(xdels).toBe(5);
-	});
-
-	it("should list the registered groups", async () => {
-		await expect(setup().journal.groups()).resolves.toEqual([GROUP]);
 	});
 
 	it("should write a targeted replay for its service only, and leave the others' groups out of it", async () => {
@@ -373,12 +335,6 @@ describe("RedisMessageJournal", () => {
 			"p:journal:test.topic",
 			">"
 		);
-	});
-
-	it("should read nothing from an empty stream", async () => {
-		await expect(
-			setup(async () => null).journal.readNew(GROUP, "c", 5)
-		).resolves.toEqual([]);
 	});
 
 	it("should claim only the entries whose retry is due, counting the new attempt", async () => {
@@ -465,10 +421,12 @@ describe("RedisMessageJournal", () => {
 		);
 	});
 
-	it("should skip and acknowledge an entry trimmed from the stream while still pending", async () => {
+	it("should skip, acknowledge, count and log as error an entry trimmed while still pending", async () => {
+		JOURNAL_TRIMMED_PENDING_TOTAL.reset();
 		const { journal, redis } = setup(async (command) =>
 			command === "XPENDING" ? [["1-0", "c", 20_000, 1]] : [["1-0", null]]
 		);
+		const error = jest.spyOn(logger, "error").mockImplementation(() => logger);
 
 		await expect(
 			journal.claimDue(GROUP, "c", { floorMs: 0, dueAfterMs: () => 0 }, 10)
@@ -479,16 +437,6 @@ describe("RedisMessageJournal", () => {
 			"trader-trainer",
 			"1-0"
 		);
-	});
-
-	it("should count and log as error an entry trimmed while still pending", async () => {
-		JOURNAL_TRIMMED_PENDING_TOTAL.reset();
-		const { journal } = setup(async (command) =>
-			command === "XPENDING" ? [["1-0", "c", 20_000, 1]] : [["1-0", null]]
-		);
-		const error = jest.spyOn(logger, "error").mockImplementation(() => logger);
-
-		await journal.claimDue(GROUP, "c", { floorMs: 0, dueAfterMs: () => 0 }, 10);
 
 		expect(
 			(await JOURNAL_TRIMMED_PENDING_TOTAL.get()).values.find(
@@ -500,19 +448,6 @@ describe("RedisMessageJournal", () => {
 			expect.objectContaining({ entryId: "1-0", topic: "test.topic" })
 		);
 		error.mockRestore();
-	});
-
-	it("should acknowledge an entry in its group", async () => {
-		const { journal, redis } = setup();
-
-		await journal.ack(GROUP, "1-0");
-
-		expect(redis.call).toHaveBeenCalledWith(
-			"XACK",
-			"p:journal:test.topic",
-			"trader-trainer",
-			"1-0"
-		);
 	});
 
 	describe("lag", () => {

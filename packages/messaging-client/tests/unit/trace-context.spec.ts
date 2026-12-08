@@ -1,5 +1,5 @@
 import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
-import { TRACEPARENT_METADATA_PREDICATE } from "../../src/shared/barrel/message.schema";
+import { TRACEPARENT_METADATA_PREDICATE } from "../../src/messages/schemas/metadata.schema";
 import {
 	runInMessageTraceContext,
 	withTraceparent,
