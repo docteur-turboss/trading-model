@@ -12,7 +12,7 @@ import type {
 export const BASE_RETRY_STRATEGY = (times: number): number =>
 	Math.min(times * 200, 5000);
 
-/** A command fails after this long when Redis is unreachable. It bounds the caller's wait only: ioredis keeps a timed-out command in its offline queue and writes it on reconnection (see `JOURNAL_WRITE_OPTIONS` for writes that must not be late). */
+/** A command fails after this long when Redis is unreachable. `dropExpiredCommands` keeps ioredis from sending it later. */
 export const REDIS_COMMAND_TIMEOUT_MS = 2000;
 
 export const BASE_REDIS_OPTIONS: Partial<RedisOptions> = {
@@ -27,6 +27,36 @@ export const BASE_REDIS_OPTIONS: Partial<RedisOptions> = {
 export const SENTINEL_RETRY_STRATEGY = (times: number): number =>
 	Math.min(times * 200, 1000);
 
+/**
+ * ioredis keeps a timed-out command queued and sends it on reconnection, after
+ * the caller was told it failed (issue #3607). Skips it there, on duplicates too.
+ * `enableOfflineQueue: false` would instead reject the first command of a lazy client.
+ * The commands of one pipeline share a deadline: skipping only some would desynchronise the connection.
+ */
+function dropExpiredCommands(client: Redis): Redis {
+	const send = client.sendCommand.bind(client);
+	client.sendCommand = (command, stream) => {
+		if (command.isSettled) {
+			return command.promise;
+		}
+		const reply = send(command, stream);
+		// With no master from Sentinel, ioredis opens no socket and never flushes this queue.
+		const { offlineQueue } = client as unknown as {
+			offlineQueue: {
+				peekFront(): { command: { isSettled: boolean } } | undefined;
+				shift(): unknown;
+			};
+		};
+		while (offlineQueue.peekFront()?.command.isSettled) {
+			offlineQueue.shift();
+		}
+		return reply;
+	};
+	const duplicate = client.duplicate.bind(client);
+	client.duplicate = (options) => dropExpiredCommands(duplicate(options));
+	return withErrorLogging(client);
+}
+
 export function createFromUrl(
 	url: URLString,
 	extraOptions?: Partial<RedisOptions>
@@ -35,7 +65,7 @@ export function createFromUrl(
 		...BASE_REDIS_OPTIONS,
 		...extraOptions,
 	});
-	return withErrorLogging(client);
+	return dropExpiredCommands(client);
 }
 
 function tlsOptions(tls: RedisTlsConfig): { ca: Buffer; servername: string } {
@@ -83,7 +113,7 @@ export function createSentinel(
 			}
 		).connector?.failoverDetector?.cleanup();
 	});
-	return withErrorLogging(client);
+	return dropExpiredCommands(client);
 }
 
 export function buildFromConfig(
