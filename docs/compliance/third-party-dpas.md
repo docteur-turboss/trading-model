@@ -26,16 +26,6 @@ The residual risk is a geo-block of the public API (HTTP 451). It is alerted (`B
 
 The *Binance Vision Dataset Terms* (version 1.0, last updated 2026-08-26, [data.binance.vision](https://data.binance.vision/Binance_Vision-Terms_of_Use.pdf)) cover the data "made available through data.binance.vision and associated endpoints", which likely includes `data-api.binance.vision`, the ADR-0026 fallback host. They license that data under CC BY-NC-SA 4.0 only: "Commercial licensing is strictly excluded", and §4.2 forbids its use for "live proprietary trading execution" or "automated commercial order generation". Switching `BINANCE_BASE_URL` to that host for live trading would therefore breach them. The terms of `api.binance.com` (Binance Terms of Use) could not be read in full; whether they allow trading on its public market data is not established. Both points need a decision before production use (ADR-0026 re-examination). The signal registry (ADR-0036) holds no Binance source for this reason.
 
-### Data Classification
-
-| Category                        | Contains PII? | Justification                   |
-| ------------------------------- | ------------- | ------------------------------- |
-| Trading symbols (e.g., BTCUSDT) | No            | Cryptocurrency pair identifiers |
-| OHLCV price data                | No            | Numeric market data             |
-| Trade volumes                   | No            | Aggregated exchange data        |
-| Order book depth                | No            | Public market data              |
-| Timestamps                      | No            | Unix timestamps in milliseconds |
-
 ### Legal Assessment
 
 1. **GDPR Art. 4(1)** — Personal data definition: "any information relating to an identified or identifiable natural person." Trading symbols and market prices do not identify any natural person.
@@ -48,17 +38,7 @@ The *Binance Vision Dataset Terms* (version 1.0, last updated 2026-08-26, [data.
 
 ### Conclusion
 
-A formal Data Processing Agreement with Binance is **not required** because:
-
-- The data exchanged is purely market data with no personal identifiers
-- Binance operates as a public data source, not as a processor on behalf of the platform
-- No personal data is transferred, stored, or processed as a result of the integration
-
-### Documentation Reference
-
-- Binance API Terms of Service: https://www.binance.com/en/terms
-- Binance Privacy Policy: https://www.binance.com/en/privacy
-- Integration code: `services/financial-scraper/src/adapters/outbound/binance/`
+No DPA is required: market data only, no personal identifier, and Binance is a public data source, not a processor. Terms: <https://www.binance.com/en/terms>, <https://www.binance.com/en/privacy>.
 
 ## Signal Sources (ADR-0036)
 
@@ -215,4 +195,3 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Processor? | Hashes only, no personal data; a DPA is advised if the provider also hosts the backups |
 | Mechanism | Same as the off-site store (to be confirmed by the operator) |
 | Signed by | Operating entity |
-

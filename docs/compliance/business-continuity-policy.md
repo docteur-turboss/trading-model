@@ -145,21 +145,3 @@ Every exercise is recorded in the [DR Exercise Log](dr-exercise-log.md) (date,
 scenario, environment, duration per step, gap to the RTO / RPO, actions). The
 automated restore drills time each step and compare the recovery with a budget
 (`RESTORE_DRILL_BUDGET_SECONDS`, see the log).
-
-## 8. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [Incident Response Policy](incident-response-policy.md) | L1-L4 incident classification and response |
-| `docs/operations/runbooks/runbook-database-failover.md` | Technical database failover procedure |
-| `docs/operations/runbooks/runbook-service-down.md` | Single service recovery procedure |
-| `docs/operations/runbooks/runbook-certificate-expiry.md` | SVID / certificate expiry runbook |
-| `docs/operations/runbooks/runbook-data-corruption.md` | Data corruption recovery |
-| `docs/operations/runbooks/runbook-message-bus-outage.md` | Redis bus journal recovery |
-| `docs/operations/runbooks/runbook-deployment-failure.md` | Deployment failure recovery |
-| `docs/deployment/BACKUP_DR.md` | Technical backup and DR configuration |
-| [DR Exercise Log](dr-exercise-log.md) | Record of DR exercises and restore drill timings |
-| `docs/deployment/DATABASE.md` | Database setup and replication |
-| `docs/deployment/DOCKER.md` | Container orchestration |
-| `docs/deployment/KUBERNETES.md` | K8s deployment and scaling |
-| `scripts/` | Automation scripts for recovery operations |

@@ -103,12 +103,4 @@ graph TD
 - **Consumes:** intents over HTTP (`POST /intents`), only `decision-consumer` sends them ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md), [ADR-0087](../adr/0087-paper-decision-consumer.md)); the last closed candle of each instrument from financial-scraper (`SCRAPER_API.candlesLatest`)
 - **Publishes:** `risk.*` events (order transitions, kill switch), chained by audit-logger
 
-## Event Enum Evolution
-
-The historical single `EnumEventMessage` enum (mixing market data, certificate, and audit topics) has been split into per-context enums:
-
-1. `TrainingEvent` — `@trading-model/contracts/training-events`
-2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
-3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
-
-`@trading-model/messaging-client/shared/barrel/message.schema` exports the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.
+Event enums: `@trading-model/contracts/training-events`, `@trading-model/contracts/dlq-events`.

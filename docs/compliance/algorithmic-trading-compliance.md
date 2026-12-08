@@ -4,7 +4,7 @@
 > **Regulatory framework:** MiFID II (Art. 17, RTS 6), MAR (Art. 12, 16), MiCA title VI (Art. 86-92), ESMA guidelines  
 > **Last review:** 2026-11-19
 
-> **⚠️ No live execution.** The platform places no real order and must not do so until every prerequisite of §6 is met: kill switch, pre-trade limits (position, value, frequency), Binance terms of use for trading on `api.binance.com` (not established, see [third-party-dpas.md](third-party-dpas.md)), an annual review, a demonstrated edge (the MT4 walk-forward passes every criterion of [ADR-0030](../adr/0030-mt4-point-in-time-features-and-success-criteria.md), at least 30 days of paper trading included) and a model admission gate (§6 items 11-12). As of 2026-11-11, MT4 fails every criterion. An admission verdict is computed on the test segment and written to the manifest (ADR-0069) and enforced pre-trade (`model_not_admitted` in `risk-execution`, ADR-0064 §2), but no model passes it today, so no real capital may be committed. The controls marked "Not implemented" below do not exist in the code.
+> **⚠️ No live execution.** The platform places no real order and must not do so until every prerequisite of §6 is met. No model passes the admission verdict today, so no real capital may be committed. The controls marked "Not implemented" below do not exist in the code.
 
 ## 1. Scope
 
@@ -104,14 +104,3 @@ When transitioning from research/simulation to production algorithmic trading, t
 | 10 | Annual review of this document | Last review 2026-11-19 |
 | 11 | **Blocking:** demonstrated edge: the MT4 walk-forward passes every criterion of [ADR-0030](../adr/0030-mt4-point-in-time-features-and-success-criteria.md), at least 30 days of paper trading against backtest included | Not met: the 2026-10-31 run fails every criterion for every fitness (ADR-0030, Results); no paper-trading runner exists |
 | 12 | **Blocking:** model admission gate: a model is used for a decision only if it meets the ADR-0030 criteria ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md) §1.4) | Enforced pre-trade: `risk-execution` refuses `model_not_admitted` (`pre-trade.ts`), the "Admitted model" check of [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §2 |
-
-## 7. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [DPIA](dpia.md) — Risk 2 (secret key exposure) | SPIFFE workload identity (X.509 SVIDs issued by SPIRE, ADR-0011) |
-| [Data Retention Policy](data-retention-policy.md) — 5-year retention | Training data retention (agent checkpoints: last 20 versions per symbol) |
-| [Data Processing Register](data-processing-register.md) — Activity 5 | ML training data processing classification |
-| `services/trader-trainer/src/` | Agent training source code |
-| `docs/adr/0001-ga-dqn-training.md` | Architecture decision for GA/DQN approach |
-| `docs/operations/runbooks/runbook-service-down.md` | Service recovery procedures |

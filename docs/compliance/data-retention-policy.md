@@ -51,28 +51,11 @@ The 5 years are an internal traceability choice: MiFID II does not apply to an u
 
 ### GDPR
 
-- **Art. 5(1)(e) — Storage limitation:** "kept in a form which permits identification of data subjects for no longer than is necessary"
-- **Application:** personal data is the truncated caller IP in API access logs, kept 31 days, and operator data (register activity 8): Grafana accounts are deleted when the operator leaves, at the latest at the quarterly Grafana account review (`access-control-policy.md`). Document titles that name public persons are purged after 90 days in the live database in Kubernetes (the compose deployment installs no purge; up to 60 months in monthly backups); the other 5-year retentions above concern data without personal data
+- **Art. 5(1)(e), storage limitation:** the personal data of the schedule above is bounded: access logs 31 days, Grafana accounts until the operator leaves (at the latest at the quarterly review), document titles 90 days in the live Kubernetes database (up to 60 months in monthly backups).
 
 ## Implementation
 
-### MySQL Market Data Retention
-
-A daily Kubernetes CronJob, `db-retention` (ADR-0051), runs `scripts/retention-mysql.sh`: it deletes, in bounded batches, the rows of `market_candles`, `market_tickers`, `market_order_books` (column `timestamp`), `signals` (column `observed_at`) and `signal_documents` (column `first_seen_at`, fixed 90 days, ADR-0084) older than `RETENTION_DAYS` (1827 days, 5 years; `RETENTION_SIGNALS_DAYS` for signals and `RETENTION_ORDER_BOOKS_DAYS` for `market_order_books`, same default; the CronJob sets 180 for `market_order_books`). It connects as MySQL user `retention`, which can only SELECT and DELETE on those five tables. This scheduled purge exists in Kubernetes only: the compose deployment installs none. Migration 003 used to hold a `DELETE` event; per deployment audit A9 destructive `DELETE`s no longer live in schema migrations, so the migration stays empty and the job replaces it. `market_trades` (public market data, no longer collected) is not purged any more; its remaining rows go when the table is dropped. Operation, metrics, alerts (`RetentionFailed`, `RetentionStale`): [BACKUP_DR.md](../deployment/BACKUP_DR.md#retention-job).
-
-### MongoDB Audit Retention
-
-Configure via environment variable:
-
-```bash
-AUDIT_RETENTION_DAYS=1827  # 5 years (default in code: 1827)
-```
-
-Each event stores its expiry date in the `ttl` field at insert; the TTL index on it (`expireAfterSeconds: 0`) is created at startup by the audit-logger. Changing `AUDIT_RETENTION_DAYS` only applies to new events.
-
-### API Access Logs
-
-The edge-proxy writes its access log with `log_format anonymized` (`deploy/edge-proxy/default.conf`): the caller IP is truncated (IPv4 /24, IPv6 /48) before the line is written; the query string, User-Agent and X-Forwarded-For are not logged. Loki drops the lines after 744h.
+`db-retention` connects as MySQL user `retention` (SELECT and DELETE on the purged tables only), in Kubernetes only: the compose deployment installs no purge. No `DELETE` lives in a schema migration; `market_trades` is not purged and goes with its table. Operation and alerts: [BACKUP_DR.md](../deployment/BACKUP_DR.md#retention-job). Changing `AUDIT_RETENTION_DAYS` applies to new events only.
 
 ### Exceptions
 

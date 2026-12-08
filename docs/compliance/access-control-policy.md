@@ -102,13 +102,3 @@ The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity p
 | Unauthorised service-to-service call | HTTP 403 Forbidden (logged with correlation ID) |
 | Expired SVID usage | TLS handshake rejected (certificate validation error) |
 | ACL bypass attempt | Security incident — escalated per [Incident Response Policy](incident-response-policy.md) |
-
-## 8. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [Information Security Policy](information-security-policy.md) §5 | Access control framework |
-| `@trading-model/runtime-http/mtls-auth.ts` | mTLS authentication implementation |
-| `@trading-model/runtime-http/mtls-authorization.ts` | ACL authorization implementation |
-| `spiffe-helper` sidecar + SPIRE Workload API | SVID provisioning and rotation (ADR-0011) |
-| [Incident Response Policy](incident-response-policy.md) | Security incident escalation |

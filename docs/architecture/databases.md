@@ -6,14 +6,6 @@ The project uses two database engines managed by different services.
 
 Used by `financial-scraper` to persist market data. All tables live in the `financial_scraper` database. The ORM is [`ts-sql-query`](https://github.com/vernic/ts-sql-query) with a custom `DBConnection` wrapper.
 
-| Table | Stores | Key fields |
-| ----- | ------ | ---------- |
-| `market_candles` | OHLCV candle data | symbol, market, source, interval, open/high/low/close, volume, timestamp |
-| `market_trades` | Sample of 100 trades per minute, no longer collected (issue #2693), not purged or indexed any more, dropped in a later release | symbol, trade_id, price, quantity, side, timestamp |
-| `market_tickers` | 24-hour ticker statistics | symbol, open/high/low/last, volume, timestamp |
-| `market_order_books` | Order book depth snapshots, kept for historical replay, never served by the API (ADR-0053) | symbol, market, source, timestamp, bids / asks (JSON `[price, quantity]` pairs, best first) |
-| `signals` | Signals of every dimension from the source registry (ADR-0036): one observation about an asset or a sector | id, source_id, dimension, asset_id / sector, observed_at, ingested_at, confidence_score, payload (JSON, canonical per dimension) |
-
 Column specs: [Table Schemas Reference](../reference/table-schemas.md).
 
 ## MongoDB — Audit
@@ -59,15 +51,9 @@ Dead letters live in the dead streams of Redis, not in MongoDB.
 
 Isolation (ADR-0047, K8s): each row is an ACL user (the five bus services and `operator`) limited to its key pattern and to these commands plus `PING INFO ROLE CLIENT SETNAME/SETINFO MULTI EXEC`; the default user is off and the sentinels require the password (2.x clients, which used neither, are refused); the `ha` user (replication, Sentinel, probes, write pause over a planned failover: ADR-0090) reaches no key. Rules live in `deploy/k8s/infra/redis-ha.sh`; `packages/persistence/tests/db/k8s-redis-ha.db.spec.ts` proves a service is refused outside its prefix, and the `exporter` user outside its read-only commands. Compose runs one unauthenticated Redis (dev).
 
-## Monitoring users (ADR-0056)
+## Monitoring users
 
-Each database pod runs an exporter sidecar scraped by Prometheus (port `metrics`, reachable from the Prometheus pod only):
-
-| Database | Exporter | Identity |
-| -------- | -------- | -------- |
-| MySQL (`mysql-0`, the only server) | `mysqld-exporter` | MySQL user `exporter`: `PROCESS, REPLICATION CLIENT` on `*.*`, `SELECT` on `performance_schema.*`, 3 connections at most; created by Job `db-migrate-user` (password `MYSQL_EXPORTER_PASSWORD`; compose: one-shot `mysql-exporter-user`) |
-| Redis data nodes and sentinels | `redis_exporter` | ACL user `exporter` above (`REDIS_EXPORTER_PASSWORD`, K8s); compose Redis has no ACL |
-| MongoDB `mongo-audit` (every member) | `mongodb_exporter` | MongoDB user `exporter`: `clusterMonitor` only (`MONGO_EXPORTER_PASSWORD`, ADR-0067) |
+One read-only exporter user per database: [ADR-0056](../adr/0056-infrastructure-metrics-exporters.md).
 
 ## Schema Validation
 

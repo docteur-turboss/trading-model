@@ -122,13 +122,3 @@ Each incident is written in the maintainer's incident log (detection, containmen
 | **Tabletop exercise** | Annual | Maintainer (single role) |
 
 Recovery drills and certificate expiry simulation: [Business Continuity Policy §7](business-continuity-policy.md#7-plan-maintenance--testing).
-
-## 9. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [Business Continuity Policy](business-continuity-policy.md) | Extended outage procedures, RTO/RPO targets |
-| [Information Security Policy](information-security-policy.md) §11 | Security incident escalation |
-| `docs/operations/runbooks/runbook-*.md` | Technical runbooks by incident type |
-| `docs/operations/incident-response.md` | Operations-level incident response detail |
-| [Data Retention Policy](data-retention-policy.md) | Evidence preservation during investigations |

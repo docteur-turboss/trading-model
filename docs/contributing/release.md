@@ -6,8 +6,6 @@ A release is a git tag `vX.Y.Z` pushed to `origin`. The tag triggers the **Relea
 
 `release:publish` runs from `development` and writes the version commit on a new branch `release/vX.Y.Z`, so `main` gets no commit of its own: `git pull --ff-only origin` first. Then open the PR `release/vX.Y.Z` → `main`, merge `release/vX.Y.Z` into `development` with a merge commit (no back-merge of content), and tag the merged `main` with `release:tag`. `release:publish` commits with `git add -A`: the whole working tree enters the release commit, so start clean.
 
-`--prepare` (on an existing `release/vX.Y.Z`, after `--publish` or a manual branch) merges `main` into it first, so the PR head's tree is the one `release-candidate.yml` scans: the tag then goes on the version commit with `release:tag`.
-
 | Command | Effect |
 | ------- | ------ |
 | `bun run release --dry-run` | Show the bump and the release notes, write nothing |
@@ -38,13 +36,7 @@ A green run therefore means `deploy.yml` can resolve **and** verify every image 
 
 Deployment is separate: the manual `deploy.yml` (`workflow_dispatch`) takes an image tag (`1.2.3` or `v1.2.3`), resolves it to digests and applies by digest. See [DEPLOY.md](../deployment/DEPLOY.md). The cluster must be able to pull the images: GHCR packages public, or pull credentials on the nodes ([CI/CD](../ci-cd/README.md#docker-image-tags)); a package exists only after the first push of its image.
 
-A release that adds or changes a ClusterRole or ClusterRoleBinding of an overlay (3.1.0: `prometheus-nodes`, ADR-0056) needs an admin step before its deployment, in each environment: the deploy-cluster identity may only read them (ADR-0041). From a checkout of the release, run `bash scripts/deploy-identity.sh cluster --namespace <namespace> --environment <overlay>` as cluster admin (staging-local: `bash deploy/staging-local/bootstrap.sh identities`), then deploy. 3.1.0 also needs the application identity re-run (the Role `deploy-app` gained `leases` for the collector Lease, ADR-0057): `bash scripts/deploy-identity.sh app --namespace <namespace> | base64 -w0 | gh secret set KUBECONFIG_<ENV>_APP --env <env>` (staging-local: the same `bootstrap.sh identities` does both). Without it, the deploy step "Check deploy-app Role" (`deploy/k8s/scripts/check-app-rbac.sh`) stops before any apply with that command, and the step "Check overlay ClusterRoles" (`deploy/k8s/scripts/check-cluster-rbac.sh`) stops before any apply and prints that command with the missing or different objects.
-
-3.2.2 needs the same admin steps, plus metrics-server: `check-prereqs.sh` (deploy step "Check cluster prerequisites") refuses a render with an HPA when the APIService `v1beta1.metrics.k8s.io` is not `Available`, and both identities gained rights (`deploy-cluster`: `get apiservices`; `deploy-app`: `create pods`; the Role `deploy-check-ingress` in `ingress-nginx`). Staging-local: `bash deploy/staging-local/bootstrap.sh prereqs`, then `bash deploy/staging-local/bootstrap.sh identities`. Other environments: install metrics-server, then, from a checkout of the release, `bash scripts/deploy-identity.sh app` and `bash scripts/deploy-identity.sh cluster` as above.
-
-## Redis bus users (ADR-0073)
-
-The release of ADR-0073 moves risk-execution and decision-consumer onto the bus, with the new Redis users `risk-execution` and `decision-consumer` (`redis-ha.sh`). Redis only creates them when its pods restart: `deploy.yml` applies Redis last (with the Deployments when `REDIS_TLS_MODE` changes, [REDIS_TLS.md](../deployment/REDIS_TLS.md)), and in staging-local, where `redis-0` is held by `partition: 1`, `deploy-release.sh redis-last` replaces it through a Sentinel failover, without stopping the master (issue #2882). No manual Redis restart. From v3.1.0, the first failover cannot hold writes on the old `redis-0` (its `ha` user predates ADR-0090): a bus entry written in the second before the switch can be lost, once (accepted by the owner). The smoke test fails if a Redis node refuses a bus user.
+A release that adds or changes a ClusterRole, a ClusterRoleBinding or the Role `deploy-app` needs an admin step before its deployment, in each environment (the deploy identities may only read them, ADR-0041): from a checkout of the release, run `bash scripts/deploy-identity.sh cluster --namespace <namespace> --environment <overlay>` and `bash scripts/deploy-identity.sh app --namespace <namespace> | base64 -w0 | gh secret set KUBECONFIG_<ENV>_APP --env <env>` (staging-local: `bash deploy/staging-local/bootstrap.sh identities` does both). Otherwise `check-app-rbac.sh` or `check-cluster-rbac.sh` stops the deployment before any apply.
 
 ## Compatibility with the previous release (ADR-0061)
 

@@ -84,4 +84,4 @@ The trading-model platform is a microservices-based algorithmic trading research
 3. The DPIA confirms that data protection by design and by default is effectively implemented
 4. The identified action items (audit retention, MySQL retention: done, ADR-0051) are operational improvements, not GDPR compliance gaps
 
-**Overall DPIA status:** Compliant — personal data limited to truncated caller IPs (31 days), operator data (activity 8), DVF sale rows (memory only) and public persons named in titles (activity 1).
+**Overall DPIA status:** Compliant.

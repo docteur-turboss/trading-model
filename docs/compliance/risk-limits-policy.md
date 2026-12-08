@@ -5,7 +5,7 @@
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
 > **Last review:** 2026-11-20
 
-> **Status: Implemented in the `risk-execution` service (paper only, simulated broker), issue #1695.** The values below are the hard ceilings of `services/risk-execution/src/domain/limits.ts` and its defaults; a configuration above them refuses to start. No live adapter exists: live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. The only flag named "kill switch" elsewhere (`FEATURE_RISK_ADJUSTED_FITNESS`, [ADR-0039](../adr/0039-configuration-feature-flags.md)) changes how the GA scores agents and stops nothing. Every number below was validated by the project owner on 2026-11-20 (issue #1652).
+> **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. `FEATURE_RISK_ADJUSTED_FITNESS` is not a kill switch. Every number was validated by the project owner on 2026-11-20 (issue #1652).
 
 ## 1. Purpose
 
