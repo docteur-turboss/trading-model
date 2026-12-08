@@ -1,6 +1,6 @@
 # financial-scraper — Financial Data Collector
 
-Market data collection service from Binance, with MySQL persistence and REST API exposure. It also collects the signals of every dimension (market, fundamental, contextual, social...) declared in its source registry ([Signals](#signals-adr-0036), ADR-0036).
+Collects Binance market data into MySQL and serves it over REST; also collects the signals of every dimension declared in its source registry ([Signals](#signals-adr-0036), ADR-0036).
 
 ## General Information
 
@@ -46,7 +46,7 @@ See [`docs/architecture/databases.md`](../architecture/databases.md#mysql--finan
 
 ## Background Jobs (Scheduled Tasks)
 
-A `node-cron` cycle (`ScrapeCronOrchestrator`) asks the market data source (`MarketDataSourcePort`, Binance today: `BinanceMarketDataSource`, ADR-0026) for a snapshot of each symbol, persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 3 data types:
+A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol from `MarketDataSourcePort` (Binance, ADR-0026) and persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 3 data types:
 
 1. **Candlesticks** (OHLCV candles)
 2. **Order Book Snapshot** (order book depth)
