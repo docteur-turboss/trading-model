@@ -1,25 +1,16 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import {
-	Cash,
-	Percentage,
-	Price,
-	Volume,
-} from "@trading-model/primitives/primitives";
+import { Price, Volume } from "@trading-model/primitives/primitives";
 import { applyInputMask } from "./agent/input-mask";
-import { attentionForward } from "./attention";
+import { attentionForward, softmax } from "./attention";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
-import { DEFAULT_MAX_EXPOSURE_FRACTION } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
+import { type CandleStep, candleSteps } from "./features/feature-builder";
 import {
-	type CandleStep,
-	candleSteps,
-	contiguousCandles,
-	isConsistentCandle,
-} from "./features/feature-builder";
-import {
+	cleanCandles,
 	inferenceEngine,
 	type PolicyGenome,
 	type SimulatorParams,
+	simulatorWallet,
 } from "./replay";
 import {
 	barsPerYear,
@@ -40,13 +31,6 @@ export interface AttentionPooling {
 }
 
 const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
-
-function softmax(values: readonly number[]): number[] {
-	const top = Math.max(...values);
-	const exps = values.map((value) => Math.exp(value - top));
-	const total = exps.reduce((sum, value) => sum + value, 0);
-	return exps.map((value) => value / total);
-}
 
 /**
  * Signal of an analyst (ADR-0076 §3): the distribution of its raw outputs over
@@ -263,10 +247,10 @@ export function replaySectors(input: {
 	const stepsOf = assets.map(
 		(asset) =>
 			new Map<number, CandleStep>(
-				candleSteps(
-					contiguousCandles(asset.candles.filter(isConsistentCandle)),
-					input.testFrom
-				).map((step) => [step.timestamp, step])
+				candleSteps(cleanCandles(asset.candles), input.testFrom).map((step) => [
+					step.timestamp,
+					step,
+				])
 			)
 	);
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]
@@ -275,27 +259,13 @@ export function replaySectors(input: {
 	if (timestamps.length < 2) {
 		throw new Error("assets share fewer than 2 bars on the test segment");
 	}
-	const analysts = assets.map((asset) =>
-		inferenceEngine(asset.analyst.genome.network, asset.analyst.weights)
-	);
-	const managers = sectors.map((sector) =>
-		inferenceEngine(sector.manager.genome.network, sector.manager.weights)
-	);
-	const allocatorEngine = allocator
-		? inferenceEngine(
-				allocator.network.genome.network,
-				allocator.network.weights
-			)
-		: undefined;
+	const engine = ({ genome, weights }: SectorNetwork) =>
+		inferenceEngine(genome.network, weights);
+	const analysts = assets.map((asset) => engine(asset.analyst));
+	const managers = sectors.map((sector) => engine(sector.manager));
+	const allocatorEngine = allocator && engine(allocator.network);
 	const wallet = new MultiAssetWallet(
-		{
-			initialCash: Cash.of(simulator.initialCash),
-			initialPrice: Price.of(1),
-			feeRate: Percentage.of(simulator.feeRate),
-			executionCostRate: Percentage.of(simulator.executionCostRate),
-			maxExposureFraction:
-				simulator.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
-		},
+		simulatorWallet(simulator),
 		assets.map((asset) => asset.symbol)
 	);
 	const starts = sectors.map((_, idx) =>
@@ -355,9 +325,7 @@ export function replaySectors(input: {
 			wallet,
 			decided.flatMap((sector, sectorIdx) =>
 				sector.weights.map((weight, pos) => {
-					const idx = sectors
-						.slice(0, sectorIdx)
-						.reduce((sum, item) => sum + item.assets.length, pos);
+					const idx = starts[sectorIdx] + pos;
 					return {
 						symbol: assets[idx].symbol,
 						fill: steps[idx].fillPrice,

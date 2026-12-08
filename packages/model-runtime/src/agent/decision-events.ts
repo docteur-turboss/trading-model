@@ -30,7 +30,6 @@ const EVENT_WINDOW = 5;
 /** Network input shown for a gap this long or longer (and for the first decision). */
 export const MAX_BARS_SINCE_DECISION = 50;
 
-/** Whether the genome decides on market events instead of on a fixed cadence. */
 export function isEventDriven(horizon: HorizonGenome): boolean {
 	return horizon.decision?.mode === "on_event";
 }
@@ -152,20 +151,18 @@ export function playEpisode<Step extends MarketStep>(
 	const startPnl = agent.pnl();
 	let lastPnl = startPnl;
 	for (let index = 0; index < steps.length; index++) {
-		if (bars[rank] !== index) {
+		let pnl = lastPnl;
+		if (bars[rank] === index) {
+			agent.step(
+				steps[index],
+				eventDriven ? barsSinceDecision(bars, rank) : undefined
+			);
+			rank++;
+			pnl = agent.pnl();
+		} else if (index === steps.length - 1) {
 			// The last bar marks the wallet to its close even without a decision.
-			const pnl =
-				index === steps.length - 1 ? agent.pnl(steps[index]) : lastPnl;
-			pnlCurve.push(pnl - lastPnl);
-			lastPnl = pnl;
-			continue;
+			pnl = agent.pnl(steps[index]);
 		}
-		agent.step(
-			steps[index],
-			eventDriven ? barsSinceDecision(bars, rank) : undefined
-		);
-		rank++;
-		const pnl = agent.pnl();
 		pnlCurve.push(pnl - lastPnl);
 		lastPnl = pnl;
 	}

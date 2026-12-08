@@ -31,41 +31,10 @@ const Page = z.object({
 });
 
 /**
- * Walks the keyset pages of the scraper's `GET /v2/candles/symbols/:symbol`
- * (`after` = `nextCursor`, until null) and yields every row as a candle, in
- * route order. `url` carries `from`, `to` and `limit`; the caller filters.
+ * One-minute candles, one per open time, in route order, from the keyset pages
+ * of the scraper's `GET /v2/candles/symbols/:symbol` (`after` = `nextCursor`,
+ * until null). `url` carries `from`, `to` and `limit`.
  */
-export async function* fetchCandlePages(
-	http: HttpClient,
-	url: string,
-	symbol: TradingSymbol,
-	signal?: AbortSignal
-): AsyncGenerator<CandleData> {
-	let after = "";
-	do {
-		const page = await http.get(
-			URLString.of(`${url}${after}`),
-			{ serviceName: ServiceId.of("financial-scraper"), signal },
-			Page
-		);
-		if (!page) {
-			throw new Error(`Empty candle page for ${symbol}`);
-		}
-		for (const row of page.rows) {
-			yield {
-				...row,
-				trades:
-					row.trades === undefined ? undefined : NonNegativeInt.of(row.trades),
-				symbol,
-				timestamp: UnixTimestamp.of(Date.parse(row.timestamp)),
-				closeTimestamp: UnixTimestamp.of(Date.parse(row.closeTimestamp)),
-			};
-		}
-		after = page.nextCursor ? `&after=${page.nextCursor}` : "";
-	} while (after);
-}
-
-/** One-minute candles of `fetchCandlePages`, one per open time, in route order. */
 export async function fetchMinuteCandles(
 	http: HttpClient,
 	url: string,
@@ -74,13 +43,35 @@ export async function fetchMinuteCandles(
 ): Promise<CandleData[]> {
 	const id = TradingSymbol.of(symbol);
 	const candles: CandleData[] = [];
-	for await (const row of fetchCandlePages(http, url, id, signal)) {
-		if (
-			row.interval === CandleInterval.Min1 &&
-			candles[candles.length - 1]?.timestamp !== row.timestamp
-		) {
-			candles.push(row);
+	let after = "";
+	do {
+		const page = await http.get(
+			URLString.of(`${url}${after}`),
+			{ serviceName: ServiceId.of("financial-scraper"), signal },
+			Page
+		);
+		if (!page) {
+			throw new Error(`Empty candle page for ${id}`);
 		}
-	}
+		for (const row of page.rows) {
+			const timestamp = UnixTimestamp.of(Date.parse(row.timestamp));
+			const closeTimestamp = UnixTimestamp.of(Date.parse(row.closeTimestamp));
+			const trades =
+				row.trades === undefined ? undefined : NonNegativeInt.of(row.trades);
+			if (
+				row.interval === CandleInterval.Min1 &&
+				candles[candles.length - 1]?.timestamp !== timestamp
+			) {
+				candles.push({
+					...row,
+					trades,
+					symbol: id,
+					timestamp,
+					closeTimestamp,
+				});
+			}
+		}
+		after = page.nextCursor ? `&after=${page.nextCursor}` : "";
+	} while (after);
 	return candles;
 }
