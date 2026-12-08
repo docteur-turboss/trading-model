@@ -103,9 +103,13 @@ live_tls_mode() {
 }
 
 # `partition: 1` (staging-local) would keep redis-0 on `required` (port 0) under clear-text
-# sentinels, where its startup probe never passes: it rolls without a failover.
+# sentinels, where its startup probe never passes: it rolls without a failover. redis-sentinel-0
+# too: on `required` (clear port closed) no clear-text client of N-1 would reach it.
 redis_unpartition() {
-	kubectl patch statefulset redis -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+	local sts
+	for sts in $STATEFULSETS; do
+		kubectl patch statefulset "$sts" -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' || return 1
+	done
 }
 
 apply_overlay() {

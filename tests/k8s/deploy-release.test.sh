@@ -294,8 +294,9 @@ STUB_TLS=optional bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null &
 sed 's/value: required$/value: optional/' "$WORK/app.yaml" >"$WORK/optional.yaml"
 : >"$WORK/log"
 : >"$WORK/applied"
-bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q '"partition":0' "$WORK/log" &&
-	ok "required to optional (full rollback): Redis applied whole, partition 0" || ko "apply-overlay to optional: $(cat "$WORK/log")"
+bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q 'patch statefulset redis -n ns.*"partition":0' "$WORK/log" &&
+	grep -q 'patch statefulset redis-sentinel -n ns.*"partition":0' "$WORK/log" &&
+	ok "required to optional (full rollback): Redis applied whole, partition 0 on redis and redis-sentinel" || ko "apply-overlay to optional: $(cat "$WORK/log")"
 
 # pre-migrate-backup (issue #2724): the Job of the db-backup CronJob, off-site only in production.
 cat >"$WORK/job.json" <<'JSON'
