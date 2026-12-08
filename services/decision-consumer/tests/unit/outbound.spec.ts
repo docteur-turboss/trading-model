@@ -9,7 +9,10 @@ jest.mock("@trading-model/runtime-http/http-client", () => ({
 import { PromotionAudit } from "../../src/adapters/outbound/promotion-audit";
 import { RiskClient } from "../../src/adapters/outbound/risk-client";
 
-const FIND = async () => ({ host: "risk", port: 3000 }) as never;
+const client = new RiskClient(
+	{} as never,
+	async () => ({ host: "risk", port: 3000 }) as never
+);
 
 const INTENT = {
 	decisionId: "d",
@@ -24,8 +27,7 @@ const INTENT = {
 describe("RiskClient", () => {
 	it("posts the intent to /intents and returns the result", async () => {
 		post.mockResolvedValueOnce({ status: "accepted", clientOrderId: "o" });
-		const result = await new RiskClient({} as never, FIND).send(INTENT);
-		expect(result.status).toBe("accepted");
+		expect((await client.send(INTENT)).status).toBe("accepted");
 		expect(post.mock.calls[0][0]).toBe("https://risk:3000/intents");
 		expect(post.mock.calls[0][2]).toMatchObject({
 			retryCount: 0,
@@ -35,40 +37,26 @@ describe("RiskClient", () => {
 
 	it("reads the real position from /positions/:symbol", async () => {
 		get.mockResolvedValueOnce({ symbol: "BTCUSDT", quantity: 0.5 });
-		expect(await new RiskClient({} as never, FIND).position("BTCUSDT")).toBe(
-			0.5
-		);
+		expect(await client.position("BTCUSDT")).toBe(0.5);
 		expect(get.mock.calls[0][0]).toBe("https://risk:3000/positions/BTCUSDT");
 	});
 
 	it("throws on an empty answer and on a malformed intent", async () => {
 		post.mockResolvedValueOnce(undefined);
-		await expect(
-			new RiskClient({} as never, FIND).send(INTENT)
-		).rejects.toThrow(/Empty/);
-		await expect(
-			new RiskClient({} as never, FIND).send({ ...INTENT, quantity: 0 })
-		).rejects.toThrow();
+		get.mockResolvedValueOnce(undefined);
+		await expect(client.send(INTENT)).rejects.toThrow(/Empty/);
+		await expect(client.position("BTCUSDT")).rejects.toThrow(/Empty/);
+		await expect(client.send({ ...INTENT, quantity: 0 })).rejects.toThrow();
 	});
 });
 
-describe("PromotionAudit", () => {
-	it("posts risk.promotion.loaded on the bus", async () => {
-		const publish = jest.fn<(...args: any[]) => any>();
-		await new PromotionAudit(
-			{ publish } as never,
-			"i" as never
-		).promotionLoaded({
-			symbol: "BTCUSDT",
-			version: "v1",
-			sha256: "a".repeat(64),
-		});
-		expect(publish.mock.calls[0][0]).toEqual({
-			symbol: "BTCUSDT",
-			version: "v1",
-			sha256: "a".repeat(64),
-		});
-		expect(publish.mock.calls[0][1].topic).toBe("risk.promotion.loaded");
-		expect(publish.mock.calls[0][1].delivery.requireSubscriber).toBe(true);
-	});
+it("PromotionAudit posts risk.promotion.loaded on the bus", async () => {
+	const publish = jest.fn<(...args: any[]) => any>();
+	const fields = { symbol: "BTCUSDT", version: "v1", sha256: "a".repeat(64) };
+	await new PromotionAudit({ publish } as never, "i" as never).promotionLoaded(
+		fields
+	);
+	expect(publish.mock.calls[0][0]).toEqual(fields);
+	expect(publish.mock.calls[0][1].topic).toBe("risk.promotion.loaded");
+	expect(publish.mock.calls[0][1].delivery.requireSubscriber).toBe(true);
 });

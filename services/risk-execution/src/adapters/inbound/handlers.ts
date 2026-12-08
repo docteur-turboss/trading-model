@@ -8,6 +8,7 @@ import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import { extractCanonicalServiceName } from "@trading-model/runtime-http/spiffe";
 import { type Application, type Request, Router } from "express";
 import {
+	type IntentResult,
 	RearmRefusedError,
 	type RiskExecution,
 } from "../../application/risk-execution";
@@ -33,20 +34,6 @@ const actorOf = (req: Request): string | null => {
 		? actor
 		: null;
 };
-const killTarget = (body: {
-	scope: "global" | "symbol";
-	symbol?: string;
-}): KillTarget | null =>
-	body.scope === "global"
-		? { scope: "global" }
-		: body.symbol
-			? { scope: "symbol", symbol: body.symbol }
-			: null;
-const scopeError = () =>
-	sendResponse(
-		{ error: "symbol is required for scope symbol" },
-		HTTP_STATUS.BAD_REQUEST
-	);
 const forbidden = (req: Request, ...allowed: string[]) =>
 	allowed.includes(callerOf(req) ?? "")
 		? null
@@ -71,17 +58,30 @@ const needsNamedKey = () =>
 
 const adminGuard = (
 	req: Request,
-	body: Parameters<typeof killTarget>[0]
+	{ scope, symbol }: { scope: "global" | "symbol"; symbol?: string }
 ):
-	| { denied: ReturnType<typeof scopeError> }
+	| { denied: ReturnType<typeof sendResponse> }
 	| { actor: string; target: KillTarget } => {
 	const actor = actorOf(req);
 	if (!actor) {
 		return { denied: needsNamedKey() };
 	}
-	const target = killTarget(body);
-	return target ? { actor, target } : { denied: scopeError() };
+	if (scope === "global") {
+		return { actor, target: { scope } };
+	}
+	return symbol
+		? { actor, target: { scope, symbol } }
+		: {
+				denied: sendResponse(
+					{ error: "symbol is required for scope symbol" },
+					HTTP_STATUS.BAD_REQUEST
+				),
+			};
 };
+
+/** The `risk_orders_total` outcome of an intent: its status, or rejected:<reason>. */
+const outcome = ({ status, reason }: IntentResult) =>
+	status === "rejected" ? `rejected:${reason}` : status;
 
 type Handler<Key extends keyof typeof RISK_API> = ApiRouteHandler<
 	(typeof RISK_API)[Key]
@@ -102,9 +102,7 @@ export function createHandlers(
 			return denied;
 		}
 		const result = await risk.submitIntent(body);
-		emitMetrics(
-			result.status === "rejected" ? `rejected:${result.reason}` : result.status
-		);
+		emitMetrics(outcome(result));
 		return sendResponse(result, HTTP_STATUS.OK);
 	};
 	const cancel: Handler<"cancel"> = async ({ params }, req) => {
@@ -164,9 +162,7 @@ export function createHandlers(
 			actor,
 			body.limitPrice
 		);
-		emitMetrics(
-			result.status === "rejected" ? `rejected:${result.reason}` : result.status
-		);
+		emitMetrics(outcome(result));
 		return sendResponse(result, HTTP_STATUS.OK);
 	};
 	return {
