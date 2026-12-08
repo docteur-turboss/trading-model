@@ -8,6 +8,7 @@ import {
 	Topic,
 } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import type { PromotedModel } from "../../domain/decision";
 
 /**
  * Publishes `risk.promotion.loaded` for the audit chain (ADR-0027, ADR-0087 §2).
@@ -19,11 +20,9 @@ export class PromotionAudit {
 		private readonly _instanceId: InstanceId
 	) {}
 
-	async promotionLoaded(fields: {
-		symbol: string;
-		version: string;
-		sha256: string;
-	}): Promise<void> {
+	async promotionLoaded(
+		fields: PromotedModel & { sha256: string }
+	): Promise<void> {
 		const metadata = new HELPER.metadataBuilder(
 			Topic.of(RiskEvent.PromotionLoaded),
 			RiskEvent.PromotionLoaded,

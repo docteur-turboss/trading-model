@@ -41,8 +41,8 @@ describe("startRiskLoop", () => {
 		oldestPriceAgeSeconds: 6,
 	};
 	const status = jest.fn<(...args: any[]) => any>(() => snapshot);
-	const tick = jest.fn<(...args: any[]) => any>();
-	const replay = jest.fn<(...args: any[]) => any>();
+	const tick = jest.fn<() => Promise<void>>();
+	const replay = jest.fn();
 	const idle = jest.fn<() => Promise<void>>(async () => {});
 	const outboxIdle = jest.fn<() => Promise<void>>(async () => {});
 	let stop: () => Promise<void>;
