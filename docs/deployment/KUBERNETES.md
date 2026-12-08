@@ -224,8 +224,8 @@ The other external dependencies are free under the conditions below.
 
 ### Databases
 
-Topology, users and retention: [databases.md](../architecture/databases.md)
-([ADR-0020](../adr/0020-database-topology-as-deployed.md)).
+Stores and users: [databases.md](../architecture/databases.md); topology:
+[ADR-0020](../adr/0020-database-topology-as-deployed.md).
 
 - MySQL: single primary, no automatic failover. `mysql-pdb` and `risk-execution-pdb`
   use `maxUnavailable: 0` ([ADR-0092](../adr/0092-blocking-pdb-for-mysql-and-risk-execution.md)):

@@ -477,6 +477,9 @@ decryption) and writes nothing: **exit 1, nothing touched**, on a gap, a wrong
 key, a damaged file, a dump without `.pitr`, or archives stopping before the
 instant (pick an earlier one, or run `db-backup-incremental` by hand first).
 
+Without `--components`, the checkpoints, SPIRE (datastore and CA keys) and
+`risk` are also restored, from the newest daily run before the instant.
+
 **Stop every writer first**, the MySQL ones too (financial-scraper,
 financial-scraper-collector): a row written between the dump restore and the
 replay makes it fail on a duplicate key (restore again once stopped). Leave the

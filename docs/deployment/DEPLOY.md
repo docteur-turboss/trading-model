@@ -6,7 +6,7 @@ See the [quickstart](../getting-started/quickstart.md). The base `docker-compose
 
 ## Kubernetes deployment (GitHub Actions)
 
-The `Deploy` GitHub Actions workflow (`.github/workflows/deploy.yml`).
+Deploys run through the `Deploy` GitHub Actions workflow (`.github/workflows/deploy.yml`).
 
 ### Trigger
 
@@ -169,7 +169,7 @@ lifecycle rules and read them back
 7. Wait for rollout of all services, smoke test, `verify-market-data`, then `verify-release` (see "Release verification")
 ```
 
-Keys that must be sealed before step 4 (`MYSQL_MIGRATE_PASSWORD`, `MYSQL_RETENTION_PASSWORD`): the deploy fails with an explicit error otherwise. Add ONLY the missing key to an existing file ([Adding one key](sealed-secrets.md#adding-one-key-to-an-existing-sealedsecret)); never rerun `init-sealed-secrets.sh`, which draws new values for every key not provided, `MYSQL_ROOT_PASSWORD` included.
+Seal `MYSQL_MIGRATE_PASSWORD` before step 4: the deploy fails with an explicit error otherwise. Without `MYSQL_RETENTION_PASSWORD` the deploy passes, but `db-retention` fails. Add ONLY the missing key to an existing file ([Adding one key](sealed-secrets.md#adding-one-key-to-an-existing-sealedsecret)); never rerun `init-sealed-secrets.sh`, which draws new values for every key not provided, `MYSQL_ROOT_PASSWORD` included.
 
 **Ingestion during a release.** The collector surges a second pod and hands over a
 Lease (ADR-0057): the gap is seconds. `Verify market data resumed` waits up to

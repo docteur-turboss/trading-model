@@ -181,8 +181,8 @@ A missing secret, an unreachable bucket or a component that is missing or does
 not decrypt fails the run; the report is in the run summary. Any repository
 admin or merged workflow change can read this secret: keep branch protection
 and review on `.github/workflows/`, and treat a suspected exposure as an
-exposed key (rotation below). The monthly tier is checked on demand with
-`tier` = `monthly` and `components` = `mongodb-audit,mysql-core`.
+exposed key (rotation below). The weekly and monthly tiers are checked on demand
+with `tier` = `weekly` or `monthly` and `components` = `mongodb-audit,mysql-core`.
 
 **Manual check of the operator key (quarterly, and after every key change).**
 The operator runs, on a trusted workstation, with the key copied to a tmpfs
@@ -255,7 +255,7 @@ kubectl -n trading-model create secret generic trading-model-backup-s3 \
 ### Restore and monitoring
 
 [Restore Procedures](BACKUP_DR.md#restore-procedures),
-[Run manifest](BACKUP_DR.md#run-manifest), metrics and alerts:
+[Run manifest](BACKUP_DR.md#run-manifest), alerts:
 [Monitoring](BACKUP_DR.md#monitoring).
 
 ## Why not database-native encryption

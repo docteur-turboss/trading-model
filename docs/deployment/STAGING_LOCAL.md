@@ -154,9 +154,10 @@ the database for the stop, image pull and start. The `staging-local` overlay hol
 `tests/k8s/check-overlays.mjs`). `prometheus` and `alertmanager` keep partition 0,
 so their rules and scrape jobs follow the release (issue #2323).
 
-- a deploy never restarts the held pods, even when one is deleted or evicted: it
-  comes back with the template of its revision (ConfigMaps mounted by a bare name
-  are read as the last deploy left them);
+- a deploy never restarts the held pods;
+- a pod deleted, evicted or restarted comes back with the template of its
+  revision (ConfigMaps mounted by a bare name are read as the last deploy left
+  them);
 - a new cluster (or a deleted StatefulSet) gets the current template;
 - until restarted, they lack what the new template adds (for example exporters:
   `MySQLDown`, `RedisDown`, `MongoDBDown` then stay silent);
@@ -164,6 +165,7 @@ so their rules and scrape jobs follow the release (issue #2323).
   temporary `redis-1` and two Sentinel failovers at each deploy (issue #2882,
   ADR-0090). From a `redis-0` older than ADR-0090, writes of one second can be
   lost once. The PVC `redis-data-redis-1` stays: delete it to free the disk.
+
 To take a new template, plan the restart (database down meanwhile) outside a
 deploy. `redis` alone needs none. Release `redis-sentinel` together with `redis`:
 a node restarted alone waits for the master its sentinel still names (PR #579).
