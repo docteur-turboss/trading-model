@@ -1,10 +1,6 @@
 # Genetic Algorithm Module — Implementation Reference
 
-> **New to GA concepts?** See [Genetic Algorithm — Concepts](../concepts/genetic-algorithm.md) for an explanation of NSGA-II, Pareto fronts, selection strategies, and evolutionary operators before reading this implementation reference.
-
-## Overview
-
-This document describes the GA module (`src/domain/genetic-algorithm/`) implementation. It covers the TypeScript API, module structure, code conventions, and configuration defaults.
+The GA (`services/trader-trainer/src/domain/genetic-algorithm/`) evolves network architecture and RL hyperparameters together. Selection is NSGA-II; trained weights are written back into the genome before reproduction (Lamarckian inheritance). With `FEATURE_INPUT_MASK_GENE`, each genome carries one flag per input group (candle, sliding window, one per signal metric); a group switched off is zeroed at the network input, whose size does not change (ADR-0082). The metric `tt_input_group_active` shows which groups survive.
 
 ---
 

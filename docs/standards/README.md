@@ -13,12 +13,4 @@ Welcome to the **trading-model** standards directory. This folder contains the c
 | [Code Style](./code-style.md) | Code style, naming conventions, Biome config, import order |
 | [Error Handling](./error-handling.md) | No swallowed errors: propagate, report or delegate; lint plugin and review criterion |
 
-## Related Sections
-
-- [CI/CD](../ci-cd/README.md) — Pipeline standards and workflows
-- [Security](../security/README.md) — Security practices and policies
-- [Documentation Standards](../contributing/documentation-standards.md) — Documentation structure and conventions
-- [Adding a Service](../contributing/adding-a-service.md) — Step-by-step guide for creating a new service
-- [Health Endpoints](health-endpoints.md) — Health check endpoint standards
-- [Architecture Overview](../architecture/README.md) — Bounded contexts, databases
-- [SLO & Burn Rates](../operations/slo.md) — Service Level Objectives
+See also [Health Endpoints](health-endpoints.md), [CI/CD](../ci-cd/README.md) and [Security](../security/README.md).
