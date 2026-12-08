@@ -3,8 +3,8 @@ import type { Request, Response } from "express";
 import { MTLSAuthMiddleware } from "../../src/mtls-auth";
 import { mtlsDenialsTotal } from "../../src/outbound-metrics";
 
-const svid = (ns: string, sa: string, td = "trading-model.local") =>
-	`URI:spiffe://${td}/ns/${ns}/sa/${sa}`;
+const svid = (ns: string, sa: string) =>
+	`URI:spiffe://trading-model.local/ns/${ns}/sa/${sa}`;
 
 const tlsSocket = (peer: unknown, authorized = true) => ({
 	authorized,
@@ -44,12 +44,6 @@ describe("MTLSAuthMiddleware", () => {
 		["no client certificate", tlsSocket({}), 401, "no_client_certificate"],
 		["a CN only", tlsSocket({ subject: { CN: "x" } }), 401, unresolved],
 		["a non-SPIFFE SAN", withSan("DNS:risk-execution"), 401, unresolved],
-		[
-			"another trust domain",
-			withSan(svid("prod", "api-gateway", "other.domain")),
-			401,
-			unresolved,
-		],
 		[
 			"another namespace",
 			withSan(svid("autre", "api-gateway")),

@@ -5,23 +5,14 @@
 // Plain text parsing (no YAML dependency, CRLF-safe), like scripts/observability-gate.mjs.
 //
 // Usage: node scripts/compose-ports-check.mjs [rootDir]
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename, join, relative, resolve } from 'node:path';
+import { walk } from './lib/fs.mjs';
 
 // Exceptions: "<repo-relative file>:<line>" of a `ports:` item allowed to publish wider. Keep empty.
 export const EXCEPTIONS = [];
 
-const SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
 const LOOPBACK = '127.0.0.1';
-
-function composeFiles(dir, out = []) {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) {
-      if (!SKIP_DIRS.has(e.name)) composeFiles(join(dir, e.name), out);
-    } else if (/^docker-compose.*\.ya?ml$/.test(e.name)) out.push(join(dir, e.name));
-  }
-  return out;
-}
 
 const indentOf = (l) => l.length - l.trimStart().length;
 const unquote = (s) => s.trim().replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2');
@@ -70,7 +61,7 @@ export function wideBindings(text) {
 if (process.argv[1]?.endsWith('compose-ports-check.mjs')) {
   const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
   const errors = [];
-  for (const f of composeFiles(root)) {
+  for (const f of walk(root, (p) => /^docker-compose.*\.ya?ml$/.test(basename(p)))) {
     const rel = relative(root, f).replaceAll('\\', '/');
     for (const { line, entry } of wideBindings(readFileSync(f, 'utf8'))) {
       if (!EXCEPTIONS.includes(`${rel}:${line}`)) errors.push(`${rel}:${line}: port "${entry}" is not bound to ${LOOPBACK}`);

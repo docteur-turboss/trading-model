@@ -8,7 +8,6 @@
 #          BACKUP_DIR=/backups RESTORE_TIMESTAMP=2025-01-01_120000
 #          BACKUP_AGE_IDENTITY=~/backup-key.txt (to read *.age backups)
 #
-#
 #  Details: docs/deployment/BACKUP_DR.md, "Restore Procedures". Stop the writers
 #  first. Every component and archive is checked before the first write; without
 #  --timestamp all components come from ONE run. --ns never restores `audit.*`
@@ -22,15 +21,12 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
-# Writes the SPIRE datastore and CA keys into the server volume while the
-# server is stopped (the spire-server image has neither a shell nor tar).
-# Explicit override wins; otherwise the image of the db-backup CronJob (the
-# digest deploy.yml applied), see resolve_helper_image (issue #323).
+# Helper pod writing the SPIRE and risk volumes (the spire-server image has
+# neither a shell nor tar); default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 # true: each component from its own newest run (see the header).
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
-# true once every component passed the checks (end of the script).
 CHECKED=false
 # --ns patterns and --into-scratch (issue #335).
 NS_INCLUDE=()
@@ -54,8 +50,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# --ns / --into-scratch only make sense for the MongoDB components, and not
-# with a replay of the whole oplog.
 if [ "${#NS_INCLUDE[@]}" -gt 0 ] || $INTO_SCRATCH; then
   IFS=',' read -ra _NS_COMPONENTS <<< "$COMPONENTS"
   for _c in "${_NS_COMPONENTS[@]}"; do
@@ -105,8 +99,7 @@ if [ -n "$RESTORE_UNTIL" ]; then
   fi
   UNTIL_STAMP="$(date -u -d "@${UNTIL_EPOCH}" +%Y-%m-%d_%H%M%S)"
   UNTIL_SQL="$(date -u -d "@${UNTIL_EPOCH}" '+%Y-%m-%d %H:%M:%S')"
-  # resolve_backup (backup-lib.sh) skips the runs taken after the instant.
-  # shellcheck disable=SC2034 # read by resolve_backup in backup-lib.sh
+  # shellcheck disable=SC2034 # resolve_backup (backup-lib.sh) skips the runs taken after it
   RESTORE_NOT_AFTER="$UNTIL_STAMP"
 fi
 
@@ -620,10 +613,8 @@ run_components() {
   done
 }
 
-# Every component is checked (backups, checksums, --until chains, archives
-# decrypted) before the first one is written: a refusal on MySQL never comes
-# after MongoDB was already brought back, which would leave the databases at
-# different instants.
+# Check pass (backups, checksums, --until chains, archives decrypted) before
+# any write: a late refusal would leave the databases at different instants.
 if ! $DRY_RUN; then
   log "Checking every component before touching any data..."
   DRY_RUN=true

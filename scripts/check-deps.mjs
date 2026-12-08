@@ -15,6 +15,7 @@
 import { existsSync, readdirSync, readFileSync, } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { internalNames } from './jest-workspace-mapper.cjs';
 import { WORKSPACE_ROOTS, walk as walkFiles } from './lib/fs.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,10 +25,6 @@ const TEST_FILE = /\.(spec|test)\.(ts|tsx)$/;
 const IMPORT_SPECIFIER = /["'](@trading-model\/[a-z0-9-]+)(?:\/[^"']*)?["']/g;
 
 const walk = (dir) => walkFiles(dir, (file) => SOURCE_FILE.test(file) && !file.endsWith('.d.ts'));
-
-function internalNames(record = {}) {
-  return Object.keys(record).filter((name) => name.startsWith(SCOPE));
-}
 
 function collectImports(files) {
   const imports = new Map();
@@ -116,18 +113,11 @@ function checkInventory(workspaces) {
   const real = new Set(workspaces.filter((ws) => ws.dir.startsWith(join(ROOT, 'packages'))).map((ws) => ws.name));
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   const readmeTable = readme.match(/### Shared Packages\r?\n([\s\S]*?)\r?\n\r?\n/)?.[1];
-  const lists = {
-    'README.md': readmeTable && [...readmeTable.matchAll(/^\| `(@trading-model\/[a-z0-9-]+)`/gm)].map((m) => m[1]),
-  };
+  const names = readmeTable && [...readmeTable.matchAll(/^\| `(@trading-model\/[a-z0-9-]+)`/gm)].map((m) => m[1]);
+  if (!names) return ['README.md: package inventory not found'];
   const errors = [];
-  for (const [file, names] of Object.entries(lists)) {
-    if (!names) {
-      errors.push(`${file}: package inventory not found`);
-      continue;
-    }
-    for (const name of real) if (!names.includes(name)) errors.push(`${file}: missing package ${name}`);
-    for (const name of names) if (!real.has(name)) errors.push(`${file}: lists ${name}, not in packages/`);
-  }
+  for (const name of real) if (!names.includes(name)) errors.push(`README.md: missing package ${name}`);
+  for (const name of names) if (!real.has(name)) errors.push(`README.md: lists ${name}, not in packages/`);
   return errors;
 }
 

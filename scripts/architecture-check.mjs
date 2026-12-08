@@ -1,21 +1,7 @@
 /**
- * Ratcheted architecture gate (ADR-0015 §Enforcement, issue #673).
- *
- * Over `packages/*` and `services/*` `src` (specs excluded) it finds:
- *   - runtime import cycles: strongly connected components of the import
- *     graph; `import type` / `export type` and imports whose specifiers are
- *     all `type` are ignored (erased at build, no initialisation order);
- *   - deep imports into another package's internal layer (`@trading-model/<pkg>/adapters|application|infrastructure|domain/...`, ADR-0016),
- *   - layer violations (services only; libraries under `packages/` are flat, ADR-0015): a file under `application/` importing `adapters/` or
- *     `infrastructure/` (relative path or `@trading-model/<pkg>/adapters|infrastructure/...`),
- *     type imports included. Startup files `application/{index,server,telemetry}.ts` are exempt;
- *     a file under `domain/` importing (relative) `adapters/`, `infrastructure/`, `application/` or `config/`,
- *     or `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`, type imports included;
- *     a file under `adapters/` importing (relative) `config/`, `config/metrics` excepted, type imports included.
- *
- * Existing findings live in `scripts/architecture-baseline.json`. The gate
- * fails on any finding absent from it AND on any baseline entry that no
- * longer exists (ratchet: the baseline only shrinks; remove the entry).
+ * Ratcheted architecture gate (ADR-0015 §Enforcement, issue #673): runtime import cycles (type-only imports
+ * ignored), deep imports into a package's layers (ADR-0016) and the layer rules of the constants below
+ * (services only, type imports included), against `scripts/architecture-baseline.json`.
  * A cycle is identified by its sorted member files, so growing one counts as new.
  *
  * shortcut: dynamic import() / require() edges are ignored, add them if a cycle hides there.

@@ -46,12 +46,8 @@ export interface ParsedSpiffeId {
 	trustDomain: string;
 	/** Namespace segment when the ID follows /ns/<namespace>/sa/<service>. */
 	namespace?: string;
-	/** Service account segment when the ID follows the platform scheme. */
-	serviceAccount?: string;
 	/** Canonical service identity = last path segment. */
 	serviceName: ServiceId;
-	/** The raw SPIFFE ID. */
-	raw: string;
 }
 
 /**
@@ -75,7 +71,6 @@ export function parseSpiffeId(identity: string): ParsedSpiffeId | null {
 	const parsed: ParsedSpiffeId = {
 		trustDomain,
 		serviceName: normalizeServiceName(path[path.length - 1] ?? ""),
-		raw: identity,
 	};
 	if (
 		path.length === 4 &&
@@ -83,7 +78,6 @@ export function parseSpiffeId(identity: string): ParsedSpiffeId | null {
 		path[2] === SPIFFE_PATH_SEGMENT_SERVICE_ACCOUNT
 	) {
 		parsed.namespace = path[1];
-		parsed.serviceAccount = path[path.length - 1];
 	}
 	return parsed;
 }

@@ -15,11 +15,8 @@ export interface MtlsIdentityResult {
 }
 
 /**
- * Extract the mTLS client identity from an IncomingMessage.
- * Works for both Express requests and WebSocket upgrade requests.
- *
- * Returns `null` when the socket is not TLS, not authorized, or has no client
- * certificate — callers should reject the connection in those cases.
+ * The mTLS client identity of a request; `null` when the socket is not TLS,
+ * not authorized, or has no client certificate.
  */
 export function resolveMtlsIdentity(
 	req: IncomingMessage

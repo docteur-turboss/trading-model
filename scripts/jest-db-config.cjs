@@ -1,25 +1,8 @@
 /**
- * Jest config for database-backed specs (`tests/db/**\/*.db.spec.ts`).
- *
- * These specs run against real MongoDB / Redis / MySQL instances started by
- * Testcontainers in `jest-db-global-setup.cjs`, using the same images that
- * docker-compose.yml pins. Connection strings reach the specs through
- * environment variables:
- *
- *   mongo → TEST_MONGO_URI   (single-node replica set, directConnection)
- *   redis → TEST_REDIS_URL
- *   mysql → TEST_MYSQL_URI   (non-root user, database `test`)
- *
- * They are kept out of the default `jest` run (and so out of pre-push) by
- * adding `DB_SPEC_IGNORE` to the workspace's `testPathIgnorePatterns`, and run
- * with the workspace script:
- *
- *   "test:db": "NODE_OPTIONS=--experimental-vm-modules jest -c jest.db.config.js"
- *
- * The flag is required: the mongodb driver loads `os` through a dynamic
- * `import()`, which Jest's vm sandbox rejects otherwise, and the handshake then
- * goes out without its `driver` metadata (server error "Missing required
- * sub-document 'driver'").
+ * Jest config for the Testcontainers database specs (AGENTS.md "Testing conventions", DB tests).
+ * `test:db` needs NODE_OPTIONS=--experimental-vm-modules: the mongodb driver loads `os` through a dynamic
+ * `import()`, which Jest's vm sandbox rejects otherwise, and the handshake then goes out without its
+ * `driver` metadata (server error "Missing required sub-document 'driver'").
  */
 const DATABASES = ['mongo', 'redis', 'mysql'];
 

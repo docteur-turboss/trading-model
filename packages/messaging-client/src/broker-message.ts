@@ -131,8 +131,3 @@ export default class BusClient {
 		return publishToBus(this._journal, payload, metadata);
 	}
 }
-
-/** Metadata builder utility. */
-export const HELPER = {
-	metadataBuilder: MessageMetadataBuilder,
-};

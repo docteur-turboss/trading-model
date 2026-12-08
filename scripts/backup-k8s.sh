@@ -44,41 +44,37 @@ backup_mongodb() {
   mkdir -p "$dest"
 
   # One dump of the audit replica set, from its primary: every member holds the same data.
-  local label primary
-  # shellcheck disable=SC2043 # one-element list kept so a second replica set is a one-word change
-  for label in mongodb-audit; do
-    if ! primary=$(mongo_primary "$label"); then
-      fail "No writable MongoDB primary for ${label}"
-      write_metric "$label" 0
-      continue
-    fi
-    if $DRY_RUN; then
-      warn "[DRY-RUN] Would backup MongoDB ${label} from ${primary}"
-      continue
-    fi
-    # Point-in-time recovery replays the archived oplog from this point on
-    # (ADR-0031): read before the dump, so nothing between the two is missed.
-    local start
-    if ! start=$(oplog_edge "$primary" -1) || ! [[ "$start" =~ ^[0-9]+\.[0-9]+$ ]]; then
-      fail "Cannot read the oplog of ${label} (${primary})"
-      write_metric "$label" 0
-      continue
-    fi
-    local coll=audit.audit_events
-    [ "$label" = mongodb ] && coll=dlq.dlq_entries
-    rows_from_counts < <(mongo_tool backup "${primary}" mongosh --quiet --eval       "print('${coll}	' + db.getSiblingDB('${coll%%.*}').${coll#*.}.countDocuments({}))")
-    local file="${dest}/${label}.archive.gz${AGE_SUFFIX}"
-    local pitr="${dest}/${label}.pitr${AGE_SUFFIX}"
-    if write_dump "$label" "$file" mongo_tool backup "${primary}" mongodump --quiet --gzip --archive --oplog &&
-      sealed_write "$pitr" echo "oplog_ts=${start}"; then
-      ok "MongoDB backup complete: ${label} (${primary}, oplog from ${start})"
-      record_output "$pitr"
-      write_metric "$label" 1
-    else
-      fail "MongoDB backup failed: ${label} (${primary})"
-      write_metric "$label" 0
-    fi
-  done
+  local label=mongodb-audit primary
+  if ! primary=$(mongo_primary "$label"); then
+    fail "No writable MongoDB primary for ${label}"
+    write_metric "$label" 0
+    return
+  fi
+  if $DRY_RUN; then
+    warn "[DRY-RUN] Would backup MongoDB ${label} from ${primary}"
+    return
+  fi
+  # Point-in-time recovery replays the archived oplog from this point on
+  # (ADR-0031): read before the dump, so nothing between the two is missed.
+  local start
+  if ! start=$(oplog_edge "$primary" -1) || ! [[ "$start" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    fail "Cannot read the oplog of ${label} (${primary})"
+    write_metric "$label" 0
+    return
+  fi
+  local coll=audit.audit_events
+  rows_from_counts < <(mongo_tool backup "${primary}" mongosh --quiet --eval       "print('${coll}	' + db.getSiblingDB('${coll%%.*}').${coll#*.}.countDocuments({}))")
+  local file="${dest}/${label}.archive.gz${AGE_SUFFIX}"
+  local pitr="${dest}/${label}.pitr${AGE_SUFFIX}"
+  if write_dump "$label" "$file" mongo_tool backup "${primary}" mongodump --quiet --gzip --archive --oplog &&
+    sealed_write "$pitr" echo "oplog_ts=${start}"; then
+    ok "MongoDB backup complete: ${label} (${primary}, oplog from ${start})"
+    record_output "$pitr"
+    write_metric "$label" 1
+  else
+    fail "MongoDB backup failed: ${label} (${primary})"
+    write_metric "$label" 0
+  fi
 }
 
 # Gzipped dump of every non-system database from MySQL pod `$1`. Point-in-time
@@ -138,19 +134,26 @@ backup_mysql() {
   backup_mysql_core mysql_core_dump_gz "${pod}"
 }
 
-# Component `$1`: a tar of the volume of container `$2` (pod of the same
-# component), streamed by command `$3...` run in that container.
+# Path, relative to BACKUP_DIR, of this run's dump of volume component `$1`.
+volume_file() {
+  case "$1" in
+    spire) echo "spire/data_${TIMESTAMP}.tar${AGE_SUFFIX}" ;;
+    *) echo "$1/$1_${TIMESTAMP}.tar.gz${AGE_SUFFIX}" ;;
+  esac
+}
+
+# Component `$1`: a tar of a volume, streamed by command `$3...` run in
+# container `$2` (`<pod component>:<container>`, or one name for both).
 backup_volume() {
-  local key="$1" container="$2"
+  local key="$1" component="${2%%:*}" container="${2#*:}"
   shift 2
   log "Starting ${key} backup (${container} volume)..."
-  local dest="${BACKUP_DIR}/${key}"
-  mkdir -p "$dest"
+  mkdir -p "${BACKUP_DIR}/${key}"
 
   local pod
-  pod=$(component_pods "$container" | awk '{print $1}')
+  pod=$(component_pods "$component" | awk '{print $1}')
   if [ -z "$pod" ]; then
-    fail "No ${container} pod found"
+    fail "No ${component} pod found"
     write_metric "$key" 0
     return
   fi
@@ -160,9 +163,10 @@ backup_volume() {
     return
   fi
 
-  local file="${dest}/${key}_${TIMESTAMP}.tar.gz${AGE_SUFFIX}"
+  local file
+  file="${BACKUP_DIR}/$(volume_file "$key")"
   if write_dump "$key" "$file" kubectl_exec "${pod}" -c "$container" -- "$@"; then
-    ok "${key} backup complete"
+    ok "${key} backup complete: ${file}"
     write_metric "$key" 1
   else
     fail "${key} backup failed"
@@ -187,34 +191,6 @@ tar -C "$d" -cf - datastore.sqlite3 keys-sqlite.json
 SH
 )
 
-backup_spire() {
-  log "Starting SPIRE server backup (datastore + CA keys)..."
-  local dest="${BACKUP_DIR}/spire"
-  mkdir -p "$dest"
-
-  local pod
-  pod=$(component_pods spire-server | awk '{print $1}')
-  if [ -z "$pod" ]; then
-    fail "No SPIRE server pod found"
-    write_metric "spire" 0
-    return
-  fi
-
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would backup the SPIRE datastore and CA keys from ${pod}"
-    return
-  fi
-
-  local file="${dest}/data_${TIMESTAMP}.tar${AGE_SUFFIX}"
-  if write_dump spire "$file" kubectl_exec -c spire-entries "${pod}" -- sh -c "$SPIRE_BACKUP_SH"; then
-    ok "SPIRE server backup complete: ${file}"
-    write_metric "spire" 1
-  else
-    fail "SPIRE server backup failed"
-    write_metric "spire" 0
-  fi
-}
-
 # db-backup-volumes (`stage`) alone may exec into the Deployment pods; db-backup
 # (`adopt`) takes its dumps into its own run, so one manifest still holds every
 # component (ADR-0094). Staged name: staging/<component>_<epoch>_<sha256>.age
@@ -230,10 +206,12 @@ stage_dumps() {
   done
 }
 
-# Component `$1`, file `$2` of this run: the dump staged less than 4 h ago (the
-# deadline of the job, so a retry still finds it). A link, not a move.
+# Component `$1` of this run: the dump staged less than 4 h ago (the deadline
+# of the job, so a retry still finds it). A link, not a move.
 adopt_dump() {
-  local key="$1" file="${BACKUP_DIR}/$2" staged epoch sum
+  local key="$1" rel staged epoch sum
+  rel=$(volume_file "$1")
+  local file="${BACKUP_DIR}/${rel}"
   if $DRY_RUN; then
     warn "[DRY-RUN] Would adopt the staged ${key} dump"
     return
@@ -243,7 +221,7 @@ adopt_dump() {
   mkdir -p "$(dirname "$file")"
   if [ -f "$staged" ] && (($(date +%s) - epoch < 14400)) && ln -f "$staged" "$file"; then
     record_output "$file"
-    MANIFEST_ENTRIES+=("{\"component\":\"${key}\",\"path\":\"$2\",\"size\":$(file_size "$file"),\"sha256\":\"${sum}\"}")
+    MANIFEST_ENTRIES+=("{\"component\":\"${key}\",\"path\":\"${rel}\",\"size\":$(file_size "$file"),\"sha256\":\"${sum}\"}")
     ok "${key} backup complete (staged by db-backup-volumes)"
     write_metric "$key" 1
   else
@@ -252,14 +230,7 @@ adopt_dump() {
   fi
 }
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Database Backup (K8s)"
-echo "  Timestamp: ${TIMESTAMP}"
-echo "  Backup Dir: ${BACKUP_DIR}"
-echo "  Components: ${COMPONENTS}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Database Backup (K8s)" "Timestamp: ${TIMESTAMP}"   "Backup Dir: ${BACKUP_DIR}" "Components: ${COMPONENTS}"
 
 if ! init_encryption; then
   write_metric "encryption" 0
@@ -271,8 +242,7 @@ IFS=',' read -ra PARTS <<< "$COMPONENTS"
 for part in "${PARTS[@]}"; do
   if [ "$VOLUME_MODE" = adopt ]; then
     case "$part" in
-      checkpoints|risk) adopt_dump "$part" "${part}/${part}_${TIMESTAMP}.tar.gz${AGE_SUFFIX}"; continue ;;
-      spire) adopt_dump spire "spire/data_${TIMESTAMP}.tar${AGE_SUFFIX}"; continue ;;
+      checkpoints|risk|spire) adopt_dump "$part"; continue ;;
     esac
   fi
   case "$part" in
@@ -281,7 +251,7 @@ for part in "${PARTS[@]}"; do
     checkpoints)  backup_volume checkpoints trader-trainer tar czf - -C /data/checkpoints . ;;
     # *.json only: never a half-written tmp file (JsonFile renames it into place).
     risk)         backup_volume risk risk-execution sh -c 'cd /data/risk-execution && tar czf - *.json' ;;
-    spire)        backup_spire ;;
+    spire)        backup_volume spire spire-server:spire-entries sh -c "$SPIRE_BACKUP_SH" ;;
     *)            fail "Unknown component: ${part}"; write_metric "$part" 0 ;;
   esac
 done

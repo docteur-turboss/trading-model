@@ -2,8 +2,26 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import type { BootstrapOptions } from "./bootstrap-types";
 import type { HttpServer } from "./shared/server-types";
+
+export interface BootstrapOptions {
+	name: string;
+	createServer: () => HttpServer | Promise<HttpServer>;
+	onStart?: () => void | Promise<void>;
+	onStop?: () => void | Promise<void>;
+	shutdown?: GracefulShutdownOptions;
+}
+
+/** Graceful shutdown (SIGTERM, SIGINT). */
+interface GracefulShutdownOptions {
+	/** How long `onStop` may take; past it the shutdown exits 1 (default 3 s). */
+	onStopTimeoutMs?: DurationMs;
+	/**
+	 * Whole shutdown (close + onStop): past it, forced exit 1
+	 * (default 8 s). Keep it, plus the 5 s forced-exit delay, under the grace.
+	 */
+	deadlineMs?: DurationMs;
+}
 
 /** Runs `fn` now (a sync throw included), logs its failure as a warning, never rethrows. Resolves false on failure. */
 function _warnOnFailure(

@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Trading Model — MySQL retention job (ADR-0051, issue #534).
-#  Deletes market data and signals older than the retention period from
-#  `financial_scraper`, table by table, in bounded batches. Idempotent: a rerun
-#  (or a run after a crash) deletes only what is still too old.
-#
-#  Run daily by the db-retention CronJob (K8s, image backup-tools); the compose
-#  deployment installs no scheduled purge. Needs the `mysql` client.
-#
-#  Env (all documented in docs/deployment/ENV.md):
-#    MYSQL_HOST (mysql-primary)  MYSQL_PORT (3306)  MYSQL_USER (retention)
-#    MYSQL_PWD (password)        MYSQL_DATABASE (financial_scraper)
-#    RETENTION_DAYS (1827)       RETENTION_SIGNALS_DAYS (= RETENTION_DAYS)  RETENTION_ORDER_BOOKS_DAYS (= RETENTION_DAYS)
-#    RETENTION_BATCH_SIZE (10000, at most 1000 for market_order_books)
-#    RETENTION_PAUSE_SECONDS (1)
-#    METRICS_FILE (unset = no metrics)
-#  Exits 1 when any table fails; the other tables are still purged.
+#  Trading Model — MySQL retention job (ADR-0051, issue #534): batched DELETE
+#  of rows past their retention, idempotent. Run daily by the db-retention
+#  CronJob: docs/deployment/BACKUP_DR.md#retention-job. Variables:
+#  docs/deployment/ENV.md#mysql-retention-job-adr-0051. Exits 1 when any table
+#  fails; the others are still purged.
 # =============================================================================
 set -euo pipefail
 

@@ -5,10 +5,9 @@
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_APP --env production     (app)
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_CLUSTER --env production (cluster)
 #
-#  app: namespace-only identity; cluster: the cluster-scope steps of deploy.yml
-#  (docs/deployment/DEPLOY.md, "Deploy identities"). `cluster` also applies, as
-#  admin, the cluster-scope objects of --environment: run it again when a release
-#  changes one. The token is bounded: run again before the end to renew it.
+#  app: namespace-only identity; cluster: the cluster-scope steps of deploy.yml,
+#  and applies as admin the cluster-scope objects of --environment (renewal,
+#  release changes: docs/deployment/DEPLOY.md, "Deploy identities").
 #  stdout carries the kubeconfig only, nothing is written to disk.
 #
 #  --namespace NS        application namespace (default trading-model)
@@ -16,11 +15,9 @@
 #  --sealed-namespace NS Sealed Secrets controller namespace (default sealed-secrets)
 #  --environment ENV     overlay whose ClusterRoles and bindings are applied, cluster mode
 #                        (deploy/k8s/overlays/ENV and ENV/node-agents; default production)
-#  --server URL          API server address reachable from the runner (default:
-#                        the server of the current kubectl context)
+#  --server URL          API server reachable from the runner (default: current context)
 #  --duration D          token lifetime (default 168h)
-#  --revoke              delete the ServiceAccount first: every token issued
-#                        before stops working at once (suspected leak)
+#  --revoke              delete the ServiceAccount first (suspected leak)
 #  Run with an admin kubeconfig. Idempotent. Exit 1 on a bad argument, kubectl
 #  failure, or a context without embedded CA.
 # =============================================================================
@@ -74,11 +71,9 @@ if ! command -v kubectl >/dev/null; then
 	fail "kubectl is not installed"
 	exit 1
 fi
-if [ -z "$SERVER" ] && ! SERVER="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.server}')"; then
-	fail "Cannot read the current kubectl context"
-	exit 1
-fi
-if ! CA="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')"; then
+if { [ -z "$SERVER" ] &&
+	! SERVER="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.server}')"; } ||
+	! CA="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')"; then
 	fail "Cannot read the current kubectl context"
 	exit 1
 fi
@@ -91,35 +86,18 @@ ensure_namespace() {
 	kubectl get namespace "$1" >/dev/null 2>&1 || kubectl create namespace "$1" >&2
 }
 
-# bind_role ROLE NAMESPACE / bind_clusterrole ROLE: bind the identity.
-bind_role() {
+# bind Role ROLE NAMESPACE / bind ClusterRole ROLE: bind the identity.
+bind() {
 	kubectl apply -f - >&2 <<YAML
 apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
+kind: $1Binding
 metadata:
-  name: ${NAME}-$1
-  namespace: $2
+  name: ${NAME}-$2
+${3:+  namespace: $3}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: $1
-subjects:
-  - kind: ServiceAccount
-    name: ${NAME}
-    namespace: ${NAMESPACE}
-YAML
-}
-
-bind_clusterrole() {
-	kubectl apply -f - >&2 <<YAML
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: ${NAME}-$1
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: $1
+  kind: $1
+  name: $2
 subjects:
   - kind: ServiceAccount
     name: ${NAME}
@@ -143,10 +121,10 @@ YAML
 
 if [ "$MODE" = app ]; then
 	kubectl -n "$NAMESPACE" apply -f "$RBAC/app-role.yaml" >&2
-	bind_role deploy-app "$NAMESPACE"
+	bind Role deploy-app "$NAMESPACE"
 else
 	kubectl apply -f "$RBAC/cluster-role.yaml" >&2
-	bind_clusterrole deploy-cluster
+	bind ClusterRole deploy-cluster
 	log "ClusterRoles, bindings, Namespaces and node-agent DaemonSets of the ${ENVIRONMENT} overlays (deploy-cluster may not create or relabel them)"
 	{
 		kubectl kustomize --load-restrictor LoadRestrictionsNone "$ROOT/deploy/k8s/overlays/$ENVIRONMENT"
@@ -161,16 +139,16 @@ else
 	' | kubectl apply -f - >&2
 	ensure_namespace "$NODE_NAMESPACE"
 	kubectl -n "$NODE_NAMESPACE" apply -f "$RBAC/node-role.yaml" >&2
-	bind_role deploy-node-agents "$NODE_NAMESPACE"
+	bind Role deploy-node-agents "$NODE_NAMESPACE"
 	if kubectl get namespace "$INGRESS_NAMESPACE" >/dev/null 2>&1; then
 		kubectl -n "$INGRESS_NAMESPACE" apply -f "$RBAC/ingress-role.yaml" >&2
-		bind_role deploy-check-ingress "$INGRESS_NAMESPACE"
+		bind Role deploy-check-ingress "$INGRESS_NAMESPACE"
 	else
 		log "Namespace ${INGRESS_NAMESPACE} absent: no access log check right (run this script again after installing the ingress controller)"
 	fi
 	if kubectl get namespace "$SEALED_NAMESPACE" >/dev/null 2>&1; then
 		kubectl -n "$SEALED_NAMESPACE" apply -f "$RBAC/sealed-secrets-role.yaml" >&2
-		bind_role deploy-check-controller "$SEALED_NAMESPACE"
+		bind Role deploy-check-controller "$SEALED_NAMESPACE"
 	else
 		log "Namespace ${SEALED_NAMESPACE} absent: no controller check right (production refuses to deploy without the controller; run this script again after installing it)"
 	fi

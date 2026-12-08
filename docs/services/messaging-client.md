@@ -45,12 +45,12 @@ import BusClient from '@trading-model/messaging-client';
 Fluent builder for message metadata.
 
 - **Import**: `@trading-model/messaging-client`
-- **Access**: `HELPER.metadataBuilder`
+- **Export**: `MessageMetadataBuilder`
 
 ```ts
-import BusClient, { HELPER } from '@trading-model/messaging-client';
+import BusClient, { MessageMetadataBuilder } from '@trading-model/messaging-client';
 
-const metadata = new HELPER.metadataBuilder('training.model.published', 'training.model.published', publisher)
+const metadata = new MessageMetadataBuilder('training.model.published', 'training.model.published', publisher)
   .setDelivery({ mode: 'at-least-once' })
   .toJSON();
 ```
