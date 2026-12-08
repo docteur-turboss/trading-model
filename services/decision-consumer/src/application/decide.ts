@@ -46,11 +46,7 @@ interface Risk {
 }
 
 interface Audit {
-	promotionLoaded(fields: {
-		symbol: string;
-		version: string;
-		sha256: string;
-	}): Promise<void>;
+	promotionLoaded(fields: PromotedModel & { sha256: string }): Promise<void>;
 }
 
 /** A promoted model once verified and audited. */
@@ -122,16 +118,15 @@ export function createDecisionTick(deps: {
 	}
 
 	async function load(model: PromotedModel): Promise<Loaded | undefined> {
-		const key = model.symbol;
-		if (refused.get(key) === model.version) {
+		if (refused.get(model.symbol) === model.version) {
 			return undefined;
 		}
-		const known = loaded.get(key);
+		const known = loaded.get(model.symbol);
 		if (known) {
 			return known;
 		}
 		const refuse = (reason: string): void => {
-			refused.set(key, model.version);
+			refused.set(model.symbol, model.version);
 			skip(model, reason);
 		};
 		const manifest = await deps.trainer.manifest(model.symbol, model.version);
@@ -163,7 +158,7 @@ export function createDecisionTick(deps: {
 			weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
 			intervalMs,
 		};
-		loaded.set(key, value);
+		loaded.set(model.symbol, value);
 		return value;
 	}
 
@@ -212,10 +207,10 @@ export function createDecisionTick(deps: {
 			deps.allocatedCapital
 		);
 		// A target of zero closes the position whatever its size.
-		const closes = decision.position === 0;
-		const minQuantity = closes
-			? 0
-			: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
+		const minQuantity =
+			decision.position === 0
+				? 0
+				: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
 		if (quantity > 0 && quantity >= minQuantity) {
 			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
 			const sent = await deps.risk.send({

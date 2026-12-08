@@ -25,11 +25,15 @@ describe("training.model.published handler", () => {
 		);
 	});
 
-	it("dead-letters a malformed payload at once, without evaluating", async () => {
+	it("dead-letters a malformed payload at once, without evaluating: no path outside the evaluations directory", async () => {
 		setLogger({ warn: jest.fn() } as never);
 		const evaluate = jest.fn<(...args: any[]) => any>();
 		await expect(
-			call(createMessageHandler(evaluate as never), { symbol: "../x" })
+			call(createMessageHandler(evaluate as never), {
+				symbol: "../x",
+				version: "v1",
+				sha256: SHA,
+			})
 		).rejects.toMatchObject({ reason: "REJECTED_BY_SUBSCRIBER" });
 		expect(evaluate).not.toHaveBeenCalled();
 	});
