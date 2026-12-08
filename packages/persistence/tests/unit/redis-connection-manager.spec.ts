@@ -4,6 +4,9 @@ import { createRedisClient } from "../../src/redis-connection-manager";
 
 jest.mock("ioredis", () => {
 	class MockRedis {
+		sendCommand(): void {}
+		duplicate(): void {}
+
 		status = "connecting";
 
 		on(): this {

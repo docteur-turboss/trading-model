@@ -14,6 +14,9 @@ import {
 
 jest.mock("ioredis", () => {
 	class MockRedis {
+		sendCommand(): void {}
+		duplicate(): void {}
+
 		static lastOptions: Record<string, unknown> | undefined;
 
 		readonly listeners: Record<string, () => void> = {};
