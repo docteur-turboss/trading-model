@@ -2,13 +2,10 @@
 
 ## Overview
 
-Backup strategy, restore and disaster recovery of the trading-model platform.
-
 CI restores the backups for real: the `k8s` job drill
 ([Backup Verification](#backup-verification-cicd)). Compose has no backup:
 disposable stack, no reference data
 ([ADR-0086](../adr/0086-compose-stack-deployed-by-ci-from-released-images.md)).
-[Known limits](#known-limits) are at the end.
 
 ## Data Classification
 
@@ -20,37 +17,30 @@ disposable stack, no reference data
 | Trained agents                | trader-trainer (checkpoint files)             | Medium      | 24 h (daily tar)       | 1 hour     |
 | `risk-execution-pvc` (`state.json`, `paper-ledger.json`) | risk-execution (kill switch, orders, positions; paper ledger, ADR-0064) | High | 24 h (daily tar, K8s only; `--until` restores the daily run at or before the instant) | 1 hour (a missing state starts with the kill switch on until an operator re-arms) |
 | `model-evaluations-pvc`       | model-evaluator (evaluation results)          | Low         | Not backed up: recomputed by replay (ADR-0079) | Rebuilt |
-| SealedSecrets controller keys | Sealed Secrets controller (namespace `sealed-secrets`, ADR-0035): decrypts every SealedSecret of `deploy/k8s/secrets/` | Critical | Daily run of `scripts/backup-sealed-secrets-key.sh` by `sealed-secrets-key-backup.yml` (ADR-0035), plus a manual run after a manual key change ([sealed-secrets.md](sealed-secrets.md#back-up-the-controller-keys)): a renewed key is off-site within 24 h | 1 hour |
+| SealedSecrets controller keys | Sealed Secrets controller (namespace `sealed-secrets`, ADR-0035): decrypts every SealedSecret of `deploy/k8s/secrets/` | Critical | 24 h (daily `sealed-secrets-key-backup.yml`, plus a [manual run](sealed-secrets.md#back-up-the-controller-keys) after a manual key change) | 1 hour |
 | Redis                         | bus journal and dead streams (ADR-0048, ADR-0073), readiness | High (journal), Low (rest) | Not backed up: journal protected by AOF and replication only | Journal not rebuildable; rest rebuilt |
-| Loki (access and operational logs) | edge-proxy, Promtail-collected services (K8s `deploy/k8s/infra/loki.yaml`, 10Gi; Compose `loki-data`) | Low (security evidence kept 31 days) | Not backed up | Rebuilt |
-| Prometheus TSDB               | Prometheus (K8s `deploy/k8s/infra/prometheus.yaml`, 50Gi; Compose `prometheus-data`) | Low | Not backed up | Rebuilt |
-| Grafana (dashboards, datasources, local DB) | Grafana (K8s `deploy/k8s/infra/grafana.yaml`, 10Gi; Compose `grafana-data`) | Low | Not backed up | Rebuilt |
+| Loki (access and operational logs) | edge-proxy, Promtail-collected services | Low (security evidence kept 31 days) | Not backed up | Rebuilt |
+| Prometheus TSDB               | Prometheus | Low | Not backed up | Rebuilt |
+| Grafana (dashboards, datasources, local DB) | Grafana | Low | Not backed up | Rebuilt |
 
 The RTO above is the **data-store RTO** (rebuild from backups). The
 service-tier RTO (restart with intact data) is in the
 [Business Continuity Policy](../compliance/business-continuity-policy.md) § 2.2.
 Exercises and drill timings: [DR Exercise Log](../compliance/dr-exercise-log.md).
 
-**Redis journal** (ADR-0048, ADR-0073): losing the master and all replicas
-loses accepted, undelivered messages and dead letters
-(`JOURNAL_MIN_REPLICAS=1` in production). No alert fires on a total loss
-(`JournalEntriesTrimmed` only counts the 24 h trim): republish from the
-publishers' sources. Risk accepted in ADR-0073 (issue #3182), to be revisited
-before a live broker.
+**Redis journal** (risk accepted in ADR-0073, issue #3182): no alert fires on a
+total loss (`JournalEntriesTrimmed` only counts the 24 h trim): republish from
+the publishers' sources.
 
-**Observability stores** are not backed up (31 days of logs, 30 days of
-metrics, [data retention policy](../compliance/data-retention-policy.md)).
-Dashboards and alert rules come back from git; state created only in the
-Grafana UI (accounts, UI edits, annotations) is lost.
+**Observability stores**: dashboards and alert rules come back from git; state
+created only in the Grafana UI (accounts, UI edits, annotations) is lost.
 
 ## Automated Backup System
 
 ### Kubernetes
 
 The CronJob `db-backup` (`deploy/k8s/jobs/backup-cronjob.yaml`) runs daily at
-2:00 AM with the `backup-tools` image (`deploy/backup`: kubectl, age, rclone,
-mysqlbinlog)
-and the scripts from the `backup-scripts` ConfigMap.
+2:00 AM with the `backup-tools` image and the `backup-scripts` ConfigMap.
 
 `checkpoints`, `spire` and `risk` are dumped by the CronJob
 `db-backup-volumes` at 1:00 into `staging/` on `backup-data`; `db-backup`
@@ -110,14 +100,7 @@ complete dump; a restore never reads a `.partial`. Each run ends with
 (none succeeded: no manifest; manifest not written: the run fails,
 `backup_last_status{component="manifest"} 0`).
 
-```json
-{"version":1,"timestamp":"2026-11-01_020000","entries":[
-{"component":"mongodb-audit","path":"mongodb/2026-11-01_020000/mongodb-audit.archive.gz.age","size":18734,"sha256":"…"},
-{"component":"mysql","path":"mysql/financial_scraper_2026-11-01_020000.sql.gz.age","size":90412,"sha256":"…"}
-]}
-```
-
-`component` is the restore unit: `mongodb-audit` (alias `mongodb`), `mysql`,
+Each entry has `component`, `path`, `size`, `sha256`. `component` is the restore unit: `mongodb-audit` (alias `mongodb`), `mysql`,
 `mysql-core`, `checkpoints`, `spire`, `risk`. `path` is relative to
 `BACKUP_DIR`, `size` is the encrypted file, `sha256` the decrypted content.
 One run per restore, so that components of different nights are never mixed
@@ -147,11 +130,8 @@ and `latest` never falls back past it: restore an older run with
 S3-compatible store; without `BACKUP_AGE_RECIPIENTS` the copy is refused. The
 Secret `trading-model-backup-s3` holds `BACKUP_S3_BUCKET`, `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and for a non-AWS store `S3_ENDPOINT` and
-`S3_PROVIDER`. `deploy.yml` writes it from the GitHub environment: variables
-`BACKUP_S3_BUCKET`, `BACKUP_S3_REGION` (required on AWS), `BACKUP_S3_ENDPOINT`,
-`BACKUP_S3_PROVIDER`, secrets `BACKUP_S3_ACCESS_KEY_ID`,
-`BACKUP_S3_SECRET_ACCESS_KEY`. Without them, an existing Secret (e.g. a
-SealedSecret) is kept.
+`S3_PROVIDER`. `deploy.yml` writes it from the GitHub environment
+(`BACKUP_S3_*`, region required on AWS); without them, an existing Secret is kept.
 
 ### Off-site immutability
 
@@ -298,9 +278,9 @@ rules above, then read them back. `deploy.yml` checks them.
 
 ## Retention job
 
-ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than `RETENTION_DAYS` (default 1827, 5 years; `RETENTION_SIGNALS_DAYS` for `signals`, `RETENTION_ORDER_BOOKS_DAYS` for `market_order_books`) are deleted by `scripts/retention-mysql.sh`, in `DELETE ... LIMIT RETENTION_BATCH_SIZE` batches (at most 1000 rows for `market_order_books`) with a pause between them. A rerun deletes only what is still too old. Variables: [ENV.md](ENV.md#mysql-retention-job-adr-0051).
+ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
 
-**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, image `backup-tools`, script from the `backup-scripts` ConfigMap. It connects as MySQL user `retention` (SELECT, DELETE on the five tables only), created and granted per table by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD` in `trading-model-secrets`. `run-migrations.sh` runs that Job again after the migrations, so the grants exist on a new database.
+**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; `run-migrations.sh` runs that Job again after the migrations, so the grants exist on a new database.
 
 - **Before the first production deploy (manual):** add `MYSQL_RETENTION_PASSWORD` to `deploy/k8s/secrets/trading-model-sealed-secrets.yaml` with every other key (see [sealed-secrets.md](sealed-secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
@@ -387,9 +367,7 @@ restore is explained, acknowledge the loss
 
 ### Kubernetes
 
-`restore-k8s.sh` needs namespace admin rights: exec into the databases, stop
-and start the SPIRE server and risk-execution, create a helper pod. SPIRE (datastore and CA
-keys, ADR-0065) no longer depends on MySQL: any order.
+`restore-k8s.sh` needs namespace admin rights. Components restore in any order.
 
 From a workstation, with the backup files copied locally:
 
@@ -553,7 +531,6 @@ restart its `spiffe-helper` sidecar or wait for its rotation.
 
 | Scenario               | Impact           | Recovery Action                                  |
 | ---------------------- | ---------------- | ------------------------------------------------ |
-| Single container crash | Degraded service | Docker auto-restart / Kubernetes restart         |
 | Node failure           | Degraded / outage | Replica sets and StatefulSets reschedule; restore if a volume is lost |
 | Data corruption        | Data loss        | Stop the writers, restore from the latest backup |
 | Full region failure    | Complete outage  | Redeploy the overlays in another region (single-region platform, see [below](#disaster-recovery-without-a-second-region)), restore from the off-site copy |
@@ -561,20 +538,17 @@ restart its `spiffe-helper` sidecar or wait for its rotation.
 
 ### Recovery Steps for Total Outage
 
-To recover in **another region** (new cluster, DNS, GitHub environment, bucket
-access), follow the runbook in
-[Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region);
-it calls the steps below.
+In **another region**, follow
+[Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region),
+which calls the steps below.
 
 Before step 1 you need an age private key that decrypts the backups: the
 operator key, or the escrow key from the safe if it is lost
 ([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
 
-1. Provision replacement hosts and install Kubernetes. Restore the
-   SealedSecrets controller keys **before** the manifests are deployed
-   ([sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
-   Then deploy the manifests from git (`deploy.yml`) and re-arm the key backup
-   of the new cluster (step 9 of [Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region))
+1. Provision hosts and Kubernetes, restore the SealedSecrets controller keys
+   **before** deploying (`deploy.yml`), then re-arm the key backup (runbook
+   steps 2 and 9 below)
 2. Fetch the newest complete run, still encrypted:
    `bash scripts/fetch-offsite.sh --dest ./restore`
    ([From the off-site bucket](#from-the-off-site-bucket)). Add `--pitr` to
@@ -602,16 +576,8 @@ K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
 It prints OK / KO per check and exits 1 on any KO: audit chain, dead letter
 count, `market_candles`, SPIRE entries and trust bundle, run manifest counts.
 Then the service checks:
-
-```bash
-# Check the API answers (edge-proxy → gateway → trader-trainer)
-curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <AUTH_TOKENS value>"
-
-# Check core service health (plain-HTTP probe port, run inside a service container)
-for svc in api-gateway; do
-  docker compose exec -T "$svc" wget -qO- http://localhost:3001/ping
-done
-```
+`bash deploy/k8s/scripts/deploy-k8s.sh -n <namespace> smoke-test`
+([health endpoints](../operations/on-call.md#health-check-endpoints)).
 
 ### Disaster Recovery Without a Second Region
 
@@ -679,8 +645,6 @@ credentials of the cloud account (not the ones stored in the cluster);
    | variable | `BACKUP_AGE_RECIPIENTS` | unchanged (two distinct recipients in production, `BACKUP_MIN_RECIPIENTS=2`) |
    | variables | `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_ENDPOINT` | only if the bucket changed |
    | secrets | `AUDIT_ANCHOR_ACCESS_KEY_ID`, `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | only if the credentials changed |
-   | secrets | `ALERTMANAGER_SLACK_WEBHOOK_URL`, `ALERTMANAGER_DEADMAN_URL`, `ALERTMANAGER_PUSHOVER_USER_KEY`, `ALERTMANAGER_PUSHOVER_TOKEN` | unchanged |
-   | secret | `SIGNAL_CONTACT_EMAIL` | unchanged (contact e-mail of the signal sources, ADR-0036; without it SEC EDGAR answers 403) |
 
    `deploy.yml` stops before any change when the production anchor bucket or
    the backup recipients are missing. The environment
@@ -704,17 +668,11 @@ credentials of the cloud account (not the ones stored in the cluster);
    ```
 
    Without `--pitr`, restore with `--timestamp` of the fetched run instead of
-   `--until`. SPIRE (datastore and CA keys, ADR-0065) is restored on its own.
-   The restored audit chain stops at the backup or at `--until`: anchors
-   written after it no longer match. Record the loss with `chain-cli.js
-   acknowledge-loss` (runbook-audit-chain-broken in [ALERTING.md](../operations/ALERTING.md), ADR-0027); never edit
-   `audit_events` by hand.
+   `--until`. Then acknowledge the audit chain loss
+   ([Restore Procedures](#restore-procedures)); never edit `audit_events` by hand.
 
-7. **Verify the restore.** `K8S_NAMESPACE=trading-model bash
-   scripts/verify-restore-k8s.sh`
-   ([Recovery Verification](#recovery-verification)); check that
-   all Prometheus
-   targets are `up` (mTLS through SPIRE works).
+7. **Verify the restore**: [Recovery Verification](#recovery-verification),
+   then all Prometheus targets `up` (mTLS through SPIRE works).
 
 8. **Switch the entry point.** The hosts are in `deploy/k8s/ingress/`
    (`gateway-ingress.yaml`, `grafana-ingress.yaml`). Read the address of the
@@ -747,20 +705,16 @@ the off-site bucket is intact. Cluster creation and DNS propagation add to the
 
 | Where | What |
 | ----- | ---- |
-| `ci.yml`, job `k8s` (pull requests touching the filter of its "Decide the restore drill" step, pushes to main and development) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers, `market_candles` and the SPIRE bundle |
+| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers, `market_candles` and the SPIRE bundle |
 | `backup-test.yml`, job `sealed-secrets-key` (weekly, on changes to the scripts) | Key backup and restore across two kind clusters (`tests/backup/sealed-secrets-key.test.sh`, `tests/k8s/sealed-secrets-key-drill.sh`), see `docs/deployment/sealed-secrets.md` |
 | `backup-test.yml` (weekly, on changes to the scripts) | Library tests of `tests/backup/` |
 
-Drill timings (issue #329): the kind drill publishes them in the job summary and
-the artifact `restore-drill-timings-kind`. The recovery window is compared with
-`RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check);
-`RESTORE_DRILL_BUDGET_MODE` is `fail` (default) or `warn`. This budget is not
-the RTO. `restore-k8s.sh` logs `restore-timing component=<c> seconds=<n>`.
+Drill timings (issue #329): job summary and artifact `restore-drill-timings-kind`,
+checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
+`RESTORE_DRILL_BUDGET_MODE` `fail` or `warn`), which is not the RTO.
 
 ## Known Limits
 
-- **SealedSecrets controller keys are backed up once a day** (ADR-0035,
-  [sealed-secrets.md](sealed-secrets.md#daily-backup-by-github-actions)).
 - **A disabled schedule** (GitHub, 60 days without activity) stops
   `backup-key-check.yml` (ADR-0034) silently, no alert: at each quarterly
   operator-key check, confirm it and `sealed-secrets-key-backup.yml` are
@@ -773,24 +727,14 @@ the RTO. `restore-k8s.sh` logs `restore-timing component=<c> seconds=<n>`.
   restore to shorten that window.
 - **DDL between the dump and the instant** (a migration) replays as is: a
   statement the restored schema rejects stops the replay with exit 1.
-- **Business validation after a restore** is `scripts/verify-restore-k8s.sh`
-  (Recovery Verification); it fails when a main table (`market_candles`,
-  `market_tickers`, `signals`, `audit_events`, `dlq_entries`)
-  holds fewer rows than the run manifest counted at dump time (more is fine:
-  PITR replays later writes; `db-retention` purging since the dump can also
-  trip it). Manifests written before this have no counts (warning). The
-  counts are exact `COUNT(*)` taken just before the dump, not in its
-  transaction. The audit anchors (ADR-0027) are not checked.
-- Events stored before 2026-10-31 hold `correlationId: null` where their hash saw no field; the
-  verifier drops that null (audit-logger never hashes one), so they verify too.
-
+- **`verify-restore-k8s.sh`** fails when a main table holds fewer rows than
+  the run manifest counted (`COUNT(*)` just before the dump, not in its
+  transaction; `db-retention` purging since the dump can trip it). The audit
+  anchors (ADR-0027) are not checked.
 ## Ownership
 
 - Backup automation: maintainer
 - Restore procedure validation: CI (every run)
-- Backup keys: operator key (maintainer), escrow key (project owner);
-  escrow key decrypted weekly by the `Backup Key Check` workflow (ADR-0034),
-  operator key quarterly by hand with `scripts/verify-backup-key.sh`, output
-  kept in the operations log ([Key custody](ENCRYPTION_AT_REST.md#key-custody))
+- Backup keys: [Key custody](ENCRYPTION_AT_REST.md#key-custody)
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
 - DR drill coordination: maintainer (annual)

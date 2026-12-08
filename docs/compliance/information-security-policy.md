@@ -8,7 +8,7 @@
 
 ## 1. Policy Statement
 
-The trading-model platform processes machine-generated financial market data and holds personal data only for external callers (truncated IP) and operators (register activities 6 and 8), and for third parties in DVF rows and document titles (activity 1). IP addresses are transiently read for access control and anonymized before logging; log context fields are sanitized of sensitive keys before persistence. This Information Security Policy defines the principles, controls, and responsibilities for protecting the confidentiality, integrity, and availability of all platform assets.
+The trading-model platform processes machine-generated financial market data and holds personal data only for external callers (truncated IP) and operators (register activities 6 and 8), and for third parties in DVF rows and document titles (activity 1). IP addresses are transiently read for access control and anonymized before logging; log context fields are sanitized of sensitive keys before persistence. This policy sets the controls protecting the confidentiality, integrity and availability of all platform assets.
 
 **Scope:** All services and shared packages, infrastructure (Docker, Kubernetes, databases), CI/CD pipelines, and supporting observability stack.
 
@@ -90,10 +90,10 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes 
 
 ## 7. Physical & Environmental Security
 
-The platform is deployed as a containerised microservice architecture. Production runs on a home host: physical security is the operator's (the home premises). A stolen disk stays unreadable (LUKS2 + Tang, which never runs on the host it unlocks). The platform ensures:
+Production runs on a home host: physical security is the operator's. A stolen disk stays unreadable (LUKS2 + Tang, which never runs on the host it unlocks). The platform ensures:
 
 - No sensitive data written to persistent host volumes (except the SPIRE datastore)
-- All database data encrypted at rest via storage-layer encryption: LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`), backups encrypted with age (see [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
+- Database data encrypted at rest: LUKS2 data disks (`deploy/host/`), age-encrypted backups ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
 - Secrets stored in git only as SealedSecrets; the cluster decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security
@@ -133,20 +133,9 @@ Docker Compose networks (`backend-net`, internal `data-net`) and K8s Network Pol
 | **Audit** | `bun audit --audit-level=high` and gitleaks in the CI `security` job, Dependabot weekly dependency updates |
 | **Deployment** | Multi-stage Docker builds |
 
-### 10.2 Dependency Management
-
-- `bun install --frozen-lockfile` for reproducible builds
-- Automated dependency updates via Dependabot (weekly)
-- Lockfile maintained in version control
-
 ## 11. Incident Response
 
 See [Incident Response Policy](incident-response-policy.md) for detailed procedures.
-
-**Key principles:**
-- Report all security incidents immediately to the maintainer
-- Document every incident in the incident log
-- Apply forensic containment (scale to zero / isolate service) before root cause analysis
 
 ## 12. Business Continuity
 

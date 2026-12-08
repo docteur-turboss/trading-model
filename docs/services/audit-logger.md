@@ -59,7 +59,6 @@ audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics 
 ## Architecture
 
 - **Chain:** the audit events (`audit_events` in MongoDB) are verified as a chain and the verified head is anchored in S3 (ADR-0027).
-- **No job scheduler:** the job queue and WebSocket worker protocol it used to carry had no producer and no worker; they were removed by [ADR-0029](../adr/0029-orphan-subsystems-retired-and-reachability-gate.md).
 
 ## Environment Variables
 

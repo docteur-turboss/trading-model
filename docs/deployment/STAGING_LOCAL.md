@@ -9,7 +9,7 @@ overlay `production`.
 |-------|-------|
 | Cluster `trading-staging` (kind v0.27.0, as the CI `k8s` job) | `deploy/staging-local/kind.yaml` |
 | MinIO (audit anchors, off-site backups) and the runner | `deploy/staging-local/docker-compose.yml`, project `trading-staging`, both on the Docker network `kind` |
-| Overlay | `deploy/k8s/overlays/staging-local`: `staging` + self-signed TLS (`selfsigned-local`), Ingress allow-list `172.18.0.0/16`, audit-logger and backup CronJobs egress to MinIO `172.18.0.200:9000`, SealedSecret sealed for the kind controller, data StatefulSets held by a partition ([below](#database-pods-across-releases)) |
+| Overlay | `deploy/k8s/overlays/staging-local`: `staging` + self-signed TLS, egress to MinIO `172.18.0.200:9000`, data StatefulSets held by a partition ([below](#database-pods-across-releases)) |
 | Local secrets | `~/.trading-staging/env` (keys `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` required; `MINIO_IP`, `RUNNER_TOKEN` optional) and `~/.trading-staging/backup-age-identity.txt` (private age key of the staging backups): never committed |
 
 The Ingress answers on `https://localhost:9443` (self-signed certificate).
@@ -79,8 +79,7 @@ The pre-migration backup of `deploy.yml` runs the `db-backup` template of the re
 ## Runner
 
 In a container, without the Docker socket. Registered once with a
-registration token (valid 1 h): GitHub has no API to create the fine-grained
-token an ephemeral runner needs, and no long-lived token is stored. Its
+registration token (valid 1 h); no long-lived token is stored. Its
 credentials stay in the volume `runner-data`, so restarts keep the registration:
 
 ```bash
@@ -108,8 +107,6 @@ staging deploy (issue #842).
   they target this runner. A wrong or unreadable value fails it, so the runner
   never receives their secrets (issues #842, #860, #1135). A preflight stops
   there too.
-- Runner groups need an organization, which this repository does not have: the
-  approval setting is the only barrier.
 - After any doubt (an unexpected job on the runner, a fork run approved by
   mistake), purge the runner: delete it in Settings → Actions → Runners, then
   `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml rm -sf runner`,
@@ -120,11 +117,10 @@ staging deploy (issue #842).
   `bash deploy/staging-local/bootstrap.sh identities`.
 
 **Accepted risk (project owner, 2026-11-23, issue #2182).** The runner stays
-persistent (ephemeral mode needs a long-lived admin token). Once compromised it
+persistent. Once compromised it
 can steal the secrets of the next job: `KUBECONFIG_STAGING_*`, the SealedSecrets
 backup kubeconfig and, while `BACKUP_KEY_CHECK_RUNNER` names it, the escrow age
-identity (ADR-0034). The escrow check runs here only because no GitHub-hosted
-runner reaches the local MinIO. When a real off-site bucket exists, delete
+identity (ADR-0034). When a real off-site bucket exists, delete
 `BACKUP_KEY_CHECK_RUNNER` and, once a production cluster exists,
 `SEALED_SECRETS_BACKUP_RUNNER`. Never point `BACKUP_KEY_CHECK_RUNNER` at this
 runner for any other bucket.
@@ -238,7 +234,7 @@ start it before a deploy: `deploy.yml` fails otherwise.
 
 ## Rebuild from scratch
 
-`bash deploy/staging-local/bootstrap.sh rebuild <tag>`, run by the owner: asks for the cluster name, backs up the SealedSecrets key off-site, deletes and recreates the cluster, runs `prereqs` and `identities`, restores the key, runs `deploy.yml` for `<tag>`, then restores the newest MySQL/MongoDB backup of MinIO. Needs the variables of `backup-sealed-secrets-key.sh` and `~/.trading-staging/backup-age-identity.txt`. No fresh data backup is taken first: up to 24 h of MySQL/MongoDB data after the last scheduled backup is lost. Duration: not measured yet (owner to add after the first run). Check with `deploy.yml` `preflight_only=true`.
+`bash deploy/staging-local/bootstrap.sh rebuild <tag>`, run by the owner: asks for the cluster name, backs up the SealedSecrets key off-site, deletes and recreates the cluster, runs `prereqs` and `identities`, restores the key, runs `deploy.yml` for `<tag>`, then restores the newest MySQL/MongoDB backup of MinIO. Needs the variables of `backup-sealed-secrets-key.sh` and `~/.trading-staging/backup-age-identity.txt`. No fresh data backup is taken first: up to 24 h of MySQL/MongoDB data after the last scheduled backup is lost. Check with `deploy.yml` `preflight_only=true`.
 
 ## Renewal and teardown
 

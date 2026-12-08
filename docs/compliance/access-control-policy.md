@@ -7,19 +7,11 @@
 
 ## 1. Policy Statement
 
-All access to trading-model platform resources shall be authenticated, authorised, and audited. The platform enforces a **zero-trust, service-identity-based access model** where every inter-service call is mutually authenticated via X.509 SVIDs (SPIFFE/SPIRE, ADR-0011) and authorised via an Access Control List (ACL).
+All access to platform resources is authenticated, authorised and audited: **zero trust**, every inter-service call is mutually authenticated by X.509 SVIDs (SPIFFE/SPIRE, ADR-0011) and authorised by an ACL.
 
 **Principle:** No service is trusted by default. Access is granted on a least-privilege, need-to-communicate basis.
 
 ## 2. Access Control Architecture
-
-```
-┌──────────────────┐     mTLS (TLS 1.3)     ┌──────────────────┐
-│  Calling Service  │ ──────────────────────► │  Target Service  │
-│  (certificate in  │   Client cert + ACL     │  (verify +       │
-│   request)        │   validation            │   authorise)     │
-└──────────────────┘                         └──────────────────┘
-```
 
 ### 2.1 Authentication Layers
 
@@ -43,7 +35,7 @@ All access to trading-model platform resources shall be authenticated, authorise
 
 Every service instance is provisioned with an X.509 SVID issued by the SPIRE Server after workload attestation. The SVID Subject Alternative Name (SAN) carries the SPIFFE ID `spiffe://trading-model.local/ns/<namespace>/sa/<service>`.
 
-**Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments). `mtls-authorization.ts` enforces the ACL on every inbound request.
+**Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments).
 
 ## 4. ACL Definition
 
@@ -82,7 +74,7 @@ In the event of SPIRE unavailability:
 
 ### 5.3 Grafana Break-Glass
 
-The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity provider is down: see [ADR-0063](../adr/0063-grafana-per-person-access-through-oidc.md) and the [runbook](../operations/runbooks/runbook-grafana-break-glass.md). Each use is written in the incident log (who, why, when); rotate `GRAFANA_PASSWORD` afterwards.
+The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity provider is down: see [ADR-0063](../adr/0063-grafana-per-person-access-through-oidc.md) and the [runbook](../operations/runbooks/runbook-grafana-break-glass.md). Log each use (who, why, when); rotate `GRAFANA_PASSWORD` afterwards.
 
 ## 6. Access Review
 

@@ -7,23 +7,9 @@
 
 ## Context
 
-Incremental feature development across the monorepo left a large amount of code that was never reachable from the real runtime entrypoints: transports, persistence layers, and client stacks that were designed (and sometimes documented in earlier ADRs) but never actually wired into the running services. This code still carried full test suites, inflated the maintenance surface, and — worse — made the actual architecture hard to read: a reader could not tell which subsystems were operational and which were aspirational.
+Incremental feature development left code never reachable from the real runtime entrypoints: transports, persistence layers and client stacks designed (sometimes in earlier ADRs) but never wired. It carried full test suites and hid which subsystems were operational.
 
-A static **reachability analysis** was run on branch `refactor/clean-code-v3`, rooted at the real Docker entrypoint of every service (`CMD` target in each Dockerfile, transpiled from `src/`), with resolution of:
-
-- dynamic imports (`import(...)`, string-literal requires),
-- subpath exports of the `@trading-model/*` packages (mapping each export condition to its source file),
-- ambient type declarations (see false-positive note below).
-
-Results:
-
-| Milestone                        | Unreachable src files | Ratio       |
-| -------------------------------- | --------------------- | ----------- |
-| HEAD before cleanup              | 197 / 998             | **19.7 %**  |
-| After first cleanup pass (in-flight) | 33 / 839          | **3.9 %**   |
-| After this changeset             | ~0 (see note)         | —           |
-
-The first pass removed 236 files (~7,000 lines on `message-manager` alone). The remaining 33 files identified by the audit were removed in this changeset. The full build is green (16/16 workspaces) and the test suites are green, except for 5 pre-existing `admin-interface` failures unrelated to this work (tied to a separate feature rewrite).
+A static **reachability analysis**, rooted at the Docker `CMD` entrypoint of every service and resolving dynamic imports and `@trading-model/*` subpath exports, found 197 of 998 `src` files (19.7 %) unreachable; this changeset brings it to about 0.
 
 The analysis also surfaced a **critical bug**: `message-manager`'s Dockerfile executes `dist/application/index.js`, but `src/application/index.ts` only exported a factory (`createBrokerModule`) with no side effects at load time — the process started, exported a function, and exited. No HTTPS server was ever bound, the container healthcheck could never pass, and Docker kept restarting it. The real bootstrap lived in `src/infrastructure/app/index.ts`, referenced only by tests.
 
@@ -37,26 +23,19 @@ Remove all code proven unreachable from the runtime entrypoints, and fix the `me
 
 | Subsystem | Decision | Rationale |
 | --------- | -------- | --------- |
-| **message-manager** — Redis Streams, WAL (file/redis), Mongo archive, WSS server, ACL Redis, DLQ HTTP client (~126 files) | Remove | The operational broker is HTTP-only (`POST /message`, `POST /subscribe`) with an in-memory dispatcher and inline retry. The persistence subsystems (WAL, streams, archive) and the WSS transport were not bound to any runtime route. Mongo persistence and the DLQ HTTP client were planned but never wired — removed rather than maintained dead. The DLQ fallback actually in use is `FileDlqRepository` (local JSONL). |
-| **discovery-server** — WebSocket server, Redis "cached registry", cache orchestrator, pub-sub invalidator, Redis health monitor, token-service (32 files) | Remove | The operational discovery is HTTP (`/register`, `/heartbeat`) backed by a plain Redis instance-store. |
-| **broker-message** — WSS client stack (`wss-client`, `wss-connection-orchestrator`, `wss-publisher`, `wss-message-dispatcher`, `http-fallback-handler`, `pending-publish-queue`, `wss-connection`) | Remove | The operational broker SDK is HTTP. |
-| **jobs** — worker WS client stack (`base-worker`, `worker-client`, `worker-heartbeat`, `job-tracker`, `ack-timer-manager`, …; 15 files) | Remove | The WebSocket *server* side of the worker protocol (`WorkerProtocol` → `WorkerWsManager` in `@trading-model/jobs`) is operational, instantiated at runtime by `audit-logger` (`scheduler-factory.ts`); only the worker *client* stack (files listed in the Decision cell) was never instantiated and is removed. |
-| **http** — error-tracking stack (`error-buffer`, `error-report-builder`, `error-tracker`, `error-tracking`, `handle-core-response`, `handle-core-error`, `normalize-db-error`; 12 files + tests) | Remove | Never mounted in the shared HTTP server bootstrap; error handling is done by the existing middleware chain. |
-| **address-manager** — load-balancing strategies (round-robin, random, least-connections), `cache-invalidation-handler`, `shared/monitoring` barrel (8 files) | Remove | The operational address selection does not use these strategies; the invalidation handler and monitoring barrel had no runtime consumers. |
-| **common** — `ws-reconnect`, `ws-connection`, `ws` barrel, `cache-map-invalidator`, `periodic-sweeper`, `ttl-utils`, `async-deduper`, `retry-file-append`, `order-book-utils`, `failure-count`, `domain/candlestick-query`, `testing` barrel, `utils/cache-config`, `utils/lru-cache`, `contracts/pagination.types` | Remove | Utilities with no runtime consumers outside their own tests; barrels with no runtime importers. |
-| **audit-logger**, **financial-scraper** (MySQL `book-ticker` / `order-book-snapshot` schemas — `insertBookTicker`/`insertOrderBookSnapshot` never called, those messages only transit via the broker — plus `utils/sleep`), misc (14 + 2 files) | Remove | Unreferenced modules. **Exception:** `services/financial-scraper/src/types/axios.d.ts` is **kept** — ambient axios module augmentation (`config.weight`) used by `config/http.ts`, invisible to static import analysis. |
-| **trader-trainer** — GA re-export shims (`encoding`, `fitness`, `validation`, `encoding-indices`, `genome-validation` + `genome-validation/{index,misc}`, `layer-codec`) | Remove | Shims never referenced by the runtime, only by their own tests. |
-| **dlq-service** — `config/distributed-lock`, `config/redis-event-handlers`, `dlq/shared` barrel, `shared/entry-validation`, `domain/decision-service` | Remove | Dead configuration and domain modules identified by the audit. |
-| **validation** — `adapters/outbound/distributed-lock.types` | Remove | No consumers after the DLQ distributed-lock removal. |
-| **admin-interface** — `components/filter-bar.tsx` | Remove | Unreferenced component. |
+| **message-manager**: Redis Streams, WAL, Mongo archive, WSS server, ACL Redis, DLQ HTTP client (~126 files) | Remove | The operational broker was HTTP-only (`POST /message`, `POST /subscribe`) with an in-memory dispatcher and inline retry; the rest was bound to no runtime route. |
+| **discovery-server**: WebSocket server, Redis cached registry and its invalidation, health monitor, token-service (32 files) | Remove | The operational discovery is HTTP (`/register`, `/heartbeat`) backed by a plain Redis instance-store. |
+| **broker-message**: WSS client stack | Remove | The operational broker SDK is HTTP. |
+| **jobs**: worker WS client stack (15 files) | Remove | Never instantiated (the server side: see the correction below). |
+| **http**: error-tracking stack (12 files) | Remove | Never mounted; error handling is done by the existing middleware chain. |
+| **address-manager**: load-balancing strategies, `cache-invalidation-handler`, `shared/monitoring` barrel | Remove | No runtime consumer. |
+| **common**: WebSocket, cache, retry and other utilities and barrels | Remove | No runtime consumer outside their own tests. |
+| **audit-logger**, **financial-scraper** (unused MySQL `book-ticker` / `order-book-snapshot` schemas), misc | Remove | Unreferenced modules. **Exception:** `services/financial-scraper/src/types/axios.d.ts` is **kept** (ambient augmentation). |
+| **trader-trainer** GA re-export shims, **dlq-service** lock and decision modules, **validation** `distributed-lock.types`, **admin-interface** `filter-bar.tsx` | Remove | Referenced only by their own tests, or by nothing. |
 
-> **Clarification (2026-10-15):** the jobs row above was initially worded as if all worker communication ran over HTTP. Only the worker *client* stack was removed; the WebSocket *server* side of the worker protocol (`WorkerProtocol` → `WorkerWsManager` in `@trading-model/jobs`) is instantiated and used at runtime by `audit-logger` (`scheduler-factory.ts`) and remains operational.
-
-> **Correction (2026-10-31, [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md)):** the server side was instantiated, not operational: no service submitted a job and no worker ever connected. ADR-0029 removed it with the whole `@trading-model/jobs` package.
+> **Correction (2026-10-31, [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md)):** the WebSocket server side of the worker protocol, kept here as operational, was instantiated, not operational: no service submitted a job and no worker ever connected. ADR-0029 removed it with the whole `@trading-model/jobs` package.
 
 ### Entrypoint fix (message-manager)
-
-Removing dead code also means "reconnecting" the entrypoints that were only referenced by tests:
 
 - Move the real bootstrap (`createBootstrap` + `createServer` + mounting `ADDRESS_MANAGER_ROUTES` / `MESSAGE_MANAGER_ROUTES`) from `src/infrastructure/app/index.ts` into `src/application/index.ts`.
 - Move the broker factory from `src/application/index.ts` to `src/application/broker-module.ts`.
@@ -76,7 +55,6 @@ This restores the **"application/index.ts = runtime entrypoint"** convention alr
 ## Consequences
 
 - Reintroducing a removed subsystem means rewriting it; Git history is the recovery path.
-- Early ADRs (0002, 0003, 0008) now describe intents that are not (or no longer) implemented in code — this ADR explicitly records that gap.
 
 ## Conditions for Reintroduction
 

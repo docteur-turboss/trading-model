@@ -1,8 +1,6 @@
 # Runbook: Database Failover
 
-What each database does when a pod, a node or a volume is lost, and how to
-bring it back. Restores always go through the encrypted backups (`*.age`) and
-`scripts/restore-k8s.sh` ([Before any restore](#before-any-restore)).
+Restores always go through `scripts/restore-k8s.sh` ([Before any restore](#before-any-restore)).
 Never restore a plaintext dump by hand, never point a service at another
 database host.
 
@@ -29,21 +27,12 @@ then `BACKUP_DIR=./restore`.
 errors, `MarketDataStale`  
 **Severity:** L1
 
-There is **no MySQL failover** (ADR-0020): one pod is accepted by ADR-0085,
-with the RTO 4 h of `BACKUP_DR.md`. Every client (financial-scraper,
-financial-scraper-collector, migration and retention Jobs) writes through
-`mysql-primary`, whose selector is the pod `mysql-0`. The StatefulSet runs
-one replica. A cluster created before issue #814 may still have the empty
-PVCs `mysql-data-mysql-1` / `mysql-data-mysql-2` (the scale-down never deletes
-a volume): once `mysql-0` is healthy, check they hold no data and remove them
-by hand (`kubectl get pvc -n trading-model` first, and mount each one to confirm it is empty):
+One pod is accepted by ADR-0085, with the RTO 4 h of `BACKUP_DR.md`. Losing
+`mysql-0` stops market data ingestion (financial-scraper, financial-scraper-collector).
+A cluster created before issue #814 may still have the empty PVCs
+`mysql-data-mysql-1` / `mysql-data-mysql-2`: once `mysql-0` is healthy, mount
+each one to confirm it is empty, then
 `kubectl delete pvc -n trading-model mysql-data-mysql-1 mysql-data-mysql-2`.
-
-Losing `mysql-0` stops market data ingestion
-(financial-scraper, financial-scraper-collector).
-
-Workload identity is not affected: SPIRE has its own datastore
-([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
 
 ### Symptom check
 
@@ -57,9 +46,6 @@ kubectl logs -n trading-model deployment/financial-scraper -c financial-scraper 
 ```
 
 ### Loss of `mysql-0` (pod or node)
-
-RTO is the time to bring `mysql-0` back with its volume, or to restore the
-last backup (ADR-0020).
 
 **Node maintenance:** `kubectl drain` refuses to evict `mysql-0` and the
 risk-execution pod (PDB `maxUnavailable: 0`, ADR-0092). Force it with
@@ -111,12 +97,9 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
 workloads failing mTLS, pods stuck without SVID  
 **Severity:** L1
 
-One replica (`strategy: Recreate`), SQLite datastore and CA keys
-(`datastore.sqlite3`, `keys-sqlite.json`) on the RWO PVC `spire-server-data`
-([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
-SVIDs live 4 hours and are renewed at half-life: once the server stops,
-running workloads keep valid SVIDs for about 2 more hours. That is the
-recovery window. Pods started meanwhile get no identity.
+Datastore and CA keys (`datastore.sqlite3`, `keys-sqlite.json`) live on the
+RWO PVC `spire-server-data`. Recovery window: about 2 h after the server stops.
+Pods started meanwhile get no identity.
 
 1. **Pod crashed:** the Deployment recreates it on the same volume. Check
    `kubectl exec -n trading-model deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock`.
@@ -187,10 +170,8 @@ majority).
 
 ### Full data loss: audit trail (`mongo-audit`)
 
-The audit trail is a hash chain anchored in S3 (ADR-0027). Never edit
-`audit_events` or `audit_chain_state` by hand, and never restore part of
-`audit.*` in place (`restore-k8s.sh` refuses it: use `--into-scratch` to
-inspect).
+Never edit `audit_events` or `audit_chain_state` by hand, never restore part
+of `audit.*` in place (use `--into-scratch` to inspect).
 
 1. Stop the writer: `kubectl scale deployment -n trading-model audit-logger --replicas=0`.
 2. Restore the audit replica set alone:
@@ -248,7 +229,7 @@ kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AU
 
 ### Full Redis data loss
 
-Redis is not backed up. Registrations rebuild by themselves; the message journal and the dead letters (dead streams, ADR-0073) do not: if master and replicas are all lost, accepted messages not yet delivered and dead letters not yet replayed are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). `mm_journal_oldest_pending_age_seconds` gives only the age (not the count) of the oldest pending entry and vanishes with the data: read it before the wipe for an upper bound, then republish from the source. Redis restarts from AOF/RDB.
+Redis is not backed up: if master and replicas are all lost, undelivered messages and dead letters are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). Read `mm_journal_oldest_pending_age_seconds` before the wipe (age of the oldest pending entry), then republish from the source. Redis restarts from AOF/RDB.
 If persistence is corrupted:
 
 1. Clear Redis data. No ACL user may run `FLUSHALL` (`default` is off, `ha` is `-@all`): drop the volumes instead.
@@ -262,8 +243,6 @@ If persistence is corrupted:
 
 ## Total outage or lost cluster
 
-Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_DR.md#recovery-steps-for-total-outage)
-(SealedSecrets keys first, then `fetch-offsite.sh`, then MongoDB, MySQL,
-the SPIRE datastore and CA keys, checkpoints).
+Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_DR.md#recovery-steps-for-total-outage).
 
 The rescheduling of `mysql-0` on another node is not drilled in CI.

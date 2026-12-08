@@ -1,7 +1,7 @@
 # Encryption at Rest
 
 The platform runs on self-hosted machines (VPS, home PCs) with community
-editions only: no MySQL Enterprise TDE, no MongoDB Enterprise. Data at rest is
+editions only. Data at rest is
 protected at two levels:
 
 | Layer | Covers | Tooling |
@@ -36,8 +36,7 @@ Rules:
   avoid losing every reboot to one Tang outage.
 - With `--tpm2 --tang URL --threshold 2`, a home PC unlocks only when it is
   both the same machine and on the expected network.
-- Expose Tang only to the data hosts (firewall or WireGuard): it is not a
-  secret store, but there is no reason to publish it.
+- Expose Tang only to the data hosts (firewall or WireGuard).
 
 ### Install a Tang server
 
@@ -49,7 +48,7 @@ sudo deploy/host/tang-server.sh --port 7500
 # thumbprint: QVXB2tF7DqHC4DgeQG1Cwd9O8fcD5OtU9JhGzQ3SJKo
 ```
 
-Note the thumbprint: data hosts pin it so they never trust another key.
+Note the thumbprint: data hosts pin it.
 
 ### Encrypt a data host's disk
 
@@ -70,12 +69,10 @@ sudo deploy/host/encrypt-data-disk.sh --device /dev/sdb --mount /var/lib/docker 
   --tang 'http://10.8.0.1:7500#<thumbprint>' --service docker --migrate --wipe
 ```
 
-The script checks everything before it erases the disk, writes a random
-**recovery passphrase** to `/root/luks-recovery-tmdata.key`, proves the
-Clevis-only unlock, and sets `crypttab`, `fstab` (`nofail`: a failed unlock
-keeps SSH reachable) and `RequiresMountsFor=` on each `--service`. With
-`--migrate` (take a fresh backup first) it stops the services, copies the data
-and keeps the original as `<mount>.pre-encryption-<date>`.
+The script writes a random **recovery passphrase** to
+`/root/luks-recovery-tmdata.key` (`fstab` `nofail`: a failed unlock keeps SSH
+reachable). `--migrate` (take a fresh backup first) copies the data and keeps
+the original as `<mount>.pre-encryption-<date>`.
 
 Afterwards:
 
@@ -89,7 +86,7 @@ Afterwards:
 - Disable swap, or put it on the encrypted disk (`swapoff -a`, remove it from
   `/etc/fstab`): k3s/kubelet expects no swap anyway.
 - For k3s, also enable Secrets encryption in its datastore:
-  `--secrets-encryption` at install (free, built into k3s).
+  `--secrets-encryption` at install.
 
 ### Check
 
@@ -112,9 +109,7 @@ periodic check.
 | Inspect bindings | `clevis luks list -d /dev/sdb` |
 
 Reboot once after the setup and check that the services start: the boot
-integration is the only part not tested on a loop device. On a k3s cluster of
-3+ nodes, Longhorn's encrypted StorageClass is an alternative (LUKS per volume,
-replication, about 0.5–1 vCPU and 1–2 GB RAM per node).
+integration is the only part not tested on a loop device.
 
 ## 2. Backups: age
 
@@ -136,22 +131,17 @@ decrypts every file. Production needs **at least two distinct recipients**
 (issue #327), enforced twice: the backup job writes nothing below
 `BACKUP_MIN_RECIPIENTS` (alert `BackupUnencrypted`), and
 `scripts/backup-recipients-check.sh` fails the production deploy before any
-change (staging only warns). Only decrypting a real backup proves a private
-key still works ([Key custody](#key-custody)).
+change (staging only warns).
 
 ### Key custody
 
 Two key pairs, two holders (ADR-0034). No private key ever enters the
-cluster or the repository. The escrow key has one copy in a GitHub secret,
-for the weekly automated check only.
+cluster or the repository.
 
 | Key | Holder | Where the private key lives | Used for |
 | --- | --- | --- | --- |
 | Operator | the on-call operator (Platform team) | the team password manager, entry `trading-model backup age operator` | day-to-day restores, the drills; quarterly manual check |
 | Escrow | the project owner (and one named deputy) | offline: printed in a sealed envelope in the safe, plus an encrypted USB copy stored in another place (the reference copies); a copy in the secret `BACKUP_ESCROW_AGE_IDENTITY` of the GitHub environment `backup-key-check` | the restore after the loss of the operator key; the weekly automated check |
-
-Both public keys are in the GitHub environment variable
-`BACKUP_AGE_RECIPIENTS` of production.
 
 **Weekly automated check of the escrow key** (`.github/workflows/backup-key-check.yml`,
 Monday 07:00 UTC, and on demand from the Actions tab). It runs
@@ -169,13 +159,12 @@ image. Set up the GitHub environment `backup-key-check` once
 - Variables `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, and for a non-AWS store
   `BACKUP_S3_ENDPOINT`, `BACKUP_S3_PROVIDER` (same values as production).
 - Until a production bucket exists (issue #1135), the store checked is the
-  MinIO of the local kind staging, reachable only from its self-hosted runner:
-  repository variable `BACKUP_KEY_CHECK_RUNNER` = its label (`trading-staging`),
-  MinIO user `staging-keycheck` (policy `backup-key-check`: list and get on
-  `trading-staging-backup`), variables of the environment `staging`. The job then
-  runs the script on the runner (age and rclone, no Docker) after the fork pull
-  request approval check ([STAGING_LOCAL.md](STAGING_LOCAL.md#runner-isolation)).
-  For production, delete `BACKUP_KEY_CHECK_RUNNER` and set the production values.
+  MinIO of the local kind staging, through its self-hosted runner
+  ([STAGING_LOCAL.md](STAGING_LOCAL.md#runner-isolation)): repository variable
+  `BACKUP_KEY_CHECK_RUNNER=trading-staging`, MinIO user `staging-keycheck`
+  (list and get on `trading-staging-backup`), variables of the environment
+  `staging`. For production, delete `BACKUP_KEY_CHECK_RUNNER` and set the
+  production values.
 
 A missing secret, an unreachable bucket or a component that is missing or does
 not decrypt fails the run; the report is in the run summary. Any repository
@@ -196,13 +185,10 @@ BACKUP_S3_BUCKET=s3://... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   bash
 
 It exits 1 when one component of the newest complete off-site run is missing,
 does not decrypt or differs from the run manifest; no plaintext reaches a
-disk. After a change of the escrow key, start the workflow by hand once the
-next run is off-site.
+disk.
 
-At the same check, make sure the scheduled workflows still run: GitHub
-disables the `schedule` trigger of a public repository after 60 days without
-activity, with no failed run to notice (`BACKUP_DR.md`, Known Limits).
-`gh workflow list --all` shows `backup-key-check.yml` and
+At the same check, make sure the scheduled workflows still run
+([Known limits](BACKUP_DR.md#known-limits)): `gh workflow list --all` shows `backup-key-check.yml` and
 `sealed-secrets-key-backup.yml` as active, and the newest
 `sealed-secrets-key_<TIMESTAMP>.yaml.age` of `<bucket>/sealed-secrets-key/`
 is less than two days old (`rclone lsf`, or the summary of the last run).
@@ -234,15 +220,10 @@ or lost, yearly at the latest):
 
 ### Kubernetes
 
-Set the GitHub environment variable `BACKUP_AGE_RECIPIENTS` (Settings →
-Environments → staging/production → Variables): `deploy.yml` writes it into the
-`backup-encryption` ConfigMap, and refuses a production deploy with neither
-(issue #331).
-
-The off-site copy is mandatory: secret `trading-model-backup-s3`, written by
-`deploy.yml` from the GitHub environment
-([Off-site storage](BACKUP_DR.md#off-site-storage-mandatory-in-kubernetes),
-[tiers](BACKUP_DR.md#off-site-tiers)) or created by hand:
+`deploy.yml` writes the environment variable `BACKUP_AGE_RECIPIENTS` into the
+`backup-encryption` ConfigMap. The off-site Secret `trading-model-backup-s3`
+([Off-site storage](BACKUP_DR.md#off-site-storage-mandatory-in-kubernetes)) can
+also be created by hand:
 
 ```bash
 kubectl -n trading-model create secret generic trading-model-backup-s3 \
@@ -252,16 +233,8 @@ kubectl -n trading-model create secret generic trading-model-backup-s3 \
   --from-literal=S3_ENDPOINT=https://minio.example.net --from-literal=S3_PROVIDER=Minio
 ```
 
-### Restore and monitoring
-
-[Restore Procedures](BACKUP_DR.md#restore-procedures),
-[Run manifest](BACKUP_DR.md#run-manifest), alerts:
-[Monitoring](BACKUP_DR.md#monitoring).
-
 ## Why not database-native encryption
 
 MySQL's `component_keyring_file` protects nothing unless the keyring sits on
-another volume than the data, and MongoDB Community has no encryption at rest.
-If compliance asks for database-level encryption, Percona Server for MongoDB
-adds it (a new key Secret to create then). The disk and backup layers cover the
-threats above without changing database editions.
+another volume than the data, and MongoDB Community has no encryption at rest
+(Percona Server for MongoDB adds it, if compliance asks).

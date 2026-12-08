@@ -1,15 +1,5 @@
 # Quality Standards
 
-## Tools
-
-| Tool           | Usage                             | Configuration                 |
-| -------------- | --------------------------------- | ----------------------------- |
-| **Biome**      | Static analysis + formatting + import sorting | `biome.json`       |
-| **Jest**       | Unit and integration tests        | `jest.config.js` (per module) |
-| **TypeScript** | Type checking                     | `tsconfig.json` (per module)  |
-| **commitlint** | Commit message validation         | `commitlint.config.mjs`       |
-| **Husky**      | Git hooks                         | `.husky/`                     |
-
 ## Quality Gates
 
 The hooks and the workflow are the source of truth; this page does not copy them.

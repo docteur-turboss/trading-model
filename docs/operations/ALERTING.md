@@ -1,7 +1,5 @@
 # Alerting
 
-How an incident reaches a person, and how that path is kept honest.
-
 ```
 services /metrics ─┐
 backup exporter ───┼─► Prometheus ── rules (deploy/k8s/infra/config/alerting.yml) ──► Alertmanager ──► Slack #alerts / #alerts-warning
@@ -18,25 +16,21 @@ Prometheus itself ─┘                                                        
 | Credentials, K8s | Secret `alertmanager-credentials` (keys `SLACK_WEBHOOK_URL`, `PUSHOVER_USER_KEY`, `PUSHOVER_TOKEN`, `DEADMAN_URL`), written by `deploy.yml` from the GitHub environment secrets `ALERTMANAGER_SLACK_WEBHOOK_URL`, `ALERTMANAGER_PUSHOVER_USER_KEY`, `ALERTMANAGER_PUSHOVER_TOKEN`, `ALERTMANAGER_DEADMAN_URL` |
 | Credentials, compose | one file per key in `ALERTMANAGER_CREDENTIALS_DIR` (default `observability/alertmanager-credentials/`, git-ignored) |
 
-Alertmanager reads the credential files when it sends, so a changed Secret
-needs no restart. A deploy of staging or production fails at its first step
-("Check alert notification secrets") while one of the four is missing.
+A changed Secret needs no restart. A deploy fails at its first step while one
+of the four is missing.
 
 ### Dead man's switch
 
 `Watchdog` always fires. Alertmanager sends it every minute to `DEADMAN_URL`, a
-heartbeat check of an external service (healthchecks.io, Dead Man's Snitch,
-Better Stack...) set to page when no heartbeat arrives for ~5 minutes. It is
-the only alert that still works when Prometheus, Alertmanager, the cluster or
-Slack is down: configure that external check to notify someone directly
-(email, SMS, phone), not through this Alertmanager.
+heartbeat check of an external service (healthchecks.io...). Configure that
+check to notify someone directly (email, SMS), not through this Alertmanager.
 
 ## Alerts on the alerting path
 
 - `AlertmanagerNotificationsFailing`: a receiver rejects notifications. Check the webhook and keys in the credentials above
 - `PrometheusRuleEvaluationFailures`: a rule cannot be evaluated. See the Prometheus UI, Status > Rule health
 
-Dead man's switch margin: `Watchdog` is re-sent every minute (`repeat_interval: 1m`), so an isolated failed send is made up the next minute. Configure the heartbeat service with a 1 min period and a grace period of at least 10 min, or one transient failure pages as a false positive.
+Configure the heartbeat service with a 1 min period and a grace period of at least 10 min, or one failed send pages as a false positive.
 
 ## High availability (production)
 
@@ -44,10 +38,8 @@ Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-aler
 
 ## Loki and the trace pipeline
 
-K8s retention is bounded like the compose: Loki's compactor deletes logs older
-than 744 h (31 days), Jaeger keeps traces 72 h on its PVC (Badger), and the
-OTel collector refuses data (`memory_limiter`) before an OOM kill. Observability
-data is not backed up (`BACKUP_DR.md`).
+Loki deletes logs older than 744 h (31 days), Jaeger keeps traces 72 h.
+Observability data is not backed up.
 
 - `LokiPushFailing`: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
 - `LokiRetentionStale`: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
@@ -55,7 +47,7 @@ data is not backed up (`BACKUP_DR.md`).
 ### OtelSpanExportFailing
 
 K8s only. Spans are dropped between collector and Jaeger after 15 minutes of
-retries (a Jaeger restart drops nothing).
+retries.
 
 1. `kubectl logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
 2. Check the `jaeger` Service has ready endpoints.
@@ -168,23 +160,17 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 
 ## Writing a rule
 
-- Aggregate before dividing: `sum by (job) (rate(errors[5m])) / sum by (job) (rate(all[5m]))`.
-  Dividing raw series matches each 5xx series with itself and reports 100%
-  on a single error.
-- A ratio whose numerator may not exist (no success yet, nothing published)
-  needs `(numerator or denominator * 0)`, otherwise it never fires.
-- `histogram_quantile` needs `sum by (job, le)` and never returns more than the
-  largest finite bucket: the HTTP histogram goes up to 30s.
-- Test case, `runbook_url` and gate: see "Alerting" in
-  [AGENTS.md](../../AGENTS.md#alerting). Add a line to the table above.
+See "Alerting" in [AGENTS.md](../../AGENTS.md#alerting) (aggregation, test case,
+`runbook_url`, gate). Add a line to the table above. `histogram_quantile` never
+returns more than the largest finite bucket: the HTTP histogram goes up to 30s.
 
 ## Compose observability stack (parity with K8s)
 
 Compose runs the same datasources as K8s, each one fed:
 
-- **Logs**: `promtail` reads the compose containers through the Docker API of `docker-socket-proxy` (the only holder of `/var/run/docker.sock`, read-only mount; the proxy only allows GET `/containers/json`, `/networks`, `/containers/{id}/json` and `/containers/{id}/logs`, for the containers of the compose project only, inspect without `Env`, ADR-0011 amendment) and pushes to Loki with the K8s `json` pipeline (labels `component`, `job`, `container`, `level`). Check: Grafana → Explore → Loki → `{component="api-gateway"}`.
+- **Logs**: `promtail` reads the containers through `docker-socket-proxy` (ADR-0011 amendment) and pushes to Loki with the K8s pipeline. Check: Grafana → Explore → Loki → `{component="api-gateway"}`.
 - **Traces**: services export OTLP/HTTP straight to `jaeger:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`); there is no OTel collector in compose. UI on `JAEGER_PORT` (default 16686).
-- **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID (`spiffe-helper-blackbox`, SPIRE entry `blackbox-exporter` made by `spire-bootstrap`). `/ping` answers before the ACL, so any valid SVID passes. `CertificateExpiry` carries the `service` label in both environments (one target per service in `observability/prometheus.yml` and `deploy/k8s/infra/prometheus.yaml`).
+- **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID (`spiffe-helper-blackbox`). `CertificateExpiry` carries the `service` label in both environments.
 
 ## Reloading the Prometheus configuration
 

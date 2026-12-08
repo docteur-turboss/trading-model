@@ -12,18 +12,17 @@
 
 ## Context
 
-The platform has no order chain. Of signal → decision → sizing → pre-trade checks → submission → acknowledgement → fill → position, only the decision exists, inside the trainer simulator (then `env/trade-executor.ts`, now `packages/model-runtime/src/env/multi-asset-wallet.ts`). Checked on `1ade1a18`:
+When written, the platform had no order chain: of signal → decision → sizing → pre-trade checks → submission → acknowledgement → fill → position, only the decision existed, inside the trainer simulator.
 
-- No order code: `placeOrder`, `createOrder`, `/api/v3/order`, `X-MBX-APIKEY`, `BINANCE_API_KEY`, `testnet`, `killSwitch`, `stopLoss` have no occurrence in `services/*/src`. Real loss possible today: none, since nothing reaches an exchange.
 - [ADR-0049](./0049-downstream-context-for-models-and-signals.md) (Accepted: option B, offline) defines the contract of a model consumer but says "Live execution is out of scope" and sets no risk layer. A consumer that executes (its option C) would start from nothing and expose 100 % of the allocated capital.
 - The only "kill switch" in the code is a fitness flag (`FEATURE_RISK_ADJUSTED_FITNESS`, ADR-0039): it changes how the GA scores agents and stops nothing.
 - `docs/compliance/algorithmic-trading-compliance.md` §6 suggested pre-trade checks as "order validation middleware in api-gateway" and a kill switch as a "circuit breaker webhook at gateway level". The gateway only proxies the `PUBLIC_ROUTES` of external callers and calls services with its own SVID; an order sent service to service never crosses it, so a control placed there is bypassed by design.
 
-The audit of trading risk (2026-11-11, score 9/100, "live trading forbidden") rates the execution controls 0 to 10/100. Root cause: the project is a research platform and execution was never designed. This ADR fixes the architecture of the layer that must exist before any order flow, paper or live. The loss limits (daily loss, drawdown) and the global exposure cap belong to the [loss limits and kill switch policy](../compliance/risk-limits-policy.md) (issue #882), not here; the other pre-trade caps of section 2 are set by the project owner in the service configuration.
+The audit of trading risk (2026-11-11, score 9/100) rated the execution controls 0 to 10/100. This ADR fixes the architecture of the layer that must exist before any order flow, paper or live. The loss limits (daily loss, drawdown) and the global exposure cap belong to the [loss limits and kill switch policy](../compliance/risk-limits-policy.md) (issue #882), not here; the other pre-trade caps of section 2 are set by the project owner in the service configuration.
 
 ## Decision
 
-Each control below states what it does, where it lives, what triggers it, and the test or drill that will prove it. "Spec" means a Jest spec of the future service (run by `bun run test`); "drill" means a scripted exercise on the paper environment whose result is recorded in a runbook.
+"Drill" means a scripted exercise on the paper environment whose result is recorded in a runbook.
 
 ### 1. A Risk/Execution context separate from the model and from the decision consumer
 
@@ -149,6 +148,5 @@ Decision of the project owner, 2026-11-26, issue #2879. `risk-execution` keeps t
 
 ## Consequences
 
-- Accepting this ADR changes nothing in the code or the manifests by itself. `algorithmic-trading-compliance.md` §6 and `bounded-contexts.md` point here instead of suggesting controls in the api-gateway.
-- Option A being accepted (2026-11-20), a follow-up change creates the service, its contracts, identity, ACL, alerts and runbooks, with the specs and drills listed above, and replaces the manual review of the `**Verified by:**` line with them. Choosing between ADR-0049 options B and C stays a separate decision.
+- `algorithmic-trading-compliance.md` §6 and `bounded-contexts.md` point here instead of suggesting controls in the api-gateway.
 - A decision consumer added before this layer must not hold broker credentials or send orders: an executing consumer without it would expose 100 % of the allocated capital.

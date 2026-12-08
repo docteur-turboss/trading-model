@@ -4,10 +4,7 @@
 ## ApiAuthFailuresHigh
 
 Fires when `sum by (job) (rate(gw_auth_failures_total[5m]))` stays above
-0.1/s (6 per minute) for 5 minutes. Threshold: a legitimate client with a
-good key produces none; a client retrying every second or two is above it, a
-human typo is not. Tune it here and in `deploy/k8s/infra/config/alerting.yml` if a
-known client is noisy.
+0.1/s (6 per minute) for 5 minutes. A legitimate client with a good key produces none.
 
 1. Find the source: `kubectl logs deploy/api-gateway -n trading-model | grep -i auth`
    (client address, `x-forwarded-for` from `edge-proxy`).
@@ -17,11 +14,8 @@ known client is noisy.
 
 ## MtlsAclDenials
 
-Fires on any increase of `http_mtls_denials_total` (label `reason`:
-`non_tls`, `unauthorized_handshake`, `no_client_certificate`,
-`identity_unresolved`, `unauthenticated`, `caller_unresolved`,
-`caller_not_allowed`, `no_policy`). The `job` label is the service that
-refused. Service-to-service traffic is never denied in normal operation.
+Fires on any increase of `http_mtls_denials_total`; the `job` label is the service that refused.
+Label `reason`: `non_tls`, `unauthorized_handshake`, `no_client_certificate`, `identity_unresolved`, `unauthenticated`, `caller_unresolved`, `caller_not_allowed`, `no_policy`.
 
 1. Read the denial: `kubectl logs deploy/<job> -n trading-model | grep -i forbidden`
    (names the caller and target).

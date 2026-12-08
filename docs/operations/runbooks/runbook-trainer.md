@@ -1,18 +1,14 @@
 # Runbook: Trainer Failures
 
-No market data reaching the trainer is a different alert,
-`TrainerMarketDataStale` ([runbook-market-data-stale](runbook-market-data-stale.md)):
-without fresh data the training loop pauses the symbol (log `Market data is
-stale: training paused`) and no session is counted at all.
+No fresh market data is `TrainerMarketDataStale`
+([runbook-market-data-stale](runbook-market-data-stale.md)): no session is counted.
 
 ## TrainingCompletionRateLow
 
 `TrainingCompletionRateCritical` (critical, pages) is the same ratio under 50%; it inhibits the warning of the same job.
 
-A session is counted only once it starts: a symbol skipped for lack of data or
-stale data counts neither way. A failure is an exception during the GA / DQN
-session (log `Training failed` with the symbol and the error): no new model
-artifact, while the previous ones stay valid.
+A failure is an exception during the GA / DQN session (log `Training failed`
+with the symbol and the error); the previous models stay valid.
 
 ### Diagnosis
 
@@ -30,7 +26,7 @@ kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
 kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
-# 3. Memory and restarts (a session holds the population and the replay buffers)
+# 3. Memory and restarts
 kubectl -n $NS top pods -l app.kubernetes.io/component=trader-trainer
 kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 
@@ -47,8 +43,7 @@ Common causes:
 2. **Bad configuration after a change** of `TRAINER_*`
    (`deploy/k8s/config/trader-trainer.properties`): `TRAINER_FITNESS_TYPE`,
    `TRAINER_WALK_FORWARD_FOLDS` too high for `TRAINER_DATA_WINDOW`, population
-   or generations out of range. Each Deployment revision names its own hashed
-   ConfigMap (issue #410); compare two revisions:
+   or generations out of range. Compare the hashed ConfigMaps of two revisions:
    ```bash
    kubectl -n $NS rollout history deploy/trader-trainer
    kubectl -n $NS rollout history deploy/trader-trainer --revision=<n> | grep trader-trainer-config
@@ -61,11 +56,8 @@ Common causes:
 ### Remediation
 
 - Bad configuration: `kubectl -n $NS rollout undo deploy/trader-trainer`
-  (the previous pod template names the previous hashed ConfigMap, kept in the
-  namespace). Then fix `deploy/k8s/config/trader-trainer.properties` in Git and
-  run `Deploy`. Never edit a `trader-trainer-config-*` ConfigMap in place: its
-  name would then stand for two contents (a rollback to that revision would
-  no longer restore it), and the next deploy overwrites the edit.
+  then fix `deploy/k8s/config/trader-trainer.properties` in Git and run
+  `Deploy`. Never edit a `trader-trainer-config-*` ConfigMap in place.
 - Regression: roll back ([runbook-deployment-failure](runbook-deployment-failure.md)).
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
@@ -73,9 +65,8 @@ Common causes:
 
 ## EventLoopLagHigh (trainer)
 
-The max (`nodejs_eventloop_lag_max_seconds`, reset at each scrape) shows
-isolated long blocks. The GA runs in a worker thread: a slow genome evaluation
-does not block the loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
+The GA runs in a worker thread: a slow genome evaluation does not block the
+loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
 NS=trading-model
@@ -148,10 +139,9 @@ Common causes:
 
 ### Remediation
 
-Fix the volume, then wait for the next successful training: the new best
-agent is written and the alert resolves after 30 min without error. The agent
-lost meanwhile is not recoverable; a restart before the next training loses
-the in-memory one too, so do not restart the trainer only to clear the alert.
+Fix the volume, then wait for the next successful training; the alert
+resolves after 30 min without error. Do not restart the trainer only to clear
+the alert: the in-memory agent would be lost too.
 
 ## TrainerNoModelStored
 
@@ -191,10 +181,9 @@ is above 0 again; the alert resolves at the next evaluation.
 ## ModelBelowBuyAndHold
 
 The last 3 stored models of a symbol have an out-of-sample Sharpe below buy and
-hold on the same bars. Compare `tt_model_sharpe`, `tt_model_return`,
-`tt_model_max_drawdown` with `tt_model_buy_and_hold_sharpe`; the streak
+hold on the same bars. The streak
 (`tt_model_below_buy_and_hold_streak`) restarts with the trainer or on a Lease
-handover. No capital is at stake (no consumer trades the models yet).
+handover.
 
 ### Diagnosis
 
@@ -223,9 +212,7 @@ or above buy and hold.
 ## TrainerFeatureDrift
 
 `tt_feature_drift_score` is the largest `|live mean - model mean| / model std`
-over the normalized fields, comparing the data received since the newest stored
-model with its statistics (ADR-0022). The gauge keeps its value while no session
-runs for the symbol.
+over the normalized fields since the newest stored model (ADR-0022).
 
 ### Diagnosis
 
@@ -256,10 +243,7 @@ Signal windows could not be read (`tt_signal_read_errors_total`, by `symbol`): t
 
 ## model-evaluator
 
-[model-evaluator](../../services/model-evaluator.md) records one evaluation per
-published model and replays it (ADR-0079). It has no alert of its own:
-`ServiceTargetsMissing` covers it.
-
+[model-evaluator](../../services/model-evaluator.md) has no alert of its own.
 Symptom: `ServiceTargetsMissing`, or no
 `model_evaluations_total{outcome="recorded"}` increase after a
 `training.model.published`.

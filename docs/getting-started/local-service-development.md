@@ -25,7 +25,7 @@ docker compose -p tm ps <service>
 
 The SVID volume survives a rebuild, so the service keeps its identity. If the image is unchanged, Compose leaves the container running.
 
-Step 1 also starts SPIRE, the service's own `spiffe-helper-<x>` sidecar and its `depends_on` chain from `docker-compose.yml` (preview: `docker compose up --dry-run <service>`).
+Preview of what step 1 starts: `docker compose up --dry-run <service>`.
 
 Use `--no-deps` only after step 1 has run once; with it Compose does not start missing dependencies.
 

@@ -79,7 +79,7 @@ met for its data, which is recovered to within 1 hour.
 1. **Detection:** Prometheus alert — MongoDB replica set state change
 2. **Response:** Automatic failover to secondary replica (MongoDB replica set, ≤ 5s)
 3. **Recovery:** Failed node re-joins as secondary after repair
-4. **Backup:** Daily `mongodump --oplog` of the audit replica set, plus the oplog archived every hour: `restore-k8s.sh --until <instant>` restores to any point of the last 72 h (RPO 1 h, ADR-0031).
+4. **Backup:** daily dump plus hourly oplog archives, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031).
 5. **Verification:** Replica set status: `rs.status().ok === 1`
 
 #### 3.2.3 SPIRE Server Outage
@@ -136,7 +136,7 @@ Monitoring Stack ───────────────┘
 | **Certificate expiry simulation** | Quarterly | Auto-renewal completes without manual intervention |
 | **Tabletop exercise** | Annual | Maintainer executes the response within RTO |
 | **Full recovery drill** | Annual | Complete platform recovery within 4 hours |
-| **Regional failover** (runbook: [BACKUP_DR.md](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region)) | Annual, with the full recovery drill; never exercised yet | New cluster, DNS and data restored from the off-site bucket within the 4 hour data-store RTO plus cluster creation |
+| **Regional failover** (runbook: [BACKUP_DR.md](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region)) | Annual, with the full recovery drill; never exercised yet | New cluster, DNS and off-site data restored within the 4 h data-store RTO plus cluster creation |
 | **Plan review** | Annual | All service dependencies and RTO/RPO targets verified |
 
 Every exercise is recorded in the [DR Exercise Log](dr-exercise-log.md) (date,

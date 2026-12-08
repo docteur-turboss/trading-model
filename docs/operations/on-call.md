@@ -2,16 +2,13 @@
 
 ## Rotation
 
-Single maintainer, best effort: no weekly rotation and no handoff. Escalation
-is described in [incident-response.md](incident-response.md#escalation-matrix).
+Single maintainer, best effort: see [incident-response.md](incident-response.md#escalation-matrix).
 
 ## Responsibilities
 
 1. Respond to alerts as fast as possible (target 15 min L1, 1 hour L2, no guarantee outside working hours: see [slo.md](slo.md#outside-working-hours))
 2. Acknowledge `critical` alerts in Pushover
-3. Triage following the matching runbook in `docs/operations/runbooks/`
-4. Keep the incident timeline updated
-5. Document all actions for the post-mortem
+3. Triage following the matching runbook, keep the incident timeline for the post-mortem
 
 Daily: open incidents, dashboard anomalies, `Watchdog` reaches the dead man's switch.
 
@@ -32,7 +29,7 @@ Probe each service from inside its own container, on the plain-HTTP port 3001
 | risk-execution    | `/ping`         | `trading-risk-execution` |
 | decision-consumer | `/health/ready` | `trading-decision-consumer` |
 
-Service images have no `curl`. Port 3000 only accepts SPIFFE mTLS clients (ADR-0011): for its routes, define `SVID_GET` once in your shell: Node reads the container SVID and sends the request (optional arguments after the URL: method, headers as JSON, body; exit 1 on a status of 300 or more).
+Service images have no `curl`. Port 3000 only accepts mTLS clients: for its routes, define `SVID_GET` once in your shell (arguments after the URL: method, headers as JSON, body; exit 1 on a status ≥ 300).
 
 ```bash
 SVID_GET='const f=require("fs"),d="/run/spire/svid/",[u,m,h,b]=process.argv.slice(1);const q=require("https").request(u,{method:m||"GET",headers:JSON.parse(h||"{}"),cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1});q.on("error",e=>{console.error(e.message);process.exit(1)});q.end(b)'
@@ -58,20 +55,9 @@ curl -sf http://localhost:8449/ping   # Kubernetes (port-forward) or Compose (ho
 | Prometheus   | `svc/prometheus 9090:9090` then http://localhost:9090     | http://localhost:9090 (`PROMETHEUS_PORT`)    |
 | Alertmanager | `svc/alertmanager 9093:9093` then http://localhost:9093   | http://localhost:9093 (`ALERTMANAGER_PORT`)  |
 
-### Useful commands
-
-```bash
-kubectl get pods -n trading-model
-kubectl logs -n trading-model deployment/<service-name> --tail=100
-kubectl rollout restart -n trading-model deployment/<service-name>
-kubectl rollout undo -n trading-model deployment/<service-name>
-kubectl rollout status -n trading-model deployment/<service-name>
-```
-
 ### Silence an alert (maintenance)
 
-Alertmanager is the only place to silence. `amtool` ships in the Alertmanager
-image (v0.35.0 at the pinned digest), so run it inside the pod or container.
+Silence in Alertmanager only, with `amtool` inside its pod or container.
 
 ```bash
 # Kubernetes
@@ -87,6 +73,4 @@ $AM amtool silence expire <silence-id> --alertmanager.url=http://localhost:9093 
 Without `amtool`: `kubectl port-forward -n trading-model svc/alertmanager 9093:9093`
 then `POST http://localhost:9093/api/v2/silences` (or the UI).
 
-Never silence `Watchdog`: it is the heartbeat to the dead man's switch, and
-silencing it reads as "alerting is down". See also
-[ALERTING.md](ALERTING.md).
+Never silence `Watchdog`: the dead man's switch would read it as "alerting is down".

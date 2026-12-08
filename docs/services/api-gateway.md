@@ -23,16 +23,9 @@ Single external entry point for the system. Routes, authenticates, rate-limits, 
 
 Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/shared/public-routes.ts`, published as `docs/services/openapi/api-gateway.yaml`) to the target internal service, reached at its DNS name (ADR-0072). `PUBLIC_ROUTES` lists each route per major (`/v2/financial-scraper/candles/symbols/:symbol`): a major a service does not serve answers `404`. Any other route answers `404` before resolution: the gateway calls services with its own SVID, so proxying service-to-service routes would lend its identity to every API client. A path that URL normalization would change (`..`, `%2e`, `\`) is refused too.
 
-**Headers:**
+**Authentication:** all routes except `/ping` require authentication via `x-api-key: <token>` or `Authorization: Bearer <token>` (the `Bearer ` prefix is case-insensitive and also stripped from the configured header). Validated against `AUTH_TOKENS` by SHA-256 digests compared with `timingSafeEqual`; the rate-limit identity is `client:` + 32 hex chars of that digest (one quota per token, no token material in logs).
 
-| Header          | Required | Description                |
-| --------------- | -------- | -------------------------- |
-| `x-api-key`     | Yes\*    | API key for authentication |
-| `authorization` | No       | Fallback auth header       |
-
-\*All routes except `/ping` require authentication via `x-api-key: <token>` or `Authorization: Bearer <token>` (the `Bearer ` prefix is case-insensitive and also stripped from the configured header). Validated against `AUTH_TOKENS` by SHA-256 digests compared with `timingSafeEqual`; the rate-limit identity is `client:` + 32 hex chars of that digest (one quota per token, no token material in logs).
-
-**Scopes (ADR-0059).** Each key of `AUTH_TOKENS` is `name:scope1+scope2:secret`. `read` opens the `GET` routes except the audit trail (`audit:read`), `risk:admin` engages the risk-execution kill switch and reduces a position (`POST .../admin/reduce`), `risk:rearm` re-arms it. The `dlq:write` scope went with the public `/v1/dlq-service/*` routes (ADR-0073, issue #1241); dead letters are handled by the operator CLI inside the stack. `dlq:write` is an unknown scope: a key declaring it is refused at startup (issue #2620). A key without the scope a route needs gets `403`. The gateway drops any client `x-actor` header and sends `x-actor: <key name>` (never the secret) to the service. A bare secret (old format) is refused at startup.
+**Scopes (ADR-0059).** Each key of `AUTH_TOKENS` is `name:scope1+scope2:secret`. `read` opens the `GET` routes except the audit trail (`audit:read`), `risk:admin` engages the risk-execution kill switch and reduces a position (`POST .../admin/reduce`), `risk:rearm` re-arms it. `dlq:write` is an unknown scope (ADR-0073): a key declaring it is refused at startup (issue #2620). A key without the scope a route needs gets `403`. The gateway drops any client `x-actor` header and sends `x-actor: <key name>` (never the secret) to the service. A bare secret (old format) is refused at startup.
 
 **Response (success):** Proxied response from target service (status code and body forwarded as-is; of the upstream headers, only `Content-Type`, `Retry-After` and `Cache-Control`).
 
@@ -58,9 +51,9 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 - **Response:** `429 Too Many Requests` with `retryAfter` in seconds
 - **Key:** the authenticated API client (`clientIdentity` from the token), falling back to the remote address. External requests all arrive from the `edge-proxy`, so a per-address limit would put every client in one bucket
 - **Failed authentications:** requests without a valid key are limited per client address (the /24 sent by the edge-proxy), with the same window and maximum. A valid key is never counted nor blocked by this limit
-- **Per pod:** the store is in memory (no Redis in the gateway), so each pod counts on its own. With the HPA (`minReplicas: 2`, `maxReplicas: 8`, `deploy/k8s/config/api-gateway-autoscaling.yaml`) the effective limit per client is `RATE_LIMIT_MAX` x pods: 200 to 800 requests per 60 s window by default (100 x 2 to 100 x 8), assuming requests spread evenly over the pods.
+- **Per pod:** the store is in memory (no Redis in the gateway), so each pod counts on its own. The effective limit per client is `RATE_LIMIT_MAX` x pods (HPA 2 to 8: `deploy/k8s/config/api-gateway-autoscaling.yaml`), with requests spread evenly.
 - **Three layers:** (1) Ingress `limit-rps: 100` (`deploy/k8s/ingress/gateway-ingress.yaml`); (2) edge-proxy `limit_req` per client address, per edge-proxy replica (`deploy/edge-proxy/default.conf`); (3) this limiter, per gateway pod. The gateway limit is a last guard per API client, not an exact quota.
-- **Accepted trade-off:** same choice as the other in-process limiters ([ADR-0047](../adr/0047-redis-isolation-per-service.md)). A shared store (Redis) would be justified only if an exact per-client quota becomes a requirement (billing, contractual limit); it needs its own architecture decision.
+- **Accepted trade-off:** no shared store, as the other in-process limiters ([ADR-0047](../adr/0047-redis-isolation-per-service.md)); an exact per-client quota would need its own decision.
 
 ## Caching
 
@@ -72,7 +65,7 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 ## Architecture
 
 - **Versioned Routing:** Pattern `/v{major}/{serviceName}/**`, allowed when `PUBLIC_ROUTES` lists it; each service serves its majors itself, an old major is removed one release after its successor (ADR-0072). The path is forwarded with its `/v{major}`
-- **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000; no registry, the platform spreads connections over ready pods (keep-alive: per connection). A cached GET needs no lookup; a resolved address is reused for 2 s (a failed lookup is not). A request waits at most 2 s for a lookup, then gets `503`; no second lookup of that name starts while one is pending. The gateway does not read `DNS_NAME_MAP`
+- **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000, no registry (ADR-0072). A cached GET needs no lookup; a resolved address is reused for 2 s (a failed lookup is not). A request waits at most 2 s for a lookup, then gets `503`; no second lookup of that name starts while one is pending. The gateway does not read `DNS_NAME_MAP`
 - **Proxy:** Forwards HTTPS request via `https.request`, strips sensitive headers (`x-api-key`, `authorization`, `host`, `connection`), injects `x-forwarded-for` (the address given by the edge proxy, else the caller's, anonymized), `x-forwarded-proto`, `x-request-id`
 - **Startup order:** needs only its SVID (readiness `svid`)
 

@@ -1,7 +1,5 @@
 # Architecture
 
-This section describes the system architecture, DDD bounded contexts, and database schemas.
-
 | Document | Content |
 | -------- | ------- |
 | [System Overview](system-overview.md) | C4 context and containers, Kubernetes deployment, market data sequence |

@@ -59,12 +59,6 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`. `REDIS_SENTI
 | `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN |
 | `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | AL, TT, ME, RX, DCN |
 
-## Workload Identity (SPIRE / spiffe-helper)
-
-SPIFFE/SPIRE (ADR-0011) is mandatory: `spiffe-helper` sidecars write `svid.pem`,
-`svid_key.pem` and `bundle.pem` to `/run/spire/svid`, read through the `TLS_*_PATH`
-variables above.
-
 ## API Gateway
 
 | Variable              | Type   | Default                          | Required | Description                     | Services |
@@ -177,7 +171,7 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 
 ## Message bus (library, ADR-0073)
 
-No broker service: every service that publishes or consumes links the library and talks to Redis (`REDIS_SENTINELS` / `REDIS_URL`, required: the service refuses to start without them), accepted messages in a Redis Streams journal (AOF on), dead letters in dead streams ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)).
+Redis connection above, required ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)).
 
 | Variable                  | Type   | Default                     | Required             | Description                                                                 | Services |
 | ------------------------- | ------ | --------------------------- | -------------------- | --------------------------------------------------------------------------- | -------- |
@@ -204,7 +198,7 @@ Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`; the compose de
 
 ## Database exporters (ADR-0056)
 
-Passwords of the read-only users of the exporter sidecars (`docs/architecture/databases.md`, "Monitoring users"). K8s: keys of Secret `trading-model-secrets`, checked by `deploy.yml` (without them the exporters cannot log in, `MySQLDown` / `RedisDown` fire and the release rolls back). Compose: `.env`.
+Passwords of the read-only users of the exporter sidecars (`docs/architecture/databases.md`, "Monitoring users"). K8s: keys of Secret `trading-model-secrets`, checked by `deploy.yml`. Compose: `.env`.
 
 | Variable                  | Type   | Default | Required | Description | Services |
 | ------------------------- | ------ | ------- | -------- | ----------- | -------- |

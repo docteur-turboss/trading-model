@@ -1,7 +1,5 @@
 # Development Standards
 
-Welcome to the **trading-model** standards directory. This folder contains the conventions, standards, and processes every developer must follow when contributing to this monorepo.
-
 | Document | Content |
 | -------- | ------- |
 | [Architecture Standards](./architecture-standards.md) | Monorepo structure, dependency graph, service/package conventions, tech stack |

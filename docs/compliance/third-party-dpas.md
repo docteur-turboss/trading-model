@@ -33,7 +33,7 @@ No DPA is required: market data only, no personal identifier, and Binance is a p
 ## Signal Sources (ADR-0036)
 
 The financial-scraper collector also reads the public sources of its signal
-registry (`services/financial-scraper/src/config/signal-registry.json`). Each
+registry. Each
 request is an HTTPS GET; only the request itself, the API key of FRED, EIA and
 Twelve Data, and its User-Agent are sent: `automated news analysis <SIGNAL_CONTACT_EMAIL>`. That
 e-mail must be a functional, non-nominative address (a dedicated project alias,
@@ -42,10 +42,8 @@ never a person's e-mail), so no personal data is sent. It reaches every source
 [register](data-processing-register.md), activity 1); it is kept out of the public
 repository (`.env`, GitHub environment secret).
 
-Sources are ranked by their terms (ADR-0075, `accessPolicy`): rank 1 is free for
-any use, trading included (`public-domain` or `attribution`); rank 2 is
-`non-commercial`, marked with its `restrictions`, and accepted only when no
-rank 1 source gives the same data. Terms as declared in the registry (first
+Sources are ranked by their terms (ADR-0075, `accessPolicy`): rank 1 `public-domain` or
+`attribution`, rank 2 `non-commercial`. Terms as declared in the registry (first
 checked 2026-11-04); one row per provider, every source id listed:
 
 | Source | Data received | PII received? | Terms |
@@ -76,7 +74,7 @@ sources, not processors.
 
 One sheet per service below. Signal sources are assessed above.
 
-Monitoring, tracing and logging infrastructure (Prometheus, Grafana, Jaeger, Loki) is self-hosted. The alert receivers, the dead man's switch and the S3 stores below are external services chosen and contracted by the operating entity; the repository holds no contract or DPA with any of them.
+Monitoring, tracing and logging infrastructure (Prometheus, Grafana, Jaeger, Loki) is self-hosted. The alert receivers, the dead man's switch and the S3 stores below are external services chosen and contracted by the operating entity.
 
 ## Operator-chosen Services
 

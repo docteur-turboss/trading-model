@@ -18,20 +18,17 @@ Is there a known cause? → Recent deploy / config change / upstream outage
 - **L1/L2:** Immediately rollback if caused by recent deployment
 - **L1:** Restore from backup if data loss
 - **L1:** Isolate affected service if cascading failure
-- Document all actions in the incident timeline (no dedicated channel: see [Communication Channels](#communication-channels))
 
 ### 3. Resolution
 
-- Apply fix or mitigation
 - Verify service health via:
-  - Health check passes, run inside the container on the plain-HTTP port 3001 (no SVID): see [Health check endpoints](on-call.md#health-check-endpoints)
+  - [Health check endpoints](on-call.md#health-check-endpoints) pass
   - Prometheus alert resolves
   - E2E smoke tests pass
 
 ## Escalation Matrix
 
-The project has a single maintainer, reachable best effort. No second
-person, team or on-call tool exists: do not look for one.
+Single maintainer, best effort: no second person or on-call tool exists.
 
 | Step | Channel                                                                 | Expected response                                            |
 | ---- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -39,17 +36,13 @@ person, team or on-call tool exists: do not look for one.
 | 2    | Dead man's switch (`Watchdog` alert, `DEADMAN_URL`): signals that alerting itself is down | Notification when the heartbeat stops               |
 | 3    | Security incident: follow the private reporting procedure in [SECURITY.md](../../SECURITY.md) | Acknowledgement within 72 hours (SECURITY.md)   |
 
-Realistic delay: minutes to a few hours during the day, possibly none at night
-(no 24/7 cover). The owner chose not to name a backup person or use a paging
-tool with automatic escalation: covered hours, the off-hours reaction target and
-the data losses accepted are in [slo.md](slo.md#outside-working-hours).
-Contact details are never committed (public repository).
+Covered hours, the off-hours reaction target and the data losses accepted are
+in [slo.md](slo.md#outside-working-hours). Contact details are never committed.
 
 ## Communication Channels
 
 Slack, Pushover and the dead man's switch only ([ALERTING.md](ALERTING.md)).
-No incident-coordination channel or on-call phone is defined in the repo: the
-owner picks one per incident and records it in the post-mortem.
+The owner picks a coordination channel per incident and records it in the post-mortem.
 
 ## Post-Incident Checklist
 

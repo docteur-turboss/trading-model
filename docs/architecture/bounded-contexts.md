@@ -1,7 +1,5 @@
 # Bounded Contexts — trading-model
 
-This document defines the Domain-Driven Design (DDD) bounded contexts for the trading-model platform.
-
 ## Context Map
 
 ```mermaid

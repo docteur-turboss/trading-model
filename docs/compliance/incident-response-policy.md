@@ -20,13 +20,7 @@ All security and operational incidents affecting the trading-model platform shal
 
 ## 3. Incident Response Lifecycle
 
-```
-Detection → Triage → Containment → Eradication → Recovery → Post-Mortem
-     │          │           │             │           │             │
-     ▼          ▼           ▼             ▼           ▼             ▼
-  Automated   Manual     Isolate      Remove      Restore       Lessons
-  alerts     assess      service      root cause  service       learned
-```
+Detection → Triage → Containment → Eradication → Recovery → Post-Mortem.
 
 ### 3.1 Detection
 

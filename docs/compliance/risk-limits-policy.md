@@ -5,7 +5,7 @@
 > **Architecture:** [ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) (Accepted, option A, owner, 2026-11-20)  
 > **Last review:** 2026-11-20
 
-> **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. `FEATURE_RISK_ADJUSTED_FITNESS` is not a kill switch. Every number was validated by the project owner on 2026-11-20 (issue #1652).
+> **Status (§8): paper only, simulated broker.** The values below are the hard ceilings and defaults of `services/risk-execution/src/domain/limits.ts`; a configuration above them refuses to start. Live execution stays forbidden until every prerequisite of ADR-0064 §9 is met. `FEATURE_RISK_ADJUSTED_FITNESS` is not a kill switch.
 
 ## 1. Purpose
 
@@ -31,7 +31,7 @@ Bound the loss of any order flow, including the worst case where the operator is
 | Cumulative loss floor | 20 % of allocated capital | Allocated capital minus current equity, whatever the re-arms | Global kill switch (`cumulative_loss`); re-arming is refused while equity is under the floor. Lift: lower `RISK_ALLOCATED_CAPITAL` by a reviewed limit change (§2) so the floor falls to the equity, then restart (the persisted cash is kept: a higher capital raises the floor and does not lift it) |
 | Daily loss per symbol | 1 % of allocated capital | Loss of the symbol's position and fees since 00:00 UTC | Kill switch of that symbol |
 
-The limits are checked on every fill and on every reference price update, and before every intent: an intent whose worst case (fill at the limit of the price band) would cross a limit is rejected (ADR-0064 §2). No order leaves without a limit price inside the band (an intent without one gets the band edge, ADR-0064 §2), so the slippage of a fill is bounded by the band. The pre-trade worst case is bounded by the price band: a gap beyond the band crosses the limit after the fill, and the switch then engages on the next check. The daily figures restart at 00:00 UTC, but a switch engaged by a limit stays on until an operator re-arms it (§4.4).
+The limits are checked on every fill and on every reference price update, and before every intent: an intent whose worst case (fill at the limit of the price band) would cross a limit is rejected (ADR-0064 §2). Every order has a limit price inside the band (default: the band edge, ADR-0064 §2), so fill slippage is bounded by the band; a gap beyond it crosses the limit after the fill and the switch engages on the next check. The daily figures restart at 00:00 UTC, but a switch engaged by a limit stays on until an operator re-arms it (§4.4).
 
 ### 3.1 Global exposure cap
 
@@ -41,7 +41,7 @@ The limits are checked on every fill and on every reference price update, and be
 
 This cap is set here because it bounds the loss once the kill switch is on (§6). The other pre-trade caps of ADR-0064 §2 (size per order, price band, exposure per instrument, order rate) are not set by this policy: the project owner sets them in the Risk/Execution service configuration, with the same change process as below, at or below the global exposure cap.
 
-**Change owner.** Only the project owner sets or changes a limit, the global exposure cap or the allocated capital. A change is a reviewed pull request that updates this table and the service configuration together; it takes effect at the next deployment and is recorded in the audit trail. A limit above the hard ceiling in code (ADR-0064 §2) is impossible without changing the code; a lower limit can be set at any time. The values are reviewed with the annual review of [algorithmic-trading-compliance.md](algorithmic-trading-compliance.md) (§6 item 10) and after any engagement of the drawdown stop.
+**Change owner.** Only the project owner sets or changes a limit, the global exposure cap or the allocated capital. A change is a reviewed pull request that updates this table and the service configuration together; it takes effect at the next deployment and is recorded in the audit trail. A limit above the code ceiling (ADR-0064 §2) needs a code change; a lower one can be set any time. The values are reviewed with the annual review of [algorithmic-trading-compliance.md](algorithmic-trading-compliance.md) (§6 item 10) and after any engagement of the drawdown stop.
 
 ## 4. Kill switch
 
@@ -52,7 +52,7 @@ This cap is set here because it bounds the loss once the kill switch is on (§6)
 | Global | No new order on any symbol. Open orders are cancelled. Positions are kept unless the operator explicitly asks to close them. |
 | Per symbol | Same, limited to one symbol. Other symbols keep trading within their limits. |
 
-Closing positions is a separate, explicit operator action, never automatic: a forced market close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells at most the position net of open sells, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy and every intent of the decision consumer stay rejected.
+Closing positions is an explicit operator action, never automatic: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells at most the position net of open sells, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy and every intent of the decision consumer stay rejected.
 
 ### 4.2 Manual triggers
 
@@ -78,11 +78,11 @@ Below the stale data threshold, an intent older than 1 min (its decision time; v
 
 ### 4.4 Re-arming
 
-Re-arming is manual only, through the admin route, by an operator (§2), with a reason recorded in the audit trail. Nothing re-arms the switch automatically: not a new trading day, not a restart, not fresh data. Before re-arming, the operator checks that the cause is gone (data fresh again, reconciliation clean, rejection cause understood). After the drawdown stop, only the project owner re-arms, once the strategy has been reviewed; the high-water mark then restarts from the current equity, and the audit event records the old and new values.
+Re-arming is manual only, through the admin route, by an operator (§2), with a reason recorded in the audit trail. Nothing re-arms it automatically (new day, restart, fresh data). The operator first checks the cause is gone (fresh data, clean reconciliation, rejection understood). After the drawdown stop, only the project owner re-arms, once the strategy has been reviewed; the high-water mark then restarts from the current equity, and the audit event records the old and new values.
 
 ## 5. Independence from the decision component
 
-The kill switch and the limits live in the Risk/Execution service, outside the model and the decision consumer ([ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §1 and §5). The decision side can neither read nor change them, so a model bug, a crash loop or a compromised consumer cannot lift a limit. The switch state survives restarts. Not a kill switch: an api-gateway control (the order path never crosses the gateway), a feature flag read at startup (ADR-0039), or `FEATURE_RISK_ADJUSTED_FITNESS`.
+The kill switch and the limits live in the Risk/Execution service, outside the model and the decision consumer ([ADR-0064](../adr/0064-risk-and-execution-context-before-order-flow.md) §1 and §5). The decision side can neither read nor change them: no model bug or compromised consumer can lift a limit. The switch state survives restarts. Not a kill switch: an api-gateway control (the order path never crosses the gateway), a feature flag read at startup (ADR-0039), or `FEATURE_RISK_ADJUSTED_FITNESS`.
 
 ## 6. Operator absent: worst case
 

@@ -19,7 +19,3 @@
 | [Redis TLS](REDIS_TLS.md)              | TLS for Redis and Sentinel, `REDIS_TLS_MODE` rollout                                       |
 | [Sealed Secrets](sealed-secrets.md)    | Encrypted Kubernetes secrets with SealedSecrets controller                                 |
 | [Troubleshooting](../troubleshooting/README.md) | Symptom to runbook index; local Compose and Git issues                             |
-
----
-
-To get started, see [Setup Guide](SETUP.md).

@@ -1,26 +1,8 @@
 # Training Process — Implementation Reference
 
-## 1. Service Initialization (`src/application/index.ts`)
-
-On startup:
-
-1. `createBootstrap` initializes Express with TLS, rate limiting, and routes
-2. Each session reads the candle window from the scraper (no bus subscription, ADR-0078) into `MarketDataBuffer` which maintains per-symbol state with running normalizers
-
 ## 2. Training Trigger
 
-Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol. A timer of `TRAINER_INTERVAL_MS` (4 h by default) then runs training sessions:
-
-```
-startTrainingLoop():
-  for each symbol in TRAINER_SYMBOLS, starting after the last one trained:
-    if symbol has enough candles and fresh data:
-      remember it as the last one trained
-      trainer.train(symbol)
-      stop (train one symbol per interval)
-```
-
-The scan is round-robin: every eligible symbol gets its turn, and a symbol whose training keeps failing does not hold the loop.
+Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol; every `TRAINER_INTERVAL_MS` (4 h by default) one symbol is trained, round-robin (same section).
 
 ## 3. Data Preparation (`MarketDataBuffer`)
 
@@ -51,39 +33,9 @@ Behind `FEATURE_EVENT_DRIVEN_DECISIONS` (default off) the agent decides only on 
 
 ## 4. Training Session (`Trainer.train()`)
 
-1. Creates a `GeneticAlgorithmRunner` with:
-   - `windowSets`: train/validation split of market data
-   - `backendFactory`: function that creates RLBackends from genomes
-   - `initialControl`: population size, generations, time budget, episodes
-   - `onGeneration` callback: logs progress
-   - archive updated with the Pareto front each generation
-
-2. Calls `runner.run()` which executes the full GA evolution loop
+`Trainer.train()` runs a `GeneticAlgorithmRunner` on the train/validation windows; the archive takes the Pareto front each generation, and `GET /best-agent` serves the best agent.
 
 Genome evaluation and the generation loop: [GA Loop](genetic-algorithm.md#ga-loop-generation-cycle).
-
-## 5. Post-Training
-
-After training completes:
-
-- The best agent's summary is served by `GET /best-agent`
-- The next `TRAINER_INTERVAL_MS` tick will trigger training on the next symbol
-
----
-
-## Key Metrics Logged Per Generation
-
-```
-[Trainer] Gen 17: best=2.3456, avg=1.2345, archive=3, stagnation=0, elapsed=12.3s
-```
-
-- **best**: Highest fitness in current population
-- **avg**: Average fitness across population
-- **archive**: Number of non-dominated solutions in Pareto archive
-- **stagnation**: Generations without fitness improvement
-- **elapsed**: Wall-clock time since training started
-
----
 
 ## Wallet Simulation
 
@@ -125,4 +77,4 @@ bun scripts/mt4-walk-forward.ts --data /tmp/btc-1h.json,/tmp/eth-1h.json --out /
 bun scripts/mt4-walk-forward.ts --merge /tmp/a.json,/tmp/b.json   # summary of parallel runs (--seed-base)
 ```
 
-For each segment the real GA trains on `--window` candles (500), then the genome it would publish is evaluated on the next `--test` candles (100), which training never saw. The test segments of a symbol, chained, are its out-of-sample track record: the summary gives per symbol and seed the annualised Sharpe, Sortino, return, maximum drawdown and Calmar (return / drawdown), next to buy and hold, then PASS / FAIL against each success criterion of ADR-0030. `--seed-base` lets several processes share the seeds. Results: ADR-0025 (first run), ADR-0030.
+For each segment the real GA trains on `--window` candles (500), then the genome it would publish is evaluated on the next `--test` candles (100), which training never saw. The chained test segments of a symbol are its out-of-sample record: the summary gives per symbol and seed the annualised metrics next to buy and hold, then PASS / FAIL against each criterion of ADR-0030. `--seed-base` lets several processes share the seeds. Results: ADR-0025 (first run), ADR-0030.

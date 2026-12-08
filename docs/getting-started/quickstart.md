@@ -52,10 +52,6 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate
 
 ## Step 1: Start Core Infrastructure
 
-> mTLS is automatic: each service obtains its identity from SPIRE via `spiffe-helper`
-> sidecars (ADR-0011), which write the SVID into `/run/spire/svid`. No certificate
-> generation or `./certs` bundle is required.
-
 ```bash
 # Start the databases
 docker compose up -d redis mysql mongo
@@ -86,9 +82,7 @@ curl -s "http://localhost:8449/v1/audit-logger/events?limit=5"   -H "x-api-key: 
 
 ## Step 4: Let the Scraper Publish Market Data
 
-Messages are published by the services themselves: the gateway only exposes the
-public API (`docs/services/openapi/api-gateway.yaml`). Start the scraper, which
-publishes the market data it collects every `SCRAPE_INTERVAL` (one minute by
+Start the scraper, which collects market data into MySQL every `SCRAPE_INTERVAL` (one minute by
 default):
 
 ```bash
