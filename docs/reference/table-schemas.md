@@ -1,6 +1,6 @@
 # Table Schemas — Reference
 
-Full SQL DDL and entity type definitions for MySQL tables used by the financial-scraper service.
+Columns of the MySQL tables of the financial-scraper service. DDL: `scripts/migrations/`; entity types: `packages/contracts/src/market-data/`.
 
 > For the architecture-level overview (which database, what for, entity relationships), see [Database Architecture](../architecture/databases.md).
 
@@ -26,81 +26,11 @@ All tables live in the `financial_scraper` database (configurable via `DB_NAME` 
 | `timestamp` | `DATETIME(3)` | `NOT NULL`, `PK` | Candle open time |
 | `close_timestamp` | `DATETIME(3)` | `NOT NULL` | Candle close time |
 
-**Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`). Migration 004 replaced the original `(id, ...)` key, which let every scrape insert the same candles again (the DDL below is the baseline 0000 migration).
-
-```sql
-CREATE TABLE IF NOT EXISTS `market_candles` (
-    `id`               INT NOT NULL AUTO_INCREMENT,
-    `symbol`           VARCHAR(32) NOT NULL,
-    `market`           VARCHAR(16) NOT NULL,
-    `source`           VARCHAR(32) NOT NULL,
-    `interval_value`   VARCHAR(16) NOT NULL,
-    `open`             DECIMAL(20,10) NOT NULL,
-    `high`             DECIMAL(20,10) NOT NULL,
-    `low`              DECIMAL(20,10) NOT NULL,
-    `close`            DECIMAL(20,10) NOT NULL,
-    `volume`           DECIMAL(30,10) NOT NULL,
-    `trades`           INT NULL,
-    `timestamp`        DATETIME(3) NOT NULL,
-    `close_timestamp`  DATETIME(3) NOT NULL,
-    PRIMARY KEY (`id`, `symbol`, `market`, `interval_value`, `timestamp`, `source`),
-    INDEX `idx_candles_timestamp` (`timestamp` ASC),
-    INDEX `idx_candles_symbol` (`symbol` ASC) VISIBLE
-) ENGINE = InnoDB;
-```
-
-**TS entity interface** (`@trading-model/contracts` — `contracts/market-data.types`, re-exporting `contracts/market-data/candle.types`):
-
-```ts
-interface CandleData extends BaseMarketData {
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-  trades?: number;
-  interval: string;
-  closeTimestamp: number;
-}
-```
+**Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`). Migration 004 replaced the original `(id, ...)` key, which let every scrape insert the same candles again.
 
 ### `market_trades` — Individual trade data
 
 No longer collected or read since issue #2693 (it held a sample of 100 trades per minute, not the trades); not purged or indexed any more; the table is dropped in a later release.
-
-| Column | Type | Constraints | Description |
-| ------ | ---- | ----------- | ----------- |
-| `id` | `BIGINT UNSIGNED` | `AUTO_INCREMENT` | Surrogate key (migration 012; was `INT`) |
-| `symbol` | `VARCHAR(32)` | `NOT NULL`, `PK` | Trading pair / ticker |
-| `market` | `VARCHAR(16)` | `NOT NULL`, `PK` | Market type |
-| `source` | `VARCHAR(32)` | `NOT NULL`, `PK` | Data provider |
-| `trade_id` | `BIGINT` | `NOT NULL`, `PK` | Exchange-assigned trade ID |
-| `price` | `DECIMAL(20,10)` | `NOT NULL` | Execution price |
-| `quantity` | `DECIMAL(30,10)` | `NOT NULL` | Executed quantity |
-| `side` | `ENUM('buy','sell')` | `NOT NULL` | Trade direction |
-| `timestamp` | `DATETIME(3)` | `NOT NULL`, `PK` | Trade timestamp |
-
-**Composite PK:** `(symbol, market, source, trade_id, timestamp)`
-
-```sql
-CREATE TABLE `market_trades` (
-    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    `symbol`      VARCHAR(32) NOT NULL,
-    `market`      VARCHAR(16) NOT NULL,
-    `source`      VARCHAR(32) NOT NULL,
-    `trade_id`    BIGINT NOT NULL,
-    `price`       DECIMAL(20,10) NOT NULL,
-    `quantity`    DECIMAL(30,10) NOT NULL,
-    `side`        ENUM('buy', 'sell') NOT NULL,
-    `timestamp`   DATETIME(3) NOT NULL,
-    PRIMARY KEY (`symbol`, `market`, `source`, `trade_id`, `timestamp`),
-    INDEX `idx_trades_id` (`id`),
-    INDEX `idx_trades_timestamp` (`timestamp` ASC),
-    INDEX `idx_trades_symbol` (`symbol` ASC) VISIBLE
-) ENGINE=InnoDB;
-```
-
-No TS entity: the `TradeData` contract type was removed with the collection (#2693).
 
 ### `market_tickers` — 24-hour ticker statistics
 
@@ -118,39 +48,7 @@ No TS entity: the `TradeData` contract type was removed with the collection (#26
 | `timestamp` | `DATETIME(3)` | `NOT NULL` | Snapshot timestamp |
 | `close_time` | `DATETIME(3)` | `NOT NULL` | 24h window close time |
 
-**Primary key:** `(symbol, market, timestamp, source)` since migration 004 (was `(id, ...)`, see `market_candles`); `id` keeps `idx_tickers_id`. The DDL below is the baseline 0000 migration.
-
-```sql
-CREATE TABLE IF NOT EXISTS `market_tickers` (
-    `id`               INT NOT NULL AUTO_INCREMENT,
-    `symbol`           VARCHAR(32) NOT NULL,
-    `market`           VARCHAR(16) NOT NULL,
-    `source`           VARCHAR(32) NOT NULL,
-    `open`             DECIMAL(20,10) NOT NULL,
-    `high`             DECIMAL(20,10) NOT NULL,
-    `low`              DECIMAL(20,10) NOT NULL,
-    `last`             DECIMAL(20,10) NOT NULL,
-    `volume`           DECIMAL(30,10) NOT NULL,
-    `timestamp`        DATETIME(3) NOT NULL,
-    `close_time`       DATETIME(3) NOT NULL,
-    PRIMARY KEY (`id`, `symbol`, `market`, `timestamp`, `source`),
-    INDEX `idx_tickers_timestamp` (`timestamp` ASC),
-    INDEX `idx_tickers_symbol` (`symbol` ASC) VISIBLE
-) ENGINE = InnoDB;
-```
-
-**TS entity interface** (`@trading-model/contracts` — `contracts/market-data.types`, re-exporting `contracts/market-data/ticker.types`):
-
-```ts
-interface TickerData extends BaseMarketData {
-  low: number;
-  open: number;
-  high: number;
-  last: number;
-  volume: number;
-  closeTimestamp: number;
-}
-```
+**Primary key:** `(symbol, market, timestamp, source)` since migration 004 (was `(id, ...)`, see `market_candles`); `id` keeps `idx_tickers_id`.
 
 ### `market_order_books` — order book depth snapshots
 
@@ -207,21 +105,10 @@ Migration 014, ADR-0084. One row per feed document: no body, no party or author 
 
 **Index:** `idx_signal_documents_first_seen` (`first_seen_at`).
 
-### Shared base interface
-
-```ts
-interface BaseMarketData {
-  symbol: string;
-  source: SourceType; // 'binance' | 'nyse' | 'bloomberg'
-  timestamp: number;
-  market: MarketType; // 'crypto' | 'equity' | 'bond' | 'etf' | 'fx' | 'future'
-}
-```
-
 ## Index Conventions
 
 - The `market_*` tables have a visible index on `timestamp` (`INVISIBLE` until migration `007_make_timestamp_indexes_visible`), so `timestamp` range queries use it
-- `market_candles` and `market_tickers` have `(symbol, timestamp, id)` (`idx_*_symbol_ts`, built by `migrate.mjs index-build`, ADR-0088) for the paged symbol reads; it replaces `idx_*_symbol`, which the DDL above still shows (baseline 0000)
+- `market_candles` and `market_tickers` have `(symbol, timestamp, id)` (`idx_*_symbol_ts`, built by `migrate.mjs index-build`, ADR-0088) for the paged symbol reads; it replaces `idx_*_symbol` of the baseline 0000
 
 ## Entity Types Not Yet Persisted
 
