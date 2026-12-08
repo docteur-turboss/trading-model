@@ -15,7 +15,6 @@ import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { runInProcess } from "../src/application/training-session";
 import { evalPhase } from "../src/domain/genetic-algorithm/evaluation-phase";
 import type { MarketStep } from "../src/domain/genetic-algorithm/genome";
-import { FitnessType } from "../src/domain/genetic-algorithm/genome-control";
 import {
 	makeSeededBackendFactory,
 	SIMULATOR_PARAMS,
@@ -23,7 +22,7 @@ import {
 import { weightsOf } from "../src/domain/genetic-algorithm/shared-trunk";
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
 import { assessAdmission } from "../src/domain/model-admission";
-import { arg, splitTrainValidation } from "./common";
+import { arg, SESSION_SETTINGS, splitTrainValidation } from "./common";
 import { type Kline, marketSteps } from "./mt4-walk-forward";
 
 /** Tolerance on the median test fitness and share of the cost of 10 sessions (ADR-0076 section 9). */
@@ -54,14 +53,9 @@ async function measure(seed: number): Promise<SeedResult> {
 	const window = Number(arg("window", "500"));
 	const test = Number(arg("test", "1500"));
 	const settings = {
-		validationSplit: 0.2,
-		testSplit: 0,
-		walkForwardFolds: 1,
+		...SESSION_SETTINGS,
 		generations: Number(arg("generations", "30")),
 		populationSize: Number(arg("population", "20")),
-		timeBudgetMs: 3_600_000,
-		episodesPerIndividual: 10,
-		fitnessType: FitnessType.TotalPnl,
 		seedOffset: seed,
 	};
 	const sets = arg("data")

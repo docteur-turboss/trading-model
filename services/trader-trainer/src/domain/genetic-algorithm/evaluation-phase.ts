@@ -1,6 +1,6 @@
 import { playEpisode } from "@trading-model/model-runtime/agent/decision-events";
 import type { LamarckGenome, MarketStep } from "./genome";
-import type { BackendFactory, RLBackend } from "./rl-backend";
+import type { BackendFactory } from "./rl-backend";
 import type { DeepReadonly } from "./shared-types";
 
 export interface GenomeEvaluationContext {
@@ -39,12 +39,18 @@ export interface EvaluationResult extends EvaluationPnl {
  */
 export const EVAL_EPSILON = 0.05;
 
-/** The genome as evaluated: same weights and policy, evaluation exploration. */
-function evaluationGenome(
-	genome: DeepReadonly<LamarckGenome>,
-	epsilon: number
-): DeepReadonly<LamarckGenome> {
-	return {
+export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
+	const { genome, validationData } = ctx;
+	const numEpisodes = ctx.greedy
+		? 1
+		: genome.gaControl.evaluation.episodesPerIndividual;
+	const epsilon = ctx.greedy ? 0 : EVAL_EPSILON;
+	const episodePnl: number[] = [];
+	const pnlCurve: number[] = [];
+
+	let trades = 0;
+	// One backend for all episodes: resetEpisode restores wallet and epsilon, the PRNG runs on.
+	const backend = ctx.backendFactory({
 		...genome,
 		rl: {
 			...genome.rl,
@@ -54,53 +60,24 @@ function evaluationGenome(
 				epsilonMin: epsilon,
 			},
 		},
-	} as DeepReadonly<LamarckGenome>;
-}
-
-/**
- * One episode over the whole validation window, whatever the genome's
- * maxEpisodeLength (a training horizon): every genome is judged on the same
- * bars.
- */
-function _runEvalEpisode(
-	ctx: GenomeEvaluationContext,
-	backend: RLBackend,
-	pnlCurve: number[]
-): { pnl: number; trades: number } {
-	const { genome, validationData } = ctx;
-	let trades = 0;
-	const { pnl } = playEpisode(
-		validationData,
-		genome.rl.horizon,
-		{
-			step: (step, barsSince) => {
-				trades += backend.step(step, barsSince).traded ? 1 : 0;
-			},
-			pnl: (mark) => Number(backend.getPnL(mark?.price)),
-		},
-		pnlCurve
-	);
-	backend.resetEpisode();
-	return { pnl, trades };
-}
-
-export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
-	const numEpisodes = ctx.greedy
-		? 1
-		: ctx.genome.gaControl.evaluation.episodesPerIndividual;
-	const episodePnl: number[] = [];
-	const pnlCurve: number[] = [];
-
-	let trades = 0;
-	// One backend for all episodes: resetEpisode restores wallet and epsilon, the PRNG runs on.
-	const backend = ctx.backendFactory(
-		evaluationGenome(ctx.genome, ctx.greedy ? 0 : EVAL_EPSILON)
-	);
+	} as DeepReadonly<LamarckGenome>);
 
 	for (let ep = 0; ep < numEpisodes; ep++) {
-		const episode = _runEvalEpisode(ctx, backend, pnlCurve);
-		episodePnl.push(episode.pnl);
-		trades += episode.trades;
+		// The whole validation window, whatever the genome's maxEpisodeLength (a
+		// training horizon): every genome is judged on the same bars.
+		const { pnl } = playEpisode(
+			validationData,
+			genome.rl.horizon,
+			{
+				step: (step, barsSince) => {
+					trades += backend.step(step, barsSince).traded ? 1 : 0;
+				},
+				pnl: (mark) => Number(backend.getPnL(mark?.price)),
+			},
+			pnlCurve
+		);
+		backend.resetEpisode();
+		episodePnl.push(pnl);
 	}
 
 	return { episodePnl, pnlCurve, trades };

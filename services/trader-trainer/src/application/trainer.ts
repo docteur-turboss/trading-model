@@ -56,7 +56,6 @@ export interface TrainerDeps {
 	models: ModelArtifactStorePort;
 	/** Instance written in the artifacts it produces. */
 	instanceId: string;
-	/** Where the session runs. */
 	runner: TrainingRunner;
 	/** Costs of a daily asset (ADR-0083); undefined: a crypto symbol on one-minute candles. */
 	dailyCosts: (symbol: TradingSymbol) => SimulatorCosts | undefined;
