@@ -215,6 +215,39 @@ backup_spire() {
   fi
 }
 
+# db-backup-volumes (`stage`) alone may exec into the Deployment pods; db-backup
+# (`adopt`) takes its dumps into its own run, so one manifest still holds every
+# component (ADR-0094). Staged name: staging/<component>_<epoch>_<sha256>.age
+VOLUME_MODE="${BACKUP_VOLUME_MODE:-}"
+
+stage_dumps() {
+  local entry key path sum
+  mkdir -p "${BACKUP_DIR}/staging"
+  for entry in ${MANIFEST_ENTRIES[@]+"${MANIFEST_ENTRIES[@]}"}; do
+    IFS='"' read -r _ _ _ key _ _ _ path _ _ _ _ _ sum _ <<<"$entry"
+    rm -f "${BACKUP_DIR}/staging/${key}_"*
+    mv "${BACKUP_DIR}/${path}" "${BACKUP_DIR}/staging/${key}_$(date +%s)_${sum}${AGE_SUFFIX}"
+  done
+}
+
+# Component `$1`, file `$2` of this run: the dump staged less than 4 h ago (the
+# deadline of the job, so a retry still finds it). A link, not a move.
+adopt_dump() {
+  local key="$1" file="${BACKUP_DIR}/$2" staged epoch sum
+  staged=$(echo "${BACKUP_DIR}/staging/${key}_"*)
+  IFS='_.' read -r epoch sum _ <<<"${staged##*/"${key}"_}"
+  mkdir -p "$(dirname "$file")"
+  if [ -f "$staged" ] && (($(date +%s) - epoch < 14400)) && ln -f "$staged" "$file"; then
+    record_output "$file"
+    MANIFEST_ENTRIES+=("{\"component\":\"${key}\",\"path\":\"$2\",\"size\":$(file_size "$file"),\"sha256\":\"${sum}\"}")
+    ok "${key} backup complete (staged by db-backup-volumes)"
+    write_metric "$key" 1
+  else
+    fail "No ${key} dump staged in the last 4 h: run db-backup-volumes"
+    write_metric "$key" 0
+  fi
+}
+
 echo ""
 echo "══════════════════════════════════════════════════"
 echo "  Trading Model — Database Backup (K8s)"
@@ -232,6 +265,12 @@ fi
 
 IFS=',' read -ra PARTS <<< "$COMPONENTS"
 for part in "${PARTS[@]}"; do
+  if [ "$VOLUME_MODE" = adopt ]; then
+    case "$part" in
+      checkpoints|risk) adopt_dump "$part" "${part}/${part}_${TIMESTAMP}.tar.gz${AGE_SUFFIX}"; continue ;;
+      spire) adopt_dump spire "spire/data_${TIMESTAMP}.tar${AGE_SUFFIX}"; continue ;;
+    esac
+  fi
   case "$part" in
     mongodb|mongodb-audit) backup_mongodb ;;
     mysql)        backup_mysql ;;
@@ -242,6 +281,11 @@ for part in "${PARTS[@]}"; do
     *)            fail "Unknown component: ${part}"; write_metric "$part" 0 ;;
   esac
 done
+
+if [ "$VOLUME_MODE" = stage ]; then
+  stage_dumps
+  exit $((BACKUP_FAILURES > 0))
+fi
 
 prune_old
 # Before the off-site copy, which sends the manifest along with the dumps. A

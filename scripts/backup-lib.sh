@@ -900,7 +900,7 @@ gfs_plan() {
 backup_listing() {
 	find "${BACKUP_DIR}" -mindepth 2 -type f -not -path "${BACKUP_DIR}/metrics/*" \
 		-not -path "${BACKUP_DIR}/mysql/binlog/*" -not -path "${BACKUP_DIR}/mongodb/oplog/*" \
-		-not -name '*.partial' |
+		-not -path "${BACKUP_DIR}/staging/*" -not -name '*.partial' |
 		sed "s|^${BACKUP_DIR}/||"
 }
 

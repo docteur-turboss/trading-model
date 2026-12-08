@@ -90,6 +90,9 @@ spec:
                   value: /tmp
                 - name: BACKUP_DIR
                   value: /backups
+                # checkpoints, spire and risk: staged by db-backup-volumes.
+                - name: BACKUP_VOLUME_MODE
+                  value: adopt
                 - name: METRICS_FILE
                   value: /backups/metrics/backup.prom
                 # Daily tier only on backup-data (ADR-0032): the weekly and
@@ -227,8 +230,10 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list"]
+  # The database StatefulSet pods only (ADR-0094).
   - apiGroups: [""]
     resources: ["pods/exec"]
+    resourceNames: ["mysql-0", "mongo-audit-0", "mongo-audit-1", "mongo-audit-2"]
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["pods/log"]
@@ -248,6 +253,137 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: backup-runner
+---
+# The pods of Deployments have no stable name: their exec right stays wide, on
+# a job of its own with no off-site credentials (ADR-0094).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup-volumes
+  labels: &volumes-labels
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: trading-model
+spec:
+  # Before db-backup (02:00), which adopts the staged dumps.
+  schedule: "45 1 * * *"
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          # Selected by the egress NetworkPolicy apiserver-egress.
+          labels: *volumes-labels
+        spec:
+          serviceAccountName: backup-volumes-runner
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: ghcr.io/trading-model/backup-tools:latest
+              imagePullPolicy: Always
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
+              command: ["/scripts/backup-k8s.sh", "--components", "checkpoints,spire,risk"]
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: BACKUP_DIR
+                  value: /backups
+                - name: BACKUP_VOLUME_MODE
+                  value: stage
+                - name: K8S_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+                - name: BACKUP_REQUIRE_ENCRYPTION
+                  value: "true"
+                - name: BACKUP_AGE_RECIPIENTS
+                  valueFrom:
+                    configMapKeyRef:
+                      name: backup-encryption
+                      key: BACKUP_AGE_RECIPIENTS
+                      optional: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: backup-data
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: backup-scripts
+                defaultMode: 0555
+            - name: backup-data
+              persistentVolumeClaim:
+                claimName: backup-data
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backup-volumes-runner
+  labels:
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: trading-model
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: backup-volumes-runner
+  labels:
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: trading-model
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: backup-volumes-runner
+  labels:
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: trading-model
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: backup-volumes-runner
+subjects:
+  - kind: ServiceAccount
+    name: backup-volumes-runner
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -1606,7 +1606,21 @@ verify_backup() {
 	$K -n "$NS" create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -
 	$K -n "$NS" delete job backup-ci --ignore-not-found
-	local step_started=$SECONDS
+	local step_started=$SECONDS target
+	# ADR-0094: backup-runner execs into the database pods only.
+	for target in mysql-0:yes mongo-audit-2:yes redis-0:no; do
+		[ "$($K -n "$NS" auth can-i create "pods/${target%:*}" --subresource=exec \
+			--as="system:serviceaccount:$NS:backup-runner" || true)" = "${target#*:}" ] || {
+			log "backup-runner exec right on ${target%:*} is not '${target#*:}'"
+			return 1
+		}
+	done
+	$K -n "$NS" delete job backup-volumes-ci --ignore-not-found
+	$K -n "$NS" create job backup-volumes-ci --from=cronjob/db-backup-volumes
+	if ! $K -n "$NS" wait --for=condition=complete job/backup-volumes-ci --timeout=600s; then
+		$K -n "$NS" logs job/backup-volumes-ci --tail=60 || true
+		return 1
+	fi
 	$K -n "$NS" create job backup-ci --from=cronjob/db-backup
 	if ! $K -n "$NS" wait --for=condition=complete job/backup-ci --timeout=600s; then
 		$K -n "$NS" logs job/backup-ci --tail=60 || true
