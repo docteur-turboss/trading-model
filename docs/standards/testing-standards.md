@@ -4,7 +4,7 @@
 
 **Jest with ts-jest** — configuration per package/service. Every workspace uses it (the Vitest frontend was removed, ADR-0018).
 
-Every `jest.config.js` calls `jestConfig(__dirname, overrides)` from [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs): `ts-jest` preset, `testMatch` `**/?(*.)+(spec).ts` (`.spec.ts` only), 80 % global thresholds, `*.db.spec.ts` ignored (run by `bun run test:db`), `maxWorkers: '50%'`. 
+Every `jest.config.js` calls `jestConfig(__dirname, overrides)` from [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs): `ts-jest` preset, `testMatch` `**/?(*.)+(spec).ts` (`.spec.ts` only), 80 % global thresholds, `*.db.spec.ts` ignored (run by `bun run test:db`), `maxWorkers: '50%'`.
 ## Test Structure
 
 ```
