@@ -83,8 +83,14 @@ The CronJob `db-backup` (`deploy/k8s/jobs/backup-cronjob.yaml`) runs daily at
 mysqlbinlog)
 and the scripts from the `backup-scripts` ConfigMap.
 
+`checkpoints`, `spire` and `risk` are dumped by the CronJob
+`db-backup-volumes` at 1:00 into `staging/` on `backup-data`; `db-backup`
+takes into its run the dumps staged less than 4 h before (ADR-0094).
+
 ```bash
 # Manual run
+kubectl create job --from=cronjob/db-backup-volumes db-backup-volumes-manual
+kubectl wait --for=condition=complete job/db-backup-volumes-manual --timeout=15m
 kubectl create job --from=cronjob/db-backup db-backup-manual
 ```
 
@@ -453,7 +459,7 @@ resolves, the long tiers have no hole, provided the bucket came back within
 `RETENTION_DAYS` (30) days of the failed run: past that, the first runs of the
 period may be pruned, and that period's weekly or monthly copy stays missing.
 To catch up by hand earlier, re-run the daily job
-(`kubectl create job --from=cronjob/db-backup db-backup-manual`). The
+(see "Manual run" above). The
 incremental job does not catch up dumps (it writes no manifest).
 
 The job never deletes in the bucket (its credentials need no delete right,
@@ -740,6 +746,7 @@ are refused until a daily dump taken after it exists. Take one now instead of
 waiting for 02:00, then run the incremental job so the alert clears:
 
 ```bash
+kubectl create job --from=cronjob/db-backup-volumes db-backup-volumes-after-gap   # wait for it first
 kubectl create job --from=cronjob/db-backup db-backup-after-gap
 kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-after-gap
 ```

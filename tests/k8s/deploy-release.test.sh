@@ -48,6 +48,9 @@ echo "$*" >>"$STUB_LOG"
 if [ "$1" = get ] && [ "$2" = configmap ]; then [[ $* == *creationTimestamp* ]] && printf '%s' "${STUB_CM_TS:-}" || printf '%b' "${STUB_CM:-}"; exit 0; fi
 if [ "$1" = get ] && [[ $* == *creationTimestamp* ]]; then for pair in ${STUB_CREATED:-}; do [ "${pair%%=*}" = "$2" ] && printf '%s' "${pair#*=}"; done; exit 0; fi
 if [ "$1" = rollout ] && [ "$2" = history ]; then [ "$3=${6#--revision=}" != "${STUB_NO_HISTORY:-}" ]; exit; fi
+# Preflight dry-run: the namespace exists, only the Role backup-runner is live.
+[ "$1" = kustomize ] || [ "$2" = namespace ] && exit 0
+[ "$1" = get ] && [ "$2" = roles ] && { echo role.rbac.authorization.k8s.io/backup-runner; exit 0; }
 # Rollback prune (issue #3021): the render holds networkpolicy/keep, the live ones are $STUB_NETPOL.
 [ "$1" = apply ] && [[ $* == *--dry-run=client* ]] && { cat >/dev/null; echo networkpolicy/keep; exit 0; }
 [ "$1" = get ] && [ "$2" = networkpolicies ] && { printf 'networkpolicy/%s
@@ -346,6 +349,13 @@ out="$(STUB_MASTER= STUB_IDS='001_a
 echo x | STUB_NETPOL="keep default-deny-all" bash "$SCRIPT" prune-network-policies ns >/dev/null &&
 	[ "$(grep -c '^delete ' "$WORK/log")" -eq 1 ] && grep -q '^delete -n ns networkpolicy/default-deny-all$' "$WORK/log" &&
 	ok "prune-network-policies deletes only the policy the render lacks" || ko "prune-network-policies: $(cat "$WORK/log")"
+
+# A new Role has no binding yet on the server: left out of the dry-run, the others stay.
+: >"$STUB_APPLIED"
+CLUSTER_KUBECONFIG=/dev/null bash "$SCRIPT" dry-run ns agents <"$WORK/render.yaml" >/dev/null 2>&1 &&
+	[ "$(awk '/^kind: /{k=$2} k=="RoleBinding" && /^  name: backup-(volumes-)?runner$/' "$STUB_APPLIED" | sort -u)" = "  name: backup-runner" ] &&
+	grep -A5 '^kind: Role$' "$STUB_APPLIED" | grep -q 'name: backup-volumes-runner' &&
+	ok "dry-run: new Role sent, its RoleBinding left out" || ko "dry-run: RoleBinding of a new Role"
 
 # Token expiry check of the "Configure kubeconfigs" step of deploy.yml (issue #1978): fake kubeconfigs holding only a JWT.
 jwt() { printf '{"exp":%s}' "$1" | base64 -w0 | tr '+/' '-_' | tr -d '='; }
