@@ -49,7 +49,6 @@ const SourceAuth = z.strictObject({
 	type: z.literal("api_key"),
 	env: z.string().regex(/^SIGNAL_KEY_[A-Z0-9_]+$/),
 	in: z.enum(["header", "query"]),
-	/** Header or query parameter name. */
 	name: z.string().regex(/^[\w-]+$/),
 });
 
@@ -145,7 +144,6 @@ const AccessPolicy = z
 		}
 	});
 
-/** §1.3: a pair the source can feed. */
 const Coverage = z.strictObject({ assetType: AssetType, dimension: Dimension });
 
 export const Source = z.strictObject({

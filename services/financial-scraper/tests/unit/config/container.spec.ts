@@ -33,26 +33,6 @@ jest.mock(
 	})
 );
 
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/candles.schema",
-	() => ({
-		insertCandles: jest.fn<(...args: any[]) => any>(),
-		lastCandle: jest.fn<(...args: any[]) => any>(),
-	})
-);
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/order-book.schema",
-	() => ({
-		insertOrderBook: jest.fn<(...args: any[]) => any>(),
-	})
-);
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/ticker24h.schema",
-	() => ({
-		insertTicker: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
 jest.mock("../../../src/adapters/outbound/persistence/signal-store", () => ({
 	createMySqlSignalStore: () => ({
 		kind: "mysql-signals",
@@ -82,40 +62,48 @@ import {
 	createScrapeScheduler,
 	createSignalScheduler,
 } from "../../../src/config/container";
+import { SIGNAL_REGISTRY } from "../../../src/config/signal-registry";
+
+const SCRAPING = {
+	SCRAPE_INTERVAL: "*/1 * * * *",
+	SYMBOLS_TO_TRACK: ["BTCUSDT"],
+	SCRAPE_SCHEDULER_ENABLED: true,
+};
+const STORE = { load: async () => ({}), save: async () => undefined };
 
 describe("config/container — createScrapeScheduler", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 	});
 
-	it("should return null and log at info level when the scheduler is disabled", async () => {
-		const scheduler = await createScrapeScheduler({
-			SCRAPE_INTERVAL: "*/1 * * * *",
-			SYMBOLS_TO_TRACK: ["BTCUSDT"],
-			SCRAPE_SCHEDULER_ENABLED: false,
-		});
+	it.each([
+		[
+			"the scheduler is disabled",
+			{ SCRAPE_SCHEDULER_ENABLED: false },
+			"info" as const,
+			"SCRAPE_SCHEDULER_ENABLED=false",
+		],
+		[
+			"no symbol is tracked",
+			{ SYMBOLS_TO_TRACK: [] as string[] },
+			"warn" as const,
+			"market data collection is disabled",
+		],
+	])(
+		"should return null and say so when %s",
+		async (_label, overrides, level, message) => {
+			const scheduler = await createScrapeScheduler({
+				...SCRAPING,
+				...overrides,
+			});
 
-		expect(scheduler).toBeNull();
-		expect(MOCK_CRON_CONSTRUCTOR).not.toHaveBeenCalled();
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith(
-			expect.stringContaining("SCRAPE_SCHEDULER_ENABLED=false")
-		);
-		expect(MOCK_LOGGER.warn).not.toHaveBeenCalled();
-	});
-
-	it("should return null and warn when no symbol is tracked", async () => {
-		const scheduler = await createScrapeScheduler({
-			SCRAPE_INTERVAL: "*/1 * * * *",
-			SYMBOLS_TO_TRACK: [],
-			SCRAPE_SCHEDULER_ENABLED: true,
-		});
-
-		expect(scheduler).toBeNull();
-		expect(MOCK_CRON_CONSTRUCTOR).not.toHaveBeenCalled();
-		expect(MOCK_LOGGER.warn).toHaveBeenCalledWith(
-			expect.stringContaining("market data collection is disabled")
-		);
-	});
+			expect(scheduler).toBeNull();
+			expect(MOCK_CRON_CONSTRUCTOR).not.toHaveBeenCalled();
+			expect(MOCK_LOGGER[level]).toHaveBeenCalledWith(
+				expect.stringContaining(message)
+			);
+		}
+	);
 
 	it("starts the cron only once the ban deadline is read back", async () => {
 		let restored = () => {};
@@ -124,14 +112,7 @@ describe("config/container — createScrapeScheduler", () => {
 				restored = resolve;
 			})
 		);
-		const scheduler = await createScrapeScheduler(
-			{
-				SCRAPE_INTERVAL: "*/1 * * * *",
-				SYMBOLS_TO_TRACK: ["BTCUSDT"],
-				SCRAPE_SCHEDULER_ENABLED: true,
-			},
-			{ load: async () => ({}), save: async () => undefined }
-		);
+		const scheduler = await createScrapeScheduler(SCRAPING, STORE);
 		const cron = MOCK_CRON_CONSTRUCTOR.mock.results[0].value as {
 			start: jest.Mock;
 		};
@@ -188,10 +169,7 @@ describe("config/container — createSignalScheduler", () => {
 		const start = jest
 			.spyOn(SignalCronScheduler.prototype, "start")
 			.mockImplementation(() => {});
-		createSignalScheduler(ENABLED, {
-			load: async () => ({}),
-			save: async () => undefined,
-		})?.start();
+		createSignalScheduler(ENABLED, STORE)?.start();
 		expect(start).not.toHaveBeenCalled();
 		await new Promise(setImmediate);
 		expect(start).toHaveBeenCalledTimes(1);
@@ -203,35 +181,17 @@ describe("config/container — createSignalScheduler", () => {
 
 		expect(scheduler).toBeInstanceOf(SignalCronScheduler);
 		expect(MOCK_LOGGER.info).toHaveBeenCalledWith("Signal collection enabled", {
-			sources: [
-				"ecb-aaa-yield-10y",
-				"treasury-par-yield-curve",
-				"ecb-hicp-annual-rate",
-				"ecb-deposit-facility-rate",
-				"ecb-euro-reference-rates",
-				"sec-edgar-eps-diluted",
-				"sec-edgar-revenue",
-				"sec-edgar-core-facts",
-				"cftc-cot-legacy",
-				"nws-kansas-wheat-belt",
-				"nasa-power-crop-regions",
-				"wikipedia-pageviews",
-				"federal-register-documents",
-				"eurostat-house-price-index",
-				"eurostat-hicp-inflation",
-				"eurostat-unemployment",
-				"dvf-commune-sales",
-				"federal-reserve-press-releases",
-			],
+			// No SIGNAL_KEY_* is set here: the sources that need one are left out.
+			sources: SIGNAL_REGISTRY.sources
+				.filter((source) => source.accessPolicy.auth === "none")
+				.map((source) => source.id),
 		});
 	});
 });
 
 describe("config/container — createCollector", () => {
 	const COLLECTING = {
-		SCRAPE_INTERVAL: "*/1 * * * *",
-		SYMBOLS_TO_TRACK: ["BTCUSDT"],
-		SCRAPE_SCHEDULER_ENABLED: true,
+		...SCRAPING,
 		SIGNAL_COLLECTION_ENABLED: false,
 		SIGNAL_CONTACT_EMAIL: "",
 		SIGNAL_NON_COMMERCIAL_ACCEPTED: "",

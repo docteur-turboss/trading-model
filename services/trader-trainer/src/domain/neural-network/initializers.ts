@@ -1,6 +1,10 @@
 import { InitialisationType } from "@trading-model/model-runtime/neural-network/type";
 import { sampleGaussian } from "@trading-model/model-runtime/noise";
-import type { LayerDims } from "./layer-dims";
+
+export interface LayerDims {
+	fanIn: number;
+	fanOut: number;
+}
 
 interface WeightInitializer {
 	initialize(dims: LayerDims, rng?: () => number): number;

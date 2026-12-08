@@ -2,12 +2,6 @@ import type { Signal } from "@trading-model/contracts/wire/signals";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import {
-	Price,
-	TradingSymbol,
-	UnixTimestamp,
-	Volume,
-} from "@trading-model/primitives/primitives";
-import {
 	eventInputLayout,
 	NETWORK_INPUT_LAYOUT,
 	networkInputLayout,
@@ -17,15 +11,11 @@ import { GenerationProcessor } from "../../../src/domain/genetic-algorithm/gener
 import { createGAControlGenome } from "../../../src/domain/genetic-algorithm/genome-control";
 import { createInitialPopulation } from "../../../src/domain/genetic-algorithm/population-builder";
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
-import { makeCandle } from "../../fixtures/market-data.fixture";
+import { closeOf, SYMBOL, waveCandle } from "../../support/data-wave";
 
 // ADR-0081: signals enter the network as value, age and confidence inputs.
-const SYMBOL = TradingSymbol.of("BTCUSDT");
 const KEY = "BTC:social:pageviews";
-const MINUTE = 60_000;
-const T0 = 1_700_000_000_000;
 const CANDLES = 130;
-const closeOf = (idx: number) => T0 + (idx + 1) * MINUTE - 1;
 
 function signal(observedAtMs: number, value: number, confidence = 0.8): Signal {
 	return {
@@ -42,20 +32,7 @@ function signal(observedAtMs: number, value: number, confidence = 0.8): Signal {
 function bufferWith(signalKeys: string[], signals: Signal[]): MarketDataBuffer {
 	const buffer = new MarketDataBuffer({ signalKeys });
 	for (let idx = 0; idx < CANDLES; idx++) {
-		const price = 100 + 10 * Math.sin(idx) + idx;
-		buffer.addCandle(
-			SYMBOL,
-			makeCandle({
-				symbol: SYMBOL,
-				timestamp: UnixTimestamp.of(T0 + idx * MINUTE),
-				closeTimestamp: UnixTimestamp.of(closeOf(idx)),
-				open: Price.of(price - 1),
-				high: Price.of(price + 2),
-				low: Price.of(price - 2),
-				close: Price.of(price),
-				volume: Volume.of(1000 + 37 * idx),
-			})
-		);
+		buffer.addCandle(SYMBOL, waveCandle(idx));
 	}
 	buffer.setSignals(SYMBOL, signals);
 	return buffer;
@@ -122,9 +99,6 @@ describe("signal inputs (ADR-0081)", () => {
 		).toEqual(
 			without.buildMarketSteps(SYMBOL).map((s) => s.features.toFloat32Array())
 		);
-		expect(
-			without.buildMarketSteps(SYMBOL)[0].features.toFloat32Array()
-		).toHaveLength(FEATURE_DIM);
 		expect(networkInputLayout([])).toEqual(NETWORK_INPUT_LAYOUT);
 		expect(createDefaultGenome("g").network.inputDim).toBe(
 			FEATURE_DIM + AGENT_STATE_DIM

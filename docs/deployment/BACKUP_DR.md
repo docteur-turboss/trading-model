@@ -52,8 +52,14 @@ The CronJob `db-backup` (`deploy/k8s/jobs/backup-cronjob.yaml`) runs daily at
 mysqlbinlog)
 and the scripts from the `backup-scripts` ConfigMap.
 
+`checkpoints`, `spire` and `risk` are dumped by the CronJob
+`db-backup-volumes` at 1:00 into `staging/` on `backup-data`; `db-backup`
+takes into its run the dumps staged less than 4 h before (ADR-0094).
+
 ```bash
 # Manual run
+kubectl create job --from=cronjob/db-backup-volumes db-backup-volumes-manual
+kubectl wait --for=condition=complete job/db-backup-volumes-manual --timeout=15m
 kubectl create job --from=cronjob/db-backup db-backup-manual
 ```
 
@@ -258,7 +264,8 @@ none of those rows remain.
 
 Each daily run sends again the missed weekly and monthly copies of the last
 `RETENTION_DAYS` (30) days: fix `BackupOffsiteCopyFailed` within that, or that
-period's copy stays missing. To catch up earlier, run `db-backup` by hand.
+period's copy stays missing. To catch up earlier, do a
+[manual run](#kubernetes).
 
 The job never deletes in the bucket: one lifecycle rule per prefix expires the
 copies. For `BACKUP_S3_BUCKET=s3://trading-backups/prod`:
@@ -496,6 +503,7 @@ are refused until a daily dump taken after it exists. Take one now instead of
 waiting for 02:00, then run the incremental job so the alert clears:
 
 ```bash
+kubectl create job --from=cronjob/db-backup-volumes db-backup-volumes-after-gap   # wait for it first
 kubectl create job --from=cronjob/db-backup db-backup-after-gap
 kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-after-gap
 ```

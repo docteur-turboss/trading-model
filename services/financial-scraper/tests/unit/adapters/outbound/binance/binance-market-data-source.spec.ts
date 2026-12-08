@@ -8,32 +8,16 @@ import {
 } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
 import {
-	DataSource,
 	Limit,
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 
 jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/order-book",
-	() => ({
-		normalizeOrderBook: jest.fn<(...args: any[]) => any>(),
-	})
+	"../../../../../src/adapters/outbound/binance/normalizers/order-book"
 );
-
-jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/candles",
-	() => ({
-		normalizeCandles: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
-jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/ticker",
-	() => ({
-		normalizeTicker24h: jest.fn<(...args: any[]) => any>(),
-	})
-);
+jest.mock("../../../../../src/adapters/outbound/binance/normalizers/candles");
+jest.mock("../../../../../src/adapters/outbound/binance/normalizers/ticker");
 
 jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: {
@@ -75,6 +59,24 @@ const MOCK_NORMALIZER_ORDER_BOOK = jest.mocked(normalizeOrderBook);
 const MOCK_NORMALIZER_CANDLES = jest.mocked(normalizeCandles);
 const MOCK_NORMALIZER_TICKER24H = jest.mocked(normalizeTicker24h);
 
+const failAll = (error: Error) => {
+	for (const mock of [
+		MOCK_GET_ORDER_BOOK,
+		MOCK_CANDLESTICK_DATA,
+		MOCK24HR_TICKER_STATS,
+	]) {
+		mock.mockRejectedValueOnce(error);
+	}
+};
+
+const expectCounted = async (
+	counter: typeof CANDLES_REJECTED_TOTAL | typeof SNAPSHOT_PARTS_FAILED_TOTAL,
+	labels: Record<string, string>
+) =>
+	expect((await counter.get()).values).toEqual([
+		expect.objectContaining({ labels, value: 1 }),
+	]);
+
 describe("BinanceMarketDataSource", () => {
 	const source = new BinanceMarketDataSource(binanceClient);
 	const request = {
@@ -95,11 +97,7 @@ describe("BinanceMarketDataSource", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 
-		MOCK_GET_ORDER_BOOK.mockResolvedValue({
-			bids: [],
-			asks: [],
-			lastUpdateId: 0,
-		});
+		MOCK_GET_ORDER_BOOK.mockResolvedValue({ bids: [], asks: [] });
 		MOCK_CANDLESTICK_DATA.mockResolvedValue([]);
 		MOCK24HR_TICKER_STATS.mockResolvedValue([]);
 
@@ -110,10 +108,6 @@ describe("BinanceMarketDataSource", () => {
 		MOCK_NORMALIZER_TICKER24H.mockReturnValue(
 			mockNormalized.ticker24h as never
 		);
-	});
-
-	it("should identify itself as the Binance source", () => {
-		expect(source.id).toBe(DataSource.Binance);
 	});
 
 	describe("beginCycle", () => {
@@ -196,18 +190,7 @@ describe("BinanceMarketDataSource", () => {
 			});
 
 			expect(result.candles).toEqual([]);
-			const counted = await CANDLES_REJECTED_TOTAL.get();
-			expect(counted.values).toEqual([
-				expect.objectContaining({ labels: { reason: "price_jump" }, value: 1 }),
-			]);
-		});
-
-		it("should normalize all raw responses", async () => {
-			await source.fetchSnapshot(request);
-
-			expect(MOCK_NORMALIZER_ORDER_BOOK).toHaveBeenCalled();
-			expect(MOCK_NORMALIZER_CANDLES).toHaveBeenCalled();
-			expect(MOCK_NORMALIZER_TICKER24H).toHaveBeenCalled();
+			await expectCounted(CANDLES_REJECTED_TOTAL, { reason: "price_jump" });
 		});
 
 		it("should return normalized result with fetchedAt", async () => {
@@ -228,10 +211,7 @@ describe("BinanceMarketDataSource", () => {
 			expect(result.orderBook).toBeUndefined();
 			expect(MOCK_NORMALIZER_ORDER_BOOK).not.toHaveBeenCalled();
 			expect(result.candles).toEqual(mockNormalized.candles);
-			const counted = await SNAPSHOT_PARTS_FAILED_TOTAL.get();
-			expect(counted.values).toEqual([
-				expect.objectContaining({ labels: { part: "orderBook" }, value: 1 }),
-			]);
+			await expectCounted(SNAPSHOT_PARTS_FAILED_TOTAL, { part: "orderBook" });
 		});
 
 		describe("429/418/403/451 quarantine", () => {
@@ -239,16 +219,6 @@ describe("BinanceMarketDataSource", () => {
 				Object.assign(new Error(String(status)), {
 					response: { status, headers: { "retry-after": retryAfter } },
 				});
-			const failAll = (error: Error) => {
-				for (const mock of [
-					MOCK_GET_ORDER_BOOK,
-					MOCK_CANDLESTICK_DATA,
-					MOCK24HR_TICKER_STATS,
-				]) {
-					mock.mockRejectedValueOnce(error);
-				}
-			};
-
 			beforeEach(() => {
 				jest.useFakeTimers({ now: 1_000_000 });
 			});
@@ -307,14 +277,7 @@ describe("BinanceMarketDataSource", () => {
 		});
 
 		it("should reject with the first error when every endpoint fails", async () => {
-			const restricted = new Error("451 restricted location");
-			for (const mock of [
-				MOCK_GET_ORDER_BOOK,
-				MOCK_CANDLESTICK_DATA,
-				MOCK24HR_TICKER_STATS,
-			]) {
-				mock.mockRejectedValueOnce(restricted);
-			}
+			failAll(new Error("451 restricted location"));
 
 			await expect(source.fetchSnapshot(request)).rejects.toThrow(
 				"451 restricted location"

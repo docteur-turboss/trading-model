@@ -13,7 +13,6 @@ import type { MarketDataPage } from "../../../../domain/market-data.types";
 
 export type DBConnection = MySqlConnection<"DBConnection">;
 
-/** MySQL access of the market tables: the pool, and query builder connections over it. */
 export interface MarketDb {
 	DATABASE: Pool;
 	createDBConnection(): DBConnection;
@@ -45,22 +44,16 @@ export function defineUpsert<Item>(spec: {
 	};
 }
 
+type Ref = Table<DBConnection, string>[typeof tableOrViewRef];
 type PagedTable = Table<DBConnection, string> & {
-	timestamp: DateTimeValueSource<
-		Table<DBConnection, string>[typeof tableOrViewRef],
-		"required"
-	>;
-	id: NumberValueSource<
-		Table<DBConnection, string>[typeof tableOrViewRef],
-		"required"
-	>;
+	timestamp: DateTimeValueSource<Ref, "required">;
+	id: NumberValueSource<Ref, "required">;
 };
 
 function toDate(epochMs: number | undefined): Date | undefined {
 	return epochMs === undefined ? undefined : new Date(epochMs);
 }
 
-/** Query on `table` narrowed by `filter`, the window and the (timestamp, id) cursor of `page`; the caller selects, orders and limits. */
 function pagedQuery<Tbl extends PagedTable>(
 	connect: () => DBConnection,
 	table: Tbl,
