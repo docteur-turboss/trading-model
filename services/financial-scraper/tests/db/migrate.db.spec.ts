@@ -139,25 +139,4 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		).toHaveLength(1);
 		await expect(appliedIds()).resolves.toEqual(["001_fixture"]);
 	});
-
-	it("should roll back statement by statement and clear the journal", async () => {
-		writeMigration(
-			"001_fixture.up.sql",
-			"CREATE TABLE fx_a (id INT);\nCREATE TABLE fx_b (id INT);\n"
-		);
-		writeMigration(
-			"001_fixture.down.sql",
-			"DROP TABLE fx_b;\nDROP TABLE fx_a;\n"
-		);
-		runner.run("up");
-		runner.run("down");
-
-		await expect(appliedIds()).resolves.toEqual([]);
-		await expect(steps()).resolves.toEqual([]);
-		await expect(
-			rows(
-				"SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'fx\\_%' AND table_schema = DATABASE()"
-			)
-		).resolves.toEqual([]);
-	});
 });

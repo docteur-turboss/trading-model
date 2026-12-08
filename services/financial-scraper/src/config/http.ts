@@ -110,9 +110,6 @@ function _attachRateLimiter(instance: AxiosInstance, baseURL: string): void {
 }
 
 function _attachMetricsInterceptor(instance: AxiosInstance): void {
-	if (process.env.NODE_ENV === "test") {
-		return;
-	}
 	const startTimes = new WeakMap<AxiosRequestConfig, number>();
 	instance.interceptors.request.use((config) => {
 		startTimes.set(config, performance.now());

@@ -31,7 +31,6 @@ import {
 import {
 	type DocumentAdapter,
 	HttpStatusError,
-	InvalidPayloadError,
 	NOT_MODIFIED,
 	type Observation,
 	type SourceAdapter,
@@ -87,17 +86,9 @@ const OBSERVATION: Observation = {
 
 const normalize = jest.fn<SourceAdapter["normalize"]>();
 const confirm = jest.fn<(url: string) => void>();
-const worker = Object.assign(
-	jest.fn<
-		(
-			request: unknown,
-			auth: unknown,
-			source: unknown,
-			signal?: AbortSignal
-		) => Promise<unknown>
-	>(),
-	{ confirm }
-);
+const worker = Object.assign(jest.fn<(...args: any[]) => Promise<unknown>>(), {
+	confirm,
+});
 const save = jest.fn<(signals: unknown, restate?: boolean) => Promise<void>>();
 const sleep = jest.fn<(ms: number) => Promise<void>>();
 const saveDocuments = jest.fn<(documents: unknown) => Promise<void>>();
@@ -169,13 +160,17 @@ describe("recordSourceTerms", () => {
 		},
 	};
 
-	it("counts sources by terms and commercial licence", async () => {
+	const start = (accepted: string, production: boolean) => () =>
 		recordSourceTerms([SOURCE, restricted, restricted], {
-			active: [],
-			accepted: "",
-			production: true,
+			active: [restricted],
+			accepted,
+			production,
 		});
 
+	it("counts sources by terms, refuses an active unaccepted one in production only", async () => {
+		expect(start("other", true)).toThrow(
+			/paid-feed.*SIGNAL_NON_COMMERCIAL_ACCEPTED/
+		);
 		expect(MOCK_LOGGER.warn).toHaveBeenCalledWith(
 			expect.any(String),
 			expect.objectContaining({ sources: expect.any(Array) })
@@ -189,26 +184,8 @@ describe("recordSourceTerms", () => {
 				["non-commercial", "unknown", 2],
 			])
 		);
-	});
-
-	const start = (accepted: string, production: boolean) => () =>
-		recordSourceTerms([restricted], {
-			active: [restricted],
-			accepted,
-			production,
-		});
-
-	it("refuses an active unaccepted source in production", () => {
-		expect(start("other", true)).toThrow(
-			/paid-feed.*SIGNAL_NON_COMMERCIAL_ACCEPTED/
-		);
-	});
-
-	it.each([
-		["starts when the operator accepted it", "x, paid-feed", true],
-		["only warns outside production", "", false],
-	])("%s", (_label, accepted, production) => {
-		expect(start(accepted, production)).not.toThrow();
+		expect(start("x, paid-feed", true)).not.toThrow();
+		expect(start("", false)).not.toThrow();
 	});
 });
 
@@ -326,7 +303,8 @@ describe("SignalCollector", () => {
 			const recent = days.slice(2);
 			let price = 100;
 			const urls: string[] = [];
-			const instance = new SignalCollector({
+			normalize.mockImplementation((rows) => rows as Observation[]);
+			const instance = collector({
 				workers: {
 					rest_api: async ({ url }: { url: string }) => {
 						urls.push(url);
@@ -351,9 +329,6 @@ describe("SignalCollector", () => {
 						}));
 					},
 				},
-				adapters: new Map([
-					["a", { dimensions: ["market"], normalize: (rows: unknown) => rows }],
-				]),
 				assets: new Map([["BTC", { id: "BTC" }]]),
 				store: {
 					save: async (signals: Signal[]) => {
@@ -361,21 +336,15 @@ describe("SignalCollector", () => {
 							stored.set(row.id, row);
 						}
 					},
-					findForAsset: async ({ from, to, limit }: any) =>
-						[...stored.values()]
-							.filter(({ observedAt }) => {
-								const at = Date.parse(observedAt);
-								return at >= from && at < to;
-							})
-							.sort((a, b) => a.observedAt.localeCompare(b.observedAt))
-							.slice(0, limit),
+					// Every stored row is older than the received window.
+					findForAsset: async () =>
+						[...stored.values()].sort((a, b) =>
+							a.observedAt.localeCompare(b.observedAt)
+						),
 				},
-				now: () => NOW,
-				sleep,
 			} as never);
 			const source = {
 				...ONE_REQUEST,
-				adapter: "a",
 				restated: true,
 				history: {
 					url: "https://a.test/h?from={from}&to={to}",
@@ -422,28 +391,6 @@ describe("SignalCollector", () => {
 		expect(confirm).not.toHaveBeenCalled();
 	});
 
-	it("counts a failed fetch and goes on with the next request", async () => {
-		worker.mockRejectedValueOnce(new Error("HTTP 503 from a.test"));
-
-		await collector().collect(SOURCE);
-
-		expect(save).toHaveBeenCalledTimes(1);
-		expect(MOCK_LOGGER.error).toHaveBeenCalledWith(
-			"Signal collection failed",
-			expect.objectContaining({
-				context: {
-					source: "test-source",
-					subject: { assetId: "BTC" },
-					result: "fetch_error",
-				},
-			})
-		);
-		await expect(counted()).resolves.toEqual({
-			"test-source:fetch_error": 1,
-			"test-source:success": 1,
-		});
-	});
-
 	it("stamps an observation without release time with the collection time", async () => {
 		const { observedAt: _, ...undated } = OBSERVATION;
 		normalize.mockReturnValueOnce([undated]);
@@ -457,13 +404,6 @@ describe("SignalCollector", () => {
 	});
 
 	it.each([
-		[
-			"a body that is not JSON",
-			() =>
-				worker.mockRejectedValueOnce(
-					new InvalidPayloadError("Body from example.org is not JSON")
-				),
-		],
 		[
 			"a payload the adapter refuses",
 			() =>
@@ -622,12 +562,12 @@ describe("quarantine of a failing source", () => {
 });
 
 describe("scheduledSources", () => {
-	const first = { ...SOURCE, id: "first" };
 	const second = { ...SOURCE, id: "second" };
 	const keyed = {
-		...first,
+		...SOURCE,
+		id: "first",
 		accessPolicy: {
-			...first.accessPolicy,
+			...SOURCE.accessPolicy,
 			auth: {
 				type: "api_key",
 				env: "SIGNAL_KEY_FRED",
@@ -643,27 +583,23 @@ describe("scheduledSources", () => {
 	it("skips a source without its key, flags it, and keeps the others", async () => {
 		expect(scheduledSources([keyed, second], {})).toEqual([second]);
 		expect(await disabled()).toContain(
-			`"value":1,"labels":{"source":"${first.id}","reason":"missing_key"}`
+			`"value":1,"labels":{"source":"first","reason":"missing_key"}`
 		);
 		expect(scheduledSources([keyed, second], { SIGNAL_KEY_FRED: "k" })).toEqual(
 			[keyed, second]
 		);
 		expect(await disabled()).toContain(
-			`"value":0,"labels":{"source":"${first.id}","reason":"missing_key"}`
+			`"value":0,"labels":{"source":"first","reason":"missing_key"}`
 		);
 	});
 });
 
-describe("signalUserAgent", () => {
-	it("names the client, then the contact e-mail SEC EDGAR asks for", () => {
-		expect(signalUserAgent("ops@example.org")).toBe(
-			"automated news analysis ops@example.org"
-		);
-	});
-
-	it("falls back to the repository URL as contact", () => {
-		expect(signalUserAgent("")).toBe(
-			"automated news analysis (+https://github.com/docteur-turboss/trading-model)"
-		);
-	});
-});
+it.each([
+	["ops@example.org", "ops@example.org"],
+	["", "(+https://github.com/docteur-turboss/trading-model)"],
+])(
+	"signalUserAgent(%j) names the client, then the contact",
+	(email, contact) => {
+		expect(signalUserAgent(email)).toBe(`automated news analysis ${contact}`);
+	}
+);

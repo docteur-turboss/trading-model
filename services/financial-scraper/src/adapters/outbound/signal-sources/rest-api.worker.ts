@@ -16,7 +16,9 @@ const ACCEPT = {
 };
 
 /** RFC 4180 table to records keyed by the header line; a row of the wrong width is refused. */
-function parseCsv(text: string, delimiter: string): Record<string, string>[] {
+function parseCsv(csv: string, delimiter: string): Record<string, string>[] {
+	// The added line break ends the last row like any other.
+	const text = `${csv}\n`;
 	const rows: string[][] = [];
 	let row: string[] = [];
 	let field = "";
@@ -54,10 +56,6 @@ function parseCsv(text: string, delimiter: string): Record<string, string>[] {
 	if (quoted) {
 		throw new Error("unterminated quote");
 	}
-	if (field !== "" || row.length > 0) {
-		row.push(field);
-		rows.push(row);
-	}
 	const [header = [], ...lines] = rows;
 	return lines.map((line, index) => {
 		if (line.length !== header.length) {
@@ -71,7 +69,6 @@ function parseCsv(text: string, delimiter: string): Record<string, string>[] {
 	});
 }
 
-/** Reads the body, giving up as soon as it passes the bound. */
 async function readBounded(response: Response, host: string): Promise<string> {
 	const chunks: Uint8Array[] = [];
 	let size = 0;

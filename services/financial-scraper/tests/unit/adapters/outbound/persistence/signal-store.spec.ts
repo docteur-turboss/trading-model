@@ -45,20 +45,6 @@ const ROW = {
 	payload: PAYLOAD,
 };
 
-const find = (
-	overrides: Partial<Parameters<typeof MySqlSignalStore.findForAsset>[0]> = {}
-) =>
-	MySqlSignalStore.findForAsset({
-		assetId: "WHEAT",
-		sector: "agriculture",
-		areas: ["EA"],
-		dimensions: ["market"],
-		from: 0,
-		to: 1,
-		limit: 10,
-		...overrides,
-	});
-
 beforeEach(() => {
 	jest.clearAllMocks();
 	MOCK_QUERY.mockResolvedValue([[]]);
@@ -100,12 +86,16 @@ describe("MySqlSignalStore", () => {
 		const from = Date.parse("2026-11-04T00:00:00Z");
 		const to = Date.parse("2026-11-05T00:00:00Z");
 
-		const signals = await find({
+		const signals = await MySqlSignalStore.findForAsset({
+			assetId: "WHEAT",
+			sector: "agriculture",
+			areas: ["EA"],
 			dimensions: ["market", "contextual"],
 			sourceId: "s1",
 			metric: "cpi",
 			from,
 			to,
+			limit: 10,
 		});
 
 		expect(signals).toEqual([SIGNAL]);

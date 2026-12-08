@@ -132,7 +132,8 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		}
 	});
 
-	it("should purge signals and order books on their own days and market data on RETENTION_DAYS", async () => {
+	it("should purge signals, order books and signal_documents (90 days) on their own days, market data on RETENTION_DAYS", async () => {
+		await insertAged(DOCUMENTS[0], 100, 60);
 		await insertAged("market_candles", 60);
 		await insertAged("signals", 60);
 		await insertAged("market_order_books", 60);
@@ -146,17 +147,10 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(await count("market_candles")).toBe(1);
 		expect(await count("signals")).toBe(0);
 		expect(await count("market_order_books")).toBe(0);
-	});
-
-	it("should purge signal_documents after 90 days whatever RETENTION_DAYS", async () => {
-		await insertAged(DOCUMENTS[0], 100, 60);
-
-		retention({ RETENTION_DAYS: "1827" });
-
 		expect(await count(DOCUMENTS[0])).toBe(1);
 	});
 
-	it("should publish metrics and keep the last success time when a table fails", async () => {
+	it("should publish metrics, keep purging the other tables and the last success time, and exit 1 when a table fails", async () => {
 		const file = "/tmp/retention-spec.prom";
 		const metrics = () =>
 			execFileSync("docker", ["exec", container, "cat", file]).toString();
@@ -169,11 +163,15 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(first).toContain("retention_last_status 1");
 		const success = /retention_last_success_timestamp (\d+)/.exec(first)?.[1];
 
-		await db.query("RENAME TABLE signals TO signals_off");
+		await insertAged("signals", 3000);
+		await db.query("RENAME TABLE market_tickers TO market_tickers_off");
 		try {
-			retention({ METRICS_FILE: file });
+			const { code, output } = retention({ METRICS_FILE: file });
+			expect(code).toBe(1);
+			expect(output).toContain("ERROR market_tickers");
+			expect(await count("signals")).toBe(0);
 		} finally {
-			await db.query("RENAME TABLE signals_off TO signals");
+			await db.query("RENAME TABLE market_tickers_off TO market_tickers");
 		}
 
 		expect(metrics()).toContain("retention_last_status 0");
@@ -188,20 +186,5 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(code).toBe(1);
 		expect(output).toContain("RETENTION_DAYS must be >= 1");
 		expect(await count("market_candles")).toBe(1);
-	});
-
-	it("should keep purging the other tables and exit 1 when one table fails", async () => {
-		await db.query("RENAME TABLE market_tickers TO market_tickers_off");
-		try {
-			await insertAged("signals", 3000);
-
-			const { code, output } = retention();
-
-			expect(code).toBe(1);
-			expect(output).toContain("ERROR market_tickers");
-			expect(await count("signals")).toBe(0);
-		} finally {
-			await db.query("RENAME TABLE market_tickers_off TO market_tickers");
-		}
 	});
 });

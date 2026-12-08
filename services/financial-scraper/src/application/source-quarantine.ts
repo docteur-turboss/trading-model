@@ -118,7 +118,6 @@ export class SourceQuarantine {
 		});
 	}
 
-	/** Records a call that did not fail: closes the quarantine. */
 	clear(key: string): void {
 		if (this.isOpen(key)) {
 			return;
@@ -129,8 +128,6 @@ export class SourceQuarantine {
 		SIGNAL_SOURCE_QUARANTINED.set({ source: key }, 0);
 	}
 }
-
-const QUARANTINE_RESTORE_RETRY_MS = 2000;
 
 /**
  * `job`, started only once `restore` has read the ban deadlines back: a cycle
@@ -155,7 +152,7 @@ export function startAfterRestore(
 						getLogger().error("Source quarantine not restored, retrying", {
 							error,
 						});
-						await sleep(QUARANTINE_RESTORE_RETRY_MS);
+						await sleep(2000);
 					}
 				}
 				if (started === term) {
