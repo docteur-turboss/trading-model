@@ -83,4 +83,9 @@ describe("createDbConfigFromEnv", () => {
 		process.env.DB_SSL_CERT = "/x/tls.crt";
 		expect(() => createDbConfigFromEnv()).toThrow(/together/);
 	});
+
+	it("should throw when the CA file is unreadable", () => {
+		process.env.DB_SSL_CA = "/nonexistent/ca.crt";
+		expect(() => createDbConfigFromEnv()).toThrow(/ENOENT/);
+	});
 });
