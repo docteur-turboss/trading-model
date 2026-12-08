@@ -47,7 +47,10 @@ age_keys key
 BACKUP_AGE_RECIPIENTS="$(pub key)" init_encryption
 METRICS_FILE=""
 
-plain() { printf '%s\n' "$1"; }
+# Writes the plaintext `$1`.
+plain() {
+	printf '%s\n' "$1"
+}
 
 # sealed_output <relative path> <content>: encrypted file of the run.
 sealed_output() {
@@ -128,7 +131,9 @@ upload_offsite 2>/dev/null
 echo "plaintext" >"$WORK/s3/backups/staging/mysql/financial_scraper_${BROKEN}.sql"
 
 # Runs fetch-offsite.sh with `$@`, output in $WORK/out.
-fetch() { bash "$FETCH" "$@" >"$WORK/out" 2>&1; }
+fetch() {
+	bash "$FETCH" "$@" >"$WORK/out" 2>&1
+}
 said() { grep -q -- "$1" "$WORK/out"; }
 # refused <message> <fetch args...>: exit status not 0, with this message.
 refused() {

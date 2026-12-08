@@ -24,7 +24,8 @@ echo "init_encryption with BACKUP_MIN_RECIPIENTS"
 init_with() {
 	(AGE_ARGS=() AGE_SUFFIX="" BACKUP_MIN_RECIPIENTS="$1" BACKUP_AGE_RECIPIENTS="$2" init_encryption 2>/dev/null)
 }
-# accepts / refuses <name> <min> <recipients>: init_encryption succeeds / returns 1
+# accepts <name> <min> <recipients>: init_encryption succeeds
+# refuses <name> <min> <recipients>: init_encryption returns 1
 accepts() { check "$1" init_with "$2" "$3"; }
 refuses() { check "$1" not init_with "$2" "$3"; }
 accepts "default minimum (1): one recipient accepted" "" "$OPERATOR"

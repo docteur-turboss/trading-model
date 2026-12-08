@@ -7,7 +7,8 @@ mkdir -p "$WORK/services/api-gateway/src/shared" && cp "$ROOT/services/api-gatew
 # The base kustomization builds the ConfigMap financial-scraper-signal-registry from this file (issue #1308).
 mkdir -p "$WORK/services/financial-scraper/src/config"
 cp "$ROOT/services/financial-scraper/src/config/signal-registry.json" "$WORK/services/financial-scraper/src/config/"
-# refused <label> <file under deploy/> <sed expression> <expected error line>: on a fresh copy of deploy/.
+# refused <label> <file under deploy/> <sed expression> <expected error line>:
+# on a fresh copy of deploy/.
 refused() {
   rm -r "$WORK/deploy" && cp -r "$ROOT/deploy" "$WORK/deploy"
   sed -i "$3" "$WORK/deploy/$2"
