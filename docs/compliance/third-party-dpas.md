@@ -26,39 +26,9 @@ The residual risk is a geo-block of the public API (HTTP 451). It is alerted (`B
 
 The *Binance Vision Dataset Terms* (version 1.0, last updated 2026-08-26, [data.binance.vision](https://data.binance.vision/Binance_Vision-Terms_of_Use.pdf)) cover the data "made available through data.binance.vision and associated endpoints", which likely includes `data-api.binance.vision`, the ADR-0026 fallback host. They license that data under CC BY-NC-SA 4.0 only: "Commercial licensing is strictly excluded", and §4.2 forbids its use for "live proprietary trading execution" or "automated commercial order generation". Switching `BINANCE_BASE_URL` to that host for live trading would therefore breach them. The terms of `api.binance.com` (Binance Terms of Use) could not be read in full; whether they allow trading on its public market data is not established. Both points need a decision before production use (ADR-0026 re-examination). The signal registry (ADR-0036) holds no Binance source for this reason.
 
-### Data Classification
-
-| Category                        | Contains PII? | Justification                   |
-| ------------------------------- | ------------- | ------------------------------- |
-| Trading symbols (e.g., BTCUSDT) | No            | Cryptocurrency pair identifiers |
-| OHLCV price data                | No            | Numeric market data             |
-| Trade volumes                   | No            | Aggregated exchange data        |
-| Order book depth                | No            | Public market data              |
-| Timestamps                      | No            | Unix timestamps in milliseconds |
-
-### Legal Assessment
-
-1. **GDPR Art. 4(1)** — Personal data definition: "any information relating to an identified or identifiable natural person." Trading symbols and market prices do not identify any natural person.
-
-2. **GDPR Art. 28** — Processor obligations: Binance provides market data as a **data source**, not as a processor on behalf of the trading-model platform. The financial-scraper initiates requests to a public API; Binance has no access to the platform's infrastructure, databases, or internal data.
-
-3. **GDPR Art. 44-49** — International transfers: Data originates from Binance's servers (jurisdiction: Cayman Islands). However, since no personal data is involved, the transfer restrictions of Chapter V GDPR do not apply.
-
-4. **MiFID II / MAR** — Financial regulation: Trading data ingested for algorithmic trading research falls under the platform's record-keeping obligations (5-7 years), not under Binance's responsibilities.
-
 ### Conclusion
 
-A formal Data Processing Agreement with Binance is **not required** because:
-
-- The data exchanged is purely market data with no personal identifiers
-- Binance operates as a public data source, not as a processor on behalf of the platform
-- No personal data is transferred, stored, or processed as a result of the integration
-
-### Documentation Reference
-
-- Binance API Terms of Service: https://www.binance.com/en/terms
-- Binance Privacy Policy: https://www.binance.com/en/privacy
-- Integration code: `services/financial-scraper/src/adapters/outbound/binance/`
+No DPA is required: market data only, no personal identifier, and Binance is a public data source, not a processor (Art. 4(1), 28 GDPR; with no personal data, Chapter V does not apply to its Cayman Islands servers). Terms: <https://www.binance.com/en/terms>, <https://www.binance.com/en/privacy>.
 
 ## Signal Sources (ADR-0036)
 
@@ -104,20 +74,7 @@ sources, not processors.
 
 ## Other Third Parties
 
-| Third Party        | Role                | PII? | DPA Required?                      |
-| ------------------ | ------------------- | ---- | ---------------------------------- |
-| Binance API        | Market data source  | No   | No — documented above              |
-| Every signal source of the registry (table above) | Signal sources (ADR-0036) | Yes for DVF (indirect) and Federal Reserve titles (table above) | No — documented above |
-| GitHub (Actions, environment secrets) | CI/CD, secret store | Operator e-mail (contact secret), CI logs | to be confirmed by the operator — sheet below |
-| GHCR               | Container registry  | No (public images) | No — sheet below |
-| Cloudflare         | DNS zone, DNS-01 token | No | to be confirmed by the operator — sheet below |
-| OIDC identity provider (Grafana login) | Operator authentication | Yes (e-mail, name, login) | to be confirmed by the operator — sheet below |
-| Discord            | Alert notifications | No (alert text) | No — not a processor, no DPA offered; SCCs + DPF — sheet below |
-| Pushover           | Critical alert paging | No (alert text) | No — not a processor, no DPA offered; SCCs — sheet below |
-| healthchecks.io    | Heartbeat of Watchdog | No | No — not a processor, EU provider, no DPA offered — sheet below |
-| Off-site S3 store  | Encrypted backups   | No (age-encrypted) | to be confirmed by the operator — sheet below |
-| Audit-anchor S3 bucket | Audit chain anchors | No (hashes) | to be confirmed by the operator — sheet below |
-| Prometheus/Grafana | Internal monitoring | No   | No — self-hosted, no external data |
+One sheet per service below. Signal sources are assessed above.
 
 Monitoring, tracing and logging infrastructure (Prometheus, Grafana, Jaeger, Loki) is self-hosted. The alert receivers, the dead man's switch and the S3 stores below are external services chosen and contracted by the operating entity; the repository holds no contract or DPA with any of them.
 
@@ -215,4 +172,3 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Processor? | Hashes only, no personal data; a DPA is advised if the provider also hosts the backups |
 | Mechanism | Same as the off-site store (to be confirmed by the operator) |
 | Signed by | Operating entity |
-

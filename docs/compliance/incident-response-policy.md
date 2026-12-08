@@ -84,7 +84,7 @@ Within 5 business days of L1-L2 incidents, a post-mortem document shall be produ
 | **GDPR Art. 33** | Personal data breach | 72 hours | Supervisory authority (CNIL); every breach is also recorded in the [breach register](breach-register.md) |
 | **MiFID II Art. 72** | Record-keeping failure | Immediate internal escalation | Maintainer |
 
-**Important:** The personal data is the truncated caller IP in the edge-proxy access logs (31 days, register activity 6), operator data (register activity 8) and names in document titles (activity 1). A breach of those access logs is unlikely to result in a risk to individuals (Art. 33(1)): record it in the internal breach register (Art. 33(5), template: [breach-register.md](breach-register.md)); notify the CNIL only if the assessment concludes otherwise.
+**Important:** a breach of the truncated caller IPs of the access logs is unlikely to result in a risk to individuals (Art. 33(1)): record it in the [breach register](breach-register.md) (Art. 33(5)) and notify the CNIL only if the assessment concludes otherwise.
 
 ### 4.1 Notification Template
 
@@ -122,13 +122,3 @@ Each incident is written in the maintainer's incident log (detection, containmen
 | **Tabletop exercise** | Annual | Maintainer (single role) |
 
 Recovery drills and certificate expiry simulation: [Business Continuity Policy §7](business-continuity-policy.md#7-plan-maintenance--testing).
-
-## 9. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [Business Continuity Policy](business-continuity-policy.md) | Extended outage procedures, RTO/RPO targets |
-| [Information Security Policy](information-security-policy.md) §11 | Security incident escalation |
-| `docs/operations/runbooks/runbook-*.md` | Technical runbooks by incident type |
-| `docs/operations/incident-response.md` | Operations-level incident response detail |
-| [Data Retention Policy](data-retention-policy.md) | Evidence preservation during investigations |
