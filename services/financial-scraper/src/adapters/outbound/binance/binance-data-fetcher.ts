@@ -40,10 +40,7 @@ export function banOf(
 	error: unknown
 ): { status: number; retryAfter?: string } | undefined {
 	const response = (error as AxiosError | undefined)?.response;
-	return response?.status === 429 ||
-		response?.status === 418 ||
-		response?.status === 451 ||
-		response?.status === 403
+	return response && [429, 418, 403, 451].includes(response.status)
 		? { status: response.status, retryAfter: response.headers?.["retry-after"] }
 		: undefined;
 }
@@ -92,11 +89,10 @@ const PART_OF: Record<RawKey, SnapshotPart> = {
 };
 
 /**
- * Fetches the three endpoints of one symbol. A failed endpoint only leaves its
- * part out of the snapshot (logged, counted): an order book error must not
- * cost the candles. Rejects when every endpoint failed, with the first error
- * (a 429, 418, 403 or 451 wins over the others). `onBan` is called on a 429, 418, 403 or 451
- * from any endpoint, so a partial snapshot still opens the quarantine.
+ * A failed endpoint only leaves its part out of the snapshot (logged, counted):
+ * an order book error must not cost the candles. Rejects when every endpoint
+ * failed, with the first error (a ban wins over the others). `onBan` is called
+ * on a ban from any endpoint, so a partial snapshot still opens the quarantine.
  */
 export async function fetchAllRawData(
 	client: BinanceClient,
@@ -104,8 +100,7 @@ export async function fetchAllRawData(
 	tickers?: TickerBatch,
 	onBan?: (ban: NonNullable<ReturnType<typeof banOf>>) => void
 ): Promise<RawBinanceData> {
-	const { symbol, candleLimit, candleStartTime, orderBookLimit } = opts;
-	const { signal } = opts;
+	const { symbol, candleLimit, candleStartTime, orderBookLimit, signal } = opts;
 	const interval = opts.interval ?? CandleInterval.Min1;
 	const requests: Record<RawKey, () => Promise<unknown>> = {
 		orderBookRaw: () =>
@@ -192,8 +187,7 @@ export function buildResponse(
 	referenceClose?: number
 ): MarketDataSnapshot {
 	const fetchedAt = Date.now();
-	const { orderBookRaw, candlesRaw } = raw;
-	const { ticker24hRaw } = raw;
+	const { orderBookRaw, candlesRaw, ticker24hRaw } = raw;
 	return {
 		orderBook:
 			orderBookRaw &&

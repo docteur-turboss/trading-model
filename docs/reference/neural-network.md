@@ -1,13 +1,5 @@
 # Neural Network Module — Implementation Reference
 
-> **New to NN concepts?** See [Neural Network — Concepts](../concepts/neural-network.md) for explanations of feedforward architecture, activation functions, DQN, and experience replay before reading this implementation reference.
-
-## Overview
-
-This document describes the neural network implementation. It covers the class API, TypeScript types, configuration, and training modes.
-
----
-
 ## Architecture
 
 Forward pass, activations, normalizers, serialization and types live in `packages/model-runtime/src/neural-network/` ([model-runtime](../services/model-runtime.md)); the network class, initializers and backpropagation in `services/trader-trainer/src/domain/neural-network/`.
@@ -16,20 +8,7 @@ Forward pass, activations, normalizers, serialization and types live in `package
 
 The core network class. Structure: `Input → Hidden Layer × N → Output`.
 
-#### Configuration
-
-```typescript
-interface NeuralNetworkConfig {
-  neuronsByLayer: number[]; // [input, hidden1, ..., output]
-  activationType: ActivationType[]; // one per hidden+output layer
-  learningRate: number; // default 0.001
-  initialisationType: string; // 'random' | 'he' | 'xavier' | 'leCun' | 'zeros'
-  normalisationType: string; // NormalisationType value, default 'none' (table below)
-  connectionType: string; // 'fully-connected' | 'dense-skip' | 'residual-connection'
-  poolMaxSize: number; // max pool size (default 10,000)
-  gradientClipNorm: number; // gradient clipping threshold
-}
-```
+Configuration: `NeuralNetworkConfig` in the same module.
 
 #### Forward Pass (`forward`)
 
@@ -44,12 +23,7 @@ Stateless computation returning a `ForwardContext` containing all intermediate v
 
 #### Backward Pass (`backprop`)
 
-Standard backpropagation via chain rule:
-
-1. Compute output layer deltas from loss gradient × activation derivative
-2. Propagate deltas backward through hidden layers
-3. Compute weight gradients (outer product of delta × layer input)
-4. Apply gradients via optimizer
+Standard chain rule, then plain SGD.
 
 #### Training
 
@@ -149,41 +123,3 @@ Mean squared error: `mean((t - o)²)`, gradient `2 (o - t) / n`. Output and targ
 | **logarithmic-normalization** | `sign(x) · log(1 + abs(x))`                   |
 | **decimal-scaling**           | `x / 10^k`, `k = ceil(log10(max abs(x) + 1))` |
 | **border**                    | Pass-through, as `none` (published genomes)   |
-
----
-
-## Types (`type.ts`)
-
-Key types used across the module:
-
-```typescript
-interface Experience {
-  input: Float32Array;
-  output: Float32Array;
-  reward?: number;
-  nextState?: Float32Array;
-  done?: boolean;
-  target?: Float32Array; // supervised learning
-}
-
-interface ForwardContext {
-  input: Float32Array;
-  output: Float32Array;
-  layerZValues: Float32Array[];
-  layerOutputs: Float32Array[];
-}
-
-interface LayerMemory {
-  fanIn: number;
-  fanOut: number;
-  weights: Float32Array;
-  bias: Float32Array;
-  output: Float32Array;
-  z: Float32Array;
-  delta: Float32Array;
-  gradW: Float32Array;
-  gradB: Float32Array;
-  wState: Record<string, Float32Array | number>;
-  bState: Record<string, Float32Array | number>;
-}
-```

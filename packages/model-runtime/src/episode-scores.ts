@@ -37,10 +37,7 @@ export class EpisodeScores {
 	}
 
 	mean(): number {
-		if (this._scores.length === 0) {
-			return 0;
-		}
-		return this._scores.reduce((sum, sc) => sum + sc, 0) / this._scores.length;
+		return this._scores.length === 0 ? 0 : this.total() / this._scores.length;
 	}
 
 	total(): number {
@@ -59,12 +56,9 @@ export class EpisodeScores {
 	}
 
 	sharpe(): number {
-		if (this._scores.length < 2) {
-			return 0;
-		}
-		const mean = this.mean();
-		const std = Math.sqrt(this.variance());
-		return ratio(mean, std);
+		return this._scores.length < 2
+			? 0
+			: ratio(this.mean(), Math.sqrt(this.variance()));
 	}
 
 	/**
@@ -76,12 +70,11 @@ export class EpisodeScores {
 		if (this._scores.length < 2) {
 			return 0;
 		}
-		const mean = this.mean();
 		const downDev = Math.sqrt(
 			this._scores.reduce((sum, value) => sum + Math.min(0, value) ** 2, 0) /
 				this._scores.length
 		);
-		return ratio(mean, downDev);
+		return ratio(this.mean(), downDev);
 	}
 
 	/**
@@ -106,12 +99,9 @@ export class EpisodeScores {
 	}
 
 	calmar(): number {
-		if (this._scores.length === 0) {
-			return 0;
-		}
-		const mean = this.mean();
-		const maxDD = this.maxDrawdown();
-		return ratio(mean, maxDD);
+		return this._scores.length === 0
+			? 0
+			: ratio(this.mean(), this.maxDrawdown());
 	}
 
 	/** Weighted tanh of mean, Sharpe and Sortino: dimensionless terms in (-1, 1). */

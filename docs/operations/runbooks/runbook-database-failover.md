@@ -42,10 +42,8 @@ by hand (`kubectl get pvc -n trading-model` first, and mount each one to confirm
 Losing `mysql-0` stops market data ingestion
 (financial-scraper, financial-scraper-collector).
 
-It no longer touches workload identity: the SPIRE server keeps its datastore
-in SQLite on its own volume ([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
-SVIDs keep being issued and pods restarted meanwhile get their identity
-(checked by `tests/k8s/run-kind.sh`, step `verify_identity_without_mysql`).
+Workload identity is not affected: SPIRE has its own datastore
+([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
 
 ### Symptom check
 
@@ -107,10 +105,6 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
    kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=<overlay replicas>
    ```
 
-The dump also holds the `spire` database of the releases before ADR-0065.
-Nothing reads it any more except a rollback of the SPIRE server to such a
-release; it goes away with the contract step of ADR-0065.
-
 ## SPIRE server
 
 **Alerts:** `CertificateExpiry` (an SVID with less than 90 minutes left), `KubeWorkloadUnavailable`,
@@ -154,11 +148,23 @@ recovery window. Pods started meanwhile get no identity.
 
 One replica set: `mongo-audit-*` (audit-logger). Losing one member is absorbed by the election.
 
+mongod refuses clients without TLS and credentials (ADR-0060, ADR-0067): run
+every tool through `mongo_tool` ([backup-lib.sh](../../../scripts/backup-lib.sh)),
+which takes the password from the pod's own environment. In a `bash` shell at
+the repository root, once per shell:
+
+```bash
+source scripts/backup-lib.sh
+export K8S_NAMESPACE=trading-model
+# mongo_tool root|backup <pod> mongosh --quiet --eval '<script>'   (this argument order only)
+# mongo_tool root|backup <pod> mongodump|mongorestore <options>
+```
+
 ### Symptom check
 
 ```bash
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "db.hello().primary"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "db.hello().primary"
 
 # Services see their database
 kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
@@ -169,11 +175,11 @@ kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
 
 ```bash
 # Ask the current primary to step down
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.stepDown()"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.stepDown()"
 
 # A member that will not come back: remove it; once rebuilt, its pod adds
 # itself back at start (mongodb-bootstrap sidecar, issue #2197)
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
 ```
 
 Run these against the primary (or, with no primary, a member that sees the
@@ -260,24 +266,4 @@ Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_D
 (SealedSecrets keys first, then `fetch-offsite.sh`, then MongoDB, MySQL,
 the SPIRE datastore and CA keys, checkpoints).
 
-## Tested by
-
-The CI job `k8s` (`tests/k8s/run-kind.sh`) runs this restore path on kind:
-backup, data destroyed (audit database, `market_candles`, SPIRE
-volume), run fetched off-site by `tests/k8s/restore-runner.yaml`
-(`fetch-offsite.sh --pitr`, no `backup-data` mount), `restore-k8s.sh --until`,
-then the checks of `verify-restore-k8s.sh`
-([BACKUP_DR.md, Backup Verification](../../deployment/BACKUP_DR.md#backup-verification-cicd)).
-The same job stops every MySQL pod (`mysql-0` included) and checks that the
-SPIRE server restarts and a restarted pod gets an SVID
-(`verify_identity_without_mysql`). The rescheduling of `mysql-0` on another
-node is not drilled.
-
-## Post-Recovery
-
-- [ ] Verify all services show healthy
-- [ ] Run E2E smoke tests
-- [ ] Check Prometheus alerts resolve (all targets `up` means mTLS works)
-- [ ] Audit trail restored: loss acknowledged, compliance informed
-- [ ] Document root cause
-- [ ] Update backup retention if needed
+The rescheduling of `mysql-0` on another node is not drilled in CI.

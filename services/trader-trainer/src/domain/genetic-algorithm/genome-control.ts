@@ -147,40 +147,6 @@ function adjustEpisodes(
 	return eps;
 }
 
-function isImproving(effHistory: number[]): boolean {
-	const recent = effHistory.slice(-5);
-	return recent[recent.length - 1] > recent[0];
-}
-
-function buildAdjustedControl(
-	ctrl: DeepReadonly<GAControlGenome>,
-	stagnation: number,
-	isImproving: boolean
-): GAControlGenome {
-	return {
-		...ctrl,
-		population: {
-			...ctrl.population,
-			size: PositiveInt.of(
-				adjustPopulationSize(ctrl.population.size, stagnation, isImproving)
-			),
-			elitismFraction: Probability.of(
-				adjustElitism(ctrl.population.elitismFraction, stagnation, isImproving)
-			),
-		},
-		evaluation: {
-			...ctrl.evaluation,
-			episodesPerIndividual: PositiveInt.of(
-				adjustEpisodes(
-					ctrl.evaluation.episodesPerIndividual,
-					stagnation,
-					isImproving
-				)
-			),
-		},
-	};
-}
-
 export function adaptGAControl(
 	ctrl: DeepReadonly<GAControlGenome>,
 	effHistory: number[],
@@ -189,26 +155,40 @@ export function adaptGAControl(
 	if (effHistory.length < 3) {
 		return ctrl;
 	}
-	return deepFreeze(
-		buildAdjustedControl(ctrl, stagnation, isImproving(effHistory))
-	);
+	const recent = effHistory.slice(-5);
+	const improving = recent[recent.length - 1] > recent[0];
+	const { population, evaluation } = ctrl;
+	return deepFreeze({
+		...ctrl,
+		population: {
+			...population,
+			size: PositiveInt.of(
+				adjustPopulationSize(population.size, stagnation, improving)
+			),
+			elitismFraction: Probability.of(
+				adjustElitism(population.elitismFraction, stagnation, improving)
+			),
+		},
+		evaluation: {
+			...evaluation,
+			episodesPerIndividual: PositiveInt.of(
+				adjustEpisodes(evaluation.episodesPerIndividual, stagnation, improving)
+			),
+		},
+	} as GAControlGenome);
 }
 
 type StopCondition =
 	| { shouldStop: true; reason: string }
 	| { shouldStop: false };
 
-interface TerminationCheckContext {
+export function checkTerminationConditions(ctx: {
 	generation: number;
 	bestFitness: number;
 	stagnation: number;
 	elapsedMs: number;
 	ctrl: DeepReadonly<GAControlGenome>;
-}
-
-export function checkTerminationConditions(
-	ctx: TerminationCheckContext
-): StopCondition {
+}): StopCondition {
 	const { generation, bestFitness, stagnation, elapsedMs, ctrl } = ctx;
 	if (bestFitness >= ctrl.termination.rewardThreshold) {
 		return { shouldStop: true, reason: "Reward threshold reached" };

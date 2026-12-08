@@ -1,61 +1,40 @@
 import { agentError } from "../errors";
 import type { LayerMemory } from "./type";
 
-/**
- * Count total trainable parameters (weights + biases) across all layers.
- */
+/** Trainable parameters (weights + biases) of all layers. */
 export function parameterCount(layers: LayerMemory[]): number {
-	let total = 0;
-	for (let i = 0; i < layers.length; i++) {
-		total += layers[i].weights.length;
-		total += layers[i].bias.length;
-	}
-	return total;
+	return layers.reduce(
+		(total, layer) => total + layer.weights.length + layer.bias.length,
+		0
+	);
 }
 
-/**
- * Flatten every weight and bias into a single Float32Array.
- *
- * Layout per matrix block:
- * [ w[i][0][0], w[i][0][1], …, b[i][0], …, b[i][fanOut-1] ]
- */
+/** Every parameter in one buffer: per layer its weights (row per neuron), then its biases. */
 export function getWeights(layers: LayerMemory[]): Float32Array {
-	const total = parameterCount(layers);
-	const buffer = new Float32Array(total);
+	const buffer = new Float32Array(parameterCount(layers));
 	let cursor = 0;
 	for (const layer of layers) {
-		buffer.set(layer.weights, cursor);
-		cursor += layer.weights.length;
-		buffer.set(layer.bias, cursor);
-		cursor += layer.bias.length;
+		for (const part of [layer.weights, layer.bias]) {
+			buffer.set(part, cursor);
+			cursor += part.length;
+		}
 	}
 	return buffer;
 }
 
-/**
- * Load a flat parameter buffer back into the network layers.
- *
- * @throws {AgentError} When the buffer length does not match the total parameter count.
- */
-function _validateBufferLength(
-	layers: LayerMemory[],
-	buffer: Float32Array
-): void {
+/** Loads a `getWeights` buffer; throws when its length is not the parameter count. */
+export function setWeights(layers: LayerMemory[], buffer: Float32Array): void {
 	const expected = parameterCount(layers);
 	if (buffer.length !== expected) {
 		throw agentError(
 			`Buffer length mismatch: expected ${expected}, got ${buffer.length}`
 		);
 	}
-}
-
-export function setWeights(layers: LayerMemory[], buffer: Float32Array): void {
-	_validateBufferLength(layers, buffer);
 	let cursor = 0;
 	for (const layer of layers) {
-		layer.weights.set(buffer.subarray(cursor, cursor + layer.weights.length));
-		cursor += layer.weights.length;
-		layer.bias.set(buffer.subarray(cursor, cursor + layer.bias.length));
-		cursor += layer.bias.length;
+		for (const part of [layer.weights, layer.bias]) {
+			part.set(buffer.subarray(cursor, cursor + part.length));
+			cursor += part.length;
+		}
 	}
 }

@@ -36,21 +36,8 @@ export interface TradingAgentConfig {
 }
 
 const VolumeDecimals = 1e8;
-
-type ActionExecutor = (
-	wallet: WalletAPI,
-	amount: Volume,
-	fillPrice?: Price
-) => boolean;
-
-const ACTION_EXECUTORS: Record<TradeAction, ActionExecutor> = {
-	[TradeAction.Buy]: (wallet, amount, fillPrice) =>
-		wallet.buy(Volume.of(amount), fillPrice),
-	[TradeAction.Sell]: (wallet, amount, fillPrice) =>
-		wallet.sell(Volume.of(amount), fillPrice),
-	[TradeAction.Hold]: () => false,
-	[TradeAction.None]: () => false,
-};
+const floorVolume = (units: number): Volume =>
+	Volume.of(Math.floor(units * VolumeDecimals) / VolumeDecimals);
 
 interface StepResult {
 	/** What the network saw: market features followed by the agent state. */
@@ -118,22 +105,16 @@ export class TradingAgent {
 				? 0
 				: markedPnl - this._pnlBeforeLastTrade;
 
-		const state = observe(
-			applyInputMask(input, this._inputMask),
-			this.wallet,
-			this._observePosition,
-			barsSince
-		);
+		const state = this._observe(input, barsSince);
 		const { output } = this._network.forward(state);
 		const { action, amount, share, outputIndex } = this._actionMapper.map(
 			output,
 			this.state.getEpsilon()
 		);
-		const executed = ACTION_EXECUTORS[action](
-			this.wallet,
-			this._tradeSize(action, amount, share),
-			fillPrice
-		);
+		const size = this._tradeSize(action, amount, share);
+		const executed =
+			(action === TradeAction.Buy && this.wallet.buy(size, fillPrice)) ||
+			(action === TradeAction.Sell && this.wallet.sell(size, fillPrice));
 		this._pnlBeforeLastTrade = markedPnl;
 		this.state.decayEpsilon();
 
@@ -160,7 +141,7 @@ export class TradingAgent {
 		if (action === TradeAction.Sell) {
 			units = Math.min(units, Number(this.wallet.getPosition()));
 		}
-		return Volume.of(Math.floor(units * VolumeDecimals) / VolumeDecimals);
+		return floorVolume(units);
 	}
 
 	private _partialSize(action: TradeAction, share: number): Volume {
@@ -172,19 +153,20 @@ export class TradingAgent {
 						0,
 						this._exposureCash / Number(this.wallet.getPrice()) - position
 					);
-		return Volume.of(
-			Math.floor(base * share * VolumeDecimals) / VolumeDecimals
-		);
+		return floorVolume(base * share);
 	}
 
 	/** Q-values for these market features and the agent's current holding. */
 	public forwardPass(input: Float32Array): { output: Float32Array } {
-		return this._network.forward(
-			observe(
-				applyInputMask(input, this._inputMask),
-				this.wallet,
-				this._observePosition
-			)
+		return this._network.forward(this._observe(input));
+	}
+
+	private _observe(input: Float32Array, barsSince?: number): Float32Array {
+		return observe(
+			applyInputMask(input, this._inputMask),
+			this.wallet,
+			this._observePosition,
+			barsSince
 		);
 	}
 

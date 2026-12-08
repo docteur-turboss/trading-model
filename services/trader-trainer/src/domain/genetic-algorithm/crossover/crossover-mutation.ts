@@ -1,56 +1,9 @@
 import type { MutationGenome } from "../genome-mutation";
 
-function _coinField<TSection, TKey extends keyof TSection>(
-	left: TSection,
-	right: TSection,
-	key: TKey,
-	rng: () => number
-): TSection[TKey] {
-	return rng() < 0.5 ? left[key] : right[key];
-}
-
-function _crossoverRates(
-	left: MutationGenome,
-	right: MutationGenome,
-	rng: () => number
-): MutationGenome["rates"] {
-	return {
-		rate: _coinField(left.rates, right.rates, "rate", rng),
-		sigma: _coinField(left.rates, right.rates, "sigma", rng),
-	};
-}
-
-function _crossoverStructural(
-	left: MutationGenome,
-	right: MutationGenome,
-	rng: () => number
-): MutationGenome["structural"] {
-	return {
-		addNeuronRate: _coinField(
-			left.structural,
-			right.structural,
-			"addNeuronRate",
-			rng
-		),
-		removeNeuronRate: _coinField(
-			left.structural,
-			right.structural,
-			"removeNeuronRate",
-			rng
-		),
-		addLayerRate: _coinField(
-			left.structural,
-			right.structural,
-			"addLayerRate",
-			rng
-		),
-		removeLayerRate: _coinField(
-			left.structural,
-			right.structural,
-			"removeLayerRate",
-			rng
-		),
-	};
+/** Picks a key from one parent: one `rng` draw per call. */
+function _coin<TSection>(left: TSection, right: TSection, rng: () => number) {
+	return <TKey extends keyof TSection>(key: TKey): TSection[TKey] =>
+		rng() < 0.5 ? left[key] : right[key];
 }
 
 export function crossoverMutation(
@@ -58,8 +11,16 @@ export function crossoverMutation(
 	right: MutationGenome,
 	rng: () => number
 ): MutationGenome {
+	const rates = _coin(left.rates, right.rates, rng);
+	const structural = _coin(left.structural, right.structural, rng);
+	// Keys are listed: the draw order must not follow the parents' key order.
 	return {
-		rates: _crossoverRates(left, right, rng),
-		structural: _crossoverStructural(left, right, rng),
+		rates: { rate: rates("rate"), sigma: rates("sigma") },
+		structural: {
+			addNeuronRate: structural("addNeuronRate"),
+			removeNeuronRate: structural("removeNeuronRate"),
+			addLayerRate: structural("addLayerRate"),
+			removeLayerRate: structural("removeLayerRate"),
+		},
 	};
 }

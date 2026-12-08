@@ -45,6 +45,20 @@ const ROW = {
 	payload: PAYLOAD,
 };
 
+const find = (
+	overrides: Partial<Parameters<typeof MySqlSignalStore.findForAsset>[0]> = {}
+) =>
+	MySqlSignalStore.findForAsset({
+		assetId: "WHEAT",
+		sector: "agriculture",
+		areas: ["EA"],
+		dimensions: ["market"],
+		from: 0,
+		to: 1,
+		limit: 10,
+		...overrides,
+	});
+
 beforeEach(() => {
 	jest.clearAllMocks();
 	MOCK_QUERY.mockResolvedValue([[]]);
@@ -92,16 +106,12 @@ describe("MySqlSignalStore", () => {
 		const from = Date.parse("2026-11-04T00:00:00Z");
 		const to = Date.parse("2026-11-05T00:00:00Z");
 
-		const signals = await MySqlSignalStore.findForAsset({
-			assetId: "WHEAT",
-			sector: "agriculture",
-			areas: ["EA"],
+		const signals = await find({
 			dimensions: ["market", "contextual"],
 			sourceId: "s1",
 			metric: "cpi",
 			from,
 			to,
-			limit: 10,
 		});
 
 		expect(signals).toEqual([SIGNAL]);
@@ -127,33 +137,14 @@ describe("MySqlSignalStore", () => {
 	});
 
 	it("binds [null] when the asset has no areas, since IN () is a SQL error", async () => {
-		MOCK_QUERY.mockResolvedValue([[]]);
-
-		await MySqlSignalStore.findForAsset({
-			assetId: "WHEAT",
-			sector: "agriculture",
-			areas: [],
-			dimensions: ["market"],
-			from: 0,
-			to: 1,
-			limit: 10,
-		});
+		await find({ areas: [] });
 
 		expect(MOCK_QUERY.mock.calls[0][1][18]).toEqual([null]);
 	});
 
 	it("answers an empty list without a query when no dimension applies", async () => {
-		const signals = await MySqlSignalStore.findForAsset({
-			assetId: "WHEAT",
-			sector: "agriculture",
-			areas: ["EA"],
-			dimensions: [],
-			from: 0,
-			to: 1,
-			limit: 10,
-		});
+		await expect(find({ dimensions: [] })).resolves.toEqual([]);
 
-		expect(signals).toEqual([]);
 		expect(MOCK_QUERY).not.toHaveBeenCalled();
 	});
 });
