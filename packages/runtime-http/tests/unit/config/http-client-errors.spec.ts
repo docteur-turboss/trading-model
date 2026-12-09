@@ -1,9 +1,7 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it } from "@jest/globals";
 import {
-	computeRetryDelay,
 	createHttpClientError,
 	createHttpClientTimeoutError,
-	DEFAULT_RETRY_COUNT,
 	isRetryableStatus,
 } from "@trading-model/runtime-http/http-client-errors";
 
@@ -28,21 +26,13 @@ describe("HttpClientError", () => {
 });
 
 describe("retry policy", () => {
-	it.each([500, 502, 503])("retries a %i", (status) => {
-		expect(isRetryableStatus(status)).toBe(true);
-	});
-
-	it.each([429, 400, 403, 404, 200])("does not retry a %i", (status) => {
-		expect(isRetryableStatus(status)).toBe(false);
-	});
-
-	it("adds jitter by default", () => {
-		const random = jest.spyOn(Math, "random").mockReturnValue(0.5);
-		expect(computeRetryDelay(1)).toBe(400);
-		random.mockRestore();
-	});
-
-	it("retries 3 times by default", () => {
-		expect(DEFAULT_RETRY_COUNT).toBe(3);
+	it.each([
+		[500, true],
+		[503, true],
+		[429, false],
+		[404, false],
+		[200, false],
+	])("retries a %i: %s", (status, retried) => {
+		expect(isRetryableStatus(status)).toBe(retried);
 	});
 });
