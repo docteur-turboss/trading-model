@@ -135,27 +135,32 @@ redis_tag() {
 }
 
 # A replica of an older Redis cannot load the RDB of a newer one (8.12 writes v17, unknown to 8.10), yet
-# its PING probe passes, so a rolling update would end on a master without its data (issue #3794). $2 is
-# the tag before the template changed, $3 the one after: when it goes down, every Redis pod restarts at
-# once from its AOF, then every sentinel (none names an old IP), and the replicas sync from the new master.
+# its PING probe passes, so a rolling update would end on a master without its data (issue #3794). When a
+# live pod runs a newer Redis than the template (whoever applied it: apply_overlay, redis_last, rollout
+# undo, which may already be rolling redis-2), every Redis pod restarts at once from its AOF, then every
+# sentinel (none names an old IP), and the replicas sync from the new master.
 redis_cold_restart_on_downgrade() {
-	local ns="$1"
-	[ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.replicas}')" -gt 1 ] &&
-		[ "$2" != "$3" ] && printf '%s\n' "$3" "$2" | sort -V -C || return 0
-	echo "Redis goes from $2 to $3: all pods restarted from the AOF, no failover"
-	kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis &&
-		kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel
+	local ns="$1" next live
+	[ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.replicas}')" -gt 1 ] || return 0
+	next=$(redis_tag "$ns") || return 1
+	for live in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=redis -o jsonpath='{.items[*].spec.containers[?(@.name=="redis")].image}'); do
+		live=${live%%@*} live=${live##*:}
+		[ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C || continue
+		echo "Redis pod on $live, template $next: all pods restarted from the AOF, no failover"
+		kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis &&
+			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel
+		return
+	done
 }
 
 redis_last() {
-	local ns="$1" sts before
+	local ns="$1" sts
 	# The pods mount Secret redis-tls (ADR-0047), issued from the Certificate the overlay
 	# just applied: from a release without Redis TLS they would stay in ContainerCreating (issue #1138).
 	kubectl wait --for=condition=Ready certificate/redis-tls -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	redis_unswap "$ns" || return 1
-	before=$(redis_tag "$ns") || return 1
 	redis_statefulsets 1 | kubectl apply -f - || return 1
-	redis_cold_restart_on_downgrade "$ns" "$before" "$(redis_tag "$ns")" || return 1
+	redis_cold_restart_on_downgrade "$ns" || return 1
 	for sts in $STATEFULSETS; do
 		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	done
@@ -562,7 +567,7 @@ resync_last_applied() {
 # back alone restarts while the sentinels still name its old pod IP, waits for
 # that dead master and fails its startup probe (PR #579).
 rollback() {
-	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes created recorded before
+	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes created recorded
 	# The apply may have failed because the API server went down (run 43665338171): wait for it.
 	until kubectl get deployments -n "$ns" >/dev/null; do
 		[ "$waited" -lt $((300 * FACTOR)) ] || {
@@ -577,7 +582,6 @@ rollback() {
 		failed=1
 		unswapped=no
 	}
-	before=$(redis_tag "$ns") || before=""
 	recorded=$(kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.metadata.creationTimestamp}') || recorded=""
 	while read -r dep rev; do
 		[[ $dep == statefulset/redis && $unswapped == no ]] && continue
@@ -607,7 +611,7 @@ rollback() {
 			undone+=("$target $dep $rev")
 		fi
 	done <"$file"
-	if [[ " ${undone[*]} " == *" statefulset/redis "* ]] && ! redis_cold_restart_on_downgrade "$ns" "$before" "$(redis_tag "$ns")"; then
+	if [[ " ${undone[*]} " == *" statefulset/redis "* ]] && ! redis_cold_restart_on_downgrade "$ns"; then
 		echo "::error::Could not restart Redis from the AOF after the downgrade"
 		failed=1
 	fi
