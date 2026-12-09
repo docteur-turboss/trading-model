@@ -10,14 +10,14 @@ Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
-| `@trading-model/runtime-http/response-exception` | `ResponseException`, `sendResponse` | Typed error responses |
+| `@trading-model/runtime-http/response-exception` | `sendResponse` | Typed responses |
 | `@trading-model/runtime-http/logger` | `logger`, `createLogger`, `Logger`, `LogLevel` | Logger used by services |
 | `@trading-model/runtime-http/api-route/mount-route` | `mountRoute`, `ApiRouteHandler` | Declarative route mounting |
 | `@trading-model/runtime-http/http-client` | `HttpClient` | mTLS client with retry and circuit breaker |
 | `@trading-model/runtime-http/api-route/api-route` | `defineRoute`, `ApiRoute` | Route metadata |
 | `@trading-model/runtime-http/bootstrap` | `createBootstrap` | Start / stop sequence of a service |
 | `@trading-model/runtime-http/service-server-factory` | `createServiceServer`, `ServiceServerOptions` | HTTPS server with mTLS |
-| `@trading-model/runtime-http/metrics-handler` | `createMetricsHandler`, `metricsHandler` | Prometheus endpoint |
+| `@trading-model/runtime-http/metrics-handler` | `metricsHandler` | Prometheus endpoint |
 | `@trading-model/runtime-http/telemetry` | `startTelemetry`, `shutdownTelemetry` | Tracing |
 | `@trading-model/runtime-http/readiness` | `createReadinessHandler`, `svidReadinessCheck` | Readiness probe |
 | `@trading-model/runtime-http/leadership` | `Leadership`, `SOLE_INSTANCE_LEASE` | Runs a job only while this pod holds the lease ([ADR-0057](../adr/0057-collector-handover-through-a-lease.md), [ADR-0058](../adr/0058-trainer-handover-through-a-lease.md)) |
