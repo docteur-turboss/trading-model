@@ -9,6 +9,7 @@ import type { GenomeFitnessMeta } from "../../../domain/genetic-algorithm/genome
 import {
 	encodeWindowSets,
 	type StopMessage,
+	transferList,
 	type WorkerMessage,
 } from "./messages";
 
@@ -41,12 +42,14 @@ export function createWorkerRunner(overrides?: {
 }): TrainingRunner {
 	return (windowSets, settings, telemetry, signal) =>
 		new Promise<TrainingSessionResult>((resolve, reject) => {
-			const workerData = { windowSets: encodeWindowSets(windowSets), settings };
+			const wire = encodeWindowSets(windowSets);
+			const options = {
+				workerData: { windowSets: wire, settings },
+				transferList: transferList(wire),
+			};
 			const worker = overrides
-				? new Worker(overrides.file, { ...overrides.options, workerData })
-				: new Worker(path.join(__dirname, "training-worker.js"), {
-						workerData,
-					});
+				? new Worker(overrides.file, { ...overrides.options, ...options })
+				: new Worker(path.join(__dirname, "training-worker.js"), options);
 			const stop = (): void =>
 				worker.postMessage({ type: "stop" } satisfies StopMessage);
 			signal?.addEventListener("abort", stop, { once: true });
@@ -101,5 +104,4 @@ export function createWorkerRunner(overrides?: {
 		});
 }
 
-/** Production runner: compiled worker file. */
 export const runInWorker: TrainingRunner = createWorkerRunner();

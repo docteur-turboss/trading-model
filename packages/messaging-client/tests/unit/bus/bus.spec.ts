@@ -1,9 +1,10 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import {
-	type Context,
 	context,
 	propagation,
 	ROOT_CONTEXT,
+	SpanStatusCode,
+	type Tracer,
 	trace,
 } from "@opentelemetry/api";
 import type { Message } from "@trading-model/contracts/message-types";
@@ -12,10 +13,12 @@ import * as backoff from "../../../src/bus/backoff";
 import { BusConsumer } from "../../../src/bus/consumer";
 import { DeadStreams } from "../../../src/bus/dead-streams";
 import {
+	HANDLER_DURATION_SECONDS,
 	JOURNAL_PENDING_ENTRIES,
 	MESSAGES_DELIVERED_TOTAL,
 	MESSAGES_DLQ_TOTAL,
 	MESSAGES_UNROUTED_TOTAL,
+	PUBLISH_FAILURES_TOTAL,
 	PUBLISHER_REJECTED_TOTAL,
 } from "../../../src/bus/metrics";
 import { publishToBus } from "../../../src/bus/publisher";
@@ -43,9 +46,26 @@ function bus() {
 	return { redis, journal, streams: new DeadStreams(journal) };
 }
 
-const pendingOf = (redis: StreamRedis) =>
-	redis.streams.get(`p:journal:${TOPIC}`)?.groups.get(GROUP.service)?.pending
-		.size;
+const pendingList = (redis: StreamRedis) =>
+	redis.streams.get(`p:journal:${TOPIC}`)?.groups.get(GROUP.service)?.pending;
+const pendingOf = (redis: StreamRedis) => pendingList(redis)?.size;
+const written = (redis: StreamRedis) =>
+	redis.streams.get(`p:journal:${TOPIC}`)?.entries ?? [];
+
+/** Starts the consumer, publishes `payloads`, waits for `done`, then stops it. */
+async function run(
+	c: BusConsumer,
+	journal: RedisMessageJournal,
+	done: () => boolean,
+	...payloads: string[]
+): Promise<void> {
+	await c.start([TOPIC]);
+	for (const payload of payloads) {
+		await publishToBus(journal, payload, METADATA);
+	}
+	await until(done);
+	await c.stop();
+}
 
 async function until(check: () => boolean): Promise<void> {
 	for (let i = 0; i < 100 && !check(); i++) {
@@ -60,10 +80,17 @@ describe("publishToBus", () => {
 
 		await publishToBus(journal, "payload", METADATA);
 
-		const [entry] = redis.streams.get(`p:journal:${TOPIC}`)?.entries ?? [];
-		const written = JSON.parse(entry?.[1][1] as string) as Message;
-		expect(written.payload).toBe("payload");
-		expect(written.metadata.messageId).toBeDefined();
+		const read = (at: number) =>
+			JSON.parse(written(redis)[at]?.[1][1] as string) as Message;
+		const first = read(0);
+		expect(first.payload).toBe("payload");
+		expect(first.metadata.messageId).toBeDefined();
+
+		await publishToBus(journal, "again", {
+			...METADATA,
+			messageId: first.metadata.messageId,
+		});
+		expect(read(1).metadata.messageId).toBe(first.metadata.messageId);
 	});
 
 	it("should drop a message nobody subscribes to, and refuse it when a subscriber is required", async () => {
@@ -78,19 +105,13 @@ describe("publishToBus", () => {
 				...METADATA,
 				delivery: { requireSubscriber: true },
 			} as never)
-		).rejects.toThrow("No subscriber");
+		).rejects.toMatchObject({
+			message: expect.stringContaining("No subscriber"),
+			httpStatus: 503,
+		});
 
 		expect(unrouted).not.toHaveBeenCalled();
 		expect(redis.streams.size).toBe(0);
-	});
-
-	it("should reject, never succeed, when Redis refuses the write", async () => {
-		const { journal, redis } = bus();
-		await journal.register(GROUP);
-		redis.failures.set("XADD", new Error("OOM command not allowed"));
-
-		await expect(publishToBus(journal, "p", METADATA)).rejects.toThrow("OOM");
-		expect(redis.streams.get(`p:journal:${TOPIC}`)?.entries).toHaveLength(0);
 	});
 
 	it("should deliver a write refused by WAIT once: the resend keeps the messageId", async () => {
@@ -102,6 +123,7 @@ describe("publishToBus", () => {
 		});
 		await journal.register(GROUP);
 		redis.waitRefusals = 1;
+		const failures = jest.spyOn(PUBLISH_FAILURES_TOTAL, "inc");
 		const handled = new Set<string>();
 		let calls = 0;
 		const c = new BusConsumer({
@@ -121,21 +143,29 @@ describe("publishToBus", () => {
 		await c.stop();
 
 		// Two deliveries of one messageId: the consumer's dedup (deliverToListeners) emits it once.
-		expect(redis.streams.get(`p:journal:${TOPIC}`)?.entries).toHaveLength(2);
+		expect(written(redis)).toHaveLength(2);
 		expect(calls).toBe(2);
 		expect(handled.size).toBe(1);
+		expect(failures).not.toHaveBeenCalled();
+		failures.mockRestore();
 	});
 
-	it("should not resend a write that failed for another reason than WAIT", async () => {
-		const { journal, redis } = bus();
-		await journal.register(GROUP);
-		redis.failures.set("XADD", new Error("READONLY"));
+	it.each(["OOM command not allowed", "READONLY"])(
+		"should reject, count and not resend a write Redis refuses: %s",
+		async (refusal) => {
+			const { journal, redis } = bus();
+			await journal.register(GROUP);
+			redis.failures.set("XADD", new Error(refusal));
+			const failures = jest.spyOn(PUBLISH_FAILURES_TOTAL, "inc");
 
-		await expect(publishToBus(journal, "p", METADATA)).rejects.toThrow(
-			"READONLY"
-		);
-		expect(redis.streams.get(`p:journal:${TOPIC}`)?.entries).toHaveLength(0);
-	});
+			await expect(publishToBus(journal, "p", METADATA)).rejects.toThrow(
+				refusal
+			);
+			expect(failures.mock.calls).toEqual([[{ topic: TOPIC }]]);
+			failures.mockRestore();
+			expect(written(redis)).toHaveLength(0);
+		}
+	);
 });
 
 describe("BusConsumer", () => {
@@ -157,8 +187,9 @@ describe("BusConsumer", () => {
 		};
 	}
 
-	it("should acknowledge a handled message", async () => {
+	it("should reject and count a message published under a name the topic does not allow", async () => {
 		const handled: unknown[] = [];
+		const rejected = jest.spyOn(PUBLISHER_REJECTED_TOTAL, "inc");
 		const {
 			consumer: c,
 			journal,
@@ -167,30 +198,8 @@ describe("BusConsumer", () => {
 			handled.push(m.payload);
 		});
 		await c.start([TOPIC]);
-		await publishToBus(journal, "a", METADATA);
-		await until(() => handled.length === 1 && pendingOf(redis) === 0);
-		await c.stop();
-
-		expect(handled).toEqual(["a"]);
-		expect(pendingOf(redis)).toBe(0);
-	});
-
-	it("should reject and count a message published under a name the topic does not allow", async () => {
-		const handled: unknown[] = [];
-		const rejected = jest.spyOn(PUBLISHER_REJECTED_TOTAL, "inc");
-		const topic = "training.model.published";
-		const parts = bus();
-		const {
-			consumer: c,
-			journal,
-			redis,
-		} = consumer(async (m) => {
-			handled.push(m.payload);
-		}, parts);
-		await c.start([topic]);
 		await publishToBus(journal, "forged", {
 			...METADATA,
-			topic,
 			publisher: { ...METADATA.publisher, serviceName: "financial-scraper" },
 		} as never);
 		await until(() => rejected.mock.calls.length === 1);
@@ -198,65 +207,35 @@ describe("BusConsumer", () => {
 
 		expect(handled).toEqual([]);
 		expect(rejected.mock.calls[0]?.[0]).toEqual({
-			topic,
+			topic: TOPIC,
 			publisher: "financial-scraper",
 		});
-		expect(
-			redis.streams.get(`p:journal:${topic}`)?.groups.get(GROUP.service)
-				?.pending.size
-		).toBe(0);
+		expect(pendingOf(redis)).toBe(0);
 		rejected.mockRestore();
 	});
 
 	it("should run the handler in the publisher trace and count the delivery", async () => {
-		// Minimal synchronous context manager: the API default is a no-op one.
-		let active: Context = ROOT_CONTEXT;
-		context.setGlobalContextManager({
-			active: () => active,
-			with: (ctx, fn, thisArg, ...args) => {
-				const previous = active;
-				active = ctx;
-				try {
-					return fn.call(thisArg, ...args);
-				} finally {
-					active = previous;
-				}
-			},
-			bind: (_ctx, target) => target,
-			enable() {
-				return this;
-			},
-			disable() {
-				return this;
-			},
-		});
 		MESSAGES_DELIVERED_TOTAL.reset();
-		const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
-		// No W3C propagator is registered in tests: extract builds the span context itself.
-		jest.spyOn(propagation, "extract").mockImplementation((_ctx, carrier) =>
-			trace.setSpanContext(ROOT_CONTEXT, {
-				traceId: (carrier as { traceparent: string }).traceparent.split(
-					"-"
-				)[1] as string,
-				spanId: "00f067aa0ba902b7",
-				traceFlags: 1,
-			})
-		);
-		const seen: (string | undefined)[] = [];
+		const traceparent =
+			"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+		const extracted = ROOT_CONTEXT.setValue(Symbol("span"), "publisher");
+		const extract = jest
+			.spyOn(propagation, "extract")
+			.mockReturnValue(extracted);
+		const withContext = jest.spyOn(context, "with");
+		let handled = 0;
 		const { consumer: c, journal } = consumer(async () => {
-			seen.push(trace.getSpanContext(context.active())?.traceId);
+			handled++;
 		});
 		await c.start([TOPIC]);
-		await publishToBus(journal, "a", {
-			...METADATA,
-			traceparent: `00-${traceId}-00f067aa0ba902b7-01`,
-		});
-		await until(() => seen.length === 1);
+		await publishToBus(journal, "a", { ...METADATA, traceparent });
+		await until(() => handled === 1);
 		await c.stop();
-		context.disable();
 		jest.restoreAllMocks();
 
-		expect(seen).toEqual([traceId]);
+		// The handler runs in the context extracted from the published traceparent.
+		expect(extract).toHaveBeenCalledWith(ROOT_CONTEXT, { traceparent });
+		expect(withContext).toHaveBeenCalledWith(extracted, expect.any(Function));
 		expect(
 			(await MESSAGES_DELIVERED_TOTAL.get()).values.find(
 				(v) => v.labels.topic === TOPIC && v.labels.status === "success"
@@ -264,8 +243,9 @@ describe("BusConsumer", () => {
 		).toBe(1);
 	});
 
-	it("should handle a later entry while an earlier one is still slow, and let stop() wait for it", async () => {
+	it("should handle a later entry while an earlier one is still slow, never claim the slow one again, and let stop() wait for it", async () => {
 		const handled: unknown[] = [];
+		let calls = 0;
 		let release = () => {};
 		const slow = new Promise<void>((resolve) => {
 			release = resolve;
@@ -275,34 +255,11 @@ describe("BusConsumer", () => {
 			journal,
 			redis,
 		} = consumer(async (m) => {
+			calls++;
 			if (m.payload === "slow") {
 				await slow;
 			}
 			handled.push(m.payload);
-		});
-		await c.start([TOPIC]);
-		await publishToBus(journal, "slow", METADATA);
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		await publishToBus(journal, "fast", METADATA);
-		await until(() => handled.includes("fast"));
-
-		expect(handled).toEqual(["fast"]);
-		const stopped = c.stop();
-		release();
-		await stopped;
-		expect(handled).toEqual(["fast", "slow"]);
-		expect(pendingOf(redis)).toBe(0);
-	});
-
-	it("should not claim again an entry whose handler is still running", async () => {
-		let calls = 0;
-		let release = () => {};
-		const slow = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const { consumer: c, journal } = consumer(async () => {
-			calls++;
-			await slow;
 		});
 		const claims = jest.spyOn(journal, "claimDue");
 		await c.start([TOPIC]);
@@ -315,14 +272,31 @@ describe("BusConsumer", () => {
 		await until(() => claims.mock.calls.length > before);
 		expect(claims.mock.calls.length).toBeGreaterThan(before);
 		jest.spyOn(Date, "now").mockRestore();
+		await publishToBus(journal, "fast", METADATA);
+		await until(() => handled.includes("fast"));
+
+		expect(handled).toEqual(["fast"]);
 		const stopped = c.stop();
 		release();
 		await stopped;
-
-		expect(calls).toBe(1);
+		expect(handled).toEqual(["fast", "slow"]);
+		expect(calls).toBe(2);
+		expect(pendingOf(redis)).toBe(0);
 	});
 
-	it("should leave a failed message pending for its retry", async () => {
+	it("should leave a failed message pending for its retry, its span in error and timed", async () => {
+		const span = {
+			recordException: jest.fn(),
+			setStatus: jest.fn(),
+			end: jest.fn(),
+		};
+		const startActiveSpan = jest.fn(
+			(_name: string, fn: (s: typeof span) => unknown) => fn(span)
+		);
+		jest
+			.spyOn(trace, "getTracer")
+			.mockReturnValue({ startActiveSpan } as unknown as Tracer);
+		HANDLER_DURATION_SECONDS.reset();
 		const {
 			consumer: c,
 			journal,
@@ -331,39 +305,24 @@ describe("BusConsumer", () => {
 		} = consumer(async () => {
 			throw new Error("down");
 		});
-		await c.start([TOPIC]);
-		await publishToBus(journal, "a", METADATA);
-		await until(() => pendingOf(redis) === 1);
-		await c.stop();
+		await run(c, journal, () => pendingOf(redis) === 1, "a");
+		jest.restoreAllMocks();
 
 		expect(pendingOf(redis)).toBe(1);
 		expect(await streams.length(TOPIC)).toBe(0);
-	});
-
-	it("should abandon a handler that never ends and leave its entry pending", async () => {
-		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
-		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(50));
-		let signal: AbortSignal | undefined;
-		const {
-			consumer: c,
-			journal,
-			redis,
-		} = consumer((_message, s) => {
-			signal = s;
-			return new Promise(() => {});
+		expect(startActiveSpan.mock.calls[0]?.[0]).toBe(`process ${TOPIC}`);
+		expect(span.setStatus).toHaveBeenCalledWith({
+			code: SpanStatusCode.ERROR,
+			message: "down",
 		});
-		await c.start([TOPIC]);
-		await publishToBus(journal, "a", METADATA);
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		await c.stop();
-
-		expect(signal?.aborted).toBe(true);
-		expect(pendingOf(redis)).toBe(1);
-		expect(
-			(await MESSAGES_DELIVERED_TOTAL.get()).values.some(
-				(v) => v.labels.status === "failed" && v.value >= 1
-			)
-		).toBe(true);
+		expect(span.end).toHaveBeenCalled();
+		expect((await HANDLER_DURATION_SECONDS.get()).values).toContainEqual(
+			expect.objectContaining({
+				metricName: "mm_handler_duration_seconds_count",
+				labels: { topic: TOPIC, service: GROUP.service },
+				value: 1,
+			})
+		);
 	});
 
 	it.each([
@@ -377,7 +336,11 @@ describe("BusConsumer", () => {
 		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
 		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(500));
 		let signal: AbortSignal | undefined;
-		const { consumer: c, journal } = consumer((_message, s) => {
+		const {
+			consumer: c,
+			journal,
+			redis,
+		} = consumer((_message, s) => {
 			signal = s;
 			return new Promise<void>((resolve) => {
 				if (returnsOnAbort) {
@@ -398,6 +361,13 @@ describe("BusConsumer", () => {
 		} else {
 			expect(waited).toBeGreaterThanOrEqual(minStopMs - 50);
 		}
+		// Abandoned: counted as failed and left pending for its retry.
+		expect(pendingOf(redis)).toBe(1);
+		expect(
+			(await MESSAGES_DELIVERED_TOTAL.get()).values.some(
+				(v) => v.labels.status === "failed" && v.value >= 1
+			)
+		).toBe(true);
 	});
 
 	it("should dead-letter a rejected message and report it", async () => {
@@ -411,10 +381,8 @@ describe("BusConsumer", () => {
 		} = consumer(async () => {
 			throw deadLetterError("bad", { reason: "REJECTED_BY_SUBSCRIBER" });
 		});
-		await c.start([TOPIC]);
-		await publishToBus(journal, "a", METADATA);
-		await until(() => onDeadLetter.mock.calls.length === 1);
-		await c.stop();
+		const done = () => onDeadLetter.mock.calls.length === 1;
+		await run(c, journal, done, "a");
 
 		const [dead] = await streams.list(TOPIC);
 		expect(dead).toMatchObject({
@@ -462,50 +430,34 @@ describe("BusConsumer", () => {
 		]);
 	});
 
-	it("should dead-letter on the last allowed attempt, counting deliveries of the pending list", async () => {
-		const parts = bus();
-		await parts.journal.register(GROUP);
-		await publishToBus(parts.journal, "a", METADATA);
-		const [read] = await parts.journal.readNew(GROUP, "mm", 1);
-		const pending = parts.redis.streams
-			.get(`p:journal:${TOPIC}`)
-			?.groups.get(GROUP.service)
-			?.pending.get(read?.id as string);
-		(pending as { deliveries: number }).deliveries = 9;
-		const { consumer: c, onDeadLetter } = consumer(async () => {
-			throw new Error("down");
-		}, parts);
+	it.each([
+		["on the last allowed attempt", 9, 1, 10, "MAX_RETRIES_EXCEEDED"],
+		["past MAX_RETRIES without the handler", 10, 0, 11, "MAX_RETRIES_EXCEEDED"],
+	])(
+		"should dead-letter %s, counting deliveries of the pending list",
+		async (_name, deliveries, calls, attempts, reason) => {
+			const parts = bus();
+			await parts.journal.register(GROUP);
+			await publishToBus(parts.journal, "a", METADATA);
+			const [read] = await parts.journal.readNew(GROUP, "mm", 1);
+			const pending = pendingList(parts.redis)?.get(read?.id as string);
+			(pending as { deliveries: number }).deliveries = deliveries;
+			const handler = jest.fn(async () => {
+				throw new Error("down");
+			});
+			const { consumer: c, onDeadLetter } = consumer(handler, parts);
 
-		await c.start([TOPIC]);
-		await until(() => onDeadLetter.mock.calls.length === 1);
-		await c.stop();
+			await c.start([TOPIC]);
+			await until(() => onDeadLetter.mock.calls.length === 1);
+			await c.stop();
 
-		expect((await parts.streams.list(TOPIC))[0]?.attempts).toBe(10);
-	});
-
-	it("should dead-letter a crashed entry past MAX_RETRIES without calling the handler", async () => {
-		const parts = bus();
-		await parts.journal.register(GROUP);
-		await publishToBus(parts.journal, "a", METADATA);
-		const [read] = await parts.journal.readNew(GROUP, "mm", 1);
-		const pending = parts.redis.streams
-			.get(`p:journal:${TOPIC}`)
-			?.groups.get(GROUP.service)
-			?.pending.get(read?.id as string);
-		(pending as { deliveries: number }).deliveries = 10;
-		const handler = jest.fn<(...args: any[]) => any>();
-		const { consumer: c, onDeadLetter } = consumer(handler, parts);
-
-		await c.start([TOPIC]);
-		await until(() => onDeadLetter.mock.calls.length === 1);
-		await c.stop();
-
-		expect(handler).not.toHaveBeenCalled();
-		expect(await parts.streams.list(TOPIC)).toEqual([
-			expect.objectContaining({ reason: "MAX_RETRIES_EXCEEDED" }),
-		]);
-		expect(pendingOf(parts.redis)).toBe(0);
-	});
+			expect(handler).toHaveBeenCalledTimes(calls);
+			expect(await parts.streams.list(TOPIC)).toEqual([
+				expect.objectContaining({ attempts, reason }),
+			]);
+			expect(pendingOf(parts.redis)).toBe(0);
+		}
+	);
 
 	it("should claim and handle an entry the retired message-manager read but never acknowledged (#1241)", async () => {
 		const parts = bus();
@@ -603,9 +555,9 @@ describe("DeadStreams", () => {
 		expect(await streams.replay(TOPIC, letter?.id as string)).toBe(true);
 
 		expect(await streams.length(TOPIC)).toBe(0);
-		expect(
-			await journal.readNew({ ...GROUP, service: "other" }, "c", 10)
-		).toHaveLength(1);
+		// "other" gets its original entry only: the replay is acked unread in its group.
+		const other = { ...GROUP, service: "other" };
+		expect(await journal.readNew(other, "c", 10)).toHaveLength(1);
 		expect(await journal.readNew(GROUP, "c", 10)).toHaveLength(1);
 	});
 

@@ -32,17 +32,6 @@ export class StreamRedis implements BusRedis {
 		return [...(this.sets.get(key) ?? [])];
 	}
 
-	async srem(key: string, ...members: string[]): Promise<number> {
-		const set = this.sets.get(key);
-		let removed = 0;
-		for (const member of members) {
-			if (set?.delete(member)) {
-				removed++;
-			}
-		}
-		return removed;
-	}
-
 	multi() {
 		const queued: [string, string[]][] = [];
 		const tx = {
@@ -73,18 +62,11 @@ export class StreamRedis implements BusRedis {
 		}
 		const [key = "", ...rest] = args;
 		switch (command) {
-			case "EXISTS":
-				return this.streams.has(key) ? 1 : 0;
 			case "WAIT":
 				return this.waitRefusals-- > 0 ? 0 : Number(key);
+			case "XLEN":
+				return this.streams.get(key)?.entries.length ?? 0;
 			case "XINFO":
-				if (key === "STREAM") {
-					const stream = this.streams.get(rest[0] as string);
-					if (!stream) {
-						throw new Error("ERR no such key");
-					}
-					return ["length", stream.entries.length];
-				}
 				return this._info(rest[0] as string);
 			case "XGROUP":
 				return this._createGroup(rest[0] as string, rest[1] as string);

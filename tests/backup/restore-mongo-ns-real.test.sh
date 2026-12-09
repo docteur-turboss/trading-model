@@ -8,11 +8,10 @@
 # Needs Docker. Removes its container on exit.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
+# shellcheck source=test-lib.sh
+source "$(dirname "$0")/test-lib.sh"
 NAME="restore-mongo-ns-$$"
 TS=2026-01-01_000000
-FAILURES=0
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1; rm -rf "$WORK"; }
 trap cleanup EXIT
 
@@ -34,18 +33,9 @@ db.getSiblingDB('audit').other.insertMany([{b:1}])" >/dev/null
 
 mkdir -p "$WORK/bin" "$WORK/backups/mongodb/$TS"
 docker exec "$NAME" mongodump --quiet --gzip --archive "${AUTH[@]}" >"$WORK/backups/mongodb/$TS/mongodb-audit.archive.gz" || exit 1
-# Run manifest: a run without one is refused.
-mkdir -p "$WORK/backups/manifests"
-{
-	echo "{\"version\":1,\"timestamp\":\"$TS\",\"entries\":["
-	for l in mongodb-audit; do
-		f="mongodb/$TS/$l.archive.gz"
-		echo "{\"component\":\"$l\",\"path\":\"$f\",\"size\":$(wc -c <"$WORK/backups/$f" | tr -d ' '),\"sha256\":\"$(sha256sum "$WORK/backups/$f" | cut -d' ' -f1)\"},"
-	done | sed '$ s/,$//'
-	echo "]}"
-} >"$WORK/backups/manifests/manifest_$TS.json"
+mongo_manifest "$WORK/backups" "$TS"
 
-cat >"$WORK/bin/kubectl" <<K
+stub kubectl <<K
 #!/usr/bin/env bash
 case "\$1" in
   get) echo -n "mongo-0" ;;
@@ -55,17 +45,11 @@ case "\$1" in
 esac
 
 K
-chmod +x "$WORK/bin/kubectl"
 
 restore() {
 	OUT="$(env PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/backups" \
 		bash "$ROOT/scripts/restore-k8s.sh" --timestamp "$TS" --allow-mixed-runs --components mongodb-audit "$@" 2>&1)"
 	RC=$?
-}
-check() {
-	local name="$1"
-	shift
-	if "$@"; then echo "  ✓ $name"; else echo "  ✗ $name"; FAILURES=$((FAILURES + 1)); fi
 }
 eq() { [ "$1" = "$2" ]; }
 
@@ -92,5 +76,4 @@ check "scratch: audit copy has the dumped data" eq "$(count "restore_${TS}_audit
 check "scratch: other collection copied" eq "$(count "restore_${TS}_audit" other)" 1
 check "scratch: original untouched" eq "$(count audit audit_events)" 0
 
-[ "$FAILURES" -eq 0 ] || { echo "$FAILURES failure(s)"; exit 1; }
-echo "restore mongo ns (real mongorestore): all checks passed"
+finish "restore mongo ns (real mongorestore): all checks passed"

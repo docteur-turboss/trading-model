@@ -57,17 +57,23 @@ describe("JsonFile", () => {
 		]);
 	});
 
+	it("rethrows a directory error other than EISDIR/EPERM, then writes unchanged content once, and again after that failed write", async () => {
+		const file = new JsonFile("/data/state.json");
+		const renames = () => calls.filter((call) => call === "rename").length;
+		dirOpenError = Object.assign(new Error("io"), { code: "EIO" });
+		await expect(file.save({ a: 1 })).rejects.toThrow("io");
+		dirOpenError = null;
+		await file.save({ a: 1 });
+		await file.save({ a: 1 });
+		expect(renames()).toBe(2);
+		await file.save({ a: 2 });
+		expect(renames()).toBe(3);
+	});
+
 	it("ignores a platform that refuses to open a directory", async () => {
 		dirOpenError = Object.assign(new Error("denied"), { code: "EPERM" });
 		await expect(
 			new JsonFile("/data/state.json").save({})
 		).resolves.toBeUndefined();
-	});
-
-	it("rethrows any other directory error", async () => {
-		dirOpenError = Object.assign(new Error("io"), { code: "EIO" });
-		await expect(new JsonFile("/data/state.json").save({})).rejects.toThrow(
-			"io"
-		);
 	});
 });

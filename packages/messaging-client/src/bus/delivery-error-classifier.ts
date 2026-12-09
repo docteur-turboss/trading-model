@@ -1,11 +1,9 @@
+import type { Message } from "@trading-model/contracts/message-types";
 import type {
-	DurationMs,
 	PositiveInt,
 	SequenceNumber,
-	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import { isDeadLetterError } from "../shared/errors";
-import type { DeliveryParams } from "./delivery-params";
 
 export enum DlqReason {
 	NoReason = "NO_REASON",
@@ -15,41 +13,28 @@ export enum DlqReason {
 	RejectedBySubscriber = "REJECTED_BY_SUBSCRIBER",
 }
 
-export enum ErrorActionType {
-	DLQ = "dlq",
-	RETRY = "retry",
-}
-
-export type ErrorAction =
-	| { action: ErrorActionType.DLQ; reason: string }
-	| { action: ErrorActionType.RETRY };
-
+/** The reason to dead-letter a failed delivery, or `undefined` to retry it after the backoff. */
 export function classifyDeliveryError(
 	err: unknown,
 	deliveryAttempt: SequenceNumber,
-	{ ttl, emittedAt }: DeliveryParams
-): ErrorAction {
+	{ metadata }: Message
+): string | undefined {
 	if (isDeadLetterError(err)) {
-		const reason = err.reason ?? DlqReason.NoReason;
-		return { action: ErrorActionType.DLQ, reason };
+		return err.reason ?? DlqReason.NoReason;
 	}
-
-	if (isExpired(ttl, emittedAt)) {
-		return { action: ErrorActionType.DLQ, reason: DlqReason.TtlExpired };
+	if (isExpired(metadata)) {
+		return DlqReason.TtlExpired;
 	}
-
 	if (deliveryAttempt >= MAX_RETRIES) {
-		return {
-			action: ErrorActionType.DLQ,
-			reason: DlqReason.MaxRetriesExceeded,
-		};
+		return DlqReason.MaxRetriesExceeded;
 	}
-
-	return { action: ErrorActionType.RETRY };
+	return undefined;
 }
 
-function isExpired(ttl: DurationMs, emittedAt: UnixTimestamp): boolean {
-	if (ttl <= 0 || emittedAt <= 0) {
+function isExpired({ delivery, emittedAt: at }: Message["metadata"]): boolean {
+	const ttl = delivery?.ttl ?? 0;
+	const emittedAt = new Date(at ?? 0).getTime();
+	if (ttl <= 0 || !(emittedAt > 0)) {
 		return false;
 	}
 	return emittedAt + ttl < Date.now();

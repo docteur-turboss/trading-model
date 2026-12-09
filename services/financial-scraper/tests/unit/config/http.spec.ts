@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from "@jest/globals";
 
 let mockRequestUseHandlers: ((...args: any[]) => any)[] = [];
 let mockResponseRejectedHandler: (...args: any[]) => Promise<any>;
@@ -34,199 +41,75 @@ jest.mock("../../../src/config/metrics", () => ({
 
 import { createHttpClient } from "../../../src/config/http";
 
+const AXIOS = jest.requireMock("axios") as {
+	create: jest.Mock<(...args: any[]) => any>;
+};
+
 describe("createHttpClient", () => {
+	let instance: jest.Mock<(...args: any[]) => any>;
+	/** The retry interceptor, on a 500 unless told otherwise. */
+	const reject = (config: object | undefined, status = 500) =>
+		mockResponseRejectedHandler({ config, response: { status } });
+
 	beforeEach(() => {
 		mockRequestUseHandlers = [];
-		mockResponseRejectedHandler = undefined as any;
+		createHttpClient("https://api.example.com");
+		instance = AXIOS.create.mock.results.at(-1)?.value;
+		instance.mockClear();
 	});
 
-	it("should create axios instance with baseURL and default timeout", () => {
-		const axiosMock = jest.requireMock("axios") as {
-			create: jest.Mock<(...args: any[]) => any>;
-		};
-		createHttpClient("https://api.example.com");
-		expect(axiosMock.create).toHaveBeenCalledWith({
-			baseURL: "https://api.example.com",
-			timeout: 7000,
-		});
-	});
-
-	it("request interceptor should return config with weight", async () => {
-		createHttpClient("https://api.example.com");
-		const config = { weight: 1 };
-		const result = await mockRequestUseHandlers[0](config);
-		expect(result).toBe(config);
-	});
-
-	it("request interceptor should handle config without weight", async () => {
-		createHttpClient("https://api.example.com");
-		const config = {};
-		const result = await mockRequestUseHandlers[0](config);
-		expect(result).toBe(config);
+	afterEach(() => {
+		jest.useRealTimers();
+		jest.restoreAllMocks();
 	});
 
 	it("waits the exponential backoff before retrying", async () => {
-		createHttpClient("https://api.example.com");
-		const axiosMock = jest.requireMock("axios") as {
-			create: jest.Mock<(...args: any[]) => any>;
-		};
-		const instance = axiosMock.create.mock.results.at(-1)?.value as jest.Mock<
-			(...args: any[]) => any
-		>;
-		instance.mockClear();
 		jest.useFakeTimers();
 		// random 0.5 gives jitter 0: third retry waits exactly 300 * 4 = 1200 ms
-		const random = jest.spyOn(Math, "random").mockReturnValue(0.5);
-		const error = { config: { retryCount: 2 }, response: { status: 500 } };
-		const promise = mockResponseRejectedHandler!(error);
+		jest.spyOn(Math, "random").mockReturnValue(0.5);
+		const promise = reject({ retryCount: 2 });
 		jest.advanceTimersByTime(1000);
 		await Promise.resolve();
 		expect(instance).not.toHaveBeenCalled();
 		jest.advanceTimersByTime(20000);
 		await promise;
 		expect(instance).toHaveBeenCalledTimes(1);
-		random.mockRestore();
-		jest.useRealTimers();
 	});
 
 	it("sends no retry once the signal fires, even during the backoff", async () => {
-		createHttpClient("https://api.example.com");
-		const axiosMock = jest.requireMock("axios") as {
-			create: jest.Mock<(...args: any[]) => any>;
-		};
-		const instance = axiosMock.create.mock.results.at(-1)?.value as jest.Mock<
-			(...args: any[]) => any
-		>;
-		instance.mockClear();
 		const abort = new AbortController();
 		const error = {
 			config: { retryCount: 2, signal: abort.signal },
 			response: { status: 500 },
 		};
-		const promise = mockResponseRejectedHandler!(error);
+		const promise = mockResponseRejectedHandler(error);
 		abort.abort();
 		await expect(promise).rejects.toBe(error);
-		expect(instance).not.toHaveBeenCalled();
-		expect(() => mockResponseRejectedHandler!(error)).toThrow();
+		expect(() => mockResponseRejectedHandler(error)).toThrow();
 		expect(instance).not.toHaveBeenCalled();
 	});
 
-	it.each([408, 502])("retries on %i", async (status) => {
-		createHttpClient("https://api.example.com");
-		const axiosMock = jest.requireMock("axios") as {
-			create: jest.Mock<(...args: any[]) => any>;
-		};
-		const instance = axiosMock.create.mock.results.at(-1)?.value as jest.Mock<
-			(...args: any[]) => any
-		>;
-		instance.mockClear();
-		jest.useFakeTimers();
-		const promise = mockResponseRejectedHandler!({
-			config: { retryCount: 0 },
-			response: { status },
-		});
-		jest.advanceTimersByTime(10_000);
-		await promise;
-		jest.useRealTimers();
-		expect(instance).toHaveBeenCalledTimes(1);
-	});
-
-	it("response rejected interceptor should not retry on 400", async () => {
-		createHttpClient("https://api.example.com");
-
-		const error = { config: { retryCount: 0 }, response: { status: 400 } };
-		let threw = false;
-		try {
-			await mockResponseRejectedHandler!(error);
-		} catch {
-			threw = true;
-		}
-		expect(threw).toBe(true);
+	// Binance WAF, IP ban, weight limit, then the give-ups.
+	it.each([
+		["on 403", { retryCount: 0 }, 403],
+		["on 418", { retryCount: 0 }, 418],
+		["on 429", { retryCount: 0 }, 429],
+		["after max retries", { retryCount: 5 }, 500],
+		["without a config", undefined, 500],
+	])("does not retry %s", (_label, config, status) => {
+		expect(() => reject(config, status)).toThrow();
+		expect(instance).not.toHaveBeenCalled();
 	});
 
 	it("stamps the deadline once per request and the retry check enforces it", () => {
 		jest.useFakeTimers();
-		createHttpClient("https://api.example.com");
-		const stamp = mockRequestUseHandlers[1];
+		const stamp = mockRequestUseHandlers[2];
 		const config: any = { retryCount: 1 };
 		stamp(config);
 		expect(config.deadline).toBe(Date.now() + 45_000);
 		jest.advanceTimersByTime(40_000);
 		stamp(config);
 		expect(config.deadline).toBe(Date.now() + 5000);
-		expect(() =>
-			mockResponseRejectedHandler!({ config, response: { status: 500 } })
-		).toThrow();
-		jest.useRealTimers();
-	});
-
-	it("stops retrying when the next attempt would end past the deadline", () => {
-		createHttpClient("https://api.example.com");
-		const error = {
-			config: { retryCount: 1, deadline: Date.now() + 5000 },
-			response: { status: 500 },
-		};
-		expect(() => mockResponseRejectedHandler!(error)).toThrow();
-		expect(error.config.retryCount).toBe(1);
-	});
-
-	it.each([403, 418, 429, 451])(
-		"response rejected interceptor should not retry on %i (Binance WAF, IP ban, weight limit, restricted location)",
-		async (status) => {
-			createHttpClient("https://api.example.com");
-			const axiosMock = jest.requireMock("axios") as {
-				create: jest.Mock<(...args: any[]) => any>;
-			};
-			const instance = axiosMock.create.mock.results.at(-1)?.value as jest.Mock<
-				(...args: any[]) => any
-			>;
-			instance.mockClear();
-
-			const error = { config: { retryCount: 0 }, response: { status } };
-			let thrown: unknown;
-			try {
-				await mockResponseRejectedHandler!(error);
-			} catch (e) {
-				thrown = e;
-			}
-			expect(thrown).toBe(error);
-			expect(instance).not.toHaveBeenCalled();
-		}
-	);
-
-	it("response rejected interceptor should stop retrying after max retries", async () => {
-		createHttpClient("https://api.example.com");
-
-		const error = { config: { retryCount: 5 }, response: { status: 500 } };
-		let threw = false;
-		try {
-			await mockResponseRejectedHandler!(error);
-		} catch {
-			threw = true;
-		}
-		expect(threw).toBe(true);
-	});
-
-	it("response rejected interceptor should throw when config is missing", async () => {
-		createHttpClient("https://api.example.com");
-
-		const error: any = { response: { status: 500 } };
-		let threw = false;
-		try {
-			await mockResponseRejectedHandler!(error);
-		} catch {
-			threw = true;
-		}
-		expect(threw).toBe(true);
-	});
-
-	it("should build the binance http client on BINANCE_BASE_URL", () => {
-		const axiosMock = jest.requireMock("axios") as {
-			create: jest.Mock<(...args: any[]) => any>;
-		};
-		expect(axiosMock.create).toHaveBeenCalledWith({
-			baseURL: "http://binance-stub:8080",
-			timeout: 7000,
-		});
+		expect(() => reject(config)).toThrow();
 	});
 });

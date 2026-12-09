@@ -6,7 +6,8 @@
 # Scope is global without --symbol, symbol with it. `status` accepts only the service's own SVID, so it runs
 # from the pod (kubectl exec). `engage`/`rearm`/`reduce` go through the gateway (scope risk:admin, risk:rearm for rearm, ADR-0059): the
 # API key name is the actor. Env: RISK_ADMIN_URL (edge-proxy base URL), RISK_ADMIN_KEY (API key),
-# NAMESPACE, DRY_RUN=true (prints the request, calls nothing). Needs jq; kubectl for status.
+# NAMESPACE, DRY_RUN=true (prints the request, calls nothing). Needs jq, curl >= 7.76; kubectl for status.
+# Exits non-zero on an HTTP error answer, after printing its body.
 
 set -euo pipefail
 
@@ -55,7 +56,7 @@ fi
 
 if [ "$method" = POST ]; then
   : "${RISK_ADMIN_URL:?set RISK_ADMIN_URL}" "${RISK_ADMIN_KEY:?set RISK_ADMIN_KEY}"
-  printf '%s' "$body" | curl -s -H @<(printf 'x-api-key: %s' "$RISK_ADMIN_KEY") -H content-type:application/json --data-binary @- "$RISK_ADMIN_URL$path"
+  printf '%s' "$body" | curl --fail-with-body -sS -H @<(printf 'x-api-key: %s' "$RISK_ADMIN_KEY") -H content-type:application/json --data-binary @- "$RISK_ADMIN_URL$path"
   echo
   exit 0
 fi
@@ -63,5 +64,5 @@ fi
 pod=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=risk-execution -o jsonpath='{.items[0].metadata.name}')
 [ -n "$pod" ] || die "no risk-execution pod in $NAMESPACE"
 # node -e: the image has no curl.
-kubectl exec -n "$NAMESPACE" "$pod" -c risk-execution -- node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>r.pipe(process.stdout)).on("error",()=>process.exit(1))' "https://localhost:3000$path"
+kubectl exec -n "$NAMESPACE" "$pod" -c risk-execution -- node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "https://localhost:3000$path"
 echo

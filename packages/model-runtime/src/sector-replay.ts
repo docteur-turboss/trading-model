@@ -1,25 +1,16 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import {
-	Cash,
-	Percentage,
-	Price,
-	Volume,
-} from "@trading-model/primitives/primitives";
+import { Price, Volume } from "@trading-model/primitives/primitives";
 import { applyInputMask } from "./agent/input-mask";
-import { attentionForward } from "./attention";
+import { attentionForward, softmax } from "./attention";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
-import { DEFAULT_MAX_EXPOSURE_FRACTION } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
+import { type CandleStep, candleSteps } from "./features/feature-builder";
 import {
-	type CandleStep,
-	candleSteps,
-	contiguousCandles,
-	isConsistentCandle,
-} from "./features/feature-builder";
-import {
+	cleanCandles,
 	inferenceEngine,
 	type PolicyGenome,
 	type SimulatorParams,
+	simulatorWallet,
 } from "./replay";
 import {
 	barsPerYear,
@@ -27,24 +18,8 @@ import {
 	segmentRatios,
 } from "./replay-metrics";
 
-/** Outputs of an analyst network: score, confidence, volatility, liquidity, horizon (ADR-0076 §3). */
-export const SIGNAL_DIM = 5;
 /** Outputs of a sector manager network, per asset: asset score, sector exposure. */
 const MANAGER_OUTPUT_DIM = 2;
-
-/** What an asset analyst says of its asset; it allocates nothing. */
-export interface AssetSignal {
-	/** Direction in (-1, 1). */
-	score: number;
-	/** In (0, 1). */
-	confidence: number;
-	/** Estimated volatility, positive. */
-	volatility: number;
-	/** In (0, 1). */
-	liquidity: number;
-	/** In (0, 1): short to long. */
-	horizon: number;
-}
 
 /** How the manager sees across assets: the mean, or the mean and the max of every signal field. */
 export type PoolingMode = "mean" | "mean+max" | "attention";
@@ -57,61 +32,52 @@ export interface AttentionPooling {
 
 const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
 
-/** Maps the raw outputs of an analyst network to a signal. */
-export function toAssetSignal(output: ArrayLike<number>): AssetSignal {
-	if (output.length !== SIGNAL_DIM) {
+/**
+ * Signal of an analyst (ADR-0076 §3): the distribution of its raw outputs over
+ * its classes of future return, padded with zeros to `width`.
+ */
+export function toAssetSignal(
+	output: ArrayLike<number>,
+	width = output.length
+): number[] {
+	if (output.length < 2 || output.length > width) {
 		throw new Error(
-			`analyst outputs ${SIGNAL_DIM} values, got ${output.length}`
+			`analyst outputs 2 to ${width} classes, got ${output.length}`
 		);
 	}
-	return {
-		score: Math.tanh(output[0]),
-		confidence: sigmoid(output[1]),
-		volatility: Math.log1p(Math.exp(output[2])),
-		liquidity: sigmoid(output[3]),
-		horizon: sigmoid(output[4]),
-	};
+	const shares = softmax(Array.from(output));
+	return [...shares, ...new Array<number>(width - shares.length).fill(0)];
 }
 
-const fields = (signal: AssetSignal): number[] => [
-	signal.score,
-	signal.confidence,
-	signal.volatility,
-	signal.liquidity,
-	signal.horizon,
-];
-
 /** Input size of the manager network: the asset's own signal plus the pooled view. */
-export const managerInputDim = (pooling: PoolingMode, heads = 0): number =>
-	SIGNAL_DIM *
-	(pooling === "mean" ? 2 : pooling === "mean+max" ? 3 : 1 + heads);
+export const managerInputDim = (
+	width: number,
+	pooling: PoolingMode,
+	heads = 0
+): number =>
+	width * (pooling === "mean" ? 2 : pooling === "mean+max" ? 3 : 1 + heads);
 
 /** Permutation-invariant view of the group: per field the mean (and the max). */
 export function poolSignals(
-	signals: readonly AssetSignal[],
+	signals: readonly number[][],
 	pooling: PoolingMode,
 	attention?: AttentionPooling
 ): number[] {
-	const rows = signals.map(fields);
 	if (pooling === "attention") {
 		if (!attention || attention.heads < 1) {
 			throw new Error("attention pooling needs heads >= 1 and weights");
 		}
-		return attentionForward(rows, attention.weights, attention.heads).pooled;
+		return attentionForward([...signals], attention.weights, attention.heads)
+			.pooled;
 	}
-	const mean = Array.from(
-		{ length: SIGNAL_DIM },
-		(_, field) => rows.reduce((sum, row) => sum + row[field], 0) / rows.length
+	const perClass = (reduce: (values: number[]) => number) =>
+		signals[0].map((_, field) => reduce(signals.map((row) => row[field])));
+	const mean = perClass(
+		(values) => values.reduce((sum, value) => sum + value, 0) / values.length
 	);
-	if (pooling === "mean") {
-		return mean;
-	}
-	return [
-		...mean,
-		...Array.from({ length: SIGNAL_DIM }, (_, field) =>
-			Math.max(...rows.map((row) => row[field]))
-		),
-	];
+	return pooling === "mean"
+		? mean
+		: [...mean, ...perClass((values) => Math.max(...values))];
 }
 
 /** Weights in the sector (sum 1) and exposure of the sector in (0, 1), from the manager's outputs per asset. */
@@ -119,11 +85,8 @@ export function sectorDecision(outputs: readonly ArrayLike<number>[]): {
 	weights: number[];
 	exposure: number;
 } {
-	const top = Math.max(...outputs.map((out) => out[0]));
-	const exps = outputs.map((out) => Math.exp(out[0] - top));
-	const total = exps.reduce((sum, value) => sum + value, 0);
 	return {
-		weights: exps.map((value) => value / total),
+		weights: softmax(outputs.map((out) => out[0])),
 		exposure:
 			outputs.reduce((sum, out) => sum + sigmoid(out[1]), 0) / outputs.length,
 	};
@@ -155,17 +118,12 @@ function rebalance(wallet: MultiAssetWallet, targets: readonly Target[]): void {
 				(item.share * equity) / item.price -
 				Number(wallet.position(item.symbol)),
 		}));
-	for (const move of moves.filter((item) => item.delta < 0)) {
-		wallet.sell(
+	const sells = moves.filter((item) => item.delta < 0);
+	for (const move of [...sells, ...moves.filter((item) => item.delta > 0)]) {
+		const trade = move.delta < 0 ? "sell" : "buy";
+		wallet[trade](
 			move.symbol,
-			Volume.of(-move.delta),
-			Price.of(move.fill as number)
-		);
-	}
-	for (const move of moves.filter((item) => item.delta > 0)) {
-		wallet.buy(
-			move.symbol,
-			Volume.of(move.delta),
+			Volume.of(Math.abs(move.delta)),
 			Price.of(move.fill as number)
 		);
 	}
@@ -181,12 +139,13 @@ export interface AllocatorLimits {
 
 /** Allocator inputs besides the sectors' views: the two limits. */
 const LIMIT_INPUTS = 2;
-/** Per sector: pooled mean of the signal fields plus the manager's exposure. */
-const SECTOR_VIEW_DIM = SIGNAL_DIM + 1;
 
-/** Input size of the allocator network for `sectors` sectors. */
-export const allocatorInputDim = (sectors: number): number =>
-	sectors * SECTOR_VIEW_DIM + LIMIT_INPUTS;
+/**
+ * Input size of the allocator network: per sector the pooled mean signal (of
+ * the sector's width) and the manager's exposure, then the limits.
+ */
+export const allocatorInputDim = (widths: readonly number[]): number =>
+	widths.reduce((sum, width) => sum + width + 1, LIMIT_INPUTS);
 
 /**
  * Sector shares of the equity from the allocator's raw outputs (one per
@@ -213,12 +172,9 @@ export function clipAllocation(
 	) {
 		throw new Error("allocator output or limits are not finite shares");
 	}
-	const top = Math.max(...raw);
-	const exps = raw.map((value) => Math.exp(value - top));
-	const total = exps.reduce((sum, value) => sum + value, 0);
-	const capped = exps
+	const capped = softmax(raw)
 		.slice(0, -1)
-		.map((value) => Math.min(value / total, limits.maxConcentration));
+		.map((value) => Math.min(value, limits.maxConcentration));
 	const invested = capped.reduce((sum, value) => sum + value, 0);
 	const scale =
 		invested > limits.maxExposureFraction
@@ -230,7 +186,8 @@ export function clipAllocation(
 /**
  * Replays sectors (ADR-0076 §3, §7) on one shared-cash portfolio, filling at
  * the next bar's open (ADR-0066): analysts read their own asset, each manager
- * pools its analysts' signals and picks weights and exposure. One sector and
+ * pools its analysts' signals and picks weights and exposure. A sector's signal
+ * width is the largest output of its analysts. One sector and
  * no allocator: the manager's exposure is the share. Several sectors: the
  * allocator picks the sector shares and the cash, clipped to its limits. Only
  * the bars every asset has, from `testFrom`, are played. Throws when a
@@ -253,11 +210,16 @@ export function replaySectors(input: {
 	simulator: SimulatorParams;
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { sectors, allocator, simulator } = input;
-	for (const sector of sectors) {
+	const widths = sectors.map((sector) =>
+		Math.max(
+			...sector.assets.map((asset) => asset.analyst.genome.network.outputDim)
+		)
+	);
+	for (const [idx, sector] of sectors.entries()) {
 		const managerNet = sector.manager.genome.network;
 		if (
 			managerNet.inputDim !==
-			managerInputDim(sector.pooling, sector.attention?.heads)
+			managerInputDim(widths[idx], sector.pooling, sector.attention?.heads)
 		) {
 			throw new Error("manager input size does not match the pooling mode");
 		}
@@ -268,7 +230,7 @@ export function replaySectors(input: {
 	if (allocator) {
 		const net = allocator.network.genome.network;
 		if (
-			net.inputDim !== allocatorInputDim(sectors.length) ||
+			net.inputDim !== allocatorInputDim(widths) ||
 			net.outputDim !== sectors.length + 1
 		) {
 			throw new Error("allocator network does not fit the sectors");
@@ -280,9 +242,10 @@ export function replaySectors(input: {
 	const stepsOf = assets.map(
 		(asset) =>
 			new Map<number, CandleStep>(
-				candleSteps(contiguousCandles(asset.candles.filter(isConsistentCandle)))
-					.filter((step) => step.timestamp >= input.testFrom)
-					.map((step) => [step.timestamp, step])
+				candleSteps(cleanCandles(asset.candles), input.testFrom).map((step) => [
+					step.timestamp,
+					step,
+				])
 			)
 	);
 	const timestamps = [...(stepsOf[0]?.keys() ?? [])]
@@ -291,27 +254,13 @@ export function replaySectors(input: {
 	if (timestamps.length < 2) {
 		throw new Error("assets share fewer than 2 bars on the test segment");
 	}
-	const analysts = assets.map((asset) =>
-		inferenceEngine(asset.analyst.genome.network, asset.analyst.weights)
-	);
-	const managers = sectors.map((sector) =>
-		inferenceEngine(sector.manager.genome.network, sector.manager.weights)
-	);
-	const allocatorEngine = allocator
-		? inferenceEngine(
-				allocator.network.genome.network,
-				allocator.network.weights
-			)
-		: undefined;
+	const engine = ({ genome, weights }: SectorNetwork) =>
+		inferenceEngine(genome.network, weights);
+	const analysts = assets.map((asset) => engine(asset.analyst));
+	const managers = sectors.map((sector) => engine(sector.manager));
+	const allocatorEngine = allocator && engine(allocator.network);
 	const wallet = new MultiAssetWallet(
-		{
-			initialCash: Cash.of(simulator.initialCash),
-			initialPrice: Price.of(1),
-			feeRate: Percentage.of(simulator.feeRate),
-			executionCostRate: Percentage.of(simulator.executionCostRate),
-			maxExposureFraction:
-				simulator.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
-		},
+		simulatorWallet(simulator),
 		assets.map((asset) => asset.symbol)
 	);
 	const starts = sectors.map((_, idx) =>
@@ -324,7 +273,7 @@ export function replaySectors(input: {
 		assets.forEach((asset, idx) => {
 			wallet.setPrice(asset.symbol, steps[idx].price);
 		});
-		const signals = analysts.map((engine, idx) => {
+		const outputs = analysts.map((engine, idx) => {
 			const network = assets[idx].analyst.genome.network;
 			const market = applyInputMask(
 				steps[idx].features.toFloat32Array(),
@@ -333,22 +282,20 @@ export function replaySectors(input: {
 			// An analyst observes no position: inputs past the market features stay 0.
 			const padded = new Float32Array(network.inputDim);
 			padded.set(market.subarray(0, network.inputDim));
-			return toAssetSignal(engine.forward(padded).output);
+			return engine.forward(padded).output;
 		});
 		const decided = sectors.map((sector, idx) => {
-			const own = signals.slice(
-				starts[idx],
-				starts[idx] + sector.assets.length
-			);
+			const own = outputs
+				.slice(starts[idx], starts[idx] + sector.assets.length)
+				.map((output) => toAssetSignal(output, widths[idx]));
 			const pooled = poolSignals(own, sector.pooling, sector.attention);
 			return {
 				pooled,
 				...sectorDecision(
 					own.map(
 						(signal) =>
-							managers[idx].forward(
-								Float32Array.from([...fields(signal), ...pooled])
-							).output
+							managers[idx].forward(Float32Array.from([...signal, ...pooled]))
+								.output
 					)
 				),
 			};
@@ -358,8 +305,8 @@ export function replaySectors(input: {
 				? clipAllocation(
 						allocatorEngine.forward(
 							Float32Array.from([
-								...decided.flatMap((sector) => [
-									...sector.pooled.slice(0, SIGNAL_DIM),
+								...decided.flatMap((sector, idx) => [
+									...sector.pooled.slice(0, widths[idx]),
 									sector.exposure,
 								]),
 								allocator.limits.maxExposureFraction,
@@ -373,9 +320,7 @@ export function replaySectors(input: {
 			wallet,
 			decided.flatMap((sector, sectorIdx) =>
 				sector.weights.map((weight, pos) => {
-					const idx = sectors
-						.slice(0, sectorIdx)
-						.reduce((sum, item) => sum + item.assets.length, pos);
+					const idx = starts[sectorIdx] + pos;
 					return {
 						symbol: assets[idx].symbol,
 						fill: steps[idx].fillPrice,

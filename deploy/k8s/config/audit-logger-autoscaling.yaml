@@ -4,7 +4,6 @@ metadata:
   name: audit-logger-pdb
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 spec:
   minAvailable: 1
   selector:
@@ -17,7 +16,6 @@ metadata:
   name: audit-logger-network-policy
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -27,14 +25,12 @@ spec:
     - Egress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
           protocol: TCP
   egress:
     - to:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 27017
@@ -69,5 +65,4 @@ metadata:
   name: audit-logger
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false

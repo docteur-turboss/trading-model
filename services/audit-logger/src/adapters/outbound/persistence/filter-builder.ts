@@ -33,16 +33,12 @@ export const METADATA_FIELDS = {
 	messageId: "metadata.messageId",
 } as const;
 
-/** Filters of `GET /events`; an absent field does not filter. */
-interface AuditFilter {
+export interface AuditEventQuery
+	extends Pick<QueryEnvelope, "limit" | "dateRange"> {
+	/** Filters of `GET /events`; an absent field does not filter. */
 	topic?: Topic;
 	publisher?: ServiceId;
 	correlationId?: CorrelationId;
-}
-
-export interface AuditEventQuery
-	extends Pick<QueryEnvelope, "limit" | "dateRange">,
-		AuditFilter {
 	/** Keyset cursor: only events with a `chainSequence` below it. */
 	before?: number;
 	/** `true` adds the count (`total`); default: no count. */
@@ -54,14 +50,10 @@ export function buildAuditEventFilter(
 ): Filter<AuditEventDocument> {
 	const filter: Filter<AuditEventDocument> = {};
 
-	if (query.topic) {
-		filter[METADATA_FIELDS.topic] = query.topic;
-	}
-	if (query.publisher) {
-		filter[METADATA_FIELDS.publisher] = query.publisher;
-	}
-	if (query.correlationId) {
-		filter[METADATA_FIELDS.correlationId] = query.correlationId;
+	for (const field of ["topic", "publisher", "correlationId"] as const) {
+		if (query[field]) {
+			filter[METADATA_FIELDS[field]] = query[field];
+		}
 	}
 	if (query.dateRange) {
 		const { start, end } = query.dateRange;

@@ -27,14 +27,14 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
 
       - alert: SLOLatencyFastBurn
-        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5 and sum by (job) (rate(http_requests_total{path!~"/ping|/health/ready|/metrics"}[5m])) > 0.1
         for: 2m
         labels:
           severity: critical
           slo: latency
         annotations:
           summary: 'Latency SLO: p95 latency above 5 s'
-          description: 'P95 latency > 5s over 5m — exceeding 2s SLO target.'
+          description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
 
       - alert: SLOLatencySlowBurn
@@ -89,6 +89,17 @@ groups:
           summary: 'SVID close to expiry on {{ $labels.service }}'
           description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
+
+      - alert: SpireSvidSigningFailing
+        # A server that is ready but no longer issues: seen well before CertificateExpiry.
+        expr: sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid[15m])) > 0 unless sum(rate(spire_server_server_ca_sign_x509_svid[15m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'SPIRE server signs no requested SVID'
+          description: 'SVIDs are requested from the SPIRE server but none has been signed for 10 minutes: they are not renewed and mTLS calls fail when they expire.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
 
       - alert: HttpCircuitBreakerRejecting
         expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
@@ -302,6 +313,16 @@ groups:
           description: 'The drawdown from the high-water mark has been above 70 % of its limit for 5 min. At 100 % the kill switch engages by itself.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskdrawdownapproaching'
 
+      - alert: ModelDrawdownAboveTest
+        expr: 'max by (job, mode, symbol, model_version) (risk_model_drawdown_ratio) > on (job, mode, symbol, model_version) max by (job, mode, symbol, model_version) (risk_model_test_drawdown_ratio)'
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Promoted model {{ $labels.symbol }} {{ $labels.model_version }} draws down more than on its test segment ({{ $labels.mode }})'
+          description: 'The drawdown of the P&L of this model version, over the allocated capital, has been above its test-segment drawdown (manifest metrics.maxDrawdown over the simulator initial cash) for 15 min. The model does not behave as admitted.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#modeldrawdownabovetest'
+
       - alert: RiskTickFailing
         expr: 'sum by (job, mode) (increase(risk_tick_failures_total[10m])) > 0'
         for: 5m
@@ -312,13 +333,23 @@ groups:
           description: 'The periodic risk tick (reconciliation, stale-data and loss checks, state write) threw for 5 min. Gauges are still republished from memory, but the state may not be persisted.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#risktickfailing'
 
+      - alert: RiskIntentSlow
+        # 2.5 s: half of the 5 s after which decision-consumer gives up an intent. 1h: intents are rare (one per closed bar).
+        expr: 'histogram_quantile(0.95, sum by (job, le) (rate(risk_intent_duration_seconds_bucket[1h]))) > 2.5'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'risk-execution intent handling is slow (p95 above 2.5 s)'
+          description: 'p95 of submitIntent over 1h is above 2.5 s, half of the 5 s after which decision-consumer gives up on the call.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskintentslow'
+
       - alert: RiskOutboxDropped
         expr: 'sum by (job) (increase(risk_outbox_dropped_total[1h])) > 0'
         labels:
           severity: critical
         annotations:
           summary: 'risk-execution dropped audit events (outbox full)'
-          description: 'The bus kept refusing order or kill switch events until the outbox file hit its bound: the oldest events are lost from the audit chain (ADR-0027).'
+          description: 'The bus kept refusing order or kill switch events until the outbox file hit its bound: the oldest events are lost from the audit chain (ADR-0027) and the global kill switch is engaged.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskoutboxdropped'
 
       - alert: RiskOutboxPending
@@ -352,7 +383,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskmarketdatastale'
 
       - alert: RiskRejectRatioHigh
-        expr: '(sum by (job, mode) (rate(risk_orders_total{outcome=~"rejected:.*"}[15m])) / (sum by (job, mode) (rate(risk_orders_total[15m])) > 0)) > 0.5'
+        expr: '(sum by (job, mode) (rate(risk_orders_total{outcome=~"rejected:.*|broker_rejected"}[15m])) / (sum by (job, mode) (rate(risk_orders_total[15m])) > 0)) > 0.5'
         for: 15m
         labels:
           severity: warning
@@ -363,7 +394,7 @@ groups:
 
       - alert: DecisionIntentsRejected
         # 4d: a daily model sends one intent a day. A series born in the window adds its smallest value: increase() drops the first sample.
-        expr: 'sum by (job, reason) ((increase(decision_intents_total{outcome="rejected"}[4d]) + (min_over_time(decision_intents_total{outcome="rejected"}[4d]) unless last_over_time(decision_intents_total{outcome="rejected"}[1d] offset 4d))) or increase(decision_intents_total{outcome="rejected"}[4d]) or (min_over_time(decision_intents_total{outcome="rejected"}[4d]) unless last_over_time(decision_intents_total{outcome="rejected"}[1d] offset 4d))) >= 3'
+        expr: 'sum by (job, reason) ((increase(decision_intents_total{outcome=~"rejected|broker_rejected"}[4d]) + (min_over_time(decision_intents_total{outcome=~"rejected|broker_rejected"}[4d]) unless last_over_time(decision_intents_total{outcome=~"rejected|broker_rejected"}[1d] offset 4d))) or increase(decision_intents_total{outcome=~"rejected|broker_rejected"}[4d]) or (min_over_time(decision_intents_total{outcome=~"rejected|broker_rejected"}[4d]) unless last_over_time(decision_intents_total{outcome=~"rejected|broker_rejected"}[1d] offset 4d))) >= 3'
         labels:
           severity: warning
         annotations:

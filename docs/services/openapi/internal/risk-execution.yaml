@@ -40,6 +40,17 @@ components:
       required:
         - "error"
       additionalProperties: false
+    Quantity:
+      type: "number"
+      minimum: 0
+      exclusiveMinimum: true
+  responses:
+    Status403:
+      description: "Caller not allowed"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
 paths:
   /admin/status:
     get:
@@ -68,11 +79,7 @@ paths:
                   - "ready"
                 additionalProperties: {}
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"
   /intents:
     post:
       operationId: "postIntents"
@@ -90,6 +97,7 @@ paths:
                 decisionId:
                   type: "string"
                   minLength: 1
+                  maxLength: 128
                 symbol:
                   type: "string"
                   minLength: 1
@@ -99,17 +107,11 @@ paths:
                     - "buy"
                     - "sell"
                 quantity:
-                  type: "number"
-                  minimum: 0
-                  exclusiveMinimum: true
+                  $ref: "#/components/schemas/Quantity"
                 limitPrice:
-                  type: "number"
-                  minimum: 0
-                  exclusiveMinimum: true
+                  $ref: "#/components/schemas/Quantity"
                 referencePrice:
-                  type: "number"
-                  minimum: 0
-                  exclusiveMinimum: true
+                  $ref: "#/components/schemas/Quantity"
                 referenceAt:
                   type: "integer"
                   minimum: 0
@@ -171,11 +173,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"
   /orders/{clientOrderId}/cancel:
     post:
       operationId: "postOrdersClientOrderIdCancel"
@@ -204,11 +202,7 @@ paths:
                   - "status"
                 additionalProperties: false
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"
         "404":
           description: "Not found"
           content:
@@ -246,8 +240,4 @@ paths:
                   - "quantity"
                 additionalProperties: false
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"

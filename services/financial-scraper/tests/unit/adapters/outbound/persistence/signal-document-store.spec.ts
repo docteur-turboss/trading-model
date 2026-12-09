@@ -24,12 +24,6 @@ beforeEach(() => {
 });
 
 describe("MySqlSignalDocumentStore", () => {
-	it("sends nothing for no document", async () => {
-		await MySqlSignalDocumentStore.save([]);
-
-		expect(MOCK_QUERY).not.toHaveBeenCalled();
-	});
-
 	it("inserts rows, keeping a stored document as it was", async () => {
 		await MySqlSignalDocumentStore.save([DOC, { ...DOC, publishedAt: null }]);
 

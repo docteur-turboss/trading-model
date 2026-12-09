@@ -1,32 +1,18 @@
 /**
- * Ratcheted architecture gate (ADR-0015 §Enforcement, issue #673).
- *
- * Over `packages/*` and `services/*` `src` (specs excluded) it finds:
- *   - runtime import cycles: strongly connected components of the import
- *     graph; `import type` / `export type` and imports whose specifiers are
- *     all `type` are ignored (erased at build, no initialisation order);
- *   - deep imports into another package's internal layer (`@trading-model/<pkg>/adapters|application|infrastructure|domain/...`, ADR-0016),
- *   - layer violations (services only; libraries under `packages/` are flat, ADR-0015): a file under `application/` importing `adapters/` or
- *     `infrastructure/` (relative path or `@trading-model/<pkg>/adapters|infrastructure/...`),
- *     type imports included. Startup files `application/{index,server,telemetry}.ts` are exempt;
- *     a file under `domain/` importing (relative) `adapters/`, `infrastructure/`, `application/` or `config/`,
- *     or `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`, type imports included;
- *     a file under `adapters/` importing (relative) `config/`, `config/metrics` excepted, type imports included.
- *
- * Existing findings live in `scripts/architecture-baseline.json`. The gate
- * fails on any finding absent from it AND on any baseline entry that no
- * longer exists (ratchet: the baseline only shrinks; remove the entry).
+ * Ratcheted architecture gate (ADR-0015 §Enforcement, issue #673): runtime import cycles (type-only imports
+ * ignored), deep imports into a package's layers (ADR-0016) and the layer rules of the constants below
+ * (services only, type imports included), against `scripts/architecture-baseline.json`.
  * A cycle is identified by its sorted member files, so growing one counts as new.
  *
  * shortcut: dynamic import() / require() edges are ignored, add them if a cycle hides there.
  *
  * Usage: node scripts/architecture-check.mjs [--write]   (--write regenerates the baseline)
  */
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { WORKSPACE_ROOTS, walk } from './lib/fs.mjs';
+import { ROOT, walk, workspaceDirs } from './lib/fs.mjs';
 
 const SCOPE = '@trading-model/';
 const STARTUP = new Set(['index.ts', 'server.ts', 'telemetry.ts']);
@@ -103,12 +89,7 @@ function cycles(graph) {
  */
 export function analyze(root) {
   const rel = (p) => relative(root, p).split('\\').join('/');
-  const files = [];
-  for (const group of WORKSPACE_ROOTS) {
-    const dir = join(root, group);
-    if (!existsSync(dir)) continue;
-    for (const name of readdirSync(dir)) files.push(...sourceFiles(join(dir, name, 'src')));
-  }
+  const files = workspaceDirs(root).flatMap((dir) => sourceFiles(join(dir, 'src')));
   const graph = new Map(files.map((f) => [rel(f), new Set()]));
   const layers = new Set();
   for (const file of files) {
@@ -163,9 +144,8 @@ export function compare(current, baseline) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const baselinePath = join(root, 'scripts/architecture-baseline.json');
-  const current = analyze(root);
+  const baselinePath = join(ROOT, 'scripts/architecture-baseline.json');
+  const current = analyze(ROOT);
   if (process.argv.includes('--write')) {
     writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
     console.log(`baseline written: ${current.cycles.length} cycles, ${current.layers.length} layer violations`);

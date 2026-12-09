@@ -4,20 +4,15 @@
 # render missing from the cluster, one that differs, all identical, any other
 # API error, and never a write.
 #   bash tests/k8s/check-cluster-rbac.test.sh
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 CHECK="$ROOT/deploy/k8s/scripts/check-cluster-rbac.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
 
-mkdir -p "$WORK/bin" "$WORK/live"
+mkdir "$WORK/live"
 # `create --dry-run=client -o json` prints $STUB_DESIRED (kubectl's own YAML to
 # JSON conversion); `get <Kind> <name> -o json` prints $WORK/live/<Kind>_<name>.json
 # or NotFound; $STUB_GET_ERROR replaces every get with that error.
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >>"$STUB_LOG"
 case "$1" in
@@ -29,8 +24,7 @@ get)
 *) exit 3 ;;
 esac
 STUB
-chmod +x "$WORK/bin/kubectl"
-export PATH="$WORK/bin:$PATH" STUB_LOG="$WORK/log" STUB_LIVE="$WORK/live"
+export STUB_LOG="$WORK/log" STUB_LIVE="$WORK/live"
 
 RENDER='apiVersion: v1
 kind: Namespace

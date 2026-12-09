@@ -1,27 +1,42 @@
 import {
 	type CandleData,
 	CandleInterval,
+	MarketType,
+	SourceType,
 } from "@trading-model/contracts/market-data.types";
 import {
 	NonNegativeInt,
+	Price,
 	ServiceId,
-	type TradingSymbol,
+	TradingSymbol,
 	UnixTimestamp,
 	URLString,
+	Volume,
 } from "@trading-model/primitives/primitives";
 import type { HttpClient } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
-import { BaseMarketDataShape, OhlcvShape } from "../schemas/market-data-schema";
+
+const price = z.number().transform((value) => Price.of(value));
 
 const Page = z.object({
 	rows: z.array(
 		z.object({
-			source: BaseMarketDataShape.source,
-			market: BaseMarketDataShape.market,
+			source: z.enum(
+				SourceType.values() as [SourceType, ...SourceType[]],
+				`Source is required and must be part of: ${SourceType.values().join(", ")}`
+			),
+			market: z.enum(
+				MarketType.values() as [MarketType, ...MarketType[]],
+				`Market is required and must be part of: ${MarketType.values().join(", ")}`
+			),
 			interval: z.enum(
 				CandleInterval.values() as [CandleInterval, ...CandleInterval[]]
 			),
-			...OhlcvShape,
+			low: price,
+			open: price,
+			high: price,
+			close: price,
+			volume: z.number().transform((value) => Volume.of(value)),
 			trades: z.number().int().optional(),
 			timestamp: z.iso.datetime(),
 			closeTimestamp: z.iso.datetime(),
@@ -31,16 +46,18 @@ const Page = z.object({
 });
 
 /**
- * Walks the keyset pages of the scraper's `GET /v2/candles/symbols/:symbol`
- * (`after` = `nextCursor`, until null) and yields every row as a candle, in
- * route order. `url` carries `from`, `to` and `limit`; the caller filters.
+ * One-minute candles, one per open time, in route order, from the keyset pages
+ * of the scraper's `GET /v2/candles/symbols/:symbol` (`after` = `nextCursor`,
+ * until null). `url` carries `from`, `to` and `limit`.
  */
-export async function* fetchCandlePages(
+export async function fetchMinuteCandles(
 	http: HttpClient,
 	url: string,
-	symbol: TradingSymbol,
+	symbol: string,
 	signal?: AbortSignal
-): AsyncGenerator<CandleData> {
+): Promise<CandleData[]> {
+	const id = TradingSymbol.of(symbol);
+	const candles: CandleData[] = [];
 	let after = "";
 	do {
 		const page = await http.get(
@@ -49,18 +66,27 @@ export async function* fetchCandlePages(
 			Page
 		);
 		if (!page) {
-			throw new Error(`Empty candle page for ${symbol}`);
+			throw new Error(`Empty candle page for ${id}`);
 		}
 		for (const row of page.rows) {
-			yield {
-				...row,
-				trades:
-					row.trades === undefined ? undefined : NonNegativeInt.of(row.trades),
-				symbol,
-				timestamp: UnixTimestamp.of(Date.parse(row.timestamp)),
-				closeTimestamp: UnixTimestamp.of(Date.parse(row.closeTimestamp)),
-			};
+			const timestamp = UnixTimestamp.of(Date.parse(row.timestamp));
+			const closeTimestamp = UnixTimestamp.of(Date.parse(row.closeTimestamp));
+			const trades =
+				row.trades === undefined ? undefined : NonNegativeInt.of(row.trades);
+			if (
+				row.interval === CandleInterval.Min1 &&
+				candles[candles.length - 1]?.timestamp !== timestamp
+			) {
+				candles.push({
+					...row,
+					trades,
+					symbol: id,
+					timestamp,
+					closeTimestamp,
+				});
+			}
 		}
 		after = page.nextCursor ? `&after=${page.nextCursor}` : "";
 	} while (after);
+	return candles;
 }

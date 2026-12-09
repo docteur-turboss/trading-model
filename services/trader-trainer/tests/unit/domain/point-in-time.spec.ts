@@ -1,40 +1,13 @@
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
-import {
-	Price,
-	TradingSymbol,
-	UnixTimestamp,
-	Volume,
-} from "@trading-model/primitives/primitives";
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
-import { makeCandle } from "../../fixtures/market-data.fixture";
+import { SYMBOL, waveCandle } from "../../support/data-wave";
 
 // ADR-0030: a candle's features read only what was known at its close.
 // ADR-0078: the candle window is their only source.
-const SYMBOL = TradingSymbol.of("BTCUSDT");
-const MINUTE = 60_000;
-const T0 = 1_700_000_000_000;
-
-/** Close time of candle `idx` (candle 0 opens at T0). */
-const closeOf = (idx: number) => T0 + (idx + 1) * MINUTE - 1;
-
-function candle(idx: number) {
-	const price = 100 + 10 * Math.sin(idx) + idx;
-	return makeCandle({
-		symbol: SYMBOL,
-		timestamp: UnixTimestamp.of(T0 + idx * MINUTE),
-		closeTimestamp: UnixTimestamp.of(closeOf(idx)),
-		open: Price.of(price - 1),
-		high: Price.of(price + 2),
-		low: Price.of(price - 2),
-		close: Price.of(price),
-		volume: Volume.of(1000 + 37 * idx),
-	});
-}
-
 function bufferWith(candles: number): MarketDataBuffer {
 	const buffer = new MarketDataBuffer();
 	for (let idx = 0; idx < candles; idx++) {
-		buffer.addCandle(SYMBOL, candle(idx));
+		buffer.addCandle(SYMBOL, waveCandle(idx));
 	}
 	return buffer;
 }
@@ -65,7 +38,7 @@ describe("point-in-time features (ADR-0030, ADR-0078)", () => {
 
 	it("builds the same steps in a fresh pod and in one that reloaded the window", () => {
 		const reloaded = bufferWith(10);
-		const window = Array.from({ length: 30 }, (_, idx) => candle(idx));
+		const window = Array.from({ length: 30 }, (_, idx) => waveCandle(idx));
 		reloaded.replaceCandles(SYMBOL, window);
 
 		expect(features(reloaded)).toEqual(features(bufferWith(30)));

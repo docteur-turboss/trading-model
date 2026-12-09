@@ -39,10 +39,6 @@ export class CircuitStateMachine {
 		return state;
 	}
 
-	getFailureCount(): number {
-		return this._failures;
-	}
-
 	getState(now?: number): CircuitState {
 		const effectiveNow = now ?? UnixTimestamp.now();
 		if (this._openUntil > effectiveNow) {
@@ -54,20 +50,8 @@ export class CircuitStateMachine {
 		return CircuitState.CLOSED;
 	}
 
-	isOpen(now?: number): boolean {
-		const effectiveNow = now ?? UnixTimestamp.now();
-		if (this._openUntil > effectiveNow) {
-			return true;
-		}
-		if (this._openUntil > 0) {
-			this._openUntil = 0 as UnixTimestamp;
-		}
-		return false;
-	}
-
 	/** A failure during the half-open probe reopens the circuit; otherwise it opens at the threshold. */
-	recordFailure(): boolean {
-		const effectiveNow = UnixTimestamp.now();
+	recordFailure(): void {
 		this._probeUntil = 0 as UnixTimestamp;
 		this._failures++;
 		if (
@@ -75,12 +59,10 @@ export class CircuitStateMachine {
 			this._failures >= this._config.failureThreshold
 		) {
 			this._openUntil = UnixTimestamp.add(
-				effectiveNow,
+				UnixTimestamp.now(),
 				this._config.cooldownMs
 			);
-			return true;
 		}
-		return false;
 	}
 
 	recordSuccess(): void {

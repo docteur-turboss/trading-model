@@ -14,11 +14,9 @@ Service abbreviation legend:
 | DCN   | decision-consumer                                                                                   |
 | DC    | docker-compose.yml (host-side `.env` file)                                                          |
 
----
-
 ## Common — all services
 
-Defined in `@trading-model/runtime-http` (`config/env` — `BaseEnvSchema`), validated at startup via `application/services/validate-env`.
+Schema: `BaseEnvSchema` in `@trading-model/runtime-http` (`config/env`).
 
 | Variable        | Type                                           | Default                 | Required | Description                   | Services |
 | --------------- | ---------------------------------------------- | ----------------------- | -------- | ----------------------------- | -------- |
@@ -27,18 +25,16 @@ Defined in `@trading-model/runtime-http` (`config/env` — `BaseEnvSchema`), val
 | `TLS_KEY_PATH`  | string                                         | `/run/spire/svid/svid_key.pem` | **yes**  | Path to TLS private key (PEM) | All*     |
 | `TLS_CERT_PATH` | string                                         | `/run/spire/svid/svid.pem`     | **yes**  | Path to TLS certificate (PEM) | All*     |
 | `TLS_CA_PATH`   | string                                         | `/run/spire/svid/bundle.pem`   | **yes**  | Path to CA certificate (PEM)  | All*     |
-| `LOG_LEVEL`     | `error \| warn \| info \| debug` (case-insensitive) | unset: from `NODE_ENV` (`development` → `debug`, `staging` → `info`, otherwise `warn`) | no       | Level of the global logger (`@trading-model/runtime-http`), takes priority over `NODE_ENV`. Compose and every K8s ConfigMap set `info`. Invalid value: the `NODE_ENV` default plus one WARN line at startup | All*     |
-| `BUILD_VERSION` | string | `dev` | no | Release version, set at image build; label of `build_info` (its `service` label is `SERVICE_NAME`, equal to the `job` label since #495; old pods still report `audit-logger-service`, `financial-scraper-service`, `message-delivery-service` until they roll) | All |
+| `LOG_LEVEL`     | `error \| warn \| info \| debug` (case-insensitive) | unset: from `NODE_ENV` (`development` → `debug`, `staging` → `info`, otherwise `warn`) | no       | Level of the global logger, over `NODE_ENV`; compose and K8s set `info`. Invalid value: `NODE_ENV` default plus a WARN | All*     |
+| `BUILD_VERSION` | string | `dev` | no | Release version, set at image build; label of `build_info` (its `service` label is `SERVICE_NAME`, equal to `job`) | All |
 | `GIT_SHA` | string | `unknown` | no | Commit of the image, set at image build; label of `build_info` | All |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | URL                              | —                       | no       | OTLP/HTTP collector base URL; traces go to `<url>/v1/traces`. Unset: tracing off | All      |
-
----
 
 ## Address Manager
 
 Used by services that resolve other services (DNS).
 
-Defined in `@trading-model/messaging-client` (`config/address-manager-env` — `AddressManagerEnvSchema`), validated at startup via `application/services/validate-env`. FS and AL do not use it: they validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
+Schema: `AddressManagerEnvSchema` in `@trading-model/messaging-client` (`config/address-manager-env`). FS and AL validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
@@ -47,11 +43,9 @@ Defined in `@trading-model/messaging-client` (`config/address-manager-env` — `
 | `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL |
 | `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | TT |
 
----
-
 ## Redis — shared connection
 
-Defined in `@trading-model/persistence/redis-env` (`RedisEnvSchema`) and turned into a connection by `redisConnectionFromEnv`. With `REDIS_SENTINELS` set the service goes through the sentinels (K8s HA); otherwise it falls back to `REDIS_URL` (compose, dev).
+Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`. `REDIS_SENTINELS` (K8s HA) wins over `REDIS_URL` (compose, dev).
 
 | Variable                     | Type   | Default    | Required | Description                                                               | Services                |
 | ---------------------------- | ------ | ---------- | -------- | ------------------------------------------------------------------------- | ----------------------- |
@@ -65,20 +59,6 @@ Defined in `@trading-model/persistence/redis-env` (`RedisEnvSchema`) and turned 
 | `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN |
 | `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | AL, TT, ME, RX, DCN |
 
----
-
-## Workload Identity (SPIRE / spiffe-helper)
-
-The platform uses SPIFFE/SPIRE (ADR-0011) for workload identity, **mandatory**.
-SVID files are written by `spiffe-helper` sidecars into `/run/spire/svid`
-(`svid.pem`, `svid_key.pem`, `bundle.pem`) and consumed via the standard
-`TLS_*_PATH` variables above. No manual certificate generation is required.
-
-The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
-`CA_*` variables were **decommissioned** per ADR-0011.
-
----
-
 ## API Gateway
 
 | Variable              | Type   | Default                          | Required | Description                     | Services |
@@ -87,13 +67,11 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `RATE_LIMIT_MAX`      | number | `100`                            | no       | Max requests per window, per pod: effective limit per client = value x replicas (HPA 2-8), i.e. 200 to 800 per 60 s by default (ADR-0047) | GW       |
 | `CACHE_TTL_MS`        | number | `30000`                          | no       | Cache TTL for proxied responses | GW       |
 | `AUTH_TOKEN_HEADER`   | string | `x-api-key`                      | no       | Header name for auth token      | GW       |
-| `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2:secret` (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `audit:read` (audit routes), `risk:admin` (engage), `risk:rearm` (re-arm; implied by `risk:admin` for one release); secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
+| `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2:secret` (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `audit:read` (audit routes), `risk:admin` (engage), `risk:rearm` (re-arm); secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
 | `PROXY_TIMEOUT_MS`    | number | `10000`                          | no       | Proxy total deadline (ms)       | GW       |
 | `PROXY_MAX_CONCURRENT` | number | `16` | no | Proxied requests in flight at once; past it 503 + `Retry-After: 1` (buffered answers up to `PROXY_MAX_RESPONSE_BYTES` each) | GW |
 | `PROXY_MAX_RESPONSE_BYTES` | number | `8388608` (8 MiB)    | no       | Largest upstream answer the gateway buffers; past it the upstream request is cut and the client gets 502 `Upstream response too large` (ADR-0054) | GW |
 | `ALLOWED_PROXY_CIDRS` | string | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8` | no (must not be empty in production) | Comma-separated CIDRs the resolved proxy target IP must be in. Empty: target IP check off; in production the gateway refuses to start | GW |
-
----
 
 ## Trader Trainer
 
@@ -106,7 +84,7 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `TRAINER_SIGNAL_FEATURES`         | string       | empty             | no       | `SUBJECT:dimension:metric` list (`BTC:social:pageviews`, subject = asset, sector or area): signals fed to the network as value, age and confidence inputs, 3 per metric (ADR-0081); read only with `FEATURE_SIGNAL_INPUTS`; each key must match the format or the service refuses to start; a key that finds no signal in the window logs a warning and trains on zeros | TT       |
 | `FEATURE_SIGNAL_INPUTS`           | boolean      | `false`           | no       | Feature flag (ADR-0039): `true` appends the `TRAINER_SIGNAL_FEATURES` inputs to the 18 market inputs; `false`: input and published genome as before | TT       |
 | `FEATURE_INPUT_MASK_GENE`         | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0082): `true` lets the GA evolve a mask over the input groups (candle, window, one per signal metric); `false`: no mask, genome and manifest as before | TT       |
-| `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before | TT       |
+| `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before; startup refuses a group mixing `TRAINER_ASSETS` (daily) and `TRAINER_SYMBOLS` (intraday) | TT       |
 | `TRAINER_INPUT_MASK_PROTECT_CANDLE` | boolean    | `false`           | no       | `true` keeps the candle group active in every mask the GA evolves (ADR-0082); read only with `FEATURE_INPUT_MASK_GENE` | TT       |
 | `TRAINER_DATA_WINDOW`             | number       | `145000`          | no       | Candles kept per symbol (1m bars: about 100 days); with `TRAINER_TEST_SPLIT` it must leave 43 230 test bars for an admission verdict (ADR-0069) | TT       |
 | `TRAINER_VALIDATION_SPLIT`        | number (]0, 1[) | `0.15`            | no       | Fraction of the steps left after the test cut, used for validation (selection) | TT       |
@@ -130,15 +108,11 @@ The in-house `certificate-authority` service and its `CERT_CLIENT_*` /
 | `TRAINER_MODEL_RETENTION`         | number (≥1)  | `20`              | no       | Model versions kept per symbol           | TT       |
 | `TRAINER_LEASE_NAME` | string | (empty) | no | Kubernetes Lease the trainer pods compete for; only its holder trains, every pod serves the read routes (ADR-0058). Set on `trader-trainer` in K8s; empty (compose, dev): this instance trains | TT |
 
----
-
 ## Model Evaluator
 
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
 | `EVALUATIONS_DIR` | string | `/data/evaluations` | no | Directory of the evaluation records, one file per `(symbol, version)` created exclusively; a ReadWriteOnce PVC in K8s, a volume in compose (ADR-0049) | ME |
-
----
 
 ## Risk/Execution
 
@@ -151,9 +125,9 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 | `BROKER_API_KEY` | string | _(unset)_ | no | Live broker key, in the production Secret only; its presence in paper mode refuses the start | RX |
 | `BROKER_API_SECRET` | string | _(unset)_ | no | Live broker secret, same rule as `BROKER_API_KEY` | RX |
 | `RISK_STATE_DIR` | string | `/data/risk-execution` | no | Durable state (kill switch, orders, paper ledger); a ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch | RX |
-| `RISK_ALLOCATED_CAPITAL` | number | `10000` | no | Allocated capital of the mode (policy §2) | RX |
-| `RISK_INSTRUMENTS` | JSON | `{"BTCUSDT":{"maxQuantity":0.01}}` | no | Allow-list of spot instruments with their quantity cap per order | RX |
-| `RISK_LIMITS_JSON` | JSON | `{}` | no | Overrides of the other caps of ADR-0064 §2 (at or below their ceiling) | RX |
+| `RISK_ALLOCATED_CAPITAL` | number | `10000` | no | Allocated capital of the mode (policy §2) | RX, DCN (same value, checked by `config:check`: decision-consumer sizes orders on it) |
+| `RISK_INSTRUMENTS` | JSON | `{"BTCUSDT":{"maxQuantity":0.01}}` | no | Allow-list of spot instruments with their quantity cap per order | RX, DCN (same value, checked by `config:check`: decision-consumer splits a gap under the cap) |
+| `RISK_LIMITS_JSON` | JSON | `{}` | no | Overrides of the other caps of ADR-0064 §2 (at or below their ceiling) | RX, DCN (same value, checked by `config:check`: `orderNotionalPct` and `priceBandPct` size the slices) |
 | `RISK_OWNER_ACTOR` | string | `owner` | no | Only this actor re-arms after the drawdown stop (policy §4.4) | RX |
 | `RISK_TICK_MS` | number | `10000` | no | Period of expiry, stale-data, limit and reconciliation checks | RX |
 
@@ -177,12 +151,10 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | `SCRAPE_SCHEDULER_ENABLED` | boolean (`true`/`1`) | `true`       | no       | Runs the scrape cron in this instance; `false` on HTTP-only replicas (K8s runs a single cron instance) | FS       |
 | `COLLECTOR_LEASE_NAME` | string | (empty) | no | Kubernetes Lease the collector pods compete for; only its holder runs the crons (ADR-0057). Set on `financial-scraper-collector` in K8s; empty (compose, dev): this instance collects | FS |
 | `SIGNAL_COLLECTION_ENABLED` | boolean (`true`/`1`) | `true` | no | Collects the signal registry sources (ADR-0036) where the scrape cron runs; `false` in CI, which must not call the real sources | FS |
-| `SIGNAL_REGISTRY_FILE` | string (path) | unset | no | Signal registry read at startup instead of the copy bundled in the image (issue #1308), checked by the same `parseSignalRegistry`: a broken file stops the pod. K8s: ConfigMap `financial-scraper-signal-registry` generated from `services/financial-scraper/src/config/signal-registry.json`, mounted at `/etc/signal-registry` by both Deployments; compose: bind mount of the same file. Read once: a change rolls the pods (ConfigMap hash), never a hot reload | FS |
+| `SIGNAL_REGISTRY_FILE` | string (path) | unset | no | Signal registry read at startup instead of the copy bundled in the image (issue #1308), checked by the same `parseSignalRegistry`: a broken file stops the pod. K8s: ConfigMap `financial-scraper-signal-registry` at `/etc/signal-registry`; compose: bind mount. Read once: a change rolls the pods, no hot reload | FS |
 | `SIGNAL_CONTACT_EMAIL` | string (e-mail) | empty | no | Contact e-mail in the User-Agent of the signal sources (SEC EDGAR answers 403 without one); must be a functional, non-nominative address (project alias, no personal data sent to the US sources, see data-processing-register.md); never committed: `.env` for compose, GitHub environment secret for K8s. A value that is no e-mail disables the signal collection only | FS |
 | `SIGNAL_NON_COMMERCIAL_ACCEPTED` | string (comma-separated ids) | empty | no | Ids of `non-commercial` signal sources (ADR-0075) the operator accepts to collect. In production, financial-scraper refuses to start while such a source is active (its `SIGNAL_KEY_*` set) and not listed; elsewhere only a `warn` | FS |
-| `SIGNAL_KEY_<SOURCE>` | string (API key) | unset | no | Free API key of one signal source (`accessPolicy.auth.env` of its registry entry, prefix `SIGNAL_KEY_` required, one variable per source), sent in the header or query parameter the entry declares; never in the registry, a log or an error. Unset: the source alone is not scheduled, a warning is logged and `fs_signal_source_disabled{source,reason="missing_key"}` is 1. Add it as an optional `secretKeyRef` of the collector (K8s) and in `.env.example` / `docker-compose.yml` with the source that needs it; used by `fred-us-macro` (`SIGNAL_KEY_FRED`) `eia-weekly-energy` (`SIGNAL_KEY_EIA`, free registration at eia.gov/opendata/register.php) and `twelvedata-daily-prices` (`SIGNAL_KEY_TWELVEDATA`, ADR-0080) | FS |
-
----
+| `SIGNAL_KEY_<SOURCE>` | string (API key) | unset | no | Free API key of one signal source (`accessPolicy.auth.env` of its registry entry, prefix `SIGNAL_KEY_` required, one variable per source), sent in the header or query parameter the entry declares; never in the registry, a log or an error. Unset: the source alone is not scheduled, a warning is logged and `fs_signal_source_disabled{source,reason="missing_key"}` is 1. With a new source, add it as an optional `secretKeyRef` of the collector and in `.env.example` / `docker-compose.yml`; used by `fred-us-macro` (`SIGNAL_KEY_FRED`) `eia-weekly-energy` (`SIGNAL_KEY_EIA`, free registration at eia.gov/opendata/register.php) and `twelvedata-daily-prices` (`SIGNAL_KEY_TWELVEDATA`, ADR-0080) | FS |
 
 ## Financial Scraper — Database
 
@@ -194,19 +166,16 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | `DB_HOST`     | string | `mysql`             | no       | MySQL host (Docker service name) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
 | `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: Secret `mysql-tls`, ADR-0011) | FS, migrate |
+| `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | migrate |
 | `DB_SSL_CERT` / `DB_SSL_KEY` | path | — | no | PEM client certificate and key of the MySQL user, both or none (K8s: Secret `mysql-client-<user>`, issued by cert-manager; MySQL maps it to the user with `REQUIRE ISSUER / SUBJECT`) | FS, migrate |
-
----
 
 ## Message bus (library, ADR-0073)
 
-No broker service: every service that publishes or consumes links the library and talks to Redis (`REDIS_SENTINELS` / `REDIS_URL`, required: the service refuses to start without them), accepted messages in a Redis Streams journal (AOF on), dead letters in dead streams ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)).
+Redis connection above, required ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)).
 
 | Variable                  | Type   | Default                     | Required             | Description                                                                 | Services |
 | ------------------------- | ------ | --------------------------- | -------------------- | --------------------------------------------------------------------------- | -------- |
 | `JOURNAL_MIN_REPLICAS`    | number | `0`                         | no                   | Redis replicas that must hold an accepted message before the publish resolves (`WAIT`); 0 on a single node (compose, K8s staging), 1 in K8s production (Sentinel) | AL, TT, ME, RX |
-
----
 
 ## Audit Logger — MongoDB
 
@@ -214,27 +183,22 @@ No broker service: every service that publishes or consumes links the library an
 | ------------- | ------ | --------------------------------------- | -------- | ---------------------- | -------- |
 | `MONGODB_URI` | string | `mongodb://mongo:27017/audit-logger`    | **yes**  | MongoDB connection URI | AL       |
 
----
-
 ## MySQL retention job (ADR-0051)
 
-Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`, compose: host cron). Not a service setting: set in `deploy/k8s/jobs/retention-cronjob.yaml` (K8s) or the shell that runs the script (compose).
+Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`; the compose deployment installs no scheduled purge). Not a service setting: set in `deploy/k8s/jobs/retention-cronjob.yaml` (K8s) or the shell that runs the script (compose).
 
 | Variable                  | Type   | Default                | Required | Description | Services |
 | ------------------------- | ------ | ---------------------- | -------- | ----------- | -------- |
-| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_trades`, `market_tickers` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
+| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_tickers` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
 | `RETENTION_SIGNALS_DAYS`  | number (≥1) | `RETENTION_DAYS`  | no       | Same for `signals` (column `observed_at`) | retention job |
 | `RETENTION_ORDER_BOOKS_DAYS` | number (≥1) | `RETENTION_DAYS` | no       | Same for `market_order_books` (column `timestamp`); the K8s CronJob sets 180 (ADR-0053) | retention job |
-| `RETENTION_TRADES_DAYS` | number (≥1) | `RETENTION_DAYS` | no       | Same for `market_trades` (column `timestamp`; a 100-trade sample per minute); the K8s CronJob sets 180 | retention job |
-| `RETENTION_BATCH_SIZE`    | number (≥1) | `10000`           | no       | Rows per `DELETE ... LIMIT` | retention job |
+| `RETENTION_BATCH_SIZE`    | number (≥1) | `10000`           | no       | Rows per `DELETE ... LIMIT`; at most 1000 for `market_order_books` (~5 KB a row) | retention job |
 | `RETENTION_PAUSE_SECONDS` | number (≥0) | `1`               | no       | Pause between two batches | retention job |
 | `MYSQL_RETENTION_PASSWORD` | string | —                      | **yes** in K8s | Password of MySQL user `retention` (SELECT, DELETE on the five tables). Key of Secret `trading-model-secrets`, read by `db-migrate-user` and `db-retention` | retention job |
 
----
-
 ## Database exporters (ADR-0056)
 
-Passwords of the read-only users of the exporter sidecars (`docs/architecture/databases.md`, "Monitoring users"). K8s: keys of Secret `trading-model-secrets`, checked by `deploy.yml` (without them the exporters cannot log in, `MySQLDown` / `RedisDown` fire and the release rolls back). Compose: `.env`.
+Passwords of the read-only users of the exporter sidecars (`docs/architecture/databases.md`, "Monitoring users"). K8s: keys of Secret `trading-model-secrets`, checked by `deploy.yml`. Compose: `.env`.
 
 | Variable                  | Type   | Default | Required | Description | Services |
 | ------------------------- | ------ | ------- | -------- | ----------- | -------- |
@@ -255,8 +219,6 @@ One user per client, created by `deploy/mongo/users.js` (K8s Job `mongo-audit-us
 | `MONGO_AUDIT_PASSWORD` | string | — | **yes** | User `audit-logger` | audit-logger, `mongo-users` |
 | `MONGO_AUDIT_KEYFILE` | string (6 to 1024 base64 characters) | — | **yes** in K8s | Internal authentication key of `mongo-audit` | mongo-audit pods |
 
----
-
 ## Audit Logger — Audit chain (ADR-0027)
 
 | Variable                  | Type    | Default          | Required | Description | Services |
@@ -269,19 +231,17 @@ One user per client, created by `deploy/mongo/users.js` (K8s Job `mongo-audit-us
 | `AUDIT_ANCHOR_ENDPOINT`   | URL     | —                | no       | S3-compatible endpoint (MinIO, Scaleway...), path-style requests. Unset: AWS | AL |
 | `AUDIT_ANCHOR_REQUIRED`   | boolean (`true`/`1`) | `false` | no (`true` in production) | Refuse to start without `AUDIT_ANCHOR_BUCKET`. Set `true` by the production K8s overlay | AL |
 
----
-
 ## MongoDB pool — audit-logger
 
-Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no pool size. Only audit-logger depends on it.
+Read by `@trading-model/persistence` when the caller passes no pool size. Only audit-logger depends on it.
 
 | Variable          | Type   | Default | Required | Description                  | Services |
 | ----------------- | ------ | ------- | -------- | ---------------------------- | -------- |
 | `MONGO_POOL_SIZE` | number | `50`    | no       | MongoDB connection pool size | AL       |
 
----
-
 ## Docker Compose (`.env` file on host)
+
+The MongoDB passwords of [MongoDB users](#mongodb-users-adr-0067) and `MYSQL_EXPORTER_PASSWORD` ([Database exporters](#database-exporters-adr-0056)) are required too. Template: `.env.example`; never commit `.env`.
 
 | Variable              | Type   | Default                 | Description                        | Services |
 | --------------------- | ------ | ----------------------- | ---------------------------------- | -------- |
@@ -305,15 +265,11 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 | `GRAFANA_OIDC_API_URL` | string | (unset) | OIDC userinfo endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; required in production K8s (ADR-0063) | DC, K8s |
 | `GRAFANA_ROOT_URL` | string | `http://localhost:3000/` (compose) | Public Grafana URL, base of the OIDC `redirect_uri`; K8s: `https://grafana.<host>/` of the ingress (ADR-0063) | DC, K8s |
-| `MYSQL_EXPORTER_PASSWORD` | string | (required)          | Password of the read-only MySQL user `exporter` of mysqld-exporter (ADR-0056) | DC |
-| `MONGO_ROOT_PASSWORD`, `MONGO_EXPORTER_PASSWORD`, `MONGO_BACKUP_PASSWORD`, `MONGO_AUDIT_PASSWORD` | string | (required) | MongoDB users (ADR-0067), see "MongoDB users" above | DC |
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
 | `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
 | `APP_VERSION`         | string | `1.0.0`                 | Service version reported in telemetry. Does not tag images: see `IMAGE_TAG` | DC       |
 | `INSTANCE_ID`         | string | `instance-1`            | Instance identifier for deployment | DC       |
-
----
 
 ## Deploy workflow (GitHub environment variables)
 
@@ -323,76 +279,6 @@ Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no p
 | `BACKUP_S3_SECONDARY_CHECK` | `warn` | unset | `warn` turns the production error of `scripts/backup-config-check.sh` for a missing second off-site bucket into a warning (emergency deploy); remove it once `BACKUP_S3_SECONDARY_BUCKET` is set. GitHub environment variable |
 | `BACKUP_S3_ALLOWED_REGIONS` | space-separated list | EU regions of AWS (`eu-*`), Scaleway (`fr-par nl-ams pl-waw`), OVH (`gra sbg rbx par`) | Regions the off-site backup bucket may be in. `deploy.yml` runs `scripts/backup-bucket-check.sh`: a bucket elsewhere, or whose region cannot be read, is an error in production and a warning elsewhere (`BACKUP_S3_IMMUTABILITY_CHECK=warn` downgrades both). GDPR art. 44, `docs/compliance/third-party-dpas.md` |
 
----
-
 ## Validation
 
-All environment variables are validated at startup via **Zod schemas**. If a required variable is missing or has an invalid value, the service exits immediately with a clear error message.
-
-Example error:
-
-```
-❌ Invalid environment configuration
-TLS_KEY_PATH: Required
-```
-
-This guarantees fail-fast behavior — misconfigured services never start.
-
----
-
-## Complete `.env` example
-
-```bash
-# Node environment
-NODE_ENV=production
-LOG_LEVEL=info
-APP_VERSION=1.0.0
-INSTANCE_ID=instance-1
-
-# Port mapping (host : container)
-MESSAGE_PORT=8444
-SCRAPER_PORT=8445
-TRAINER_PORT=8446
-GATEWAY_PORT=8448
-EDGE_PORT=8449
-AUDIT_PORT=8450
-
-# mTLS is automatic via SPIRE (ADR-0011) — no TLS_CERTS_DIR needed
-
-# MySQL
-MYSQL_ROOT_PASSWORD=changeme
-GRAFANA_PASSWORD=change-me-grafana-admin-password
-MYSQL_EXPORTER_PASSWORD=change-me-mysql-exporter-password
-MONGO_ROOT_PASSWORD=change-me-mongo-root-password
-MONGO_EXPORTER_PASSWORD=change-me-mongo-exporter-password
-MONGO_BACKUP_PASSWORD=change-me-mongo-backup-password
-MONGO_AUDIT_PASSWORD=change-me-mongo-audit-password
-MYSQL_DATABASE=financial_scraper
-
-# Trader-Trainer
-TRAINER_SYMBOLS=BTCUSDT,ETHUSDT
-TRAINER_SYMBOL_ASSETS=
-TRAINER_ASSETS=
-TRAINER_ASSET_COSTS={}
-TRAINER_SIGNAL_FEATURES=
-FEATURE_SIGNAL_INPUTS=false
-FEATURE_INPUT_MASK_GENE=false
-FEATURE_SHARED_TRUNK=false
-TRAINER_INPUT_MASK_PROTECT_CANDLE=false
-TRAINER_DATA_WINDOW=145000
-TRAINER_VALIDATION_SPLIT=0.15
-TRAINER_TEST_SPLIT=0.3
-TRAINER_GENERATIONS=50
-TRAINER_POPULATION_SIZE=20
-TRAINER_TIME_BUDGET_MS=300000
-TRAINER_INTERVAL_MS=14400000
-TRAINER_MAX_DATA_AGE_MS=900000
-TRAINER_EPISODES_PER_INDIVIDUAL=10
-TRAINER_FITNESS_TYPE=total_pnl
-TRAINER_OBSERVE_POSITION=true
-
-# API Gateway auth
-AUTH_TOKENS=ops-alice:read:token1,grafana:read:token2
-```
-
-> **Never commit the `.env` file.** It is in `.gitignore`. Use `.env.example` as a template.
+Zod schemas validate the variables at startup: a missing or invalid value stops the service with `Invalid environment configuration` and the variable name.

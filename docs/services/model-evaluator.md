@@ -16,14 +16,7 @@ Offline consumer of trained models (ADR-0049, option B). No order flow, no marke
 5. Replay (ADR-0079): reads the candles (one-minute or daily bars) of the manifest window, `from` to `to` and never later, from financial-scraper, and plays the model greedily (epsilon 0) with `@trading-model/model-runtime/replay` over the test steps. A `sector` or `allocator` model is replayed over its components: their manifests, weights and candles are read and checked first (ADR-0076). The record gets `replay: "done"` with `metrics` (`policy: "greedy"`, Sharpe, Sortino, Calmar, buy and hold Sharpe of the test segment), or `replay: "failed"` with a `reason`: `no-window`, `missing-candles`, `signals-unsupported` (a model with signal inputs, which the candles do not carry), `unsupported-interval: ...`, `no-components` (sector, allocator), `replay-error: ...`. A candle read error records nothing: the delivery fails and the bus retries it.
 6. The record is created exclusively (`wx`) in `EVALUATIONS_DIR/<symbol>/<version>.json`: a redelivery never overwrites it.
 
-## Dependencies
-
-| Dependency | Type |
-| --- | --- |
-| Redis (bus journal) | Consumption of `training.model.published` |
-| PVC `trainer-checkpoints-pvc` (read-only) | Manifest and weights |
-| financial-scraper | Candles of the replay window (candles of a symbol, `/v2/candles/symbols/<symbol>`; daily bars are rebuilt from its signals) |
-| PVC `model-evaluations-pvc` | Evaluation records (one replica, `Recreate`) |
+The evaluation records live on the PVC `model-evaluations-pvc` (one replica, `Recreate`); the artifact volume is the PVC `trainer-checkpoints-pvc`.
 
 ## Configuration
 
@@ -43,8 +36,9 @@ Routes: [event-routes.ts](../../packages/contracts/src/event-routes.ts).
 | Metric | Content | Alert and runbook |
 | --- | --- | --- |
 | `model_evaluations_total{outcome="recorded\|duplicate"}` | published models handled | no alert of its own, [runbook](../operations/runbooks/runbook-trainer.md#model-evaluator) |
-| `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | no alert |
+| `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | no alert, [dashboard](../../deploy/k8s/infra/dashboards/bus-databases.json) |
 | `mm_messages_delivered_total{topic,status}`, `mm_messages_dlq_total{topic,reason}` | bus deliveries and dead letters | [`MessageDeliveryLowSuccessRate`](../operations/runbooks/runbook-message-bus-outage.md) |
+| `mm_handler_duration_seconds{topic,service}`, `mm_publish_failures_total{topic}` | handler durations and publications refused by the journal | no alert |
 | `mm_journal_pending_entries{topic,service}`, `mm_journal_oldest_pending_age_seconds{topic,service}` | backlog of the subscription | [`JournalBacklogOld`](../operations/runbooks/runbook-message-bus-outage.md#3-backlog-of-a-subscriber) |
 | `bus_dead_letters{topic}` | entries waiting in the dead stream | [`BusDeadLetters`](../operations/runbooks/runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost) |
 | `mm_journal_trimmed_pending_total{topic,service}` | events lost without a dead letter: trimmed before delivery | [`JournalEntriesTrimmed`](../operations/runbooks/runbook-message-bus-outage.md#5-journal-entries-trimmed-before-delivery) |

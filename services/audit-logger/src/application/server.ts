@@ -1,5 +1,6 @@
 import type { MongoConnectionManager } from "@trading-model/persistence/mongo-connection-manager";
 import { ServiceId } from "@trading-model/primitives/primitives";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import type { Application } from "express";
 import { eventsRoutes } from "../adapters/inbound/http/events.routes";
@@ -19,6 +20,7 @@ export function createServer(
 			_registerRoutes(app, auditRepo);
 		},
 		readiness: [
+			svidReadinessCheck(ENV),
 			{
 				name: "mongo",
 				check: async () => {

@@ -7,9 +7,7 @@
 
 ## Context
 
-The off-site copy of the encrypted backups (Secret `trading-model-backup-s3`, `upload_offsite` in `scripts/backup-lib.sh`) is the only copy left after the loss of the cluster. Its credentials live in the application namespace. The repository neither imposed nor checked any immutability on the bucket: `docs/deployment/BACKUP_DR.md` said "Enable versioning or object lock on the bucket", and the "Configure off-site backup copy" step of `deploy.yml` wrote the Secret without reading anything. Whoever controls the namespace (or a ransomware running there) could delete the databases and, with the same credentials, their off-site copies: total loss (audit sauvegarde-restauration 2026-11-01, finding A3, "backup breaker" no. 3, issue #326). The anchor bucket of the audit chain already required Object Lock in compliance mode and dedicated credentials (ADR-0027 §3, §6).
-
-ADR-0032 set the off-site retention: lifecycle rules expire `daily/` after 31 days, `weekly/` after 85, `monthly/` after 1830; the job never deletes in the bucket, which keeps Object Lock possible. Its §7 keeps the DLQ, checkpoints and SPIRE CA private keys at most 31 days off-site (data minimisation).
+The off-site copy is the only copy left after the loss of the cluster, yet the credentials in the application namespace could delete it, and nothing imposed or checked immutability (finding A3, issue #326). ADR-0032 sets the lifecycle expiry and caps the DLQ, checkpoints and SPIRE CA keys at 31 days off-site.
 
 ## Decision
 

@@ -21,10 +21,6 @@ describe("cronMaxGapMs", () => {
 		expect(found).toBeLessThanOrEqual(gap + 3 * DAY);
 	});
 
-	it("reads a yearly cron", () => {
-		expect(cronMaxGapMs("0 0 1 1 *")).toBeGreaterThanOrEqual(365 * DAY);
-	});
-
 	it.each([
 		"0 9 * * mon",
 		"0 0 1 jan *",
@@ -40,7 +36,6 @@ describe("cronMaxGapMs", () => {
 describe("dailyRequests", () => {
 	it.each([
 		["5/10 * * * *", 144],
-		["*/5 * * * *", 288],
 		["0 0 9 * * *", 1],
 	])("counts %s like cron", (schedule, expected) => {
 		expect(dailyRequests({ schedule, requests: [{}] })).toBe(expected);

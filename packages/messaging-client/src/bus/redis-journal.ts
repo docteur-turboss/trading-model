@@ -7,7 +7,6 @@ import {
 	type JournalEntry,
 	type JournalGroup,
 	type JournalGroupLag,
-	type MessageJournalPort,
 } from "./journal.port";
 import {
 	JOURNAL_TRIMMED_PENDING_TOTAL,
@@ -58,8 +57,7 @@ export interface RedisMessageJournalDeps {
 const WAIT_REPLICAS_TIMEOUT_MS = 2000;
 /**
  * Options of the `XADD` + `WAIT` connection. `commandTimeout` is above the 2 s of `WAIT`.
- * No offline queue: ioredis does not drop a command rejected by `commandTimeout` from that queue
- * and writes it on reconnection, so a queued `XADD` would land after the 503 and the publisher's retry would duplicate it.
+ * No offline queue: an `XADD` queued offline could land after the 503 and the publisher's retry would duplicate it.
  * Offline, a write fails at once. `lazyConnect` off: a lazy client has no stream yet and would reject the first write.
  */
 export const JOURNAL_WRITE_OPTIONS = {
@@ -118,7 +116,7 @@ export function isRedisError(err: unknown, code: string): boolean {
  * retry state (last attempt, number of deliveries) shared by all replicas.
  * Never `KEYS` (not granted by ACL, ADR-0047): the groups are listed from a set.
  */
-export class RedisMessageJournal implements MessageJournalPort {
+export class RedisMessageJournal {
 	private readonly _now: () => number;
 	private readonly _subscribed = new Map<
 		string,
@@ -132,17 +130,27 @@ export class RedisMessageJournal implements MessageJournalPort {
 		this._now = _deps.now ?? Date.now;
 	}
 
-	/** Idempotent, never cached: a stream Redis lost loses its groups too. */
-	register(group: JournalGroup): Promise<void> {
-		return this._register(this._deps.redis, group);
-	}
-
-	private async _register(
-		redis: Pick<BusRedis, "call" | "sadd">,
-		group: JournalGroup
+	/** Makes the group exist and known to every replica. Idempotent, never cached: a stream Redis lost loses its groups too. */
+	async register(
+		group: JournalGroup,
+		redis: Pick<BusRedis, "call" | "sadd"> = this._deps.redis
 	): Promise<void> {
 		await Promise.all([
-			this._ensureGroup(redis, group),
+			// "$": a group sees what is written after it exists, so it must exist before the XADD.
+			redis
+				.call(
+					"XGROUP",
+					"CREATE",
+					this.stream(group.topic),
+					group.service,
+					"$",
+					"MKSTREAM"
+				)
+				.catch((err: unknown) => {
+					if (!isRedisError(err, "BUSYGROUP")) {
+						throw err;
+					}
+				}),
 			redis.sadd(this._groupsKey(), `${group.topic}|${group.service}`),
 		]);
 	}
@@ -160,6 +168,12 @@ export class RedisMessageJournal implements MessageJournalPort {
 		this._writer = undefined;
 	}
 
+	/**
+	 * Writes the message; resolves once it is durable. Creates the groups of `services` first so
+	 * that none of them can miss it. `onlyFor`: replay of a dead letter, only this service's group
+	 * delivers the entry (ADR-0043). `keepOnRefusal`: the caller resends the same `messageId` after
+	 * a refusal, so the entry stays (consumers deduplicate); otherwise it is removed.
+	 */
 	async append(
 		message: Message,
 		services: readonly string[],
@@ -173,7 +187,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 		// On the connection of the WAIT, so the replicas confirm the groups with the entry.
 		const writer = await this._writeRedis();
 		await Promise.all(
-			services.map((service) => this._register(writer, { topic, service }))
+			services.map((service) => this.register({ topic, service }, writer))
 		);
 		const entryId = (await writer.call(
 			"XADD",
@@ -283,9 +297,14 @@ export class RedisMessageJournal implements MessageJournalPort {
 			await this._recoverNoGroup(err, group);
 			return [];
 		}
-		return this._parse(group, reply?.[0]?.[1] ?? null, () => 1);
+		return this._parse(group, reply?.[0]?.[1] ?? null);
 	}
 
+	/**
+	 * Pending entries whose last attempt is older than `dueAfterMs(deliveries)` (never below
+	 * `floorMs`), taken over by `consumer` from whichever replica owned them, even a dead one.
+	 * Ids in `skip` (still handled by the caller) are not claimed, so their delivery count stays right.
+	 */
 	async claimDue(
 		group: JournalGroup,
 		consumer: string,
@@ -322,11 +341,12 @@ export class RedisMessageJournal implements MessageJournalPort {
 			)
 			.slice(0, count);
 		// One XCLAIM per min-idle value. MIN-IDLE makes each claim atomic: of two replicas, one wins.
-		const deliveriesById = new Map(due.map(([id, , , count2]) => [id, count2]));
 		const idsByMinIdle = new Map<number, string[]>();
 		for (const [id, , , deliveries] of due) {
 			const minIdle = retry.dueAfterMs(deliveries);
-			idsByMinIdle.set(minIdle, [...(idsByMinIdle.get(minIdle) ?? []), id]);
+			const ids = idsByMinIdle.get(minIdle) ?? [];
+			ids.push(id);
+			idsByMinIdle.set(minIdle, ids);
 		}
 		const batches = await Promise.all(
 			[...idsByMinIdle].map(async ([minIdle, ids]) => {
@@ -338,18 +358,15 @@ export class RedisMessageJournal implements MessageJournalPort {
 					String(minIdle),
 					...ids
 				)) as StreamReply;
-				return this._parse(group, claimed, () => 1);
+				return this._parse(group, claimed);
 			})
 		);
 		// Back to the XPENDING order, each entry with its own delivery count.
-		const order = [...deliveriesById.keys()];
-		return batches
-			.flat()
-			.map((entry) => ({
-				...entry,
-				deliveries: (deliveriesById.get(entry.id) ?? 0) + 1,
-			}))
-			.sort((x1, x2) => order.indexOf(x1.id) - order.indexOf(x2.id));
+		const byId = new Map(batches.flat().map((entry) => [entry.id, entry]));
+		return due.flatMap(([id, , , deliveries]) => {
+			const entry = byId.get(id);
+			return entry ? [{ ...entry, deliveries: deliveries + 1 }] : [];
+		});
 	}
 
 	/** Removes the group's consumers (dead replicas) with nothing pending and idle for `idleMs`, except `keep`. */
@@ -479,10 +496,10 @@ export class RedisMessageJournal implements MessageJournalPort {
 	/** Parses entries; acks trimmed ones (no body) so they leave the pending list on any Redis version. */
 	private async _parse(
 		group: JournalGroup,
-		reply: StreamReply,
-		deliveries: () => number
+		reply: StreamReply
 	): Promise<JournalEntry[]> {
 		const entries: JournalEntry[] = [];
+		const labels = { topic: group.topic, service: group.service };
 		for (const [id, fields] of reply ?? []) {
 			const at = fields?.indexOf(FIELD) ?? -1;
 			const only = fields?.indexOf(ONLY_FIELD) ?? -1;
@@ -497,29 +514,21 @@ export class RedisMessageJournal implements MessageJournalPort {
 					message = JSON.parse(fields[at + 1] as string) as Message;
 				} catch (err) {
 					// Not JSON: no `Message` to dead-letter, so it is counted, logged and acked; the others go on.
-					JOURNAL_UNREADABLE_TOTAL.inc({
-						topic: group.topic,
-						service: group.service,
-					});
+					JOURNAL_UNREADABLE_TOTAL.inc(labels);
 					logger.error("Journal entry unreadable: dropped", {
-						topic: group.topic,
-						service: group.service,
+						...labels,
 						entryId: id,
 						error: normalizeError(err),
 					});
 					await this.ack(group, id);
 					continue;
 				}
-				entries.push({ id, message, deliveries: deliveries() });
+				entries.push({ id, message, deliveries: 1 });
 			} else {
 				// Trimmed (24 h) before delivery: the message is gone for good, so it is counted, logged and alerted.
-				JOURNAL_TRIMMED_PENDING_TOTAL.inc({
-					topic: group.topic,
-					service: group.service,
-				});
+				JOURNAL_TRIMMED_PENDING_TOTAL.inc(labels);
 				logger.error("Journal entry trimmed before delivery: message lost", {
-					topic: group.topic,
-					service: group.service,
+					...labels,
 					entryId: id,
 				});
 				await this.ack(group, id);
@@ -568,27 +577,6 @@ export class RedisMessageJournal implements MessageJournalPort {
 			this._readers.set(key, reader);
 		}
 		return reader;
-	}
-
-	private async _ensureGroup(
-		redis: Pick<BusRedis, "call" | "sadd">,
-		group: JournalGroup
-	): Promise<void> {
-		try {
-			// "$": a group sees what is written after it exists, so it must exist before the XADD.
-			await redis.call(
-				"XGROUP",
-				"CREATE",
-				this.stream(group.topic),
-				group.service,
-				"$",
-				"MKSTREAM"
-			);
-		} catch (err) {
-			if (!isRedisError(err, "BUSYGROUP")) {
-				throw err;
-			}
-		}
 	}
 
 	/** Key prefix of the bus streams (`<prefix>:journal:<topic>`, `<prefix>:dead:<topic>`). */

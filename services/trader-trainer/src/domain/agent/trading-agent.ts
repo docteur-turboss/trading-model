@@ -31,7 +31,6 @@ export class TradingAgent extends PolicyAgent {
 		this._experience = new AgentExperienceHandler(cfg.nnConfig);
 	}
 
-	/** Stores a transition in the replay buffer. */
 	public remember(exp: QLearningExperience): void {
 		this._experience.remember(exp);
 	}

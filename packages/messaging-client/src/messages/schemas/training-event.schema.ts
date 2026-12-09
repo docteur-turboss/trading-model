@@ -5,6 +5,15 @@ import {
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { z } from "zod";
 
+/** RL hyperparameters: one shape for the bus event and the trainer HTTP API. */
+export const RlParamsSchema = z.object({
+	gamma: z.number(),
+	learningRate: z.number(),
+	epsilonStart: z.number(),
+	epsilonMin: z.number(),
+	epsilonDecay: z.number(),
+});
+
 /** Validators of the training event payloads, by event type. */
 export const TRAINING_EVENT_VALIDATORS = {
 	[TrainingEvent.ModelPublished]: z.object({
@@ -39,13 +48,7 @@ export const TRAINING_EVENT_VALIDATORS = {
 				z.object({ neurons: z.number(), activation: z.string() })
 			),
 		}),
-		rl: z.object({
-			gamma: z.number(),
-			learningRate: z.number(),
-			epsilonStart: z.number(),
-			epsilonMin: z.number(),
-			epsilonDecay: z.number(),
-		}),
+		rl: RlParamsSchema,
 	}) satisfies z.ZodType<
 		Omit<TrainingModelPublishedPayload, "version" | "sha256"> &
 			Partial<Pick<TrainingModelPublishedPayload, "version" | "sha256">>,

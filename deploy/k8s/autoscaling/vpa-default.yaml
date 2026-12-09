@@ -1,4 +1,4 @@
-# updateMode Off: the HPAs own CPU and memory scaling; an Auto VPA would evict pods and fight them (issue #419).
+# updateMode Off: the HPAs own CPU scaling; an Auto VPA would evict pods and fight them (issue #419).
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:

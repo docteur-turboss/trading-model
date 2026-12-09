@@ -4,7 +4,7 @@
 
 ## Who is responsible
 
-The controller and its privacy contact are the ones named in the "Controller" section of the [Data Processing Register](data-processing-register.md). The operating entity fills them in before production (see the production checklist in [DEPLOY.md](../deployment/DEPLOY.md)).
+The controller and its privacy contact are the ones named in the "Controller" section of the [Data Processing Register](data-processing-register.md).
 
 ## What we process, why, on which basis
 
@@ -29,7 +29,7 @@ You may ask for access, rectification, erasure, restriction, or object to the pr
 **Procedure.** Send the request to that contact. We answer within one month (Art. 12(3)), extended by two months for a complex request, and tell you why. We check your identity before acting: for operators, the Grafana login or API key name; for API callers, the correlation IDs or the time window and truncated address of your calls. Operators then:
 
 1. Search: LogQL `{job="edge-proxy"} |= "<correlation ID>"` in Grafana Explore (access logs, activity 6).
-2. Erase: `curl -X POST "http://loki:3100/loki/api/v1/delete?query=%7Bjob%3D%22edge-proxy%22%7D%20%7C%3D%20%22<correlation ID>%22&start=<unix seconds>&end=<unix seconds>"` (Loki has no tenant header, `auth_enabled: false`). The compactor (`delete_request_store: filesystem`) applies it. List with `GET /loki/api/v1/delete`.
+2. Erase: `curl -X POST "http://loki:3100/loki/api/v1/delete?query=%7Bjob%3D%22edge-proxy%22%7D%20%7C%3D%20%22<correlation ID>%22&start=<unix seconds>&end=<unix seconds>"` (Loki has no tenant header, `auth_enabled: false`). The compactor (`delete_request_store: filesystem`) applies it. List with `GET /loki/api/v1/delete`. On K8s, run `curl` in the Grafana pod (`kubectl exec -n <namespace> grafana-0 -c grafana -- curl ...`): the network policy refuses other pods.
 3. Delete the Grafana account (Administration, Users).
 4. Destroy the `actor` mapping kept outside the system: see [activity 8](data-processing-register.md). The audit chain is never edited.
 

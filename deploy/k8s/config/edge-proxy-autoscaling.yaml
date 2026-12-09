@@ -4,7 +4,6 @@ metadata:
   name: edge-proxy-hpa
   labels:
     app.kubernetes.io/component: edge-proxy
-    app.kubernetes.io/part-of: trading-model
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -31,7 +30,6 @@ metadata:
   name: edge-proxy-pdb
   labels:
     app.kubernetes.io/component: edge-proxy
-    app.kubernetes.io/part-of: trading-model
 spec:
   minAvailable: 1
   selector:
@@ -44,7 +42,6 @@ metadata:
   name: edge-proxy-network-policy
   labels:
     app.kubernetes.io/component: edge-proxy
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -75,5 +72,4 @@ metadata:
   name: edge-proxy
   labels:
     app.kubernetes.io/component: edge-proxy
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false

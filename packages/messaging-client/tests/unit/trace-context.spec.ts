@@ -1,5 +1,4 @@
-import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
-import { TRACEPARENT_METADATA_PREDICATE } from "../../src/shared/barrel/message.schema";
+import { context, propagation } from "@opentelemetry/api";
 import {
 	runInMessageTraceContext,
 	withTraceparent,
@@ -30,34 +29,10 @@ describe("withTraceparent", () => {
 });
 
 describe("runInMessageTraceContext", () => {
-	it("runs in the context extracted from the traceparent", () => {
-		const extracted = ROOT_CONTEXT.setValue(Symbol("span"), "publisher");
-		const extract = jest
-			.spyOn(propagation, "extract")
-			.mockReturnValue(extracted);
-		const withContext = jest.spyOn(context, "with");
-
-		expect(
-			runInMessageTraceContext({ traceparent: TRACEPARENT }, () => 42)
-		).toBe(42);
-		expect(extract).toHaveBeenCalledWith(ROOT_CONTEXT, {
-			traceparent: TRACEPARENT,
-		});
-		expect(withContext).toHaveBeenCalledWith(extracted, expect.any(Function));
-	});
-
 	it("runs in the current context without traceparent", () => {
 		const withContext = jest.spyOn(context, "with");
 
 		expect(runInMessageTraceContext({}, () => "done")).toBe("done");
 		expect(withContext).not.toHaveBeenCalled();
-	});
-});
-
-describe("TRACEPARENT_METADATA_PREDICATE", () => {
-	it("keeps a W3C traceparent and drops anything else", () => {
-		expect(TRACEPARENT_METADATA_PREDICATE.parse(TRACEPARENT)).toBe(TRACEPARENT);
-		expect(TRACEPARENT_METADATA_PREDICATE.parse("00-xyz")).toBeUndefined();
-		expect(TRACEPARENT_METADATA_PREDICATE.parse(undefined)).toBeUndefined();
 	});
 });

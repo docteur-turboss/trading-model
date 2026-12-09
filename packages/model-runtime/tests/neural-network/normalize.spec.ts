@@ -2,137 +2,39 @@ import { describe, expect, test } from "@jest/globals";
 import { NORMALIZERS } from "../../src/neural-network/normalizers";
 import { NormalisationType } from "../../src/neural-network/type";
 
-function makeSlice(values: number[]) {
-	const data = new Float32Array(values);
-	return { data, len: values.length };
-}
+const { DecimalScaling, MinMax, ZScore, RobustScaling } = NormalisationType;
+const { LogarithmicNormalization } = NormalisationType;
+const NaNs = [Number.NaN, Number.NaN, Number.NaN];
+const z = Math.sqrt(1.5);
 
 describe("Normalizers", () => {
-	describe("none", () => {
-		test("should return data unchanged", () => {
-			const slice = makeSlice([1, 2, 3]);
-			const result = NORMALIZERS.none.normalize(slice);
-			expect(result).toBe(slice.data);
-		});
+	test.each(["none", "border"] as const)("%s returns data as is", (type) => {
+		const data = Float32Array.of(-5, 10, 20);
+		NORMALIZERS[type](data);
+		expect([...data]).toEqual([-5, 10, 20]);
 	});
 
-	describe(NormalisationType.DecimalScaling, () => {
-		test("should handle non-increasing values (else branch)", () => {
-			const slice = makeSlice([300, 200, 100]);
-			NORMALIZERS[NormalisationType.DecimalScaling].normalize(slice);
-			expect(slice.data[0]).toBeCloseTo(0.3, 5);
-			expect(slice.data[1]).toBeCloseTo(0.2, 5);
-			expect(slice.data[2]).toBeCloseTo(0.1, 5);
-		});
+	test.each([
+		[DecimalScaling, [100, 200, 300], [0.1, 0.2, 0.3]],
+		[DecimalScaling, [300, 200, 100], [0.3, 0.2, 0.1]],
+		[MinMax, [10, 20, 30], [0, 0.5, 1]],
+		[MinMax, [30, 10, 20], [1, 0, 0.5]],
+		[MinMax, [5, 5, 5], [0, 0, 0]],
+		[MinMax, NaNs, NaNs],
+		[ZScore, [1, 2, 3], [-z, 0, z]],
+		[ZScore, [5, 5, 5], [0, 0, 0]],
+		[RobustScaling, [5, 5, 5], [0, 0, 0]],
+		[LogarithmicNormalization, [1, 10], [Math.log(2), Math.log(11)]],
+		[LogarithmicNormalization, [-1], [-Math.log(2)]],
+	])("%s maps %j", (type, input, expected) => {
+		const data = Float32Array.from(input);
+		NORMALIZERS[type](data);
+		expect([...data]).toEqual(expected.map(Math.fround));
 	});
 
-	describe(NormalisationType.MinMax, () => {
-		test("should normalize to [0, 1]", () => {
-			const slice = makeSlice([10, 20, 30]);
-			const result = NORMALIZERS[NormalisationType.MinMax].normalize(slice);
-			expect(result[0]).toBe(0);
-			expect(result[2]).toBe(1);
-			expect(result[1]).toBe(0.5);
-		});
-
-		test("should handle non-ascending data (else branches)", () => {
-			const slice = makeSlice([30, 10, 20]);
-			NORMALIZERS[NormalisationType.MinMax].normalize(slice);
-			expect(slice.data[0]).toBe(1);
-			expect(slice.data[1]).toBe(0);
-		});
-
-		test("should handle constant values", () => {
-			const slice = makeSlice([5, 5, 5]);
-			const result = NORMALIZERS[NormalisationType.MinMax].normalize(slice);
-			for (const x of result) {
-				expect(x).toBe(0);
-			}
-		});
-
-		test("should handle NaN values (division guard)", () => {
-			const slice = makeSlice([Number.NaN, Number.NaN, Number.NaN]);
-			const result = NORMALIZERS[NormalisationType.MinMax].normalize(slice);
-			for (const x of result) {
-				expect(Number.isNaN(x)).toBe(true);
-			}
-		});
-	});
-
-	describe(NormalisationType.ZScore, () => {
-		test("should normalize to zero mean", () => {
-			const slice = makeSlice([1, 2, 3]);
-			const result = NORMALIZERS[NormalisationType.ZScore].normalize(slice);
-			let sum = 0;
-			for (const x of result) {
-				sum += x;
-			}
-			expect(sum).toBeCloseTo(0, 5);
-		});
-
-		test("should handle constant values", () => {
-			const slice = makeSlice([5, 5, 5]);
-			const result = NORMALIZERS[NormalisationType.ZScore].normalize(slice);
-			for (const x of result) {
-				expect(x).toBe(0);
-			}
-		});
-	});
-
-	describe(NormalisationType.DecimalScaling, () => {
-		test("should normalize by power of 10", () => {
-			const slice = makeSlice([100, 200, 300]);
-			const result =
-				NORMALIZERS[NormalisationType.DecimalScaling].normalize(slice);
-			expect(result[0]).toBeCloseTo(0.1, 5);
-			expect(result[1]).toBeCloseTo(0.2, 5);
-			expect(result[2]).toBeCloseTo(0.3, 5);
-		});
-	});
-
-	describe(NormalisationType.LogarithmicNormalization, () => {
-		test("should log normalize positive values", () => {
-			const slice = makeSlice([1, 10]);
-			const result =
-				NORMALIZERS[NormalisationType.LogarithmicNormalization].normalize(
-					slice
-				);
-			expect(result[0]).toBeCloseTo(Math.log(2), 5);
-			expect(result[1]).toBeCloseTo(Math.log(11), 5);
-		});
-
-		test("should handle negative values", () => {
-			const slice = makeSlice([-1]);
-			const result =
-				NORMALIZERS[NormalisationType.LogarithmicNormalization].normalize(
-					slice
-				);
-			expect(result[0]).toBeCloseTo(-Math.log(2), 5);
-		});
-	});
-
-	describe(NormalisationType.RobustScaling, () => {
-		test("should scale by IQR", () => {
-			const slice = makeSlice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-			const result =
-				NORMALIZERS[NormalisationType.RobustScaling].normalize(slice);
-			expect(result[4]).toBeCloseTo((5 - 5.5) / (8 - 3), 3);
-		});
-
-		test("should handle constant values", () => {
-			const slice = makeSlice([5, 5, 5]);
-			const result =
-				NORMALIZERS[NormalisationType.RobustScaling].normalize(slice);
-			for (const x of result) {
-				expect(x).toBe(0);
-			}
-		});
-	});
-
-	describe("border", () => {
-		test("is replayed as none", () => {
-			const slice = makeSlice([-5, 10, 20]);
-			expect(NORMALIZERS.border.normalize(slice)).toBe(slice.data);
-		});
+	test("robust scaling divides by the IQR", () => {
+		const data = Float32Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+		NORMALIZERS[RobustScaling](data);
+		expect(data[4]).toBeCloseTo((5 - 5.5) / (8 - 3), 3);
 	});
 });

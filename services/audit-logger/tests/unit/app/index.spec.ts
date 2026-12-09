@@ -1,11 +1,7 @@
-import { beforeAll, describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
+import { fn } from "../../helpers/mock";
 
-const MOCK_LOGGER = {
-	info: jest.fn<(...args: any[]) => any>(),
-	warn: jest.fn<(...args: any[]) => any>(),
-	error: jest.fn<(...args: any[]) => any>(),
-	debug: jest.fn<(...args: any[]) => any>(),
-};
+const MOCK_LOGGER = { info: fn(), warn: fn(), error: fn(), debug: fn() };
 
 jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: MOCK_LOGGER,
@@ -13,7 +9,7 @@ jest.mock("@trading-model/runtime-http/logger", () => ({
 
 jest.mock("@trading-model/contracts/logger-registry", () => ({
 	getLogger: () => MOCK_LOGGER,
-	setLogger: jest.fn<(...args: any[]) => any>(),
+	setLogger: fn(),
 }));
 
 let capturedOptions: any;
@@ -21,22 +17,19 @@ let capturedOptions: any;
 jest.mock("@trading-model/runtime-http/bootstrap", () => ({
 	createBootstrap: jest.fn((options: any) => {
 		capturedOptions = options;
-		return { server: null, shutdown: jest.fn<(...args: any[]) => any>() };
+		return { server: null, shutdown: fn() };
 	}),
 }));
 
 jest.mock("@trading-model/runtime-http/telemetry", () => ({
-	startTelemetry: jest.fn<(...args: any[]) => any>(),
-	shutdownTelemetry: jest.fn<(...args: any[]) => any>(),
+	startTelemetry: fn(),
+	shutdownTelemetry: fn(),
 }));
 
 jest.mock("../../../src/infrastructure/config/env", () => ({
 	ENV: {
 		MONGODB_URI: "mongodb://localhost:27017/audit-logger",
 		PORT: 3001,
-		TLS_KEY_PATH: "/some/key.pem",
-		TLS_CERT_PATH: "/some/cert.pem",
-		TLS_CA_PATH: "/some/ca.pem",
 		INSTANCE_ID: "instance-1",
 		AUDIT_RETENTION_DAYS: 1827,
 		AUDIT_CHAIN_INTERVAL_MS: 900000,
@@ -47,20 +40,17 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 }));
 
 const MOCK_CHAIN_AUDIT_SCHEDULER = {
-	start: jest.fn<(...args: any[]) => any>(),
-	stop: jest.fn<(...args: any[]) => any>(),
+	start: fn(),
+	stop: fn(),
 };
 jest.mock("../../../src/application/audit-chain/chain-audit-scheduler", () => ({
 	ChainAuditScheduler: jest.fn((..._args: any[]) => MOCK_CHAIN_AUDIT_SCHEDULER),
 }));
 
 const MOCK_AUDIT_REPOSITORY_INSTANCE = {
-	insert: jest.fn<(...args: any[]) => any>(),
-	findById: jest.fn<(...args: any[]) => any>(),
-	query: jest.fn<(...args: any[]) => any>(),
-	getStats: jest.fn<(...args: any[]) => any>(),
-	ensureIndexes: jest.fn<(...args: any[]) => any>(),
-	warmStats: jest.fn<(...args: any[]) => any>(),
+	findById: fn(),
+	ensureIndexes: fn(),
+	warmStats: fn(),
 };
 
 jest.mock(
@@ -72,22 +62,17 @@ jest.mock(
 	})
 );
 
-jest.mock(
-	"../../../src/adapters/outbound/persistence/retired-collections",
-	() => ({ dropRetiredCollections: jest.fn<(...args: any[]) => any>() })
-);
-
 const MOCK_HTTP_SERVER = {};
 jest.mock("../../../src/application/server", () => ({
 	createServer: jest.fn((..._args: any[]) => MOCK_HTTP_SERVER),
 }));
 
-const MOCK_DB = { collection: jest.fn<(...args: any[]) => any>() };
+const MOCK_DB = { collection: fn() };
 const MOCK_MONGO_CLIENT = {
-	connect: jest.fn<(...args: any[]) => any>(),
+	connect: fn(),
 	db: jest.fn((..._args: any[]) => MOCK_DB),
-	close: jest.fn<(...args: any[]) => any>(),
-	on: jest.fn<(...args: any[]) => any>(),
+	close: fn(),
+	on: fn(),
 };
 
 jest.mock("mongodb", () => ({
@@ -95,32 +80,24 @@ jest.mock("mongodb", () => ({
 }));
 
 const MOCK_BROKER_MESSAGE_INSTANCE = {
-	subscribe: jest.fn<(...args: any[]) => any>(),
-	stop: jest.fn<(...args: any[]) => any>(),
+	subscribe: fn(),
+	stop: fn(),
 };
 
 jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
 }));
 
-jest.mock("@trading-model/messaging-client", () => {
-	return {
-		__esModule: true,
-		default: jest
-			.fn<(...args: any[]) => any>()
-			.mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
-	};
-});
+jest.mock("@trading-model/messaging-client", () => ({
+	__esModule: true,
+	default: fn().mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
+}));
 
 import "../../../src/application/index";
 
 jest.setTimeout(30000);
 
 describe("Audit Logger entry point (index.ts)", () => {
-	beforeAll(() => {
-		expect(capturedOptions).toBeDefined();
-	});
-
 	it("starts, then stops and releases every resource once", async () => {
 		expect(await capturedOptions.createServer()).toBe(MOCK_HTTP_SERVER);
 		capturedOptions.onStart();

@@ -12,10 +12,8 @@ export const ErrorResponse = z.object({
 		.array(z.object({ field: z.string(), message: z.string() }))
 		.optional(),
 });
-/** Body shape of an error response sent by an API route. */
 export type ErrorResponse = z.output<typeof ErrorResponse>;
 
-/** HTTP methods an API route can be mounted on. */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**

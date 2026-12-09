@@ -35,7 +35,7 @@ export const SERVICE_CONTAINERS = [
 const EDGE_URL = `http://localhost:${process.env.EDGE_PORT ?? 8449}`;
 
 /** API key the E2E overlay configures on the gateway (AUTH_TOKENS). */
-export const GATEWAY_API_KEY =
+const GATEWAY_API_KEY =
 	process.env.E2E_API_KEY ?? "e2e-api-key-0123456789abcdef0123456789abcdef";
 
 // The service images have no curl: an https request run by node from the container, with its SVID.
@@ -114,6 +114,13 @@ export async function externalRequest(
 	return { status: res.status, body: await res.text() };
 }
 
+/** `externalRequest` with the API key of the E2E overlay. */
+export const apiRequest = (path: string, options: MeshRequestOptions = {}) =>
+	externalRequest(path, {
+		...options,
+		headers: { "x-api-key": GATEWAY_API_KEY, ...options.headers },
+	});
+
 /** Docker health status of a container (`healthy`, `unhealthy`, `starting`). */
 export function containerHealth(container: string): string {
 	return execFileSync(
@@ -126,14 +133,14 @@ export function containerHealth(container: string): string {
 /** Polls `probe` until it returns a value; a throwing probe counts as not ready yet. */
 export async function eventually<T>(
 	description: string,
-	probe: () => T | undefined,
+	probe: () => T | undefined | Promise<T | undefined>,
 	{ timeoutMs = e2eTestTimeout, intervalMs = 1000 } = {}
 ): Promise<T> {
 	const deadline = Date.now() + timeoutMs;
 	let lastError: unknown;
 	while (Date.now() < deadline) {
 		try {
-			const value = probe();
+			const value = await probe();
 			if (value !== undefined) {
 				return value;
 			}
@@ -145,6 +152,18 @@ export async function eventually<T>(
 	throw new Error(
 		`Timed out after ${timeoutMs}ms waiting for ${description}` +
 			(lastError ? `: ${String(lastError)}` : "")
+	);
+}
+
+/** Waits until Docker reports `container` healthy. */
+export function untilHealthy(
+	container: string,
+	options?: { timeoutMs: number; intervalMs: number }
+): Promise<true> {
+	return eventually(
+		`${container} healthy`,
+		() => (containerHealth(container) === "healthy" ? true : undefined),
+		options
 	);
 }
 

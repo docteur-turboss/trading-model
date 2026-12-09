@@ -18,8 +18,8 @@ import {
 	TRAINING_STATUS,
 } from "../config/metrics";
 import { featureDriftScore } from "../domain/feature-drift";
-import type { WindowSet } from "../domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
+import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import type { SimulatorCosts } from "../domain/genetic-algorithm/rl-backend";
 import { trunkSha256 } from "../domain/genetic-algorithm/shared-trunk";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
@@ -56,7 +56,6 @@ export interface TrainerDeps {
 	models: ModelArtifactStorePort;
 	/** Instance written in the artifacts it produces. */
 	instanceId: string;
-	/** Where the session runs. */
 	runner: TrainingRunner;
 	/** Costs of a daily asset (ADR-0083); undefined: a crypto symbol on one-minute candles. */
 	dailyCosts: (symbol: TradingSymbol) => SimulatorCosts | undefined;
@@ -169,19 +168,6 @@ export class Trainer {
 		if (failed && !failed.ok) {
 			return failed.error;
 		}
-		// One simulator cost model serves the whole session (ADR-0083): a daily
-		// symbol next to a crypto one would be scored on the wrong costs.
-		const daily = symbols.map(
-			(symbol) => this._deps.dailyCosts(symbol) !== undefined
-		);
-		if (daily.some((isDaily) => isDaily !== daily[0])) {
-			return this._handleTrainingError(
-				symbols[0],
-				new Error(
-					`Shared trunk group mixes daily and intraday symbols: ${symbols.join(", ")}`
-				)
-			);
-		}
 		const sets = checks.map((check) => (check.ok ? check.windowSets : []));
 		const windowSets = sets.flatMap((group, index) =>
 			group.map((ws) => ({ ...ws, symbol: String(symbols[index]) }))
@@ -290,8 +276,7 @@ export class Trainer {
 		windowSets: WindowSet[],
 		signal: AbortSignal
 	): Promise<TrainingSessionResult> {
-		const run: TrainingRunner = this._deps.runner;
-		const result = await run(
+		const result = await this._deps.runner(
 			windowSets,
 			{ ...this._deps.settings, costs: this._deps.dailyCosts(symbol) },
 			this._deps.telemetry,
@@ -398,9 +383,8 @@ export class Trainer {
 		summary: BestAgentSummary,
 		stored: StoredModelRef
 	): Promise<void> {
-		const publisher = this._deps.publisher;
 		try {
-			await publisher.publish(symbol, summary, stored);
+			await this._deps.publisher.publish(symbol, summary, stored);
 			// A slower call for an older version must not touch a newer entry.
 			if (this._unpublished.get(symbol)?.ref.version === stored.version) {
 				this._unpublished.delete(symbol);

@@ -14,7 +14,6 @@ import {
 import type { MarketDataSnapshot } from "../domain/market-data-snapshot";
 import type { MarketDataSourcePort } from "../domain/ports/market-data-source.port";
 
-/** A candle series: one symbol and interval from one source. */
 export interface CandleSeries {
 	source: DataSource;
 	symbol: TradingSymbol;
@@ -34,15 +33,9 @@ export interface LastCandle {
 	close: number;
 }
 
-type LimitFunction = <TArgs extends unknown[], TResult>(
-	fn: (...args: TArgs) => PromiseLike<TResult> | TResult,
-	...args: TArgs
-) => Promise<TResult>;
-
 interface SymbolState {
 	/** Open time of the next candle to fetch. */
 	cursor?: UnixTimestamp;
-	/** Close of the newest persisted candle. */
 	lastClose?: number;
 	/** Fetch cursor read from the newest persisted candle (once per process). */
 	cursorLoaded: boolean;
@@ -60,16 +53,14 @@ export const REPEATED_FAILURE_LOG_INTERVAL_MS = 15 * 60_000;
  * The fetch resumes at the newest persisted candle, so a restart loses none.
  */
 export class WorkerOrchestrator {
-	private readonly _maxConcurrency: PositiveInt;
 	private readonly _states = new Map<TradingSymbol, SymbolState>();
 
 	constructor(
-		maxConcurrency: PositiveInt,
+		private readonly _maxConcurrency: PositiveInt,
 		private readonly _symbols: TradingSymbol[],
 		private readonly _candleInterval: CandleInterval,
 		private readonly _deps: WorkerOrchestratorDeps
 	) {
-		this._maxConcurrency = maxConcurrency;
 		// Series at 0 from the start: increase() then sees the first failure,
 		// and a symbol that never persists a candle (SymbolMarketDataStale).
 		for (const symbol of _symbols) {
@@ -85,7 +76,13 @@ export class WorkerOrchestrator {
 	 */
 	async executeAll(signal?: AbortSignal): Promise<void> {
 		this._deps.source.beginCycle?.(this._symbols, signal);
-		const limiter = await _createLimiter(this._maxConcurrency);
+		// as unknown as: dynamic ESM import of p-limit has no CJS typing
+		const { default: pLimit } = (await import("p-limit")) as unknown as {
+			default: (
+				concurrency: number
+			) => (run: () => Promise<void>) => Promise<void>;
+		};
+		const limiter = pLimit(this._maxConcurrency);
 
 		const settled = await Promise.allSettled(
 			this._symbols.map((symbol) => limiter(() => this._scrape(symbol, signal)))
@@ -168,24 +165,17 @@ export class WorkerOrchestrator {
 		await this._deps.persist(snapshot);
 		getLogger().debug("Data persisted");
 		// Moves past the last persisted candle; a failed cycle is fetched again.
-		this._advanceCursor(state, snapshot);
+		const last = snapshot.candles?.at(-1);
+		if (last) {
+			state.cursor = UnixTimestamp.of(last.closeTimestamp + 1);
+			state.lastClose = last.close;
+		}
 	}
 
 	private _stateOf(symbol: TradingSymbol): SymbolState {
-		let state = this._states.get(symbol);
-		if (!state) {
-			state = { cursorLoaded: false };
-			this._states.set(symbol, state);
-		}
+		const state = this._states.get(symbol) ?? { cursorLoaded: false };
+		this._states.set(symbol, state);
 		return state;
-	}
-
-	private _seriesOf(symbol: TradingSymbol): CandleSeries {
-		return {
-			source: this._deps.source.id,
-			symbol,
-			interval: this._candleInterval,
-		};
 	}
 
 	/**
@@ -203,31 +193,13 @@ export class WorkerOrchestrator {
 		}
 		// Its open time, not close + 1: the newest candle may have been stored
 		// still open; fetching it again is an idempotent upsert.
-		const stored = await this._deps.lastCandle(this._seriesOf(symbol));
+		const stored = await this._deps.lastCandle({
+			source: this._deps.source.id,
+			symbol,
+			interval: this._candleInterval,
+		});
 		state.cursor = stored?.openTime;
 		state.lastClose = stored?.close;
 		state.cursorLoaded = true;
 	}
-
-	private _advanceCursor(
-		state: SymbolState,
-		snapshot: MarketDataSnapshot
-	): void {
-		const candles = snapshot.candles ?? [];
-		const last = candles[candles.length - 1];
-		if (last) {
-			state.cursor = UnixTimestamp.of(last.closeTimestamp + 1);
-			state.lastClose = last.close;
-		}
-	}
-}
-
-async function _createLimiter(
-	maxConcurrency: PositiveInt
-): Promise<LimitFunction> {
-	// as unknown as: dynamic ESM import of p-limit has no CJS typing
-	const { default: pLimit } = (await import("p-limit")) as unknown as {
-		default: (concurrency: number) => LimitFunction;
-	};
-	return pLimit(maxConcurrency);
 }

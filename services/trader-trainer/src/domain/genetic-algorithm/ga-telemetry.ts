@@ -12,17 +12,13 @@ export interface GaTelemetry {
 	genomeEvaluated(durationMs: number): void;
 }
 
+const noop = () => {
+	// Intentional no-op.
+};
+
 export const NoopGaTelemetry: GaTelemetry = {
-	generationStarted: () => {
-		// Intentional no-op.
-	},
-	stagnationUpdated: () => {
-		// Intentional no-op.
-	},
-	evaluationFailed: () => {
-		// Intentional no-op.
-	},
-	genomeEvaluated: () => {
-		// Intentional no-op.
-	},
+	generationStarted: noop,
+	stagnationUpdated: noop,
+	evaluationFailed: noop,
+	genomeEvaluated: noop,
 };

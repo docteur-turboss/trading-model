@@ -54,7 +54,11 @@ export class KubernetesLease implements LeaderLeasePort {
 		private readonly _now: () => number = Date.now
 	) {}
 
-	async tryAcquireOrRenew(): Promise<boolean> {
+	/**
+	 * A holder whose renewal conflicts reads again: an annotation write also
+	 * changes `resourceVersion`. Throws when it still conflicts after `retries`.
+	 */
+	async tryAcquireOrRenew(retries = 2): Promise<boolean> {
 		const lease = await this._api.get();
 		const now = this._now();
 		if (lease.metadata.resourceVersion !== this._observedVersion) {
@@ -70,36 +74,56 @@ export class KubernetesLease implements LeaderLeasePort {
 			return false;
 		}
 		const time = _microTime(now);
-		return this._write(lease, {
+		const written = await this._write(lease, {
 			holderIdentity: this._identity,
 			leaseDurationSeconds: LEASE_DURATION_SECONDS,
 			acquireTime: held ? spec.acquireTime : time,
 			renewTime: time,
 			leaseTransitions: (spec.leaseTransitions ?? 0) + (held ? 0 : 1),
 		});
+		if (written !== "conflict") {
+			return written;
+		}
+		if (!held) {
+			return false;
+		}
+		if (retries === 0) {
+			throw new Error("Lease not renewed: update conflict");
+		}
+		return this.tryAcquireOrRenew(retries - 1);
 	}
 
+	/** Throws when the Lease is still held by this instance after 3 conflicts. */
 	async release(): Promise<void> {
-		const lease = await this._api.get();
-		if (lease.spec?.holderIdentity !== this._identity) {
-			return;
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const lease = await this._api.get();
+			if (lease.spec?.holderIdentity !== this._identity) {
+				return;
+			}
+			// No holder: a candidate takes it on its next try, without waiting for expiry.
+			const { holderIdentity: _released, ...spec } = lease.spec;
+			const updated = await this._api.update({
+				...lease,
+				spec: {
+					...spec,
+					leaseDurationSeconds: 1,
+					renewTime: _microTime(this._now()),
+				},
+			});
+			if (updated !== "conflict") {
+				return;
+			}
 		}
-		// No holder: a candidate takes it on its next try, without waiting for expiry.
-		const { holderIdentity: _released, ...spec } = lease.spec;
-		await this._write(lease, {
-			...spec,
-			leaseDurationSeconds: 1,
-			renewTime: _microTime(this._now()),
-		});
+		throw new Error("Lease not released: update conflict");
 	}
 
 	private async _write(
 		lease: Lease,
 		spec: NonNullable<Lease["spec"]>
-	): Promise<boolean> {
+	): Promise<boolean | "conflict"> {
 		const updated = await this._api.update({ ...lease, spec });
 		if (updated === "conflict") {
-			return false;
+			return updated;
 		}
 		this._observedVersion = updated.metadata.resourceVersion;
 		this._observedAt = this._now();

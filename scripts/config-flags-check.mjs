@@ -1,40 +1,18 @@
 /**
- * Finds configuration that no deployment can turn on (ADR-0013).
- *
- * Import reachability (`reach:check`) sees a module as live as soon as
- * something imports it, even when the code behind it only runs if a variable
- * is set. ADR-0013 found such a case: a WebSocket client behind `WS_URL`,
- * which no deployment defined, so the client never started.
- *
- * This check lists every environment variable the services and packages read
- * (keys of the Zod env schemas, `process.env.X`) and looks for each name in
- * the deployment profiles: `.env.example`, `docker-compose.yml`, `deploy/`,
- * the Dockerfiles and the deploy workflow. A variable read by the code is
- * classified as:
- *   - required: no default; the service refuses to start without it
+ * Finds configuration no deployment can turn on (ADR-0013: a client behind `WS_URL`, set nowhere, never started).
+ * Each variable src reads (Zod env schema keys, `process.env.X`) is looked up in the deployment profiles:
+ *   - required: no default; set nowhere = a service that cannot start
  *   - default:  has a default, so its code path runs either way
- *   - optional: no default; absent means "off" (the ADR-0013 case)
- *   - off:      a switch whose default is false; absent means "off" too
- *
- * Fails when an optional or off variable is defined in no profile (code that no
- * deployment turns on), when a required one is defined nowhere (a service
- * that cannot start), or when code reads `env.X` / `ENV.X` for a variable no
- * schema declares: Zod drops unknown keys, so it is always undefined, whatever
- * a deployment sets. Exceptions live in ALLOWED_UNSET, each with its reason.
- * Also fails when a variable the code reads has no table row in
- * `docs/deployment/ENV.md` (a line starting with `| \`NAME\` |`), so that
- * reference stays exhaustive. A mention in prose or in another row's
- * description does not count.
- * A variable that profiles set but no code reads is reported as a warning.
+ *   - optional, or off (a switch defaulting to false): set nowhere = code that never runs, unless ALLOWED_UNSET
+ * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined), on a variable
+ * without its `| `NAME` |` row in docs/deployment/ENV.md, and on a compose `${X:?}` without `X=` in .env.example.
  *
  * Usage: node scripts/config-flags-check.mjs [--list]
  */
-import { readdirSync, readFileSync, } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { WORKSPACE_ROOTS, walk } from './lib/fs.mjs';
+import { readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { ROOT, walk, workspaceDirs } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LIST = process.argv.includes('--list');
 
 /**
@@ -54,10 +32,7 @@ const ENV_KEY = /^\s*([A-Z][A-Z0-9_]{2,}):\s*(z\b|[A-Za-z]+Schema\b)/;
 const PARSED_ENV_READ = /\b(?:env|ENV)\.([A-Z][A-Z0-9_]{2,})\b/g;
 const PROCESS_ENV = /process\.env(?:\.([A-Z][A-Z0-9_]+)|\[\s*['"]([A-Z][A-Z0-9_]+)['"]\s*\])/g;
 
-const workspaces = WORKSPACE_ROOTS.flatMap((group) =>
-  readdirSync(join(ROOT, group)).map((entry) => join(ROOT, group, entry)),
-);
-const sourceFiles = workspaces.flatMap((dir) =>
+const sourceFiles = workspaceDirs().flatMap((dir) =>
   walk(join(dir, 'src'), (file) => /\.tsx?$/.test(file) && !/\.(spec|d)\.ts$/.test(file)),
 );
 
@@ -155,6 +130,12 @@ for (const [name, files] of [...parsedReads].sort(([a], [b]) => a.localeCompare(
 const envExample = readFileSync(join(ROOT, '.env.example'), 'utf8');
 for (const [, name] of readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8').matchAll(/\$\{([A-Z0-9_]+):\?/g)) {
   if (!new RegExp(`^${name}=`, 'm').test(envExample)) errors.push(`${name}: required by docker-compose.yml but has no uncommented line in .env.example`);
+}
+// decision-consumer splits and sizes orders on the limits of risk-execution: the two ConfigMaps must carry the same values.
+const properties = (service) => readFileSync(join(ROOT, 'deploy/k8s/config', `${service}.properties`), 'utf8');
+for (const name of ['RISK_ALLOCATED_CAPITAL', 'RISK_INSTRUMENTS', 'RISK_LIMITS_JSON']) {
+  const [dcn, rx] = ['decision-consumer', 'risk-execution'].map((service) => new RegExp(`^${name}=(.*)$`, 'm').exec(properties(service))?.[1]);
+  if (dcn !== rx) errors.push(`${name}: decision-consumer.properties (${dcn}) differs from risk-execution.properties (${rx})`);
 }
 for (const name of Object.keys(ALLOWED_UNSET)) {
   if (!read.has(name)) errors.push(`${name}: in ALLOWED_UNSET but no code reads it`);

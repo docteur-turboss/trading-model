@@ -3,12 +3,7 @@
 **Severity:** L1-L2  
 **Alert:** `SLOAvailabilityFastBurn`, `ServiceDown` post-deployment
 
-## Detection
-
-- Prometheus alerts fire immediately after deployment
-- Synthetic monitoring shows error rate increase
-- Rollout status shows `CrashLoopBackOff` or unavailable replicas
-- E2E smoke tests fail
+Also: `CrashLoopBackOff` or unavailable replicas, or failing smoke tests.
 
 ## Immediate Response
 
@@ -23,9 +18,8 @@ N+1 migrations broke N (images already back on N).
 
 Prerequisites:
 
-1. A recent backup exists (`db-backup` CronJob, daily; hourly archives for PITR).
-2. Images first: services on N must run before the schema goes back, or N+1
-   code hits a schema it does not know.
+1. A recent backup exists.
+2. Images first: services on N must run before the schema goes back.
 3. `MIGRATE_IMAGE` pinned to the digest of the release that **applied** the
    migrations (an older image lacks the `.down.sql` of newer ones).
 
@@ -48,8 +42,6 @@ Limits:
   down re-adds `id` to the primary keys, not what the up step discarded.
   Restore instead: `restore-k8s.sh --until <instant>` (PITR, RPO 1 h,
   [ADR-0031](../../adr/0031-point-in-time-recovery-hourly-archives.md)).
-- Expand/contract (ADR-0040): N+1 only adds, so N normally runs on the N+1
-  schema and a schema rollback is rarely needed.
 - A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
 
 ## Root Cause Investigation
@@ -57,7 +49,6 @@ Limits:
 ### 1. Check what changed
 
 ```bash
-# Compare current vs previous deployment
 # <env> = staging | production. Kustomize first: raw manifests are not what deploy.yml applies.
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<env> \
   | kubectl diff -n trading-model -f -
@@ -66,45 +57,13 @@ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<en
 kubectl get deployment -n trading-model <service-name> -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
-### 2. Check logs
+### 2. Check logs and pod events
 
-```bash
-# Previous pod logs (before crash)
-kubectl logs -n trading-model deployment/<service-name> --previous --tail=100
-
-# Current pod logs
-kubectl logs -n trading-model deployment/<service-name> --tail=100
-```
-
-### 3. Check resource issues
-
-```bash
-kubectl describe pod -n trading-model -l app.kubernetes.io/component=<service-name>
-```
+As in [runbook-service-down, Initial Triage](runbook-service-down.md#initial-triage).
 
 ## Post-Recovery
 
-### After successful rollback
-
-- [ ] Verify all health endpoints return 200
-- [ ] Run the smoke test (`deploy/k8s/scripts/deploy-k8s.sh smoke-test`)
-- [ ] Confirm Prometheus alerts resolve
-- [ ] Document deployment failure in post-mortem
-
-### Before re-deploying
-
-- [ ] Identify root cause (config error, code bug, resource limit, etc.)
-- [ ] Fix in development branch
-- [ ] Run full CI pipeline on fix branch
-- [ ] Deploy to staging first
-- [ ] Monitor staging for 30 minutes before production
-- [ ] If staging passes, deploy to production with canary
-
-## Prevention Checklist
-
-- [ ] Pre-deployment: verify ConfigMap changes match acceptance criteria
-- [ ] Pre-deployment: run E2E smoke tests
-- [ ] Pre-deployment: verify resource requests/limits
-- [ ] Deployment: use rolling update with `maxUnavailable: 0` and `maxSurge: 1` (surge first: with one replica, `maxUnavailable: 1` leaves no ready pod during the rollout, issue #699; `tests/k8s/check-overlays.mjs` enforces it)
-- [ ] Deployment: use canary for major changes (`deploy.yml` uses 10%: `canary_replicas = total * 10 / 100`, minimum 1; 2 replicas give 1 canary pod, about 33% of traffic)
-- [ ] Post-deployment: nothing to watch by hand, the `Verify release` step of `deploy.yml` (`deploy-k8s.sh verify-release`) repeats an API call through edge-proxy, a market-data freshness check and a no-critical-alert check over `VERIFY_WINDOW_SECONDS` (default 600 s) and rolls back on failure (docs/deployment/DEPLOY.md, "Release verification")
+After the rollback: health endpoints return 200, the smoke test passes
+(`deploy/k8s/scripts/deploy-k8s.sh smoke-test`), alerts resolve, post-mortem
+written. Redeploy only once the cause is fixed and CI is green: staging first
+(watch it 30 minutes), then production, with a canary for major changes.

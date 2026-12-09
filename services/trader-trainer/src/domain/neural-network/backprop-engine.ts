@@ -72,6 +72,10 @@ function applyLayerGradients(
 }
 
 export class BackpropEngine {
+	/** Per-layer gradient buffers, overwritten by each backprop: they never leave the engine. */
+	private readonly _outGrads: Float32Array[] = [];
+	private readonly _deltas: Float32Array[] = [];
+
 	constructor(private readonly _deps: NnTrainingDeps) {}
 
 	private _computeOutputDelta(
@@ -83,7 +87,8 @@ export class BackpropEngine {
 		const outputZ = context.layerZValues[last];
 		const output = context.layerOutputs[last];
 		const lossGrad = mseGradient(output, target);
-		const delta = new Float32Array(output.length);
+		this._deltas[last] ??= new Float32Array(output.length);
+		const delta = this._deltas[last];
 		const { fn, derivative } = ACTIVATIONS[config.activationType[last]];
 		for (let j = 0; j < output.length; j++) {
 			// `output` may include the DenseSkip residual: derive from the pre-skip value.
@@ -109,7 +114,8 @@ export class BackpropEngine {
 			const { fn, derivative } = ACTIVATIONS[config.activationType[layerIdx]];
 			const zs = context.layerZValues[layerIdx];
 			// dL/dy: Wᵀ of the next deltas, plus the residual path mirroring the forward projection.
-			const outGrad = new Float32Array(next.fanIn);
+			this._outGrads[layerIdx] ??= new Float32Array(next.fanIn);
+			const outGrad = this._outGrads[layerIdx];
 			for (let i = 0; i < outGrad.length; i++) {
 				let sum = 0;
 				for (let j = 0; j < next.fanOut; j++) {
@@ -124,7 +130,8 @@ export class BackpropEngine {
 				}
 			}
 			// f' from f(z), never from the output after the skip term.
-			const delta = new Float32Array(outGrad.length);
+			this._deltas[layerIdx] ??= new Float32Array(outGrad.length);
+			const delta = this._deltas[layerIdx];
 			for (let i = 0; i < delta.length; i++) {
 				delta[i] = outGrad[i] * derivative(fn(zs[i]), zs[i]);
 			}
@@ -135,22 +142,6 @@ export class BackpropEngine {
 		return deltas;
 	}
 
-	private _applyGradients(
-		context: ForwardContext,
-		allDeltas: Float32Array[]
-	): void {
-		for (let layerIdx = 0; layerIdx < this._deps.layers.length; layerIdx++) {
-			const layerInput =
-				layerIdx === 0 ? context.input : context.layerOutputs[layerIdx - 1];
-			applyLayerGradients(
-				this._deps.layers[layerIdx],
-				allDeltas[layerIdx],
-				layerInput,
-				this._deps
-			);
-		}
-	}
-
 	backprop(context: ForwardContext, target: Float32Array): void {
 		const outputDelta = this._computeOutputDelta(context, target);
 		const lastLayerIndex = this._deps.layers.length - 1;
@@ -159,7 +150,12 @@ export class BackpropEngine {
 			outputDelta,
 			context
 		);
-		this._applyGradients(context, [...hiddenDeltas, outputDelta]);
+		const allDeltas = [...hiddenDeltas, outputDelta];
+		this._deps.layers.forEach((layer, layerIdx) => {
+			const layerInput =
+				layerIdx === 0 ? context.input : context.layerOutputs[layerIdx - 1];
+			applyLayerGradients(layer, allDeltas[layerIdx], layerInput, this._deps);
+		});
 	}
 
 	computeLoss(output: Float32Array, target: Float32Array): number {

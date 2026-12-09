@@ -1,8 +1,6 @@
 # Security Standards
 
-## Why
-
-Protect the infrastructure, guarantee data integrity, and ensure robust authentication between services. This project interacts with real financial markets — security flaws can lead to financial loss.
+This project interacts with financial markets: a security flaw can lead to financial loss.
 
 ## mTLS (Mutual TLS)
 
@@ -15,52 +13,11 @@ service's SVID and write it to `/run/spire/svid` (`svid.pem`, `svid_key.pem`,
 `bundle.pem`), consumed via `TLS_*_PATH`. No manual certificate generation is
 required.
 
-Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring):
-
-- `api-gateway`
-- `audit-logger`
-- `decision-consumer`
-- `edge-proxy`
-- `financial-scraper`
-- `model-evaluator`
-- `risk-execution`
-- `trader-trainer`
-
-### mTLS Configuration in the Service
-
-```typescript
-import { ServiceId } from '@trading-model/primitives/primitives';
-import { createServiceServer } from '@trading-model/runtime-http/service-server-factory';
-import { ENV } from '../config/env';
-
-export function createServer() {
-  return createServiceServer({
-    env: ENV,
-    serviceId: ServiceId.of('my-service'),
-    routes: app => {
-      /* ... */
-    },
-  });
-}
-```
+Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring).
 
 ## Environment Variable Validation (Zod)
 
-All environment variables are validated at startup via **Zod**. The application **fails immediately** (fail-fast) if a variable is missing or invalid.
-
-```typescript
-import { z } from 'zod';
-
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']),
-  PORT: z.coerce.number().default(3000),
-  TLS_KEY_PATH: z.string().min(1),
-  TLS_CERT_PATH: z.string().min(1),
-  TLS_CA_PATH: z.string().min(1),
-});
-
-export const config = envSchema.parse(process.env);
-```
+Every environment variable is validated with Zod at startup; the service fails fast on a missing or invalid one.
 
 ## Secrets
 
@@ -73,22 +30,11 @@ export const config = envSchema.parse(process.env);
 
 Docker Compose overrides, with example values: [`.env.example`](../../.env.example). The gateway API keys are `GATEWAY_AUTH_TOKENS` there (`AUTH_TOKENS` inside the api-gateway container).
 
-The gateway accepts the token as `x-api-key: <token>` or `Authorization: Bearer <token>`. Tokens are compared as SHA-256 digests with `timingSafeEqual`; the client identity (rate-limit key) is derived from the digest, never from the raw token. Key format and the other variables: [ENV.md](../deployment/ENV.md).
-
-### .env Files Excluded (all in .gitignore)
-
-```
-.env
-.env.local
-.env.*.local
-```
+Token handling: [api-gateway.md](../services/api-gateway.md#proxy-routes); key format and the other variables: [ENV.md](../deployment/ENV.md).
 
 ## Dependencies
 
-- **bun audit**: Run regularly to detect known vulnerabilities
-- **Dependabot**: Enabled on the repository — automatic PRs for security updates
-- Quick review and merge of Dependabot PRs (high priority)
-- No dependencies with known vulnerabilities in production
+[Quality Gates](../standards/quality-gates.md#dependencies).
 
 ## Reporting a Vulnerability
 
@@ -112,9 +58,3 @@ The reporting procedure (private email channel, acknowledgement delay, disclosur
 - Commit keys, tokens, certificates, or passwords
 - Disable mTLS validation in development
 - Use weak cryptographic algorithms
-
-## References
-
-- [SECURITY.md](../../SECURITY.md) — Security policy (reporting, procedure)
-- [Architecture Standards](../standards/architecture-standards.md) — Network security overview
-- [Quality Gates](../standards/quality-gates.md) — Quality standards including security

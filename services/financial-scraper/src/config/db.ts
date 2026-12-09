@@ -4,11 +4,13 @@ import { MySql2PoolQueryRunner } from "ts-sql-query/queryRunners/MySql2PoolQuery
 import type { DBConnection } from "../adapters/outbound/persistence/schema/market-table";
 import { createDbConfigFromEnv } from "./db-connection-config";
 
-/** Longest legitimate read (paginated SELECT); the server aborts it past this. */
-const QUERY_TIMEOUT_MS = 30_000;
+/** HTTP callers give up at 10 s (gateway, HttpClient default): the server aborts the SELECT then. */
+const QUERY_TIMEOUT_MS = 10_000;
 /** Longest wait for a free pool connection before the caller gets an error. */
 const ACQUIRE_TIMEOUT_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 10_000;
+/** Under the 2 s bound of a readiness check. */
+const PING_TIMEOUT_MS = 1_500;
 
 const POOL: Pool = createPool({
 	...createDbConfigFromEnv(),
@@ -60,25 +62,40 @@ POOL.getConnection = ((cb: Parameters<Pool["getConnection"]>[0]) => {
 	});
 }) as Pool["getConnection"];
 
-const POOL_RUNNER = new MySql2PoolQueryRunner(POOL);
+// Readiness has its own connection: slow reads filling POOL must not mark every replica unready.
+const PING_POOL: Pool = createPool({
+	...createDbConfigFromEnv(),
+	connectionLimit: 1,
+	connectTimeout: PING_TIMEOUT_MS,
+});
 
-const DbConnection = class extends MySqlConnection<"DBConnection"> {
-	constructor() {
-		super(POOL_RUNNER);
+/** Runs `SELECT 1` outside the query pool; rejects when MySQL does not answer. */
+export async function pingDatabase(): Promise<void> {
+	const connection = await PING_POOL.promise().getConnection();
+	try {
+		await connection.query({ sql: "SELECT 1", timeout: PING_TIMEOUT_MS });
+	} catch (error) {
+		// A timed-out query still occupies the connection: drop it, the next ping reconnects.
+		connection.destroy();
+		throw error;
 	}
-};
-
-export function createDBConnection(): DBConnection {
-	return new DbConnection();
+	connection.release();
 }
 
-/** Shared MySQL connection pool for direct driver access (migrations, raw queries). */
+const POOL_RUNNER = new MySql2PoolQueryRunner(POOL);
+
+class DbConnection extends MySqlConnection<"DBConnection"> {}
+
+export function createDBConnection(): DBConnection {
+	return new DbConnection(POOL_RUNNER);
+}
+
 export const DATABASE = POOL;
 
 /**
- * Closes the pool on shutdown: its idle connections keep the event loop
+ * Closes the pools on shutdown: its idle connections keep the event loop
  * alive, so the process would only end at SIGKILL (the grace period).
  */
 export async function closeDatabase(): Promise<void> {
-	await POOL.promise().end();
+	await Promise.all([POOL.promise().end(), PING_POOL.promise().end()]);
 }

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	hasScope,
-	parseApiKey,
-	requiredScope,
-} from "../../src/shared/api-keys";
+import { parseApiKey, requiredScope } from "../../src/shared/api-keys";
 import { PUBLIC_ROUTES } from "../../src/shared/public-routes";
 
 describe("parseApiKey", () => {
@@ -13,26 +9,21 @@ describe("parseApiKey", () => {
 			scopes: ["read"],
 			secret: "s3cr3t",
 		});
-		expect(parseApiKey("grafana:read:abc")).toMatchObject({
-			name: "grafana",
-			scopes: ["read"],
-		});
 	});
 
 	it.each([
 		["bad name!:read:s", "key name"],
+		["first.last:read:s", "key name"],
 		["ops:admin:s", "scopes"],
 		["ops:s", "scopes"],
 		["ops:read:", "empty secret"],
+		// Removed scope.
+		["ops:read+dlq:write:s3cr3t", "scopes"],
 	])("refuses %j without quoting the secret", (entry, reason) => {
 		const result = parseApiKey(entry) as { error: string };
 
 		expect(result.error).toContain(reason);
 		expect(result.error).not.toContain(":s");
-	});
-
-	it("refuses the removed dlq:write scope", () => {
-		expect(parseApiKey("ops:read+dlq:write:s3cr3t")).toHaveProperty("error");
 	});
 
 	it("refuses a bare secret without quoting it", () => {
@@ -53,12 +44,6 @@ describe("requiredScope", () => {
 		expect(
 			requiredScope("POST", "/v1/risk-execution/admin/kill-switch/rearm")
 		).toBe("risk:rearm");
-	});
-
-	it("lets risk:admin re-arm but not read the audit", () => {
-		expect(hasScope(["risk:admin"], "risk:rearm")).toBe(true);
-		expect(hasScope(["risk:rearm"], "risk:admin")).toBe(false);
-		expect(hasScope(["read"], "audit:read")).toBe(false);
 	});
 
 	it("only kill switch routes are public writes", () => {

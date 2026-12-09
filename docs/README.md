@@ -19,16 +19,6 @@ Welcome to the **trading-model** documentation.
 | [Databases](architecture/databases.md) | MySQL schemas, MongoDB collections, entity definitions |
 | [ADR Index](adr/README.md) | Architecture decision records |
 
-## Concepts
-
-Conceptual explanations of core algorithms, independent of implementation:
-
-| Document | Description |
-| -------- | ----------- |
-| [Genetic Algorithm](concepts/genetic-algorithm.md) | NSGA-II, Pareto front, selection, crossover, mutation |
-| [Neural Network](concepts/neural-network.md) | Feedforward networks, DQN, backpropagation, experience replay |
-| [Training Process](concepts/training-process.md) | Walk-forward validation, feature engineering, reward shaping |
-
 ## Services & Packages
 
 Per-service and per-package documentation: see the [services index](services/README.md) (all services, ports, purposes).
@@ -45,24 +35,9 @@ There is no frontend for now: the admin SPA was removed until a new one is speci
 | [Troubleshooting](troubleshooting/README.md) | Common issues, diagnostics, recovery |
 | [CI/CD](ci-cd/README.md) | Pipeline standards and workflows |
 
-## Development Standards
-
-| Document | Description |
-| -------- | ----------- |
-| [Commit Standards](standards/commit-standards.md) | Gitmoji format, scopes, body/footer |
-| [PR Standards](standards/pr-standards.md) | Review process, labels, template |
-| [Testing Standards](standards/testing-standards.md) | Jest, coverage thresholds, patterns |
-| [Code Style](standards/code-style.md) | Naming, Biome, import order |
-| [JSDoc Standard](standards/jsdoc-standards.md) | JSDoc formatting rules |
-| [Health Endpoints](standards/health-endpoints.md) | Health check endpoint standards |
-
 ## Reference
 
-| Document | Description |
-| -------- | ----------- |
-| [Genetic Algorithm](reference/genetic-algorithm.md) | GA module implementation: types, API, code structure |
-| [Neural Network](reference/neural-network.md) | NN module implementation: class API, configuration, types |
-| [Training Process](reference/training-process.md) | Training pipeline implementation: flow, trigger, evaluation |
+[Implementation reference](reference/README.md): GA, neural network, training pipeline, table schemas, error codes.
 
 ## Cross-Cutting Concerns
 
@@ -70,7 +45,6 @@ There is no frontend for now: the admin SPA was removed until a new one is speci
 | ------- | ----------- |
 | [Security](security/README.md) | mTLS, token auth, vulnerability reporting |
 | [Compliance](compliance/README.md) | GDPR, MiFID II, MAR, DORA documentation |
-| [Glossary](glossary/README.md) | Domain terms (GA, DQN, mTLS, Sharpe ratio, etc.) |
 | [Contributing](contributing/README.md) | Contribution workflow, [release](contributing/release.md), adding services, documentation standards |
 | [Examples](../examples/) | Executable API workflow scripts |
 

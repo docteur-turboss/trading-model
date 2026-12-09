@@ -26,7 +26,6 @@
  *   - every relative link in a tracked *.md (docs/architecture/code/ excluded,
  *     it is generated) points at an existing file or folder (issue #372)
  *
-
  * - every PascalCase `Name` cited in code in docs/architecture/*.md exists in
  *   services/ or packages/ (issue #498)
  * - a docs/architecture/*.md page that cites a superseded ADR also cites one
@@ -41,9 +40,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { ROOT } from './lib/fs.mjs';
+import { headingSlugs } from './lib/markdown.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ADR_DIR = join(ROOT, 'docs/adr');
 const INDEX_PATH = join(ADR_DIR, 'README.md');
 const ADR_FILE = /^(\d{4})-[a-z0-9-]+\.md$/;
@@ -181,18 +180,6 @@ function checkIndex(adrs) {
   for (const file of adrs.keys()) {
     if (!rows.has(file)) errors.push(`README.md: ${file} is not in the index`);
   }
-}
-/** GitHub heading anchors of a Markdown text (fences skipped, duplicates suffixed -1, -2). */
-function headingSlugs(text) {
-  const seen = new Map();
-  const slugs = new Set();
-  for (const [, title] of text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').matchAll(/^#{1,6}\s+(.+?)\s*#*$/gm)) {
-    const slug = title.trim().toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu, '').replaceAll(' ', '-');
-    const n = seen.get(slug) ?? 0;
-    seen.set(slug, n + 1);
-    slugs.add(n ? `${slug}-${n}` : slug);
-  }
-  return slugs;
 }
 assert.deepEqual([...headingSlugs('# A — B (c)\n## A — B (c)\n```\n# no\n```')], ['a--b-c', 'a--b-c-1']);
 

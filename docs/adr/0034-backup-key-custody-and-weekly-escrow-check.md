@@ -7,9 +7,7 @@
 
 ## Context
 
-Every backup is encrypted with age for the recipients of `BACKUP_AGE_RECIPIENTS` (`scripts/backup-lib.sh`). Production accepted a single recipient, and nothing proved that a private key still held by someone decrypts the production backups: an age X25519 file does not name its recipients, only a real decryption proves a key works. A lost key, or a wrong value of the variable, made every backup unreadable, and nobody would know before the restore (audit sauvegarde-restauration 2026-11-01, finding A4, "backup breaker" no. 2, issue #327).
-
-The proof has a price. Any key able to run the check decrypts the whole off-site history too: 5 years of audit trail and market data, and 31 days of SPIRE CA private keys (ADR-0032). The choice is between keeping the escrow key offline, with a manual and therefore rare check, and putting it where an automated check can use it. The project owner chose automation (issue #327, 2026-11-03).
+Production accepted a single age recipient and nothing proved that a held private key still decrypts the backups (finding A4, issue #327). Only a real decryption proves it, and a key able to run that check decrypts the whole off-site history: the owner chose automation over an offline-only key (2026-11-03).
 
 ## Decision
 

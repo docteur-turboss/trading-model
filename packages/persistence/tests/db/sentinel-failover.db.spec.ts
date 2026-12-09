@@ -7,13 +7,12 @@ import {
 	type StartedTestContainer,
 	Wait,
 } from "testcontainers";
-import type { RedisConnectionConfig } from "../../src/redis-config";
 import { createRedisClient } from "../../src/redis-connection-manager";
-import { redisConnectionFromEnv } from "../../src/redis-env";
-
-const { composeImage } = require("../../../../scripts/compose-image.cjs") as {
-	composeImage: (service: string) => string;
-};
+import {
+	type RedisConnectionConfig,
+	redisConnectionFromEnv,
+} from "../../src/redis-env";
+import { composeImage, eventually } from "./support";
 
 const MASTER_NAME = "mymaster";
 const REDIS_PORT = 6379;
@@ -108,7 +107,7 @@ async function startTopology(): Promise<Topology> {
 /** Resolves once the sentinel names the replica as the master. */
 async function waitForPromotion({ sentinel, replica, network }: Topology) {
 	const replicaIp = replica.getIpAddress(network.getName());
-	while (true) {
+	await eventually(async () => {
 		const { output } = await sentinel.exec([
 			"redis-cli",
 			"-p",
@@ -117,26 +116,14 @@ async function waitForPromotion({ sentinel, replica, network }: Topology) {
 			"get-master-addr-by-name",
 			MASTER_NAME,
 		]);
-		if (
-			output.startsWith(`${replicaIp}
-`)
-		) {
-			return;
-		}
-		await new Promise((resolve) => setTimeout(resolve, 200));
-	}
+		return output.startsWith(`${replicaIp}\n`);
+	}, 120_000);
 }
 
 /** ioredis internals the reconnect race test drives (not part of its API). */
 interface SentinelInternals {
 	resolve(endpoint: unknown): Promise<unknown>;
 	failoverDetector?: { isDisconnected: boolean } | null;
-}
-
-async function waitUntil(condition: () => boolean | undefined): Promise<void> {
-	while (!condition()) {
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
 }
 
 async function role(client: Redis): Promise<string> {
@@ -162,22 +149,20 @@ async function expectServedByPromotedReplica(
 ): Promise<void> {
 	let promotedAt = Number.POSITIVE_INFINITY;
 	// Commands fail fast while Redis is unreachable (issue #1740): retry the write.
-	const written = async (): Promise<string> => {
-		while (true) {
-			try {
-				return await client.set("after-failover", "written");
-			} catch {
-				await new Promise((resolve) => setTimeout(resolve, 200));
-			}
-		}
-	};
-	const [result] = await Promise.all([
-		written(),
+	const written = eventually(
+		() =>
+			client.set("after-failover", "written").then(
+				(reply) => reply === "OK",
+				() => false
+			),
+		120_000
+	);
+	await Promise.all([
+		written,
 		waitForPromotion(topology).then(() => {
 			promotedAt = Date.now();
 		}),
 	]);
-	expect(result).toBe("OK");
 	expect(Date.now() - promotedAt).toBeLessThan(FAILOVER_DEADLINE_MS);
 	await expect(role(client)).resolves.toBe("master");
 	await expect(client.get("replicated")).resolves.toBe("1");
@@ -229,7 +214,11 @@ describe("createRedisClient (sentinel) — real failover", () => {
 			.mockImplementationOnce(async (endpoint) => {
 				const address = await resolve(endpoint);
 				await waitForPromotion(current);
-				await waitUntil(() => connector.failoverDetector?.isDisconnected);
+				await eventually(
+					() => connector.failoverDetector?.isDisconnected,
+					120_000,
+					50
+				);
 				return address;
 			});
 

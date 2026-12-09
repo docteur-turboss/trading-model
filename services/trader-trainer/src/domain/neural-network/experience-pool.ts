@@ -34,7 +34,7 @@ const PRIORITY_EPSILON = 1e-6;
 const DEFAULT_BETA_ANNEAL_RATE = 1e-4;
 
 class ExperiencePool implements ExperiencePoolPort {
-	private _poolMap = new Map<number, Experience>();
+	protected _poolMap = new Map<number, Experience>();
 	protected _nextPoolId = 0;
 	protected readonly _poolMaxSize: number;
 	protected readonly _rng: () => number;
@@ -44,26 +44,17 @@ class ExperiencePool implements ExperiencePoolPort {
 		this._rng = rng;
 	}
 
-	private _evictOldest(): void {
-		// Map keeps insertion order: the first key is the oldest; add() calls this only when non-empty.
-		const firstKey = this._poolMap.keys().next().value as number;
-		this._poolMap.delete(firstKey);
-	}
-
 	public add(experience: Experience): void {
 		const id = this._nextPoolId++;
 		this._poolMap.set(id, experience);
 		if (this._poolMap.size > this._poolMaxSize) {
-			this._evictOldest();
+			// Map keeps insertion order: the first key is the oldest.
+			this._poolMap.delete(this._poolMap.keys().next().value as number);
 		}
 	}
 
 	public getPoolSize(): number {
 		return this._poolMap.size;
-	}
-
-	protected getPoolMap(): Map<number, Experience> {
-		return this._poolMap;
 	}
 
 	/** Partial Fisher-Yates in O(batchSize): live ids are contiguous, so slot i is id `first + i`. */
@@ -148,7 +139,7 @@ class PrioritizedExperiencePool
 			);
 		}
 		ids.forEach((id, idx) => {
-			if (!this.getPoolMap().has(id)) {
+			if (!this._poolMap.has(id)) {
 				return;
 			}
 			const priority = Math.abs(tdErrors[idx]) + PRIORITY_EPSILON;
@@ -175,11 +166,13 @@ class PrioritizedExperiencePool
 			const max = this._poolMaxSize;
 			const id = first + ((slot - (first % max) + max) % max);
 			ids.push(id);
-			experiences.push(this.getPoolMap().get(id) as Experience);
+			experiences.push(this._poolMap.get(id) as Experience);
 			weights[i] =
 				((count * this._sum[leaf]) / total) ** -this._beta / maxWeight;
 		}
-		this._advanceBeta();
+		if (this._per.betaAnneal) {
+			this._beta = Math.min(1, this._beta + DEFAULT_BETA_ANNEAL_RATE);
+		}
 		return { experiences, ids, weights };
 	}
 
@@ -219,13 +212,6 @@ class PrioritizedExperiencePool
 			}
 		}
 		return node;
-	}
-
-	private _advanceBeta(): void {
-		if (!this._per.betaAnneal) {
-			return;
-		}
-		this._beta = Math.min(1, this._beta + DEFAULT_BETA_ANNEAL_RATE);
 	}
 }
 

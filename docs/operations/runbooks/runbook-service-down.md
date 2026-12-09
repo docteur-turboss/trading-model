@@ -4,12 +4,6 @@
 **Alert:** `ServiceDown`  
 **Affected:** Any trading-model service
 
-## Detection
-
-- Prometheus alert `ServiceDown` fires
-- Grafana dashboard shows `up == 0` for a target
-- Clients report connection errors to a specific service
-
 ## Initial Triage
 
 ```bash
@@ -48,8 +42,6 @@ The port 3001 health check below does not use TLS: also check that the logs show
 
 ## Recovery Verification
 
-After applying the fix, verify:
-
 ```bash
 # 1. Pod is running
 kubectl get pods -n trading-model -l app.kubernetes.io/component=<service-name>
@@ -63,16 +55,11 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 # 5. E2E smoke tests pass
 ```
 
-## Escalation
-
-If the service does not recover within 15 minutes:
-
-1. Open an incident ([incident-response.md](../incident-response.md))
-2. In severe cases, route traffic away from affected service
+Not recovered within 15 minutes: open an [incident](../incident-response.md).
 
 ## No scrape target
 
-**Alert:** `ServiceTargetsMissing` (critical, 5 min). Fires when a job has no `up` series, so `ServiceDown` (`up == 0`) stays silent. Covers the 7 application services; the two alerts never fire together for a job (series absent vs series at 0). `financial-scraper-collector` (K8s only) is covered by `CollectorNoLeader` and `MarketDataStale`.
+**Alert:** `ServiceTargetsMissing` (critical, 5 min): a job has no `up` series, so `ServiceDown` stays silent.
 
 ```bash
 kubectl get deploy,pods -n trading-model -l app.kubernetes.io/component=<job>   # replicas 0? Pending?
@@ -83,7 +70,7 @@ Compose: `docker compose ps <job>`. Also check the scrape config and `/targets` 
 
 ## Edge-proxy probe failing
 
-**Alert:** `EdgeProxyProbeFailing` (critical, 2 min). The edge-proxy is scraped by no job, so only the blackbox `/ping` probe (`http://edge-proxy:8080/ping`) sees it down. The cause of 502/504/429 is in its access log (`upstream_status`, `upstream_connect_time`).
+**Alert:** `EdgeProxyProbeFailing` (critical, 2 min): the blackbox probe of `http://edge-proxy:8080/ping` fails. The cause of 502/504/429 is in its access log (`upstream_status`, `upstream_connect_time`).
 
 ```bash
 kubectl get deploy,pods -n trading-model -l app.kubernetes.io/component=edge-proxy

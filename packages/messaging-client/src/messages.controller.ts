@@ -5,11 +5,12 @@ import { MESSAGES_UNKNOWN_TOPIC_TOTAL } from "./bus/metrics";
 import {
 	EVENT_VALIDATORS,
 	MESSAGE_PAYLOAD_SCHEMA,
-} from "./shared/barrel/message.schema";
+} from "./messages/schemas/message-payload.schema";
 
 // One warning per topic and process; the counter carries the volume.
 // shortcut: unbounded, topics come from internal producers; cap it if a producer can mint topics.
 const unknownTopicsWarned = new Set<string>();
+const KNOWN_TOPICS = new Set(Object.keys(EVENT_VALIDATORS));
 
 /** Delivered `messageId`s remembered per process: bounds the memory of the dedup. */
 export const DELIVERED_IDS_MAX = 10_000;
@@ -38,7 +39,7 @@ export async function deliverToHandler(
 	signal?: AbortSignal
 ): Promise<boolean> {
 	// Expand/contract (ADR-0040): a topic added by release N is not dead-lettered at an N-1 subscriber.
-	if (!Object.keys(EVENT_VALIDATORS).includes(metadata.topic)) {
+	if (!KNOWN_TOPICS.has(metadata.topic)) {
 		MESSAGES_UNKNOWN_TOPIC_TOTAL.inc({ topic: metadata.topic });
 		if (!unknownTopicsWarned.has(metadata.topic)) {
 			unknownTopicsWarned.add(metadata.topic);

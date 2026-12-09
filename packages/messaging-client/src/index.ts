@@ -1,2 +1,2 @@
-export { default, HELPER } from "./broker-message";
-export type { SubscribesTopicsPayload } from "./types/payloads";
+export { default } from "./broker-message";
+export { MessageMetadataBuilder } from "./messages/message-metadata-builder";

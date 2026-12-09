@@ -11,7 +11,6 @@ import { metricsHandler } from "../config/metrics";
 import { ENV } from "../infrastructure/config/env";
 import type { Trainer } from "./trainer";
 
-/** Create and return a secure Express server with trader-trainer routes. */
 export function createServer(trainer: Trainer, models: TrainerRoutesOptions) {
 	return createServiceServer({
 		env: ENV,

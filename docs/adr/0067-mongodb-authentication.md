@@ -1,13 +1,9 @@
 # ADR-0067: MongoDB Authentication: keyFile, One User per Client, Switch in Two Releases
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #669, validated by the owner on 2026-11-08)
 **Related:** [ADR-0056](./0056-infrastructure-metrics-exporters.md) (§4: the `exporter` user it deferred), [ADR-0047](./0047-redis-isolation-per-service.md) (same model for Redis), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) and [ADR-0050](./0050-audit-chain-single-writer-lease.md) (the audit trail this protects), [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (oplog archives), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand / contract)
 **Verified by:** `packages/persistence/tests/db/mongo-users.db.spec.ts`, `packages/persistence/tests/unit/mongo-connection-manager.spec.ts`, `tests/k8s/run-kind.sh`, `tests/k8s/check-overlays.mjs`
-
-## Context
-
-MongoDB ran without authentication in K8s (`mongo-dlq`, `mongo-audit`) and in compose. Any client reaching port 27017 had every right, including on the audit trail (`audit_events`, `audit_chain_state`, `audit_chain_lease`) and on the dead letters. Only the NetworkPolicies limited who could connect. ADR-0056 §4 ran the `mongodb_exporter` sidecars without a user for that reason and deferred the `clusterMonitor` user to this decision (issue #669, validated by the owner on 2026-11-08).
 
 ## Decision
 
@@ -24,7 +20,7 @@ MongoDB ran without authentication in K8s (`mongo-dlq`, `mongo-audit`) and in co
 
    `read` on `local` is not granted to the exporter: the collectors in use (`replSetGetStatus`, server status) need `clusterMonitor` only. The `backup` role reads the oplog (verified on the pinned image).
 3. **Credentials of the services** come from `MONGO_USERNAME` / `MONGO_PASSWORD` (the password from the Secret), passed to the driver as the `auth` option, never in the URI, which is logged and sits in a ConfigMap. Both or none (`mongoAuthFromEnv`): unset means no authentication, for dev.
-4. **Passwords in the pods.** The mongod container carries `MONGO_BACKUP_PASSWORD` and `MONGO_ROOT_PASSWORD`: backup and restore scripts run the tools inside the pod (`mongo_tool` in `backup-lib.sh`, `docker exec` in compose) and read the password there, so it appears in no CronJob, manifest, host script argument or log. Inside the pod the tools receive it as `--password` on their own command line (visible in `/proc/<pid>/cmdline` of that pod for the length of the dump); the pod is reachable only through `exec`, so this is accepted, and moving it to `--config` is a later hardening.
+4. **Passwords in the pods.** The mongod container carries `MONGO_BACKUP_PASSWORD` and `MONGO_ROOT_PASSWORD`: backup and restore scripts run the tools inside the pod (`mongo_tool` in `backup-lib.sh`) and read the password there, so it appears in no CronJob, manifest, host script argument or log. Inside the pod the password never goes on a command line: `mongo_tool` writes it to a file in a mode-700 temporary directory, removed on exit, passed to mongodump and mongorestore as `--config`, and mongosh reads it from the pod env inside `--eval`. The pod is reachable only through `exec`, which already reads that env.
 5. **Switch in two releases, no downtime** (expand / contract, like ADR-0040). Release N (3.1.0) starts mongod with `--keyFile --transitionToAuth`: members authenticate each other, clients with or without credentials are accepted, so a rolling restart of the StatefulSets and of the services never breaks the set. The Jobs `mongo-dlq-users` / `mongo-audit-users` create the users (idempotent, re-run by every release, they apply a rotated password of every user except `root`, whose password is changed in the database first: `sealed-secrets.md`) while no authentication is required yet. Release N+1 (3.2, #1580) removed `--transitionToAuth`: mongod enforces authentication. The audit chain is untouched: it is data, and the one writer on its head (ADR-0050) only changes its credentials; the 15 min verifier keeps running across both steps.
 6. **A new cluster** created from N+1 on has no transition mode: the first users come from the localhost exception; a cluster still on N must reach N+1 through N.
 7. **Compose** runs one standalone mongod with `--auth`: the image creates `root` on an empty volume (`MONGO_INITDB_ROOT_*`), the one-shot `mongo-users` runs the same script for the others. All five passwords are required by compose (`:?`).

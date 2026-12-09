@@ -56,6 +56,10 @@ SENTINEL_TLS_PORT="${SENTINEL_TLS_PORT:-26380}"
 case "$REDIS_TLS_MODE" in
 off | optional) ;;
 required)
+	if [ -z "${REDIS_INTERNAL_PASSWORD:-}" ]; then
+		echo "[redis-ha] REDIS_INTERNAL_PASSWORD must not be empty when REDIS_TLS_MODE=required (no ACL users would be created)" >&2
+		exit 64
+	fi
 	# The scripts below only talk to the TLS ports.
 	REDIS_PORT="$REDIS_TLS_PORT"
 	SENTINEL_PORT="$SENTINEL_TLS_PORT"
@@ -344,6 +348,9 @@ tls-auth-clients no
 EOF
 	fi
 	if [ "$REDIS_TLS_MODE" = required ]; then
+		# Redis 8.12 Sentinel checks the node certificate against the IP it dials unless given the
+		# name to expect (-tls-identity-mismatch, master +sdown): redis-tls carries `redis`, not pod IPs.
+		echo "tls-expected-peer-name redis" >>"$SENTINEL_CONF"
 		echo "tls-replication yes" >>"$SENTINEL_CONF"
 	fi
 	log "monitoring $master"

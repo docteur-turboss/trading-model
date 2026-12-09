@@ -89,13 +89,17 @@ function run(cmd) {
   }
 }
 
+function die(message) {
+  console.error(message);
+  process.exit(1);
+}
+
 /** Like run(), but a failing command prints itself and its stderr, then exits 1 (ADR-0017: no swallowed error). */
 function runOrDie(cmd) {
   try {
     return execSync(cmd, { cwd: ROOT, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
   } catch (err) {
-    console.error(`\n  ✗ Command failed: ${cmd}\n${String(err.stderr || err.message).trim()}`);
-    process.exit(1);
+    die(`\n  ✗ Command failed: ${cmd}\n${String(err.stderr || err.message).trim()}`);
   }
 }
 
@@ -162,16 +166,8 @@ function bumpVersion(version, type) {
 }
 
 function getBumpType(commits) {
-  const types = new Set(
-    commits.map(c => {
-      if (c.breaking) return 'major';
-      if (c.type === 'feat') return 'minor';
-      return 'patch';
-    })
-  );
-  if (types.has('major')) return 'major';
-  if (types.has('minor')) return 'minor';
-  return 'patch';
+  if (commits.some(c => c.breaking)) return 'major';
+  return commits.some(c => c.type === 'feat') ? 'minor' : 'patch';
 }
 
 function updatePackageJson(pkgPath, newVersion) {
@@ -183,7 +179,6 @@ function updatePackageJson(pkgPath, newVersion) {
   return oldVersion;
 }
 
-// GITHUB_REPOSITORY in CI, else the origin remote; '' (plain hashes) when there is none.
 const REPO_URL = process.env.GITHUB_REPOSITORY
   ? `https://github.com/${process.env.GITHUB_REPOSITORY}`
   : run('git remote get-url origin').replace(/\.git$/, '').replace(/^git@github\.com:/, 'https://github.com/');
@@ -216,41 +211,33 @@ function parseArgs() {
       const value = argv[++i];
       // `--prerelease --dry-run` must not take "--dry-run" as the id and publish for real.
       if (!value || value.startsWith('-')) {
-        console.error(`  Missing value for ${flag}.`);
-        process.exit(1);
+        die(`  Missing value for ${flag}.`);
       }
       args[VALUE_FLAGS[flag]] = value;
     } else if (flag in BOOLEAN_FLAGS) {
       args[BOOLEAN_FLAGS[flag]] = true;
     } else {
       // An ignored flag would release something else than asked (a stable release for a mistyped --prerelease).
-      console.error(`  Unknown option: "${flag}".`);
-      process.exit(1);
+      die(`  Unknown option: "${flag}".`);
     }
   }
   if (argv.includes('--prerelease') && !/^[0-9A-Za-z-]+$/.test(args.prerelease || '')) {
-    console.error(`  Invalid prerelease id: "${args.prerelease}". Use letters, digits or "-" (e.g. rc).`);
-    process.exit(1);
+    die(`  Invalid prerelease id: "${args.prerelease}". Use letters, digits or "-" (e.g. rc).`);
   }
   if (args.prerelease && args.version) {
-    console.error('  --prerelease cannot be combined with --version.');
-    process.exit(1);
+    die('  --prerelease cannot be combined with --version.');
   }
   if (args.publish && args.version) {
-    console.error('  --publish cannot be combined with --version (it would merge and publish nothing).');
-    process.exit(1);
+    die('  --publish cannot be combined with --version (it would merge and publish nothing).');
   }
   if (args.prepare && (args.publish || args.version || args.dryRun)) {
-    console.error('  --prepare cannot be combined with --publish, --version or --dry-run.');
-    process.exit(1);
+    die('  --prepare cannot be combined with --publish, --version or --dry-run.');
   }
   if (args.bump && !['major', 'minor', 'patch'].includes(args.bump)) {
-    console.error(`  Invalid bump type: "${args.bump}". Use major, minor, or patch.`);
-    process.exit(1);
+    die(`  Invalid bump type: "${args.bump}". Use major, minor, or patch.`);
   }
   if (args.version && !/^\d+\.\d+\.\d+$/.test(args.version)) {
-    console.error(`  Invalid version: "${args.version}". Use semver format (e.g. 1.4.0).`);
-    process.exit(1);
+    die(`  Invalid version: "${args.version}". Use semver format (e.g. 1.4.0).`);
   }
   return args;
 }
@@ -262,13 +249,11 @@ function requirePublishBranch(args) {
   const ok = args.tag ? branch === 'main' : args.prepare ? branch.startsWith('release/') : branch === 'development';
   if (!ok) {
     const want = args.tag ? 'main' : args.prepare ? 'a release/* branch' : 'development';
-    console.error(`  ${flag} requires being on ${want} (currently on ${branch}).\n`);
-    process.exit(1);
+    die(`  ${flag} requires being on ${want} (currently on ${branch}).\n`);
   }
   // publishRelease runs `git add -A`: a dirty tree would end up in the release commit.
   if (runOrDie('git status --porcelain')) {
-    console.error(`  ${flag} requires a clean working tree (commit or remove your changes).\n`);
-    process.exit(1);
+    die(`  ${flag} requires a clean working tree (commit or remove your changes).\n`);
   }
   if (args.prepare) mergeMainIntoRelease();
 }
@@ -301,10 +286,7 @@ function mergeMainIntoRelease() {
       writeFileSync(join(ROOT, file), `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
     } else {
       run('git merge --abort');
-      console.error(
-        `  ✖ Merge conflict on ${file}: was the previous release PR squashed? It must be merged with a merge commit.\n`,
-      );
-      process.exit(1);
+      die(`  ✖ Merge conflict on ${file}: was the previous release PR squashed? It must be merged with a merge commit.\n`);
     }
     runOrDie(`git add -- "${file}"`);
   }
@@ -355,16 +337,8 @@ function printNotes(tag) {
 
 function groupByScope(commits) {
   const scoped = {};
-  const unscoped = [];
-  for (const c of commits) {
-    if (c.scope) {
-      if (!scoped[c.scope]) scoped[c.scope] = [];
-      scoped[c.scope].push(c);
-    } else {
-      unscoped.push(c);
-    }
-  }
-  return { scoped, unscoped };
+  for (const c of commits.filter(c => c.scope)) scoped[c.scope] = [...(scoped[c.scope] ?? []), c];
+  return { scoped, unscoped: commits.filter(c => !c.scope) };
 }
 
 function handleExplicitVersion(args) {
@@ -494,19 +468,16 @@ function tagRelease() {
   const tag = `v${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version}`;
   runOrDie('git fetch origin main --quiet');
   if (runOrDie('git rev-parse HEAD') !== runOrDie('git rev-parse origin/main')) {
-    console.error('  ✗ HEAD is not origin/main: run `git pull --ff-only` first.\n');
-    process.exit(1);
+    die('  ✗ HEAD is not origin/main: run `git pull --ff-only` first.\n');
   }
   const sha = runOrDie(`git log -1 --format=%H --fixed-strings --grep=":rocket:(release): ${tag}" HEAD`);
   if (!sha) {
-    console.error(`  ✗ No version commit of ${tag} in main: merge the release PR with a merge commit (not squash).\n`);
-    process.exit(1);
+    die(`  ✗ No version commit of ${tag} in main: merge the release PR with a merge commit (not squash).\n`);
   }
   runOrDie(`git tag -a ${tag} -m ":rocket:(release): ${tag}" ${sha}`);
   runOrDie(`git push origin ${tag}`);
   if (!runOrDie(`git ls-remote --tags origin ${tag}`)) {
-    console.error(`\n  ✗ Tag ${tag} is not on origin after the push.`);
-    process.exit(1);
+    die(`\n  ✗ Tag ${tag} is not on origin after the push.`);
   }
   console.log(`  ✓ Release ${tag} published.\n`);
 }

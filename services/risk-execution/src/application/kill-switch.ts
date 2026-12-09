@@ -39,7 +39,7 @@ export class KillSwitch {
 		return this._ctx.run(async () => {
 			if (this._ctx.broken) {
 				throw new RearmRefusedError(
-					"Kill switch state is unreadable: restore the state file, then restart"
+					"Kill switch state is unreadable or unwritable: fix the state file or its volume, then restart"
 				);
 			}
 			const { state, deps } = this._ctx;
@@ -91,6 +91,32 @@ export class KillSwitch {
 					hwm: state.hwm,
 				}),
 			});
+		});
+	}
+
+	/**
+	 * An audit event was dropped (policy §4.3): engages the global switch, saved
+	 * before its own event is published. No-op once on, so that event dropping
+	 * another one cannot loop.
+	 */
+	auditLost(): Promise<void> {
+		const ks = this._ctx.state.killSwitch;
+		if (ks.global) {
+			return Promise.resolve();
+		}
+		const reason = "audit_outbox_overflow";
+		ks.global = reason;
+		return this._ctx.run(async () => {
+			// A rearm queued before may have cleared the flag set above.
+			ks.global ??= reason;
+			try {
+				await this._ctx.save();
+			} finally {
+				// A failed write still cancels: the switch stays on in memory.
+				this._emitEngaged(null, reason, "system");
+				await this._cancelOpen(null);
+			}
+			await this._ctx.save();
 		});
 	}
 

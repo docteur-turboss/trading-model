@@ -31,6 +31,39 @@ export function parsePromoted(list: string): PromotedModel[] {
 	return models;
 }
 
-/** Same bar, same model: same identifier, so risk-execution deduplicates a replay (ADR-0064 §2). */
-export const decisionId = (model: PromotedModel, barTimestamp: number) =>
-	`${model.symbol}@${model.version}:${barTimestamp}`;
+/** Per-order caps of risk-execution (ADR-0064 §2), read from the same limits. */
+export interface OrderLimits {
+	orderNotionalPct: number;
+	priceBandPct: number;
+	maxQuantity: Readonly<Record<string, number>>;
+}
+
+/**
+ * One identifier per symbol and bar, whatever the version: risk-execution takes one order per identifier
+ * (ADR-0087 §5). The first slice of a gap keeps it, the next ones add their rank.
+ */
+export const decisionId = (symbol: string, barTimestamp: number, slice = 0) =>
+	slice === 0
+		? `${symbol}:${barTimestamp}`
+		: `${symbol}:${barTimestamp}:${slice}`;
+
+/** Per-order caps from risk-execution's `RISK_LIMITS_JSON` and `RISK_INSTRUMENTS`; its defaults when a limit is not overridden. */
+export function orderLimitsFromEnv(env: {
+	RISK_LIMITS_JSON: string;
+	RISK_INSTRUMENTS: string;
+}): OrderLimits {
+	const limits = JSON.parse(env.RISK_LIMITS_JSON);
+	const instruments: Record<string, { maxQuantity: number }> = JSON.parse(
+		env.RISK_INSTRUMENTS
+	);
+	return {
+		orderNotionalPct: limits.orderNotionalPct ?? 0.05,
+		priceBandPct: limits.priceBandPct ?? 0.01,
+		maxQuantity: Object.fromEntries(
+			Object.entries(instruments).map(([symbol, { maxQuantity }]) => [
+				symbol,
+				maxQuantity,
+			])
+		),
+	};
+}

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { externalRequest, GATEWAY_API_KEY } from "./helpers";
+import { apiRequest, externalRequest } from "./helpers";
 
 describe("Security E2E", () => {
 	describe("Gateway", () => {
@@ -9,9 +9,7 @@ describe("Security E2E", () => {
 			"/v1/audit-logger/events?name=foo; DROP TABLE services",
 			"/v1/audit-logger/events?offset=0 UNION SELECT * FROM users",
 		])("handles the SQL injection attempt %s", async (path) => {
-			const { status } = await externalRequest(encodeURI(path), {
-				headers: { "x-api-key": GATEWAY_API_KEY },
-			});
+			const { status } = await apiRequest(encodeURI(path));
 			expect(status).toBeLessThan(500);
 		});
 
@@ -50,8 +48,6 @@ describe("Security E2E", () => {
 				],
 				{ encoding: "utf8" }
 			);
-		const proxyStatus = (path: string, method = "GET"): string =>
-			proxy(path, method);
 		const proxyBody = (path: string): string => proxy(path, "GET", "");
 		const docker = (...args: string[]): string =>
 			execFileSync("docker", args, { encoding: "utf8" }).trim();
@@ -87,8 +83,8 @@ describe("Security E2E", () => {
 		});
 
 		it("answers the allowed container list, filtered on the compose project", () => {
-			expect(proxyStatus("/containers/json")).toBe("200");
-			expect(proxyStatus("/networks")).toBe("200");
+			expect(proxy("/containers/json")).toBe("200");
+			expect(proxy("/networks")).toBe("200");
 			const names = proxyBody("/containers/json?all=1");
 			expect(names).toContain("trading-docker-socket-proxy");
 			expect(names).not.toContain(OTHER);
@@ -101,15 +97,15 @@ describe("Security E2E", () => {
 		});
 
 		it("lets promtail read the logs of a project container", () => {
-			expect(proxyStatus(`/containers/${projectId}/logs?stdout=1&tail=1`)).toBe(
+			expect(proxy(`/containers/${projectId}/logs?stdout=1&tail=1`)).toBe(
 				"200"
 			);
 		});
 
 		it("hides the containers of another project and unknown ids", () => {
-			expect(proxyStatus(`/containers/${otherId}/json`)).toBe("403");
-			expect(proxyStatus(`/containers/${otherId}/logs?stdout=1`)).toBe("403");
-			expect(proxyStatus("/containers/abc123/logs?stdout=1")).toBe("403");
+			expect(proxy(`/containers/${otherId}/json`)).toBe("403");
+			expect(proxy(`/containers/${otherId}/logs?stdout=1`)).toBe("403");
+			expect(proxy("/containers/abc123/logs?stdout=1")).toBe("403");
 		});
 
 		it.each([
@@ -118,7 +114,7 @@ describe("Security E2E", () => {
 			["GET", "/images/json", "403"],
 			["POST", "/containers/abc123/start", "403"],
 		])("refuses %s %s", (method, path, status) => {
-			expect(proxyStatus(path, method)).toBe(status);
+			expect(proxy(path, method)).toBe(status);
 		});
 	});
 });

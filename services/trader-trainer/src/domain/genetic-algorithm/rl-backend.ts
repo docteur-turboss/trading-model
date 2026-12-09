@@ -14,7 +14,8 @@ import {
 import type { Cash, Price } from "@trading-model/primitives/primitives";
 import { Reward } from "@trading-model/primitives/primitives";
 import { TradingAgent, type TradingAgentConfig } from "../agent/trading-agent";
-import type { DeepReadonly, LamarckGenome } from "./shared-types";
+import type { LamarckGenome } from "./genome";
+import type { DeepReadonly } from "./shared-types";
 
 interface StepInput {
 	features: FeatureVector;
@@ -73,7 +74,6 @@ export interface RLBackend {
 		/** The network input the decision was taken on. */
 		state: Float32Array;
 	};
-	/** Stores a transition in the replay buffer. */
 	remember(transition: Transition): void;
 	/** One minibatch update from the replay buffer, bootstrapping with `discount`. */
 	replay(batchSize: number, discount: number): void;
@@ -85,32 +85,6 @@ export interface RLBackend {
 }
 
 export type BackendFactory = (genome: DeepReadonly<LamarckGenome>) => RLBackend;
-
-function _buildNNConfig(
-	genome: DeepReadonly<LamarckGenome>,
-	rng: () => number
-): TradingAgentConfig["nnConfig"] {
-	return {
-		...policyNetworkConfig(genome.network),
-		learningRate: genome.rl.learningRate,
-		poolMaxSize: genome.rl.replayBuffer.bufferSize,
-		perEnabled: genome.rl.replayBuffer.prioritized,
-		perAlpha: genome.rl.replayBuffer.alphaPER,
-		perBeta: genome.rl.replayBuffer.betaPER,
-		perBetaAnneal: genome.rl.replayBuffer.betaAnneal,
-		rng,
-	};
-}
-
-function _buildStateManagerCfg(
-	dp: DeepReadonly<LamarckGenome["rl"]["discretePolicy"]>
-): TradingAgentConfig["stateManagerCfg"] {
-	return {
-		epsilonStart: dp.epsilonStart,
-		epsilonMin: dp.epsilonMin,
-		epsilonDecay: dp.epsilonDecay,
-	};
-}
 
 /** The costs of a fill that depend on the asset class (ADR-0083). */
 export interface SimulatorCosts {
@@ -131,6 +105,7 @@ function _buildAgentConfig(
 	rng: () => number,
 	options: BackendOptions
 ): TradingAgentConfig {
+	const { replayBuffer, discretePolicy } = genome.rl;
 	return {
 		...policyAgentConfig(genome.network, {
 			...SIMULATOR_PARAMS,
@@ -138,25 +113,22 @@ function _buildAgentConfig(
 			observePosition:
 				options.observePosition ?? SIMULATOR_PARAMS.observePosition,
 		}),
-		nnConfig: _buildNNConfig(genome, rng),
-		stateManagerCfg: _buildStateManagerCfg(genome.rl.discretePolicy),
+		nnConfig: {
+			...policyNetworkConfig(genome.network),
+			learningRate: genome.rl.learningRate,
+			poolMaxSize: replayBuffer.bufferSize,
+			perEnabled: replayBuffer.prioritized,
+			perAlpha: replayBuffer.alphaPER,
+			perBeta: replayBuffer.betaPER,
+			perBetaAnneal: replayBuffer.betaAnneal,
+			rng,
+		},
+		stateManagerCfg: {
+			epsilonStart: discretePolicy.epsilonStart,
+			epsilonMin: discretePolicy.epsilonMin,
+			epsilonDecay: discretePolicy.epsilonDecay,
+		},
 	};
-}
-
-/**
- * Loads the inherited weights; `createOffspring` drops them when the layers of
- * the child differ. Without them the network keeps its fresh initialisation.
- */
-function _tryLamarckianInjection(
-	agent: TradingAgent,
-	genome: DeepReadonly<LamarckGenome>
-): void {
-	if (
-		genome.trainedWeights &&
-		genome.trainedWeights.length === agent.parameterCount()
-	) {
-		agent.setWeights(new Float32Array(genome.trainedWeights));
-	}
 }
 
 /**
@@ -179,9 +151,11 @@ export function makeTradingAgentBackend(
 	rng: () => number = Math.random,
 	options: BackendOptions = {}
 ): RLBackend {
-	const cfg = _buildAgentConfig(genome, rng, options);
-	const agent = new TradingAgent(cfg);
-	_tryLamarckianInjection(agent, genome);
+	const agent = new TradingAgent(_buildAgentConfig(genome, rng, options));
+	// `createOffspring` drops the weights when the child's layers differ.
+	if (genome.trainedWeights?.length === agent.parameterCount()) {
+		agent.setWeights(new Float32Array(genome.trainedWeights));
+	}
 
 	return {
 		forwardPass: (features) => agent.forwardPass(encoded(features)).output,

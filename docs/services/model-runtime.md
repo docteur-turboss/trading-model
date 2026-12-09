@@ -6,8 +6,6 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 
 ## Consumers
 
-Read from the `package.json` of each workspace:
-
 | Consumer | Use |
 | -------- | --- |
 | `trader-trainer` | training, fitness, model artefacts |
