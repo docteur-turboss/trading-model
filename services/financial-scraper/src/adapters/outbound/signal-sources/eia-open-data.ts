@@ -5,7 +5,7 @@ import {
 	newYorkLocalToUtc,
 	notBeforeCollection,
 } from "./cftc-cot-legacy";
-import { DAY_MS, METRIC_PATTERN } from "./common";
+import { DAY_MS, MetricParams } from "./common";
 
 /** `GET https://api.eia.gov/v2/<route>/data/?facets[series][]=<id>`: weekly rows, the value a string. */
 const Rows = z.object({
@@ -55,7 +55,7 @@ const US_CENTRE = {
  */
 export const EIA_OPEN_DATA: SourceAdapter = {
 	dimensions: ["contextual"],
-	params: z.object({ metric: z.string().regex(METRIC_PATTERN) }),
+	params: MetricParams,
 	normalize(payload, { params, ingestedAt }) {
 		return Rows.parse(payload).response.data.map((row, index) => ({
 			key: `${row.period}|${row.value}`,

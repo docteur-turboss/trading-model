@@ -84,14 +84,10 @@ export async function pingDatabase(): Promise<void> {
 
 const POOL_RUNNER = new MySql2PoolQueryRunner(POOL);
 
-const DbConnection = class extends MySqlConnection<"DBConnection"> {
-	constructor() {
-		super(POOL_RUNNER);
-	}
-};
+class DbConnection extends MySqlConnection<"DBConnection"> {}
 
 export function createDBConnection(): DBConnection {
-	return new DbConnection();
+	return new DbConnection(POOL_RUNNER);
 }
 
 export const DATABASE = POOL;

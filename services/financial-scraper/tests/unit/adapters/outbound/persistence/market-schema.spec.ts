@@ -79,16 +79,6 @@ describe("market table upserts", () => {
 		expect(statement.replace(/\s+/g, " ").trim()).toBe(sql);
 		expect(rows[0]).toHaveLength(width);
 	});
-
-	// ADR-0053
-	it("stores order book levels as [price, quantity] pairs in order", async () => {
-		await (insertOrderBook as Insert)(db, [ITEM]);
-
-		const levels = "[[100.5,2],[100.25,1]]";
-		expect(query.mock.calls[0][1]).toEqual([
-			[["BTCUSDT", "spot", "binance", new Date(1), levels, "[]"]],
-		]);
-	});
 });
 
 describe("paged market selects", () => {

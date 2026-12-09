@@ -12,30 +12,8 @@ jest.mock("@trading-model/runtime-http/logger", () => ({
 import { SignalCronScheduler } from "../../../../../src/adapters/inbound/cron/signal.cron";
 import type { Source } from "../../../../../src/domain/signals";
 
-function source(id: string, schedule: string): Source {
-	return {
-		id,
-		protocol: "rest_api",
-		adapter: "ecb-sdmx-series",
-		schedule,
-		reliabilityScore: 0.9,
-		covers: [{ assetType: "bond", dimension: "market" }],
-		accessPolicy: {
-			terms: "public-domain",
-			termsUrl: "https://a.test/terms",
-			auth: "none",
-			maxRequestsPerMinute: 60,
-		},
-		requests: [
-			{
-				subject: { assetId: "EA_AAA_10Y" },
-				dimension: "market",
-				url: "https://a.test/",
-				params: {},
-			},
-		],
-	};
-}
+/** The scheduler reads only the id and the schedule of a source. */
+const source = (id: string, schedule: string) => ({ id, schedule }) as Source;
 
 const FAST = source("fast", "*/5 * * * *");
 const SLOW = source("slow", "17 */6 * * *");

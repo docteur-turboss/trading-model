@@ -35,9 +35,7 @@ const ErrorBody = z.object({
  * The API gives no release time: live and backfill bars alike are dated 21:00
  * UTC of their day, after the US close all year, so a point-in-time read sees
  * a bar no earlier than the session ended and one bar has one id. `close` is
- * split-adjusted by the API; there is no separate adjusted close. A missing or
- * non-numeric field, or an error answer, throws; a "no data" answer is an
- * empty page.
+ * split-adjusted by the API; there is no separate adjusted close.
  */
 export const TWELVEDATA_DAILY_PRICES: SourceAdapter = {
 	dimensions: ["market"],

@@ -112,9 +112,9 @@ function _expandTemplates(
 			const missing = holes.filter(
 				(hole) => _holeValue(asset, hole) === undefined
 			);
-			for (const hole of missing) {
-				problems.push(`${where}: asset ${asset.id} has no ${hole}`);
-			}
+			problems.push(
+				...missing.map((hole) => `${where}: asset ${asset.id} has no ${hole}`)
+			);
 			if (missing.length > 0) {
 				return [];
 			}

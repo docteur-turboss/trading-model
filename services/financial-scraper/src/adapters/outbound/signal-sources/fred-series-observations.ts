@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { DAY_MS, METRIC_PATTERN } from "./common";
+import { DAY_MS, MetricParams } from "./common";
 
 /** `GET /fred/series/observations`: a value is `"."` when the agency has none for the period. */
 const Observations = z.object({
@@ -34,8 +34,7 @@ function _periodEnd(start: string, span: keyof typeof MONTHS | "day") {
  */
 export const FRED_SERIES_OBSERVATIONS: SourceAdapter = {
 	dimensions: ["macro"],
-	params: z.object({
-		metric: z.string().regex(METRIC_PATTERN),
+	params: MetricParams.extend({
 		area: z.string().min(1),
 		unit: z.string().min(1).max(32),
 		period: z.enum(["day", "month", "quarter"]),
@@ -45,11 +44,8 @@ export const FRED_SERIES_OBSERVATIONS: SourceAdapter = {
 		const span = params.period as keyof typeof MONTHS | "day";
 		return Observations.parse(payload).observations.flatMap((row) => {
 			const value = Number(row.value);
-			if (
-				row.value === "." ||
-				row.value.trim() === "" ||
-				!Number.isFinite(value)
-			) {
+			// "." is NaN, but Number("") is 0.
+			if (row.value.trim() === "" || !Number.isFinite(value)) {
 				return [];
 			}
 			return [

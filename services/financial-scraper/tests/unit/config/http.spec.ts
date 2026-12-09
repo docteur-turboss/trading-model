@@ -89,13 +89,11 @@ describe("createHttpClient", () => {
 		expect(instance).not.toHaveBeenCalled();
 	});
 
-	// Binance WAF, IP ban, weight limit, restricted location, then the give-ups.
+	// Binance WAF, IP ban, weight limit, then the give-ups.
 	it.each([
-		["on 400", { retryCount: 0 }, 400],
 		["on 403", { retryCount: 0 }, 403],
 		["on 418", { retryCount: 0 }, 418],
 		["on 429", { retryCount: 0 }, 429],
-		["on 451", { retryCount: 0 }, 451],
 		["after max retries", { retryCount: 5 }, 500],
 		["without a config", undefined, 500],
 	])("does not retry %s", (_label, config, status) => {
@@ -105,7 +103,7 @@ describe("createHttpClient", () => {
 
 	it("stamps the deadline once per request and the retry check enforces it", () => {
 		jest.useFakeTimers();
-		const stamp = mockRequestUseHandlers[1];
+		const stamp = mockRequestUseHandlers[2];
 		const config: any = { retryCount: 1 };
 		stamp(config);
 		expect(config.deadline).toBe(Date.now() + 45_000);

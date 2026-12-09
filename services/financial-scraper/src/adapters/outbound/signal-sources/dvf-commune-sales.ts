@@ -22,10 +22,8 @@ function _median(values: number[]) {
 	const sorted = [...values].sort((left, right) => left - right);
 	const mid = sorted.length >> 1;
 	const value =
-		sorted.length % 2
-			? sorted[mid]
-			: ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-	return Math.round((value ?? 0) * 100) / 100;
+		sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+	return Math.round(value * 100) / 100;
 }
 
 /**
@@ -65,13 +63,7 @@ export const DVF_COMMUNE_SALES: SourceAdapter = {
 			const dwellings = new Set(
 				lots.map((lot) => `${lot.type_local}/${lot.surface_reelle_bati}`)
 			);
-			const [
-				{
-					valeur_fonciere = "",
-					surface_reelle_bati = "",
-					type_local = "",
-				} = {},
-			] = lots;
+			const [{ valeur_fonciere, surface_reelle_bati, type_local }] = lots;
 			const price = Number(valeur_fonciere);
 			const surface = Number(surface_reelle_bati);
 			if (dwellings.size !== 1 || !(price > 0) || !(surface > 0)) {
