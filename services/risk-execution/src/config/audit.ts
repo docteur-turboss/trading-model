@@ -34,7 +34,7 @@ async function _send({
 		instanceId: InstanceId.of(ENV.INSTANCE_ID),
 		serviceName: ServiceId.of(ServiceInstanceName.RiskExecutionService),
 	})
-		.setDelivery({ mode: DeliveryMode.AtLeastOnce })
+		.setDelivery({ mode: DeliveryMode.AtLeastOnce, requireSubscriber: true })
 		.toJSON();
 	bus ??= createServiceBusClient(ENV);
 	await bus.publish(fields, { ...metadata, messageId });

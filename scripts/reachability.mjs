@@ -8,10 +8,8 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { walk as walkFiles } from './lib/fs.mjs';
+import { ROOT, walk as walkFiles } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LIST = process.argv.includes('--list');
 const MAX_LINES_ARG = process.argv.indexOf('--max-lines');
 const MAX_LINES = MAX_LINES_ARG === -1 ? null : Number(process.argv[MAX_LINES_ARG + 1]);

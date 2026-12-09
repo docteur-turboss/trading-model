@@ -5,7 +5,6 @@ metadata:
   name: trader-trainer-network-policy
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -15,14 +14,12 @@ spec:
     - Egress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
           protocol: TCP
   egress:
     - to:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
@@ -43,7 +40,6 @@ metadata:
   name: trader-trainer-apiserver
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -70,5 +66,4 @@ metadata:
   name: trader-trainer
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false

@@ -16,6 +16,10 @@ export const T0 = Date.parse("2026-11-20T10:00:00Z");
 export const CAPITAL = 100_000;
 export const LIMITS = RiskLimits.parse({
 	allocatedCapital: CAPITAL,
+	// Wide loss limits so the cases below reach the exposure and order caps first.
+	dailyLossPct: 0.02,
+	drawdownPct: 0.1,
+	cumulativeLossPct: 0.2,
 	instruments: { BTCUSDT: { maxQuantity: 0.1 }, ETHUSDT: { maxQuantity: 2 } },
 });
 

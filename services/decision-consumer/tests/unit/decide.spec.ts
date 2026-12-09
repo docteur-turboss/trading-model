@@ -45,7 +45,12 @@ function manifest(admissible = true, intervalMs = 60_000, signals = 0) {
 }
 
 function build(
-	over: { bytes?: Uint8Array; held?: number; promoted?: (typeof MODEL)[] } = {}
+	over: {
+		bytes?: Uint8Array;
+		held?: number;
+		promoted?: (typeof MODEL)[];
+		notionalPct?: number;
+	} = {}
 ) {
 	const risk = {
 		position: jest.fn<(...args: any[]) => any>(async () => over.held ?? 0.005),
@@ -74,6 +79,11 @@ function build(
 		audit,
 		windowBars: 50,
 		allocatedCapital: 1_000_000,
+		orderLimits: {
+			orderNotionalPct: over.notionalPct ?? 1,
+			priceBandPct: 0.01,
+			maxQuantity: {},
+		},
 		now: () => now,
 	});
 	const setNow = (v: number) => {
@@ -163,12 +173,12 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 	});
 
-	// Exposure cap: 1_000_000 of allocated capital x 0.1 / 60_000 = 1.667 coin.
+	// Exposure cap: 1_000_000 of allocated capital x 0.1 / (60_000 x 1.01 / 0.99, worst market within the band, then the band) = 1.63366336 coin.
 	it.each([
 		["a sale bounded by the real position", 0, 0.005, "sell", 0.005],
-		["a buy bounded by the room under the cap", 3, 1.66, "buy", 0.00666666],
+		["a buy bounded by the room under the cap", 3, 1.6, "buy", 0.03366336],
 		// The manifest cash is 1_000: not the base of the sizing.
-		["a full target sized on the allocated capital", 3, 0, "buy", 1.66666666],
+		["a full target sized on the allocated capital", 3, 0, "buy", 1.63366336],
 		["a close of a position below the minimum gap", 0, 0.000001, "sell", 1e-6],
 		["the remaining gap after a restart, half filled", 0.5, 0.25, "buy", 0.25],
 	])("sends %s", async (_case, position, held, side, quantity) => {
@@ -225,6 +235,35 @@ describe("decision tick", () => {
 		nextBar(0);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(2);
+	});
+
+	it("splits a gap above the per-order cap into slices that pass risk-execution", async () => {
+		// Cap 0.05 x 1 000 000 / (60 000 x 1.01) = 0.82508250: a gap of 1.5 takes 2 orders.
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		await tick();
+		const sent = risk.send.mock.calls.map(([intent]) => intent);
+		expect(sent.map((i) => i.decisionId)).toEqual([
+			`BTCUSDT:${BAR}`,
+			`BTCUSDT:${BAR}:1`,
+		]);
+		expect(sent.map((i) => i.allowRepeat)).toEqual([undefined, true]);
+		expect(sent.reduce((sum, i) => sum + i.quantity, 0)).toBeCloseTo(1.5, 7);
+		for (const i of sent) {
+			expect(i.quantity * 60_000 * 1.01).toBeLessThanOrEqual(50_000);
+		}
+	});
+
+	it("stops the slices at the first rejection", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		risk.send.mockResolvedValueOnce({
+			status: "rejected",
+			reason: "rate_symbol",
+			clientOrderId: "o1",
+		});
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
