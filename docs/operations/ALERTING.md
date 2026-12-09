@@ -68,6 +68,7 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 | `EdgeProxyProbeFailing` | critical | [runbook-service-down#edge-proxy-probe-failing](runbooks/runbook-service-down.md#edge-proxy-probe-failing) |
 | `ServiceTargetsMissing` | critical | [runbook-service-down#no-scrape-target](runbooks/runbook-service-down.md#no-scrape-target) |
 | `CertificateExpiry` | critical | [runbook-certificate-expiry](runbooks/runbook-certificate-expiry.md) |
+| `MongoServerCertificateExpiring` | warning | [runbook-certificate-expiry#mongoservercertificateexpiring](runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring) |
 | `SpireSvidSigningFailing` | critical | [runbook-certificate-expiry#spiresvidsigningfailing](runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing) |
 | `HttpCircuitBreakerRejecting` | warning | [runbook-circuit-breaker-open#symptom](runbooks/runbook-circuit-breaker-open.md#symptom) |
 | `ErrorLogBurst` | warning | [runbook-latency-and-errors#errorlogburst](runbooks/runbook-latency-and-errors.md#errorlogburst) |
