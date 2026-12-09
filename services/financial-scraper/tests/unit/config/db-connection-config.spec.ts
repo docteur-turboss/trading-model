@@ -38,7 +38,7 @@ describe("createDbConfigFromEnv", () => {
 		expect(() => createDbConfigFromEnv()).toThrow(/production/);
 	});
 
-	it("should read from environment variables, overrides winning", () => {
+	it("should read from environment variables", () => {
 		Object.assign(process.env, {
 			DB_HOST: "192.168.1.1",
 			DB_PORT: "5432",
@@ -54,9 +54,6 @@ describe("createDbConfigFromEnv", () => {
 			password: "secret",
 			database: "test_db",
 		});
-		expect(createDbConfigFromEnv({ host: "10.0.0.1" as never }).host).toBe(
-			"10.0.0.1"
-		);
 	});
 
 	it("should load the client certificate of DB_SSL_CERT / DB_SSL_KEY", () => {

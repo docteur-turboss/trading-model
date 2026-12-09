@@ -90,9 +90,7 @@ export function createScrapeScheduler(
 
 export interface SignalSchedulerSettings {
 	SIGNAL_COLLECTION_ENABLED: boolean;
-	/** Empty: no contact in the User-Agent (SEC EDGAR then answers 403). */
 	SIGNAL_CONTACT_EMAIL: string;
-	/** Comma-separated ids of non-commercial sources the operator accepted (ADR-0075). */
 	SIGNAL_NON_COMMERCIAL_ACCEPTED: string;
 	NODE_ENV: string;
 }
@@ -151,11 +149,8 @@ export function createSignalScheduler(
 export interface CollectorSettings
 	extends ScrapeSchedulerSettings,
 		SignalSchedulerSettings {
-	/** False on HTTP-only replicas: a single collector instance runs the crons. */
 	SCRAPE_SCHEDULER_ENABLED: boolean;
-	/** Empty: no election, this instance collects. */
 	COLLECTOR_LEASE_NAME: string;
-	/** Holder identity in the Lease (the pod name in Kubernetes). */
 	INSTANCE_ID: string;
 }
 

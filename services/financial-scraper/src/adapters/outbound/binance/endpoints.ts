@@ -18,26 +18,20 @@ function buildUrl(
 	const defined = Object.entries(params)
 		.filter(([, value]) => value !== undefined)
 		.map(([key, value]) => [key, String(value)]);
-	const qs = new URLSearchParams(defined).toString();
-	return qs ? `${path}?${qs}` : path;
+	return `${path}?${new URLSearchParams(defined)}`;
 }
 
 export const BINANCE_ENDPOINTS = {
-	depth: (query?: Partial<BinanceQueryParams>): string =>
-		buildUrl("/api/v3/depth", {
-			symbol: query?.symbol,
-			limit: query?.limit,
-		}),
+	depth: ({ symbol, limit }: BinanceQueryParams): string =>
+		buildUrl("/api/v3/depth", { symbol, limit }),
 
-	candlesticks: (
-		query?: Partial<BinanceQueryParams> & SymbolInterval
-	): string =>
-		buildUrl("/api/v3/klines", {
-			symbol: query?.symbol,
-			interval: query?.interval,
-			startTime: query?.startTime,
-			limit: query?.limit,
-		}),
+	candlesticks: ({
+		symbol,
+		interval,
+		startTime,
+		limit,
+	}: BinanceQueryParams & SymbolInterval) =>
+		buildUrl("/api/v3/klines", { symbol, interval, startTime, limit }),
 
 	change24hrStats: (symbol?: TradingSymbol[]): string =>
 		symbol?.length
