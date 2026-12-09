@@ -273,7 +273,6 @@ export class RedisMessageJournal {
 		});
 	}
 
-	/** Entries never delivered to the group, now pending for `consumer`; with `blockMs`, waits that long for one. */
 	async readNew(
 		group: JournalGroup,
 		consumer: string,

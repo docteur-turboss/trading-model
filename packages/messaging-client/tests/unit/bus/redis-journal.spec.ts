@@ -106,7 +106,7 @@ describe("RedisMessageJournal", () => {
 		expect(
 			redis.call.mock.calls.filter(([name]) => name === "XGROUP")
 		).toHaveLength(4);
-		expect(redis.call.mock.calls.at(-1)?.slice(-4)).toEqual([
+		expect(redis.call.mock.lastCall?.slice(-4)).toEqual([
 			"message",
 			JSON.stringify(message),
 			"only",

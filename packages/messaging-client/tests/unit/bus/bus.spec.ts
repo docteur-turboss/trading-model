@@ -233,7 +233,7 @@ describe("BusConsumer", () => {
 		await c.stop();
 		jest.restoreAllMocks();
 
-		// runInMessageTraceContext (trace-context.spec) runs the handler in this context.
+		// The handler runs in the context extracted from the published traceparent.
 		expect(extract).toHaveBeenCalledWith(ROOT_CONTEXT, { traceparent });
 		expect(withContext).toHaveBeenCalledWith(extracted, expect.any(Function));
 		expect(
