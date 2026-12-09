@@ -20,7 +20,7 @@ import { makeMinimalBestGenome } from "../../../fixtures/genome.fixture";
 
 function makeFeatures(seed: number): FeatureVector {
 	const rng = makePRNG(seed);
-	return FeatureVector.fromFloat32Array(
+	return new FeatureVector(
 		Float32Array.from({ length: FEATURE_DIM }, () => rng() * 2 - 1)
 	);
 }

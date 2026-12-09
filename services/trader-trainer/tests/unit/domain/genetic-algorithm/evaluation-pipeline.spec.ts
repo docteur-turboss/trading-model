@@ -246,7 +246,7 @@ describe("test segment isolation (issue #885)", () => {
 			{
 				get features() {
 					reads();
-					return FeatureVector.fromFloat32Array(new Float32Array(3));
+					return new FeatureVector(new Float32Array(3));
 				},
 				get price() {
 					reads();

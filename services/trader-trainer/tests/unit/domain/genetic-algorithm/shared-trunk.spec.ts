@@ -101,7 +101,7 @@ describe("FEATURE_SHARED_TRUNK", () => {
 		expect(Array.from(a.weights)).not.toEqual(Array.from(b.weights));
 
 		const { inputDim } = session.bestGenome.network;
-		const input = FeatureVector.fromFloat32Array(
+		const input = new FeatureVector(
 			Float32Array.from({ length: inputDim - 1 }, (_v, i) => Math.sin(i + 1))
 		);
 		for (const model of saved) {

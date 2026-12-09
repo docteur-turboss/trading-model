@@ -17,7 +17,7 @@ import {
 /** `length` flat bars; the bars in `spikes` carry a volume of 9 deviations. */
 const market = (length: number, spikes: number[] = [], jumpAt?: number) =>
 	Array.from({ length }, (_unused, index) => {
-		const features = FeatureVector.fromFloat32Array(new Float32Array([0]));
+		const features = new FeatureVector(new Float32Array([0]));
 		features.candle.volumeRatio = (spikes.includes(index) ? 9 : 0) as never;
 		const price = jumpAt !== undefined && index >= jumpAt ? 120 : 100;
 		return { features, price: Price.of(price) };

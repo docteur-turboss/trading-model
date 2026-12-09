@@ -1,4 +1,4 @@
-import type { WalletAPI } from "../env/wallet-manager";
+import type { WalletAPI } from "../env/multi-asset-wallet";
 
 /**
  * What the agent holds, appended to the market features: a decision's reward
@@ -12,13 +12,6 @@ export const AGENT_STATE_DIM = AGENT_STATE_FIELDS.length;
 
 /** Exposure shown when the position is hidden: always "flat". */
 const HIDDEN_EXPOSURE = -1;
-
-function agentState(wallet: WalletAPI): Float32Array {
-	const valuation = Number(wallet.getValuation());
-	const held = Number(wallet.getPosition()) * Number(wallet.getPrice());
-	const exposure = valuation > 0 ? held / valuation : 0;
-	return Float32Array.of(2 * exposure - 1);
-}
 
 /**
  * The network input: market features followed by the agent state. With
@@ -35,11 +28,11 @@ export function observe(
 	const input = new Float32Array(
 		market.length + AGENT_STATE_DIM + (barsSince === undefined ? 0 : 1)
 	);
+	const valuation = Number(wallet.getValuation());
+	const held = Number(wallet.getPosition()) * Number(wallet.getPrice());
+	const exposure = valuation > 0 ? held / valuation : 0;
 	input.set(market);
-	input.set(
-		showPosition ? agentState(wallet) : Float32Array.of(HIDDEN_EXPOSURE),
-		market.length
-	);
+	input[market.length] = showPosition ? 2 * exposure - 1 : HIDDEN_EXPOSURE;
 	if (barsSince !== undefined) {
 		input[input.length - 1] = barsSince;
 	}
