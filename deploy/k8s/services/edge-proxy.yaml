@@ -7,7 +7,6 @@ metadata:
   name: edge-proxy
   labels:
     app.kubernetes.io/component: edge-proxy
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 8080
@@ -22,7 +21,6 @@ metadata:
   name: edge-proxy
   labels:
     app.kubernetes.io/component: edge-proxy
-    app.kubernetes.io/part-of: trading-model
 spec:
   strategy:
     # Surge first: with one replica (staging), maxUnavailable 1 left no ready
@@ -37,17 +35,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: edge-proxy
-        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: edge-proxy
       terminationGracePeriodSeconds: 10
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
       # Even spread (ADR-0024): at most one pod more on a node than on the
       # emptiest one; the zone is best effort (nodes without the label qualify).
       topologySpreadConstraints:
@@ -90,15 +80,6 @@ spec:
                 cur=$(cksum /run/spire/svid/bundle.pem)
                 [ "$cur" = "$last" ] || { nginx -s reload && last=$cur; }
               done
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 8080
               name: http

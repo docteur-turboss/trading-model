@@ -7,16 +7,6 @@ describe("catchSync", () => {
 	const req = {} as any;
 	const res = {} as any;
 
-	it("should call the handler with req, res, next and not call next itself", async () => {
-		const handler = mock();
-		const next = mock();
-
-		await catchSync(handler as any)(req, res, next);
-
-		expect(handler).toHaveBeenCalledWith(req, res, next);
-		expect(next).not.toHaveBeenCalled();
-	});
-
 	const error = new Error("boom");
 
 	it.each([

@@ -21,7 +21,6 @@ export class TrainerClient<Manifest> {
 		return this._manifest.parse(stored);
 	}
 
-	/** Raw weights. */
 	async weights(symbol: string, version: string): Promise<{ bytes: Buffer }> {
 		const bytes = await readModelFile(
 			this._modelDir,

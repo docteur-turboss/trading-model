@@ -3,9 +3,11 @@
 // A short entry ("9090:9090", "3000") or a long one without `host_ip: 127.0.0.1` publishes on
 // every interface. `expose:` and `ports: !reset []` publish nothing and are ignored.
 // Plain text parsing (no YAML dependency, CRLF-safe), like scripts/observability-gate.mjs.
+// Also (issue #3772): tests/load/docker-compose.isolate.yml lists exactly the services of
+// docker-compose.yml (plus ISOLATE_EXTRA), else a second stack keeps a fixed container_name.
 //
 // Usage: node scripts/compose-ports-check.mjs [rootDir]
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { walk } from './lib/fs.mjs';
 
@@ -13,6 +15,9 @@ import { walk } from './lib/fs.mjs';
 export const EXCEPTIONS = [];
 
 const LOOPBACK = '127.0.0.1';
+const ISOLATE = 'tests/load/docker-compose.isolate.yml';
+// Services the isolate overlay may list beyond docker-compose.yml (from tests/e2e/docker-compose.e2e.yml).
+const ISOLATE_EXTRA = ['binance-stub'];
 
 const indentOf = (l) => l.length - l.trimStart().length;
 const unquote = (s) => s.trim().replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2');
@@ -58,6 +63,30 @@ export function wideBindings(text) {
   return bad;
 }
 
+/** Names of the services declared under the top-level `services:` key of `text`. */
+export function serviceNames(text) {
+  const names = [];
+  let inServices = false;
+  for (const l of text.split(/\r?\n/)) {
+    if (/^\S/.test(l)) inServices = /^services:\s*(#.*)?$/.test(l);
+    else if (inServices) {
+      const m = l.match(/^ {2}([\w.-]+):/);
+      if (m) names.push(m[1]);
+    }
+  }
+  return names;
+}
+
+/** Errors when the isolate overlay misses a service of the base file, or lists an unknown one. */
+export function isolateDrift(baseText, isolateText) {
+  const base = serviceNames(baseText);
+  const iso = serviceNames(isolateText);
+  return [
+    ...base.filter((n) => !iso.includes(n)).map((n) => `${ISOLATE}: service "${n}" of docker-compose.yml has no entry`),
+    ...iso.filter((n) => !base.includes(n) && !ISOLATE_EXTRA.includes(n)).map((n) => `${ISOLATE}: service "${n}" is not in docker-compose.yml`),
+  ];
+}
+
 if (process.argv[1]?.endsWith('compose-ports-check.mjs')) {
   const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
   const errors = [];
@@ -67,9 +96,12 @@ if (process.argv[1]?.endsWith('compose-ports-check.mjs')) {
       if (!EXCEPTIONS.includes(`${rel}:${line}`)) errors.push(`${rel}:${line}: port "${entry}" is not bound to ${LOOPBACK}`);
     }
   }
+  if (existsSync(join(root, ISOLATE))) {
+    errors.push(...isolateDrift(readFileSync(join(root, 'docker-compose.yml'), 'utf8'), readFileSync(join(root, ISOLATE), 'utf8')));
+  }
   if (errors.length) {
-    console.error(`compose-ports-check: ${errors.length} port(s) published on every interface (issue #844):\n${errors.join('\n')}`);
+    console.error(`compose-ports-check: ${errors.length} error(s) (issues #844, #3772):\n${errors.join('\n')}`);
     process.exit(1);
   }
-  console.log('compose-ports-check: all published ports bind 127.0.0.1');
+  console.log('compose-ports-check: all published ports bind 127.0.0.1, isolate overlay lists every service');
 }

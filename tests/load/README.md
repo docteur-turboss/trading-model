@@ -91,7 +91,7 @@ Run on a production-sized host. Nothing here is run by CI; no figure is committe
 
 #### Second stack (isolation overlay)
 
-`tests/load/docker-compose.isolate.yml` removes every `container_name` and host port, publishes only the edge on `18449` and drops the fixed network names, so a stack can run next to `trading-*` ones (Compose with `!reset` support, v2.24+). It lists the services of `docker-compose.yml`: a new service needs an entry.
+`tests/load/docker-compose.isolate.yml` removes every `container_name` and host port, publishes only the edge on `18449` and drops the fixed network names, so a stack can run next to `trading-*` ones (Compose with `!reset` support, v2.24+). It lists the services of `docker-compose.yml`: a new service needs an entry (`bun run compose-ports:check` fails otherwise).
 
 ```bash
 P=soak

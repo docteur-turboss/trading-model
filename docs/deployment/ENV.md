@@ -233,7 +233,7 @@ One user per client, created by `deploy/mongo/users.js` (K8s Job `mongo-audit-us
 
 ## MongoDB pool — audit-logger
 
-Read by `@trading-model/persistence` (`mongo-utils`) when the caller passes no pool size. Only audit-logger depends on it.
+Read by `@trading-model/persistence` when the caller passes no pool size. Only audit-logger depends on it.
 
 | Variable          | Type   | Default | Required | Description                  | Services |
 | ----------------- | ------ | ------- | -------- | ---------------------------- | -------- |

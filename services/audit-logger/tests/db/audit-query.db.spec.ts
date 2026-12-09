@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
 import { DateRange } from "@trading-model/primitives/date-range";
-import { Limit } from "@trading-model/primitives/primitives/page-number";
+import { Limit } from "@trading-model/primitives/primitives";
 import type { Db } from "mongodb";
 import {
 	buildAuditDocument,

@@ -97,9 +97,9 @@ export class FeedForwardEngine {
 			return input;
 		}
 		const data = new Float32Array(input);
-		const len = data.length;
-		return len === 0
-			? data
-			: NORMALIZERS[this._config.normalisationType].normalize({ data, len });
+		if (data.length > 0) {
+			NORMALIZERS[this._config.normalisationType](data);
+		}
+		return data;
 	}
 }

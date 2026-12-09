@@ -1,0 +1,32 @@
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/securityContext
+  value:
+    runAsNonRoot: true
+    runAsUser: 1001
+    fsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/containers/0/securityContext
+  value:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+# backup-data is ReadWriteOnce: run next to the daily job's volume users
+# (exporter), on the same node when possible.
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/affinity
+  value:
+    podAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: backup-metrics
+            topologyKey: kubernetes.io/hostname

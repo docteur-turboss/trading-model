@@ -44,6 +44,3 @@ vulnerabilities:
   - id: CVE-2026-92392
     expired_at: 2026-12-11
     statement: "backup-tools: oraclelinux 10.2 base (util-linux libs, curl); owner docteur-turboss"
-  - id: CVE-2026-85091
-    expired_at: 2026-12-11
-    statement: "db-migrate: debian 13.7 base of oven/bun 1.4.5 (zlib1g); owner docteur-turboss"

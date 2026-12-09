@@ -5,12 +5,6 @@ export interface ServiceIdentity {
 	instanceId: InstanceId;
 }
 
-export namespace ServiceIdentity {
-	export function toKey(identity: ServiceIdentity): string {
-		return `${identity.serviceName}:${identity.instanceId}`;
-	}
-}
-
 export interface HostPort {
 	host: IPAddress;
 	port: Port;

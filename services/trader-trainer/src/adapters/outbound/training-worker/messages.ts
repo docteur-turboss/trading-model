@@ -49,7 +49,7 @@ const fromWire = ({ steps, features }: WireSteps): MarketStep[] => {
 	// Completes the received objects: a copy would live next to `workerData`.
 	return steps.map((step, idx) =>
 		Object.assign(step, {
-			features: FeatureVector.fromFloat32Array(
+			features: new FeatureVector(
 				features.subarray(idx * width, (idx + 1) * width)
 			),
 		})

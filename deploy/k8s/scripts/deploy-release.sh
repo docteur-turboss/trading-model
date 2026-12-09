@@ -32,7 +32,8 @@
 #       than issue #1112 lose the registry when Redis restarts under them (ADR-0045,
 #       issue #1156). Clients of this release run against the previous Redis meanwhile
 #       (same TLS mode, same ACL users). A partitioned redis-0 on an older
-#       template (staging-local) is then replaced through a Sentinel failover (issue #2882).
+#       template (staging-local) is then replaced through a Sentinel failover (issue #2882), or
+#       restarted with the sentinels when the template runs an older Redis (rollback, issue #3783).
 #   deploy-release.sh dry-run <namespace> <node-agents-dir> < rendered.yaml
 #       Preflight (issue #805): `kubectl apply --dry-run=server` of the render
 #       on stdin, cluster scope + node agents with CLUSTER_KUBECONFIG, the rest
@@ -125,6 +126,33 @@ apply_overlay() {
 	[ "$live" != required ] || [ "$next" != optional ] || redis_unpartition "$ns"
 }
 
+# Tag of the Redis image in the template of statefulset/redis.
+redis_tag() {
+	local image
+	image=$(kubectl get statefulset redis -n "$1" -o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].image}') || return 1
+	image=${image%%@*}
+	echo "${image##*:}"
+}
+
+# A replica of an older Redis cannot load the RDB of a newer one (8.12 writes v17, unknown to 8.10), yet
+# its PING probe passes, so a rolling update would end on a master without its data (issue #3794). When a
+# live pod runs a newer Redis than the template (whoever applied it: apply_overlay, redis_last, rollout
+# undo, which may already be rolling redis-2), every Redis pod restarts at once from its AOF, then every
+# sentinel (none names an old IP), and the replicas sync from the new master.
+redis_cold_restart_on_downgrade() {
+	local ns="$1" next live
+	[ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.replicas}')" -gt 1 ] || return 0
+	next=$(redis_tag "$ns") || return 1
+	for live in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=redis -o jsonpath='{.items[*].spec.containers[?(@.name=="redis")].image}'); do
+		live=${live%%@*} live=${live##*:}
+		[ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C || continue
+		echo "Redis pod on $live, template $next: all pods restarted from the AOF, no failover"
+		kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis &&
+			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel
+		return
+	done
+}
+
 redis_last() {
 	local ns="$1" sts
 	# The pods mount Secret redis-tls (ADR-0047), issued from the Certificate the overlay
@@ -132,6 +160,7 @@ redis_last() {
 	kubectl wait --for=condition=Ready certificate/redis-tls -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	redis_unswap "$ns" || return 1
 	redis_statefulsets 1 | kubectl apply -f - || return 1
+	redis_cold_restart_on_downgrade "$ns" || return 1
 	for sts in $STATEFULSETS; do
 		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	done
@@ -192,8 +221,8 @@ failover_to() {
 # of an older release (issue #2882). Replaced without stopping the master: redis-1 joins on the new
 # template, takes the master role, redis-0 is updated as its replica and takes the role back.
 redis_swap() {
-	local ns="$1" part replicas upd t="--timeout=$((300 * FACTOR))s"
-	read -r part replicas upd <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision}')"
+	local ns="$1" part replicas upd live next t="--timeout=$((300 * FACTOR))s"
+	read -r part replicas upd next <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision} {.spec.template.spec.containers[?(@.name=="redis")].image}')"
 	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
 		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
 	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
@@ -203,6 +232,22 @@ redis_swap() {
 		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
 		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
 			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
+	fi
+	live=$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.spec.containers[?(@.name=="redis")].image}') || return 1
+	live=${live%%@*} next=${next%%@*}
+	live=${live##*:} next=${next##*:}
+	# A replica cannot load the RDB of a newer Redis (8.12 writes v17, unknown to 8.10): back to an older
+	# Redis, redis-0 restarts from its AOF (no RDB preamble) and the sentinels after it, so none names its
+	# old IP and it starts cold (redis-ha.sh). Redis is down during the restart.
+	if [ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C; then
+		echo "redis-0 runs Redis $live, the template $next: restarted with the sentinels, no failover"
+		redis_unpartition "$ns" &&
+			kubectl delete pod redis-0 -n "$ns" &&
+			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel &&
+			kubectl rollout status statefulset/redis -n "$ns" "$t" &&
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" &&
+			kubectl patch statefulset redis -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+		return
 	fi
 	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
@@ -566,6 +611,10 @@ rollback() {
 			undone+=("$target $dep $rev")
 		fi
 	done <"$file"
+	if [[ " ${undone[*]} " == *" statefulset/redis "* ]] && ! redis_cold_restart_on_downgrade "$ns"; then
+		echo "::error::Could not restart Redis from the AOF after the downgrade"
+		failed=1
+	fi
 	for entry in "${undone[@]}"; do
 		read -r target dep rev <<<"$entry"
 		if [[ $target == statefulset/* ]] && ! replace_stuck_pods "$ns" "${target#*/}"; then
