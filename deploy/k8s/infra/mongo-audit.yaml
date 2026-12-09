@@ -204,6 +204,55 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 5
             timeoutSeconds: 3
+        # Server certificate reload (issue #3789): after a cert-manager renewal
+        # the kubelet refreshes /tls, the new pem is written next to the old one
+        # and mongod re-reads it (rotateCertificates, root over localhost, as
+        # the bootstrap does). A failed reload is logged and retried each tick.
+        - name: tls-reload
+          image: mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
+          command:
+            - sh
+            - -c
+            - |
+              last=$(sha256sum /tls/tls.crt)
+              while sleep 60; do
+                now=$(sha256sum /tls/tls.crt) || continue
+                [ "$now" = "$last" ] && continue
+                if (umask 077 && cat /tls/tls.crt /tls/tls.key > /keyfile/server.pem.new) && mv /keyfile/server.pem.new /keyfile/server.pem \
+                  && mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --host 127.0.0.1 --port 27017 --eval 'db.getSiblingDB("admin").auth("root", process.env.MONGO_ROOT_PASSWORD); db.adminCommand({ rotateCertificates: 1 })'; then
+                  echo "server certificate reloaded"
+                  last=$now
+                else
+                  echo "reload failed, retrying" >&2
+                fi
+              done
+          env:
+            - name: MONGO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MONGO_ROOT_PASSWORD
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: keyfile
+              mountPath: /keyfile
+            - name: tls
+              mountPath: /tls
+              readOnly: true
         # Bootstrap of this member: replica set and root user through the localhost
         # exception (only a loopback connection of this pod gets it; a Job over the
         # network is refused: "no replset config", run 43340429996). Idempotent.
@@ -435,14 +484,14 @@ spec:
     - Egress
   ingress:
     # Clients of 27017 (issue #727): the owner service, the replica set peers
-    # and the init Job. Backups and restores go through `kubectl exec`, not
+    # the init Job and the certificate expiry probe. Backups and restores go through `kubectl exec`, not
     # the network. A new client must be added here.
     - from:
         - podSelector:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["audit-logger", "mongodb-audit", "mongodb-audit-init"]
+                values: ["audit-logger", "mongodb-audit", "mongodb-audit-init", "blackbox-exporter"]
       ports:
         - port: 27017
           protocol: TCP

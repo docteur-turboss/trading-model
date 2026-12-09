@@ -1588,6 +1588,31 @@ tests:
         alertname: CertificateExpiry
         exp_alerts: *svid-close-to-expiry-on-model-evaluator
 
+  # Issue #3789: a mongo-audit member that kept the old certificate after the
+  # renewal falls under 7 days left; the SVID alert ignores that series.
+  - name: mongo server certificate expiry fires on the stale member only
+    interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-mongo-audit",instance="mongo-audit-0.mongo-audit-headless:27017",service="mongo-audit"}'
+        values: '864000x179 172800x400'
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-mongo-audit",instance="mongo-audit-1.mongo-audit-headless:27017",service="mongo-audit"}'
+        values: '7776000x579'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: MongoServerCertificateExpiring
+        exp_alerts: []
+      - eval_time: 300m
+        alertname: MongoServerCertificateExpiring
+        exp_alerts:
+          - exp_labels: {severity: warning, job: blackbox-mongo-audit, instance: 'mongo-audit-0.mongo-audit-headless:27017', service: mongo-audit}
+            exp_annotations:
+              summary: 'mongo-audit certificate close to expiry on mongo-audit-0.mongo-audit-headless:27017'
+              description: 'The server certificate served by mongo-audit-0.mongo-audit-headless:27017 expires in less than 7 days: cert-manager has not renewed it or the tls-reload sidecar has not reloaded mongod; audit-logger and the exporter are refused when it expires.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring'
+      - eval_time: 300m
+        alertname: CertificateExpiry
+        exp_alerts: []
+
   # ── Infrastructure (issue #601, ADR-0056) ────────────────────────────
 
   - name: a container in CrashLoopBackOff for 5 minutes is reported, alone
