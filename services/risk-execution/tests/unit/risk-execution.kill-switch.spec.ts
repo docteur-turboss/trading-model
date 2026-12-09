@@ -261,7 +261,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await svc.engage(symbolTarget("ETHUSDT"), "manual", "op");
 		expect(await svc.cancel("rx-none")).toBe("not_found");
 		world.clock += 1;
-		await release?.();
+		release?.();
 		expect((await pending).reason).toBe("stale_price");
 	});
 
