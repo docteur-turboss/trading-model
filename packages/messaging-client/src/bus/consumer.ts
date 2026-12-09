@@ -21,7 +21,6 @@ import type { DeadStreams } from "./dead-streams";
 import {
 	classifyDeliveryError,
 	DlqReason,
-	ErrorActionType,
 	MAX_RETRIES,
 } from "./delivery-error-classifier";
 import type { JournalEntry, JournalGroup } from "./journal.port";
@@ -261,15 +260,15 @@ export class BusConsumer {
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "success" });
 			} catch (err) {
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "failed" });
-				const action = classifyDeliveryError(
+				const reason = classifyDeliveryError(
 					err,
 					entry.deliveries as SequenceNumber,
 					entry.message
 				);
-				if (action.action === ErrorActionType.DLQ) {
-					await deadLetter(action.reason);
+				// No reason: left pending, due again after the backoff.
+				if (reason) {
+					await deadLetter(reason);
 				}
-				// RETRY: left pending, due again after the backoff.
 				return;
 			}
 			await journal.ack(group, entry.id);

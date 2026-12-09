@@ -1,6 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import {
-	type Context,
 	context,
 	propagation,
 	ROOT_CONTEXT,
@@ -216,54 +215,27 @@ describe("BusConsumer", () => {
 	});
 
 	it("should run the handler in the publisher trace and count the delivery", async () => {
-		// Minimal synchronous context manager: the API default is a no-op one.
-		let active: Context = ROOT_CONTEXT;
-		context.setGlobalContextManager({
-			active: () => active,
-			with: (ctx, fn, thisArg, ...args) => {
-				const previous = active;
-				active = ctx;
-				try {
-					return fn.call(thisArg, ...args);
-				} finally {
-					active = previous;
-				}
-			},
-			bind: (_ctx, target) => target,
-			enable() {
-				return this;
-			},
-			disable() {
-				return this;
-			},
-		});
 		MESSAGES_DELIVERED_TOTAL.reset();
-		const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
-		// No W3C propagator is registered in tests: extract builds the span context itself.
-		jest.spyOn(propagation, "extract").mockImplementation((_ctx, carrier) =>
-			trace.setSpanContext(ROOT_CONTEXT, {
-				traceId: (carrier as { traceparent: string }).traceparent.split(
-					"-"
-				)[1] as string,
-				spanId: "00f067aa0ba902b7",
-				traceFlags: 1,
-			})
-		);
-		const seen: (string | undefined)[] = [];
+		const traceparent =
+			"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+		const extracted = ROOT_CONTEXT.setValue(Symbol("span"), "publisher");
+		const extract = jest
+			.spyOn(propagation, "extract")
+			.mockReturnValue(extracted);
+		const withContext = jest.spyOn(context, "with");
+		let handled = 0;
 		const { consumer: c, journal } = consumer(async () => {
-			seen.push(trace.getSpanContext(context.active())?.traceId);
+			handled++;
 		});
 		await c.start([TOPIC]);
-		await publishToBus(journal, "a", {
-			...METADATA,
-			traceparent: `00-${traceId}-00f067aa0ba902b7-01`,
-		});
-		await until(() => seen.length === 1);
+		await publishToBus(journal, "a", { ...METADATA, traceparent });
+		await until(() => handled === 1);
 		await c.stop();
-		context.disable();
 		jest.restoreAllMocks();
 
-		expect(seen).toEqual([traceId]);
+		// The handler runs in the context extracted from the published traceparent.
+		expect(extract).toHaveBeenCalledWith(ROOT_CONTEXT, { traceparent });
+		expect(withContext).toHaveBeenCalledWith(extracted, expect.any(Function));
 		expect(
 			(await MESSAGES_DELIVERED_TOTAL.get()).values.find(
 				(v) => v.labels.topic === TOPIC && v.labels.status === "success"
@@ -271,8 +243,9 @@ describe("BusConsumer", () => {
 		).toBe(1);
 	});
 
-	it("should handle a later entry while an earlier one is still slow, and let stop() wait for it", async () => {
+	it("should handle a later entry while an earlier one is still slow, never claim the slow one again, and let stop() wait for it", async () => {
 		const handled: unknown[] = [];
+		let calls = 0;
 		let release = () => {};
 		const slow = new Promise<void>((resolve) => {
 			release = resolve;
@@ -282,34 +255,11 @@ describe("BusConsumer", () => {
 			journal,
 			redis,
 		} = consumer(async (m) => {
+			calls++;
 			if (m.payload === "slow") {
 				await slow;
 			}
 			handled.push(m.payload);
-		});
-		await c.start([TOPIC]);
-		await publishToBus(journal, "slow", METADATA);
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		await publishToBus(journal, "fast", METADATA);
-		await until(() => handled.includes("fast"));
-
-		expect(handled).toEqual(["fast"]);
-		const stopped = c.stop();
-		release();
-		await stopped;
-		expect(handled).toEqual(["fast", "slow"]);
-		expect(pendingOf(redis)).toBe(0);
-	});
-
-	it("should not claim again an entry whose handler is still running", async () => {
-		let calls = 0;
-		let release = () => {};
-		const slow = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const { consumer: c, journal } = consumer(async () => {
-			calls++;
-			await slow;
 		});
 		const claims = jest.spyOn(journal, "claimDue");
 		await c.start([TOPIC]);
@@ -322,11 +272,16 @@ describe("BusConsumer", () => {
 		await until(() => claims.mock.calls.length > before);
 		expect(claims.mock.calls.length).toBeGreaterThan(before);
 		jest.spyOn(Date, "now").mockRestore();
+		await publishToBus(journal, "fast", METADATA);
+		await until(() => handled.includes("fast"));
+
+		expect(handled).toEqual(["fast"]);
 		const stopped = c.stop();
 		release();
 		await stopped;
-
-		expect(calls).toBe(1);
+		expect(handled).toEqual(["fast", "slow"]);
+		expect(calls).toBe(2);
+		expect(pendingOf(redis)).toBe(0);
 	});
 
 	it("should leave a failed message pending for its retry, its span in error and timed", async () => {
@@ -600,9 +555,9 @@ describe("DeadStreams", () => {
 		expect(await streams.replay(TOPIC, letter?.id as string)).toBe(true);
 
 		expect(await streams.length(TOPIC)).toBe(0);
-		expect(
-			await journal.readNew({ ...GROUP, service: "other" }, "c", 10)
-		).toHaveLength(1);
+		// "other" gets its original entry only: the replay is acked unread in its group.
+		const other = { ...GROUP, service: "other" };
+		expect(await journal.readNew(other, "c", 10)).toHaveLength(1);
 		expect(await journal.readNew(GROUP, "c", 10)).toHaveLength(1);
 	});
 

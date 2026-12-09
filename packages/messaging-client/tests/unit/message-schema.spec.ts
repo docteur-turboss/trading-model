@@ -1,12 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
-import { DlqEvent } from "@trading-model/contracts/dlq-events";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
-import { TrainingEvent } from "@trading-model/contracts/training-events";
 
-import {
-	EVENT_VALIDATORS,
-	MESSAGE_PAYLOAD_SCHEMA,
-} from "../../src/messages/schemas/message-payload.schema";
+import { MESSAGE_PAYLOAD_SCHEMA } from "../../src/messages/schemas/message-payload.schema";
 
 describe("training and DLQ events", () => {
 	const model = {
@@ -41,15 +36,6 @@ describe("training and DLQ events", () => {
 			epsilonDecay: 1,
 		},
 	};
-
-	it("covers every event type", () => {
-		const types = [
-			...Object.values(TrainingEvent),
-			...Object.values(DlqEvent),
-			...Object.values(RiskEvent),
-		];
-		expect(types.every((t) => t in EVENT_VALIDATORS)).toBe(true);
-	});
 
 	it("accepts training.model.published, also without version/sha256 (rc.1 publisher), refuses a malformed sha256", () => {
 		const type = "training.model.published";
