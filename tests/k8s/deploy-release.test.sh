@@ -64,6 +64,8 @@ if [ "$1" = get ] && [ "$2" = pods ]; then printf "%b" "${STUB_PODS:-}"; exit 0;
 if [ "$1" = get ] && [[ $2 == statefulset/* ]]; then [[ $* == *updateRevision* ]] && printf '%s-abc' "${2#*/}"; exit 0; fi
 # Redis swap (issue #2882): "$STUB_REDIS" = partition replicas updateRevision; pods run revision `old`.
 if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *partition* ]]; then printf '%s' "${STUB_REDIS:-}"; exit 0; fi
+# Redis images "$STUB_IMAGES" = of pod redis-0 and of the template (default: none).
+if [ "$1" = get ] && [[ $* == *'].image}'* ]]; then read -r live next <<<"${STUB_IMAGES:-}"; [ "$2" = pod ] && printf '%s' "$live" || printf '%s' "$next"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = pod ]; then [[ $* == *podIP* ]] && printf 'ip-%s' "$3" || printf old; exit 0; fi
 # Sentinel in $STUB_MASTER: FAILOVER promotes the other pod, unless $STUB_NO_PROMOTE. CLIENT PAUSE
 # answers $STUB_PAUSE, the first one $STUB_PAUSE_FIRST when set.
@@ -255,6 +257,14 @@ STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$
 : >"$WORK/log"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
+# Rollback to an older Redis (issue #3783): its replica could not load the master's RDB.
+: >"$WORK/log"
+STUB_IMAGES="redis:8.12.0@sha256:a redis:8.10.3@sha256:b" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+	! grep -qE 'SENTINEL FAILOVER|"replicas"' "$WORK/log" &&
+	[ "$(log_line 'patch statefulset redis -n ns.*"partition":0')" -lt "$(log_line 'delete pod redis-0')" ] &&
+	[ "$(log_line 'delete pod redis-0')" -lt "$(log_line 'component=redis-sentinel')" ] &&
+	[ "$(log_line 'component=redis-sentinel')" -lt "$(log_line 'patch statefulset redis -n ns.*"partition":1')" ] &&
+	ok "partitioned redis-0 on a newer Redis than the template: restarted with the sentinels, no failover" || ko "redis downgrade: $(cat "$WORK/log")"
 # Rollback of a run stopped inside the swap, master on redis-1: redis-0 master and one pod before the undo.
 echo ip-redis-1 >"$WORK/master"
 echo 1 >"$STUB_SWAP"
