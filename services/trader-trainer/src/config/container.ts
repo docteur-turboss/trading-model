@@ -87,6 +87,16 @@ export function createTraderTrainerContainer(
 			...dailyCosts.keys(),
 		]),
 	];
+	// A shared session has one cost model (ADR-0083): refused here, not at every cycle.
+	if (
+		settings.FEATURE_SHARED_TRUNK &&
+		dailyCosts.size > 0 &&
+		dailyCosts.size < symbols.length
+	) {
+		throw new Error(
+			"FEATURE_SHARED_TRUNK cannot mix daily (TRAINER_ASSETS) and intraday (TRAINER_SYMBOLS) symbols"
+		);
+	}
 	const training: TrainingSettings = {
 		validationSplit: settings.TRAINER_VALIDATION_SPLIT,
 		testSplit: settings.TRAINER_TEST_SPLIT,
@@ -162,7 +172,8 @@ export function createTraderTrainerContainer(
 			),
 			windowMs: SIGNAL_WINDOW_MS,
 		},
-		new Set(dailyCosts.keys())
+		new Set(dailyCosts.keys()),
+		settings.FEATURE_SHARED_TRUNK ? symbols : undefined
 	);
 	return { symbols, dataBuffer, trainer, models, trainingLoop };
 }
