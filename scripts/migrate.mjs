@@ -65,9 +65,6 @@ function getChecksum(filePath) {
  * Splits a migration file into its statements on the `;` that are outside
  * quotes, backticks and comments. Comment-only chunks are dropped. Stored
  * programs (DELIMITER, BEGIN ... END bodies) are not supported.
- *
- * @param {string} sql
- * @returns {string[]}
  */
 function splitStatements(sql) {
   const statements = [];
@@ -114,11 +111,6 @@ function splitStatements(sql) {
  * DML; DDL commits on its own, so a crash between a DDL and its journal row
  * is the one window left). A rerun resumes after the last journaled statement
  * and refuses a file whose already-run statements changed.
- *
- * @param {import('mysql2/promise').Connection} connection
- * @param {string} id migration id
- * @param {'up' | 'down'} direction
- * @param {string} file path of the .up.sql / .down.sql file
  */
 async function runSteps(connection, id, direction, file) {
   const statements = splitStatements(readFileSync(file, 'utf8'));
@@ -195,9 +187,6 @@ async function finish(connection, id, direction, checksum, duration) {
   }
 }
 
-/**
- * @returns {{ host: string, port: number, user: string, password: string, database: string }}
- */
 function getDbConfig() {
   return {
     host: process.env.DB_HOST,
@@ -228,11 +217,6 @@ for (const env of required) {
     console.error(`Missing required env var: ${env}`);
     process.exit(1);
   }
-}
-
-if (!existsSync(MIGRATIONS_DIR)) {
-  console.error(`Migrations directory not found: ${MIGRATIONS_DIR}`);
-  process.exit(1);
 }
 
 const allMigrations = readdirSync(MIGRATIONS_DIR)
@@ -361,8 +345,6 @@ async function migrate(connection) {
  * makes redundant, in the same ALTER (one pass over the table). Idempotent: a
  * rerun after a failure or a kill (the server rolls the ALTER back) starts the
  * table again and skips what exists.
- *
- * @param {import('mysql2/promise').Connection} connection
  */
 async function indexBuild(connection) {
   for (const [table, index, redundant] of PAGED_READ_INDEXES) {

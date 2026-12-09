@@ -36,34 +36,18 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
-# stdout carries the kubeconfig only: every message goes to stderr.
-log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
-fail() { log "✗ $*"; }
+# shellcheck source=lib/kubeconfig.sh
+source "$(dirname "$0")/lib/kubeconfig.sh"
 
 if [ "$NAMESPACE" = kube-system ]; then
-	fail "Refused: list on the Secrets of kube-system reads every Secret there (API server serving key, node passwords), not only the controller keys. Install the controller in its own namespace (scripts/install-sealed-secrets.sh, docs/deployment/sealed-secrets.md)"
-	exit 1
+	die "Refused: list on the Secrets of kube-system reads every Secret there (API server serving key, node passwords), not only the controller keys. Install the controller in its own namespace (scripts/install-sealed-secrets.sh, docs/deployment/sealed-secrets.md)"
 fi
-if ! command -v kubectl >/dev/null; then
-	fail "kubectl is not installed"
-	exit 1
-fi
-if { [ -z "$SERVER" ] &&
-	! SERVER="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.server}')"; } ||
-	! CA="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')"; then
-	fail "Cannot read the current kubectl context"
-	exit 1
-fi
-if [ -z "$SERVER" ] || [ -z "$CA" ]; then
-	fail "The current context has no server or no embedded CA (certificate-authority-data): use kubectl config view --raw --flatten, or --server"
-	exit 1
-fi
+read_context
 
 if [ "$ROTATE" = true ]; then
 	log "Rotating: deleting the token Secret ${NAME}-token (the previous token stops working)"
 	if ! kubectl -n "$NAMESPACE" delete secret "${NAME}-token" --ignore-not-found >&2; then
-		fail "Cannot delete the token Secret"
-		exit 1
+		die "Cannot delete the token Secret"
 	fi
 fi
 
@@ -111,16 +95,14 @@ metadata:
     kubernetes.io/service-account.name: ${NAME}
 type: kubernetes.io/service-account-token
 EOF
-	fail "kubectl apply failed: an admin kubeconfig of the cluster is needed"
-	exit 1
+	die "kubectl apply failed: an admin kubeconfig of the cluster is needed"
 fi
 
 # The token controller fills the Secret asynchronously.
 TOKEN=""
 for _ in $(seq 1 30); do
 	if ! TOKEN_B64="$(kubectl -n "$NAMESPACE" get secret "${NAME}-token" -o 'jsonpath={.data.token}')"; then
-		fail "Cannot read the token Secret ${NAME}-token"
-		exit 1
+		die "Cannot read the token Secret ${NAME}-token"
 	fi
 	if [ -n "$TOKEN_B64" ]; then
 		TOKEN="$(base64 -d <<<"$TOKEN_B64")"
@@ -129,28 +111,8 @@ for _ in $(seq 1 30); do
 	sleep 2
 done
 if [ -z "$TOKEN" ]; then
-	fail "No token issued for ${NAME} within 60 s"
-	exit 1
+	die "No token issued for ${NAME} within 60 s"
 fi
 
-cat <<EOF
-apiVersion: v1
-kind: Config
-clusters:
-  - name: trading-model
-    cluster:
-      server: ${SERVER}
-      certificate-authority-data: ${CA}
-users:
-  - name: ${NAME}
-    user:
-      token: ${TOKEN}
-contexts:
-  - name: ${NAME}
-    context:
-      cluster: trading-model
-      user: ${NAME}
-      namespace: ${NAMESPACE}
-current-context: ${NAME}
-EOF
+print_kubeconfig "$TOKEN"
 log "✓ kubeconfig of ${NAME} printed (list secrets in ${NAMESPACE} only)"

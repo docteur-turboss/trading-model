@@ -2,11 +2,10 @@
 // Observability invariants, one numbered section each (AGENTS.md "Alerting"). Run: bun scripts/observability-gate.mjs
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { WORKSPACE_ROOTS, walk as walkFiles } from "./lib/fs.mjs";
+import { join, relative } from "node:path";
+import { ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 import { headingSlugs } from "./lib/markdown.mjs";
 
-const ROOT = resolve(import.meta.dirname, "..");
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
 
 const METRIC_DEF_RE =
@@ -23,7 +22,7 @@ function serviceFiles(service) {
   );
 }
 
-// ── 1 + 2: /metrics routes + dead metric detection ──────────────────────────
+// ── 1 + 2 + 5: /metrics routes, dead metrics, dependency-aware readiness ────
 for (const service of SERVICES) {
   const files = serviceFiles(service);
 
@@ -59,6 +58,11 @@ for (const service of SERVICES) {
       }
     }
   }
+
+  const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
+  if (serverFile && /readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {
+    errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
+  }
 }
 
 // ── 3: shared middleware mounted ─────────────────────────────────────────────
@@ -83,16 +87,6 @@ for (const service of SERVICES) {
   }
   if (!httpUtils.includes("getCorrelationId")) {
     errors.push("packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing");
-  }
-}
-
-// ── 5: dependency-aware readiness ────────────────────────────────────────────
-for (const service of SERVICES) {
-  const files = serviceFiles(service);
-  const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
-  if (!serverFile) continue;
-  if (/readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {
-    errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
   }
 }
 
@@ -132,17 +126,11 @@ function promqlMetricNames(expr) {
 function emittedMetricNames() {
   const names = new Set(["up"]); // Prometheus target health
   // prom-client metrics declared in TypeScript (`name: "..."` next to new Counter/Gauge/...)
-  for (const dir of WORKSPACE_ROOTS) {
-    for (const workspace of readdirSync(join(ROOT, dir))) {
-      const src = join(ROOT, dir, workspace, "src");
-      if (!existsSync(src)) continue;
-      for (const file of walk(src)) {
-        const source = readFileSync(file, "utf-8");
-        if (!source.includes("prom-client")) continue;
-        for (const match of source.matchAll(/\bname:\s*["'`]([a-zA-Z_:][a-zA-Z0-9_:]*)["'`]/g)) {
-          names.add(match[1]);
-        }
-      }
+  for (const file of workspaceDirs().flatMap((dir) => walk(join(dir, "src")))) {
+    const source = readFileSync(file, "utf-8");
+    if (!source.includes("prom-client")) continue;
+    for (const match of source.matchAll(/\bname:\s*["'`]([a-zA-Z_:][a-zA-Z0-9_:]*)["'`]/g)) {
+      names.add(match[1]);
     }
   }
   // text-format metrics written by the backup scripts (scripts/backup-lib.sh)

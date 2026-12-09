@@ -14,6 +14,7 @@ on:
       - 'scripts/fetch-offsite.sh'
       - 'scripts/verify-backup-key.sh'
       - 'scripts/sealed-secrets-backup-identity.sh'
+      - 'scripts/lib/kubeconfig.sh'
       - 'scripts/rotate-secrets.sh'
       - 'scripts/compose-secrets.sh'
       - 'deploy/backup/**'

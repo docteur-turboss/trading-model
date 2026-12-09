@@ -26,7 +26,6 @@
  *   - every relative link in a tracked *.md (docs/architecture/code/ excluded,
  *     it is generated) points at an existing file or folder (issue #372)
  *
-
  * - every PascalCase `Name` cited in code in docs/architecture/*.md exists in
  *   services/ or packages/ (issue #498)
  * - a docs/architecture/*.md page that cites a superseded ADR also cites one
@@ -41,10 +40,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { ROOT } from './lib/fs.mjs';
 import { headingSlugs } from './lib/markdown.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ADR_DIR = join(ROOT, 'docs/adr');
 const INDEX_PATH = join(ADR_DIR, 'README.md');
 const ADR_FILE = /^(\d{4})-[a-z0-9-]+\.md$/;

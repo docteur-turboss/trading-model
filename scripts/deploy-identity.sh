@@ -38,8 +38,8 @@ DURATION=168h
 REVOKE=false
 
 usage() { sed -n 4,5p "$0" | sed 's/^#  //'; }
-log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
-fail() { log "✗ $*"; }
+# shellcheck source=lib/kubeconfig.sh
+source "$(dirname "$0")/lib/kubeconfig.sh"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -60,27 +60,13 @@ app | cluster) NAME="deploy-$MODE" ;;
 *) usage >&2; exit 1 ;;
 esac
 if [ -z "$NAMESPACE" ] || [ "$NAMESPACE" = kube-system ]; then
-	fail "Refused namespace '${NAMESPACE}': give the application namespace"
-	exit 1
+	die "Refused namespace '${NAMESPACE}': give the application namespace"
 fi
 case "$ENVIRONMENT" in
 staging | staging-local | production) ;;
-*) fail "Unknown environment '${ENVIRONMENT}': staging, staging-local or production"; exit 1 ;;
+*) die "Unknown environment '${ENVIRONMENT}': staging, staging-local or production" ;;
 esac
-if ! command -v kubectl >/dev/null; then
-	fail "kubectl is not installed"
-	exit 1
-fi
-if { [ -z "$SERVER" ] &&
-	! SERVER="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.server}')"; } ||
-	! CA="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')"; then
-	fail "Cannot read the current kubectl context"
-	exit 1
-fi
-if [ -z "$SERVER" ] || [ -z "$CA" ]; then
-	fail "The current context has no server or no embedded CA (certificate-authority-data): use kubectl config view --raw --flatten, or --server"
-	exit 1
-fi
+read_context
 
 ensure_namespace() {
 	kubectl get namespace "$1" >/dev/null 2>&1 || kubectl create namespace "$1" >&2
@@ -155,28 +141,8 @@ else
 fi
 
 if ! TOKEN="$(kubectl -n "$NAMESPACE" create token "$NAME" --duration "$DURATION")" || [ -z "$TOKEN" ]; then
-	fail "No token issued for ${NAME} (duration ${DURATION}: the API server may cap it)"
-	exit 1
+	die "No token issued for ${NAME} (duration ${DURATION}: the API server may cap it)"
 fi
 
-cat <<YAML
-apiVersion: v1
-kind: Config
-clusters:
-  - name: trading-model
-    cluster:
-      server: ${SERVER}
-      certificate-authority-data: ${CA}
-users:
-  - name: ${NAME}
-    user:
-      token: ${TOKEN}
-contexts:
-  - name: ${NAME}
-    context:
-      cluster: trading-model
-      user: ${NAME}
-      namespace: ${NAMESPACE}
-current-context: ${NAME}
-YAML
+print_kubeconfig "$TOKEN"
 log "✓ kubeconfig of ${NAME} printed (token valid ${DURATION})"

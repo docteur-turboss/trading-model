@@ -40,49 +40,41 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
+die() { fail "$*"; exit 1; }
 
 if [ -z "$IDENTITY" ]; then
-	fail "--identity is required: the age private key file that decrypts the backups"
-	exit 1
+	die "--identity is required: the age private key file that decrypts the backups"
 fi
 if [ ! -f "$IDENTITY" ] || [ ! -r "$IDENTITY" ]; then
-	fail "--identity ${IDENTITY} is not a readable file"
-	exit 1
+	die "--identity ${IDENTITY} is not a readable file"
 fi
 if [ -n "$FILE" ] && $OFFSITE; then
-	fail "--file and --offsite are exclusive"
-	exit 1
+	die "--file and --offsite are exclusive"
 fi
 if [ -n "$FILE" ] && [ -n "$TIMESTAMP" ]; then
-	fail "--timestamp picks a file of the bucket: it does not apply to --file"
-	exit 1
+	die "--timestamp picks a file of the bucket: it does not apply to --file"
 fi
 if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; then
-	fail "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-	exit 1
+	die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
 fi
 for tool in kubectl age; do
 	if ! command -v "$tool" >/dev/null; then
-		fail "${tool} is not installed"
-		exit 1
+		die "${tool} is not installed"
 	fi
 done
 
 if [ -z "$FILE" ]; then
 	BUCKET="${BACKUP_S3_BUCKET:-}"
 	if [ -z "$BUCKET" ]; then
-		fail "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch the keys from (s3://bucket/prefix), or use --file"
-		exit 1
+		die "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch the keys from (s3://bucket/prefix), or use --file"
 	fi
 	if ! command -v rclone >/dev/null; then
-		fail "rclone is not installed"
-		exit 1
+		die "rclone is not installed"
 	fi
 	export RCLONE_S3_ENV_AUTH=true
 	REMOTE="$(offsite_remote "${BUCKET%/}/sealed-secrets-key")"
 	if ! LISTING="$(rclone lsf --files-only "$REMOTE")"; then
-		fail "Cannot list ${BUCKET%/}/sealed-secrets-key: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT"
-		exit 1
+		die "Cannot list ${BUCKET%/}/sealed-secrets-key: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT"
 	fi
 	# Timestamps are UTC YYYY-MM-DD_HHMMSS: the name order is the time order.
 	NAMES="$(grep -E '^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$' <<<"$LISTING" | sort || true)"
@@ -92,65 +84,54 @@ if [ -z "$FILE" ]; then
 		NAME="$(tail -1 <<<"$NAMES")"
 	fi
 	if [ -z "$NAME" ]; then
-		fail "No sealed-secrets-key_${TIMESTAMP:-<TS>}.yaml.age in ${BUCKET%/}/sealed-secrets-key: run scripts/backup-sealed-secrets-key.sh on the old cluster, or reseal every secret (docs/deployment/sealed-secrets.md)"
-		exit 1
+		die "No sealed-secrets-key_${TIMESTAMP:-<TS>}.yaml.age in ${BUCKET%/}/sealed-secrets-key: run scripts/backup-sealed-secrets-key.sh on the old cluster, or reseal every secret (docs/deployment/sealed-secrets.md)"
 	fi
 	WORK="$(mktemp -d)"
 	trap 'rm -rf "$WORK"' EXIT
 	if ! rclone copyto "${REMOTE}/${NAME}" "$WORK/$NAME"; then
-		fail "Cannot fetch ${NAME}"
-		exit 1
+		die "Cannot fetch ${NAME}"
 	fi
 	FILE="$WORK/$NAME"
 	ok "Fetched ${BUCKET%/}/sealed-secrets-key/${NAME}"
 fi
 if [ ! -s "$FILE" ]; then
-	fail "${FILE} is missing or empty"
-	exit 1
+	die "${FILE} is missing or empty"
 fi
 
-# Decrypted once before anything is applied: a wrong key changes nothing.
 # Only the key names are kept (no secret material).
 if ! KEY_NAMES="$(age -d -i "$IDENTITY" "$FILE" | sed -n 's/^    name: //p')" || [ -z "$KEY_NAMES" ]; then
-	fail "${FILE} does not decrypt with ${IDENTITY} or holds no key: nothing restored (try the other key, ENCRYPTION_AT_REST.md)"
-	exit 1
+	die "${FILE} does not decrypt with ${IDENTITY} or holds no key: nothing restored (try the other key, ENCRYPTION_AT_REST.md)"
 fi
 KEY_COUNT="$(grep -c . <<<"$KEY_NAMES")"
 log "${FILE} holds ${KEY_COUNT} key(s)"
 
 if ! kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
 	if ! kubectl create namespace "$NAMESPACE"; then
-		fail "Cannot create the namespace ${NAMESPACE}"
-		exit 1
+		die "Cannot create the namespace ${NAMESPACE}"
 	fi
 fi
 if ! age -d -i "$IDENTITY" "$FILE" | kubectl -n "$NAMESPACE" apply -f -; then
-	fail "kubectl apply of the keys failed in ${NAMESPACE}"
-	exit 1
+	die "kubectl apply of the keys failed in ${NAMESPACE}"
 fi
 # Checked by name, not by count: a controller started before the restore
 # holds a key of its own, which would hide a key missing from the apply.
 if ! FOUND="$(kubectl -n "$NAMESPACE" get secret -l "$KEY_LABEL" -o name)"; then
-	fail "Cannot list the key Secrets of ${NAMESPACE} after the restore"
-	exit 1
+	die "Cannot list the key Secrets of ${NAMESPACE} after the restore"
 fi
 MISSING=""
 while read -r name; do
 	grep -qxF "secret/${name}" <<<"$FOUND" || MISSING="${MISSING} ${name}"
 done <<<"$KEY_NAMES"
 if [ -n "$MISSING" ]; then
-	fail "Key Secret(s) missing in ${NAMESPACE} after the restore:${MISSING}"
-	exit 1
+	die "Key Secret(s) missing in ${NAMESPACE} after the restore:${MISSING}"
 fi
 ok "${KEY_COUNT} key(s) restored in ${NAMESPACE}"
 
 if kubectl -n "$NAMESPACE" get deployment "$CONTROLLER" >/dev/null 2>&1; then
-	# The controller loads its keys at startup only.
 	log "Restarting ${NAMESPACE}/${CONTROLLER} so that it loads the restored keys"
 	if ! kubectl -n "$NAMESPACE" rollout restart deployment "$CONTROLLER" ||
 		! kubectl -n "$NAMESPACE" rollout status deployment "$CONTROLLER" --timeout=180s; then
-		fail "${NAMESPACE}/${CONTROLLER} did not restart: the SealedSecrets will not decrypt until it runs with the restored keys"
-		exit 1
+		die "${NAMESPACE}/${CONTROLLER} did not restart: the SealedSecrets will not decrypt until it runs with the restored keys"
 	fi
 	ok "${CONTROLLER} restarted"
 else
