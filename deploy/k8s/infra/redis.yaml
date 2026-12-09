@@ -14,9 +14,9 @@ spec:
   # Starting pods look each other up before any of them is ready.
   publishNotReadyAddresses: true
   ports:
-    - port: 6379
-      targetPort: 6379
-      name: redis
+    - port: 6380
+      targetPort: 6380
+      name: redis-tls
   selector:
     app.kubernetes.io/component: redis
 ---
@@ -148,8 +148,6 @@ spec:
             - name: SENTINEL_HOSTS
               value: "redis-sentinel-0.redis-sentinel-headless redis-sentinel-1.redis-sentinel-headless redis-sentinel-2.redis-sentinel-headless"
           ports:
-            - containerPort: 6379
-              name: redis
             - containerPort: 6380
               name: redis-tls
           resources:
@@ -297,9 +295,9 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   ports:
-    - port: 26379
-      targetPort: 26379
-      name: sentinel
+    - port: 26380
+      targetPort: 26380
+      name: sentinel-tls
   selector:
     app.kubernetes.io/component: redis-sentinel
 ---
@@ -374,8 +372,6 @@ spec:
                   key: REDIS_EXPORTER_PASSWORD
                   optional: true
           ports:
-            - containerPort: 26379
-              name: sentinel
             - containerPort: 26380
               name: sentinel-tls
           resources:
