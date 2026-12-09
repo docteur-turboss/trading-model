@@ -26,9 +26,9 @@ Bound the loss of any order flow, including the worst case where the operator is
 
 | Limit | Value | Measured on | Effect when reached |
 |---|---|---|---|
-| Daily loss | 2 % of allocated capital | Equity at 00:00 UTC minus current equity | Global kill switch |
-| Drawdown stop | 10 % of allocated capital | High-water mark minus current equity | Global kill switch; re-arming also requires the owner's review of the strategy (§4.4) |
-| Cumulative loss floor | 20 % of allocated capital | Allocated capital minus current equity, whatever the re-arms | Global kill switch (`cumulative_loss`); re-arming is refused while equity is under the floor. Lift: lower `RISK_ALLOCATED_CAPITAL` by a reviewed limit change (§2) so the floor falls to the equity, then restart (the persisted cash is kept: a higher capital raises the floor and does not lift it) |
+| Daily loss | 1 % of allocated capital (2 % until 2026-12-09, issue #3780) | Equity at 00:00 UTC minus current equity | Global kill switch |
+| Drawdown stop | 3 % of allocated capital (10 % until 2026-12-09, issue #3780) | High-water mark minus current equity | Global kill switch; re-arming also requires the owner's review of the strategy (§4.4) |
+| Cumulative loss floor | 5 % of allocated capital (20 % until 2026-12-09, issue #3780) | Allocated capital minus current equity, whatever the re-arms | Global kill switch (`cumulative_loss`); re-arming is refused while equity is under the floor. Lift: lower `RISK_ALLOCATED_CAPITAL` by a reviewed limit change (§2) so the floor falls to the equity, then restart (the persisted cash is kept: a higher capital raises the floor and does not lift it) |
 | Daily loss per symbol | 1 % of allocated capital | Loss of the symbol's position and fees since 00:00 UTC | Kill switch of that symbol |
 
 The limits are checked on every fill and on every reference price update, and before every intent: an intent whose worst case (fill at the limit of the price band) would cross a limit is rejected (ADR-0064 §2). Every order has a limit price inside the band (default: the band edge, ADR-0064 §2), so fill slippage is bounded by the band; a gap beyond it crosses the limit after the fill and the switch engages on the next check. The daily figures restart at 00:00 UTC, but a switch engaged by a limit stays on until an operator re-arms it (§4.4).
@@ -86,14 +86,16 @@ The kill switch and the limits live in the Risk/Execution service, outside the m
 
 ## 6. Operator absent: worst case
 
-The automatic triggers stop new orders and cancel open orders; they do not close positions (§4.1). The loss of an unattended period is therefore the limit reached (2 % daily, 10 % drawdown, plus slippage between the trigger and the cancellation of open orders) **plus the loss of the positions still held**, which stay exposed to the market until an operator acts. Spot only, no leverage (ADR-0064 §2): those positions can lose at most their value at the trigger. The global exposure cap is checked on intents only (§3.1), so a price rise after the last intent can carry that value above 10 %. The bound depends on its reference:
+The automatic triggers stop new orders and cancel open orders; they do not close positions (§4.1). The loss of an unattended period is therefore the limit reached (1 % daily, 3 % drawdown, plus slippage between the trigger and the cancellation of open orders) **plus the loss of the positions still held**, which stay exposed to the market until an operator acts. Spot only, no leverage (ADR-0064 §2): those positions can lose at most their value at the trigger. The global exposure cap is checked on intents only (§3.1), so a price rise after the last intent can carry that value above 10 %. The bound depends on its reference:
 
-- **Against the allocated capital: up to 20 %** (drawdown stop plus global exposure cap), plus slippage and fees.
+- **Against the allocated capital: up to 13 %** (drawdown stop plus global exposure cap, if the positions held lose all their value), plus slippage and fees. A later fall of 20 % in the positions held gives about 5 %, a fall of 30 % about 6 %.
 - **Against the high-water mark: no fixed percentage:** gains since the last intent can push the value held above the cap.
 
 The stale data, reconciliation and reject triggers cover the cases where the loss cannot be measured. If the Risk/Execution service itself is down, no new order is sent (it is the only holder of the broker keys), but open positions stay exposed the same way: the service must therefore hold no resting order without an expiry, and its down alert pages an operator (§2).
 
 **Decision (project owner, 2026-11-23, issue #2194): option C, no automatic reduction, global exposure cap lowered to 10 % for the first live tier** (worst case about 2 000 USDT with the 10 000 of `RISK_ALLOCATED_CAPITAL`). Resting stop orders or a forced close were not chosen: they would change §4.1 and ADR-0064 §5. Raising the cap above 10 % is a limit change (§3) that must recompute this section.
+
+**Decision (project owner, 2026-12-09, issue #3780, [ADR-0095](../adr/0095-portfolio-loss-limit-five-percent.md)): the owner accepts at most 5 % of loss of the total capital per year.** First step, applied: drawdown stop 3 %, cumulative loss floor 5 %, daily loss 1 % (defaults of the service). Second step, required before any real capital: automatic reduction of the positions after a `drawdown` or `cumulative_loss` stop, hard ceilings lowered to these values, and re-arming refused while the losses of the last 365 days reach 5 %. That step replaces the option C of #2194 on this point and rewrites §3, §4.1 and this section.
 
 **Operator present (issue #2801).** The reduction of §4.1 bounds the loss of the positions to the market move until the operator acts, plus at most the price band (1 %, ceiling 5 %) and fees on the value sold. With the 10 % cap and the 5 % order notional, a symbol at the cap closes in two orders, within the order rate. The unattended worst case above is unchanged.
 

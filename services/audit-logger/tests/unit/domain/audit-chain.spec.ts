@@ -26,11 +26,7 @@ function verify(
 		anchors,
 		expiredBefore,
 	});
-	for (const event of events) {
-		if (!verifier.check(event)) {
-			break;
-		}
-	}
+	events.every((event) => verifier.check(event));
 	return verifier.finish();
 }
 
@@ -137,14 +133,11 @@ describe("applicableAnchors", () => {
 	});
 });
 
-function rehash(event: ChainedAuditEvent): ChainedAuditEvent {
-	const { dataHash: _ignored, ...content } = event;
-	return { ...content, dataHash: computeAuditHash(content) };
-}
-
 /** Recomputes every link and hash after the first event, as a forger would. */
 function relink(events: ChainedAuditEvent[]): void {
 	for (let i = 1; i < events.length; i++) {
-		events[i] = rehash({ ...events[i], previousHash: events[i - 1].dataHash });
+		const { dataHash: _ignored, ...content } = events[i];
+		content.previousHash = events[i - 1].dataHash;
+		events[i] = { ...content, dataHash: computeAuditHash(content) };
 	}
 }

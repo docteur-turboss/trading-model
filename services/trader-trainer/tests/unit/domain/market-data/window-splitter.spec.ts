@@ -2,7 +2,6 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { WindowSet } from "../../../../src/domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome-fitness";
-import type { MarketDataContext } from "../../../../src/domain/market-data/market-data-context";
 import {
 	DEFAULT_VALIDATION_SPLIT,
 	EMBARGO_STEPS,
@@ -92,7 +91,7 @@ describe("WindowSplitter.splitWalkForward", () => {
 	});
 });
 
-const ctx = { symbol: "BTCUSDT" } as unknown as MarketDataContext;
+const ctx = "BTCUSDT" as never;
 const withSteps = (n: number) => {
 	const s = splitter();
 	jest.spyOn(s, "buildMarketSteps").mockReturnValue(makeSteps(n));

@@ -118,17 +118,12 @@ function rebalance(wallet: MultiAssetWallet, targets: readonly Target[]): void {
 				(item.share * equity) / item.price -
 				Number(wallet.position(item.symbol)),
 		}));
-	for (const move of moves.filter((item) => item.delta < 0)) {
-		wallet.sell(
+	const sells = moves.filter((item) => item.delta < 0);
+	for (const move of [...sells, ...moves.filter((item) => item.delta > 0)]) {
+		const trade = move.delta < 0 ? "sell" : "buy";
+		wallet[trade](
 			move.symbol,
-			Volume.of(-move.delta),
-			Price.of(move.fill as number)
-		);
-	}
-	for (const move of moves.filter((item) => item.delta > 0)) {
-		wallet.buy(
-			move.symbol,
-			Volume.of(move.delta),
+			Volume.of(Math.abs(move.delta)),
 			Price.of(move.fill as number)
 		);
 	}

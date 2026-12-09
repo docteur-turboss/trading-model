@@ -1,4 +1,4 @@
-import { createStringBrand } from "./branded-utils";
+import { type BrandedString, createStringBrand } from "./branded-utils";
 
 export enum DataSource {
 	Binance = "binance",
@@ -39,3 +39,34 @@ export const URLString = {
 		}
 	},
 };
+
+const pemValidator = (type: string) => (value: string) => {
+	if (!value.includes("-----BEGIN")) {
+		throw new RangeError(
+			`${type} must be a valid PEM, got ${JSON.stringify(value.slice(0, 60))}`
+		);
+	}
+};
+
+export type CertPem = BrandedString<"CertPem">;
+export const CertPem = createStringBrand("CertPem", pemValidator("CertPem"));
+
+export type CaPem = BrandedString<"CaPem">;
+export const CaPem = createStringBrand("CaPem", pemValidator("CaPem"));
+
+export type KeyPem = BrandedString<"KeyPem">;
+export const KeyPem = createStringBrand("KeyPem", pemValidator("KeyPem"));
+
+export type DbUser = BrandedString<"DbUser">;
+export const DbUser = createStringBrand("DbUser");
+export type DbPassword = BrandedString<"DbPassword">;
+export const DbPassword = createStringBrand("DbPassword", undefined, true);
+export type DbName = BrandedString<"DbName">;
+export const DbName = createStringBrand("DbName");
+
+export type Topic = BrandedString<"Topic">;
+export const Topic = createStringBrand("Topic");
+export type CorrelationId = BrandedString<"CorrelationId">;
+export const CorrelationId = createStringBrand("CorrelationId");
+export type MessageId = BrandedString<"MessageId">;
+export const MessageId = createStringBrand("MessageId");

@@ -1,32 +1,5 @@
-import { afterEach, describe, expect, it } from "@jest/globals";
-import {
-	createPoolOptions,
-	mongoAuthFromEnv,
-	resolvePoolSize,
-} from "../../src/mongo-utils";
-
-describe("pool options", () => {
-	const original = process.env.MONGO_POOL_SIZE;
-	afterEach(() => {
-		process.env.MONGO_POOL_SIZE = original;
-	});
-
-	it("should size the pool from the value, then the env, then 50", () => {
-		process.env.MONGO_POOL_SIZE = "10";
-		expect(resolvePoolSize(25)).toBe(25);
-		expect(resolvePoolSize()).toBe(10);
-		delete process.env.MONGO_POOL_SIZE;
-		expect(resolvePoolSize()).toBe(50);
-	});
-
-	it("should apply the pool sizes", () => {
-		expect(createPoolOptions(20)).toMatchObject({
-			maxPoolSize: 20,
-			minPoolSize: 2,
-		});
-		expect(createPoolOptions(20, 10).minPoolSize).toBe(10);
-	});
-});
+import { describe, expect, it } from "@jest/globals";
+import { mongoAuthFromEnv } from "../../src/mongo-utils";
 
 describe("mongoAuthFromEnv", () => {
 	it("returns the pair when both are set, nothing when neither is", () => {

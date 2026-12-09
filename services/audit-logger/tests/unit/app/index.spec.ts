@@ -30,9 +30,6 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 	ENV: {
 		MONGODB_URI: "mongodb://localhost:27017/audit-logger",
 		PORT: 3001,
-		TLS_KEY_PATH: "/some/key.pem",
-		TLS_CERT_PATH: "/some/cert.pem",
-		TLS_CA_PATH: "/some/ca.pem",
 		INSTANCE_ID: "instance-1",
 		AUDIT_RETENTION_DAYS: 1827,
 		AUDIT_CHAIN_INTERVAL_MS: 900000,
@@ -91,12 +88,10 @@ jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
 }));
 
-jest.mock("@trading-model/messaging-client", () => {
-	return {
-		__esModule: true,
-		default: fn().mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
-	};
-});
+jest.mock("@trading-model/messaging-client", () => ({
+	__esModule: true,
+	default: fn().mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
+}));
 
 import "../../../src/application/index";
 

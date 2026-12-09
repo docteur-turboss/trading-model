@@ -9,7 +9,7 @@ import {
 	eventInputLayout,
 	networkInputLayout,
 } from "../domain/agent/agent-state";
-import type { WindowSet } from "../domain/genetic-algorithm/ga-runner";
+import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import { SIMULATOR_PARAMS } from "../domain/genetic-algorithm/rl-backend";
 import { summaryFromManifest } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";

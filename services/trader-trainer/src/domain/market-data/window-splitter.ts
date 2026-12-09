@@ -15,7 +15,6 @@ import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
 import type { WindowSet } from "../genetic-algorithm/generation-types";
 import type { MarketStep } from "../genetic-algorithm/genome";
 import type { SymbolState, TradingSymbol } from "../market-data-types";
-import type { MarketDataContext } from "./market-data-context";
 
 export { contiguousCandles };
 
@@ -114,8 +113,8 @@ export class WindowSplitter {
 	 * decision fills at the next candle's open (none for the last candle: it
 	 * fills at its close).
 	 */
-	buildMarketSteps(ctx: MarketDataContext): MarketStep[] {
-		const full = this._states.get(ctx.symbol);
+	buildMarketSteps(symbol: TradingSymbol): MarketStep[] {
+		const full = this._states.get(symbol);
 		const state = full && {
 			...full,
 			candles: contiguousCandles(full.candles),
@@ -126,7 +125,7 @@ export class WindowSplitter {
 		const steps: MarketStep[] = candleSteps(state.candles);
 		if (this.signalKeys.length > 0) {
 			const inputs = asOfSignalInputs(
-				this._signals.get(ctx.symbol) ?? new Map(),
+				this._signals.get(symbol) ?? new Map(),
 				this.signalKeys,
 				steps.map((_step, idx) => state.candles[idx + 1].closeTimestamp)
 			);
@@ -177,12 +176,12 @@ export class WindowSplitter {
 	}
 
 	getAllWindows(
-		ctx: MarketDataContext,
+		symbol: TradingSymbol,
 		validationSplit: number = DEFAULT_VALIDATION_SPLIT,
 		walkForwardFolds = 1,
 		testSplit: number = DEFAULT_TEST_SPLIT
 	): WindowSet[] | null {
-		const all = this.buildMarketSteps(ctx);
+		const all = this.buildMarketSteps(symbol);
 		// The newest steps are cut off first: train and validation never see them.
 		const testStart = Math.floor(all.length * (1 - testSplit));
 		const steps = all.slice(0, testStart);
@@ -190,9 +189,7 @@ export class WindowSplitter {
 		if (steps.length < MIN_TRAINING_STEPS || test.length < MIN_TRAINING_STEPS) {
 			return null;
 		}
-		const candles = contiguousCandles(
-			this._states.get(ctx.symbol)?.candles ?? []
-		);
+		const candles = contiguousCandles(this._states.get(symbol)?.candles ?? []);
 		const replay = candles.length
 			? {
 					from: candles[0].timestamp,
@@ -205,7 +202,7 @@ export class WindowSplitter {
 				: [this.splitTrainValidation(steps, validationSplit)]
 		).map((ws) => ({ ...ws, test, replay }));
 		return this.signalKeys.length
-			? sets.map((set) => this._normalizeSignals(ctx.symbol, set))
+			? sets.map((set) => this._normalizeSignals(symbol, set))
 			: sets;
 	}
 

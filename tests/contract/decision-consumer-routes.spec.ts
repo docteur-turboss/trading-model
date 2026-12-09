@@ -110,9 +110,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			now: () => NOW,
 		});
 		await risk.start();
-		const handlers = createHandlers(risk, () => undefined, [
-			"decision-consumer",
-		]);
+		const handlers = createHandlers(risk, () => undefined);
 		const router = Router();
 		mountRoute(router, RISK_API.intent, handlers.intent);
 		mountRoute(router, RISK_API.position, handlers.position);

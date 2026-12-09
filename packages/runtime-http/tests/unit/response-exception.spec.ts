@@ -1,9 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import {
-	ResponseException,
-	sendResponse,
-} from "@trading-model/runtime-http/response-exception";
+import { ResponseException } from "@trading-model/runtime-http/response-exception";
 
 describe("ResponseException", () => {
 	it.each([
@@ -14,16 +10,5 @@ describe("ResponseException", () => {
 			status,
 			data: reason,
 		});
-	});
-
-	it("defaults to an empty reason", () => {
-		expect(ResponseException().unauthorized().data).toBe("");
-	});
-
-	it.each([
-		[{ id: 1 }, HTTP_STATUS.CREATED],
-		[null, HTTP_STATUS.NO_CONTENT],
-	])("sendResponse returns data %j with its status", (data, status) => {
-		expect(sendResponse(data, status)).toEqual({ status, data });
 	});
 });

@@ -5,12 +5,12 @@ import { DurationMs } from "@trading-model/primitives/primitives";
 import { evalPhase } from "../domain/genetic-algorithm/evaluation-phase";
 import { computeAllResults } from "../domain/genetic-algorithm/evaluation-utils";
 import { createDefaultGenome } from "../domain/genetic-algorithm/factory";
-import {
-	type GenerationContext,
-	GeneticAlgorithmRunner,
-	type WindowSet,
-} from "../domain/genetic-algorithm/ga-runner";
+import { GeneticAlgorithmRunner } from "../domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
+import type {
+	GenerationContext,
+	WindowSet,
+} from "../domain/genetic-algorithm/generation-types";
 import type {
 	GAControlGenome,
 	GenomeFitnessMeta,

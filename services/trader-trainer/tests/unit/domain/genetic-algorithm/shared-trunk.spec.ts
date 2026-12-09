@@ -35,13 +35,7 @@ const SETTINGS = {
 const A = TradingSymbol.of("BTCUSDT");
 const B = TradingSymbol.of("ETHUSDT");
 
-async function run(
-	group: boolean,
-	options: {
-		failSave?: string;
-		dailyCosts?: (symbol: TradingSymbol) => never;
-	} = {}
-) {
+async function run(group: boolean, options: { failSave?: string } = {}) {
 	const buffer = new MarketDataBuffer({ maxSize: 600 } as never);
 	feedCandles(buffer, "BTCUSDT", 500);
 	feedCandles(buffer, "ETHUSDT", 500);
@@ -64,7 +58,6 @@ async function run(
 			return session;
 		},
 		models: models as never,
-		dailyCosts: options.dailyCosts ?? (() => undefined),
 	});
 	const result = group
 		? await trainer.trainGroup([A, B])
@@ -108,7 +101,7 @@ describe("FEATURE_SHARED_TRUNK", () => {
 		expect(Array.from(a.weights)).not.toEqual(Array.from(b.weights));
 
 		const { inputDim } = session.bestGenome.network;
-		const input = FeatureVector.fromFloat32Array(
+		const input = new FeatureVector(
 			Float32Array.from({ length: inputDim - 1 }, (_v, i) => Math.sin(i + 1))
 		);
 		for (const model of saved) {
@@ -135,17 +128,6 @@ describe("FEATURE_SHARED_TRUNK", () => {
 		const { saved, result } = await run(true, { failSave: "BTCUSDT" });
 		expect(result.success).toBe(true);
 		expect(saved.map((model) => model.symbol)).toEqual(["ETHUSDT"]);
-	}, 120_000);
-
-	it("flag on: refuses a group mixing a daily and an intraday symbol", async () => {
-		const costs = { fee: 0 } as never;
-		const { saved, result } = await run(true, {
-			dailyCosts: (symbol) => (symbol === B ? costs : (undefined as never)),
-		});
-		expect(saved).toEqual([]);
-		expect(String(!result.success && result.error.message)).toContain(
-			"mixes daily and intraday"
-		);
 	}, 120_000);
 });
 

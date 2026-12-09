@@ -1,32 +1,3 @@
-import type { MongoClientOptions } from "mongodb";
-
-const DEFAULT_MONGO_POOL_OPTIONS = {
-	maxPoolSize: 50,
-	minPoolSize: 2,
-	serverSelectionTimeoutMS: 5000,
-	connectTimeoutMS: 5000,
-	socketTimeoutMS: 30_000,
-	retryWrites: true,
-	retryReads: true,
-} satisfies MongoClientOptions;
-
-export function resolvePoolSize(poolSizeParam?: number): number {
-	return (
-		poolSizeParam ?? Number.parseInt(process.env.MONGO_POOL_SIZE ?? "50", 10)
-	);
-}
-
-export function createPoolOptions(
-	poolSize: number,
-	minPoolSize?: number
-): MongoClientOptions {
-	return {
-		...DEFAULT_MONGO_POOL_OPTIONS,
-		maxPoolSize: poolSize,
-		minPoolSize: minPoolSize ?? 2,
-	};
-}
-
 /**
  * The `auth` option of `MongoConnectionConfig` from `MONGO_USERNAME` /
  * `MONGO_PASSWORD`; both or none, a half-set pair is a misconfiguration.

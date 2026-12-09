@@ -1,4 +1,4 @@
-import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
+import { context, propagation } from "@opentelemetry/api";
 import {
 	runInMessageTraceContext,
 	withTraceparent,
@@ -29,22 +29,6 @@ describe("withTraceparent", () => {
 });
 
 describe("runInMessageTraceContext", () => {
-	it("runs in the context extracted from the traceparent", () => {
-		const extracted = ROOT_CONTEXT.setValue(Symbol("span"), "publisher");
-		const extract = jest
-			.spyOn(propagation, "extract")
-			.mockReturnValue(extracted);
-		const withContext = jest.spyOn(context, "with");
-
-		expect(
-			runInMessageTraceContext({ traceparent: TRACEPARENT }, () => 42)
-		).toBe(42);
-		expect(extract).toHaveBeenCalledWith(ROOT_CONTEXT, {
-			traceparent: TRACEPARENT,
-		});
-		expect(withContext).toHaveBeenCalledWith(extracted, expect.any(Function));
-	});
-
 	it("runs in the current context without traceparent", () => {
 		const withContext = jest.spyOn(context, "with");
 

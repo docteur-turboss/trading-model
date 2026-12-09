@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { wideBindings } from './compose-ports-check.mjs';
+import { isolateDrift, serviceNames, wideBindings } from './compose-ports-check.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'compose-ports-check.mjs');
 const svc = (body) => `services:\n  a:\n    image: x\n${body}`;
@@ -50,4 +50,12 @@ test('CLI exits 1 on a bad compose file, 0 on the repo', () => {
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(spawnSync('node', [SCRIPT]).status, 0);
+});
+
+test('isolate overlay must list every base service, binance-stub allowed extra', () => {
+  const base = 'x-a: &a\n  k: v\nservices:\n  a:\n    image: x\n  b:\n    <<: *a\nnetworks:\n  n:\n';
+  assert.deepEqual(serviceNames(base.replace(/\n/g, '\r\n')), ['a', 'b']);
+  assert.equal(isolateDrift(base, 'services:\n  a:\n  b:\n  binance-stub:\n').length, 0);
+  assert.match(isolateDrift(base, 'services:\n  a:\n').join(), /"b" of docker-compose.yml has no entry/);
+  assert.match(isolateDrift(base, 'services:\n  a:\n  b:\n  c:\n').join(), /"c" is not in docker-compose.yml/);
 });

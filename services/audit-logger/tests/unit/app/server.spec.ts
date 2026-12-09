@@ -12,13 +12,9 @@ jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 
 jest.mock("../../../src/infrastructure/config/env", () => ({
 	ENV: {
-		PORT: 3001,
-		NODE_ENV: "test",
 		TLS_KEY_PATH: "/some/key.pem",
 		TLS_CERT_PATH: "/some/cert.pem",
 		TLS_CA_PATH: "/some/ca.pem",
-		SERVICE_NAME: "audit",
-		INSTANCE_ID: "instance-1",
 	},
 }));
 

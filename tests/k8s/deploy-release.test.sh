@@ -62,8 +62,10 @@ if [ "$1" = get ] && [ "$2" = deployment ] && [[ $* == *terminationGracePeriodSe
 fi
 if [ "$1" = get ] && [ "$2" = pods ]; then printf "%b" "${STUB_PODS:-}"; exit 0; fi
 if [ "$1" = get ] && [[ $2 == statefulset/* ]]; then [[ $* == *updateRevision* ]] && printf '%s-abc' "${2#*/}"; exit 0; fi
-# Redis swap (issue #2882): "$STUB_REDIS" = partition replicas updateRevision; pods run revision `old`.
+# Redis swap (issue #2882): "$STUB_REDIS" = partition replicas updateRevision [image]; pods run revision `old`
+# and image $STUB_IMAGE.
 if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *partition* ]]; then printf '%s' "${STUB_REDIS:-}"; exit 0; fi
+if [ "$1" = get ] && [ "$2" = pod ] && [[ $* == *image* ]]; then printf '%s' "${STUB_IMAGE:-}"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = pod ]; then [[ $* == *podIP* ]] && printf 'ip-%s' "$3" || printf old; exit 0; fi
 # Sentinel in $STUB_MASTER: FAILOVER promotes the other pod, unless $STUB_NO_PROMOTE. CLIENT PAUSE
 # answers $STUB_PAUSE, the first one $STUB_PAUSE_FIRST when set.
@@ -246,13 +248,23 @@ export STUB_SWAP="$WORK/swap"
 : >"$STUB_SWAP"
 held="CLIENT PAUSE SENTINEL FAILOVER REPLICAOF CLIENT UNPAUSE"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
-	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
+	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"partition\":0 \"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
+	[ "$(log_line 'patch statefulset redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis-sentinel')" ] &&
+	[ "$(log_line 'rollout status statefulset/redis-sentinel')" -lt "$(log_line 'SENTINEL FAILOVER')" ] &&
 	[ "$(cat "$WORK/master")" = ip-redis-0 ] &&
 	[ ! -s "$STUB_SWAP" ] && grep -q "SENTINEL RESET mymaster" "$WORK/log" &&
-	ok "partitioned redis-0 on an older template: writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
+	ok "partitioned redis-0 on an older template: sentinel rolled first, writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
 : >"$WORK/log"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
+# Rollback to an older Redis (issue #3783): its replica could not load the master's RDB.
+: >"$WORK/log"
+STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new redis:8.10.3@sha256:b" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+	! grep -qE 'SENTINEL FAILOVER|"replicas"' "$WORK/log" &&
+	[ "$(log_line 'patch statefulset redis -n ns.*"partition":0')" -lt "$(log_line 'delete pod redis-0')" ] &&
+	[ "$(log_line 'delete pod redis-0')" -lt "$(log_line 'component=redis-sentinel')" ] &&
+	[ "$(log_line 'component=redis-sentinel')" -lt "$(log_line 'patch statefulset redis -n ns.*"partition":1')" ] &&
+	ok "partitioned redis-0 on a newer Redis than the template: restarted with the sentinels, no failover" || ko "redis downgrade: $(cat "$WORK/log")"
 # Rollback of a run stopped inside the swap, master on redis-1: redis-0 master and one pod before the undo.
 echo ip-redis-1 >"$WORK/master"
 echo 1 >"$STUB_SWAP"
@@ -288,8 +300,9 @@ STUB_TLS=optional bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null &
 sed 's/value: required$/value: optional/' "$WORK/app.yaml" >"$WORK/optional.yaml"
 : >"$WORK/log"
 : >"$WORK/applied"
-bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q '"partition":0' "$WORK/log" &&
-	ok "required to optional (full rollback): Redis applied whole, partition 0" || ko "apply-overlay to optional: $(cat "$WORK/log")"
+bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q 'patch statefulset redis -n ns.*"partition":0' "$WORK/log" &&
+	grep -q 'patch statefulset redis-sentinel -n ns.*"partition":0' "$WORK/log" &&
+	ok "required to optional (full rollback): Redis applied whole, partition 0 on redis and redis-sentinel" || ko "apply-overlay to optional: $(cat "$WORK/log")"
 
 # pre-migrate-backup (issue #2724): the Job of the db-backup CronJob, off-site only in production.
 cat >"$WORK/job.json" <<'JSON'

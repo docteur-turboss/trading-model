@@ -5,7 +5,6 @@ import {
 } from "@trading-model/runtime-http/api-route/api-route";
 import { AUDIT_API } from "../../../src/adapters/inbound/http/api-routes";
 import { serveEvents } from "../../helpers/http";
-import { fn } from "../../helpers/mock";
 
 const RECEIVED = new Date("2026-10-28T12:00:00.000Z");
 
@@ -28,14 +27,8 @@ const EVENT = {
 	payload: { close: 1 },
 };
 
-const auditRepo = {
-	query: fn(),
-	findById: fn(),
-	getStats: fn(),
-};
-
 describe("audit-logger HTTP API (AUDIT_API)", () => {
-	const request = serveEvents(auditRepo);
+	const { repo: auditRepo, request } = serveEvents();
 
 	beforeEach(() => {
 		jest.clearAllMocks();

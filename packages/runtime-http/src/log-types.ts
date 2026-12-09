@@ -13,7 +13,6 @@ const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
 	[LogLevel.Error]: 3,
 };
 
-/** True when a level is at or above the threshold. */
 export function isLogLevelAtLeast(
 	level: LogLevel,
 	threshold: LogLevel
