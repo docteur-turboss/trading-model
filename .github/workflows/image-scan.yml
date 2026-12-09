@@ -38,6 +38,7 @@ concurrency:
 jobs:
   images:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       services: ${{ steps.list.outputs.services }}
       tools: ${{ steps.list.outputs.tools }}
@@ -67,6 +68,7 @@ jobs:
   scan-services:
     needs: images
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -108,6 +110,7 @@ jobs:
   scan-tools:
     needs: images
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

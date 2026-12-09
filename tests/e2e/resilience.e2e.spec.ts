@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it, jest } from "@jest/globals";
 import {
+	apiRequest,
 	eventually,
-	externalRequest,
-	GATEWAY_API_KEY,
 	persistedCandles,
 	untilHealthy,
 } from "./helpers";
@@ -36,9 +35,8 @@ describe("Resilience E2E", () => {
 	it("routes to a healthy service while Redis is down", async () => {
 		await withRedisDown(async () => {
 			// Query unseen by the other suites: not served from the gateway cache.
-			const { status } = await externalRequest(
-				"/v2/financial-scraper/candles/symbols/BTCUSDT?limit=7",
-				{ headers: { "x-api-key": GATEWAY_API_KEY } }
+			const { status } = await apiRequest(
+				"/v2/financial-scraper/candles/symbols/BTCUSDT?limit=7"
 			);
 			expect(status).toBe(200);
 		});

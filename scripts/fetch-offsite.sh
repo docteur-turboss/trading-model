@@ -169,12 +169,8 @@ if [ "$TIER" != flat ]; then
 fi
 RUNS="$(run_timestamps <<<"$LISTING" || true)"
 if [ -z "$RUNS" ]; then
-  if [ "$TIER" = flat ]; then
-    fail "No backup run in ${BUCKET}"
-  else
-    fail "No backup run in ${BUCKET%/}/${TIER}"
-  fi
-  exit 1
+  [ "$TIER" = flat ] || die "No backup run in ${BUCKET%/}/${TIER}"
+  die "No backup run in ${BUCKET}"
 fi
 
 SELECTED=""
@@ -194,12 +190,8 @@ while read -r ts; do
 done <<<"$RUNS"
 
 if [ -n "$TIMESTAMP" ] && [ -z "$SELECTED" ]; then
-  if grep -qxF "$TIMESTAMP" <<<"$RUNS"; then
-    fail "Run ${TIMESTAMP} is incomplete for ${PARTS[*]}: missing $(missing_files "$TIMESTAMP" | tr '\n' ' ')"
-  else
-    fail "No run ${TIMESTAMP} in ${BUCKET}"
-  fi
-  exit 1
+  grep -qxF "$TIMESTAMP" <<<"$RUNS" || die "No run ${TIMESTAMP} in ${BUCKET}"
+  die "Run ${TIMESTAMP} is incomplete for ${PARTS[*]}: missing $(missing_files "$TIMESTAMP" | tr '\n' ' ')"
 fi
 if [ -z "$SELECTED" ]; then
   fail "No complete run (every dump and its run manifest) in ${BUCKET} for ${PARTS[*]}"
@@ -251,12 +243,7 @@ done
 
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
-echo "══════════════════════════════════════════════════"
-echo "  Restore it (writers stopped):"
-echo "  BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\"
-if $PITR; then
-  echo "    bash scripts/restore-k8s.sh --until <instant, UTC> --components $(IFS=,; echo "${PARTS[*]}")"
-else
-  echo "    bash scripts/restore-k8s.sh --timestamp ${SELECTED} --components $(IFS=,; echo "${PARTS[*]}")"
-fi
-echo "══════════════════════════════════════════════════"
+point="--timestamp ${SELECTED}"
+! $PITR || point="--until <instant, UTC>"
+banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \
+  "  bash scripts/restore-k8s.sh ${point} --components $(IFS=,; echo "${PARTS[*]}")"

@@ -34,10 +34,10 @@ const upTo = (max: number) => z.number().positive().max(max);
 export const RiskLimits = z.object({
 	/** Allocated capital of the mode (policy §2): every percentage below is a share of it. */
 	allocatedCapital: z.number().positive(),
-	dailyLossPct: upTo(HARD_CEILINGS.dailyLossPct).default(0.02),
-	drawdownPct: upTo(HARD_CEILINGS.drawdownPct).default(0.1),
+	dailyLossPct: upTo(HARD_CEILINGS.dailyLossPct).default(0.01),
+	drawdownPct: upTo(HARD_CEILINGS.drawdownPct).default(0.03),
 	/** Absolute stop: equity under (1 - this) x allocatedCapital, whatever the re-arms (policy §3). */
-	cumulativeLossPct: upTo(HARD_CEILINGS.cumulativeLossPct).default(0.2),
+	cumulativeLossPct: upTo(HARD_CEILINGS.cumulativeLossPct).default(0.05),
 	symbolDailyLossPct: upTo(HARD_CEILINGS.symbolDailyLossPct).default(0.01),
 	globalExposurePct: upTo(HARD_CEILINGS.globalExposurePct).default(0.1),
 	instrumentExposurePct: upTo(HARD_CEILINGS.instrumentExposurePct).default(0.1),

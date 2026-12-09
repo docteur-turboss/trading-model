@@ -161,6 +161,8 @@ so their rules and scrape jobs follow the release (issue #2323).
   temporary `redis-1` and two Sentinel failovers at each deploy (issue #2882,
   ADR-0090). From a `redis-0` older than ADR-0090, writes of one second can be
   lost once. The PVC `redis-data-redis-1` stays: delete it to free the disk.
+  A deploy to an older Redis (rollback) restarts `redis-0` and the sentinels
+  instead: Redis is down meanwhile (issue #3783).
 
 To take a new template, plan the restart (database down meanwhile) outside a
 deploy. `redis` alone needs none. Release `redis-sentinel` together with `redis`:

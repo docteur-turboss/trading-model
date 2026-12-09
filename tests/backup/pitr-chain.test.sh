@@ -265,19 +265,7 @@ R="$WORK/restore"
 BACKUP_DIR="$R/backups"
 STUB="$WORK/bin"
 mkdir -p "$BACKUP_DIR"
-stub kubectl <<'STUB_EOF'
-#!/usr/bin/env bash
-echo "$*" >>"$KUBECTL_LOG"
-# A pod reading a stream drains it (the restore pipes into kubectl exec -i).
-case " $* " in *" -i "*) cat >/dev/null ;; esac
-case "$*" in
-*"get pods"*) echo "mongo-0" ;;
-*"get service"*) echo "mysql-0" ;;
-*isWritablePrimary*) echo "true" ;;
-*"status.succeeded"*) echo -n 1 ;; # retention Job done
-esac
-exit 0
-STUB_EOF
+kubectl_recorder
 stub mysqlbinlog <<'STUB_EOF'
 #!/bin/sh
 cat >/dev/null

@@ -13,28 +13,6 @@ resources:
 components:
   - ../../ingress/hosts
 
-# Staging image tags: `latest` is only a default for rendering outside deploy.yml.
-# deploy.yml always deploys the digests of the requested release tag (deploy-release.sh render).
-images:
-  - name: ghcr.io/trading-model/financial-scraper
-    newTag: latest
-  - name: ghcr.io/trading-model/trader-trainer
-    newTag: latest
-  - name: ghcr.io/trading-model/api-gateway
-    newTag: latest
-  - name: ghcr.io/trading-model/audit-logger
-    newTag: latest
-  - name: ghcr.io/trading-model/model-evaluator
-    newTag: latest
-  - name: ghcr.io/trading-model/risk-execution
-    newTag: latest
-  - name: ghcr.io/trading-model/decision-consumer
-    newTag: latest
-  - name: ghcr.io/trading-model/spire-tools
-    newTag: latest
-  - name: ghcr.io/trading-model/backup-tools
-    newTag: latest
-
 # Staging: one replica per workload; resources as production
 patches:
 

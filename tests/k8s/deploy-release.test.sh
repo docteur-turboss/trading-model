@@ -60,10 +60,16 @@ if [ "$1" = get ] && [ "$2" = deployment ] && [[ $* == *terminationGracePeriodSe
 	for pair in $STUB_GRACE; do [ "${pair%%=*}" = "$3" ] && printf '%s' "${pair#*=}"; done
 	exit 0
 fi
+if [ "$1" = get ] && [ "$2" = pods ] && [[ $* == *'.image}'* ]]; then printf '%s' "${STUB_LIVE:-}"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = pods ]; then printf "%b" "${STUB_PODS:-}"; exit 0; fi
 if [ "$1" = get ] && [[ $2 == statefulset/* ]]; then [[ $* == *updateRevision* ]] && printf '%s-abc' "${2#*/}"; exit 0; fi
-# Redis swap (issue #2882): "$STUB_REDIS" = partition replicas updateRevision; pods run revision `old`.
+# Redis swap (issue #2882): "$STUB_REDIS" = partition replicas updateRevision [image]; pods run revision `old`
+# and image $STUB_IMAGE.
+# Redis image tag of the template ($STUB_TAG) and images of the live pods ($STUB_LIVE), issue #3794.
+if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *'.image}'* ]] && [ -n "${STUB_TAG:-}" ]; then printf 'redis:%s@sha256:x' "$STUB_TAG"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *partition* ]]; then printf '%s' "${STUB_REDIS:-}"; exit 0; fi
+if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *'{.spec.replicas}'* ]]; then printf '%s' "${STUB_REPLICAS:-1}"; exit 0; fi
+if [ "$1" = get ] && [ "$2" = pod ] && [[ $* == *image* ]]; then printf '%s' "${STUB_IMAGE:-}"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = pod ]; then [[ $* == *podIP* ]] && printf 'ip-%s' "$3" || printf old; exit 0; fi
 # Sentinel in $STUB_MASTER: FAILOVER promotes the other pod, unless $STUB_NO_PROMOTE. CLIENT PAUSE
 # answers $STUB_PAUSE, the first one $STUB_PAUSE_FIRST when set.
@@ -255,6 +261,31 @@ STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$
 : >"$WORK/log"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
+# Rollback to an older Redis (issue #3783): its replica could not load the master's RDB.
+: >"$WORK/log"
+STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new redis:8.10.3@sha256:b" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+	! grep -qE 'SENTINEL FAILOVER|"replicas"' "$WORK/log" &&
+	[ "$(log_line 'patch statefulset redis -n ns.*"partition":0')" -lt "$(log_line 'delete pod redis-0')" ] &&
+	[ "$(log_line 'delete pod redis-0')" -lt "$(log_line 'component=redis-sentinel')" ] &&
+	[ "$(log_line 'component=redis-sentinel')" -lt "$(log_line 'patch statefulset redis -n ns.*"partition":1')" ] &&
+	ok "partitioned redis-0 on a newer Redis than the template: restarted with the sentinels, no failover" || ko "redis downgrade: $(cat "$WORK/log")"
+# Three nodes (issue #3794): a live pod on a newer Redis than the template (whoever applied it: redis_last,
+# apply_overlay, rollout undo) restarts every pod from the AOF, then the sentinels, before any rollout wait.
+cold() { : >"$WORK/log"; STUB_REPLICAS=3 STUB_TAG="$2" STUB_LIVE="$3" bash "$SCRIPT" "$1" ns "${@:4}" >/dev/null; }
+printf 'statefulset/redis 3\nstatefulset/redis-sentinel 2\n' >"$WORK/revs"
+cold redis-last "8.12.0" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.12.0@sha256:a" <"$WORK/app.yaml" &&
+	! grep -q 'delete pod' "$WORK/log" && ok "same Redis tag on three nodes: no cold restart" || ko "same tag: $(cat "$WORK/log")"
+cold redis-last "8.10.3" "redis:8.10.3@sha256:b redis:8.12.0@sha256:a redis:8.12.0@sha256:a" <"$WORK/app.yaml" &&
+	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis$')" -lt "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" ] &&
+	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis ')" ] &&
+	ok "three nodes, live pods newer than the template (template already applied): all restarted from the AOF before the rollout wait" || ko "redis 3-node downgrade: $(cat "$WORK/log")"
+cold rollback "8.10.3" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.10.3@sha256:b" "$WORK/revs" &&
+	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis$')" -lt "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" ] &&
+	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis ')" ] &&
+	ok "rollback to an older Redis on three nodes: all pods then sentinels restarted before the rollout wait" || ko "rollback downgrade: $(cat "$WORK/log")"
+printf 'statefulset/redis-sentinel 2\n' >"$WORK/revs"
+cold rollback "8.12.0" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.12.0@sha256:a" "$WORK/revs" &&
+	! grep -q 'delete pod' "$WORK/log" && ok "rollback of the sentinels alone: no cold restart" || ko "rollback sentinel only: $(cat "$WORK/log")"
 # Rollback of a run stopped inside the swap, master on redis-1: redis-0 master and one pod before the undo.
 echo ip-redis-1 >"$WORK/master"
 echo 1 >"$STUB_SWAP"
@@ -368,7 +399,6 @@ out="$(expiry 1700000000)" && ko "expired token accepted" ||
 	{ [[ "$out" == *"::error::KUBECONFIG_STAGING_APP token expired on 2023-11-14 22:13 UTC"*"deploy-identity.sh app"* ]] && ok "expired token: error with date and regeneration command" || ko "expired: $out"; }
 out="$(expiry $(($(date +%s) + 3600)))" && [[ "$out" == *"::warning::KUBECONFIG_STAGING_APP token expires on"* ]] && ok "token expiring in 1 h: warning" || ko "soon: $out"
 out="$(expiry $(($(date +%s) + 999999)))" && [ -z "$out" ] && ok "valid token: silent" || ko "valid: $out"
-
 
 bash "$SCRIPT" bogus >/dev/null 2>&1 && ko "unknown command accepted" || ok "unknown command refused"
 

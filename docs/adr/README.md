@@ -102,6 +102,10 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0092](./0092-blocking-pdb-for-mysql-and-risk-execution.md) | Blocking PodDisruptionBudgets for mysql-0 and risk-execution | Accepted | 2026-11 |
 | [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) | A Split Rewrites the Whole Stored Price History of the Asset | Accepted | 2026-12 |
 | [ADR-0094](./0094-backup-runner-exec-limited-to-database-pods.md) | The Backup Job Execs Into the Database Pods Only | Accepted | 2026-12 |
+| [ADR-0095](./0095-portfolio-loss-limit-five-percent.md) | Portfolio Loss Limit of 5 % a Year, Automatic Exit Before Real Capital | Accepted | 2026-12 |
+| [ADR-0096](./0096-bracket-exits-in-the-simulator-first.md) | Stop and 1:2 Target Sized on Risk, Simulator First | Accepted | 2026-12 |
+| [ADR-0097](./0097-trainer-measurement-gate-until-2027-02-28.md) | Trainer Measured Until 2027-02-28, Then Frozen Without an Admissible Model | Accepted | 2026-12 |
+| [ADR-0098](./0098-production-server-purchase-waits-for-measured-return.md) | The Production Server Purchase Waits for a Measured Net Return | Accepted | 2026-12 |
 
 **Numbering gaps.** ADR-0014 and ADR-0028 never existed; do not reuse them.
 
