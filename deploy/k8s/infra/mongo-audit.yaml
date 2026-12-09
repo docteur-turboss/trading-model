@@ -483,9 +483,9 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Clients of 27017 (issue #727): the owner service, the replica set peers
-    # the init Job and the certificate expiry probe. Backups and restores go through `kubectl exec`, not
-    # the network. A new client must be added here.
+    # Clients of 27017 (issue #727): the owner service, the replica set peers,
+    # the init Job and the certificate expiry probe. Backups and restores go
+    # through `kubectl exec`, not the network. A new client must be added here.
     - from:
         - podSelector:
             matchExpressions:
