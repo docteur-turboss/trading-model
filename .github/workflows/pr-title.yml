@@ -13,7 +13,6 @@ concurrency:
 
 jobs:
   pr-title:
-    if: ${{ github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -24,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      # The PR title becomes the squash message: release.mjs reads its gitmoji. Dependabot titles ("Bump x") have none.
+      # The PR title becomes the squash message: release.mjs reads its gitmoji. Dependabot titles carry it via commit-message.prefix.
       # Title read at run time, not from the event: a re-run replays the original payload, so a PR renamed after
       # its run (Dependabot title fixed by an agent) stayed red on every re-run (#2543).
       - name: PR title follows commitlint
