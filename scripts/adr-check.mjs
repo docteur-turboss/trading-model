@@ -40,7 +40,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { ROOT } from './lib/fs.mjs';
+import { exitOnErrors, ROOT } from './lib/fs.mjs';
 import { headingSlugs } from './lib/markdown.mjs';
 
 const ADR_DIR = join(ROOT, 'docs/adr');
@@ -213,12 +213,12 @@ assert.deepEqual(cites('`EndpointResolver` `FooBAR` `S3AnchorStore` `Foo` `HTTP`
 /** Names an architecture page may cite in code that are not symbols of services/ or packages/. */
 const SYMBOL_EXCEPTIONS = new Set(['EnumEventMessage']); // historical enum, named on purpose as removed
 /** Fails on a PascalCase `Name` cited in docs/architecture/*.md that no file of services/ or packages/ mentions. */
+const ARCHITECTURE_DIR = join(ROOT, 'docs/architecture');
+const ARCHITECTURE_PAGES = readdirSync(ARCHITECTURE_DIR).filter((f) => f.endsWith('.md'));
 function checkArchitectureSymbols() {
-  const dir = join(ROOT, 'docs/architecture');
-  const pages = readdirSync(dir).filter((f) => f.endsWith('.md'));
   const cited = new Map();
-  for (const page of pages) {
-    const text = readFileSync(join(dir, page), 'utf8');
+  for (const page of ARCHITECTURE_PAGES) {
+    const text = readFileSync(join(ARCHITECTURE_DIR, page), 'utf8');
     for (const [, name] of text.matchAll(SYMBOL_PATTERN)) {
       if (!SYMBOL_EXCEPTIONS.has(name)) cited.set(name, `docs/architecture/${page}`);
     }
@@ -242,9 +242,8 @@ assert.deepEqual(staleCitations('ADR-0048, now ADR-0073', new Map([['0048', ['00
 
 function checkArchitectureSupersededCitations(adrs) {
   const successors = new Map([...adrs.values()].map((adr) => [adr.number, adr.supersededBy.map((link) => link.number)]));
-  const dir = join(ROOT, 'docs/architecture');
-  for (const page of readdirSync(dir).filter((f) => f.endsWith('.md'))) {
-    for (const n of staleCitations(readFileSync(join(dir, page), 'utf8'), successors)) {
+  for (const page of ARCHITECTURE_PAGES) {
+    for (const n of staleCitations(readFileSync(join(ARCHITECTURE_DIR, page), 'utf8'), successors)) {
       errors.push(`docs/architecture/${page}: cites ADR-${n}, superseded by ADR-${successors.get(n).join('/ADR-')}, without its successor`);
     }
   }
@@ -264,10 +263,6 @@ checkArchitectureSymbols();
 checkArchitectureSupersededCitations(adrs);
 
 for (const warning of warnings) console.warn(`  ! ${warning}`);
-if (errors.length > 0) {
-  console.error(`ADR check failed (${errors.length}):`);
-  for (const error of errors) console.error(`  ✗ ${error}`);
-  process.exit(1);
-}
+exitOnErrors('ADR check failed', errors);
 const live = [...adrs.values()].filter((adr) => LIVE_STATUSES.has(adr.status)).length;
 console.log(`ADR check OK: ${adrs.size} ADRs, ${live} live, each with a check; supersession and index consistent`);

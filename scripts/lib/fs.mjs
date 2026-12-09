@@ -24,3 +24,11 @@ export function walk(path, accept, files = []) {
   }
   return files;
 }
+
+/** Exits 1 after printing `title (n):` and one `  ✗ error` line per error to stderr; returns when there is none. */
+export function exitOnErrors(title, errors) {
+  if (errors.length === 0) return;
+  console.error(`${title} (${errors.length}):`);
+  for (const error of errors) console.error(`  ✗ ${error}`);
+  process.exit(1);
+}
