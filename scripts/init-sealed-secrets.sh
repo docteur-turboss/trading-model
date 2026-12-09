@@ -2,15 +2,10 @@
 # =============================================================================
 #  init-sealed-secrets.sh — Bootstrap the production SealedSecrets
 #
-#  Replaces the AgCHANGE_ME_RUN_KUBESEAL_Ag== placeholders in deploy/k8s/secrets/
-#  with real, kubeseal-encrypted values. Run this once per cluster before the
-#  production overlay can deploy (Mongo will not start without the encryption
-#  key, and the app secrets are not decryptable until sealed).
-#
-#  Requires: kubectl, kubeseal, openssl. The sealed-secrets controller must be
-#  installed by scripts/install-sealed-secrets.sh (namespace CONTROLLER_NAMESPACE,
-#  default sealed-secrets, ADR-0035; Deployment and Service CONTROLLER_NAME,
-#  default sealed-secrets-controller).
+#  Replaces the AgCHANGE_ME_RUN_KUBESEAL_Ag== placeholders with sealed random
+#  values, once per cluster: docs/deployment/sealed-secrets.md. Needs kubectl,
+#  kubeseal, openssl and the controller of scripts/install-sealed-secrets.sh
+#  (CONTROLLER_NAMESPACE, CONTROLLER_NAME; ADR-0035).
 #
 #  Usage:
 #    bash scripts/init-sealed-secrets.sh               # generate random values + seal
@@ -80,9 +75,7 @@ main() {
 
   if $DRY_RUN; then
     log "DRY RUN — no files written, nothing applied"
-  fi
-
-  if ! $DRY_RUN; then
+  else
     # Global, not local: the EXIT trap must still see it when set -e exits mid-main.
     plaintext_app=$(umask 077; mktemp)
     trap 'rm -f "$plaintext_app"' EXIT

@@ -36,7 +36,6 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-die() { fail "$*"; exit 1; }
 
 # Key Secrets of the controller as a v1 List, reduced to what the controller
 # reads. Data values are base64 (YAML-safe), label values quoted.

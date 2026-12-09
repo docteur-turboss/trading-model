@@ -41,8 +41,6 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-COMPONENTS="$(normalize_components "$COMPONENTS")"
-die() { fail "$*"; exit 1; }
 
 if [ -z "$IDENTITY" ]; then
 	die "--identity is required: the age private key file to verify"
@@ -57,20 +55,8 @@ fi
 if ! command -v age >/dev/null || ! command -v age-keygen >/dev/null; then
 	die "age is not installed"
 fi
-if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; then
-	die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-fi
-PARTS=()
-IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
-for part in "${REQUESTED[@]}"; do
-	case "$part" in
-	mongodb-audit | mysql | mysql-core | checkpoints | spire | risk) PARTS+=("$part") ;;
-	*) die "Unknown component: ${part}" ;;
-	esac
-done
-if [ "${#PARTS[@]}" -eq 0 ]; then
-	die "No component to verify"
-fi
+check_timestamp "$TIMESTAMP"
+parse_parts verify
 
 # Group or others able to read the private key: the check still runs.
 mode="$(stat -c %a "$IDENTITY" 2>/dev/null || true)"
@@ -125,12 +111,7 @@ bad() {
 
 # The manifest is sealed for the same recipients as the dumps: a key that
 # cannot open it cannot open them either.
-case "$MANIFEST" in
-*.age) ;;
-*)
-	die "Run ${RUN} is not encrypted (${MANIFEST}): there is no key to verify"
-	;;
-esac
+[[ "$MANIFEST" == *.age ]] || die "Run ${RUN} is not encrypted (${MANIFEST}): there is no key to verify"
 if ! open_backup "$MANIFEST" </dev/null >/dev/null 2>&1; then
 	die "The run manifest $(basename "$MANIFEST") does not decrypt with ${PUBLIC_KEY}"
 fi
@@ -152,13 +133,10 @@ for part in "${PARTS[@]}"; do
 		bad "${part}: ${path} is missing" "${part}: ${path} missing"
 		continue
 	fi
-	case "$file" in
-	*.age) ;;
-	*)
+	if [[ "$file" != *.age ]]; then
 		bad "${part}: ${path} is not encrypted" "${part}: ${path} not encrypted"
 		continue
-		;;
-	esac
+	fi
 	# Whole file into sha256sum (pipefail: age's own status counts).
 	if ! actual="$(age -d -i "$IDENTITY" "$file" | sha256sum | cut -d' ' -f1)"; then
 		bad "${part}: ${path} does not decrypt with ${PUBLIC_KEY}" "${part}: ${path} does not decrypt with this key"

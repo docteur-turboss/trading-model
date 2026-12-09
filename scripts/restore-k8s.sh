@@ -25,7 +25,6 @@ K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
 # neither a shell nor tar); default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
-# true: each component from its own newest run (see the header).
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
 CHECKED=false
 # --ns patterns and --into-scratch (issue #335).
@@ -109,7 +108,6 @@ fail() { log "✗ $*"; RESTORE_FAILURES=$((RESTORE_FAILURES + 1)); }
 source "$(dirname "$0")/backup-lib.sh"
 COMPONENTS="$(normalize_components "$COMPONENTS")"
 
-# Field `$2` of PITR metadata file `$1` (decrypted).
 pitr_value() {
   open_backup "$1" | pitr_field "$2"
 }
@@ -160,7 +158,6 @@ const s = EJSON.parse(require('fs').readFileSync(0, 'utf8')); const a = db.getSi
 for (const [c, docs] of [['system.users', s.u], ['system.roles', s.r]]) { a.getCollection(c).deleteMany({}); if (docs.length) a.getCollection(c).insertMany(docs); }"
 }
 
-# restore_mongodb <replica set label>...
 restore_mongodb() {
   log "Starting MongoDB restore ($*)..."
   local label primary
@@ -220,7 +217,7 @@ restore_mongodb() {
         # never from "latest"; run time if the layout has no stamp.
         local scratch_ts
         scratch_ts=$(basename "$(dirname "$RESOLVED_FILE")")
-        [[ "$scratch_ts" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]] || scratch_ts=$(date -u +%Y-%m-%d_%H%M%S)
+        [[ "$scratch_ts" =~ ^${TS_PATTERN}$ ]] || scratch_ts=$(date -u +%Y-%m-%d_%H%M%S)
         # admin.system.* cannot be created under another name (InvalidNamespace,
         # verified on the compose image): never restored into a scratch copy.
         mr_args+=(--nsExclude 'admin.*')
@@ -531,8 +528,7 @@ restore_spire() {
     mv /data/restore.tmp/datastore.sqlite3 /data/datastore.sqlite3
     mv /data/restore.tmp/keys-sqlite.json /data/keys-sqlite.json
     rmdir /data/restore.tmp' || return 0
-  if kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server -- \
-    /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock >/dev/null; then
+  if spire_server healthcheck >/dev/null; then
     ok "SPIRE server restore complete"
   else
     fail "SPIRE server is not healthy after the restore"
@@ -568,8 +564,8 @@ resolve_helper_image() {
 # One run for every component (backup-lib.sh select_common_run), before the
 # banner prints the timestamp.
 RUN_KEYS=()
-IFS=',' read -ra REQUESTED <<< "$COMPONENTS"
-for part in "${REQUESTED[@]}"; do
+IFS=',' read -ra PARTS <<< "$COMPONENTS"
+for part in "${PARTS[@]}"; do
   case "$part" in
     mongodb-audit|mysql|mysql-core|checkpoints|spire|risk) RUN_KEYS+=("$part") ;;
   esac
@@ -585,7 +581,6 @@ banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
   "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
   "Components: ${COMPONENTS}" ${RESTORE_HELPER_IMAGE:+"Helper image: ${RESTORE_HELPER_IMAGE}"}
 
-IFS=',' read -ra PARTS <<< "$COMPONENTS"
 # Logs `restore-timing component=<c> seconds=<n>` after each component really
 # restored (not in the checking pass): tests/backup/drill-timings.sh reads these
 # lines, and an operator sees what each component costs of the RTO.

@@ -40,7 +40,6 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-die() { fail "$*"; exit 1; }
 
 if [ -z "$IDENTITY" ]; then
 	die "--identity is required: the age private key file that decrypts the backups"
@@ -54,9 +53,7 @@ fi
 if [ -n "$FILE" ] && [ -n "$TIMESTAMP" ]; then
 	die "--timestamp picks a file of the bucket: it does not apply to --file"
 fi
-if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; then
-	die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-fi
+check_timestamp "$TIMESTAMP"
 for tool in kubectl age; do
 	if ! command -v "$tool" >/dev/null; then
 		die "${tool} is not installed"
@@ -76,8 +73,7 @@ if [ -z "$FILE" ]; then
 	if ! LISTING="$(rclone lsf --files-only "$REMOTE")"; then
 		die "Cannot list ${BUCKET%/}/sealed-secrets-key: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT"
 	fi
-	# Timestamps are UTC YYYY-MM-DD_HHMMSS: the name order is the time order.
-	NAMES="$(grep -E '^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$' <<<"$LISTING" | sort || true)"
+	NAMES="$(grep -E "$SEALED_KEY_RE" <<<"$LISTING" | sort || true)"
 	if [ -n "$TIMESTAMP" ]; then
 		NAME="$(grep -xF "sealed-secrets-key_${TIMESTAMP}.yaml.age" <<<"$NAMES" || true)"
 	else

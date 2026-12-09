@@ -38,10 +38,6 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-COMPONENTS="$(normalize_components "$COMPONENTS")"
-die() { fail "$*"; exit 1; }
-
-TS_PATTERN='[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
 
 # Relative paths (inside the bucket prefix) of component `$1` for run `$2`,
 # with its PITR starting points when --pitr.
@@ -87,11 +83,6 @@ pitr_archives() {
   done
 }
 
-# Run manifest of run `$1` (backup-lib.sh, write_manifest).
-manifest_file() {
-  echo "manifests/manifest_$1.json.age"
-}
-
 # Timestamps of the runs present in the listing on stdin, oldest first.
 run_timestamps() {
   grep -oE "^(mongodb/${TS_PATTERN}/|mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|spire/data_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
@@ -107,31 +98,19 @@ missing_files() {
       grep -qxF "$file" <<<"$LISTING" || echo "$file"
     done < <(component_files "$part" "$1")
   done
-  file="$(manifest_file "$1")"
+  file="manifests/manifest_$1.json.age"
   grep -qxF "$file" <<<"$LISTING" || echo "$file"
 }
 
 if [ -z "$DEST" ] && ! $DRY_RUN; then
   die "--dest is required: the directory to fetch the run into"
 fi
-if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^${TS_PATTERN}$ ]]; then
-  die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-fi
+check_timestamp "$TIMESTAMP"
 case "$TIER" in
   ""|flat|daily|weekly|monthly) ;;
   *) die "--tier must be daily, weekly, monthly or flat, not '${TIER}'" ;;
 esac
-PARTS=()
-IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
-for part in "${REQUESTED[@]}"; do
-  case "$part" in
-    mongodb-audit|mysql|mysql-core|checkpoints|spire|risk) PARTS+=("$part") ;;
-    *) die "Unknown component: ${part}" ;;
-  esac
-done
-if [ "${#PARTS[@]}" -eq 0 ]; then
-  die "No component to fetch"
-fi
+parse_parts fetch
 
 BUCKET="${BACKUP_S3_BUCKET:-}"
 if [ -z "$BUCKET" ]; then
@@ -205,7 +184,7 @@ FILES=()
 for part in "${PARTS[@]}"; do
   while read -r file; do FILES+=("$file"); done < <(component_files "$part" "$SELECTED")
 done
-FILES+=("$(manifest_file "$SELECTED")")
+FILES+=("manifests/manifest_${SELECTED}.json.age")
 ok "Selected run ${SELECTED} (${#FILES[@]} file(s))"
 if $PITR; then
   ARCHIVES=0

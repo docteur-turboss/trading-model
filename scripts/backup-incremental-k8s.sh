@@ -31,7 +31,6 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 
-# stdout: binlog file `$2` of MySQL pod `$1`, gzipped.
 binlog_stream() {
   kubectl_exec "$1" -c mysql -- cat "$2" | gzip
 }
@@ -174,8 +173,6 @@ report_pitr_gaps() {
   done
 }
 
-# Deletes the archives older than INCREMENTAL_RETENTION_HOURS and the
-# `.partial` files a killed run left behind.
 prune_incremental() {
   log "Pruning incremental archives older than ${INCREMENTAL_RETENTION_HOURS} h..."
   local dir
