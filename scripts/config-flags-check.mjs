@@ -9,12 +9,10 @@
  *
  * Usage: node scripts/config-flags-check.mjs [--list]
  */
-import { readdirSync, readFileSync, } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { WORKSPACE_ROOTS, walk } from './lib/fs.mjs';
+import { readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { ROOT, walk, workspaceDirs } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LIST = process.argv.includes('--list');
 
 /**
@@ -34,10 +32,7 @@ const ENV_KEY = /^\s*([A-Z][A-Z0-9_]{2,}):\s*(z\b|[A-Za-z]+Schema\b)/;
 const PARSED_ENV_READ = /\b(?:env|ENV)\.([A-Z][A-Z0-9_]{2,})\b/g;
 const PROCESS_ENV = /process\.env(?:\.([A-Z][A-Z0-9_]+)|\[\s*['"]([A-Z][A-Z0-9_]+)['"]\s*\])/g;
 
-const workspaces = WORKSPACE_ROOTS.flatMap((group) =>
-  readdirSync(join(ROOT, group)).map((entry) => join(ROOT, group, entry)),
-);
-const sourceFiles = workspaces.flatMap((dir) =>
+const sourceFiles = workspaceDirs().flatMap((dir) =>
   walk(join(dir, 'src'), (file) => /\.tsx?$/.test(file) && !/\.(spec|d)\.ts$/.test(file)),
 );
 
