@@ -5,8 +5,8 @@ import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { Price } from "@trading-model/primitives/primitives";
 import { runInProcess } from "../src/application/training-session";
-import type { WindowSet } from "../src/domain/genetic-algorithm/ga-runner";
 import { NoopGaTelemetry } from "../src/domain/genetic-algorithm/ga-telemetry";
+import type { WindowSet } from "../src/domain/genetic-algorithm/generation-types";
 import { FitnessType } from "../src/domain/genetic-algorithm/genome-control";
 
 function intEnv(name: string, fallback: number): number {
