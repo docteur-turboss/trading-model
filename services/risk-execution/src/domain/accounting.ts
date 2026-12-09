@@ -91,7 +91,10 @@ const YEAR_MS = 365 * 86_400_000;
 
 /** Net loss of the last 365 days, today included (0 when ahead). */
 export function yearLoss(state: RiskState): number {
-	const closed = Object.values(state.dayPnl ?? {}).reduce((sum, day) => sum + day, 0);
+	const closed = Object.values(state.dayPnl ?? {}).reduce(
+		(sum, day) => sum + day,
+		0
+	);
 	return Math.max(0, state.day.startEquity - equity(state) - closed);
 }
 

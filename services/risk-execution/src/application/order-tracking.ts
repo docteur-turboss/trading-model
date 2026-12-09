@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Order } from "@trading-model/contracts/order-intent";
-import { marketableLimit } from "../domain/pre-trade";
 import { applyFill, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
 import type { BrokerAccount, BrokerOrderView } from "../domain/ports";
+import { marketableLimit } from "../domain/pre-trade";
 import { isOpen } from "../domain/state";
 import type { ExecutionContext } from "./execution-context";
 import type { KillSwitch } from "./kill-switch";
