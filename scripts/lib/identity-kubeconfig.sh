@@ -7,8 +7,10 @@ log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 fail() { log "✗ $*"; }
 die() { fail "$*"; exit 1; }
 
-# Sets SERVER (unless --server gave it) and CA from the current kubectl context.
+# read_context <--server value>: sets SERVER (`$1`, else the current kubectl
+# context's) and CA from the current context.
 read_context() {
+	SERVER="$1"
 	if ! command -v kubectl >/dev/null; then
 		die "kubectl is not installed"
 	fi

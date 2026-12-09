@@ -66,7 +66,7 @@ case "$ENVIRONMENT" in
 staging | staging-local | production) ;;
 *) die "Unknown environment '${ENVIRONMENT}': staging, staging-local or production" ;;
 esac
-read_context
+read_context "$SERVER"
 
 ensure_namespace() {
 	kubectl get namespace "$1" >/dev/null 2>&1 || kubectl create namespace "$1" >&2

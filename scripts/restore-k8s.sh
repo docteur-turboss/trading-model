@@ -581,7 +581,9 @@ fi
 
 if [[ ",${COMPONENTS}," == *,spire,* || ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
 
-banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \n  "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \n  "Components: ${COMPONENTS}" ${RESTORE_HELPER_IMAGE:+"Helper image: ${RESTORE_HELPER_IMAGE}"}
+banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
+  "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
+  "Components: ${COMPONENTS}" ${RESTORE_HELPER_IMAGE:+"Helper image: ${RESTORE_HELPER_IMAGE}"}
 
 IFS=',' read -ra PARTS <<< "$COMPONENTS"
 # Logs `restore-timing component=<c> seconds=<n>` after each component really
