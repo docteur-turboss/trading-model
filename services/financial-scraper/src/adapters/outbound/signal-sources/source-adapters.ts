@@ -17,10 +17,9 @@ import { TREASURY_PAR_YIELD_CURVE } from "./treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "./twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "./wikimedia-pageviews";
 
-export const SOURCE_ADAPTERS: ReadonlyMap<
-	string,
-	SourceAdapter | DocumentAdapter
-> = new Map<string, SourceAdapter | DocumentAdapter>([
+type Adapter = SourceAdapter | DocumentAdapter;
+
+export const SOURCE_ADAPTERS = new Map<string, Adapter>([
 	["rss", RSS],
 	["cftc-cot-legacy", CFTC_COT_LEGACY],
 	["dvf-commune-sales", DVF_COMMUNE_SALES],
