@@ -6,7 +6,7 @@ import {
 import {
 	type DurationMs,
 	DurationMs as Ms,
-} from "../../src/primitives/time-ids";
+} from "../../src/primitives/numbers";
 
 const range = { baseDelayMs: Ms.of(100), maxDelayMs: Ms.of(500) };
 
