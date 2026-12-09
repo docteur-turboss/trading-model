@@ -103,7 +103,9 @@ identities() {
 	# The SealedSecrets key backup targets this cluster only while its runner is
 	# trading-staging: otherwise the secret belongs to production, never overwritten.
 	local runner backup
-	runner="$(gh variable get SEALED_SECRETS_BACKUP_RUNNER)" || runner=""
+	# `get` fails alike for an absent variable and a refused read: list tells them apart.
+	runner="$(gh variable list --json name,value --jq '.[] | select(.name=="SEALED_SECRETS_BACKUP_RUNNER") | .value')" ||
+		{ echo "cannot read repository variables (token needs the 'Variables: read' permission): SEALED_SECRETS_BACKUP_KUBECONFIG not refreshed" >&2; exit 1; }
 	if [[ $runner != trading-staging ]]; then
 		echo "SEALED_SECRETS_BACKUP_RUNNER is '${runner}', not trading-staging: SEALED_SECRETS_BACKUP_KUBECONFIG left unchanged"
 		return

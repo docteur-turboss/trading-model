@@ -187,9 +187,9 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		expect(CAPITAL - (await ctx.broker.account()).cash).toBeCloseTo(
 			0.04 * 100_000 * 1.0005 * 1.001
 		);
-		// Worst-case loss at the read price: 0.01 x 60 500 x 1 % = 6.05 tips the daily loss past 2 000, 6.00 would not.
+		// Worst-case loss at the read price: 0.01 x 60 500 x 1 % = 6.05 tips the daily loss past 1 000, 6.00 would not.
 		const state = newState(CAPITAL, T0);
-		state.day.startEquity = CAPITAL + 1_993.98;
+		state.day.startEquity = CAPITAL + 993.98;
 		expect(verdict({ quantity: 0.01 }, state, 60_000)).toBeNull();
 		expect(verdict({ quantity: 0.01 }, state, 60_500)).toBe("loss_limit_daily");
 	});
