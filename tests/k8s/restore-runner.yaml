@@ -53,27 +53,11 @@ spec:
           readOnly: true
         - name: fetched
           mountPath: /restore
+      # BACKUP_S3_BUCKET and AWS_* of the Secret; its S3_* keys under rclone names below.
+      envFrom:
+        - secretRef:
+            name: trading-model-backup-s3
       env:
-        - name: BACKUP_S3_BUCKET
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: BACKUP_S3_BUCKET
-        - name: AWS_ACCESS_KEY_ID
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: AWS_ACCESS_KEY_ID
-        - name: AWS_SECRET_ACCESS_KEY
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: AWS_SECRET_ACCESS_KEY
-        - name: AWS_REGION
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: AWS_REGION
         - name: RCLONE_S3_ENDPOINT
           valueFrom:
             secretKeyRef:

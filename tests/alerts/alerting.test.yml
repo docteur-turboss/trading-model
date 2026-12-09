@@ -4,6 +4,8 @@
 # divided every 5xx series by itself (any single error = 100%), ratios whose
 # numerator series did not exist (never fired), a p95 capped by the largest
 # bucket, and no alert at all on market data that stopped flowing.
+#
+# An alert_rule_test entry without exp_alerts expects the alert not to fire.
 rule_files:
   - ../../deploy/k8s/infra/config/alerting.yml
 
@@ -191,7 +193,6 @@ tests:
       - &trainingcompletionratecritical
         eval_time: 100m
         alertname: TrainingCompletionRateCritical
-        exp_alerts: []
 
   - name: 40 percent of the training sessions succeed
     interval: 1m
@@ -263,7 +264,6 @@ tests:
     alert_rule_test:
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
-        exp_alerts: []
       - *trainingcompletionratecritical
 
   # p99 lag of the gateway above 200 ms for 5 min; a 3 min spike on the trainer stays silent.
@@ -295,7 +295,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: DbIndexBuildFailed
-        exp_alerts: []
       - eval_time: 10m
         alertname: DbIndexBuildFailed
         exp_alerts:
@@ -354,7 +353,6 @@ tests:
     alert_rule_test:
       - eval_time: 15m
         alertname: MessageDeliveryLowSuccessRate
-        exp_alerts: []
 
   # The October 2026 incident: the scraper is up and healthy, nothing is
   # persisted (SYMBOLS_TO_TRACK unset), and so the trainer gets nothing.
@@ -386,7 +384,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
       - eval_time: 25m
         alertname: ServiceDown
-        exp_alerts: []
 
   # No `up` series for the edge-proxy: only its blackbox probe sees it down.
   - name: edge-proxy probe failing for 2 minutes
@@ -397,7 +394,6 @@ tests:
     alert_rule_test:
       - eval_time: 4m
         alertname: EdgeProxyProbeFailing
-        exp_alerts: []
       - eval_time: 8m
         alertname: EdgeProxyProbeFailing
         exp_alerts:
@@ -423,10 +419,8 @@ tests:
     alert_rule_test:
       - eval_time: 11m
         alertname: TrainerNoLeader
-        exp_alerts: []
       - eval_time: 18m
         alertname: TrainerNoLeaderProlonged
-        exp_alerts: []
       - eval_time: 18m
         alertname: TrainerNoLeader
         exp_alerts:
@@ -446,7 +440,6 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: TrainerNoLeaderProlonged
-        exp_alerts: []
       - eval_time: 40m
         alertname: TrainerNoLeaderProlonged
         exp_alerts:
@@ -466,7 +459,6 @@ tests:
     alert_rule_test:
       - eval_time: 9m
         alertname: CollectorNoLeader
-        exp_alerts: []
       - eval_time: 12m
         alertname: CollectorNoLeader
         exp_alerts:
@@ -497,7 +489,6 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: ServiceTargetsMissing
-        exp_alerts: []
 
   - name: a job whose up series vanished fires ServiceTargetsMissing
     interval: 1m
@@ -579,10 +570,8 @@ tests:
       - &marketdatastale
         eval_time: 25m
         alertname: MarketDataStale
-        exp_alerts: []
       - eval_time: 25m
         alertname: TrainerMarketDataStale
-        exp_alerts: []
 
   - name: two thirds of the scrape cycles fail
     interval: 1m
@@ -641,7 +630,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#symbolmarketdatastale'
       - eval_time: 25m
         alertname: ScrapeCyclesFailing
-        exp_alerts: []
       - *marketdatastale
 
   # K8s: the HTTP-only replicas export the series at 0 too; the collector
@@ -657,7 +645,6 @@ tests:
     alert_rule_test:
       - eval_time: 25m
         alertname: SymbolMarketDataStale
-        exp_alerts: []
       - eval_time: 35m
         alertname: SymbolMarketDataStale
         exp_alerts:
@@ -680,7 +667,6 @@ tests:
     alert_rule_test:
       - eval_time: 30h
         alertname: SignalCollectionFailing
-        exp_alerts: []
       - eval_time: 32h
         alertname: SignalCollectionFailing
         exp_alerts:
@@ -691,7 +677,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#signalcollectionfailing'
       - eval_time: 57h
         alertname: SignalCollectionFailing
-        exp_alerts: []
 
   # A silent source alerts past its own threshold: hourly (max age 3 h) stops
   # at 1 h, quarterly (max age 120 days) last ran 90 days ago and stays quiet.
@@ -709,7 +694,6 @@ tests:
     alert_rule_test:
       - eval_time: 2h
         alertname: SignalSourceStale
-        exp_alerts: []
       - eval_time: 4h
         alertname: SignalSourceStale
         exp_alerts:
@@ -728,7 +712,6 @@ tests:
     alert_rule_test:
       - eval_time: 4h
         alertname: SignalSourceStale
-        exp_alerts: []
 
   # A quarantined source only counts skipped_quarantine (its ticks make no
   # request): the alert must stay on.
@@ -761,7 +744,6 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: BinanceRestrictedLocation
-        exp_alerts: []
       # Two minutes after the first 451.
       - eval_time: 33m
         alertname: BinanceRestrictedLocation
@@ -788,7 +770,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: BinanceQuarantined
-        exp_alerts: []
       - eval_time: 40m
         alertname: BinanceQuarantined
         exp_alerts:
@@ -799,7 +780,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
       - eval_time: 50m
         alertname: BinanceQuarantined
-        exp_alerts: []
 
   # Model artifacts (ADR-0022): the error series exists at 0 from startup, so
   # the first failed write alerts; all trainer pods count as one job, and
@@ -816,7 +796,6 @@ tests:
     alert_rule_test:
       - eval_time: 25m
         alertname: ModelArtifactWriteFailing
-        exp_alerts: []
       - eval_time: 50m
         alertname: ModelArtifactWriteFailing
         exp_alerts:
@@ -827,7 +806,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelartifactwritefailing'
       - eval_time: 100m
         alertname: ModelArtifactWriteFailing
-        exp_alerts: []
 
   # Issue #804: every session failing for hours paged nobody. Two trainer pods,
   # one leader. Cold start (series born at 0): nothing stored for 4 h pages.
@@ -845,7 +823,6 @@ tests:
     alert_rule_test:
       - eval_time: 230m
         alertname: TrainerNoModelStored
-        exp_alerts: []
       - eval_time: 250m
         alertname: TrainerNoModelStored
         exp_alerts: &trader-trainer-has-stored-no-model-for-h
@@ -867,10 +844,8 @@ tests:
     alert_rule_test:
       - eval_time: 250m
         alertname: TrainerNoModelStored
-        exp_alerts: []
       - eval_time: 790m
         alertname: TrainerNoModelStored
-        exp_alerts: []
       - eval_time: 820m
         alertname: TrainerNoModelStored
         exp_alerts: *trader-trainer-has-stored-no-model-for-h
@@ -891,7 +866,6 @@ tests:
     alert_rule_test:
       - eval_time: 240m
         alertname: TrainerNoModelStored
-        exp_alerts: []
 
   # Three stored models in a row below buy and hold on the leader warn; the
   # same streak on a replica that handed the Lease over stays quiet.
@@ -909,7 +883,6 @@ tests:
     alert_rule_test:
       - eval_time: 15m
         alertname: ModelBelowBuyAndHold
-        exp_alerts: []
       - eval_time: 25m
         alertname: ModelBelowBuyAndHold
         exp_alerts:
@@ -931,10 +904,8 @@ tests:
     alert_rule_test:
       - eval_time: 30m
         alertname: TrainerFeatureDrift
-        exp_alerts: []
       - eval_time: 100m
         alertname: TrainerFeatureDrift
-        exp_alerts: []
       - eval_time: 110m
         alertname: TrainerFeatureDrift
         exp_alerts:
@@ -986,7 +957,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: BusDeadLetters
-        exp_alerts: []
       - eval_time: 10m
         alertname: BusDeadLetters
         exp_alerts:
@@ -1030,7 +1000,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#5-journal-entries-trimmed-before-delivery'
       - eval_time: 30m
         alertname: JournalEntriesTrimmed
-        exp_alerts: []
 
   # The series is created by the first trim: it is born at 1, never at 0.
   - name: first journal trim of a topic and service fires
@@ -1042,7 +1011,6 @@ tests:
       - *messages-lost-on-market-candle-for-trade
       - eval_time: 19m
         alertname: JournalEntriesTrimmed
-        exp_alerts: []
 
   # A subscriber that stops acknowledging: the oldest entry passes 15 min and
   # stays there for 10 min. Two replicas expose the same value (max by). A
@@ -1059,7 +1027,6 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: JournalBacklogOld
-        exp_alerts: []
       - eval_time: 30m
         alertname: JournalBacklogOld
         exp_alerts:
@@ -1105,7 +1072,6 @@ tests:
     alert_rule_test:
       - eval_time: 5m
         alertname: AuditChainBroken
-        exp_alerts: []
       - eval_time: 15m
         alertname: AuditChainBroken
         exp_alerts:
@@ -1133,7 +1099,6 @@ tests:
     alert_rule_test:
       - eval_time: 80m
         alertname: AuditChainVerificationStale
-        exp_alerts: []
       - eval_time: 95m
         alertname: AuditChainVerificationStale
         exp_alerts:
@@ -1144,7 +1109,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainverificationstale'
       - eval_time: 80m
         alertname: AuditChainAnchoringStale
-        exp_alerts: []
       - eval_time: 95m
         alertname: AuditChainAnchoringStale
         exp_alerts:
@@ -1155,7 +1119,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainanchoringstale'
       - eval_time: 50m
         alertname: AuditChainNotAnchored
-        exp_alerts: []
       - eval_time: 95m
         alertname: AuditChainNotAnchored
         exp_alerts:
@@ -1181,7 +1144,6 @@ tests:
     alert_rule_test:
       - eval_time: 175m
         alertname: BackupIncrementalStale
-        exp_alerts: []
       - eval_time: 190m
         alertname: BackupIncrementalStale
         exp_alerts:
@@ -1192,7 +1154,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 190m
         alertname: BackupIncrementalMissing
-        exp_alerts: []
 
   # mysql-binlog is not reported at all (component dropped from the job); mongodb-audit-oplog is.
   - name: an incremental component that never reports fires after 2 h
@@ -1203,7 +1164,6 @@ tests:
     alert_rule_test:
       - eval_time: 110m
         alertname: BackupIncrementalMissing
-        exp_alerts: []
       - eval_time: 130m
         alertname: BackupIncrementalMissing
         exp_alerts:
@@ -1230,7 +1190,6 @@ tests:
     alert_rule_test:
       - eval_time: 25h
         alertname: BackupComponentMissing
-        exp_alerts: []
       - eval_time: 27h
         alertname: BackupComponentMissing
         exp_alerts:
@@ -1271,7 +1230,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: BackupIncrementalFailed
-        exp_alerts: []
       - eval_time: 10m
         alertname: BackupIncrementalFailed
         exp_alerts:
@@ -1282,7 +1240,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 70m
         alertname: BackupIncrementalFailed
-        exp_alerts: []
 
   - name: the newest off-site SealedSecrets key backup is older than 48 hours, or absent
     interval: 1m
@@ -1292,7 +1249,6 @@ tests:
     alert_rule_test:
       - eval_time: 40h
         alertname: SealedSecretsKeyBackupStale
-        exp_alerts: []
       - &sealedsecrets-key-backup-is-older-than-4
         eval_time: 51h
         alertname: SealedSecretsKeyBackupStale
@@ -1341,13 +1297,10 @@ tests:
         exp_alerts: *point-in-time-recovery-broken-mongodb-au
       - eval_time: 250m
         alertname: BackupIncrementalFailed
-        exp_alerts: []
       - eval_time: 250m
         alertname: BackupIncrementalStale
-        exp_alerts: []
       - eval_time: 310m
         alertname: BackupPitrGap
-        exp_alerts: []
 
   # Only the incremental job has ever reported: its series must not hide that
   # the daily job never did.
@@ -1359,7 +1312,6 @@ tests:
     alert_rule_test:
       - eval_time: 25h
         alertname: BackupMetricsAbsent
-        exp_alerts: []
       - eval_time: 27h
         alertname: BackupMetricsAbsent
         exp_alerts:
@@ -1380,7 +1332,6 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: BackupVolumeFilling
-        exp_alerts: []
       - eval_time: 35m
         alertname: BackupVolumeFilling
         exp_alerts:
@@ -1401,7 +1352,6 @@ tests:
     alert_rule_test:
       - eval_time: 30m
         alertname: BackupOffsiteBucketLarge
-        exp_alerts: []
       - eval_time: 70m
         alertname: BackupOffsiteBucketLarge
         exp_alerts:
@@ -1423,7 +1373,6 @@ tests:
     alert_rule_test:
       - eval_time: 12m
         alertname: RetentionFailed
-        exp_alerts: []
       - eval_time: 20m
         alertname: RetentionFailed
         exp_alerts:
@@ -1434,7 +1383,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#retention-job'
       - eval_time: 2000m
         alertname: RetentionStale
-        exp_alerts: []
       - eval_time: 2300m
         alertname: RetentionStale
         exp_alerts:
@@ -1522,7 +1470,6 @@ tests:
       # time() is 1500 s at 25m: under the 3 h threshold, no alert yet.
       - eval_time: 25m
         alertname: LokiRetentionStale
-        exp_alerts: []
 
   # time() is 12000 s at 200m: 3 h 20 min past a timestamp of 0, over the
   # 3 h threshold plus the 15 min `for`.
@@ -1577,10 +1524,8 @@ tests:
     alert_rule_test:
       - eval_time: 150m
         alertname: CertificateExpiry
-        exp_alerts: []
       - eval_time: 155m
         alertname: CertificateExpiry
-        exp_alerts: []
       - eval_time: 156m
         alertname: CertificateExpiry
         exp_alerts: *svid-close-to-expiry-on-model-evaluator
@@ -1600,7 +1545,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: KubePodCrashLooping
-        exp_alerts: []
       - eval_time: 6m
         alertname: KubePodCrashLooping
         exp_alerts:
@@ -1630,7 +1574,6 @@ tests:
     alert_rule_test:
       - eval_time: 5m
         alertname: KubeWorkloadUnavailable
-        exp_alerts: []
       - eval_time: 6m
         alertname: KubeWorkloadUnavailable
         exp_alerts:
@@ -1651,7 +1594,6 @@ tests:
     alert_rule_test:
       - eval_time: 14m
         alertname: KubePodPending
-        exp_alerts: []
       - eval_time: 16m
         alertname: KubePodPending
         exp_alerts:
@@ -1685,7 +1627,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubecontaineroomkilled'
       - eval_time: 50m
         alertname: KubeContainerOOMKilled
-        exp_alerts: []
 
   # 92% of the limit fires; 80% and a container without limit (0) do not.
   - name: a container working set above 90% of its limit fires before the OOMKill
@@ -1776,7 +1717,6 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: MySQLSecureTransportOff
-        exp_alerts: []
       - eval_time: 17m
         alertname: MySQLSecureTransportOff
         exp_alerts:
@@ -1800,7 +1740,6 @@ tests:
     alert_rule_test:
       - eval_time: 4m
         alertname: MySQLDown
-        exp_alerts: []
       - eval_time: 6m
         alertname: MySQLDown
         exp_alerts:
@@ -1841,7 +1780,6 @@ tests:
     alert_rule_test:
       - eval_time: 23h
         alertname: StatefulSetStuckOnOldRevision
-        exp_alerts: []
       - eval_time: 25h
         alertname: StatefulSetStuckOnOldRevision
         exp_alerts:
@@ -1912,10 +1850,8 @@ tests:
     alert_rule_test:
       - eval_time: 8m
         alertname: RedisReplicasMissing
-        exp_alerts: []
       - eval_time: 8m
         alertname: RedisSentinelQuorumLost
-        exp_alerts: []
 
   - name: three sentinels without quorum are reported once per master
     interval: 1m
@@ -2020,7 +1956,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: ApiAuthFailuresHigh
-        exp_alerts: []
       - eval_time: 10m
         alertname: ApiAuthFailuresHigh
         exp_alerts:
@@ -2039,7 +1974,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: MtlsAclDenials
-        exp_alerts: []
       - eval_time: 7m
         alertname: MtlsAclDenials
         exp_alerts:
@@ -2064,7 +1998,6 @@ tests:
     alert_rule_test:
       - eval_time: 1m
         alertname: KillSwitchEngaged
-        exp_alerts: []
       - eval_time: 5m
         alertname: KillSwitchEngaged
         exp_alerts:
@@ -2083,7 +2016,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#reconciliationmismatch'
       - eval_time: 1m
         alertname: RiskMarketDataStale
-        exp_alerts: []
       - eval_time: 5m
         alertname: RiskMarketDataStale
         exp_alerts:
@@ -2101,7 +2033,6 @@ tests:
     alert_rule_test:
       - eval_time: 4m
         alertname: RiskDrawdownApproaching
-        exp_alerts: []
       - eval_time: 8m
         alertname: RiskDrawdownApproaching
         exp_alerts:
@@ -2123,7 +2054,6 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: ModelDrawdownAboveTest
-        exp_alerts: []
       - eval_time: 20m
         alertname: ModelDrawdownAboveTest
         exp_alerts:
@@ -2141,7 +2071,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: RiskTickFailing
-        exp_alerts: []
       - eval_time: 12m
         alertname: RiskTickFailing
         exp_alerts:
@@ -2166,7 +2095,6 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: RiskIntentSlow
-        exp_alerts: []
       - eval_time: 20m
         alertname: RiskIntentSlow
         exp_alerts:
@@ -2186,7 +2114,6 @@ tests:
     alert_rule_test:
       - eval_time: 1m
         alertname: RiskOutboxDropped
-        exp_alerts: []
       - eval_time: 5m
         alertname: RiskOutboxDropped
         exp_alerts:
@@ -2197,7 +2124,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskoutboxdropped'
       - eval_time: 20m
         alertname: RiskOutboxPending
-        exp_alerts: []
       - eval_time: 40m
         alertname: RiskOutboxPending
         exp_alerts:
@@ -2219,7 +2145,6 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: RiskRejectRatioHigh
-        exp_alerts: []
       - eval_time: 35m
         alertname: RiskRejectRatioHigh
         exp_alerts:
@@ -2241,7 +2166,6 @@ tests:
     alert_rule_test:
       - eval_time: 2m
         alertname: DecisionIntentsRejected
-        exp_alerts: []
       - eval_time: 80m
         alertname: DecisionIntentsRejected
         exp_alerts:
@@ -2262,7 +2186,6 @@ tests:
     alert_rule_test:
       - eval_time: 30h
         alertname: DecisionIntentsRejected
-        exp_alerts: []
       - eval_time: 50h
         alertname: DecisionIntentsRejected
         exp_alerts:
@@ -2301,7 +2224,6 @@ tests:
     alert_rule_test:
       - eval_time: 3m
         alertname: DecisionPassFailing
-        exp_alerts: []
       - eval_time: 10m
         alertname: DecisionPassFailing
         exp_alerts:
@@ -2322,10 +2244,8 @@ tests:
     alert_rule_test:
       - eval_time: 30m
         alertname: KillSwitchEngaged
-        exp_alerts: []
       - eval_time: 30m
         alertname: RiskMarketDataStale
-        exp_alerts: []
 
   # Loss counters: a series that never incremented stays silent; "retried" collisions do not fire, "exhausted" does.
   - name: loss counters fire on any increase in an hour
@@ -2354,7 +2274,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected'
       - eval_time: 10m
         alertname: BusJournalUnreadable
-        exp_alerts: []
       - eval_time: 10m
         alertname: ModelPublishFailing
         exp_alerts:
@@ -2365,7 +2284,6 @@ tests:
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelpublishfailing'
       - eval_time: 10m
         alertname: TrainerSignalReadErrors
-        exp_alerts: []
       - eval_time: 10m
         alertname: AuditChainCollisionsExhausted
         exp_alerts:
@@ -2445,7 +2363,6 @@ tests:
     alert_rule_test:
       - eval_time: 30m
         alertname: SpireSvidSigningFailing
-        exp_alerts: []
       - eval_time: 50m
         alertname: SpireSvidSigningFailing
         exp_alerts:

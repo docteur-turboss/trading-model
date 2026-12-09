@@ -1,115 +1,82 @@
 # Isolates a second stack: no fixed container/network names, no host port except edge.
+x-isolated: &isolated
+  container_name: !reset null
+  ports: !reset []
 services:
   mongo:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   redis:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   mysql:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   migrate:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spire-server:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spire-bootstrap:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spire-agent:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   financial-scraper:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   trader-trainer:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   api-gateway:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   audit-logger:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-scraper:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-trainer:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-gateway:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-audit:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-edge:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-prometheus:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-blackbox:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   prometheus:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   alertmanager:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   grafana:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   loki:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   blackbox-exporter:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   jaeger:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   docker-socket-proxy:
     container_name: !reset null
   promtail:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   binance-stub:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   redis-exporter:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   node-exporter:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   mysql-exporter-user:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   mysqld-exporter:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   mongodb-exporter:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   mongo-users:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   model-evaluator:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   risk-execution:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-evaluator:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   spiffe-helper-risk:
-    container_name: !reset null
-    ports: !reset []
+    <<: *isolated
   edge-proxy:
     container_name: !reset null
     ports: !override ['127.0.0.1:18449:8080']
