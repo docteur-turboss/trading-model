@@ -518,9 +518,8 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Clients of 6380 / 26380 (issue #747): the services that use Redis, the
-    # ones that only read it while a rollback to N-1 is possible (expand/
-    # contract, ADR-0040) and the Redis pods themselves.
+    # Clients of 6380 / 26380 (issue #747): the services that use Redis and the
+    # Redis pods themselves.
     - from:
         - podSelector:
             matchExpressions:
@@ -535,7 +534,7 @@ spec:
                   - redis
                   - redis-sentinel
       ports:
-        # TLS listeners (REDIS_TLS_MODE, ADR-0047).
+        # TLS only (REDIS_TLS_MODE=required, ADR-0047).
         - port: 6380
           protocol: TCP
         - port: 26380
