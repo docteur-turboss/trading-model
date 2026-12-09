@@ -13,3 +13,14 @@ resources:
 
 components:
   - ../spiffe-helper
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: trading-model
+    includeTemplates: true
+
+# Restricted Pod Security profile of every Deployment: pod and service container.
+patches:
+  - path: pod-security.yaml
+    target:
+      kind: Deployment

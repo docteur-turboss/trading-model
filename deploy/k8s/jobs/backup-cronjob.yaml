@@ -46,17 +46,6 @@ spec:
         spec:
           serviceAccountName: backup-runner
           restartPolicy: Never
-          # backup-data is ReadWriteOnce: run next to the daily job's volume
-          # users (exporter), on the same node when possible.
-          affinity:
-            podAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  podAffinityTerm:
-                    labelSelector:
-                      matchLabels:
-                        app.kubernetes.io/component: backup-metrics
-                    topologyKey: kubernetes.io/hostname
           # backup-k8s.sh dumps through `kubectl exec` into the database pods,
           # encrypts with age and copies off-site with rclone: backup-tools
           # (deploy/backup) ships the three.
@@ -64,15 +53,6 @@ spec:
             - name: backup
               image: ghcr.io/trading-model/backup-tools:latest
               imagePullPolicy: Always
-              securityContext:
-                runAsNonRoot: true
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop:
-                    - ALL
-                seccompProfile:
-                  type: RuntimeDefault
               command:
                 - sh
                 - -c
@@ -187,12 +167,6 @@ spec:
             - name: backup-data
               persistentVolumeClaim:
                 claimName: backup-data
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1001
-            fsGroup: 1001
-            seccompProfile:
-              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -282,30 +256,10 @@ spec:
         spec:
           serviceAccountName: backup-volumes-runner
           restartPolicy: Never
-          # backup-data is ReadWriteOnce: run next to the daily job's volume
-          # users (exporter), on the same node when possible.
-          affinity:
-            podAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  podAffinityTerm:
-                    labelSelector:
-                      matchLabels:
-                        app.kubernetes.io/component: backup-metrics
-                    topologyKey: kubernetes.io/hostname
           containers:
             - name: backup
               image: ghcr.io/trading-model/backup-tools:latest
               imagePullPolicy: Always
-              securityContext:
-                runAsNonRoot: true
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop:
-                    - ALL
-                seccompProfile:
-                  type: RuntimeDefault
               command: ["/scripts/backup-k8s.sh", "--components", "checkpoints,spire,risk"]
               env:
                 - name: HOME
@@ -351,12 +305,6 @@ spec:
             - name: backup-data
               persistentVolumeClaim:
                 claimName: backup-data
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1001
-            fsGroup: 1001
-            seccompProfile:
-              type: RuntimeDefault
 ---
 apiVersion: v1
 kind: ServiceAccount
