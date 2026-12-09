@@ -7,7 +7,6 @@ import {
 	type JournalEntry,
 	type JournalGroup,
 	type JournalGroupLag,
-	type MessageJournalPort,
 } from "./journal.port";
 import {
 	JOURNAL_TRIMMED_PENDING_TOTAL,
@@ -117,7 +116,7 @@ export function isRedisError(err: unknown, code: string): boolean {
  * retry state (last attempt, number of deliveries) shared by all replicas.
  * Never `KEYS` (not granted by ACL, ADR-0047): the groups are listed from a set.
  */
-export class RedisMessageJournal implements MessageJournalPort {
+export class RedisMessageJournal {
 	private readonly _now: () => number;
 	private readonly _subscribed = new Map<
 		string,
@@ -131,17 +130,27 @@ export class RedisMessageJournal implements MessageJournalPort {
 		this._now = _deps.now ?? Date.now;
 	}
 
-	/** Idempotent, never cached: a stream Redis lost loses its groups too. */
-	register(group: JournalGroup): Promise<void> {
-		return this._register(this._deps.redis, group);
-	}
-
-	private async _register(
-		redis: Pick<BusRedis, "call" | "sadd">,
-		group: JournalGroup
+	/** Makes the group exist and known to every replica. Idempotent, never cached: a stream Redis lost loses its groups too. */
+	async register(
+		group: JournalGroup,
+		redis: Pick<BusRedis, "call" | "sadd"> = this._deps.redis
 	): Promise<void> {
 		await Promise.all([
-			this._ensureGroup(redis, group),
+			// "$": a group sees what is written after it exists, so it must exist before the XADD.
+			redis
+				.call(
+					"XGROUP",
+					"CREATE",
+					this.stream(group.topic),
+					group.service,
+					"$",
+					"MKSTREAM"
+				)
+				.catch((err: unknown) => {
+					if (!isRedisError(err, "BUSYGROUP")) {
+						throw err;
+					}
+				}),
 			redis.sadd(this._groupsKey(), `${group.topic}|${group.service}`),
 		]);
 	}
@@ -159,6 +168,12 @@ export class RedisMessageJournal implements MessageJournalPort {
 		this._writer = undefined;
 	}
 
+	/**
+	 * Writes the message; resolves once it is durable. Creates the groups of `services` first so
+	 * that none of them can miss it. `onlyFor`: replay of a dead letter, only this service's group
+	 * delivers the entry (ADR-0043). `keepOnRefusal`: the caller resends the same `messageId` after
+	 * a refusal, so the entry stays (consumers deduplicate); otherwise it is removed.
+	 */
 	async append(
 		message: Message,
 		services: readonly string[],
@@ -172,7 +187,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 		// On the connection of the WAIT, so the replicas confirm the groups with the entry.
 		const writer = await this._writeRedis();
 		await Promise.all(
-			services.map((service) => this._register(writer, { topic, service }))
+			services.map((service) => this.register({ topic, service }, writer))
 		);
 		const entryId = (await writer.call(
 			"XADD",
@@ -258,6 +273,7 @@ export class RedisMessageJournal implements MessageJournalPort {
 		});
 	}
 
+	/** Entries never delivered to the group, now pending for `consumer`; with `blockMs`, waits that long for one. */
 	async readNew(
 		group: JournalGroup,
 		consumer: string,
@@ -285,6 +301,11 @@ export class RedisMessageJournal implements MessageJournalPort {
 		return this._parse(group, reply?.[0]?.[1] ?? null);
 	}
 
+	/**
+	 * Pending entries whose last attempt is older than `dueAfterMs(deliveries)` (never below
+	 * `floorMs`), taken over by `consumer` from whichever replica owned them, even a dead one.
+	 * Ids in `skip` (still handled by the caller) are not claimed, so their delivery count stays right.
+	 */
 	async claimDue(
 		group: JournalGroup,
 		consumer: string,
@@ -557,27 +578,6 @@ export class RedisMessageJournal implements MessageJournalPort {
 			this._readers.set(key, reader);
 		}
 		return reader;
-	}
-
-	private async _ensureGroup(
-		redis: Pick<BusRedis, "call" | "sadd">,
-		group: JournalGroup
-	): Promise<void> {
-		try {
-			// "$": a group sees what is written after it exists, so it must exist before the XADD.
-			await redis.call(
-				"XGROUP",
-				"CREATE",
-				this.stream(group.topic),
-				group.service,
-				"$",
-				"MKSTREAM"
-			);
-		} catch (err) {
-			if (!isRedisError(err, "BUSYGROUP")) {
-				throw err;
-			}
-		}
 	}
 
 	/** Key prefix of the bus streams (`<prefix>:journal:<topic>`, `<prefix>:dead:<topic>`). */
