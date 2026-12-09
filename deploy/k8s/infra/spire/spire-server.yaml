@@ -15,7 +15,6 @@ metadata:
   name: spire-server
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 ---
 apiVersion: v1
 kind: Service
@@ -23,7 +22,6 @@ metadata:
   name: spire-server
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 spec:
   selector:
     app.kubernetes.io/component: spire-server
@@ -31,6 +29,9 @@ spec:
     - name: grpc
       port: 8081
       targetPort: 8081
+    - name: metrics
+      port: 9988
+      targetPort: 9988
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -38,7 +39,6 @@ metadata:
   name: spire-server
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 spec:
   replicas: 1
   # One server per datastore and per server-socket: no surge.
@@ -51,7 +51,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: spire-server
-        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: spire-server
       terminationGracePeriodSeconds: 30
@@ -71,6 +70,8 @@ spec:
           ports:
             - name: grpc
               containerPort: 8081
+            - name: metrics
+              containerPort: 9988
           resources:
             requests:
               cpu: 100m
@@ -170,7 +171,6 @@ metadata:
   name: spire-server-data
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 spec:
   accessModes:
     - ReadWriteOnce
@@ -186,7 +186,6 @@ metadata:
   name: spire-server
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [""]
     resources: ["pods", "nodes"]
@@ -201,7 +200,6 @@ metadata:
   name: spire-server
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -219,7 +217,6 @@ metadata:
   name: spire-server-pdb
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 spec:
   # A single replica: an eviction must not be blocked forever.
   maxUnavailable: 1
@@ -233,7 +230,6 @@ metadata:
   name: spire-server-network-policy
   labels:
     app.kubernetes.io/component: spire-server
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -245,6 +241,13 @@ spec:
     # Agents run on the host network: allow 8081 from anywhere in the cluster.
     - ports:
         - port: 8081
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: prometheus
+      ports:
+        - port: 9988
           protocol: TCP
   egress:
     # MySQL: only for a rollback to a release before ADR-0065 (datastore in

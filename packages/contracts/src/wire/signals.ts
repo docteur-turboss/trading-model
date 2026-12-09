@@ -95,10 +95,6 @@ const Exposure = z.strictObject({
 	region: z.string().min(1).optional(),
 });
 
-function _unique(values: readonly unknown[]): boolean {
-	return new Set(values).size === values.length;
-}
-
 export const Asset = z
 	.strictObject({
 		id: AssetId,
@@ -137,10 +133,10 @@ export const Asset = z
 			asset.assetType === "commodity_proxy",
 		{ message: "exposure only for etf and commodity_proxy", path: ["exposure"] }
 	)
-	.refine((asset) => _unique(asset.applicableDimensions), {
-		message: "dimension listed twice",
-		path: ["applicableDimensions"],
-	});
+	.refine(
+		({ applicableDimensions: dims }) => new Set(dims).size === dims.length,
+		{ message: "dimension listed twice", path: ["applicableDimensions"] }
+	);
 export type Asset = z.infer<typeof Asset>;
 
 const Scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);

@@ -1,7 +1,5 @@
 # Services
 
-This directory documents every package and service in the **trading-model** monorepo.
-
 > See [Architecture Standards](../standards/architecture-standards.md) for the dependency graph and tech stack, and [Security](../security/README.md) for the security model.
 
 ## Packages
@@ -10,13 +8,10 @@ This directory documents every package and service in the **trading-model** mono
 | -------------------------------- | --------------------------- | ------------------------------------------ |
 | `@trading-model/primitives`      | `packages/primitives/`      | [primitives.md](./primitives.md)                                          |
 | `@trading-model/contracts`       | `packages/contracts/`       | [contracts.md](./contracts.md)                                          |
-| `@trading-model/reliability`     | `packages/reliability/`     | [reliability.md](./reliability.md)                                          |
-| `@trading-model/common`          | `packages/common/`          | [common.md](./common.md)                   |
 | `@trading-model/model-runtime`   | `packages/model-runtime/`   | [model-runtime.md](./model-runtime.md)     |
 | `@trading-model/persistence`     | `packages/persistence/`     | [persistence.md](./persistence.md)                                          |
 | `@trading-model/runtime-http`            | `packages/runtime-http/`            | [runtime-http.md](./runtime-http.md)                                          |
-| `@trading-model/address-manager` | `packages/address-manager/` | [address-manager.md](./address-manager.md) |
-| `@trading-model/broker-message`  | `packages/broker-message/`  | [broker-message.md](./broker-message.md)   |
+| `@trading-model/messaging-client` | `packages/messaging-client/`  | [messaging-client.md](./messaging-client.md) |
 
 ## Services
 
@@ -33,7 +28,3 @@ This directory documents every package and service in the **trading-model** mono
 No frontend for now: `admin-interface` was removed ([ADR-0018](../adr/0018-temporary-frontend-removal.md)).
 
 To add a new service, see [How to Add a New Service](../contributing/adding-a-service.md).
-
-## Technical Debt
-
-See [Architecture Standards](../standards/architecture-standards.md#known-technical-debt) for known technical debt items.

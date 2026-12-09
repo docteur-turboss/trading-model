@@ -1,4 +1,4 @@
-import { normalizeServiceName } from "@trading-model/common/utils/spiffe";
+import { normalizeServiceName } from "@trading-model/runtime-http/spiffe";
 
 /**
  * Routes the gateway exposes, as `METHOD /v<major>/<service>/<path>` with

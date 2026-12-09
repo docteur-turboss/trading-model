@@ -11,13 +11,7 @@ ADR-0050 took the lease around each append: acquire, read the head, `insertOne`,
 
 Measured on a Mongo replica set (Testcontainers, 40 events per writer, all inserted at once, `audit-contention.db.spec.ts`):
 
-| Writers | Events | Before (per-event lease) | After (amortized lease) |
-| --- | --- | --- | --- |
-| 1 | 40 | not measured | 102 events/s |
-| 2 | 80 | 9 events/s | 77 events/s |
-| 5 | 200 | 9 events/s | 79 events/s |
-
-Single local run, indicative only; absolute numbers depend on the Mongo latency.
+2 and 5 writers went from 9 events/s to 77 and 79 events/s; 1 writer reaches 102 events/s. Single local run, indicative only; absolute numbers depend on the Mongo latency. Table (issue #557): `git show d6dd89526:docs/adr/0052-audit-chain-amortized-lease-batched-writes.md`.
 
 ## Decision
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { DAY_MS, METRIC_PATTERN } from "./common";
+import { DAY_MS, MetricParams } from "./common";
 
 /**
  * `GET https://www.federalregister.gov/api/v1/documents/facets/daily?conditions[...]`:
@@ -23,7 +23,7 @@ const DAY_CLOSE_UTC_HOUR = 5;
  */
 export const FEDERAL_REGISTER_DAILY: SourceAdapter = {
 	dimensions: ["legal"],
-	params: z.object({ metric: z.string().regex(METRIC_PATTERN) }),
+	params: MetricParams,
 	normalize(payload, { params }) {
 		return Object.entries(DailyFacet.parse(payload)).map(
 			([day, { count }]) => ({

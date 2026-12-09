@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { runCli } from "@trading-model/common/utils/run-cli";
 import {
 	DlqEvent,
 	type DlqEventMap,
 } from "@trading-model/contracts/dlq-events";
+import { normalizeError } from "@trading-model/contracts/errors";
+import { runCli } from "@trading-model/runtime-http/run-cli";
 import { openDlqCli } from "../config/dlq-cli";
 
 const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger pod:
@@ -14,7 +14,11 @@ const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger po
   node services/audit-logger/dist/application/dlq-cli.js <operator> replay <topic> <id>...
       Gives each entry back to the one group that failed, then removes it.
   node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic> <id>...
-<operator> is recorded as the actor of the dlq.* audit event.`;
+<operator> is recorded as the actor of the dlq.* audit event: a pseudonym
+(op-01) matching [A-Za-z0-9_-]{1,64}.`;
+
+// Same format as the gateway key names: the actor stays 5 years in the audit chain (ADR-0059).
+const OPERATOR = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface DlqCliDeps {
 	streams: {
@@ -46,6 +50,11 @@ export async function runDlqCli(
 		deps.err(USAGE);
 		return 2;
 	}
+	if (!OPERATOR.test(actor)) {
+		// The refused value is not echoed: it may be an e-mail or a real name.
+		deps.err("<operator> must be a pseudonym matching [A-Za-z0-9_-]{1,64}");
+		return 2;
+	}
 	if (command === "list") {
 		deps.out(JSON.stringify(await deps.streams.list(topic, ids[0]), null, 2));
 		return 0;
@@ -66,6 +75,7 @@ export async function runDlqCli(
 			await deps.publish(DlqEvent.ReplayCompleted, {
 				batchId: randomUUID(),
 				topic,
+				ids: done,
 				replayed: done.length,
 				failed: ids.length - done.length,
 				actor,

@@ -4,7 +4,7 @@
 
 ```bash
 bun install --frozen-lockfile   # Install all workspace deps from bun.lock
-bun run build                   # Build all 9 shared packages in topological order
+bun run build                   # Build all 6 shared packages in topological order
 bun run build:ts                # Build everything (packages + all 7 services)
 bun run test                    # Run all workspace tests
 bun run --filter <name> test    # Run a single workspace's tests
@@ -20,13 +20,12 @@ bun run test:contract           # Cross-service contracts, real code on both sid
 bun run reach:report            # Report src no service entry point (main/bin) reaches (--list for files)
 bun run reach:check             # Gate: fails on any unreachable src line or spec of dead code (ADR-0029)
 bun run arch:check              # Gate: fails on a new runtime import cycle or an application/ file importing adapters/infrastructure, or an adapters/ file importing config/ (except config/metrics); ratcheted on scripts/architecture-baseline.json (ADR-0015)
-bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844)
+bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
 bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, missing from docs/deployment/ENV.md, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0013)
 bun run compliance:check        # Gate: fails when a duration or count cited in docs/compliance/ differs from the code (retention, journal, redaction)
 bun run test:coverage           # All tests with coverage
 bun run test:db                 # Specs against real Mongo/Redis/MySQL (Testcontainers, needs Docker)
 bun run docs:generate           # TypeDoc HTML into docs/architecture/code/ (git-ignored, local only: ADR-0037)
-bun run commit                  # Interactive gitmoji commit CLI
 bun run release                 # Bump versions, print the release notes (scripts/release.mjs); no commit, tag or push
 bun run release:publish         # Same, then commit on release/vX.Y.Z and push that branch (on development); then PR to main and `bun run release:tag` (docs/contributing/release.md)
 bun run release:test            # Version/base cases of release.mjs (--prerelease <id>: vX.Y.Z-<id>.N from the last stable tag) on a throwaway git repo
@@ -35,7 +34,7 @@ bun run release:test            # Version/base cases of release.mjs (--prereleas
 
 ## Monorepo layout
 
-- `packages/` — 9 shared libraries under `@trading-model/*` scope: `common`, `primitives`, `contracts`, `reliability`, `model-runtime`, `persistence`, `runtime-http`, `address-manager`, `broker-message`
+- `packages/` — 6 shared libraries under `@trading-model/*` scope: `primitives`, `contracts`, `model-runtime`, `persistence`, `runtime-http`, `messaging-client`
 - `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `reach:check`, threshold 0 (ADR-0029). No frontend: `admin-interface` was removed (ADR-0018)
 - All linked via bun workspaces (`packages/*` and `services/*`)
 - **No cyclic dependencies**: `primitives` (zero deps) and `contracts` are the foundations — never import `@trading-model/runtime-http` or any higher package from them
@@ -46,13 +45,10 @@ Packages must be built in this order before services:
 
 1. `@trading-model/primitives` (zero dependencies — branded types, domain primitives)
 2. `@trading-model/contracts` (depends on primitives; owner of every shared runtime-free contract — events, message envelope, service resolver, signed request, DLQ, order intent — plus http-status/headers, logger-registry; see ADR-0016)
-3. `@trading-model/reliability` (depends on primitives + contracts; circuit breakers, Kubernetes Lease, leader election)
-4. `@trading-model/common` (depends on primitives + contracts; residual: config, utils, shared schemas)
-5. `@trading-model/runtime-http` (depends on primitives + contracts + common + reliability; middleware, http client, logging; no domain client)
-6. `@trading-model/persistence` (depends on common + primitives + contracts; Redis/Mongo stores)
-7. `@trading-model/model-runtime` (depends on primitives + contracts + common + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
-8. `@trading-model/address-manager` (depends on primitives + contracts + common + runtime-http; DNS addresses of services, ADR-0072)
-9. `@trading-model/broker-message` (depends on primitives + contracts + common + runtime-http + persistence; message bus over Redis Streams, ADR-0073)
+3. `@trading-model/runtime-http` (depends on primitives + contracts; middleware, http client, logging, circuit breaker, Kubernetes Lease and leader election, TLS paths, SPIFFE identity; no domain client)
+4. `@trading-model/persistence` (depends on primitives + contracts; Redis/Mongo stores)
+5. `@trading-model/model-runtime` (depends on primitives + contracts + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
+6. `@trading-model/messaging-client` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073, and DNS addresses of services, ADR-0072)
 Services can then be built in any order. The root `bun run build` builds the packages above. Use `bun run build:ts` for a full build of everything.
 
 ## Testing conventions
@@ -61,7 +57,7 @@ Services can then be built in any order. The root `bun run build` builds the pac
 - Jest configs use `ts-jest` preset; their `@trading-model/*` `moduleNameMapper` is generated from the workspace manifest by `scripts/jest-workspace-mapper.cjs` (declared deps + transitive runtime deps → package `src`) — packages don't need to be pre-built, and undeclared internal packages don't resolve
 - **Serial tests:** none currently require `maxWorkers: 1` (previously `certificate-utils` and `certificate-authority`, decommissioned per ADR-0011)
 - **Type-checked specs:** ts-jest runs with `diagnostics: false`, so `bun run typecheck:tests` (CI `typecheck` job, pre-push) is what fails a spec that calls `src` with a stale signature. Each workspace has a `tsconfig.test.json` (extends `tsconfig.json`, `noEmit`, `include` `src` + `tests`, `types` `node` + `jest`). Type mocks with `jest.fn<(...args: any[]) => any>()` or `jest.Mocked<Port>`, never a bare `jest.fn()` imported from `@jest/globals` (its parameters are `never`)
-- **Coverage thresholds:** 80% (statements/functions/lines/branches) for all workspaces; branch-only exceptions: `broker-message` 75%
+- **Coverage thresholds:** 80% (statements/functions/lines/branches) for all workspaces; branch-only exceptions: `messaging-client` 75%
 - E2E tests: `testTimeout: 30000`, `forceExit: true`, `detectOpenHandles: true`. Run them against the compose stack with the overlay `tests/e2e/docker-compose.e2e.yml` (Binance stub, 10s scrape): `market-data-flow.e2e.spec.ts` asserts data reaches MySQL and the trainer. Services only accept SPIFFE mTLS clients, so assertions run inside the stack (`docker exec`); external calls go through the `edge-proxy` (host port 8449, `externalRequest`)
 - DB tests: `tests/db/**/*.db.spec.ts` run against real databases started by Testcontainers (images read from `docker-compose.yml`). Opt a workspace in with a `jest.db.config.js` built by `scripts/jest-db-config.cjs` (`dbJestConfig(base, { databases })`), add `DB_SPEC_IGNORE` to its default `testPathIgnorePatterns`, and a `test:db` script with `NODE_OPTIONS=--experimental-vm-modules` (the mongodb driver needs it under Jest). Connection strings: `TEST_MONGO_URI` (replica set), `TEST_REDIS_URL`, `TEST_MYSQL_URI`. Not part of `bun run test` / pre-push. `bun run test:db:coverage` collects their coverage
 ## Alerting
@@ -76,7 +72,6 @@ Services can then be built in any order. The root `bun run build` builds the pac
 - **`pre-push`** runs the steps listed in `.husky/pre-push` (must all pass to push)
 - **`commit-msg`** enforces gitmoji format via commitlint: `:emoji:(scope): subject`
 - Scopes are lowercased and must be from the allowed enum in `commitlint.config.mjs`
-- Use `bun run commit` for an interactive TUI that helps craft valid commits
 
 ## Linting (Biome)
 
@@ -101,7 +96,7 @@ Services can then be built in any order. The root `bun run build` builds the pac
 - **MongoDB** for audit-logger. Authenticated (ADR-0067): `keyFile` per replica set (Secret keys `MONGO_*_KEYFILE`), users from `deploy/mongo/users.js` (Jobs `mongo-*-users`, compose `mongo-users`; `audit-logger` readWrite on its database, `exporter` clusterMonitor, `backup`, `root`), service credentials `MONGO_USERNAME` / `MONGO_PASSWORD` (never in the URI, which carries `authSource=admin`), backup and restore tools read `MONGO_BACKUP_PASSWORD` / `MONGO_ROOT_PASSWORD` from the pod env (`mongo_tool`). mongod requires authentication and TLS (`--tlsMode requireTLS`, clients verify the name with `/etc/mongo-tls/ca.crt`, in-pod tools `--tls --tlsCAFile /keyfile/ca.crt`; ADR-0060, ADR-0067). The audit trail is a hash chain (ADR-0027): audit-logger verifies it every 15 min and anchors the verified head in an S3 bucket with Object Lock (`AUDIT_ANCHOR_*`, Secret `audit-anchor-s3`, required in production); never edit `audit_events` / `audit_chain_state` / `audit_chain_lease` by hand (one writer at a time on the head: ADR-0050), a loss after a restore is acknowledged with `chain-cli.js acknowledge-loss` (runbook-audit-chain-broken). Store events as hashed (`ignoreUndefined`)
 - **Redis** for the message bus, a library in every service (ADR-0073: the durable message journal is Redis Streams, one stream per topic, one consumer group per subscriber service, dead letters in dead streams, listed and replayed by the audit-logger `dlq-cli`; `JOURNAL_MIN_REPLICAS` + AOF protect it). K8s runs it HA: StatefulSets `redis` (master + 2 replicas) and `redis-sentinel` (3), both started by `deploy/k8s/infra/redis-ha.sh`. Services connect through the sentinels (`REDIS_SENTINELS`, IP or DNS `host:port` list) and fall back to `REDIS_URL` (compose/dev); parsed by `redisConnectionFromEnv` (`@trading-model/persistence/redis-env`). Access control (ADR-0047): `redis-ha.sh` switches the default user off and makes the sentinels require the password and creates one ACL user per service (own key prefix, listed commands: see the script) plus `ha` (replication, Sentinel, probes); passwords are the `REDIS_*_PASSWORD` keys of `trading-model-secrets`, clients read `REDIS_USERNAME` / `REDIS_PASSWORD` / `REDIS_SENTINEL_PASSWORD`; a new Redis user = a line in the script, a row in `docs/architecture/databases.md`, a case in `k8s-redis-ha.db.spec.ts`. Address-manager caches in process (no Redis in the other services). No Service points at the master: never use a pod name as the master. Compose Redis: snapshots always, AOF on by default (`REDIS_APPENDONLY`, default `yes`)
 - SQL migrations: `bun scripts/migrate.mjs up|down|status|create` — custom migrator at `scripts/migrate.mjs`. ADR-0040: `up`/`down` hold `GET_LOCK('schema_migrations')`, run one statement at a time journaled in `_migration_steps` (a failed run resumes at the failed statement), `up` refuses an applied file whose checksum changed (never edit an applied migration: add a new one); expand/contract: release N only adds, never drops/renames what N-1 reads (removal in a later release). K8s runs it from the released `db-migrate` image (`deploy/migrate`, mysql2 locked by its `bun.lock`, digest-pinned by `deploy.yml`) as the least-privilege MySQL user `migrator` (secret `MYSQL_MIGRATE_PASSWORD`), created idempotently by Job `db-migrate-user` (`deploy/k8s/jobs/migration-user-job.yaml`): no `bun add` / `npm install` in `deploy/k8s/jobs/`
-- **Retention** (ADR-0051): CronJob `db-retention` runs `scripts/retention-mysql.sh` daily (image `backup-tools`, `RETENTION_DAYS` 1827, `RETENTION_SIGNALS_DAYS`), batched `DELETE` on `market_candles` / `market_trades` / `market_tickers` / `market_order_books` / `signals` as MySQL user `retention` (SELECT, DELETE on those five tables; `MYSQL_RETENTION_PASSWORD`, optional key, created by `db-migrate-user`, which runs again after the migrations); never put a purge in a migration; metrics `retention.prom`, alerts `RetentionFailed` / `RetentionStale`
+- **Retention** (ADR-0051): CronJob `db-retention` runs `scripts/retention-mysql.sh` daily (image `backup-tools`, `RETENTION_DAYS` 1827, `RETENTION_SIGNALS_DAYS`), batched `DELETE` on `market_candles` / `market_tickers` / `market_order_books` / `signals` as MySQL user `retention` (SELECT, DELETE on those tables; `MYSQL_RETENTION_PASSWORD`, optional key, created by `db-migrate-user`, which runs again after the migrations); never put a purge in a migration; metrics `retention.prom`, alerts `RetentionFailed` / `RetentionStale`
 - MySQL bootstrap SQL at `scripts/migrations/` (applied by the `migrate` service in Docker)
 
 ## Docker Compose

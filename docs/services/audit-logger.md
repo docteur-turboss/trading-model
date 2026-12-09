@@ -15,28 +15,13 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 
 ### Health
 
-**`GET /ping`**
-
-Lightweight health check.
-
-**Response:** `200 OK`
-
-```json
-{
-  "status": "ok",
-  "timestamp": "2025-01-15T10:30:00Z"
-}
-```
-
-**`GET /health/ready`**
-
-Readiness (MongoDB ping).
+`GET /ping` is the lightweight health check; `GET /health/ready` is the readiness (SVID not expired, MongoDB ping).
 
 ### Audit Events
 
 **`GET /v1/events`**
 
-List and filter audit events, newest first. Parameters and responses are declared in `src/adapters/inbound/http/api-routes.ts` (`AUDIT_API`, ADR-0021) and published in the [OpenAPI](openapi/api-gateway.yaml). Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`.
+List and filter audit events, newest first. Parameters and responses: `AUDIT_API` in `src/adapters/inbound/http/api-routes.ts` (ADR-0021), published in the [OpenAPI](openapi/api-gateway.yaml). Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`.
 
 **Query Parameters:**
 
@@ -46,63 +31,16 @@ List and filter audit events, newest first. Parameters and responses are declare
 | `publisher`     | string                | Filter by publisher service                     |
 | `correlationId` | string                | Filter by correlation ID                        |
 | `startDate`     | ISO date or date-time | `receivedAt` at or after                        |
-| `endDate`       | ISO date or date-time | `receivedAt` at or before                       |
+| `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
 | `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 1000) |
-
-**Response:** `200 OK`
-
-```json
-{
-  "docs": [
-    {
-      "_id": "6720f0aa0000000000000001",
-      "receivedAt": "2025-01-15T10:30:00.000Z",
-      "ttl": "2026-01-15T10:30:00.000Z",
-      "dataHash": "9f2c…",
-      "previousHash": "41ab…",
-      "chainSequence": 1234,
-      "metadata": {
-        "topic": "training.model.published",
-        "eventType": "training.model.published",
-        "publisher": "trader-service",
-        "instanceId": "trader-service-1",
-        "messageId": "msg-uuid-123",
-        "correlationId": "corr-uuid-456"
-      },
-      "payload": { "modelId": "model-123" }
-    }
-  ],
-  "nextCursor": 1135,
-  "limit": 100
-}
-```
 
 `nextCursor` is `null` on the last page; `total` only appears with `withTotal=true`.
 
 **`GET /v1/events/stats`**
 
 Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is the whole collection).
-
-**Response:** `200 OK`
-
-```json
-{
-  "totalEvents": 50000,
-  "eventsByTopic": {
-    "training.model.published": 15000,
-    "dlq.entry.added": 12000
-  },
-  "eventsByPublisher": {
-    "trader-service": 30000
-  },
-  "dateRange": {
-    "earliest": "2025-01-01T00:00:00Z",
-    "latest": "2025-01-15T10:30:00Z"
-  }
-}
-```
 
 **`GET /v1/events/:messageId`**
 
@@ -114,14 +52,13 @@ Get a single audit event by its message ID.
 
 No HTTP route: the service consumes the bus in process (`BusClient.subscribe`, ADR-0073) and records each message.
 
-Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). Messages arrive concurrently, so an instance writes its inserts one at a time. If another replica takes the same sequence first, the insert retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
+Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). An instance chains each batch of queued messages (up to 100) in one ordered `insertMany`; if another replica takes the sequence first, the batch retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
 
 audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
 
 ## Architecture
 
 - **Chain:** the audit events (`audit_events` in MongoDB) are verified as a chain and the verified head is anchored in S3 (ADR-0027).
-- **No job scheduler:** the job queue and WebSocket worker protocol it used to carry had no producer and no worker; they were removed by [ADR-0029](../adr/0029-orphan-subsystems-retired-and-reachability-gate.md).
 
 ## Environment Variables
 

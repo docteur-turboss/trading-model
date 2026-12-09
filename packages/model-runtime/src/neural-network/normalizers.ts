@@ -1,141 +1,75 @@
-import { NumericRange } from "@trading-model/primitives/numeric-range";
 import { NormalisationType } from "./type";
 
-interface DataSlice {
-	data: Float32Array;
-	len: number;
-}
-
-export interface Normalizer {
-	normalize(slice: DataSlice): Float32Array;
-}
-
-function _findMaxAbs(data: Float32Array): number {
-	let maxAbs = 0;
-	for (const value of data) {
-		const abs = Math.abs(value);
-		if (abs > maxAbs) {
-			maxAbs = abs;
-		}
+function each(data: Float32Array, next: (value: number) => number): void {
+	for (let i = 0; i < data.length; i++) {
+		data[i] = next(data[i]);
 	}
-	return maxAbs;
 }
 
-function _findMinMax(data: Float32Array): NumericRange {
-	let min = data[0];
-	let max = data[0];
+function sum(data: Float32Array, term: (value: number) => number): number {
+	let total = 0;
 	for (const value of data) {
-		if (value < min) {
-			min = value;
-		}
-		if (value > max) {
-			max = value;
-		}
+		total += term(value);
 	}
-	return new NumericRange(min, max);
+	return total;
 }
 
-function _computeMean(slice: DataSlice): number {
-	const { data, len } = slice;
-	let sum = 0;
-	for (const value of data) {
-		sum += value;
-	}
-	return sum / len;
-}
+const NONE = () => undefined;
 
-function _computeInvStd(slice: DataSlice, mean: number): number {
-	const { data, len } = slice;
-	let variance = 0;
-	for (const value of data) {
-		variance += (value - mean) ** 2;
-	}
-	return 1 / (Math.sqrt(variance / len) || 1);
-}
-
-const DECIMAL_SCALING: Normalizer = {
-	normalize(slice: DataSlice): Float32Array {
-		const { data, len } = slice;
-		const denom = 10 ** Math.ceil(Math.log10(_findMaxAbs(data) + 1));
-		for (let i = 0; i < len; i++) {
-			data[i] /= denom;
+/** Normalizers rewriting the data in place. */
+export const NORMALIZERS: Record<
+	NormalisationType,
+	(data: Float32Array) => void
+> = {
+	[NormalisationType.DecimalScaling]: (data) => {
+		let maxAbs = 0;
+		for (const value of data) {
+			const abs = Math.abs(value);
+			if (abs > maxAbs) {
+				maxAbs = abs;
+			}
 		}
-		return data;
+		const denom = 10 ** Math.ceil(Math.log10(maxAbs + 1));
+		each(data, (value) => value / denom);
 	},
-};
-
-const LOGARITHMIC: Normalizer = {
-	normalize(slice: DataSlice): Float32Array {
-		const { data, len } = slice;
-		for (let i = 0; i < len; ++i) {
-			const value = data[i];
-			data[i] = value < 0 ? -Math.log(1 - value) : Math.log(1 + value);
-		}
-		return data;
+	[NormalisationType.LogarithmicNormalization]: (data) => {
+		each(data, (value) =>
+			value < 0 ? -Math.log(1 - value) : Math.log(1 + value)
+		);
 	},
-};
-
-const MIN_MAX: Normalizer = {
-	normalize(slice: DataSlice): Float32Array {
-		const { data, len } = slice;
-		const { lo: min, hi: max } = _findMinMax(data);
+	[NormalisationType.MinMax]: (data) => {
+		let min = data[0];
+		let max = data[0];
+		for (const value of data) {
+			if (value < min) {
+				min = value;
+			}
+			if (value > max) {
+				max = value;
+			}
+		}
 		const range = 1 / (max - min || 1);
-		for (let i = 0; i < len; i++) {
-			data[i] = (data[i] - min) * range;
-		}
-		return data;
+		each(data, (value) => (value - min) * range);
 	},
-};
-
-const ROBUST_SCALING: Normalizer = {
-	normalize(slice: DataSlice): Float32Array {
-		const { data, len } = slice;
-		const sorted = new Float32Array(data);
-		sorted.sort();
-
-		const count = len;
-		const q1i = (count * 0.25) | 0;
-		const q3i = (count * 0.75) | 0;
+	[NormalisationType.RobustScaling]: (data) => {
+		const sorted = new Float32Array(data).sort();
+		const count = data.length;
 		const median =
 			count & 1
 				? sorted[count >> 1]
 				: (sorted[(count >> 1) - 1] + sorted[count >> 1]) * 0.5;
-		const q1 = sorted[q1i];
-		const q3 = sorted[q3i];
+		const q1 = sorted[(count * 0.25) | 0];
+		const q3 = sorted[(count * 0.75) | 0];
 		const invIqr = 1 / (q3 - q1 || 1);
-
-		for (let i = 0; i < len; ++i) {
-			data[i] = (data[i] - median) * invIqr;
-		}
-		return data;
+		each(data, (value) => (value - median) * invIqr);
 	},
-};
-
-const Z_SCORE: Normalizer = {
-	normalize(slice: DataSlice): Float32Array {
-		const { data, len } = slice;
-		const mean = _computeMean(slice);
-		const invStd = _computeInvStd(slice, mean);
-		for (let i = 0; i < len; i++) {
-			data[i] = (data[i] - mean) * invStd;
-		}
-		return data;
+	[NormalisationType.ZScore]: (data) => {
+		const mean = sum(data, (value) => value) / data.length;
+		const variance = sum(data, (value) => (value - mean) ** 2);
+		const invStd = 1 / (Math.sqrt(variance / data.length) || 1);
+		each(data, (value) => (value - mean) * invStd);
 	},
-};
-
-const NONE_NORMALIZER: Normalizer = {
-	normalize(slice: DataSlice): Float32Array {
-		return slice.data;
-	},
-};
-
-export const NORMALIZERS: Record<NormalisationType, Normalizer> = {
-	[NormalisationType.DecimalScaling]: DECIMAL_SCALING,
-	[NormalisationType.LogarithmicNormalization]: LOGARITHMIC,
-	[NormalisationType.MinMax]: MIN_MAX,
-	[NormalisationType.RobustScaling]: ROBUST_SCALING,
-	[NormalisationType.ZScore]: Z_SCORE,
-	[NormalisationType.None]: NONE_NORMALIZER,
+	[NormalisationType.None]: NONE,
 	// Border selected nothing: kept for published genomes, replayed as None.
-	[NormalisationType.Border]: NONE_NORMALIZER,
+	[NormalisationType.Border]: NONE,
 };

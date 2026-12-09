@@ -1,8 +1,6 @@
 # Runbook: Database Failover
 
-What each database does when a pod, a node or a volume is lost, and how to
-bring it back. Restores always go through the encrypted backups (`*.age`) and
-`scripts/restore-k8s.sh` ([Before any restore](#before-any-restore)).
+Restores always go through `scripts/restore-k8s.sh` ([Before any restore](#before-any-restore)).
 Never restore a plaintext dump by hand, never point a service at another
 database host.
 
@@ -29,23 +27,12 @@ then `BACKUP_DIR=./restore`.
 errors, `MarketDataStale`  
 **Severity:** L1
 
-There is **no MySQL failover** (ADR-0020): one pod is accepted by ADR-0085,
-with the RTO 4 h of `BACKUP_DR.md`. Every client (financial-scraper,
-financial-scraper-collector, migration and retention Jobs) writes through
-`mysql-primary`, whose selector is the pod `mysql-0`. The StatefulSet runs
-one replica. A cluster created before issue #814 may still have the empty
-PVCs `mysql-data-mysql-1` / `mysql-data-mysql-2` (the scale-down never deletes
-a volume): once `mysql-0` is healthy, check they hold no data and remove them
-by hand (`kubectl get pvc -n trading-model` first, and mount each one to confirm it is empty):
+One pod is accepted by ADR-0085, with the RTO 4 h of `BACKUP_DR.md`. Losing
+`mysql-0` stops market data ingestion (financial-scraper, financial-scraper-collector).
+A cluster created before issue #814 may still have the empty PVCs
+`mysql-data-mysql-1` / `mysql-data-mysql-2`: once `mysql-0` is healthy, mount
+each one to confirm it is empty, then
 `kubectl delete pvc -n trading-model mysql-data-mysql-1 mysql-data-mysql-2`.
-
-Losing `mysql-0` stops market data ingestion
-(financial-scraper, financial-scraper-collector).
-
-It no longer touches workload identity: the SPIRE server keeps its datastore
-in SQLite on its own volume ([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
-SVIDs keep being issued and pods restarted meanwhile get their identity
-(checked by `tests/k8s/run-kind.sh`, step `verify_identity_without_mysql`).
 
 ### Symptom check
 
@@ -59,9 +46,6 @@ kubectl logs -n trading-model deployment/financial-scraper -c financial-scraper 
 ```
 
 ### Loss of `mysql-0` (pod or node)
-
-RTO is the time to bring `mysql-0` back with its volume, or to restore the
-last backup (ADR-0020).
 
 **Node maintenance:** `kubectl drain` refuses to evict `mysql-0` and the
 risk-execution pod (PDB `maxUnavailable: 0`, ADR-0092). Force it with
@@ -107,22 +91,15 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
    kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=<overlay replicas>
    ```
 
-The dump also holds the `spire` database of the releases before ADR-0065.
-Nothing reads it any more except a rollback of the SPIRE server to such a
-release; it goes away with the contract step of ADR-0065.
-
 ## SPIRE server
 
 **Alerts:** `CertificateExpiry` (an SVID with less than 90 minutes left), `KubeWorkloadUnavailable`,
 workloads failing mTLS, pods stuck without SVID  
 **Severity:** L1
 
-One replica (`strategy: Recreate`), SQLite datastore and CA keys
-(`datastore.sqlite3`, `keys-sqlite.json`) on the RWO PVC `spire-server-data`
-([ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
-SVIDs live 4 hours and are renewed at half-life: once the server stops,
-running workloads keep valid SVIDs for about 2 more hours. That is the
-recovery window. Pods started meanwhile get no identity.
+Datastore and CA keys (`datastore.sqlite3`, `keys-sqlite.json`) live on the
+RWO PVC `spire-server-data`. Recovery window: about 2 h after the server stops.
+Pods started meanwhile get no identity.
 
 1. **Pod crashed:** the Deployment recreates it on the same volume. Check
    `kubectl exec -n trading-model deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock`.
@@ -154,11 +131,23 @@ recovery window. Pods started meanwhile get no identity.
 
 One replica set: `mongo-audit-*` (audit-logger). Losing one member is absorbed by the election.
 
+mongod refuses clients without TLS and credentials (ADR-0060, ADR-0067): run
+every tool through `mongo_tool` ([backup-lib.sh](../../../scripts/backup-lib.sh)),
+which takes the password from the pod's own environment. In a `bash` shell at
+the repository root, once per shell:
+
+```bash
+source scripts/backup-lib.sh
+export K8S_NAMESPACE=trading-model
+# mongo_tool root|backup <pod> mongosh --quiet --eval '<script>'   (this argument order only)
+# mongo_tool root|backup <pod> mongodump|mongorestore <options>
+```
+
 ### Symptom check
 
 ```bash
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "db.hello().primary"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "db.hello().primary"
 
 # Services see their database
 kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
@@ -169,11 +158,11 @@ kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
 
 ```bash
 # Ask the current primary to step down
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.stepDown()"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.stepDown()"
 
 # A member that will not come back: remove it; once rebuilt, its pod adds
 # itself back at start (mongodb-bootstrap sidecar, issue #2197)
-kubectl exec -n trading-model mongo-audit-0 -c mongodb -- mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
+mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
 ```
 
 Run these against the primary (or, with no primary, a member that sees the
@@ -181,10 +170,8 @@ majority).
 
 ### Full data loss: audit trail (`mongo-audit`)
 
-The audit trail is a hash chain anchored in S3 (ADR-0027). Never edit
-`audit_events` or `audit_chain_state` by hand, and never restore part of
-`audit.*` in place (`restore-k8s.sh` refuses it: use `--into-scratch` to
-inspect).
+Never edit `audit_events` or `audit_chain_state` by hand, never restore part
+of `audit.*` in place (use `--into-scratch` to inspect).
 
 1. Stop the writer: `kubectl scale deployment -n trading-model audit-logger --replicas=0`.
 2. Restore the audit replica set alone:
@@ -242,7 +229,7 @@ kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AU
 
 ### Full Redis data loss
 
-Redis is not backed up. Registrations rebuild by themselves; the message journal and the dead letters (dead streams, ADR-0073) do not: if master and replicas are all lost, accepted messages not yet delivered and dead letters not yet replayed are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). `mm_journal_oldest_pending_age_seconds` gives only the age (not the count) of the oldest pending entry and vanishes with the data: read it before the wipe for an upper bound, then republish from the source. Redis restarts from AOF/RDB.
+Redis is not backed up: if master and replicas are all lost, undelivered messages and dead letters are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). Read `mm_journal_oldest_pending_age_seconds` before the wipe (age of the oldest pending entry), then republish from the source. Redis restarts from AOF/RDB.
 If persistence is corrupted:
 
 1. Clear Redis data. No ACL user may run `FLUSHALL` (`default` is off, `ha` is `-@all`): drop the volumes instead.
@@ -256,28 +243,6 @@ If persistence is corrupted:
 
 ## Total outage or lost cluster
 
-Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_DR.md#recovery-steps-for-total-outage)
-(SealedSecrets keys first, then `fetch-offsite.sh`, then MongoDB, MySQL,
-the SPIRE datastore and CA keys, checkpoints).
+Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_DR.md#recovery-steps-for-total-outage).
 
-## Tested by
-
-The CI job `k8s` (`tests/k8s/run-kind.sh`) runs this restore path on kind:
-backup, data destroyed (audit database, `market_candles`, SPIRE
-volume), run fetched off-site by `tests/k8s/restore-runner.yaml`
-(`fetch-offsite.sh --pitr`, no `backup-data` mount), `restore-k8s.sh --until`,
-then the checks of `verify-restore-k8s.sh`
-([BACKUP_DR.md, Backup Verification](../../deployment/BACKUP_DR.md#backup-verification-cicd)).
-The same job stops every MySQL pod (`mysql-0` included) and checks that the
-SPIRE server restarts and a restarted pod gets an SVID
-(`verify_identity_without_mysql`). The rescheduling of `mysql-0` on another
-node is not drilled.
-
-## Post-Recovery
-
-- [ ] Verify all services show healthy
-- [ ] Run E2E smoke tests
-- [ ] Check Prometheus alerts resolve (all targets `up` means mTLS works)
-- [ ] Audit trail restored: loss acknowledged, compliance informed
-- [ ] Document root cause
-- [ ] Update backup retention if needed
+The rescheduling of `mysql-0` on another node is not drilled in CI.

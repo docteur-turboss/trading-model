@@ -44,7 +44,7 @@ import {
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
 import { MarketDataBuffer } from "../src/domain/market-data-buffer";
 import { ADMISSION_THRESHOLDS } from "../src/domain/model-admission";
-import { arg, mean, splitTrainValidation } from "./common";
+import { arg, mean, SESSION_SETTINGS, splitTrainValidation } from "./common";
 
 /** ADR-0030 success criteria: all must hold. */
 const CRITERIA = {
@@ -189,13 +189,9 @@ async function runSegment(
 			},
 		],
 		{
-			validationSplit: 0.2,
-			testSplit: 0,
-			walkForwardFolds: 1,
+			...SESSION_SETTINGS,
 			generations: opts.generations,
 			populationSize: opts.population,
-			timeBudgetMs: 3_600_000,
-			episodesPerIndividual: 10,
 			fitnessType: run.fitness,
 			observePosition,
 			topologyGenes: run.variant === "topology",
@@ -227,13 +223,8 @@ async function runSegment(
 	};
 }
 
-function std(values: number[]): number {
-	const mu = mean(values);
-	return Math.sqrt(
-		values.reduce((sum, value) => sum + (value - mu) ** 2, 0) /
-			Math.max(1, values.length - 1)
-	);
-}
+const std = (values: number[]) =>
+	Math.sqrt(new EpisodeScores(values).variance());
 
 interface TrackRecord {
 	sharpe: number;
@@ -343,48 +334,52 @@ function summariseGroup(rows: SegmentResult[], label: string): void {
 			`${rec.symbol.padEnd(9)} ${String(rec.seed).padStart(4)} ${fmt(rec.sharpe).padStart(7)} ${fmt(rec.sortino).padStart(8)} ${fmt(rec.annualReturnPct).padStart(8)} ${fmt(rec.maxDrawdownPct).padStart(7)} ${fmt(rec.calmar).padStart(7)}   (${fmt(hold.sharpe)} ${fmt(hold.annualReturnPct)} ${fmt(hold.maxDrawdownPct)})`
 		);
 	}
-	const check = (name: string, ok: boolean, detail: string) =>
-		console.log(`${ok ? "PASS" : "FAIL"}  ${name}: ${detail}`);
 	console.log(
-		`\nADR-0030 criteria (${symbols.length} symbols, ${segments} segments, ${seeds.length} seeds; mean segment return ${fmt(mean(segmentReturns), 3)}%, buy and hold ${fmt(mean(rows.map((row) => row.buyAndHoldPct)), 3)}%):`
+		`
+ADR-0030 criteria (${symbols.length} symbols, ${segments} segments, ${seeds.length} seeds; mean segment return ${fmt(mean(segmentReturns), 3)}%, buy and hold ${fmt(mean(rows.map((row) => row.buyAndHoldPct)), 3)}%):`
 	);
-	check(
-		"protocol",
-		symbols.length >= CRITERIA.minSymbols &&
-			segments >= CRITERIA.minSegments &&
-			seeds.length >= CRITERIA.minSeeds,
-		`>= ${CRITERIA.minSymbols} symbols, ${CRITERIA.minSegments} segments, ${CRITERIA.minSeeds} seeds`
-	);
-	check(
-		"Sharpe",
-		sharpe >= CRITERIA.minSharpe,
-		`${fmt(sharpe)} >= ${CRITERIA.minSharpe}`
-	);
-	check(
-		"Sortino",
-		sortino >= CRITERIA.minSortino,
-		`${fmt(sortino)} >= ${CRITERIA.minSortino}`
-	);
-	check(
-		"Calmar (annual return / max drawdown)",
-		calmar >= CRITERIA.minCalmar,
-		`${fmt(calmar)} >= ${CRITERIA.minCalmar}`
-	);
-	check(
-		"significance",
-		tStat >= CRITERIA.minTStat,
-		`t = ${fmt(tStat)} >= ${CRITERIA.minTStat} over ${segmentReturns.length} segment returns`
-	);
-	check(
-		"stability",
-		positiveShare >= CRITERIA.minPositiveShare,
-		`${fmt(100 * positiveShare, 0)}% of track records with Sharpe > 0 >= ${100 * CRITERIA.minPositiveShare}%`
-	);
-	check(
-		"beats buy and hold",
-		beatsHold,
-		"mean Sharpe above buy and hold's on every symbol"
-	);
+	const atLeast = (
+		name: string,
+		value: number,
+		min: number,
+		detail = `${fmt(value)} >= ${min}`
+	) => [name, value >= min, detail] as const;
+	const checks = [
+		[
+			"protocol",
+			symbols.length >= CRITERIA.minSymbols &&
+				segments >= CRITERIA.minSegments &&
+				seeds.length >= CRITERIA.minSeeds,
+			`>= ${CRITERIA.minSymbols} symbols, ${CRITERIA.minSegments} segments, ${CRITERIA.minSeeds} seeds`,
+		] as const,
+		atLeast("Sharpe", sharpe, CRITERIA.minSharpe),
+		atLeast("Sortino", sortino, CRITERIA.minSortino),
+		atLeast(
+			"Calmar (annual return / max drawdown)",
+			calmar,
+			CRITERIA.minCalmar
+		),
+		atLeast(
+			"significance",
+			tStat,
+			CRITERIA.minTStat,
+			`t = ${fmt(tStat)} >= ${CRITERIA.minTStat} over ${segmentReturns.length} segment returns`
+		),
+		atLeast(
+			"stability",
+			positiveShare,
+			CRITERIA.minPositiveShare,
+			`${fmt(100 * positiveShare, 0)}% of track records with Sharpe > 0 >= ${100 * CRITERIA.minPositiveShare}%`
+		),
+		[
+			"beats buy and hold",
+			beatsHold,
+			"mean Sharpe above buy and hold's on every symbol",
+		] as const,
+	];
+	for (const [name, ok, detail] of checks) {
+		console.log(`${ok ? "PASS" : "FAIL"}  ${name}: ${detail}`);
+	}
 	console.log(
 		"OPEN  paper trading vs backtest gap: no paper-trading runner (ADR-0030)"
 	);

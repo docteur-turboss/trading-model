@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
 import {
+	apiRequest,
 	CALLER,
 	containerHealth,
 	externalRequest,
-	GATEWAY_API_KEY,
 	meshRequest,
 	SERVICE_CONTAINERS,
 } from "./helpers";
@@ -47,9 +47,8 @@ describe("Smoke", () => {
 	});
 
 	it("reaches a service through edge -> gateway -> service", async () => {
-		const { status, body } = await externalRequest(
-			"/v1/trader-trainer/training-status",
-			{ headers: { "x-api-key": GATEWAY_API_KEY } }
+		const { status, body } = await apiRequest(
+			"/v1/trader-trainer/training-status"
 		);
 		expect(status).toBe(200);
 		expect(JSON.parse(body)).toHaveProperty("data.training");

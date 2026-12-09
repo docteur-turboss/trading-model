@@ -2,21 +2,18 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Verified by:** `services/model-evaluator/tests/unit/evaluate-model.spec.ts` (one record per symbol and version, no duplicate on redelivery, sha256 refusal), `services/trader-trainer/tests/unit/adapters/inbound/http/model-routes.spec.ts` (weights 200 to a listed caller, 403 to any other), `packages/runtime-http/tests/unit/adapters/inbound/acl-config.spec.ts`, `scripts/api-contract.mjs` (`bun run api:check`), `services/decision-consumer/tests/unit/decide.spec.ts` and `tests/contract/decision-consumer-routes.spec.ts` (option C, ADR-0087)
+**Verified by:** `services/model-evaluator/tests/unit/evaluate-model.spec.ts` (one record per symbol and version, no duplicate on redelivery, sha256 refusal), `packages/runtime-http/tests/unit/adapters/inbound/acl-config.spec.ts`, `scripts/api-contract.mjs` (`bun run api:check`), `services/decision-consumer/tests/unit/decide.spec.ts` and `tests/contract/decision-consumer-routes.spec.ts` (option C, ADR-0087)
 **Related:** [ADR-0022](./0022-versioned-model-artifacts.md) (versioned artifacts, closed weights route), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (walk-forward criteria), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (signals), ADR-0019 (deleted) (bus), [ADR-0039](./0039-configuration-feature-flags.md) (feature flags), [ADR-0011](./0011-spiffe-spire-workload-identity.md) (identities), [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md) (risk and execution layer required before any order)
 
 **Option C (issue #2318, 2026-11-23):** implemented by [ADR-0087](./0087-paper-decision-consumer.md).
+
+**Transport superseded:** the weights route and `MODEL_DOWNLOAD_CALLERS` named below are gone; readers mount the artifact volume ([ADR-0089](./0089-model-readers-mount-the-artifact-volume-read-only.md)).
 
 **Decision (owner, issue #1133, 2026-11-14):** option **B** (offline inference) now; paper trading (option C) in a later issue, once the Risk/Execution context of ADR-0064 exists; real capital is out of scope for now; signal collection is kept (section 3, reason recorded there). Issue #1141 delivers B in two steps (owner choice, 2026-11-14): the plumbing of the contract first (service `model-evaluator`, SPIFFE identity, ACL, `MODEL_DOWNLOAD_CALLERS`, subscription, manifest then weights read, sha256 and manifest verification, one record per `(symbol, version)` on a PVC, the manifest `admission` verdict copied, never a promotion), then the replay on stored candles and signals with the ADR-0030 metrics in a separate issue, on a package shared with the trainer.
 
 ## Context
 
-The two business outputs of the platform have no consumer (checked on `00b5bc78`):
-
-- **Trained models.** The trainer writes an immutable artifact per symbol (ADR-0022) and publishes `training.model.published` (`packages/contracts/src/training-events.ts`). The only subscriber is audit-logger, which subscribes to the training topics. The weights route `GET /models/:symbol/:version/weights` is service-to-service only and answers 403 to every caller while `MODEL_DOWNLOAD_CALLERS` is empty: it is empty in `deploy/k8s/config/trader-trainer.properties` (line 41) and in `docker-compose.yml` (line 379, default `${MODEL_DOWNLOAD_CALLERS:-}`).
-- **Signals.** financial-scraper collects the sources of `signal-registry.json` (ADR-0036) and serves them at `GET /financial-scraper/signals/assets/:assetId`. trader-trainer does not read them: a case-insensitive search for `signal` in `services/trader-trainer/src` finds one comment (`application/server.ts:34`, readiness). ADR-0036 records that no Analyst or Sector Manager exists.
-
-No Strategy, Execution or Evaluation context exists. The value produced stops at the artifact file, and the architecture cannot be checked on the flow that matters: the trading decision. `SIGNAL_COLLECTION_ENABLED=true` in `deploy/k8s/config/financial-scraper.properties` (line 38). `git log -- services/financial-scraper/src/config/signal-registry.json` shows a single commit (`2059e861`, PR #383): no source was added then removed.
+The platform's two outputs, trained models (ADR-0022) and collected signals (ADR-0036), had no consumer, so the flow that matters, the trading decision, could not be checked.
 
 ## Decision
 

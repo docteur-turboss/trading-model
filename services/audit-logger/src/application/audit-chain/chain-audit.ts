@@ -70,7 +70,7 @@ export class ChainAudit {
 		const { reader, state, metrics } = this._deps;
 		const saved = await state.load();
 		const start = mode === "incremental" ? saved.verified : null;
-		const result = await this._walk(start);
+		const result = await this._walk(start, saved.verified);
 		metrics.verified(result.verifiedUpTo, result.broken !== null);
 		if (result.broken) {
 			getLogger().error("Audit chain broken", {
@@ -109,11 +109,26 @@ export class ChainAudit {
 	 * an older backup), so the anchors written for them before now stop
 	 * failing the verification. The record is itself immutable and listed in
 	 * every report.
+	 * @throws when no anchor store is configured, or when a full verification
+	 * finds no loss that `fromSequence` accounts for.
 	 */
 	async acknowledgeLoss(fromSequence: number, reason: string): Promise<void> {
 		if (!this._deps.anchors) {
 			throw new Error(
 				"No anchor store configured: there is no anchor to acknowledge"
+			);
+		}
+		const { broken, lost } = await this.verify("full");
+		if (!lost) {
+			throw new Error(
+				broken
+					? `Not a loss an acknowledgement covers: ${broken}`
+					: "No loss detected: the chain holds, nothing to acknowledge"
+			);
+		}
+		if (fromSequence < lost.from || fromSequence > lost.to) {
+			throw new Error(
+				`Expected a first lost sequence from ${lost.from} to ${lost.to}, got ${fromSequence}: ${broken}`
 			);
 		}
 		await this._deps.anchors.acknowledgeLoss(fromSequence, reason);
@@ -139,7 +154,10 @@ export class ChainAudit {
 		};
 	}
 
-	private async _walk(start: ChainPoint | null): Promise<ChainVerification> {
+	private async _walk(
+		start: ChainPoint | null,
+		checkpoint: ChainPoint | null
+	): Promise<ChainVerification> {
 		const { reader, anchors, retentionMs } = this._deps;
 		if (start) {
 			const head = await reader.head();
@@ -158,6 +176,7 @@ export class ChainAudit {
 		]);
 		const verifier = new ChainVerifier({
 			start,
+			checkpoint,
 			anchors: applicableAnchors(anchorList, acknowledgements),
 			expiredBefore: new Date(
 				this._now().getTime() - retentionMs + EXPIRY_GRACE_MS

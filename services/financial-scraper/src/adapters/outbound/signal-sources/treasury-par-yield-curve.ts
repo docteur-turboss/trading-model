@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { METRIC_PATTERN } from "./common";
+import { MetricParams } from "./common";
 
 const Rows = z.array(
 	z.looseObject({ Date: z.string().regex(/^\d\d\/\d\d\/\d{4}$/) })
@@ -15,10 +15,7 @@ const Rows = z.array(
  */
 export const TREASURY_PAR_YIELD_CURVE: SourceAdapter = {
 	dimensions: ["market"],
-	params: z.object({
-		column: z.string().min(1),
-		metric: z.string().regex(METRIC_PATTERN),
-	}),
+	params: MetricParams.extend({ column: z.string().min(1) }),
 	normalize(payload, { params }) {
 		return Rows.parse(payload).flatMap((row) => {
 			const cell = row[params.column];

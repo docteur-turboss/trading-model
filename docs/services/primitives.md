@@ -12,22 +12,12 @@ Imports use the subpaths listed in `package.json#exports`. The 5 most used by se
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
-| `@trading-model/primitives/primitives` | `Subject`, `Role`, `ClientIdentity`, … (`X.of(value)` brands, some with a `toX` alias) | Branded string/number types so ids cannot be mixed |
+| `@trading-model/primitives/primitives` | `Subject`, `Role`, `ClientIdentity`, … (`X.of(value)` brands) | Branded string/number types so ids cannot be mixed |
 | `@trading-model/primitives/service-identity` | `ServiceIdentity`, `HostPort` | Who a service is and where it listens |
-| `@trading-model/primitives/service-instance-name` | `ServiceInstanceName`, `ALL_SERVICE_NAMES`, `parseServiceName` | Canonical list of service names |
+| `@trading-model/primitives/service-instance-name` | `ServiceInstanceName`, `parseServiceName` | Canonical list of service names |
 | `@trading-model/primitives/numeric-range` | `NumericRange` | Min/max bounds (GA genes, parameters) |
-| `@trading-model/primitives/topic-binding` | `TopicBinding` | Topic ↔ callback binding for the message bus |
 
-Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`.
-
-## Example
-
-```typescript
-import { Subject } from "@trading-model/primitives/primitives";
-import { ALL_SERVICE_NAMES } from "@trading-model/primitives/service-instance-name";
-
-const id: Subject = Subject.of("alice");
-```
+Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`, `backoff-config`, `comma-separated`, `sleep`.
 
 ## See also
 

@@ -29,79 +29,40 @@ const denials = async (reason: string) =>
 	(await mtlsDenialsTotal.get()).values.find((v) => v.labels.reason === reason)
 		?.value ?? 0;
 
+const TRAINER = "trader-trainer";
+const STATUS = "/training-status";
+
 describe("MTLSAuthorizationMiddleware", () => {
-	it("lets a caller listed in DEFAULT_ACL through", async () => {
-		expect(
-			await run("trader-trainer", spiffe("model-evaluator"))
-		).toBeUndefined();
+	it.each([
+		["a caller listed in DEFAULT_ACL", "api-gateway", STATUS],
+		["prometheus on GET /metrics", "prometheus", "/metrics"],
+		["a service on its own GET /metrics (canary gate)", TRAINER, "/metrics"],
+	])("lets through %s", async (_case, caller, path) => {
+		expect(await run(TRAINER, spiffe(caller), "GET", path)).toBeUndefined();
 	});
 
-	it("denies a caller missing from the ACL, 403, counted", async () => {
-		const before = await denials("caller_not_allowed");
-		expect(await run("api-gateway", spiffe("trader-trainer"))).toMatchObject({
-			status: 403,
-		});
-		expect(await denials("caller_not_allowed")).toBe(before + 1);
+	it.each([
+		["prometheus on another route", "prometheus", "GET", STATUS],
+		["a service on its own other routes", TRAINER, "GET", STATUS],
+		["another service on /metrics", "financial-scraper", "GET", "/metrics"],
+		["a POST on /metrics", "prometheus", "POST", "/metrics"],
+	])("denies %s", async (_case, caller, method, path) => {
+		expect(await run(TRAINER, spiffe(caller), method, path)).toBeDefined();
 	});
 
-	it("denies a target without policy, 403", async () => {
-		const before = await denials("no_policy");
-		expect(await run("unknown-service", spiffe("api-gateway"))).toMatchObject({
-			status: 403,
-		});
-		expect(await denials("no_policy")).toBe(before + 1);
+	it.each([
+		["a caller missing from the ACL", "api-gateway", "caller_not_allowed"],
+		["a target without policy", "unknown-service", "no_policy"],
+	])("denies %s, 403, counted", async (_case, target, reason) => {
+		const before = await denials(reason);
+		expect(await run(target, spiffe(TRAINER))).toMatchObject({ status: 403 });
+		expect(await denials(reason)).toBe(before + 1);
 	});
 
-	it("answers 401 without client identity", async () => {
-		expect(await run("trader-trainer", undefined)).toMatchObject({
-			status: 401,
-		});
-	});
-
-	it("denies an identity that is not a SPIFFE id, 403", async () => {
-		expect(await run("trader-trainer", "client:gateway")).toMatchObject({
-			status: 403,
-		});
-	});
-
-	describe("metrics scrape", () => {
-		it("lets prometheus read GET /metrics on any service", async () => {
-			expect(
-				await run("trader-trainer", spiffe("prometheus"), "GET", "/metrics")
-			).toBeUndefined();
-		});
-
-		it("still denies prometheus every other route", async () => {
-			expect(await run("trader-trainer", spiffe("prometheus"))).toBeDefined();
-		});
-
-		it("lets a service read its own GET /metrics (canary gate)", async () => {
-			expect(
-				await run("trader-trainer", spiffe("trader-trainer"), "GET", "/metrics")
-			).toBeUndefined();
-		});
-
-		it("denies a service the routes of itself it is not allowed", async () => {
-			expect(
-				await run("trader-trainer", spiffe("trader-trainer"))
-			).toBeDefined();
-		});
-
-		it("denies another service the metrics", async () => {
-			expect(
-				await run(
-					"trader-trainer",
-					spiffe("financial-scraper"),
-					"GET",
-					"/metrics"
-				)
-			).toBeDefined();
-		});
-
-		it("denies a POST on /metrics", async () => {
-			expect(
-				await run("trader-trainer", spiffe("prometheus"), "POST", "/metrics")
-			).toBeDefined();
-		});
+	it.each([
+		["without client identity", undefined, 401],
+		["of an identity that is not a SPIFFE id", "client:gateway", 403],
+	])("rejects a request %s", async (_case, identity, status) => {
+		expect(await run(TRAINER, identity)).toMatchObject({ status });
 	});
 });

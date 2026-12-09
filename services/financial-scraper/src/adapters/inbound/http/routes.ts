@@ -19,7 +19,6 @@ import {
 	SCRAPER_API,
 } from "./api-routes";
 
-/** 200 with the rows as JSON. */
 function json(body: unknown) {
 	return sendResponse(JSON.stringify(body, toJsonWire), HTTP_STATUS.OK);
 }
@@ -49,7 +48,11 @@ async function page(select: PageQuery, { limit, ...window }: MarketDataPage) {
 	});
 }
 
-function _registerTickerRoutes(router: Router, db: MarketDb): void {
+export const FINANCIAL_ROUTES = (
+	db: MarketDb,
+	registry: SignalRegistry
+): Router => {
+	const router = Router();
 	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.tickersBySymbol, ({ params, query }) =>
 		page(
@@ -59,14 +62,10 @@ function _registerTickerRoutes(router: Router, db: MarketDb): void {
 	);
 	mountRoute(router, SCRAPER_API.tickersAt, ({ params, query }) =>
 		page(
-			(window) => selectTickerBy.timestamp(connect, params.timestamp, window),
+			(window) => selectTickerBy.at(connect, params.timestamp, window),
 			query
 		)
 	);
-}
-
-function _registerCandleRoutes(router: Router, db: MarketDb): void {
-	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
 		page(
 			(window) => selectCandlesBy.symbol(connect, params.symbol, window),
@@ -97,13 +96,6 @@ function _registerCandleRoutes(router: Router, db: MarketDb): void {
 			query
 		);
 	});
-}
-
-function _registerSignalRoutes(
-	router: Router,
-	db: MarketDb,
-	registry: SignalRegistry
-): void {
 	const signalStore = createMySqlSignalStore(db.DATABASE);
 	mountRoute(router, SCRAPER_API.assets, () =>
 		sendResponse({ assets: [...registry.assets.values()] }, HTTP_STATUS.OK)
@@ -158,18 +150,5 @@ function _registerSignalRoutes(
 			HTTP_STATUS.OK
 		);
 	});
-}
-
-/** Create an Express Router with all financial-data query endpoints (tickers, candles, signals). */
-export const FINANCIAL_ROUTES = (
-	db: MarketDb,
-	registry: SignalRegistry
-): Router => {
-	const router = Router();
-
-	_registerTickerRoutes(router, db);
-	_registerCandleRoutes(router, db);
-	_registerSignalRoutes(router, db, registry);
-
 	return router;
 };

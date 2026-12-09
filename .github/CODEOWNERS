@@ -9,9 +9,7 @@
 /certs/                  @docteur-turboss
 
 # Core shared packages require architecture review
-/packages/common/        @docteur-turboss
-/packages/address-manager/ @docteur-turboss
-/packages/broker-message/  @docteur-turboss
+/packages/messaging-client/ @docteur-turboss
 
 # Production infrastructure requires ops review
 /deploy/                 @docteur-turboss

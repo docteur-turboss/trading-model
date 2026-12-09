@@ -79,7 +79,7 @@ const LIMITS = RiskLimits.parse({
 	instruments: { BTCUSDT: { maxQuantity: 0.1 } },
 });
 const INTENT = {
-	decisionId: "BTCUSDT@v1:1",
+	decisionId: "BTCUSDT:1",
 	symbol: "BTCUSDT",
 	side: "buy" as const,
 	quantity: 0.01,
@@ -87,6 +87,24 @@ const INTENT = {
 	referenceAt: NOW,
 	model: { symbol: "BTCUSDT", version: "v1" },
 };
+
+const WEIGHTS = new Uint8Array(8);
+const MANIFEST = {
+	...INTENT.model,
+	weights: {
+		sha256: createHash("sha256").update(WEIGHTS).digest("hex"),
+		length: 2,
+	},
+	genome: {
+		network: { inputDim: FEATURE_DIM + AGENT_STATE_DIM },
+		rl: { horizon: {} },
+	},
+	admission: { admissible: true },
+	replay: { intervalMs: DAY_MS, simulator: { initialCash: 1_000_000 } },
+};
+
+/** risk-execution's clock: a test moves it to a bar of its own (one order per symbol and bar). */
+let clock = NOW;
 
 const FIND = async () => ({ host: "risk", port: 3000 }) as never;
 
@@ -102,17 +120,15 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			store,
 			admission: { admission: async () => ({ admissible: true }) },
 			prices: {
-				latest: async () => ({ BTCUSDT: { price: 60_000, at: NOW } }),
+				latest: async () => ({ BTCUSDT: { price: 60_000, at: clock } }),
 			},
 			mode: "paper",
 			ownerActor: "owner",
 			emit: () => undefined,
-			now: () => NOW,
+			now: () => clock,
 		});
 		await risk.start();
-		const handlers = createHandlers(risk, () => undefined, [
-			"decision-consumer",
-		]);
+		const handlers = createHandlers(risk, () => undefined);
 		const router = Router();
 		mountRoute(router, RISK_API.intent, handlers.intent);
 		mountRoute(router, RISK_API.position, handlers.position);
@@ -155,62 +171,105 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	it("answers a rejection as a result with its reason code", async () => {
 		const result = await new RiskClient({} as never, FIND).send({
 			...INTENT,
-			decisionId: "BTCUSDT@v1:2",
+			decisionId: "BTCUSDT:2",
 			quantity: 5,
 		});
 		expect(result.status).toBe("rejected");
 		expect(result.reason).toEqual(expect.any(String));
 	});
 
-	it("accepts the intent of a daily model at 01:45 UTC for the bar of the day before", async () => {
+	it("accepts a daily model at 01:45 UTC for the bar of the day before, and a second version of it on that bar is a duplicate", async () => {
 		const bar = Date.UTC(2026, 10, 25);
-		jest.mocked(decideOnLastBar).mockReturnValue({
-			barTimestamp: bar,
-			price: 60_000,
-			// A sale: a buy would fall in the duplicate window of the first test (frozen clock).
-			// Sized on the 0.01 held after that first test: run alone, nothing is sold.
-			position: 0,
-		});
-		const weights = new Uint8Array(8);
-		const sha256 = createHash("sha256").update(weights).digest("hex");
-		const results: { status: string }[] = [];
+		// v1 sells (a buy would fall in the duplicate window of the first test, frozen clock),
+		// sized on the 0.01 held after that first test; v2 then aims at another position.
+		for (const position of [0, 0.02]) {
+			jest.mocked(decideOnLastBar).mockReturnValueOnce({
+				barTimestamp: bar,
+				price: 60_000,
+				position,
+			});
+		}
+		const results: { status: string; reason?: string }[] = [];
 		const client = new RiskClient({} as never, FIND);
-		const tick = createDecisionTick({
-			promoted: [INTENT.model],
-			trainer: {
-				manifest: async () =>
-					({
-						...INTENT.model,
-						weights: { sha256, length: 2 },
-						genome: {
-							network: { inputDim: FEATURE_DIM + AGENT_STATE_DIM },
-							rl: { horizon: {} },
-						},
-						admission: { admissible: true },
-						replay: {
-							intervalMs: DAY_MS,
-							simulator: { initialCash: 1_000_000 },
-						},
-					}) as never,
-				weights: async () => ({ bytes: weights, sha256 }),
-			},
-			scraper: { candles: async () => [] },
-			risk: {
-				position: (symbol) => client.position(symbol),
-				send: async (intent) => {
-					const result = await client.send(intent);
-					results.push(result);
-					return result;
+		// One consumer per version, as the two pods of a rollout.
+		const tickOf = (version: string) =>
+			createDecisionTick({
+				promoted: [{ ...INTENT.model, version }],
+				trainer: {
+					manifest: async () => ({ ...MANIFEST, version }) as never,
+					weights: async () => ({ bytes: WEIGHTS }),
 				},
-			},
-			audit: { promotionLoaded: async () => undefined },
-			windowBars: 50,
-			now: () => NOW,
-		});
-		await tick();
-		expect(results).toHaveLength(1);
+				scraper: { candles: async () => [{} as never] },
+				risk: {
+					position: (symbol) => client.position(symbol),
+					send: async (intent) => {
+						const result = await client.send(intent);
+						results.push(result);
+						return result;
+					},
+				},
+				audit: { promotionLoaded: async () => undefined },
+				windowBars: 50,
+				allocatedCapital: 1_000_000,
+				orderLimits: {
+					orderNotionalPct: 1,
+					priceBandPct: 0.01,
+					maxQuantity: {},
+				},
+				now: () => NOW,
+			});
+		await tickOf("v1")();
+		await tickOf("v2")();
+		expect(results).toHaveLength(2);
 		expect(results[0].status).not.toBe("rejected");
+		expect(results[1].reason).toBe("duplicate_client_order_id");
 	});
+
+	// The market (60 000) can sit up to band / (1 - band) above the decision price: risk-execution checks the market.
+	it.each([
+		["a band above the decision price (buy)", 59_401, 0, 0.15],
+		["at the decision price (full close)", 60_000, 1, 0],
+	])(
+		"splits a gap above the per-order cap into orders risk-execution accepts, market %s",
+		async (_case, price, day, position) => {
+			clock = NOW + (day + 1) * DAY_MS;
+			jest.mocked(decideOnLastBar).mockReturnValueOnce({
+				barTimestamp: Date.UTC(2026, 10, 26 + day),
+				price,
+				position,
+			});
+			const client = new RiskClient({} as never, FIND);
+			const results: { status: string }[] = [];
+			await createDecisionTick({
+				promoted: [{ ...INTENT.model, version: "v3" }],
+				trainer: {
+					manifest: async () => ({ ...MANIFEST, version: "v3" }) as never,
+					weights: async () => ({ bytes: WEIGHTS }),
+				},
+				scraper: { candles: async () => [{} as never] },
+				risk: {
+					position: (symbol) => client.position(symbol),
+					send: async (intent) => {
+						const result = await client.send(intent);
+						results.push(result);
+						return result;
+					},
+				},
+				audit: { promotionLoaded: async () => undefined },
+				windowBars: 50,
+				allocatedCapital: LIMITS.allocatedCapital,
+				orderLimits: {
+					orderNotionalPct: LIMITS.orderNotionalPct,
+					priceBandPct: LIMITS.priceBandPct,
+					maxQuantity: { BTCUSDT: LIMITS.instruments.BTCUSDT.maxQuantity },
+				},
+				now: () => clock,
+			})();
+			// 0.15 BTC is 9 000 USDT: over the 5 000 per-order cap, so two orders.
+			expect(results.map((r) => r.status)).toEqual(["filled", "filled"]);
+			expect(await client.position("BTCUSDT")).toBeCloseTo(position);
+		}
+	);
 
 	it("refuses any other identity with a 403", async () => {
 		for (const caller of ["api-gateway", "model-evaluator", "risk-execution"]) {

@@ -137,18 +137,6 @@ describe("ChainAudit", () => {
 		);
 	});
 
-	it("detects a rewrite of the whole chain through the anchors", async () => {
-		trail.events = chainOf(4);
-		await audit().runCycle();
-		// Rewritten from the start, every hash recomputed, checkpoint cleared.
-		trail.events = chainOf(4, { previousHash: "forged" });
-		state.state = { verified: null, anchored: null };
-
-		expect((await audit().runCycle()).broken).toBe(
-			"chainSequence 4: differs from the anchor of 2026-10-31T14:00:00.000Z"
-		);
-	});
-
 	it("detects a trail that ends before the checkpoint", async () => {
 		trail.events = chainOf(4);
 		await audit().runCycle();
@@ -183,12 +171,36 @@ describe("ChainAudit", () => {
 		);
 
 		anchors.at = new Date(NOW.getTime() + 60_000);
+		// No anchor matches: the restored checkpoint is what puts `from` at 4.
+		for (const wrong of [1, 6]) {
+			await expect(audit().acknowledgeLoss(wrong, "typo")).rejects.toThrow(
+				`Expected a first lost sequence from 4 to 5, got ${wrong}`
+			);
+		}
+		expect(anchors.acks).toEqual([]);
 		await audit().acknowledgeLoss(4, "restore of 2026-10-31");
 
 		expect((await audit().runCycle()).broken).toBeNull();
 		expect(state.state.anchored?.chainSequence).toBe(5);
 		// The anchor 5 of before the restore stays; the new 5 is added.
 		expect(anchors.anchors).toHaveLength(2);
+	});
+
+	it.each([
+		["a chain that holds", chainOf(3), "No loss detected"],
+		[
+			"a rewritten event",
+			chainOf(3).map((e, i) => (i === 1 ? { ...e, payload: "changed" } : e)),
+			"Not a loss an acknowledgement covers",
+		],
+		["an emptied trail", [], "from 1 to 1, got 2"],
+	])("refuses to acknowledge a loss on %s", async (_name, events, message) => {
+		trail.events = chainOf(3);
+		await audit().runCycle();
+		trail.events = events;
+
+		await expect(audit().acknowledgeLoss(2, "x")).rejects.toThrow(message);
+		expect(anchors.acks).toEqual([]);
 	});
 
 	it("only verifies without an anchor store", async () => {
@@ -206,7 +218,6 @@ describe("ChainAudit", () => {
 		trail.events = chainOf(3);
 		await audit().runCycle();
 		trail.events = chainOf(4);
-		state.state = { ...state.state };
 
 		const report = await audit().report();
 

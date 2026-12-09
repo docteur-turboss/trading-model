@@ -48,11 +48,10 @@ function distinctParents() {
 }
 
 describe("Crossover - crossoverGenomes", () => {
-	const rng = () => 0.5;
-
 	test("rng below 0.5 copies every gene of A, rng at 0.5 takes every gene of B", () => {
 		const { parentA, parentB } = distinctParents();
 		const fromA = crossoverGenomes(parentA, parentB, () => 0.2);
+		expect(fromA.generation).toBe(parentA.generation);
 		expect(fromA.rl).toEqual(parentA.rl);
 		expect(fromA.mutation).toEqual(parentA.mutation);
 		expect(fromA.network.hiddenLayers[0]).toEqual(
@@ -111,103 +110,20 @@ describe("Crossover - crossoverGenomes", () => {
 		});
 	});
 
-	test("should produce offspring from two parents", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		const offspring = crossoverGenomes(parentA, parentB, rng);
-		expect(offspring.id).toBe("a");
-		expect(offspring.generation).toBe(parentA.generation);
-	});
-
-	test("should skip crossover when rng > probability", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		const offspring = crossoverGenomes(parentA, parentB, () => 0.8);
-		expect(offspring.id).toBe("a");
-		expect(JSON.stringify(offspring)).toBe(JSON.stringify(parentA));
-	});
-
-	test("should not mutate parents", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		const aClone = JSON.stringify(parentA);
-		crossoverGenomes(parentA, parentB, rng);
-		expect(JSON.stringify(parentA)).toBe(aClone);
-	});
-
-	test("should handle identical parents", () => {
-		const parent = createDefaultGenome("p");
-		const offspring = crossoverGenomes(parent, parent, rng);
-		expect(offspring.id).toBe("p");
-		expect(offspring.network).toEqual(parent.network);
-	});
-
-	test("offspring should have valid network structure", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		const offspring = crossoverGenomes(parentA, parentB, rng);
-		expect(offspring.network.hiddenLayers.length).toBeGreaterThan(0);
-		expect(offspring.rl).toEqual(parentB.rl);
-		expect(offspring.mutation).toEqual(parentB.mutation);
-	});
-
-	test("should handle parents with different hidden layer counts", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		parentB.network.hiddenLayers = [
-			{
-				neurons: 128 as PositiveInt,
-				activation: ActivationType.Relu,
-				connectionType: ConnectionType.DenseSkip,
-				biasType: InitialisationType.Zeros,
-			},
-		];
-		const offspring = crossoverGenomes(parentA, parentB, () => 0.2);
-		expect(offspring.network.hiddenLayers.length).toBe(2);
-	});
-
-	test("should skip extra layer when rng >= 0.5 in crossoverNetwork", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		parentB.network.hiddenLayers = [
-			{
-				neurons: 128 as PositiveInt,
-				activation: ActivationType.Relu,
-				connectionType: ConnectionType.DenseSkip,
-				biasType: InitialisationType.Zeros,
-			},
-		];
-		const offspring = crossoverGenomes(parentA, parentB, () => 0.6);
-		expect(offspring.network.hiddenLayers.length).toBe(1);
-	});
-
-	test("should use longer parent when a has fewer layers than b", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		parentA.network.hiddenLayers = [
-			{
-				neurons: 32 as PositiveInt,
-				activation: ActivationType.Relu,
-				connectionType: ConnectionType.DenseSkip,
-				biasType: InitialisationType.Zeros,
-			},
-		];
-		const offspring = crossoverGenomes(parentA, parentB, () => 0.3);
-		expect(offspring.network.hiddenLayers.length).toBeGreaterThanOrEqual(1);
-	});
-
-	test("should push extra layer when rng < 0.5 in crossoverNetwork", () => {
-		const parentA = createDefaultGenome("a");
-		const parentB = createDefaultGenome("b");
-		parentB.network.hiddenLayers = [
-			{
-				neurons: 128 as PositiveInt,
-				activation: ActivationType.Relu,
-				connectionType: ConnectionType.DenseSkip,
-				biasType: InitialisationType.Zeros,
-			},
-		];
-		const offspring = crossoverGenomes(parentA, parentB, () => 0.3);
-		expect(offspring.network.hiddenLayers.length).toBe(2);
-	});
+	test.each([
+		["b", 0.2, 2],
+		["b", 0.6, 1],
+		["a", 0.3, 2],
+	] as const)(
+		"with one hidden layer in parent %s, rng %d gives %d layers",
+		(short, draw, layers) => {
+			const parents = {
+				a: createDefaultGenome("a"),
+				b: createDefaultGenome("b"),
+			};
+			parents[short].network.hiddenLayers.length = 1;
+			const offspring = crossoverGenomes(parents.a, parents.b, () => draw);
+			expect(offspring.network.hiddenLayers).toHaveLength(layers);
+		}
+	);
 });

@@ -9,8 +9,7 @@
 
 audit-logger chains every audit event: `dataHash` is the sha256 of the event and of `previousHash`, `chainSequence` is unique (`audit-repository.ts`). The chain is the platform's tamper evidence for the audit trail kept for MiFID II (`AUDIT_RETENTION_DAYS`, default 1827 days). Checked on 2026-10-31:
 
-- **Nothing verified the chain.** It was written, never read back. The first verifier (`tests/backup/audit-chain.js`, used by the restore drills) found that every event without a correlationId failed: the hash skipped the undefined field, the driver stored it as `null`. Fixed on 2026-10-31 (`ignoreUndefined`); older events verify because the verifiers drop that `null`, which the builder never hashes.
-- **Verification only ran in the restore drills.** In production a broken chain (lost write, manual edit, bad restore) went unnoticed until someone ran the mongosh script by hand.
+- Nothing verified the chain outside the restore drills, and events without a correlationId failed verification until 2026-10-31 (`ignoreUndefined`; older events verify because the verifiers drop that `null`).
 - **A chain alone does not prove the trail was not rewritten.** Anyone able to write to the audit database can change an event and recompute every later hash: the chain is then valid again. Detection needs a value the writer cannot change afterwards, kept outside MongoDB.
 - **Old events expire** (TTL index on `ttl`): a full verification starts from the oldest event left, and the chain has no fixed origin.
 
@@ -38,14 +37,6 @@ audit-logger chains every audit event: `dataHash` is the sha256 of the event and
 | MongoDB-side immutability (no update/delete role for audit-logger) | Worth adding, but the database administrator and a restore can still rewrite; does not replace anchors |
 
 ## Consequences
-
-### Positive
-
-- A broken, truncated or rewritten trail raises an alert within one cycle instead of waiting for an audit.
-- The integrity claim made for MiFID II rests on values outside the database, dated by the storage provider.
-- A restore leaves an explicit, immutable trace of what it lost.
-
-### Negative
 
 - A new external dependency (anchor bucket) with its own credentials, retention and cost (about 96 objects a day).
 - A rewrite of events younger than the last anchor (up to 15 minutes) is only caught if it happens after the next anchor is written.

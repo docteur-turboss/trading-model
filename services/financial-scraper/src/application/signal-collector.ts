@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
 	SIGNAL_SCHEMA_VERSION,
 	Signal,
 } from "@trading-model/contracts/wire/signals";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { z } from "zod";
 import {
 	SIGNAL_COLLECTIONS_TOTAL,
@@ -16,9 +16,11 @@ import {
 	SIGNAL_SOURCE_QUARANTINED,
 	SIGNAL_SOURCES,
 } from "../config/metrics";
+import { fillAssetHoles } from "../config/signal-registry";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
+	type DocumentAdapter,
 	HttpStatusError,
 	InvalidPayloadError,
 	NOT_MODIFIED,
@@ -31,11 +33,12 @@ import {
 	DATE_PLACEHOLDER,
 	dailyRequests,
 	type Protocol,
+	type SignalRegistry,
 	type Source,
 	type SourceRequest,
 	type Subject,
 } from "../domain/signals";
-import { SourceQuarantine } from "./source-quarantine";
+import { type QuarantineStore, SourceQuarantine } from "./source-quarantine";
 
 const FAILURES = [
 	"fetch_error",
@@ -55,13 +58,11 @@ type CollectionResult =
  * would miss that failure.
  */
 export function zeroCollectionFailures(sources: readonly Source[]): void {
-	for (const { id } of sources) {
-		for (const result of FAILURES) {
-			SIGNAL_COLLECTIONS_TOTAL.inc({ source: id, result }, 0);
-		}
-		SIGNAL_SOURCE_QUARANTINED.set({ source: id }, 0);
-	}
 	for (const source of sources) {
+		for (const result of FAILURES) {
+			SIGNAL_COLLECTIONS_TOTAL.inc({ source: source.id, result }, 0);
+		}
+		SIGNAL_SOURCE_QUARANTINED.set({ source: source.id }, 0);
 		SIGNAL_SOURCE_DAILY_REQUESTS.set(
 			{ source: source.id },
 			dailyRequests(source)
@@ -145,19 +146,24 @@ export function recordSourceTerms(
 
 export interface SignalCollectorDeps {
 	workers: Readonly<Record<Protocol, ProtocolWorker>>;
-	adapters: ReadonlyMap<string, SourceAdapter>;
+	adapters: ReadonlyMap<string, SourceAdapter | DocumentAdapter>;
+	/** Fills the asset holes of the `history` URL of a restated source. */
+	assets: SignalRegistry["assets"];
 	store: SignalStorePort;
-	/** Written by document adapters (rss, next PR of ADR-0084). */
+	/** Written by document adapters (`rss`, ADR-0084). */
 	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
+	/** Keeps the quarantines across restarts and leader changes. */
+	quarantineStore?: QuarantineStore;
 }
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
-/** Consecutive failed ticks that quarantine a source. */
 const QUARANTINE_AFTER = 3;
+/** A received close this far from the stored one of the same session is a split (ADR-0093). */
+const RESTATEMENT_TOLERANCE = 0.05;
 
 function _expandUrl(url: string, ingestedAt: number): string {
 	return url.replace(DATE_PLACEHOLDER, (_placeholder, days?: string) => {
@@ -168,6 +174,20 @@ function _expandUrl(url: string, ingestedAt: number): string {
 			? date.slice(0, 4)
 			: date.slice(0, 10).replace(/-/g, "");
 	});
+}
+
+function _assertCovered(
+	stored: readonly Signal[],
+	signals: readonly Signal[]
+): void {
+	const reread = new Set(signals.map(({ id }) => id));
+	const lost = stored.filter(({ id }) => !reread.has(id));
+	if (lost.length > 0) {
+		// A partial rewrite would mix scales, and the new window would hide the split for good.
+		throw new InvalidPayloadError(
+			`Reread lacks stored session(s): ${lost.map(({ observedAt }) => observedAt.slice(0, 10)).join(", ")}`
+		);
+	}
 }
 
 /** Same source, subject, metric and key give the same id: a replay stores nothing twice. */
@@ -185,16 +205,15 @@ export function signalId(
 /**
  * Collects the requests of a source: fetch with the worker of its protocol,
  * normalize with its adapter, check each payload against the canonical
- * schema of the request's dimension, store. A failed request is logged and
+ * schema of the request's dimension, store (a document adapter's records go to
+ * the document store instead). A failed request is logged and
  * counted (`fs_signal_collections_total`), the next ones go on: `collect`
  * never rejects.
  *
- * A source whose fetches keep failing is quarantined (in memory, a restart
- * clears it): after `QUARANTINE_AFTER` failed ticks, at once on 401/403 or on
- * a `Retry-After`, its ticks are skipped until a deadline that doubles from
- * 1 h to 24 h (never earlier than `Retry-After`). The first tick after the
- * deadline is the trial: a tick without fetch failure closes the quarantine.
- * `invalid_payload` and `store_error` do not count: the source answers.
+ * A source whose fetches keep failing is quarantined (`SourceQuarantine`):
+ * after `QUARANTINE_AFTER` failed ticks, at once on 401/403 (24 h) or on a
+ * `Retry-After`. `invalid_payload` and `store_error` do not count: the source
+ * answers.
  */
 export class SignalCollector {
 	constructor(private readonly _deps: SignalCollectorDeps) {}
@@ -202,8 +221,14 @@ export class SignalCollector {
 	private readonly _quarantine = new SourceQuarantine(
 		HOUR_MS,
 		QUARANTINE_AFTER,
-		() => this._deps.now()
+		() => this._deps.now(),
+		this._deps.quarantineStore
 	);
+
+	/** Reads the stored quarantines back; call before the first `collect`. */
+	restore(): Promise<void> {
+		return this._quarantine.restore();
+	}
 
 	async collect(source: Source, signal?: AbortSignal): Promise<void> {
 		if (this._quarantine.isOpen(source.id)) {
@@ -227,21 +252,17 @@ export class SignalCollector {
 			fetchFailure ??= failure;
 		}
 		// A cut cycle says nothing about the source: no quarantine step.
-		if (!signal?.aborted) {
-			this._track(source.id, fetchFailure);
+		if (signal?.aborted) {
+			return;
 		}
-	}
-
-	/** Opens, extends or closes the quarantine of a source after a tick. */
-	private _track(sourceId: string, fetchFailure: Error | undefined): void {
 		if (!fetchFailure) {
-			this._quarantine.clear(sourceId);
+			this._quarantine.clear(source.id);
 			return;
 		}
 		const http = fetchFailure instanceof HttpStatusError ? fetchFailure : null;
 		const refused = http?.status === 401 || http?.status === 403;
 		this._quarantine.fail(
-			sourceId,
+			source.id,
 			refused ? 24 * HOUR_MS : retryAfterMs(http?.retryAfter, this._deps.now())
 		);
 	}
@@ -252,8 +273,11 @@ export class SignalCollector {
 	 * first collection, a backfilled value would claim today (ADR-0030).
 	 */
 	async backfillPage(source: Source, request: SourceRequest): Promise<void> {
-		const worker = this._deps.workers[source.protocol];
-		const payload = await worker(request, source.accessPolicy.auth, source);
+		const payload = await this._deps.workers[source.protocol](
+			request,
+			source.accessPolicy.auth,
+			source
+		);
 		if (payload === NOT_MODIFIED) {
 			return;
 		}
@@ -288,10 +312,52 @@ export class SignalCollector {
 				return undefined;
 			}
 			result = "invalid_payload";
-			const signals = this._toSignals(source, request, payload, ingestedAt);
-			result = "store_error";
-			await this._deps.store.save(signals, source.restated);
-			worker.confirm?.(url);
+			let signals: Signal[] = [];
+			let count: number;
+			const adapter = this._deps.adapters.get(source.adapter);
+			if (adapter && "normalizeDocuments" in adapter) {
+				// Document ids hash the source and the item key: a replay stores nothing twice.
+				const documents = adapter
+					.normalizeDocuments(payload)
+					.map(({ key, ...record }) => ({
+						...record,
+						id: createHash("sha256")
+							.update(JSON.stringify([source.id, key]))
+							.digest("hex"),
+						sourceId: source.id,
+					}));
+				result = "store_error";
+				await this._deps.documents.save(documents);
+				count = documents.length;
+			} else {
+				signals = this._toSignals(source, request, payload, ingestedAt);
+				result = "store_error";
+				const stale = await this._staleHistory(source, request, signals);
+				if (stale) {
+					result = "fetch_error";
+					const pages = await this._fetchHistory(
+						source,
+						stale.requests,
+						signal
+					);
+					result = "invalid_payload";
+					// One save with the received window: the series changes scale at once or not at all.
+					signals = [
+						...pages.flatMap((page) =>
+							this._toSignals(source, request, page, ingestedAt, true)
+						),
+						...signals,
+					];
+					_assertCovered(stale.stored, signals);
+					result = "store_error";
+				}
+				await this._deps.store.save(signals, source.restated);
+				count = signals.length;
+			}
+			// A {date-N} URL changes every day: its validators would only push the others out.
+			if (!request.url.includes("{date-")) {
+				worker.confirm?.(url);
+			}
 			result = "success";
 			SIGNAL_LAST_SUCCESS.set({ source: source.id }, ingestedAt / 1000);
 			// observedAt === ingestedAt: the source gave no date, the gauge would follow the clock.
@@ -299,12 +365,14 @@ export class SignalCollector {
 			if (dated.length > 0) {
 				SIGNAL_NEWEST_OBSERVED.set(
 					{ source: source.id },
-					Math.max(...dated.map(({ observedAt }) => Date.parse(observedAt))) /
-						1000
+					dated.reduce(
+						(max, sig) => Math.max(max, Date.parse(sig.observedAt)),
+						0
+					) / 1000
 				);
 			}
 			getLogger().debug("Signals collected", {
-				context: { source: source.id, count: signals.length },
+				context: { source: source.id, count },
 			});
 		} catch (err) {
 			if (signal?.aborted) {
@@ -313,7 +381,7 @@ export class SignalCollector {
 				return undefined;
 			}
 			if (err instanceof HttpStatusError) {
-				// `result` is already "invalid_payload" here: without this, an HTTP failure an adapter finds in a 200 body would skip `_track` and never quarantine.
+				// `result` is already "invalid_payload" here: without this, an HTTP failure an adapter finds in a 200 body would never quarantine.
 				result = "fetch_error";
 			}
 			if (err instanceof InvalidPayloadError) {
@@ -347,6 +415,115 @@ export class SignalCollector {
 		return fetchFailure;
 	}
 
+	/**
+	 * When a received close of a restated source no longer matches the stored
+	 * one, or no received session is stored (a split could not be seen): the
+	 * stored closes the rewrite must cover, and the history requests,
+	 * from the oldest stored session to the first received one. Pages share
+	 * their bounds, so an exclusive `end_date` loses no session. Undefined:
+	 * nothing to rewrite.
+	 */
+	private async _staleHistory(
+		source: Source,
+		request: SourceRequest,
+		signals: readonly Signal[]
+	): Promise<
+		{ requests: SourceRequest[]; stored: readonly Signal[] } | undefined
+	> {
+		const { subject, dimension } = request;
+		if (!(source.restated && source.history && "assetId" in subject)) {
+			return;
+		}
+		const closes = new Map<string, number>();
+		for (const { id, payload } of signals) {
+			if ("metric" in payload && payload.metric === "close") {
+				closes.set(id, Number(payload.value));
+			}
+		}
+		if (closes.size === 0) {
+			return;
+		}
+		const times = signals.map(({ observedAt }) => Date.parse(observedAt));
+		const stored = await this._deps.store.findForAsset({
+			assetId: subject.assetId,
+			sector: "",
+			areas: [],
+			dimensions: [dimension],
+			sourceId: source.id,
+			metric: "close",
+			from: 0,
+			to: Math.max(...times) + 1,
+			limit: 100_000,
+		});
+		const restated = stored.some(({ id, payload }) => {
+			const close = closes.get(id);
+			return (
+				close !== undefined &&
+				"value" in payload &&
+				Math.abs(close / Number(payload.value) - 1) > RESTATEMENT_TOLERANCE
+			);
+		});
+		// No common session: the window has slid past the stored ones, never write it alone.
+		const overlaps = stored.some(({ id }) => closes.has(id));
+		const [oldest] = stored;
+		if (!oldest || (overlaps && !restated)) {
+			return;
+		}
+		const asset = this._deps.assets.get(subject.assetId);
+		const url = asset && fillAssetHoles(source.history.url, asset);
+		if (!url) {
+			throw new Error(`Asset ${subject.assetId} fits no history url`);
+		}
+		getLogger().warn(
+			"Restated close or no common session: rewriting the stored history",
+			{
+				context: {
+					source: source.id,
+					assetId: subject.assetId,
+					since: oldest.observedAt,
+				},
+			}
+		);
+		const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+		const span = source.history.pageDays * DAY_MS;
+		const end = Date.parse(day(Math.min(...times)));
+		const requests: SourceRequest[] = [];
+		for (
+			let start = Date.parse(day(Date.parse(oldest.observedAt)));
+			start < end;
+			start += span
+		) {
+			requests.push({
+				...request,
+				url: url
+					.replace("{from}", day(start))
+					.replace("{to}", day(Math.min(start + span, end))),
+			});
+		}
+		return { requests, stored };
+	}
+
+	/** Payloads of the history requests, spaced like any request of the source. */
+	private async _fetchHistory(
+		source: Source,
+		requests: readonly SourceRequest[],
+		signal?: AbortSignal
+	): Promise<unknown[]> {
+		const worker = this._deps.workers[source.protocol];
+		const payloads: unknown[] = [];
+		for (const request of requests) {
+			await this._deps.sleep(
+				MINUTE_MS / source.accessPolicy.maxRequestsPerMinute
+			);
+			signal?.throwIfAborted();
+			payloads.push(
+				await worker(request, source.accessPolicy.auth, source, signal)
+			);
+			signal?.throwIfAborted();
+		}
+		return payloads;
+	}
+
 	private _toSignals(
 		source: Source,
 		request: SourceRequest,
@@ -357,6 +534,12 @@ export class SignalCollector {
 		const adapter = this._deps.adapters.get(source.adapter);
 		if (!adapter) {
 			throw new Error(`No source adapter named ${source.adapter}`);
+		}
+		// Only a backfill gets here with one: old documents are refused (ADR-0084 decision 4).
+		if ("normalizeDocuments" in adapter) {
+			throw new InvalidPayloadError(
+				`Adapter ${source.adapter} writes documents: no backfill`
+			);
 		}
 		const { subject, dimension } = request;
 		const observations = adapter.normalize(payload, {
@@ -396,18 +579,13 @@ export class SignalCollector {
 	}
 }
 
-/** How the signal sources see the platform. */
-const SIGNAL_CLIENT = "automated news analysis";
-
 /**
  * User-Agent of every signal request: "<client> <contact e-mail>", the form
  * SEC EDGAR's fair access policy asks for; without e-mail, the repository URL
  * is the contact NWS and Wikimedia accept.
  */
 export function signalUserAgent(contactEmail: string): string {
-	return contactEmail
-		? `${SIGNAL_CLIENT} ${contactEmail}`
-		: `${SIGNAL_CLIENT} (+https://github.com/docteur-turboss/trading-model)`;
+	return `automated news analysis ${contactEmail || "(+https://github.com/docteur-turboss/trading-model)"}`;
 }
 
 /**

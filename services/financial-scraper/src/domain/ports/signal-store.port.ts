@@ -8,7 +8,6 @@ interface AssetSignalsQuery {
 	areas: readonly string[];
 	/** The asset's applicable dimensions: signals of the others are left out. */
 	dimensions: readonly Dimension[];
-	/** Only the signals of this source. */
 	sourceId?: string;
 	/** Only the signals of this metric (`payload.metric`). */
 	metric?: string;
@@ -23,7 +22,7 @@ interface AssetSignalsQuery {
 export interface SignalStorePort {
 	/** Stores the signals; one already stored (same id) is left as it was, unless `restate`: then its payload, ingestion date and confidence are replaced. */
 	save(signals: readonly Signal[], restate?: boolean): Promise<void>;
-	/** Per source: epoch ms of its newest `ingested_at` and of its newest source-dated `observed_at` (null: none). */
+	/** Per source: epoch ms of its newest `ingested_at` and of its newest source-dated `observed_at` among those ingested in the 31 days before it (null: none). */
 	newestBySource(): Promise<
 		Map<string, { ingestedAt: number; observedAt: number | null }>
 	>;

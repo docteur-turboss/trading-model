@@ -1,6 +1,5 @@
 import {
 	type DurationMs,
-	Fitness,
 	Percentage,
 	PositiveInt,
 	Probability,
@@ -40,7 +39,6 @@ interface GAPopulationConfig {
 }
 
 interface GATerminationConfig {
-	rewardThreshold: Fitness;
 	stagnationPatience: PositiveInt;
 	maxGenerations: PositiveInt;
 	timeBudgetMs: DurationMs;
@@ -85,7 +83,6 @@ export function createGAControlGenome(): GAControlGenome {
 			survivorFraction: Probability.of(0.5),
 		},
 		termination: {
-			rewardThreshold: Fitness.of(Number.POSITIVE_INFINITY),
 			stagnationPatience: PositiveInt.of(15),
 			maxGenerations: PositiveInt.of(100),
 			timeBudgetMs: 5 * 60 * 1_000,
@@ -133,13 +130,6 @@ function adjustElitism(
 	return elitism;
 }
 
-function adjustSurvivors(survivors: number, stagnation: number): number {
-	if (stagnation > 10) {
-		return Math.min(0.9, survivors + 0.05);
-	}
-	return survivors;
-}
-
 function adjustEpisodes(
 	eps: number,
 	stagnation: number,
@@ -154,43 +144,6 @@ function adjustEpisodes(
 	return eps;
 }
 
-function isImproving(effHistory: number[]): boolean {
-	const recent = effHistory.slice(-5);
-	return recent[recent.length - 1] > recent[0];
-}
-
-function buildAdjustedControl(
-	ctrl: DeepReadonly<GAControlGenome>,
-	stagnation: number,
-	isImproving: boolean
-): GAControlGenome {
-	return {
-		...ctrl,
-		population: {
-			...ctrl.population,
-			size: PositiveInt.of(
-				adjustPopulationSize(ctrl.population.size, stagnation, isImproving)
-			),
-			elitismFraction: Probability.of(
-				adjustElitism(ctrl.population.elitismFraction, stagnation, isImproving)
-			),
-			survivorFraction: Probability.of(
-				adjustSurvivors(ctrl.population.survivorFraction, stagnation)
-			),
-		},
-		evaluation: {
-			...ctrl.evaluation,
-			episodesPerIndividual: PositiveInt.of(
-				adjustEpisodes(
-					ctrl.evaluation.episodesPerIndividual,
-					stagnation,
-					isImproving
-				)
-			),
-		},
-	};
-}
-
 export function adaptGAControl(
 	ctrl: DeepReadonly<GAControlGenome>,
 	effHistory: number[],
@@ -199,30 +152,40 @@ export function adaptGAControl(
 	if (effHistory.length < 3) {
 		return ctrl;
 	}
-	return deepFreeze(
-		buildAdjustedControl(ctrl, stagnation, isImproving(effHistory))
-	);
+	const recent = effHistory.slice(-5);
+	const improving = recent[recent.length - 1] > recent[0];
+	const { population, evaluation } = ctrl;
+	return deepFreeze({
+		...ctrl,
+		population: {
+			...population,
+			size: PositiveInt.of(
+				adjustPopulationSize(population.size, stagnation, improving)
+			),
+			elitismFraction: Probability.of(
+				adjustElitism(population.elitismFraction, stagnation, improving)
+			),
+		},
+		evaluation: {
+			...evaluation,
+			episodesPerIndividual: PositiveInt.of(
+				adjustEpisodes(evaluation.episodesPerIndividual, stagnation, improving)
+			),
+		},
+	} as GAControlGenome);
 }
 
 type StopCondition =
 	| { shouldStop: true; reason: string }
 	| { shouldStop: false };
 
-interface TerminationCheckContext {
+export function checkTerminationConditions(ctx: {
 	generation: number;
-	bestFitness: number;
 	stagnation: number;
 	elapsedMs: number;
 	ctrl: DeepReadonly<GAControlGenome>;
-}
-
-export function checkTerminationConditions(
-	ctx: TerminationCheckContext
-): StopCondition {
-	const { generation, bestFitness, stagnation, elapsedMs, ctrl } = ctx;
-	if (bestFitness >= ctrl.termination.rewardThreshold) {
-		return { shouldStop: true, reason: "Reward threshold reached" };
-	}
+}): StopCondition {
+	const { generation, stagnation, elapsedMs, ctrl } = ctx;
 	if (stagnation >= ctrl.termination.stagnationPatience) {
 		return { shouldStop: true, reason: "Stagnation patience exceeded" };
 	}

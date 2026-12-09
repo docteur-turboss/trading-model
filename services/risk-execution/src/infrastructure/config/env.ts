@@ -1,4 +1,4 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
+import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
@@ -18,16 +18,13 @@ const RISK_EXECUTION_ENV_SHAPE = {
 	TRAINER_MODEL_DIR: z.string().min(1).default("/data/checkpoints/models"),
 	/** Directory of the durable state (a PVC in K8s): kill switch, orders, paper ledger. */
 	RISK_STATE_DIR: z.string().min(1).default("/data/risk-execution"),
-	/** Allocated capital of the mode (policy §2). */
 	RISK_ALLOCATED_CAPITAL: z.coerce.number().positive().default(10_000),
-	/** JSON allow-list of spot instruments with their quantity cap per order. */
 	RISK_INSTRUMENTS: z
 		.string()
 		.min(2)
 		.default('{"BTCUSDT":{"maxQuantity":0.01}}'),
 	/** Other caps of ADR-0064 §2, a JSON object of RiskLimits overrides (at or below their hard ceiling). */
 	RISK_LIMITS_JSON: z.string().default("{}"),
-	/** Only this actor re-arms after the drawdown stop (policy §4.4). */
 	RISK_OWNER_ACTOR: z.string().min(1).default("owner"),
 	RISK_TICK_MS: z.coerce.number().int().positive().default(10_000),
 };

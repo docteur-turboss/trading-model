@@ -1,15 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { type Db, MongoClient } from "mongodb";
-import {
-	MongoAuditChainReader,
-	MongoChainState,
-} from "../../src/adapters/outbound/persistence/audit-chain-reader";
+import { describe, expect, it } from "@jest/globals";
+import type { Db, MongoClient } from "mongodb";
 import {
 	type AuditEventDocument,
 	AuditRepository,
 } from "../../src/adapters/outbound/persistence/audit-repository";
-import { ChainAudit } from "../../src/application/audit-chain/chain-audit";
 import { CHAIN_COLLISIONS_TOTAL } from "../../src/config/metrics";
+import { chainAuditOf, mongoClient } from "./fixtures";
 
 const PER_WRITER = 40;
 
@@ -31,7 +27,11 @@ async function counter(outcome: string): Promise<number> {
 }
 
 /** No gap, no duplicate chainSequence, and the verifier accepts the chain. */
-async function expectIntactChain(db: Db, expected: number): Promise<void> {
+async function expectIntactChain(
+	client: MongoClient,
+	db: Db,
+	expected: number
+): Promise<void> {
 	const seqs = (
 		await db
 			.collection("audit_events")
@@ -40,30 +40,17 @@ async function expectIntactChain(db: Db, expected: number): Promise<void> {
 			.toArray()
 	).map((d) => d.chainSequence);
 	expect(seqs).toEqual(Array.from({ length: expected }, (_, i) => i + 1));
-	const audit = new ChainAudit({
-		reader: new MongoAuditChainReader(db),
-		state: new MongoChainState(db),
-		anchors: null,
-		retentionMs: 1827 * 86_400_000,
-		metrics: { verified: () => undefined, anchored: () => undefined },
-	});
-	const report = await audit.verify("full");
+	const report = await chainAuditOf(client, db.databaseName).verify("full");
 	expect(report).toMatchObject({ broken: null });
 }
 
 describe("audit chain contention between writers (issue #496)", () => {
-	let client: MongoClient;
-	beforeAll(async () => {
-		client = await MongoClient.connect(process.env.TEST_MONGO_URI as string);
-	});
-	afterAll(async () => {
-		await client.close();
-	});
+	const client = mongoClient();
 
 	it.each([1, 2, 5])(
 		"measures retries and failures with %i writers",
 		async (n) => {
-			const db = client.db(`audit-contention-${n}-${Date.now()}`);
+			const db = client().db(`audit-contention-${n}-${Date.now()}`);
 			const repos = Array.from({ length: n }, () => new AuditRepository(db));
 			await repos[0].ensureIndexes();
 			const retried0 = await counter("retried");
@@ -87,13 +74,13 @@ describe("audit chain contention between writers (issue #496)", () => {
 			expect(failed).toBe(0);
 			expect(exhausted).toBe(0);
 			expect(stored).toBe(n * PER_WRITER);
-			await expectIntactChain(db, n * PER_WRITER);
+			await expectIntactChain(client(), db, n * PER_WRITER);
 		},
 		120000
 	);
 
 	it("keeps the chain intact when a holder freezes past the lease TTL (ADR-0052)", async () => {
-		const db = client.db(`audit-frozen-${Date.now()}`);
+		const db = client().db(`audit-frozen-${Date.now()}`);
 		const frozen = new AuditRepository(db);
 		const other = new AuditRepository(db);
 		await frozen.ensureIndexes();
@@ -130,6 +117,6 @@ describe("audit chain contention between writers (issue #496)", () => {
 		thaw();
 		await frozenWrite;
 		expect(await events.countDocuments()).toBe(4);
-		await expectIntactChain(db, 4);
+		await expectIntactChain(client(), db, 4);
 	}, 60000);
 });

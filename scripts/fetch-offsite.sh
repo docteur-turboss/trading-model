@@ -6,46 +6,8 @@
 #          BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 #          RCLONE_S3_ENDPOINT / RCLONE_S3_PROVIDER for a non-AWS store
 #
-#  After the loss of the cluster (and of the backup-data volume), the bucket
-#  written by upload_offsite (backup-lib.sh) holds the only copy. This script
-#  copies ONE run (all its files share the timestamp TS) into DIR, in the
-#  layout restore-k8s.sh reads:
-#    mongodb/<TS>/mongodb-audit.archive.gz.age   (component `mongodb-audit`, alias `mongodb`)
-#    mysql/financial_scraper_<TS>.sql.gz.age
-#    mysql-core/financial_scraper_<TS>.sql.gz.age (without the market tables
-#      of MYSQL_CORE_EXCLUDED_TABLES, backup-lib.sh)
-#    checkpoints/checkpoints_<TS>.tar.gz.age
-#    risk/risk_<TS>.tar.gz.age                   (risk-execution state, ADR-0064)
-#    spire/data_<TS>.tar.age                     (SQLite datastore + CA keys, ADR-0065)
-#    manifests/manifest_<TS>.json.age            (run manifest, backup-lib.sh)
-#  then: BACKUP_DIR=DIR bash scripts/restore-k8s.sh --timestamp TS
-#
-#  Off-site tiers (BACKUP_OFFSITE_LAYOUT=tiered, ADR-0032): the bucket holds
-#  `daily/`, `weekly/` and `monthly/`, each in the layout above. --tier picks
-#  one (default: daily when the bucket is tiered, else the bucket root, also
-#  reachable with --tier flat). weekly/ and monthly/ only hold the audit
-#  trail, the `mysql-core` dump and the manifests: fetch them with
-#  --components mongodb-audit,mysql-core (mongodb-audit alone: the audit replica
-#  set only, without the operational one, which is never promoted).
-#
-#  --pitr (point-in-time recovery, ADR-0031): the run must also hold its
-#  starting points (`mongodb/<TS>/<replica set>.pitr.age`,
-#  `mysql/financial_scraper_<TS>.pitr.age`), and the binlog / oplog archives
-#  that can follow it are fetched too (`mysql/binlog/<server>/` archived at or
-#  after TS, `mongodb/oplog/<replica set>/` ending at or after TS), then:
-#  BACKUP_DIR=DIR bash scripts/restore-k8s.sh --until <instant>
-#  Only the daily tier holds starting points and archives (ADR-0032).
-#
-#  Run selection: --timestamp TS, or else the newest run holding every file of
-#  the requested components and its run manifest. upload_offsite only copies
-#  the dumps that succeeded (write_dump renames a dump only once it is whole),
-#  so a run missing a file had a failed dump: it is skipped (and refused with
-#  --timestamp). The manifest is fetched with the run: restore-k8s.sh checks
-#  every file against it (size, sha256). It is encrypted, so it is not read
-#  here. A run without manifest is refused. Only `*.age` files are fetched: nothing is
-#  decrypted, no plaintext is written. DIR must hold no file, so that runs are
-#  never mixed. Exits 1 when the bucket is unreachable or empty, or when no
-#  run is complete for the requested components.
+#  Copies ONE run, `*.age` files only, into empty DIR for restore-k8s.sh:
+#  docs/deployment/BACKUP_DR.md#from-the-off-site-bucket.
 # =============================================================================
 
 set -euo pipefail
@@ -77,14 +39,13 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 COMPONENTS="$(normalize_components "$COMPONENTS")"
+die() { fail "$*"; exit 1; }
 
 TS_PATTERN='[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
 
 # Relative paths (inside the bucket prefix) of component `$1` for run `$2`,
 # with its PITR starting points when --pitr.
 component_files() {
-  # shellcheck disable=SC2034 # label is read by component_files branches per component
-  local label
   case "$1" in
     mongodb-audit)
       echo "mongodb/$2/mongodb-audit.archive.gz.age"
@@ -151,63 +112,48 @@ missing_files() {
 }
 
 if [ -z "$DEST" ] && ! $DRY_RUN; then
-  fail "--dest is required: the directory to fetch the run into"
-  exit 1
+  die "--dest is required: the directory to fetch the run into"
 fi
 if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^${TS_PATTERN}$ ]]; then
-  fail "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-  exit 1
+  die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
 fi
 case "$TIER" in
   ""|flat|daily|weekly|monthly) ;;
-  *) fail "--tier must be daily, weekly, monthly or flat, not '${TIER}'"; exit 1 ;;
+  *) die "--tier must be daily, weekly, monthly or flat, not '${TIER}'" ;;
 esac
 PARTS=()
 IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
 for part in "${REQUESTED[@]}"; do
   case "$part" in
     mongodb-audit|mysql|mysql-core|checkpoints|spire|risk) PARTS+=("$part") ;;
-    *) fail "Unknown component: ${part}"; exit 1 ;;
+    *) die "Unknown component: ${part}" ;;
   esac
 done
 if [ "${#PARTS[@]}" -eq 0 ]; then
-  fail "No component to fetch"
-  exit 1
+  die "No component to fetch"
 fi
 
 BUCKET="${BACKUP_S3_BUCKET:-}"
 if [ -z "$BUCKET" ]; then
-  fail "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch from (s3://bucket/prefix)"
-  exit 1
+  die "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch from (s3://bucket/prefix)"
 fi
 if ! command -v rclone >/dev/null; then
-  fail "rclone is not installed"
-  exit 1
+  die "rclone is not installed"
 fi
 # Same remote and credentials as upload_offsite (backup-lib.sh).
 REMOTE="$(offsite_remote "$BUCKET")"
 export RCLONE_S3_ENV_AUTH=true
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Fetch Off-site Backup"
-echo "  Bucket: ${BUCKET}"
-echo "  Timestamp: ${TIMESTAMP:-latest complete run}"
-echo "  Components: ${PARTS[*]}"
-echo "  Destination: ${DEST:-(dry run)}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Fetch Off-site Backup" "Bucket: ${BUCKET}" "Timestamp: ${TIMESTAMP:-latest complete run}"   "Components: ${PARTS[*]}" "Destination: ${DEST:-(dry run)}"
 
 if [ -n "$DEST" ] && [ -d "$DEST" ] && [ -n "$(find "$DEST" -type f -print -quit)" ]; then
-  fail "${DEST} already holds files: fetch into an empty directory so that runs are never mixed"
-  exit 1
+  die "${DEST} already holds files: fetch into an empty directory so that runs are never mixed"
 fi
 
 log "Listing ${BUCKET}..."
 LISTING=""
 if ! LISTING="$(rclone lsf -R --files-only "$REMOTE")"; then
-  fail "Cannot list ${BUCKET}: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT, or no such bucket or prefix"
-  exit 1
+  die "Cannot list ${BUCKET}: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT, or no such bucket or prefix"
 fi
 # Only encrypted files ever leave the cluster (upload_offsite).
 LISTING="$(grep -E '\.age$' <<<"$LISTING" || true)"
@@ -223,12 +169,8 @@ if [ "$TIER" != flat ]; then
 fi
 RUNS="$(run_timestamps <<<"$LISTING" || true)"
 if [ -z "$RUNS" ]; then
-  if [ "$TIER" = flat ]; then
-    fail "No backup run in ${BUCKET}"
-  else
-    fail "No backup run in ${BUCKET%/}/${TIER}"
-  fi
-  exit 1
+  [ "$TIER" = flat ] || die "No backup run in ${BUCKET%/}/${TIER}"
+  die "No backup run in ${BUCKET}"
 fi
 
 SELECTED=""
@@ -248,12 +190,8 @@ while read -r ts; do
 done <<<"$RUNS"
 
 if [ -n "$TIMESTAMP" ] && [ -z "$SELECTED" ]; then
-  if grep -qxF "$TIMESTAMP" <<<"$RUNS"; then
-    fail "Run ${TIMESTAMP} is incomplete for ${PARTS[*]}: missing $(missing_files "$TIMESTAMP" | tr '\n' ' ')"
-  else
-    fail "No run ${TIMESTAMP} in ${BUCKET}"
-  fi
-  exit 1
+  grep -qxF "$TIMESTAMP" <<<"$RUNS" || die "No run ${TIMESTAMP} in ${BUCKET}"
+  die "Run ${TIMESTAMP} is incomplete for ${PARTS[*]}: missing $(missing_files "$TIMESTAMP" | tr '\n' ' ')"
 fi
 if [ -z "$SELECTED" ]; then
   fail "No complete run (every dump and its run manifest) in ${BUCKET} for ${PARTS[*]}"
@@ -295,24 +233,17 @@ printf '%s\n' "${FILES[@]}" >"$LIST"
 started=$SECONDS
 log "Fetching ${#FILES[@]} file(s) into ${DEST}..."
 if ! rclone copy --s3-no-check-bucket --files-from "$LIST" "$REMOTE" "$DEST"; then
-  fail "Fetch from ${BUCKET} failed"
-  exit 1
+  die "Fetch from ${BUCKET} failed"
 fi
 for file in "${FILES[@]}"; do
   if [ ! -s "${DEST}/${file}" ]; then
-    fail "${file} is missing or empty after the fetch"
-    exit 1
+    die "${file} is missing or empty after the fetch"
   fi
 done
 
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
-echo "══════════════════════════════════════════════════"
-echo "  Restore it (writers stopped):"
-echo "  BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\"
-if $PITR; then
-  echo "    bash scripts/restore-k8s.sh --until <instant, UTC> --components $(IFS=,; echo "${PARTS[*]}")"
-else
-  echo "    bash scripts/restore-k8s.sh --timestamp ${SELECTED} --components $(IFS=,; echo "${PARTS[*]}")"
-fi
-echo "══════════════════════════════════════════════════"
+point="--timestamp ${SELECTED}"
+! $PITR || point="--until <instant, UTC>"
+banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \
+  "  bash scripts/restore-k8s.sh ${point} --components $(IFS=,; echo "${PARTS[*]}")"

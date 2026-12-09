@@ -1,23 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import { Limit, TradingSymbol } from "@trading-model/primitives/primitives";
-
-jest.mock("../../../../../src/adapters/outbound/binance/endpoints", () => ({
-	BINANCE_ENDPOINTS: {
-		depth: jest.fn((..._args: any[]) => "/api/v3/depth"),
-		candlesticks: jest.fn((..._args: any[]) => "/api/v3/klines"),
-		change24hrStats: jest.fn((..._args: any[]) => "/api/v3/ticker/24hr"),
-	},
-}));
-
-jest.mock("../../../../../src/adapters/outbound/binance/weights", () => ({
-	BINANCE_WEIGHTS: {
-		depth: jest.fn((..._args: any[]) => 5),
-		candlesticks: jest.fn((..._args: any[]) => 2),
-		change24hrStats: jest.fn((..._args: any[]) => 2),
-	},
-}));
-
+import {
+	Limit,
+	TradingSymbol,
+	UnixTimestamp,
+} from "@trading-model/primitives/primitives";
 import { createBinanceClient } from "../../../../../src/adapters/outbound/binance/binance.client";
 
 const BTC = TradingSymbol.of("BTCUSDT");
@@ -25,8 +12,12 @@ const MOCK_GET = jest.fn<(...args: any[]) => any>();
 const { get24hrTickerStats, getCandlestickData, getOrderBook } =
 	createBinanceClient({ get: MOCK_GET } as never);
 
-const LIMIT_100 = Limit.of(100, 5000);
-const LIMIT_500 = Limit.of(500, 5000);
+const CANDLES = {
+	symbol: BTC,
+	limit: Limit.of(100, 5000),
+	interval: CandleInterval.Min1,
+	startTime: UnixTimestamp.of(1620000000000),
+};
 
 describe("BinanceClient", () => {
 	beforeEach(() => {
@@ -34,53 +25,21 @@ describe("BinanceClient", () => {
 		MOCK_GET.mockResolvedValue({ data: [] });
 	});
 
-	it("getOrderBook should call depth endpoint with weight", async () => {
-		await getOrderBook({ symbol: BTC, limit: LIMIT_100 });
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/depth", {
-			weight: 5,
-		} as never);
-	});
-
-	it("getOrderBook should use default limit", async () => {
-		await getOrderBook({ symbol: BTC });
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/depth", {
-			weight: 5,
-		} as never);
-	});
-
-	it("getCandlestickData should call candlesticks endpoint with weight", async () => {
-		await getCandlestickData({
-			symbol: BTC,
-			limit: LIMIT_100,
-			interval: CandleInterval.Min1,
-		});
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/klines", {
-			weight: 2,
-		} as never);
-	});
-
-	it("getCandlestickData should use default limit", async () => {
-		await getCandlestickData({
-			symbol: BTC,
-			limit: LIMIT_500,
-			interval: CandleInterval.Min1,
-		});
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/klines", {
-			weight: 2,
-		} as never);
-	});
-
-	it("get24hrTickerStats should call 24hr endpoint with weight", async () => {
-		await get24hrTickerStats([BTC]);
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/ticker/24hr", {
-			weight: 2,
-		} as never);
-	});
-
-	it("get24hrTickerStats should handle undefined symbol", async () => {
-		await get24hrTickerStats();
-		expect(MOCK_GET).toHaveBeenCalledWith("/api/v3/ticker/24hr", {
-			weight: 2,
-		} as never);
+	it.each([
+		[() => getOrderBook({ symbol: BTC }), "depth?symbol=BTCUSDT&limit=100", 5],
+		[
+			() => getCandlestickData(CANDLES),
+			"klines?symbol=BTCUSDT&interval=1m&startTime=1620000000000&limit=100",
+			2,
+		],
+		[
+			() => get24hrTickerStats([BTC, BTC]),
+			"ticker/24hr?symbols=%5B%22BTCUSDT%22%2C%22BTCUSDT%22%5D",
+			2,
+		],
+		[() => get24hrTickerStats(), "ticker/24hr", 80],
+	])("calls /api/v3/%#: %s with its weight", async (call, path, weight) => {
+		await call();
+		expect(MOCK_GET).toHaveBeenCalledWith(`/api/v3/${path}`, { weight });
 	});
 });

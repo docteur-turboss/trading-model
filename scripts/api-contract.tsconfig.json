@@ -2,14 +2,8 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@trading-model/address-manager/*": [
-        "../packages/address-manager/src/*"
-      ],
-      "@trading-model/broker-message/*": [
-        "../packages/broker-message/src/*"
-      ],
-      "@trading-model/common/*": [
-        "../packages/common/src/*"
+      "@trading-model/messaging-client/*": [
+        "../packages/messaging-client/src/*"
       ],
       "@trading-model/contracts/*": [
         "../packages/contracts/src/*"
@@ -25,9 +19,6 @@
       ],
       "@trading-model/primitives/*": [
         "../packages/primitives/src/*"
-      ],
-      "@trading-model/reliability/*": [
-        "../packages/reliability/src/*"
       ]
     }
   }

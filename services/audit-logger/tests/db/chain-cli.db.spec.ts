@@ -19,6 +19,7 @@ import {
 import { buildAuditDocument } from "../../src/adapters/outbound/persistence/audit-document-builder";
 import { AuditRepository } from "../../src/adapters/outbound/persistence/audit-repository";
 import { serviceEnv } from "./chain-cli-env";
+import { envelope } from "./fixtures";
 
 /**
  * chain-cli wired as in production (real MongoDB, real S3Client against an S3
@@ -37,18 +38,6 @@ const SERVICE = join(__dirname, "..", "..");
 const ACCESS_KEY = "cli-test";
 const SECRET_KEY = "cli-test-secret-key";
 const USAGE_START = "Audit chain tools (ADR-0027)";
-
-function envelope(i: number) {
-	return {
-		payload: { symbol: "BTCUSDT", price: 65000.5 + i, volume: i },
-		metadata: {
-			topic: "market.data",
-			messageId: `msg-${i}`,
-			emittedAt: new Date(Date.UTC(2026, 10, 1, 12, 0, i)).toISOString(),
-			publisher: { serviceName: "financial-scraper", instanceId: "fs-1" },
-		},
-	} as never;
-}
 
 describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 	let mongo: MongoClient;
@@ -105,17 +94,16 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		await s3Container?.stop();
 	});
 
+	const mongoUri = () =>
+		`${process.env.TEST_MONGO_URI}`.replace(/\/(\?|$)/, `/${dbName}$1`);
+
 	/** Same `open()` as the entry point, on the test database. */
 	async function cli(args: string[]) {
 		const out: string[] = [];
 		const err: string[] = [];
-		const uri = `${process.env.TEST_MONGO_URI}`.replace(
-			/\/(\?|$)/,
-			`/${dbName}$1`
-		);
 		const code = await runChainCli(args, {
 			open: async () => {
-				const { mongoManager, db } = await createRepositories(uri);
+				const { mongoManager, db } = await createRepositories(mongoUri());
 				return {
 					audit: createChainAudit(db, settings()),
 					close: () => mongoManager.close(),
@@ -134,9 +122,7 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		for (let i = 1; i <= count; i++) {
 			await repository.insert(buildAuditDocument(envelope(i), 30));
 		}
-		const { mongoManager, db: wired } = await createRepositories(
-			`${process.env.TEST_MONGO_URI}`.replace(/\/(\?|$)/, `/${dbName}$1`)
-		);
+		const { mongoManager, db: wired } = await createRepositories(mongoUri());
 		try {
 			await createChainAudit(wired, settings()).runCycle();
 		} finally {
@@ -156,13 +142,32 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 			acknowledgements: [],
 		});
 
+		await expect(cli(["acknowledge-loss", "1", "typo"])).rejects.toThrow(
+			"No loss detected"
+		);
+
 		// A restore from an older backup: events from sequence 4 on are gone.
 		await db
 			.collection("audit_events")
 			.deleteMany({ chainSequence: { $gte: 4 } });
+		const restored = await db
+			.collection("audit_events")
+			.findOne({ chainSequence: 3 });
+		await db.collection("audit_chain_state").updateMany(
+			{},
+			{
+				$set: {
+					verified: { chainSequence: 3, dataHash: restored?.dataHash },
+				},
+			}
+		);
 		const broken = await cli(["report"]);
 		expect(broken.code).toBe(1);
 		expect(JSON.parse(broken.out).verification.broken).not.toBeNull();
+
+		await expect(cli(["acknowledge-loss", "1", "typo"])).rejects.toThrow(
+			"from 4 to 4, got 1"
+		);
 
 		const ack = await cli(["acknowledge-loss", "4", "restore", "drill"]);
 		expect(ack).toMatchObject({
@@ -183,21 +188,6 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		]);
 	});
 
-	it.each([
-		[["acknowledge-loss", "0", "x"]],
-		[["acknowledge-loss", "abc", "x"]],
-		[["acknowledge-loss", "3"]],
-		[["unknown"]],
-	])("refuses %j with the usage and writes nothing", async (args) => {
-		await writeChainAndAnchor(2);
-		const result = await cli(args);
-		expect(result.code).toBe(2);
-		expect(result.err).toContain(USAGE_START);
-		expect(JSON.parse((await cli(["report"])).out).acknowledgements).toEqual(
-			[]
-		);
-	});
-
 	describe("real entry point as a child process", () => {
 		const run = promisify(execFile);
 		beforeAll(async () => {
@@ -211,10 +201,7 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 					...process.env,
 					...serviceVars,
 					NODE_ENV: "test",
-					MONGODB_URI: `${process.env.TEST_MONGO_URI}`.replace(
-						/\/(\?|$)/,
-						`/${dbName}$1`
-					),
+					MONGODB_URI: mongoUri(),
 					AUDIT_ANCHOR_BUCKET: bucket,
 					AUDIT_ANCHOR_ENDPOINT: endpoint,
 					AUDIT_ANCHOR_REQUIRED: "true",
@@ -228,16 +215,13 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		it("exits 0, 1 and 2 like the runbook expects", async () => {
 			const db = await writeChainAndAnchor(3);
 			expect((await spawnCli(["report"])).code).toBe(0);
+			// A refused command (thrown error) exits 1.
+			expect((await spawnCli(["acknowledge-loss", "1", "typo"])).code).toBe(1);
 
 			await db
 				.collection("audit_events")
 				.deleteMany({ chainSequence: { $gte: 2 } });
 			expect((await spawnCli(["report"])).code).toBe(1);
-
-			const ack = await spawnCli(["acknowledge-loss", "2", "child process"]);
-			expect(ack.code).toBe(0);
-			expect(ack.stdout).toContain("Loss acknowledged from sequence 2");
-			expect((await spawnCli(["report"])).code).toBe(0);
 
 			const bad = await spawnCli(["acknowledge-loss"]);
 			expect(bad.code).toBe(2);

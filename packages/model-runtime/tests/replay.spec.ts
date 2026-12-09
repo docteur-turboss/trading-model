@@ -3,90 +3,65 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { AGENT_STATE_DIM } from "../src/agent/agent-state";
 import { playEpisode } from "../src/agent/decision-events";
 import { FEATURE_DIM } from "../src/feature-vector-codec";
-import { ActivationType, NormalisationType } from "../src/neural-network/type";
 import {
 	decideOnLastBar,
+	MIN_DECISION_BARS,
 	type PolicyGenome,
 	policyAgentConfig,
 	replayModel,
 } from "../src/replay";
+import { mlp, SIMULATOR, T0, waveCandles } from "./fixtures";
 
-const T0 = 1_700_000_000_000;
-const candles = Array.from({ length: 560 }, (_, idx) => {
-	const price = 100 + 8 * Math.sin(idx / 5) + idx / 20;
-	return {
-		timestamp: T0 + idx * 60_000,
-		closeTimestamp: T0 + idx * 60_000 + 59_999,
-		open: price - 0.3,
-		high: price + 1,
-		low: price - 1,
-		close: price,
-		volume: 1000 + 300 * Math.cos(idx),
-	} as unknown as CandleData;
-});
-const SIMULATOR = {
-	initialCash: 1000,
-	feeRate: 0.001,
-	executionCostRate: 0.0005,
-	tradeFraction: 0.1,
-	observePosition: true,
-};
+const candles = waveCandles(560);
 
 function genome(variant: "every-bar" | "on-event"): {
 	genome: PolicyGenome;
 	weights: Float32Array;
 } {
 	const event = variant === "on-event";
-	const inputDim = FEATURE_DIM + AGENT_STATE_DIM + (event ? 1 : 0);
-	const outputDim = event ? 5 : 3;
-	const hidden = 4;
+	// Weights the greedy policy trades with on these candles.
+	const { network, weights } = mlp(
+		FEATURE_DIM + AGENT_STATE_DIM + (event ? 1 : 0),
+		event ? 5 : 3,
+		4,
+		(idx) => (event ? Math.cos(idx * 0.9) * 2 : Math.sin(idx * 1.7))
+	);
+	const decision = {
+		mode: "on_event" as const,
+		priceMove: 0.01,
+		volumeMultiple: 1,
+		minGap: 2,
+	};
 	return {
 		genome: {
 			network: {
-				inputDim,
-				outputDim,
-				hiddenLayers: [{ neurons: hidden, activation: ActivationType.Tanh }],
-				normalization: NormalisationType.None,
+				...network,
 				...(event && {
 					actionSet: "sized_50_100" as const,
 					inputMask: [true, false],
 				}),
 			},
 			rl: {
-				horizon: event
-					? {
-							frameSkip: 1,
-							decision: {
-								mode: "on_event",
-								priceMove: 0.01,
-								volumeMultiple: 1,
-								minGap: 2,
-							},
-						}
-					: { frameSkip: 3 },
+				horizon: event ? { frameSkip: 1, decision } : { frameSkip: 3 },
 			},
 		},
-		// Weights the greedy policy trades with on these candles.
-		weights: new Float32Array(
-			inputDim * hidden + hidden + hidden * outputDim + outputDim
-		).map((_, idx) => (event ? Math.cos(idx * 0.9) * 2 : Math.sin(idx * 1.7))),
+		weights,
 	};
 }
 
+const replayInput = (variant: "every-bar" | "on-event" = "every-bar") => ({
+	...genome(variant),
+	simulator: SIMULATOR,
+	candles,
+});
+
 describe("replayModel (ADR-0079 §3)", () => {
+	const testFrom = candles[80].timestamp;
+
 	it.each(["every-bar", "on-event"] as const)(
 		"plays the test steps greedily and gives the admission ratios (%s)",
 		(variant) => {
-			const { genome: g, weights } = genome(variant);
-			const replay = () =>
-				replayModel({
-					genome: g,
-					weights,
-					testFrom: candles[80].timestamp,
-					simulator: SIMULATOR,
-					candles,
-				});
-
+			const replay = () => replayModel({ ...replayInput(variant), testFrom });
 			const ratios = replay();
 			expect(ratios.sharpe).not.toBe(0);
 			expect(Number.isFinite(ratios.calmar)).toBe(true);
@@ -104,29 +79,22 @@ describe("replayModel (ADR-0079 §3)", () => {
 	});
 
 	it("drops inconsistent candles and those before the last gap, as the trainer does", () => {
-		const { genome: g, weights } = genome("every-bar");
 		const replay = (bars: CandleData[]) =>
-			replayModel({
-				genome: g,
-				weights,
-				testFrom: candles[80].timestamp,
-				simulator: SIMULATOR,
-				candles: bars,
-			});
-		const early = {
-			...candles[0],
-			timestamp: T0 - 600_000,
-			close: 1,
-			volume: 1e6,
-		} as unknown as CandleData;
+			replayModel({ ...replayInput(), testFrom, candles: bars });
+		const outlier = { close: 1, volume: 1e6 };
+		const early = { ...candles[0], ...outlier, timestamp: T0 - 600_000 };
 		const broken = {
 			...candles[50],
+			...outlier,
 			timestamp: candles[50].timestamp + 1,
-			close: 1e4,
-			volume: 1e6,
-		} as unknown as CandleData;
+		};
 		expect(
-			replay([early, ...candles.slice(0, 51), broken, ...candles.slice(51)])
+			replay([
+				early,
+				...candles.slice(0, 51),
+				broken,
+				...candles.slice(51),
+			] as CandleData[])
 		).toEqual(replay(candles));
 	});
 });
@@ -135,20 +103,17 @@ describe("decideOnLastBar (ADR-0087)", () => {
 	it.each(["every-bar", "on-event"] as const)(
 		"decides on the last bar of the window, the same way twice (%s)",
 		(variant) => {
-			const { genome: g, weights } = genome(variant);
-			const decide = (length: number) =>
-				decideOnLastBar({
-					genome: g,
-					weights,
-					simulator: SIMULATOR,
-					candles: candles.slice(0, length),
-				});
-			const answers = Array.from({ length: 60 }, (_, idx) => decide(61 + idx));
+			const input = replayInput(variant);
+			const decideAll = () =>
+				Array.from({ length: 60 }, (_, idx) =>
+					decideOnLastBar({ ...input, candles: candles.slice(0, 61 + idx) })
+				);
+			const answers = decideAll();
 			for (const [idx, answer] of answers.entries()) {
 				expect(answer?.barTimestamp).toBe(candles[60 + idx].timestamp);
 			}
 			expect(answers.map((answer) => answer?.position)).toEqual(
-				Array.from({ length: 60 }, (_, idx) => decide(61 + idx)?.position)
+				decideAll().map((answer) => answer?.position)
 			);
 			// The window starts at the same bar: a position change is an order on the last bar.
 			const moves = answers.filter(
@@ -172,18 +137,19 @@ describe("decideOnLastBar (ADR-0087)", () => {
 	it.each([3, 4])(
 		"changes position only on a frameSkip %i decision bar or the next one, in absolute time",
 		(frameSkip) => {
-			const { genome: base, weights: every } = genome("every-bar");
-			const g: PolicyGenome = { ...base, rl: { horizon: { frameSkip } } };
-			const weights = every.map((_, idx) => Math.sin(idx * 1.1) * 5);
+			const base = replayInput();
+			const input = {
+				...base,
+				genome: { ...base.genome, rl: { horizon: { frameSkip } } },
+				weights: base.weights.map((_, idx) => Math.sin(idx * 1.1) * 5),
+			};
 			let moves = 0;
 			// Window starts of every parity, growing one bar at a time from the same start.
 			for (let start = 0; start < frameSkip; start++) {
 				let previous: number | undefined;
 				for (let end = start + 100; end < start + 200; end++) {
 					const answer = decideOnLastBar({
-						genome: g,
-						weights,
-						simulator: SIMULATOR,
+						...input,
 						candles: candles.slice(start, end),
 					});
 					if (previous !== undefined && answer?.position !== previous) {
@@ -200,16 +166,29 @@ describe("decideOnLastBar (ADR-0087)", () => {
 		}
 	);
 
-	it("has no decision for a window without a step", () => {
-		const { genome: g, weights } = genome("every-bar");
-		expect(
+	it("has no decision when a gap leaves fewer than the minimum bars", () => {
+		const decideAfterGap = (kept: number) =>
 			decideOnLastBar({
-				genome: g,
-				weights,
-				simulator: SIMULATOR,
-				candles: candles.slice(0, 1),
-			})
-		).toBeUndefined();
+				...replayInput(),
+				candles: [...candles.slice(0, 100), ...candles.slice(101, 101 + kept)],
+			});
+		expect(decideAfterGap(MIN_DECISION_BARS - 1)).toBeUndefined();
+		expect(decideAfterGap(MIN_DECISION_BARS)).toBeDefined();
+	});
+
+	it("decides on a daily series with weekends and holidays", () => {
+		const DAY = 86_400_000;
+		// 500 calendar days of a stock: no weekend bar, one Monday off in ten.
+		const daily = Array.from({ length: 500 }, (_, day) => day)
+			.filter((day) => day % 7 < 5 && day % 70 !== 0)
+			.map((day, idx) => ({
+				...candles[idx % candles.length],
+				timestamp: day * DAY,
+				closeTimestamp: (day + 1) * DAY - 1,
+			})) as unknown as CandleData[];
+		expect(
+			decideOnLastBar({ ...replayInput(), candles: daily })?.barTimestamp
+		).toBe(daily[daily.length - 1].timestamp);
 	});
 });
 

@@ -42,7 +42,7 @@ metadata:
     app.kubernetes.io/part-of: trading-model
 type: Opaque
 stringData:
-  AUTH_TOKENS: dev:${process.env.CI_RENDER_SCOPES ?? "read+risk:admin"}:dev-token-0123456789abcdef0123456789abcdef
+  AUTH_TOKENS: dev:${process.env.CI_RENDER_SCOPES ?? "read+risk:admin+risk:rearm"}:dev-token-0123456789abcdef0123456789abcdef
   SERVICE_BOOTSTRAP_TOKEN: dev-bootstrap-change-me
   MYSQL_ROOT_PASSWORD: dev-mysql-root
   MYSQL_PASSWORD: dev-mysql

@@ -1,13 +1,9 @@
 # ADR-0068: Test Segment for the Published Model Metrics
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #885)
 **Related:** [ADR-0022](./0022-versioned-model-artifacts.md) (manifest metrics), [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md) (metrics definition), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point-in-time, MT4 test candles)
-**Verified by:** `services/trader-trainer/tests/unit/domain/market-data/test-segment.spec.ts`, `services/trader-trainer/tests/unit/domain/genetic-algorithm/evaluation-pipeline.spec.ts`, `bun run contracts:check`
-
-## Context
-
-The live trainer split its data 80 / 20 into training and validation and selected the best genome on the validation. The published `sharpe`, `avgPnl` and `maxDrawdown` came from the same data: biased upward by the selection itself (audit risque-trading 2026-11-11, M1, issue #885). Only the MT4 script had a real test segment.
+**Verified by:** `services/trader-trainer/tests/unit/domain/market-data/window-splitter.spec.ts`, `services/trader-trainer/tests/unit/domain/genetic-algorithm/evaluation-pipeline.spec.ts`, `bun run contracts:check`
 
 ## Decision
 

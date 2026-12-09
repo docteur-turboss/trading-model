@@ -1,10 +1,9 @@
 import "./telemetry";
-import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import type { Leadership } from "@trading-model/reliability/leadership";
 import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
+import type { Leadership } from "@trading-model/runtime-http/leadership";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
 import { FIND_A_SERVICE } from "../config/address-manager";
@@ -18,21 +17,15 @@ import { createServer } from "./server";
 
 let leadership: Leadership | null = null;
 
-const CONTAINER = createTraderTrainerContainer(
+const { trainer, trainingLoop, symbols, models } = createTraderTrainerContainer(
 	ENV,
 	new ScraperCandleHistory(buildTlsFromEnv(ENV), FIND_A_SERVICE),
 	new ScraperSignalHistory(buildTlsFromEnv(ENV), FIND_A_SERVICE)
 );
 
-const { trainer, trainingLoop, symbols, models } = CONTAINER;
-
-/** MODEL_DOWNLOAD_CALLERS, comma-separated service names (ADR-0022). */
-const MODEL_DOWNLOAD_CALLERS = parseCommaSeparated(ENV.MODEL_DOWNLOAD_CALLERS);
-
 createBootstrap({
 	name: "Trader Trainer",
-	createServer: () =>
-		createServer(trainer, { models, downloadCallers: MODEL_DOWNLOAD_CALLERS }),
+	createServer: () => createServer(trainer, { models }),
 	onStart: async () => {
 		await trainer.rehydrate(symbols);
 

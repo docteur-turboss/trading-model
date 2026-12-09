@@ -7,11 +7,7 @@
 
 ## Context
 
-The 2026-11-01 backup and restore audit (finding A6, issue #291) found an effective RPO of 24 h for every database: one dump a day at 02:00 (CronJob `db-backup`), no restore to an instant between two dumps.
-
-- MySQL writes binlogs (`log-bin`, ROW, GTID, `deploy/k8s/infra/mysql.yaml`) that nobody copied: they live and die with the volume of `mysql-0`, the only member holding data (ADR-0020). The same server holds `financial_scraper` and the SPIRE datastore.
-- MongoDB's oplog was only captured during the dump (`mongodump --oplog`).
-- `BACKUP_DR.md` stated it ("RPO is 24 h") while the audit trail (`mongo-audit`) is classified Critical: an incident late in the day lost up to 24 h of audit events, candles and dead letters, and left a hole in the audit chain to acknowledge (ADR-0027).
+The 2026-11-01 backup audit (finding A6, issue #291) found an effective RPO of 24 h for every database: one daily dump, binlogs that lived and died with the `mysql-0` volume (ADR-0020), and an oplog only captured during the dump.
 
 The project owner chose on 2026-11-03 (issue #291): **RPO 1 h**; keep the frequent backups for the **last 72 hours** only, and only the daily backups beyond that, to save storage.
 
@@ -58,19 +54,14 @@ Monitoring: `backup_last_success_timestamp` / `backup_last_status` with `run="in
 
 ## Consequences
 
-### Positive
-
-- At most 1 h of audit events, dead letters and market data lost with a volume, instead of 24 h; the hole to acknowledge in the audit chain (ADR-0027) shrinks accordingly.
-- Restore to an instant before a logical error (bad migration, wrong delete) over the last 72 h.
 - The CI drill (`tests/k8s/run-kind.sh`, `verify_backup`) writes after the dump, archives, destroys and restores with `--until`, and checks that those writes come back, nothing after the instant does, and the audit chain verifies.
 
 ### Negative
 
 - Not continuous: what was written since the last hourly archive is lost.
 - Older than 72 h, restores are day by day.
-- `backup-tools` grows (Oracle Linux base, MySQL client): about 750 MB uncompressed. It is pulled by the backup jobs and restores only.
+- `backup-tools` grows to about 750 MB uncompressed (backup jobs and restores only).
 - Writers must be stopped during a point-in-time restore: a row written between the dump restore and the replay makes the replay fail (exit 1).
-- Kubernetes only: the Docker scripts keep the daily dump (compose MongoDB is no replica set).
 
 ## Amendment 2026-11 (issue #767): MySQL client TLS
 

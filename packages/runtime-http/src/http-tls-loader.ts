@@ -1,16 +1,10 @@
 import fs from "node:fs";
 import type https from "node:https";
 import tls from "node:tls";
-import type {
-	TlsPaths,
-	TlsPemBundle,
-} from "@trading-model/common/config/tls-paths";
-import { normalizeError } from "@trading-model/common/utils/errors";
-import {
-	extractCanonicalServiceName,
-	normalizeServiceName,
-} from "@trading-model/common/utils/spiffe";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { CaPem, CertPem, KeyPem } from "@trading-model/primitives/primitives";
+import type { TlsPaths, TlsPemBundle } from "./config/tls-paths";
+import { extractCanonicalServiceName, normalizeServiceName } from "./spiffe";
 
 function readTlsFileSync(filePath: string, label: string): string {
 	try {

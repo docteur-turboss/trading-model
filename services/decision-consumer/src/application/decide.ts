@@ -1,12 +1,10 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { TimerHandle } from "@trading-model/common/utils/timer-handle";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
-import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
-import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
+import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
-import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
+import type { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -15,70 +13,74 @@ import {
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
 import type { DurationMs } from "@trading-model/primitives/primitives";
 import { runJob } from "@trading-model/runtime-http/correlation-id";
+import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 import {
+	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
+	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../config/metrics";
-import { decisionId, type PromotedModel } from "../domain/decision";
+import {
+	decisionId,
+	type OrderLimits,
+	type PromotedModel,
+} from "../domain/decision";
 
-interface Trainer {
-	manifest(symbol: string, version: string): Promise<ModelManifest>;
-	weights(
-		symbol: string,
-		version: string
-	): Promise<{ bytes: Uint8Array; sha256: string | undefined }>;
-}
-
-interface Scraper {
-	candles(
-		symbol: string,
-		from: number,
-		to: number,
-		intervalMs: number
-	): Promise<CandleData[]>;
-}
+type Trainer = Pick<TrainerClient<ModelManifest>, "manifest" | "weights">;
+type Scraper = Pick<ScraperClient, "candles">;
 
 interface Risk {
 	position(symbol: string): Promise<number>;
-	send(
-		intent: Intent
-	): Promise<{ status: string; clientOrderId: string; reason?: string }>;
+	send(intent: Intent): Promise<{
+		status: string;
+		clientOrderId: string;
+		reason?: string;
+		original?: { status: string; reason?: string };
+	}>;
 }
 
 interface Audit {
-	promotionLoaded(fields: {
-		symbol: string;
-		version: string;
-		sha256: string;
-	}): Promise<void>;
+	promotionLoaded(fields: PromotedModel & { sha256: string }): Promise<void>;
 }
 
-/** A promoted model once verified and audited. */
 interface Loaded {
 	manifest: ModelManifest;
 	weights: Float32Array;
 	intervalMs: number;
 }
 
-/** Order quantity bounded by the real position (sale) or the room left under the exposure cap (buy), 8 decimals. */
+/** Worst order price over the reference price: risk-execution accepts a market up to `1 / (1 - band)` of it (`price_gap`), then adds the band. */
+const worstFactor = (bandPct: number): number => (1 + bandPct) / (1 - bandPct);
+
+const floor8 = (value: number): number => Math.floor(value * 1e8) / 1e8;
+
+/**
+ * Order quantity bounded by the real position (sale) or the room left under the exposure cap (buy), 8 decimals.
+ * A buy is valued at the worst price risk-execution can check: market up to reference / (1 - band), limit band above it.
+ */
 function sized(
 	order: { side: string; quantity: number },
 	held: number,
 	price: number,
-	manifest: ModelManifest
+	manifest: ModelManifest,
+	capital: number,
+	bandPct: number
 ): number {
 	const cap =
-		(manifest.replay?.simulator.initialCash ?? 0) *
+		capital *
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
-	const room = order.side === "buy" ? Math.max(0, cap / price - held) : held;
-	return Math.floor(Math.min(order.quantity, room) * 1e8) / 1e8;
+	const room =
+		order.side === "buy"
+			? Math.max(0, cap / (price * worstFactor(bandPct)) - held)
+			: held;
+	return floor8(Math.min(order.quantity, room));
 }
 
-/** Records why a model did not decide this time; logged once per change by the caller's tick. */
-const skip = (model: PromotedModel, reason: string): void => {
-	DECISION_SKIPPED_TOTAL.inc({ reason });
-	getLogger().warn("Promoted model skipped", { ...model, reason });
-};
+/** Smallest order notional, as a fraction of the allocated capital: below it the gap is rounding dust. */
+const MIN_GAP_FRACTION = 0.0001;
+
+// The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
+const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
 /**
  * One pass over the promoted models (ADR-0087). Per model: load it once (manifest
@@ -94,6 +96,10 @@ export function createDecisionTick(deps: {
 	audit: Audit;
 	/** Bars of the window the model decides on (features normalise from its first bar). */
 	windowBars: number;
+	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
+	allocatedCapital: number;
+	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
+	orderLimits: OrderLimits;
 	now?: () => number;
 }) {
 	const now = deps.now ?? Date.now;
@@ -102,18 +108,32 @@ export function createDecisionTick(deps: {
 	const refused = new Map<string, string>();
 	const audited = new Set<string>();
 	const decided = new Map<string, number>();
+	/** Symbol -> last skip logged, cleared by a decision. */
+	const skipped = new Map<string, string>();
+
+	/** Counts why a model did not decide; logs and answers true only when that changes. */
+	function skip(model: PromotedModel, reason: string): boolean {
+		DECISION_SKIPPED_TOTAL.inc({ reason });
+		// No error message in the key: it carries the candle window URL, new at every bar.
+		const state = `${model.version}:${reason}`;
+		if (skipped.get(model.symbol) === state) {
+			return false;
+		}
+		skipped.set(model.symbol, state);
+		getLogger().warn("Promoted model skipped", { ...model, reason });
+		return true;
+	}
 
 	async function load(model: PromotedModel): Promise<Loaded | undefined> {
-		const key = model.symbol;
-		if (refused.get(key) === model.version) {
+		if (refused.get(model.symbol) === model.version) {
 			return undefined;
 		}
-		const known = loaded.get(key);
+		const known = loaded.get(model.symbol);
 		if (known) {
 			return known;
 		}
 		const refuse = (reason: string): void => {
-			refused.set(key, model.version);
+			refused.set(model.symbol, model.version);
 			skip(model, reason);
 		};
 		const manifest = await deps.trainer.manifest(model.symbol, model.version);
@@ -129,11 +149,7 @@ export function createDecisionTick(deps: {
 		}
 		// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 		const { network } = manifest.genome;
-		const expectedDim =
-			FEATURE_DIM +
-			AGENT_STATE_DIM +
-			(isEventDriven(manifest.genome.rl.horizon) ? 1 : 0);
-		if (network.inputDim !== expectedDim) {
+		if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon)) {
 			refuse("incompatible-features");
 			return undefined;
 		}
@@ -142,7 +158,6 @@ export function createDecisionTick(deps: {
 			model,
 			manifest,
 			weights: weights.bytes,
-			headerSha256: weights.sha256,
 		});
 		const value = {
 			manifest,
@@ -150,7 +165,7 @@ export function createDecisionTick(deps: {
 			weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
 			intervalMs,
 		};
-		loaded.set(key, value);
+		loaded.set(model.symbol, value);
 		return value;
 	}
 
@@ -160,12 +175,14 @@ export function createDecisionTick(deps: {
 		if ((decided.get(model.symbol) ?? 0) >= bar) {
 			return;
 		}
-		const candles = await deps.scraper.candles(
-			model.symbol,
-			bar - deps.windowBars * intervalMs,
-			bar + intervalMs,
-			intervalMs
-		);
+		const read = (from: number) =>
+			deps.scraper.candles(model.symbol, from, bar + intervalMs, intervalMs);
+		// The bar alone first: while it is not in, a pass does not read the whole window.
+		if ((await read(bar)).length === 0) {
+			skip(model, "missing-bar");
+			return;
+		}
+		const candles = await read(bar - deps.windowBars * intervalMs);
 		const replay = manifest.replay;
 		const decision =
 			replay &&
@@ -174,11 +191,12 @@ export function createDecisionTick(deps: {
 				weights: current.weights,
 				simulator: {
 					...replay.simulator,
+					initialCash: deps.allocatedCapital,
 					maxExposureFraction: manifest.riskLimits?.maxExposureFraction,
 				},
 				candles,
 			});
-		// The bar is not in yet (or a gap cut the window): try again on the next pass.
+		// A gap left too few bars, or the bar is not usable: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {
 			skip(model, "missing-bar");
 			return;
@@ -192,45 +210,83 @@ export function createDecisionTick(deps: {
 			{ side, quantity: Math.abs(gap) },
 			held,
 			decision.price,
-			manifest
+			manifest,
+			deps.allocatedCapital,
+			deps.orderLimits.priceBandPct
 		);
-		if (quantity > 0) {
-			const sent = await deps.risk.send({
-				decisionId: decisionId(model, bar),
-				symbol: model.symbol,
-				side,
-				quantity,
-				referencePrice: decision.price,
-				// Decision time, not the bar close: a daily bar lands ~1 h 30 after its close (ADR-0087 §5).
-				referenceAt: now(),
-				model,
-			});
-			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout): success.
-			const result =
-				sent.reason === "duplicate_client_order_id"
-					? { ...sent, status: "received", reason: undefined }
-					: sent;
-			DECISION_INTENTS_TOTAL.inc({
-				outcome: result.status,
-				reason: result.reason ?? "",
-			});
-			if (result.status === "rejected") {
-				getLogger().warn("Intent rejected by risk-execution", {
-					...model,
-					decisionId: result.clientOrderId,
-					reason: result.reason,
+		// A target of zero closes the position whatever its size.
+		const minQuantity =
+			decision.position === 0
+				? 0
+				: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
+		if (quantity > 0 && quantity >= minQuantity) {
+			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
+			// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
+			const { orderNotionalPct, priceBandPct, maxQuantity } = deps.orderLimits;
+			const slice = floor8(
+				Math.min(
+					(orderNotionalPct * deps.allocatedCapital) /
+						(decision.price * worstFactor(priceBandPct)),
+					maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
+				)
+			);
+			let remaining = quantity;
+			let rank = 0;
+			while (remaining > 0) {
+				const part = Math.min(remaining, slice);
+				const sent = await deps.risk.send({
+					decisionId: decisionId(model.symbol, bar, rank++),
+					symbol: model.symbol,
+					side,
+					quantity: part,
+					referencePrice: decision.price,
+					// Decision time, not the bar close: a daily bar lands ~1 h 30 after its close (ADR-0087 §5).
+					referenceAt: now(),
+					// Equal slices would be duplicates for risk-execution.
+					allowRepeat: rank > 1 ? true : undefined,
+					model,
 				});
+				// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
+				// success, unless it says that first order was rejected.
+				let result = sent;
+				if (sent.reason === "duplicate_client_order_id") {
+					const { original } = sent;
+					result =
+						original && REJECTIONS.has(original.status)
+							? { ...sent, status: original.status, reason: original.reason }
+							: { ...sent, status: "received", reason: undefined };
+				}
+				DECISION_INTENTS_TOTAL.inc({
+					outcome: result.status,
+					reason: result.reason ?? "",
+				});
+				if (REJECTIONS.has(result.status)) {
+					getLogger().warn("Intent rejected by risk-execution", {
+						...model,
+						decisionId: result.clientOrderId,
+						reason: result.reason,
+					});
+					break;
+				}
+				remaining = floor8(remaining - part);
 			}
 		} else {
-			DECISION_INTENTS_TOTAL.inc({
-				outcome: "hold",
-				reason: gap === 0 ? "" : "no-room",
-			});
+			let reason = "";
+			if (gap !== 0) {
+				// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
+				reason =
+					Math.abs(gap) < Math.max(minQuantity, 1e-8)
+						? "below-min-gap"
+						: "no-room";
+			}
+			DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
 		}
 		decided.set(model.symbol, bar);
+		skipped.delete(model.symbol);
 	}
 
 	return async (): Promise<void> => {
+		const end = DECISION_PASS_DURATION_SECONDS.startTimer();
 		for (const model of deps.promoted) {
 			try {
 				const current = await load(model);
@@ -246,30 +302,30 @@ export function createDecisionTick(deps: {
 				}
 				await decide(model, current);
 			} catch (error) {
-				skip(model, "error");
-				getLogger().error("Decision failed", {
-					...model,
-					error: normalizeError(error),
-				});
+				if (skip(model, "error")) {
+					getLogger().error("Decision failed", {
+						...model,
+						error: normalizeError(error),
+					});
+				}
 			}
 		}
+		end();
 	};
 }
 
-/** Runs `tick` every `intervalMs`; returns the stop. */
+/** Runs `tick` every `intervalMs`; returns the stop, which resolves once the pass in flight ends. */
 export function startDecisionLoop(
 	tick: () => Promise<unknown>,
 	intervalMs: DurationMs
-): () => void {
-	let running = false;
+): () => Promise<void> {
+	let running: Promise<unknown> | undefined;
 	const timer = new TimerHandle();
 	timer.startInterval(() => {
-		// A slow pass is not stacked on itself.
-		if (running) {
+		if (running !== undefined) {
 			return;
 		}
-		running = true;
-		void runJob("decision-consumer.tick", tick)
+		running = runJob("decision-consumer.tick", tick)
 			.catch((error: unknown) => {
 				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
 				getLogger().error("decision pass failed", {
@@ -277,8 +333,11 @@ export function startDecisionLoop(
 				});
 			})
 			.finally(() => {
-				running = false;
+				running = undefined;
 			});
 	}, intervalMs);
-	return () => timer.stop();
+	return async () => {
+		timer.stop();
+		await running;
+	};
 }

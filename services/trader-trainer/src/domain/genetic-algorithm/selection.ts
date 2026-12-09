@@ -1,9 +1,5 @@
 import type { LamarckGenome, PopMember } from "./genome";
 
-function _randomIndex(population: PopMember[], rng: () => number): number {
-	return Math.floor(rng() * population.length);
-}
-
 /**
  * Tournament selection: the fittest of `tournamentK` members drawn with
  * replacement from `population` (evaluated PopMembers).
@@ -13,9 +9,10 @@ export function selectParent(
 	rng: () => number,
 	tournamentK = 3
 ): LamarckGenome {
-	let best = population[_randomIndex(population, rng)];
+	const draw = () => population[Math.floor(rng() * population.length)];
+	let best = draw();
 	for (let i = 1; i < tournamentK; i++) {
-		const challenger = population[_randomIndex(population, rng)];
+		const challenger = draw();
 		if (challenger.fitness > best.fitness) {
 			best = challenger;
 		}

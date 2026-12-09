@@ -1,4 +1,4 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
+import { normalizeError } from "@trading-model/contracts/errors";
 import {
 	HttpStatusError,
 	InvalidPayloadError,
@@ -16,7 +16,9 @@ const ACCEPT = {
 };
 
 /** RFC 4180 table to records keyed by the header line; a row of the wrong width is refused. */
-function parseCsv(text: string, delimiter: string): Record<string, string>[] {
+function parseCsv(csv: string, delimiter: string): Record<string, string>[] {
+	// The added line break ends the last row like any other.
+	const text = `${csv}\n`;
 	const rows: string[][] = [];
 	let row: string[] = [];
 	let field = "";
@@ -54,10 +56,6 @@ function parseCsv(text: string, delimiter: string): Record<string, string>[] {
 	if (quoted) {
 		throw new Error("unterminated quote");
 	}
-	if (field !== "" || row.length > 0) {
-		row.push(field);
-		rows.push(row);
-	}
 	const [header = [], ...lines] = rows;
 	return lines.map((line, index) => {
 		if (line.length !== header.length) {
@@ -71,7 +69,6 @@ function parseCsv(text: string, delimiter: string): Record<string, string>[] {
 	});
 }
 
-/** Reads the body, giving up as soon as it passes the bound. */
 async function readBounded(response: Response, host: string): Promise<string> {
 	const chunks: Uint8Array[] = [];
 	let size = 0;
@@ -85,17 +82,16 @@ async function readBounded(response: Response, host: string): Promise<string> {
 	return Buffer.concat(chunks).toString("utf8").replace(/^﻿/, "");
 }
 
-const MAX_VALIDATORS = 64;
-
 /** Insert as newest; past the bound the oldest entry goes (Map keeps insertion order). */
 function remember(
 	map: Map<string, Record<string, string>>,
 	url: string,
-	value: Record<string, string>
+	value: Record<string, string>,
+	max: number
 ) {
 	map.delete(url);
 	map.set(url, value);
-	if (map.size > MAX_VALIDATORS) {
+	if (map.size > max) {
 		map.delete(map.keys().next().value as string);
 	}
 }
@@ -108,15 +104,17 @@ function remember(
  * here, the collector spaces the next ticks of a failing source. A body that cannot be decoded
  * rejects with an `InvalidPayloadError`.
  *
- * Validators (`ETag`, `Last-Modified`) of the last 200 are kept in memory per
+ * Validators (`ETag`, `Last-Modified`) of a response are kept in memory per
  * expanded URL, without the body, once the collector calls `confirm(url)` after
  * storing it (a 304 must never hide a body that was not stored); they are sent
  * back and a 304 resolves `NOT_MODIFIED`.
- * A `{date-N}` URL changes every day, so its entry is not reused from one day
- * to the next: each map keeps the last `MAX_VALIDATORS` URLs, oldest dropped
- * first. Lost on restart.
+ * Each map keeps `maxValidators` URLs at most, oldest dropped first: below the
+ * number of URLs in use, an entry is evicted before its reuse. Lost on restart.
  */
-export function createRestApiWorker(userAgent: string): ProtocolWorker {
+export function createRestApiWorker(
+	userAgent: string,
+	maxValidators: number
+): ProtocolWorker {
 	const validators = new Map<string, Record<string, string>>();
 	const pending = new Map<string, Record<string, string>>();
 	const worker: ProtocolWorker = async (request, auth, body, signal) => {
@@ -169,10 +167,15 @@ export function createRestApiWorker(userAgent: string): ProtocolWorker {
 		const etag = response.headers.get("etag");
 		const modified = response.headers.get("last-modified");
 		validators.delete(request.url);
-		remember(pending, request.url, {
-			...(etag && { "if-none-match": etag }),
-			...(modified && { "if-modified-since": modified }),
-		});
+		remember(
+			pending,
+			request.url,
+			{
+				...(etag && { "if-none-match": etag }),
+				...(modified && { "if-modified-since": modified }),
+			},
+			maxValidators
+		);
 		// Read, then parse: a body cut by the network stays a transport error.
 		const text = await readBounded(response, url.host);
 		try {
@@ -190,7 +193,7 @@ export function createRestApiWorker(userAgent: string): ProtocolWorker {
 	worker.confirm = (url) => {
 		const entry = pending.get(url);
 		if (entry) {
-			remember(validators, url, entry);
+			remember(validators, url, entry, maxValidators);
 			pending.delete(url);
 		}
 	};

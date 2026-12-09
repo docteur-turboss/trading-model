@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { METRIC_PATTERN } from "./common";
+import { MetricParams } from "./common";
 
 const Code = z.object({ id: z.string().min(1) });
 const TimePeriod = Code.extend({
@@ -46,20 +46,6 @@ const SdmxSeries = z.object({
 	}),
 });
 
-type Sdmx = z.infer<typeof SdmxSeries>;
-
-function _unit(structure: Sdmx["structure"], attributes: (number | null)[]) {
-	const position = structure.attributes.series.findIndex(
-		(attribute) => attribute.id === "UNIT"
-	);
-	const unit =
-		structure.attributes.series[position]?.values[attributes[position] ?? -1];
-	if (!unit) {
-		throw new Error("ECB series without a UNIT attribute");
-	}
-	return unit.name;
-}
-
 /**
  * One ECB series (ECB Data Portal: yields, exchange rates, HICP, key rates...),
  * free to reuse with "Source: ECB statistics". `market` payload by default; the
@@ -69,10 +55,7 @@ function _unit(structure: Sdmx["structure"], attributes: (number | null)[]) {
  */
 export const ECB_SDMX_SERIES: SourceAdapter = {
 	dimensions: ["market", "macro"],
-	params: z.object({
-		metric: z.string().regex(METRIC_PATTERN),
-		area: z.string().min(1).optional(),
-	}),
+	params: MetricParams.extend({ area: z.string().min(1).optional() }),
 	normalize(payload, { params }) {
 		const {
 			dataSets: [dataSet],
@@ -92,7 +75,14 @@ export const ECB_SDMX_SERIES: SourceAdapter = {
 			}
 			return value.id;
 		});
-		const unit = _unit(structure, attributes);
+		const position = structure.attributes.series.findIndex(
+			(attribute) => attribute.id === "UNIT"
+		);
+		const unit =
+			structure.attributes.series[position]?.values[attributes[position] ?? -1];
+		if (!unit) {
+			throw new Error("ECB series without a UNIT attribute");
+		}
 		const periods = structure.dimensions.observation[0].values;
 		return Object.entries(observations).flatMap(([index, [value]]) => {
 			const time = periods[Number(index)];
@@ -108,7 +98,7 @@ export const ECB_SDMX_SERIES: SourceAdapter = {
 					payload: {
 						metric: params.metric,
 						value,
-						unit,
+						unit: unit.name,
 						...(params.area && { area: params.area }),
 						period: {
 							start: time.start?.slice(0, 10) ?? time.id,

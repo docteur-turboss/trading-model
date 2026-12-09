@@ -5,58 +5,36 @@ import type {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 
-/** Base query parameters shared across Binance market-data endpoints. */
 export interface BinanceQueryParams {
 	symbol: TradingSymbol;
 	limit?: number | PositiveInt;
 	startTime?: UnixTimestamp;
 }
 
-/** All-optional variant used for URL building. */
-export interface BinanceEndpointQuery extends Partial<BinanceQueryParams> {}
-
 function buildUrl(
 	path: string,
-	params?: Record<string, string | number | undefined>
+	params: Record<string, string | number | undefined>
 ): string {
-	const defined: Record<string, string> = {};
-	if (params) {
-		for (const [key, value] of Object.entries(params)) {
-			if (value !== undefined) {
-				defined[key] = String(value);
-			}
-		}
-	}
-	const qs = new URLSearchParams(defined).toString();
-	return qs ? `${path}?${qs}` : path;
-}
-
-function buildArraySymbolQuery(symbols: TradingSymbol[]): string {
-	return `[${symbols.map((entry) => `"${entry}"`)}]`;
-}
-
-function arraySymbolEndpoint(path: string, symbol?: TradingSymbol[]): string {
-	if (!symbol || symbol.length === 0) {
-		return path;
-	}
-	return `${path}?symbols=${encodeURIComponent(buildArraySymbolQuery(symbol))}`;
+	const defined = Object.entries(params)
+		.filter(([, value]) => value !== undefined)
+		.map(([key, value]) => [key, String(value)]);
+	return `${path}?${new URLSearchParams(defined)}`;
 }
 
 export const BINANCE_ENDPOINTS = {
-	depth: (query?: BinanceEndpointQuery): string =>
-		buildUrl("/api/v3/depth", {
-			symbol: query?.symbol,
-			limit: query?.limit,
-		}),
+	depth: ({ symbol, limit }: BinanceQueryParams): string =>
+		buildUrl("/api/v3/depth", { symbol, limit }),
 
-	candlesticks: (query?: BinanceEndpointQuery & SymbolInterval): string =>
-		buildUrl("/api/v3/klines", {
-			symbol: query?.symbol,
-			interval: query?.interval,
-			startTime: query?.startTime,
-			limit: query?.limit,
-		}),
+	candlesticks: ({
+		symbol,
+		interval,
+		startTime,
+		limit,
+	}: BinanceQueryParams & SymbolInterval) =>
+		buildUrl("/api/v3/klines", { symbol, interval, startTime, limit }),
 
 	change24hrStats: (symbol?: TradingSymbol[]): string =>
-		arraySymbolEndpoint("/api/v3/ticker/24hr", symbol),
+		symbol?.length
+			? `/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(symbol))}`
+			: "/api/v3/ticker/24hr",
 };

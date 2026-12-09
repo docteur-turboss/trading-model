@@ -1,11 +1,5 @@
 import type { Genome } from "./genome";
 
-export type { Experience } from "@trading-model/model-runtime/neural-network/type";
-export type {
-	Genome,
-	LamarckGenome,
-} from "./genome";
-
 export type DeepReadonly<TValue> = TValue extends (infer UValue)[]
 	? readonly DeepReadonly<UValue>[]
 	: TValue extends

@@ -5,8 +5,8 @@ import {
 	type NeuralNetworkConfig,
 } from "@trading-model/model-runtime/neural-network/type";
 import { PositiveInt } from "@trading-model/primitives/primitives";
+import type { LayerDims } from "./initializers";
 import { INITIALIZERS } from "./initializers";
-import type { LayerDims } from "./layer-dims";
 import type { NnTrainingDeps } from "./nn-training-deps";
 
 function _initArray(
@@ -22,46 +22,31 @@ function _initArray(
 	return values;
 }
 
-function _buildLayerMemory(
-	dims: LayerDims,
-	config: Required<NeuralNetworkConfig>
-): LayerMemory {
-	return {
-		fanIn: PositiveInt.of(dims.fanIn),
-		fanOut: PositiveInt.of(dims.fanOut),
-		weights: _initArray(
-			dims.fanIn * dims.fanOut,
-			config.initialisationType,
-			dims,
-			config.rng
-		),
-		bias: _initArray(
-			dims.fanOut,
-			config.biasInitialisationType,
-			dims,
-			config.rng
-		),
-		gradW: new Float32Array(dims.fanIn * dims.fanOut),
-		gradB: new Float32Array(dims.fanOut),
-	};
-}
-
 function _createLayerMemories(
 	config: Required<NeuralNetworkConfig>
 ): LayerMemory[] {
 	const sizes = config.neuronsByLayer;
-	const layers: LayerMemory[] = [];
-
-	for (let i = 0; i < sizes.length - 1; i++) {
-		if (sizes[i] <= 0 || sizes[i + 1] <= 0) {
+	return sizes.slice(1).map((fanOut, idx) => {
+		const dims = { fanIn: sizes[idx], fanOut };
+		if (dims.fanIn <= 0 || fanOut <= 0) {
 			throw agentError("Layer sizes must be positive integers");
 		}
-		layers.push(
-			_buildLayerMemory({ fanIn: sizes[i], fanOut: sizes[i + 1] }, config)
-		);
-	}
-
-	return layers;
+		const { rng } = config;
+		// Weights before bias: the PRNG draw order.
+		return {
+			fanIn: PositiveInt.of(dims.fanIn),
+			fanOut: PositiveInt.of(fanOut),
+			weights: _initArray(
+				dims.fanIn * fanOut,
+				config.initialisationType,
+				dims,
+				rng
+			),
+			bias: _initArray(fanOut, config.biasInitialisationType, dims, rng),
+			gradW: new Float32Array(dims.fanIn * fanOut),
+			gradB: new Float32Array(fanOut),
+		};
+	});
 }
 
 export const NeuralNetworkBuilder = {

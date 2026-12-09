@@ -1,31 +1,12 @@
 # Genetic Algorithm Module — Implementation Reference
 
-> **New to GA concepts?** See [Genetic Algorithm — Concepts](../concepts/genetic-algorithm.md) for an explanation of NSGA-II, Pareto fronts, selection strategies, and evolutionary operators before reading this implementation reference.
-
-## Overview
-
-This document describes the GA module (`src/domain/genetic-algorithm/`) implementation. It covers the TypeScript API, module structure, code conventions, and configuration defaults.
+The GA (`services/trader-trainer/src/domain/genetic-algorithm/`) evolves network architecture and RL hyperparameters together. Selection is NSGA-II; trained weights are written back into the genome before reproduction (Lamarckian inheritance). With `FEATURE_INPUT_MASK_GENE`, each genome carries one flag per input group (candle, sliding window, one per signal metric); a group switched off is zeroed at the network input, whose size does not change (ADR-0082). The metric `tt_input_group_active` shows which groups survive.
 
 ---
 
 ## Genome Structure
 
-A `LamarckGenome` contains everything needed to create and train a trading agent:
-
-```
-LamarckGenome {
-  id: string
-  generation: number
-  network: NetworkGenome          # Architecture
-  rl: RLGenome                    # RL hyperparameters
-  mutation: MutationGenome        # Self-adaptive mutation params
-  crossover: CrossoverGenome      # Crossover config
-  gaControl: GAControlGenome      # GA meta-parameters
-  fitness?: number                # Assigned after evaluation
-  fitnessMeta?: GenomeFitnessMeta # Detailed metrics
-  trainedWeights?: Float32Array   # Lamarckian weight snapshot
-}
-```
+`LamarckGenome` (`genome-fitness.ts`) holds the network, RL, mutation, crossover and GA-control genomes, plus the trained weights. Defaults: `factory.ts`.
 
 ### NetworkGenome
 
@@ -50,18 +31,6 @@ Controls Q-learning behavior. Every field is evolved by the GA (mutation and cro
 
 The agent picks among three discrete actions (sell / hold / buy): Q-learning cannot learn a continuous policy, so the genome has no continuous-policy genes.
 
-### Default Configuration
-
-Defined in `factory.ts`. Key defaults:
-
-- 2 hidden layers: [64, 32] with ReLU activation
-- Input: `NETWORK_INPUT_LAYOUT.dim` = `FEATURE_DIM` (18) market features + the agent's exposure
-- Q-learning: gamma=0.9, learning rate 1e-3, 1-step return
-- Epsilon-greedy: start=1.0, min=0.05, decay=0.995
-- Replay buffer: 10,000 experiences, minibatch of 8
-- Population: 20 individuals, 50 max generations
-- Mutation rate: 0.1, sigma: 0.05
-
 ---
 
 ## GA Loop (Generation Cycle)
@@ -83,8 +52,7 @@ Genomes are evaluated one after the other on the training worker thread (`sequen
 
 The population is sorted using **non-dominated sorting** with crowding distance:
 
-- **Exact O(n²)** sorting for populations ≤ 300
-- **Approximate O(n·k)** sampling for larger populations
+- **Exact O(n²)** non-dominated sorting at every population size
 - Three objectives: avgPnl, sharpe, negFlops
 
 ### 3. Pareto Archive Update
@@ -123,40 +91,19 @@ Two types of crossover applied sequentially:
 
 **Weight-level mutation** (`evolution-engine.ts`): Gaussian perturbation of trained weights.
 
+Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which evolves with the genome (floor 1e-5; rate clamped to [0.001, 0.5]). `crossover.probability` (0.7) gates the structural crossover.
+
 ### 8. Adaptive Control
 
-`adaptGAControl` adjusts GA meta-parameters based on stagnation and improvement:
-
-| Condition       | Adjustment                              |
-| --------------- | --------------------------------------- |
-| Stagnation > 5  | Increase population size (up to 80)     |
-| Improving       | Decrease population size (down to 8)    |
-| Stagnation > 8  | Increase elitism (up to 0.3)            |
-| Improving       | Decrease elitism (down to 0.05)         |
-| Stagnation > 10 | Increase survivor fraction (up to 0.9)  |
-| Stagnation > 6  | More episodes per individual (up to 30) |
-| Improving       | Fewer episodes (down to 10)             |
+`adaptGAControl` grows population (up to 80), elitism (up to 0.3) and episodes (up to 30) on stagnation, and shrinks them (down to 8, 0.05, 10) while fitness improves.
 
 ### 9. Termination Check
 
 Loop exits when any condition is met (checked each generation):
 
-- `rewardThreshold` reached
 - `stagnationPatience` exceeded
 - `maxGenerations` reached
 - `timeBudgetMs` exhausted
-
----
-
-## Genetic Operators Reference
-
-### Mutation noise (`noise.ts`)
-
-Gaussian `N(0, σ²)` (Box-Muller). σ is the genome's `mutation.rates.sigma`; each mutation perturbs sigma itself with `N(0, (0.1·σ)²)` (floor 1e-5) and the rate with `N(0, 0.01²)` (clamped to [0.001, 0.5]).
-
-### Crossover (`genome-network/crossover.ts`, `genome-rl/crossover.ts`)
-
-Uniform: each scalar comes from either parent with probability 0.5. `crossover.probability` (0.7) gates the whole structural crossover.
 
 ---
 
@@ -176,4 +123,4 @@ Ratios are `mean / max(denominator, 0.1 x |mean|)` (0 when the mean is 0): conti
 
 **Final fitness** applies a complexity penalty: `adjusted = fitness - |fitness| * 0.15 * complexity_penalty` (lower whatever the sign). A failed evaluation scores `-1e9`.
 
-The scalar fitness drives parent selection, stagnation, the reward threshold and the published genome: the Pareto-front member with the highest fitness (`ParetoArchive.best()`). NSGA-II keeps ranking on the objectives `avgPnl` (mean episode PnL), `sharpe` (bar curve) and `negFlops`.
+The scalar fitness drives parent selection, stagnation and the published genome: the Pareto-front member with the highest fitness (`ParetoArchive.best()`). NSGA-II keeps ranking on the objectives `avgPnl` (mean episode PnL), `sharpe` (bar curve) and `negFlops`.

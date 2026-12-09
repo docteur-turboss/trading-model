@@ -7,15 +7,7 @@
 
 ## Context
 
-The platform collects one dimension from one source: Binance market data (ADR-0026), in Binance's shape, consumed per symbol by the trainer. A design note asks to widen collection to every kind of data that moves an asset: `market`, `fundamental`, `macro`, real estate, `contextual` (weather, agriculture, news), `social`, `legal`, from free sources only. Its MVP is meant to validate the abstraction, not to cover sources:
-
-1. a frozen, versioned `Asset` / `Dimension` / `Source` / `Signal` schema;
-2. a static source registry (JSON or YAML, no admin UI);
-3. one worker per protocol, `rest_api` first, with four test sources, one per dimension (`market`, `fundamental`, `contextual`, `social`; the note's examples: Binance, SEC EDGAR, Open-Meteo, RSS or Reddit);
-4. a simple scheduler (a cron is enough);
-5. a normalizer with one adapter per test source;
-6. basic storage ("a TSDB for market data, a document store for the rest", no graph store);
-7. a serving API: the signals of an `asset_id`, every dimension, over a time window.
+The platform collects one dimension from one source: Binance market data (ADR-0026), in Binance's shape, consumed per symbol by the trainer. A design note asks to widen collection to every kind of data that moves an asset: `market`, `fundamental`, `macro`, real estate, `contextual` (weather, agriculture, news), `social`, `legal`, from free sources only. Its MVP validates the abstraction (schema, static registry, one worker per protocol, cron, one adapter per source, basic storage, a serving API), not source coverage.
 
 Success criterion: a fifth source, of any dimension, needs a registry entry and an adapter, and no change to the scheduler, the bus or the store.
 
@@ -37,8 +29,6 @@ The project owner then asked that every source be free for any use: no "non-comm
 | US National Weather Service (`api.weather.gov`) | Public domain, "without charge for any lawful purpose" | Yes |
 | Wikimedia Analytics API (page views) | CC0 1.0 | Yes |
 
-Also checked: no exchange publishes crypto or equity prices under such terms; ECB, SEC, NWS and Wikimedia answer 200 without key. SEC EDGAR answers 403 ("Undeclared Automated Tool") to a User-Agent without a contact e-mail (fair access policy, at most 10 requests/s); NWS and Wikimedia require a User-Agent and accept a contact URL in it. The platform has MySQL (market data, backed up daily with hourly PITR archives) and MongoDB (audit, DLQ), no time-series database; financial-scraper only talks to MySQL and already splits HTTP replicas from a single collector pod. No Analyst or Sector Manager exists: the trainer is a GA + DQN per symbol, fed by market data only.
-
 ## Decision
 
 1. **Schema v1, the model of the note's §1** (`services/financial-scraper/src/domain/signals.ts`, Zod, `SIGNAL_SCHEMA_VERSION = 1`). A change that breaks a reader of the registry or of stored or served signals bumps the version.
@@ -56,7 +46,7 @@ Also checked: no exchange publishes crypto or equity prices under such terms; EC
    A consumer computes the age as now minus `observedAt`; the period a value refers to is in the payload (`period`).
 4. **A request is about an asset, a whole sector or an economic area.** A sector signal is stored once (`sector` set, `asset_id` null) and served with the signals of every asset of the sector: the weather of the US wheat belt is an `agriculture` signal, not a `WHEAT` one. Likewise an area signal (`area` set, e.g. euro area inflation) is stored once and served to every asset listing the area in `areas` (migration 009, additive: the `area` column is nullable, so N-1 still writes valid rows). The `macro` payload (`metric`, `value`, `unit`, `area`, `period`) is confirmed as is; its `area` repeats the signal's `area`.
 5. **Static registry** `services/financial-scraper/src/config/signal-registry.json`, bundled in the image and parsed at startup by `parseSignalRegistry` (`src/config/signal-registry.ts`); deployments read the same repository file from `SIGNAL_REGISTRY_FILE` (K8s ConfigMap `financial-scraper-signal-registry`, compose bind mount), so a registry change needs a deploy, not an image release (issue #1308): the schema, then unique ids, known subjects and adapters, valid cron expressions, adapter `params`, URL placeholders. Every problem is reported at once and a broken registry stops the service.
-6. **One worker per protocol.** Only `rest_api` exists (`src/adapters/outbound/signal-sources/rest-api.worker.ts`): GET, JSON body, 10 s timeout, no retry (the next tick of the source is the retry, spaced by the quarantine of a failing source: 3 failed ticks, at once on 401/403 or `Retry-After`, then 1 h doubling to 24 h, in memory). The schema refuses a protocol without a worker. A URL may hold `{date-N}`, the UTC date N days before the collection as YYYYMMDD, for APIs that take a date range.
+6. **One worker per protocol.** Only `rest_api` exists (`src/adapters/outbound/signal-sources/rest-api.worker.ts`): GET, JSON body, 10 s timeout, no retry (the next tick of the source is the retry, spaced by the quarantine of a failing source: 3 failed ticks, at once on 401/403 or `Retry-After`, then 1 h doubling to 24 h, kept in an annotation of the collector Lease, in memory without one). The schema refuses a protocol without a worker. A URL may hold `{date-N}`, the UTC date N days before the collection as YYYYMMDD, for APIs that take a date range.
 7. **Normalizer: one adapter per source format** (`SOURCE_ADAPTERS`). An adapter validates its payload with Zod and returns observations; the collector (`src/application/signal-collector.ts`) completes them into signals and checks each against the schema. A payload that does not match, or a body that is not JSON, is logged and counted `invalid_payload` in `fs_signal_collections_total{source,result}`: never stored half-parsed, never dropped silently.
 8. **Scheduler: one node-cron task per source**, on its own schedule (`src/adapters/inbound/cron/signal.cron.ts`): a slow or failing source never delays another, an overlapping tick is skipped, requests of a source run one after the other. It runs where the scrape cron runs (`SCRAPE_SCHEDULER_ENABLED`: the collector pod) and only if `SIGNAL_COLLECTION_ENABLED` (default `true`). CI turns it off (E2E overlay, `tests/k8s/ci-render.mjs`, which fails if it is not off): the test sources are real public APIs.
 9. **One MySQL table, `signals`** (migration 006, database `financial_scraper`), for every dimension: the envelope in columns, the canonical `payload` in a JSON column. `id` is the sha256 of source, subject, metric and the observation's key; inserts use `ON DUPLICATE KEY UPDATE id = id`, so a replayed collection stores nothing twice and the first row stays. A CHECK constraint enforces one subject per row (`asset_id`, `sector` or `area`, migration 009). The candle, trade and ticker tables stay the high-frequency market store.
@@ -97,13 +87,6 @@ Adding a source of a known format is an entry in `signal-registry.json` with its
 
 ## Consequences
 
-### Positive
-
-- Four sources of four dimensions and three asset classes share one worker, one scheduler, one store and one API: a fifth source is a registry entry, plus an adapter for a new format.
-- Every source in the registry may be used for anything, trading included; the schema refuses the others.
-- Every row carries a point-in-time `observedAt` and a confidence: features built later can use them without collecting again.
-- A source that changes its format shows up in `fs_signal_collections_total{result="invalid_payload"}` and the logs instead of being stored wrong.
-
 ### Negative
 
 - Deferred to the production phase of the note: retry with backoff, adaptive rate limiting, caching, DLQ routing of invalid payloads, per-dimension staleness alerts, a reliability dashboard. No alert reads `fs_signal_collections_total` yet: a failing source fails at each tick, logged and counted.
@@ -114,6 +97,5 @@ Adding a source of a known format is an entry in `signal-registry.json` with its
 - The canonical payloads were designed with the MVP sources (the note leaves them open): `macro` has none yet, so its payload is a first guess, to confirm with its first source before production. `legal` is confirmed unchanged by the Federal Register counts (`jurisdiction` `US`, unit `documents`).
 - SEC EDGAR answers 403 where `SIGNAL_CONTACT_EMAIL` is unset (each environment needs the GitHub secret). The `attribution` sources must be credited wherever their data is published: the signals API serves the credit (`attribution`, `terms`, `termsUrl`) on its sources route; a client that publishes outside gives that text.
 - Periods are dates: an intraday period (rain over the last hour) stays in the metric name.
-- The registry is bundled: a new adapter needs a release. A registry entry of a known format only needs a deploy, since deployments mount the repository file (issue #1308); it still goes through a PR and CI.
 - Values are numbers: text (posts, filing text) needs schema v2 with an enrichment step.
 - No per-source secret exists: none of the test sources has a key. The first keyed source adds one, separate per source.

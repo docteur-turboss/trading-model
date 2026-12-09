@@ -7,19 +7,11 @@
 
 ## 1. Policy Statement
 
-All access to trading-model platform resources shall be authenticated, authorised, and audited. The platform enforces a **zero-trust, service-identity-based access model** where every inter-service call is mutually authenticated via X.509 SVIDs (SPIFFE/SPIRE, ADR-0011) and authorised via an Access Control List (ACL).
+All access to platform resources is authenticated, authorised and audited: **zero trust**, every inter-service call is mutually authenticated by X.509 SVIDs (SPIFFE/SPIRE, ADR-0011) and authorised by an ACL.
 
 **Principle:** No service is trusted by default. Access is granted on a least-privilege, need-to-communicate basis.
 
 ## 2. Access Control Architecture
-
-```
-┌──────────────────┐     mTLS (TLS 1.3)     ┌──────────────────┐
-│  Calling Service  │ ──────────────────────► │  Target Service  │
-│  (certificate in  │   Client cert + ACL     │  (verify +       │
-│   request)        │   validation            │   authorise)     │
-└──────────────────┘                         └──────────────────┘
-```
 
 ### 2.1 Authentication Layers
 
@@ -43,7 +35,7 @@ All access to trading-model platform resources shall be authenticated, authorise
 
 Every service instance is provisioned with an X.509 SVID issued by the SPIRE Server after workload attestation. The SVID Subject Alternative Name (SAN) carries the SPIFFE ID `spiffe://trading-model.local/ns/<namespace>/sa/<service>`.
 
-**Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments). `mtls-authorization.ts` enforces the ACL on every inbound request.
+**Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments).
 
 ## 4. ACL Definition
 
@@ -66,8 +58,8 @@ The default ACL maps each target service to the callers allowed to reach it. Its
 
 | Resource | Access Method | Authentication | Authorisation |
 |---|---|---|---|
-| Database (MySQL) | TLS 1.2+ (cert-manager server certificate, host name verified; plain TCP refused: `require_secure_transport=ON`, issue #767) | Username/password + SealedSecret **and** a cert-manager client certificate per user (`REQUIRE ISSUER / SUBJECT`) | NetworkPolicy: ports 3306 / 33061 only from the listed client components ([databases.md](../architecture/databases.md)); SQL grants |
-| Database (MongoDB) | TLS `requireTLS` in the cluster; operators through `kubectl exec` | One user per service, replica-set `keyFile` (ADR-0067, authentication enforced) | NetworkPolicy: port 27017 only from the owner service, the replica set members and the init Job ([databases.md](../architecture/databases.md#mongodb--audit), which also covers auth and TLS); `kubectl exec` through Kubernetes RBAC |
+| Database (MySQL) | TLS, plain TCP refused | Password (SealedSecret) and a client certificate per user ([MYSQL_TLS.md](../deployment/MYSQL_TLS.md)) | NetworkPolicy, SQL grants |
+| Database (MongoDB) | TLS `requireTLS`; operators through `kubectl exec` | One user per service, replica-set `keyFile` (ADR-0067) | NetworkPolicy ([databases.md](../architecture/databases.md#mongodb--audit)), Kubernetes RBAC |
 | Grafana (metrics, Loki logs) | HTTPS through the ingress | OIDC, one account per person (ADR-0063); local `admin` kept for break-glass only | Role `Viewer` by default, no sign-up, no anonymous access; Admin granted by hand |
 | Kubernetes API | kubectl + client cert | mTLS certificate | RBAC roles + SealedSecrets |
 
@@ -82,7 +74,7 @@ In the event of SPIRE unavailability:
 
 ### 5.3 Grafana Break-Glass
 
-The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity provider is down: see [ADR-0063](../adr/0063-grafana-per-person-access-through-oidc.md) and the [runbook](../operations/runbooks/runbook-grafana-break-glass.md). Each use is written in the incident log (who, why, when); rotate `GRAFANA_PASSWORD` afterwards.
+The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity provider is down: see [ADR-0063](../adr/0063-grafana-per-person-access-through-oidc.md) and the [runbook](../operations/runbooks/runbook-grafana-break-glass.md). Log each use (who, why, when); rotate `GRAFANA_PASSWORD` afterwards.
 
 ## 6. Access Review
 
@@ -102,13 +94,3 @@ The shared `admin` account (`GRAFANA_PASSWORD`) is used only when the identity p
 | Unauthorised service-to-service call | HTTP 403 Forbidden (logged with correlation ID) |
 | Expired SVID usage | TLS handshake rejected (certificate validation error) |
 | ACL bypass attempt | Security incident — escalated per [Incident Response Policy](incident-response-policy.md) |
-
-## 8. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [Information Security Policy](information-security-policy.md) §5 | Access control framework |
-| `@trading-model/runtime-http/mtls-auth.ts` | mTLS authentication implementation |
-| `@trading-model/runtime-http/mtls-authorization.ts` | ACL authorization implementation |
-| `spiffe-helper` sidecar + SPIRE Workload API | SVID provisioning and rotation (ADR-0011) |
-| [Incident Response Policy](incident-response-policy.md) | Security incident escalation |

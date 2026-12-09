@@ -1,17 +1,8 @@
 #!/usr/bin/env bun
-// =============================================================================
-//  message-schemas.mjs — versioned JSON Schema snapshot of the bus messages
-//  (ADR-0061).
-//
-//    (default)  fail when docs/services/events/schemas.json is not up to date
-//    --write    regenerate it from EVENT_VALIDATORS (Zod 4 toJSONSchema)
-//    --compat   fail on a breaking change against the snapshot of the last
-//               release tag (vX.Y.Z[-rc.N]) holding a snapshot; none =
-//               nothing to compare, success. Intentional break: put the exact
-//               reported line in docs/services/events/breaking-exceptions.json.
-//
-//  Usage: bun run contracts:check | contracts:write | contracts:compat
-// =============================================================================
+// Versioned JSON Schema snapshot of the bus messages, docs/services/events/schemas.json (ADR-0061).
+// Default: fail when stale; --write: regenerate; --compat: fail on a break against the newest release tag
+// holding a snapshot (none: success), unless docs/services/events/breaking-exceptions.json lists the line.
+// Usage: bun run contracts:check | contracts:write | contracts:compat
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,10 +14,10 @@ const ROOT = resolve(import.meta.dirname, "..");
 const SNAPSHOT = "docs/services/events/schemas.json";
 const EXCEPTIONS = join(ROOT, "docs/services/events/breaking-exceptions.json");
 
-// zod is a dependency of broker-message, not of the root.
-const { z } = createRequire(join(ROOT, "packages/broker-message/package.json"))("zod");
+// zod is a dependency of messaging-client, not of the root.
+const { z } = createRequire(join(ROOT, "packages/messaging-client/package.json"))("zod");
 const { EVENT_VALIDATORS } = await import(
-	join(ROOT, "packages/broker-message/src/messages/schemas/message-payload.schema.ts")
+	join(ROOT, "packages/messaging-client/src/messages/schemas/message-payload.schema.ts")
 );
 
 const snapshot = {};

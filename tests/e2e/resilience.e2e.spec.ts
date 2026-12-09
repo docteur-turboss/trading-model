@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it, jest } from "@jest/globals";
 import {
-	containerHealth,
-	externalRequest,
-	GATEWAY_API_KEY,
+	apiRequest,
+	eventually,
 	persistedCandles,
-	eventually as poll,
+	untilHealthy,
 } from "./helpers";
 
 /**
@@ -18,38 +17,29 @@ const RECOVERY_TIMEOUT_MS = 90_000;
 
 jest.setTimeout(RECOVERY_TIMEOUT_MS + 60_000);
 
-function eventually<T>(
-	description: string,
-	probe: () => T | undefined,
-	timeoutMs = RECOVERY_TIMEOUT_MS
-): Promise<T> {
-	return poll(description, probe, { timeoutMs, intervalMs: 3000 });
-}
+const WAIT = { timeoutMs: RECOVERY_TIMEOUT_MS, intervalMs: 3000 };
 
-function restart(container: string): Promise<string> {
-	execFileSync("docker", ["restart", container], { stdio: "ignore" });
-	return eventually(`${container} healthy`, () =>
-		containerHealth(container) === "healthy" ? "healthy" : undefined
-	);
+/** Runs `check` with the bus down, then waits for Redis to be back. */
+async function withRedisDown(check: () => Promise<void>): Promise<void> {
+	execFileSync("docker", ["stop", "trading-redis"], { stdio: "ignore" });
+	try {
+		await check();
+	} finally {
+		execFileSync("docker", ["start", "trading-redis"], { stdio: "ignore" });
+		await untilHealthy("trading-redis", WAIT);
+	}
 }
 
 describe("Resilience E2E", () => {
 	// The gateway resolves the Service DNS name, never the registry (ADR-0072).
-	it("routes to a healthy service while Redis, hence the registry, is down", async () => {
-		execFileSync("docker", ["stop", "trading-redis"], { stdio: "ignore" });
-		try {
+	it("routes to a healthy service while Redis is down", async () => {
+		await withRedisDown(async () => {
 			// Query unseen by the other suites: not served from the gateway cache.
-			const { status } = await externalRequest(
-				"/v2/financial-scraper/candles/symbols/BTCUSDT?limit=7",
-				{ headers: { "x-api-key": GATEWAY_API_KEY } }
+			const { status } = await apiRequest(
+				"/v2/financial-scraper/candles/symbols/BTCUSDT?limit=7"
 			);
 			expect(status).toBe(200);
-		} finally {
-			execFileSync("docker", ["start", "trading-redis"], { stdio: "ignore" });
-			await eventually("trading-redis healthy", () =>
-				containerHealth("trading-redis") === "healthy" ? true : undefined
-			);
-		}
+		});
 	});
 
 	// The scraper persists before publishing (publish cursor): neither a bus
@@ -60,24 +50,23 @@ describe("Resilience E2E", () => {
 		async () => {
 			const before = persistedCandles("BTCUSDT");
 
-			execFileSync("docker", ["stop", "trading-redis"], { stdio: "ignore" });
-			try {
-				await eventually("a candle persisted while the bus is down", () =>
-					persistedCandles("BTCUSDT") > before ? true : undefined
+			await withRedisDown(async () => {
+				await eventually(
+					"a candle persisted while the bus is down",
+					() => (persistedCandles("BTCUSDT") > before ? true : undefined),
+					WAIT
 				);
-				await restart("trading-scraper");
-				const afterRestart = persistedCandles("BTCUSDT");
-				await eventually("a candle persisted after the scraper restart", () =>
-					persistedCandles("BTCUSDT") > afterRestart ? true : undefined
-				);
-			} finally {
-				execFileSync("docker", ["start", "trading-redis"], {
+				execFileSync("docker", ["restart", "trading-scraper"], {
 					stdio: "ignore",
 				});
-				await eventually("trading-redis healthy", () =>
-					containerHealth("trading-redis") === "healthy" ? true : undefined
+				await untilHealthy("trading-scraper", WAIT);
+				const afterRestart = persistedCandles("BTCUSDT");
+				await eventually(
+					"a candle persisted after the scraper restart",
+					() => (persistedCandles("BTCUSDT") > afterRestart ? true : undefined),
+					WAIT
 				);
-			}
+			});
 		},
 		6 * RECOVERY_TIMEOUT_MS
 	);

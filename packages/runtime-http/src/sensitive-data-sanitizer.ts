@@ -1,5 +1,4 @@
-import { safeStringify as baseSafeStringify } from "@trading-model/common/utils/safe-stringify";
-import { sanitizeForLog } from "@trading-model/common/utils/sanitize";
+import { sanitizeForLog } from "./sanitize";
 
 // Partial, case-insensitive: catches accessToken, x-api-key, X-Signature. False positives (e.g. tokenCount) are accepted; bare /key/ is not matched (cacheKey, idempotencyKey stay readable).
 const SENSITIVE_KEY_PATTERNS = [
@@ -16,19 +15,36 @@ const SENSITIVE_KEY_PATTERNS = [
 	/^peer[-_]?address$/i,
 ];
 
-/** True when a key name matches a sensitive pattern. */
 export function isSensitiveKey(key: string): boolean {
 	return SENSITIVE_KEY_PATTERNS.some((pattern) => pattern.test(key));
 }
 
-/** JSON-stringifies a value with the values of sensitive keys redacted. */
+/**
+ * JSON-stringifies a value with the values of sensitive keys redacted, BigInts
+ * as strings and circular references as `[Circular]`.
+ */
 export function safeStringify(value: unknown): string {
-	return baseSafeStringify(value, undefined, (key, val) => {
-		if (key && isSensitiveKey(key)) {
-			return "[REDACTED]";
+	// Ancestor stack: a shared, non-circular reference is serialized each time.
+	const ancestors: unknown[] = [];
+	return JSON.stringify(value, function (this: unknown, key, val: unknown) {
+		const transformed =
+			key && isSensitiveKey(key)
+				? "[REDACTED]"
+				: typeof val === "string" || val instanceof Error
+					? sanitizeForLog(val)
+					: val;
+		if (typeof transformed === "bigint") {
+			return transformed.toString();
 		}
-		return typeof val === "string" || val instanceof Error
-			? sanitizeForLog(val)
-			: val;
+		if (typeof transformed === "object" && transformed !== null) {
+			while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+				ancestors.pop();
+			}
+			if (ancestors.includes(transformed)) {
+				return "[Circular]";
+			}
+			ancestors.push(transformed);
+		}
+		return transformed;
 	});
 }

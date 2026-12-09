@@ -5,11 +5,9 @@
 # "fail", `--for=condition=complete` when it is "ok"; the other one sleeps.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'K'
+# shellcheck source=test-lib.sh
+source "$(dirname "$0")/test-lib.sh"
+stub kubectl <<'K'
 #!/usr/bin/env bash
 case "$1" in
   create) ;;
@@ -22,11 +20,9 @@ case "$1" in
 esac
 exit 0
 K
-chmod +x "$WORK/bin/kubectl"
 
 # Extract the function only: the script itself needs a cluster.
 sed -n '/^purge_expired_rows() {/,/^}/p' "$ROOT/scripts/restore-k8s.sh" >"$WORK/fn.sh"
-FAILURES=0
 run() { # scenario -> prints "rc elapsed"
 	local start=$SECONDS rc
 	( export SCENARIO="$1" PATH="$WORK/bin:$PATH" K8S_NAMESPACE=t RETENTION_WAIT=4h; RUN_RETENTION=true
@@ -36,8 +32,8 @@ run() { # scenario -> prints "rc elapsed"
 	echo "$rc $((SECONDS - start))"
 }
 read -r rc t < <(run ok); [ "$rc" = 0 ] || cat "$WORK/out"
-{ [ "$rc" = 0 ] && [ "$t" -lt 10 ]; } || { echo "FAIL ok: rc=$rc t=${t}s"; FAILURES=1; }
+{ [ "$rc" = 0 ] && [ "$t" -lt 10 ]; } || { echo "FAIL ok: rc=$rc t=${t}s"; FAILED=1; }
 read -r rc t < <(run fail)
-{ [ "$rc" = 1 ] && [ "$t" -lt 10 ]; } || { echo "FAIL fast-fail: rc=$rc t=${t}s"; FAILURES=1; }
-[ "$FAILURES" = 0 ] && echo "restore-retention-purge: OK"
-exit "$FAILURES"
+{ [ "$rc" = 1 ] && [ "$t" -lt 10 ]; } || { echo "FAIL fast-fail: rc=$rc t=${t}s"; FAILED=1; }
+[ "$FAILED" = 0 ] && echo "restore-retention-purge: OK"
+exit "$FAILED"

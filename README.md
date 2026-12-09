@@ -53,14 +53,11 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | Package                             | Purpose                                                                                             |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, retry-policy. Zero dependencies |
-| `@trading-model/contracts` | Shared runtime-free contracts: events, message envelope, service registry, `http-status`/`http-headers`, `LoggerPort` registry |
-| `@trading-model/reliability` | Circuit breaker, circuit-state machine, leader lease |
+| `@trading-model/contracts` | Shared runtime-free contracts: events, message envelope, service registry, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, retry |
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
-| `@trading-model/common` | Residual shared infra: `AppError`/`ErrorCodes`, retry/backoff, SPIFFE identity, TLS path config, cache abstractions, shared Zod schemas |
 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
-| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
-| `@trading-model/address-manager` | DNS service resolution client |
-| `@trading-model/broker-message` | Inter-service messaging SDK with typed event subscriptions |
+| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, circuit breaker, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
+| `@trading-model/messaging-client` | Typed event messaging and DNS service resolution |
 
 ### Workload identity
 
@@ -79,7 +76,6 @@ bun run test:contract        # Cross-service contracts (real producer/client cod
 bun run api:check            # OpenAPI and documented routes vs the real routes
 bun run test:e2e             # E2E tests (requires Docker Compose up)
 bun run docs:generate        # TypeDoc HTML
-bun run commit               # Interactive gitmoji commit CLI
 # Release: see docs/contributing/release.md (bun run release, tag vX.Y.Z → "Release" workflow)
 ```
 

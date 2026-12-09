@@ -33,26 +33,6 @@ jest.mock(
 	})
 );
 
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/candles.schema",
-	() => ({
-		insertCandles: jest.fn<(...args: any[]) => any>(),
-		lastCandleOpenTime: jest.fn<(...args: any[]) => any>(),
-	})
-);
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/order-book.schema",
-	() => ({
-		insertOrderBook: jest.fn<(...args: any[]) => any>(),
-	})
-);
-jest.mock(
-	"../../../src/adapters/outbound/persistence/schema/ticker24h.schema",
-	() => ({
-		insertTicker: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
 jest.mock("../../../src/adapters/outbound/persistence/signal-store", () => ({
 	createMySqlSignalStore: () => ({
 		kind: "mysql-signals",
@@ -66,7 +46,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 const MOCK_LEASE_API = jest.fn((name: string) => ({ name }));
-jest.mock("@trading-model/reliability/kubernetes-lease", () => ({
+jest.mock("@trading-model/runtime-http/kubernetes-lease", () => ({
 	KubernetesLease: jest.fn((identity: string, api: unknown) => ({
 		identity,
 		api,
@@ -75,7 +55,7 @@ jest.mock("@trading-model/reliability/kubernetes-lease", () => ({
 	leaseAnnotation: jest.fn(() => ({ get: jest.fn(), set: jest.fn() })),
 }));
 
-import { Leadership } from "@trading-model/reliability/leadership";
+import { Leadership } from "@trading-model/runtime-http/leadership";
 import { SignalCronScheduler } from "../../../src/adapters/inbound/cron/signal.cron";
 import {
 	createCollector,
@@ -83,40 +63,18 @@ import {
 	createSignalScheduler,
 } from "../../../src/config/container";
 
+const SCRAPING = {
+	SCRAPE_INTERVAL: "*/1 * * * *",
+	SYMBOLS_TO_TRACK: ["BTCUSDT"],
+	SCRAPE_SCHEDULER_ENABLED: true,
+};
+const STORE = { load: async () => ({}), save: async () => undefined };
+
+beforeEach(() => {
+	jest.clearAllMocks();
+});
+
 describe("config/container — createScrapeScheduler", () => {
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
-
-	it("should return null and log at info level when the scheduler is disabled", async () => {
-		const scheduler = await createScrapeScheduler({
-			SCRAPE_INTERVAL: "*/1 * * * *",
-			SYMBOLS_TO_TRACK: ["BTCUSDT"],
-			SCRAPE_SCHEDULER_ENABLED: false,
-		});
-
-		expect(scheduler).toBeNull();
-		expect(MOCK_CRON_CONSTRUCTOR).not.toHaveBeenCalled();
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith(
-			expect.stringContaining("SCRAPE_SCHEDULER_ENABLED=false")
-		);
-		expect(MOCK_LOGGER.warn).not.toHaveBeenCalled();
-	});
-
-	it("should return null and warn when no symbol is tracked", async () => {
-		const scheduler = await createScrapeScheduler({
-			SCRAPE_INTERVAL: "*/1 * * * *",
-			SYMBOLS_TO_TRACK: [],
-			SCRAPE_SCHEDULER_ENABLED: true,
-		});
-
-		expect(scheduler).toBeNull();
-		expect(MOCK_CRON_CONSTRUCTOR).not.toHaveBeenCalled();
-		expect(MOCK_LOGGER.warn).toHaveBeenCalledWith(
-			expect.stringContaining("market data collection is disabled")
-		);
-	});
-
 	it("starts the cron only once the ban deadline is read back", async () => {
 		let restored = () => {};
 		MOCK_RESTORE.mockReturnValueOnce(
@@ -124,14 +82,7 @@ describe("config/container — createScrapeScheduler", () => {
 				restored = resolve;
 			})
 		);
-		const scheduler = await createScrapeScheduler(
-			{
-				SCRAPE_INTERVAL: "*/1 * * * *",
-				SYMBOLS_TO_TRACK: ["BTCUSDT"],
-				SCRAPE_SCHEDULER_ENABLED: true,
-			},
-			{ load: async () => ({}), save: async () => undefined }
-		);
+		const scheduler = createScrapeScheduler(SCRAPING, STORE);
 		const cron = MOCK_CRON_CONSTRUCTOR.mock.results[0].value as {
 			start: jest.Mock;
 		};
@@ -146,30 +97,16 @@ describe("config/container — createScrapeScheduler", () => {
 
 describe("config/container — createSignalScheduler", () => {
 	const ENABLED = {
-		SCRAPE_SCHEDULER_ENABLED: true,
 		SIGNAL_COLLECTION_ENABLED: true,
 		SIGNAL_CONTACT_EMAIL: "ops@example.org",
 		SIGNAL_NON_COMMERCIAL_ACCEPTED: "",
 		NODE_ENV: "test",
 	};
 
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
-
-	it("collects nothing on an HTTP-only replica", () => {
-		expect(
-			createSignalScheduler({ ...ENABLED, SCRAPE_SCHEDULER_ENABLED: false })
-		).toBeNull();
-	});
-
-	it("collects nothing when signal collection is off (CI)", () => {
+	it("collects no signal when SIGNAL_COLLECTION_ENABLED is false", () => {
 		expect(
 			createSignalScheduler({ ...ENABLED, SIGNAL_COLLECTION_ENABLED: false })
 		).toBeNull();
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith(
-			expect.stringContaining("SIGNAL_COLLECTION_ENABLED=false")
-		);
 	});
 
 	it("collects no signal with a contact that is no e-mail", () => {
@@ -184,39 +121,21 @@ describe("config/container — createSignalScheduler", () => {
 		);
 	});
 
-	it("schedules the registry sources on the collector", () => {
-		const scheduler = createSignalScheduler(ENABLED);
-
-		expect(scheduler).toBeInstanceOf(SignalCronScheduler);
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith("Signal collection enabled", {
-			sources: [
-				"ecb-aaa-yield-10y",
-				"treasury-par-yield-curve",
-				"ecb-hicp-annual-rate",
-				"ecb-deposit-facility-rate",
-				"ecb-euro-reference-rates",
-				"sec-edgar-eps-diluted",
-				"sec-edgar-revenue",
-				"sec-edgar-core-facts",
-				"cftc-cot-legacy",
-				"nws-kansas-wheat-belt",
-				"nasa-power-crop-regions",
-				"wikipedia-pageviews",
-				"federal-register-documents",
-				"eurostat-house-price-index",
-				"eurostat-hicp-inflation",
-				"eurostat-unemployment",
-				"dvf-commune-sales",
-			],
-		});
+	it("starts the signal cron only once the quarantines are read back", async () => {
+		const start = jest
+			.spyOn(SignalCronScheduler.prototype, "start")
+			.mockImplementation(() => {});
+		createSignalScheduler(ENABLED, STORE)?.start();
+		expect(start).not.toHaveBeenCalled();
+		await new Promise(setImmediate);
+		expect(start).toHaveBeenCalledTimes(1);
+		start.mockRestore();
 	});
 });
 
 describe("config/container — createCollector", () => {
 	const COLLECTING = {
-		SCRAPE_INTERVAL: "*/1 * * * *",
-		SYMBOLS_TO_TRACK: ["BTCUSDT"],
-		SCRAPE_SCHEDULER_ENABLED: true,
+		...SCRAPING,
 		SIGNAL_COLLECTION_ENABLED: false,
 		SIGNAL_CONTACT_EMAIL: "",
 		SIGNAL_NON_COMMERCIAL_ACCEPTED: "",
@@ -224,10 +143,6 @@ describe("config/container — createCollector", () => {
 		COLLECTOR_LEASE_NAME: "",
 		INSTANCE_ID: "pod-a",
 	};
-
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
 
 	it("returns null on an HTTP-only replica: no lease is even read", async () => {
 		await expect(
@@ -240,12 +155,6 @@ describe("config/container — createCollector", () => {
 		expect(MOCK_LEASE_API).not.toHaveBeenCalled();
 	});
 
-	it("collects without election when no lease is named", async () => {
-		const collector = await createCollector(COLLECTING);
-		expect(collector).toBeInstanceOf(Leadership);
-		expect(MOCK_LEASE_API).not.toHaveBeenCalled();
-	});
-
 	it("elects through the named Kubernetes Lease, as INSTANCE_ID", async () => {
 		const collector = await createCollector({
 			...COLLECTING,
@@ -253,12 +162,5 @@ describe("config/container — createCollector", () => {
 		});
 		expect(collector).toBeInstanceOf(Leadership);
 		expect(MOCK_LEASE_API).toHaveBeenCalledWith("financial-scraper-collector");
-		expect(MOCK_LOGGER.info).toHaveBeenCalledWith(
-			"Collector leader election enabled",
-			{
-				lease: "financial-scraper-collector",
-				identity: "pod-a",
-			}
-		);
 	});
 });

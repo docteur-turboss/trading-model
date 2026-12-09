@@ -1,7 +1,5 @@
 # Bounded Contexts — trading-model
 
-This document defines the Domain-Driven Design (DDD) bounded contexts for the trading-model platform.
-
 ## Context Map
 
 ```mermaid
@@ -67,14 +65,13 @@ graph TD
 - **Core entities:** Genome, Agent, Wallet, Experience
 - **Consumes:** no topic; reads the stored candle window from `GET /candles/symbols/:symbol` at each session (ADR-0078)
 - **Publishes:** `training.model.published` after each versioned artifact (ADR-0022)
-- **Consumers:** audit-logger (chain) and `model-evaluator`, the offline evaluation consumer (ADR-0049 option B): it lists in `MODEL_DOWNLOAD_CALLERS`, verifies the weights against the manifest, replays the model on the stored candles of its manifest window (ADR-0079) and records one evaluation per `(symbol, version)`. `decision-consumer` is the paper decision consumer (ADR-0049 option C, [ADR-0087](../adr/0087-paper-decision-consumer.md)): it also lists in `MODEL_DOWNLOAD_CALLERS`, decides only with the models of `PROMOTED_MODELS` that are `admissible`, and sends their intents to `risk-execution`.
+- **Consumers:** audit-logger (chain), `model-evaluator` (offline replay, ADR-0049 option B, ADR-0079) and `decision-consumer` (paper decisions with `admissible` models of `PROMOTED_MODELS`, [ADR-0087](../adr/0087-paper-decision-consumer.md))
 
 ### 3. Messaging Context
 
-- **Owner:** `@trading-model/broker-message`, a library every service links (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
+- **Owner:** `@trading-model/messaging-client`, a library every service links (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
 - **Core entities:** Message, ConsumerGroup, DeliveryAttempt, DeadLetterEntry
 - **Responsibilities:** Publish (`XADD`), in-process consumption per consumer group, retry with backoff, dead-letter storage in dead streams, replay by the operator CLI. Accepted messages stay in the Redis Streams journal until delivered (ADR-0048, ADR-0073)
-- **Internal interfaces:** `MessageJournalPort`
 - **Publishes (library and `dlq-cli`):** `dlq.entry.added`, `dlq.replay.completed`, `dlq.entries.deleted`
 
 ### 4. Security Context
@@ -103,12 +100,4 @@ graph TD
 - **Consumes:** intents over HTTP (`POST /intents`), only `decision-consumer` sends them ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md), [ADR-0087](../adr/0087-paper-decision-consumer.md)); the last closed candle of each instrument from financial-scraper (`SCRAPER_API.candlesLatest`)
 - **Publishes:** `risk.*` events (order transitions, kill switch), chained by audit-logger
 
-## Event Enum Evolution
-
-The historical single `EnumEventMessage` enum (mixing market data, certificate, and audit topics) has been split into per-context enums:
-
-1. `TrainingEvent` — `@trading-model/contracts/training-events`
-2. `DlqEvent` — `@trading-model/contracts/dlq-events`: the bus library and `dlq-cli` publish `dlq.entry.added`, `dlq.replay.completed` and `dlq.entries.deleted` so the audit trail records what happens to undelivered messages
-3. Certificate/security events were **removed** with the CA decommission (ADR-0011)
-
-`@trading-model/broker-message/shared/barrel/message.schema` exports the message payload schema, the per-event Zod validators (training, DLQ, risk) and the metadata predicates.
+Event enums: `@trading-model/contracts/training-events`, `@trading-model/contracts/dlq-events`.

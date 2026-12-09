@@ -15,7 +15,8 @@ export class FeedForwardEngine {
 		private readonly _layers: LayerMemory[]
 	) {}
 
-	forward(input: Float32Array): ForwardContext {
+	/** `reuse`: a context of this engine the caller no longer reads; its layer arrays are overwritten. */
+	forward(input: Float32Array, reuse?: ForwardContext): ForwardContext {
 		const expected = this._config.neuronsByLayer[0];
 
 		if (input.length !== expected) {
@@ -23,47 +24,38 @@ export class FeedForwardEngine {
 		}
 
 		const normalized = this._normalize(input);
-		const layerResult = this._computeLayers(normalized);
-
-		return {
-			input: normalized,
-			output: layerResult.current,
-			layerZValues: layerResult.layerZValues,
-			layerOutputs: layerResult.layerOutputs,
-		};
-	}
-
-	private _computeLayers(input: Float32Array): {
-		current: Float32Array;
-		layerZValues: Float32Array[];
-		layerOutputs: Float32Array[];
-	} {
-		const originalInput = input;
 		const layerZValues: Float32Array[] = [];
 		const layerOutputs: Float32Array[] = [];
-		let current = input;
-
+		let current = normalized;
 		for (let layerIndex = 0; layerIndex < this._layers.length; layerIndex++) {
-			const zValues = this._preActivations(this._layers[layerIndex], current);
+			const zValues = this._preActivations(
+				this._layers[layerIndex],
+				current,
+				reuse?.layerZValues[layerIndex]
+			);
 			const skip =
 				this._config.connectionType === ConnectionType.ResidualConnection
 					? current
-					: originalInput;
-			const output = this._activate(zValues, layerIndex, skip);
+					: normalized;
+			current = this._activate(
+				zValues,
+				layerIndex,
+				skip,
+				reuse?.layerOutputs[layerIndex]
+			);
 			layerZValues.push(zValues);
-			layerOutputs.push(output);
-			current = output;
+			layerOutputs.push(current);
 		}
-
-		return { current, layerZValues, layerOutputs };
+		return { input: normalized, output: current, layerZValues, layerOutputs };
 	}
 
 	private _preActivations(
 		layer: LayerMemory,
-		input: Float32Array
+		input: Float32Array,
+		reuse?: Float32Array
 	): Float32Array {
 		const { fanIn, fanOut, weights, bias } = layer;
-		const zValues = new Float32Array(fanOut);
+		const zValues = reuse ?? new Float32Array(fanOut);
 		for (let j = 0; j < fanOut; j++) {
 			let sum = this._config.useBias ? bias[j] : 0;
 			const rowOffset = j * fanIn;
@@ -75,33 +67,27 @@ export class FeedForwardEngine {
 		return zValues;
 	}
 
-	/** Activation of `zValues` into a new array, plus the skip term: DenseSkip adds `skip` where sizes match; ResidualConnection adds it to hidden layers, truncated or zero-padded (no parameters). */
+	/** Activation of `zValues` into `reuse` or a new array, plus the skip term: DenseSkip adds `skip` where sizes match; ResidualConnection adds it to hidden layers, truncated or zero-padded (no parameters). */
 	private _activate(
 		zValues: Float32Array,
 		layerIndex: number,
-		skip: Float32Array
+		skip: Float32Array,
+		reuse?: Float32Array
 	): Float32Array {
 		const { fn } = ACTIVATIONS[this._config.activationType[layerIndex]];
-		const output = new Float32Array(zValues.length);
+		const output = reuse ?? new Float32Array(zValues.length);
 		for (let i = 0; i < output.length; i++) {
 			output[i] = fn(zValues[i]);
 		}
-		if (
-			this._config.connectionType === ConnectionType.DenseSkip &&
-			skip.length === output.length
-		) {
-			for (let i = 0; i < output.length; i++) {
-				output[i] += skip[i];
-			}
-		}
-		if (
-			this._config.connectionType === ConnectionType.ResidualConnection &&
-			layerIndex < this._layers.length - 1
-		) {
-			const count = Math.min(skip.length, output.length);
-			for (let i = 0; i < count; i++) {
-				output[i] += skip[i];
-			}
+		const { connectionType } = this._config;
+		const skips =
+			(connectionType === ConnectionType.DenseSkip &&
+				skip.length === output.length) ||
+			(connectionType === ConnectionType.ResidualConnection &&
+				layerIndex < this._layers.length - 1);
+		const added = skips ? Math.min(skip.length, output.length) : 0;
+		for (let i = 0; i < added; i++) {
+			output[i] += skip[i];
 		}
 		return output;
 	}
@@ -111,11 +97,9 @@ export class FeedForwardEngine {
 			return input;
 		}
 		const data = new Float32Array(input);
-		const len = data.length;
-
-		if (len === 0) {
-			return data;
+		if (data.length > 0) {
+			NORMALIZERS[this._config.normalisationType](data);
 		}
-		return NORMALIZERS[this._config.normalisationType].normalize({ data, len });
+		return data;
 	}
 }

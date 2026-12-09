@@ -1,8 +1,8 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { TimerHandle } from "@trading-model/common/utils/timer-handle";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { runJob } from "@trading-model/runtime-http/correlation-id";
+import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
 
 /** First cycle shortly after start: a restarted pod reports at once. */
 const FIRST_CYCLE_DELAY_MS = DurationMs.of(5000);

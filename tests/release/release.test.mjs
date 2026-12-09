@@ -39,6 +39,13 @@ function release(...args) {
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
+/** A run that must succeed: its output. */
+function released(...args) {
+  const { status, out } = release(...args);
+  assert.equal(status, 0, out);
+  return out;
+}
+
 function version(path) {
   return JSON.parse(readFileSync(join(repo, path, 'package.json'), 'utf-8')).version;
 }
@@ -51,10 +58,10 @@ function initRepo() {
   copyFileSync(SCRIPT, join(repo, 'scripts', 'release.mjs'));
   writeJson('package.json', { name: 'root', version: '3.0.0' });
   writeJson('services/svc/package.json', { name: 'svc', version: '3.0.0' });
-  writeJson('packages/common/package.json', { name: '@trading-model/common', version: '1.0.0' });
-  commit(':tada:(common): initial');
+  writeJson('packages/runtime-http/package.json', { name: '@trading-model/runtime-http', version: '1.0.0' });
+  commit(':tada:(http): initial');
   git('tag', '-a', 'v3.0.0', '-m', 'v3.0.0');
-  commit(':sparkles:(common): add a feature');
+  commit(':sparkles:(http): add a feature');
   git('branch', '-q', '-M', 'main');
   git('branch', 'development');
 }
@@ -64,48 +71,43 @@ before(initRepo);
 after(() => rmSync(repo, { recursive: true, force: true }));
 
 test('first prerelease bumps from the last stable tag: v3.0.0 + feature = 3.1.0-rc.1', () => {
-  const { status, out } = release('--dry-run', '--prerelease', 'rc');
-  assert.equal(status, 0, out);
+  const out = released('--dry-run', '--prerelease', 'rc');
   assert.match(out, /Since tag: v3\.0\.0/);
   assert.match(out, /Release 3\.1\.0-rc\.1 /);
   assert.match(out, /## \[3\.1\.0-rc\.1\]/);
-  assert.match(out, /@trading-model\/common\s+1\.0\.0 → 1\.1\.0 \(minor\)/);
+  assert.match(out, /@trading-model\/runtime-http\s+1\.0\.0 → 1\.1\.0 \(minor\)/);
 });
 
 test('second prerelease: rc.2 after tag v3.1.0-rc.1, same base, no double bump of the libs', () => {
-  const { status, out } = release('--prerelease', 'rc');
-  assert.equal(status, 0, out);
+  const out = released('--prerelease', 'rc');
   assert.equal(version('.'), '3.1.0-rc.1');
   assert.equal(version('services/svc'), '3.1.0-rc.1');
-  assert.equal(version('packages/common'), '1.1.0');
+  assert.equal(version('packages/runtime-http'), '1.1.0');
   assert.match(out, /^## \[3\.1\.0-rc\.1\]/m);
   assert.equal(existsSync(join(repo, 'CHANGELOG.md')), false, 'no CHANGELOG.md is written (#3172)');
   commit(':rocket:(release): v3.1.0-rc.1');
   git('tag', '-a', 'v3.1.0-rc.1', '-m', 'v3.1.0-rc.1');
-  commit(':bug:(common): fix the feature');
+  commit(':bug:(http): fix the feature');
 
-  const next = release('--dry-run', '--prerelease', 'rc');
-  assert.equal(next.status, 0, next.out);
-  assert.match(next.out, /Since tag: v3\.0\.0/);
-  assert.match(next.out, /Release 3\.1\.0-rc\.2 /);
-  assert.match(next.out, /@trading-model\/common\s+1\.0\.0 → 1\.1\.0 \(minor\)/);
-  assert.doesNotMatch(next.out, /v3\.1\.0-rc\.1$/m, 'the rc.1 release commit is not a change');
+  const next = released('--dry-run', '--prerelease', 'rc');
+  assert.match(next, /Since tag: v3\.0\.0/);
+  assert.match(next, /Release 3\.1\.0-rc\.2 /);
+  assert.match(next, /@trading-model\/runtime-http\s+1\.0\.0 → 1\.1\.0 \(minor\)/);
+  assert.doesNotMatch(next, /v3\.1\.0-rc\.1$/m, 'the rc.1 release commit is not a change');
 });
 
 test('stable release after a prerelease: base = last stable tag, 3.1.0, no NaN', () => {
-  const { status, out } = release('--dry-run');
-  assert.equal(status, 0, out);
+  const out = released('--dry-run');
   assert.match(out, /Since tag: v3\.0\.0/);
   assert.match(out, /Release 3\.1\.0 /);
   assert.match(out, /Root: 3\.1\.0-rc\.1 → 3\.1\.0 \(minor\)/);
-  assert.match(out, /@trading-model\/common\s+1\.0\.0 → 1\.1\.0 \(minor\)/);
+  assert.match(out, /@trading-model\/runtime-http\s+1\.0\.0 → 1\.1\.0 \(minor\)/);
   assert.doesNotMatch(out, /NaN/);
 });
 
 test('prerelease number is numeric: rc.10 follows rc.9', () => {
   git('tag', 'v3.1.0-rc.9');
-  const { status, out } = release('--dry-run', '--prerelease', 'rc');
-  assert.equal(status, 0, out);
+  const out = released('--dry-run', '--prerelease', 'rc');
   assert.match(out, /Release 3\.1\.0-rc\.10 /);
 });
 
@@ -146,8 +148,6 @@ test('--publish commits the version on release/vX on a branch cut from developme
   assert.equal(git('rev-parse', 'main'), git('rev-parse', 'development'));
 });
 
-
-
 test('--prepare refuses main, development, a dirty release/* tree, and --publish / --version / --dry-run', () => {
   const head = git('rev-parse', 'HEAD');
   const refusals = [['main'], ['development'], ['release/v3.1.0', true]];
@@ -171,8 +171,7 @@ test('--prepare on release/*: one release commit, no tag, no merge, last line ve
   for (const [args, expected] of [[['--prerelease', 'rc'], 'v3.1.0-rc.10'], [[], 'v3.1.0']]) {
     git('checkout', '-q', '-B', 'release/v3.1.0', 'main');
     const tags = git('tag', '--list');
-    const { status, out } = release('--prepare', ...args);
-    assert.equal(status, 0, out);
+    const out = released('--prepare', ...args);
     assert.equal(out.trim().split('\n').at(-1), `version=${expected}`);
     assert.equal(git('log', '-1', '--format=%s'), `:rocket:(release): ${expected}\n`);
     assert.equal(git('rev-parse', 'HEAD~1'), git('rev-parse', 'main'));
@@ -184,8 +183,7 @@ test('--prepare on release/*: one release commit, no tag, no merge, last line ve
 test('--prepare, two cycles without merging main back into development: new version, no published entry, PR without conflict', () => {
   const prepareFromDevelopment = branch => {
     git('checkout', '-q', '-B', branch, 'development');
-    const { status, out } = release('--prepare');
-    assert.equal(status, 0, out);
+    const out = released('--prepare');
     lastOut = out;
     return out.trim().split('\n').at(-1).slice('version='.length);
   };
@@ -220,8 +218,7 @@ test('--tag refuses off main; full flow: publish, merge into main and developmen
     git('init', '-q', '--bare', remote);
     git('remote', 'add', 'origin', remote);
     git('push', '-q', 'origin', 'main', 'development');
-    const pub = release('--publish');
-    assert.equal(pub.status, 0, pub.out);
+    released('--publish');
     git('checkout', '-q', 'main');
     git('commit', '-q', '--allow-empty', '--no-verify', '-m', 'local only');
     assert.match(release('--tag').out, /HEAD is not origin\/main/);
@@ -232,7 +229,7 @@ test('--tag refuses off main; full flow: publish, merge into main and developmen
     assert.equal(git('rev-parse', 'v3.1.0^{commit}'), git('rev-parse', 'release/v3.1.0'));
     git('checkout', '-q', 'development');
     git('merge', '-q', '--no-ff', '--no-verify', '-m', 'merge release/v3.1.0', 'release/v3.1.0');
-    commit(':bug:(common): fix after release');
+    commit(':bug:(http): fix after release');
     assert.match(release('--dry-run').out, /Since tag: v3\.1\.0/);
   } finally {
     rmSync(remote, { recursive: true, force: true });
@@ -250,23 +247,21 @@ test('--prepare deletes CHANGELOG.md when main changed it and development remove
   git('rm', '-q', 'CHANGELOG.md');
   git('commit', '--no-verify', '-q', '-m', ':fire:(release): remove CHANGELOG.md');
   git('checkout', '-q', '-b', 'release/next');
-  const { status, out } = release('--prepare');
-  assert.equal(status, 0, out);
+  released('--prepare');
   assert.equal(existsSync(join(repo, 'CHANGELOG.md')), false);
   git('merge-base', '--is-ancestor', 'main', 'HEAD'); // throws if main was not merged
 });
 
 test('--notes <tag>: styled notes from the previous stable tag, base of a prerelease too, nothing written', () => {
   initRepo();
-  writeFileSync(join(repo, 'packages/common/x.txt'), 'x');
-  commit(':bug:(common): fix B');
-  commit(':recycle:(common): tidy C');
+  writeFileSync(join(repo, 'packages/runtime-http/x.txt'), 'x');
+  commit(':bug:(http): fix B');
+  commit(':recycle:(http): tidy C');
   git('tag', '-a', 'v3.1.0-rc.1', '-m', 'rc');
-  const { status, out } = release('--notes', 'v3.1.0-rc.1');
-  assert.equal(status, 0, out);
-  assert.match(out, /packages\/common \(1\.0\.0 → 1\.0\.0\)/);
+  const out = released('--notes', 'v3.1.0-rc.1');
+  assert.match(out, /packages\/runtime-http \(1\.0\.0 → 1\.0\.0\)/);
   assert.match(out, /#### 🐛 Fix[\s\S]*fix B/);
   assert.match(out, /<details><summary>♻️ Refactor \(1\)<\/summary>/);
-  assert.match(out, /- `packages\/common` : 1 fichiers, \+1 \/ −0/);
+  assert.match(out, /- `packages\/runtime-http` : 1 fichiers, \+1 \/ −0/);
   assert.equal(git('status', '--porcelain'), '');
 });

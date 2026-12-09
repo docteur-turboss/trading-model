@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Body of risk-execution `POST /intents`, sent by the decision consumer (ADR-0064 §1). */
 export const Intent = z.object({
-	decisionId: z.string().min(1),
+	decisionId: z.string().min(1).max(128),
 	symbol: z.string().min(1),
 	side: z.enum(["buy", "sell"]),
 	quantity: z.number().positive(),
@@ -45,6 +45,8 @@ export interface Order {
 	createdAt: number;
 	reason?: string;
 	mode: "paper" | "live";
+	/** Version of the intent's model; absent on an order recorded before it was kept. */
+	modelVersion?: string;
 	/** Operator who asked for it (`POST /v1/admin/reduce`); absent for a model intent. */
 	actor?: string;
 }

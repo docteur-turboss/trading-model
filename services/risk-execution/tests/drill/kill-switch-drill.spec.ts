@@ -13,22 +13,22 @@ import { RISK_API } from "../../src/adapters/inbound/api-routes";
 import { createHandlers } from "../../src/adapters/inbound/handlers";
 import { JsonFile } from "../../src/adapters/outbound/json-file";
 import { PaperBroker } from "../../src/adapters/outbound/paper-broker";
-import { RiskExecution } from "../../src/application/risk-execution";
-import { RiskLimits } from "../../src/domain/limits";
 import type { BrokerPort } from "../../src/domain/ports";
 import type { RiskState } from "../../src/domain/state";
 import { RestingBroker } from "../resting-broker";
+import {
+	build,
+	CAPITAL,
+	caller,
+	input,
+	rejectingBroker,
+	viaGateway,
+	world,
+} from "../risk-fixture";
 
-const LIMITS = RiskLimits.parse({
-	allocatedCapital: 100_000,
-	instruments: { BTCUSDT: { maxQuantity: 0.1 }, ETHUSDT: { maxQuantity: 5 } },
-});
+/** The prices of the fixture's market (`world.market`): a step moves it, or stops the feed (`world.marketAt`). */
 const PRICE = { BTCUSDT: 60_000, ETHUSDT: 3_000 } as const;
-/** The market the service reads: `PRICE` unless a step moves it, observed now unless the feed stops. */
-let market: Record<string, number> = { ...PRICE };
-let feedStoppedAt: number | null = null;
 let dir: string;
-let clock = Date.parse("2026-11-20T10:00:00Z");
 let seq = 0;
 const timings: Record<string, number> = {};
 
@@ -41,7 +41,7 @@ const intent = (
 	side: "buy",
 	quantity: symbol === "BTCUSDT" ? 0.01 : 0.2,
 	referencePrice: PRICE[symbol],
-	referenceAt: clock,
+	referenceAt: world.clock,
 	model: { symbol, version: "v1" },
 	allowRepeat: true,
 	...over,
@@ -49,36 +49,14 @@ const intent = (
 
 function boot(broker?: BrokerPort) {
 	const ledger = new RestingBroker(
-		new PaperBroker(
-			new JsonFile(join(dir, "ledger.json")),
-			LIMITS.allocatedCapital
-		)
+		new PaperBroker(new JsonFile(join(dir, "ledger.json")), CAPITAL)
 	);
-	const svc = new RiskExecution({
-		limits: LIMITS,
+	const { svc } = build({
 		broker: broker ?? ledger,
 		store: new JsonFile<RiskState>(join(dir, "state.json")),
-		admission: { admission: async () => ({ admissible: true }) },
-		prices: {
-			latest: async (symbols) =>
-				Object.fromEntries(
-					symbols.map((sym) => [
-						sym,
-						{ price: market[sym], at: feedStoppedAt ?? clock },
-					])
-				),
-		},
-		mode: "paper",
-		ownerActor: "owner",
-		now: () => clock,
 	});
 	return { svc, ledger };
 }
-
-const asCaller = (service: string) =>
-	({
-		clientIdentity: `spiffe://trading-model.local/ns/trading-model/sa/${service}`,
-	}) as never;
 
 beforeAll(async () => {
 	dir = await mkdtemp(join(tmpdir(), "risk-drill-"));
@@ -148,22 +126,15 @@ describe("kill switch drill (policy §7)", () => {
 			scope: "global" as const,
 			reason: "cause understood",
 		};
-		const refused = await h.adminRearm(
-			{ params: undefined, query: undefined, body },
-			asCaller("api-gateway")
-		);
-		expect(refused.status).toBe(403);
+		expect(
+			(await h.adminRearm(input(body), caller("api-gateway"))).status
+		).toBe(403);
 		expect(svc.status().killSwitch.global).toBe("drill");
 
 		// 6. Manual re-arming (the per-symbol switch of BTCUSDT too).
-		const ok = await h.adminRearm(
-			{ params: undefined, query: undefined, body },
-			{
-				...(asCaller("api-gateway") as object),
-				headers: { "x-actor": "operator" },
-			} as never
-		);
-		expect(ok.status).toBe(200);
+		expect(
+			(await h.adminRearm(input(body), viaGateway("operator"))).status
+		).toBe(200);
 		await svc.rearm(
 			{ scope: "symbol", symbol: "BTCUSDT" },
 			"cause understood",
@@ -177,8 +148,8 @@ describe("kill switch drill (policy §7)", () => {
 		const fresh = async () => {
 			await rm(join(dir, "state.json"), { force: true });
 			await rm(join(dir, "ledger.json"), { force: true });
-			market = { ...PRICE };
-			feedStoppedAt = null;
+			world.market = { ...PRICE };
+			world.marketAt = null;
 			const booted = boot();
 			await booted.svc.start();
 			await booted.svc.rearm({ scope: "global" }, "fresh state", "operator");
@@ -190,14 +161,14 @@ describe("kill switch drill (policy §7)", () => {
 
 		// 7a. Loss past the daily limit (fake prices).
 		({ svc } = await fresh());
-		market.BTCUSDT = 20_000;
+		world.market.BTCUSDT = 49_000; // -1 100: daily loss only
 		await svc.tick();
 		expect(svc.status().killSwitch.global).toBe("daily_loss");
 
 		// 7b. Stale data (the feed stops).
 		({ svc } = await fresh());
-		feedStoppedAt = clock;
-		clock += 16 * 60_000;
+		world.marketAt = world.clock;
+		world.clock += 16 * 60_000;
 		await svc.tick();
 		expect(svc.status().killSwitch.global).toBe("stale_data");
 
@@ -210,37 +181,23 @@ describe("kill switch drill (policy §7)", () => {
 			quantity: 1,
 			referencePrice: 3_000,
 		});
-		clock += 301_000;
+		world.clock += 301_000;
 		await svc.tick();
-		expect(svc.status().killSwitch.global).toBe("reconciliation");
-		expect(svc.isReady()).toBe(false);
+		expect(svc.status()).toMatchObject({
+			killSwitch: { global: "reconciliation" },
+			ready: false,
+			mismatch: true,
+		});
 	});
 
 	it("7d. engages on a reject storm (fake broker rejecting)", async () => {
-		const rejecting: BrokerPort = {
-			submit: async (o) => ({
-				clientOrderId: o.clientOrderId,
-				status: "rejected",
-				filledQty: 0,
-				quoteQty: 0,
-				fee: 0,
-			}),
-			query: async () => null,
-			cancel: async () => null,
-			account: async () => ({
-				cash: LIMITS.allocatedCapital,
-				positions: {},
-				openOrders: [],
-			}),
-			haltedSymbols: async () => [],
-		};
 		await rm(join(dir, "state.json"), { force: true });
-		const { svc } = boot(rejecting);
+		const { svc } = boot(rejectingBroker);
 		await svc.start();
 		await svc.rearm({ scope: "global" }, "fresh state", "operator");
 		for (let n = 0; n < 5; n++) {
 			await svc.submitIntent(intent("BTCUSDT", { quantity: 0.001 }));
-			clock += 13_000;
+			world.clock += 13_000;
 		}
 		expect(svc.status().killSwitch.symbols.BTCUSDT).toBe("rejects");
 	});

@@ -1,6 +1,6 @@
-import { sleep } from "@trading-model/common/utils/sleep";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { LeaderJob } from "@trading-model/reliability/leadership";
+import { sleep } from "@trading-model/primitives/sleep";
+import type { LeaderJob } from "@trading-model/runtime-http/leadership";
 import { SIGNAL_SOURCE_QUARANTINED } from "../config/metrics";
 
 const MAX_BACKOFF_MS = 24 * 3_600_000;
@@ -19,6 +19,28 @@ export interface QuarantineStore {
 }
 
 /**
+ * Store of the deadlines as JSON in one text value. A failed read throws; an
+ * unreadable value is logged and read as empty, so the next `save` rewrites it.
+ */
+export function jsonQuarantineStore(value: {
+	get(): Promise<string | undefined>;
+	set(value: string): Promise<void>;
+}): QuarantineStore {
+	return {
+		load: async () => {
+			const text = (await value.get()) ?? "{}";
+			try {
+				return JSON.parse(text);
+			} catch (error) {
+				getLogger().error("Source quarantine unreadable, ignored", { error });
+				return {};
+			}
+		},
+		save: (until) => value.set(JSON.stringify(until)),
+	};
+}
+
+/**
  * Quarantine of external sources, shared by the signal sources and Binance.
  * `threshold` failures in a row, or one with a `minDelayMs`, open it until
  * `now + max(backoff, minDelayMs)`; the backoff doubles from `baseMs` to 24 h.
@@ -28,6 +50,7 @@ export interface QuarantineStore {
  */
 export class SourceQuarantine {
 	private readonly _entries = new Map<string, Entry>();
+	private _saved: Promise<void> = Promise.resolve();
 
 	constructor(
 		private readonly _baseMs: number,
@@ -53,13 +76,15 @@ export class SourceQuarantine {
 	}
 
 	private _persist(): void {
-		const until: Record<string, number> = {};
-		for (const [key, entry] of this._entries) {
-			until[key] = entry.until;
-		}
-		this._store?.save(until).catch((error: unknown) => {
-			getLogger().error("Source quarantine not saved", { error });
-		});
+		const until = Object.fromEntries(
+			[...this._entries].map(([key, entry]) => [key, entry.until])
+		);
+		// One at a time: a retried older write must not replace a newer table.
+		this._saved = this._saved
+			.then(() => this._store?.save(until))
+			.catch((error: unknown) => {
+				getLogger().error("Source quarantine not saved", { error });
+			});
 	}
 
 	isOpen(key: string): boolean {
@@ -93,7 +118,6 @@ export class SourceQuarantine {
 		});
 	}
 
-	/** Records a call that did not fail: closes the quarantine. */
 	clear(key: string): void {
 		if (this.isOpen(key)) {
 			return;
@@ -105,40 +129,39 @@ export class SourceQuarantine {
 	}
 }
 
-const QUARANTINE_RESTORE_RETRY_MS = 2000;
-
 /**
- * `job`, started only once `restore` has read the ban deadline back: a cycle
- * before that would call Binance during a ban. A failed read is retried, never
+ * `job`, started only once `restore` has read the ban deadlines back: a cycle
+ * before that would call a source during its ban. A failed read is retried, never
  * skipped.
  */
 export function startAfterRestore(
 	job: LeaderJob,
 	restore: () => Promise<void>
 ): LeaderJob {
-	let stopped = false;
+	// One per start and stop: the loop of an earlier term ends without starting.
+	let term = 0;
 	return {
 		start: () => {
-			stopped = false;
+			const started = ++term;
 			void (async () => {
-				while (!stopped) {
+				while (started === term) {
 					try {
 						await restore();
 						break;
 					} catch (error) {
-						getLogger().error("Binance quarantine not restored, retrying", {
+						getLogger().error("Source quarantine not restored, retrying", {
 							error,
 						});
-						await sleep(QUARANTINE_RESTORE_RETRY_MS);
+						await sleep(2000);
 					}
 				}
-				if (!stopped) {
+				if (started === term) {
 					job.start();
 				}
 			})();
 		},
 		stop: () => {
-			stopped = true;
+			term++;
 			return job.stop();
 		},
 	};

@@ -1,9 +1,10 @@
 import { X509Certificate } from "node:crypto";
 import { access, constants, readFile } from "node:fs/promises";
-import type { TlsEnvVars } from "@trading-model/common/config/tls-paths";
-import { withTimeout } from "@trading-model/common/utils/retry";
+import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import type { RequestHandler } from "express";
+import type { TlsEnvVars } from "./config/tls-paths";
+import { logger } from "./logger";
 import { HEALTH_STATUS_OK } from "./response-exception";
 
 export interface ReadinessCheck {
@@ -45,13 +46,7 @@ export function svidReadinessCheck(env: TlsEnvVars): ReadinessCheck {
  */
 const CHECK_TIMEOUT_MS = DurationMs.of(2000);
 
-/**
- * Mounts a dependency-aware readiness handler at `/health/ready`.
- * Runs every check in parallel, each bounded by its own `timeoutMs`, else by
- * `CHECK_TIMEOUT_MS` (a check that throws or times out is "error"). Returns 200 `{ status: "ok" }` when every
- * check passes, otherwise 503 with the per-dependency results. `/ping` stays
- * a pure liveness endpoint.
- */
+/** `/health/ready`: 200 when every check passes in time, else 503 (`/ping` stays pure liveness). */
 export function createReadinessHandler(
 	checks: ReadinessCheck[]
 ): RequestHandler {
@@ -74,6 +69,7 @@ export function createReadinessHandler(
 			res.json({ status: HEALTH_STATUS_OK, checks: results });
 			return;
 		}
+		logger.warn("Readiness check failed", { checks: results });
 		res.status(503).json({ status: "error", checks: results });
 	};
 }

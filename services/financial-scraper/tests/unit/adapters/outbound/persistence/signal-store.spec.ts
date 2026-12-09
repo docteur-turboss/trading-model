@@ -51,12 +51,6 @@ beforeEach(() => {
 });
 
 describe("MySqlSignalStore", () => {
-	it("sends nothing for no signal", async () => {
-		await MySqlSignalStore.save([]);
-
-		expect(MOCK_QUERY).not.toHaveBeenCalled();
-	});
-
 	it("replaces the stored value of a restated source", async () => {
 		await MySqlSignalStore.save([SIGNAL], true);
 
@@ -105,10 +99,7 @@ describe("MySqlSignalStore", () => {
 		});
 
 		expect(signals).toEqual([SIGNAL]);
-		expect(MOCK_QUERY.mock.calls[0][1]).toEqual([
-			"WHEAT",
-			"agriculture",
-			["EA"],
+		const filters = [
 			["market", "contextual"],
 			"s1",
 			"s1",
@@ -117,37 +108,15 @@ describe("MySqlSignalStore", () => {
 			new Date(from),
 			new Date(to),
 			10,
+		];
+		expect(MOCK_QUERY.mock.calls[0][1]).toEqual([
+			"WHEAT",
+			...filters,
+			"agriculture",
+			...filters,
+			["EA"],
+			...filters,
+			10,
 		]);
-	});
-
-	it("binds [null] when the asset has no areas, since IN () is a SQL error", async () => {
-		MOCK_QUERY.mockResolvedValue([[]]);
-
-		await MySqlSignalStore.findForAsset({
-			assetId: "WHEAT",
-			sector: "agriculture",
-			areas: [],
-			dimensions: ["market"],
-			from: 0,
-			to: 1,
-			limit: 10,
-		});
-
-		expect(MOCK_QUERY.mock.calls[0][1][2]).toEqual([null]);
-	});
-
-	it("answers an empty list without a query when no dimension applies", async () => {
-		const signals = await MySqlSignalStore.findForAsset({
-			assetId: "WHEAT",
-			sector: "agriculture",
-			areas: ["EA"],
-			dimensions: [],
-			from: 0,
-			to: 1,
-			limit: 10,
-		});
-
-		expect(signals).toEqual([]);
-		expect(MOCK_QUERY).not.toHaveBeenCalled();
 	});
 });

@@ -31,7 +31,7 @@ RUN bun run build
 # Node runtime: Bun exposes neither the peer certificate on HTTPS request
 # sockets nor server.setSecureContext, which SPIFFE mTLS (ADR-0011) relies on
 # for caller identity and SVID rotation.
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runtime
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runtime
 ARG SERVICE
 WORKDIR /app
 # npm/npx are unused at runtime; their bundled deps (undici, brace-expansion) trip the release scan (ADR-0038).

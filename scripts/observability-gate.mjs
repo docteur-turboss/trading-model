@@ -1,40 +1,12 @@
 #!/usr/bin/env bun
-// =============================================================================
-//  observability-gate.mjs — CI gate for observability invariants
-//
-//  Fails the build when observability regressions appear:
-//    1. Every service defines metrics and mounts a /metrics route.
-//    2. No service metric is dead code (exported but never referenced outside
-//       its definition file).
-//    3. Shared HTTP middleware (correlation id + http metrics) is mounted.
-//    4. Outgoing correlation/trace propagation is wired in the HTTP client.
-//    5. Every service registers at least one dependency-aware readiness check
-//       (no more readiness: [] no-op gates).
-//    6. Every rule (deploy/k8s/infra/config/alerting.yml, shared by compose and
-//       K8s) has a runbook_url on main naming a file of the
-//       checked-out tree (deploy rewrites main to the release tag) (and one of its headings, for an #anchor).
-//    7. Every metric an alert reads is emitted by a service, a backup script or
-//       a configured exporter.
-//    8. Alerts reach someone: compose and K8s run the same Alertmanager config,
-//       every receiver reads its credentials from a file (no inline
-//       placeholder), and the Watchdog alert is routed to a dead man's switch.
-//    9. Every curl to https:// in docs/operations and docs/troubleshooting
-//       passes a client certificate (--cert): services are mTLS only.
-//   10. Dashboards: every metric a panel queries is emitted (recording rules,
-//       exporters and `up` included), dashboards ship once,
-//       every Grafana datasource points to a compose service / K8s Service, and
-//       an alert on a `probe_*` metric has a blackbox scrape job (metrics_path
-//       /probe) in the compose and the K8s Prometheus.
-//
-//  Run: bun scripts/observability-gate.mjs
-// =============================================================================
+// Observability invariants, one numbered section each (AGENTS.md "Alerting"). Run: bun scripts/observability-gate.mjs
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { WORKSPACE_ROOTS, walk as walkFiles } from "./lib/fs.mjs";
+import { join, relative } from "node:path";
+import { ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
+import { headingSlugs } from "./lib/markdown.mjs";
 
-const ROOT = resolve(import.meta.dirname, "..");
-const SERVICES = readdirSync(join(ROOT, "services"));
+const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
 
 const METRIC_DEF_RE =
   /export\s+const\s+([A-Z0-9_]+)\s*=\s*new\s+(?:promClient\.)?(Counter|Gauge|Histogram|Summary)\b/g;
@@ -50,7 +22,7 @@ function serviceFiles(service) {
   );
 }
 
-// ── 1 + 2: /metrics routes + dead metric detection ──────────────────────────
+// ── 1 + 2 + 5: /metrics routes, dead metrics, dependency-aware readiness ────
 for (const service of SERVICES) {
   const files = serviceFiles(service);
 
@@ -86,18 +58,16 @@ for (const service of SERVICES) {
       }
     }
   }
+
+  const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
+  if (serverFile && /readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {
+    errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
+  }
 }
 
 // ── 3: shared middleware mounted ─────────────────────────────────────────────
 {
-  const configureAppPath = join(
-    ROOT,
-    "packages",
-    "runtime-http",
-    "src",
-    "configure-app.ts"
-  );
-  const configureApp = readFileSync(configureAppPath, "utf-8");
+  const configureApp = readFileSync(join(ROOT, "packages/runtime-http/src/configure-app.ts"), "utf-8");
   if (!configureApp.includes("httpMetricsMiddleware")) {
     errors.push("runtime-http: httpMetricsMiddleware not mounted in configure-app");
   }
@@ -111,31 +81,12 @@ for (const service of SERVICES) {
 
 // ── 4: outgoing correlation/trace propagation ────────────────────────────────
 {
-  const httpUtilsPath = join(
-    ROOT,
-    "packages",
-    "runtime-http",
-    "src",
-    "http-utils.ts"
-  );
-  const httpUtils = readFileSync(httpUtilsPath, "utf-8");
+  const httpUtils = readFileSync(join(ROOT, "packages/runtime-http/src/http-utils.ts"), "utf-8");
   if (!httpUtils.includes("propagation.inject")) {
     errors.push("packages/runtime-http: outgoing trace propagation (propagation.inject) missing");
   }
   if (!httpUtils.includes("getCorrelationId")) {
     errors.push("packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing");
-  }
-}
-
-// ── 5: dependency-aware readiness ────────────────────────────────────────────
-for (const service of SERVICES) {
-  const files = serviceFiles(service);
-  const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
-  if (!serverFile) continue;
-  const content = readFileSync(serverFile, "utf-8");
-  const readinessMatch = content.match(/readiness:\s*\[\s*\]/);
-  if (readinessMatch) {
-    errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
   }
 }
 
@@ -155,7 +106,7 @@ const k8sConfigFile = (name) => readFileSync(join(ROOT, "deploy", "k8s", "infra"
 const PROMQL_WORDS = new Set([
   "abs", "absent", "and", "avg", "avg_over_time", "bool", "by", "ceil", "clamp_max", "clamp_min", "count", "delta", "deriv", "group_left",
   "group_right", "histogram_quantile", "humanizePercentage", "ignoring", "increase",
-  "irate", "label_replace", "max", "max_over_time", "min", "min_over_time", "offset", "on", "or", "rate", "sum", "time", "topk", "unless", "vector",
+  "irate", "label_replace", "last_over_time", "max", "max_over_time", "min", "min_over_time", "offset", "on", "or", "rate", "sum", "time", "topk", "unless", "vector",
   "without",
 ]);
 
@@ -175,17 +126,11 @@ function promqlMetricNames(expr) {
 function emittedMetricNames() {
   const names = new Set(["up"]); // Prometheus target health
   // prom-client metrics declared in TypeScript (`name: "..."` next to new Counter/Gauge/...)
-  for (const dir of WORKSPACE_ROOTS) {
-    for (const workspace of readdirSync(join(ROOT, dir))) {
-      const src = join(ROOT, dir, workspace, "src");
-      if (!existsSync(src)) continue;
-      for (const file of walk(src)) {
-        const source = readFileSync(file, "utf-8");
-        if (!source.includes("prom-client")) continue;
-        for (const match of source.matchAll(/\bname:\s*["'`]([a-zA-Z_:][a-zA-Z0-9_:]*)["'`]/g)) {
-          names.add(match[1]);
-        }
-      }
+  for (const file of workspaceDirs().flatMap((dir) => walk(join(dir, "src")))) {
+    const source = readFileSync(file, "utf-8");
+    if (!source.includes("prom-client")) continue;
+    for (const match of source.matchAll(/\bname:\s*["'`]([a-zA-Z_:][a-zA-Z0-9_:]*)["'`]/g)) {
+      names.add(match[1]);
     }
   }
   // text-format metrics written by the backup scripts (scripts/backup-lib.sh)
@@ -206,7 +151,7 @@ const EXPORTER_PREFIXES = [
   "alertmanager_", "prometheus_",
   // Loki (scrape job `loki`)
   "loki_",
-  // OTel collector self-telemetry (deploy/k8s/infra/otel-collector.yaml, job `otel-collector`)
+  // OTel collector self-telemetry (deploy/k8s/infra/config/otel-collector.yml, job `otel-collector`)
   "otelcol_",
 ];
 
@@ -222,6 +167,7 @@ const INFRA_EXPORTER_JOBS = {
   mysql_: "mysql",
   redis_: "redis",
   mongodb_: "mongo-audit",
+  spire_server_: "spire-server",
 };
 const k8sPrometheus = k8sConfigFile("prometheus.yml") + k8sConfigFile("kubelet-scrape.yml");
 for (const [prefix, job] of Object.entries(INFRA_EXPORTER_JOBS)) {
@@ -240,26 +186,6 @@ function isEmitted(metric, emitted) {
 
 const RUNBOOK_URL_PREFIX = "https://github.com/docteur-turboss/trading-model/blob/main/";
 
-/** GitHub anchors of a Markdown file's headings (fenced code skipped, duplicates suffixed -1, -2...). */
-function markdownAnchors(markdown) {
-  const anchors = new Set();
-  const seen = new Map();
-  let fenced = false;
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const heading = !fenced && line.match(/^#{1,6}\s+(.*?)\s*#*\s*$/);
-    if (!heading) continue;
-    const slug = heading[1]
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-      .replace(/\s/g, "-");
-    const count = seen.get(slug) ?? 0;
-    seen.set(slug, count + 1);
-    anchors.add(count === 0 ? slug : `${slug}-${count}`);
-  }
-  return anchors;
-}
-
 /** Why a rule's runbook_url does not lead to a procedure of this repository, or null. */
 function runbookUrlProblem(url) {
   if (!url) return "no annotations.runbook_url (every alert links its runbook)";
@@ -268,7 +194,7 @@ function runbookUrlProblem(url) {
   const file = join(ROOT, path);
   if (relative(ROOT, file).startsWith("..")) return `runbook_url names ${path}, outside the repository`;
   if (!existsSync(file) || !statSync(file).isFile()) return `runbook_url names ${path}, absent from the repository`;
-  if (anchor !== undefined && !markdownAnchors(readFileSync(file, "utf-8")).has(anchor)) {
+  if (anchor !== undefined && !headingSlugs(readFileSync(file, "utf-8")).has(anchor)) {
     return `runbook_url anchor #${anchor} matches no heading of ${path}`;
   }
   return null;
@@ -277,9 +203,7 @@ function runbookUrlProblem(url) {
 // ── 6 + 7: alert rules: same rules everywhere, on metrics that exist ─────────
 let allEmitted = new Set(); // emitted metrics + recording rules, reused by check 10
 {
-  const composeRules = alertRules(
-    k8sConfigFile("alerting.yml")
-  );
+  const composeRules = alertRules(k8sConfigFile("alerting.yml"));
 
   // 7b. every rule links its procedure: a runbook_url on main that names a
   //     file of this repository (and a heading of it, for an #anchor).
@@ -343,15 +267,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
 // Services refuse clients without a SPIFFE certificate (ADR-0011): a runbook
 // `curl https://…` without --cert fails even on a healthy service.
 {
-  const docs = [];
-  const walkDocs = (dir) => {
-    for (const entry of readdirSync(dir)) {
-      const p = join(dir, entry);
-      if (statSync(p).isDirectory()) walkDocs(p);
-      else if (p.endsWith(".md")) docs.push(p);
-    }
-  };
-  for (const dir of ["docs/operations", "docs/troubleshooting"]) walkDocs(join(ROOT, dir));
+  const docs = ["docs/operations", "docs/troubleshooting"].flatMap((dir) => walkFiles(join(ROOT, dir), (p) => p.endsWith(".md")));
   for (const file of docs) {
     const rel = relative(ROOT, file).replace(/\\/g, "/");
     // Join shell continuations so a multi-line curl is checked as one command.
@@ -369,8 +285,6 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
 
 // ── 10: dashboards, datasources, blackbox jobs ──────────────────────────────
 {
-  const infra = (file) => readFileSync(join(ROOT, "deploy", "k8s", "infra", file), "utf-8");
-
   // 10a. every metric a panel queries is emitted (dashboards drifted on each rename).
   const dashboardDir = join(ROOT, "deploy", "k8s", "infra", "dashboards");
   const dashboardFiles = (dir) => readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
@@ -388,7 +302,10 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   let queryCount = 0;
   for (const file of dashboardFiles(dashboardDir)) {
     const found = [];
-    queries(JSON.parse(readFileSync(join(dashboardDir, file), "utf-8")), "(no panel)", found);
+    const dashboard = JSON.parse(readFileSync(join(dashboardDir, file), "utf-8"));
+    // File provisioning reads the model at the root: a { "dashboard": ... } API envelope is refused.
+    if (!dashboard.title) errors.push(`Dashboard ${file}: no title at the root, Grafana provisioning refuses it`);
+    queries(dashboard, "(no panel)", found);
     queryCount += found.length;
     for (const { panel, expr } of found) {
       // Grafana variables ($service, $__rate_interval) are not metrics.
@@ -405,37 +322,30 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   const composeServices = new Set(
     Object.keys(Bun.YAML.parse(readFileSync(join(ROOT, "docker-compose.yml"), "utf-8")).services ?? {})
   );
-  // A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
-  const checkUidDeleted = (file, parsed) => {
-    const deleted = new Set((parsed.deleteDatasources ?? []).map((d) => d.name));
-    for (const ds of parsed.datasources ?? []) {
-      if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${file}): has a uid but is missing from deleteDatasources`);
-    }
-  };
-  const composeProvisioning = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "grafana-datasources.yml"), "utf-8"));
-  checkUidDeleted("observability/grafana-datasources.yml", composeProvisioning);
-  for (const ds of composeProvisioning.datasources ?? []) {
-    if (!composeServices.has(hostOf(ds.url))) {
-      errors.push(`Datasource ${ds.name} (observability/grafana-datasources.yml): ${ds.url} names no service of docker-compose.yml`);
-    }
-  }
   const k8sServices = new Set();
   for (const file of readdirSync(join(ROOT, "deploy", "k8s", "infra")).filter((f) => f.endsWith(".yaml"))) {
-    for (const doc of infra(file).split(/^---$/m)) {
+    for (const doc of readFileSync(join(ROOT, "deploy", "k8s", "infra", file), "utf-8").split(/^---$/m)) {
       const parsed = Bun.YAML.parse(doc);
       if (parsed?.kind === "Service") k8sServices.add(parsed.metadata?.name);
     }
   }
-  const k8sProvisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
-  checkUidDeleted("deploy/k8s/infra/config/datasources.yml", k8sProvisioning);
-  for (const ds of k8sProvisioning.datasources ?? []) {
+  // One file, mounted by compose and K8s: each URL must resolve in both.
+  const DATASOURCES = "deploy/k8s/infra/config/datasources.yml";
+  const provisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
+  // A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
+  const deleted = new Set((provisioning.deleteDatasources ?? []).map((d) => d.name));
+  for (const ds of provisioning.datasources ?? []) {
+    if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${DATASOURCES}): has a uid but is missing from deleteDatasources`);
+    if (!composeServices.has(hostOf(ds.url))) {
+      errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no service of docker-compose.yml`);
+    }
     if (!k8sServices.has(hostOf(ds.url))) {
-      errors.push(`Datasource ${ds.name} (deploy/k8s/infra/config/datasources.yml): ${ds.url} names no Service of deploy/k8s/infra`);
+      errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no Service of deploy/k8s/infra`);
     }
   }
 
   // 10d. a rule on probe_* needs a blackbox job (metrics_path /probe) in each environment.
-  const probeRules = [...alertRules(readFileSync(join(ROOT, "deploy", "k8s", "infra", "config", "alerting.yml"), "utf-8"))]
+  const probeRules = [...alertRules(k8sConfigFile("alerting.yml"))]
     .filter(([, rule]) => promqlMetricNames(rule.expr).some((m) => m.startsWith("probe_")))
     .map(([name]) => name);
   if (probeRules.length > 0) {

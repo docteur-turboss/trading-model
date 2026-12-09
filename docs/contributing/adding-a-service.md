@@ -1,55 +1,8 @@
 # How to Add a New Service
 
-This guide walks through creating a new microservice in the trading-model monorepo.
-
-## Prerequisites
-- Understanding of the [architecture conventions](../standards/architecture-standards.md)
-
-- Familiarity with the [monorepo structure](../standards/architecture-standards.md#dependency-graph)
-- Node.js and bun installed
-
 ## Directory Structure
 
-Create `services/my-service/` with the standard layout:
-
-```
-services/my-service/
-├── src/
-│   ├── application/        # Entry point (index.ts), server, use-case orchestration
-│   ├── domain/             # Entities, domain services, ports (interfaces)
-│   ├── adapters/           # Driving/driven adapters
-│   │   ├── inbound/        # Express controllers, route definitions
-│   │   └── outbound/       # HTTP/WS clients to other services
-│   ├── infrastructure/     # External integrations (Redis, MongoDB, HTTP)
-│   ├── config/
-│   │   └── env.ts          # Zod validation of environment variables
-│   └── shared/             # Shared types, constants, utils
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   ├── fixtures/
-│   └── helpers/
-├── docs/                  # Service-specific documentation
-├── package.json
-├── tsconfig.json
-└── jest.config.js
-```
-
-## Package.json
-
-```json
-{
-  "name": "my-service",
-  "dependencies": {
-    "@trading-model/common": "*",
-    "@trading-model/runtime-http": "*",
-    "@trading-model/address-manager": "*",
-    "@trading-model/broker-message": "*",
-    "express": "^5.2.1",
-    "zod": "^4.4.3"
-  }
-}
-```
+Create `services/my-service/` with the layout of [Architecture Standards](../standards/architecture-standards.md#service-structure), `config/env.ts` validating the environment with Zod, and its `package.json` declaring every `@trading-model/*` it imports.
 
 ## Entry Point (`src/application/index.ts`)
 
@@ -87,14 +40,14 @@ export function createServer() {
 
 ## Dockerfile
 
-The root `Dockerfile` builds every service (`docker build --build-arg SERVICE=<name> .`): add a `build.args.SERVICE` entry in `docker-compose.build.yml`. It builds with Bun but runs on Node (Bun exposes neither the peer certificate on HTTPS sockets nor `server.setSecureContext`, which SPIFFE caller identity and SVID rotation need), pins every base image by digest, runs as `appuser`, and probes `https://localhost:3000/health/ready` with the SVID as client certificate.
+The root `Dockerfile` builds every service (`docker build --build-arg SERVICE=<name> .`): add a `build.args.SERVICE` entry in `docker-compose.build.yml`. It builds with Bun, runs on Node (why: [AGENTS.md](../../AGENTS.md#docker-compose)), pins every base image by digest, runs as `appuser`, and probes `https://localhost:3000/health/ready` with the SVID as client certificate.
 
 ## Registering in the Monorepo
 
 Each integration point below names what fails without it. Context: the "Docker Compose" and "CI/CD" sections of [`AGENTS.md`](../../AGENTS.md).
 
 1. `main` (or `bin` for an operator CLI) in `package.json`, every `src` file reachable from it: `bun run reach:check`; `@trading-model/*` imports declared: `bun run deps:check`
-2. Name in `ServiceInstanceName` (`packages/primitives/src/service-instance-name.ts`): `parseServiceName` refuses an unknown name, at runtime only; `PLATFORM_SERVICES` (`packages/common/src/config/workload-identity.ts`): `bun run api:check` (gateway paths)
+2. Name in `ServiceInstanceName` (`packages/primitives/src/service-instance-name.ts`): `parseServiceName` refuses an unknown name, at runtime only; `PLATFORM_SERVICES` (`packages/runtime-http/src/spiffe.ts`): `bun run api:check` (gateway paths)
 3. Caller ACL in `packages/runtime-http/src/acl-config.ts` (`acl-config.spec.ts`); each service-to-service route has a caller in `CALLERS` of `scripts/api-contract.mjs`, a public route goes in `PUBLIC_ROUTES` of the gateway: `bun run api:check` (`bun run api:write` regenerates the OpenAPI)
 4. `/metrics` route and a dependency-aware readiness check, service added to `SERVICES` of `scripts/observability-gate.mjs`: observability gate; scrape job in `observability/prometheus.yml` and `deploy/k8s/infra/prometheus.yaml` (no gate: check by hand)
 5. Compose service with its `spiffe-helper-<x>` sidecar, SPIRE entry in `deploy/spire/bootstrap.sh` (K8s: `deploy/spire/k8s-entries.sh`), an `INSTANCE_ID`: CI E2E job (`up --wait` fails without them); ports on `127.0.0.1`: `bun run compose-ports:check`; the `x-logging` anchor and an `INSTANCE_ID` no other service shares: no check, verify by hand
@@ -104,6 +57,4 @@ Each integration point below names what fails without it. Context: the "Docker C
 
 ## Next Steps
 
-- See [Service Documentation Template](../services/README.md) for documenting your service
-- See [Deployment Guide](../deployment/DEPLOY.md) for deploying the new service
-- See [CI/CD](../ci-cd/README.md) for adding the service to the pipeline
+[Deployment Guide](../deployment/DEPLOY.md), [CI/CD](../ci-cd/README.md).

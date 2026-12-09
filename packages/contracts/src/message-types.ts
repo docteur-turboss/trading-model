@@ -7,44 +7,18 @@ import type {
 	CorrelationId,
 	DurationMs,
 	MessageId,
-	MessagePriority,
-	Role,
-	SequenceNumber,
-	Subject,
-	TenantId,
 	Topic,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import type { ServiceIdentity } from "@trading-model/primitives/service-identity";
 import type { DeliveryMode } from "./delivery-mode";
 import type { EventEnumMap } from "./event-map";
-import type { Signature } from "./signed-request";
 
 export type { ServiceIdentity };
 
-/**
- * Routing hints for message delivery scheduling.
- */
-export interface RoutingType {
-	/** Ensures ordering for a given business key. */
-	partitionKey?: CorrelationId;
-
-	/** Monotonically increasing sequence number per partition key. */
-	sequenceNumber?: SequenceNumber;
-
-	/** Influences delivery scheduling priority. */
-	priority?: MessagePriority;
-}
-
-/**
- * Delivery settings applied to a message.
- */
 export interface DeliveryType {
 	mode: DeliveryMode;
-
-	/** Message expiration in milliseconds. */
 	ttl?: DurationMs;
-
 	/**
 	 * Refuse the publish (503) instead of dropping it when the topic has no
 	 * subscriber: for a publisher that sends the message again until it is
@@ -53,69 +27,24 @@ export interface DeliveryType {
 	requireSubscriber?: boolean;
 }
 
-/**
- * Security context attached to a message.
- */
-export interface AuthContext {
-	subject: Subject;
-	roles: Role[];
-	tenantId: TenantId;
-}
-
-export interface SecurityType {
-	authContext?: AuthContext;
-	signature?: Signature;
-}
-
-/**
- * Message envelope combining business payload with technical metadata
- * for routing, delivery, and traceability.
- *
- * @template T - Type of the business payload.
- */
+/** Message envelope: business payload plus delivery and tracing metadata. */
 export interface Message<TData = unknown> {
 	metadata: MessageMetadata;
 	payload: TData;
 }
 
-/**
- * Technical metadata associated with a message, including identification,
- * routing, delivery constraints, and security context.
- */
 export interface MessageMetadata {
-	/** Identifier used to correlate messages belonging to the same logical flow. */
+	/** Shared by the messages of one logical flow. */
 	correlationId?: CorrelationId;
-
-	/** Version of the payload schema. */
 	schemaVersion: "1.0.0";
-
-	/** Identifier of the message that caused this one. */
+	/** Id of the message that caused this one. */
 	causationId?: CorrelationId;
-
-	/** Unique message identifier. */
 	messageId?: MessageId;
-
-	/** Business event name (e.g. UserCreated). */
 	eventType: EventEnumMap;
-
-	/** Timestamp indicating when the message was emitted. */
 	emittedAt?: UnixTimestamp;
-
-	/** Logical routing channel. */
 	topic: Topic;
-
-	/** Identity of the message publisher. */
 	publisher: ServiceIdentity;
-
-	/** Optional routing hints. */
-	routing?: RoutingType;
-
-	/** Optional delivery constraints. */
 	delivery?: DeliveryType;
-
-	/** Optional security context. */
-	security?: SecurityType;
-
 	/**
 	 * W3C Trace Context of the publish: the delivery, sent later from the
 	 * journal, continues this trace. Absent when the publisher does not trace.

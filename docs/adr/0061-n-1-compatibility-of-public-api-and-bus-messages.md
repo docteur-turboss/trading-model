@@ -7,11 +7,11 @@
 
 ## Context
 
-During a rolling deployment releases N-1 and N run together (ADR-0040 states it for the schema). Nothing compared the public OpenAPI or the bus message schemas with the previous release: a required field added to an event, or a field removed from a public response, broke the instances of the other version (audit strategie-tests 2026-11-08, A17, issue #654).
+N-1 and N run together during a rolling deployment; nothing compared the public API or bus schemas with the previous release (issue #654).
 
 ## Decision
 
-1. **Rule.** What release N publishes must stay usable by N-1 and the reverse, so a change is *expand only*: add optional fields, add enum values, add routes. Forbidden in the same release: remove or rename a field, make an optional field required, change a type, remove an enum value, remove an event or a route. A forbidden change is split in two releases (expand in N, contract in N+1 once N-1 is no longer a rollback target).
+1. **Rule.** What release N publishes must stay usable by N-1 and the reverse, so a change is *expand only*: add optional fields, add routes, add enum values (public API only). Forbidden in the same release: remove or rename a field, make an optional field required, change a type, remove an enum value, remove an event or a route. A forbidden change is split in two releases (expand in N, contract in N+1 once N-1 is no longer a rollback target). In a bus message, adding an enum value is forbidden too (amended 2026-12-03, issue #3340): N-1 consumers validate with `z.enum` and dead-letter an unknown value. It takes two releases: N accepts the value without emitting it (declared as an exception, §5; only review checks that N does not emit it), N+1 emits it.
 2. **Public API.** CI runs `oasdiff breaking` (pinned version and sha256) of `docs/services/openapi/api-gateway.yaml` against the file at the last stable `vX.Y.Z` tag, with `--fail-on ERR`.
 3. **Bus messages.** `docs/services/events/schemas.json` holds one JSON Schema per event, generated from `EVENT_VALIDATORS` (`bun run contracts:write`); `contracts:check` fails when it is stale, `contracts:compat` compares it with the snapshot of the last stable tag (`scripts/schema-compat.mjs`).
 4. **No tag or no snapshot at the tag**: nothing to compare, success with a message (first run, fork, first release carrying the snapshot).

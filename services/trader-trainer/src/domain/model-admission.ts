@@ -62,7 +62,7 @@ export interface ModelAdmission {
  * and under `MIN_ADMISSION_TEST_DAYS` days of bars. Without bar
  * timestamps (`barsPerYear` unknown) the ratios stay per bar. The Sharpe bar rises with `attempt`
  * (`attemptSharpePenalty`). A model that
- * never decided (`decisions` 0) is never admissible.
+ * never traded (`trades` 0) is never admissible.
  */
 export function assessAdmission(
 	meta: GenomeFitnessMeta | undefined,
@@ -91,7 +91,7 @@ export function assessAdmission(
 		attemptSharpePenalty(attempt ?? 1, test.length, barsPerYear);
 	return {
 		admissible:
-			meta.decisions !== 0 &&
+			meta.trades !== 0 &&
 			criteria.sharpe >= minSharpe &&
 			criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
 			criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&

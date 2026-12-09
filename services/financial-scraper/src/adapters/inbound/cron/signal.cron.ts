@@ -1,10 +1,7 @@
 import { logger } from "@trading-model/runtime-http/logger";
+import type { SignalCollector } from "../../../application/signal-collector";
 import type { Source } from "../../../domain/signals";
 import { type NoOverlapTask, scheduleNoOverlap } from "./no-overlap";
-
-interface Collector {
-	collect(source: Source, signal?: AbortSignal): Promise<void>;
-}
 
 /**
  * One cron task per registry source, on its `schedule`: a slow or failing
@@ -16,7 +13,7 @@ export class SignalCronScheduler {
 
 	constructor(
 		private readonly _sources: readonly Source[],
-		private readonly _collector: Collector
+		private readonly _collector: Pick<SignalCollector, "collect">
 	) {}
 
 	start(): void {
@@ -38,7 +35,6 @@ export class SignalCronScheduler {
 		}
 	}
 
-	/** Stops scheduling, then waits for the collections in progress. */
 	async stop(): Promise<void> {
 		// Emptied: start() again after a lost lease schedules fresh tasks.
 		await Promise.all(this._tasks.splice(0).map((task) => task.stop()));

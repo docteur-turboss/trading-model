@@ -1,12 +1,6 @@
 /**
- * Builds a Jest `moduleNameMapper` that resolves `@trading-model/*` imports to
- * the packages' TypeScript sources, restricted to what the workspace manifest
- * allows: its own package, its declared dependencies/devDependencies, and the
- * runtime dependencies those pull in transitively (needed to load their src).
- *
- * A test importing an undeclared internal package therefore fails to resolve
- * instead of silently working. `scripts/check-deps.mjs` enforces the stricter
- * "direct import must be declared" rule.
+ * Jest `moduleNameMapper` of `@trading-model/*` to package sources, limited to the declared deps and
+ * their transitive runtime deps (AGENTS.md "Testing conventions"): an undeclared package does not resolve.
  */
 const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -54,4 +48,4 @@ function workspaceModuleNameMapper(workspaceDir) {
   return mapper;
 }
 
-module.exports = { workspaceModuleNameMapper };
+module.exports = { internalNames, workspaceModuleNameMapper };

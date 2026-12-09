@@ -15,7 +15,7 @@ createBootstrap({
 		return _app.server;
 	},
 	onStop: async () => {
-		_app?.stop();
+		await _app?.stop();
 		await shutdownTelemetry();
 	},
 });

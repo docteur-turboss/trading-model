@@ -1,9 +1,5 @@
 # Pull Request Standards
 
-## Why
-
-Pull requests are the primary quality control checkpoint of the project. A well-structured PR accelerates review, guarantees traceability of changes, and lets CI act as a safety net.
-
 ## Target Branch
 
 | Branch        | Usage                                           |
@@ -18,7 +14,7 @@ Branch names: [Workflow](../contributing/workflow.md#branch-strategy).
 
 ## PR Template
 
-A PR template exists at `.github/PULL_REQUEST_TEMPLATE.md`. GitHub uses this template automatically when creating a PR.
+`.github/PULL_REQUEST_TEMPLATE.md`, applied by GitHub.
 
 ## Required Checks
 
@@ -46,9 +42,3 @@ The rulesets of `development` and `main` require one status check: `k8s-result`,
 | `documentation` | Documentation changes                 |
 | `refactor`      | Restructuring without behavior change |
 | `dependencies`  | Dependency updates                    |
-
-## References
-
-- [Commit Standards](./commit-standards.md) — Commit message format
-- [CI/CD](../ci-cd/README.md) — CI/CD workflows
-- `.github/PULL_REQUEST_TEMPLATE.md` — PR template

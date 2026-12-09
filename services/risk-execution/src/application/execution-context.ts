@@ -1,20 +1,29 @@
-import { withTimeout } from "@trading-model/common/utils/retry";
 import type { Order } from "@trading-model/contracts/order-intent";
+import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { transition } from "../domain/order";
 import type { MarketPrice } from "../domain/ports";
 import { pruneFinalOrders, type RiskState } from "../domain/state";
 import type { RiskExecutionDeps } from "./risk-execution";
 
+/** A mark rising more than `priceBandPct` times this from the previous one needs a second read. */
+const MARK_JUMP_FACTOR = 10;
+
 /** The state and the single serial queue shared by the use cases of `RiskExecution`. */
 export class ExecutionContext {
 	state!: RiskState;
 	ready = false;
 	broken = false;
+	/** Set by a state write past its deadline; every later `save` throws it. */
+	private _stalled?: unknown;
 	/** True when the last reconciliation found differences (not when the broker was unreachable). */
 	mismatch = false;
 	lastReconcile = 0;
 	private _tail: Promise<unknown> = Promise.resolve();
+	/** Transitions not yet persisted: the audit trail only records saved facts. */
+	private readonly _unsaved: Record<string, unknown>[] = [];
+	/** Last price refused by the jump guard, per symbol. */
+	private readonly _held: Record<string, MarketPrice> = {};
 	readonly now: () => number;
 
 	constructor(readonly deps: RiskExecutionDeps) {
@@ -39,14 +48,18 @@ export class ExecutionContext {
 		);
 	}
 
-	/** Applies an order transition and emits it. */
+	/**
+	 * Applies an order transition; it is emitted by the next successful `save`,
+	 * so a `kill_switch.engaged` it causes may be published before it.
+	 */
 	move(order: Order, to: Order["status"]): void {
 		transition(order, to);
-		this.emit("order.transition", {
+		this._unsaved.push({
 			clientOrderId: order.clientOrderId,
 			symbol: order.symbol,
 			status: to,
 			reason: order.reason,
+			modelVersion: order.modelVersion,
 			actor: order.actor,
 		});
 	}
@@ -55,13 +68,36 @@ export class ExecutionContext {
 		this.deps.emit?.(event, { ...fields, mode: this.deps.mode });
 	}
 
-	/** Prunes and persists the state; nothing when it was unreadable. Called inside `run`. */
+	/**
+	 * Prunes and persists the state (not when it was unreadable), then emits the
+	 * transitions. Called inside `run`.
+	 * A write past its deadline is not cancelled and may still land: the service
+	 * is then broken and never writes again, so it cannot replace a newer state.
+	 */
 	async save(): Promise<void> {
+		if (this._stalled) {
+			throw this._stalled;
+		}
 		if (!this.broken) {
 			// Final orders older than the longest window read by the pre-trade checks (rate: 60 s, duplicates).
 			const keepMs = Math.max(60_000, this.deps.limits.duplicateWindowMs);
 			pruneFinalOrders(this.state, this.now(), keepMs);
-			await this.deps.store.save(this.state);
+			let settled = false;
+			const write = this.deps.store.save(this.state).finally(() => {
+				settled = true;
+			});
+			try {
+				await this.bounded(write, "state write");
+			} catch (error) {
+				if (!settled) {
+					this.broken = true;
+					this._stalled = error;
+				}
+				throw error;
+			}
+		}
+		for (const fields of this._unsaved.splice(0)) {
+			this.emit("order.transition", fields);
 		}
 	}
 
@@ -72,27 +108,49 @@ export class ExecutionContext {
 		);
 	}
 
-	/** Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given); none when the read failed. */
-	async readPrices(
+	/** The prices of the symbols, state untouched; none when the read failed. */
+	async fetchPrices(
 		symbols: string[],
 		barMs?: number
 	): Promise<Record<string, MarketPrice>> {
 		try {
-			const read = await this.bounded(
+			return await this.bounded(
 				this.deps.prices.latest(symbols, barMs),
 				"price read"
 			);
-			for (const [symbol, mark] of Object.entries(read)) {
-				if (mark.at >= (this.state.marks[symbol]?.at ?? 0)) {
-					this.state.marks[symbol] = barMs
-						? { ...mark, maxAgeMs: 2 * barMs }
-						: mark;
-				}
-			}
-			return read;
 		} catch (error) {
 			this.emit("prices.error", { error: String(error) });
 			return {};
+		}
+	}
+
+	/**
+	 * Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given).
+	 * A price beyond `priceBandPct × MARK_JUMP_FACTOR` of the mark waits for a later read within that
+	 * distance of it. Called inside `run`.
+	 */
+	markPrices(read: Record<string, MarketPrice>, barMs?: number): void {
+		const reach = this.deps.limits.priceBandPct * MARK_JUMP_FACTOR;
+		for (const [symbol, mark] of Object.entries(read)) {
+			const previous = this.state.marks[symbol];
+			if (mark.at < (previous?.at ?? 0)) {
+				continue;
+			}
+			if (previous && mark.price / previous.price - 1 > reach) {
+				const held = this._held[symbol];
+				this._held[symbol] = mark;
+				if (
+					!held ||
+					held.at >= mark.at ||
+					Math.abs(mark.price / held.price - 1) > reach
+				) {
+					continue;
+				}
+			}
+			delete this._held[symbol];
+			this.state.marks[symbol] = barMs
+				? { ...mark, maxAgeMs: 2 * barMs }
+				: mark;
 		}
 	}
 }

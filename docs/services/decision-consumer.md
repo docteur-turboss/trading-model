@@ -1,18 +1,18 @@
 # decision-consumer
 
-Paper decision loop ([ADR-0087](../adr/0087-paper-decision-consumer.md)): plays the promoted models on the last closed bar and sends the resulting order to `risk-execution`. It holds no broker key and never touches the kill switch or the mode (paper only).
+Paper decision loop ([ADR-0087](../adr/0087-paper-decision-consumer.md)): plays the promoted models on the last closed bar and sends the resulting order to `risk-execution`. No broker key; never touches the kill switch or the mode.
 
 ## Loop
 
 Every `DECISION_TICK_MS` (default 10 s), for each model of `PROMOTED_MODELS` (`symbol@version,…`, empty by default: nothing decides):
 
-1. Load once: manifest, then weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, mounted read-only, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md); trader-trainer routes only when the volume has no copy), sha256 checked against the manifest and the `x-model-sha256` header. Skipped unless `admission.admissible` is true and the replay interval is 1 minute or 1 day.
-2. Audit once: publish `RiskEvent.PromotionLoaded` (`risk.promotion.loaded`: symbol, version, sha256) on the bus (Redis journal, ADR-0073). A refused publication, including a topic with no subscriber (`requireSubscriber`), means no decision (fail closed): counted in `decision_skipped_total{reason="error"}`, retried at the next pass.
-3. Decide once per closed bar: read the `DECISION_WINDOW_BARS` candles before the decided bar, plus that bar (N+1 candles), from financial-scraper, run `decideOnLastBar` of [model-runtime](./model-runtime.md).
-4. Size the order: a sale is bounded by the real position (`GET /positions/:symbol` of risk-execution), a buy by what is left of the model's exposure cap. No room: counted as `hold`, nothing sent.
-5. `POST /intents` to risk-execution. Decision id `symbol@version:<bar open ms>`: the same bar and model give the same id, so a restart is deduplicated.
+1. Load once: manifest, then weights, from the trader-trainer artifact volume (`TRAINER_MODEL_DIR`, mounted read-only, [ADR-0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md)), sha256 checked against the manifest. Skipped unless `admission.admissible` is true and the replay interval is 1 minute or 1 day.
+2. Audit once: publish `RiskEvent.PromotionLoaded` (`risk.promotion.loaded`: symbol, version, sha256) on the bus (Redis journal, ADR-0073). A refused publication (also no subscriber, `requireSubscriber`) means no decision (fail closed): `decision_skipped_total{reason="error"}`, retried at the next pass.
+3. Decide once per closed bar: read the decided bar alone first (not there: `reason="missing-bar"`, nothing else read), then read the `DECISION_WINDOW_BARS` candles before the decided bar, plus that bar (N+1 candles), from financial-scraper, run `decideOnLastBar` of [model-runtime](./model-runtime.md). Fewer than 50 bars after the last gap of the window: no decision (`reason="missing-bar"`).
+4. Size the order: a sale is bounded by the real position (`GET /positions/:symbol` of risk-execution), a buy by what is left of the model's exposure cap. No room, or an order under the minimum size ([ADR-0087](../adr/0087-paper-decision-consumer.md) §3): counted as `hold` (`no-room` or `below-min-gap`), nothing sent.
+5. `POST /intents` to risk-execution. Decision id `symbol:<bar open ms>`: the same bar gives the same id whatever the model version, so a restart or a second pod of a rollout is deduplicated.
 
-A failure of one model is logged and counted (`decision_skipped_total{reason}`); it never stops the others.
+A failure of one model is logged and counted (`decision_skipped_total{reason}`); it never stops the others. The counter counts every pass; the log line only when the version or the reason changes, or after a decision.
 
 ## Events
 
@@ -27,6 +27,8 @@ A failure of one model is logged and counted (`decision_skipped_total{reason}`);
 | --- | --- | --- |
 | `decision_intents_total{outcome,reason}` | `hold`, or the risk-execution status and its reason | [`DecisionIntentsRejected`](../operations/runbooks/runbook-risk-execution.md#decisionintentsrejected) |
 | `decision_skipped_total{reason}` | passes that decided nothing | [`DecisionPassFailing`](../operations/runbooks/runbook-risk-execution.md#decisionpassfailing) (`reason="error"`) |
+| `decision_pass_duration_seconds` | duration of one pass | none |
+| `decision_bar_to_send_seconds` | delay from the close of the decided bar to the sending of its intent | no alert, [dashboard](../../deploy/k8s/infra/dashboards/bus-databases.json) |
 
 ## Configuration
 

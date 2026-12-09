@@ -8,26 +8,32 @@ import {
 import { logger } from "@trading-model/runtime-http/logger";
 import type { CandleData } from "../../../../domain/market-data.types";
 import { MarketType, SourceType } from "../../../../domain/market-data.types";
-import type { BinanceCandlestickDataResponse } from "../binance.api";
+import type { RawBinanceCandlestick } from "../binance.api";
 
 export function normalizeCandles(
 	query: SymbolInterval,
-	payload: BinanceCandlestickDataResponse
+	payload: RawBinanceCandlestick[]
 ): CandleData[] {
 	const valid = payload.filter((candle) => {
-		const [open, high, low, close] = [
-			candle.open,
-			candle.high,
-			candle.low,
-			candle.close,
-		].map((price) => (price === "" ? Number.NaN : Number(price)));
+		const [open, high, low, close, volume] = candle
+			.slice(1, 6)
+			.map((value) => (value === "" ? Number.NaN : Number(value)));
+		const trades = candle[8];
 		return (
-			low > 0 && low <= open && low <= close && high >= open && high >= close
+			low > 0 &&
+			low <= open &&
+			low <= close &&
+			high >= open &&
+			high >= close &&
+			volume >= 0 &&
+			Number.isFinite(volume) &&
+			Number.isInteger(trades) &&
+			trades >= 0
 		);
 	});
 	if (valid.length < payload.length) {
 		logger.warn(
-			"Binance candles dropped: empty prices or low/high not bounding open/close",
+			"Binance candles dropped: invalid prices, volume or trade count",
 			{
 				context: {
 					symbol: query.symbol,
@@ -36,18 +42,20 @@ export function normalizeCandles(
 			}
 		);
 	}
-	return valid.map((candle) => ({
-		symbol: query.symbol,
-		interval: query.interval,
-		open: Price.of(Number(candle.open)),
-		high: Price.of(Number(candle.high)),
-		low: Price.of(Number(candle.low)),
-		close: Price.of(Number(candle.close)),
-		volume: Volume.of(Number(candle.volume)),
-		closeTimestamp: UnixTimestamp.of(candle.closeTime),
-		trades: NonNegativeInt.of(candle.numberOfTrades),
-		timestamp: UnixTimestamp.of(candle.openTime),
-		source: SourceType.Binance,
-		market: MarketType.Crypto,
-	}));
+	return valid.map(
+		([openTime, open, high, low, close, volume, closeTime, , trades]) => ({
+			symbol: query.symbol,
+			interval: query.interval,
+			open: Price.of(Number(open)),
+			high: Price.of(Number(high)),
+			low: Price.of(Number(low)),
+			close: Price.of(Number(close)),
+			volume: Volume.of(Number(volume)),
+			closeTimestamp: UnixTimestamp.of(closeTime),
+			trades: NonNegativeInt.of(trades),
+			timestamp: UnixTimestamp.of(openTime),
+			source: SourceType.Binance,
+			market: MarketType.Crypto,
+		})
+	);
 }

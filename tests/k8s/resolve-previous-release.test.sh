@@ -2,17 +2,12 @@
 # resolve-previous-release.sh (issue #3271) against stub git and docker: absent
 # manifest -> older tag, transient error -> retried, lasting error -> failure.
 #   bash tests/k8s/resolve-previous-release.test.sh
-set -euo pipefail
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/resolve-previous-release.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
 
-mkdir -p "$WORK/bin"
-printf '#!/usr/bin/env bash\nprintf "v2.0.0\nv1.0.0\n"\n' >"$WORK/bin/git"
-cat >"$WORK/bin/docker" <<'STUB'
+printf '#!/usr/bin/env bash\nprintf "v2.0.0\nv1.0.0\n"\n' | stub git
+stub docker <<'STUB'
 #!/usr/bin/env bash
 # 1.0.0 is published; 2.0.0 fails with $STUB_ERR, $STUB_FAILS times.
 [[ $3 == *:1.0.0 ]] && exit 0
@@ -21,8 +16,7 @@ echo x >>"$STUB_CALLS"
 echo "$STUB_ERR" >&2
 exit 1
 STUB
-chmod +x "$WORK/bin/git" "$WORK/bin/docker"
-export PATH="$WORK/bin:$PATH" RETRY_DELAY=0 REGISTRY=ghcr.io/Owner
+export RETRY_DELAY=0 REGISTRY=ghcr.io/Owner
 export STUB_CALLS="$WORK/calls" GITHUB_OUTPUT="$WORK/output"
 
 run() {

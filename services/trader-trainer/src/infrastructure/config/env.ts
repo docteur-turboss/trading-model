@@ -1,8 +1,8 @@
-import { AddressManagerEnvSchema } from "@trading-model/address-manager/config/address-manager-env";
-import { parseCommaSeparated } from "@trading-model/common/utils/comma-separated";
 import { AssetType } from "@trading-model/contracts/wire/signals";
+import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
 import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { featureFlag } from "@trading-model/runtime-http/config/feature-flags";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
@@ -64,8 +64,6 @@ const TRAINER_ENV_SHAPE = {
 	/** Model artifacts (ADR-0022): on the checkpoint volume shared by the replicas. */
 	TRAINER_MODEL_DIR: z.string().min(1).default("/data/checkpoints/models"),
 	TRAINER_MODEL_RETENTION: z.coerce.number().int().min(1).default(20),
-	/** Services allowed to download model weights; empty: nobody. */
-	MODEL_DOWNLOAD_CALLERS: z.string().default(""),
 	TRAINER_DATA_WINDOW: z.coerce.number().int().positive().default(145000),
 	TRAINER_VALIDATION_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
 	/** Newest fraction never used by training nor selection; published metrics come from it (ADR-0068). */

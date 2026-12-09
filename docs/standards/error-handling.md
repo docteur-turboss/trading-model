@@ -2,7 +2,7 @@
 
 ## Why
 
-The audit of 2026-09-13 traced several broken subsystems that raised no alert and no crash to one habit: errors caught and dropped. A subscription that failed, a Redis queue that refused every push, and a circuit state that never loaded all looked like success. A system that fails silently cannot be operated, so every caught error must leave a trace or reach a caller that decides. See [ADR-0017](../adr/0017-no-swallowed-errors.md).
+A system that fails silently cannot be operated, so every caught error must leave a trace or reach a caller that decides. See [ADR-0017](../adr/0017-no-swallowed-errors.md).
 
 ## Rules
 

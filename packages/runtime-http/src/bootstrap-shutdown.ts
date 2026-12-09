@@ -1,9 +1,27 @@
-import { normalizeError } from "@trading-model/common/utils/errors";
-import { withTimeout } from "@trading-model/common/utils/retry";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { withTimeout } from "@trading-model/contracts/retry";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import type { BootstrapOptions } from "./bootstrap-types";
 import type { HttpServer } from "./shared/server-types";
+
+export interface BootstrapOptions {
+	name: string;
+	createServer: () => HttpServer | Promise<HttpServer>;
+	onStart?: () => void | Promise<void>;
+	onStop?: () => void | Promise<void>;
+	shutdown?: GracefulShutdownOptions;
+}
+
+/** Graceful shutdown (SIGTERM, SIGINT). */
+interface GracefulShutdownOptions {
+	/** How long `onStop` may take; past it the shutdown exits 1 (default 3 s). */
+	onStopTimeoutMs?: DurationMs;
+	/**
+	 * Whole shutdown (close + onStop): past it, forced exit 1
+	 * (default 8 s). Keep it, plus the 5 s forced-exit delay, under the grace.
+	 */
+	deadlineMs?: DurationMs;
+}
 
 /** Runs `fn` now (a sync throw included), logs its failure as a warning, never rethrows. Resolves false on failure. */
 function _warnOnFailure(
@@ -72,37 +90,36 @@ export async function gracefulShutdown(
 		options.shutdown?.deadlineMs ?? DEFAULT_DEADLINE_MS
 	);
 	deadline.unref();
-	try {
-		if (server) {
-			await withTimeout(
-				server.close(),
-				CLOSE_TIMEOUT_MS,
-				"Server close timed out"
-			);
-			getLogger().info("HTTP server closed");
-		}
-		const onStop = _onStopOnce(options);
-		// An onStop that fails or times out leaves resources open: exit 1, not 0.
-		const stopped = await _warnOnFailure(
-			onStop &&
-				(() =>
-					withTimeout(
-						Promise.resolve().then(onStop),
-						options.shutdown?.onStopTimeoutMs ?? DEFAULT_ON_STOP_TIMEOUT_MS,
-						"onStop timed out"
-					)),
-			"onStop callback failed during graceful shutdown"
-		);
-		clearTimeout(deadline);
-		if (stopped) {
-			getLogger().info("Shutdown completed gracefully");
-		}
-		process.exit(stopped ? 0 : 1);
-	} catch (error) {
-		clearTimeout(deadline);
-		getLogger().error("Error during graceful shutdown", {
-			context: { err: normalizeError(error) },
-		});
-		hardShutdown(1, server, options);
+	// A close that fails or times out must not take the onStop budget away.
+	const closed = await _warnOnFailure(
+		server
+			? async () => {
+					await withTimeout(
+						server.close(),
+						CLOSE_TIMEOUT_MS,
+						"Server close timed out"
+					);
+					getLogger().info("HTTP server closed");
+				}
+			: undefined,
+		"Server close failed during graceful shutdown"
+	);
+	const onStop = _onStopOnce(options);
+	const stopped = await _warnOnFailure(
+		onStop &&
+			(() =>
+				withTimeout(
+					Promise.resolve().then(onStop),
+					options.shutdown?.onStopTimeoutMs ?? DEFAULT_ON_STOP_TIMEOUT_MS,
+					"onStop timed out"
+				)),
+		"onStop callback failed during graceful shutdown"
+	);
+	clearTimeout(deadline);
+	// A failed close cut requests, a failed onStop left resources open: exit 1, not 0.
+	const clean = closed && stopped;
+	if (clean) {
+		getLogger().info("Shutdown completed gracefully");
 	}
+	process.exit(clean ? 0 : 1);
 }

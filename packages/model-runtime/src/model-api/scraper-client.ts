@@ -1,14 +1,11 @@
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import type { TlsPaths } from "@trading-model/common/config/tls-paths";
-import {
-	type CandleData,
-	CandleInterval,
-} from "@trading-model/contracts/market-data.types";
+import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
 import { HttpClient } from "@trading-model/runtime-http/http-client";
 import { DAY_MS } from "../features/feature-builder";
-import { fetchCandlePages } from "../signals/candle-pages";
+import { fetchMinuteCandles } from "../signals/candle-pages";
 import { ScraperSignalHistory } from "../signals/scraper-signal-history";
 import { SignalBarHistory } from "../signals/signal-bar-history";
 
@@ -59,20 +56,6 @@ export class ScraperClient {
 			ServiceInstanceName.FinancialScraperService
 		);
 		const base = `https://${HostPort.toAddress(target)}/v2/candles/symbols/${symbol}?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}&limit=${PAGE_LIMIT}`;
-		const candles: CandleData[] = [];
-		for await (const row of fetchCandlePages(
-			this._http,
-			base,
-			TradingSymbol.of(symbol),
-			signal
-		)) {
-			if (
-				row.interval === CandleInterval.Min1 &&
-				candles[candles.length - 1]?.timestamp !== row.timestamp
-			) {
-				candles.push(row);
-			}
-		}
-		return candles;
+		return fetchMinuteCandles(this._http, base, symbol, signal);
 	}
 }

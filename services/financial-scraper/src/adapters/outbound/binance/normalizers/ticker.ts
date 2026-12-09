@@ -5,10 +5,10 @@
 } from "@trading-model/primitives/primitives";
 import type { TickerData } from "../../../../domain/market-data.types";
 import { MarketType, SourceType } from "../../../../domain/market-data.types";
-import type { Binance24hrTickerStatsResponse } from "../binance.api";
+import type { Binance24hrTickerStats } from "../binance.api";
 
 export function normalizeTicker24h(
-	payload: Binance24hrTickerStatsResponse
+	payload: Binance24hrTickerStats[]
 ): TickerData[] {
 	return payload.map((item) => ({
 		market: MarketType.Crypto,

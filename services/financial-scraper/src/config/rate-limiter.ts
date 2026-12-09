@@ -1,38 +1,27 @@
-import { sleep } from "@trading-model/common/utils/sleep";
+import { sleep } from "@trading-model/primitives/sleep";
 
 interface RateLimitBucket {
-	capacity: number;
 	tokens: number;
-	refillRate: number;
 	lastRefill: number;
 }
 
 const RATE_LIMIT_BUCKETS: Record<string, RateLimitBucket> = {};
-// Binance IP quota: 1 200 weight/min. A symbol costs 32 per minute (depth 5 +
-// trades 25 + candles 2): 1 200 / 32 = 37 symbols max. Not a hard limit, the
-// bucket follows the server's used weight (syncUsedWeight).
-const DEFAULT_CAPACITY = 1200;
-const DEFAULT_REFILL_RATE = 20;
+// Binance IP quota: 1 200 weight/min. Per symbol and cycle: depth (5 at the
+// default limit 100) and candles (2). The 24hr ticker is one request per cycle,
+// shared by all symbols (its weight depends on the symbol count). Not a hard
+// limit, the bucket follows the server's used weight (syncUsedWeight).
+const CAPACITY = 1200;
+const REFILL_RATE = 20;
 
 function _getBucket(baseURL: string): RateLimitBucket {
-	if (!RATE_LIMIT_BUCKETS[baseURL]) {
-		RATE_LIMIT_BUCKETS[baseURL] = {
-			capacity: DEFAULT_CAPACITY,
-			tokens: DEFAULT_CAPACITY,
-			refillRate: DEFAULT_REFILL_RATE,
-			lastRefill: Date.now(),
-		};
-	}
+	RATE_LIMIT_BUCKETS[baseURL] ??= { tokens: CAPACITY, lastRefill: Date.now() };
 	return RATE_LIMIT_BUCKETS[baseURL];
 }
 
 function _refillBucket(bucket: RateLimitBucket): void {
 	const now = Date.now();
 	const elapsed = (now - bucket.lastRefill) / 1000;
-	bucket.tokens = Math.min(
-		bucket.capacity,
-		bucket.tokens + elapsed * bucket.refillRate
-	);
+	bucket.tokens = Math.min(CAPACITY, bucket.tokens + elapsed * REFILL_RATE);
 	bucket.lastRefill = now;
 }
 
@@ -47,7 +36,7 @@ export function syncUsedWeight(baseURL: string, usedWeight1m: number): void {
 	}
 	const bucket = _getBucket(baseURL);
 	_refillBucket(bucket);
-	bucket.tokens = Math.min(bucket.tokens, bucket.capacity - usedWeight1m);
+	bucket.tokens = Math.min(bucket.tokens, CAPACITY - usedWeight1m);
 }
 
 const QUEUE_TAILS: Record<string, Promise<void>> = {};
@@ -61,7 +50,7 @@ async function _take(
 	const bucket = _getBucket(baseURL);
 	_refillBucket(bucket);
 	while (bucket.tokens < weight) {
-		await sleep(((weight - bucket.tokens) / bucket.refillRate) * 1000, signal);
+		await sleep(((weight - bucket.tokens) / REFILL_RATE) * 1000, signal);
 		signal?.throwIfAborted();
 		_refillBucket(bucket);
 	}

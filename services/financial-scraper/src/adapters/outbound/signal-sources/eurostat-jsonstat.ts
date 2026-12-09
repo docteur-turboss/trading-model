@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
-import { METRIC_PATTERN } from "./common";
+import { MetricParams } from "./common";
 
 const Categories = z.object({
 	category: z.object({ index: z.record(z.string(), z.number().int()) }),
@@ -46,8 +46,7 @@ function _period(code: string) {
  */
 export const EUROSTAT_JSONSTAT: SourceAdapter = {
 	dimensions: ["macro"],
-	params: z.object({
-		metric: z.string().regex(METRIC_PATTERN),
+	params: MetricParams.extend({
 		area: z.string().regex(/^[A-Z][A-Z0-9]{1,7}$/),
 	}),
 	normalize(payload, { params }) {

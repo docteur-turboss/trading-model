@@ -7,12 +7,7 @@
 
 ## Context
 
-Every audit write extends one hash chain (`chainSequence`, unique index). Replicas raced for the next sequence and retried on a duplicate key, at most `MAX_CHAIN_ATTEMPTS = 5` times. Measured on a Mongo replica set (40 simultaneous inserts per writer, issue #496):
-
-| Writers | Events | Stored | Lost | Retries |
-| --- | --- | --- | --- | --- |
-| 2 | 80 | 80 | 0 | 0 |
-| 5 | 200 | 154 | 46 (23 %) | 248 |
+Every audit write extends one hash chain (`chainSequence`, unique index). Replicas raced for the next sequence and retried on a duplicate key, at most `MAX_CHAIN_ATTEMPTS = 5` times. Measured on a Mongo replica set (40 simultaneous inserts per writer, issue #496): 2 writers lost none of 80 events; 5 writers lost 46 of 200 (23 %) after 248 retries. Table: `git show d6dd89526:docs/adr/0050-audit-chain-single-writer-lease.md`.
 
 audit-logger runs under an HPA of 2 to 5 replicas, so a burst could lose audit events.
 

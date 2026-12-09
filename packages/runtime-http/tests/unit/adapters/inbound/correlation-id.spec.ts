@@ -9,126 +9,62 @@ import {
 } from "@trading-model/runtime-http/correlation-id";
 import type { NextFunction, Request, Response } from "express";
 
+const { CORRELATION_ID, X_REQUEST_ID } = HTTP_HEADERS;
+
+/** Runs the middleware on `headers`; `onNext` runs inside the request context. */
+function run(headers: Record<string, string>, onNext = () => {}) {
+	const req = { headers } as unknown as Request;
+	const setHeader = jest.fn<(...args: any[]) => any>();
+	const next = jest.fn<(...args: any[]) => any>(onNext);
+	correlationIdMiddleware(
+		req,
+		{ setHeader } as unknown as Response,
+		next as NextFunction
+	);
+	return { id: req.correlationId, setHeader, next };
+}
+
 describe("correlationIdMiddleware", () => {
-	it("should generate a UUID when no header exists", () => {
-		const req = { headers: {} } as Request;
-		const res = {
-			setHeader: jest.fn<(...args: any[]) => any>(),
-		} as unknown as Response;
-		const next = jest.fn<(...args: any[]) => any>() as NextFunction;
-
-		correlationIdMiddleware(req, res, next);
-
-		expect(req.correlationId).toBeDefined();
-		expect(typeof req.correlationId).toBe("string");
-		expect(req.correlationId.length).toBeGreaterThan(0);
-		expect(res.setHeader).toHaveBeenCalledWith(
-			HTTP_HEADERS.CORRELATION_ID,
-			req.correlationId
-		);
-		expect(next).toHaveBeenCalled();
-	});
-
-	it("should use existing correlation-id header", () => {
-		const req = {
-			headers: { [HTTP_HEADERS.CORRELATION_ID]: "existing-id" },
-		} as unknown as Request;
-		const res = {
-			setHeader: jest.fn<(...args: any[]) => any>(),
-		} as unknown as Response;
-		const next = jest.fn<(...args: any[]) => any>() as NextFunction;
-
-		correlationIdMiddleware(req, res, next);
-
-		expect(req.correlationId).toBe("existing-id");
-		expect(res.setHeader).toHaveBeenCalledWith(
-			HTTP_HEADERS.CORRELATION_ID,
-			"existing-id"
-		);
-	});
-
 	it.each([
 		["too long", "a".repeat(65)],
 		["with forbidden characters", 'bad id"\n{x}'],
-	])("should replace an incoming id %s", (_label, bad) => {
-		const req = {
-			headers: { [HTTP_HEADERS.CORRELATION_ID]: bad },
-		} as unknown as Request;
-		const res = {
-			setHeader: jest.fn<(...args: any[]) => any>(),
-		} as unknown as Response;
+		["absent", ""],
+	])("should generate a UUID for an incoming id %s", (_label, bad) => {
+		const { id, setHeader, next } = run(bad ? { [CORRELATION_ID]: bad } : {});
 
-		correlationIdMiddleware(
-			req,
-			res,
-			jest.fn<(...args: any[]) => any>() as NextFunction
-		);
-
-		expect(req.correlationId).not.toBe(bad);
-		expect(req.correlationId).toMatch(/^[0-9a-f-]{36}$/);
+		expect(id).toMatch(/^[0-9a-f-]{36}$/);
+		expect(setHeader).toHaveBeenCalledWith(CORRELATION_ID, id);
+		expect(next).toHaveBeenCalled();
 	});
 
-	it("should use x-request-id as fallback header", () => {
-		const req = {
-			headers: { [HTTP_HEADERS.X_REQUEST_ID]: "req-123" },
-		} as unknown as Request;
-		const res = {
-			setHeader: jest.fn<(...args: any[]) => any>(),
-		} as unknown as Response;
-		const next = jest.fn<(...args: any[]) => any>() as NextFunction;
+	it.each([CORRELATION_ID, X_REQUEST_ID])(
+		"should reuse the id of the %s header",
+		(header) => {
+			const { id, setHeader } = run({ [header]: "req-123" });
 
-		correlationIdMiddleware(req, res, next);
+			expect(id).toBe("req-123");
+			expect(setHeader).toHaveBeenCalledWith(CORRELATION_ID, "req-123");
+		}
+	);
 
-		expect(req.correlationId).toBe("req-123");
-	});
-
-	it("should expose the correlation id via async context", () => {
-		const req = {
-			headers: { [HTTP_HEADERS.CORRELATION_ID]: "ctx-456" },
-		} as unknown as Request;
-		const res = {
-			setHeader: jest.fn<(...args: any[]) => any>(),
-		} as unknown as Response;
-		let observed: string | undefined;
-		const next = jest.fn((..._args: any[]) => {
-			observed = getCorrelationId();
-		}) as NextFunction;
-
-		correlationIdMiddleware(req, res, next);
-
-		expect(observed).toBe("ctx-456");
-	});
-
-	it("should propagate the correlation id across async boundaries", async () => {
-		const req = {
-			headers: { [HTTP_HEADERS.CORRELATION_ID]: "ctx-async" },
-		} as unknown as Request;
-		const res = {
-			setHeader: jest.fn<(...args: any[]) => any>(),
-		} as unknown as Response;
-		let observed: string | undefined;
-		const next = jest.fn((..._args: any[]) => {
-			void (async () => {
-				await Promise.resolve();
-				observed = getCorrelationId();
-			})();
-		}) as NextFunction;
-
-		correlationIdMiddleware(req, res, next);
+	it("should expose the id via async context, across async boundaries", async () => {
+		const seen: (string | undefined)[] = [];
+		run({ [CORRELATION_ID]: "ctx-async" }, () => {
+			seen.push(getCorrelationId());
+			void Promise.resolve().then(() => seen.push(getCorrelationId()));
+		});
 		await new Promise<void>((resolve) => setImmediate(resolve));
 
-		expect(observed).toBe("ctx-async");
+		expect(seen).toEqual(["ctx-async", "ctx-async"]);
 	});
 
 	it("getBusCorrelationId only returns UUID ids", () => {
 		const uuid = "550e8400-e29b-41d4-a716-446655440000";
+		const busId = (id: string) =>
+			runWithCorrelationId(CorrelationId.of(id), getBusCorrelationId);
 
-		expect(
-			runWithCorrelationId(CorrelationId.of(uuid), getBusCorrelationId)
-		).toBe(uuid);
-		expect(
-			runWithCorrelationId(CorrelationId.of("ctx-1"), getBusCorrelationId)
-		).toBeUndefined();
+		expect(busId(uuid)).toBe(uuid);
+		expect(busId("ctx-1")).toBeUndefined();
 		expect(getBusCorrelationId()).toBeUndefined();
 	});
 });

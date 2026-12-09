@@ -1,10 +1,10 @@
-import { extractCanonicalServiceName } from "@trading-model/common/utils/spiffe";
 import type { ServiceId } from "@trading-model/primitives/primitives";
 import type { Request } from "express";
 import { DEFAULT_ACL } from "./acl-config";
 import { catchSync } from "./catch-error";
 import { mtlsDenialsTotal } from "./outbound-metrics";
 import { ResponseException } from "./response-exception";
+import { extractCanonicalServiceName } from "./spiffe";
 
 export { DEFAULT_ACL } from "./acl-config";
 

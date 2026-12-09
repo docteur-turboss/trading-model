@@ -1,33 +1,14 @@
 # Runbook: Trainer Failures
 
-**Alerts:** `TrainingCompletionRateLow` (warning, SLO `training_completion`,
-target in [slo.md](../slo.md#5-training-completion-rate)),
-`TrainingCompletionRateCritical` (critical, same SLO),
-`TrainerNoModelStored` (critical),
-`ModelArtifactWriteFailing` (warning),
-`EventLoopLagHigh` (warning, every service),
-`TrainerNoLeader` (warning), `TrainerNoLeaderProlonged` (warning, 30 min),
-`ModelBelowBuyAndHold` (warning), `TrainerFeatureDrift` (warning).
-
-No market data reaching the trainer is a different alert,
-`TrainerMarketDataStale` ([runbook-market-data-stale](runbook-market-data-stale.md)):
-without fresh data the training loop pauses the symbol (log `Market data is
-stale: training paused`) and no session is counted at all.
+No fresh market data is `TrainerMarketDataStale`
+([runbook-market-data-stale](runbook-market-data-stale.md)): no session is counted.
 
 ## TrainingCompletionRateLow
 
 `TrainingCompletionRateCritical` (critical, pages) is the same ratio under 50%; it inhibits the warning of the same job.
 
-`tt_training_sessions_total{result="success"}` over all sessions of a job is
-under 95% over 12 h (about 3 sessions at the default 4 h interval), for 1 h. A session is counted only once it starts:
-a symbol skipped for lack of data or stale data counts neither as success nor
-as failure. A failure is an exception during the GA / DQN session
-(`result="fail"`, log `Training failed` with the symbol and the error).
-
-### Symptom
-
-The trainer runs but most sessions end in error: no new best agent, no new
-model artifact, `tt_best_fitness` frozen.
+A failure is an exception during the GA / DQN session (log `Training failed`
+with the symbol and the error); the previous models stay valid.
 
 ### Diagnosis
 
@@ -45,7 +26,7 @@ kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
 kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
-# 3. Memory and restarts (a session holds the population and the replay buffers)
+# 3. Memory and restarts
 kubectl -n $NS top pods -l app.kubernetes.io/component=trader-trainer
 kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 
@@ -62,8 +43,7 @@ Common causes:
 2. **Bad configuration after a change** of `TRAINER_*`
    (`deploy/k8s/config/trader-trainer.properties`): `TRAINER_FITNESS_TYPE`,
    `TRAINER_WALK_FORWARD_FOLDS` too high for `TRAINER_DATA_WINDOW`, population
-   or generations out of range. Each Deployment revision names its own hashed
-   ConfigMap (issue #410); compare two revisions:
+   or generations out of range. Compare the hashed ConfigMaps of two revisions:
    ```bash
    kubectl -n $NS rollout history deploy/trader-trainer
    kubectl -n $NS rollout history deploy/trader-trainer --revision=<n> | grep trader-trainer-config
@@ -76,26 +56,17 @@ Common causes:
 ### Remediation
 
 - Bad configuration: `kubectl -n $NS rollout undo deploy/trader-trainer`
-  (the previous pod template names the previous hashed ConfigMap, kept in the
-  namespace). Then fix `deploy/k8s/config/trader-trainer.properties` in Git and
-  run `Deploy`. Never edit a `trader-trainer-config-*` ConfigMap in place: its
-  name would then stand for two contents (a rollback to that revision would
-  no longer restore it), and the next deploy overwrites the edit.
+  then fix `deploy/k8s/config/trader-trainer.properties` in Git and run
+  `Deploy`. Never edit a `trader-trainer-config-*` ConfigMap in place.
 - Regression: roll back ([runbook-deployment-failure](runbook-deployment-failure.md)).
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
 - Bad data: fix the source; the buffer refills from new candles.
 
-The previous artifacts stay valid meanwhile: nothing serving them is affected.
-
 ## EventLoopLagHigh (trainer)
 
-`EventLoopLagHigh` on the trainer (p99 above 200 ms for 5 min). The max
-(`nodejs_eventloop_lag_max_seconds`, reset at each scrape) shows isolated long
-blocks (the #477 incident peaked at 139.9 s). The GA runs in a
-worker thread: a slow genome evaluation does not block the loop. Above 10 s
-(delivery timeout) or 15 s (heartbeat), `ServiceDown` and
-`BusDeadLetters` follow.
+The GA runs in a worker thread: a slow genome evaluation does not block the
+loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
 NS=trading-model
@@ -108,11 +79,9 @@ pod. Remediation: raise the CPU limit, lower `TRAINER_POPULATION_SIZE`.
 
 ## TrainerNoLeader
 
-No pod reported `tt_training_leader` = 1 for 5 minutes: no trainer pod holds
-the Lease `trader-trainer`, so none trains (ADR-0058). The read routes still
-answer from the stored models and the summaries rehydrated at startup; no new
-model is produced. A rollout handover lasts the end of one generation plus a
-few seconds and never fires it.
+No trainer pod holds the Lease `trader-trainer`, so none trains (ADR-0058);
+the read routes still answer from the stored models.
+`TrainerNoLeaderProlonged` (30 min, far beyond a rollout handover): same steps.
 
 ```bash
 NS=trading-model
@@ -125,28 +94,18 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 kubectl -n $NS logs deploy/trader-trainer -c trader-trainer --tail=200 | grep -i lease
 ```
 
-| Seen | Cause and fix |
-| --- | --- |
-| No trainer pod, or not ready | Deployment scaled to 0 or crash loop: `kubectl -n $NS describe deploy trader-trainer`, then its pod logs |
-| `Trainer lease unreachable` with 403 | RBAC: the Role `trader-trainer-lease` or its RoleBinding is missing, or the Lease name differs from `TRAINER_LEASE_NAME`. Apply the overlay again |
-| `Trainer lease unreachable` with 404 | The Lease object is missing (the Role grants no `create`). Apply the overlay again |
-| `Trainer lease unreachable` with a timeout or ECONNREFUSED | API server unreachable from the pod: NetworkPolicy `trader-trainer-apiserver` (private ranges, 443/6443), or the API server is down |
-| Startup error on `/var/run/secrets/kubernetes.io/serviceaccount` | The token is not mounted: `automountServiceAccountToken: true` is missing from the trainer pod template |
-
-A holder that stopped renewing (frozen pod) keeps the Lease for 15 s at most.
-To hand it over at once, delete that pod; never edit the Lease by hand while
-a trainer runs.
+Then follow
+[Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting),
+with `<component>` = `trader-trainer`, Role `trader-trainer-lease`, variable
+`TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
 
 **Resolution check:** `max(tt_training_leader)` is 1 again and
 `tt_training_sessions_total` grows.
 
 ## ModelArtifactWriteFailing
 
-At least one `tt_model_artifacts_total{result="error"}` in 30 min: a training
-succeeded but its best agent could not be written to `TRAINER_MODEL_DIR`
-(ADR-0022). The agent then only lives in the trainer memory and is lost at the
-next restart. `result="skipped"` (best genome without trained weights) is not
-an error and does not fire.
+A best agent could not be written to `TRAINER_MODEL_DIR` (ADR-0022): it only
+lives in memory and is lost at the next restart.
 
 ### Diagnosis
 
@@ -180,23 +139,15 @@ Common causes:
 
 ### Remediation
 
-Fix the volume, then wait for the next successful training: the new best
-agent is written and the alert resolves after 30 min without error. The agent
-lost meanwhile is not recoverable; a restart before the next training loses
-the in-memory one too, so do not restart the trainer only to clear the alert.
+Fix the volume, then wait for the next successful training; the alert
+resolves after 30 min without error. Do not restart the trainer only to clear
+the alert: the in-memory agent would be lost too.
 
 ## TrainerNoModelStored
 
-**Critical (pages).** A trainer holds the Lease (`max(tt_training_leader)` = 1)
-but `tt_model_artifacts_total{result="stored"}` has not grown for 13 hours (4
-hours after a start: the series is born at 0). A session lasts at most
-`TRAINER_TIME_BUDGET_MS` (5 min) and the loop starts one every
-`TRAINER_INTERVAL_MS` (4 h), so a healthy trainer stores a model every 4 hours. This alert sees the useful
-output whatever stops it, including what the other trainer alerts miss: on
-2026-11-08/10 every session failed (`curve.sharpe is not a function`) for at
-least 40 h on the reference compose stack and nobody was paged. While it
-fires, the `warning` alerts of the same job (`TrainingCompletionRateLow`,
-`ModelArtifactWriteFailing`) are inhibited: look at them in Prometheus.
+**Critical (pages).** A trainer holds the Lease but stores no model, whatever
+the cause (a healthy one stores one every 4 hours). It inhibits the `warning`
+alerts of the same job: look at them in Prometheus.
 
 ### Diagnosis
 
@@ -229,23 +180,10 @@ is above 0 again; the alert resolves at the next evaluation.
 
 ## ModelBelowBuyAndHold
 
-The last 3 stored models of a symbol have an out-of-sample Sharpe below buy
-and hold on the same bars (issue #884). Every stored model sets, by symbol and
-`segment` (`test`, ADR-0068; `validation` for a run without a test segment):
-
-- `tt_model_sharpe`, `tt_model_return` (mean wallet PnL per evaluation
-  episode), `tt_model_max_drawdown`: the published metrics of the model;
-- `tt_model_buy_and_hold_sharpe`: Sharpe of holding one unit over the same
-  bars, annualised the same way;
-- `tt_model_below_buy_and_hold_streak`: consecutive stored models below buy
-  and hold since the trainer started (in memory: a restart or a Lease handover
-  starts it again);
-- `tt_model_admission_total{result}`: stored models by ADR-0030 verdict on
-  the test segment, `admissible` or `rejected` (ADR-0069).
-
-Only the Lease holder is read: a replica that handed the Lease over keeps its
-last gauges. No capital is at stake (no consumer trades the models yet):
-`warning`.
+The last 3 stored models of a symbol have an out-of-sample Sharpe below buy and
+hold on the same bars. The streak
+(`tt_model_below_buy_and_hold_streak`) restarts with the trainer or on a Lease
+handover.
 
 ### Diagnosis
 
@@ -273,15 +211,8 @@ or above buy and hold.
 
 ## TrainerFeatureDrift
 
-`tt_feature_drift_score` of a symbol above 3 for 1 hour (issue #884). Before
-each session the trainer compares the data received since the newest stored
-model (candles, trades, order books, book tickers, 24 h tickers) with the
-normalization statistics stored with that model (ADR-0022): the score is the
-largest `|live mean - model mean| / model std` over the normalized fields
-(`candle.close`, `candle.volume`, `trade.qty`, `book.spread`...). 3 means one
-field moved 3 standard deviations of the model's data. One score per symbol,
-no label per field (cardinality). The gauge keeps its value while no session
-runs for the symbol. Only the Lease holder is read.
+`tt_feature_drift_score` is the largest `|live mean - model mean| / model std`
+over the normalized fields since the newest stored model (ADR-0022).
 
 ### Diagnosis
 
@@ -312,13 +243,8 @@ Signal windows could not be read (`tt_signal_read_errors_total`, by `symbol`): t
 
 ## model-evaluator
 
-[model-evaluator](../../services/model-evaluator.md) records one evaluation per
-published model and replays it (ADR-0079). It has no alert of its own:
-`ServiceTargetsMissing` covers it.
-
-### Symptom
-
-`ServiceTargetsMissing` on `job="model-evaluator"`, or no
+[model-evaluator](../../services/model-evaluator.md) has no alert of its own.
+Symptom: `ServiceTargetsMissing`, or no
 `model_evaluations_total{outcome="recorded"}` increase after a
 `training.model.published`.
 
@@ -332,8 +258,8 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=model-evaluator
 kubectl -n $NS get pvc model-evaluations-pvc
 ```
 
-A refused download (403) in the logs: `model-evaluator` is missing from
-`MODEL_DOWNLOAD_CALLERS` of the trainer. A checksum mismatch fails the delivery
+`No manifest of` / `No weights of ... in the store` in the logs: the version is
+not on the artifact volume (`TRAINER_MODEL_DIR`, ADR-0089). A checksum mismatch fails the delivery
 on purpose.
 
 ### Remediation

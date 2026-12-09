@@ -1,11 +1,13 @@
 {
   "name": "@trading-model/primitives",
   "version": "1.0.0",
-  "description": "Pure domain primitives (branded types, ranges, identities) extracted from @trading-model/common",
+  "description": "Pure domain primitives (branded types, ranges, identities)",
   "license": "ISC",
   "type": "commonjs",
   "exports": {
+    "./backoff-config": "./dist/backoff-config.js",
     "./circuit-state": "./dist/circuit-state.js",
+    "./comma-separated": "./dist/comma-separated.js",
     "./date-range": "./dist/date-range.js",
     "./db-connection-config": "./dist/db-connection-config.js",
     "./numeric-range": "./dist/numeric-range.js",
@@ -16,11 +18,9 @@
     "./primitives/file-path": "./dist/primitives/file-path.js",
     "./primitives/general-ids": "./dist/primitives/general-ids.js",
     "./primitives/hostname": "./dist/primitives/hostname.js",
-    "./primitives/page-number": "./dist/primitives/page-number.js",
-    "./primitives/time-ids": "./dist/primitives/time-ids.js",
     "./service-identity": "./dist/service-identity.js",
     "./service-instance-name": "./dist/service-instance-name.js",
-    "./topic-binding": "./dist/topic-binding.js"
+    "./sleep": "./dist/sleep.js"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",

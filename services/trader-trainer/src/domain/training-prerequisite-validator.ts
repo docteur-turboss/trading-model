@@ -1,13 +1,11 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import type { WindowSet } from "./genetic-algorithm/ga-runner";
+import type { WindowSet } from "./genetic-algorithm/generation-types";
 import {
 	contiguousCandles,
 	hasEnoughTrainingData,
-} from "./market-data/window-splitter";
-import {
-	type MarketDataBuffer,
 	MIN_TRAINING_STEPS,
-} from "./market-data-buffer";
+} from "./market-data/window-splitter";
+import type { MarketDataBuffer } from "./market-data-buffer";
 import type { TradingSymbol } from "./market-data-types";
 import type { TrainingFailure } from "./training-types";
 
@@ -40,7 +38,7 @@ export function validateTrainingPrerequisites(
 			`Candle series for ${symbol} has duplicated or out-of-order timestamps`
 		);
 	}
-	const result = hasEnoughTrainingData(
+	const windowSets = hasEnoughTrainingData(
 		contiguousCandles(candles).length,
 		windowing.validationSplit,
 		windowing.walkForwardFolds,
@@ -53,16 +51,12 @@ export function validateTrainingPrerequisites(
 				windowing.testSplit
 			)
 		: null;
-	if (!result) {
+	if (!windowSets) {
 		return fail(
 			`Not enough data for ${symbol}, need at least ${MIN_TRAINING_STEPS} steps`
 		);
 	}
-	const windowSets = result;
-	const hasInsufficientTrain = windowSets.some(
-		(ws) => ws.train.length < MIN_TRAINING_STEPS
-	);
-	if (hasInsufficientTrain) {
+	if (windowSets.some((ws) => ws.train.length < MIN_TRAINING_STEPS)) {
 		return fail(
 			`Not enough data for ${symbol}, need at least ${MIN_TRAINING_STEPS} steps per training window`
 		);

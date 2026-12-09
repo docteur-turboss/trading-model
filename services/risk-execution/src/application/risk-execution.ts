@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Intent, Order } from "@trading-model/contracts/order-intent";
-import type { KillTarget } from "../domain/accounting";
-import type { RiskLimits } from "../domain/limits";
+import {
+	RISK_INTENT_DURATION_SECONDS,
+	RISK_MODEL_TEST_DRAWDOWN_RATIO,
+} from "../config/metrics";
+import { type KillTarget, modelPerformance } from "../domain/accounting";
+import { HARD_CEILINGS, type RiskLimits } from "../domain/limits";
 import type {
 	AdmissionPort,
 	BrokerPort,
@@ -42,24 +46,9 @@ export interface RiskExecutionDeps {
 export interface IntentResult {
 	status: Order["status"];
 	clientOrderId: string;
-	/** Reason code when `status` is `rejected`. */
 	reason?: string;
-}
-
-/** Operator view served by the status route. */
-export interface StatusReport {
-	mode: "paper" | "live";
-	ready: boolean;
-	mismatch: boolean;
-	killSwitch: RiskState["killSwitch"];
-	equity: number;
-	/** Drawdown from the high-water mark over its limit (drawdownPct × allocatedCapital): 1 = limit. */
-	drawdownRatio: number;
-	exposureRatio: number;
-	dailyLoss: number;
-	openOrders: number;
-	positions: RiskState["positions"];
-	oldestPriceAgeSeconds: number;
+	/** On `duplicate_client_order_id`: the order already recorded under this id, while it is kept. */
+	original?: Pick<Order, "status" | "reason">;
 }
 
 /** The Risk/Execution context of ADR-0064: the only owner of the order flow. */
@@ -71,10 +60,14 @@ export class RiskExecution {
 
 	constructor(private readonly _d: RiskExecutionDeps) {
 		this._ctx = new ExecutionContext(_d);
-		this._kill = new KillSwitch(this._ctx, (symbol) =>
-			this._orders.cancelOpen(symbol)
+		this._kill = new KillSwitch(
+			this._ctx,
+			(symbol) => this._orders.cancelOpen(symbol),
+			(symbol) => this._orders.exitPositions(symbol)
 		);
 		this._orders = new OrderTracking(this._ctx, this._kill);
+		// Series at 0 from start: rate() sees the first intent after a pod start (RiskIntentSlow).
+		RISK_INTENT_DURATION_SECONDS.zero({ mode: _d.mode });
 	}
 
 	/**
@@ -105,7 +98,9 @@ export class RiskExecution {
 			}
 			const orders = Object.values(ctx.state.orders);
 			for (const order of orders) {
-				if (order.status === "submitted" || order.status === "unknown") {
+				if (
+					["submitted", "unknown", "cancel_requested"].includes(order.status)
+				) {
 					await this._orders.resolve(order);
 				}
 			}
@@ -135,7 +130,7 @@ export class RiskExecution {
 		return this._ctx.ready && !this._ctx.broken;
 	}
 
-	status(): StatusReport {
+	status() {
 		const { state, mismatch } = this._ctx;
 		return {
 			mode: this._d.mode,
@@ -143,6 +138,7 @@ export class RiskExecution {
 			mismatch,
 			killSwitch: state.killSwitch,
 			equity: equity(state),
+			/** Drawdown from the high-water mark over its limit (drawdownPct × allocatedCapital): 1 = limit. */
 			drawdownRatio:
 				Math.max(0, state.hwm - equity(state)) /
 				(this._d.limits.drawdownPct * this._d.limits.allocatedCapital),
@@ -150,26 +146,53 @@ export class RiskExecution {
 			dailyLoss: dailyLoss(state),
 			openOrders: Object.values(state.orders).filter(isOpen).length,
 			positions: state.positions,
+			/** Per symbol: the promoted model's P&L and its drawdown over the allocated capital. */
+			models: modelPerformance(state).map(({ drawdown, ...model }) => ({
+				...model,
+				drawdownRatio: drawdown / this._d.limits.allocatedCapital,
+			})),
+			/** Oldest mark age, less the tolerance its model's bars add past `haltAgeMs`' ceiling (15 min). */
 			oldestPriceAgeSeconds: Math.max(
 				0,
-				...this._ctx
-					.pricedSymbols()
-					.map((sym) => (this._ctx.now() - state.marks[sym].at) / 1000)
+				...this._ctx.pricedSymbols().map((sym) => {
+					const { at, maxAgeMs = 0 } = state.marks[sym];
+					const extraMs = Math.max(0, maxAgeMs - HARD_CEILINGS.haltAgeMs);
+					return (this._ctx.now() - at - extraMs) / 1000;
+				})
 			),
 		};
 	}
 
 	async submitIntent(intent: Intent): Promise<IntentResult> {
-		// Network call outside the queue: a slow trainer never delays an engage, a cancel or a tick.
-		const { admissible, barMs } = await this._ctx
+		const end = RISK_INTENT_DURATION_SECONDS.startTimer({ mode: this._d.mode });
+		try {
+			return await this._submitIntent(intent);
+		} finally {
+			end();
+		}
+	}
+
+	private async _submitIntent(intent: Intent): Promise<IntentResult> {
+		// Artifact read outside the queue: a slow volume never delays an engage, a cancel or a tick.
+		const { admissible, barMs, testDrawdownRatio } = await this._ctx
 			.bounded(
 				this._d.admission.admission(intent.model.symbol, intent.model.version),
 				"admission"
 			)
-			.catch((error) => {
+			.catch((error): Awaited<ReturnType<AdmissionPort["admission"]>> => {
 				this._ctx.emit("admission.error", { error: String(error) });
-				return { admissible: false, barMs: undefined }; // fail closed
+				return { admissible: false }; // fail closed
 			});
+		if (testDrawdownRatio !== undefined) {
+			RISK_MODEL_TEST_DRAWDOWN_RATIO.set(
+				{
+					mode: this._d.mode,
+					symbol: intent.model.symbol,
+					model_version: intent.model.version,
+				},
+				testDrawdownRatio
+			);
+		}
 		return placeIntent(this._ctx, this._orders, intent, admissible, barMs);
 	}
 
@@ -204,7 +227,11 @@ export class RiskExecution {
 		);
 	}
 
-	/** Prices, expiry, unknown orders, stale data, loss limits, reconciliation: called on a timer. */
+	/** Resolves once every operation queued so far has run. */
+	idle(): Promise<void> {
+		return this._ctx.run(() => Promise.resolve());
+	}
+
 	tick(): Promise<void> {
 		// One tick at a time: the timer never stacks entries behind a slow one.
 		this._ticking ??= this._ctx
@@ -215,9 +242,12 @@ export class RiskExecution {
 		return this._ticking;
 	}
 
-	/** The flag is set at once, outside the queue; cancels and persistence follow in it. */
 	engage(scope: KillTarget, reason: string, actor: string): Promise<void> {
 		return this._kill.engage(scope, reason, actor);
+	}
+
+	auditLost(): Promise<void> {
+		return this._kill.auditLost();
 	}
 
 	rearm(target: KillTarget, reason: string, actor: string): Promise<void> {

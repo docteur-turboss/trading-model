@@ -1,31 +1,17 @@
-jest.mock("@trading-model/runtime-http/catch-error", () => ({
-	catchSync: (fn: any) => fn,
-}));
-
-jest.mock("@trading-model/runtime-http/response-exception", () => {
-	const sendResponse = (data: any, status: number) => ({ status, data });
-	return { sendResponse };
-});
-
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { beforeEach, describe, expect, it } from "@jest/globals";
 
 import { createMessageHandler } from "../../../src/adapters/inbound/subscription/audit-subscriber";
-import type { AuditRepository } from "../../../src/adapters/outbound/persistence/audit-repository";
+import { fn } from "../../helpers/mock";
 
 describe("AuditSubscriber", () => {
-	let mockRepo: jest.Mocked<AuditRepository>;
-	let handler: (...args: any[]) => any;
+	const mockRepo = { insert: fn() };
+	const handler = createMessageHandler(mockRepo as never, 90) as (
+		message: unknown
+	) => Promise<void>;
+	const inserted = () => mockRepo.insert.mock.calls[0][0] as any;
 
 	beforeEach(() => {
-		mockRepo = {
-			insert: jest.fn<(...args: any[]) => any>(),
-			findById: jest.fn<(...args: any[]) => any>(),
-			query: jest.fn<(...args: any[]) => any>(),
-			getStats: jest.fn<(...args: any[]) => any>(),
-			ensureIndexes: jest.fn<(...args: any[]) => any>(),
-		} as unknown as jest.Mocked<AuditRepository>;
-
-		handler = createMessageHandler(mockRepo, 90);
+		mockRepo.insert.mockReset();
 	});
 
 	describe("message handling", () => {
@@ -37,8 +23,6 @@ describe("AuditSubscriber", () => {
 		});
 
 		it("should record a delivered message", async () => {
-			mockRepo.insert.mockResolvedValue(undefined);
-
 			const message = {
 				metadata: {
 					topic: "order.created",
@@ -62,88 +46,50 @@ describe("AuditSubscriber", () => {
 					ttl: expect.any(Date),
 					dataHash: expect.any(String),
 					metadata: expect.objectContaining({
-						topic: "order.created" as any,
-						eventType: "OrderCreated" as any,
-						publisher: "order-service" as any,
-						instanceId: "instance-1" as any,
-						messageId: "msg-123" as any,
-						correlationId: "corr-456" as any,
+						topic: "order.created",
+						eventType: "OrderCreated",
+						publisher: "order-service",
+						instanceId: "instance-1",
+						messageId: "msg-123",
+						correlationId: "corr-456",
 					}),
 					payload: { orderId: "ord-1" },
 				})
 			);
 		});
 
-		it("should accept a flat envelope format", async () => {
-			mockRepo.insert.mockResolvedValue(undefined);
+		it("should default a missing publisher to unknown", async () => {
+			await handler({ metadata: { topic: "t", messageId: "m-1" } });
 
-			const message = {
-				metadata: {
-					topic: "trade.executed",
-					messageId: "m-0",
-					publisher: {
-						serviceName: "trade-service",
-						instanceId: "instance-2",
-					},
-				},
-				payload: { tradeId: "t-1" },
-			};
-
-			await handler(message);
-
-			expect(mockRepo.insert).toHaveBeenCalledWith(
-				expect.objectContaining({
-					metadata: expect.objectContaining({
-						topic: "trade.executed" as any,
-						publisher: "trade-service" as any,
-						instanceId: "instance-2" as any,
-					}),
-					payload: { tradeId: "t-1" },
-				})
-			);
+			expect(inserted().metadata).toMatchObject({
+				eventType: "t",
+				publisher: "unknown",
+				instanceId: "unknown",
+			});
 		});
 
-		it("should handle missing publisher gracefully", async () => {
-			mockRepo.insert.mockResolvedValue(undefined);
+		it.each([undefined, "abc"])(
+			"should use the current date when emittedAt is %s",
+			async (emittedAt) => {
+				const before = Date.now();
 
-			const message = {
-				metadata: {
-					topic: "test.topic",
-					messageId: "m-1",
-				},
-				payload: {},
-			};
+				await handler({
+					metadata: { topic: "t", messageId: "m-1", emittedAt },
+				});
 
-			await handler(message);
+				expect(inserted().receivedAt.getTime()).toBeGreaterThanOrEqual(before);
+			}
+		);
 
-			expect(mockRepo.insert).toHaveBeenCalledWith(
-				expect.objectContaining({
-					metadata: expect.objectContaining({
-						publisher: "unknown" as any,
-						instanceId: "unknown" as any,
-					}),
-				})
-			);
-		});
+		it.each([1717243200000, "2024-06-01T12:00:00Z"])(
+			"should keep a valid emittedAt (%s)",
+			async (emittedAt) => {
+				await handler({
+					metadata: { topic: "t", messageId: "m-1", emittedAt },
+				});
 
-		it("should use current date when emittedAt is not provided", async () => {
-			mockRepo.insert.mockResolvedValue(undefined);
-
-			const before = Date.now();
-
-			const message = {
-				metadata: {
-					topic: "test.topic",
-					messageId: "m-1",
-				},
-				payload: {},
-			};
-
-			await handler(message);
-
-			const insertCall = (mockRepo.insert as jest.Mock<(...args: any[]) => any>)
-				.mock.calls[0][0] as any;
-			expect(insertCall.receivedAt.getTime()).toBeGreaterThanOrEqual(before);
-		});
+				expect(inserted().receivedAt).toEqual(new Date(1717243200000));
+			}
+		);
 	});
 });

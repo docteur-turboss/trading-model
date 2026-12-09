@@ -12,7 +12,10 @@ import {
 	playEpisode,
 } from "./agent/decision-events";
 import { TradingAgent, type TradingAgentConfig } from "./agent/trading-agent";
-import { DEFAULT_MAX_EXPOSURE_FRACTION } from "./env/wallet-config";
+import {
+	DEFAULT_MAX_EXPOSURE_FRACTION,
+	type WalletConfigParams,
+} from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
 import {
 	type CandleStep,
@@ -86,6 +89,24 @@ export function policyNetworkConfig(network: PolicyGenome["network"]) {
 	};
 }
 
+/** Wallet of a manifest simulator, with the default exposure cap when absent. */
+export function simulatorWallet(
+	simulator: SimulatorParams
+): WalletConfigParams {
+	return {
+		initialCash: Cash.of(simulator.initialCash),
+		initialPrice: Price.of(1),
+		feeRate: Percentage.of(simulator.feeRate),
+		executionCostRate: Percentage.of(simulator.executionCostRate),
+		maxExposureFraction:
+			simulator.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
+	};
+}
+
+/** The bars of a window, cleaned as the trainer does: consistent OHLC, last gap-free run. */
+export const cleanCandles = (candles: CandleData[]): CandleData[] =>
+	contiguousCandles(candles.filter(isConsistentCandle));
+
 /** How a genome trades on a simulator. */
 export function policyAgentConfig(
 	network: PolicyGenome["network"],
@@ -93,14 +114,7 @@ export function policyAgentConfig(
 ): TradingAgentConfig {
 	return {
 		actionSet: network.actionSet,
-		wallet: {
-			initialCash: Cash.of(simulator.initialCash),
-			initialPrice: Price.of(1),
-			feeRate: Percentage.of(simulator.feeRate),
-			executionCostRate: Percentage.of(simulator.executionCostRate),
-			maxExposureFraction:
-				simulator.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
-		},
+		wallet: simulatorWallet(simulator),
 		tradeFraction: simulator.tradeFraction,
 		inputMask: network.inputMask,
 		observePosition: simulator.observePosition,
@@ -148,13 +162,22 @@ function greedyAgent(
 	);
 }
 
-const stepOf = (agent: TradingAgent, step: CandleStep, barsSince?: number) =>
-	agent.step(
-		step.features.toFloat32Array(),
-		step.price,
-		step.fillPrice,
-		barsSinceInput(barsSince)
-	);
+/** The `playEpisode` view of an agent. */
+const player = (agent: TradingAgent) => ({
+	step: (step: CandleStep, barsSince?: number) =>
+		agent.step(
+			step.features.toFloat32Array(),
+			step.price,
+			step.fillPrice,
+			barsSinceInput(barsSince)
+		),
+	pnl: (mark?: CandleStep) => {
+		if (mark) {
+			agent.wallet.setPrice(mark.price);
+		}
+		return Number(agent.wallet.getPnL());
+	},
+});
 
 /**
  * Replays a published model greedily (epsilon 0, ADR-0079 §3) on the candles
@@ -172,36 +195,23 @@ export function replayModel(input: {
 	candles: CandleData[];
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { genome } = input;
-	const test = candleSteps(
-		contiguousCandles(input.candles.filter(isConsistentCandle))
-	).filter((step) => step.timestamp >= input.testFrom);
+	const test = candleSteps(cleanCandles(input.candles), input.testFrom);
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
-	playEpisode(
-		test,
-		genome.rl.horizon,
-		{
-			step: (step, barsSince) => stepOf(agent, step, barsSince),
-			pnl: (mark) => {
-				if (mark) {
-					agent.wallet.setPrice(mark.price);
-				}
-				return Number(agent.wallet.getPnL());
-			},
-		},
-		curve
-	);
+	playEpisode(test, genome.rl.horizon, player(agent), curve);
 	return {
 		...segmentRatios(new EpisodeScores(curve), barsPerYear(test) ?? 1, test),
 		...agent.wallet.getCostsPaid(),
 	};
 }
 
+/** Contiguous candles a decision needs at least; also the floor of `DECISION_WINDOW_BARS`. */
+export const MIN_DECISION_BARS = 50;
+
 /** The position a model targets on the last closed bar of a window (ADR-0087 §3). */
 export interface LastBarDecision {
 	/** Open time of the bar decided on: the caller checks it is the bar it expects. */
 	barTimestamp: number;
-	/** Close of that bar. */
 	price: number;
 	/** Simulated position (coin) after the last bar: what the model holds, whether or not it traded on this bar. */
 	position: number;
@@ -212,7 +222,8 @@ export interface LastBarDecision {
  * simulated wallet and returns the position it holds after the last bar, so
  * `share` and the exposure cap of the genome apply. The
  * wallet starts at the window's first bar, so the same window gives the same
- * answer. Undefined when the window has no step.
+ * answer. Undefined when fewer than {@link MIN_DECISION_BARS} candles follow the
+ * last gap: the wallet would restart flat on a truncated window.
  */
 export function decideOnLastBar(input: {
 	genome: PolicyGenome;
@@ -220,23 +231,14 @@ export function decideOnLastBar(input: {
 	simulator: SimulatorParams;
 	candles: CandleData[];
 }): LastBarDecision | undefined {
-	const steps = candleSteps(
-		contiguousCandles(input.candles.filter(isConsistentCandle))
-	);
-	const last = steps[steps.length - 1];
-	if (!last) {
+	const window = cleanCandles(input.candles);
+	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
+	const steps = candleSteps(window);
+	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);
-	playEpisode(
-		steps,
-		input.genome.rl.horizon,
-		{
-			step: (step, barsSince) => stepOf(agent, step, barsSince),
-			pnl: () => Number(agent.wallet.getPnL()),
-		},
-		[]
-	);
+	playEpisode(steps, input.genome.rl.horizon, player(agent), []);
 	return {
 		barTimestamp: last.timestamp,
 		price: Number(last.price),

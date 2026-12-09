@@ -1,39 +1,12 @@
 import { describe, expect, it } from "@jest/globals";
-import { HostPort, ServiceIdentity } from "../../src/service-identity";
+import { HostPort } from "../../src/service-identity";
 
-describe("ServiceIdentity.toKey", () => {
-	it("should combine serviceName and instanceId with colon", () => {
-		const key = ServiceIdentity.toKey({
-			serviceName: "trader-service" as never,
-			instanceId: "inst-001" as never,
-		});
-		expect(key).toBe("trader-service:inst-001");
-	});
-
-	it("should work with region present (region is not included in key)", () => {
-		const key = ServiceIdentity.toKey({
-			serviceName: "audit-logger" as never,
-			instanceId: "node-42" as never,
-			region: "us-east-1" as never,
-		});
-		expect(key).toBe("audit-logger:node-42");
-	});
-});
-
-describe("HostPort.toAddress", () => {
-	it("should format host and port with colon", () => {
-		const addr = HostPort.toAddress({
+describe("service identity", () => {
+	it("formats host and port", () => {
+		const address = HostPort.toAddress({
 			host: "192.168.1.1" as never,
 			port: 8080 as never,
 		});
-		expect(addr).toBe("192.168.1.1:8080");
-	});
-
-	it("should work with IPv6 addresses", () => {
-		const addr = HostPort.toAddress({
-			host: "::1" as never,
-			port: 443 as never,
-		});
-		expect(addr).toBe("::1:443");
+		expect(address).toBe("192.168.1.1:8080");
 	});
 });

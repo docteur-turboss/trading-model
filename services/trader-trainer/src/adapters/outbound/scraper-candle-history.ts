@@ -1,9 +1,8 @@
-import { ServiceInstanceName } from "@trading-model/common/config/services.types";
-import type { TlsPaths } from "@trading-model/common/config/tls-paths";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import { fetchCandlePages } from "@trading-model/model-runtime/signals/candle-pages";
+import { fetchMinuteCandles } from "@trading-model/model-runtime/signals/candle-pages";
 import { HostPort } from "@trading-model/primitives/service-identity";
+import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
 import { HttpClient } from "@trading-model/runtime-http/http-client";
 import type { TradingSymbol } from "../../domain/market-data-types";
 import type { CandleHistoryPort } from "../../domain/ports/candle-history.port";
@@ -35,21 +34,11 @@ export class ScraperCandleHistory implements CandleHistoryPort {
 		);
 		const base = `https://${HostPort.toAddress(target)}/v2/candles/symbols/${symbol}`;
 		const window = `from=${new Date(at - size * MINUTE_MS).toISOString()}&to=${new Date(at).toISOString()}&limit=${PAGE_LIMIT}`;
-		const candles: CandleData[] = [];
-		for await (const row of fetchCandlePages(
+		const candles = await fetchMinuteCandles(
 			this._http,
 			`${base}?${window}`,
 			symbol
-		)) {
-			// One interval, and only candles closed by `at`; one per open time.
-			if (
-				row.interval === CandleInterval.Min1 &&
-				row.closeTimestamp <= at &&
-				candles[candles.length - 1]?.timestamp !== row.timestamp
-			) {
-				candles.push(row);
-			}
-		}
-		return candles.slice(-size);
+		);
+		return candles.filter((row) => row.closeTimestamp <= at).slice(-size);
 	}
 }

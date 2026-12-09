@@ -1,56 +1,28 @@
 # Service Level Objectives (SLO)
 
-## Overview
-
-This document defines the Service Level Indicators (SLIs), Objectives (SLOs),
-and Error Budgets for the trading-model microservices platform.
-
 ## SLIs
+
+The HTTP SLIs exclude `/ping`, `/health/ready` and `/metrics` (in the alert
+rules only: dashboards keep the raw counters).
 
 ### 1. API Availability
 
-- **Definition:** Proportion of valid HTTP requests that return a successful
-  response (status 2xx or 3xx) within the timeout window.
-- **Measurement:** Prometheus `http_requests_total` with
-  `status !~ "5.."` over all requests, excluding the technical routes
-  `path=~"/ping|/health/ready|/metrics"` (probes and scrapes, not user traffic).
-  The exclusion is in the alert rules, not the middleware, so dashboards keep
-  the raw counters.
-- **Source:** All HTTP-serving services.
+Proportion of `http_requests_total` whose status is not 5xx.
 
 ### 2. API Latency (P95)
 
-- **Definition:** 95th percentile of HTTP request duration.
-- **Measurement:** Prometheus `histogram_quantile(0.95,
-rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))`
-  (same technical-route exclusion as the error SLI).
-  The histogram has a `status_class` label (`2xx`..`5xx`); the SLO and alert
-  rules aggregate it away (`sum by (job, le)`), so the P95 counts every
-  response, errors included. For successes only, add
-  `{status_class="2xx"}` to the selector.
-- **Source:** All HTTP-serving services.
+95th percentile of `http_request_duration_seconds`, every response included
+(add `{status_class="2xx"}` for successes only).
 
-### 3. Error Rate (SLI of the availability SLO)
+### 3. Message Delivery Success Rate
+Successful deliveries over successes plus dead letters, measured by the bus
+library of each subscriber: a message still retrying is not yet counted.
 
-- **Definition:** Proportion of HTTP responses with status 5xx.
-- **Measurement:** Prometheus `rate(http_requests_total{status=~"5.."}[5m])
-/ rate(http_requests_total[5m])`, same technical-route exclusion.
-- **Source:** All HTTP-serving services.
+### 4. Training Completion Rate
 
-### 4. Message Delivery Success Rate
-- **Definition:** Proportion of delivery outcomes that succeed: a message accepted but not delivered (subscriber down, retries pending) no longer counts as success once it is dead-lettered.
-- **Measurement:** Prometheus `rate(mm_messages_delivered_total{status="success"}[5m]) /
-(rate(mm_messages_delivered_total{status="success"}[5m]) + rate(mm_messages_dlq_total[5m]))`.
-- **Source:** the bus library of each subscriber service.
+Successful sessions over all sessions of trader-trainer.
 
-### 5. Training Completion Rate
-
-- **Definition:** Proportion of training sessions that complete successfully.
-- **Measurement:** Prometheus `rate(tt_training_sessions_total{result="success"}[12h]) /
-rate(tt_training_sessions_total[12h])`.
-- **Source:** trader-trainer.
-
-### 6. Data Freshness
+### 5. Data Freshness
 
 - **Definition:** Age of the newest candle financial-scraper persists.
 - **Measurement:** Prometheus `fs_candles_persisted_total`, alert `MarketDataStale` (no candle persisted). `TrainerMarketDataStale` (`tt_last_candle_age_seconds`, sampled at each 4 h session) only tells that the trainer cannot read what is persisted: it is not the SLI.
@@ -67,34 +39,19 @@ rate(tt_training_sessions_total[12h])`.
 | Data Freshness      | ≤ 15 min | 30d    | `MarketDataStale` |
 
 The Message Delivery and Training SLOs have no slow-burn alert: their
-traffic is low and bursty, so a 1h ratio flaps on a handful of events. A
-dead-lettered message already raises `BusDeadLetters`, and the existing
-alert on each SLI catches sustained loss. Adding them needs a minimum-volume
-guard first.
+traffic is low and bursty, so a 1h ratio flaps (a slow burn needs a
+minimum-volume guard first).
 
-The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which exclude `/ping`, `/health/ready` and `/metrics` and fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
+The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
 
-### Availability SLO (99%)
-
-Multi-window multi-burn-rate: an alert fires only when the long window (the
-budget is really burning) and the short window (it is still burning) both
-exceed the threshold. Thresholds are the burn rate times the budget (1%, about 7 h 12 min over 30 days).
-
-- Fast burn, 14.4x: windows 1h and 5m, `for: 2m`, critical (2% of a 30d budget in 1h).
-- Slow burn, 6x: windows 6h and 30m, `for: 15m`, warning (5% of a 30d budget in 6h).
-
-### Latency SLO (P95 ≤ 2s)
-
-A quantile has no error budget to burn, so the alerts stay single-window:
-
-- Fast burn: P95 over 5m > 5s, `for: 2m`.
-- Slow burn: P95 over 1h > 3s, `for: 10m`.
+Availability alerts are multi-window: the long and the short window must both
+exceed the burn rate times the 1% budget (about 7 h 12 min over 30 days). A
+quantile has no budget to burn, so latency alerts are single-window.
 
 ## Outside working hours
 
-Service outside working hours is an owner decision (issue #1613, option B): no backup person and no paging
-escalation. Losses during the hours nobody watches are accepted, as listed
-below.
+Owner decision (issue #1613, option B): no backup person and no paging
+escalation; the losses below are accepted.
 
 - **Covered hours:** Monday to Friday, 09:00-19:00 Europe/Paris, public
   holidays excluded. Inside them, the targets of
@@ -106,11 +63,8 @@ below.
   Monday 09:00).
 - **Error budget:** time lost outside covered hours counts against the SLOs
   above like any other time. A night incident that burns more than the budget
-  policy allows triggers the same freeze and postmortem. The availability
-  target is 99% rather than 99.9% for this reason (issue #2735): a 43-minute
-  budget would be spent by any night incident, so the freeze would never end.
-  An incident that lasts a whole weekend still exceeds the 7 h 12 min budget,
-  by design.
+  policy allows triggers the same freeze and postmortem. Hence the 99%
+  target (issue #2735).
 
 ### Losses accepted while nobody reacts
 
@@ -127,15 +81,12 @@ good (point-in-time sources, ADR-0036).
 | `nasa-power-crop-regions`, `wikipedia-pageviews`, `federal-register-documents` | 7 days | window `{date-8}` to `{date-1}` |
 | `cftc-cot-legacy`, `eia-weekly-energy` | 5 weeks | last 5 reports |
 | `treasury-par-yield-curve`, `sec-edgar-*`, `fred-us-macro`, `eurostat-*`, `dvf-commune-sales` | not lost within a weekend | the source returns the whole year, series or file |
+| `federal-reserve-press-releases` | until an item leaves the feed | the feed lists the latest releases only |
 | Binance candles | not lost | each series restarts from its newest stored candle (`market_candles`) |
 
 The table follows `services/financial-scraper/src/config/signal-registry.json`:
 a new source gets a row here. No source has a `history` block yet, so
 `signal-backfill` cannot recover a gap.
-
-A value collected late (after a weekend, for instance) gets a later
-`observedAt` than if it had been collected on time: features stay
-point-in-time correct, but they see the value later.
 
 ## Error Budget Policy
 
@@ -143,8 +94,3 @@ point-in-time correct, but they see the value later.
 2. **Budget 20–50%:** Freeze non-critical features; prioritise reliability work.
 3. **Budget < 20%:** Full freeze on all changes except critical bug fixes and
    rollbacks. Mandatory postmortem.
-
-## Dashboard Alignment
-
-All SLOs are visualised on the Grafana "SLO" dashboard (see
-`deploy/k8s/infra/dashboards/`).

@@ -1,13 +1,9 @@
 # ADR-0069: Model Admission Verdict on the Test Segment
 
 **Status:** Accepted
-**Date:** 2026-11
+**Date:** 2026-11 (issue #880)
 **Related:** [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (criteria), [ADR-0068](./0068-test-segment-for-published-model-metrics.md) (test segment), [ADR-0049](./0049-downstream-context-for-models-and-signals.md) §1.4 (admission), [ADR-0022](./0022-versioned-model-artifacts.md) (manifest), [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) (compatible event change)
 **Verified by:** `services/trader-trainer/tests/unit/adapters/outbound/model-metrics.spec.ts`, `services/trader-trainer/tests/unit/application/trainer.spec.ts`
-
-## Context
-
-Every trained model was stored and announced by `training.model.published` whatever its results. ADR-0049 §1.4 left the ADR-0030 admission rule to a future consumer, which has neither the test segment nor buy and hold on its bars (audit risque-trading 2026-11-11, B2, issue #880).
 
 ## Decision
 
@@ -26,6 +22,8 @@ Every trained model was stored and announced by `training.model.published` whate
 | Also require the t-statistic and the stability | Undefined on one segment and one seed |
 
 ## Consequences
+
+Amended (issue #3357): the published Calmar is clamped to [-100, 100] after annualisation (a curve without drawdown reached millions; thresholds and verdicts unchanged), and a model without any executed trade on the test pass is not admissible.
 
 Amended (issue #2187): the test segment must also cover `MIN_ADMISSION_TEST_DAYS` = 30 days of bars (`ceil(30 × barsPerYear / 365)`, the larger of the two minimums applies; 43 230 one-minute bars, hourly bars: 720, so the 1440 floor applies). The verdict carries `admission.attempt` (optional, ADR-0061): the rank of the verdict for the symbol, one above the larger of the newest recorded `attempt` and the versions the store still holds, so retention pruning never lowers it; a reader can discount a model that passed on a late try. Several seeds stay with the manual MT4 promotion: one training run produces one genome, and the t-statistic and stability need several segments (ADR-0030).
 

@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
-import { normalizeServiceName } from "@trading-model/common/utils/spiffe";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import { withTimeout } from "@trading-model/contracts/retry";
 import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
 import {
 	DurationMs,
@@ -13,6 +13,7 @@ import {
 import { catchSync } from "@trading-model/runtime-http/catch-error";
 import { logger } from "@trading-model/runtime-http/logger";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
+import { normalizeServiceName } from "@trading-model/runtime-http/spiffe";
 import type { Request } from "express";
 import { Router } from "express";
 import {
@@ -27,7 +28,7 @@ import {
 	PROXY_REQUEST_DURATION_SECONDS,
 	SERVICE_ERRORS_TOTAL,
 } from "../../infrastructure/config/metrics";
-import { hasScope, requiredScope } from "../../shared/api-keys";
+import { requiredScope } from "../../shared/api-keys";
 import { parseRequestPath } from "../../shared/path-parser";
 import { matchPublicRoute } from "../../shared/public-routes";
 import { forwardRequest } from "../outbound/proxy-handler";
@@ -36,6 +37,9 @@ import { createAuthFailureLimiter, createRateLimiter } from "./rate-limiter";
 
 /** Every service listens on HTTPS port 3000 behind its DNS name. */
 const SERVICE_PORT = Port.of(3000);
+
+/** Resolutions reused 2 s: short, so a service that moves is followed. */
+const lookups = new Map<string, ReturnType<typeof lookup>>();
 
 /**
  * The service's DNS name (K8s Service, compose service) resolved to an IP, so
@@ -46,10 +50,19 @@ async function _resolve(
 ): Promise<ResolvedEndpoint | null> {
 	// biome-ignore lint/plugin: an unresolvable name is answered 503, not thrown
 	try {
-		const { address } = await lookup(
-			String(normalizeServiceName(serviceName)),
-			{ family: 4 }
-		);
+		const name = String(normalizeServiceName(serviceName));
+		let pending = lookups.get(name);
+		if (!pending) {
+			pending = lookup(name, { family: 4 });
+			lookups.set(name, pending);
+			pending.then(
+				() => setTimeout(() => lookups.delete(name), 2000).unref(),
+				() => lookups.delete(name) // a failure is not reused
+			);
+		}
+		// Only the wait is bounded: the entry stays, so a slow name never takes a
+		// second libuv thread.
+		const { address } = await withTimeout(pending, DurationMs.of(2000));
 		return { host: IPAddress.of(address), port: SERVICE_PORT };
 	} catch {
 		return null;
@@ -111,7 +124,7 @@ const createCatchAllRoute = (env: Env) => {
 		res.locals.routeLabel = pattern;
 
 		const scope = requiredScope(req.method, pattern);
-		if (!hasScope(authOf(req).apiKeyScopes, scope)) {
+		if (!authOf(req).apiKeyScopes.includes(scope)) {
 			return sendResponse(
 				{ error: "Forbidden", reason: `API key lacks the ${scope} scope` },
 				HTTP_STATUS.FORBIDDEN

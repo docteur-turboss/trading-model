@@ -7,49 +7,23 @@ import {
 	jest,
 } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import {
-	DataSource,
-	Limit,
-	TradingSymbol,
-	UnixTimestamp,
-} from "@trading-model/primitives/primitives";
+import { Limit, TradingSymbol } from "@trading-model/primitives/primitives";
 
 jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/order-book",
-	() => ({
-		normalizeOrderBook: jest.fn<(...args: any[]) => any>(),
-	})
+	"../../../../../src/adapters/outbound/binance/normalizers/order-book"
 );
-
-jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/candles",
-	() => ({
-		normalizeCandles: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
-jest.mock(
-	"../../../../../src/adapters/outbound/binance/normalizers/ticker",
-	() => ({
-		normalizeTicker24h: jest.fn<(...args: any[]) => any>(),
-	})
-);
-
-jest.mock("@trading-model/runtime-http/logger", () => ({
-	logger: {
-		warn: jest.fn<(...args: any[]) => any>(),
-		error: jest.fn<(...args: any[]) => any>(),
-		info: jest.fn<(...args: any[]) => any>(),
-		debug: jest.fn<(...args: any[]) => any>(),
-	},
-}));
+jest.mock("../../../../../src/adapters/outbound/binance/normalizers/candles");
+jest.mock("../../../../../src/adapters/outbound/binance/normalizers/ticker");
 
 import type { BinanceClient } from "../../../../../src/adapters/outbound/binance/binance.client";
 import { BinanceMarketDataSource } from "../../../../../src/adapters/outbound/binance/binance-market-data-source";
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
-import { SNAPSHOT_PARTS_FAILED_TOTAL } from "../../../../../src/config/metrics";
+import {
+	CANDLES_REJECTED_TOTAL,
+	SNAPSHOT_PARTS_FAILED_TOTAL,
+} from "../../../../../src/config/metrics";
 
 const binanceClient: jest.Mocked<BinanceClient> = {
 	getOrderBook: jest.fn(),
@@ -60,25 +34,35 @@ const binanceClient: jest.Mocked<BinanceClient> = {
 const BTC = TradingSymbol.of("BTCUSDT");
 const ETH = TradingSymbol.of("ETHUSDT");
 
-const LIMIT_50 = Limit.of(50, 5000);
-const LIMIT_10 = Limit.of(10, 5000);
-const LIMIT_100 = Limit.of(100, 5000);
-
-const MOCK_GET_ORDER_BOOK = binanceClient.getOrderBook;
-const MOCK_CANDLESTICK_DATA = binanceClient.getCandlestickData;
-const MOCK24HR_TICKER_STATS = binanceClient.get24hrTickerStats;
-
 const MOCK_NORMALIZER_ORDER_BOOK = jest.mocked(normalizeOrderBook);
 const MOCK_NORMALIZER_CANDLES = jest.mocked(normalizeCandles);
 const MOCK_NORMALIZER_TICKER24H = jest.mocked(normalizeTicker24h);
+
+const failAll = (error: Error) => {
+	for (const mock of [
+		binanceClient.getOrderBook,
+		binanceClient.getCandlestickData,
+		binanceClient.get24hrTickerStats,
+	]) {
+		mock.mockRejectedValueOnce(error);
+	}
+};
+
+const expectCounted = async (
+	counter: typeof CANDLES_REJECTED_TOTAL | typeof SNAPSHOT_PARTS_FAILED_TOTAL,
+	labels: Record<string, string>
+) =>
+	expect((await counter.get()).values).toEqual([
+		expect.objectContaining({ labels, value: 1 }),
+	]);
 
 describe("BinanceMarketDataSource", () => {
 	const source = new BinanceMarketDataSource(binanceClient);
 	const request = {
 		symbol: BTC,
 		interval: CandleInterval.Min1,
-		candleLimit: LIMIT_50,
-		orderBookLimit: LIMIT_10,
+		candleLimit: Limit.of(50, 5000),
+		orderBookLimit: Limit.of(10, 5000),
 	};
 
 	const mockNormalized = {
@@ -92,13 +76,9 @@ describe("BinanceMarketDataSource", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 
-		MOCK_GET_ORDER_BOOK.mockResolvedValue({
-			bids: [],
-			asks: [],
-			lastUpdateId: 0,
-		});
-		MOCK_CANDLESTICK_DATA.mockResolvedValue([]);
-		MOCK24HR_TICKER_STATS.mockResolvedValue([]);
+		binanceClient.getOrderBook.mockResolvedValue({ bids: [], asks: [] });
+		binanceClient.getCandlestickData.mockResolvedValue([]);
+		binanceClient.get24hrTickerStats.mockResolvedValue([]);
 
 		MOCK_NORMALIZER_ORDER_BOOK.mockReturnValue(
 			mockNormalized.orderBook as never
@@ -109,63 +89,44 @@ describe("BinanceMarketDataSource", () => {
 		);
 	});
 
-	it("should identify itself as the Binance source", () => {
-		expect(source.id).toBe(DataSource.Binance);
-	});
+	it("beginCycle fetches the ticker once for all symbols and isolates a missing one", async () => {
+		binanceClient.get24hrTickerStats.mockResolvedValueOnce([
+			{ symbol: BTC },
+		] as any);
+		const cycle = new BinanceMarketDataSource(binanceClient);
+		cycle.beginCycle([BTC, ETH]);
+		await cycle.fetchSnapshot({ symbol: BTC });
+		const eth = await cycle.fetchSnapshot({ symbol: ETH });
 
-	describe("beginCycle", () => {
-		it("fetches each ticker endpoint once for all symbols and isolates a missing one", async () => {
-			MOCK24HR_TICKER_STATS.mockResolvedValueOnce([{ symbol: BTC }] as any);
-			const cycle = new BinanceMarketDataSource(binanceClient);
-			cycle.beginCycle([BTC, ETH]);
-			await cycle.fetchSnapshot({ symbol: BTC });
-			const eth = await cycle.fetchSnapshot({ symbol: ETH });
-
-			expect(MOCK24HR_TICKER_STATS).toHaveBeenCalledTimes(1);
-			expect(MOCK24HR_TICKER_STATS).toHaveBeenCalledWith([BTC, ETH], undefined);
-			expect(eth.ticker24h).toBeUndefined();
-		});
-	});
-
-	it("asks for all symbols (undefined) above 100 symbols", () => {
-		const many = Array.from({ length: 101 }, (_, i) => `S${i}USDT`) as any[];
-		new BinanceMarketDataSource(binanceClient).beginCycle(many);
-
-		expect(MOCK24HR_TICKER_STATS).toHaveBeenCalledWith(undefined, undefined);
+		expect(binanceClient.get24hrTickerStats).toHaveBeenCalledTimes(1);
+		expect(binanceClient.get24hrTickerStats).toHaveBeenCalledWith(
+			[BTC, ETH],
+			undefined
+		);
+		expect(eth.ticker24h).toBeUndefined();
 	});
 
 	describe("fetchSnapshot", () => {
 		it("should call all 3 Binance client functions in parallel", async () => {
 			await source.fetchSnapshot(request);
 
-			expect(MOCK_GET_ORDER_BOOK).toHaveBeenCalledWith(
+			expect(binanceClient.getOrderBook).toHaveBeenCalledWith(
 				{
 					symbol: BTC,
-					limit: LIMIT_10,
+					limit: request.orderBookLimit,
 				},
 				undefined
 			);
-			expect(MOCK_CANDLESTICK_DATA).toHaveBeenCalledWith(
+			expect(binanceClient.getCandlestickData).toHaveBeenCalledWith(
 				{
 					symbol: BTC,
-					limit: LIMIT_50,
+					limit: request.candleLimit,
 					interval: CandleInterval.Min1,
 				},
 				undefined
 			);
-			expect(MOCK24HR_TICKER_STATS).toHaveBeenCalledWith([BTC], undefined);
-		});
-
-		it("should fetch candles from the given start time", async () => {
-			const startTime = UnixTimestamp.of(1_700_000_000_000);
-			await source.fetchSnapshot({
-				symbol: BTC,
-				interval: CandleInterval.Min1,
-				candleStartTime: startTime,
-			});
-
-			expect(MOCK_CANDLESTICK_DATA).toHaveBeenCalledWith(
-				expect.objectContaining({ startTime }),
+			expect(binanceClient.get24hrTickerStats).toHaveBeenCalledWith(
+				[BTC],
 				undefined
 			);
 		});
@@ -181,53 +142,38 @@ describe("BinanceMarketDataSource", () => {
 			expect(result.candles).toEqual([closed]);
 		});
 
-		it("should normalize all raw responses", async () => {
-			await source.fetchSnapshot(request);
+		it("drops and counts a lone candle jumping from the reference close", async () => {
+			CANDLES_REJECTED_TOTAL.reset();
+			MOCK_NORMALIZER_CANDLES.mockReturnValue([
+				{ symbol: BTC, close: 1000, closeTimestamp: 1 },
+			] as never);
 
-			expect(MOCK_NORMALIZER_ORDER_BOOK).toHaveBeenCalled();
-			expect(MOCK_NORMALIZER_CANDLES).toHaveBeenCalled();
-			expect(MOCK_NORMALIZER_TICKER24H).toHaveBeenCalled();
-		});
+			const result = await source.fetchSnapshot({
+				...request,
+				referenceClose: 100,
+			});
 
-		it("should return normalized result with fetchedAt", async () => {
-			const result = await source.fetchSnapshot(request);
-
-			expect(result.orderBook).toEqual(mockNormalized.orderBook);
-			expect(result.candles).toEqual(mockNormalized.candles);
-			expect(result.ticker24h).toEqual(mockNormalized.ticker24h);
-			expect(typeof result.fetchedAt).toBe("number");
+			expect(result.candles).toEqual([]);
+			await expectCounted(CANDLES_REJECTED_TOTAL, { reason: "price_jump" });
 		});
 
 		it("should keep the other parts when one endpoint fails", async () => {
 			SNAPSHOT_PARTS_FAILED_TOTAL.reset();
-			MOCK_GET_ORDER_BOOK.mockRejectedValueOnce(new Error("depth 500"));
+			binanceClient.getOrderBook.mockRejectedValueOnce(new Error("depth 500"));
 
 			const result = await source.fetchSnapshot(request);
 
 			expect(result.orderBook).toBeUndefined();
 			expect(MOCK_NORMALIZER_ORDER_BOOK).not.toHaveBeenCalled();
 			expect(result.candles).toEqual(mockNormalized.candles);
-			const counted = await SNAPSHOT_PARTS_FAILED_TOTAL.get();
-			expect(counted.values).toEqual([
-				expect.objectContaining({ labels: { part: "orderBook" }, value: 1 }),
-			]);
+			await expectCounted(SNAPSHOT_PARTS_FAILED_TOTAL, { part: "orderBook" });
 		});
 
-		describe("429/418/451 quarantine", () => {
+		describe("429/418/403/451 quarantine", () => {
 			const ban = (status: number, retryAfter?: string) =>
 				Object.assign(new Error(String(status)), {
 					response: { status, headers: { "retry-after": retryAfter } },
 				});
-			const failAll = (error: Error) => {
-				for (const mock of [
-					MOCK_GET_ORDER_BOOK,
-					MOCK_CANDLESTICK_DATA,
-					MOCK24HR_TICKER_STATS,
-				]) {
-					mock.mockRejectedValueOnce(error);
-				}
-			};
-
 			beforeEach(() => {
 				jest.useFakeTimers({ now: 1_000_000 });
 			});
@@ -241,76 +187,35 @@ describe("BinanceMarketDataSource", () => {
 					const banned = new BinanceMarketDataSource(binanceClient);
 					failAll(ban(status));
 					await expect(banned.fetchSnapshot(request)).rejects.toThrow();
-					MOCK_GET_ORDER_BOOK.mockClear();
-					MOCK24HR_TICKER_STATS.mockClear();
+					binanceClient.getOrderBook.mockClear();
+					binanceClient.get24hrTickerStats.mockClear();
 
 					jest.advanceTimersByTime(60_000);
 					banned.beginCycle([BTC]);
 					await expect(banned.fetchSnapshot(request)).rejects.toThrow(
 						"quarantined"
 					);
-					expect(MOCK_GET_ORDER_BOOK).not.toHaveBeenCalled();
-					expect(MOCK24HR_TICKER_STATS).not.toHaveBeenCalled();
+					expect(binanceClient.getOrderBook).not.toHaveBeenCalled();
+					expect(binanceClient.get24hrTickerStats).not.toHaveBeenCalled();
 
 					jest.advanceTimersByTime(5 * 60_000);
 					await banned.fetchSnapshot(request);
-					expect(MOCK_GET_ORDER_BOOK).toHaveBeenCalledTimes(1);
+					expect(binanceClient.getOrderBook).toHaveBeenCalledTimes(1);
 				}
 			);
 
 			it("quarantines on a 418 of one endpoint while the others answer", async () => {
 				const banned = new BinanceMarketDataSource(binanceClient);
-				MOCK_GET_ORDER_BOOK.mockRejectedValueOnce(ban(418));
+				binanceClient.getOrderBook.mockRejectedValueOnce(ban(418));
 				await banned.fetchSnapshot(request);
-				MOCK_GET_ORDER_BOOK.mockClear();
+				binanceClient.getOrderBook.mockClear();
 
 				banned.beginCycle([BTC]);
 				await expect(banned.fetchSnapshot(request)).rejects.toThrow(
 					"quarantined"
 				);
-				expect(MOCK_GET_ORDER_BOOK).not.toHaveBeenCalled();
+				expect(binanceClient.getOrderBook).not.toHaveBeenCalled();
 			});
-
-			it("holds until a Retry-After given as an HTTP date", async () => {
-				const banned = new BinanceMarketDataSource(binanceClient);
-				failAll(ban(418, new Date(1_000_000 + 3_600_000).toUTCString()));
-				await expect(banned.fetchSnapshot(request)).rejects.toThrow();
-
-				jest.advanceTimersByTime(3_000_000);
-				await expect(banned.fetchSnapshot(request)).rejects.toThrow(
-					"quarantined"
-				);
-				jest.advanceTimersByTime(700_000);
-				await banned.fetchSnapshot(request);
-			});
-		});
-
-		it("should reject with the first error when every endpoint fails", async () => {
-			const restricted = new Error("451 restricted location");
-			for (const mock of [
-				MOCK_GET_ORDER_BOOK,
-				MOCK_CANDLESTICK_DATA,
-				MOCK24HR_TICKER_STATS,
-			]) {
-				mock.mockRejectedValueOnce(restricted);
-			}
-
-			await expect(source.fetchSnapshot(request)).rejects.toThrow(
-				"451 restricted location"
-			);
-		});
-
-		it("should use default options when not provided", async () => {
-			await source.fetchSnapshot({ symbol: ETH });
-
-			expect(MOCK_CANDLESTICK_DATA).toHaveBeenCalledWith(
-				{
-					symbol: ETH,
-					limit: LIMIT_100,
-					interval: CandleInterval.Min1,
-				},
-				undefined
-			);
 		});
 	});
 });

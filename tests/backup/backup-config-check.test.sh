@@ -6,20 +6,16 @@
 #   bash tests/backup/backup-config-check.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=test-lib.sh
+source "$(dirname "$0")/test-lib.sh"
 CHECK="$ROOT/scripts/backup-config-check.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 # kubectl -n NS get <kind> <name> [-o jsonpath=...]: $4 is the kind
 case " ${STUB_EXISTING:-} " in *" secondary "*) [ -z "${6:-}" ] || echo s2 ;; esac
 case " ${STUB_EXISTING:-} " in *" $4 "*) exit 0 ;; esac
 exit 1
 STUB
-chmod +x "$WORK/bin/kubectl"
 export PATH="$WORK/bin:$PATH"
 
 # case <label> <env> <recipients> <bucket> <existing> <expected exit> <expected output>
@@ -28,10 +24,9 @@ run() {
 	out=$(BACKUP_AGE_RECIPIENTS="$rec" BACKUP_S3_BUCKET="$bucket" BACKUP_S3_SECONDARY_BUCKET="${SECOND-s2}" STUB_EXISTING="$existing" \
 		bash "$CHECK" --environment "$env" --namespace ns 2>&1) || rc=$?
 	if [ "$rc" = "$want" ] && grep -q -- "$pattern" <<<"$out"; then
-		echo "  ✓ $label"
+		pass "$label"
 	else
-		echo "  ✗ $label (exit $rc, want $want): $out"
-		FAILED=1
+		failed "$label (exit $rc, want $want): $out"
 	fi
 }
 

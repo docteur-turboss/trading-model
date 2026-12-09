@@ -8,51 +8,10 @@
 #          BACKUP_DIR=/backups RESTORE_TIMESTAMP=2025-01-01_120000
 #          BACKUP_AGE_IDENTITY=~/backup-key.txt (to read *.age backups)
 #
-#  --until <instant> (point-in-time recovery, ADR-0031; any date understood
-#  by `date -d`, UTC unless it says otherwise): restores, for each component,
-#  the newest run taken before the instant whose manifest lists it, then replays the archived MySQL binlogs
-#  and MongoDB oplogs (backup-incremental-k8s.sh) up to it, excluded. Before
-#  touching any data it checks that the archives reach the instant without a
-#  gap, and decrypts every one of them: it exits 1 otherwise.
-#  Every component is checked before the first one is written (a dry run
-#  first): a refusal leaves every database as it was. Stop the
-#  writers first (BACKUP_DR.md): a write landing between the dump restore and
-#  the replay makes the replay fail.
-#
-#  Without --timestamp, ONE run is picked for all the components asked: the
-#  newest whose manifest lists every one of them (issue #330; the timestamp is
-#  printed). None: exit 1. --allow-mixed-runs restores the old rule, each
-#  component from the newest run whose manifest lists it, with a warning per
-#  component (MySQL and MongoDB may then be out of step with each other).
-#  Every file is checked against its manifest (size,
-#  sha256 of the plaintext; MySQL: ends with `-- Dump completed`) before
-#  anything is written, --dry-run included. A run without manifest is refused.
-#
-#  Component `mongodb-audit` restores the audit trail, from the daily dump or
-#  from a weekly or monthly off-site tier (ADR-0032).
-#  `mysql-core` restores the MySQL dump of those tiers: it holds every table
-#  but the rows of MYSQL_CORE_EXCLUDED_TABLES (backup-lib.sh): created empty
-#  when missing, rows left as they are otherwise (logged);
-#  no --until from it (only the full daily `mysql` dump has coordinates).
-#
-#  --ns <pattern> (repeatable, issue #335; --components mongodb-audit
-#  only): restores only the matching namespaces of each replica
-#  set (mongorestore --nsInclude); --drop then only drops the collections
-#  restored, everything else stays as it is. --oplogReplay is NOT passed then:
-#  mongorestore refuses it with --nsInclude, so the restore stops at the
-#  instant the dump started, not at the end of its oplog. --until excludes
-#  --ns (the oplog replay is whole-replica-set).
-#  --into-scratch: restores into `restore_<timestamp>_<db>` (printed) instead
-#  of the original databases, which are not touched (--nsFrom/--nsTo); without
-#  --ns it restores every namespace. Never restore `audit.*` in place with
-#  --ns (the hash chain, ADR-0027): refused; use --into-scratch.
-#  Without either option the mongorestore arguments are unchanged, and the
-#  admin users and roles present before the restore are put back after it.
-#
-#  SPIRE (ADR-0065): its SQLite datastore and CA keys are one file of the run
-#  (spire/data_<TS>.tar), independent of MySQL. Runs taken before ADR-0065
-#  (spire/keys_<TS>.json, datastore in MySQL) are refused for SPIRE.
-#  Exits 1 when any step fails.
+#  Details: docs/deployment/BACKUP_DR.md, "Restore Procedures". Stop the writers
+#  first. Every component and archive is checked before the first write; without
+#  --timestamp all components come from ONE run. --ns never restores `audit.*`
+#  in place (hash chain, ADR-0027). Exits 1 when any step fails.
 # =============================================================================
 
 set -euo pipefail
@@ -62,15 +21,12 @@ RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
-# Writes the SPIRE datastore and CA keys into the server volume while the
-# server is stopped (the spire-server image has neither a shell nor tar).
-# Explicit override wins; otherwise the image of the db-backup CronJob (the
-# digest deploy.yml applied), see resolve_helper_image (issue #323).
+# Helper pod writing the SPIRE and risk volumes (the spire-server image has
+# neither a shell nor tar); default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 # true: each component from its own newest run (see the header).
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
-# true once every component passed the checks (end of the script).
 CHECKED=false
 # --ns patterns and --into-scratch (issue #335).
 NS_INCLUDE=()
@@ -94,8 +50,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# --ns / --into-scratch only make sense for the MongoDB components, and not
-# with a replay of the whole oplog.
 if [ "${#NS_INCLUDE[@]}" -gt 0 ] || $INTO_SCRATCH; then
   IFS=',' read -ra _NS_COMPONENTS <<< "$COMPONENTS"
   for _c in "${_NS_COMPONENTS[@]}"; do
@@ -145,8 +99,7 @@ if [ -n "$RESTORE_UNTIL" ]; then
   fi
   UNTIL_STAMP="$(date -u -d "@${UNTIL_EPOCH}" +%Y-%m-%d_%H%M%S)"
   UNTIL_SQL="$(date -u -d "@${UNTIL_EPOCH}" '+%Y-%m-%d %H:%M:%S')"
-  # resolve_backup (backup-lib.sh) skips the runs taken after the instant.
-  # shellcheck disable=SC2034 # read by resolve_backup in backup-lib.sh
+  # shellcheck disable=SC2034 # resolve_backup (backup-lib.sh) skips the runs taken after it
   RESTORE_NOT_AFTER="$UNTIL_STAMP"
 fi
 
@@ -338,7 +291,7 @@ purge_expired_rows() {
   fi
   # `user-only` on an empty volume ran before these tables existed: the retention user has no grant yet.
   local t
-  for t in market_candles market_trades market_tickers market_order_books signals signal_documents; do
+  for t in market_candles market_tickers market_order_books signals signal_documents; do
     echo "GRANT SELECT, DELETE ON financial_scraper.${t} TO 'retention'@'%';"
   done | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
     warn "Retention grants not applied (no retention user?): the purge below may be denied"
@@ -427,7 +380,7 @@ restore_mysql() {
     fail "MySQL restore failed (${pod})"
     return
   fi
-  [ "$key" = mysql ] || warn "MySQL: ${key} does not hold the rows of ${MYSQL_CORE_EXCLUDED_TABLES}: created empty if missing in ${pod}, existing rows left as they were"
+  [ "$key" = mysql ] || warn "MySQL: ${key} does not hold the rows of ${MYSQL_CORE_EXCLUDED_TABLES}: created empty if missing in ${pod}, existing rows left as they were; signals now holds no ${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE} row"
   if [ "${#chain[@]}" -eq 0 ]; then
     ok "MySQL restore complete (${pod})"
     purge_expired_rows
@@ -628,16 +581,9 @@ fi
 
 if [[ ",${COMPONENTS}," == *,spire,* || ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Database Restore (K8s)"
-echo "  Backup Dir: ${BACKUP_DIR}"
-echo "  Timestamp: ${RESTORE_TIMESTAMP}"
-[ -n "$RESTORE_UNTIL" ] && echo "  Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"
-echo "  Components: ${COMPONENTS}"
-[ -z "$RESTORE_HELPER_IMAGE" ] || echo "  Helper image: ${RESTORE_HELPER_IMAGE}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
+  "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
+  "Components: ${COMPONENTS}" ${RESTORE_HELPER_IMAGE:+"Helper image: ${RESTORE_HELPER_IMAGE}"}
 
 IFS=',' read -ra PARTS <<< "$COMPONENTS"
 # Logs `restore-timing component=<c> seconds=<n>` after each component really
@@ -660,20 +606,15 @@ run_components() {
   done
 }
 
-# Every component is checked (backups, checksums, --until chains, archives
-# decrypted) before the first one is written: a refusal on MySQL never comes
-# after MongoDB was already brought back, which would leave the databases at
-# different instants.
+# Check pass (backups, checksums, --until chains, archives decrypted) before
+# any write: a late refusal would leave the databases at different instants.
 if ! $DRY_RUN; then
   log "Checking every component before touching any data..."
   DRY_RUN=true
   run_components
   DRY_RUN=false
   if [ "$RESTORE_FAILURES" -gt 0 ]; then
-    echo ""
-    echo "══════════════════════════════════════════════════"
-    echo "  Restore REFUSED: ${RESTORE_FAILURES} check(s) failed, nothing was touched"
-    echo "══════════════════════════════════════════════════"
+    banner "Restore REFUSED: ${RESTORE_FAILURES} check(s) failed, nothing was touched"
     exit 1
   fi
   ok "Every component checked: restoring"
@@ -683,13 +624,8 @@ RESTORE_STARTED=$SECONDS
 run_components
 $DRY_RUN || log "restore-timing component=total seconds=$((SECONDS - RESTORE_STARTED))"
 
-echo ""
 if [ "$RESTORE_FAILURES" -gt 0 ]; then
-  echo "══════════════════════════════════════════════════"
-  echo "  Restore FAILED: ${RESTORE_FAILURES} step(s)"
-  echo "══════════════════════════════════════════════════"
+  banner "Restore FAILED: ${RESTORE_FAILURES} step(s)"
   exit 1
 fi
-echo "══════════════════════════════════════════════════"
-echo "  Restore complete!"
-echo "══════════════════════════════════════════════════"
+banner "Restore complete!"

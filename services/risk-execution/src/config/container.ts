@@ -1,7 +1,8 @@
 import { join } from "node:path";
-import { buildTlsFromEnv } from "@trading-model/common/config/tls-paths";
+import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
+import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
 import { JsonFile } from "../adapters/outbound/json-file";
@@ -46,7 +47,14 @@ export async function createRiskExecutionApp() {
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);
 	const outbox = await createRiskOutbox(
-		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json"))
+		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
+		// Only `emit` below fills the outbox, so `risk` exists when this runs.
+		() =>
+			void risk.auditLost().catch((error) =>
+				getLogger().error("kill switch on dropped audit event failed", {
+					error: normalizeError(error),
+				})
+			)
 	);
 	const risk = new RiskExecution({
 		limits,
@@ -59,7 +67,7 @@ export async function createRiskExecutionApp() {
 			limits.slippageBps
 		),
 		store: new JsonFile<RiskState>(join(ENV.RISK_STATE_DIR, "state.json")),
-		admission: new TrainerAdmission(tls, FIND_A_SERVICE, ENV.TRAINER_MODEL_DIR),
+		admission: new TrainerAdmission(ENV.TRAINER_MODEL_DIR),
 		prices: new ScraperPrices(tls, FIND_A_SERVICE),
 		emit: (event, fields) => {
 			getLogger().info(event, fields);
@@ -75,10 +83,8 @@ export async function createRiskExecutionApp() {
 		intervalMs: DurationMs.of(ENV.RISK_TICK_MS),
 	});
 
-	const handlers = createHandlers(
-		risk,
-		(outcome) => RISK_ORDERS_TOTAL.inc({ mode, outcome }),
-		["decision-consumer"]
+	const handlers = createHandlers(risk, (outcome) =>
+		RISK_ORDERS_TOTAL.inc({ mode, outcome })
 	);
 	const server = await createServiceServer({
 		env: ENV,

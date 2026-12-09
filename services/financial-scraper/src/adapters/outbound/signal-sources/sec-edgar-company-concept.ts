@@ -1,12 +1,11 @@
 import { z } from "zod";
 import type { SourceAdapter } from "../../../domain/ports/signal-source.port";
 
-const HOUR_MS = 3_600_000;
 /**
  * EDGAR filing dates are US Eastern: the filing day is over, everywhere, by
  * 05:00 UTC the next day.
  */
-const END_OF_FILING_DAY_MS = 29 * HOUR_MS;
+const END_OF_FILING_DAY_MS = 29 * 3_600_000;
 
 const Fact = z.object({
 	/** Absent for an instant (a balance at `end`). */

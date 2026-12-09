@@ -1,15 +1,9 @@
 import http from "node:http";
 import https from "node:https";
-import type {
-	TlsEnvVars,
-	TlsPemBundle,
-} from "@trading-model/common/config/tls-paths";
-import {
-	buildTlsFromEnv,
-	toSecureContextOptions,
-} from "@trading-model/common/config/tls-paths";
 import { Port, type ServiceId } from "@trading-model/primitives/primitives";
 import type { Application } from "express";
+import type { TlsEnvVars, TlsPemBundle } from "./config/tls-paths";
+import { buildTlsFromEnv, toSecureContextOptions } from "./config/tls-paths";
 import { configureApp, createHealthApp } from "./configure-app";
 import {
 	loadTlsPemBundleSync,

@@ -4,15 +4,9 @@
 #   tokens   AUTH_TOKENS           -> api-gateway (only the key API_KEY_NAME is replaced, the others kept;
 #            ADR-0059 `name:scopes:secret`). The new key is written to a 0600 file, path logged.
 #   all      tokens (mysql only when named)
-#   mysql    MYSQL_PASSWORD (user scraper) -> financial-scraper, no downtime: ALTER USER ... RETAIN CURRENT PASSWORD,
-#            Secret, restart, DISCARD OLD PASSWORD
-#   migrator | retention   same scheme for MYSQL_MIGRATE_PASSWORD / MYSQL_RETENTION_PASSWORD (Job and CronJob
-#            read the Secret when they start)
-# Refused: MYSQL_EXPORTER_PASSWORD (the sidecar reads it from an env var and StatefulSet mysql has one pod:
-# a restart stops MySQL), other MYSQL_*, MONGO_ROOT_PASSWORD, redis, REDIS_*_PASSWORD) are refused: see
-# docs/deployment/sealed-secrets.md "Rotate a database password".
+#   mysql | migrator | retention   MYSQL_PASSWORD (user scraper) / MYSQL_MIGRATE_PASSWORD / MYSQL_RETENTION_PASSWORD
+#            without downtime; other database passwords are refused: docs/deployment/sealed-secrets.md.
 # Env: DRY_RUN=true (no kubeseal merge, apply or restart), NAMESPACE, SEALED_SECRETS_FILE.
-# The new value is merged into SEALED_SECRETS_FILE (kubeseal --merge-into), never printed.
 
 set -euo pipefail
 
@@ -104,7 +98,7 @@ rotate_secret() {
     --dry-run=client -o yaml |
     kubeseal --controller-namespace "$CONTROLLER_NAMESPACE" \
       --controller-name "$CONTROLLER_NAME" \
-      --merge-into "$SEALED_SECRETS_FILE"
+      --format yaml --merge-into "$SEALED_SECRETS_FILE"
   # The controller rewrites Secret.data from encryptedData: a live key absent from the file is erased.
   # (SEALED_SECRETS_FILE stays merged locally; add the missing keys with kubeseal --merge-into, then rerun.)
   local live_keys file_keys gone
@@ -161,10 +155,9 @@ if [ $# -gt 0 ]; then
   COMPONENT="$2"
 fi
 
-# shellcheck disable=SC2043 # one-element list kept so a second component is a one-word change
 case "$COMPONENT" in
   tokens | mysql | migrator | retention) rotate_component "$COMPONENT" ;;
-  all) for c in tokens; do rotate_component "$c"; done ;;
+  all) rotate_component tokens ;;
   exporter | MYSQL_EXPORTER_PASSWORD)
     die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Merge and apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/sealed-secrets.md)" ;;
   MYSQL_* | MONGO_ROOT_PASSWORD | REDIS_* | redis | mongo)

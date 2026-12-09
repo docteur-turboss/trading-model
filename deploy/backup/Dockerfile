@@ -7,8 +7,11 @@
 #                VPS, Backblaze B2, Scaleway, OVH...)
 #   mysqlbinlog  turns archived binlogs back into SQL for a point-in-time
 #                restore (restore-k8s.sh --until, ADR-0031)
-# kubectl comes from the pinned bitnami image: distribution packages lag
-# several Kubernetes minors behind.
+# kubectl is the official client release from dl.k8s.io (distribution packages
+# lag several Kubernetes minors behind), version and hash pinned below.
+# Dependabot does not follow an ARG: bump KUBECTL_VERSION by hand, with the
+# sha512 of kubernetes-client-linux-amd64.tar.gz from the "Client Binaries"
+# table of the Kubernetes CHANGELOG (CHANGELOG/CHANGELOG-<minor>.md).
 #
 # Oracle Linux, not alpine: mysqlbinlog is in neither the mysql image (server
 # minimal) nor alpine (MariaDB's client cannot read MySQL 8.4 binlogs). It
@@ -19,9 +22,7 @@
 # `microdnf upgrade` pulls the OS security fixes published after the base
 # digest: the release Trivy gate refuses fixed HIGH CVEs (v3.1.0-rc.3 failed on
 # curl and util-linux).
-FROM bitnami/kubectl:latest@sha256:8919c149c2e3d6860e0143c117900e64d71395172aaef0e01e604bb98c8e7ce0 AS kubectl
-
-FROM mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00 AS mysql
+FROM mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5 AS mysql
 
 FROM oraclelinux:10-slim@sha256:5edf16c62270a7fa3012481efbef1921ba7159dc2441b99ed19eb6c0a88171cf
 COPY --from=mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql /etc/pki/rpm-gpg/RPM-GPG-KEY-mysql
@@ -36,6 +37,13 @@ RUN printf '%s\n' '[mysql-8.4-community]' 'name=MySQL 8.4 Community' \
 		bash coreutils-single findutils gawk grep gzip sed tar diffutils \
 	&& microdnf clean all \
 	&& mysqlbinlog --version && age --version && rclone version >/dev/null
-COPY --from=kubectl /opt/bitnami/kubectl/bin/kubectl /usr/local/bin/kubectl
+ARG KUBECTL_VERSION=v1.37.3
+ARG KUBECTL_SHA512=50a0fed97d5ffd7e41b81d63a15c569e5dcfa320bdb2df950260aeeb90106b09464d93f5c470b7c5177a04855b1c414a209cbdeaf7b700d5a205bdc85e6726a6
+RUN curl -fsSLo /tmp/kubectl.tar.gz --retry 5 --retry-all-errors \
+		"https://dl.k8s.io/${KUBECTL_VERSION}/kubernetes-client-linux-amd64.tar.gz" \
+	&& echo "${KUBECTL_SHA512}  /tmp/kubectl.tar.gz" | sha512sum -c - \
+	&& tar -xzf /tmp/kubectl.tar.gz -C /usr/local/bin --strip-components=3 kubernetes/client/bin/kubectl \
+	&& rm /tmp/kubectl.tar.gz \
+	&& kubectl version --client
 USER 1001
 WORKDIR /tmp

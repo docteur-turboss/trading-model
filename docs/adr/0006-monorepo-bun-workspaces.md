@@ -4,16 +4,9 @@
 **Date:** 2026-06
 **Verified by:** `bun run deps:check`, `bun run build:ts`
 
-> **Note:** The npm→bun migration is complete — `bun.lock` is the only lockfile in the repo (`package-lock.json` has been removed).
-
 ## Context
 
-The platform consists of 6 shared libraries and 8 microservices that must be developed, tested, and deployed together. Key requirements:
-
-- Shared type definitions across all services
-- Consistent build and test tooling
-- Atomic commits across packages and services
-- Easy local development without publishing packages
+Shared libraries and microservices must be developed, tested and deployed together: shared types, one toolchain, atomic cross-workspace commits, no package publishing for local development.
 
 ## Decision
 
@@ -42,20 +35,9 @@ trading-model/
 
 ## Consequences
 
-### Positive
-
-- Single `bun install --frozen-lockfile` installs all dependencies
-- Shared TypeScript types via `@trading-model/*` without publishing
-- Biome and TypeScript config shared at root level
-- Husky hooks enforce commit format, linting, and tests before push
-- CI/CD can build and test everything in one workflow
-
-### Negative
-
-- Build order matters (packages must build before services)
-- Root `node_modules` size grows with all dependencies
-- Git history is shared — large refactors touch many files
-- Workspace command naming requires care (`bun run --filter trader-service test` vs directory `services/trader-trainer`)
+- Build order matters: packages build before services.
+- Root `node_modules` grows with all dependencies, and large refactors share one Git history.
+- A workspace name can differ from its directory name in `bun run --filter`.
 
 ### Mitigations
 

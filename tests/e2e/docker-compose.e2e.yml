@@ -37,7 +37,7 @@ services:
   # External E2E traffic authenticates with this key (tests/e2e/helpers.ts).
   api-gateway:
     environment:
-      AUTH_TOKENS: e2e:read+audit:read+risk:admin:e2e-api-key-0123456789abcdef0123456789abcdef
+      AUTH_TOKENS: e2e:read+audit:read+risk:admin+risk:rearm:e2e-api-key-0123456789abcdef0123456789abcdef
       # The k6 smoke sends ~240 req/min from one IP; the default 100/min would answer 429.
       # Scenarios and stress need more: tests/load/README.md, "Rate limit".
       RATE_LIMIT_MAX: '2000'
@@ -63,9 +63,6 @@ services:
       TRAINER_INTERVAL_MS: '60000'
       # The stub serves 1-min candles for the current minute: allow a few of them.
       TRAINER_MAX_DATA_AGE_MS: '300000'
-      # Only the gateway may download weights; risk-execution (also in the
-      # trainer ACL) is deliberately not listed, to prove the 403.
-      MODEL_DOWNLOAD_CALLERS: api-gateway,model-evaluator,decision-consumer
 
   # Fixed model to promote (tests/e2e/fixtures/models, written by the trainer's own store: see
   # services/trader-trainer/tests/unit/e2e-model-fixture.spec.ts). It sits under ETHUSDT, a symbol the
@@ -94,6 +91,8 @@ services:
     environment:
       PROMOTED_MODELS: ETHUSDT@20261127T000000Z-d3a6453ea857
       DECISION_TICK_MS: '5000'
+      # Same limits as risk-execution (config:check): a gap above its per-order cap is split.
+      RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":0.01},"ETHUSDT":{"maxQuantity":1}}'
 
   risk-execution:
     environment:

@@ -7,7 +7,7 @@
 
 ## Context
 
-Grafana had one shared `admin` account. Reads of Loki logs (truncated IPs) were attributable to nobody and every reader was an administrator (audit conformité 2026-11-09, m3, issue #740).
+One shared Grafana `admin` account: log reads were attributable to nobody (issue #740).
 
 ## Decision
 

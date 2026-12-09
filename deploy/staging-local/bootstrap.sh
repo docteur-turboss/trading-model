@@ -13,7 +13,9 @@
 #              tests/k8s/kind-fixtures.yaml.
 #  identities  creates deploy-app / deploy-cluster (ADR-0041) with the API
 #              server address the runner container sees on the `kind` network,
-#              and stores both kubeconfigs in the GitHub environment `staging`.
+#              and stores both kubeconfigs in the GitHub environment `staging`;
+#              while SEALED_SECRETS_BACKUP_RUNNER=trading-staging, also stores
+#              SEALED_SECRETS_BACKUP_KUBECONFIG (environment sealed-secrets-key-backup).
 #  rebuild <tag>  deletes and recreates the cluster from scratch, then restores the
 #              SealedSecrets key, deploys <tag> and restores the newest MySQL/MongoDB
 #              backup of the local MinIO. Run by the owner (cluster admin). Needs
@@ -98,6 +100,19 @@ identities() {
 	base64 -w0 <<<"$app" | gh secret set KUBECONFIG_STAGING_APP --env staging
 	base64 -w0 <<<"$cluster" | gh secret set KUBECONFIG_STAGING_CLUSTER --env staging
 	echo "KUBECONFIG_STAGING_APP / KUBECONFIG_STAGING_CLUSTER stored (token 168 h: run again before expiry)"
+	# The SealedSecrets key backup targets this cluster only while its runner is
+	# trading-staging: otherwise the secret belongs to production, never overwritten.
+	local runner backup
+	# `get` fails alike for an absent variable and a refused read: list tells them apart.
+	runner="$(gh variable list --json name,value --jq '.[] | select(.name=="SEALED_SECRETS_BACKUP_RUNNER") | .value')" ||
+		{ echo "cannot read repository variables (token needs the 'Variables: read' permission): SEALED_SECRETS_BACKUP_KUBECONFIG not refreshed" >&2; exit 1; }
+	if [[ $runner != trading-staging ]]; then
+		echo "SEALED_SECRETS_BACKUP_RUNNER is '${runner}', not trading-staging: SEALED_SECRETS_BACKUP_KUBECONFIG left unchanged"
+		return
+	fi
+	backup="$(cd "$ROOT" && bash scripts/sealed-secrets-backup-identity.sh --server "$SERVER")"
+	gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup <<<"$backup"
+	echo "SEALED_SECRETS_BACKUP_KUBECONFIG stored (environment sealed-secrets-key-backup)"
 }
 
 rebuild() {

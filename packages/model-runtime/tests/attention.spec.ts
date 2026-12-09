@@ -32,13 +32,16 @@ describe("attention", () => {
 	const { cache } = attentionForward(tokens0, weights, HEADS);
 	const grads = attentionBackward(cache, weights, target);
 
+	const slope = (at: (delta: number) => number) =>
+		(at(EPS) - at(-EPS)) / (2 * EPS);
+
 	it("matches finite differences on the projection weights (softmax included)", () => {
 		for (let i = 0; i < weights.length; i++) {
-			const up = Float64Array.from(weights);
-			const down = Float64Array.from(weights);
-			up[i] += EPS;
-			down[i] -= EPS;
-			const numeric = (loss(tokens0, up) - loss(tokens0, down)) / (2 * EPS);
+			const numeric = slope((delta) => {
+				const moved = Float64Array.from(weights);
+				moved[i] += delta;
+				return loss(tokens0, moved);
+			});
 			expect(Math.abs(numeric - grads.gradW[i])).toBeLessThan(TOLERANCE);
 		}
 	});
@@ -46,11 +49,11 @@ describe("attention", () => {
 	it("matches finite differences on the input tokens", () => {
 		for (let t = 0; t < tokens0.length; t++) {
 			for (let f = 0; f < DIM; f++) {
-				const up = tokens0.map((row) => [...row]);
-				const down = tokens0.map((row) => [...row]);
-				up[t][f] += EPS;
-				down[t][f] -= EPS;
-				const numeric = (loss(up, weights) - loss(down, weights)) / (2 * EPS);
+				const numeric = slope((delta) => {
+					const moved = tokens0.map((row) => [...row]);
+					moved[t][f] += delta;
+					return loss(moved, weights);
+				});
 				expect(Math.abs(numeric - grads.gradX[t][f])).toBeLessThan(TOLERANCE);
 			}
 		}
