@@ -130,8 +130,10 @@ export class OrderTracking {
 		for (const [sym, held] of Object.entries(state.positions)) {
 			const price = state.marks[sym]?.price;
 			const selling = Object.values(state.orders)
-				.filter((o) => isOpen(o) && o.symbol === sym && o.side === "sell")
-				.reduce((sum, o) => sum + o.quantity - o.filledQty, 0);
+				.filter(
+					(open) => isOpen(open) && open.symbol === sym && open.side === "sell"
+				)
+				.reduce((total, open) => total + open.quantity - open.filledQty, 0);
 			const quantity = held - selling;
 			if (quantity <= 0 || !price || (symbol !== null && sym !== symbol)) {
 				continue;

@@ -1,7 +1,7 @@
 import { type KillTarget, limitBreaches, yearLoss } from "../domain/accounting";
 import { engages } from "../domain/kill-switch";
-import { equity } from "../domain/state";
 import { HARD_CEILINGS } from "../domain/limits";
+import { equity } from "../domain/state";
 import type { ExecutionContext } from "./execution-context";
 
 /** A business refusal of `rearm` (answered 403), as opposed to a failure (5xx). */
