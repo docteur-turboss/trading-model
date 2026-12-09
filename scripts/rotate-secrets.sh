@@ -104,7 +104,7 @@ rotate_secret() {
     --dry-run=client -o yaml |
     kubeseal --controller-namespace "$CONTROLLER_NAMESPACE" \
       --controller-name "$CONTROLLER_NAME" \
-      --merge-into "$SEALED_SECRETS_FILE"
+      --format yaml --merge-into "$SEALED_SECRETS_FILE"
   # The controller rewrites Secret.data from encryptedData: a live key absent from the file is erased.
   # (SEALED_SECRETS_FILE stays merged locally; add the missing keys with kubeseal --merge-into, then rerun.)
   local live_keys file_keys gone
