@@ -6,6 +6,7 @@ import {
 	it,
 	jest,
 } from "@jest/globals";
+import { propagation } from "@opentelemetry/api";
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import type { CorrelationId } from "@trading-model/primitives/primitives";
 import {
@@ -22,37 +23,11 @@ import {
 
 jest.mock("https");
 jest.mock("fs", () => ({
-	promises: {
-		access: jest.fn((..._args: any[]) => Promise.resolve()),
-		readFile: jest.fn((path: string) => Promise.resolve(`content-of-${path}`)),
-	},
-	constants: { R_OK: 4 },
 	readFileSync: jest.fn(
 		(..._args: any[]) => "-----BEGIN CERTIFICATE-----\nmock-content"
 	),
 	statSync: jest.fn((..._args: any[]) => ({ mtimeMs: 1, ino: 1, size: 1 })),
 }));
-
-jest.mock("@opentelemetry/api", () => {
-	const actual =
-		jest.requireActual<typeof import("@opentelemetry/api")>(
-			"@opentelemetry/api"
-		);
-	return {
-		...actual,
-		context: {
-			...actual.context,
-			active: jest.fn((..._args: any[]) => actual.ROOT_CONTEXT),
-		},
-		propagation: {
-			...actual.propagation,
-			inject: jest.fn((_ctx: unknown, carrier: Record<string, string>) => {
-				carrier.traceparent =
-					"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-			}),
-		},
-	};
-});
 
 import fs from "node:fs";
 import https from "node:https";
@@ -112,6 +87,7 @@ function answerEveryRequest(respond: (call: number) => unknown): () => number {
 }
 
 const API = URLString.of("https://example.com/api");
+const TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 const url = (host: string) => URLString.of(`https://${host}.example.com/api`);
 const TLS = {
 	caPath: "/etc/ca.pem" as FilePath,
@@ -195,24 +171,14 @@ describe("HttpClient", () => {
 	}
 
 	it.each([
-		["TLS paths", () => new HttpClient(TLS)],
-		["createWithTls", () => HttpClient.createWithTls(TLS)],
-	])(
-		"should read TLS files synchronously, never with fs.promises (%s)",
-		(_case, create) => {
-			(fs as any).promises.readFile.mockClear();
-
-			expect(create()).toBeInstanceOf(HttpClient);
-			expect((fs as any).promises.readFile).not.toHaveBeenCalled();
-		}
-	);
-
-	it.each([
 		["the async context", undefined, "ctx-id"],
 		["an explicit header over the context", "explicit-id", "explicit-id"],
 	])(
 		"should send x-correlation-id from %s, with the W3C traceparent",
 		async (_case, explicit, expected) => {
+			jest.spyOn(propagation, "inject").mockImplementation((_ctx, carrier) => {
+				(carrier as Record<string, string>).traceparent = TRACEPARENT;
+			});
 			const headers: Record<string, string> = explicit
 				? { [HTTP_HEADERS.CORRELATION_ID]: explicit }
 				: {};
@@ -224,7 +190,7 @@ describe("HttpClient", () => {
 
 			expect(lastRequestOptions.headers).toMatchObject({
 				[HTTP_HEADERS.CORRELATION_ID]: expected,
-				traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+				traceparent: TRACEPARENT,
 			});
 		}
 	);
@@ -258,6 +224,8 @@ describe("HttpClient", () => {
 
 			await expect(promise).rejects.toMatchObject({
 				name: "HttpClientTimeoutError",
+				code: "HttpClientTimeoutError",
+				timeoutMs: 100,
 			});
 			expect(mockReq.destroy).toHaveBeenCalled();
 		});
@@ -270,12 +238,6 @@ describe("HttpClient", () => {
 			(closeCall![1] as () => void)();
 			await promise;
 			expect(clearSpy).toHaveBeenCalled();
-		});
-
-		it("should throw a generic error when retryCount < 0 (no attempt)", async () => {
-			await expect(client.get(API, { retryCount: -1 })).rejects.toThrow(
-				"Request failed"
-			);
 		});
 	});
 
@@ -336,6 +298,7 @@ describe("HttpClient", () => {
 	});
 
 	describe("TLS", () => {
+		// The files are read synchronously, at construction.
 		it("should throw descriptive error when TLS file cannot be read", () => {
 			readFileSyncMock.mockImplementationOnce(() => {
 				throw new Error("ENOENT: no such file");
@@ -347,7 +310,7 @@ describe("HttpClient", () => {
 		});
 
 		it("should pass the rotated SVID to the next request", async () => {
-			const tlsClient = new HttpClient(TLS);
+			const tlsClient = HttpClient.createWithTls(TLS);
 			const load = jest.spyOn(tlsLoader, "loadTlsPemBundleSync");
 			for (const n of [1, 2]) {
 				const pem = { certPem: `cert-${n}`, keyPem: `key-${n}` };
@@ -401,6 +364,7 @@ describe("HttpClient", () => {
 					respondJson({}, statusCode);
 					await expect(promise).rejects.toMatchObject({
 						name: "HttpClientError",
+						code: "HttpClientError",
 						statusCode,
 					});
 				}

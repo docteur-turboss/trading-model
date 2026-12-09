@@ -15,11 +15,9 @@ import { createBootstrap } from "../../src/bootstrap";
 import { hardShutdown } from "../../src/bootstrap-shutdown";
 import { setupProcessHandlers } from "../../src/signal-handler";
 
-function createMockServer() {
-	return {
-		close: jest.fn().mockResolvedValue(undefined),
-	};
-}
+const createMockServer = () => ({
+	close: jest.fn().mockResolvedValue(undefined),
+});
 
 const flush = () => new Promise((r) => setImmediate(r));
 

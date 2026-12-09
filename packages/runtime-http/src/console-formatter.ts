@@ -31,17 +31,10 @@ function ambientFields(): JsonObject {
 }
 
 /**
- * Formats a log entry as a single-line JSON object (promtail `json` stage
- * compatible). Emits `{ ts, level, msg, ...ambient, ...context }`. Ambient
- * fields: `service` / `instance` (`SERVICE_NAME` / `INSTANCE_ID`), `correlationId`
- * (AsyncLocalStorage) and `trace_id` / `span_id` (active OpenTelemetry span);
- * each is omitted when unknown. A field of the same name in `context` wins,
- * except `service` / `instance`, which always identify the emitting process
- * (use e.g. `targetService` for another one). An `undefined` context value
- * never erases an ambient field. A plain-object `context.context` is flattened
- * to the first level (other top-level keys win on collision).
- * Circular references are rendered as `[Circular]` and sensitive keys are
- * redacted.
+ * Formats a log entry as a single-line JSON object (promtail `json` stage).
+ * A `context` field wins over an ambient one of the same name, except
+ * `service` / `instance`, which always identify the emitting process (use e.g.
+ * `targetService` for another one). Sensitive keys are redacted.
  */
 export function formatLogEntry(params: FormatLogEntryParams): string {
 	const ambient = ambientFields();
