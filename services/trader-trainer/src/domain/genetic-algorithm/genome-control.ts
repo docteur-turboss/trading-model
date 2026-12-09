@@ -1,6 +1,5 @@
 import {
 	type DurationMs,
-	Fitness,
 	Percentage,
 	PositiveInt,
 	Probability,
@@ -40,7 +39,6 @@ interface GAPopulationConfig {
 }
 
 interface GATerminationConfig {
-	rewardThreshold: Fitness;
 	stagnationPatience: PositiveInt;
 	maxGenerations: PositiveInt;
 	timeBudgetMs: DurationMs;
@@ -85,7 +83,6 @@ export function createGAControlGenome(): GAControlGenome {
 			survivorFraction: Probability.of(0.5),
 		},
 		termination: {
-			rewardThreshold: Fitness.of(Number.POSITIVE_INFINITY),
 			stagnationPatience: PositiveInt.of(15),
 			maxGenerations: PositiveInt.of(100),
 			timeBudgetMs: 5 * 60 * 1_000,
@@ -184,15 +181,11 @@ type StopCondition =
 
 export function checkTerminationConditions(ctx: {
 	generation: number;
-	bestFitness: number;
 	stagnation: number;
 	elapsedMs: number;
 	ctrl: DeepReadonly<GAControlGenome>;
 }): StopCondition {
-	const { generation, bestFitness, stagnation, elapsedMs, ctrl } = ctx;
-	if (bestFitness >= ctrl.termination.rewardThreshold) {
-		return { shouldStop: true, reason: "Reward threshold reached" };
-	}
+	const { generation, stagnation, elapsedMs, ctrl } = ctx;
 	if (stagnation >= ctrl.termination.stagnationPatience) {
 		return { shouldStop: true, reason: "Stagnation patience exceeded" };
 	}

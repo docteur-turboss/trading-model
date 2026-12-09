@@ -8,10 +8,9 @@ Candles are read from financial-scraper (ADR-0044); models are exported as versi
 
 The GA loop stops when **any** of these is met (checked in order):
 
-1. `bestFitness >= rewardThreshold`
-2. `stagnation >= stagnationPatience`
-3. `generation >= maxGenerations`
-4. `elapsedMs >= timeBudgetMs`
+1. `stagnation >= stagnationPatience`
+2. `generation >= maxGenerations`
+3. `elapsedMs >= timeBudgetMs`
 
 ## Core Modules
 
