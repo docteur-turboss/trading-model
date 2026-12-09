@@ -51,11 +51,7 @@ bash deploy/k8s/scripts/run-migrations.sh trading-model-staging
 - **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; enforced by `tests/k8s/check-overlays.mjs`).
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
-The CI `k8s` job rehearses the release upgrade from N-1 on kind
-(`tests/k8s/run-kind.sh`). On the release PR the advisory job `k8s-staging-local`
-does it with the `staging-local` overlay from the version staging runs: PR body
-marker `<!-- staging-deployed: vX.Y.Z -->`, else variable `STAGING_RELEASE_VERSION`
-(the body is read when the PR is opened or pushed, not on an edit).
+The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`); on the release PR its advisory group `staging-local` starts from the version staging runs (`ci.yml`).
 
 > **Public API path:** the nginx ingress controller (installed outside this
 > repo) terminates TLS for the `api` host ([Set the Ingress hosts](#3-set-the-ingress-hosts))
@@ -85,12 +81,7 @@ marker `<!-- staging-deployed: vX.Y.Z -->`, else variable `STAGING_RELEASE_VERSI
 See the [Sealed Secrets guide](sealed-secrets.md) (sealing, key backup,
 rotation).
 
-Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it (issue #424). On a cluster older than v3.1.0, delete the former `secret-rotation` CronJob once by hand (add `-n <namespace>`):
-
-```bash
-kubectl delete cronjob/secret-rotation role/secret-rotator-role \
-  rolebinding/secret-rotator-binding serviceaccount/secret-rotator --ignore-not-found
-```
+Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it (issue #424).
 
 ### 3. Set the Ingress hosts
 
