@@ -97,7 +97,7 @@ met for its data, which is recovered to within 1 hour.
 
 1. **Detection:** Complete loss of platform monitoring
 2. **Response:** Maintainer notified via out-of-band communication
-3. **Recovery:** follow [Recovery Steps for Total Outage](../deployment/BACKUP_DR.md#recovery-steps-for-total-outage): SealedSecrets controller keys first, then the manifests through `deploy.yml`, the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
+3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): SealedSecrets controller keys first, then the manifests through `deploy.yml`, the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
 
 ## 4. Backup Strategy
 
