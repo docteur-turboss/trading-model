@@ -190,9 +190,9 @@ describe("admission of a model (ADR-0069)", () => {
 	it("is not admissible when the test drawdown exceeds 5 %", () => {
 		const deep = new EpisodeScores(CURVE.values.map((v) => v * 10));
 		const meta = { evaluatedOn: "test", pnlCurve: deep, barsPerYear: 100 };
-		expect(
-			assessAdmission(meta as never, bars([5, 4, 3, 2]))?.admissible
-		).toBe(false);
+		expect(assessAdmission(meta as never, bars([5, 4, 3, 2]))?.admissible).toBe(
+			false
+		);
 	});
 
 	it("raises the Sharpe threshold with the attempt rank", () => {
