@@ -363,7 +363,9 @@ apply_release() {
 	render_kind "$1" "$2" "$file" || return 1
 	rendered="$(cat "$file")"
 	rm -f "$file"
-	[ "$1" != "$PREVIOUS" ] || rendered="$(sed -E -e '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' \
+	# N-1 without the exporter keys (issue #698). Not in staging-local: mysql-0, held by `partition: 1`,
+	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
+	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] || rendered="$(sed -E -e '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' \
 		-e 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
 	if [ ! -f "$WORK/app.kubeconfig" ]; then
 		echo "$rendered" | $K apply -f -
@@ -655,7 +657,8 @@ upgrade() {
 		log "release N-1 applied no migration"
 		return 1
 	}
-	[ "$(exporter_users)" = 0 ] || {
+	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
+	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || {
 		log "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698"
 		return 1
 	}
