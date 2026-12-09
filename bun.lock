@@ -117,7 +117,7 @@
         "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
         "@opentelemetry/instrumentation-express": "^0.74.1",
         "@opentelemetry/instrumentation-http": "^0.302.0",
-        "@opentelemetry/instrumentation-ioredis": "^0.73.0",
+        "@opentelemetry/instrumentation-ioredis": "^0.74.1",
         "@opentelemetry/instrumentation-mongodb": "^0.79.1",
         "@opentelemetry/instrumentation-mysql2": "^0.71.0",
         "@opentelemetry/resources": "^3.0.0",
@@ -145,7 +145,7 @@
     },
     "services/api-gateway": {
       "name": "api-gateway",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "dependencies": {
         "@trading-model/contracts": "*",
         "@trading-model/primitives": "*",
@@ -168,7 +168,7 @@
     },
     "services/audit-logger": {
       "name": "audit-logger",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "bin": {
         "audit-chain": "./dist/application/chain-cli.js",
         "audit-dlq": "./dist/application/dlq-cli.js",
@@ -198,7 +198,7 @@
     },
     "services/decision-consumer": {
       "name": "decision-consumer",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "dependencies": {
         "@trading-model/contracts": "*",
         "@trading-model/messaging-client": "*",
@@ -224,7 +224,7 @@
     },
     "services/financial-scraper": {
       "name": "financial-scraper",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "bin": {
         "signal-backfill": "./dist/application/signal-backfill.js",
         "order-book-replay": "./dist/application/order-book-replay.js",
@@ -256,7 +256,7 @@
     },
     "services/model-evaluator": {
       "name": "model-evaluator",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "dependencies": {
         "@trading-model/contracts": "*",
         "@trading-model/messaging-client": "*",
@@ -279,7 +279,7 @@
     },
     "services/risk-execution": {
       "name": "risk-execution",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "dependencies": {
         "@trading-model/contracts": "*",
         "@trading-model/messaging-client": "*",
@@ -305,7 +305,7 @@
     },
     "services/trader-trainer": {
       "name": "trader-trainer",
-      "version": "3.4.2",
+      "version": "3.5.1",
       "dependencies": {
         "@trading-model/contracts": "*",
         "@trading-model/messaging-client": "*",
@@ -718,7 +718,7 @@
 
     "@opentelemetry/instrumentation-http": ["@opentelemetry/instrumentation-http@0.302.0", "", { "dependencies": { "@opentelemetry/api-config": "0.302.0", "@opentelemetry/core": "3.1.2", "@opentelemetry/instrumentation": "0.302.0", "@opentelemetry/semantic-conventions": "^1.29.0", "forwarded-parse": "2.2.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-EZ0rfJmDyWJrKqdwlhkgIo3zs2OQPp+LlWLE2jBjcOUHXjpKooviu3MszZCN36hxoKHSzpCHzJ3y7jxwKLsQPA=="],
 
-    "@opentelemetry/instrumentation-ioredis": ["@opentelemetry/instrumentation-ioredis@0.73.0", "", { "dependencies": { "@opentelemetry/instrumentation": "^0.301.0", "@opentelemetry/redis-common": "^0.39.0", "@opentelemetry/semantic-conventions": "^1.33.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-RhnlkrZgffgDktHSbKp/JdTcpMwUhMDVydMvpEzFDorjMEttqPYTljXsstvnvPRhFZvpwylQ3S20P6dHsVRehA=="],
+    "@opentelemetry/instrumentation-ioredis": ["@opentelemetry/instrumentation-ioredis@0.74.1", "", { "dependencies": { "@opentelemetry/instrumentation": "^0.302.0", "@opentelemetry/redis-common": "^0.39.0", "@opentelemetry/semantic-conventions": "^1.33.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-r+3LbqNd7Uf8pT2g5pQC0KDc/oZcmwlV92tTfxY+SsEHITPeMNxFzmIFekypVADrDhwVc7D85Usviki1DfWBhQ=="],
 
     "@opentelemetry/instrumentation-mongodb": ["@opentelemetry/instrumentation-mongodb@0.79.1", "", { "dependencies": { "@opentelemetry/instrumentation": "^0.302.0", "@opentelemetry/semantic-conventions": "^1.33.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-zRqVQF5H3CRraWzvQHrulGAau/HALdgmU/n0+bD6B6+apCi0i7VnQz9YActPXidgR2cao3PunVlaPj6qIsZ+eA=="],
 
@@ -2201,8 +2201,6 @@
     "@opentelemetry/exporter-trace-otlp-proto/@opentelemetry/sdk-trace": ["@opentelemetry/sdk-trace@3.1.2", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/resources": "3.1.2", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-zRZ9ECT3aZnBlVW9cuvnHJzs1Vl6nMT3PeeJLzRapCrOJ/Y/MPkkSV0FYu/P3mXSmtf8MSWTxUiwLPppCiJscg=="],
 
     "@opentelemetry/exporter-zipkin/@opentelemetry/sdk-trace": ["@opentelemetry/sdk-trace@3.1.2", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/resources": "3.1.2", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-zRZ9ECT3aZnBlVW9cuvnHJzs1Vl6nMT3PeeJLzRapCrOJ/Y/MPkkSV0FYu/P3mXSmtf8MSWTxUiwLPppCiJscg=="],
-
-    "@opentelemetry/instrumentation-ioredis/@opentelemetry/instrumentation": ["@opentelemetry/instrumentation@0.301.2", "", { "dependencies": { "import-in-the-middle": "^3.0.0", "require-in-the-middle": "^8.0.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-14ZUepvK+YiMfhy3Hugh4UuY5THEfVOcsY0+L+DertoVmdh4MTR5H0JvD1IT2jGLKPZiIg+apDCM2CTuGh6UzQ=="],
 
     "@opentelemetry/instrumentation-mysql2/@opentelemetry/instrumentation": ["@opentelemetry/instrumentation@0.301.2", "", { "dependencies": { "import-in-the-middle": "^3.0.0", "require-in-the-middle": "^8.0.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-14ZUepvK+YiMfhy3Hugh4UuY5THEfVOcsY0+L+DertoVmdh4MTR5H0JvD1IT2jGLKPZiIg+apDCM2CTuGh6UzQ=="],
 
