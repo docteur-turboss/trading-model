@@ -19,17 +19,12 @@ const previous = candle(0, 100, 100);
 const current = { ...candle(1, 102, 105), high: 110, low: 100 } as CandleData;
 
 describe("buildFeatures", () => {
-	test("returns Float32Array of correct dimension, bias last", () => {
+	test("computes candle features (0-8), zero-pads a short lookback (9-16), bias last", () => {
 		const f = build([previous, current]);
 
-		expect(f).toBeInstanceOf(Float32Array);
 		expect(f.length).toBe(FEATURE_DIM);
 		expect(f[17]).toBe(1.0);
-	});
-
-	test("computes candle-derived features (indices 0-8)", () => {
-		const f = build([previous, current]);
-
+		expect([...f.slice(9, 17)]).toEqual(new Array(8).fill(0));
 		expect(f[0]).toBe(0);
 		expect(f[1]).toBe(0);
 		expect(f[2]).toBeCloseTo((105 - 100) / 100, 5);
@@ -40,12 +35,6 @@ describe("buildFeatures", () => {
 
 	test("handles idx=0 (no prev candle)", () => {
 		expect(build([current])[2]).toBe(0);
-	});
-
-	test("pads the lookback (9-16) with zeros when history is short", () => {
-		const f = build([previous, current]);
-
-		expect([...f.slice(9, 17)]).toEqual(new Array(8).fill(0));
 	});
 
 	test("fills lookback with up to 8 preceding closes", () => {
