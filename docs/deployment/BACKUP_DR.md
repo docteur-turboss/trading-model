@@ -632,8 +632,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    financial-scraper-collector) with `kubectl -n <namespace> scale
    deployment/<name> --replicas=0`, and scale them back after step 7.
 
-6. **Fetch and restore the data.** Follow
-   with the age private key that decrypts the backups (operator key, or the
+6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the
    escrow key from the safe if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
 
    ```bash
