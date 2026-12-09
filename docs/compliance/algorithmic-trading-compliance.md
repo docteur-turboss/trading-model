@@ -16,7 +16,7 @@
 |---|---|---|
 | **Art. 1(1)** — Clearly describe system design and operation | Architecture documented in `docs/architecture/`, ADRs in `docs/adr/`, agent topology defined in `services/trader-trainer/src/domain/neural-network/` | ✅ Documented |
 | **Art. 1(2)** — Identify trading algorithms, logic, constraints | GA population evolution + DQN policy network. Constraints: position sizing, market data window (`TRAINER_DATA_WINDOW` candles), train/validation/test split (`TRAINER_TEST_SPLIT` cut first, then `TRAINER_VALIDATION_SPLIT`) | ✅ Implemented |
-| **Art. 1(3)** — Risk management controls pre-deployment | Circuit breakers on service-to-service calls (`packages/runtime-http/src/circuit-breaker.ts`), exposure cap `maxExposureFraction` (0.1 in training). No order frequency limit, no kill switch | 🟡 Partial |
+| **Art. 1(3)** — Risk management controls pre-deployment | Circuit breakers on service-to-service calls (`packages/runtime-http/src/circuit-state-machine.ts`), exposure cap `maxExposureFraction` (0.1 in training). No order frequency limit, no kill switch | 🟡 Partial |
 | **Art. 1(4)** — Business continuity arrangements | Docker Compose health checks, K8s HPA + PDB, database failover runbooks (`docs/operations/runbooks/runbook-database-failover.md`) | ✅ Documented |
 
 ## 3. Governance & Testing Requirements (RTS 6 Art. 3-5)

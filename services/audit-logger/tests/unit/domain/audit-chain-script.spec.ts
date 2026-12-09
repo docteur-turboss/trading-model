@@ -50,11 +50,7 @@ function runVerifier(events: ChainedAuditEvent[]) {
 		anchors: [],
 		expiredBefore: new Date(0),
 	});
-	for (const event of events) {
-		if (!verifier.check(event)) {
-			break;
-		}
-	}
+	events.every((event) => verifier.check(event));
 	return verifier.finish();
 }
 

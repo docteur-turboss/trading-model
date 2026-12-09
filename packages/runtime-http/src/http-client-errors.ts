@@ -7,7 +7,6 @@ import { computeExponentialBackoffWithJitter } from "@trading-model/primitives/b
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
 
-/** Error raised by the HTTP client, with the status code when there is one. */
 export type HttpClientError = Error & {
 	readonly name: "HttpClientError";
 	readonly code: typeof ErrorCode.HttpClient;
@@ -16,7 +15,6 @@ export type HttpClientError = Error & {
 	readonly reason?: string;
 };
 
-/** Error raised when an HTTP call exceeds its timeout. */
 export type HttpClientTimeoutError = Error & {
 	readonly name: "HttpClientTimeoutError";
 	readonly code: typeof ErrorCode.HttpClientTimeout;
@@ -44,7 +42,6 @@ function _hasName(err: unknown, name: string): boolean {
 	);
 }
 
-/** Builds an HttpClientError with an optional HTTP status code. */
 export function createHttpClientError(
 	message: string,
 	statusCode?: HttpStatusCode
@@ -52,12 +49,10 @@ export function createHttpClientError(
 	return _create(ErrorCode.HttpClient, message, { statusCode });
 }
 
-/** Type guard for HttpClientError. */
 export function isHttpClientError(err: unknown): err is HttpClientError {
 	return _hasName(err, ErrorCode.HttpClient);
 }
 
-/** Builds an HttpClientTimeoutError for the given timeout. */
 export function createHttpClientTimeoutError(
 	message: string,
 	timeoutMs: number
@@ -65,14 +60,11 @@ export function createHttpClientTimeoutError(
 	return _create(ErrorCode.HttpClientTimeout, message, { timeoutMs });
 }
 
-/** Type guard for HttpClientTimeoutError. */
 export function isHttpClientTimeoutError(
 	err: unknown
 ): err is HttpClientTimeoutError {
 	return _hasName(err, ErrorCode.HttpClientTimeout);
 }
-
-// Retry policy of HttpClient.
 
 /** Retries after the first attempt when the caller sets none. */
 export const DEFAULT_RETRY_COUNT = 3 as PositiveInt;
@@ -90,7 +82,6 @@ export function computeRetryDelay(attempt: number): DurationMs {
 	});
 }
 
-/** Tells whether a failed outbound call is worth retrying. */
 export function shouldRetry(error: Error): boolean {
 	return (
 		isHttpClientTimeoutError(error) ||

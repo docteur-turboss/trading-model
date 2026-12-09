@@ -1,13 +1,11 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import type { WindowSet } from "./genetic-algorithm/ga-runner";
+import type { WindowSet } from "./genetic-algorithm/generation-types";
 import {
 	contiguousCandles,
 	hasEnoughTrainingData,
-} from "./market-data/window-splitter";
-import {
-	type MarketDataBuffer,
 	MIN_TRAINING_STEPS,
-} from "./market-data-buffer";
+} from "./market-data/window-splitter";
+import type { MarketDataBuffer } from "./market-data-buffer";
 import type { TradingSymbol } from "./market-data-types";
 import type { TrainingFailure } from "./training-types";
 

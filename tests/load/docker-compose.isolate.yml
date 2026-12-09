@@ -110,6 +110,15 @@ services:
   spiffe-helper-risk:
     container_name: !reset null
     ports: !reset []
+  index-build:
+    container_name: !reset null
+    ports: !reset []
+  decision-consumer:
+    container_name: !reset null
+    ports: !reset []
+  spiffe-helper-decision:
+    container_name: !reset null
+    ports: !reset []
   edge-proxy:
     container_name: !reset null
     ports: !override ['127.0.0.1:18449:8080']

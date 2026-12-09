@@ -212,7 +212,6 @@ export const MIN_DECISION_BARS = 50;
 export interface LastBarDecision {
 	/** Open time of the bar decided on: the caller checks it is the bar it expects. */
 	barTimestamp: number;
-	/** Close of that bar. */
 	price: number;
 	/** Simulated position (coin) after the last bar: what the model holds, whether or not it traded on this bar. */
 	position: number;

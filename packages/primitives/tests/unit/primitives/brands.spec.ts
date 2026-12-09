@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import * as p from "../../../src/primitives/index";
+import * as p from "../../../src/primitives";
 
 const PEM = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
 const NOT_FINITE = [Number.POSITIVE_INFINITY, Number.NaN];
@@ -39,7 +39,6 @@ const BRANDS: [keyof typeof p, unknown[], unknown[]][] = [
 	),
 	["DbPassword", ["s3cret", ""], []],
 	["Fitness", [0.95], []],
-	["Bytes", [1024], []],
 	["DurationMs", [1000, 0], [-1, Number.POSITIVE_INFINITY]],
 	["SequenceNumber", [0, 100], [-1, 1.5]],
 	["DecimalPrecision", [0, 8, 15], [-1, 16, 1.5]],

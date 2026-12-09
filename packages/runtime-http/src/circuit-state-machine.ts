@@ -51,8 +51,7 @@ export class CircuitStateMachine {
 	}
 
 	/** A failure during the half-open probe reopens the circuit; otherwise it opens at the threshold. */
-	recordFailure(): boolean {
-		const effectiveNow = UnixTimestamp.now();
+	recordFailure(): void {
 		this._probeUntil = 0 as UnixTimestamp;
 		this._failures++;
 		if (
@@ -60,12 +59,10 @@ export class CircuitStateMachine {
 			this._failures >= this._config.failureThreshold
 		) {
 			this._openUntil = UnixTimestamp.add(
-				effectiveNow,
+				UnixTimestamp.now(),
 				this._config.cooldownMs
 			);
-			return true;
 		}
-		return false;
 	}
 
 	recordSuccess(): void {

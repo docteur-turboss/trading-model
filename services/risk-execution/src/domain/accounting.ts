@@ -2,20 +2,12 @@ import type { Order } from "@trading-model/contracts/order-intent";
 import type { RiskLimits } from "./limits";
 import type { BrokerAccount, BrokerOrderView } from "./ports";
 import { dailyLoss, symbolLoss } from "./pre-trade";
-import { equity, type RiskState, utcDate } from "./state";
+import { equity, isOpen, type RiskState, utcDate } from "./state";
 
 /** Kill switch target: the whole book, or one symbol (never a symbol scope without a symbol). */
 export type KillTarget =
 	| { scope: "global" }
 	| { scope: "symbol"; symbol: string };
-
-const WIRED_STATES: Order["status"][] = [
-	"submitted",
-	"acknowledged",
-	"partially_filled",
-	"unknown",
-	"cancel_requested",
-];
 
 /** Books the delta of the broker's cumulative fills (cash, position, day flow, order totals). Returns the filled delta. */
 export function applyFill(
@@ -147,8 +139,9 @@ export function reconciliationDiffs(
 			diffs.push(`position:${sym}`);
 		}
 	}
-	const ours = Object.values(state.orders).filter((order) =>
-		WIRED_STATES.includes(order.status)
+	// Open and handed to the broker: an accepted order was never sent.
+	const ours = Object.values(state.orders).filter(
+		(order) => isOpen(order) && order.status !== "accepted"
 	);
 	const brokerOpen = new Set(account.openOrders);
 	if (

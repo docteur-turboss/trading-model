@@ -14,7 +14,7 @@ import {
 } from "../../../src/config/metrics";
 import { NETWORK_INPUT_LAYOUT } from "../../../src/domain/agent/agent-state";
 import { createDefaultGenome } from "../../../src/domain/genetic-algorithm/factory";
-import type { WindowSet } from "../../../src/domain/genetic-algorithm/ga-runner";
+import type { WindowSet } from "../../../src/domain/genetic-algorithm/generation-types";
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
 import { LastTrainingInfo } from "../../../src/domain/training-state";
 import {

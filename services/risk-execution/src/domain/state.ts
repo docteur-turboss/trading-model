@@ -47,16 +47,8 @@ export function newState(capital: number, now: number): RiskState {
 export const utcDate = (ms: number): string =>
 	new Date(ms).toISOString().slice(0, 10);
 
-const OPEN_STATUSES = new Set([
-	"accepted",
-	"submitted",
-	"acknowledged",
-	"unknown",
-	"partially_filled",
-	"cancel_requested",
-]);
 export const isOpen = (order: Order): boolean =>
-	OPEN_STATUSES.has(order.status);
+	order.status !== "received" && !FINAL.has(order.status);
 
 /** Market value of the positions at their last marks (the global exposure of ADR-0064). */
 export function exposure(state: RiskState): number {

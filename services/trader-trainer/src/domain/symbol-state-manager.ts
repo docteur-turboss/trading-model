@@ -2,28 +2,25 @@ import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { isConsistentCandle } from "@trading-model/model-runtime/features/feature-builder";
 import { candleHandler } from "./data-handlers/candle-handler";
 import { EvictionPolicy } from "./eviction-policy";
-import { type MemoryConfig, MemoryManager } from "./market-data/memory-manager";
 import type { SymbolState, TradingSymbol } from "./market-data-types";
 
-interface SymbolStateManagerConfig extends MemoryConfig {
+interface SymbolStateManagerConfig {
+	maxSize: number;
+	maxMemoryBytes: number;
+	evictionPolicy: EvictionPolicy;
 	/** Called for each candle whose low/high do not bound open/close (it is not stored). */
 	onInconsistentCandle?: (symbol: TradingSymbol) => void;
 }
 
 export class SymbolStateManager {
 	readonly states: Map<TradingSymbol, SymbolState> = new Map();
-	private readonly _memoryManager: MemoryManager;
-	private readonly _evictionPolicy: EvictionPolicy;
-	private readonly _onInconsistentCandle: SymbolStateManagerConfig["onInconsistentCandle"];
+	/** Symbols, least recently used first (LRU policy only). */
+	private readonly _accessOrder: TradingSymbol[] = [];
 
-	constructor(config: SymbolStateManagerConfig) {
-		this._onInconsistentCandle = config.onInconsistentCandle;
-		this._evictionPolicy = config.evictionPolicy;
-		this._memoryManager = new MemoryManager(config);
-	}
+	constructor(private readonly _config: SymbolStateManagerConfig) {}
 
 	getMaxSize(): number {
-		return this._memoryManager.getMaxSize();
+		return this._config.maxSize;
 	}
 
 	private _getOrCreate(symbol: TradingSymbol): SymbolState {
@@ -35,7 +32,13 @@ export class SymbolStateManager {
 			};
 			this.states.set(symbol, state);
 		}
-		this._memoryManager.recordAccess(symbol);
+		if (this._config.evictionPolicy === EvictionPolicy.Lru) {
+			const idx = this._accessOrder.indexOf(symbol);
+			if (idx !== -1) {
+				this._accessOrder.splice(idx, 1);
+			}
+			this._accessOrder.push(symbol);
+		}
 		return state;
 	}
 
@@ -45,13 +48,12 @@ export class SymbolStateManager {
 	}
 
 	private _append(symbol: TradingSymbol, candle: CandleData): void {
-		const maxSize = this._memoryManager.getMaxSize();
 		const state = this._getOrCreate(symbol);
 		if (!isConsistentCandle(candle)) {
-			this._onInconsistentCandle?.(symbol);
+			this._config.onInconsistentCandle?.(symbol);
 		}
 		const isNew = candleHandler.isNew(state, candle);
-		candleHandler.mutateState(state, candle, maxSize);
+		candleHandler.mutateState(state, candle, this._config.maxSize);
 		// Normes cumulées sur toutes les bougies ajoutées, sans décrément à l'éviction (maxSize).
 		if (isNew) {
 			candleHandler.updateNorms(state, candle);
@@ -59,7 +61,7 @@ export class SymbolStateManager {
 	}
 
 	private _evictIfNeeded(): void {
-		if (this._evictionPolicy !== EvictionPolicy.Lru) {
+		if (this._config.evictionPolicy !== EvictionPolicy.Lru) {
 			return;
 		}
 		const bytes = (state?: SymbolState) =>
@@ -68,11 +70,13 @@ export class SymbolStateManager {
 		for (const state of this.states.values()) {
 			total += bytes(state);
 		}
-		const victims = this._memoryManager.enforceMemoryLimit(total, (sym) =>
-			bytes(this.states.get(sym))
-		);
-		for (const val of victims) {
-			this.states.delete(val);
+		while (
+			total > this._config.maxMemoryBytes &&
+			this._accessOrder.length > 1
+		) {
+			const victim = this._accessOrder.shift() as TradingSymbol;
+			total -= bytes(this.states.get(victim));
+			this.states.delete(victim);
 		}
 	}
 

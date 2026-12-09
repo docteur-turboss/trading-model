@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import type { ChainAudit } from "../../../src/application/audit-chain/chain-audit";
 import { ChainAuditScheduler } from "../../../src/application/audit-chain/chain-audit-scheduler";
 
-function auditWith(runCycle: () => Promise<unknown>): ChainAudit {
-	return { runCycle } as unknown as ChainAudit;
-}
+const schedulerOf = (runCycle: () => Promise<unknown>, intervalMs = 1000) =>
+	new ChainAuditScheduler({ runCycle }, DurationMs.of(intervalMs));
 
 describe("ChainAuditScheduler", () => {
 	afterEach(() => {
@@ -20,10 +18,7 @@ describe("ChainAuditScheduler", () => {
 					release = resolve;
 				})
 		);
-		const scheduler = new ChainAuditScheduler(
-			auditWith(runCycle),
-			DurationMs.of(1000)
-		);
+		const scheduler = schedulerOf(runCycle);
 
 		const first = scheduler.runOnce();
 		const second = scheduler.runOnce();
@@ -38,9 +33,8 @@ describe("ChainAuditScheduler", () => {
 	});
 
 	it("survives a failing cycle", async () => {
-		const scheduler = new ChainAuditScheduler(
-			auditWith(() => Promise.reject(new Error("mongo down"))),
-			DurationMs.of(1000)
+		const scheduler = schedulerOf(() =>
+			Promise.reject(new Error("mongo down"))
 		);
 
 		await expect(scheduler.runOnce()).resolves.toBeUndefined();
@@ -49,10 +43,7 @@ describe("ChainAuditScheduler", () => {
 	it("runs shortly after start, then every interval, until stopped", async () => {
 		jest.useFakeTimers();
 		const runCycle = jest.fn((..._args: any[]) => Promise.resolve());
-		const scheduler = new ChainAuditScheduler(
-			auditWith(runCycle),
-			DurationMs.of(60_000)
-		);
+		const scheduler = schedulerOf(runCycle, 60_000);
 
 		scheduler.start();
 		await jest.advanceTimersByTimeAsync(5000);

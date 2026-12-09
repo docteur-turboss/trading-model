@@ -1,4 +1,4 @@
-import { Limit } from "@trading-model/primitives/primitives/page-number";
+import { Limit } from "@trading-model/primitives/primitives";
 import type { Collection } from "mongodb";
 
 import {

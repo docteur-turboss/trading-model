@@ -1,6 +1,6 @@
 # Table Schemas — Reference
 
-Columns of the MySQL tables of the financial-scraper service. DDL: `scripts/migrations/`; entity types: `packages/contracts/src/market-data/`.
+Columns of the MySQL tables of the financial-scraper service. DDL: `scripts/migrations/`; entity types: `packages/contracts/src/market-data.types.ts`.
 
 > For the architecture-level overview (which database, what for, entity relationships), see [Database Architecture](../architecture/databases.md).
 
@@ -109,9 +109,3 @@ Migration 014, ADR-0084. One row per feed document: no body, no party or author 
 
 - The `market_*` tables have a visible index on `timestamp` (`INVISIBLE` until migration `007_make_timestamp_indexes_visible`), so `timestamp` range queries use it
 - `market_candles` and `market_tickers` have `(symbol, timestamp, id)` (`idx_*_symbol_ts`, built by `migrate.mjs index-build`, ADR-0088) for the paged symbol reads; it replaces `idx_*_symbol` of the baseline 0000
-
-## Entity Types Not Yet Persisted
-
-This interface exists in `@trading-model/contracts` (`contracts/market-data/orderbook.types`) but has **no corresponding table** yet:
-
-- `BookTickerData` — best bid/ask ticker (`bid`, `ask`, `bidQty`, `askQty`)
