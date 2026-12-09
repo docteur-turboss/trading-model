@@ -1,6 +1,6 @@
 {
   "name": "@trading-model/runtime-http",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "HTTP platform: middleware, http client, logging, server bootstrap, secure server factory, telemetry",
   "license": "ISC",
   "type": "commonjs",
