@@ -56,7 +56,3 @@ export interface TrainingModelPublishedPayload {
 		epsilonDecay: number;
 	};
 }
-
-export interface TrainingEventMap {
-	[TrainingEvent.ModelPublished]: TrainingModelPublishedPayload;
-}
