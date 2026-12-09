@@ -414,6 +414,11 @@ components:
             - "assetClass"
             - "replication"
           additionalProperties: false
+        entityNames:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 2
         aliases:
           type: "object"
           additionalProperties:
