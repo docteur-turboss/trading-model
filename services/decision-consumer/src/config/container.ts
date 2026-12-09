@@ -8,7 +8,7 @@ import { PromotionAudit } from "../adapters/outbound/promotion-audit";
 import { RiskClient } from "../adapters/outbound/risk-client";
 import { createDecisionTick, startDecisionLoop } from "../application/decide";
 import { createServer } from "../application/server";
-import { parsePromoted } from "../domain/decision";
+import { orderLimitsFromEnv, parsePromoted } from "../domain/decision";
 import { ENV } from "../infrastructure/config/env";
 import { FIND_A_SERVICE } from "./address-manager";
 
@@ -26,6 +26,7 @@ export async function createDecisionConsumerApp() {
 		),
 		windowBars: ENV.DECISION_WINDOW_BARS,
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
+		orderLimits: orderLimitsFromEnv(ENV),
 	});
 	const stop = startDecisionLoop(tick, DurationMs.of(ENV.DECISION_TICK_MS));
 	return { server: await createServer(), stop };

@@ -4,18 +4,14 @@
  * Stops at the first workspace with errors. Needs `bun run build`: `@trading-model/*` resolve to their `dist`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
+import { ROOT, workspaceDirs } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-const workspaces = ['packages', 'services'].flatMap((group) =>
-  readdirSync(join(ROOT, group))
-    .map((name) => `${group}/${name}`)
-    .filter((dir) => existsSync(join(ROOT, dir, 'package.json'))),
-);
+const workspaces = workspaceDirs()
+  .map((dir) => relative(ROOT, dir).replaceAll('\\', '/'))
+  .filter((dir) => existsSync(join(ROOT, dir, 'package.json')));
 
 const missing = workspaces.filter((dir) => !existsSync(join(ROOT, dir, 'tsconfig.test.json')));
 if (missing.length > 0) {

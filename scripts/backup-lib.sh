@@ -189,17 +189,11 @@ write_manifest() {
 	[ "${#MANIFEST_ENTRIES[@]}" -gt 0 ] || return 0
 	local dir="${BACKUP_DIR}/manifests"
 	local file="${dir}/manifest_${TIMESTAMP}.json${AGE_SUFFIX}"
-	local i last=$((${#MANIFEST_ENTRIES[@]} - 1))
 	mkdir -p "$dir"
 	if ! {
 		printf '{"version":1,"timestamp":"%s","entries":[\n' "$TIMESTAMP"
-		for i in "${!MANIFEST_ENTRIES[@]}"; do
-			if [ "$i" -lt "$last" ]; then
-				printf '%s,\n' "${MANIFEST_ENTRIES[$i]}"
-			else
-				printf '%s\n' "${MANIFEST_ENTRIES[$i]}"
-			fi
-		done
+		# A comma after every entry but the last.
+		printf '%s\n' "${MANIFEST_ENTRIES[@]}" | sed '$!s/$/,/'
 		printf ']}\n'
 	} | seal >"${file}.partial" || ! mv "${file}.partial" "$file"; then
 		rm -f "${file}.partial"
@@ -579,8 +573,8 @@ _upload_offsite_to() {
 		warn "No backup file written: nothing to copy off-site"
 		return 0
 	fi
-	if ! command -v rclone >/dev/null && ! command -v aws >/dev/null; then
-		fail "Neither rclone nor aws is installed: off-site copy skipped"
+	if ! command -v rclone >/dev/null; then
+		fail "rclone is not installed: off-site copy skipped"
 		write_metric "$component" 0
 		return 0
 	fi
@@ -620,18 +614,9 @@ _upload_offsite_to() {
 		dest="${bucket%/}"
 		[ "$tier" = flat ] || dest="${dest}/${tier}"
 		log "Copying $(wc -l <"$list" | tr -d ' ') encrypted file(s) to ${dest}"
-		if command -v rclone >/dev/null; then
-			# Paths keep their timestamped names (fetch-offsite.sh relies on it).
-			RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket \
-				--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")" || copied=false
-		else
-			while read -r file; do
-				# Already in the bucket (an archive or a promoted run sent again
-				# for catch-up): not uploaded twice.
-				aws s3 ls "${dest}/${file}" >/dev/null 2>&1 && continue
-				aws s3 cp --quiet "${BACKUP_DIR}/${file}" "${dest}/${file}" || copied=false
-			done <"$list"
-		fi
+		# Paths keep their timestamped names (fetch-offsite.sh relies on it).
+		RCLONE_S3_ENV_AUTH=true rclone copy --s3-no-check-bucket \
+			--files-from "$list" "$BACKUP_DIR" "$(offsite_remote "$dest")" || copied=false
 	done
 	rm -rf "$work"
 	if $copied; then

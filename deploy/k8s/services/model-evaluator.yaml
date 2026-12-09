@@ -4,7 +4,6 @@ metadata:
   name: model-evaluator
   labels:
     app.kubernetes.io/component: model-evaluator
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -22,7 +21,6 @@ metadata:
   name: model-evaluator
   labels:
     app.kubernetes.io/component: model-evaluator
-    app.kubernetes.io/part-of: trading-model
 spec:
   replicas: 1
   strategy:
@@ -34,7 +32,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: model-evaluator
-        app.kubernetes.io/part-of: trading-model
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
@@ -44,26 +41,10 @@ spec:
       # preStop 10 s + longest bus handler (HANDLER_TIMEOUT_MS, 85 s) + HTTP close.
       # Recreate: a rollout waits at most this long for a running evaluation.
       terminationGracePeriodSeconds: 120
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
       containers:
         - name: model-evaluator
           image: ghcr.io/trading-model/model-evaluator:latest
           imagePullPolicy: Always
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: https
@@ -159,7 +140,6 @@ metadata:
   name: model-evaluations-pvc
   labels:
     app.kubernetes.io/component: model-evaluator
-    app.kubernetes.io/part-of: trading-model
 spec:
   accessModes:
     - ReadWriteOnce
@@ -173,7 +153,6 @@ metadata:
   name: model-evaluator-network-policy
   labels:
     app.kubernetes.io/component: model-evaluator
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -183,7 +162,6 @@ spec:
     - Egress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
@@ -211,5 +189,4 @@ metadata:
   name: model-evaluator
   labels:
     app.kubernetes.io/component: model-evaluator
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false

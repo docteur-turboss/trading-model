@@ -4,7 +4,6 @@ metadata:
   name: financial-scraper-hpa
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -31,7 +30,6 @@ metadata:
   name: financial-scraper-pdb
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 spec:
   minAvailable: 1
   selector:
@@ -44,7 +42,6 @@ metadata:
   name: financial-scraper-network-policy
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchExpressions:
@@ -58,14 +55,12 @@ spec:
     - Egress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
           protocol: TCP
   egress:
     - to:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3306
@@ -93,7 +88,6 @@ metadata:
   name: financial-scraper-collector-apiserver
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -120,5 +114,4 @@ metadata:
   name: financial-scraper
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false
