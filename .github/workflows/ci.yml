@@ -443,11 +443,15 @@ jobs:
     # One job per group of checks (run-kind.sh verify_group): each deploys N-1, upgrades to N,
     # then runs its own checks. fail-fast off: a red group does not hide the others.
     # backup runs the restore drill: 29-30 min on 3 recent runs, 37 min in run 45464740056 (audit 2026-11-24), so 45 left 8 min.
-    timeout-minutes: ${{ matrix.group == 'backup' && 60 || 45 }}
+    timeout-minutes: ${{ (matrix.group == 'backup' || matrix.group == 'staging-local') && 60 || 45 }}
+    # staging-local (release PR only, release/vX.Y.Z -> main): the overlay really deployed in staging, partitioned
+    # data StatefulSets, from the release running there (issue #3013). Advisory: its failure leaves k8s-result green.
+    continue-on-error: ${{ matrix.group == 'staging-local' }}
     strategy:
       fail-fast: false
       matrix:
         group: [network, observability, backup]
+        include: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') && '[{"group":"staging-local"}]' || '[]') }}
     env:
       KIND_VERSION: v0.27.0
       KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
@@ -475,6 +479,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # staging-local N-1 = the version staging runs (issue #3022): the orchestrator's marker <!-- staging-deployed: vX.Y.Z -->
+      # in the PR body, else the repository variable STAGING_RELEASE_VERSION. The body is the one of the event
+      # (opened or synchronize; an edit alone runs no job, a re-run keeps the old body): a new marker needs a push.
+      - name: Resolve the staging release (N-1)
+        if: ${{ matrix.group == 'staging-local' }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          FALLBACK: ${{ vars.STAGING_RELEASE_VERSION }}
+          REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+        run: |
+          tag="$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*<!-- staging-deployed: (v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?) -->.*/\1/p' | head -1)"
+          tag="${tag:-$FALLBACK}"
+          test -n "$tag" || { echo "::error::No staging-deployed marker in the PR body and STAGING_RELEASE_VERSION is empty"; exit 1; }
+          {
+            echo "KIND_PREVIOUS_REF=$tag"
+            echo "KIND_PREVIOUS_REGISTRY=$REGISTRY"
+            echo "KIND_OVERLAY=staging-local"
+          } >> "$GITHUB_ENV"
+          echo "Staging release (N-1): $tag"
       - name: Install kind
         run: |
           # GitHub Releases answers 504 now and then (issue #660): retry, checksum still checked.
@@ -494,6 +517,7 @@ jobs:
         run: bash tests/k8s/run-kind.sh cluster
       - name: Download the images (release N-1 and N)
         id: download-images
+        if: ${{ matrix.group != 'staging-local' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -501,17 +525,17 @@ jobs:
           path: ${{ runner.temp }}
       # A re-run of this job alone after the 1-day retention finds no artifact (issue #1675): build the images here.
       - name: Log in to GitHub Container Registry (artifact expired)
-        if: ${{ steps.download-images.outcome == 'failure' }}
+        if: ${{ steps.download-images.outcome != 'success' }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install cosign (artifact expired)
-        if: ${{ steps.download-images.outcome == 'failure' }}
+        if: ${{ steps.download-images.outcome != 'success' }}
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Build the images (artifact expired)
-        if: ${{ steps.download-images.outcome == 'failure' }}
+        if: ${{ steps.download-images.outcome != 'success' }}
         env:
           KIND_IMAGE_ARCHIVE: ${{ runner.temp }}/kind-images.tar
         run: |
@@ -531,6 +555,7 @@ jobs:
         run: bash tests/k8s/run-kind.sh smoke
       # Restore drill (~6 min): kept on tags, pushes and PRs touching backups, jobs, migrations, SPIRE, the databases or their services (issues #870, #1049).
       - name: Decide the restore drill
+        if: ${{ matrix.group != 'staging-local' }}
         id: drill
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -541,6 +566,7 @@ jobs:
             fi
           fi
       - name: Verify the group (${{ matrix.group }})
+        if: ${{ matrix.group != 'staging-local' }}
         timeout-minutes: 25
         env:
           SKIP_BACKUP_DRILL: ${{ steps.drill.outputs.skip }}
@@ -552,75 +578,6 @@ jobs:
           name: restore-drill-timings-kind
           path: restore-drill-timings.json
           if-no-files-found: ignore
-      - name: Dump cluster state
-        if: failure()
-        run: bash tests/k8s/run-kind.sh dump
-
-  # Release PR only (release/vX.Y.Z -> main): the overlay really deployed in staging (staging-local, partitioned
-  # data StatefulSets), from the release running there (repository variable STAGING_RELEASE_VERSION, e.g. v3.2.2,
-  # to update after each staging deploy; issue #3013). Not in k8s-result: advisory until it proves stable.
-  k8s-staging-local:
-    needs: gate
-    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: read
-    env:
-      KIND_VERSION: v0.27.0
-      KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
-      KIND: ./kind
-      KIND_OVERLAY: staging-local
-      KIND_PREVIOUS_REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
-    steps:
-      # N-1 = the version staging runs (issue #3022): the orchestrator's marker <!-- staging-deployed: vX.Y.Z -->
-      # in the PR body, else the repository variable STAGING_RELEASE_VERSION. The body is the one of the event
-      # (opened or synchronize; an edit alone runs no job, a re-run keeps the old body): a new marker needs a push.
-      - name: Resolve the staging release
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          FALLBACK: ${{ vars.STAGING_RELEASE_VERSION }}
-        run: |
-          tag="$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*<!-- staging-deployed: (v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?) -->.*/\1/p' | head -1)"
-          tag="${tag:-$FALLBACK}"
-          test -n "$tag" || { echo "::error::No staging-deployed marker in the PR body and STAGING_RELEASE_VERSION is empty"; exit 1; }
-          echo "KIND_PREVIOUS_REF=$tag" >> "$GITHUB_ENV"
-          echo "Staging release (N-1): $tag"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Install kind
-        run: |
-          curl -fsSLo kind --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  kind" | sha256sum -c -
-          chmod +x kind
-      - name: Unload the runner's mysqld AppArmor profile
-        run: |
-          if [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then
-            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld || true
-          fi
-      - name: Create the cluster
-        run: bash tests/k8s/run-kind.sh cluster
-      - name: Pull release N-1, build release N
-        run: bash tests/k8s/run-kind.sh images
-      - name: Load the images into kind
-        run: bash tests/k8s/run-kind.sh load
-      - name: Deploy release N-1 (staging-local overlay)
-        run: bash tests/k8s/run-kind.sh deploy
-      - name: Upgrade N-1 to N, forced failure and rollback
-        run: bash tests/k8s/run-kind.sh upgrade
-      - name: Smoke test (deploy.yml gate)
-        run: bash tests/k8s/run-kind.sh smoke
       - name: Dump cluster state
         if: failure()
         run: bash tests/k8s/run-kind.sh dump
