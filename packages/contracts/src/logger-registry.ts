@@ -31,7 +31,6 @@ export function setLogger(logger: LoggerPort): void {
 	_logger = logger;
 }
 
-/** Returns the registered logger (or a no-op before registration). */
 export function getLogger(): LoggerPort {
 	return _logger;
 }

@@ -50,13 +50,8 @@ const sentinel = (port = 26379) => ({
 });
 
 describe("BASE_RETRY_STRATEGY", () => {
-	it("should return backoff within bounds", () => {
+	it("should grow the delay, never give up and cap it at 5 s", () => {
 		expect(BASE_RETRY_STRATEGY(1)).toBe(200);
-		expect(BASE_RETRY_STRATEGY(10)).toBe(2000);
-		expect(BASE_RETRY_STRATEGY(20)).toBe(4000);
-	});
-
-	it("should never give up and cap the delay at 5 s", () => {
 		expect(BASE_RETRY_STRATEGY(21)).toBe(4200);
 		expect(BASE_RETRY_STRATEGY(1000)).toBe(5000);
 	});

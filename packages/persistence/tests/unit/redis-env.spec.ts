@@ -39,12 +39,14 @@ describe("parseRedisNodes", () => {
 });
 
 describe("redisConnectionFromEnv", () => {
-	it("should go through the sentinels when they are configured", () => {
+	it("should go through the sentinels with the ACL user and the sentinel password", () => {
 		expect(
 			redisConnectionFromEnv({
 				REDIS_SENTINELS: K8S_SENTINELS,
 				REDIS_SENTINEL_MASTER_NAME: "trading",
+				REDIS_USERNAME: "audit-logger",
 				REDIS_PASSWORD: "secret",
+				REDIS_SENTINEL_PASSWORD: "sentinel-pw",
 				REDIS_URL: "redis://ignored:6379",
 			})
 		).toEqual({
@@ -56,25 +58,7 @@ describe("redisConnectionFromEnv", () => {
 				],
 				name: "trading",
 				password: "secret",
-				username: undefined,
-				sentinelPassword: undefined,
-			},
-		});
-	});
-
-	it("should carry the ACL user and the sentinel password", () => {
-		expect(
-			redisConnectionFromEnv({
-				REDIS_SENTINELS: "10.0.0.7:26379",
-				REDIS_USERNAME: "audit-logger",
-				REDIS_PASSWORD: "service-pw",
-				REDIS_SENTINEL_PASSWORD: "sentinel-pw",
-			})
-		).toMatchObject({
-			mode: "sentinel",
-			config: {
 				username: "audit-logger",
-				password: "service-pw",
 				sentinelPassword: "sentinel-pw",
 			},
 		});

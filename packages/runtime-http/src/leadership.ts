@@ -9,7 +9,6 @@ export interface LeaderJob {
 }
 
 export interface LeadershipTiming {
-	/** Delay between two acquire/renew attempts. */
 	retryMs: number;
 	/**
 	 * A leader that could not renew for this long stops the job. Below the
@@ -56,7 +55,6 @@ export class Leadership {
 		private readonly _now: () => number = Date.now
 	) {}
 
-	/** True while this instance runs the job. */
 	get leading(): boolean {
 		return this._leading;
 	}

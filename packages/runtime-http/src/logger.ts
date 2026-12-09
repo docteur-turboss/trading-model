@@ -15,7 +15,6 @@ const LOG_MESSAGES_TOTAL = new promClient.Counter({
 	labelNames: ["level"] as const,
 });
 
-/** Writes structured log entries at or above the configured level. */
 export class Logger {
 	private _logLevel: LogLevel;
 
@@ -89,7 +88,6 @@ export function createLogger(): Logger {
 	return created;
 }
 
-/** Global logger instance; level from `LOG_LEVEL`, else from `NODE_ENV` (see {@link createLogger}). */
 export const logger: Logger = createLogger();
 
 setLogger(logger);

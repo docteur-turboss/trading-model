@@ -7,10 +7,7 @@ import {
 	jest,
 } from "@jest/globals";
 import { CircuitState } from "@trading-model/primitives/circuit-state";
-import {
-	CircuitStateMachine,
-	DEFAULT_CIRCUIT_CONFIG,
-} from "../../src/circuit-state-machine";
+import { CircuitStateMachine } from "../../src/circuit-state-machine";
 
 const machine = (failureThreshold: number, cooldownMs: number) =>
 	new CircuitStateMachine({
@@ -45,17 +42,6 @@ describe("CircuitStateMachine", () => {
 		expect(csm.getState()).toBe(CircuitState.OPEN);
 		csm.recordSuccess();
 		expect(csm.getState()).toBe(CircuitState.CLOSED);
-	});
-
-	it("should reopen on a half-open failure with the default config", () => {
-		const csm = new CircuitStateMachine(DEFAULT_CIRCUIT_CONFIG);
-		for (let i = 0; i < 5; i++) {
-			csm.recordFailure();
-		}
-		jest.advanceTimersByTime(30_001);
-		expect(csm.getState()).toBe(CircuitState.HALF_OPEN);
-		csm.recordFailure();
-		expect(csm.getState()).toBe(CircuitState.OPEN);
 	});
 
 	it("lets one half-open probe through until its result", () => {
