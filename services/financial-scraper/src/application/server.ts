@@ -1,9 +1,9 @@
 import { ServiceId } from "@trading-model/primitives/primitives";
+import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { FINANCIAL_ROUTES } from "../adapters/inbound/http/routes";
 import * as db from "../config/db";
-import { metricsHandler } from "../config/metrics";
 import { SIGNAL_REGISTRY } from "../config/signal-registry";
 import { ENV } from "../infrastructure/config/env";
 

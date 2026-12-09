@@ -3,10 +3,6 @@ import type { DurationMs } from "@trading-model/primitives/primitives";
 export class TimerHandle {
 	private _handle: ReturnType<typeof setInterval> | null = null;
 
-	get isRunning(): boolean {
-		return this._handle !== null;
-	}
-
 	startInterval(callback: () => void, intervalMs: DurationMs): void {
 		this.stop();
 		this._handle = setInterval(callback, Number(intervalMs));

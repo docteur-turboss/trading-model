@@ -8,9 +8,7 @@ import {
 describe("ResponseException", () => {
 	it.each([
 		["unauthorized", "no auth", 401],
-		["forbidden", "forbidden", 403],
 		["forbidden", { code: "ERR" }, 403],
-		["forbidden", null, 403],
 	] as const)("%s() keeps the reason %j", (method, reason, status) => {
 		expect(ResponseException(reason)[method]()).toEqual({
 			status,

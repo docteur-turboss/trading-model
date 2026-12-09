@@ -15,32 +15,13 @@ import { promisify } from "node:util";
 
 const MIGRATE_SCRIPT = join(__dirname, "../../../../scripts/migrate.mjs");
 
-/** Result of one migrate.mjs run. */
-interface MigrateResult {
-	readonly code: number;
-	readonly output: string;
-}
-
-/** The real scripts/migrate.mjs, laid out with a given migrations directory. */
-export interface MigrateRunner {
-	/** Directory holding `migrations/`: tests may add or edit files there. */
-	readonly migrationsDir: string;
-	/** Runs migrate.mjs, throws on a non-zero exit. */
-	run(...args: string[]): void;
-	/** Runs migrate.mjs, resolves with its exit code and output (stdout + stderr). */
-	runAsync(...args: string[]): Promise<MigrateResult>;
-	cleanup(): void;
-}
-
 /**
  * Laid out like the K8s migration jobs (migrate.mjs next to `migrations/`, in a
  * directory of its own), with this workspace's mysql2: scripts/ has no
  * node_modules under the isolated linker. DB_* come from db-env.setup.
  * Without a source directory, `migrations/` starts empty.
  */
-export function createMigrateRunner(
-	sourceMigrationsDir?: string
-): MigrateRunner {
+export function createMigrateRunner(sourceMigrationsDir?: string) {
 	const dir = mkdtempSync(join(tmpdir(), "migrate-run-"));
 	const migrationsDir = join(dir, "migrations");
 	copyFileSync(MIGRATE_SCRIPT, join(dir, "migrate.mjs"));
@@ -58,14 +39,17 @@ export function createMigrateRunner(
 	);
 	const argv = (args: string[]) => [join(dir, "migrate.mjs"), ...args];
 	return {
+		/** Directory of `migrations/`: tests may add or edit files there. */
 		migrationsDir,
-		run: (...args) => {
+		/** Throws on a non-zero exit. */
+		run: (...args: string[]) => {
 			execFileSync(process.execPath, argv(args), {
 				env: process.env,
 				stdio: "pipe",
 			});
 		},
-		runAsync: (...args) =>
+		/** Exit code and output (stdout + stderr). */
+		runAsync: (...args: string[]) =>
 			promisify(execFile)(process.execPath, argv(args), {
 				env: process.env,
 			}).then(

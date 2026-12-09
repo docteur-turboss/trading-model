@@ -1,7 +1,7 @@
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import type BusClient from "@trading-model/messaging-client";
-import { HELPER } from "@trading-model/messaging-client";
+import { MessageMetadataBuilder } from "@trading-model/messaging-client";
 import {
 	type InstanceId,
 	ServiceId,
@@ -23,7 +23,7 @@ export class PromotionAudit {
 	async promotionLoaded(
 		fields: PromotedModel & { sha256: string }
 	): Promise<void> {
-		const metadata = new HELPER.metadataBuilder(
+		const metadata = new MessageMetadataBuilder(
 			Topic.of(RiskEvent.PromotionLoaded),
 			RiskEvent.PromotionLoaded,
 			{

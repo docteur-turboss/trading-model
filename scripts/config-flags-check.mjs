@@ -1,31 +1,11 @@
 /**
- * Finds configuration that no deployment can turn on (ADR-0013).
- *
- * Import reachability (`reach:check`) sees a module as live as soon as
- * something imports it, even when the code behind it only runs if a variable
- * is set. ADR-0013 found such a case: a WebSocket client behind `WS_URL`,
- * which no deployment defined, so the client never started.
- *
- * This check lists every environment variable the services and packages read
- * (keys of the Zod env schemas, `process.env.X`) and looks for each name in
- * the deployment profiles: `.env.example`, `docker-compose.yml`, `deploy/`,
- * the Dockerfiles and the deploy workflow. A variable read by the code is
- * classified as:
- *   - required: no default; the service refuses to start without it
+ * Finds configuration no deployment can turn on (ADR-0013: a client behind `WS_URL`, set nowhere, never started).
+ * Each variable src reads (Zod env schema keys, `process.env.X`) is looked up in the deployment profiles:
+ *   - required: no default; set nowhere = a service that cannot start
  *   - default:  has a default, so its code path runs either way
- *   - optional: no default; absent means "off" (the ADR-0013 case)
- *   - off:      a switch whose default is false; absent means "off" too
- *
- * Fails when an optional or off variable is defined in no profile (code that no
- * deployment turns on), when a required one is defined nowhere (a service
- * that cannot start), or when code reads `env.X` / `ENV.X` for a variable no
- * schema declares: Zod drops unknown keys, so it is always undefined, whatever
- * a deployment sets. Exceptions live in ALLOWED_UNSET, each with its reason.
- * Also fails when a variable the code reads has no table row in
- * `docs/deployment/ENV.md` (a line starting with `| \`NAME\` |`), so that
- * reference stays exhaustive. A mention in prose or in another row's
- * description does not count.
- * A variable that profiles set but no code reads is reported as a warning.
+ *   - optional, or off (a switch defaulting to false): set nowhere = code that never runs, unless ALLOWED_UNSET
+ * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined), on a variable
+ * without its `| `NAME` |` row in docs/deployment/ENV.md, and on a compose `${X:?}` without `X=` in .env.example.
  *
  * Usage: node scripts/config-flags-check.mjs [--list]
  */

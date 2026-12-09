@@ -162,16 +162,8 @@ function bumpVersion(version, type) {
 }
 
 function getBumpType(commits) {
-  const types = new Set(
-    commits.map(c => {
-      if (c.breaking) return 'major';
-      if (c.type === 'feat') return 'minor';
-      return 'patch';
-    })
-  );
-  if (types.has('major')) return 'major';
-  if (types.has('minor')) return 'minor';
-  return 'patch';
+  if (commits.some(c => c.breaking)) return 'major';
+  return commits.some(c => c.type === 'feat') ? 'minor' : 'patch';
 }
 
 function updatePackageJson(pkgPath, newVersion) {

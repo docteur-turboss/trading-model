@@ -70,11 +70,11 @@ const SCRAPING = {
 };
 const STORE = { load: async () => ({}), save: async () => undefined };
 
-describe("config/container — createScrapeScheduler", () => {
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
+beforeEach(() => {
+	jest.clearAllMocks();
+});
 
+describe("config/container — createScrapeScheduler", () => {
 	it("starts the cron only once the ban deadline is read back", async () => {
 		let restored = () => {};
 		MOCK_RESTORE.mockReturnValueOnce(
@@ -82,7 +82,7 @@ describe("config/container — createScrapeScheduler", () => {
 				restored = resolve;
 			})
 		);
-		const scheduler = await createScrapeScheduler(SCRAPING, STORE);
+		const scheduler = createScrapeScheduler(SCRAPING, STORE);
 		const cron = MOCK_CRON_CONSTRUCTOR.mock.results[0].value as {
 			start: jest.Mock;
 		};
@@ -97,23 +97,17 @@ describe("config/container — createScrapeScheduler", () => {
 
 describe("config/container — createSignalScheduler", () => {
 	const ENABLED = {
-		SCRAPE_SCHEDULER_ENABLED: true,
 		SIGNAL_COLLECTION_ENABLED: true,
 		SIGNAL_CONTACT_EMAIL: "ops@example.org",
 		SIGNAL_NON_COMMERCIAL_ACCEPTED: "",
 		NODE_ENV: "test",
 	};
 
-	beforeEach(() => {
-		jest.clearAllMocks();
+	it("collects no signal when SIGNAL_COLLECTION_ENABLED is false", () => {
+		expect(
+			createSignalScheduler({ ...ENABLED, SIGNAL_COLLECTION_ENABLED: false })
+		).toBeNull();
 	});
-
-	it.each(["SCRAPE_SCHEDULER_ENABLED", "SIGNAL_COLLECTION_ENABLED"])(
-		"collects no signal when %s is false",
-		(flag) => {
-			expect(createSignalScheduler({ ...ENABLED, [flag]: false })).toBeNull();
-		}
-	);
 
 	it("collects no signal with a contact that is no e-mail", () => {
 		expect(
@@ -149,10 +143,6 @@ describe("config/container — createCollector", () => {
 		COLLECTOR_LEASE_NAME: "",
 		INSTANCE_ID: "pod-a",
 	};
-
-	beforeEach(() => {
-		jest.clearAllMocks();
-	});
 
 	it("returns null on an HTTP-only replica: no lease is even read", async () => {
 		await expect(

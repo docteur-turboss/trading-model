@@ -14,18 +14,7 @@ jest.mock("node:fs", () => ({
 		ino: 1,
 		size: 1,
 	})),
-	readFileSync: jest.fn((path: string) => {
-		if (path.includes("ca")) {
-			return "-----BEGIN CERTIFICATE-----\nmock-ca";
-		}
-		if (path.includes("cert")) {
-			return "-----BEGIN CERTIFICATE-----\nmock-cert";
-		}
-		if (path.includes("key")) {
-			return "-----BEGIN RSA PRIVATE KEY-----\nmock-key";
-		}
-		return "-----BEGIN CERTIFICATE-----\ndefault";
-	}),
+	readFileSync: jest.fn((path: string) => `-----BEGIN ${path}`),
 }));
 
 import fs from "node:fs";
@@ -52,15 +41,8 @@ describe("loadTlsPemBundleSync", () => {
 		const field = `${only}Path` as keyof typeof all;
 		const result = loadTlsPemBundleSync({ ...none, [field]: all[field] });
 		expect(Object.entries(result).filter(([, pem]) => pem)).toEqual([
-			[`${only}Pem`, expect.any(String)],
+			[`${only}Pem`, `-----BEGIN ${all[field]}`],
 		]);
-	});
-
-	it("should load all TLS files", () => {
-		const result = loadTlsPemBundleSync({ caPath, certPath, keyPath });
-		expect(result.caPem).toContain("-----BEGIN CERTIFICATE-----");
-		expect(result.certPem).toContain("-----BEGIN CERTIFICATE-----");
-		expect(result.keyPem).toContain("-----BEGIN RSA PRIVATE KEY-----");
 	});
 });
 
@@ -70,10 +52,13 @@ describe("buildHttpsAgentOptions", () => {
 	});
 
 	it("should build agent options with all fields", () => {
-		const opts = buildHttpsAgentOptions({ caPath, certPath, keyPath });
-		expect(opts!.ca).toContain("-----BEGIN CERTIFICATE-----");
-		expect(opts!.cert).toContain("-----BEGIN CERTIFICATE-----");
-		expect(opts!.key).toContain("-----BEGIN RSA PRIVATE KEY-----");
+		expect(buildHttpsAgentOptions({ caPath, certPath, keyPath })).toMatchObject(
+			{
+				ca: `-----BEGIN ${caPath}`,
+				cert: `-----BEGIN ${certPath}`,
+				key: `-----BEGIN ${keyPath}`,
+			}
+		);
 	});
 
 	it.each([

@@ -1,9 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import {
-	TradingSymbol,
-	UnixTimestamp,
-} from "@trading-model/primitives/primitives";
+import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
@@ -56,18 +53,20 @@ describe("Binance normalizers", () => {
 
 		it("should drop candles with empty or invalid values, keep the others", () => {
 			const good = mockCandlestickResponse[0];
+			const bad = (index: number, value: string | number) =>
+				good.map((field, i) => (i === index ? value : field)) as typeof good;
 			const result = normalizeCandles(CANDLE_QUERY, [
 				good,
-				{ ...good, high: "0.001" as any },
-				{ ...good, open: "" as any },
-				{ ...good, volume: "abc" as any },
-				{ ...good, volume: "" as any },
-				{ ...good, volume: "-1" as any },
-				{ ...good, numberOfTrades: 1.5 },
-				{ ...good, numberOfTrades: -1 },
-				{ ...good, openTime: UnixTimestamp.of(1) },
+				bad(2, "0.001"),
+				bad(1, ""),
+				bad(5, "abc"),
+				bad(5, ""),
+				bad(5, "-1"),
+				bad(8, 1.5),
+				bad(8, -1),
+				bad(0, 1),
 			]);
-			expect(result.map((c) => c.timestamp)).toEqual([good.openTime, 1]);
+			expect(result.map((c) => c.timestamp)).toEqual([good[0], 1]);
 		});
 	});
 

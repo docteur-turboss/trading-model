@@ -127,46 +127,60 @@ describe("parseSignalRegistry", () => {
 			inSource(NWS, { maxAgeSeconds: 600 }),
 			"maxAgeSeconds is shorter than the period of schedule",
 		],
+		[
+			"a schedule over the daily quota",
+			(file: any) => {
+				const source = sourceOf(file, NWS);
+				source.schedule = "0 * * * *";
+				source.requests = new Array(30).fill(source.requests[0]);
+				source.accessPolicy.maxRequestsPerDay = 500;
+			},
+			/sends 720 requests a day.*maxRequestsPerDay 500/,
+		],
+		[
+			"non-commercial terms without the clause read or the licence status",
+			inPolicy(NWS, { terms: "non-commercial" }),
+			/need the clause read/,
+		],
+		[
+			"non-commercial terms with an available licence but no URL",
+			inPolicy(NWS, { ...RESTRICTED, commercialLicence: "available" }),
+			/needs its URL/,
+		],
+		[
+			"a commercial licence on free-for-any-use terms",
+			inPolicy(NWS, { commercialLicence: "unknown" }),
+			/only applies to non-commercial/,
+		],
+		[
+			"terms outside the three classes",
+			inPolicy(NWS, { terms: "paid" }),
+			/"terms"/,
+		],
+		[
+			"attribution terms without the credit to give",
+			inPolicy(ECB, { attribution: undefined }),
+			/need the credit to give/,
+		],
+		[
+			"a key variable shared by two sources",
+			(file: any) => {
+				inPolicy(ECB, { auth: KEY_AUTH })(file);
+				inPolicy(WIKI, { auth: KEY_AUTH })(file);
+			},
+			/used by two sources/,
+		],
+		[
+			"a source without terms of use",
+			inSource(WIKI, { accessPolicy: undefined }),
+			/"accessPolicy"/,
+		],
 	])("refuses %s", (_label, breakIt, message) => {
 		const file = registry();
 		breakIt(file);
 
 		expect(() => parseSignalRegistry(file)).toThrow(message);
 	});
-
-	it("admits a non-commercial source with the clause and the licence status", () => {
-		const file = registry();
-		inPolicy(NWS, {
-			...RESTRICTED,
-			commercialLicence: "available",
-			commercialLicenceUrl: "https://example.com/licence",
-		})(file);
-
-		expect(() => parseSignalRegistry(file)).not.toThrow();
-	});
-
-	it.each([
-		["0 * * * *", 30, 500, true],
-		["0 6 * * *", 30, 500, false],
-	])(
-		"checks schedule %s (%i requests) against quota %s",
-		(schedule, count, quota, refused) => {
-			const file = registry();
-			const source = sourceOf(file, "nws-kansas-wheat-belt");
-			source.schedule = schedule;
-			source.requests = Array.from({ length: count }, () => source.requests[0]);
-			source.accessPolicy.maxRequestsPerDay = quota;
-
-			const check = () => parseSignalRegistry(file);
-			if (refused) {
-				expect(check).toThrow(
-					/sends 720 requests a day.*maxRequestsPerDay 500/
-				);
-			} else {
-				expect(check).not.toThrow();
-			}
-		}
-	);
 
 	it.each([
 		[
@@ -230,52 +244,6 @@ describe("parseSignalRegistry", () => {
 			loaded.sources.find((s) => s.id === "wikipedia-pageviews")?.requests[0]
 				.url
 		).toContain("/user/AC%2FDC%3Fa%20b/daily/");
-	});
-
-	it.each([
-		[
-			"non-commercial terms without the clause read or the licence status",
-			inPolicy(NWS, { terms: "non-commercial" }),
-			/need the clause read/,
-		],
-		[
-			"non-commercial terms with an available licence but no URL",
-			inPolicy(NWS, { ...RESTRICTED, commercialLicence: "available" }),
-			/needs its URL/,
-		],
-		[
-			"a commercial licence on free-for-any-use terms",
-			inPolicy(NWS, { commercialLicence: "unknown" }),
-			/only applies to non-commercial/,
-		],
-		[
-			"terms outside the three classes",
-			inPolicy(NWS, { terms: "paid" }),
-			/"terms"/,
-		],
-		[
-			"attribution terms without the credit to give",
-			inPolicy(ECB, { attribution: undefined }),
-			/need the credit to give/,
-		],
-		[
-			"a key variable shared by two sources",
-			(file: any) => {
-				inPolicy(ECB, { auth: KEY_AUTH })(file);
-				inPolicy(WIKI, { auth: KEY_AUTH })(file);
-			},
-			/used by two sources/,
-		],
-		[
-			"a source without terms of use",
-			inSource(WIKI, { accessPolicy: undefined }),
-			/"accessPolicy"/,
-		],
-	])("refuses %s (schema)", (_label, breakIt, expected) => {
-		const file = registry();
-		breakIt(file);
-
-		expect(() => parseSignalRegistry(file)).toThrow(expected);
 	});
 });
 

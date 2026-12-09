@@ -10,14 +10,9 @@ jest.mock("node-cron", () => ({
 	schedule: MOCK_CRON_SCHEDULE,
 }));
 
-const MOCK_LIMIT = jest.fn((fn: (...args: unknown[]) => unknown) => fn());
-jest.mock("p-limit", () => {
-	const pLimit = jest.fn((..._args: any[]) => MOCK_LIMIT);
-	return pLimit;
-});
+jest.mock("p-limit", () => () => (fn: () => unknown) => fn());
 
 const MOCK_LOGGER = {
-	info: jest.fn<(...args: any[]) => any>(),
 	warn: jest.fn<(...args: any[]) => any>(),
 	error: jest.fn<(...args: any[]) => any>(),
 	debug: jest.fn<(...args: any[]) => any>(),
@@ -31,7 +26,6 @@ const MOCK_PERSIST = jest.fn<(...args: any[]) => any>();
 
 jest.mock("@trading-model/contracts/logger-registry", () => ({
 	getLogger: () => MOCK_LOGGER,
-	setLogger: () => {},
 }));
 
 import { ScrapeCronOrchestrator } from "../../../../../src/adapters/inbound/cron/scrape.cron";
@@ -42,10 +36,8 @@ const DEPS = {
 	lastCandle: async () => undefined,
 };
 
-const GET_CRON_HANDLER = (): ((...args: unknown[]) => Promise<unknown>) =>
-	MOCK_CRON_SCHEDULE.mock.calls[0][1] as (
-		...args: unknown[]
-	) => Promise<unknown>;
+const GET_CRON_HANDLER = () =>
+	MOCK_CRON_SCHEDULE.mock.calls[0][1] as () => Promise<unknown>;
 
 const BTC = TradingSymbol.of("BTCUSDT");
 const ETH = TradingSymbol.of("ETHUSDT");
@@ -107,19 +99,17 @@ describe("ScrapeCronOrchestrator", () => {
 		);
 	});
 
-	describe("stop", () => {
-		it("should stop the cron and fetch nothing more once stopped during a cycle", async () => {
-			const task = { stop: jest.fn() };
-			MOCK_CRON_SCHEDULE.mockReturnValue(task);
-			const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
-			orchestrator.start();
+	it("should stop the cron and fetch nothing more once stopped during a cycle", async () => {
+		const task = { stop: jest.fn() };
+		MOCK_CRON_SCHEDULE.mockReturnValue(task);
+		const orchestrator = new ScrapeCronOrchestrator(defaultConfig);
+		orchestrator.start();
 
-			const cycle = GET_CRON_HANDLER()();
-			await orchestrator.stop();
-			await cycle;
+		const cycle = GET_CRON_HANDLER()();
+		await orchestrator.stop();
+		await cycle;
 
-			expect(MOCK_FETCH_SNAPSHOT).not.toHaveBeenCalled();
-			expect(task.stop).toHaveBeenCalled();
-		});
+		expect(MOCK_FETCH_SNAPSHOT).not.toHaveBeenCalled();
+		expect(task.stop).toHaveBeenCalled();
 	});
 });

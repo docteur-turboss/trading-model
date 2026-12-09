@@ -7,8 +7,10 @@ import {
 	SOLE_INSTANCE_LEASE,
 } from "@trading-model/runtime-http/leadership";
 import { logger } from "@trading-model/runtime-http/logger";
+import { ScrapeCronOrchestrator } from "../adapters/inbound/cron/scrape.cron";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
+import { BinanceMarketDataSource } from "../adapters/outbound/binance/binance-market-data-source";
 import {
 	insertCandles,
 	lastCandle,
@@ -35,6 +37,7 @@ import {
 	startAfterRestore,
 } from "../application/source-quarantine";
 import { DATABASE } from "./db";
+import { httpClients } from "./http";
 import { COLLECTOR_LEADER } from "./metrics";
 import { SIGNAL_REGISTRY } from "./signal-registry";
 
@@ -45,30 +48,15 @@ import { SIGNAL_REGISTRY } from "./signal-registry";
 const QUARANTINE_ANNOTATION = "trading-model/source-quarantine";
 const SIGNAL_QUARANTINE_ANNOTATION = "trading-model/signal-quarantine";
 
-export const MarketDataPersister = createMarketDataPersister({
-	insertCandles: (data) => insertCandles(DATABASE, data),
-	insertOrderBook: (data) => insertOrderBook(DATABASE, [data]),
-	insertTicker: (data) => insertTicker(DATABASE, data),
-});
-
 export interface ScrapeSchedulerSettings {
 	SCRAPE_INTERVAL: string;
 	SYMBOLS_TO_TRACK: string[];
-	/** False on HTTP-only replicas: a single collector instance runs the cron. */
-	SCRAPE_SCHEDULER_ENABLED: boolean;
 }
 
-/** Lazy: the cron pulls in node-cron and the worker pipeline only when needed. */
-export async function createScrapeScheduler(
+export function createScrapeScheduler(
 	settings: ScrapeSchedulerSettings,
 	store?: QuarantineStore
-): Promise<LeaderJob | null> {
-	if (!settings.SCRAPE_SCHEDULER_ENABLED) {
-		logger.info(
-			"Scrape scheduler disabled (SCRAPE_SCHEDULER_ENABLED=false): serving HTTP only"
-		);
-		return null;
-	}
+): LeaderJob | null {
 	const symbols = settings.SYMBOLS_TO_TRACK.map(TradingSymbol.of);
 	if (symbols.length === 0) {
 		logger.warn(
@@ -80,15 +68,6 @@ export async function createScrapeScheduler(
 		symbols,
 		schedule: settings.SCRAPE_INTERVAL,
 	});
-	const [
-		{ ScrapeCronOrchestrator },
-		{ BinanceMarketDataSource },
-		{ httpClients },
-	] = await Promise.all([
-		import("../adapters/inbound/cron/scrape.cron.js"),
-		import("../adapters/outbound/binance/binance-market-data-source.js"),
-		import("./http.js"),
-	]);
 	const source = new BinanceMarketDataSource(
 		createBinanceClient(httpClients.binance),
 		store
@@ -98,7 +77,11 @@ export async function createScrapeScheduler(
 		symbols,
 		deps: {
 			source,
-			persist: (snapshot) => MarketDataPersister.persist(snapshot),
+			persist: createMarketDataPersister({
+				insertCandles: (data) => insertCandles(DATABASE, data),
+				insertOrderBook: (data) => insertOrderBook(DATABASE, [data]),
+				insertTicker: (data) => insertTicker(DATABASE, data),
+			}).persist,
 			lastCandle: (series) => lastCandle(DATABASE, series),
 		},
 	});
@@ -106,8 +89,6 @@ export async function createScrapeScheduler(
 }
 
 export interface SignalSchedulerSettings {
-	/** Signals are collected where the scrape cron runs: once, on the collector. */
-	SCRAPE_SCHEDULER_ENABLED: boolean;
 	SIGNAL_COLLECTION_ENABLED: boolean;
 	/** Empty: no contact in the User-Agent (SEC EDGAR then answers 403). */
 	SIGNAL_CONTACT_EMAIL: string;
@@ -124,9 +105,6 @@ export function createSignalScheduler(
 	settings: SignalSchedulerSettings,
 	quarantineStore?: QuarantineStore
 ): LeaderJob | null {
-	if (!settings.SCRAPE_SCHEDULER_ENABLED) {
-		return null;
-	}
 	if (!settings.SIGNAL_COLLECTION_ENABLED) {
 		logger.info("Signal collection disabled (SIGNAL_COLLECTION_ENABLED=false)");
 		return null;
@@ -173,6 +151,8 @@ export function createSignalScheduler(
 export interface CollectorSettings
 	extends ScrapeSchedulerSettings,
 		SignalSchedulerSettings {
+	/** False on HTTP-only replicas: a single collector instance runs the crons. */
+	SCRAPE_SCHEDULER_ENABLED: boolean;
 	/** Empty: no election, this instance collects. */
 	COLLECTOR_LEASE_NAME: string;
 	/** Holder identity in the Lease (the pod name in Kubernetes). */
@@ -202,7 +182,7 @@ export async function createCollector(
 			leaseModule.leaseAnnotation(leaseApi as LeaseApi, annotation)
 		);
 	const schedulers = [
-		await createScrapeScheduler(settings, storeIn(QUARANTINE_ANNOTATION)),
+		createScrapeScheduler(settings, storeIn(QUARANTINE_ANNOTATION)),
 		createSignalScheduler(settings, storeIn(SIGNAL_QUARANTINE_ANNOTATION)),
 	].filter((scheduler) => scheduler !== null);
 	if (schedulers.length === 0) {
@@ -218,19 +198,19 @@ export async function createCollector(
 			await Promise.all(schedulers.map((scheduler) => scheduler.stop()));
 		},
 	};
-	let lease: ConstructorParameters<typeof Leadership>[0] = SOLE_INSTANCE_LEASE;
 	if (leaseModule) {
 		logger.info("Collector leader election enabled", {
 			lease: settings.COLLECTOR_LEASE_NAME,
 			identity: settings.INSTANCE_ID,
 		});
-		lease = new leaseModule.KubernetesLease(
-			settings.INSTANCE_ID,
-			leaseApi as LeaseApi
-		);
 	}
 	return new Leadership(
-		lease,
+		leaseModule
+			? new leaseModule.KubernetesLease(
+					settings.INSTANCE_ID,
+					leaseApi as LeaseApi
+				)
+			: SOLE_INSTANCE_LEASE,
 		collection,
 		(leader) => COLLECTOR_LEADER.set(leader),
 		"Collector"

@@ -1,38 +1,10 @@
 #!/usr/bin/env bun
-// =============================================================================
-//  observability-gate.mjs — CI gate for observability invariants
-//
-//  Fails the build when observability regressions appear:
-//    1. Every service defines metrics and mounts a /metrics route.
-//    2. No service metric is dead code (exported but never referenced outside
-//       its definition file).
-//    3. Shared HTTP middleware (correlation id + http metrics) is mounted.
-//    4. Outgoing correlation/trace propagation is wired in the HTTP client.
-//    5. Every service registers at least one dependency-aware readiness check
-//       (no more readiness: [] no-op gates).
-//    6. Every rule (deploy/k8s/infra/config/alerting.yml, shared by compose and
-//       K8s) has a runbook_url on main naming a file of the
-//       checked-out tree (deploy rewrites main to the release tag) (and one of its headings, for an #anchor).
-//    7. Every metric an alert reads is emitted by a service, a backup script or
-//       a configured exporter.
-//    8. Alerts reach someone: compose and K8s run the same Alertmanager config,
-//       every receiver reads its credentials from a file (no inline
-//       placeholder), and the Watchdog alert is routed to a dead man's switch.
-//    9. Every curl to https:// in docs/operations and docs/troubleshooting
-//       passes a client certificate (--cert): services are mTLS only.
-//   10. Dashboards: each has a root title, every metric a panel queries is
-//       emitted (recording rules,
-//       exporters and `up` included), dashboards ship once,
-//       every Grafana datasource points to a compose service / K8s Service, and
-//       an alert on a `probe_*` metric has a blackbox scrape job (metrics_path
-//       /probe) in the compose and the K8s Prometheus.
-//
-//  Run: bun scripts/observability-gate.mjs
-// =============================================================================
+// Observability invariants, one numbered section each (AGENTS.md "Alerting"). Run: bun scripts/observability-gate.mjs
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { WORKSPACE_ROOTS, walk as walkFiles } from "./lib/fs.mjs";
+import { headingSlugs } from "./lib/markdown.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
@@ -91,14 +63,7 @@ for (const service of SERVICES) {
 
 // ── 3: shared middleware mounted ─────────────────────────────────────────────
 {
-  const configureAppPath = join(
-    ROOT,
-    "packages",
-    "runtime-http",
-    "src",
-    "configure-app.ts"
-  );
-  const configureApp = readFileSync(configureAppPath, "utf-8");
+  const configureApp = readFileSync(join(ROOT, "packages/runtime-http/src/configure-app.ts"), "utf-8");
   if (!configureApp.includes("httpMetricsMiddleware")) {
     errors.push("runtime-http: httpMetricsMiddleware not mounted in configure-app");
   }
@@ -112,14 +77,7 @@ for (const service of SERVICES) {
 
 // ── 4: outgoing correlation/trace propagation ────────────────────────────────
 {
-  const httpUtilsPath = join(
-    ROOT,
-    "packages",
-    "runtime-http",
-    "src",
-    "http-utils.ts"
-  );
-  const httpUtils = readFileSync(httpUtilsPath, "utf-8");
+  const httpUtils = readFileSync(join(ROOT, "packages/runtime-http/src/http-utils.ts"), "utf-8");
   if (!httpUtils.includes("propagation.inject")) {
     errors.push("packages/runtime-http: outgoing trace propagation (propagation.inject) missing");
   }
@@ -133,9 +91,7 @@ for (const service of SERVICES) {
   const files = serviceFiles(service);
   const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
   if (!serverFile) continue;
-  const content = readFileSync(serverFile, "utf-8");
-  const readinessMatch = content.match(/readiness:\s*\[\s*\]/);
-  if (readinessMatch) {
+  if (/readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {
     errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
   }
 }
@@ -242,26 +198,6 @@ function isEmitted(metric, emitted) {
 
 const RUNBOOK_URL_PREFIX = "https://github.com/docteur-turboss/trading-model/blob/main/";
 
-/** GitHub anchors of a Markdown file's headings (fenced code skipped, duplicates suffixed -1, -2...). */
-function markdownAnchors(markdown) {
-  const anchors = new Set();
-  const seen = new Map();
-  let fenced = false;
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const heading = !fenced && line.match(/^#{1,6}\s+(.*?)\s*#*\s*$/);
-    if (!heading) continue;
-    const slug = heading[1]
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-      .replace(/\s/g, "-");
-    const count = seen.get(slug) ?? 0;
-    seen.set(slug, count + 1);
-    anchors.add(count === 0 ? slug : `${slug}-${count}`);
-  }
-  return anchors;
-}
-
 /** Why a rule's runbook_url does not lead to a procedure of this repository, or null. */
 function runbookUrlProblem(url) {
   if (!url) return "no annotations.runbook_url (every alert links its runbook)";
@@ -270,7 +206,7 @@ function runbookUrlProblem(url) {
   const file = join(ROOT, path);
   if (relative(ROOT, file).startsWith("..")) return `runbook_url names ${path}, outside the repository`;
   if (!existsSync(file) || !statSync(file).isFile()) return `runbook_url names ${path}, absent from the repository`;
-  if (anchor !== undefined && !markdownAnchors(readFileSync(file, "utf-8")).has(anchor)) {
+  if (anchor !== undefined && !headingSlugs(readFileSync(file, "utf-8")).has(anchor)) {
     return `runbook_url anchor #${anchor} matches no heading of ${path}`;
   }
   return null;
@@ -279,9 +215,7 @@ function runbookUrlProblem(url) {
 // ── 6 + 7: alert rules: same rules everywhere, on metrics that exist ─────────
 let allEmitted = new Set(); // emitted metrics + recording rules, reused by check 10
 {
-  const composeRules = alertRules(
-    k8sConfigFile("alerting.yml")
-  );
+  const composeRules = alertRules(k8sConfigFile("alerting.yml"));
 
   // 7b. every rule links its procedure: a runbook_url on main that names a
   //     file of this repository (and a heading of it, for an #anchor).
@@ -345,15 +279,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
 // Services refuse clients without a SPIFFE certificate (ADR-0011): a runbook
 // `curl https://…` without --cert fails even on a healthy service.
 {
-  const docs = [];
-  const walkDocs = (dir) => {
-    for (const entry of readdirSync(dir)) {
-      const p = join(dir, entry);
-      if (statSync(p).isDirectory()) walkDocs(p);
-      else if (p.endsWith(".md")) docs.push(p);
-    }
-  };
-  for (const dir of ["docs/operations", "docs/troubleshooting"]) walkDocs(join(ROOT, dir));
+  const docs = ["docs/operations", "docs/troubleshooting"].flatMap((dir) => walkFiles(join(ROOT, dir), (p) => p.endsWith(".md")));
   for (const file of docs) {
     const rel = relative(ROOT, file).replace(/\\/g, "/");
     // Join shell continuations so a multi-line curl is checked as one command.
@@ -371,8 +297,6 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
 
 // ── 10: dashboards, datasources, blackbox jobs ──────────────────────────────
 {
-  const infra = (file) => readFileSync(join(ROOT, "deploy", "k8s", "infra", file), "utf-8");
-
   // 10a. every metric a panel queries is emitted (dashboards drifted on each rename).
   const dashboardDir = join(ROOT, "deploy", "k8s", "infra", "dashboards");
   const dashboardFiles = (dir) => readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
@@ -412,7 +336,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   );
   const k8sServices = new Set();
   for (const file of readdirSync(join(ROOT, "deploy", "k8s", "infra")).filter((f) => f.endsWith(".yaml"))) {
-    for (const doc of infra(file).split(/^---$/m)) {
+    for (const doc of readFileSync(join(ROOT, "deploy", "k8s", "infra", file), "utf-8").split(/^---$/m)) {
       const parsed = Bun.YAML.parse(doc);
       if (parsed?.kind === "Service") k8sServices.add(parsed.metadata?.name);
     }
@@ -433,7 +357,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   }
 
   // 10d. a rule on probe_* needs a blackbox job (metrics_path /probe) in each environment.
-  const probeRules = [...alertRules(readFileSync(join(ROOT, "deploy", "k8s", "infra", "config", "alerting.yml"), "utf-8"))]
+  const probeRules = [...alertRules(k8sConfigFile("alerting.yml"))]
     .filter(([, rule]) => promqlMetricNames(rule.expr).some((m) => m.startsWith("probe_")))
     .map(([name]) => name);
   if (probeRules.length > 0) {

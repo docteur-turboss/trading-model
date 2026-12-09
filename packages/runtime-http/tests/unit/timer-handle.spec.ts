@@ -21,11 +21,13 @@ describe("TimerHandle", () => {
 		"runs from %s until stop",
 		(start) => {
 			const handle = new TimerHandle();
-			expect(handle.isRunning).toBe(false);
-			handle[start](jest.fn<(...args: any[]) => any>(), 1000 as DurationMs);
-			expect(handle.isRunning).toBe(true);
+			const tick = jest.fn<(...args: any[]) => any>();
+			handle[start](tick, 1000 as DurationMs);
+			jest.advanceTimersByTime(1000);
+			expect(tick).toHaveBeenCalledTimes(1);
 			handle.stop();
-			expect(handle.isRunning).toBe(false);
+			jest.advanceTimersByTime(5000);
+			expect(tick).toHaveBeenCalledTimes(1);
 		}
 	);
 });

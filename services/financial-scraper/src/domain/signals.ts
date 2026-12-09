@@ -14,9 +14,6 @@ import { parseCronField } from "./cron-period";
 export const Protocol = z.enum(["rest_api"]);
 export type Protocol = z.infer<typeof Protocol>;
 
-/** Body of a `rest_api` answer: JSON (default), CSV (an array of records keyed by the header line) or the raw text. */
-const BodyFormat = z.enum(["json", "csv", "text"]);
-
 /**
  * What a request is about: one asset, a whole sector when the data concerns
  * all its assets (weather for agriculture), or an economic area (euro area
@@ -112,45 +109,34 @@ const AccessPolicy = z
 		if (policy.terms === "attribution" && policy.attribution === undefined) {
 			issue("attribution", "attribution terms need the credit to give");
 		}
-		for (const key of [
-			"restrictions",
-			"commercialLicence",
-			"commercialLicenceUrl",
+		// Fields of non-commercial terms only: refused elsewhere, required there.
+		for (const [key, needed, message] of [
+			["restrictions", restricted, "non-commercial terms need the clause read"],
+			[
+				"commercialLicence",
+				restricted,
+				"non-commercial terms need a commercial licence status",
+			],
+			[
+				"commercialLicenceUrl",
+				restricted && policy.commercialLicence === "available",
+				"an available commercial licence needs its URL",
+			],
 		] as const) {
 			if (!restricted && policy[key] !== undefined) {
 				issue(key, `${key} only applies to non-commercial terms`);
 			}
-		}
-		if (!restricted) {
-			return;
-		}
-		if (policy.restrictions === undefined) {
-			issue("restrictions", "non-commercial terms need the clause read");
-		}
-		if (policy.commercialLicence === undefined) {
-			issue(
-				"commercialLicence",
-				"non-commercial terms need a commercial licence status"
-			);
-		}
-		if (
-			policy.commercialLicence === "available" &&
-			policy.commercialLicenceUrl === undefined
-		) {
-			issue(
-				"commercialLicenceUrl",
-				"an available commercial licence needs its URL"
-			);
+			if (needed && policy[key] === undefined) {
+				issue(key, message);
+			}
 		}
 	});
-
-const Coverage = z.strictObject({ assetType: AssetType, dimension: Dimension });
 
 export const Source = z.strictObject({
 	id: SourceId,
 	protocol: Protocol,
-	/** Body format the worker decodes; absent = `json`. */
-	format: BodyFormat.optional(),
+	/** Body the worker decodes: JSON (absent), CSV (an array of records keyed by the header line) or the raw text. */
+	format: z.enum(["json", "csv", "text"]).optional(),
 	/** `csv` only: field separator, absent = comma. */
 	delimiter: z.enum([",", ";"]).optional(),
 	/** Turns a payload of this source into observations (`SOURCE_ADAPTERS`). */
@@ -164,7 +150,9 @@ export const Source = z.strictObject({
 	/** The source restates past values (split-adjusted prices): a replayed key overwrites the stored value instead of keeping the first. */
 	restated: z.boolean().optional(),
 	/** §1.3: the (asset type, dimension) pairs the source can feed. */
-	covers: z.array(Coverage).min(1),
+	covers: z
+		.array(z.strictObject({ assetType: AssetType, dimension: Dimension }))
+		.min(1),
 	accessPolicy: AccessPolicy,
 	/**
 	 * History request of `signal-backfill`: `url` holds `{from}` and `{to}` (YYYY-MM-DD,
@@ -208,13 +196,12 @@ export function dailyRequests(source: {
 	const fields = source.schedule.trim().split(/\s+/);
 	const [seconds = "0", minute = "*", hour = "*"] =
 		fields.length === 6 ? fields : ["0", ...fields];
-	const sizes = [
+	return [
 		parseCronField(seconds, 0, 59),
 		parseCronField(minute, 0, 59),
 		parseCronField(hour, 0, 23),
-	].map((values) => values?.size ?? 0);
-	return sizes.reduce(
-		(product, size) => product * size,
+	].reduce(
+		(product, values) => product * (values?.size ?? 0),
 		source.requests.length
 	);
 }

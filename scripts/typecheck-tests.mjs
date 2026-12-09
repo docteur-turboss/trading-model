@@ -1,14 +1,7 @@
 /**
- * Type-checks the test files of every workspace (no emit): `tsc -p
- * tsconfig.test.json`, which extends the workspace `tsconfig.json` and adds
- * `tests/**` to the files of `src/**`. ts-jest runs with `diagnostics: false`
- * (speed), so this is the only place a spec calling `src` with a stale
- * signature, or a mock that kept an old shape, fails.
- *
- * Stops at the first workspace with errors. Needs the packages built
- * (`bun run build`): `@trading-model/*` resolve to their `dist`.
- *
- * Usage: node scripts/typecheck-tests.mjs
+ * `tsc -p tsconfig.test.json` (no emit) in every workspace: ts-jest runs with `diagnostics: false`, so this is
+ * the only place a spec calling `src` with a stale signature fails (AGENTS.md "Type-checked specs").
+ * Stops at the first workspace with errors. Needs `bun run build`: `@trading-model/*` resolve to their `dist`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';

@@ -48,11 +48,9 @@ if ! command -v kubectl >/dev/null; then
 	fail "kubectl is not installed"
 	exit 1
 fi
-if [ -z "$SERVER" ] && ! SERVER="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.server}')"; then
-	fail "Cannot read the current kubectl context"
-	exit 1
-fi
-if ! CA="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')"; then
+if { [ -z "$SERVER" ] &&
+	! SERVER="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.server}')"; } ||
+	! CA="$(kubectl config view --minify --raw -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')"; then
 	fail "Cannot read the current kubectl context"
 	exit 1
 fi
