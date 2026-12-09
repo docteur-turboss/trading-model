@@ -7,12 +7,12 @@ import {
 	type PositiveInt,
 	Price,
 } from "@trading-model/primitives/primitives";
-import {
-	type GenerationContext,
-	GeneticAlgorithmRunner,
-	type WindowSet,
-} from "../../../../src/domain/genetic-algorithm/ga-runner";
+import { GeneticAlgorithmRunner } from "../../../../src/domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../../../../src/domain/genetic-algorithm/ga-telemetry";
+import type {
+	GenerationContext,
+	WindowSet,
+} from "../../../../src/domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
 import { createGAControlGenome } from "../../../../src/domain/genetic-algorithm/genome-control";
 import {

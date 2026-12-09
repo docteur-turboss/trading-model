@@ -4,12 +4,6 @@ import type { LamarckGenome } from "./genome";
 import { checkTerminationConditions } from "./genome-control";
 import type { DeepReadonly } from "./shared-types";
 
-export type {
-	GARunnerConfig,
-	GenerationContext,
-	WindowSet,
-} from "./generation-types";
-
 export class GeneticAlgorithmRunner {
 	public readonly processor: GenerationProcessor;
 

@@ -3,17 +3,13 @@ import type { Signal } from "@trading-model/contracts/wire/signals";
 import { EvictionPolicy } from "./eviction-policy";
 import type { WindowSet } from "./genetic-algorithm/generation-types";
 import type { MarketStep } from "./genetic-algorithm/genome";
-import type { MarketDataContext } from "./market-data/market-data-context";
 import {
 	DEFAULT_TEST_SPLIT,
 	DEFAULT_VALIDATION_SPLIT,
-	MIN_TRAINING_STEPS,
 	WindowSplitter,
 } from "./market-data/window-splitter";
 import type { SymbolState, TradingSymbol } from "./market-data-types";
 import { SymbolStateManager } from "./symbol-state-manager";
-
-export { MIN_TRAINING_STEPS };
 
 export interface MarketDataBufferConfig {
 	maxSize?: number;
@@ -105,8 +101,7 @@ export class MarketDataBuffer {
 	}
 
 	buildMarketSteps(symbol: TradingSymbol): MarketStep[] {
-		const ctx: MarketDataContext = { symbol };
-		return this._windowSplitter.buildMarketSteps(ctx);
+		return this._windowSplitter.buildMarketSteps(symbol);
 	}
 
 	getAllWindows(
@@ -115,9 +110,8 @@ export class MarketDataBuffer {
 		walkForwardFolds = 1,
 		testSplit: number = DEFAULT_TEST_SPLIT
 	): WindowSet[] | null {
-		const ctx: MarketDataContext = { symbol };
 		return this._windowSplitter.getAllWindows(
-			ctx,
+			symbol,
 			validationSplit,
 			walkForwardFolds,
 			testSplit

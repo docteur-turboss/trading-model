@@ -1,6 +1,6 @@
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
-import type { WindowSet } from "../../../domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../../../domain/genetic-algorithm/ga-telemetry";
+import type { WindowSet } from "../../../domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../domain/genetic-algorithm/genome-fitness";
 
 /** Telemetry hooks the worker forwards to the main thread, by name. */
