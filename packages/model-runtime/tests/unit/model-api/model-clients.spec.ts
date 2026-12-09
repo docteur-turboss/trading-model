@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { z } from "zod";
 import { daySignals } from "../../fixtures";
 
@@ -63,11 +63,11 @@ describe("ScraperClient", () => {
 		closeTimestamp: new Date(minute * 60_000 + 59_999).toISOString(),
 	});
 
+	beforeEach(() => manifestGet.mockReset());
 	const candles = (symbol = "BTCUSDT", from = 0, to = 119_999, ms = 60_000) =>
 		new ScraperClient(TLS, FIND).candles(symbol, from, to, ms);
 
 	it("reads the window up to `to` exclusive, page after page, one-minute candles once", async () => {
-		manifestGet.mockReset();
 		manifestGet
 			.mockResolvedValueOnce({
 				rows: [row(0), row(0), row(1, "1h")],
@@ -83,12 +83,10 @@ describe("ScraperClient", () => {
 		expect(String(manifestGet.mock.calls[1][0])).toMatch(/&after=c1$/);
 	});
 	it("throws on an empty page", async () => {
-		manifestGet.mockReset();
 		manifestGet.mockResolvedValue(null);
 		await expect(candles()).rejects.toThrow("Empty candle page for BTCUSDT");
 	});
 	it("rejects a page whose candle has a non-positive price", async () => {
-		manifestGet.mockReset();
 		manifestGet.mockImplementation(async (_u, _o, schema) =>
 			schema.parse({
 				rows: [{ ...row(0), source: "binance", market: "spot", open: -1 }],
@@ -106,7 +104,6 @@ describe("ScraperClient", () => {
 				close,
 				volume: 1,
 			});
-		manifestGet.mockReset();
 		manifestGet.mockResolvedValue({
 			signals: [
 				...day("2026-03-10", 1),
