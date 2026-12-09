@@ -59,6 +59,7 @@ describe("publishRiskEvent", () => {
 			POST.mock.calls[POST.mock.calls.length - 1] ?? [];
 		expect(payload).toMatchObject({ mode: "paper" });
 		expect(metadata.topic).toBe(topic);
+		expect(metadata.delivery.requireSubscriber).toBe(true);
 	});
 
 	it("keeps a refused event in the file, replays it once, then empties the file", async () => {
