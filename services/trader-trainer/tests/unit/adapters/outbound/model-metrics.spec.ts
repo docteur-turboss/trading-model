@@ -38,8 +38,8 @@ import { makeCandle } from "../../../fixtures/market-data.fixture";
 
 /** cumulative PnL: 3, -2, 0, -4, 6 -> drawdown 7 (peak 3, trough -4). */
 const EPISODES = [3, -5, 2, -4, 10];
-/** Per bar: Sharpe 0.335, Sortino 0.8, Calmar 0.4 (mean 0.004, drawdown 0.01). */
-const CURVE = new EpisodeScores([0.01, -0.005, 0.02, 0.005, -0.01]);
+/** Per bar: Sharpe 0.335, Sortino 0.8, Calmar 0.4 (mean 0.4, drawdown 1, in cash). */
+const CURVE = new EpisodeScores([1, -0.5, 2, 0.5, -1]);
 
 const makeGenome = () =>
 	createDefaultGenome("g-1", 4 as PositiveInt) as DeepReadonly<LamarckGenome>;
@@ -187,13 +187,19 @@ describe("admission of a model (ADR-0069)", () => {
 		});
 	});
 
-	it("is not admissible when the test drawdown exceeds 5 %", () => {
-		const deep = new EpisodeScores(CURVE.values.map((v) => v * 10));
-		const meta = { evaluatedOn: "test", pnlCurve: deep, barsPerYear: 100 };
-		expect(assessAdmission(meta as never, bars([5, 4, 3, 2]))?.admissible).toBe(
-			false
-		);
-	});
+	it.each([
+		[49, true],
+		[51, false],
+	])(
+		"test drawdown of %s on 1000 cash: admissible %s (5 % cap)",
+		(scale, ok) => {
+			const curve = new EpisodeScores(CURVE.values.map((v) => v * scale));
+			const meta = { evaluatedOn: "test", pnlCurve: curve, barsPerYear: 100 };
+			expect(
+				assessAdmission(meta as never, bars([5, 4, 3, 2]))?.admissible
+			).toBe(ok);
+		}
+	);
 
 	it("raises the Sharpe threshold with the attempt rank", () => {
 		const meta = testMeta(100);

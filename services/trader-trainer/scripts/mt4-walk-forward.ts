@@ -359,6 +359,12 @@ ADR-0030 criteria (${symbols.length} symbols, ${segments} segments, ${seeds.leng
 			calmar,
 			CRITERIA.minCalmar
 		),
+		[
+			"max drawdown",
+			Math.max(...records.map((rec) => rec.maxDrawdownPct)) <=
+				100 * CRITERIA.maxDrawdown,
+			`worst ${fmt(Math.max(...records.map((rec) => rec.maxDrawdownPct)))} % <= ${100 * CRITERIA.maxDrawdown} %`,
+		] as const,
 		atLeast(
 			"significance",
 			tStat,

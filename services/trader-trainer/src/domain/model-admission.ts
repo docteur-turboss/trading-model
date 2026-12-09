@@ -3,6 +3,7 @@ import {
 	segmentRatios,
 } from "@trading-model/model-runtime/replay-metrics";
 import type { GenomeFitnessMeta, MarketStep } from "./genetic-algorithm/genome";
+import { SIMULATOR_PARAMS } from "./genetic-algorithm/rl-backend";
 
 /**
  * ADR-0030 thresholds one test segment can be held to (ADR-0069); the
@@ -13,7 +14,7 @@ export const ADMISSION_THRESHOLDS = {
 	minSortino: 1.5,
 	/** Annualised return / max drawdown. */
 	minCalmar: 2.0,
-	/** Largest fall of the cumulative return on the test segment (ADR-0097). */
+	/** Largest fall of the test PnL, as a fraction of the initial cash (ADR-0097). */
 	maxDrawdown: 0.05,
 } as const;
 
@@ -97,7 +98,8 @@ export function assessAdmission(
 			criteria.sharpe >= minSharpe &&
 			criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
 			criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
-			curve.maxDrawdown() <= ADMISSION_THRESHOLDS.maxDrawdown &&
+			curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash <=
+				ADMISSION_THRESHOLDS.maxDrawdown &&
 			criteria.sharpe > criteria.buyAndHoldSharpe,
 		evaluatedOn: "test",
 		criteria,
