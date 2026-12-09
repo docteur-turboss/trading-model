@@ -101,7 +101,6 @@ Mutation noise is Gaussian (`noise.ts`), scaled by `mutation.rates.sigma`, which
 
 Loop exits when any condition is met (checked each generation):
 
-- `rewardThreshold` reached
 - `stagnationPatience` exceeded
 - `maxGenerations` reached
 - `timeBudgetMs` exhausted
