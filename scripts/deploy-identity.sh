@@ -38,8 +38,8 @@ DURATION=168h
 REVOKE=false
 
 usage() { sed -n 4,5p "$0" | sed 's/^#  //'; }
-# shellcheck source=lib/kubeconfig.sh
-source "$(dirname "$0")/lib/kubeconfig.sh"
+# shellcheck source=lib/identity-kubeconfig.sh
+source "$(dirname "$0")/lib/identity-kubeconfig.sh"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in

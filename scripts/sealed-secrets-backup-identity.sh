@@ -36,8 +36,8 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
-# shellcheck source=lib/kubeconfig.sh
-source "$(dirname "$0")/lib/kubeconfig.sh"
+# shellcheck source=lib/identity-kubeconfig.sh
+source "$(dirname "$0")/lib/identity-kubeconfig.sh"
 
 if [ "$NAMESPACE" = kube-system ]; then
 	die "Refused: list on the Secrets of kube-system reads every Secret there (API server serving key, node passwords), not only the controller keys. Install the controller in its own namespace (scripts/install-sealed-secrets.sh, docs/deployment/sealed-secrets.md)"
