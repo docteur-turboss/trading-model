@@ -21,6 +21,7 @@
     "./json-wire": "./dist/json-wire.js",
     "./kubernetes-lease": "./dist/kubernetes-lease.js",
     "./leadership": "./dist/leadership.js",
+    "./log-types": "./dist/log-types.js",
     "./logger": "./dist/logger.js",
     "./metrics-handler": "./dist/metrics-handler.js",
     "./readiness": "./dist/readiness.js",
