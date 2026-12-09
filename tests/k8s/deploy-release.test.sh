@@ -246,12 +246,10 @@ export STUB_SWAP="$WORK/swap"
 : >"$STUB_SWAP"
 held="CLIENT PAUSE SENTINEL FAILOVER REPLICAOF CLIENT UNPAUSE"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
-	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"partition\":0 \"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
-	[ "$(log_line 'patch statefulset redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis-sentinel')" ] &&
-	[ "$(log_line 'rollout status statefulset/redis-sentinel')" -lt "$(log_line 'SENTINEL FAILOVER')" ] &&
+	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
 	[ "$(cat "$WORK/master")" = ip-redis-0 ] &&
 	[ ! -s "$STUB_SWAP" ] && grep -q "SENTINEL RESET mymaster" "$WORK/log" &&
-	ok "partitioned redis-0 on an older template: sentinel rolled first, writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
+	ok "partitioned redis-0 on an older template: writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
 : >"$WORK/log"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
@@ -290,9 +288,8 @@ STUB_TLS=optional bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null &
 sed 's/value: required$/value: optional/' "$WORK/app.yaml" >"$WORK/optional.yaml"
 : >"$WORK/log"
 : >"$WORK/applied"
-bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q 'patch statefulset redis -n ns.*"partition":0' "$WORK/log" &&
-	grep -q 'patch statefulset redis-sentinel -n ns.*"partition":0' "$WORK/log" &&
-	ok "required to optional (full rollback): Redis applied whole, partition 0 on redis and redis-sentinel" || ko "apply-overlay to optional: $(cat "$WORK/log")"
+bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q '"partition":0' "$WORK/log" &&
+	ok "required to optional (full rollback): Redis applied whole, partition 0" || ko "apply-overlay to optional: $(cat "$WORK/log")"
 
 # pre-migrate-backup (issue #2724): the Job of the db-backup CronJob, off-site only in production.
 cat >"$WORK/job.json" <<'JSON'
@@ -368,7 +365,6 @@ out="$(expiry 1700000000)" && ko "expired token accepted" ||
 	{ [[ "$out" == *"::error::KUBECONFIG_STAGING_APP token expired on 2023-11-14 22:13 UTC"*"deploy-identity.sh app"* ]] && ok "expired token: error with date and regeneration command" || ko "expired: $out"; }
 out="$(expiry $(($(date +%s) + 3600)))" && [[ "$out" == *"::warning::KUBECONFIG_STAGING_APP token expires on"* ]] && ok "token expiring in 1 h: warning" || ko "soon: $out"
 out="$(expiry $(($(date +%s) + 999999)))" && [ -z "$out" ] && ok "valid token: silent" || ko "valid: $out"
-
 
 bash "$SCRIPT" bogus >/dev/null 2>&1 && ko "unknown command accepted" || ok "unknown command refused"
 

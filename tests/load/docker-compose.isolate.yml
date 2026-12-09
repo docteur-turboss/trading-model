@@ -33,8 +33,6 @@ services:
   audit-logger:
     container_name: !reset null
     ports: !reset []
-    container_name: !reset null
-    ports: !reset []
   spiffe-helper-scraper:
     container_name: !reset null
     ports: !reset []

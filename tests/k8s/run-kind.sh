@@ -342,12 +342,11 @@ migrations() {
 		SEALED_SECRETS_FILE="$sealed" SEED_MIGRATE_PASSWORD=true bash deploy/k8s/scripts/run-migrations.sh "$NS" ${2:+"$2"})
 }
 
-# The overlay of the checkout `$1`, pinned to the digests of file `$2` as
-# deploy.yml's "Apply overlay", adapted to kind by ci-render.mjs.
 # Release N-1 runs as if it predated the exporter keys (ADR-0056): they are
 # dropped from its Secret and its exporters read another key, so N adds the
 # keys and restarts the database pods, as a real upgrade to 3.1.0 (issue #698).
-# Overlay of checkout $1 pinned to the digests of file $2, adapted to kind, into file $3.
+# Overlay of checkout $1 pinned to the digests of file $2 as deploy.yml's
+# "Apply overlay", adapted to kind by ci-render.mjs, into file $3.
 # Each stage writes a file: node never shares a pipe with its producer (a node
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
@@ -394,15 +393,20 @@ previous_mongo_root() {
 	log "release N-1 cannot create the MongoDB root user (#924): created by the harness"
 	for label in mongodb mongodb-audit; do
 		wait_for 300 "mongo_primary $label"
-		$K -n "$NS" exec "$(mongo_primary "$label")" -- sh -c 'mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval "
-			try {
-				db.getSiblingDB(\"admin\").createUser({ user: \"root\", pwd: process.env.MONGO_ROOT_PASSWORD, roles: [{ role: \"root\", db: \"admin\" }] });
-			} catch (e) {
-				if (e.codeName !== \"Unauthorized\") throw e;
-			}"'
+		mongo_create_root "$(mongo_primary "$label")"
 	done
 	$K -n "$NS" delete job mongo-audit-users mongo-dlq-users --ignore-not-found
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
+}
+
+# Creates the MongoDB root user in pod `$1` (exec options `${@:2}`) as the fixed sidecar does.
+mongo_create_root() {
+	$K -n "$NS" exec "$@" -- sh -c 'mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval "
+		try {
+			db.getSiblingDB(\"admin\").createUser({ user: \"root\", pwd: process.env.MONGO_ROOT_PASSWORD, roles: [{ role: \"root\", db: \"admin\" }] });
+		} catch (e) {
+			if (e.codeName !== \"Unauthorized\") throw e;
+		}"'
 }
 
 # N-1 v3.4.0 / v3.4.1 (#2320): their mongodb-bootstrap mounts no volume, so its mongosh calls
@@ -419,12 +423,7 @@ previous_mongo_rs() {
 			'rs.initiate({ _id: "rs0-audit", members: [{ _id: 0, host: "mongo-audit-0.mongo-audit-headless:27017" }] })'
 	fi
 	wait_for 300 "mongo_primary mongodb-audit"
-	$K -n "$NS" exec mongo-audit-0 -c mongodb -- sh -c "$m --eval '
-		try {
-			db.getSiblingDB(\"admin\").createUser({ user: \"root\", pwd: process.env.MONGO_ROOT_PASSWORD, roles: [{ role: \"root\", db: \"admin\" }] });
-		} catch (e) {
-			if (e.codeName !== \"Unauthorized\") throw e;
-		}'"
+	mongo_create_root mongo-audit-0 -c mongodb
 	[ "$($K -n "$NS" get job mongo-audit-users -o jsonpath='{.status.succeeded}' 2>/dev/null)" != 1 ] || return 0
 	$K -n "$NS" delete job mongo-audit-users --ignore-not-found
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
@@ -926,8 +925,7 @@ collector_handover() {
 }
 
 mysql_count() {
-	$K -n "$NS" exec mysql-0 -- sh -c \
-		"mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -N financial_scraper -e 'SELECT COUNT(*) FROM $1'" 2>/dev/null
+	mysql_root "SELECT COUNT(*) FROM financial_scraper.$1" 2>/dev/null
 }
 
 # Value of the first series of the instant PromQL query `$1`, empty when none.
@@ -1577,8 +1575,9 @@ audit_metric() {
 MONGO_WRITERS="audit-logger"
 MYSQL_WRITERS="financial-scraper financial-scraper-collector"
 
-# Creates job `$1` from CronJob `$2` and waits for it.
+# Creates job `$1` from CronJob `$2` (a leftover one deleted first) and waits for it.
 run_cronjob() {
+	$K -n "$NS" delete job "$1" --ignore-not-found
 	$K -n "$NS" create job "$1" --from="cronjob/$2" || return 1
 	if ! $K -n "$NS" wait --for=condition=complete "job/$1" --timeout=600s; then
 		$K -n "$NS" logs "job/$1" --tail=60 || true
@@ -1593,6 +1592,12 @@ no_clear_files() {
 		log "$1: $clear"
 		return 1
 	}
+}
+
+# Command `$1` in restore-runner with the age identity of the drill (`key` of
+# verify_backup) at /tmp/identity: sent through stdin, deleted after.
+with_identity() {
+	echo "$key" | $K -n "$NS" exec -i restore-runner -- sh -c "umask 077 && cat > /tmp/identity && $1; rc=\$?; rm -f /tmp/identity; exit \$rc"
 }
 
 # Chain JSON `$1` has no break; `$2` is the failure message.
@@ -1652,7 +1657,6 @@ verify_backup() {
 	recipient="$(echo "$key" | sed -n 's/^# public key: //p')"
 	$K -n "$NS" create configmap backup-encryption --from-literal=BACKUP_AGE_RECIPIENTS="$recipient" \
 		--dry-run=client -o yaml | $K apply -f -
-	$K -n "$NS" delete job backup-ci --ignore-not-found
 	local step_started=$SECONDS target
 	# ADR-0094: backup-runner execs into the database pods only.
 	for target in mysql-0:yes mongo-audit-2:yes redis-0:no; do
@@ -1662,7 +1666,6 @@ verify_backup() {
 			return 1
 		}
 	done
-	$K -n "$NS" delete job backup-volumes-ci --ignore-not-found
 	run_cronjob backup-volumes-ci db-backup-volumes || return 1
 	run_cronjob backup-ci db-backup || return 1
 	drill_record backup_daily $((SECONDS - step_started))
@@ -1698,7 +1701,6 @@ verify_backup() {
 	audit_dumped="$(audit_chain | json_field last)"
 	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertOne({_id: 4})" >/dev/null
 	mysql_root "INSERT INTO restore_drill.markers VALUES (4);"
-	# Audit events written by audit-logger after the dump.
 	audit_grows last "$audit_dumped"
 
 	log "restore drill: writers stopped ($MONGO_WRITERS $MYSQL_WRITERS), as BACKUP_DR.md requires"
@@ -1733,7 +1735,6 @@ verify_backup() {
 	log "  instant $until: audit chain up to sequence $(echo "$audit_pitr" | json_field last) (dump: $audit_dumped)"
 
 	log "point-in-time: binlog and oplog archives (db-backup-incremental CronJob)"
-	$K -n "$NS" delete job backup-incremental-ci --ignore-not-found
 	step_started=$SECONDS
 	run_cronjob backup-incremental-ci db-backup-incremental || return 1
 	drill_record backup_incremental $((SECONDS - step_started))
@@ -1816,11 +1817,8 @@ verify_backup() {
 	done
 
 	# An instant the archives do not reach yet: refused before touching data.
-	local refused
-	if refused="$(echo "$key" | $K -n "$NS" exec -i restore-runner -- sh -c \
-		"umask 077 && cat > /tmp/identity && BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS \
-		bash /scripts/restore-k8s.sh --dry-run --components mongodb-audit,mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1; \
-		rc=\$?; rm -f /tmp/identity; exit \$rc")"; then
+	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS bash /scripts/restore-k8s.sh"
+	if refused="$(with_identity "$restore --dry-run --components mongodb-audit,mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1")"; then
 		log "restore-k8s.sh --until accepted an instant after the last archive: $refused"
 		return 1
 	fi
@@ -1832,14 +1830,10 @@ verify_backup() {
 
 	log "restore drill: scripts/restore-k8s.sh --until $until on the fetched run"
 	started=$SECONDS
-	# The identity goes through stdin and is deleted after the restore. The
-	# output is kept: restore-k8s.sh logs the duration of each component.
+	# Output kept: restore-k8s.sh logs the duration of each component.
 	local restore_log
 	restore_log="$(mktemp)"
-	echo "$key" | $K -n "$NS" exec -i restore-runner -- sh -c \
-		"umask 077 && cat > /tmp/identity && BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS \
-		bash /scripts/restore-k8s.sh --components mongodb-audit,mysql,checkpoints,spire,risk --until $until; rc=\$?; rm -f /tmp/identity; exit \$rc" |
-		tee "$restore_log"
+	with_identity "$restore --components mongodb-audit,mysql,checkpoints,spire,risk --until $until" | tee "$restore_log"
 	restore_seconds=$((SECONDS - started))
 	drill_record_components "$restore_log"
 	rm -f "$restore_log"
@@ -1908,9 +1902,7 @@ verify_backup() {
 	local mdir verify_out comp
 	mdir="$(mktemp -d)"
 	mkdir "$mdir/manifests"
-	echo "$key" | $K -n "$NS" exec -i restore-runner -- sh -c \
-		"umask 077 && cat > /tmp/identity && age -d -i /tmp/identity /restore/manifests/manifest_*.json.age; rc=\$?; rm -f /tmp/identity; exit \$rc" \
-		>"$mdir/manifests/manifest_drill.json"
+	with_identity "age -d -i /tmp/identity /restore/manifests/manifest_*.json.age" >"$mdir/manifests/manifest_drill.json"
 	for comp in mysql mongodb-audit; do
 		grep "\"component\":\"$comp\"" "$mdir/manifests/manifest_drill.json" | grep -q '"rows":{' || {
 			log "the run manifest has no rows for $comp: the row count at the dump failed silently"
