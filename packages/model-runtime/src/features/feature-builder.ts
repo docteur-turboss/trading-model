@@ -66,54 +66,8 @@ export interface CandleStep {
 	timestamp: number;
 }
 
-function candleVolumeRatio(cur: CandleData, state: FeatureState): number {
-	const volStd = state.norm.candle.volume.getStd();
-	return volStd > 1e-10 ? cur.volume / volStd : 0;
-}
-
-function buildCandleFeatures(
-	features: FeatureVector,
-	state: FeatureState,
-	idx: number
-): void {
-	const cur = state.candles[idx];
-	const prev = state.candles[idx - 1];
-	const norm = state.norm.candle;
-	features.candle.close = norm.close.normalize(cur.close) as Price;
-	features.candle.volume = norm.volume.normalize(cur.volume) as Volume;
-	features.candle.returnRatio = (
-		prev && prev.close > 0 ? (cur.close - prev.close) / prev.close : 0
-	) as Ratio;
-	features.candle.positionRatio = (
-		cur.high - cur.low > 0 ? (cur.close - cur.open) / (cur.high - cur.low) : 0
-	) as Ratio;
-	features.candle.rangeRatio = (
-		cur.close > 0 ? (cur.high - cur.low) / cur.close : 0
-	) as Ratio;
-	features.candle.open = norm.open.normalize(cur.open) as Price;
-	features.candle.high = norm.high.normalize(cur.high) as Price;
-	features.candle.low = norm.low.normalize(cur.low) as Price;
-	features.candle.volumeRatio = candleVolumeRatio(cur, state) as Ratio;
-}
-
 /** Candles before a step that its features read (the sliding window). */
 export const FEATURE_LOOKBACK = SlidingWindowSize;
-
-function buildSlidingWindowFeatures(
-	features: FeatureVector,
-	state: FeatureState,
-	idx: number
-): void {
-	const sw = features.slidingWindow();
-	const lookbackStart = Math.max(0, idx - FEATURE_LOOKBACK);
-	let swIdx = 0;
-	for (let j = lookbackStart; j < idx && swIdx < sw.length; j++) {
-		sw[swIdx++] = state.norm.candle.close.normalize(state.candles[j].close);
-	}
-	while (swIdx < sw.length) {
-		sw[swIdx++] = 0;
-	}
-}
 
 /** Features of candle `idx` from what was known at its close (ADR-0030). */
 export function buildFeatures(ctx: {
@@ -121,9 +75,35 @@ export function buildFeatures(ctx: {
 	idx: number;
 }): FeatureVector {
 	const { state, idx } = ctx;
+	const { candles } = state;
+	const norm = state.norm.candle;
+	const cur = candles[idx];
+	const prev = candles[idx - 1];
+	const volStd = norm.volume.getStd();
 	const features = new FeatureVector();
-	buildCandleFeatures(features, state, idx);
-	buildSlidingWindowFeatures(features, state, idx);
+	features.candle = {
+		close: norm.close.normalize(cur.close) as Price,
+		volume: norm.volume.normalize(cur.volume) as Volume,
+		returnRatio: (prev && prev.close > 0
+			? (cur.close - prev.close) / prev.close
+			: 0) as Ratio,
+		positionRatio: (cur.high - cur.low > 0
+			? (cur.close - cur.open) / (cur.high - cur.low)
+			: 0) as Ratio,
+		rangeRatio: (cur.close > 0 ? (cur.high - cur.low) / cur.close : 0) as Ratio,
+		open: norm.open.normalize(cur.open) as Price,
+		high: norm.high.normalize(cur.high) as Price,
+		low: norm.low.normalize(cur.low) as Price,
+		volumeRatio: (volStd > 1e-10 ? cur.volume / volStd : 0) as Ratio,
+	};
+	// The window of a fresh vector is zeros: a short history stays zero-padded.
+	features
+		.slidingWindow()
+		.set(
+			candles
+				.slice(Math.max(0, idx - FEATURE_LOOKBACK), idx)
+				.map((candle) => norm.close.normalize(candle.close))
+		);
 	features.bias = 1.0;
 	return features;
 }
