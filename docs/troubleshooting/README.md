@@ -35,7 +35,7 @@ Start with `docker compose ps`, then `docker compose logs <service-name>`.
 | `ECONNREFUSED` on startup | SVID not written yet / SPIRE not ready| Check `docker compose logs spiffe-helper-<svc>` and `spire-agent`; wait for entries |
 | Certificate errors in logs | Stale SVID or missing bundle | `docker compose restart <svc>` to re-fetch the SVID via `spiffe-helper` |
 | `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | mTLS misconfiguration | Verify the service CA bundle (`bundle.pem`) matches the SPIRE trust domain |
-| SVID renewal failed | SPIRE agent attestation problem | Check `docker compose logs spire-agent`; redeploy the release with the `deploy-compose.yml` workflow (it runs `spire-bootstrap` before `spire-agent`: fresh token and bundle; the agent drops an expired cached SVID itself) |
+| SVID renewal failed | SPIRE agent attestation problem | Check `docker compose logs spire-agent`; `docker compose up -d --force-recreate spire-bootstrap spire-agent` (`spire-bootstrap` runs first: fresh token and bundle; the agent drops an expired cached SVID itself) |
 | `curl -k` (no `--cert`) to a service `/ping` fails | Expected: no client SVID | Services only accept SPIFFE mTLS clients. For health, use `docker exec trading-gateway wget -qO- http://localhost:3001/ping`; or the gateway through `http://localhost:8449/v1/...` |
 | `husky` `commit-msg` hook fails | Commit message format invalid | See [commit standards](../standards/commit-standards.md) |
 | `husky` not running | Git hooks path not set | Run `bun run prepare` |
