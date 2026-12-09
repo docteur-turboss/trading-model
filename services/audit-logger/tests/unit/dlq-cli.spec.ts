@@ -29,21 +29,16 @@ function cli(found: Record<string, boolean> = {}) {
 }
 
 describe("dlq-cli", () => {
-	it("lists the dead letters of a topic", async () => {
+	it.each([
+		[[], undefined],
+		[["5-0"], "5-0"],
+	])("lists the dead letters of a topic after %j", async (cursor, after) => {
 		const { run, out, streams } = cli();
 
-		await expect(run(["alice", "list", "t"])).resolves.toBe(0);
+		await expect(run(["alice", "list", "t", ...cursor])).resolves.toBe(0);
 
-		expect(streams.list).toHaveBeenCalledWith("t", undefined);
+		expect(streams.list).toHaveBeenCalledWith("t", after);
 		expect(JSON.parse(out[0] as string)).toEqual([{ id: "1-0" }]);
-	});
-
-	it("passes the cursor of a list page", async () => {
-		const { run, streams } = cli();
-
-		await expect(run(["alice", "list", "t", "5-0"])).resolves.toBe(0);
-
-		expect(streams.list).toHaveBeenCalledWith("t", "5-0");
 	});
 
 	it("replays entries and records dlq.replay.completed with the operator as actor", async () => {

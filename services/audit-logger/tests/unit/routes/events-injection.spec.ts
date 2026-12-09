@@ -1,17 +1,11 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { serveEvents } from "../../helpers/http";
-import { fn } from "../../helpers/mock";
 
 /**
  * Public routes (gateway PUBLIC_ROUTES): a MongoDB operator in a query or path
  * parameter must be refused or reach the repository as a literal string
  * (issue #648).
  */
-const auditRepo = {
-	query: fn(),
-	findById: fn(),
-	getStats: fn(),
-};
 const PARAMS = [
 	"topic",
 	"publisher",
@@ -41,7 +35,7 @@ function prng(seed: number) {
 }
 
 describe("audit-logger public routes: operator injection", () => {
-	const request = serveEvents(auditRepo);
+	const { repo: auditRepo, request } = serveEvents();
 
 	beforeEach(() => {
 		jest.clearAllMocks();
