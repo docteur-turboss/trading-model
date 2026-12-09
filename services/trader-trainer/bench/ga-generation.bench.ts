@@ -42,7 +42,7 @@ function syntheticSteps(length: number, seed: number) {
 		}
 		price += (rng() - 0.5) * 4;
 		return {
-			features: FeatureVector.fromFloat32Array(features),
+			features: new FeatureVector(features),
 			price: Price.of(Math.max(1, price)),
 		};
 	});

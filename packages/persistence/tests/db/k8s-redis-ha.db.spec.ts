@@ -6,9 +6,11 @@ import {
 	type StartedNetwork,
 	type StartedTestContainer,
 } from "testcontainers";
-import type { RedisConnectionConfig } from "../../src/redis-config";
 import { createRedisClient } from "../../src/redis-connection-manager";
-import { redisConnectionFromEnv } from "../../src/redis-env";
+import {
+	type RedisConnectionConfig,
+	redisConnectionFromEnv,
+} from "../../src/redis-env";
 import { composeImage, eventually, haPod } from "./support";
 
 // The K8s Redis HA start script, run here on a Docker network where each

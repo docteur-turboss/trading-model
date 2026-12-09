@@ -13,3 +13,35 @@ resources:
 
 components:
   - ../spiffe-helper
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: trading-model
+    includeTemplates: true
+
+# Restricted Pod Security profile of every Deployment: pod and service container
+# (inline: deploy-release.sh and run-kind.sh read each `- <file>.yaml` line as a service).
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/securityContext
+        value:
+          runAsNonRoot: true
+          runAsUser: 10001
+          runAsGroup: 10001
+          fsGroup: 10001
+          seccompProfile:
+            type: RuntimeDefault
+      - op: add
+        path: /spec/template/spec/containers/0/securityContext
+        value:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+          seccompProfile:
+            type: RuntimeDefault

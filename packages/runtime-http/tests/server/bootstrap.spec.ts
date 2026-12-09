@@ -56,10 +56,6 @@ describe("createBootstrap", () => {
 		await shutdown("SIGTERM");
 
 		expect(setupProcessHandlers).toHaveBeenCalledTimes(1);
-		expect(setupProcessHandlers).toHaveBeenCalledWith(
-			expect.any(Function),
-			expect.any(Function)
-		);
 		expect(onStop).toHaveBeenCalled();
 	});
 

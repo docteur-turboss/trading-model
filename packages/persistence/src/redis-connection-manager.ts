@@ -7,7 +7,7 @@ import type {
 	RedisConnectionConfig,
 	RedisSentinelConfig,
 	RedisTlsConfig,
-} from "./redis-config";
+} from "./redis-env";
 
 /** Reconnects forever (a client in `end` never comes back: issue #1740), backoff capped at 5 s. */
 export const BASE_RETRY_STRATEGY = (times: number): number =>

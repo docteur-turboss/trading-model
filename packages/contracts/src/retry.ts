@@ -4,7 +4,7 @@ import {
 } from "@trading-model/primitives/backoff-config";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { sleep } from "@trading-model/primitives/sleep";
-import { normalizeError } from "./errors/base";
+import { normalizeError } from "./errors";
 
 export interface RetryOptions extends BackoffConfig {
 	maxRetries: number;

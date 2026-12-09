@@ -15,7 +15,6 @@ const SENSITIVE_KEY_PATTERNS = [
 	/^peer[-_]?address$/i,
 ];
 
-/** True when a key name matches a sensitive pattern. */
 export function isSensitiveKey(key: string): boolean {
 	return SENSITIVE_KEY_PATTERNS.some((pattern) => pattern.test(key));
 }

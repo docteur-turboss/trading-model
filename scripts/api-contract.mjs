@@ -4,16 +4,15 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
-import { WORKSPACE_ROOTS, walk as walkFiles } from "./lib/fs.mjs";
+import { join, relative } from "node:path";
+import { ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 
-const ROOT = resolve(import.meta.dirname, "..");
 const SPEC_PATH = join(ROOT, "docs/services/openapi/api-gateway.yaml");
 const KNOWN_GAPS_PATH = join(ROOT, "scripts/api-contract-known-gaps.json");
-const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/config/workload-identity.ts");
+const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/spiffe.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 const API_MAJOR_VERSION = 1;
 
@@ -229,10 +228,7 @@ function registryRoutes(service, mounts) {
 }
 
 const PACKAGE_CONSTANTS = pathConstants(
-	readdirSync(join(ROOT, "packages")).flatMap((name) => {
-		const src = join(ROOT, "packages", name, "src");
-		return statSync(src, { throwIfNoEntry: false }) ? walk(src) : [];
-	})
+	readdirSync(join(ROOT, "packages")).flatMap((name) => walk(join(ROOT, "packages", name, "src")))
 );
 
 function extractServiceRoutes(service) {
@@ -269,19 +265,25 @@ function isInternal(service, route) {
 	return INFRASTRUCTURE_PATHS.has(route.path) || (SERVICE_TO_SERVICE[service] ?? []).includes(routeKey(route));
 }
 
+/** Elements of the array literal `const <name> = [...]` (`as` / `satisfies` unwrapped) of `file`. */
+function arrayElements(file, name) {
+	const elements = [];
+	visit(parse(file), (node) => {
+		if (!ts.isVariableDeclaration(node) || node.name.getText() !== name || !node.initializer) return;
+		let init = node.initializer;
+		while (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init)) init = init.expression;
+		if (ts.isArrayLiteralExpression(init)) elements.push(...init.elements);
+	});
+	return elements;
+}
+
 /** The gateway's PUBLIC_ROUTES (`METHOD /v<major>/<service>/<path>`), by service, path `/v<major>/<path>`. */
 function readPublicRoutes() {
 	const entries = [];
-	visit(parse(PUBLIC_ROUTES_PATH), (node) => {
-		if (!ts.isVariableDeclaration(node) || node.name.getText() !== "PUBLIC_ROUTES" || !node.initializer) return;
-		let init = node.initializer;
-		while (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init)) init = init.expression;
-		if (!ts.isArrayLiteralExpression(init)) return;
-		for (const el of init.elements) {
-			if (ts.isStringLiteralLike(el)) entries.push(el.text);
-			else errors.push(`${rel(PUBLIC_ROUTES_PATH)}: PUBLIC_ROUTES entry ${el.getText()} is not a string literal`);
-		}
-	});
+	for (const el of arrayElements(PUBLIC_ROUTES_PATH, "PUBLIC_ROUTES")) {
+		if (ts.isStringLiteralLike(el)) entries.push(el.text);
+		else errors.push(`${rel(PUBLIC_ROUTES_PATH)}: PUBLIC_ROUTES entry ${el.getText()} is not a string literal`);
+	}
 	if (entries.length === 0) errors.push(`${rel(PUBLIC_ROUTES_PATH)}: PUBLIC_ROUTES not found`);
 	const byService = Object.fromEntries(PROXIED_SERVICES.map((service) => [service, []]));
 	for (const entry of entries) {
@@ -348,15 +350,9 @@ function checkCallers() {
 	for (const route of [...Object.keys(CALLERS), ...Object.keys(AWAITING_CALLER)]) {
 		if (!listed.has(route)) errors.push(`CALLERS/AWAITING_CALLER lists "${route}", which is not a service-to-service route`);
 	}
-	for (const group of WORKSPACE_ROOTS) {
-		for (const workspace of readdirSync(join(ROOT, group))) {
-			const src = join(ROOT, group, workspace, "src");
-			if (!existsSync(src)) continue;
-			for (const file of walk(src)) {
-				if (WEBSOCKET_SERVER.test(readFileSync(file, "utf8"))) {
-					errors.push(`${rel(file)} opens a WebSocket server: no client in the repository uses one (ADR-0029)`);
-				}
-			}
+	for (const file of workspaceDirs().flatMap((dir) => walk(join(dir, "src")))) {
+		if (WEBSOCKET_SERVER.test(readFileSync(file, "utf8"))) {
+			errors.push(`${rel(file)} opens a WebSocket server: no client in the repository uses one (ADR-0029)`);
 		}
 	}
 }
@@ -756,14 +752,9 @@ function buildInternalSpecs(routesByService) {
 /** Canonical service names the gateway resolves. */
 function resolvableServiceNames() {
 	const names = new Map();
-	visit(parse(IDENTITY_PATH), (node) => {
-		if (!ts.isVariableDeclaration(node) || !node.initializer) return;
-		let init = node.initializer;
-		while (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init)) init = init.expression;
-		if (node.name.getText() === "PLATFORM_SERVICES" && ts.isArrayLiteralExpression(init)) {
-			for (const el of init.elements) if (ts.isStringLiteralLike(el)) names.set(el.text, el.text);
-		}
-	});
+	for (const el of arrayElements(IDENTITY_PATH, "PLATFORM_SERVICES")) {
+		if (ts.isStringLiteralLike(el)) names.set(el.text, el.text);
+	}
 	if (names.size === 0) errors.push(`${rel(IDENTITY_PATH)}: service names not found`);
 	return names;
 }
@@ -827,11 +818,7 @@ function applyKnownGaps(section, checked) {
 // ── Documentation check ──────────────────────────────────────────────────────
 
 function markdownFiles() {
-	return DOC_ROOTS.flatMap((root) => {
-		const path = join(ROOT, root);
-		if (!statSync(path, { throwIfNoEntry: false })) return [];
-		return statSync(path).isDirectory() ? walk(path, /\.md$/) : [path];
-	}).filter((file) => !DOC_EXCLUDED.test(rel(file)));
+	return DOC_ROOTS.flatMap((root) => walk(join(ROOT, root), /\.md$/)).filter((file) => !DOC_EXCLUDED.test(rel(file)));
 }
 
 const GATEWAY_URL = /(?:^|[\s`(]|:\d+)\/v(\d+)\/([a-z][a-z0-9-]*(?:\/[^\s`'")\]│?#]*)?)/gm;
@@ -904,31 +891,24 @@ checkCallers();
 const publicByService = readPublicRoutes();
 checkRouteClassification(routesByService, publicByService);
 
-const spec = buildSpec(routesByService, publicByService);
-if (process.argv.includes("--write")) {
-	writeFileSync(SPEC_PATH, spec);
-	console.log(`wrote ${rel(SPEC_PATH)}`);
-} else if (readFileSync(SPEC_PATH, "utf8").replaceAll("\r\n", "\n") !== spec) {
-	errors.push(`${rel(SPEC_PATH)} is out of date with the routes: run \`bun run api:write\``);
-}
-
 const internalSpecs = buildInternalSpecs(routesByService);
-const existingInternal = existsSync(INTERNAL_DIR) ? readdirSync(INTERNAL_DIR).filter((f) => f.endsWith(".yaml")) : [];
+const specs = new Map([
+	[SPEC_PATH, buildSpec(routesByService, publicByService)],
+	...[...internalSpecs].map(([file, spec]) => [join(INTERNAL_DIR, file), spec]),
+]);
+const unused = walk(INTERNAL_DIR, /\.yaml$/).filter((path) => !specs.has(path));
 if (process.argv.includes("--write")) {
 	mkdirSync(INTERNAL_DIR, { recursive: true });
-	for (const [file, spec] of internalSpecs) writeFileSync(join(INTERNAL_DIR, file), spec);
-	for (const file of existingInternal) if (!internalSpecs.has(file)) rmSync(join(INTERNAL_DIR, file));
-	console.log(`wrote ${internalSpecs.size} internal specs in ${rel(INTERNAL_DIR)}`);
+	for (const [path, spec] of specs) writeFileSync(path, spec);
+	for (const path of unused) rmSync(path);
+	console.log(`wrote ${rel(SPEC_PATH)} and ${internalSpecs.size} internal specs in ${rel(INTERNAL_DIR)}`);
 } else {
-	for (const [file, spec] of internalSpecs) {
-		const path = join(INTERNAL_DIR, file);
+	for (const [path, spec] of specs) {
 		if (!existsSync(path) || readFileSync(path, "utf8").replaceAll("\r\n", "\n") !== spec) {
 			errors.push(`${rel(path)} is out of date with the routes: run \`bun run api:write\``);
 		}
 	}
-	for (const file of existingInternal) {
-		if (!internalSpecs.has(file)) errors.push(`${rel(join(INTERNAL_DIR, file))} documents no service-to-service route: run \`bun run api:write\``);
-	}
+	for (const path of unused) errors.push(`${rel(path)} documents no service-to-service route: run \`bun run api:write\``);
 }
 
 const docs = checkDocs(routesByService, publicByService);

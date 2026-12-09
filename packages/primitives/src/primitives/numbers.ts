@@ -1,9 +1,6 @@
 import type { BrandedNumber } from "./branded-utils";
 import { createAmountBrand, createNumberBrand } from "./branded-utils";
 
-export type Bytes = BrandedNumber<"Bytes">;
-export const Bytes = createNumberBrand<"Bytes">("Bytes");
-
 export type Fitness = BrandedNumber<"Fitness">;
 export const Fitness = createNumberBrand<"Fitness">("Fitness");
 
@@ -91,4 +88,21 @@ export const UnixTimestamp = {
 	now: (): UnixTimestamp => Date.now() as UnixTimestamp,
 	add: (value: UnixTimestamp, ms: number): UnixTimestamp =>
 		(value + ms) as UnixTimestamp,
+};
+
+export type DurationMs = BrandedNumber<"DurationMs">;
+export const DurationMs = createNumberBrand("DurationMs", { min: 0 });
+
+export type SequenceNumber = BrandedNumber<"SequenceNumber">;
+export const SequenceNumber = createNumberBrand("SequenceNumber", {
+	integer: true,
+	min: 0,
+});
+
+export type Limit = number & { readonly brand: "Limit" };
+
+export const Limit = {
+	of(value: number, maxLimit: number): Limit {
+		return Math.min(maxLimit, Math.max(1, Math.round(value))) as Limit;
+	},
 };

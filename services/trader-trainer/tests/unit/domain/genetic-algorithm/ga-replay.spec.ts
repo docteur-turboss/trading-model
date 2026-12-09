@@ -29,7 +29,7 @@ function makeMarket(length: number, seed: number): MarketStep[] {
 	return Array.from({ length }, () => {
 		price *= 1 + (rng() - 0.5) * 0.04;
 		return {
-			features: FeatureVector.fromFloat32Array(
+			features: new FeatureVector(
 				Float32Array.from({ length: INPUT_DIM }, () => rng() * 2 - 1)
 			),
 			price: Price.of(price),

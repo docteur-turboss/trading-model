@@ -11,7 +11,7 @@
 #  reinstall of the controller. --dest DIR also keeps the encrypted file, once
 #  the off-site copy succeeded.
 #  Exit 1, and no file left behind, when no key is found, kubectl or age
-#  fails, or the off-site copy fails. Needs kubectl, age and rclone (or aws).
+#  fails, or the off-site copy fails. Needs kubectl, age and rclone.
 # =============================================================================
 
 set -euo pipefail
@@ -36,6 +36,7 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
+die() { fail "$*"; exit 1; }
 
 # Key Secrets of the controller as a v1 List, reduced to what the controller
 # reads. Data values are base64 (YAML-safe), label values quoted.
@@ -66,35 +67,25 @@ if ! init_encryption; then
 	exit 1
 fi
 if [ -z "${BACKUP_S3_BUCKET:-}" ]; then
-	fail "BACKUP_S3_BUCKET is not set: the keys must leave the cluster (s3://bucket/prefix)"
-	exit 1
+	die "BACKUP_S3_BUCKET is not set: the keys must leave the cluster (s3://bucket/prefix)"
 fi
 if ! command -v kubectl >/dev/null; then
-	fail "kubectl is not installed"
-	exit 1
+	die "kubectl is not installed"
 fi
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — SealedSecrets Key Backup"
-echo "  Controller namespace: ${NAMESPACE}"
-echo "  Bucket: ${BACKUP_S3_BUCKET:-(none)}"
-echo "  Timestamp: ${TIMESTAMP}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — SealedSecrets Key Backup" "Controller namespace: ${NAMESPACE}" \
+	"Bucket: ${BACKUP_S3_BUCKET:-(none)}" "Timestamp: ${TIMESTAMP}"
 
 # One read: the count, the names logged and the export all come from the same
 # answer, so a key renewed meanwhile cannot make the log disagree with the
 # file. The export stays in memory and only reaches age through pipes (no
 # here-string or heredoc: bash may back them with a temporary file).
 if ! EXPORT="$(kubectl -n "$NAMESPACE" get secret -l "$KEY_LABEL" -o go-template="$KEY_TEMPLATE")"; then
-	fail "Cannot list the Secrets of ${NAMESPACE}: wrong context or no read access"
-	exit 1
+	die "Cannot list the Secrets of ${NAMESPACE}: wrong context or no read access"
 fi
 KEY_COUNT="$(printf '%s\n' "$EXPORT" | grep -c '^  kind: Secret$' || true)"
 if [ "$KEY_COUNT" -eq 0 ]; then
-	fail "No Secret labelled ${KEY_LABEL} in ${NAMESPACE}: wrong namespace (SEALED_SECRETS_NAMESPACE) or controller never started"
-	exit 1
+	die "No Secret labelled ${KEY_LABEL} in ${NAMESPACE}: wrong namespace (SEALED_SECRETS_NAMESPACE) or controller never started"
 fi
 log "${KEY_COUNT} key(s): $(printf '%s\n' "$EXPORT" | sed -n 's/^    name: //p' | tr '\n' ' ')"
 
@@ -102,25 +93,19 @@ BACKUP_DIR="$(mktemp -d)"
 trap 'rm -rf "$BACKUP_DIR"' EXIT
 FILE="sealed-secrets-key/sealed-secrets-key_${TIMESTAMP}.yaml${AGE_SUFFIX}"
 mkdir -p "$BACKUP_DIR/sealed-secrets-key"
-export_keys() {
-	printf '%s\n' "$EXPORT"
-}
-if ! sealed_write "$BACKUP_DIR/$FILE" export_keys; then
-	fail "Encryption of the keys failed: nothing written"
-	exit 1
+if ! sealed_write "$BACKUP_DIR/$FILE" printf '%s\n' "$EXPORT"; then
+	die "Encryption of the keys failed: nothing written"
 fi
 ok "Keys exported and encrypted: ${FILE} ($(file_size "$BACKUP_DIR/$FILE") bytes)"
 
 record_output "$BACKUP_DIR/$FILE"
 upload_offsite
 if [ "$BACKUP_FAILURES" -gt 0 ]; then
-	fail "The keys are not off-site: run the script again once the bucket is reachable"
-	exit 1
+	die "The keys are not off-site: run the script again once the bucket is reachable"
 fi
 if [ -n "$DEST" ]; then
 	if ! mkdir -p "$DEST" || ! cp "$BACKUP_DIR/$FILE" "$DEST/"; then
-		fail "The keys are off-site, but the copy to ${DEST} failed"
-		exit 1
+		die "The keys are off-site, but the copy to ${DEST} failed"
 	fi
 	ok "Encrypted copy kept in ${DEST}/$(basename "$FILE")"
 fi

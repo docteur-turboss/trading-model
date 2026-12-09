@@ -71,6 +71,24 @@ stub() {
 	chmod +x "$WORK/bin/$1"
 }
 
+# Stub kubectl of the restore-k8s.sh tests: logs each call to $KUBECTL_LOG,
+# serves pods mongo-0 / mysql-0, a writable primary and a succeeded Job.
+kubectl_recorder() {
+	stub kubectl <<'STUB_EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$KUBECTL_LOG"
+# A pod reading a stream drains it (the restore pipes into kubectl exec -i).
+case " $* " in *" -i "*) cat >/dev/null ;; esac
+case "$*" in
+*"get pods"*) echo "mongo-0" ;;
+*"get service"*) echo "mysql-0" ;;
+*isWritablePrimary*) echo "true" ;;
+*"status.succeeded"*) echo -n 1 ;; # retention Job done
+esac
+exit 0
+STUB_EOF
+}
+
 # age identities $WORK/<name>.txt, and the public key of one.
 age_keys() {
 	local k

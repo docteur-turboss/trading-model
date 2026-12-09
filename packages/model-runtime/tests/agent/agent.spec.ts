@@ -241,19 +241,32 @@ describe("TradingAgent", () => {
 		expect(dear.position()).toBeCloseTo(500 / 110, 6);
 	});
 
+	it.each([
+		[{}, 0.995, 0.01],
+		[{ epsilonStart: 0.5, epsilonMin: 0.4, epsilonDecay: 0.5 }, 0.4, 0.4],
+	])("decays epsilon %j per step down to its floor", (cfg, first, floor) => {
+		const { agent, step } = make({ stateManagerCfg: cfg, rng: () => 0.9 });
+		step(1);
+		expect(agent.epsilon).toBeCloseTo(first, 10);
+		for (let i = 0; i < 2000; i++) {
+			step(1);
+		}
+		expect(agent.epsilon).toBe(floor);
+	});
+
 	it("resetEpisode restores the wallet, epsilon and the reward baseline", () => {
 		const { agent, step, position } = make({
 			stateManagerCfg: { epsilonStart: 0.5, epsilonDecay: 0.5 },
 			rng: () => 0.9,
 		});
 		step(2);
-		expect(agent.state.getEpsilon()).toBe(0.25);
+		expect(agent.epsilon).toBe(0.25);
 
 		agent.resetEpisode();
 
 		expect(position()).toBe(0);
 		expect(agent.wallet.getCash()).toBe(1000);
-		expect(agent.state.getEpsilon()).toBe(0.5);
+		expect(agent.epsilon).toBe(0.5);
 		expect(step(1, 150).reward).toBe(0);
 	});
 });

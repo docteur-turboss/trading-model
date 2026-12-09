@@ -46,13 +46,7 @@ export function svidReadinessCheck(env: TlsEnvVars): ReadinessCheck {
  */
 const CHECK_TIMEOUT_MS = DurationMs.of(2000);
 
-/**
- * Mounts a dependency-aware readiness handler at `/health/ready`.
- * Runs every check in parallel, each bounded by its own `timeoutMs`, else by
- * `CHECK_TIMEOUT_MS` (a check that throws or times out is "error"). Returns 200 `{ status: "ok" }` when every
- * check passes, otherwise 503 with the per-dependency results. `/ping` stays
- * a pure liveness endpoint.
- */
+/** `/health/ready`: 200 when every check passes in time, else 503 (`/ping` stays pure liveness). */
 export function createReadinessHandler(
 	checks: ReadinessCheck[]
 ): RequestHandler {
