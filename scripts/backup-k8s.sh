@@ -275,7 +275,4 @@ if [ "$BACKUP_FAILURES" -gt 0 ]; then
   exit 1
 fi
 
-echo "══════════════════════════════════════════════════"
-echo "  Backup complete!"
-echo "  Location: ${BACKUP_DIR}"
-echo "══════════════════════════════════════════════════"
+banner "Backup complete!" "Location: ${BACKUP_DIR}"

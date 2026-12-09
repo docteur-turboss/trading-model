@@ -12,13 +12,11 @@
  *
  * Usage: node scripts/check-deps.mjs
  */
-import { existsSync, readdirSync, readFileSync, } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { internalNames } from './jest-workspace-mapper.cjs';
-import { WORKSPACE_ROOTS, walk as walkFiles } from './lib/fs.mjs';
+import { ROOT, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCOPE = '@trading-model/';
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test)\.(ts|tsx)$/;
@@ -38,23 +36,20 @@ function collectImports(files) {
 
 function loadWorkspaces() {
   const workspaces = [];
-  for (const group of WORKSPACE_ROOTS) {
-    for (const entry of readdirSync(join(ROOT, group))) {
-      const dir = join(ROOT, group, entry);
-      const manifestPath = join(dir, 'package.json');
-      if (!existsSync(manifestPath)) continue;
-      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-      const all = walk(join(dir, 'src')).concat(walk(join(dir, 'tests')));
-      const isTest = (file) => TEST_FILE.test(file) || relative(dir, file).startsWith('tests');
-      workspaces.push({
-        dir,
-        name: manifest.name,
-        deps: new Set(internalNames(manifest.dependencies)),
-        devDeps: new Set(internalNames(manifest.devDependencies)),
-        srcImports: collectImports(all.filter((file) => !isTest(file))),
-        testImports: collectImports(all.filter(isTest)),
-      });
-    }
+  for (const dir of workspaceDirs()) {
+    const manifestPath = join(dir, 'package.json');
+    if (!existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const all = walk(join(dir, 'src')).concat(walk(join(dir, 'tests')));
+    const isTest = (file) => TEST_FILE.test(file) || relative(dir, file).startsWith('tests');
+    workspaces.push({
+      dir,
+      name: manifest.name,
+      deps: new Set(internalNames(manifest.dependencies)),
+      devDeps: new Set(internalNames(manifest.devDependencies)),
+      srcImports: collectImports(all.filter((file) => !isTest(file))),
+      testImports: collectImports(all.filter(isTest)),
+    });
   }
   return workspaces;
 }

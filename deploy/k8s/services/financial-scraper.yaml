@@ -4,7 +4,6 @@ metadata:
   name: financial-scraper
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -19,7 +18,6 @@ metadata:
   name: financial-scraper
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 spec:
   strategy:
     # Surge first: with one replica (staging), maxUnavailable 1 left no ready
@@ -34,7 +32,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: financial-scraper
-        app.kubernetes.io/part-of: trading-model
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
@@ -42,13 +39,6 @@ spec:
     spec:
       serviceAccountName: financial-scraper
       terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
       # Even spread (ADR-0024): at most one pod more on a node than on the
       # emptiest one; the zone is best effort (nodes without the label qualify).
       topologySpreadConstraints:
@@ -74,15 +64,6 @@ spec:
         - name: financial-scraper
           image: ghcr.io/trading-model/financial-scraper:latest
           imagePullPolicy: Always
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: https
@@ -170,7 +151,6 @@ metadata:
   name: financial-scraper-collector
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false
 ---
 apiVersion: v1
@@ -179,7 +159,6 @@ metadata:
   name: financial-scraper-collector
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -194,7 +173,6 @@ metadata:
   name: financial-scraper-collector
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 spec:
   # One collector, no HPA. During a rollout the new pod starts next to the old
   # one; only the holder of the Lease below runs the crons (ADR-0057). The old
@@ -212,7 +190,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: financial-scraper-collector
-        app.kubernetes.io/part-of: trading-model
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
@@ -225,26 +202,10 @@ spec:
       automountServiceAccountToken: true
       # On stop the collector waits for the running scrape cycle, then hands the lease over (ADR-0057).
       terminationGracePeriodSeconds: 60
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
       containers:
         - name: financial-scraper-collector
           image: ghcr.io/trading-model/financial-scraper:latest
           imagePullPolicy: Always
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: https
@@ -367,7 +328,6 @@ metadata:
   name: financial-scraper-collector
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -375,7 +335,6 @@ metadata:
   name: financial-scraper-collector-lease
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
@@ -388,7 +347,6 @@ metadata:
   name: financial-scraper-collector-lease
   labels:
     app.kubernetes.io/component: financial-scraper-collector
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

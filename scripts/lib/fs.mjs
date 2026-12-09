@@ -1,8 +1,14 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Directories holding the `src` trees every gate scans. */
-export const WORKSPACE_ROOTS = ['packages', 'services'];
+export const ROOT = join(import.meta.dirname, '..', '..');
+
+/** Every `packages/*` and `services/*` directory of `root`, where every gate scans `src` (a missing group gives none). */
+export const workspaceDirs = (root = ROOT) =>
+  ['packages', 'services'].flatMap((group) => {
+    const dir = join(root, group);
+    return existsSync(dir) ? readdirSync(dir).map((name) => join(dir, name)) : [];
+  });
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage', 'build', '.git']);
 

@@ -4,7 +4,6 @@ metadata:
   name: api-gateway
   labels:
     app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -19,7 +18,6 @@ metadata:
   name: api-gateway
   labels:
     app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: trading-model
 spec:
   strategy:
     # Surge first: with one replica (staging), maxUnavailable 1 left no ready
@@ -34,7 +32,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: api-gateway
-        app.kubernetes.io/part-of: trading-model
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
@@ -42,13 +39,6 @@ spec:
     spec:
       serviceAccountName: api-gateway
       terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
       # Even spread (ADR-0024): at most one pod more on a node than on the
       # emptiest one; the zone is best effort (nodes without the label qualify).
       topologySpreadConstraints:
@@ -74,15 +64,6 @@ spec:
         - name: api-gateway
           image: ghcr.io/trading-model/api-gateway:latest
           imagePullPolicy: Always
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: https

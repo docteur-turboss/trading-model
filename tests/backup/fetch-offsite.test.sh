@@ -294,18 +294,9 @@ export BACKUP_S3_BUCKET=s3://backups/staging
 check "exit 1 on an unknown tier" not fetch --dest "$WORK/fetched-badtier" --tier yearly
 
 echo "restore-k8s.sh: the audit trail alone, from the monthly tier"
-# kubectl is a stub that records the commands it gets (as in pitr-chain.test.sh).
+# kubectl is a stub that records the commands it gets.
 STUB="$WORK/bin"
-stub kubectl <<'STUB_EOF'
-#!/usr/bin/env bash
-echo "$*" >>"$KUBECTL_LOG"
-case " $* " in *" -i "*) cat >/dev/null ;; esac
-case "$*" in
-*"get pods"*) echo "mongo-0" ;;
-*isWritablePrimary*) echo "true" ;;
-esac
-exit 0
-STUB_EOF
+kubectl_recorder
 export KUBECTL_LOG="$WORK/kubectl.log"
 : >"$KUBECTL_LOG"
 audit_restored() {
