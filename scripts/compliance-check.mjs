@@ -10,11 +10,10 @@
  * `rootDir` (default: the repo) lets the test point at a fake tree.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { walk } from './lib/fs.mjs';
+import { basename, join, resolve } from 'node:path';
+import { ROOT as REPO, walk } from './lib/fs.mjs';
 
-const ROOT = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
+const ROOT = resolve(process.argv[2] ?? REPO);
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const grab = (p, re) => {
   const m = read(p).match(re);
@@ -82,10 +81,6 @@ for (const [file, re] of SCANNED) {
 // Code identifiers cited in docs/compliance/ must exist in the code (issue #733).
 // shortcut: whole-tree substring search, so a name used only in a comment still passes; upgrade if that bites.
 const CODE_DIRS = ['services', 'packages', 'deploy', 'scripts', 'observability', 'tests', '.github'];
-// Identifiers allowed without a match in code. Each needs a reason.
-const IDENTIFIER_EXCEPTIONS = new Set([
-  // none yet
-]);
 const files = CODE_DIRS.flatMap((d) => walk(join(ROOT, d), () => true));
 const corpus = files.map((f) => readFileSync(f, 'utf8')).join('\n');
 const baseNames = new Set(files.map((f) => basename(f)));
@@ -94,7 +89,6 @@ for (const doc of readdirSync(join(ROOT, 'docs/compliance')).filter((f) => f.end
   const file = `docs/compliance/${doc}`;
   read(file).split('\n').forEach((line, i) => {
     for (const [, span] of line.matchAll(/`([^`\s]+)`/g)) {
-      if (IDENTIFIER_EXCEPTIONS.has(span)) continue;
       const found = span.endsWith('.ts') ? baseNames.has(basename(span)) : !IDENT.test(span) || corpus.includes(span);
       if (!found) errors.push(`${file}:${i + 1}: \`${span}\` not found in ${CODE_DIRS.join(', ')}`);
     }

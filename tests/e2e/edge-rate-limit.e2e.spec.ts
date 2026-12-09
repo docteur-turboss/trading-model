@@ -1,14 +1,13 @@
 import { describe, expect, it } from "@jest/globals";
-import { e2eTestTimeout, externalRequest, GATEWAY_API_KEY } from "./helpers";
+import { apiRequest, e2eTestTimeout, externalRequest } from "./helpers";
 
-const AUTH = { "x-api-key": GATEWAY_API_KEY };
 const PATH = "/v1/trader-trainer/training-status";
 
 /** Polls until the edge answers 200 again (the bucket drains at 20 r/s). */
 async function waitForBucket(): Promise<number> {
 	let status = 0;
 	for (let i = 0; i < 20 && status !== 200; i++) {
-		({ status } = await externalRequest(PATH, { headers: AUTH }));
+		({ status } = await apiRequest(PATH));
 		if (status !== 200) {
 			await new Promise((r) => setTimeout(r, 500));
 		}
@@ -25,9 +24,7 @@ describe("edge-proxy rate limit E2E", () => {
 		"returns 429 on a burst beyond the limit, 200 again once the bucket drained",
 		async () => {
 			const burst = await Promise.all(
-				Array.from({ length: 300 }, () =>
-					externalRequest(PATH, { headers: AUTH })
-				)
+				Array.from({ length: 300 }, () => apiRequest(PATH))
 			);
 			expect(burst.some((r) => r.status === 429)).toBe(true);
 			expect(await waitForBucket()).toBe(200);
@@ -40,7 +37,7 @@ describe("edge-proxy rate limit E2E", () => {
 		async () => {
 			expect(await waitForBucket()).toBe(200);
 			for (let i = 0; i < 10; i++) {
-				const { status } = await externalRequest(PATH, { headers: AUTH });
+				const { status } = await apiRequest(PATH);
 				expect(status).toBe(200);
 				await new Promise((r) => setTimeout(r, 500));
 			}

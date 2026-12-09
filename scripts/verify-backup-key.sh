@@ -42,39 +42,34 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 COMPONENTS="$(normalize_components "$COMPONENTS")"
+die() { fail "$*"; exit 1; }
 
 if [ -z "$IDENTITY" ]; then
-	fail "--identity is required: the age private key file to verify"
-	exit 1
+	die "--identity is required: the age private key file to verify"
 fi
 if [ ! -f "$IDENTITY" ] || [ ! -r "$IDENTITY" ]; then
-	fail "--identity ${IDENTITY} is not a readable file"
-	exit 1
+	die "--identity ${IDENTITY} is not a readable file"
 fi
 if [ -n "$DIR" ] && $OFFSITE; then
-	fail "--dir and --offsite are exclusive"
-	exit 1
+	die "--dir and --offsite are exclusive"
 fi
 [ -n "$DIR" ] || OFFSITE=true
 if ! command -v age >/dev/null || ! command -v age-keygen >/dev/null; then
-	fail "age is not installed"
-	exit 1
+	die "age is not installed"
 fi
 if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; then
-	fail "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-	exit 1
+	die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
 fi
 PARTS=()
 IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
 for part in "${REQUESTED[@]}"; do
 	case "$part" in
 	mongodb-audit | mysql | mysql-core | checkpoints | spire | risk) PARTS+=("$part") ;;
-	*) fail "Unknown component: ${part}"; exit 1 ;;
+	*) die "Unknown component: ${part}" ;;
 	esac
 done
 if [ "${#PARTS[@]}" -eq 0 ]; then
-	fail "No component to verify"
-	exit 1
+	die "No component to verify"
 fi
 
 # Group or others able to read the private key: the check still runs.
@@ -83,8 +78,7 @@ if [[ "$mode" =~ ^[0-7]+$ ]] && [ "${mode: -2}" != 00 ]; then
 	warn "${IDENTITY} is readable by group or others (mode ${mode}): chmod 600 it"
 fi
 if ! PUBLIC_KEY="$(age-keygen -y "$IDENTITY" 2>/dev/null)"; then
-	fail "${IDENTITY} is not an age identity file (age-keygen -y cannot read it)"
-	exit 1
+	die "${IDENTITY} is not an age identity file (age-keygen -y cannot read it)"
 fi
 export BACKUP_AGE_IDENTITY="$IDENTITY"
 
@@ -95,13 +89,11 @@ if $OFFSITE; then
 	[ -z "$TIMESTAMP" ] || fetch_args+=(--timestamp "$TIMESTAMP")
 	[ -z "$TIER" ] || fetch_args+=(--tier "$TIER")
 	if ! bash "$(dirname "$0")/fetch-offsite.sh" "${fetch_args[@]}"; then
-		fail "Cannot fetch a run from the off-site bucket: nothing verified"
-		exit 1
+		die "Cannot fetch a run from the off-site bucket: nothing verified"
 	fi
 fi
 if [ ! -d "$DIR" ]; then
-	fail "${DIR} is not a directory"
-	exit 1
+	die "${DIR} is not a directory"
 fi
 # shellcheck disable=SC2034 # read by backup-lib.sh functions
 BACKUP_DIR="$DIR"
@@ -113,37 +105,34 @@ else
 	MANIFEST="$(manifests_newest_first | head -1)"
 fi
 if [ -z "$MANIFEST" ]; then
-	fail "No run manifest${TIMESTAMP:+ for run ${TIMESTAMP}} in ${DIR}/manifests: nothing to verify"
-	exit 1
+	die "No run manifest${TIMESTAMP:+ for run ${TIMESTAMP}} in ${DIR}/manifests: nothing to verify"
 fi
 RUN="${MANIFEST##*/manifest_}"
 RUN="${RUN%%.json*}"
 RUN_DATE="$(date -u -d "@$(stamp_epoch "$RUN")" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null || echo "$RUN")"
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Backup Key Verification"
-echo "  Key: ${PUBLIC_KEY}"
-echo "  Run: ${RUN} (${RUN_DATE})"
-echo "  Components: ${PARTS[*]}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Backup Key Verification" "Key: ${PUBLIC_KEY}" \
+	"Run: ${RUN} (${RUN_DATE})" "Components: ${PARTS[*]}"
 
 FAILURES=0
 RESULTS=()
+# bad <log message> <result>: one failed component.
+bad() {
+	fail "$1"
+	RESULTS+=("FAIL $2")
+	FAILURES=$((FAILURES + 1))
+}
 
 # The manifest is sealed for the same recipients as the dumps: a key that
 # cannot open it cannot open them either.
 case "$MANIFEST" in
 *.age) ;;
 *)
-	fail "Run ${RUN} is not encrypted (${MANIFEST}): there is no key to verify"
-	exit 1
+	die "Run ${RUN} is not encrypted (${MANIFEST}): there is no key to verify"
 	;;
 esac
 if ! open_backup "$MANIFEST" </dev/null >/dev/null 2>&1; then
-	fail "The run manifest $(basename "$MANIFEST") does not decrypt with ${PUBLIC_KEY}"
-	exit 1
+	die "The run manifest $(basename "$MANIFEST") does not decrypt with ${PUBLIC_KEY}"
 fi
 ok "Run manifest decrypted"
 
@@ -154,56 +143,38 @@ for part in "${PARTS[@]}"; do
 		continue
 	fi
 	if [ -z "$MANIFEST_ENTRY" ]; then
-		fail "${part}: absent from run ${RUN} (its dump failed)"
-		RESULTS+=("FAIL ${part}: absent from the run manifest")
-		FAILURES=$((FAILURES + 1))
+		bad "${part}: absent from run ${RUN} (its dump failed)" "${part}: absent from the run manifest"
 		continue
 	fi
 	read -r path size sha <<<"$MANIFEST_ENTRY"
 	file="${DIR}/${path}"
 	if [ ! -f "$file" ]; then
-		fail "${part}: ${path} is missing"
-		RESULTS+=("FAIL ${part}: ${path} missing")
-		FAILURES=$((FAILURES + 1))
+		bad "${part}: ${path} is missing" "${part}: ${path} missing"
 		continue
 	fi
 	case "$file" in
 	*.age) ;;
 	*)
-		fail "${part}: ${path} is not encrypted"
-		RESULTS+=("FAIL ${part}: ${path} not encrypted")
-		FAILURES=$((FAILURES + 1))
+		bad "${part}: ${path} is not encrypted" "${part}: ${path} not encrypted"
 		continue
 		;;
 	esac
 	# Whole file into sha256sum (pipefail: age's own status counts).
 	if ! actual="$(age -d -i "$IDENTITY" "$file" | sha256sum | cut -d' ' -f1)"; then
-		fail "${part}: ${path} does not decrypt with ${PUBLIC_KEY}"
-		RESULTS+=("FAIL ${part}: ${path} does not decrypt with this key")
-		FAILURES=$((FAILURES + 1))
+		bad "${part}: ${path} does not decrypt with ${PUBLIC_KEY}" "${part}: ${path} does not decrypt with this key"
 		continue
 	fi
 	actual_size="$(file_size "$file")"
 	if [ "$actual_size" != "$size" ] || [ "$actual" != "$sha" ]; then
-		fail "${part}: ${path} decrypts but differs from the run manifest (${actual_size} bytes, sha256 ${actual})"
-		RESULTS+=("FAIL ${part}: ${path} differs from the run manifest")
-		FAILURES=$((FAILURES + 1))
+		bad "${part}: ${path} decrypts but differs from the run manifest (${actual_size} bytes, sha256 ${actual})" "${part}: ${path} differs from the run manifest"
 		continue
 	fi
 	ok "${part}: ${path} decrypted, sha256 verified"
 	RESULTS+=("OK   ${part}: ${path} (${size} bytes)")
 done
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Verified at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-echo "  Key: ${PUBLIC_KEY}"
-echo "  Run: ${RUN} (${RUN_DATE})"
-for result in "${RESULTS[@]}"; do echo "  ${result}"; done
-if [ "$FAILURES" -eq 0 ]; then
-	echo "  Result: PASS (${#PARTS[@]} component(s) decrypted)"
-else
-	echo "  Result: FAIL (${FAILURES} of ${#PARTS[@]} component(s))"
-fi
-echo "══════════════════════════════════════════════════"
+VERDICT="PASS (${#PARTS[@]} component(s) decrypted)"
+[ "$FAILURES" -eq 0 ] || VERDICT="FAIL (${FAILURES} of ${#PARTS[@]} component(s))"
+banner "Verified at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" "Key: ${PUBLIC_KEY}" \
+	"Run: ${RUN} (${RUN_DATE})" "${RESULTS[@]}" "Result: ${VERDICT}"
 [ "$FAILURES" -eq 0 ]

@@ -34,9 +34,6 @@
 //     kind of the application overlay is in deploy-identity/app-role.yaml (or,
 //     for the cluster-scope ones, cluster-role.yaml), every kind of the
 //     node-agents overlay in node-role.yaml or cluster-role.yaml
-//   - risk-execution stays replicas: 1, strategy Recreate, no HPA: one writer
-//     of its volume, the rollout pause is accepted (ADR-0064 §10, issue #2879)
-//   - mongo-audit runs a bootstrap script that adds every pod to the replica set (issue #2197)
 // Usage: node tests/k8s/check-overlays.mjs   (needs kubectl)
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";

@@ -4,7 +4,6 @@ metadata:
   name: trader-trainer
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -19,7 +18,6 @@ metadata:
   name: trader-trainer
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 spec:
   revisionHistoryLimit: 3
   # One trainer, no HPA (ADR-0044). During a rollout the new pod starts next to
@@ -39,7 +37,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: trader-trainer
-        app.kubernetes.io/part-of: trading-model
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
@@ -51,13 +48,6 @@ spec:
       # preStop 10 s, then the end of the current generation, the model store
       # and publish, and the Lease release (ADR-0058).
       terminationGracePeriodSeconds: 120
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
       # Even spread (ADR-0024): at most one pod more on a node than on the
       # emptiest one; the zone is best effort (nodes without the label qualify).
       topologySpreadConstraints:
@@ -83,15 +73,6 @@ spec:
         - name: trader-trainer
           image: ghcr.io/trading-model/trader-trainer:latest
           imagePullPolicy: Always
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: https
@@ -183,7 +164,6 @@ metadata:
   name: trainer-checkpoints-pvc
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 spec:
   accessModes:
     - ReadWriteMany
@@ -201,7 +181,6 @@ metadata:
   name: trader-trainer
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -209,7 +188,6 @@ metadata:
   name: trader-trainer-lease
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
@@ -222,7 +200,6 @@ metadata:
   name: trader-trainer-lease
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

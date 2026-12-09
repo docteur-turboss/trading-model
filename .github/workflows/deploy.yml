@@ -1119,7 +1119,10 @@ jobs:
         shell: bash
         run: |
           bash deploy/k8s/scripts/deploy-release.sh wait "$NAMESPACE"
-          bash deploy/k8s/scripts/deploy-release.sh redis-last "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
+          # A rollback target may predate the restart to an older Redis (issue #3783): the workflow's own script.
+          script=deploy/k8s/scripts/deploy-release.sh
+          [ "${{ inputs.rollback }}" != true ] || script="workflow-src/$script"
+          bash "$script" redis-last "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
 
       # First upgrade to a release with MySQL TLS: the migrations ran while mysqld still served
       # its auto-generated certificate and left the users unbound. run-migrations.sh binds them

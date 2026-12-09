@@ -581,16 +581,9 @@ fi
 
 if [[ ",${COMPONENTS}," == *,spire,* || ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
 
-echo ""
-echo "══════════════════════════════════════════════════"
-echo "  Trading Model — Database Restore (K8s)"
-echo "  Backup Dir: ${BACKUP_DIR}"
-echo "  Timestamp: ${RESTORE_TIMESTAMP}"
-[ -n "$RESTORE_UNTIL" ] && echo "  Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"
-echo "  Components: ${COMPONENTS}"
-[ -z "$RESTORE_HELPER_IMAGE" ] || echo "  Helper image: ${RESTORE_HELPER_IMAGE}"
-echo "══════════════════════════════════════════════════"
-echo ""
+banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
+  "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
+  "Components: ${COMPONENTS}" ${RESTORE_HELPER_IMAGE:+"Helper image: ${RESTORE_HELPER_IMAGE}"}
 
 IFS=',' read -ra PARTS <<< "$COMPONENTS"
 # Logs `restore-timing component=<c> seconds=<n>` after each component really
@@ -621,10 +614,7 @@ if ! $DRY_RUN; then
   run_components
   DRY_RUN=false
   if [ "$RESTORE_FAILURES" -gt 0 ]; then
-    echo ""
-    echo "══════════════════════════════════════════════════"
-    echo "  Restore REFUSED: ${RESTORE_FAILURES} check(s) failed, nothing was touched"
-    echo "══════════════════════════════════════════════════"
+    banner "Restore REFUSED: ${RESTORE_FAILURES} check(s) failed, nothing was touched"
     exit 1
   fi
   ok "Every component checked: restoring"
@@ -634,13 +624,8 @@ RESTORE_STARTED=$SECONDS
 run_components
 $DRY_RUN || log "restore-timing component=total seconds=$((SECONDS - RESTORE_STARTED))"
 
-echo ""
 if [ "$RESTORE_FAILURES" -gt 0 ]; then
-  echo "══════════════════════════════════════════════════"
-  echo "  Restore FAILED: ${RESTORE_FAILURES} step(s)"
-  echo "══════════════════════════════════════════════════"
+  banner "Restore FAILED: ${RESTORE_FAILURES} step(s)"
   exit 1
 fi
-echo "══════════════════════════════════════════════════"
-echo "  Restore complete!"
-echo "══════════════════════════════════════════════════"
+banner "Restore complete!"
