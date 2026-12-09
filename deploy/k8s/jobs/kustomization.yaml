@@ -19,3 +19,8 @@ configMapGenerator:
       - fetch-offsite.sh=../../../scripts/fetch-offsite.sh
     options:
       disableNameSuffixHash: true
+# Restricted Pod Security profile and placement of every CronJob.
+patches:
+  - path: cronjob-pod.yaml
+    target:
+      kind: CronJob

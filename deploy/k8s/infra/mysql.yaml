@@ -353,7 +353,6 @@ spec:
           protocol: TCP
   egress:
     - to:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3306

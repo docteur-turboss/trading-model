@@ -40,29 +40,10 @@ spec:
         spec:
           serviceAccountName: backup-runner
           restartPolicy: Never
-          # backup-data is ReadWriteOnce: run next to the exporter's volume.
-          affinity:
-            podAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  podAffinityTerm:
-                    labelSelector:
-                      matchLabels:
-                        app.kubernetes.io/component: backup-metrics
-                    topologyKey: kubernetes.io/hostname
           containers:
             - name: retention
               image: ghcr.io/trading-model/backup-tools:latest
               imagePullPolicy: Always
-              securityContext:
-                runAsNonRoot: true
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop:
-                    - ALL
-                seccompProfile:
-                  type: RuntimeDefault
               command:
                 - sh
                 - -c
@@ -130,9 +111,3 @@ spec:
             - name: backup-data
               persistentVolumeClaim:
                 claimName: backup-data
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1001
-            fsGroup: 1001
-            seccompProfile:
-              type: RuntimeDefault
