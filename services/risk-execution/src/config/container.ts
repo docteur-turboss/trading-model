@@ -83,10 +83,8 @@ export async function createRiskExecutionApp() {
 		intervalMs: DurationMs.of(ENV.RISK_TICK_MS),
 	});
 
-	const handlers = createHandlers(
-		risk,
-		(outcome) => RISK_ORDERS_TOTAL.inc({ mode, outcome }),
-		["decision-consumer"]
+	const handlers = createHandlers(risk, (outcome) =>
+		RISK_ORDERS_TOTAL.inc({ mode, outcome })
 	);
 	const server = await createServiceServer({
 		env: ENV,

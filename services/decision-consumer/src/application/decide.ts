@@ -1,9 +1,10 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Intent } from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
+import type { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -21,19 +22,8 @@ import {
 } from "../config/metrics";
 import { decisionId, type PromotedModel } from "../domain/decision";
 
-interface Trainer {
-	manifest(symbol: string, version: string): Promise<ModelManifest>;
-	weights(symbol: string, version: string): Promise<{ bytes: Uint8Array }>;
-}
-
-interface Scraper {
-	candles(
-		symbol: string,
-		from: number,
-		to: number,
-		intervalMs: number
-	): Promise<CandleData[]>;
-}
+type Trainer = Pick<TrainerClient<ModelManifest>, "manifest" | "weights">;
+type Scraper = Pick<ScraperClient, "candles">;
 
 interface Risk {
 	position(symbol: string): Promise<number>;

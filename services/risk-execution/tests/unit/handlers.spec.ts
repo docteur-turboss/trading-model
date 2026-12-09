@@ -32,9 +32,7 @@ function build() {
 		})),
 	};
 	const metrics = jest.fn<(outcome: string) => void>();
-	const h = createHandlers(risk as unknown as RiskExecution, metrics, [
-		"decision-consumer",
-	]);
+	const h = createHandlers(risk as unknown as RiskExecution, metrics);
 	/** Response of `route` called by `who`. */
 	const call = async (
 		route: keyof typeof h,
@@ -68,15 +66,6 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 
 	it("a request without a SPIFFE identity is refused", async () => {
 		expect(await build().status("intent", {} as never, {})).toBe(403);
-	});
-
-	it("no decision consumer identity configured: by default nobody sends intents", async () => {
-		const { risk } = build();
-		const h = createHandlers(risk as unknown as RiskExecution, () => undefined);
-		expect((await h.intent(input({}), caller("trader-trainer"))).status).toBe(
-			403
-		);
-		expect(risk.submitIntent).not.toHaveBeenCalled();
 	});
 
 	it("admin routes: the service's own identity only, the consumer cannot read, engage or re-arm", async () => {
