@@ -37,7 +37,7 @@ Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cl
 
 | Where | Setting | Lost on a crash of the Docker VM |
 |-------|---------|----------------------------------|
-| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s | etcd may be corrupt: rebuild the cluster |
+| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s with controller-manager `--node-monitor-grace-period=300s` (below that, the node goes NotReady every minute) | etcd may be corrupt: rebuild the cluster |
 | `bootstrap.sh prereqs` | cert-manager `--leader-elect=false`, ingress-nginx `--election-ttl=120s` | nothing |
 | Overlay, `mysql` | `--innodb-flush-log-at-trx-commit=2`, `--sync-binlog=0` | about 1 s of commits |
 | Overlay, `mongo-audit` | `--journalCommitInterval 500` | up to 500 ms of writes |
