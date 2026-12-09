@@ -7,9 +7,11 @@ import {
 	type StartedTestContainer,
 	Wait,
 } from "testcontainers";
-import type { RedisConnectionConfig } from "../../src/redis-config";
 import { createRedisClient } from "../../src/redis-connection-manager";
-import { redisConnectionFromEnv } from "../../src/redis-env";
+import {
+	type RedisConnectionConfig,
+	redisConnectionFromEnv,
+} from "../../src/redis-env";
 import { composeImage, eventually } from "./support";
 
 const MASTER_NAME = "mymaster";

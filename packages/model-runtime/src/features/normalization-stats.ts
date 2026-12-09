@@ -20,7 +20,6 @@ export class NormalizationStats {
 		return this._count < 2 ? 0 : Math.sqrt(this._m2 / (this._count - 1));
 	}
 
-	/** Normalise `value` to z-score using current running statistics. */
 	normalize(value: number): number {
 		const std = this.getStd();
 		if (std < 1e-10) {

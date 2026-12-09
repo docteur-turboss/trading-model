@@ -1,4 +1,4 @@
-import { DurationMs } from "./primitives/time-ids";
+import { DurationMs } from "./primitives/numbers";
 
 export interface BackoffConfig {
 	baseDelayMs?: DurationMs;

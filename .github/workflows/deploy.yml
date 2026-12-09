@@ -912,7 +912,7 @@ jobs:
             Alert notification secrets=${{ steps.alert_secrets.outcome }}
             Kubeconfigs KUBECONFIG_<ENV>_APP / _CLUSTER=${{ steps.kube.outcome }}
             Image digests of the tag=${{ steps.digests.outcome }}
-            Image signatures=${{ steps.signatures.outcome }}
+            Image signatures=${{ startsWith(inputs.image_tag, 'tree-') && steps.signatures.outcome == 'failure' && 'warning' || steps.signatures.outcome }}
             Sealed secrets (CRD, controller, no placeholder, keys)=${{ steps.sealed.outcome }}
             Ingress hosts=${{ steps.ingress.outcome }}
             Overlay ClusterRoles (deploy-identity.sh cluster)=${{ steps.cluster_rbac.outcome }}

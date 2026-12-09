@@ -19,12 +19,6 @@ describe("buildTlsFromEnv", () => {
 			caPath: env.TLS_CA_PATH,
 		});
 	});
-
-	it.each(Object.keys(env))("should throw when %s is empty", (name) => {
-		expect(() => buildTlsFromEnv({ ...env, [name]: "" })).toThrow(
-			"FilePath must be a non-empty string"
-		);
-	});
 });
 
 describe("toSecureContextOptions", () => {

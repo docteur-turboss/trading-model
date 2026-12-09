@@ -5,7 +5,7 @@ import {
 	MarketType,
 	type SourceType,
 } from "@trading-model/contracts/market-data.types";
-import type { AssetType, Signal } from "@trading-model/contracts/wire/signals";
+import type { AssetType } from "@trading-model/contracts/wire/signals";
 import {
 	Price,
 	type TradingSymbol,
@@ -64,7 +64,11 @@ export class SignalBarHistory {
 		const days = new Map<string, Map<string, number>>();
 		const seenAt = new Map<string, number>();
 		for (const signal of signals) {
-			const day = _ownMarketDay(signal, symbol);
+			// Only own `market` signals that carry a `period` make a day.
+			const day =
+				signal.dimension === "market" && signal.assetId === symbol
+					? signal.payload.period?.start
+					: undefined;
 			if (!day) {
 				continue;
 			}
@@ -116,13 +120,6 @@ export class SignalBarHistory {
 		this._onIssue(symbol, issue);
 		return true;
 	}
-}
-
-/** The day of an own `market` signal that carries a `period`; otherwise undefined. */
-function _ownMarketDay(signal: Signal, assetId: string): string | undefined {
-	return signal.dimension === "market" && signal.assetId === assetId
-		? signal.payload.period?.start
-		: undefined;
 }
 
 function _bar(

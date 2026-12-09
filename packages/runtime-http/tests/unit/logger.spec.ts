@@ -106,22 +106,12 @@ describe("logger singleton", () => {
 		[undefined, undefined, "Debug"],
 		// LOG_LEVEL is accepted in any case
 		["production", "DEBUG", "Debug"],
+		// #617: LOG_LEVEL applies in production, not a forced WARN
+		["production", "info", "Info"],
+		["development", "error", "Error"],
 	])("NODE_ENV %s, LOG_LEVEL %s gives %s", (nodeEnv, logLevel, expected) => {
 		const loaded = load(nodeEnv, logLevel);
 		expect(loaded.logger._logLevel).toBe(loaded.LogLevel[expected]);
-	});
-
-	it("should write INFO in production when LOG_LEVEL is info", () => {
-		load("production", "info").logger.info("Service started successfully");
-		expect(spies.info).toHaveBeenCalledTimes(1);
-		expect(String(spies.info.mock.calls[0][0])).toContain(
-			"Service started successfully"
-		);
-	});
-
-	it("should hide WARN when LOG_LEVEL is error", () => {
-		load("development", "error").logger.warn("hidden");
-		expect(spies.warn).not.toHaveBeenCalled();
 	});
 
 	it("should fall back to the NODE_ENV default and warn on an invalid LOG_LEVEL", () => {

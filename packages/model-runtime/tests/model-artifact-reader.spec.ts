@@ -2,11 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import {
-	MODEL_SYMBOL_PATTERN,
-	readModelFile,
-	readModelManifest,
-} from "../src/model-artifact-reader";
+import { readModelFile, readModelManifest } from "../src/model-artifact-reader";
 
 const VERSION = "20261125T010203Z-0123456789ab";
 let root: string;
@@ -42,15 +38,6 @@ describe("readModelFile", () => {
 		["the symbol .", ".", VERSION],
 	])("returns undefined for %s", async (_name, symbol, version) => {
 		expect(await read(symbol, version)).toBe(undefined);
-	});
-
-	it.each([
-		["BTC-USDT", true],
-		["BTCUSDT", true],
-		["..", false],
-		[".", false],
-	])("symbol pattern on %p: %p", (symbol, valid) => {
-		expect(MODEL_SYMBOL_PATTERN.test(symbol)).toBe(valid);
 	});
 });
 

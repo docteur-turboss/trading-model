@@ -13,7 +13,7 @@ const ts = require("typescript");
 const ROOT = resolve(import.meta.dirname, "..");
 const SPEC_PATH = join(ROOT, "docs/services/openapi/api-gateway.yaml");
 const KNOWN_GAPS_PATH = join(ROOT, "scripts/api-contract-known-gaps.json");
-const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/config/workload-identity.ts");
+const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/spiffe.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 const API_MAJOR_VERSION = 1;
 

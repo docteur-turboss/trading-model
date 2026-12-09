@@ -13,7 +13,7 @@ Depends on `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothin
 | `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`, `parseRedisNodes`, `RedisEnv` | Builds the connection from `REDIS_SENTINELS` or `REDIS_URL` |
 | `@trading-model/persistence/redis-connection-manager` | `createRedisClient` | Redis client creation |
 | `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`, `MongoConnectionConfig` | MongoDB client lifecycle |
-| `@trading-model/persistence/mongo-utils` | `mongoAuthFromEnv` | Mongo pool options and authentication |
+| `@trading-model/persistence/mongo-utils` | `mongoAuthFromEnv` | Mongo authentication |
 
 ## See also
 

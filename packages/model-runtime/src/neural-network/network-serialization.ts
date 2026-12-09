@@ -1,7 +1,6 @@
 import { agentError } from "../errors";
 import type { LayerMemory } from "./type";
 
-/** Trainable parameters (weights + biases) of all layers. */
 export function parameterCount(layers: LayerMemory[]): number {
 	return layers.reduce(
 		(total, layer) => total + layer.weights.length + layer.bias.length,

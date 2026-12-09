@@ -7,7 +7,6 @@ import {
 import {
 	classifyDeliveryError,
 	DlqReason,
-	ErrorActionType,
 	MAX_RETRIES,
 } from "../../../src/bus/delivery-error-classifier";
 import { createMockMessage } from "../../fixtures/broker.fixture";
@@ -19,37 +18,23 @@ function params() {
 }
 
 describe("classifyDeliveryError", () => {
-	it("should dead-letter a DeadLetterError at once with its reason", () => {
+	it.each([
+		[
+			"a DeadLetterError at once with its reason",
+			deadLetterError("rejected", { reason: DlqReason.RejectedBySubscriber }),
+			1,
+			DlqReason.RejectedBySubscriber,
+		],
+		["nothing below the retry budget (retry)", transient, 1, undefined],
+		[
+			"a failure once the budget is spent",
+			transient,
+			MAX_RETRIES,
+			DlqReason.MaxRetriesExceeded,
+		],
+	])("should dead-letter %s", (_name, err, attempt, reason) => {
 		expect(
-			classifyDeliveryError(
-				deadLetterError("rejected", {
-					reason: DlqReason.RejectedBySubscriber,
-				}),
-				1 as SequenceNumber,
-				params()
-			)
-		).toEqual({
-			action: ErrorActionType.DLQ,
-			reason: DlqReason.RejectedBySubscriber,
-		});
-	});
-
-	it("should retry an at-least-once failure below the retry budget", () => {
-		expect(
-			classifyDeliveryError(transient, 1 as SequenceNumber, params())
-		).toEqual({ action: ErrorActionType.RETRY });
-	});
-
-	it("should dead-letter an at-least-once failure once the budget is spent", () => {
-		expect(
-			classifyDeliveryError(
-				transient,
-				MAX_RETRIES as unknown as SequenceNumber,
-				params()
-			)
-		).toEqual({
-			action: ErrorActionType.DLQ,
-			reason: DlqReason.MaxRetriesExceeded,
-		});
+			classifyDeliveryError(err, attempt as SequenceNumber, params())
+		).toBe(reason);
 	});
 });
