@@ -194,7 +194,7 @@ failover_to() {
 # template, takes the master role, redis-0 is updated as its replica and takes the role back.
 redis_swap() {
 	local ns="$1" part replicas upd live next t="--timeout=$((300 * FACTOR))s"
-	read -r part replicas upd <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision}')"
+	read -r part replicas upd next <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision} {.spec.template.spec.containers[?(@.name=="redis")].image}')"
 	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
 		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
 	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
@@ -205,16 +205,15 @@ redis_swap() {
 		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
 			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
 	fi
-	live=$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.spec.containers[?(@.name=="redis")].image}') &&
-		next=$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].image}') || return 1
+	live=$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.spec.containers[?(@.name=="redis")].image}') || return 1
 	live=${live%%@*} next=${next%%@*}
 	live=${live##*:} next=${next##*:}
 	# A replica cannot load the RDB of a newer Redis (8.12 writes v17, unknown to 8.10): back to an older
 	# Redis, redis-0 restarts from its AOF (no RDB preamble) and the sentinels after it, so none names its
 	# old IP and it starts cold (redis-ha.sh). Redis is down during the restart.
-	if [ "$live" != "$next" ] && [ "$(printf '%s\n' "$live" "$next" | sort -V | head -n 1)" = "$next" ]; then
+	if [ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C; then
 		echo "redis-0 runs Redis $live, the template $next: restarted with the sentinels, no failover"
-		kubectl patch statefulset redis -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
+		redis_unpartition "$ns" &&
 			kubectl delete pod redis-0 -n "$ns" &&
 			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel &&
 			kubectl rollout status statefulset/redis -n "$ns" "$t" &&
