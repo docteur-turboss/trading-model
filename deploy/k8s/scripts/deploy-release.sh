@@ -373,7 +373,8 @@ release_replicas() {
 	kubectl delete job $INIT_JOBS -n "$ns" --ignore-not-found
 	for dep in $(kubectl get hpa -n "$ns" \
 		-o jsonpath='{range .items[?(@.spec.scaleTargetRef.kind=="Deployment")]}{.spec.scaleTargetRef.name}{"\n"}{end}'); do
-		last=$(kubectl get deployment "$dep" -n "$ns" -o json | jq -r --arg a "$ann" '.metadata.annotations[$a] // empty')
+		# An HPA can outlive its Deployment (a failed first deploy rolled back): nothing to release.
+		last=$(kubectl get deployment "$dep" -n "$ns" --ignore-not-found -o json | jq -r --arg a "$ann" '.metadata.annotations[$a] // empty')
 		[ -n "$last" ] || continue
 		echo "$last" | jq -e '.spec | has("replicas")' >/dev/null || continue
 		kubectl annotate deployment "$dep" -n "$ns" --overwrite "$ann=$(echo "$last" | jq -c 'del(.spec.replicas)')"
