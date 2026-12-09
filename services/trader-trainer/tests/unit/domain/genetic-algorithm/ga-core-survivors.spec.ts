@@ -141,7 +141,6 @@ describe("genome-control", () => {
 		const ctrl = {
 			...createGAControlGenome(),
 			termination: {
-				rewardThreshold: 10,
 				stagnationPatience: 3,
 				maxGenerations: 5,
 				timeBudgetMs: 1000,
@@ -149,14 +148,12 @@ describe("genome-control", () => {
 		} as GAControlGenome;
 		const base = {
 			generation: 0,
-			bestFitness: 0,
 			stagnation: 0,
 			elapsedMs: 0,
 			ctrl,
 		};
 		expect(checkTerminationConditions(base)).toEqual({ shouldStop: false });
 		for (const [over, reason] of [
-			[{ bestFitness: 10 }, "Reward threshold reached"],
 			[{ stagnation: 3 }, "Stagnation patience exceeded"],
 			[{ generation: 5 }, "Max generations reached"],
 			[{ elapsedMs: 1000 }, "Time budget exceeded"],
@@ -169,7 +166,6 @@ describe("genome-control", () => {
 		expect(
 			checkTerminationConditions({
 				...base,
-				bestFitness: 9,
 				stagnation: 2,
 				generation: 4,
 				elapsedMs: 999,

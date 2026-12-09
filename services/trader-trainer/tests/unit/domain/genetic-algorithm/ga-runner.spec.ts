@@ -103,7 +103,6 @@ describe("full GA loop", () => {
 		const runner = makeRunner({
 			initialControl: {
 				termination: {
-					rewardThreshold: Number.POSITIVE_INFINITY,
 					stagnationPatience: 1000,
 					maxGenerations: 100,
 					timeBudgetMs: 3_600_000,

@@ -41,6 +41,8 @@ const GENOME = {
 		evaluation: { episodesPerIndividual: 1 },
 		selectionType: "tournament",
 		fitnessType: "sharpe",
+		// Written by release N-1 (+Infinity serialised as null): must still load.
+		termination: { rewardThreshold: null },
 	},
 	network: {
 		inputDim: 4,
