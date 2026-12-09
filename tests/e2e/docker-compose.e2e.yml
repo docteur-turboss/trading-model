@@ -91,8 +91,8 @@ services:
     environment:
       PROMOTED_MODELS: ETHUSDT@20261127T000000Z-d3a6453ea857
       DECISION_TICK_MS: '5000'
-      # Small orders: a full-size one (10 % of 10000) exceeds risk-execution's per-order notional limit (5 %).
-      RISK_ALLOCATED_CAPITAL: '1000'
+      # Same limits as risk-execution (config:check): a gap above its per-order cap is split.
+      RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":0.01},"ETHUSDT":{"maxQuantity":1}}'
 
   risk-execution:
     environment:
