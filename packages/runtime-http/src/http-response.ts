@@ -49,7 +49,7 @@ function parseResponseBody<TResponse>(
 	return schema ? schema.parse(parsed) : (parsed as TResponse);
 }
 
-function collectResponseBody<TResponse>(
+export function collectResponseBody<TResponse>(
 	context: ResponseCollectionContext<TResponse>
 ): Promise<TResponse | undefined> {
 	const { res, method, urlStr, schema } = context;
@@ -94,5 +94,3 @@ function collectResponseBody<TResponse>(
 		});
 	});
 }
-
-export { collectResponseBody };
