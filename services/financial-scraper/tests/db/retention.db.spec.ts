@@ -94,7 +94,10 @@ async function count(table: string): Promise<number> {
 
 beforeAll(async () => {
 	container = containerOfPort(uri.port);
-	db = await createConnection({ uri: process.env.TEST_MYSQL_URI });
+	db = await createConnection({
+		uri: process.env.TEST_MYSQL_URI,
+		allowPublicKeyRetrieval: true,
+	});
 	await db.query("SET FOREIGN_KEY_CHECKS = 0");
 	for (const [table, column] of ALL) {
 		await db.query(`DROP TABLE IF EXISTS \`${table}\``);
