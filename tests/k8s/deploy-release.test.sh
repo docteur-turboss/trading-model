@@ -64,7 +64,16 @@ if [ "$1" = get ] && [ "$2" = pods ]; then printf "%b" "${STUB_PODS:-}"; exit 0;
 if [ "$1" = get ] && [[ $2 == statefulset/* ]]; then [[ $* == *updateRevision* ]] && printf '%s-abc' "${2#*/}"; exit 0; fi
 # Redis swap (issue #2882): "$STUB_REDIS" = partition replicas updateRevision [image]; pods run revision `old`
 # and image $STUB_IMAGE.
+# Redis image tag of the template (issue #3794): $STUB_BEFORE_TAG on the first read, then $STUB_TAG.
+if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *'.image}'* ]] && [ -n "${STUB_TAG:-}" ]; then
+	tag="${STUB_BEFORE_TAG:-$STUB_TAG}"
+	[ ! -e "$STUB_LOG.tag" ] || tag="$STUB_TAG"
+	: >"$STUB_LOG.tag"
+	printf 'redis:%s@sha256:x' "$tag"
+	exit 0
+fi
 if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *partition* ]]; then printf '%s' "${STUB_REDIS:-}"; exit 0; fi
+if [ "$1" = get ] && [ "$2" = statefulset ] && [[ $* == *'{.spec.replicas}'* ]]; then printf '%s' "${STUB_REPLICAS:-1}"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = pod ] && [[ $* == *image* ]]; then printf '%s' "${STUB_IMAGE:-}"; exit 0; fi
 if [ "$1" = get ] && [ "$2" = pod ]; then [[ $* == *podIP* ]] && printf 'ip-%s' "$3" || printf old; exit 0; fi
 # Sentinel in $STUB_MASTER: FAILOVER promotes the other pod, unless $STUB_NO_PROMOTE. CLIENT PAUSE
@@ -265,6 +274,17 @@ STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 ne
 	[ "$(log_line 'delete pod redis-0')" -lt "$(log_line 'component=redis-sentinel')" ] &&
 	[ "$(log_line 'component=redis-sentinel')" -lt "$(log_line 'patch statefulset redis -n ns.*"partition":1')" ] &&
 	ok "partitioned redis-0 on a newer Redis than the template: restarted with the sentinels, no failover" || ko "redis downgrade: $(cat "$WORK/log")"
+# Three nodes (issue #3794): an 8.12 -> 8.10 template change restarts every pod from the AOF, then the sentinels.
+: >"$WORK/log"
+rm -f "$STUB_LOG.tag"
+STUB_REPLICAS=3 STUB_TAG="8.12.0" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+	! grep -q 'delete pod' "$WORK/log" && ok "same Redis tag on three nodes: no cold restart" || ko "same tag: $(cat "$WORK/log")"
+rm -f "$STUB_LOG.tag"
+: >"$WORK/log"
+STUB_REPLICAS=3 STUB_TAG="8.10.3" STUB_BEFORE_TAG="8.12.0" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis$')" -lt "$(log_line 'component=redis-sentinel')" ] &&
+	[ "$(log_line 'component=redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis ')" ] &&
+	ok "three nodes going back to an older Redis: all pods restarted from the AOF before the rollout wait" || ko "redis 3-node downgrade: $(cat "$WORK/log")"
 # Rollback of a run stopped inside the swap, master on redis-1: redis-0 master and one pod before the undo.
 echo ip-redis-1 >"$WORK/master"
 echo 1 >"$STUB_SWAP"
