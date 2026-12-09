@@ -44,7 +44,6 @@ export class MultiAssetWallet {
 	position(asset: string): Volume {
 		return Volume.of(this._positions.get(this._known(asset)) as number);
 	}
-	/** Marked price of the asset. */
 	price(asset: string): Price {
 		return this._prices.get(this._known(asset)) as Price;
 	}
@@ -145,3 +144,36 @@ export class MultiAssetWallet {
 		);
 	}
 }
+
+export interface WalletAPI {
+	buy: (amount: Volume, fillPrice?: Price) => boolean;
+	sell: (amount: Volume, fillPrice?: Price) => boolean;
+	setPrice: (newPrice: Price) => void;
+	getPosition: () => Volume;
+	getCash: () => Cash;
+	getValuation: () => Cash;
+	getPrice: () => Price;
+	getPnL: () => Cash;
+	getCostsPaid: () => { feesPaid: number; executionCostPaid: number };
+	reset: () => void;
+}
+
+const ASSET = "asset";
+
+export const createWallet = (params: WalletConfigParams): WalletAPI => {
+	const { initialCash, decimals } = resolveWalletConfig(params);
+	const wallet = new MultiAssetWallet(params, [ASSET]);
+	return {
+		buy: (amount, fillPrice) => wallet.buy(ASSET, amount, fillPrice),
+		sell: (amount, fillPrice) => wallet.sell(ASSET, amount, fillPrice),
+		setPrice: (newPrice) => wallet.setPrice(ASSET, newPrice),
+		getPosition: () => wallet.position(ASSET),
+		getCash: () => wallet.cash,
+		getValuation: () => wallet.valuation(),
+		getPrice: () => wallet.price(ASSET),
+		getPnL: () =>
+			Cash.round(Cash.sub(wallet.valuation(), initialCash), decimals),
+		getCostsPaid: () => wallet.costsPaid,
+		reset: () => wallet.reset(),
+	};
+};

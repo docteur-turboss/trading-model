@@ -6,8 +6,10 @@ import {
 	Price,
 	Volume,
 } from "@trading-model/primitives/primitives";
-import { MultiAssetWallet } from "../../src/env/multi-asset-wallet";
-import { createWallet } from "../../src/env/wallet-manager";
+import {
+	createWallet,
+	MultiAssetWallet,
+} from "../../src/env/multi-asset-wallet";
 
 const make = (cfg: Partial<Parameters<typeof createWallet>[0]> = {}) =>
 	createWallet({

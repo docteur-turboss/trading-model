@@ -109,7 +109,7 @@ describe("network serialization", () => {
 describe("feature vector codec", () => {
 	test("encode then decode restores every input", () => {
 		const data = Float32Array.from({ length: FEATURE_DIM }, (_, i) => i + 1);
-		const fv = FeatureVector.fromFloat32Array(data);
+		const fv = new FeatureVector(data);
 		expect(fv.candle.close).toBe(1);
 		expect(fv.bias).toBe(FEATURE_DIM);
 		expect(fv.toFloat32Array()).toEqual(data);

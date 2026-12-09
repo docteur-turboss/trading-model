@@ -8,7 +8,7 @@ import type { DeepReadonly } from "../../src/domain/genetic-algorithm/shared-typ
 export type Genome = DeepReadonly<LamarckGenome>;
 
 export const marketStep = (values = [0.5, 0.5, 0.5], price = 100) => ({
-	features: FeatureVector.fromFloat32Array(new Float32Array(values)),
+	features: new FeatureVector(new Float32Array(values)),
 	price: Price.of(price),
 });
 

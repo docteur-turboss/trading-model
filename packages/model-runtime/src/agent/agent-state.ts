@@ -1,4 +1,4 @@
-import type { WalletAPI } from "../env/wallet-manager";
+import type { WalletAPI } from "../env/multi-asset-wallet";
 
 /**
  * What the agent holds, appended to the market features: a decision's reward

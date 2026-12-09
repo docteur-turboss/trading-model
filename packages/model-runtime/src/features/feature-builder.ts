@@ -40,13 +40,12 @@ export function contiguousCandles(candles: CandleData[]): CandleData[] {
 	return start === 0 ? candles : candles.slice(start);
 }
 
-export interface CandleNormalizers {
-	close: NormalizationStats;
-	volume: NormalizationStats;
-	open: NormalizationStats;
-	high: NormalizationStats;
-	low: NormalizationStats;
-}
+const NORMALIZED_FIELDS = ["close", "volume", "open", "high", "low"] as const;
+
+export type CandleNormalizers = Record<
+	(typeof NORMALIZED_FIELDS)[number],
+	NormalizationStats
+>;
 
 /**
  * What a candle's features read: the data known at its close, normalised with
@@ -129,27 +128,18 @@ export function buildFeatures(ctx: {
 	return features;
 }
 
-/** Fresh statistics of the five candle fields. */
-export function createCandleNorms(): CandleNormalizers {
-	return {
-		close: new NormalizationStats(),
-		volume: new NormalizationStats(),
-		open: new NormalizationStats(),
-		high: new NormalizationStats(),
-		low: new NormalizationStats(),
-	};
-}
+export const createCandleNorms = (): CandleNormalizers =>
+	Object.fromEntries(
+		NORMALIZED_FIELDS.map((field) => [field, new NormalizationStats()])
+	) as CandleNormalizers;
 
-/** Adds one candle to the statistics of its fields. */
 export function updateCandleNorms(
 	norm: CandleNormalizers,
 	candle: CandleData
 ): void {
-	norm.close.update(candle.close);
-	norm.volume.update(candle.volume);
-	norm.open.update(candle.open);
-	norm.high.update(candle.high);
-	norm.low.update(candle.low);
+	for (const field of NORMALIZED_FIELDS) {
+		norm[field].update(candle[field]);
+	}
 }
 
 /**
