@@ -40,7 +40,9 @@ stub kubeseal <<'STUB'
 #!/usr/bin/env bash
 echo "kubeseal $*" >>"$STUB_STATE/calls"
 file=""
-while [ $# -gt 0 ]; do [ "$1" = --merge-into ] && file="$2"; shift; done
+format=json # kubeseal default: --merge-into would rewrite the YAML file as JSON
+while [ $# -gt 0 ]; do [ "$1" = --merge-into ] && file="$2"; [ "$1" = --format ] && format="$2"; shift; done
+[ "$format" = yaml ] || exit 1
 [ "${STUB_KUBESEAL_FAIL:-0}" = 0 ] || exit 1
 line=$(grep -E '^  [A-Z_]+: ' | tail -1)
 k=$(sed -E 's/^  ([A-Z_]+): .*/\1/' <<<"$line"); v=${line#*: }
