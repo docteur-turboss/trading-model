@@ -63,7 +63,9 @@ describe("ScraperClient", () => {
 		closeTimestamp: new Date(minute * 60_000 + 59_999).toISOString(),
 	});
 
-	beforeEach(() => manifestGet.mockReset());
+	beforeEach(() => {
+		manifestGet.mockReset();
+	});
 	const candles = (symbol = "BTCUSDT", from = 0, to = 119_999, ms = 60_000) =>
 		new ScraperClient(TLS, FIND).candles(symbol, from, to, ms);
 
