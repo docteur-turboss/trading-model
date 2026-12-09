@@ -1107,7 +1107,7 @@ verify_spire_server_outage() {
 	wait_spire_server_healthy
 	wait_for 60 prometheus_targets_down
 	# The stop itself fires ServiceDown{job=spire-server}: verify_release must not judge it.
-	wait_for 180 '! deploy_script firing-critical | grep -q "job=spire-server"'
+	wait_for 180 '! deploy_script firing-critical | grep -qF "\"job\":\"spire-server\""'
 	log "  spire-server back and healthy"
 }
 
