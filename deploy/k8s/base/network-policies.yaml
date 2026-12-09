@@ -193,11 +193,7 @@ spec:
                 operator: In
                 values: ["redis", "redis-sentinel"]
       ports:
-        - port: 6379
-          protocol: TCP
         - port: 6380
-          protocol: TCP
-        - port: 26379
           protocol: TCP
         - port: 26380
           protocol: TCP
