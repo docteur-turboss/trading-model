@@ -336,6 +336,7 @@ services:
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
       DB_HOST: mysql
       DB_PORT: '3306'
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     volumes:
       - svid-scraper:/run/spire/svid
       - ./services/financial-scraper/src/config/signal-registry.json:/etc/signal-registry/signal-registry.json:ro
