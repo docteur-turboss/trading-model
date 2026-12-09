@@ -11,7 +11,6 @@ const require = createRequire(import.meta.url);
 const ts = require("typescript");
 
 const SPEC_PATH = join(ROOT, "docs/services/openapi/api-gateway.yaml");
-const KNOWN_GAPS_PATH = join(ROOT, "scripts/api-contract-known-gaps.json");
 const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/spiffe.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 const API_MAJOR_VERSION = 1;
@@ -603,8 +602,7 @@ function buildSpec(routesByService, publicByService) {
 		"",
 		"    Paths and methods are read from the code. Routes mounted from a",
 		"    registry entry (ADR-0021) also describe their parameters, request body",
-		"    and responses from the service's Zod schemas; the others do not yet",
-		"    (scripts/api-contract-known-gaps.json, `schemas`).",
+		"    and responses from the service's Zod schemas; the gateway's own routes do not.",
 		"",
 		"    Privacy: the truncated caller IP is logged for 31 days, see the Art. 13",
 		"    notice, https://github.com/docteur-turboss/trading-model/blob/main/docs/compliance/privacy-notice.md",
@@ -742,25 +740,12 @@ function gatewayReason(major, path, method, publicByService, serviceNames) {
 	return reason && `${reason} in PUBLIC_ROUTES`;
 }
 
-const KNOWN_GAPS = JSON.parse(readFileSync(KNOWN_GAPS_PATH, "utf8"));
-
-/** New broken entries fail, and so do fixed or gone known gaps: the list can only shrink. */
-function applyKnownGaps(section, checked) {
-	const known = new Set(Object.keys(KNOWN_GAPS[section] ?? {}));
-	const seen = new Set();
-	let broken = 0;
+/** Fails on each broken entry; returns the number of distinct entries checked. */
+function checkEntries(section, checked) {
 	for (const { key, where, reason } of checked) {
-		seen.add(key);
-		if (reason) broken += 1;
-		if (reason && !known.has(key)) errors.push(`${section}: ${key} (${where}): ${reason}`);
-		if (!reason && known.has(key)) {
-			errors.push(`${section}: ${key} is fixed: remove it from ${rel(KNOWN_GAPS_PATH)}`);
-		}
+		if (reason) errors.push(`${section}: ${key} (${where}): ${reason}`);
 	}
-	for (const key of known) {
-		if (!seen.has(key)) errors.push(`${rel(KNOWN_GAPS_PATH)} lists "${key}" under ${section}, which is no longer found`);
-	}
-	return { checked: seen.size, broken };
+	return new Set(checked.map(({ key }) => key)).size;
 }
 
 function markdownFiles() {
@@ -846,11 +831,11 @@ if (process.argv.includes("--write")) {
 	for (const path of unused) errors.push(`${rel(path)} documents no service-to-service route: run \`bun run api:write\``);
 }
 
-const docs = applyKnownGaps("docs", [
+const docs = checkEntries("docs", [
 	...documentedGatewayUrls(publicByService, resolvableServiceNames()),
 	...documentedServiceRoutes(routesByService),
 ]);
-const schemas = applyKnownGaps(
+const schemas = checkEntries(
 	"schemas",
 	PROXIED_SERVICES.flatMap((service) =>
 		publicByService[service].map((pub) => {
@@ -868,7 +853,6 @@ exitOnErrors("API contract check failed", errors);
 const routeCount = Object.values(routesByService).reduce((n, routes) => n + routes.length, 0);
 console.log(
 	`API contract OK: ${routeCount} routes, OpenAPI up to date, ` +
-		`${docs.checked} documented routes (${docs.broken} known gaps), ` +
-		`${schemas.checked - schemas.broken}/${schemas.checked} public routes with schemas, ` +
+		`${docs} documented routes, ${schemas} public routes with schemas, ` +
 		`${internalSpecs.size} internal specs`
 );
