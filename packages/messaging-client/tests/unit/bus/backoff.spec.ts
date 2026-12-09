@@ -1,22 +1,18 @@
 import { describe, expect, it } from "@jest/globals";
-import type { SequenceNumber } from "@trading-model/primitives/primitives";
 import {
-	backoffDelay,
 	DELIVERY_ATTEMPT_TIMEOUT_MS,
 	retryDueMs,
 } from "../../../src/bus/backoff";
 
-describe("backoffDelay", () => {
-	it("should double from 2s and stay within ±20% jitter", () => {
+describe("retryDueMs", () => {
+	it("should wait 2 s ±20 % after the first attempt's timeout", () => {
 		for (let i = 0; i < 50; i++) {
-			const delay = backoffDelay(1 as SequenceNumber);
-			expect(delay).toBeGreaterThanOrEqual(1600);
-			expect(delay).toBeLessThanOrEqual(2400);
+			const backoff = retryDueMs(1) - DELIVERY_ATTEMPT_TIMEOUT_MS;
+			expect(backoff).toBeGreaterThanOrEqual(1600);
+			expect(backoff).toBeLessThanOrEqual(2400);
 		}
 	});
-});
 
-describe("retryDueMs", () => {
 	// A replica must not start an attempt while another one may still be in flight.
 	it("should wait for the previous attempt to time out, then for the backoff capped at 20s", () => {
 		for (let deliveries = 1; deliveries <= 10; deliveries++) {
