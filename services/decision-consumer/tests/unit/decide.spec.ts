@@ -173,12 +173,12 @@ describe("decision tick", () => {
 		expect(risk.send).not.toHaveBeenCalled();
 	});
 
-	// Exposure cap: 1_000_000 of allocated capital x 0.1 / (60_000 x 1.01, far end of the band) = 1.65016501 coin.
+	// Exposure cap: 1_000_000 of allocated capital x 0.1 / (60_000 x 1.01 / 0.99, worst market within the band, then the band) = 1.63366336 coin.
 	it.each([
 		["a sale bounded by the real position", 0, 0.005, "sell", 0.005],
-		["a buy bounded by the room under the cap", 3, 1.64, "buy", 0.01016501],
+		["a buy bounded by the room under the cap", 3, 1.6, "buy", 0.03366336],
 		// The manifest cash is 1_000: not the base of the sizing.
-		["a full target sized on the allocated capital", 3, 0, "buy", 1.65016501],
+		["a full target sized on the allocated capital", 3, 0, "buy", 1.63366336],
 		["a close of a position below the minimum gap", 0, 0.000001, "sell", 1e-6],
 		["the remaining gap after a restart, half filled", 0.5, 0.25, "buy", 0.25],
 	])("sends %s", async (_case, position, held, side, quantity) => {

@@ -225,44 +225,51 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		expect(results[1].reason).toBe("duplicate_client_order_id");
 	});
 
-	it("splits a gap above the per-order cap into orders risk-execution accepts", async () => {
-		clock = NOW + DAY_MS;
-		jest.mocked(decideOnLastBar).mockReturnValueOnce({
-			barTimestamp: Date.UTC(2026, 10, 26),
-			price: 60_000,
-			position: 0.15,
-		});
-		const client = new RiskClient({} as never, FIND);
-		const results: { status: string }[] = [];
-		await createDecisionTick({
-			promoted: [{ ...INTENT.model, version: "v3" }],
-			trainer: {
-				manifest: async () => ({ ...MANIFEST, version: "v3" }) as never,
-				weights: async () => ({ bytes: WEIGHTS }),
-			},
-			scraper: { candles: async () => [{} as never] },
-			risk: {
-				position: (symbol) => client.position(symbol),
-				send: async (intent) => {
-					const result = await client.send(intent);
-					results.push(result);
-					return result;
+	// The market (60 000) can sit up to band / (1 - band) above the decision price: risk-execution checks the market.
+	it.each([
+		["a band above the decision price (buy)", 59_401, 0, 0.15],
+		["at the decision price (full close)", 60_000, 1, 0],
+	])(
+		"splits a gap above the per-order cap into orders risk-execution accepts, market %s",
+		async (_case, price, day, position) => {
+			clock = NOW + (day + 1) * DAY_MS;
+			jest.mocked(decideOnLastBar).mockReturnValueOnce({
+				barTimestamp: Date.UTC(2026, 10, 26 + day),
+				price,
+				position,
+			});
+			const client = new RiskClient({} as never, FIND);
+			const results: { status: string }[] = [];
+			await createDecisionTick({
+				promoted: [{ ...INTENT.model, version: "v3" }],
+				trainer: {
+					manifest: async () => ({ ...MANIFEST, version: "v3" }) as never,
+					weights: async () => ({ bytes: WEIGHTS }),
 				},
-			},
-			audit: { promotionLoaded: async () => undefined },
-			windowBars: 50,
-			allocatedCapital: LIMITS.allocatedCapital,
-			orderLimits: {
-				orderNotionalPct: LIMITS.orderNotionalPct,
-				priceBandPct: LIMITS.priceBandPct,
-				maxQuantity: { BTCUSDT: LIMITS.instruments.BTCUSDT.maxQuantity },
-			},
-			now: () => clock,
-		})();
-		// 0.15 BTC is 9 000 USDT: over the 5 000 per-order cap, so two orders.
-		expect(results.map((r) => r.status)).toEqual(["filled", "filled"]);
-		expect(await client.position("BTCUSDT")).toBeCloseTo(0.15);
-	});
+				scraper: { candles: async () => [{} as never] },
+				risk: {
+					position: (symbol) => client.position(symbol),
+					send: async (intent) => {
+						const result = await client.send(intent);
+						results.push(result);
+						return result;
+					},
+				},
+				audit: { promotionLoaded: async () => undefined },
+				windowBars: 50,
+				allocatedCapital: LIMITS.allocatedCapital,
+				orderLimits: {
+					orderNotionalPct: LIMITS.orderNotionalPct,
+					priceBandPct: LIMITS.priceBandPct,
+					maxQuantity: { BTCUSDT: LIMITS.instruments.BTCUSDT.maxQuantity },
+				},
+				now: () => clock,
+			})();
+			// 0.15 BTC is 9 000 USDT: over the 5 000 per-order cap, so two orders.
+			expect(results.map((r) => r.status)).toEqual(["filled", "filled"]);
+			expect(await client.position("BTCUSDT")).toBeCloseTo(position);
+		}
+	);
 
 	it("refuses any other identity with a 403", async () => {
 		for (const caller of ["api-gateway", "model-evaluator", "risk-execution"]) {

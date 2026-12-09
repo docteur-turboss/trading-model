@@ -49,11 +49,14 @@ interface Loaded {
 	intervalMs: number;
 }
 
+/** Worst order price over the reference price: risk-execution accepts a market up to `1 / (1 - band)` of it (`price_gap`), then adds the band. */
+const worstFactor = (bandPct: number): number => (1 + bandPct) / (1 - bandPct);
+
 const floor8 = (value: number): number => Math.floor(value * 1e8) / 1e8;
 
 /**
  * Order quantity bounded by the real position (sale) or the room left under the exposure cap (buy), 8 decimals.
- * A buy is valued at the far end of the price band, as risk-execution checks it.
+ * A buy is valued at the worst price risk-execution can check: market up to reference / (1 - band), limit band above it.
  */
 function sized(
 	order: { side: string; quantity: number },
@@ -68,7 +71,7 @@ function sized(
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room =
 		order.side === "buy"
-			? Math.max(0, cap / (price * (1 + bandPct)) - held)
+			? Math.max(0, cap / (price * worstFactor(bandPct)) - held)
 			: held;
 	return floor8(Math.min(order.quantity, room));
 }
@@ -218,12 +221,12 @@ export function createDecisionTick(deps: {
 				: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
 		if (quantity > 0 && quantity >= minQuantity) {
 			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
-			// Slices of at most the per-order caps, valued at the far end of the band (no limit price is sent).
+			// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
 			const { orderNotionalPct, priceBandPct, maxQuantity } = deps.orderLimits;
 			const slice = floor8(
 				Math.min(
 					(orderNotionalPct * deps.allocatedCapital) /
-						(decision.price * (1 + priceBandPct)),
+						(decision.price * worstFactor(priceBandPct)),
 					maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
 				)
 			);
