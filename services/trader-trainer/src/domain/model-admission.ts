@@ -12,7 +12,9 @@ export const ADMISSION_THRESHOLDS = {
 	minSharpe: 1.0,
 	minSortino: 1.5,
 	/** Annualised return / max drawdown. */
-	minCalmar: 1.0,
+	minCalmar: 2.0,
+	/** Largest fall of the cumulative return on the test segment (ADR-0097). */
+	maxDrawdown: 0.05,
 } as const;
 
 /**
@@ -95,6 +97,7 @@ export function assessAdmission(
 			criteria.sharpe >= minSharpe &&
 			criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
 			criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
+			curve.maxDrawdown() <= ADMISSION_THRESHOLDS.maxDrawdown &&
 			criteria.sharpe > criteria.buyAndHoldSharpe,
 		evaluatedOn: "test",
 		criteria,
