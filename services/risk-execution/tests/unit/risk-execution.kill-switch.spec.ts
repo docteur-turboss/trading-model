@@ -147,11 +147,12 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 			.filter((e) => e.startsWith("kill_switch.engaged:"))
 			.map((e) => e.split(":")[1]);
 		expect(engaged).toEqual(["drawdown", "drawdown", "cumulative_loss"]);
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0); // sold by the cumulative_loss stop
 		await expect(ctx.svc.rearm(GLOBAL, "reviewed", "owner")).rejects.toThrow(
 			RearmRefusedError
 		);
 		const lowered = await started({
-			limits: RiskLimits.parse({ ...limits, allocatedCapital: 99_000 }),
+			limits: RiskLimits.parse({ ...limits, allocatedCapital: 10_000 }),
 			store: ctx.store,
 		});
 		// The 365-day loss budget (policy §3) is still consumed: lowering the capital no longer lifts the stop.

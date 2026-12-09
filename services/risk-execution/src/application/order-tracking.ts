@@ -124,12 +124,15 @@ export class OrderTracking {
 		}
 	}
 
-	/** Policy §4.1: after a loss stop, sells each position (all when `symbol` is null) at the far end of the price band. */
+	/** Policy §4.1: sells the positions (net of open sells) at the far end of the price band; one failure does not stop the others. */
 	async exitPositions(symbol: string | null): Promise<void> {
 		const { state, deps } = this._ctx;
-		const now = this._ctx.now();
-		for (const [sym, quantity] of Object.entries(state.positions)) {
+		for (const [sym, held] of Object.entries(state.positions)) {
 			const price = state.marks[sym]?.price;
+			const selling = Object.values(state.orders)
+				.filter((o) => isOpen(o) && o.symbol === sym && o.side === "sell")
+				.reduce((sum, o) => sum + o.quantity - o.filledQty, 0);
+			const quantity = held - selling;
 			if (quantity <= 0 || !price || (symbol !== null && sym !== symbol)) {
 				continue;
 			}
@@ -146,14 +149,18 @@ export class OrderTracking {
 				filledQty: 0,
 				quoteQty: 0,
 				fee: 0,
-				createdAt: now,
+				createdAt: this._ctx.now(),
 				mode: deps.mode,
 				modelVersion: "kill-switch",
 				actor: "system",
 			};
 			state.orders[clientOrderId] = order;
 			this._ctx.move(order, "accepted");
-			await this.submit(order);
+			try {
+				await this.submit(order);
+			} catch (error) {
+				this._emitBrokerError(order, error);
+			}
 		}
 	}
 

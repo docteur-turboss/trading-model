@@ -1,6 +1,7 @@
 import { type KillTarget, limitBreaches, yearLoss } from "../domain/accounting";
 import { engages } from "../domain/kill-switch";
 import { equity } from "../domain/state";
+import { HARD_CEILINGS } from "../domain/limits";
 import type { ExecutionContext } from "./execution-context";
 
 /** A business refusal of `rearm` (answered 403), as opposed to a failure (5xx). */
@@ -58,7 +59,7 @@ export class KillSwitch {
 			}
 			if (
 				symbol === undefined &&
-				yearLoss(state) >= cumulativeLossPct * allocatedCapital
+				yearLoss(state) >= HARD_CEILINGS.cumulativeLossPct * allocatedCapital
 			) {
 				throw new RearmRefusedError(
 					"The losses of the last 365 days reach the loss budget: no re-arm until they fall under it"
@@ -179,6 +180,11 @@ export class KillSwitch {
 			this._ctx.deps.limits
 		)) {
 			await this.trigger(symbol, reason);
+		}
+		// Every tick, so that an exit cut short by a failure or a restart resumes.
+		const { global } = this._ctx.state.killSwitch;
+		if (global === "drawdown" || global === "cumulative_loss") {
+			await this._exit(null);
 		}
 	}
 
