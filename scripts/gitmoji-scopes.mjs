@@ -1,6 +1,5 @@
 export const SCOPES = [
   'address-manager',
-  'api',
   'api-gateway',
   'audit-logger',
   'auth',
@@ -8,6 +7,7 @@ export const SCOPES = [
   'common',
   'config',
   'contracts',
+  'crypto',
   'database',
   'decision-consumer',
   'deps',
@@ -29,13 +29,10 @@ export const SCOPES = [
   'persistence',
   'primitives',
   'release',
-  'reliability',
   'router',
   'scraper',
   'scripts',
   'staging',
   'tests',
   'trader-trainer',
-  'trainer',
-  'validation',
 ];
