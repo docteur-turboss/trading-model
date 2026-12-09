@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Post-restore verification (Kubernetes), issue #322
 #  Usage:  bash scripts/verify-restore-k8s.sh [--max-candle-age-hours N]
 #          K8S_NAMESPACE=trading-model
@@ -9,7 +8,6 @@
 #  Run after restore-k8s.sh. Read-only checks, OK or KO each, exit 1 when any
 #  KO: docs/deployment/BACKUP_DR.md, "Recovery Verification". No default
 #  --max-candle-age-hours: restored data is as old as its backup.
-# =============================================================================
 
 set -euo pipefail
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Identity of the scheduled SealedSecrets key backup
 #  Usage:  bash scripts/sealed-secrets-backup-identity.sh [--server URL] [--rotate] > kubeconfig
 #          SEALED_SECRETS_NAMESPACE (default sealed-secrets)
@@ -14,7 +13,6 @@
 #  Run with an admin kubeconfig. Idempotent. Exit 1 when the namespace is
 #  kube-system, kubectl fails, the context has no embedded CA, or no token is
 #  issued within 60 s.
-# =============================================================================
 
 set -euo pipefail
 
@@ -24,7 +22,7 @@ SERVER=""
 ROTATE=false
 
 usage() {
-	sed -n 4,6p "$0" | sed 's/^#  //'
+	sed -n 3,5p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  init-sealed-secrets.sh — Bootstrap the production SealedSecrets
 #
 #  Replaces the AgCHANGE_ME_RUN_KUBESEAL_Ag== placeholders with sealed random
@@ -16,7 +15,6 @@
 #
 #  Override any value by exporting it, e.g.:
 #    MYSQL_ROOT_PASSWORD='s3cret' bash scripts/init-sealed-secrets.sh
-# =============================================================================
 
 set -euo pipefail
 

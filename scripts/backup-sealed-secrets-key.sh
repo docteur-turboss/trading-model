@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Back up the SealedSecrets controller keys off-site
 #  Usage:  bash scripts/backup-sealed-secrets-key.sh [--dest DIR]
 #          BACKUP_AGE_RECIPIENTS="age1... age1..." BACKUP_S3_BUCKET=s3://bucket/prefix
@@ -12,7 +11,6 @@
 #  the off-site copy succeeded.
 #  Exit 1, and no file left behind, when no key is found, kubectl or age
 #  fails, or the off-site copy fails. Needs kubectl, age and rclone.
-# =============================================================================
 
 set -euo pipefail
 
@@ -23,7 +21,7 @@ KEY_LABEL="sealedsecrets.bitnami.com/sealed-secrets-key"
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
 
 usage() {
-	sed -n 4,6p "$0" | sed 's/^#  //'
+	sed -n 3,5p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do

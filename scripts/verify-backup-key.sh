@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Prove that an age private key decrypts the real backups
 #  Usage:  bash scripts/verify-backup-key.sh --identity KEY_FILE [--dir DIR | --offsite]
 #            [--timestamp TS] [--tier T] [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
@@ -11,7 +10,6 @@
 #  compared with the run manifest. Exit 0 only when all of them pass.
 #  KEY_FILE is a path, never the key itself (it would show in `ps`).
 #  Needs age (and rclone for --offsite).
-# =============================================================================
 
 set -euo pipefail
 
@@ -23,7 +21,7 @@ TIER=""
 COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
 
 usage() {
-	sed -n 4,6p "$0" | sed 's/^#  //'
+	sed -n 3,5p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do

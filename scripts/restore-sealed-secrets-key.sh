@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Restore the SealedSecrets controller keys into a cluster
 #  Usage:  bash scripts/restore-sealed-secrets-key.sh --identity KEY_FILE [--file FILE | --offsite [--timestamp TS]]
 #          --offsite (default): BACKUP_S3_BUCKET + AWS_* (+ RCLONE_S3_*), as scripts/fetch-offsite.sh
@@ -11,7 +10,6 @@
 #  before anything is applied, so a wrong key changes nothing. A controller
 #  already running is restarted: it only reads its keys at startup.
 #  Exit 1 on any failure. Needs kubectl, age (and rclone for --offsite).
-# =============================================================================
 
 set -euo pipefail
 
@@ -24,7 +22,7 @@ CONTROLLER="${SEALED_SECRETS_CONTROLLER:-sealed-secrets-controller}"
 KEY_LABEL="sealedsecrets.bitnami.com/sealed-secrets-key"
 
 usage() {
-	sed -n 4,6p "$0" | sed 's/^#  //'
+	sed -n 3,5p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do

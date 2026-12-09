@@ -1,12 +1,10 @@
 # shellcheck shell=bash
-# =============================================================================
 #  Trading Model — backup helpers, sourced by the backup and restore scripts
 #  (a caller may define log/ok/fail/warn first; the defaults below only fill in
 #  the missing ones).
 #
 #  Variables, run manifest, off-site copy: docs/deployment/BACKUP_DR.md. Age
 #  keys: docs/deployment/ENCRYPTION_AT_REST.md. Point-in-time recovery: ADR-0031.
-# =============================================================================
 
 declare -F log >/dev/null || log() { echo "[$(date +%H:%M:%S)] $*"; }
 declare -F ok >/dev/null || ok() { log "✓ $*"; }

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Database Restore Script (Kubernetes)
 #  Usage:  bash scripts/restore-k8s.sh [--dry-run] [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
 #          [--timestamp 2025-01-01_120000 | --until 2025-01-01T13:45:00Z]
@@ -12,7 +11,6 @@
 #  first. Every component and archive is checked before the first write; without
 #  --timestamp all components come from ONE run. --ns never restores `audit.*`
 #  in place (hash chain, ADR-0027). Exits 1 when any step fails.
-# =============================================================================
 
 set -euo pipefail
 

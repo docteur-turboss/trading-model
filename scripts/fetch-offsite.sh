@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Fetch a backup run from the off-site bucket
 #  Usage:  bash scripts/fetch-offsite.sh --dest DIR [--timestamp TS] [--tier T] [--pitr] [--dry-run]
 #            [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
@@ -8,7 +7,6 @@
 #
 #  Copies ONE run, `*.age` files only, into empty DIR for restore-k8s.sh:
 #  docs/deployment/BACKUP_DR.md#from-the-off-site-bucket.
-# =============================================================================
 
 set -euo pipefail
 
@@ -20,7 +18,7 @@ COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
 TIER=""
 
 usage() {
-  sed -n 4,7p "$0" | sed 's/^#  //'
+  sed -n 3,6p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do

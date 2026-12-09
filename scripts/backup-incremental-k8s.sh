@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Incremental Backup (Kubernetes): hourly MySQL binlog and
 #  MongoDB oplog archives (ADR-0031, RPO 1 h):
 #  docs/deployment/BACKUP_DR.md#point-in-time-archives-adr-0031.
@@ -8,7 +7,6 @@
 #          INCREMENTAL_RETENTION_HOURS=72
 #  The state is in the archive names only (see backup-lib.sh).
 #  Exits 1 when any step fails, a gap in the archives included.
-# =============================================================================
 
 set -euo pipefail
 
