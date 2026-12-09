@@ -1067,6 +1067,8 @@ verify_observability() {
 
 	log "Prometheus scrapes every target over mTLS (SVID)"
 	wait_for 180 prometheus_targets_down
+	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
+	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
 	# The names read by SpireSvidSigningFailing, on the real server. The batch RPC
 	# series needs an agent call: a restarted agent renews its SVIDs at once.
 	$K -n trading-model-node rollout restart daemonset/spire-agent
@@ -1104,6 +1106,8 @@ verify_spire_server_outage() {
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
 	wait_spire_server_healthy
 	wait_for 60 prometheus_targets_down
+	# The stop itself fires ServiceDown{job=spire-server}: verify_release must not judge it.
+	wait_for 180 '! deploy_script firing-critical | grep -qF "\"job\":\"spire-server\""'
 	log "  spire-server back and healthy"
 }
 
@@ -1491,14 +1495,6 @@ verify_alerts() {
 # fresh market data, no critical alert. One pass (no observation window).
 verify_release() {
 	log "release gate (deploy-k8s.sh verify-release)"
-	# The upgrade can fire SLOAvailabilityFastBurn for a few minutes (5 m window, low kind
-	# traffic). Wait for it to clear (max 8 min) so the gate judges the settled stack; a
-	# persistent alert still fails it.
-	local waited=0
-	while [[ -n "$(deploy_script firing-critical 2>/dev/null)" ]] && (( waited < 480 )); do
-		sleep 30
-		waited=$((waited + 30))
-	done
 	VERIFY_WINDOW_SECONDS=0 deploy_script verify-release
 }
 
