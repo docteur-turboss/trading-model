@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import {
+	apiRequest,
 	CALLER,
 	e2eTestTimeout,
 	eventually,
-	externalRequest,
-	GATEWAY_API_KEY,
 	meshRequest,
 } from "./helpers";
 
@@ -20,7 +19,6 @@ const TRAINING_TIMEOUT_MS = 240_000;
 const POLL = { timeoutMs: TRAINING_TIMEOUT_MS, intervalMs: 5_000 };
 const SYMBOL = "BTCUSDT";
 const AUDIT = "https://audit-logger:3000";
-const AUTH = { "x-api-key": GATEWAY_API_KEY };
 
 jest.setTimeout(TRAINING_TIMEOUT_MS + e2eTestTimeout * 2);
 
@@ -41,9 +39,8 @@ describe("Model training flow E2E", () => {
 		[latest] = await eventually(
 			`a ${SYMBOL} model via the gateway`,
 			async () => {
-				const { status, body } = await externalRequest(
-					`/v1/trader-trainer/models/${SYMBOL}`,
-					{ headers: AUTH }
+				const { status, body } = await apiRequest(
+					`/v1/trader-trainer/models/${SYMBOL}`
 				);
 				const data =
 					status === 200
@@ -62,9 +59,8 @@ describe("Model training flow E2E", () => {
 		expect(Number.isNaN(Date.parse(latest.createdAt))).toBe(false);
 		expect(Object.keys(latest.metrics).length).toBeGreaterThan(0);
 
-		const manifest = await externalRequest(
-			`/v1/trader-trainer/models/${SYMBOL}/${version}`,
-			{ headers: AUTH }
+		const manifest = await apiRequest(
+			`/v1/trader-trainer/models/${SYMBOL}/${version}`
 		);
 		expect(manifest.status).toBe(200);
 		expect(

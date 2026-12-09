@@ -24,12 +24,13 @@ esac
 exit 0
 K
 
-run() {
+run_at() {
 	: >"$WORK/calls"
 	OUT="$(env PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/backups" CALLS="$WORK/calls" \
-		bash "$ROOT/scripts/restore-k8s.sh" --timestamp "$TS" "$@" 2>&1)"
+		bash "$ROOT/scripts/restore-k8s.sh" "$@" 2>&1)"
 	RC=$?
 }
+run() { run_at --timestamp "$TS" "$@"; }
 called() { grep -qF -- "$1" "$WORK/calls"; }
 notcalled() { ! grep -qF -- "$1" "$WORK/calls"; }
 refused() { [ "$RC" -eq 1 ] && out_has "$1"; }
@@ -75,9 +76,7 @@ run --components mongodb-audit --allow-mixed-runs --ns audit.audit_events --into
 check "audit into scratch allowed" test "$RC" -eq 0
 
 # No --timestamp: the scratch name comes from the run found, never "latest".
-: >"$WORK/calls"
-OUT="$(env PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/backups" CALLS="$WORK/calls" 	bash "$ROOT/scripts/restore-k8s.sh" --components mongodb-audit --allow-mixed-runs --into-scratch 2>&1)"
-RC=$?
+run_at --components mongodb-audit --allow-mixed-runs --into-scratch
 check "scratch without --timestamp: exit 0" test "$RC" -eq 0
 check "scratch without --timestamp: real stamp" called "restore_${TS}_\$db\$.\$coll\$"
 check "scratch without --timestamp: not latest" notcalled "restore_latest"
