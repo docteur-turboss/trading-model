@@ -236,10 +236,9 @@ BACKUP_RUN=""
 
 echo "daily run before the instant (restore-k8s.sh --until, RESTORE_NOT_AFTER)"
 BACKUP_DIR="$WORK/runs"
-for TIMESTAMP in 2026-11-01_020000 2026-11-02_020000; do
+for ts in 2026-11-01_020000 2026-11-02_020000; do
 	mkdir -p "$BACKUP_DIR/mysql"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
+	new_run "$ts"
 	write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz" printf 'dump %s\n' "$TIMESTAMP" 2>/dev/null
 	write_manifest >/dev/null 2>&1
 done
@@ -270,10 +269,8 @@ stub mysqlbinlog <<'STUB_EOF'
 #!/bin/sh
 cat >/dev/null
 STUB_EOF
-TIMESTAMP=2026-11-01_020000
+new_run 2026-11-01_020000
 DUMP_EPOCH="$(stamp_epoch "$TIMESTAMP")"
-OUTPUTS=()
-MANIFEST_ENTRIES=()
 mkdir -p "$BACKUP_DIR/mongodb/$TIMESTAMP" "$BACKUP_DIR/mysql" "$BACKUP_DIR/mongodb/oplog/mongodb-audit"
 gz_of() { printf '%s\n' "$1" | gzip; }
 label=mongodb-audit
