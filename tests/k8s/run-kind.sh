@@ -1068,7 +1068,7 @@ verify_observability() {
 	log "Prometheus scrapes every target over mTLS (SVID)"
 	wait_for 180 prometheus_targets_down
 	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
-	wait_for 180 '[ "$(prometheus_value "min(probe_success)")" = 1 ]'
+	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
 	# The names read by SpireSvidSigningFailing, on the real server. The batch RPC
 	# series needs an agent call: a restarted agent renews its SVIDs at once.
 	$K -n trading-model-node rollout restart daemonset/spire-agent
