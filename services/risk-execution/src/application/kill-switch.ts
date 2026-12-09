@@ -1,4 +1,4 @@
-import { type KillTarget, limitBreaches } from "../domain/accounting";
+import { type KillTarget, limitBreaches, yearLoss } from "../domain/accounting";
 import { engages } from "../domain/kill-switch";
 import { equity } from "../domain/state";
 import type { ExecutionContext } from "./execution-context";
@@ -14,7 +14,9 @@ export class KillSwitch {
 	constructor(
 		private readonly _ctx: ExecutionContext,
 		/** Cancels the open orders of a symbol, or all of them (`null`). */
-		private readonly _cancelOpen: (symbol: string | null) => Promise<void>
+		private readonly _cancelOpen: (symbol: string | null) => Promise<void>,
+		/** Sells the positions of a symbol, or all of them (`null`), by limit orders in the price band. */
+		private readonly _exit: (symbol: string | null) => Promise<void>
 	) {}
 
 	engage(scope: KillTarget, reason: string, actor: string): Promise<void> {
@@ -52,6 +54,14 @@ export class KillSwitch {
 			) {
 				throw new RearmRefusedError(
 					"Equity is under the cumulative loss floor: lower RISK_ALLOCATED_CAPITAL (the persisted cash is kept) and restart"
+				);
+			}
+			if (
+				symbol === undefined &&
+				yearLoss(state) >= cumulativeLossPct * allocatedCapital
+			) {
+				throw new RearmRefusedError(
+					"The losses of the last 365 days reach the loss budget: no re-arm until they fall under it"
 				);
 			}
 			if (current === "drawdown" && actor !== deps.ownerActor) {
@@ -128,6 +138,9 @@ export class KillSwitch {
 	): Promise<void> {
 		if (this._flag(symbol, reason, actor)) {
 			await this._cancelOpen(symbol);
+			if (reason === "drawdown" || reason === "cumulative_loss") {
+				await this._exit(symbol);
+			}
 		}
 	}
 

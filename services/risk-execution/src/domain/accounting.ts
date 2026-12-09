@@ -87,6 +87,14 @@ export function limitBreaches(
 	return out;
 }
 
+const YEAR_MS = 365 * 86_400_000;
+
+/** Net loss of the last 365 days, today included (0 when ahead). */
+export function yearLoss(state: RiskState): number {
+	const closed = Object.values(state.dayPnl ?? {}).reduce((sum, day) => sum + day, 0);
+	return Math.max(0, state.day.startEquity - equity(state) - closed);
+}
+
 /**
  * Starts a new UTC day when the date changed: day start equity and per-symbol start values.
  * Deferred while a held position's mark is older than its max age: the baseline is never priced on stale marks.
@@ -109,6 +117,14 @@ export function rollDay(
 	if (staleHeld) {
 		return;
 	}
+	const pnl = state.dayPnl ?? {};
+	pnl[state.day.date] = equity(state) - state.day.startEquity;
+	for (const old of Object.keys(pnl)) {
+		if (Date.parse(old) < now - YEAR_MS) {
+			delete pnl[old];
+		}
+	}
+	state.dayPnl = pnl;
 	state.day = {
 		date,
 		startEquity: equity(state),

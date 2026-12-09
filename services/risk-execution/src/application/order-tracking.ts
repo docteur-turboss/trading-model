@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { Order } from "@trading-model/contracts/order-intent";
+import { marketableLimit } from "../domain/pre-trade";
 import { applyFill, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
 import type { BrokerAccount, BrokerOrderView } from "../domain/ports";
@@ -119,6 +121,39 @@ export class OrderTracking {
 				isOpen(candidate) && (symbol === null || candidate.symbol === symbol)
 		)) {
 			await this._cancelAtBroker(order);
+		}
+	}
+
+	/** Policy §4.1: after a loss stop, sells each position (all when `symbol` is null) at the far end of the price band. */
+	async exitPositions(symbol: string | null): Promise<void> {
+		const { state, deps } = this._ctx;
+		const now = this._ctx.now();
+		for (const [sym, quantity] of Object.entries(state.positions)) {
+			const price = state.marks[sym]?.price;
+			if (quantity <= 0 || !price || (symbol !== null && sym !== symbol)) {
+				continue;
+			}
+			const clientOrderId = `exit-${randomUUID()}`;
+			const order: Order = {
+				clientOrderId,
+				decisionId: clientOrderId,
+				symbol: sym,
+				side: "sell",
+				quantity,
+				limitPrice: marketableLimit("sell", price, deps.limits),
+				referencePrice: price,
+				status: "received",
+				filledQty: 0,
+				quoteQty: 0,
+				fee: 0,
+				createdAt: now,
+				mode: deps.mode,
+				modelVersion: "kill-switch",
+				actor: "system",
+			};
+			state.orders[clientOrderId] = order;
+			this._ctx.move(order, "accepted");
+			await this.submit(order);
 		}
 	}
 
