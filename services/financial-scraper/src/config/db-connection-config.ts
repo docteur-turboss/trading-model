@@ -15,9 +15,7 @@ import {
  * when TLS was asked for. `DB_SSL_CERT` and `DB_SSL_KEY` (paths) are the client
  * certificate of the MySQL user (issue #767): both or none.
  */
-export function createDbConfigFromEnv(
-	overrides?: Partial<DbConnectionConfig>
-): DbConnectionConfig {
+export function createDbConfigFromEnv(): DbConnectionConfig {
 	const {
 		DB_SSL_CA: caPath,
 		DB_SSL_CERT: certPath,
@@ -55,6 +53,5 @@ export function createDbConfigFromEnv(
 					},
 				}
 			: {}),
-		...overrides,
 	};
 }

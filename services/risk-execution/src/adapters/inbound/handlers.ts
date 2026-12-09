@@ -16,9 +16,10 @@ import { metricsHandler } from "../../config/metrics";
 import type { KillTarget } from "../../domain/accounting";
 import { RISK_API } from "./api-routes";
 
-/** Callers by route (ADR-0064 §1): the ACL lets them in, each route keeps its own. */
+/** Callers by route (ADR-0064 §1, ADR-0049 §1.3): the ACL lets them in, each route keeps its own. */
 const OPERATOR = "risk-execution";
 const GATEWAY = "api-gateway";
+const CONSUMER = "decision-consumer";
 
 const callerOf = (req: Request): string | null => {
 	const identity = (req as Request & { clientIdentity?: string })
@@ -40,9 +41,7 @@ const forbidden = (req: Request, ...allowed: string[]) =>
 		: sendResponse(
 				{
 					error: "Forbidden",
-					reason: allowed.length
-						? `only ${allowed.join(", ")} may call this route`
-						: "no caller is allowed on this route yet",
+					reason: `only ${allowed.join(", ")} may call this route`,
 				},
 				HTTP_STATUS.FORBIDDEN
 			);
@@ -87,17 +86,12 @@ type Handler<Key extends keyof typeof RISK_API> = ApiRouteHandler<
 	(typeof RISK_API)[Key]
 >;
 
-/**
- * @param decisionConsumers identities allowed to send intents (the container
- * passes decision-consumer), each with its own identity and ACL entry (ADR-0049 §1.3).
- */
 export function createHandlers(
 	risk: RiskExecution,
-	emitMetrics: (outcome: string) => void,
-	decisionConsumers: readonly string[] = []
+	emitMetrics: (outcome: string) => void
 ) {
 	const intent: Handler<"intent"> = async ({ body }, req) => {
-		const denied = forbidden(req, ...decisionConsumers);
+		const denied = forbidden(req, CONSUMER);
 		if (denied) {
 			return denied;
 		}
@@ -106,7 +100,7 @@ export function createHandlers(
 		return sendResponse(result, HTTP_STATUS.OK);
 	};
 	const cancel: Handler<"cancel"> = async ({ params }, req) => {
-		const denied = forbidden(req, ...decisionConsumers, OPERATOR);
+		const denied = forbidden(req, CONSUMER, OPERATOR);
 		if (denied) {
 			return denied;
 		}
@@ -116,7 +110,7 @@ export function createHandlers(
 			: sendResponse({ status }, HTTP_STATUS.OK);
 	};
 	const position: Handler<"position"> = ({ params }, req) =>
-		forbidden(req, ...decisionConsumers) ??
+		forbidden(req, CONSUMER) ??
 		sendResponse(
 			{
 				symbol: params.symbol,

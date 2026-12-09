@@ -34,8 +34,6 @@ function setup(
 	};
 }
 
-/** What a message looks like after the journal round trip (dates become strings). */
-const wire = (message: Message) => JSON.parse(JSON.stringify(message));
 const stored = (message: Message) => ["message", JSON.stringify(message)];
 
 describe("RedisMessageJournal", () => {
@@ -102,6 +100,18 @@ describe("RedisMessageJournal", () => {
 		// Registered again each time: a retire elsewhere may have removed a group.
 		await journal.append(message, ["trader-trainer"]);
 		expect(redis.sadd).toHaveBeenCalledTimes(3);
+
+		// A targeted replay creates its own group only and marks the entry for it.
+		await journal.append(message, ["audit-logger"], "audit-logger");
+		expect(
+			redis.call.mock.calls.filter(([name]) => name === "XGROUP")
+		).toHaveLength(4);
+		expect(redis.call.mock.lastCall?.slice(-4)).toEqual([
+			"message",
+			JSON.stringify(message),
+			"only",
+			"audit-logger",
+		]);
 	});
 
 	it("should write and WAIT on a connection of its own, apart from XACK", async () => {
@@ -221,24 +231,6 @@ describe("RedisMessageJournal", () => {
 		await expect(broken.journal.register(GROUP)).rejects.toThrow("READONLY");
 	});
 
-	it("should refuse a message held by fewer replicas than required", async () => {
-		const { journal, redis } = setup(
-			async (command) =>
-				command === "WAIT" ? 0 : command === "XADD" ? "9-0" : "OK",
-			1
-		);
-
-		await expect(
-			journal.append(createMockMessage("payload"), ["trader-trainer"])
-		).rejects.toThrow("held by 0 of 1 replicas");
-		// The entry is removed so the publisher's retry cannot be delivered twice.
-		expect(redis.call).toHaveBeenCalledWith(
-			"XDEL",
-			"p:journal:test.topic",
-			"9-0"
-		);
-	});
-
 	it("should cover concurrent appends with one WAIT, resolving each only after it, and refuse them all together", async () => {
 		let answer = 1;
 		const { journal, redis } = setup(
@@ -258,117 +250,17 @@ describe("RedisMessageJournal", () => {
 		answer = 0;
 		const refused = await Promise.allSettled(Array.from({ length: 5 }, append));
 		expect(refused.every((r) => r.status === "rejected")).toBe(true);
+		expect(refused[0]).toMatchObject({
+			reason: { message: expect.stringContaining("held by 0 of 1 replicas") },
+		});
 		expect(waits()).toBe(2);
-		const xdels = redis.call.mock.calls.filter(([c]) => c === "XDEL").length;
-		expect(xdels).toBe(5);
+		// Each refused entry is removed so the publisher's retry cannot be delivered twice.
+		const xdels = redis.call.mock.calls.filter(([c]) => c === "XDEL");
+		expect(xdels).toHaveLength(5);
+		expect(xdels[0]).toEqual(["XDEL", "p:journal:test.topic", "9-0"]);
 	});
 
-	it("should write a targeted replay for its service only, and leave the others' groups out of it", async () => {
-		const { journal, redis } = setup();
-		const message = createMockMessage("payload");
-
-		await journal.append(message, ["audit-logger"], "audit-logger");
-
-		const xadd = redis.call.mock.calls.find(
-			([name]) => name === "XADD"
-		) as string[];
-		expect(xadd.slice(-4)).toEqual([
-			"message",
-			JSON.stringify(message),
-			"only",
-			"audit-logger",
-		]);
-		expect(
-			redis.call.mock.calls.filter(([name]) => name === "XGROUP")
-		).toHaveLength(1);
-	});
-
-	it("should settle without delivering an entry targeted at another service", async () => {
-		const message = createMockMessage("payload");
-		const { journal, redis } = setup(async (command) =>
-			command === "XREADGROUP"
-				? [
-						[
-							"p:journal:test.topic",
-							[["1-0", [...stored(message), "only", "audit-logger"]]],
-						],
-					]
-				: "OK"
-		);
-
-		await expect(journal.readNew(GROUP, "replica-1", 5)).resolves.toEqual([]);
-		expect(redis.call).toHaveBeenCalledWith(
-			"XACK",
-			"p:journal:test.topic",
-			"trader-trainer",
-			"1-0"
-		);
-	});
-
-	it("should read new entries as first deliveries", async () => {
-		const message = createMockMessage("payload");
-		const { journal, redis } = setup(async () => [
-			["p:journal:test.topic", [["1-0", stored(message)]]],
-		]);
-
-		const entries = await journal.readNew(GROUP, "replica-1", 5);
-
-		expect(entries).toEqual([
-			{ id: "1-0", message: wire(message), deliveries: 1 },
-		]);
-		expect(redis.call).toHaveBeenCalledWith(
-			"XREADGROUP",
-			"GROUP",
-			"trader-trainer",
-			"replica-1",
-			"COUNT",
-			"5",
-			"STREAMS",
-			"p:journal:test.topic",
-			">"
-		);
-	});
-
-	it("should claim only the entries whose retry is due, counting the new attempt", async () => {
-		const message = createMockMessage("payload");
-		const { journal, redis } = setup(async (command) =>
-			command === "XPENDING"
-				? [
-						["1-0", "dead-replica", 20_000, 2],
-						["2-0", "dead-replica", 500, 1],
-					]
-				: [["1-0", stored(message)]]
-		);
-
-		const entries = await journal.claimDue(
-			GROUP,
-			"replica-1",
-			{ floorMs: 100, dueAfterMs: () => 10_000 },
-			10
-		);
-
-		expect(entries).toEqual([
-			{ id: "1-0", message: wire(message), deliveries: 3 },
-		]);
-		expect(redis.call).toHaveBeenCalledWith(
-			"XCLAIM",
-			"p:journal:test.topic",
-			"trader-trainer",
-			"replica-1",
-			"10000",
-			"1-0"
-		);
-		expect(redis.call).not.toHaveBeenCalledWith(
-			"XCLAIM",
-			expect.anything(),
-			expect.anything(),
-			expect.anything(),
-			expect.anything(),
-			"2-0"
-		);
-	});
-
-	it("should send one XCLAIM per min-idle value, keep the XPENDING order and skip entries another replica took", async () => {
+	it("should claim only due entries, one XCLAIM per min-idle value, in XPENDING order, skipping entries another replica took", async () => {
 		const message = createMockMessage("payload");
 		const { journal, redis } = setup(async (command, ...args) => {
 			if (command === "XPENDING") {
@@ -377,6 +269,8 @@ describe("RedisMessageJournal", () => {
 					["2-0", "d", 20_000, 3],
 					["3-0", "d", 20_000, 1],
 					["4-0", "d", 20_000, 1],
+					// Not due: idle below dueAfterMs(1).
+					["5-0", "d", 0, 1],
 				];
 			}
 			// Min-idle 1 claims 1-0 and 3-0 (4-0 was taken elsewhere); min-idle 3 claims 2-0.

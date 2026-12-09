@@ -3,9 +3,6 @@ import { AddressManagerEnvSchema } from "../../src/config/address-manager-env";
 
 describe("AddressManagerEnvSchema", () => {
 	const baseEnv = {
-		TLS_KEY_PATH: "/key.pem",
-		TLS_CERT_PATH: "/cert.pem",
-		TLS_CA_PATH: "/ca.pem",
 		SERVICE_NAME: "test-service",
 		INSTANCE_ID: "instance-1",
 	};

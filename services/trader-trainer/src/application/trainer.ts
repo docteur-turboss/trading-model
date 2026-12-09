@@ -18,8 +18,8 @@ import {
 	TRAINING_STATUS,
 } from "../config/metrics";
 import { featureDriftScore } from "../domain/feature-drift";
-import type { WindowSet } from "../domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
+import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import type { SimulatorCosts } from "../domain/genetic-algorithm/rl-backend";
 import { trunkSha256 } from "../domain/genetic-algorithm/shared-trunk";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
@@ -167,19 +167,6 @@ export class Trainer {
 		const failed = checks.find((check) => !check.ok);
 		if (failed && !failed.ok) {
 			return failed.error;
-		}
-		// One simulator cost model serves the whole session (ADR-0083): a daily
-		// symbol next to a crypto one would be scored on the wrong costs.
-		const daily = symbols.map(
-			(symbol) => this._deps.dailyCosts(symbol) !== undefined
-		);
-		if (daily.some((isDaily) => isDaily !== daily[0])) {
-			return this._handleTrainingError(
-				symbols[0],
-				new Error(
-					`Shared trunk group mixes daily and intraday symbols: ${symbols.join(", ")}`
-				)
-			);
 		}
 		const sets = checks.map((check) => (check.ok ? check.windowSets : []));
 		const windowSets = sets.flatMap((group, index) =>

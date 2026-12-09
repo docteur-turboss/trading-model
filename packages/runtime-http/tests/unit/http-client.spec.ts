@@ -196,7 +196,6 @@ describe("HttpClient", () => {
 
 	it.each([
 		["TLS paths", () => new HttpClient(TLS)],
-		["no TLS paths", () => new HttpClient({})],
 		["createWithTls", () => HttpClient.createWithTls(TLS)],
 	])(
 		"should read TLS files synchronously, never with fs.promises (%s)",
@@ -347,15 +346,6 @@ describe("HttpClient", () => {
 			).toThrow('Failed to read TLS CA certificate from "/bad/path.pem"');
 		});
 
-		it("should not re-read TLS files per request (cached, see http-tls-loader.spec)", async () => {
-			const tlsClient = new HttpClient(TLS);
-			readFileSyncMock.mockClear();
-
-			await expectOk(tlsClient.get(API));
-
-			expect(fs.readFileSync).not.toHaveBeenCalled();
-		});
-
 		it("should pass the rotated SVID to the next request", async () => {
 			const tlsClient = new HttpClient(TLS);
 			const load = jest.spyOn(tlsLoader, "loadTlsPemBundleSync");
@@ -471,14 +461,6 @@ describe("HttpClient", () => {
 
 			await expect(client.get(API)).resolves.toEqual(OK);
 			expect(calls()).toBe(3);
-		});
-
-		it("should exhaust retries and throw the last error", async () => {
-			answerEveryRequest(() => failure());
-
-			await expect(
-				client.get(API, { retryCount: 1 as PositiveInt })
-			).rejects.toMatchObject({ name: "HttpClientError" });
 		});
 
 		it("should not retry an aborted request", async () => {

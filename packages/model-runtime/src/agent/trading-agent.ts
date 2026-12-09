@@ -1,15 +1,24 @@
-import { type Price, Volume } from "@trading-model/primitives/primitives";
-import { DEFAULT_MAX_EXPOSURE_FRACTION } from "../env/wallet-config";
 import {
-	createWallet,
-	type WalletAPI,
-	type WalletConfig,
-} from "../env/wallet-manager";
+	type Price,
+	Probability,
+	Volume,
+} from "@trading-model/primitives/primitives";
+import { createWallet, type WalletAPI } from "../env/multi-asset-wallet";
+import {
+	DEFAULT_MAX_EXPOSURE_FRACTION,
+	type WalletConfigParams,
+} from "../env/wallet-config";
 import { ActionMapper, type ActionSetId } from "./action-mapper";
 import { TradeAction } from "./action-types";
 import { observe } from "./agent-state";
 import { applyInputMask } from "./input-mask";
-import StateManager, { type StateManagerConfig } from "./state-manager";
+
+/** Epsilon-greedy exploration: starts at `epsilonStart`, multiplied by `epsilonDecay` per step down to `epsilonMin`. */
+export interface StateManagerConfig {
+	epsilonStart?: number;
+	epsilonMin?: number;
+	epsilonDecay?: number;
+}
 
 /** The network the agent decides with: its Q-values for an input. */
 export interface PolicyNetwork {
@@ -17,7 +26,7 @@ export interface PolicyNetwork {
 }
 
 export interface TradingAgentConfig {
-	wallet: WalletConfig;
+	wallet: WalletConfigParams;
 	/** Uniform [0, 1) source of the exploration. */
 	rng?: () => number;
 	tradeAmount?: Volume;
@@ -62,8 +71,9 @@ export class TradingAgent {
 	/** PnL just before the previous decision's trade; null before the first. */
 	private _pnlBeforeLastTrade: number | null = null;
 	private readonly _actionMapper: ActionMapper;
+	private readonly _epsilonCfg: StateManagerConfig;
+	private _epsilon: number;
 	public readonly wallet: WalletAPI;
-	public readonly state: StateManager;
 
 	constructor(
 		cfg: TradingAgentConfig,
@@ -79,7 +89,8 @@ export class TradingAgent {
 			Number(cfg.wallet.initialCash) *
 			(cfg.wallet.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 		this.wallet = createWallet(cfg.wallet);
-		this.state = new StateManager(cfg.stateManagerCfg ?? {});
+		this._epsilonCfg = cfg.stateManagerCfg ?? {};
+		this._epsilon = Probability.of(this._epsilonCfg.epsilonStart ?? 1);
 		this._actionMapper = new ActionMapper(cfg);
 	}
 
@@ -109,14 +120,17 @@ export class TradingAgent {
 		const { output } = this._network.forward(state);
 		const { action, amount, share, outputIndex } = this._actionMapper.map(
 			output,
-			this.state.getEpsilon()
+			this._epsilon
 		);
 		const size = this._tradeSize(action, amount, share);
 		const executed =
 			(action === TradeAction.Buy && this.wallet.buy(size, fillPrice)) ||
 			(action === TradeAction.Sell && this.wallet.sell(size, fillPrice));
 		this._pnlBeforeLastTrade = markedPnl;
-		this.state.decayEpsilon();
+		this._epsilon = Math.max(
+			this._epsilonCfg.epsilonMin ?? 0.01,
+			this._epsilon * (this._epsilonCfg.epsilonDecay ?? 0.995)
+		);
 
 		return {
 			state,
@@ -170,9 +184,13 @@ export class TradingAgent {
 		);
 	}
 
+	public get epsilon(): number {
+		return this._epsilon;
+	}
+
 	public resetEpisode(): void {
 		this._pnlBeforeLastTrade = null;
 		this.wallet.reset();
-		this.state.resetEpsilon();
+		this._epsilon = this._epsilonCfg.epsilonStart ?? 1;
 	}
 }

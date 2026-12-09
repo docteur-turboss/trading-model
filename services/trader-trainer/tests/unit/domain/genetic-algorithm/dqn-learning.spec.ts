@@ -29,7 +29,7 @@ function fallingMarket(length: number, seed: number): MarketStep[] {
 		const features = new Float32Array(FEATURE_DIM);
 		features[0] = move;
 		const step = {
-			features: FeatureVector.fromFloat32Array(features),
+			features: new FeatureVector(features),
 			price: Price.of(price),
 		};
 		price += move;

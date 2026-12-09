@@ -1,26 +1,14 @@
 import { describe, expect, it } from "@jest/globals";
 import { ServiceId } from "@trading-model/primitives/primitives";
-import { TRUST_DOMAIN } from "../../src/config/workload-identity";
 import {
 	extractCanonicalServiceName,
-	isSpiffeId,
 	normalizeServiceName,
 	parseSpiffeId,
+	TRUST_DOMAIN,
 } from "../../src/spiffe";
 
 const buildSpiffeId = (name: string): string =>
 	`spiffe://${TRUST_DOMAIN}/ns/trading-model/sa/${name}`;
-
-describe("isSpiffeId", () => {
-	it("should accept valid SPIFFE IDs", () => {
-		expect(isSpiffeId(buildSpiffeId("audit-logger"))).toBe(true);
-	});
-
-	it.each(["client:gateway", "direct-name", "spiffe://", ""])(
-		"should reject %j",
-		(id) => expect(isSpiffeId(id)).toBe(false)
-	);
-});
 
 describe("parseSpiffeId", () => {
 	it("should parse the platform scheme into components", () => {
@@ -41,7 +29,7 @@ describe("parseSpiffeId", () => {
 		});
 	});
 
-	it.each(["https://example.org/svc", "spiffe://", ""])(
+	it.each(["https://example.org/svc", "client:gateway", "spiffe://", ""])(
 		"should return null for %j",
 		(id) => expect(parseSpiffeId(id)).toBeNull()
 	);

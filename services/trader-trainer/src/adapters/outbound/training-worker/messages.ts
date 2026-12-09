@@ -1,6 +1,6 @@
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
-import type { WindowSet } from "../../../domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../../../domain/genetic-algorithm/ga-telemetry";
+import type { WindowSet } from "../../../domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../domain/genetic-algorithm/genome-fitness";
 
 /** Telemetry hooks the worker forwards to the main thread, by name. */
@@ -49,7 +49,7 @@ const fromWire = ({ steps, features }: WireSteps): MarketStep[] => {
 	// Completes the received objects: a copy would live next to `workerData`.
 	return steps.map((step, idx) =>
 		Object.assign(step, {
-			features: FeatureVector.fromFloat32Array(
+			features: new FeatureVector(
 				features.subarray(idx * width, (idx + 1) * width)
 			),
 		})

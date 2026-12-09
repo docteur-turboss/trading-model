@@ -7,12 +7,12 @@ import {
 	type PositiveInt,
 	Price,
 } from "@trading-model/primitives/primitives";
-import {
-	type GenerationContext,
-	GeneticAlgorithmRunner,
-	type WindowSet,
-} from "../../../../src/domain/genetic-algorithm/ga-runner";
+import { GeneticAlgorithmRunner } from "../../../../src/domain/genetic-algorithm/ga-runner";
 import type { GaTelemetry } from "../../../../src/domain/genetic-algorithm/ga-telemetry";
+import type {
+	GenerationContext,
+	WindowSet,
+} from "../../../../src/domain/genetic-algorithm/generation-types";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
 import { createGAControlGenome } from "../../../../src/domain/genetic-algorithm/genome-control";
 import {
@@ -29,7 +29,7 @@ function makeMarket(length: number, seed: number): MarketStep[] {
 	return Array.from({ length }, () => {
 		price *= 1 + (rng() - 0.5) * 0.04;
 		return {
-			features: FeatureVector.fromFloat32Array(
+			features: new FeatureVector(
 				Float32Array.from({ length: INPUT_DIM }, () => rng() * 2 - 1)
 			),
 			price: Price.of(price),

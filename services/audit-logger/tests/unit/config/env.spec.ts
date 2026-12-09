@@ -10,26 +10,11 @@ const REQUIRED_ENV: Record<string, string> = {
 };
 
 describe("env validation", () => {
-	it("should succeed when all required env vars are set", () => {
-		jest.isolateModules(() => {
-			Object.assign(process.env, REQUIRED_ENV);
-
-			const { ENV } = require("../../../src/infrastructure/config/env") as {
-				ENV: Record<string, unknown>;
-			};
-
-			expect(ENV).toMatchObject(REQUIRED_ENV);
-		});
-	});
-
-	it("should throw when required env var TLS_KEY_PATH is missing", () => {
-		jest.isolateModules(() => {
-			Object.assign(process.env, REQUIRED_ENV);
-			delete process.env.TLS_KEY_PATH;
-
-			expect(() => {
-				require("../../../src/infrastructure/config/env");
-			}).toThrow();
-		});
+	it("should accept the required env vars and throw when TLS_KEY_PATH is missing", () => {
+		const load = () => require("../../../src/infrastructure/config/env").ENV;
+		Object.assign(process.env, REQUIRED_ENV);
+		jest.isolateModules(() => expect(load()).toMatchObject(REQUIRED_ENV));
+		delete process.env.TLS_KEY_PATH;
+		jest.isolateModules(() => expect(load).toThrow());
 	});
 });

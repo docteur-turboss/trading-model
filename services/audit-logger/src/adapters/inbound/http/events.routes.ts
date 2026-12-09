@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import { DateRange } from "@trading-model/primitives/date-range";
-import { Limit } from "@trading-model/primitives/primitives/page-number";
+import { Limit } from "@trading-model/primitives/primitives";
 import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import { Router } from "express";

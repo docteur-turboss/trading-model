@@ -13,37 +13,22 @@ export enum DlqReason {
 	RejectedBySubscriber = "REJECTED_BY_SUBSCRIBER",
 }
 
-export enum ErrorActionType {
-	DLQ = "dlq",
-	RETRY = "retry",
-}
-
-export type ErrorAction =
-	| { action: ErrorActionType.DLQ; reason: string }
-	| { action: ErrorActionType.RETRY };
-
+/** The reason to dead-letter a failed delivery, or `undefined` to retry it after the backoff. */
 export function classifyDeliveryError(
 	err: unknown,
 	deliveryAttempt: SequenceNumber,
 	{ metadata }: Message
-): ErrorAction {
+): string | undefined {
 	if (isDeadLetterError(err)) {
-		const reason = err.reason ?? DlqReason.NoReason;
-		return { action: ErrorActionType.DLQ, reason };
+		return err.reason ?? DlqReason.NoReason;
 	}
-
 	if (isExpired(metadata)) {
-		return { action: ErrorActionType.DLQ, reason: DlqReason.TtlExpired };
+		return DlqReason.TtlExpired;
 	}
-
 	if (deliveryAttempt >= MAX_RETRIES) {
-		return {
-			action: ErrorActionType.DLQ,
-			reason: DlqReason.MaxRetriesExceeded,
-		};
+		return DlqReason.MaxRetriesExceeded;
 	}
-
-	return { action: ErrorActionType.RETRY };
+	return undefined;
 }
 
 function isExpired({ delivery, emittedAt: at }: Message["metadata"]): boolean {

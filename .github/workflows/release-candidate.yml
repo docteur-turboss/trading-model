@@ -27,6 +27,7 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       registry: ${{ steps.version.outputs.registry }}
       services: ${{ steps.version.outputs.services }}
@@ -64,6 +65,7 @@ jobs:
   scan-services:
     needs: [version]
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: read
       packages: write
@@ -166,6 +168,7 @@ jobs:
   scan-tools:
     needs: [version]
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: read
       packages: write
@@ -269,6 +272,7 @@ jobs:
   publish:
     needs: [version, scan-services, scan-tools]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write

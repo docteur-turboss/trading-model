@@ -333,4 +333,15 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		}
 		expect(() => RiskLimits.parse({ allocatedCapital: 1 })).toThrow();
 	});
+
+	it("defaults the loss limits to the policy values (issue #3780)", () => {
+		const { instruments } = LIMITS;
+		expect(
+			RiskLimits.parse({ allocatedCapital: 1, instruments })
+		).toMatchObject({
+			dailyLossPct: 0.01,
+			drawdownPct: 0.03,
+			cumulativeLossPct: 0.05,
+		});
+	});
 });
