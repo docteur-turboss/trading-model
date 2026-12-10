@@ -262,7 +262,8 @@
 			},
 			"applicableDimensions": [
 				"market",
-				"macro"
+				"macro",
+				"legal"
 			],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
@@ -272,7 +273,7 @@
 			"name": "Euro area AAA government bonds, 2-year",
 			"assetType": "bond",
 			"identifier": { "scheme": "series", "provider": "ECB", "key": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y" },
-			"applicableDimensions": ["market", "macro"],
+			"applicableDimensions": ["market", "macro", "legal"],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
 		},
@@ -281,7 +282,7 @@
 			"name": "Euro area AAA government bonds, 30-year",
 			"assetType": "bond",
 			"identifier": { "scheme": "series", "provider": "ECB", "key": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_30Y" },
-			"applicableDimensions": ["market", "macro"],
+			"applicableDimensions": ["market", "macro", "legal"],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
 		},
@@ -1321,7 +1322,7 @@
 			"schedule": "47 */6 * * *",
 			"reliabilityScore": 0.95,
 			"covers": [
-				{ "assetType": "equity", "dimension": "legal" }
+				{ "assetType": "bond", "dimension": "legal" }
 			],
 			"accessPolicy": {
 				"terms": "public-domain",

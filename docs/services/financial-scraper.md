@@ -127,7 +127,7 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `sec-litigation-releases` | legal | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the SEC |
 | `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `dockets`, nature of suit 850 securities) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
 | `gdelt-legal-news` | legal | area `US` | every 6 h (RSS 2.0); frequent 429 (measured 2026-12-10), a fetch failure until the next tick | none: documents in `signal_documents` (ADR-0084) | attribution: "Source: The GDELT Project" (1) |
-| `eur-lex` | legal | area `EA` | every 6 h (RSS 2.0, feeds 162 and 165) | none: documents in `signal_documents` (ADR-0084) | metadata CC0, cite EUR-Lex |
+| `eur-lex` | legal | area `EA` (euro area bonds) | every 6 h (RSS 2.0, feeds 162 and 165) | none: documents in `signal_documents` (ADR-0084) | metadata CC0, cite EUR-Lex |
 
 EDGAR facts use `companyconcept`, one request per concept and company (10 per
 company a day, under the 10 requests/s fair-access limit and `maxRequestsPerMinute`):
