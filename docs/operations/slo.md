@@ -83,6 +83,7 @@ good (point-in-time sources, ADR-0036).
 | `treasury-par-yield-curve`, `sec-edgar-*`, `fred-us-macro`, `eurostat-*`, `dvf-commune-sales` | not lost within a weekend | the source returns the whole year, series or file |
 | `federal-reserve-press-releases` | until an item leaves the feed | the feed lists the latest releases only |
 | `sec-litigation-releases` | until an item leaves the feed | the feed lists the latest releases only |
+| `gdelt-legal-news` | 1 day | `timespan=1d`, newest 75 articles |
 | Binance candles | not lost | each series restarts from its newest stored candle (`market_candles`) |
 
 The table follows `services/financial-scraper/src/config/signal-registry.json`:
