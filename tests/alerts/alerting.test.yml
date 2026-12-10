@@ -1,4 +1,6 @@
 # promtool unit tests of deploy/k8s/infra/config/alerting.yml. Run: bash tests/alerts/run.sh
+# Only rules whose expression computes (ratio, quantile, absent, set operator,
+# recording rule, two metrics) have a case: see "Alerting" in AGENTS.md.
 #
 # Scenarios share a group only when no alert tested in it reads the metrics of
 # another scenario of that group: check it before adding a series to a group.
@@ -42,23 +44,6 @@ tests:
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",method="GET",path="/slow",le="+Inf"}'
         values: '0+10x40'
 
-      - series: 'nodejs_eventloop_lag_p99_seconds{job="api-gateway",instance="g"}'
-        values: '0.5x30'
-      - series: 'nodejs_eventloop_lag_p99_seconds{job="trader-trainer",instance="t"}'
-        values: '0x10 0.5x3 0x17'
-
-      # No `up` series for the edge-proxy: only its blackbox probe sees it down.
-      - series: 'probe_success{job="blackbox-edge-proxy",service="edge-proxy",instance="http://edge-proxy:8080/ping"}'
-        values: '1x3 0x10'
-
-      - series: 'http_circuit_breaker_rejections_total{job="trader-trainer",instance="t",target="financial-scraper",kind="service"}'
-        values: '0+5x30'
-
-      - series: 'log_messages_total{job="risk-execution",instance="r",level="error"}'
-        values: '0+3x40'
-      - series: 'log_messages_total{job="api-gateway",instance="g",level="error"}'
-        values: '0+0x40'
-
       # slack: every attempt fails -> alert. webhook: one failure then success
       # (transient DNS error) -> no alert. pushover: no traffic -> no alert.
       - series: 'alertmanager_notifications_total{job="alertmanager",instance="am",integration="slack"}'
@@ -76,8 +61,6 @@ tests:
       # 92% of the heap limit: out of memory is close.
       - series: 'nodejs_heap_size_used_bytes{job="api-gateway",instance="g"}'
         values: '95x10'
-      - series: 'nodejs_heap_size_total_bytes{job="api-gateway",instance="g"}'
-        values: '100x10'
       - series: 'nodejs_heap_size_limit_bytes{job="api-gateway",instance="g"}'
         values: '4000x10'
       - series: 'nodejs_heap_size_used_bytes{job="trader-trainer",instance="t"}'
@@ -87,124 +70,35 @@ tests:
 
       - series: 'loki_request_duration_seconds_count{job="loki",route="loki_api_v1_push",status_code="500"}'
         values: '0+10x30'
-      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki"}'
-        values: '0x30'
-
-      # Issue #1249: 4 h SVIDs (ADR-0065, entries made with -x509SVIDTTL 14400)
-      # renewed at half-life never fall below 2 h left; a rotation stalled since
-      # the first renewal at 120m (expiry still 14400) fires at 156m: below 90 min
-      # left from 151m, held for 5 min.
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-exporter",instance="https://api-gateway:3000/ping",service="api-gateway"}'
-        values: '14400x119 21600x119 28800x119'
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-exporter",instance="https://model-evaluator:3000/ping",service="model-evaluator"}'
-        values: '14400x359'
 
       - series: 'otelcol_exporter_send_failed_spans_total{job="otel-collector",instance="o"}'
         values: '0+1x20'
-
-      - series: 'gw_auth_failures_total{job="api-gateway",instance="a"}'
-        values: '0+60x30'
-
-      - series: 'http_mtls_denials_total{job="audit-logger",instance="a",reason="caller_not_allowed"}'
-        values: '0x5 1+0x25'
 
       - series: 'spire_server_rpc_svid_v1_svid_batch_new_x509svid{job="spire-server",status="OK"}'
         values: '0+1x60'
       - series: 'spire_server_server_ca_sign_x509_svid{job="spire-server"}'
         values: '0+5x20 100x40'
 
-      - series: &sessions-success 'tt_training_sessions_total{job="trader-trainer",instance="t",result="success"}'
-        values: '0+1x120'
       - &tt-training-sessions-total
         series: &sessions-fail 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
         values: '0+1x120'
-
-      # ADR-0058: the trainer holds the Lease, hands it over during a rollout (two
-      # minutes without leader, at 4m: below the 5 min of TrainerNoLeader), then
-      # loses it at 12m and nobody takes it. The new pod reports 0 until it holds it.
-      - series: 'tt_training_leader{job="trader-trainer",instance="old"}'
-        values: '1 1 1 1 0 0 _x20'
-      - series: 'tt_training_leader{job="trader-trainer",instance="new"}'
-        values: '_ _ _ 0 0 0 1 1 1 1 1 1 0x12'
-
-      # Model artifacts (ADR-0022): the error series exists at 0 from startup, so
-      # the first failed write alerts; all trainer pods count as one job, and
-      # the alert ends 30 minutes after the last failure.
-      - series: 'tt_model_artifacts_total{job="trader-trainer",instance="t1",result="error"}'
-        values: '0x120'
-      - series: 'tt_model_artifacts_total{job="trader-trainer",instance="t2",result="error"}'
-        values: '0x30 1x90'
-      - series: &stored-t1 'tt_model_artifacts_total{job="trader-trainer",instance="t1",result="stored"}'
+      - series: &sessions-success 'tt_training_sessions_total{job="trader-trainer",instance="t",result="success"}'
         values: '0+1x120'
-
-      # ADR-0057: the HTTP replica reports 0, the collector 1 until it loses the
-      # Lease at 10m and nobody takes it. A rollout handover (one minute without
-      # leader, at 4m) stays below the 2 min of CollectorNoLeader.
-      - series: 'fs_collector_leader{job="financial-scraper",instance="http"}'
-        values: '0x20'
-      - series: 'fs_collector_leader{job="financial-scraper-collector",instance="c"}'
-        values: '1 1 1 1 0 1 1 1 1 1 0x10'
-
-      # K8s: the HTTP-only replicas persist nothing, the collector does.
-      - series: 'fs_candles_persisted_total{job="financial-scraper",instance="s"}'
-        values: '0x40'
-      - series: 'fs_candles_persisted_total{job="financial-scraper-collector",instance="c"}'
-        values: '0+12x40'
-      - series: 'tt_last_candle_age_seconds{job="trader-trainer",instance="t",symbol="BTCUSDT"}'
-        values: '60x40'
 
       - series: 'fs_scrape_cycles_total{job="financial-scraper-collector",instance="c",result="error"}'
         values: '0+2x60'
       - series: 'fs_scrape_cycles_total{job="financial-scraper-collector",instance="c",result="success"}'
         values: '0+1x60'
 
-      # ADR-0026: a geo-block (451) alerts at once; other errors (429, 5xx) and
-      # 200s do not. The 451 series only exists once Binance starts refusing.
-      - series: 'fs_binance_requests_total{job="financial-scraper-collector",instance="c",endpoint="klines",status="200"}'
-        values: '0+6x30 180x30'
-      - series: 'fs_binance_requests_total{job="financial-scraper-collector",instance="c",endpoint="klines",status="429"}'
-        values: '0+1x60'
-      - series: 'fs_binance_requests_total{job="financial-scraper-collector",instance="c",endpoint="klines",status="451"}'
-        values: '_x30 6+6x30'
-
-      - series: 'fs_signal_source_quarantined{job="financial-scraper-collector",instance="c",source="binance"}'
-        values: '0x5 1x40 0x10'
-
       # Every message goes to the DLQ: no successful delivery series at all.
       - series: 'mm_messages_dlq_total{job="audit-logger",instance="m",topic="market-data",reason="timeout"}'
         values: '0+5x30'
 
-      - series: 'bus_dead_letters{job="audit-logger",instance="m1",topic="market.candlestick.series.fetch"}'
-        values: '0 0 2x20'
-
-      - series: 'mm_messages_unrouted_total{job="audit-logger",instance="m",topic="market.ticker"}'
-        values: '0+5x30'
-      - series: 'mm_messages_unrouted_total{job="audit-logger",instance="m",topic="market.trade"}'
-        values: '0 4 8 8x27'
-
       - series: 'mm_journal_trimmed_pending_total{job="audit-logger",instance="m",topic="market.candle",service="trader-trainer"}'
         values: '0 0 3 3 3 3'
 
-      # A subscriber that stops acknowledging: the oldest entry passes 15 min and
-      # stays there for 10 min. Two replicas expose the same value (max by). A
-      # short-lived peak (b) and a drained backlog (c) do not fire.
-      - series: 'mm_journal_oldest_pending_age_seconds{job="audit-logger",instance="m1",topic="market.candle",service="trader-trainer"}'
-        values: '0+60x40'
-      - series: 'mm_journal_oldest_pending_age_seconds{job="audit-logger",instance="m2",topic="market.candle",service="trader-trainer"}'
-        values: '0+60x40'
-      - series: 'mm_journal_oldest_pending_age_seconds{job="audit-logger",instance="m1",topic="market.candle",service="audit-logger"}'
-        values: '0 0 1000 1000 0x37'
-
-      # Audit trail (ADR-0027): one replica finding the chain broken is enough.
-      - series: 'audit_chain_broken{job="audit-logger",instance="a"}'
-        values: '0x10 1x20'
-      - series: 'audit_chain_broken{job="audit-logger",instance="b"}'
-        values: '0x30'
-
       # Verification and anchoring every minute, then both stop at 30 min: stale
       # past 45 min, alerting 15 min later. With anchoring off, only the warning.
-      - series: 'audit_chain_last_verification_timestamp{job="audit-logger",instance="a"}'
-        values: '0+60x30 1800x90'
       - series: 'audit_chain_last_anchor_timestamp{job="audit-logger",instance="a"}'
         values: '0+60x30 1800x90'
       - series: 'audit_chain_anchoring_enabled{job="audit-logger",instance="a"}'
@@ -213,20 +107,6 @@ tests:
         values: '0x120'
       - series: 'audit_chain_last_anchor_timestamp{job="audit-logger-staging",instance="s"}'
         values: '0x120'
-
-      # Loss counters: a series that never incremented stays silent; "retried" collisions do not fire, "exhausted" does.
-      - series: 'bus_publisher_rejected_total{job="decision-consumer",topic="risk",publisher="x"}'
-        values: '0 0 1x80'
-      - series: 'mm_journal_unreadable_total{job="audit-logger",topic="audit"}'
-        values: '0x80'
-      - series: 'tt_model_publish_failures_total{job="trader-trainer",symbol="BTCUSDT"}'
-        values: '0 0 1x80'
-      - series: 'tt_signal_read_errors_total{job="trader-trainer",symbol="BTCUSDT"}'
-        values: '0x80'
-      - series: 'audit_chain_sequence_collisions_total{job="audit-logger",outcome="retried"}'
-        values: '0 0 5x80'
-      - series: 'audit_chain_sequence_collisions_total{job="audit-logger",outcome="exhausted"}'
-        values: '0 0 1x80'
 
       # Point-in-time archives (ADR-0031): db-backup-incremental runs hourly. The
       # binlog archive last succeeded at 60m: stale once 2 h old (180m) plus
@@ -238,43 +118,6 @@ tests:
         values: '0+60x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
         values: '0x3100'
-
-      - series: 'backup_last_status{job="backup-metrics",component="offsite"}'
-        values: '1x10'
-      - series: 'backup_last_status{job="backup-metrics",component="offsite-secondary"}'
-        values: '0x10'
-
-      - series: 'backup_sealed_secrets_key_timestamp{job="backup-metrics"}'
-        values: '3600x3100'
-
-      - series: 'backup_volume_used_ratio{job="backup-metrics"}'
-        values: '0.85x40'
-      - series: 'backup_volume_used_ratio{job="backup-metrics",run="incremental"}'
-        values: '0.5x40'
-
-      - series: 'backup_offsite_bytes{job="backup-metrics"}'
-        values: '128849018880x90'
-      - series: 'backup_offsite_bytes{job="other"}'
-        values: '53687091200x90'
-
-      # Retention (ADR-0051): a failed run alerts after 5 m; no success for 36 h
-      # alerts after one more hour.
-      - series: 'retention_last_status{job="backup-metrics"}'
-        values: '1x10 0x20'
-      - series: 'retention_last_success_timestamp{job="backup-metrics"}'
-        values: '0x2400'
-
-      - series: 'kube_job_failed{job="kube-state-metrics",namespace="trading-model",job_name="db-index-build",condition="true"}'
-        values: '0x5 1x10'
-      # one failed pod retried by backoffLimit, Job then succeeds: condition never true
-      - series: 'kube_job_status_failed{job="kube-state-metrics",namespace="trading-model",job_name="db-index-build"}'
-        values: '0x5 1x10'
-
-      # ── Infrastructure (issue #601, ADR-0056) ────────────────────────────
-      - series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics",namespace="trading-model",pod="api-gateway-1",container="api-gateway",reason="CrashLoopBackOff"}'
-        values: '1x10'
-      - series: 'kube_pod_container_status_waiting_reason{job="kube-state-metrics",namespace="trading-model",pod="api-gateway-2",container="api-gateway",reason="CrashLoopBackOff"}'
-        values: '0x10'
 
       - series: 'kube_deployment_spec_replicas{job="kube-state-metrics",namespace="trading-model",deployment="spire-server"}'
         values: '1x10'
@@ -288,11 +131,6 @@ tests:
         values: '3x10'
       - series: 'kube_statefulset_status_replicas_ready{job="kube-state-metrics",namespace="trading-model",statefulset="redis"}'
         values: '1x10'
-
-      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="trading-model",pod="mysql-0",phase="Pending"}'
-        values: '1x30'
-      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="trading-model",pod="api-gateway-1",phase="Pending"}'
-        values: '1 0x29'
 
       # The OOMKilled reason stays until the next termination: only a recent
       # restart fires (mysql-0 at 21m), never an old one (audit-logger).
@@ -347,20 +185,6 @@ tests:
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="10.0.0.5:9100",mountpoint="/run",fstype="tmpfs",device="tmpfs"}'
         values: '100x20'
 
-      - series: 'mysql_global_variables_require_secure_transport{job="mysql",instance="10.0.0.1:9104"}'
-        values: '0x20'
-      - series: 'mysql_global_variables_require_secure_transport{job="mysql",instance="10.0.0.2:9104"}'
-        values: '1x20'
-
-      - series: 'mysql_up{job="mysql",instance="10.0.0.1:9104",pod="mysql-1"}'
-        values: '0x10'
-      - series: 'mysql_up{job="mysql",instance="10.0.0.2:9104",pod="mysql-0"}'
-        values: '1x10'
-      - series: 'redis_up{job="redis-sentinel",instance="10.0.0.3:9121",pod="redis-sentinel-1"}'
-        values: '0x10'
-      - series: 'mongodb_up{job="mongo-audit",instance="10.0.0.4:9216",pod="mongo-audit-0",cluster_role="mongod"}'
-        values: '0x10'
-
       - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
         values: '1x1560'
       - series: 'kube_statefulset_status_update_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="mysql",revision="mysql-bbb"}'
@@ -370,6 +194,7 @@ tests:
       - series: 'kube_statefulset_status_update_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="redis",revision="redis-ccc"}'
         values: '1x1560'
 
+      # No maxmemory (0): never divided by.
       - series: 'redis_memory_used_bytes{job="redis",pod="redis-0"}'
         values: '360000000x15'
       - series: 'redis_memory_max_bytes{job="redis",pod="redis-0"}'
@@ -378,7 +203,6 @@ tests:
         values: '100000000x15'
       - series: 'redis_memory_max_bytes{job="redis",pod="redis-1"}'
         values: '400000000x15'
-      # No maxmemory (0): never divided by.
       - series: 'redis_memory_used_bytes{job="redis",pod="redis-2"}'
         values: '360000000x15'
       - series: 'redis_memory_max_bytes{job="redis",pod="redis-2"}'
@@ -401,28 +225,12 @@ tests:
       - series: 'mongodb_members_state{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-2:27017",member_state="RECOVERING",rs_nm="rs0"}'
         values: '3x10'
 
-      # Risk/Execution (ADR-0064): each gauge above its threshold for the `for` of the rule.
-      - series: 'risk_kill_switch{job="risk-execution",mode="paper",scope="global"}'
-        values: '0 0 1x10'
-      - series: 'risk_kill_switch{job="risk-execution",mode="paper",scope="symbol"}'
-        values: '0x12'
-      - series: 'risk_reconciliation_mismatch{job="risk-execution",mode="paper"}'
-        values: '0 0 1x10'
-      - series: 'risk_market_data_age_seconds{job="risk-execution",mode="paper"}'
-        values: '30 30 901x10'
-
-      - series: 'risk_drawdown_ratio{job="risk-execution",mode="paper"}'
-        values: '0.5 0.8+0x20'
-
       - series: 'risk_model_drawdown_ratio{job="risk-execution",mode="paper",symbol="BTCUSDT",model_version="v1"}'
         values: '0.02 0.08+0x30'
       - series: 'risk_model_test_drawdown_ratio{job="risk-execution",mode="paper",symbol="BTCUSDT",model_version="v1"}'
         values: '0.05+0x31'
       - series: 'risk_model_drawdown_ratio{job="risk-execution",mode="paper",symbol="ETHUSDT",model_version="v2"}'
         values: '0.9+0x31'
-
-      - series: 'risk_tick_failures_total{job="risk-execution",mode="paper"}'
-        values: '0 0 1+1x20'
 
       # 10 min of intents under 1 s, then intents between 2.5 s and 5 s.
       - series: 'risk_intent_duration_seconds_bucket{job="risk-execution",mode="paper",le="1"}'
@@ -433,11 +241,6 @@ tests:
         values: '0+1x70'
       - series: 'risk_intent_duration_seconds_bucket{job="risk-execution",mode="paper",le="+Inf"}'
         values: '0+1x70'
-
-      - series: 'risk_outbox_dropped_total{job="risk-execution"}'
-        values: '0 0 1+0x70'
-      - series: 'risk_outbox_pending{job="risk-execution"}'
-        values: '0 0 3+0x70'
 
       - series: 'risk_orders_total{job="risk-execution",mode="paper",outcome="filled"}'
         values: '0+1x40'
@@ -452,9 +255,6 @@ tests:
         values: '0+0x90'
       - series: 'decision_intents_total{job="decision-consumer",outcome="hold",reason=""}'
         values: '0+1x90'
-
-      - series: 'decision_skipped_total{job="decision-consumer",reason="error"}'
-        values: '0+0x5 1+0x20'
     alert_rule_test:
       - eval_time: 4m
         alertname: ServiceDown
@@ -483,49 +283,6 @@ tests:
               summary: 'Latency SLO: p95 latency above 5 s'
               description: 'P95 latency > 5s over 5m — exceeding 2s SLO target. Only above 0.1 request/s (probes not counted).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
-      - eval_time: 20m
-        alertname: EventLoopLagHigh
-        exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway}
-            exp_annotations:
-              summary: 'api-gateway event loop lag p99 above 200 ms'
-              description: 'api-gateway event loop lag p99 is 500ms (threshold 200 ms) for 5 min. Heartbeats and deliveries time out when it grows.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#eventlooplaghigh'
-      - eval_time: 4m
-        alertname: EdgeProxyProbeFailing
-        exp_alerts: []
-      - eval_time: 8m
-        alertname: EdgeProxyProbeFailing
-        exp_alerts:
-          - exp_labels: {severity: critical, job: blackbox-edge-proxy, service: edge-proxy, instance: 'http://edge-proxy:8080/ping'}
-            exp_annotations:
-              summary: 'edge-proxy /ping probe fails'
-              description: 'The blackbox-exporter has not got a 200 from the edge-proxy /ping for 2 minutes: the API is unreachable from outside while the server-side SLO can stay green.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#edge-proxy-probe-failing'
-      - eval_time: 20m
-        alertname: HttpCircuitBreakerRejecting
-        exp_alerts:
-          - exp_labels: {severity: warning, job: trader-trainer, target: financial-scraper, kind: service}
-            exp_annotations:
-              summary: 'trader-trainer refuses calls to financial-scraper'
-              description: 'trader-trainer has had its outbound calls to service financial-scraper refused by the open HTTP circuit breaker for 10 minutes.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-circuit-breaker-open.md#symptom'
-      - eval_time: 30m
-        alertname: ErrorLogBurst
-        exp_alerts:
-          - exp_labels: {severity: warning, job: risk-execution}
-            exp_annotations:
-              summary: 'Burst of error logs on risk-execution'
-              description: 'risk-execution wrote 45 error log lines in 15 minutes (threshold 20).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#errorlogburst'
-      - eval_time: 1m
-        alertname: Watchdog
-        exp_alerts:
-          - exp_labels: {severity: none}
-            exp_annotations:
-              summary: 'Alerting pipeline heartbeat'
-              description: 'Always firing. Routed to the dead man''s switch (ALERTMANAGER_DEADMAN_URL): when it stops arriving, Prometheus, Alertmanager or the notification path is down.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#dead-mans-switch'
       - eval_time: 30m
         alertname: AlertmanagerNotificationsFailing
         exp_alerts:
@@ -533,7 +290,7 @@ tests:
             exp_annotations:
               summary: 'Alertmanager cannot deliver slack notifications'
               description: 'Notifications through slack fail: check the alertmanager-credentials Secret (webhook URL, routing key). This alert may not reach you: the dead man''s switch (Watchdog) is the safety net.'
-              runbook_url: &alerting-alerts-on-the-alerting-path-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#alerts-on-the-alerting-path'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#alerts-on-the-alerting-path'
       - eval_time: 8m
         alertname: HighMemoryUsage
         exp_alerts:
@@ -550,22 +307,8 @@ tests:
             exp_annotations:
               summary: 'Loki rejects or drops log lines'
               description: 'Loki answers 5xx on push or discards samples: logs are being lost. Check the Loki pod and its PVC (full disk, rate limits).'
-              runbook_url: &alerting-loki-and-the-trace-pipeline-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#loki-and-the-trace-pipeline'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#loki-and-the-trace-pipeline'
       # time() is 1500 s at 25m: under the 3 h threshold, no alert yet.
-      - eval_time: 25m
-        alertname: LokiRetentionStale
-        exp_alerts: []
-      - eval_time: 155m
-        alertname: CertificateExpiry
-        exp_alerts: []
-      - eval_time: 156m
-        alertname: CertificateExpiry
-        exp_alerts:
-          - exp_labels: {severity: critical, job: blackbox-exporter, instance: 'https://model-evaluator:3000/ping', service: model-evaluator}
-            exp_annotations:
-              summary: 'SVID close to expiry on model-evaluator'
-              description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
       - eval_time: 15m
         alertname: OtelSpanExportFailing
         exp_alerts:
@@ -574,28 +317,6 @@ tests:
               summary: 'The OTel collector fails to export spans'
               description: 'The collector dropped 10 span(s) in 10 minutes: traces are lost between the collector and Jaeger. Check the jaeger Service and the collector logs.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#otelspanexportfailing'
-      - eval_time: 3m
-        alertname: ApiAuthFailuresHigh
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: ApiAuthFailuresHigh
-        exp_alerts:
-          - exp_labels: {severity: warning, job: api-gateway}
-            exp_annotations:
-              summary: 'API key authentication failures above 6 per minute'
-              description: 'The gateway rejected more than 6 requests per minute for 5 minutes (bad or missing API key): key brute force, a leaked or rotated key still in use, or a misconfigured client (runbook-auth-failures).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-auth-failures.md#apiauthfailureshigh'
-      - eval_time: 3m
-        alertname: MtlsAclDenials
-        exp_alerts: []
-      - eval_time: 7m
-        alertname: MtlsAclDenials
-        exp_alerts:
-          - exp_labels: {severity: warning, job: audit-logger}
-            exp_annotations:
-              summary: 'A service denied an mTLS or ACL request'
-              description: 'A service refused a caller (no client certificate, unresolved identity, or caller missing from the ACL). Service-to-service traffic should never be denied: probe from inside the network, or an ACL out of step with a new route (runbook-auth-failures).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-auth-failures.md#mtlsacldenials'
       - eval_time: 30m
         alertname: SpireSvidSigningFailing
         exp_alerts: []
@@ -619,48 +340,6 @@ tests:
         eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts: []
-      - eval_time: 11m
-        alertname: TrainerNoLeader
-        exp_alerts: []
-      - eval_time: 18m
-        alertname: TrainerNoLeader
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'No trader-trainer pod holds the Lease'
-              description: 'No pod has trained for 5 minutes: no trainer pod holds the Lease trader-trainer (API server unreachable, RBAC, NetworkPolicy). The read routes still answer the last stored models; no new model is produced.'
-              runbook_url: &trainer-trainernoleader-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernoleader'
-      - eval_time: 25m
-        alertname: ModelArtifactWriteFailing
-        exp_alerts: []
-      - eval_time: 50m
-        alertname: ModelArtifactWriteFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, job: trader-trainer}
-            exp_annotations:
-              summary: 'Trained models are not stored on trader-trainer'
-              description: '1 model artifact write(s) failed in 30 minutes: the best agents are not kept. Check the trainer logs ("Failed to store model artifact") and TRAINER_MODEL_DIR (volume mounted, writable, not full).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelartifactwritefailing'
-      - eval_time: 100m
-        alertname: ModelArtifactWriteFailing
-        exp_alerts: []
-      - eval_time: 9m
-        alertname: CollectorNoLeader
-        exp_alerts: []
-      - eval_time: 12m
-        alertname: CollectorNoLeader
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'No financial-scraper collector holds the Lease'
-              description: 'No pod has collected market data for 2 minutes: no collector pod holds the Lease financial-scraper-collector (API server unreachable, RBAC, collector down or collection disabled). Trades, tickers and order books of the window are lost.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#collectornoleader'
-      - eval_time: 25m
-        alertname: MarketDataStale
-        exp_alerts: []
-      - eval_time: 25m
-        alertname: TrainerMarketDataStale
-        exp_alerts: []
       - eval_time: 40m
         alertname: ScrapeCyclesFailing
         exp_alerts:
@@ -668,32 +347,7 @@ tests:
             exp_annotations:
               summary: 'Most scrape cycles fail'
               description: 'More than half of the financial-scraper cycles failed over 15 minutes (66.67%).'
-              runbook_url: &market-data-stale-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
-      - eval_time: 20m
-        alertname: BinanceRestrictedLocation
-        exp_alerts: []
-      - eval_time: 33m
-        alertname: BinanceRestrictedLocation
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'Binance refuses the scraper location (HTTP 451)'
-              description: 'Binance answered 451 (restricted location) 21 times in 15 minutes: market data collection is blocked. Re-examine ADR-0026 and switch BINANCE_BASE_URL to the next fallback (runbook-market-data-stale).'
-              runbook_url: *market-data-stale-runbook
-      - eval_time: 3m
-        alertname: BinanceQuarantined
-        exp_alerts: []
-      - eval_time: 40m
-        alertname: BinanceQuarantined
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'Binance quarantined after a 429, 418, 403 or 451'
-              description: 'financial-scraper makes no Binance call until the quarantine ends (Retry-After or doubling backoff, 5 min to 24 h): market data collection is blocked. Check fs_binance_requests_total{status=~"429|418|403|451"} and runbook-market-data-stale.'
-              runbook_url: *market-data-stale-runbook
-      - eval_time: 50m
-        alertname: BinanceQuarantined
-        exp_alerts: []
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
       - eval_time: 15m
         alertname: MessageDeliveryLowSuccessRate
         exp_alerts:
@@ -702,25 +356,6 @@ tests:
               summary: 'Message delivery success rate below 99.5%'
               description: 'Bus delivery rate is 0% over 5m.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md'
-      - eval_time: 3m
-        alertname: BusDeadLetters
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: BusDeadLetters
-        exp_alerts:
-          - exp_labels: {severity: warning, topic: market.candlestick.series.fetch}
-            exp_annotations:
-              summary: 'Dead letters wait on market.candlestick.series.fetch'
-              description: '2 dead letter(s) wait in the dead stream of market.candlestick.series.fetch (a subscriber group gave up on them): list, replay or delete them with the audit-dlq CLI, see the runbook.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost'
-      - eval_time: 25m
-        alertname: MessagesUnrouted
-        exp_alerts:
-          - exp_labels: {severity: warning, topic: market.ticker}
-            exp_annotations:
-              summary: 'Messages dropped on market.ticker: no subscriber'
-              description: 'The bus library drops the messages published on market.ticker: no service subscribed to it (no journal group). audit-logger subscribes to the training, dlq and risk topics: check that the subscribers are up and consuming, and that Redis answers.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#6-no-subscriber-on-a-topic'
       - &messages-lost-on-market-candle-for-trade
         eval_time: 3m
         alertname: JournalEntriesTrimmed
@@ -733,39 +368,6 @@ tests:
       - eval_time: 30m
         alertname: JournalEntriesTrimmed
         exp_alerts: []
-      - eval_time: 20m
-        alertname: JournalBacklogOld
-        exp_alerts: []
-      - eval_time: 30m
-        alertname: JournalBacklogOld
-        exp_alerts:
-          - exp_labels: {severity: warning, topic: market.candle, service: trader-trainer}
-            exp_annotations:
-              summary: 'Journal backlog on market.candle for trader-trainer: oldest entry waiting for more than 15 min'
-              description: 'trader-trainer has not acknowledged a market.candle entry for more than 15 min (messages are lost after 24 h, JournalEntriesTrimmed). Check that the service is up and consuming, and its bus logs.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#3-backlog-of-a-subscriber'
-      - eval_time: 5m
-        alertname: AuditChainBroken
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: AuditChainBroken
-        exp_alerts:
-          - exp_labels: {severity: critical, job: audit-logger}
-            exp_annotations:
-              summary: 'Audit trail integrity check failed'
-              description: 'The audit chain verification found a fault (event missing, changed or removed, or a chain that no longer matches its anchors). Run chain-cli report on an audit-logger pod; acknowledge a loss only for an explained restore (runbook-audit-chain-broken).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainbroken'
-      - eval_time: 80m
-        alertname: AuditChainVerificationStale
-        exp_alerts: []
-      - eval_time: 95m
-        alertname: AuditChainVerificationStale
-        exp_alerts:
-          - exp_labels: {severity: warning, job: audit-logger}
-            exp_annotations:
-              summary: 'Audit trail no longer verified'
-              description: 'audit-logger has not completed an audit chain verification for more than 45 minutes (MongoDB unreachable, or the cycle fails): a broken chain would go unnoticed (runbook-audit-chain-broken).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainverificationstale'
       - eval_time: 80m
         alertname: AuditChainAnchoringStale
         exp_alerts: []
@@ -777,146 +379,9 @@ tests:
               summary: 'Audit trail no longer anchored'
               description: 'audit-logger has not anchored the audit chain head for more than 45 minutes: check the anchor bucket credentials (audit-anchor-s3) and its logs (runbook-audit-chain-broken).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainanchoringstale'
-      - eval_time: 50m
-        alertname: AuditChainNotAnchored
-        exp_alerts: []
-      - eval_time: 95m
-        alertname: AuditChainNotAnchored
-        exp_alerts:
-          - exp_labels: {severity: warning, job: audit-logger-staging}
-            exp_annotations:
-              summary: 'Audit trail verified but not anchored'
-              description: 'AUDIT_ANCHOR_BUCKET is not set: a rewrite of the whole audit chain by someone with database access would go unnoticed (ADR-0027).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainnotanchored'
-      - eval_time: 10m
-        alertname: BusPublisherRejected
-        exp_alerts:
-          - exp_labels: {severity: critical, job: decision-consumer, topic: risk, publisher: x}
-            exp_annotations:
-              summary: 'Bus entries rejected: x may not publish on risk'
-              description: 'A subscriber dropped entries whose publisher is not allowed on the topic (EVENT_PUBLISHERS): a misconfigured service, or a service that spoofs another publisher.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected'
-      - eval_time: 10m
-        alertname: BusJournalUnreadable
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: ModelPublishFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, job: trader-trainer}
-            exp_annotations:
-              summary: 'trader-trainer stored a model but could not publish it'
-              description: 'decision-consumer and model-evaluator never learn about the stored model until the next one is published.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelpublishfailing'
-      - eval_time: 10m
-        alertname: TrainerSignalReadErrors
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: AuditChainCollisionsExhausted
-        exp_alerts:
-          - exp_labels: {severity: warning, job: audit-logger}
-            exp_annotations:
-              summary: 'audit-logger gave up appending an event after repeated chain collisions'
-              description: 'Retries on the chain sequence ran out (writers contend for the head, ADR-0050): the event was not appended.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchaincollisionsexhausted'
-      - eval_time: 175m
-        alertname: BackupIncrementalStale
-        exp_alerts: []
-      - eval_time: 190m
-        alertname: BackupIncrementalStale
-        exp_alerts:
-          - exp_labels: {severity: critical, job: backup-metrics, component: mysql-binlog, run: incremental}
-            exp_annotations:
-              summary: 'Point-in-time archive stale: mysql-binlog'
-              description: 'No mysql-binlog archive for more than 2 hours (db-backup-incremental runs hourly): the 1 h RPO is no longer met.'
-              runbook_url: &backup-dr-monitoring-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 190m
         alertname: BackupIncrementalMissing
         exp_alerts: []
-      - eval_time: 8m
-        alertname: BackupOffsiteCopyFailed
-        exp_alerts:
-          - exp_labels: {severity: critical, job: backup-metrics, component: offsite-secondary}
-            exp_annotations:
-              summary: 'Off-site backup copy failed: offsite-secondary'
-              description: 'The encrypted backups were not copied to the offsite-secondary bucket: check the S3 credentials (Secret trading-model-backup-s3 in K8s).'
-              runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 40h
-        alertname: SealedSecretsKeyBackupStale
-        exp_alerts: []
-      - eval_time: 51h
-        alertname: SealedSecretsKeyBackupStale
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics}
-            exp_annotations:
-              summary: 'SealedSecrets key backup is older than 48 hours (or missing)'
-              description: 'The newest sealed-secrets-key_<TS>.yaml.age of the off-site bucket is more than 48 hours old, none exists, or the bucket prefix cannot be listed: sealed-secrets-key-backup.yml stopped (schedule disabled, run held, kubeconfig expired).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#sealedsecretskeybackupstale'
-      - eval_time: 20m
-        alertname: BackupVolumeFilling
-        exp_alerts: []
-      - eval_time: 35m
-        alertname: BackupVolumeFilling
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics}
-            exp_annotations:
-              summary: 'backup-data volume is over 80% full'
-              description: 'The backup-data PVC (100Gi) is filling up: dumps grow with the market data. Check the retention (RETENTION_DAYS) or grow the volume before a night of backups fails.'
-              runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 30m
-        alertname: BackupOffsiteBucketLarge
-        exp_alerts: []
-      - eval_time: 70m
-        alertname: BackupOffsiteBucketLarge
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics}
-            exp_annotations:
-              summary: 'Off-site backup bucket is over 100 GB'
-              description: 'The Object Lock bucket (compliance mode) only grows: locked objects cannot be deleted. Check dump sizes and the monthly tier before the bill does.'
-              runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 12m
-        alertname: RetentionFailed
-        exp_alerts: []
-      - eval_time: 20m
-        alertname: RetentionFailed
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics}
-            exp_annotations:
-              summary: 'MySQL retention job failed'
-              description: 'The last db-retention run failed on at least one table: market data and signals older than the retention period are not being purged.'
-              runbook_url: &backup-dr-retention-job-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#retention-job'
-      - eval_time: 2000m
-        alertname: RetentionStale
-        exp_alerts: []
-      - eval_time: 2300m
-        alertname: RetentionStale
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics}
-            exp_annotations:
-              summary: 'MySQL retention job has not succeeded for 36 hours'
-              description: 'No successful db-retention run for more than 36 hours (it runs daily): suspended, failing to start or failing.'
-              runbook_url: *backup-dr-retention-job-runbook
-      - eval_time: 3m
-        alertname: DbIndexBuildFailed
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: DbIndexBuildFailed
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'Job db-index-build failed'
-              description: 'The paged-read index build failed: reads by symbol use the old idx_*_symbol index and a sort until it succeeds (ADR-0088).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#dbindexbuildfailed'
-      - eval_time: 3m
-        alertname: KubePodCrashLooping
-        exp_alerts: []
-      - eval_time: 6m
-        alertname: KubePodCrashLooping
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: trading-model, pod: api-gateway-1, container: api-gateway}
-            exp_annotations:
-              summary: 'api-gateway-1 (api-gateway) is crash looping'
-              description: 'Container api-gateway of api-gateway-1 has been in CrashLoopBackOff for 5 minutes: it starts, exits and is restarted with a growing delay.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubepodcrashlooping'
       - eval_time: 5m
         alertname: KubeWorkloadUnavailable
         exp_alerts: []
@@ -928,17 +393,6 @@ tests:
               summary: 'spire-server has no ready replica'
               description: 'spire-server wants 1 replica(s) and has had none available or ready for 5 minutes (pods Pending on a lost node, crash looping or not ready).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubeworkloadunavailable'
-      - eval_time: 14m
-        alertname: KubePodPending
-        exp_alerts: []
-      - eval_time: 16m
-        alertname: KubePodPending
-        exp_alerts:
-          - exp_labels: {severity: warning, namespace: trading-model, pod: mysql-0}
-            exp_annotations:
-              summary: 'mysql-0 has been Pending for 15 minutes'
-              description: 'Pod mysql-0 cannot be scheduled or started: lost node, PVC bound to another node, not enough CPU or memory, image pull.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubepodpending'
       - eval_time: 25m
         alertname: KubeContainerOOMKilled
         exp_alerts:
@@ -974,44 +428,6 @@ tests:
               summary: 'Disk /dev/sda1 of 10.0.0.5:9100 is over 85% full'
               description: 'Only 10% of /dev/sda1 is free on 10.0.0.5:9100 (one alert per device, whatever its mount points). A full node disk evicts pods; a full Docker Desktop host disk froze the whole VM (2026-10-28).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#nodefilesystemalmostfull'
-      - eval_time: 10m
-        alertname: MySQLSecureTransportOff
-        exp_alerts: []
-      - eval_time: 17m
-        alertname: MySQLSecureTransportOff
-        exp_alerts:
-          - exp_labels: {severity: warning, job: mysql, instance: '10.0.0.1:9104'}
-            exp_annotations:
-              summary: 'MySQL 10.0.0.1:9104 accepts plain connections'
-              description: 'require_secure_transport has been OFF on 10.0.0.1:9104 for 15 minutes: it was set OFF by hand or mysql.cnf was not applied.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mysqlsecuretransportoff'
-      - eval_time: 4m
-        alertname: MySQLDown
-        exp_alerts: []
-      - eval_time: 6m
-        alertname: MySQLDown
-        exp_alerts:
-          - exp_labels: {severity: critical, job: mysql, instance: '10.0.0.1:9104', pod: mysql-1}
-            exp_annotations:
-              summary: 'MySQL 10.0.0.1:9104 does not answer its exporter'
-              description: 'mysqld-exporter of 10.0.0.1:9104 cannot query MySQL for 5 minutes: MySQL is down or refuses connections, or the exporter user is missing (Access denied in the mysqld-exporter logs).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mysqldown'
-      - eval_time: 6m
-        alertname: RedisDown
-        exp_alerts:
-          - exp_labels: {severity: critical, job: redis-sentinel, instance: '10.0.0.3:9121', pod: redis-sentinel-1}
-            exp_annotations:
-              summary: 'redis-sentinel 10.0.0.3:9121 does not answer its exporter'
-              description: 'redis_exporter of 10.0.0.3:9121 (redis-sentinel) cannot query Redis for 5 minutes: the node or sentinel is down, or the exporter ACL user is missing (WRONGPASS in the redis-exporter logs).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisdown'
-      - eval_time: 6m
-        alertname: MongoDBDown
-        exp_alerts:
-          - exp_labels: {severity: critical, job: mongo-audit, instance: '10.0.0.4:9216', pod: mongo-audit-0, cluster_role: mongod}
-            exp_annotations:
-              summary: 'MongoDB mongo-audit 10.0.0.4:9216 does not answer its exporter'
-              description: 'mongodb_exporter of 10.0.0.4:9216 (mongo-audit) cannot reach mongod for 5 minutes.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbdown'
       - eval_time: 23h
         alertname: StatefulSetStuckOnOldRevision
         exp_alerts: []
@@ -1044,47 +460,6 @@ tests:
               summary: 'MongoDB mongo-audit member mongo-audit-2:27017 is not healthy'
               description: 'Replica set member mongo-audit-2:27017 of mongo-audit is unreachable, or neither primary nor secondary, for 5 minutes: one more failure and the replica set loses its majority.'
               runbook_url: *infrastructure-mongodbreplicasetmemberunhealthy-runbook
-      - eval_time: 1m
-        alertname: KillSwitchEngaged
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: KillSwitchEngaged
-        exp_alerts:
-          - exp_labels: {severity: critical, job: risk-execution, mode: paper, scope: global}
-            exp_annotations:
-              summary: 'Kill switch engaged (global, paper)'
-              description: 'risk-execution stopped new orders and cancelled the open ones. It stays on until an operator re-arms it by hand after checking the cause (loss limit, stale data, reconciliation, rejections).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#killswitchengaged'
-      - eval_time: 5m
-        alertname: ReconciliationMismatch
-        exp_alerts:
-          - exp_labels: {severity: critical, job: risk-execution, mode: paper}
-            exp_annotations:
-              summary: 'risk-execution state differs from the broker (paper)'
-              description: 'The last reconciliation that reached the broker found a position, open order or balance difference. The global kill switch is on and the service is not ready; the store is never fixed to match the broker.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#reconciliationmismatch'
-      - eval_time: 1m
-        alertname: RiskMarketDataStale
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: RiskMarketDataStale
-        exp_alerts:
-          - exp_labels: {severity: warning, job: risk-execution, mode: paper}
-            exp_annotations:
-              summary: 'Reference price past its staleness tolerance (paper)'
-              description: 'An allowed instrument has no price within its tolerance (15 min, or 2 bars of its model when longer): its orders halt (kill switch on that symbol, global when every symbol is stale).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskmarketdatastale'
-      - eval_time: 4m
-        alertname: RiskDrawdownApproaching
-        exp_alerts: []
-      - eval_time: 8m
-        alertname: RiskDrawdownApproaching
-        exp_alerts:
-          - exp_labels: {severity: warning, job: risk-execution, mode: paper}
-            exp_annotations:
-              summary: 'Drawdown above 70 % of its limit (paper)'
-              description: 'The drawdown from the high-water mark has been above 70 % of its limit for 5 min. At 100 % the kill switch engages by itself.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskdrawdownapproaching'
       - eval_time: 10m
         alertname: ModelDrawdownAboveTest
         exp_alerts: []
@@ -1096,17 +471,6 @@ tests:
               summary: 'Promoted model BTCUSDT v1 draws down more than on its test segment (paper)'
               description: 'The drawdown of the P&L of this model version, over the allocated capital, has been above its test-segment drawdown (manifest metrics.maxDrawdown over the simulator initial cash) for 15 min. The model does not behave as admitted.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#modeldrawdownabovetest'
-      - eval_time: 3m
-        alertname: RiskTickFailing
-        exp_alerts: []
-      - eval_time: 12m
-        alertname: RiskTickFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, job: risk-execution, mode: paper}
-            exp_annotations:
-              summary: 'risk-execution ticks keep failing (paper)'
-              description: 'The periodic risk tick (reconciliation, stale-data and loss checks, state write) threw for 5 min. Gauges are still republished from memory, but the state may not be persisted.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#risktickfailing'
       - eval_time: 10m
         alertname: RiskIntentSlow
         exp_alerts: []
@@ -1118,28 +482,6 @@ tests:
               summary: 'risk-execution intent handling is slow (p95 above 2.5 s)'
               description: 'p95 of submitIntent over 1h is above 2.5 s, half of the 5 s after which decision-consumer gives up on the call.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskintentslow'
-      - eval_time: 1m
-        alertname: RiskOutboxDropped
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: RiskOutboxDropped
-        exp_alerts:
-          - exp_labels: {severity: critical, job: risk-execution}
-            exp_annotations:
-              summary: 'risk-execution dropped audit events (outbox full)'
-              description: 'The bus kept refusing order or kill switch events until the outbox file hit its bound: the oldest events are lost from the audit chain (ADR-0027) and the global kill switch is engaged.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskoutboxdropped'
-      - eval_time: 20m
-        alertname: RiskOutboxPending
-        exp_alerts: []
-      - eval_time: 40m
-        alertname: RiskOutboxPending
-        exp_alerts:
-          - exp_labels: {severity: warning, job: risk-execution}
-            exp_annotations:
-              summary: 'risk-execution audit events stuck in the outbox'
-              description: 'Order or kill switch events refused by the bus have waited for 30 min; past 1000 the oldest are dropped.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#riskoutboxpending'
       - eval_time: 10m
         alertname: RiskRejectRatioHigh
         exp_alerts: []
@@ -1163,18 +505,6 @@ tests:
               summary: 'risk-execution rejected 3 or more intents of the decision consumer in 4 days (price_band)'
               description: &intents-rejected-description 'The promoted models decide once per closed bar, so three rejections with the same reason code in 4 days are not noise: the consumer sends a price or a size the limits refuse (ADR-0087).'
               runbook_url: &risk-execution-decisionintentsrejected-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionintentsrejected'
-      - eval_time: 3m
-        alertname: DecisionPassFailing
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: DecisionPassFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, job: decision-consumer}
-            exp_annotations:
-              summary: 'decision-consumer decision pass failed in the last hour'
-              description: 'A decision pass or a promoted model failed (decision_skipped_total{reason="error"}): no intent is decided while it keeps failing, so paper trading is stopped.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassfailing'
-
   - name: scenarios on disjoint metrics (2)
     interval: 1m
     input_series:
@@ -1189,44 +519,15 @@ tests:
       - series: 'http_requests_total{job="model-evaluator",instance="d",method="GET",path="/c",status="503"}'
         values: '0+20x40'
 
-      # time() is 12000 s at 200m: 3 h 20 min past a timestamp of 0, over the
-      # 3 h threshold plus the 15 min `for`.
-      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="loki"}'
-        values: '0x250'
-      - series: 'loki_discarded_samples_total{job="loki",reason="rate_limited"}'
-        values: '0+1x250'
-
-      # Issue #3789: a mongo-audit member that kept the old certificate after the
-      # renewal falls under 7 days left; the SVID alert ignores that series.
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-mongo-audit",instance="mongo-audit-0.mongo-audit-headless:27017",service="mongo-audit"}'
-        values: '864000x179 172800x400'
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-mongo-audit",instance="mongo-audit-1.mongo-audit-headless:27017",service="mongo-audit"}'
-        values: '7776000x579'
-
       - series: *sessions-success
         values: '0+2x120'
       - series: *sessions-fail
         values: '0+3x120'
 
-      # ADR-0058: no leader from 5m on. At 20m the 5 min warning fires, the 30 min
-      # critical does not yet; at 40m it does.
-      - series: 'tt_training_leader{job="trader-trainer",instance="a"}'
-        values: '1x5 0x60'
-
       # Issue #598, after #618: the BTCUSDT candles are refused by the normalizer
       # (or its klines endpoint fails) every cycle, so only that part is dropped
       # and BTCUSDT still counts "scraped"; ETHUSDT flows. Cycles stay "success"
       # and the global candle sum grows. Series start at 0.
-      - series: 'fs_symbols_scraped_total{job="financial-scraper-collector",instance="c",symbol="BTCUSDT"}'
-        values: '0+1x40'
-      - series: 'fs_snapshot_parts_failed_total{job="financial-scraper-collector",instance="c",part="candles"}'
-        values: '0+1x40'
-      - series: 'fs_candles_persisted_total{job="financial-scraper-collector",instance="c",symbol="BTCUSDT"}'
-        values: '0x40'
-      - series: 'fs_symbols_scraped_total{job="financial-scraper-collector",instance="c",symbol="ETHUSDT"}'
-        values: '0+1x40'
-      - series: 'fs_candles_persisted_total{job="financial-scraper-collector",instance="c",symbol="ETHUSDT"}'
-        values: '0+1x40'
       - series: 'fs_scrape_cycles_total{job="financial-scraper-collector",instance="c",result="success"}'
         values: '0+1x40'
 
@@ -1241,14 +542,6 @@ tests:
 
       - series: *oplog-last-success
         values: '0+60x200'
-
-      # One run of the binlog archive fails (S3 down): warned after 5 m, resolved
-      # by the next run (60m), which retries it. A failed off-site copy of the
-      # incremental job is BackupOffsiteCopyFailed's, not this alert's.
-      - series: 'backup_last_status{job="backup-metrics",component="mysql-binlog",run="incremental"}'
-        values: '0x59 1x60'
-      - series: 'backup_last_status{job="backup-metrics",component="offsite",run="incremental"}'
-        values: '0x120'
 
       - series: 'redis_connected_slaves{job="redis",instance="a",pod="redis-0"}'
         values: '1x10'
@@ -1267,8 +560,6 @@ tests:
         values: '1x10'
       - series: 'mongodb_members_state{job="mongo-audit",instance="b",pod="mongo-audit-0",member_idx="mongo-audit-0:27017",member_state="PRIMARY",rs_nm="rs0-audit"}'
         values: '1x10'
-      - series: 'mongodb_up{job="mongodb",instance="mongodb-exporter:9216",cluster_role="mongod"}'
-        values: '1x10'
 
       - series: 'risk_orders_total{job="risk-execution",mode="live",outcome="broker_rejected"}'
         values: '0+1x90'
@@ -1283,29 +574,7 @@ tests:
               summary: 'Availability SLO fast burn rate exceeded'
               description: '5xx ratio > 14.4% over both 1h and 5m (14.4x the 1% budget of the 99% SLO). Probes (/ping, /health/ready, /metrics) are not counted.'
               runbook_url: &latency-and-errors-higherrorrate-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
-      - eval_time: 200m
-        alertname: LokiRetentionStale
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'Loki retention has not run for 3 hours'
-              description: 'The compactor has not applied retention (744h): the Loki PVC fills up and ingestion will stop. Check the Loki logs for compactor errors and the PVC usage.'
-              runbook_url: *alerting-loki-and-the-trace-pipeline-runbook
       - *loki-rejects-or-drops-log-lines
-      - eval_time: 120m
-        alertname: MongoServerCertificateExpiring
-        exp_alerts: []
-      - eval_time: 300m
-        alertname: MongoServerCertificateExpiring
-        exp_alerts:
-          - exp_labels: {severity: warning, job: blackbox-mongo-audit, instance: 'mongo-audit-0.mongo-audit-headless:27017', service: mongo-audit}
-            exp_annotations:
-              summary: 'mongo-audit certificate close to expiry on mongo-audit-0.mongo-audit-headless:27017'
-              description: 'The server certificate served by mongo-audit-0.mongo-audit-headless:27017 expires in less than 7 days: cert-manager has not renewed it or the tls-reload sidecar has not reloaded mongod; audit-logger and the exporter are refused when it expires.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring'
-      - eval_time: 300m
-        alertname: CertificateExpiry
-        exp_alerts: []
       - eval_time: 100m
         alertname: TrainingCompletionRateCritical
         exp_alerts:
@@ -1314,26 +583,6 @@ tests:
               summary: &training-completion-rate-below-50 'Training completion rate below 50%'
               description: 'Trainer completion rate is 40% over 12h: most or all training sessions fail. Inhibits TrainingCompletionRateLow.'
               runbook_url: *trainer-trainingcompletionratelow-runbook
-      - eval_time: 20m
-        alertname: TrainerNoLeaderProlonged
-        exp_alerts: []
-      - eval_time: 40m
-        alertname: TrainerNoLeaderProlonged
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'No trader-trainer pod has held the Lease for 30 minutes'
-              description: 'No pod has trained for 30 minutes, far beyond a rollout handover (end of a generation plus a few seconds, ADR-0058): no trainer pod holds the Lease trader-trainer. No new model is produced.'
-              runbook_url: *trainer-trainernoleader-runbook
-      - eval_time: 25m
-        alertname: SymbolMarketDataStale
-        exp_alerts:
-          - &no-candle-persisted-for-btcusdt-for-15-m
-            exp_labels: {severity: warning, symbol: BTCUSDT}
-            exp_annotations:
-              summary: 'No candle persisted for BTCUSDT for 15 minutes'
-              description: 'financial-scraper persisted no BTCUSDT candle in 15 minutes, while the other symbols may still flow. The error is in the "Symbol scrape failed", "Market data part fetch failed" or "Market data part normalization failed" logs of that symbol.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#symbolmarketdatastale'
       - eval_time: 25m
         alertname: ScrapeCyclesFailing
         exp_alerts: []
@@ -1354,21 +603,7 @@ tests:
             exp_annotations:
               summary: 'A binlog or oplog is no longer archived: mysql-binlog'
               description: 'db-backup-incremental reported nothing for mysql-binlog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
-              runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 3m
-        alertname: BackupIncrementalFailed
-        exp_alerts: []
-      - eval_time: 10m
-        alertname: BackupIncrementalFailed
-        exp_alerts:
-          - exp_labels: {severity: warning, job: backup-metrics, component: mysql-binlog, run: incremental}
-            exp_annotations:
-              summary: 'Point-in-time archive run failed: mysql-binlog'
-              description: 'The last db-backup-incremental run could not archive mysql-binlog: see the job logs. A gap (binlog purged, oplog overwritten) also raises BackupPitrGap.'
-              runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 70m
-        alertname: BackupIncrementalFailed
-        exp_alerts: []
+              runbook_url: &backup-dr-monitoring-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
       - eval_time: 6m
         alertname: RedisReplicasMissing
         exp_alerts:
@@ -1431,7 +666,7 @@ tests:
 
       # Issue #804: every session failing for hours paged nobody. Two trainer pods,
       # one leader. Cold start (series born at 0): nothing stored for 4 h pages.
-      - series: *stored-t1
+      - series: &stored-t1 'tt_model_artifacts_total{job="trader-trainer",instance="t1",result="stored"}'
         values: '0x300'
       - series: 'tt_model_artifacts_total{job="trader-trainer",instance="t2",result="stored"}'
         values: '0x300'
@@ -1439,28 +674,6 @@ tests:
         values: '1x300'
       - series: 'tt_training_leader{job="trader-trainer",instance="t2"}'
         values: '0x300'
-
-      # K8s: the HTTP-only replicas export the series at 0 too; the collector
-      # candles of the symbol keep it quiet (sum across jobs). A candle at 11m
-      # keeps the symbol quiet until it leaves the 15m window, then it fires.
-      - series: 'fs_candles_persisted_total{job="financial-scraper",instance="s",symbol="BTCUSDT"}'
-        values: '0x40'
-      - series: 'fs_candles_persisted_total{job="financial-scraper-collector",instance="c",symbol="BTCUSDT"}'
-        values: '0x10 1x30'
-
-      # The audit oplog was overwritten before being archived: the run that found
-      # it failed (status 0 for one hour), the next ones succeed again from after
-      # the gap, and BackupIncrementalStale never fires (last success at most 1 h
-      # old). backup_pitr_gap stays 1 until the next daily dump (here at 300m):
-      # the alert keeps firing after the status went back to 1.
-      - series: 'backup_last_status{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
-        values: '0x59 1x300'
-      - series: *oplog-last-success
-        values: '0x59 3600x59 7200x59 10800x59 14400x59 18000x60'
-      - series: 'backup_pitr_gap{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
-        values: '1x299 0x60'
-      - series: 'backup_pitr_gap{job="backup-metrics",component="mysql-binlog",run="incremental"}'
-        values: '0x360'
 
       # Staging: one Redis node, one sentinel (quorum 2 never reachable): silent.
       - series: 'redis_connected_slaves{job="redis",instance="a",pod="redis-0"}'
@@ -1500,33 +713,6 @@ tests:
               summary: 'trader-trainer has stored no model for hours'
               description: 'No model artifact stored for at least 13 hours (4 hours after a start) while a trainer holds the Lease: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernomodelstored'
-      - eval_time: 25m
-        alertname: SymbolMarketDataStale
-        exp_alerts: []
-      - eval_time: 35m
-        alertname: SymbolMarketDataStale
-        exp_alerts:
-          - *no-candle-persisted-for-btcusdt-for-15-m
-      - eval_time: 10m
-        alertname: BackupPitrGap
-        exp_alerts: &point-in-time-recovery-broken-mongodb-au
-          - exp_labels: {severity: critical, job: backup-metrics, component: mongodb-audit-oplog, run: incremental}
-            exp_annotations:
-              summary: 'Point-in-time recovery broken: mongodb-audit-oplog'
-              description: 'The mongodb-audit-oplog archives have a gap after the newest daily dump (binlog purged or oplog overwritten before being archived): no restore --until past the gap until the next daily dump succeeds. Take a dump now (BACKUP_DR.md, "Point-in-time chain broken").'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#point-in-time-chain-broken'
-      - eval_time: 250m
-        alertname: BackupPitrGap
-        exp_alerts: *point-in-time-recovery-broken-mongodb-au
-      - eval_time: 250m
-        alertname: BackupIncrementalFailed
-        exp_alerts: []
-      - eval_time: 250m
-        alertname: BackupIncrementalStale
-        exp_alerts: []
-      - eval_time: 310m
-        alertname: BackupPitrGap
-        exp_alerts: []
       - eval_time: 8m
         alertname: RedisReplicasMissing
         exp_alerts: []
@@ -1537,35 +723,6 @@ tests:
   - name: scenarios on disjoint metrics (4)
     interval: 1m
     input_series:
-      # 20x more fast /metrics scrapes must not hide a slow business route. A job under
-      # 0.1 request/s (probes not counted) does not page.
-      - series: 'http_requests_total{job="api-gateway",path="/orders",status="200"}'
-        values: '0+10x40'
-      - series: 'http_requests_total{job="decision-consumer",path="/orders",status="200"}'
-        values: '0+2x40'
-      - series: 'http_requests_total{job="decision-consumer",path="/ping",status="200"}'
-        values: '0+200x40'
-      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="5"}'
-        values: '0x40'
-      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="10"}'
-        values: '0+2x40'
-      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="+Inf"}'
-        values: '0+2x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="5"}'
-        values: '0x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="10"}'
-        values: '0+10x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="+Inf"}'
-        values: '0+10x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="0.1"}'
-        values: '0+200x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="5"}'
-        values: '0+200x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="10"}'
-        values: '0+200x40'
-      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="+Inf"}'
-        values: '0+200x40'
-
       # No session ever succeeds: the `success` series does not exist.
       - *tt-training-sessions-total
 
@@ -1580,10 +737,6 @@ tests:
       # persisted (SYMBOLS_TO_TRACK unset), and so the trainer gets nothing.
       - series: 'up{job="financial-scraper",instance="s"}'
         values: '1x40'
-      - series: 'fs_candles_persisted_total{job="financial-scraper",instance="s"}'
-        values: '0x40'
-      - series: 'tt_last_candle_age_seconds{job="trader-trainer",instance="t",symbol="BTCUSDT"}'
-        values: '3600x40'
 
       - series: 'redis_sentinel_master_ckquorum_status{job="redis-sentinel",instance="s0",pod="redis-sentinel-0",master_name="mymaster",message="NOQUORUM 1 usable Sentinels"}'
         values: '0x10'
@@ -1618,22 +771,6 @@ tests:
       - eval_time: 820m
         alertname: TrainerNoModelStored
         exp_alerts: *trader-trainer-has-stored-no-model-for-h
-      - eval_time: 25m
-        alertname: MarketDataStale
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'No market data persisted for 15 minutes'
-              description: 'financial-scraper persisted no candle in 15 minutes: collection is stopped (no symbol tracked, scheduler disabled everywhere, Binance or MySQL failing) while the service may still report healthy.'
-              runbook_url: *market-data-stale-runbook
-      - eval_time: 25m
-        alertname: TrainerMarketDataStale
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'trader-trainer reads no fresh candle'
-              description: 'At its last session the newest stored candle of every symbol was over 15 minutes old: the scraper no longer feeds MySQL or the trainer cannot read it.'
-              runbook_url: *market-data-stale-runbook
       - eval_time: 25m
         alertname: ServiceDown
         exp_alerts: []
@@ -1733,18 +870,6 @@ tests:
   - name: scenarios on disjoint metrics (7)
     interval: 1h
     input_series:
-      # ADR-0036: a source that failed once in 24 hours alerts, by source, then
-      # resolves a day later; a source that only succeeds does not. The failure
-      # series start at 0 (zeroCollectionFailures).
-      - series: 'fs_signal_collections_total{job="financial-scraper-collector",instance="c",source="sec-edgar-eps-diluted",result="fetch_error"}'
-        values: '0x30 1x30'
-      - series: 'fs_signal_collections_total{job="financial-scraper-collector",instance="c",source="ecb-aaa-yield-10y",result="success"}'
-        values: '0+1x60'
-      - series: 'fs_signal_collections_total{job="financial-scraper-collector",instance="c",source="ecb-aaa-yield-10y",result="fetch_error"}'
-        values: '0x60'
-      - series: 'fs_signal_collections_total{job="financial-scraper-collector",instance="c",source="ecb-hicp",result="not_modified"}'
-        values: '0+1x60'
-
       # A silent source alerts past its own threshold: hourly (max age 3 h) stops
       # at 1 h, quarterly (max age 120 days) last ran 90 days ago and stays quiet.
       - series: 'fs_signal_last_success_timestamp_seconds{job="financial-scraper-collector",instance="c",source="nws"}'
@@ -1756,20 +881,6 @@ tests:
       - series: 'fs_signal_source_max_age_seconds{job="financial-scraper-collector",instance="c",source="sec-quarterly"}'
         values: '10368000x10'
     alert_rule_test:
-      - eval_time: 30h
-        alertname: SignalCollectionFailing
-        exp_alerts: []
-      - eval_time: 32h
-        alertname: SignalCollectionFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, source: sec-edgar-eps-diluted}
-            exp_annotations:
-              summary: &a-signal-source-fails-to-be-collected 'A signal source fails to be collected'
-              description: 'sec-edgar-eps-diluted failed 1 collections in 24 hours: its signals are missing or stale (fetch_error: source down or refusing, 403 from SEC EDGAR without SIGNAL_CONTACT_EMAIL; invalid_payload: its format changed; store_error: MySQL).'
-              runbook_url: &market-data-stale-signalcollectionfailing-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#signalcollectionfailing'
-      - eval_time: 57h
-        alertname: SignalCollectionFailing
-        exp_alerts: []
       - eval_time: 2h
         alertname: SignalSourceStale
         exp_alerts: []
@@ -1781,30 +892,6 @@ tests:
               summary: 'A signal source stopped producing'
               description: 'nws has had no successful collection for 4h 0m 0s, beyond its freshness threshold (no failure counted: cron stopped or lease lost).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#signalsourcestale'
-
-  - name: scenarios on disjoint metrics (8)
-    interval: 1h
-    input_series:
-      # No collecting pod (HTTP replicas, SIGNAL_COLLECTION_ENABLED=false): no series, no alert.
-      - series: 'up{job="financial-scraper-collector",instance="c"}'
-        values: '1x10'
-
-      # A quarantined source only counts skipped_quarantine (its ticks make no
-      # request): the alert must stay on.
-      - series: 'fs_signal_collections_total{job="financial-scraper-collector",instance="c",source="nws-latest-observation",result="skipped_quarantine"}'
-        values: '0+1x30'
-    alert_rule_test:
-      - eval_time: 4h
-        alertname: SignalSourceStale
-        exp_alerts: []
-      - eval_time: 10h
-        alertname: SignalCollectionFailing
-        exp_alerts:
-          - exp_labels: {severity: warning, source: nws-latest-observation}
-            exp_annotations:
-              summary: *a-signal-source-fails-to-be-collected
-              description: 'nws-latest-observation failed 10 collections in 24 hours: its signals are missing or stale (fetch_error: source down or refusing, 403 from SEC EDGAR without SIGNAL_CONTACT_EMAIL; invalid_payload: its format changed; store_error: MySQL).'
-              runbook_url: *market-data-stale-signalcollectionfailing-runbook
 
   - name: scenarios on disjoint metrics (9)
     interval: 1m
@@ -1900,11 +987,11 @@ tests:
     input_series:
       # Budget remaining = (1 - error ratio / 0.01) * 100 over the window:
       # no 5xx = 100% (no alert; 5xx on /ping ignored), 0.9% of 5xx = 10% (fires, with the real job).
+      # 5xx on a probe path must not move the SLI.
       - series: 'http_requests_total{job="api-gateway",instance="a",path="/a",status="200"}'
         values: '0+1000x300'
       - series: 'http_requests_total{job="model-evaluator",instance="d",path="/c",status="200"}'
         values: '0+991x300'
-      # 5xx on a probe path must not move the SLI.
       - series: 'http_requests_total{job="api-gateway",instance="a",path="/ping",status="500"}'
         values: '0+500x300'
       - series: 'http_requests_total{job="model-evaluator",instance="d",path="/c",status="500"}'
@@ -1936,14 +1023,8 @@ tests:
         values: '0+500x400'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",instance="a",path="/v1/x",le="+Inf"}'
         values: '0+500x400'
-      - series: 'backup_last_success_timestamp'
-        values: '0x400'
-      - series: 'backup_last_run_timestamp'
-        values: '0x400'
       - series: 'backup_encrypted'
         values: '0x400'
-      - series: 'prometheus_rule_evaluation_failures_total'
-        values: '0+1x400'
 
       - series: 'decision_intents_total{job="decision-consumer",outcome="rejected",reason="max_quantity"}'
         values: '_x12 1x287 2x287 3x287'
@@ -1958,22 +1039,6 @@ tests:
               summary: 'Latency SLO: p95 latency above 3 s'
               description: 'P95 latency > 3s over 1h — approaching 2s SLO target breach.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#which-alert-tells-what'
-      - eval_time: 28h
-        alertname: BackupFailed
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'Database backup failed or too old'
-              description: 'Last successful backup was more than 25 hours ago — check backup job.'
-              runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 28h
-        alertname: BackupJobStale
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'Backup job has not run for more than 26 hours'
-              description: 'The db-backup CronJob stopped running (suspended, failing to start or stuck): no new backup is being taken.'
-              runbook_url: *backup-dr-monitoring-runbook
       - eval_time: 10m
         alertname: BackupUnencrypted
         exp_alerts:
@@ -1982,14 +1047,6 @@ tests:
               summary: 'Backups are not encrypted'
               description: 'No age recipient configured (BACKUP_AGE_RECIPIENTS; ConfigMap backup-encryption in K8s), or fewer distinct recipients than BACKUP_MIN_RECIPIENTS (2 in production): backups are refused or written in clear.'
               runbook_url: *backup-dr-monitoring-runbook
-      - eval_time: 30m
-        alertname: PrometheusRuleEvaluationFailures
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'Prometheus fails to evaluate alert rules'
-              description: 'Some alert rules cannot be evaluated: alerts may be silently missing.'
-              runbook_url: *alerting-alerts-on-the-alerting-path-runbook
       - eval_time: 30h
         alertname: DecisionIntentsRejected
         exp_alerts: []

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0032](./0032-gfs-backup-retention.md) (observability data is not backed up)
-**Verified by:** `tests/alerts/alerting.test.yml`, `scripts/observability-gate.mjs`, `tests/k8s/check-overlays.mjs`, `bun run adr:check`
+**Verified by:** `tests/alerts/alerting.test.yml`, `scripts/observability-gate.mjs`, `tests/k8s/check-overlays.mjs`
 
 ## Context
 
