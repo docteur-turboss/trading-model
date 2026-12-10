@@ -64,7 +64,7 @@ spec:
             - |
               set -eu
               # The password goes into a SQL string literal: refuse characters that
-              # would need escaping (init-sealed-secrets.sh generates hex).
+              # would need escaping (docs/deployment/secrets.md: hex values).
               case "$MIGRATE_PASSWORD" in
                 ""|*[!A-Za-z0-9_.@%+=-]*) echo "MYSQL_MIGRATE_PASSWORD must be non-empty and match [A-Za-z0-9_.@%+=-]" >&2; exit 1 ;;
               esac

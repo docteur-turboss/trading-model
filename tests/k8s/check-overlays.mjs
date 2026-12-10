@@ -1,5 +1,5 @@
 // Static checks of the rendered overlays (staging, staging-local, production):
-// images, SealedSecrets (#417, #1065), PDBs, HPAs (#416), spread (ADR-0024),
+// images, PDBs, HPAs (#416), spread (ADR-0024),
 // maxUnavailable (#699), leased singletons (ADR-0057, ADR-0058), partitions of
 // the staging-local data StatefulSets (#700, #1456, #1460), deploy identity
 // rights (ADR-0041) and more: each check names its reason in its error.
@@ -8,7 +8,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 const OVERLAYS = ["staging", "staging-local", "production"];
-const SEALED_ONLY = ["trading-model-secrets"];
 // Deployments that must never work twice at once -> the ADR that says why, their
 // Lease and the variable naming it: one pod at rest, two during a rollout, only
 // the Lease holder works.
@@ -114,7 +113,7 @@ const RESOURCES = {
 	Role: ["rbac.authorization.k8s.io", "roles"], RoleBinding: ["rbac.authorization.k8s.io", "rolebindings"],
 	ClusterRole: ["rbac.authorization.k8s.io", "clusterroles"],
 	ClusterRoleBinding: ["rbac.authorization.k8s.io", "clusterrolebindings"],
-	SealedSecret: ["bitnami.com", "sealedsecrets"], Namespace: ["", "namespaces"],
+	Namespace: ["", "namespaces"],
 	CSIDriver: ["storage.k8s.io", "csidrivers"],
 	Issuer: ["cert-manager.io", "issuers"], Certificate: ["cert-manager.io", "certificates"],
 };
@@ -432,20 +431,6 @@ for (const env of OVERLAYS) {
 	// Same Secret key drives the OIDC switch and the hidden login form (issue #856); basic auth has its own optional key.
 	for (const [name, key] of [["GF_AUTH_GENERIC_OAUTH_ENABLED", "GRAFANA_OIDC_ENABLED"], ["GF_AUTH_DISABLE_LOGIN_FORM", "GRAFANA_OIDC_ENABLED"], ["GF_AUTH_BASIC_ENABLED", "GRAFANA_BASIC_AUTH_ENABLED"]]) {
 		if (!new RegExp(`- name: ${name}\\n\\s+valueFrom:\\n\\s+secretKeyRef:\\n(?:\\s+\\S+: \\S+\\n)*?\\s+key: ${key}\\n(?:\\s+\\S+: \\S+\\n)*?\\s+optional: true`).test(grafana)) errors.push(`${env}: grafana ${name} must read optional Secret key ${key} (issue #856)`);
-	}
-
-	for (const name of SEALED_ONLY) {
-		if (find("Secret", name)) {
-			errors.push(`${env}: Secret ${name} must come from a SealedSecret`);
-		}
-		if (!find("SealedSecret", name)) {
-			errors.push(`${env}: no SealedSecret ${name}`);
-		}
-	}
-	// staging-local is deployed as rendered: deploy.yml "Check sealed secrets" stops on any placeholder (issue #1065).
-	const placeholders = [...rendered.matchAll(/^\s+(\S+): AgCHANGE_ME/gm)].map(([, key]) => key);
-	if (env === "staging-local" && placeholders.length > 0) {
-		errors.push(`${env}: placeholder AgCHANGE_ME for ${placeholders.join(", ")}: seal them (docs/deployment/STAGING_LOCAL.md)`);
 	}
 }
 

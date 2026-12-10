@@ -20,7 +20,7 @@ kubectl -n $NS logs mongo-audit-0 -c mongodb-exporter --tail=20
 
 The users come from the keys `MYSQL_EXPORTER_PASSWORD` and
 `REDIS_EXPORTER_PASSWORD` of `trading-model-secrets`
-([sealed-secrets.md](../../deployment/sealed-secrets.md#adding-one-key-to-an-existing-sealedsecret)):
+([secrets.md](../../deployment/secrets.md)):
 MySQL user created by Job `db-migrate-user` (runs at every deploy), Redis user
 by `redis-ha.sh` when the pod starts (`kubectl -n $NS rollout restart
 statefulset/redis statefulset/redis-sentinel` after adding the key).

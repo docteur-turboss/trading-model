@@ -17,11 +17,9 @@ on:
       - 'scripts/rotate-secrets.sh'
       - 'deploy/backup/**'
       - 'tests/backup/**'
-      - 'tests/k8s/sealed-secrets-key-drill.sh'
       - 'services/audit-logger/src/adapters/outbound/persistence/**'
       - '.github/workflows/backup-test.yml'
       - '.github/workflows/backup-key-check.yml'
-      - '.github/workflows/sealed-secrets-key-backup.yml'
 
 permissions:
   contents: read
@@ -120,44 +118,5 @@ jobs:
       - name: Validate the K8s CronJob manifest
         run: kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/jobs > /dev/null && echo "  ✓ deploy/k8s/jobs renders"
 
-  # The SealedSecrets controller keys (issue #328): without them no
-  # SealedSecret of deploy/k8s/secrets/ decrypts in a new cluster. Script
-  # tests with stubs, then the real loop on kind: seal in cluster A, back up
-  # the keys to S3, delete A, restore them in a new cluster B, decrypt there.
-  sealed-secrets-key:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      KIND_VERSION: v0.27.0
-      KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
-      KIND: ./kind
-      # Release installed by docs/deployment/sealed-secrets.md.
-      KUBESEAL_VERSION: 0.27.1
-      KUBESEAL_SHA256: 01069a5e79ed7702ba10bed42cd8132d94746ca288add06836d082b4202c2789
-      KUBESEAL: ./kubeseal
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install age, kind and kubeseal
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q age
-          curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  kind" | sha256sum -c -
-          chmod +x kind
-          curl -fsSLo kubeseal.tar.gz "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-          echo "${KUBESEAL_SHA256}  kubeseal.tar.gz" | sha256sum -c -
-          tar -xzf kubeseal.tar.gz kubeseal
-
-      - name: Test the key backup and restore scripts
-        run: bash tests/backup/sealed-secrets-key.test.sh
-
       - name: Test rotate-secrets.sh
         run: bash tests/backup/rotate-secrets.test.sh
-
-      - name: Build backup-tools
-        run: docker build -q -t backup-tools deploy/backup
-
-      - name: SealedSecrets key drill (kind)
-        run: bash tests/k8s/sealed-secrets-key-drill.sh

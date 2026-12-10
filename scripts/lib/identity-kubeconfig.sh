@@ -1,7 +1,6 @@
 # shellcheck shell=bash
-# Kubeconfig of a ServiceAccount identity, shared by deploy-identity.sh and
-# sealed-secrets-backup-identity.sh. stdout carries the kubeconfig only: every
-# message goes to stderr.
+# Kubeconfig of a ServiceAccount identity (deploy-identity.sh). stdout carries
+# the kubeconfig only: every message goes to stderr.
 
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 fail() { log "✗ $*"; }

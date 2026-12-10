@@ -5,18 +5,16 @@
 #            ADR-0059 `name:scopes:secret`). The new key is written to a 0600 file, path logged.
 #   all      tokens (mysql only when named)
 #   mysql | migrator | retention   MYSQL_PASSWORD (user scraper) / MYSQL_MIGRATE_PASSWORD / MYSQL_RETENTION_PASSWORD
-#            without downtime; other database passwords are refused: docs/deployment/sealed-secrets.md.
-# Env: DRY_RUN=true (no kubeseal merge, apply or restart), NAMESPACE, SEALED_SECRETS_FILE.
+#            without downtime; other database passwords are refused: docs/deployment/secrets.md.
+# The new value goes into SECRETS_FILE (SOPS, commit it afterwards), then the Secret is applied.
+# Env: DRY_RUN=true (no file change, apply or restart), NAMESPACE, SECRETS_FILE, and the age key
+# of the environment for sops (SOPS_AGE_KEY or SOPS_AGE_KEY_FILE).
 
 set -euo pipefail
 
 DRY_RUN=${DRY_RUN:-false}
 NAMESPACE=${NAMESPACE:-trading-model}
-# Sealed Secrets controller installed by scripts/install-sealed-secrets.sh (ADR-0035).
-CONTROLLER_NAMESPACE=${CONTROLLER_NAMESPACE:-sealed-secrets}
-CONTROLLER_NAME=${CONTROLLER_NAME:-sealed-secrets-controller}
-SEALED_SECRETS_FILE=${SEALED_SECRETS_FILE:-deploy/k8s/secrets/trading-model-sealed-secrets.yaml}
-WAIT_TRIES=${WAIT_TRIES:-30}
+SECRETS_FILE=${SECRETS_FILE:-deploy/k8s/overlays/production/secrets.enc.yaml}
 # Gateway API key `name:scopes:secret` (ADR-0059); only the entry named API_KEY_NAME is replaced.
 API_KEY_NAME=${API_KEY_NAME:-ops}
 API_KEY_SCOPES=${API_KEY_SCOPES:-read}
@@ -32,7 +30,7 @@ tmpfile() { local f; f=$(umask 077; mktemp); TMP_FILES+=("$f"); echo "$f"; }
 # Keep every AUTH_TOKENS entry except the one named $API_KEY_NAME, then add the new key ($1).
 merge_tokens() {
   local live entry kept=""
-  live=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o 'jsonpath={.data.AUTH_TOKENS}' | base64 -d)
+  live=$(sops decrypt --extract '["stringData"]["AUTH_TOKENS"]' "$SECRETS_FILE")
   local IFS=,
   for entry in $live; do
     [ -z "$entry" ] || [ "${entry%%:*}" = "$API_KEY_NAME" ] || kept="${kept}${entry},"
@@ -71,16 +69,16 @@ rotate_secret() {
   shift 3
   log "Rotating ${key} (restarts: $*)"
   if [ "$DRY_RUN" = true ]; then
-    log "[DRY-RUN] Would: generate ${key}, merge into ${SEALED_SECRETS_FILE}, apply, restart $*"
+    log "[DRY-RUN] Would: generate ${key}, set it in ${SECRETS_FILE}, apply, restart $*"
     return
   fi
 
-  [ -f "$SEALED_SECRETS_FILE" ] || die "${SEALED_SECRETS_FILE} not found: set SEALED_SECRETS_FILE to the sealed file of the overlay"
-  if grep -q CHANGE_ME "$SEALED_SECRETS_FILE"; then
-    die "${SEALED_SECRETS_FILE} holds placeholders, the controller cannot decrypt it: set SEALED_SECRETS_FILE to the sealed file of the overlay (docs/deployment/sealed-secrets.md)"
-  fi
+  [ -f "$SECRETS_FILE" ] || die "${SECRETS_FILE} not found: set SECRETS_FILE to the SOPS file of the overlay"
+  local plain
+  plain=$(sops decrypt "$SECRETS_FILE") || die "${SECRETS_FILE} does not decrypt: SOPS_AGE_KEY of its environment? (docs/deployment/secrets.md)"
+  ! grep -q CHANGE_ME <<<"$plain" || die "${SECRETS_FILE} holds CHANGE_ME placeholders (docs/deployment/secrets.md)"
 
-  local new_value b64 entry value_file secret_file
+  local new_value entry value_file secret_file
   entry="${prefix}$(openssl rand -hex "$bytes")"
   new_value="$entry"
   if [ "$key" = AUTH_TOKENS ]; then
@@ -91,37 +89,10 @@ rotate_secret() {
   fi
   secret_file=$(tmpfile)
   printf '%s' "$new_value" >"$secret_file"
-  # kubeseal merges the key into the versioned file; the value never reaches argv.
-  kubectl create secret generic trading-model-secrets \
-    --namespace "$NAMESPACE" \
-    --from-file="${key}=${secret_file}" \
-    --dry-run=client -o yaml |
-    kubeseal --controller-namespace "$CONTROLLER_NAMESPACE" \
-      --controller-name "$CONTROLLER_NAME" \
-      --format yaml --merge-into "$SEALED_SECRETS_FILE"
-  # The controller rewrites Secret.data from encryptedData: a live key absent from the file is erased.
-  # (SEALED_SECRETS_FILE stays merged locally; add the missing keys with kubeseal --merge-into, then rerun.)
-  local live_keys file_keys gone
-  live_keys=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o 'go-template={{range $k, $v := .data}}{{$k}} {{end}}' | tr ' ' '
-' | sed '/^$/d' | sort)
-  file_keys=$(awk '/^ *(encryptedData|stringData|data):[[:space:]]*$/ { match($0, /^ */); ind = RLENGTH; on = 1; next }
-    on && /^[[:space:]]*(#|$)/ { next }
-    on { match($0, /^ */); if (RLENGTH <= ind) { on = 0; next } sub(/^ */, ""); sub(/:.*/, ""); print }' "$SEALED_SECRETS_FILE" | sort)
-  gone=$(comm -23 <(echo "$live_keys") <(echo "$file_keys") | paste -sd ' ' -)
-  [ -z "$gone" ] || die "${SEALED_SECRETS_FILE} has no entry for live key ${gone}: applying it would erase that key from trading-model-secrets. Add the missing keys (kubeseal --merge-into, docs/deployment/sealed-secrets.md); nothing applied"
+  # JSON string on stdin (values are hex, `name:scopes:secret` and commas): never argv.
+  printf '"%s"' "$new_value" | sops set --value-stdin "$SECRETS_FILE" "[\"stringData\"][\"${key}\"]"
   [ -z "$PRE_HOOK" ] || "$PRE_HOOK" "$secret_file"
-  kubectl apply -n "$NAMESPACE" -f "$SEALED_SECRETS_FILE"
-
-  # Restarting before the controller decrypts would reload the old value.
-  b64=$(printf '%s' "$new_value" | base64 | tr -d '\n')
-  local i live=""
-  # shellcheck disable=SC2034 # loop counter only bounds the retries
-  for i in $(seq 1 "$WAIT_TRIES"); do
-    live=$(kubectl get secret trading-model-secrets -n "$NAMESPACE" -o "jsonpath={.data.${key}}")
-    [ "$live" = "$b64" ] && break
-    sleep 2
-  done
-  [ "$live" = "$b64" ] || die "${key} not updated in the live Secret: the controller did not decrypt ${SEALED_SECRETS_FILE}"
+  sops decrypt "$SECRETS_FILE" | kubectl apply -n "$NAMESPACE" -f -
 
   for deployment in "$@"; do
     kubectl rollout restart "$deployment" -n "$NAMESPACE"
@@ -131,7 +102,7 @@ rotate_secret() {
   done
   # Reached only when every consumer is rolled out on the new password.
   [ -z "$POST_HOOK" ] || "$POST_HOOK" "$secret_file"
-  log "${key} rotated"
+  log "${key} rotated: commit ${SECRETS_FILE}"
 }
 
 mysql_rotate() { # $1 MySQL user, $2 Secret key, rest: workloads restarted
@@ -159,9 +130,9 @@ case "$COMPONENT" in
   tokens | mysql | migrator | retention) rotate_component "$COMPONENT" ;;
   all) rotate_component tokens ;;
   exporter | MYSQL_EXPORTER_PASSWORD)
-    die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Merge and apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/sealed-secrets.md)" ;;
+    die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Set it in the SOPS file, apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/secrets.md)" ;;
   MYSQL_* | MONGO_ROOT_PASSWORD | REDIS_* | redis | mongo)
-    die "this database password is not rotated by this script (Redis: ACL rights for a rotation identity are not granted, ADR-0047): follow 'Rotate a database password' in docs/deployment/sealed-secrets.md" ;;
+    die "this database password is not rotated by this script (Redis: ACL rights for a rotation identity are not granted, ADR-0047): follow 'Rotation' in docs/deployment/secrets.md" ;;
   *) echo "$USAGE" >&2; exit 1 ;;
 esac
 log "Secret rotation complete"

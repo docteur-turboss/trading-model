@@ -82,9 +82,9 @@ bun run docs:generate        # TypeDoc HTML
 ## Deployment
 
 - **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); no workflow deploys it
-- **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SealedSecrets)
+- **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SOPS secrets)
 - **Backup:** Daily CronJob → MongoDB (audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
-- **Secrets:** SealedSecrets (SealedSecret → controller decrypts → standard Secret)
+- **Secrets:** SOPS + age files per environment, decrypted by `deploy.yml` into a standard Secret
 - **Probes:** `startupProbe` (90s window) + `livenessProbe` + `readinessProbe` on all services
 - **Identity/mTLS:** SPIRE Server + Agent (K8s PSAT / Docker attestor) issuing SVIDs to `spiffe-helper` sidecars (ADR-0011)
 
@@ -110,7 +110,7 @@ The pre-push git hook is `.husky/pre-push`.
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
 - **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis/Sentinel require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
-- **Secrets:** SealedSecrets, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
+- **Secrets:** SOPS + age, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring
 
