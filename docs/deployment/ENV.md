@@ -45,19 +45,16 @@ Schema: `AddressManagerEnvSchema` in `@trading-model/messaging-client` (`config/
 
 ## Redis — shared connection
 
-Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`. `REDIS_SENTINELS` (K8s HA) wins over `REDIS_URL` (compose, dev).
+Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 
 | Variable                     | Type   | Default    | Required | Description                                                               | Services                |
 | ---------------------------- | ------ | ---------- | -------- | ------------------------------------------------------------------------- | ----------------------- |
-| `REDIS_URL`                  | string | —          | no       | Redis URL (compose, dev): used when `REDIS_SENTINELS` is unset; the bus refuses to start without one of them | AL, TT, ME, RX, DCN |
-| `REDIS_SENTINELS`            | string | —          | no       | Sentinels as `host:port,host:port` (IP or DNS name); takes precedence over `REDIS_URL` | AL, TT, ME, RX, DCN |
-| `REDIS_SENTINEL_MASTER_NAME` | string | `mymaster` | no       | Master group name the sentinels monitor (only with `REDIS_SENTINELS`)     | AL, TT, ME, RX, DCN |
-| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047; only with `REDIS_SENTINELS`) | AL, TT, ME, RX, DCN |
-| `REDIS_PASSWORD`             | string | —          | no       | Password of that user (only with `REDIS_SENTINELS`; with `REDIS_URL` put it in the URL). K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, TT, ME, RX, DCN |
-| `REDIS_SENTINEL_PASSWORD`    | string | —          | no       | Password the sentinels require (K8s: key `REDIS_INTERNAL_PASSWORD` of `trading-model-secrets`) | AL, TT, ME, RX, DCN |
-| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis and the sentinels, needs `REDIS_TLS_CA` (release N+1, ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN |
+| `REDIS_URL`                  | string | —          | no       | Redis URL (K8s `redis://redis-headless:6380`); the bus refuses to start without it | AL, TT, ME, RX, DCN |
+| `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047) | AL, TT, ME, RX, DCN |
+| `REDIS_PASSWORD`             | string | —          | no       | Password of that user. K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, TT, ME, RX, DCN |
+| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis, needs `REDIS_TLS_CA` (ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN |
 | `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN |
-| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry (nodes are reached by IP) | AL, TT, ME, RX, DCN |
+| `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry | AL, TT, ME, RX, DCN |
 
 ## API Gateway
 
@@ -175,10 +172,6 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 
 Redis connection above, required ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)).
 
-| Variable                  | Type   | Default                     | Required             | Description                                                                 | Services |
-| ------------------------- | ------ | --------------------------- | -------------------- | --------------------------------------------------------------------------- | -------- |
-| `JOURNAL_MIN_REPLICAS`    | number | `0`                         | no                   | Redis replicas that must hold an accepted message before the publish resolves (`WAIT`); 0 on a single node (compose, K8s staging), 1 in K8s production (Sentinel) | AL, TT, ME, RX |
-
 ## Audit Logger — MongoDB
 
 | Variable      | Type   | Default                                 | Required | Description            | Services |
@@ -205,7 +198,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | Variable                  | Type   | Default | Required | Description | Services |
 | ------------------------- | ------ | ------- | -------- | ----------- | -------- |
 | `MYSQL_EXPORTER_PASSWORD` | string (`[A-Za-z0-9_.@%+=-]`) | — | **yes** (K8s and compose) | Password of MySQL user `exporter`, created by `db-migrate-user` (K8s) or `mysql-exporter-user` (compose), read by the `mysqld-exporter` sidecars | mysqld-exporter |
-| `REDIS_EXPORTER_PASSWORD` | string | — | **yes** in K8s | Password of the Redis ACL user `exporter` (`redis-ha.sh`, data nodes and sentinels), read by the `redis-exporter` sidecars | redis-exporter |
+| `REDIS_EXPORTER_PASSWORD` | string | — | **yes** in K8s | Password of the Redis ACL user `exporter` (`redis.sh`), read by the `redis-exporter` sidecar | redis-exporter |
 | `MONGO_EXPORTER_PASSWORD` | string (`[A-Za-z0-9_.-]`) | — | **yes** (K8s and compose) | Password of MongoDB user `exporter` (`clusterMonitor`, ADR-0067), read by the `mongodb_exporter` sidecars | mongodb-exporter |
 
 ## MongoDB users (ADR-0067)

@@ -36,10 +36,9 @@ config:
   TLS_CA_PATH: /run/spire/svid/bundle.pem
   LOG_LEVEL: info
 
-# Environment of the bus clients (`bus: true`, ADR-0073): TLS only, sentinels on 26380 (ADR-0047).
+# Environment of the bus clients (`bus: true`, ADR-0073): TLS only (ADR-0047).
 busConfig:
-  REDIS_SENTINELS: redis-sentinel-0.redis-sentinel-headless:26380,redis-sentinel-1.redis-sentinel-headless:26380,redis-sentinel-2.redis-sentinel-headless:26380
-  REDIS_SENTINEL_MASTER_NAME: mymaster
+  REDIS_URL: redis://redis-headless:6380
   REDIS_TLS_MODE: required
   REDIS_TLS_CA: /etc/redis-tls/ca.crt
 
@@ -519,11 +518,10 @@ x-internet-https: &internetHttps
         cidr: 0.0.0.0/0
         except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
 x-bus-ports: &busEgress
-  # HTTPS to the other services, Redis and its sentinels (bus, ADR-0073).
+  # HTTPS to the other services and Redis (bus, ADR-0073).
   ports:
     - {port: 3000, protocol: TCP}
     - {port: 6380, protocol: TCP}
-    - {port: 26380, protocol: TCP}
   to: [podSelector: {}]
 x-in-3000: &in3000
   - from: [podSelector: {}]
@@ -557,7 +555,6 @@ networkPolicies:
           - {port: 27017, protocol: TCP}
           - {port: 3000, protocol: TCP}
           - {port: 6380, protocol: TCP}
-          - {port: 26380, protocol: TCP}
         to: [podSelector: {}]
       - *internetHttps
   decision-consumer-network-policy:

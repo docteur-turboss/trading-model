@@ -1,6 +1,3 @@
-import { join } from "node:path";
-import { GenericContainer, Wait } from "testcontainers";
-
 export const { composeImage } =
 	require("../../../../scripts/compose-image.cjs") as {
 		composeImage: (service: string) => string;
@@ -20,21 +17,3 @@ export async function eventually(
 		await new Promise((resolve) => setTimeout(resolve, intervalMs));
 	}
 }
-
-// The start script of the K8s Redis HA StatefulSets.
-const HA_SCRIPT = join(__dirname, "../../../../deploy/k8s/infra/redis-ha.sh");
-
-/** A Redis container started by redis-ha.sh, as a server or a sentinel pod. */
-export const haPod = (
-	env: Record<string, string>,
-	command: string[],
-	readyLog = "Ready to accept connections"
-) =>
-	new GenericContainer(composeImage("redis"))
-		.withEnvironment(env)
-		.withCopyFilesToContainer([
-			{ source: HA_SCRIPT, target: "/scripts/redis-ha.sh" },
-		])
-		.withCommand(["sh", "/scripts/redis-ha.sh", ...command])
-		.withWaitStrategy(Wait.forLogMessage(readyLog))
-		.withStartupTimeout(120_000);

@@ -22,7 +22,7 @@ export const EVENT_PUBLISHERS: Partial<
 	[RiskEvent.PromotionLoaded]: [ServiceInstanceName.DecisionConsumerService],
 };
 
-/** Bus services and the topics they subscribe to (Redis users of `redis-ha.sh`). */
+/** Bus services and the topics they subscribe to (Redis users of `redis.sh`). */
 export const EVENT_SUBSCRIBERS: Partial<
 	Record<ServiceInstanceName, readonly EventEnumMap[]>
 > = {

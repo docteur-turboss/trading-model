@@ -7,8 +7,6 @@ import {
 	BASE_RETRY_STRATEGY,
 	createFromUrl,
 	createRedisClient,
-	createSentinel,
-	SENTINEL_RETRY_STRATEGY,
 } from "../../src/redis-connection-manager";
 
 jest.mock("ioredis", () => {
@@ -44,93 +42,48 @@ jest.mock("ioredis", () => {
 const lastOptions = () =>
 	(Redis as unknown as { lastOptions: Record<string, any> }).lastOptions;
 const URL = "redis://localhost:6379" as never;
-const sentinel = (port = 26379) => ({
-	sentinels: [{ host: "127.0.0.1" as never, port: port as never }],
-	name: "mymaster",
-});
 
-describe("retry strategies", () => {
-	it("never give up, 5 s cap (1 s through Sentinel)", () => {
+describe("retry strategy", () => {
+	it("never gives up, 5 s cap", () => {
 		expect([1, 21, 1000].map(BASE_RETRY_STRATEGY)).toEqual([200, 4200, 5000]);
-		expect([1, 100].map(SENTINEL_RETRY_STRATEGY)).toEqual([200, 1000]);
 	});
 });
 
 describe("createFromUrl", () => {
-	it("should create a lazy client and merge extra options", () => {
+	it("should create a lazy client, bound commands and merge extra options", () => {
 		const client = createFromUrl(URL, { maxRetriesPerRequest: 3 });
 		expect(client).toBeInstanceOf(Redis);
 		expect(lastOptions()).toMatchObject({
 			lazyConnect: true,
 			retryStrategy: BASE_RETRY_STRATEGY,
+			connectTimeout: 2000,
+			commandTimeout: 2000,
 			maxRetriesPerRequest: 3,
 		});
 	});
 });
 
-describe("command deadline", () => {
-	it.each([
-		["url", () => createFromUrl(URL)],
-		["sentinel", () => createSentinel(sentinel())],
-	])("should bound commands and retries in %s mode", (_mode, build) => {
-		build();
-		const options = lastOptions();
-		expect(options.connectTimeout).toBe(2000);
-		expect(options.commandTimeout).toBe(2000);
-		expect(options.maxRetriesPerRequest).toBe(5);
-	});
-});
-
-describe("createSentinel", () => {
-	it("should retire the failover detector when the connection closes", () => {
-		const client = createSentinel(sentinel()) as unknown as {
-			connector?: {
-				failoverDetector: {
-					cleanup: jest.Mock<(...args: any[]) => any>;
-				} | null;
-			};
-			listeners: Record<string, () => void>;
-		};
-		const cleanup = jest.fn();
-
-		// Before the first connection there is no detector to retire.
-		client.listeners.close();
-		client.connector = { failoverDetector: { cleanup } };
-		client.listeners.close();
-
-		expect(cleanup).toHaveBeenCalledTimes(1);
-	});
-});
-
-describe("createSentinel with TLS", () => {
-	it("should pass the CA and server name to the nodes and the sentinels", () => {
+describe("createRedisClient", () => {
+	it("should pass the ACL user, the CA and the server name", () => {
 		const dir = mkdtempSync(join(tmpdir(), "redis-tls-"));
 		const caPath = join(dir, "ca.crt");
 		writeFileSync(caPath, "PEM");
-		createSentinel({
-			...sentinel(26380),
+		createRedisClient({
+			url: URL,
+			username: "audit-logger",
+			password: "pw",
 			tls: { caPath, servername: "redis" },
 		});
 		const options = lastOptions();
-		expect(options.enableTLSForSentinelMode).toBe(true);
-		for (const tls of [options.tls, options.sentinelTLS]) {
-			expect(tls.servername).toBe("redis");
-			expect(tls.ca.toString()).toBe("PEM");
-		}
-		expect(options.natMap("10.0.0.5:6379")).toEqual({
-			host: "10.0.0.5",
-			port: 6380,
-		});
-		expect(options.natMap("10.0.0.5:6380")).toBeUndefined();
+		expect(options).toMatchObject({ username: "audit-logger", password: "pw" });
+		expect(options.tls.servername).toBe("redis");
+		expect(options.tls.ca.toString()).toBe("PEM");
 	});
-});
 
-describe("createRedisClient", () => {
-	it("should build a client in both modes, which survives error events", () => {
-		const single = createRedisClient({ mode: "single", url: URL });
-		const config = { mode: "sentinel", config: sentinel() } as const;
-		expect(createRedisClient(config)).toBeInstanceOf(Redis);
-		const { listeners } = single as unknown as {
+	it("should build a client that survives error events", () => {
+		const client = createRedisClient({ url: URL });
+		expect(lastOptions().tls).toBeUndefined();
+		const { listeners } = client as unknown as {
 			listeners: Record<string, (err: Error) => void>;
 		};
 		expect(() => listeners.error(new Error("boom"))).not.toThrow();

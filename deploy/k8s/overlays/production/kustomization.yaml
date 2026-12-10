@@ -35,30 +35,6 @@ patches:
     patch: *min-recipients
   # Members of one replica set never share a node (issue #2821, ADR-0024). The
   # base keeps its preferred anti-affinity, which staging (one kind node) needs.
-  - target: {kind: StatefulSet, name: redis}
-    patch: |-
-      - op: add
-        path: /spec/template/spec/topologySpreadConstraints
-        value:
-          - maxSkew: 1
-            topologyKey: kubernetes.io/hostname
-            whenUnsatisfiable: DoNotSchedule
-            nodeTaintsPolicy: Honor
-            labelSelector:
-              matchLabels:
-                app.kubernetes.io/component: redis
-  - target: {kind: StatefulSet, name: redis-sentinel}
-    patch: |-
-      - op: add
-        path: /spec/template/spec/topologySpreadConstraints
-        value:
-          - maxSkew: 1
-            topologyKey: kubernetes.io/hostname
-            whenUnsatisfiable: DoNotSchedule
-            nodeTaintsPolicy: Honor
-            labelSelector:
-              matchLabels:
-                app.kubernetes.io/component: redis-sentinel
   - target: {kind: StatefulSet, name: mongo-audit}
     patch: |-
       - op: add

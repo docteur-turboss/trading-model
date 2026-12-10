@@ -52,7 +52,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 | Measure                          | Status         | Details                                                |
 | -------------------------------- | -------------- | ------------------------------------------------------ |
 | Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs truncate IPs; context fields sanitized before MongoDB persistence |
-| TLS 1.3 mTLS between services    | ✅ Implemented | Service-to-service mTLS. MongoDB requires TLS and authentication (`requireTLS`); Redis and Sentinel accept TLS only (`REDIS_TLS_MODE=required`, ADR-0047); MySQL is TLS with client certificates and `require` (#767) |
+| TLS 1.3 mTLS between services    | ✅ Implemented | Service-to-service mTLS. MongoDB requires TLS and authentication (`requireTLS`); Redis accepts TLS only (ADR-0047); MySQL is TLS with client certificates and `require` (#767) |
 | Storage & backup encryption      | ✅ Implemented | LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`); every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
 | Append-only audit trail          | ✅ Implemented | MongoDB hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |

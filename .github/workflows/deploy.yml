@@ -964,7 +964,7 @@ jobs:
           bash deploy/k8s/scripts/release.sh pre-migrate-backup "$NAMESPACE" \
             "db-backup-pre-migrate-${{ github.run_id }}" "$DEPLOY_ENVIRONMENT"
 
-      # Revisions of the Redis StatefulSets before the release: "Rollback on failure" returns to them.
+      # Revision of the Redis StatefulSet before the release: "Rollback on failure" returns to it.
       - name: Record Redis revisions
         if: ${{ !inputs.preflight_only }}
         shell: bash
@@ -979,7 +979,7 @@ jobs:
         run: |
           bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG" |
             bash scripts/split-cluster-scope.sh app >"$RUNNER_TEMP/app.yaml"
-          # Redis last ("Roll Redis"), except when REDIS_TLS_MODE changes (issue #2529).
+          # Redis last ("Roll Redis"), except on a first deploy.
           bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/release.sh" apply "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
           # Full rollback: NetworkPolicies only N has (default-deny-all) would cut N-1 pods off DNS.
           if [ "${{ inputs.rollback }}" = true ]; then
@@ -1118,7 +1118,7 @@ jobs:
       # Once the overlay was (even partially) applied. A cancelled run (manual, concurrency, lost
       # runner) is not a failure() but leaves the cluster half on N: it rolls back too. A failed
       # "Deploy the services" was already rolled back by --atomic; after a later failure the chart
-      # goes back to its previous revision. Redis goes back to its recorded revisions.
+      # goes back to its previous revision. Redis goes back to its recorded revision.
       - name: Rollback on failure
         id: rollback
         if: ${{ (failure() || cancelled()) && steps.apply.outcome != 'skipped' && !inputs.preflight_only }}

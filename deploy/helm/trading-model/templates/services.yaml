@@ -160,17 +160,12 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
             {{- if $s.bus }}
-            # Bus in Redis (ADR-0073): ACL user `{{ $name }}` of redis-ha.sh (ADR-0047).
+            # Bus in Redis (ADR-0073): ACL user `{{ $name }}` of redis.sh (ADR-0047).
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_{{ $name | upper | replace "-" "_" }}_PASSWORD
-            - name: REDIS_SENTINEL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: trading-model-secrets
-                  key: REDIS_INTERNAL_PASSWORD
             {{- end }}
           {{- end }}
           ports:

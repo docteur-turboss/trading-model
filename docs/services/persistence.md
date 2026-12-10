@@ -1,6 +1,6 @@
 # @trading-model/persistence — Redis and MongoDB Plumbing
 
-Connection managers, client factories and readiness checks for Redis and MongoDB. Redis HA (Sentinel) is resolved here from the environment.
+Connection managers, client factories and readiness checks for Redis and MongoDB.
 
 ## Dependency rule
 
@@ -10,7 +10,7 @@ Depends on `primitives`, `contracts` plus `ioredis`, `mongodb` and `zod`. Nothin
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
-| `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`, `parseRedisNodes`, `RedisEnv` | Builds the connection from `REDIS_SENTINELS` or `REDIS_URL` |
+| `@trading-model/persistence/redis-env` | `redisConnectionFromEnv`, `RedisEnv` | Builds the connection from `REDIS_URL` |
 | `@trading-model/persistence/redis-connection-manager` | `createRedisClient` | Redis client creation |
 | `@trading-model/persistence/mongo-connection-manager` | `MongoConnectionManager`, `MongoConnectionConfig` | MongoDB client lifecycle |
 | `@trading-model/persistence/mongo-utils` | `mongoAuthFromEnv` | Mongo authentication |

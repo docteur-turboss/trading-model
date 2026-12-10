@@ -114,42 +114,6 @@ describe("publishToBus", () => {
 		expect(redis.streams.size).toBe(0);
 	});
 
-	it("should deliver a write refused by WAIT once: the resend keeps the messageId", async () => {
-		const { journal, redis } = bus();
-		const refusing = new RedisMessageJournal({
-			redis,
-			keyPrefix: "p",
-			minReplicas: 1,
-		});
-		await journal.register(GROUP);
-		redis.waitRefusals = 1;
-		const failures = jest.spyOn(PUBLISH_FAILURES_TOTAL, "inc");
-		const handled = new Set<string>();
-		let calls = 0;
-		const c = new BusConsumer({
-			journal,
-			deadStreams: new DeadStreams(journal),
-			service: GROUP.service,
-			handle: async (m) => {
-				calls++;
-				handled.add(m.metadata.messageId as string);
-			},
-			onDeadLetter: jest.fn(),
-		});
-		await c.start([TOPIC]);
-
-		await publishToBus(refusing, "p", METADATA);
-		await until(() => calls === 2 && pendingOf(redis) === 0);
-		await c.stop();
-
-		// Two deliveries of one messageId: the consumer's dedup (deliverToListeners) emits it once.
-		expect(written(redis)).toHaveLength(2);
-		expect(calls).toBe(2);
-		expect(handled.size).toBe(1);
-		expect(failures).not.toHaveBeenCalled();
-		failures.mockRestore();
-	});
-
 	it.each(["OOM command not allowed", "READONLY"])(
 		"should reject, count and not resend a write Redis refuses: %s",
 		async (refusal) => {

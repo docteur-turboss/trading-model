@@ -14,7 +14,6 @@ export const BUS_KEY_PREFIX = "trading-model:message-manager";
 interface ServiceEnv extends RedisEnv {
 	INSTANCE_ID: string;
 	SERVICE_NAME: string;
-	JOURNAL_MIN_REPLICAS?: number;
 }
 
 /**
@@ -22,12 +21,10 @@ interface ServiceEnv extends RedisEnv {
  *
  * @throws when the env carries no Redis settings: the bus has no other transport.
  */
-export function busJournalFromEnv(
-	env: RedisEnv & { JOURNAL_MIN_REPLICAS?: number }
-): RedisMessageJournal {
+export function busJournalFromEnv(env: RedisEnv): RedisMessageJournal {
 	const connection = redisConnectionFromEnv(env);
 	if (!connection) {
-		throw new Error("REDIS_URL or REDIS_SENTINELS is required by the bus");
+		throw new Error("REDIS_URL is required by the bus");
 	}
 	const redis = createRedisClient(connection);
 	return new RedisMessageJournal({
@@ -35,7 +32,6 @@ export function busJournalFromEnv(
 		openBlockingRedis: () => redis.duplicate(),
 		openWriteRedis: () => openJournalWriter(redis),
 		keyPrefix: BUS_KEY_PREFIX,
-		minReplicas: env.JOURNAL_MIN_REPLICAS,
 	});
 }
 

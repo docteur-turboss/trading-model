@@ -10,7 +10,7 @@
 #       Prints the overlay with every first-party image pinned by digest ("<image> <sha256:...>" per line).
 #   release.sh apply <ns> < app-scope.yaml
 #       Applies the render on stdin without the Redis StatefulSets once they exist (`redis-last`
-#       rolls them). All of it on a first deploy, or when REDIS_TLS_MODE changes (issue #2529).
+#       rolls them). All of it when one of them does not exist yet (first deploy).
 #   release.sh wait-infra <ns>
 #       Waits for MySQL and Redis and the client certificates the migration hooks mount.
 #   release.sh app <ns> <registry> <digests-file> <env>... [-- <helm args>]
@@ -22,9 +22,9 @@
 #       The db-migrate-user Job of the chart alone: binds the MySQL users to their client
 #       certificates, or recreates them on an empty MySQL (restore).
 #   release.sh record-redis <ns> > file | rollback-redis <ns> <file>
-#       Revisions of the Redis StatefulSets before a release; back to them after a failure.
+#       Revision of the Redis StatefulSet before a release; back to it after a failure.
 #   release.sh redis-last <ns> < app-scope.yaml
-#       After `app`: applies the Redis StatefulSets of the render and waits for their rollout (see redis_last).
+#       After `app`: applies the Redis StatefulSets of the render and waits for their rollout.
 #   release.sh index-build <ns> <image>
 #       Applies the db-index-build Job (ADR-0088) and goes on: the build outlasts the deploy.
 #   release.sh apply-secrets <ns> < secret.yaml
@@ -58,10 +58,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 CHART="$ROOT/deploy/helm/trading-model"
 export HELM_DRIVER=configmap
 
-# Redis and its sentinels: the services' credentials (ADR-0047) only work
-# against the nodes of their own release.
-STATEFULSETS="redis redis-sentinel"
-
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 err() { echo "[$(date '+%H:%M:%S')] ERROR: $*" >&2; }
 
@@ -71,10 +67,12 @@ deployments() {
 }
 
 # Documents of the render on stdin that are (keep=1) or are not (keep=0) a Redis StatefulSet.
+# shortcut: redis-sentinel is the StatefulSet of the releases before the single Redis (rollback to
+# one of them); remove once no environment can roll back to such a release.
 redis_statefulsets() {
 	awk -v keep="$1" '
 	function flush() {
-		if (doc != "" && (doc ~ /(^|\n)kind: StatefulSet\n/ && doc ~ /(^|\n)  name: (redis|redis-sentinel)\n/) == keep) { printf "%s%s", sep, doc; sep = "---\n" }
+		if (doc != "" && (doc ~ /(^|\n)kind: StatefulSet\n/ && doc ~ /(^|\n)  name: redis(-sentinel)?\n/) == keep) { printf "%s%s", sep, doc; sep = "---\n" }
 		doc = ""
 	}
 	/^---[ \t]*$/ { flush(); next }
@@ -82,179 +80,37 @@ redis_statefulsets() {
 	END { flush() }'
 }
 
-live_tls_mode() {
-	kubectl get statefulset redis -n "$1" --ignore-not-found \
-		-o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].env[?(@.name=="REDIS_TLS_MODE")].value}'
-}
-
-# `partition: 1` (staging-local) would keep redis-0 on `required` (port 0) under clear-text
-# sentinels, where its startup probe never passes: it rolls without a failover. redis-sentinel-0
-# too: on `required` (clear port closed) no clear-text client of N-1 would reach it.
-redis_unpartition() {
-	local sts
-	for sts in $STATEFULSETS; do
-		kubectl patch statefulset "$sts" -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' || return 1
-	done
-}
-
+# Redis rolls last (`redis-last`): the services' ACL users (ADR-0047) only work against the Redis
+# of their own release. Applied here too when one of its StatefulSets does not exist yet.
 apply_infra() {
-	local ns="$1" render live next
+	local ns="$1" render sts
 	render="$(cat)"
 	# A Job's pod template is immutable: the apply fails on a finished init Job whose template
 	# changed (issues #727 and #771). It is idempotent and runs again from the overlay.
 	kubectl delete job mongo-audit-users -n "$ns" --ignore-not-found || return 1
-	live="$(live_tls_mode "$ns")" || return 1
-	next="$(redis_statefulsets 1 <<<"$render" | awk '/name: REDIS_TLS_MODE$/ && !seen { getline; print $2; seen = 1 }')"
-	if [ -n "$live" ] && [ "$live" = "$next" ]; then
-		redis_statefulsets 0 <<<"$render" | kubectl apply -f -
-		return
-	fi
-	kubectl apply -f - <<<"$render" || return 1
-	[ "$live" != required ] || [ "$next" != optional ] || redis_unpartition "$ns"
-}
-# Tag of the Redis image in the template of statefulset/redis.
-redis_tag() {
-	local image
-	image=$(kubectl get statefulset redis -n "$1" -o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].image}') || return 1
-	image=${image%%@*}
-	echo "${image##*:}"
-}
-
-# A replica of an older Redis cannot load the RDB of a newer one (8.12 writes v17, unknown to 8.10), yet
-# its PING probe passes, so a rolling update would end on a master without its data (issue #3794). When a
-# live pod runs a newer Redis than the template (whoever applied it: apply_overlay, redis_last, rollout
-# undo, which may already be rolling redis-2), every Redis pod restarts at once from its AOF, then every
-# sentinel (none names an old IP), and the replicas sync from the new master.
-redis_cold_restart_on_downgrade() {
-	local ns="$1" next live
-	[ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.replicas}')" -gt 1 ] || return 0
-	next=$(redis_tag "$ns") || return 1
-	for live in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=redis -o jsonpath='{.items[*].spec.containers[?(@.name=="redis")].image}'); do
-		live=${live%%@*} live=${live##*:}
-		[ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C || continue
-		echo "Redis pod on $live, template $next: all pods restarted from the AOF, no failover"
-		kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis &&
-			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel
-		return
+	for sts in $(redis_statefulsets 1 <<<"$render" | sed -n 's/^  name: //p'); do
+		kubectl get statefulset "$sts" -n "$ns" >/dev/null 2>&1 || {
+			kubectl apply -f - <<<"$render"
+			return
+		}
 	done
+	redis_statefulsets 0 <<<"$render" | kubectl apply -f -
 }
 
 redis_last() {
-	local ns="$1" sts
-	# The pods mount Secret redis-tls (ADR-0047), issued from the Certificate the overlay
-	# just applied: from a release without Redis TLS they would stay in ContainerCreating (issue #1138).
+	local ns="$1" render sts
+	render="$(redis_statefulsets 1)"
+	# The pod mounts Secret redis-tls (ADR-0047), issued from the Certificate the overlay just applied.
 	kubectl wait --for=condition=Ready certificate/redis-tls -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
-	redis_unswap "$ns" || return 1
-	redis_statefulsets 1 | kubectl apply -f - || return 1
-	redis_cold_restart_on_downgrade "$ns" || return 1
-	for sts in $STATEFULSETS; do
+	# shortcut: the sentinels of the releases before the single Redis go before it rolls, so none
+	# promotes a pod about to be removed; remove once every environment runs the single Redis.
+	grep -qx '  name: redis-sentinel' <<<"$render" ||
+		kubectl delete -n "$ns" --ignore-not-found statefulset/redis-sentinel service/redis-sentinel-headless \
+			poddisruptionbudget/redis-sentinel-pdb poddisruptionbudget/redis-pdb networkpolicy/redis-egress || return 1
+	kubectl apply -f - <<<"$render" || return 1
+	for sts in $(sed -n 's/^  name: //p' <<<"$render"); do
 		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	done
-	redis_swap "$ns"
-}
-
-# redis-cli in container $3 of Redis pod $2, with the password of its start script (redis-ha.sh).
-redis_cli() {
-	local ns="$1" pod="$2" container="$3"
-	shift 3
-	# Redis listens in TLS on 6380 only (port 0), the sentinel calls pass -p 26380.
-	[ "$container" != redis ] || set -- -p 6380 "$@"
-	kubectl exec "$pod" -n "$ns" -c "$container" -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" exec redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis --raw "$@"' sh "$@"
-}
-
-repl_offset() {
-	redis_cli "$1" "$2" redis --user ha INFO replication | sed -n 's/^master_repl_offset:\([0-9]*\).*/\1/p'
-}
-
-# Makes Redis pod $2 the master once it is a synced replica. The old master holds writes (CLIENT
-# PAUSE WRITE) until the replica has them all, the sentinel promotes it (SENTINEL FAILOVER), the old
-# master turns replica and resumes: a held write gets READONLY and is published again, none is lost
-# (ADR-0090). Only an old master whose `ha` user predates ADR-0090 (NOPERM) fails over unpaused: a
-# write it takes before the clients follow the switch (failoverDetector) is lost.
-failover_to() {
-	local ns="$1" pod="$2" old="redis-$((1 - ${2#redis-}))" ip paused="" waited=0 offset
-	ip=$(kubectl get pod "$pod" -n "$ns" -o jsonpath='{.status.podIP}') || return 1
-	until [ "$(redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL get-master-addr-by-name mymaster | head -n 1)" = "$ip" ]; do
-		# Writes are held 30 passes at most.
-		if [ "$waited" -ge $((300 * FACTOR)) ] || { [ -n "$paused" ] && [ $((waited - paused)) -ge 30 ]; }; then
-			echo "::error::The sentinel did not make $pod the Redis master in $waited s"
-			[ -z "$paused" ] || redis_cli "$ns" "$old" redis --user ha CLIENT UNPAUSE >/dev/null
-			return 1
-		fi
-		# Paused only once the sentinel can promote: replica linked and listed (else NOGOODSLAVE).
-		if redis_cli "$ns" "$pod" redis --user ha INFO replication | grep '^master_link_status:up' >/dev/null &&
-			redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL replicas mymaster | grep -x "$ip" >/dev/null; then
-			# Re-armed each pass; expires by itself if this run dies. Any other answer: next pass.
-			case "$(redis_cli "$ns" "$old" redis --user ha CLIENT PAUSE 30000 WRITE 2>&1)" in
-			OK)
-				paused=${paused:-$waited}
-				offset=$(repl_offset "$ns" "$pod")
-				[ -n "$offset" ] && [ "$offset" = "$(repl_offset "$ns" "$old")" ] &&
-					redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL FAILOVER mymaster
-				;;
-			*NOPERM*) redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL FAILOVER mymaster ;;
-			esac
-		fi
-		sleep 1
-		waited=$((waited + 1))
-	done
-	[ -n "$paused" ] || return 0
-	redis_cli "$ns" "$old" redis --user ha REPLICAOF "$ip" 6380 >/dev/null &&
-		redis_cli "$ns" "$old" redis --user ha CLIENT UNPAUSE >/dev/null
-}
-
-# staging-local holds its single redis-0 by `partition: 1`: it keeps the template, so the ACL users,
-# of an older release (issue #2882). Replaced without stopping the master: redis-1 joins on the new
-# template, takes the master role, redis-0 is updated as its replica and takes the role back.
-redis_swap() {
-	local ns="$1" part replicas upd live next t="--timeout=$((300 * FACTOR))s"
-	read -r part replicas upd next <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision} {.spec.template.spec.containers[?(@.name=="redis")].image}')"
-	[ "$part" = 1 ] && [ "$replicas" = 1 ] || return 0
-	# redis-sentinel-0, held by `partition: 1` too, would keep the TLS mode of N-1 and, across an
-	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first,
-	# also when redis-0 is already current (left behind by a partial deploy, issue #3870).
-	if [ "$(kubectl get pod redis-sentinel-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != \
-		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
-		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
-			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" &&
-			kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}' || return 1
-	fi
-	[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
-	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
-	live=$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.spec.containers[?(@.name=="redis")].image}') || return 1
-	live=${live%%@*} next=${next%%@*}
-	live=${live##*:} next=${next##*:}
-	# A replica cannot load the RDB of a newer Redis (8.12 writes v17, unknown to 8.10): back to an older
-	# Redis, redis-0 restarts from its AOF (no RDB preamble) and the sentinels after it, so none names its
-	# old IP and it starts cold (redis-ha.sh). Redis is down during the restart.
-	if [ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C; then
-		echo "redis-0 runs Redis $live, the template $next: restarted with the sentinels, no failover"
-		redis_unpartition "$ns" &&
-			kubectl delete pod redis-0 -n "$ns" &&
-			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel &&
-			kubectl rollout status statefulset/redis -n "$ns" "$t" &&
-			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" &&
-			kubectl patch statefulset redis -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
-		return
-	fi
-	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
-		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
-		failover_to "$ns" redis-1 &&
-		kubectl patch statefulset redis -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
-		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
-		redis_unswap "$ns" &&
-		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
-		# The sentinel would keep the IPs of the replaced pods in its replica list.
-		redis_cli "$ns" redis-sentinel-0 sentinel -p 26380 SENTINEL RESET mymaster >/dev/null
-}
-
-# Ends a swap (annotation trading-model/redis-swap), also one a stopped run left with the master on
-# redis-1: the apply or a rollout undo would restart it first, and one sentinel (quorum 2) never
-# fails over by itself. redis-0 takes the master role back, then one pod and `partition: 1`.
-redis_unswap() {
-	[ "$(kubectl get statefulset redis -n "$1" --ignore-not-found -o jsonpath='{.metadata.annotations.trading-model/redis-swap}')" = 1 ] || return 0
-	failover_to "$1" redis-0 &&
-		kubectl patch statefulset redis -n "$1" -p '{"metadata":{"annotations":{"trading-model/redis-swap":null}},"spec":{"replicas":1,"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
 }
 
 # Helm arguments of `app` and `template`: values-<env>.yaml of each argument up to `--`,
@@ -300,7 +156,7 @@ template() {
 
 wait_infra() {
 	local ns="$1" sts cert t="--timeout=$((300 * FACTOR))s"
-	for sts in mysql $STATEFULSETS; do
+	for sts in mysql redis; do
 		kubectl rollout status "statefulset/$sts" -n "$ns" "$t" || return 1
 	done
 	# Mounted by the migration hooks (issue #767) and the bus clients (ADR-0047). Waits on the
@@ -475,32 +331,22 @@ prune_network_policies() {
 		xargs -r kubectl delete -n "$ns"
 }
 
-# Revisions of the Redis StatefulSets before the release ("<sts> <ControllerRevision>"): the
+# Revision of the Redis StatefulSet before the release ("redis <ControllerRevision>"): the
 # chart rolls back through Helm, Redis through `rollback-redis`.
 record_redis() {
-	local sts
-	for sts in $STATEFULSETS; do
-		echo "$sts $(kubectl get statefulset "$sts" -n "$1" --ignore-not-found -o jsonpath='{.status.updateRevision}')"
-	done
+	echo "redis $(kubectl get statefulset redis -n "$1" --ignore-not-found -o jsonpath='{.status.updateRevision}')"
 }
 
-# Every Redis StatefulSet the release changed back to its recorded revision, then waited for.
+# Every recorded Redis StatefulSet the release changed back to its revision, then waited for.
 rollback_redis() {
-	local ns="$1" sts rev n failed=0
-	redis_unswap "$ns" || {
-		echo "::error::redis-0 did not take the master role back from redis-1: Redis left as is"
-		return 1
-	}
+	local ns="$1" sts rev live n failed=0
 	while read -r sts rev; do
-		[ -n "$rev" ] && [ "$rev" != "$(kubectl get statefulset "$sts" -n "$ns" -o jsonpath='{.status.updateRevision}')" ] || continue
+		live=$(kubectl get statefulset "$sts" -n "$ns" --ignore-not-found -o jsonpath='{.status.updateRevision}')
+		[ -n "$rev" ] && [ -n "$live" ] && [ "$rev" != "$live" ] || continue
 		n=$(kubectl get controllerrevision "$rev" -n "$ns" -o jsonpath='{.revision}') &&
-			kubectl rollout undo "statefulset/$sts" -n "$ns" --to-revision="$n" || failed=1
+			kubectl rollout undo "statefulset/$sts" -n "$ns" --to-revision="$n" &&
+			kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || failed=1
 	done <"$2"
-	[ "$(live_tls_mode "$ns")" != optional ] || redis_unpartition "$ns" || failed=1
-	redis_cold_restart_on_downgrade "$ns" || failed=1
-	for sts in $STATEFULSETS; do
-		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || failed=1
-	done
 	return "$failed"
 }
 
@@ -599,8 +445,7 @@ cmd_smoke_test() {
     [[ " ${SMOKE_SKIP:-} " == *" $name "* ]] && continue
 
     # Up to 12 answers, 5 s apart: one slow Redis connect just after the rollout is not a
-    # failed release (run 43367462523), and Redis now rolls last, right before this test:
-    # its Sentinel clients need time to resolve the master again (run 43634583251).
+    # failed release (run 43367462523), and Redis rolls last, right before this test.
     # Each answer within 5 s: a NetworkPolicy drop otherwise waits out the TCP connect (~2 min, issue #3070).
     local code="" try
     for try in $(seq 1 12); do
@@ -618,10 +463,10 @@ cmd_smoke_test() {
     fi
   done
 
-  # Every Redis node must know each bus user (redis-ha.sh bus_user): a node on an older template
+  # Redis must know each bus user (redis.sh bus_user): a pod on an older template
   # lacks the newer ones while every readiness probe stays green (issue #2882).
   local users="" user pod
-  for user in $(sed -n 's/^\tbus_user \([a-z-]*\) .*/\1/p' "$ROOT/deploy/k8s/infra/redis-ha.sh"); do
+  for user in $(sed -n 's/^\tbus_user \([a-z-]*\) .*/\1/p' "$ROOT/deploy/k8s/infra/redis.sh"); do
     [[ " ${SMOKE_SKIP:-} " == *" $user "* ]] || users+=" $user"
   done
   for pod in $(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=redis -o name); do

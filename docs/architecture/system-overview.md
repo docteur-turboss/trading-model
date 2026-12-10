@@ -58,7 +58,7 @@ flowchart TB
   sig["Public signal sources<br/>(signal-registry.json)"] --> fs
   fs --> mysql[("MySQL<br/>market data")]
   al --> mongoA[("MongoDB audit<br/>mongo-audit in K8s")]
-  al --> redis[("Redis HA<br/>sentinels in K8s")]
+  al --> redis[("Redis<br/>bus journal")]
   tt --> ckpt[("checkpoints volume")]
 
   subgraph spire["SPIRE (ADR-0011)"]
@@ -96,10 +96,8 @@ flowchart TB
     end
     svc --> mysql["StatefulSet mysql"]
     svc --> mA["StatefulSet mongo-audit"]
-    svc --> rd["StatefulSet redis (master + 2 replicas)"]
-    svc --> rs["StatefulSet redis-sentinel (3)"]
+    svc --> rd["StatefulSet redis (1 pod)"]
     tt & re & dc --> rd
-    tt & re & dc --> rs
     ss["Deployment spire-server"] --> sspvc["PVC spire-server-data (SQLite)"]
     obs["StatefulSets prometheus, alertmanager, grafana, loki<br/>Deployments jaeger, otel-collector, blackbox-exporter"]
     jobs["CronJobs db-backup, db-backup-incremental; Job migrate"]

@@ -65,15 +65,6 @@
       ]
     },
     {
-      "title": "Redis Replicas and Sentinel Quorum (1 = reachable)",
-      "type": "timeseries",
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
-      "targets": [
-        { "expr": "max(redis_connected_slaves{job=\"redis\"})", "legendFormat": "connected replicas" },
-        { "expr": "max by (master_name) (redis_sentinel_master_ckquorum_status)", "legendFormat": "quorum {{master_name}}" }
-      ]
-    },
-    {
       "title": "MySQL Connections",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },

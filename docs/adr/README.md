@@ -97,7 +97,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0087](./0087-paper-decision-consumer.md) | Paper Decision Consumer (ADR-0049 Option C) | Accepted | 2026-11 |
 | [ADR-0088](./0088-paged-read-indexes-built-outside-the-migration-job.md) | Paged Market Read Indexes Are Built Outside the Migration Job | Accepted | 2026-11 |
 | [ADR-0089](./0089-model-readers-mount-the-artifact-volume-read-only.md) | Model Readers Mount the Artifact Volume Read-Only | Accepted | 2026-11 |
-| [ADR-0090](./0090-ha-user-holds-writes-over-a-planned-redis-failover.md) | The Redis `ha` User Holds Writes Over a Planned Failover | Accepted | 2026-11 |
+| ADR-0090 | The Redis `ha` User Holds Writes Over a Planned Failover | Deleted (single Redis, no failover) | 2026-11 |
 | [ADR-0091](./0091-plain-http-probe-listener.md) | Plain-HTTP Probe Listener Beside the mTLS Port | Accepted | 2026-11 |
 | [ADR-0092](./0092-blocking-pdb-for-mysql-and-risk-execution.md) | Blocking PodDisruptionBudgets for mysql-0 and risk-execution | Accepted | 2026-11 |
 | [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) | A Split Rewrites the Whole Stored Price History of the Asset | Accepted | 2026-12 |

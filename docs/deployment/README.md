@@ -15,6 +15,6 @@
 | [Encryption at Rest](ENCRYPTION_AT_REST.md) | LUKS2 data disks unlocked by Clevis/Tang or TPM2 (self-hosted), age-encrypted backups |
 | [MySQL TLS](MYSQL_TLS.md)              | cert-manager certificates for MySQL, client verification, rotation                         |
 | [MongoDB TLS](MONGO_TLS.md)            | TLS for the MongoDB replica sets                                                           |
-| [Redis TLS](REDIS_TLS.md)              | TLS for Redis and Sentinel, `REDIS_TLS_MODE` rollout                                       |
+| [Redis TLS](REDIS_TLS.md)              | TLS of Redis, certificates and rotation                                                    |
 | [Secrets](secrets.md)                  | Application secrets: SOPS + age files per environment, rotation                            |
 | [Troubleshooting](../troubleshooting/README.md) | Symptom to runbook index; local Compose and Git issues                             |

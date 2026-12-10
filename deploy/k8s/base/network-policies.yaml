@@ -169,35 +169,6 @@ spec:
         - port: 443
           protocol: TCP
 ---
-# Redis and Sentinel peers (replication, failover, TLS listeners).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: redis-egress
-  labels:
-    app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
-spec:
-  podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/component
-        operator: In
-        values: ["redis", "redis-sentinel"]
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/component
-                operator: In
-                values: ["redis", "redis-sentinel"]
-      ports:
-        - port: 6380
-          protocol: TCP
-        - port: 26380
-          protocol: TCP
----
 # MongoDB (dlq) replica set peers, as mongo-audit-network-policy does.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

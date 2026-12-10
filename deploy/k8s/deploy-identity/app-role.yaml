@@ -31,10 +31,9 @@ rules:
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get, list, watch]
-  # release.sh restarts the Redis pods from the AOF on a downgrade.
   - apiGroups: [""]
     resources: [pods]
-    verbs: [get, list, watch, delete]
+    verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [pods/exec]
     verbs: [create]

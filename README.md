@@ -30,7 +30,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
 | Security      | mTLS between services; database TLS per ADR-0060           |
-| Databases     | MongoDB, MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (Sentinel in K8s); versions in `docker-compose.yml` |
+| Databases     | MongoDB, MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |
 | Testing       | Jest + Stryker (weekly mutation run)                       |
 | Observability | Prometheus + Grafana + Jaeger + Loki                       |
@@ -108,7 +108,7 @@ The pre-push git hook is `.husky/pre-push`.
 ## Security
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
-- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis/Sentinel require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
+- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
 - **Secrets:** SOPS + age, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring

@@ -115,18 +115,15 @@ describe("RedisMessageJournal", () => {
 		]);
 	});
 
-	it("should write and WAIT on a connection of its own, apart from XACK", async () => {
+	it("should write on a connection of its own, apart from XACK", async () => {
 		const writer = {
-			call: jest.fn(async (command: string, ..._args: any[]) =>
-				command === "WAIT" ? 1 : "9-0"
-			),
+			call: jest.fn(async (_command: string, ..._args: any[]) => "9-0"),
 			sadd: jest.fn(async (..._args: any[]) => 1),
 			disconnect: jest.fn<(...args: any[]) => any>(),
 		};
 		const opened = jest.fn(() => writer as never);
 		const { redis, journal } = setup(undefined, {
 			openWriteRedis: opened,
-			minReplicas: 1,
 		});
 
 		await journal.append(createMockMessage("a"), ["trader-trainer"]);
@@ -138,10 +135,8 @@ describe("RedisMessageJournal", () => {
 		expect(writer.call.mock.calls.map(([name]) => name)).toEqual([
 			"XGROUP",
 			"XADD",
-			"WAIT",
 			"XGROUP",
 			"XADD",
-			"WAIT",
 		]);
 		expect(writer.sadd).toHaveBeenCalledTimes(2);
 		expect(redis.call.mock.calls.map(([name]) => name)).toEqual(["XACK"]);
@@ -223,35 +218,6 @@ describe("RedisMessageJournal", () => {
 		]) {
 			await expect(call()).rejects.toThrow("READONLY");
 		}
-	});
-
-	it("should cover concurrent appends with one WAIT, resolving each only after it, and refuse them all together", async () => {
-		let answer = 1;
-		const { journal, redis } = setup(
-			async (command) =>
-				command === "WAIT" ? answer : command === "XADD" ? "9-0" : "OK",
-			{ minReplicas: 1 }
-		);
-		const append = () =>
-			journal.append(createMockMessage("payload"), ["trader-trainer"]);
-
-		await Promise.all(Array.from({ length: 5 }, append));
-		const waits = () =>
-			redis.call.mock.calls.filter(([command]) => command === "WAIT").length;
-		expect(waits()).toBe(1);
-		expect(redis.call).toHaveBeenCalledWith("WAIT", "1", "2000");
-
-		answer = 0;
-		const refused = await Promise.allSettled(Array.from({ length: 5 }, append));
-		expect(refused.every((r) => r.status === "rejected")).toBe(true);
-		expect(refused[0]).toMatchObject({
-			reason: { message: expect.stringContaining("held by 0 of 1 replicas") },
-		});
-		expect(waits()).toBe(2);
-		// Each refused entry is removed so the publisher's retry cannot be delivered twice.
-		const xdels = redis.call.mock.calls.filter(([c]) => c === "XDEL");
-		expect(xdels).toHaveLength(5);
-		expect(xdels[0]).toEqual(["XDEL", "p:journal:test.topic", "9-0"]);
 	});
 
 	it("should claim only due entries, one XCLAIM per min-idle value, in XPENDING order, skipping entries another replica took", async () => {

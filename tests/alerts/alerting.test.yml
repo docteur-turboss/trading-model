@@ -548,13 +548,6 @@ tests:
       - series: *oplog-last-success
         values: '0+60x200'
 
-      - series: 'redis_connected_slaves{job="redis",instance="a",pod="redis-0"}'
-        values: '1x10'
-      - series: 'redis_connected_slaves{job="redis",instance="b",pod="redis-1"}'
-        values: '0x10'
-      - series: 'kube_statefulset_replicas{job="kube-state-metrics",namespace="trading-model",statefulset="redis"}'
-        values: '3x10'
-
       # mongo-test: only secondaries. mongo-audit: a primary. The standalone
       # compose mongod has no replica set metric at all: silent.
       - series: 'mongodb_myState{job="mongo-test",instance="a",pod="mongo-test-0",rs_nm="rs0"}'
@@ -609,14 +602,6 @@ tests:
               summary: 'A binlog or oplog is no longer archived: mysql-binlog'
               description: 'db-backup-incremental reported nothing for mysql-binlog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
               runbook_url: &backup-dr-monitoring-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
-      - eval_time: 6m
-        alertname: RedisReplicasMissing
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: 'Redis master has fewer replicas than the StatefulSet'
-              description: 'The Redis master has 1 connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0073) fewer copies.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisreplicasmissing'
       - eval_time: 3m
         alertname: MongoDBReplicaSetNoPrimary
         exp_alerts:
@@ -679,16 +664,6 @@ tests:
         values: '1x300'
       - series: 'tt_training_leader{job="trader-trainer",instance="t2"}'
         values: '0x300'
-
-      # Staging: one Redis node, one sentinel (quorum 2 never reachable): silent.
-      - series: 'redis_connected_slaves{job="redis",instance="a",pod="redis-0"}'
-        values: '0x10'
-      - series: 'kube_statefulset_replicas{job="kube-state-metrics",namespace="trading-model-staging",statefulset="redis"}'
-        values: '1x10'
-      - series: 'redis_sentinel_master_ckquorum_status{job="redis-sentinel",instance="s",pod="redis-sentinel-0",master_name="mymaster",message="NOQUORUM 1 usable Sentinels"}'
-        values: '0x10'
-      - series: 'kube_statefulset_replicas{job="kube-state-metrics",namespace="trading-model-staging",statefulset="redis-sentinel"}'
-        values: '1x10'
     alert_rule_test:
       - eval_time: 419m
         alertname: SLOAvailabilityFastBurn
@@ -718,12 +693,6 @@ tests:
               summary: 'trader-trainer has stored no model for hours'
               description: 'No model artifact stored for at least 13 hours (4 hours after a start) while a trainer holds the Lease: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernomodelstored'
-      - eval_time: 8m
-        alertname: RedisReplicasMissing
-        exp_alerts: []
-      - eval_time: 8m
-        alertname: RedisSentinelQuorumLost
-        exp_alerts: []
 
   - name: scenarios on disjoint metrics (4)
     interval: 1m
@@ -771,13 +740,6 @@ tests:
       # persisted (SYMBOLS_TO_TRACK unset), and so the trainer gets nothing.
       - series: 'up{job="financial-scraper",instance="s"}'
         values: '1x40'
-
-      - series: 'redis_sentinel_master_ckquorum_status{job="redis-sentinel",instance="s0",pod="redis-sentinel-0",master_name="mymaster",message="NOQUORUM 1 usable Sentinels"}'
-        values: '0x10'
-      - series: 'redis_sentinel_master_ckquorum_status{job="redis-sentinel",instance="s1",pod="redis-sentinel-1",master_name="mymaster",message="NOQUORUM 1 usable Sentinels"}'
-        values: '0x10'
-      - series: 'kube_statefulset_replicas{job="kube-state-metrics",namespace="trading-model",statefulset="redis-sentinel"}'
-        values: '3x10'
     alert_rule_test:
       - *latency-slo-p95-latency-above-5-s
       - eval_time: 100m
@@ -808,14 +770,6 @@ tests:
       - eval_time: 25m
         alertname: ServiceDown
         exp_alerts: []
-      - eval_time: 6m
-        alertname: RedisSentinelQuorumLost
-        exp_alerts:
-          - exp_labels: {severity: critical, master_name: mymaster}
-            exp_annotations:
-              summary: 'Redis Sentinel cannot fail over mymaster'
-              description: 'No sentinel can reach a quorum for mymaster (SENTINEL CKQUORUM): if the master fails now, no replica is promoted and the bus loses Redis.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redissentinelquorumlost'
 
   - name: scenarios on disjoint metrics (5)
     interval: 1m
