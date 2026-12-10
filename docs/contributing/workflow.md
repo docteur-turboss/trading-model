@@ -112,7 +112,7 @@ Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 ### New contributor
 
 1. Read [CONTRIBUTING.md](../../CONTRIBUTING.md) for a quick overview
-2. Set up the machine (see [SETUP.md](../deployment/SETUP.md))
+2. Set up the machine (see the [quickstart](../getting-started/quickstart.md))
 3. Create an Issue or pick an existing one
 4. Create a branch and submit your first PR
 5. Request a review from a maintainer
