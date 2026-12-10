@@ -6,7 +6,7 @@ Columns of the MySQL tables of the financial-scraper service. DDL: `scripts/migr
 
 ## MySQL — Financial Scraper
 
-All tables live in the `financial_scraper` database (configurable via `DB_NAME` env var).
+Database: [DB_NAME](../deployment/DATABASE.md#mysql--financial-scraper), [service sheet](../services/financial-scraper.md).
 
 ### `market_candles` — OHLCV candle data
 
