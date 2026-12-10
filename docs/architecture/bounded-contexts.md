@@ -34,15 +34,15 @@ graph TD
     TT -->|"training.model.published"| BUS
     TT -->|"GET /candles (ADR-0078)"| FS
     BUS -->|"training.model.published"| ME
-    ME -->|"weights"| TT
+    ME -.->|"artifact volume (RO, ADR-0089)"| TT
     ME -->|"candles for replay"| FS
     BUS -->|"events"| AL
     AL -.->|"subscribe (training, dlq, risk topics)"| BUS
     BUS -->|"dead letters"| DS2
     DS2 -->|"replay"| BUS
     RE -->|"risk.* events"| BUS
-    RE -.->|"model admission"| TT
-    DC -->|"manifest + weights"| TT
+    RE -.->|"artifact volume (RO, ADR-0089)"| TT
+    DC -.->|"artifact volume (RO, ADR-0089)"| TT
     DC -->|"candles"| FS
     DC -->|"POST /intents"| RE
     DC -->|"risk.promotion.loaded"| BUS
@@ -53,10 +53,10 @@ graph TD
 ### 1. Market Data Context
 
 - **Owner:** `financial-scraper`
-- **Core entities:** Candle, Trade, Ticker, OrderBook
+- **Core entities:** Candle, Ticker, OrderBook
 - **External dependencies:** Binance API (market data); the public signal sources of `services/financial-scraper/src/config/signal-registry.json` (ADR-0036, ADR-0075, ADR-0080)
 - **Publishes:** nothing since ADR-0078: the trainer reads candles through the scraper API.
-- **Signals (ADR-0036):** collected and served at `GET /financial-scraper/signals/assets/:assetId`; read by trader-trainer, and fed to the network only when `FEATURE_SIGNAL_INPUTS` is on (default off, ADR-0081, input mask ADR-0082).
+- **Signals (ADR-0036):** collected and served at `GET /financial-scraper/v2/signals/assets/:assetId`; read by trader-trainer, and fed to the network only when `FEATURE_SIGNAL_INPUTS` is on (default off, ADR-0081, input mask ADR-0082).
 
 ### 2. Training Context
 
@@ -100,4 +100,4 @@ graph TD
 - **Consumes:** intents over HTTP (`POST /intents`), only `decision-consumer` sends them ([ADR-0049](../adr/0049-downstream-context-for-models-and-signals.md), [ADR-0087](../adr/0087-paper-decision-consumer.md)); the last closed candle of each instrument from financial-scraper (`SCRAPER_API.candlesLatest`)
 - **Publishes:** `risk.*` events (order transitions, kill switch), chained by audit-logger
 
-Event enums: `@trading-model/contracts/training-events`, `@trading-model/contracts/dlq-events`.
+Event enums: `@trading-model/contracts/training-events`, `@trading-model/contracts/dlq-events`, `@trading-model/contracts/risk-events`.
