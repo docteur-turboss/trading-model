@@ -25,7 +25,9 @@ spec:
   concurrencyPolicy: Forbid
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3
-  startingDeadlineSeconds: 300
+  # Catches up a run missed by a node or controller restart, within the 4 h
+  # the staged dumps of db-backup-volumes stay adoptable.
+  startingDeadlineSeconds: 3600
   jobTemplate:
     spec:
       backoffLimit: 2
@@ -207,7 +209,9 @@ spec:
   concurrencyPolicy: Forbid
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3
-  startingDeadlineSeconds: 300
+  # A run missed while the node or the controller is down still starts when it
+  # is back before 01:50: else db-backup fails on checkpoints, spire and risk.
+  startingDeadlineSeconds: 3000
   jobTemplate:
     spec:
       backoffLimit: 2
