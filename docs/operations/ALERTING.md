@@ -162,7 +162,7 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 ## Writing a rule
 
 See "Alerting" in [AGENTS.md](../../AGENTS.md#alerting) (aggregation, test case,
-`runbook_url`, gate). Add a line to the table above. `histogram_quantile` never
+gate). `histogram_quantile` never
 returns more than the largest finite bucket: the HTTP histogram goes up to 30s.
 
 ## Compose observability stack (parity with K8s)

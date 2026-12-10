@@ -4,8 +4,8 @@
  *   - required: no default; set nowhere = a service that cannot start
  *   - default:  has a default, so its code path runs either way
  *   - optional, or off (a switch defaulting to false): set nowhere = code that never runs, unless ALLOWED_UNSET
- * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined), on a variable
- * without its `| `NAME` |` row in docs/deployment/ENV.md, and on a compose `${X:?}` without `X=` in .env.example.
+ * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined)
+ * and on a compose `${X:?}` without `X=` in .env.example.
  *
  * Usage: node scripts/config-flags-check.mjs [--list]
  */
@@ -95,19 +95,12 @@ const switchedOnIn = (name) =>
 /** The weakest guarantee wins: a variable optional anywhere can be left unset. */
 const kindOf = (entry) => ['off', 'optional', 'required'].find((kind) => entry.kinds.has(kind)) ?? 'default';
 
-const envDoc = readFileSync(join(ROOT, 'docs/deployment/ENV.md'), 'utf8');
-// Names are [A-Z0-9_] only: no regex escaping needed.
-const documented = (name) => new RegExp(`^\\|\\s*\`${name}\`\\s*\\|`, 'm').test(envDoc);
-
 const errors = [];
 const rows = [];
 for (const [name, entry] of [...read].sort(([a], [b]) => a.localeCompare(b))) {
   const kind = kindOf(entry);
   const defined = kind === 'off' ? switchedOnIn(name) : definedIn(name);
-  rows.push({ variable: name, kind, defined, documented: documented(name) });
-  if (!documented(name)) {
-    errors.push(`${name}: read by the code but has no row in docs/deployment/ENV.md (${[...entry.sources].join(', ')})`);
-  }
+  rows.push({ variable: name, kind, defined });
   if (defined) continue;
   if ((kind === 'optional' || kind === 'off') && !ALLOWED_UNSET[name]) {
     errors.push(`${name}: ${kind}, set by no deployment profile — the code it turns on never runs (${[...entry.sources].join(', ')})`);

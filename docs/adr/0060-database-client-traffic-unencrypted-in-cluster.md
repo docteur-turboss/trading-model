@@ -3,7 +3,6 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0011](./0011-spiffe-spire-workload-identity.md) (SPIRE without a mesh: covers service-to-service only), [ADR-0047](./0047-redis-isolation-per-service.md) (Redis ACL passwords), [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md), [ADR-0051](./0051-mysql-retention-cronjob.md), [ADR-0056](./0056-infrastructure-metrics-exporters.md)
-**Verified by:** `bun run compliance:check`, `bun run adr:check`
 
 ## Context
 
@@ -23,7 +22,7 @@ Database client traffic and passwords travelled in clear text on the pod network
 
 ## Consequences
 
-- No document claims database TLS while it does not exist; `bun run compliance:check` fails if a policy cites TLS for a database again.
+- No document claims database TLS while it does not exist.
 - MySQL (#767, done): server certificate from cert-manager, one client certificate per user, `require_secure_transport=ON`; connections without TLS or without the client certificate are refused (`verify_mysql_tls`). See `docs/deployment/MYSQL_TLS.md` and the amendments of ADR-0011, 0031, 0040, 0051, 0056.
 - MongoDB (#769, expand step in 3.1.0, contract step in 3.2): `requireTLS` (3.1.0 ran `preferTLS`) with cert-manager server certificates, services verify the host name (`docs/deployment/MONGO_TLS.md`); clear text is refused.
 - Redis and Sentinel (#930, #2529): `REDIS_TLS_MODE=required` since release N+1, clear ports closed (`docs/deployment/REDIS_TLS.md`).
