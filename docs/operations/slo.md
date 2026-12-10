@@ -84,6 +84,7 @@ good (point-in-time sources, ADR-0036).
 | `federal-reserve-press-releases` | until an item leaves the feed | the feed lists the latest releases only |
 | `courtlistener-dockets` | until a docket leaves the newest page | the request reads the newest page of filings only |
 | `sec-litigation-releases` | until an item leaves the feed | the feed lists the latest releases only |
+| `gdelt-legal-news` | 1 day | `timespan=1d`, newest 75 articles |
 | Binance candles | not lost | each series restarts from its newest stored candle (`market_candles`) |
 
 The table follows `services/financial-scraper/src/config/signal-registry.json`:

@@ -26,7 +26,7 @@ Stored under `TRAINER_MODEL_DIR` (`/data/checkpoints/models` in K8s and compose)
 - **Version** `<UTC yyyymmddThhmmssZ>-<first 12 hex of the weights sha256>`: sortable by time, unique across the two replicas writing to the shared volume without coordination. Two identical writes produce the same version and the same content.
 - **Atomic**: files are written to a temporary directory next to the target, then renamed. A reader never sees a half-written artifact; an existing version is never overwritten.
 - **Manifest** (`formatVersion: 1`): symbol, version, creation time, producing instance; the weights file (dtype, length, sha256); the genome without weights (network topology, RL and GA genes); the feature layout (`dim` and the ordered field names of the feature codec); the normalization statistics of the symbol at the end of training; the metrics of the best agent (generation, fitness, Sharpe, average PnL, max drawdown).
-- **Retention**: the `TRAINER_MODEL_RETENTION` newest versions per symbol are kept (default 20), older ones are removed after each write.
+- **Retention**: the `TRAINER_MODEL_RETENTION` newest versions per symbol are kept (default 20), older ones are removed after each write, except an analyst version named in the `components` of a stored sector manager (ADR-0076 §4).
 - A failed write does not fail the training: it is logged (error) and counted (`tt_model_artifacts_total{result="error"}`).
 
 ### API (TRAINER_API, ADR-0021)

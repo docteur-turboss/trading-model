@@ -21,6 +21,7 @@ import {
 	type BackendFactory,
 	makeSeededBackendFactory,
 } from "../domain/genetic-algorithm/rl-backend";
+import { runManagerSession } from "../domain/genetic-algorithm/sector-manager";
 import { weightsOf } from "../domain/genetic-algorithm/shared-trunk";
 import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import type { TrainingSettings } from "../domain/training-settings";
@@ -57,9 +58,11 @@ export const runInProcess: TrainingRunner = (
 	telemetry,
 	signal
 ) =>
-	settings.analyst
-		? runAnalystSession(windowSets, settings, signal)
-		: new TrainingSession(windowSets, settings, telemetry, signal).run();
+	settings.sectorAnalysts
+		? runManagerSession(windowSets, settings.sectorAnalysts, settings, signal)
+		: settings.analyst
+			? runAnalystSession(windowSets, settings, signal)
+			: new TrainingSession(windowSets, settings, telemetry, signal).run();
 
 class TrainingSession {
 	constructor(
