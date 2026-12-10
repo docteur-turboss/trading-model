@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by bootstrap.sh and k8s-entries.sh (SERVER, SOCK set by the caller).
 # ADR-0065: 4 h, as default_x509_svid_ttl of server.conf (CertificateExpiry fires below 90 min left).
 SVID_TTL=14400
