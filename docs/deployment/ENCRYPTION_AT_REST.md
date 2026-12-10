@@ -188,10 +188,8 @@ does not decrypt or differs from the run manifest; no plaintext reaches a
 disk.
 
 At the same check, make sure the scheduled workflows still run
-([Known limits](BACKUP_DR.md#known-limits)): `gh workflow list --all` shows `backup-key-check.yml` and
-`sealed-secrets-key-backup.yml` as active, and the newest
-`sealed-secrets-key_<TIMESTAMP>.yaml.age` of `<bucket>/sealed-secrets-key/`
-is less than two days old (`rclone lsf`, or the summary of the last run).
+([Known limits](BACKUP_DR.md#known-limits)): `gh workflow list --all` shows `backup-key-check.yml`
+as active.
 
 **Trace.** Escrow key: the history of the `Backup Key Check` workflow (run
 summaries, kept as long as the Actions logs, 90 days by default); a failed

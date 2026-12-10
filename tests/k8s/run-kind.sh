@@ -15,7 +15,7 @@
 # KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
 # the data StatefulSets partitioned, issue #1066),
 # KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
-# Needs docker, git, kubectl, node, jq.
+# Needs docker, git, kubectl, node, jq, sops.
 #
 # `all` deletes the cluster when it ends: a forgotten cluster keeps the whole
 # staging stack (databases, Prometheus, Loki) writing into the Docker Desktop
@@ -299,17 +299,17 @@ release_script() {
 		bash deploy/k8s/scripts/deploy-release.sh "$@")
 }
 
-# The migrations of the checkout `$1`, through its own run-migrations.sh. For
-# release N, the Secret of ci-render.mjs stands in for the SealedSecret file
-# deploy.yml passes: its new keys are applied before the Jobs (issue #698).
+# The migrations of the checkout `$1`, through its own run-migrations.sh.
 migrations() {
-	local sealed=""
-	if [ "$1" = "$ROOT" ]; then
-		sealed="$WORK/secret.yaml"
-		node "$ROOT/tests/k8s/ci-render.mjs" --secret >"$sealed" || return 1
-	fi
-	(cd "$1" && use_kube &&
-		SEALED_SECRETS_FILE="$sealed" SEED_MIGRATE_PASSWORD=true bash deploy/k8s/scripts/run-migrations.sh "$NS" ${2:+"$2"})
+	(cd "$1" && use_kube && bash deploy/k8s/scripts/run-migrations.sh "$NS" ${2:+"$2"})
+}
+
+# Release N's secrets as deploy.yml applies them: the test values of ci-render.mjs encrypted
+# with SOPS (test-only key, rule of .sops.yaml), decrypted, then deploy-release.sh apply-secrets.
+# Before the migrations, so db-migrate-user sees the keys N adds (issue #698).
+apply_secrets() {
+	(cd "$ROOT" && node tests/k8s/ci-render.mjs --secret | sops encrypt --filename-override tests/k8s/secrets.enc.yaml) >"$WORK/secrets.enc.yaml" &&
+		SOPS_AGE_KEY_FILE="$ROOT/tests/k8s/sops-test-key.txt" sops decrypt "$WORK/secrets.enc.yaml" | release_script apply-secrets "$NS"
 }
 
 # Overlay of checkout $1 pinned to the digests of file $2 as deploy.yml's
@@ -331,8 +331,8 @@ apply_release() {
 	# N-1 runs as if it predated the exporter keys (ADR-0056, issue #698): N adds them and
 	# restarts the database pods, as a real upgrade to 3.1.0. Not in staging-local: mysql-0, held by `partition: 1`,
 	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
-	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] || rendered="$(sed -E -e '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' \
-		-e 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
+	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] ||
+		rendered="$(sed -E 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
 	if [ ! -f "$WORK/app.kubeconfig" ]; then
 		echo "$rendered" | $K apply -f -
 		return
@@ -371,6 +371,9 @@ deploy() {
 	# As deploy.yml: the receivers exist before Alertmanager starts, or its
 	# failed notifications fire AlertmanagerNotificationsFailing.
 	alert_credentials
+	# The test Secret without the exporter keys (see apply_release), applied as is: N-1 may predate SOPS.
+	node "$ROOT/tests/k8s/ci-render.mjs" --secret |
+		if [ "${KIND_OVERLAY:-staging}" = staging-local ]; then cat; else sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d'; fi | $KN apply -f -
 
 	log "release N-1: staging overlay, images pinned by digest"
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
@@ -414,6 +417,7 @@ templates() {
 
 # One release attempt in the order of deploy.yml: digests of file `$1`, base rollout timeout `$2`.
 release() {
+	apply_secrets || return 1
 	migrations "$ROOT" || return 1
 	release_script record "$NS" "$WORK/revisions" || return 1
 	release_script release-replicas "$NS" || return 1
@@ -565,10 +569,10 @@ upgrade() {
 		return 1
 	}
 	# The first N-1 → N attempt ran db-migrate-user once, before the overlay that
-	# brings the exporter keys: the user exists only if their SealedSecret was
+	# brings the exporter keys: the user exists only if their Secret keys were
 	# applied before the Job (issue #698). MySQL stays on N (not rolled back).
 	rollout statefulset/mysql 600
-	[ "$(exporter_users)" = 1 ] || fail "no MySQL exporter user after the first upgrade attempt: run-migrations.sh did not apply the new Secret keys before db-migrate-user" || return
+	[ "$(exporter_users)" = 1 ] || fail "no MySQL exporter user after the first upgrade attempt: the new Secret keys were not applied before db-migrate-user" || return
 	log "  MySQL exporter user created before the overlay restarted MySQL"
 
 	local dep template expected

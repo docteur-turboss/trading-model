@@ -91,7 +91,7 @@ Every limit has a hard ceiling in code that configuration cannot raise, and a co
 | --- | --- |
 | Control | Same code in both modes. Only the broker adapter differs behind one port: the simulated broker (internal paper ledger, owner choice 2026-11-20) in paper, the real exchange in live. |
 | Location | An execution mode read at startup (`paper` by default). `live` is accepted only when the deployment environment is production; the service refuses to start in any other combination: `live` outside production, `live` without live keys, `paper` with live keys present. |
-| Keys | Live broker keys exist only in the production Secret (SealedSecret), never in compose, staging, CI or `.env.example`. Paper mode uses no broker key. |
+| Keys | Live broker keys exist only in the production Secret (SOPS file), never in compose, staging, CI or `.env.example`. Paper mode uses no broker key. |
 | Trace | Every order, event, metric and log line carries the mode. |
 | Proof | Specs on the startup check (each forbidden combination refuses to start). A K8s overlay check (`tests/k8s/check-overlays.mjs`) that only the production overlay may set `live`. |
 

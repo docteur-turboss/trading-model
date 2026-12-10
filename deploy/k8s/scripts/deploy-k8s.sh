@@ -46,7 +46,7 @@ check_prereqs() {
 }
 
 # apply renders the base with :latest tags and none of the deploy.yml gates
-# (SealedSecrets, audit anchor, Object Lock, age recipients, alerting).
+# (SOPS secrets, audit anchor, Object Lock, age recipients, alerting).
 # Only a local development cluster may use it, and only on request.
 require_dev_cluster() {
   local ctx

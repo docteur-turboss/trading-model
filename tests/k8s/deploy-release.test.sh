@@ -394,6 +394,18 @@ out="$(expiry 1700000000)" && ko "expired token accepted" ||
 out="$(expiry $(($(date +%s) + 3600)))" && [[ "$out" == *"::warning::KUBECONFIG_STAGING_APP token expires on"* ]] && ok "token expiring in 1 h: warning" || ko "soon: $out"
 out="$(expiry $(($(date +%s) + 999999)))" && [ -z "$out" ] && ok "valid token: silent" || ko "valid: $out"
 
+# apply-secrets: the decrypted Secret on stdin, then the owner of a Secret written before SOPS dropped.
+stub kubectl <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+[ "$1" = apply ] && cat >/dev/null
+[ "$1 $2" = "get secret" ] && printf '%s' "${STUB_OWNER:-}"
+exit 0
+STUB
+STUB_OWNER='[{"kind":"Owner"}]' run apply-secrets ns <<<'kind: Secret' >/dev/null && grep -q '^apply -n ns -f -$' "$WORK/log" &&
+	grep -q '^patch secret trading-model-secrets -n ns .*/metadata/ownerReferences' "$WORK/log" && ok "apply-secrets: applied, owner dropped" || ko "apply-secrets owner: $(cat "$WORK/log")"
+run apply-secrets ns <<<'kind: Secret' >/dev/null && ! grep -q '^patch' "$WORK/log" && ok "apply-secrets: no owner, no patch" || ko "apply-secrets: $(cat "$WORK/log")"
+
 bash "$SCRIPT" bogus >/dev/null 2>&1 && ko "unknown command accepted" || ok "unknown command refused"
 
 exit "$FAILED"

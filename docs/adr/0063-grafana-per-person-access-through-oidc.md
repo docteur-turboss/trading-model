@@ -27,4 +27,4 @@ One shared Grafana `admin` account: log reads were attributable to nobody (issue
 
 ## Consequences
 
-The IdP is reached through the public HTTPS egress rule of the NetworkPolicy `grafana-alertmanager-egress`. Secret values are sealed: the gate checks key presence, not that `ENABLED` is `true`. The OIDC flow is not run in CI (no Internet egress): only the rendered settings are checked.
+The IdP is reached through the public HTTPS egress rule of the NetworkPolicy `grafana-alertmanager-egress`. Secret values are encrypted: the gate checks key presence, not that `ENABLED` is `true`. The OIDC flow is not run in CI (no Internet egress): only the rendered settings are checked.

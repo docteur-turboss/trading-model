@@ -11,7 +11,6 @@
 #
 #  --namespace NS        application namespace (default trading-model)
 #  --node-namespace NS   node-agents namespace (default trading-model-node)
-#  --sealed-namespace NS Sealed Secrets controller namespace (default sealed-secrets)
 #  --environment ENV     overlay whose ClusterRoles and bindings are applied, cluster mode
 #                        (deploy/k8s/overlays/ENV and ENV/node-agents; default production)
 #  --server URL          API server reachable from the runner (default: current context)
@@ -28,7 +27,6 @@ MODE="${1:-}"
 [ $# -gt 0 ] && shift
 NAMESPACE=trading-model
 NODE_NAMESPACE=trading-model-node
-SEALED_NAMESPACE=sealed-secrets
 INGRESS_NAMESPACE=ingress-nginx
 ENVIRONMENT=production
 SERVER=""
@@ -43,7 +41,6 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--namespace) NAMESPACE="${2:-}"; shift 2 ;;
 	--node-namespace) NODE_NAMESPACE="${2:-}"; shift 2 ;;
-	--sealed-namespace) SEALED_NAMESPACE="${2:-}"; shift 2 ;;
 	--environment) ENVIRONMENT="${2:-}"; shift 2 ;;
 	--server) SERVER="${2:-}"; shift 2 ;;
 	--duration) DURATION="${2:-}"; shift 2 ;;
@@ -129,12 +126,6 @@ else
 		bind Role deploy-check-ingress "$INGRESS_NAMESPACE"
 	else
 		log "Namespace ${INGRESS_NAMESPACE} absent: no access log check right (run this script again after installing the ingress controller)"
-	fi
-	if kubectl get namespace "$SEALED_NAMESPACE" >/dev/null 2>&1; then
-		kubectl -n "$SEALED_NAMESPACE" apply -f "$RBAC/sealed-secrets-role.yaml" >&2
-		bind Role deploy-check-controller "$SEALED_NAMESPACE"
-	else
-		log "Namespace ${SEALED_NAMESPACE} absent: no controller check right (production refuses to deploy without the controller; run this script again after installing it)"
 	fi
 fi
 

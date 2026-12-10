@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/k8s/check-overlays.mjs on a copy whose staging-local SealedSecret holds a placeholder.  bash tests/k8s/check-overlays.test.sh
+# tests/k8s/check-overlays.mjs on copies of deploy/ broken one way each.  bash tests/k8s/check-overlays.test.sh
 # shellcheck source=tests/k8s/test-lib.sh
 . "$(dirname "$0")/test-lib.sh"
 cp -r "$ROOT/deploy" "$ROOT/scripts" "$ROOT/.github" "$ROOT/docker-compose.yml" "$WORK"
@@ -20,9 +20,6 @@ refused() {
     ko "unexpected failure:"; echo "$out"
   fi
 }
-refused "staging-local placeholder" k8s/overlays/staging-local/sealed-secrets.yaml \
-  's/^\(    MYSQL_PASSWORD: \).*/\1AgCHANGE_ME_RUN_KUBESEAL_Ag==/' \
-  '^staging-local: placeholder AgCHANGE_ME for MYSQL_PASSWORD:'
 # Issue #1456: a bare-named configMap volume on a database StatefulSet, even one ending in 10 letters.
 refused "bare ConfigMap" k8s/infra/mysql.yaml \
   's/^            name: mysql-config$/            name: mysql-entrypoint/' \
