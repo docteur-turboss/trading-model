@@ -46,7 +46,7 @@ The root `Dockerfile` builds every service (`docker build --build-arg SERVICE=<n
 
 Each integration point below names what fails without it. Context: the "Docker Compose" and "CI/CD" sections of [`AGENTS.md`](../../AGENTS.md).
 
-1. `main` (or `bin` for an operator CLI) in `package.json`, every `src` file reachable from it: `bun run reach:check`; `@trading-model/*` imports declared: `bun run deps:check`
+1. `main` (or `bin` for an operator CLI) in `package.json`, every `src` file reachable from it: `bun run arch:check`; `@trading-model/*` imports declared: `bun run deps:check`
 2. Name in `ServiceInstanceName` (`packages/primitives/src/service-instance-name.ts`): `parseServiceName` refuses an unknown name, at runtime only; `PLATFORM_SERVICES` (`packages/runtime-http/src/spiffe.ts`): `bun run api:check` (gateway paths)
 3. Caller ACL in `packages/runtime-http/src/acl-config.ts` (`acl-config.spec.ts`); each service-to-service route has a caller in `CALLERS` of `scripts/api-contract.mjs`, a public route goes in `PUBLIC_ROUTES` of the gateway: `bun run api:check` (`bun run api:write` regenerates the OpenAPI)
 4. `/metrics` route and a dependency-aware readiness check, service added to `SERVICES` of `scripts/observability-gate.mjs`: observability gate; scrape job in `observability/prometheus.yml` and the service list of `deploy/k8s/infra/monitoring-values.yaml` (no gate: check by hand)

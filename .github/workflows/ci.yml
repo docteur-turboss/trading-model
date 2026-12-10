@@ -68,9 +68,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - run: bun run lint
       - run: bun run deps:check
-      - run: bun run deps:third-party
       - run: bun run api:check
-      - run: bun run reach:check
       - run: bun run arch:check
       - run: bun run release:test
       - run: bun run config:check

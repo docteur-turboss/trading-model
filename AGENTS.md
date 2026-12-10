@@ -10,15 +10,12 @@ bun run test                    # Run all workspace tests
 bun run --filter <name> test    # Run a single workspace's tests
 bun run lint                    # Biome check across the whole monorepo
 bun run typecheck:tests         # tsc --noEmit of src + tests of every workspace (tsconfig.test.json; needs bun run build first); stops at the first failing workspace
-bun run deps:check              # Verify @trading-model/* imports match package.json manifests (ADR-0016)
-bun run deps:third-party          # knip: deps declared = used, exports and types with no consumer fail (knip.json; CI lint job, not pre-push; ignored: typedoc via bunx, ts-node via ts-jest, @types/express-serve-static-core = module augmentation; exports: jest-db-config.cjs and model-admission.ts used by requires/scripts knip does not follow)
+bun run deps:check              # knip (knip.json): every import declared, src imports in `dependencies` (`--strict`), no unused dependency, export or type (ADR-0016; ignored: `ts-node` via ts-jest, `k6` load-test runtime, `@types/express-serve-static-core` module augmentation)
 bun run api:check               # OpenAPI up to date + documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
 bun run api:write               # Regenerate docs/services/openapi/api-gateway.yaml from the routes
 bun run contracts:check          # Bus message JSON Schema snapshot (docs/services/events/schemas.json) up to date; contracts:write regenerates, contracts:compat compares with the last release tag (ADR-0061)
 bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
-bun run reach:report            # Report src no service entry point (main/bin) reaches (--list for files)
-bun run reach:check             # Gate: fails on any unreachable src line or spec of dead code (ADR-0029)
-bun run arch:check              # Gate: fails on a new runtime import cycle or an application/ file importing adapters/infrastructure, or an adapters/ file importing config/ (except config/metrics); ratcheted on scripts/architecture-baseline.json (ADR-0015)
+bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
 bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
 bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0013)
 bun run test:coverage           # All tests with coverage
@@ -33,7 +30,7 @@ bun run release:test            # Version/base cases of release.mjs (--prereleas
 ## Monorepo layout
 
 - `packages/` — 6 shared libraries under `@trading-model/*` scope: `primitives`, `contracts`, `model-runtime`, `persistence`, `runtime-http`, `messaging-client`
-- `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `reach:check`, threshold 0 (ADR-0029). No frontend: `admin-interface` was removed (ADR-0018)
+- `services/` — 7 microservices (flat npm names, no scope). Every `src` file must be reachable from a service `main` or `bin` (operator CLIs such as audit-logger `chain-cli` go in `bin`): `arch:check` (ADR-0029). No frontend: `admin-interface` was removed (ADR-0018)
 - All linked via bun workspaces (`packages/*` and `services/*`)
 - **No cyclic dependencies**: `primitives` (zero deps) and `contracts` are the foundations — never import `@trading-model/runtime-http` or any higher package from them
 
@@ -81,7 +78,6 @@ Services can then be built in any order. The root `bun run build` builds the pac
 ## TypeScript
 
 - **No root tsconfig.json** — the root `tsconfig.base.json` only holds the `compilerOptions` shared by all workspaces (no `include`, never passed to `tsc -p`); each workspace `tsconfig.json` extends it and keeps its own module, paths, outDir, rootDir and include
-- Some packages use `tsconfig.build.json` that extends the base but overrides `rootDir` to `"./src"`
 - Packages use `commonjs` module; most services use `Node16` module (`moduleResolution: node16`)
 - Several services use `experimentalDecorators` + `emitDecoratorMetadata`
 

@@ -54,12 +54,12 @@ Applied the same day to discovery-server, audit-logger, financial-scraper, trade
 
 ## Enforcement
 
-`bun run arch:check` (`scripts/architecture-check.mjs`, spec `tests/architecture/architecture-check.test.mjs`; `.husky/pre-push` and the CI `lint` job) reports, over `packages/*/src` and `services/*/src`:
+`bun run arch:check` (dependency-cruiser, rules in `.dependency-cruiser.cjs`; `.husky/pre-push` and the CI `lint` job) fails, over `packages/*/src` and `services/*/src`, on:
 
-- **runtime import cycles** (strongly connected components; `import type` / `export type` are ignored);
-- **layer violations** (services only): an `application/` file importing `adapters/` or `infrastructure/` (relative or `@trading-model/<pkg>/adapters|infrastructure/...`, type imports included). `application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt. An `adapters/` file importing `config/` (`config/metrics` excepted, type imports included) fails too: what it needs is a parameter.
+- a **runtime import cycle** (a cycle made only of `import type` / `export type` edges is allowed);
+- a **layer violation** (services only, type imports included): an `application/` file importing `adapters/` or `infrastructure/` (`application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt; a dynamic `import()` is a composition root's and is allowed); a `domain/` file importing `adapters/`, `infrastructure/`, `application/`, `config/` or `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`; an `adapters/` file importing `config/` (`config/metrics` excepted): what it needs is a parameter.
 
-`scripts/architecture-baseline.json` is a ratchet: a finding absent from it fails, and a baseline entry that no longer exists fails too, so the baseline only shrinks. Never add an entry to let new code in: fix the import. Dynamic `import()` / `require()` edges are not followed.
+There is no baseline: a finding is fixed in the change that adds it.
 
 ## Amendment (2026-11-15, issue #1212): library packages are flat
 

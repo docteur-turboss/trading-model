@@ -18,11 +18,11 @@ The project is a monorepo with **bun workspaces**: shared libraries in `packages
 | Scheduling   | node-cron                                            |
 | Formatting, linting | Biome                                    |
 
-Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`, except `index.ts`, `server.ts`, `telemetry.ts`; `domain/` imports neither `adapters/`, `infrastructure/`, `application/`, `config/` nor `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`: metrics reach `domain/` through an injected port, while a direct `config/metrics` import stays tolerated in `application/`) and the absence of runtime import cycles are enforced by `bun run arch:check`, ratcheted on `scripts/architecture-baseline.json` ([ADR-0015](../adr/0015-hexagonal-layering-completion.md)).
+Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`, except `index.ts`, `server.ts`, `telemetry.ts`; `domain/` imports neither `adapters/`, `infrastructure/`, `application/`, `config/` nor `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`: metrics reach `domain/` through an injected port, while a direct `config/metrics` import stays tolerated in `application/`) and the absence of runtime import cycles are enforced by `bun run arch:check` ([ADR-0015](../adr/0015-hexagonal-layering-completion.md)).
 
 ## Dependency Graph
 
-The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` verifies that `@trading-model/*` imports match the manifests (ADR-0016), `bun run arch:check` rejects runtime import cycles and layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
+The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` (knip) verifies that imports match the manifests (ADR-0016), `bun run arch:check` (dependency-cruiser) rejects runtime import cycles, layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), unreachable `src` files and a package importing one later in the build order, and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
 > **Dependency direction:** `primitives` and `contracts` never import `runtime-http` or a higher package. The concrete logger lives in `runtime-http`, which fills the `LoggerPort` registry of `@trading-model/contracts/logger-registry` at import time.
 

@@ -1,7 +1,6 @@
 bunx @biomejs/biome check .
 bun run deps:check
 bun run api:check
-bun run reach:check
 bun run arch:check
 bun run config:check
 bun run compose-ports:check
