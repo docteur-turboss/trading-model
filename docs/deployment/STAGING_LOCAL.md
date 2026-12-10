@@ -230,7 +230,5 @@ start it before a deploy: `deploy.yml` fails otherwise.
   `deploy/k8s/overlays/staging-local/secrets.enc.yaml` too (`sops edit`,
   [secrets.md](secrets.md)); never draw new values for existing keys: they
   would no longer match the initialized databases.
-- Teardown (Docker Desktop's disk image lives on C: and never shrinks):
-  `kind delete cluster --name trading-staging` and
-  `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml down`
-  (add `-v` to drop MinIO's data).
+- Teardown (why: [AGENTS.md](../../AGENTS.md)): `kind delete cluster --name trading-staging` and
+  `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml down` (`-v` drops MinIO's data).

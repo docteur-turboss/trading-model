@@ -48,11 +48,7 @@ Use `--no-deps` only after step 1 has run once; with it Compose does not start m
 
 ## Cleanup
 
-Docker Desktop's disk fills quickly. When done:
-
-```bash
-docker compose -p tm down -v --rmi local
-```
+When done, `docker compose -p tm down -v --rmi local` ([why: AGENTS.md](../../AGENTS.md)).
 
 ## `DNS_NAME_MAP`
 
