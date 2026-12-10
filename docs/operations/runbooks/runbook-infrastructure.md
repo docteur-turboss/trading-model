@@ -121,8 +121,7 @@ then raise the `volumeClaimTemplates` size in the manifest for new pods.
 ## NodeFilesystemAlmostFull
 
 Past the kubelet eviction threshold, pods are evicted. On a Docker Desktop
-compose host the Windows drives show up as 9p devices (`C:\`): the Docker disk
-image lives on C: and never shrinks.
+compose host the Windows drives show up as 9p devices (`C:\`) and the Docker disk never shrinks ([AGENTS.md](../../../AGENTS.md)).
 
 ```bash
 kubectl get nodes
