@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { internalNames } from './jest-workspace-mapper.cjs';
-import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
+import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
 
 const SCOPE = '@trading-model/';
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
@@ -50,14 +50,13 @@ function loadWorkspaces() {
 function checkManifests(workspaces) {
   const errors = [];
   for (const ws of workspaces) {
-    const where = (file) => relative(ROOT, file).replaceAll('\\', '/');
     for (const [name, file] of ws.srcImports) {
-      if (name === ws.name) errors.push(`${ws.name}: src imports its own package by name (${where(file)})`);
-      else if (!ws.deps.has(name)) errors.push(`${ws.name}: ${name} imported in src but not in dependencies (${where(file)})`);
+      if (name === ws.name) errors.push(`${ws.name}: src imports its own package by name (${rel(file)})`);
+      else if (!ws.deps.has(name)) errors.push(`${ws.name}: ${name} imported in src but not in dependencies (${rel(file)})`);
     }
     for (const [name, file] of ws.testImports) {
       if (name !== ws.name && !ws.deps.has(name) && !ws.devDeps.has(name)) {
-        errors.push(`${ws.name}: ${name} imported in tests but not declared (${where(file)})`);
+        errors.push(`${ws.name}: ${name} imported in tests but not declared (${rel(file)})`);
       }
     }
     for (const name of ws.deps) {

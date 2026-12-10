@@ -1,10 +1,7 @@
 /**
  * Fails when the durations and counts cited in docs/compliance/ differ from
- * the code or deployment config they describe (issue #731).
- *
- * Each row of CHECKS reads a value from the code (`read`), builds the text the
- * register must contain (`expect`) and looks for it in a document. Also fails
- * on stale wording the audit found (`FORBIDDEN`).
+ * the code or deployment config they describe (issue #731), and on stale
+ * wording the audit found (`FORBIDDEN`).
  *
  * Usage: node scripts/compliance-check.mjs [rootDir]
  * `rootDir` (default: the repo) lets the test point at a fake tree.
