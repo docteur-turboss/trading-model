@@ -125,6 +125,97 @@ spec:
         - port: 3100
           protocol: TCP
 ---
+# Alertmanager: alerts from Prometheus, gossip between the production replicas.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager-network-policy
+  labels:
+    app.kubernetes.io/component: alertmanager
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: alertmanager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 9093
+          protocol: TCP
+        - port: 9094
+          protocol: TCP
+        - port: 9094
+          protocol: UDP
+---
+# Grafana: any namespace (the ingress controller's depends on the cluster);
+# it authenticates through OIDC.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-network-policy
+  labels:
+    app.kubernetes.io/component: grafana
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: grafana
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - port: 3000
+          protocol: TCP
+---
+# kube-state-metrics (component `metrics`, set by its chart): scraped by Prometheus only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kube-state-metrics-network-policy
+  labels:
+    app.kubernetes.io/component: kube-state-metrics
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: metrics
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: prometheus
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+# blackbox-exporter: probe requests from the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: blackbox-exporter-network-policy
+  labels:
+    app.kubernetes.io/component: blackbox-exporter
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: blackbox-exporter
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 9115
+          protocol: TCP
+---
 # Grafana: its datasources and the OIDC identity provider (HTTPS, public).
 # Alertmanager: gossip peers, the CI webhook sink (8080) and the receivers
 # (HTTPS, public). Public ranges only, dropped by ci-render.mjs in CI.
@@ -227,7 +318,7 @@ spec:
         - port: 27017
           protocol: TCP
 ---
-# kube-state-metrics lists objects on the API server. The backup CronJobs
+# kube-state-metrics (component `metrics`) and the Prometheus Operator use the API server. The backup CronJobs
 # reach it for `kubectl exec` (private ranges), then copy off-site: public
 # 443, or the S3 of the CI inside the namespace (9000).
 apiVersion: networking.k8s.io/v1
@@ -241,7 +332,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: ["kube-state-metrics", "backup"]
+        values: ["metrics", "prometheus-operator", "backup"]
   policyTypes:
     - Egress
   egress:

@@ -11,12 +11,7 @@ resources:
   - spire
   - otel-collector.yaml
   - jaeger.yaml
-  - prometheus.yaml
-  - kube-state-metrics.yaml
-  - alertmanager.yaml
-  - blackbox-exporter.yaml
-  - grafana.yaml
-  - dashboards
+  - monitoring.yaml
   - loki.yaml
 
 # Start script of the Redis StatefulSet (redis.yaml).
@@ -43,50 +38,12 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: otel-collector
-  # Configs of the partitioned observability StatefulSets, hashed for the same
-  # reason (issue #1460).
-  - name: prometheus-config
-    files:
-      - config/prometheus.yml
-      - config/kubelet-scrape.yml
-      - config/alerting.yml
-    options:
-      labels:
-        app.kubernetes.io/component: prometheus
-  - name: alertmanager-config
-    files:
-      - config/alertmanager.yml
-    options:
-      labels:
-        app.kubernetes.io/component: alertmanager
-  - name: blackbox-exporter-config
-    files:
-      - config.yml=config/blackbox.yml
-    options:
-      labels:
-        app.kubernetes.io/component: blackbox-exporter
   - name: loki-config
     files:
       - config/local-config.yaml
     options:
       labels:
         app.kubernetes.io/component: loki
-  - name: grafana-datasources
-    files:
-      - config/datasources.yml
-    options:
-      labels:
-        app.kubernetes.io/component: grafana
-
-  # spiffe-helper only takes a config file (-config): the chart's file, shared
-  # with the services (deploy/helm/trading-model).
-  - name: spiffe-helper-config
-    files:
-      - helper.conf=../../helm/trading-model/files/spiffe-helper.conf
-
-# Alertmanager notification credentials: Secret alertmanager-credentials,
-# written by deploy.yml from the GitHub environment, not generated here (a
-# generated placeholder silently sent every alert to CHANGE_ME).
 
 components:
   - ../part-of

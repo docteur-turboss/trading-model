@@ -1,6 +1,6 @@
 # blackbox-exporter for docker-compose: one probe per service, presenting the
 # blackbox-exporter SVID (spiffe-helper-blackbox), like
-# deploy/k8s/infra/blackbox-exporter.yaml. Services only accept SPIFFE mTLS
+# deploy/k8s/infra/blackbox-values.yaml. Services only accept SPIFFE mTLS
 # clients, and probe_ssl_earliest_cert_expiry feeds the CertificateExpiry alert.
 modules:
   http_2xx_no_tls:

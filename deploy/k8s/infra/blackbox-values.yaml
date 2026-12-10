@@ -1,0 +1,73 @@
+# Values of the prometheus-blackbox-exporter chart, rendered by `release.sh render`.
+# Probes /ping of the services with its own SVID (ServiceAccount blackbox-exporter:
+# its SPIFFE ID); the probe jobs are in monitoring-values.yaml.
+# Not named blackbox-exporter: the Deployment of the releases before the chart had another selector.
+fullnameOverride: blackbox
+serviceAccount: {name: blackbox-exporter}
+pod:
+  labels: {app.kubernetes.io/component: blackbox-exporter}
+image:
+  registry: docker.io
+  repository: prom/blackbox-exporter
+  tag: v0.30.0
+  digest: sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+# One uid for the exporter and spiffe-helper: the SVID key is readable by its writer only.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  runAsUser: 65534
+  runAsGroup: 65534
+resources:
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 100m, memory: 64Mi}
+config:
+  modules:
+    http_2xx:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        fail_if_not_ssl: true
+        tls_config:
+          ca_file: /run/spire/svid/bundle.pem
+          cert_file: /run/spire/svid/svid.pem
+          key_file: /run/spire/svid/svid_key.pem
+    http_2xx_no_tls:
+      prober: http
+      timeout: 5s
+      http:
+        valid_status_codes: [200]
+    # Reads the served certificate only (expiry); the name is not verified.
+    tcp_tls:
+      prober: tcp
+      timeout: 5s
+      tcp:
+        tls: true
+        tls_config: {insecure_skip_verify: true}
+# Native sidecar: the exporter starts once the SVID exists (as monitoring-values.yaml).
+extraInitContainers:
+  - name: spiffe-helper
+    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+    restartPolicy: Always
+    startupProbe:
+      httpGet: {path: /ready, port: 8081}
+      periodSeconds: 1
+      failureThreshold: 120
+    args: [-config, /etc/spiffe-helper/helper.conf]
+    volumeMounts:
+      - {name: spiffe-helper-config, mountPath: /etc/spiffe-helper, readOnly: true}
+      - {name: spire-agent-socket, mountPath: /run/spire/agent-sockets}
+      - {name: svid, mountPath: /run/spire/svid}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+extraVolumes:
+  - {name: spiffe-helper-config, configMap: {name: spiffe-helper}}
+  - {name: spire-agent-socket, csi: {driver: csi.spiffe.io, readOnly: true}}
+  - {name: svid, emptyDir: {}}
+extraVolumeMounts:
+  - {name: svid, mountPath: /run/spire/svid, readOnly: true}

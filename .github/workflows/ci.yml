@@ -225,8 +225,9 @@ jobs:
           tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
       - name: Render the overlays and the chart of every environment
         run: |
+          echo "api-gateway sha256:0" >"$RUNNER_TEMP/digests"
           for env in staging staging-local production; do
-            kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$env" >/dev/null
+            bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$env" ghcr.io/x "$RUNNER_TEMP/digests" >/dev/null
             values=(-f "deploy/helm/trading-model/values-$env.yaml")
             [ "$env" != staging-local ] || values=(-f deploy/helm/trading-model/values-staging.yaml "${values[@]}")
             helm lint --strict deploy/helm/trading-model "${values[@]}" --set signalRegistry=x

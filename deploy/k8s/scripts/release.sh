@@ -3,11 +3,12 @@
 # CI job (tests/k8s/run-kind.sh), so the path deploy.yml runs is the one CI tests.
 # The services are the Helm chart deploy/helm/trading-model (release `trading-model`,
 # stored in ConfigMaps: HELM_DRIVER=configmap); the databases, observability and
-# SPIRE are the kustomize overlay deploy/k8s/overlays/<env>. kubectl and helm use
-# the current context.
+# SPIRE are the kustomize overlay deploy/k8s/overlays/<env>, plus the observability charts
+# it renders with `helm template`. kubectl and helm use the current context.
 #
 #   release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
-#       Prints the overlay with every first-party image pinned by digest ("<image> <sha256:...>" per line).
+#       Prints the overlay with every first-party image pinned by digest ("<image> <sha256:...>" per line),
+#       then the observability charts (deploy/k8s/infra/*-values.yaml, then <overlay-dir>/monitoring-values.yaml).
 #   release.sh apply <ns> < app-scope.yaml
 #       Applies the render on stdin without the Redis StatefulSets once they exist (`redis-last`
 #       rolls them). All of it when one of them does not exist yet (first deploy).
@@ -88,13 +89,20 @@ apply_infra() {
 	# A Job's pod template is immutable: the apply fails on a finished init Job whose template
 	# changed (issues #727 and #771). It is idempotent and runs again from the overlay.
 	kubectl delete job mongo-audit-users -n "$ns" --ignore-not-found || return 1
+	# shortcut: the releases before the observability charts ran these workloads with other selectors
+	# (immutable), and objects the charts replace; remove once every environment runs the charts.
+	kubectl delete -n "$ns" --ignore-not-found statefulset,deployment \
+		-l 'app.kubernetes.io/component in (prometheus,alertmanager,grafana,kube-state-metrics,blackbox-exporter),!app.kubernetes.io/managed-by' &&
+		kubectl delete -n "$ns" --ignore-not-found service/alertmanager service/alertmanager-headless \
+			service/alertmanager-ready service/blackbox-exporter pdb/alertmanager-pdb pdb/prometheus-pdb \
+			service/kube-state-metrics serviceaccount/kube-state-metrics role/kube-state-metrics rolebinding/kube-state-metrics || return 1
 	for sts in $(redis_statefulsets 1 <<<"$render" | sed -n 's/^  name: //p'); do
 		kubectl get statefulset "$sts" -n "$ns" >/dev/null 2>&1 || {
-			kubectl apply -f - <<<"$render"
+			kubectl apply -n "$ns" -f - <<<"$render"
 			return
 		}
 	done
-	redis_statefulsets 0 <<<"$render" | kubectl apply -f -
+	redis_statefulsets 0 <<<"$render" | kubectl apply -n "$ns" -f -
 }
 
 redis_last() {
@@ -223,9 +231,32 @@ render() {
 	# Rendered to a file first: a piped kustomize that dies leaves sed with a broken pipe (run 43321359421).
 	local rendered
 	rendered="$(mktemp)"
-	kubectl kustomize --load-restrictor LoadRestrictionsNone "$wrapper" >"$rendered" || { rm -f "$rendered"; return 1; }
+	kubectl kustomize --load-restrictor LoadRestrictionsNone "$wrapper" >"$rendered" &&
+		monitoring "$overlay" "$(sed -n 's/^  namespace: //p' "$rendered" | head -1)" >>"$rendered" || { rm -f "$rendered"; return 1; }
 	sed "s#/trading-model/blob/main/#/trading-model/blob/$ref/#g" "$rendered"
 	rm -f "$rendered"
+}
+
+# The observability charts, pinned (their CRDs: deploy-identity.sh cluster), and what they read
+# from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
+monitoring() {
+	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" repo=https://prometheus-community.github.io/helm-charts env=() sum
+	[ ! -f "$overlay/monitoring-values.yaml" ] || env=(-f "$overlay/monitoring-values.yaml")
+	# Grafana reads its provisioning at startup only: a change rolls the pod.
+	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
+	helm template monitoring kube-prometheus-stack --repo "$repo" --version 94.7.1 -n "$ns" \
+		-f "$infra/monitoring-values.yaml" "${env[@]}" --set "kube-state-metrics.namespaces=$ns" \
+		--set-string "grafana.podAnnotations.checksum/provisioning=$sum" || return 1
+	helm template blackbox-exporter prometheus-blackbox-exporter --repo "$repo" --version 12.1.1 -n "$ns" \
+		-f "$infra/blackbox-values.yaml" || return 1
+	printf -- '---\napiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: trading-model\n  namespace: %s\nspec:\n' "$ns"
+	sed 's/^/  /' "$infra/config/alerting.yml"
+	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: alertmanager-config\n  namespace: %s\nstringData:\n  alertmanager.yaml: |\n' "$ns"
+	sed 's/^/    /' "$infra/config/alertmanager.yml"
+	echo ---
+	kubectl create configmap grafana-datasources -n "$ns" --from-file="$infra/config/datasources.yml" --dry-run=client -o yaml
+	echo ---
+	kubectl create configmap grafana-dashboards -n "$ns" --from-file="$infra/dashboards" --dry-run=client -o yaml
 }
 
 # Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
@@ -524,7 +555,7 @@ cmd_verify_market_data() {
 # Query `$1` (URL-encoded PromQL) on the in-cluster Prometheus; prints the JSON
 # answer. Fails when Prometheus does not answer: a missing signal is not a pass.
 prom_query() {
-  kubectl exec -n "$NAMESPACE" prometheus-0 -c prometheus -- \
+  kubectl exec -n "$NAMESPACE" prometheus-monitoring-0 -c prometheus -- \
     wget -qO- "http://localhost:9090/api/v1/query?query=$1"
 }
 

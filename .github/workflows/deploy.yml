@@ -889,7 +889,7 @@ jobs:
         run: |
           ENV="$DEPLOY_ENVIRONMENT"
           {
-            kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$OVERLAY"
+            bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG"
             echo ---
             kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents"
             echo ---

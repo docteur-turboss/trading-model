@@ -5,7 +5,7 @@
 # Bound by scripts/deploy-identity.sh; the namespace comes from `kubectl -n`.
 #
 # It holds every right the Roles of the overlay grant (backup-runner), so it
-# needs neither `escalate` nor `bind`.
+# needs no `escalate`, and `bind` on one ClusterRole only (prometheus-operator).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -22,17 +22,20 @@ rules:
     verbs: [create]
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [trading-model-secrets, trading-model-backup-s3, audit-anchor-s3, alertmanager-credentials, gateway-canary-key]
+    resourceNames: [trading-model-secrets, trading-model-backup-s3, audit-anchor-s3, alertmanager-credentials, gateway-canary-key, alertmanager-config, monitoring-prometheus-scrape-confg]
     verbs: [get]
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [trading-model-secrets, trading-model-backup-s3, audit-anchor-s3, alertmanager-credentials, gateway-canary-key]
+    resourceNames: [trading-model-secrets, trading-model-backup-s3, audit-anchor-s3, alertmanager-credentials, gateway-canary-key, alertmanager-config, monitoring-prometheus-scrape-confg]
     verbs: [patch]
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get, list, watch]
   - apiGroups: [""]
-    resources: [pods]
+    resources: [pods, endpoints]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
     verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [pods/exec]
@@ -69,6 +72,16 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles, rolebindings]
     verbs: [get, list, watch, create, update, patch, delete]
+  # Prometheus, Alertmanager and the alert rules (deploy/k8s/infra/monitoring-values.yaml).
+  - apiGroups: [monitoring.coreos.com]
+    resources: [prometheuses, alertmanagers, prometheusrules]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # The operator's rights, bound in this namespace only (deploy/k8s/infra/monitoring.yaml):
+  # deploy-app does not hold them all (no general Secret read).
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [prometheus-operator]
+    verbs: [bind]
   # MySQL server certificate and its internal CA (ADR-0060, mysql-tls.yaml).
   - apiGroups: [cert-manager.io]
     resources: [issuers, certificates]

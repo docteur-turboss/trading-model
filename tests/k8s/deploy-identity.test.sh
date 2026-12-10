@@ -39,6 +39,8 @@ metadata:
 "-n "*"apply -f -"*) cat >>"$STUB_LOG" ;;
 esac
 STUB
+stub helm <<<'#!/bin/sh
+echo "helm $*" >>"$STUB_LOG"'
 export STUB_LOG="$WORK/log"
 run() { : >"$STUB_LOG"; bash "$ROOT/scripts/deploy-identity.sh" "$@" >"$WORK/out" 2>"$WORK/err"; }
 

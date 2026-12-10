@@ -15,6 +15,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
   the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
+- Prometheus Operator CRDs: `bash scripts/deploy-identity.sh cluster` applies them at the chart's operator version (Helm never upgrades CRDs); rerun it when `deploy/k8s/scripts/release.sh` changes the kube-prometheus-stack version
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
   refuses, listing what is missing, before the first apply
@@ -190,6 +191,9 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 
 ### Observability Stack
 
+- Charts kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
+  kube-state-metrics) and prometheus-blackbox-exporter, pinned in `release.sh render`;
+  Loki, Jaeger, the OTel collector, node-exporter and promtail stay plain manifests
 - **Prometheus** `kubelet` / `cadvisor` jobs: production verifies the kubelet
   certificate with the cluster CA, so nodes need `serverTLSBootstrap: true` and
   approved `kubelet-serving` CSRs; staging overlays skip the check

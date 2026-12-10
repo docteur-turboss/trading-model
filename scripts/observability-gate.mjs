@@ -59,7 +59,7 @@ for (const [file, needle, error] of [
   if (!readFileSync(join(ROOT, "packages/runtime-http/src", file), "utf-8").includes(needle)) errors.push(error);
 }
 
-/** A config file of a hashed ConfigMap (configMapGenerator of deploy/k8s/infra/kustomization.yaml). */
+/** A config file of deploy/k8s/infra/config, mounted by compose too. */
 const k8sConfigFile = (name) => readFileSync(join(ROOT, "deploy", "k8s", "infra", "config", name), "utf-8");
 const ALERT_GROUPS = Bun.YAML.parse(k8sConfigFile("alerting.yml")).groups ?? [];
 const ALERT_RULES = new Map(
@@ -110,7 +110,7 @@ function emittedMetricNames() {
 const EXPORTER_PREFIXES = [
   // prom-client collectDefaultMetrics() (packages/runtime-http configure-app)
   "nodejs_", "process_",
-  // blackbox-exporter probes (deploy/k8s/infra/blackbox-exporter.yaml)
+  // blackbox-exporter probes (deploy/k8s/infra/blackbox-values.yaml)
   "probe_",
   // Alertmanager and Prometheus themselves (scrape jobs `alertmanager`, `prometheus`)
   "alertmanager_", "prometheus_",
@@ -134,10 +134,12 @@ const INFRA_EXPORTER_JOBS = {
   mongodb_: "mongo-audit",
   spire_server_: "spire-server",
 };
-const k8sPrometheus = k8sConfigFile("prometheus.yml") + k8sConfigFile("kubelet-scrape.yml");
+// K8s scrape jobs: a Helm template (additionalScrapeConfigs), whose loops name a job as a quoted string.
+const K8S_JOBS = "deploy/k8s/infra/monitoring-values.yaml";
+const k8sPrometheus = readFileSync(join(ROOT, K8S_JOBS), "utf-8");
 for (const [prefix, job] of Object.entries(INFRA_EXPORTER_JOBS)) {
-  if (k8sPrometheus.includes(`job_name: '${job}'`)) EXPORTER_PREFIXES.push(prefix);
-  else errors.push(`deploy/k8s/infra/config: no scrape job '${job}' for the ${prefix}* metrics`);
+  if (k8sPrometheus.includes(`'${job}'`) || k8sPrometheus.includes(`"${job}"`)) EXPORTER_PREFIXES.push(prefix);
+  else errors.push(`${K8S_JOBS}: no scrape job '${job}' for the ${prefix}* metrics`);
 }
 
 function isEmitted(metric, emitted) {
@@ -271,12 +273,12 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
     .filter(([, rule]) => promqlMetricNames(rule.expr).some((m) => m.startsWith("probe_")))
     .map(([name]) => name);
   if (probeRules.length > 0) {
-    for (const [env, text] of [
-      ["observability/prometheus.yml", readFileSync(join(ROOT, "observability", "prometheus.yml"), "utf-8")],
-      ["deploy/k8s/infra/config/prometheus.yml", k8sConfigFile("prometheus.yml")],
+    const compose = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "prometheus.yml"), "utf-8")).scrape_configs ?? [];
+    for (const [env, found] of [
+      ["observability/prometheus.yml", compose.some((job) => job.metrics_path === "/probe")],
+      [K8S_JOBS, k8sPrometheus.includes("metrics_path: /probe")],
     ]) {
-      const jobs = Bun.YAML.parse(text).scrape_configs ?? [];
-      if (!jobs.some((job) => job.metrics_path === "/probe")) {
+      if (!found) {
         errors.push(`${env}: no blackbox scrape job (metrics_path /probe) but ${probeRules.join(", ")} read probe_* metrics`);
       }
     }

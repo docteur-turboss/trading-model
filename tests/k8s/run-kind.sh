@@ -766,7 +766,7 @@ mysql_count() {
 
 # Prometheus API path `$1` read in its pod, wget options `${@:2}`.
 prom() {
-	$KN exec prometheus-0 -c prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
+	$KN exec prometheus-monitoring-0 -c prometheus -- wget "${@:2}" -qO- "http://localhost:9090/api/v1/$1"
 }
 
 # Instant PromQL query `$1`, wget options `${@:2}`.

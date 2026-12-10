@@ -5,8 +5,9 @@
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_CLUSTER --env production (cluster)
 #
 #  app: namespace-only identity; cluster: the cluster-scope steps of deploy.yml,
-#  and applies as admin the cluster-scope objects of --environment (renewal,
-#  release changes: docs/deployment/DEPLOY.md, "Deploy identities").
+#  and applies as admin the cluster-scope objects of --environment and the
+#  Prometheus Operator CRDs (renewal, release changes: docs/deployment/DEPLOY.md,
+#  "Deploy identities"). Needs helm.
 #  stdout carries the kubeconfig only, nothing is written to disk.
 #
 #  --namespace NS        application namespace (default trading-model)
@@ -106,6 +107,11 @@ if [ "$MODE" = app ]; then
 else
 	kubectl apply -f "$RBAC/cluster-role.yaml" >&2
 	bind ClusterRole deploy-cluster
+	# CRDs of the Prometheus Operator (deploy/k8s/infra/monitoring-values.yaml): Helm never upgrades
+	# CRDs, so this step does, at the operator version of the chart. Server-side: too big for apply.
+	log "CRDs of the Prometheus Operator"
+	helm template prometheus-operator-crds prometheus-operator-crds --version 33.0.2 \
+		--repo https://prometheus-community.github.io/helm-charts | kubectl apply --server-side --force-conflicts -f - >&2
 	log "ClusterRoles, bindings, Namespaces and node-agent DaemonSets of the ${ENVIRONMENT} overlays (deploy-cluster may not create or relabel them)"
 	{
 		kubectl kustomize --load-restrictor LoadRestrictionsNone "$ROOT/deploy/k8s/overlays/$ENVIRONMENT"

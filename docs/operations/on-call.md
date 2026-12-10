@@ -61,7 +61,7 @@ Silence in Alertmanager only, with `amtool` inside its pod or container.
 
 ```bash
 # Kubernetes
-AM="kubectl exec -n trading-model statefulset/alertmanager -c alertmanager --"
+AM="kubectl exec -n trading-model statefulset/alertmanager-monitoring -c alertmanager --"
 # Docker Compose
 AM="docker exec trading-alertmanager"
 

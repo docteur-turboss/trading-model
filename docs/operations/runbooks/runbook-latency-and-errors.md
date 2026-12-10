@@ -22,7 +22,7 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 NS=trading-model
 JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   "http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (path,le) (rate(http_request_duration_seconds_bucket{job=\"$JOB\"}[5m])))"
 
 # 2. Saturation: CPU throttling, memory, restarts
@@ -68,7 +68,7 @@ The alert resolves once the 5 min P95 stays under 5 s.
 
 ```bash
 # Which routes and status codes fail
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   "http://localhost:9090/api/v1/query?query=sum by (path,status) (rate(http_requests_total{job=\"$JOB\",status=~\"5..\"}[5m]))"
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error"
 ```
