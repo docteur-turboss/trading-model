@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
 import { PAYLOADS } from "@trading-model/contracts/wire/signals";
 import { CFTC_COT_LEGACY } from "../../../../../src/adapters/outbound/signal-sources/cftc-cot-legacy";
+import { COURTLISTENER_DOCKETS } from "../../../../../src/adapters/outbound/signal-sources/courtlistener-dockets";
 import { DVF_COMMUNE_SALES } from "../../../../../src/adapters/outbound/signal-sources/dvf-commune-sales";
 import { ECB_SDMX_SERIES } from "../../../../../src/adapters/outbound/signal-sources/ecb-sdmx-series";
 import { EIA_OPEN_DATA } from "../../../../../src/adapters/outbound/signal-sources/eia-open-data";
@@ -541,5 +542,41 @@ describe("rss", () => {
 		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
 	])("refuses %s", (xml) => {
 		expect(() => RSS.normalizeDocuments(xml)).toThrow();
+	});
+});
+
+describe("courtlistener-dockets", () => {
+	it("keeps the case id, court, filing date and nature of suit, never a party name", () => {
+		const payload = {
+			results: [
+				{
+					id: 71234567,
+					court_id: "nysd",
+					date_filed: "2026-12-08",
+					nature_of_suit: "850 Securities/Commodities",
+					case_name: "Doe v. Acme Corp",
+					absolute_url: "/docket/71234567/doe-v-acme-corp/",
+				},
+				{ id: 71234568, court_id: "dcd", date_filed: null, nature_of_suit: "" },
+			],
+		};
+		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);
+		expect(documents.map(({ contentHash, ...doc }) => doc)).toEqual([
+			{
+				key: "71234567",
+				url: "https://www.courtlistener.com/docket/71234567/",
+				title: "nysd docket 71234567: 850 Securities/Commodities",
+				publishedAt: "2026-12-08T00:00:00.000Z",
+				language: "en",
+			},
+			{
+				key: "71234568",
+				url: "https://www.courtlistener.com/docket/71234568/",
+				title: "dcd docket 71234568: unspecified",
+				publishedAt: null,
+				language: "en",
+			},
+		]);
+		expect(JSON.stringify(documents)).not.toMatch(/Doe|Acme/);
 	});
 });
