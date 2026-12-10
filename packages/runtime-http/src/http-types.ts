@@ -1,4 +1,3 @@
-import type { HttpMethod } from "@trading-model/contracts/signed-request";
 import type {
 	DurationMs,
 	ServiceId,
@@ -7,7 +6,7 @@ import type { TlsPemBundle } from "./config/tls-paths";
 
 export type HttpHeaders = Record<string, string>;
 
-interface HttpRequestOptions {
+export interface HttpRequestOptions {
 	timeoutMs?: DurationMs;
 	headers?: HttpHeaders;
 	/** Retries after the first attempt (default 3); 0 sends the request once. */
@@ -24,6 +23,6 @@ interface HttpRequestOptions {
 	signal?: AbortSignal;
 }
 
-export type { HttpMethod, HttpRequestOptions };
+export type { HttpMethod } from "@trading-model/contracts/signed-request";
 
 export type TlsHttpOptions = HttpRequestOptions & Partial<TlsPemBundle>;

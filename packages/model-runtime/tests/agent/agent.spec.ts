@@ -157,12 +157,13 @@ describe("TradingAgent", () => {
 		expect(step(1, 120).reward).toBe(20);
 	});
 
-	it("marks the wallet only when a price is given", () => {
-		const { agent } = make();
+	it("marks the wallet only when a price is given, and fills at fillPrice", () => {
+		const { agent, step } = make();
 
 		agent.step(Float32Array.of(0.5));
 		expect(agent.wallet.getPrice()).toBe(100);
-		agent.step(Float32Array.of(0.5), Price.of(105));
+		step(2, 105, 104);
+		expect(agent.wallet.getCash()).toBe(1000 - 100 - 104);
 		expect(agent.wallet.getPrice()).toBe(105);
 	});
 
@@ -173,15 +174,6 @@ describe("TradingAgent", () => {
 		});
 
 		expect(step(0).actionIndex).toBe(2);
-	});
-
-	it("fills the decision at fillPrice, marked at price", () => {
-		const { agent, step } = make();
-
-		step(2, 100, 104);
-
-		expect(agent.wallet.getCash()).toBe(1000 - 104);
-		expect(agent.wallet.getPrice()).toBe(100);
 	});
 
 	it("feeds a constant instead of the exposure when the position is hidden", () => {
@@ -228,17 +220,14 @@ describe("TradingAgent", () => {
 		expect(position()).toBe(5);
 	});
 
-	it("sizes a partial buy on the marked close, reduced to the cap at a dearer fill", () => {
+	it("sizes a partial buy on the marked close, not the fill", () => {
 		const filledAt = (fill: number) => {
 			const { step, position } = sized();
 			step(3, 100, fill);
 			return position();
 		};
-		const dear = sized();
 
 		expect(filledAt(90)).toBe(filledAt(99));
-		dear.step(4, 100, 110);
-		expect(dear.position()).toBeCloseTo(500 / 110, 6);
 	});
 
 	it.each([

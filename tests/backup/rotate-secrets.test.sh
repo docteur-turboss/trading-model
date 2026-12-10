@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/rotate-secrets.sh against stub kubectl, kubeseal and openssl: --component
-# parsing, unknown / database components refused, DRY_RUN touches nothing, the
-# consumers restarted per component, the new key merged into the SealedSecret file
-# without losing the others, no value printed.
+# scripts/rotate-secrets.sh against stub kubectl, kubeseal and openssl.
 #   bash tests/backup/rotate-secrets.test.sh
 set -euo pipefail
 

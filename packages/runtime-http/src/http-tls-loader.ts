@@ -27,15 +27,6 @@ interface CachedBundle {
 
 const bundleCache = new Map<string, CachedBundle>();
 
-function statStamp(paths: string[]): string {
-	return paths
-		.map((file) => {
-			const st = fs.statSync(file);
-			return `${st.mtimeMs}:${st.ino}:${st.size}`;
-		})
-		.join("|");
-}
-
 /**
  * Loads the PEM files of optional partial paths.
  * Cached in memory; the files are stat-ed at most every
@@ -60,7 +51,12 @@ export function loadTlsPemBundleSync(
 		return cached.bundle;
 	}
 	try {
-		const stamp = statStamp(paths);
+		const stamp = paths
+			.map((file) => {
+				const st = fs.statSync(file);
+				return `${st.mtimeMs}:${st.ino}:${st.size}`;
+			})
+			.join("|");
 		if (cached && cached.stamp === stamp) {
 			cached.checkedAt = now;
 			return cached.bundle;

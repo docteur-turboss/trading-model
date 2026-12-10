@@ -1,4 +1,3 @@
-import type { SecureContextOptions } from "node:tls";
 import {
 	type CaPem,
 	type CertPem,
@@ -24,16 +23,6 @@ export interface TlsPemBundle {
 	keyPem: KeyPem;
 	certPem: CertPem;
 	caPem: CaPem;
-}
-
-export function toSecureContextOptions(
-	bundle: TlsPemBundle
-): SecureContextOptions {
-	return {
-		key: bundle.keyPem,
-		cert: bundle.certPem,
-		ca: bundle.caPem,
-	};
 }
 
 export function buildTlsFromEnv(env: TlsEnvVars): TlsPaths {

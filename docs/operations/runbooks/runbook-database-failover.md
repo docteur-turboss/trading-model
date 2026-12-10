@@ -243,6 +243,6 @@ If persistence is corrupted:
 
 ## Total outage or lost cluster
 
-Follow [BACKUP_DR.md, Recovery Steps for Total Outage](../../deployment/BACKUP_DR.md#recovery-steps-for-total-outage).
+Follow [BACKUP_DR.md, Disaster Recovery Without a Second Region](../../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region).
 
 The rescheduling of `mysql-0` on another node is not drilled in CI.

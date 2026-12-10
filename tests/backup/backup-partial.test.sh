@@ -28,13 +28,6 @@ dump_cut() {
 	return 1
 }
 
-# One backup run of the library, as backup-k8s.sh / backup.sh do it.
-new_run() {
-	TIMESTAMP="$1"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
-}
-
 # Restore dry-run of `$1` (restore-k8s.sh) with the remaining
 # arguments: output and exit status (no cluster, no Docker: selection and
 # verification happen before any pod or container lookup).

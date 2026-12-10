@@ -11,7 +11,6 @@ The jobs, steps and versions live in `.github/workflows/*.yml`: read the file, n
 | Release candidate | `release-candidate.yml` | `pull_request` to `main`; manual |
 | Image scan | `image-scan.yml` | `pull_request` to `development` touching a Dockerfile, `deploy/probe.js`, `deploy/spire/**`, `deploy/backup/**`, `deploy/migrate/**`, `bun.lock` or `.trivyignore.yaml`; daily cron; manual |
 | Deploy | `deploy.yml` | manual |
-| Deploy compose | `deploy-compose.yml` | manual (release tag) |
 | Backup Restore Test | `backup-test.yml` | weekly cron, pull request touching backup scripts, manual |
 | Backup Key Check | `backup-key-check.yml` | weekly cron, manual |
 | Mutation Testing | `mutation-testing.yml` | weekly cron, manual |

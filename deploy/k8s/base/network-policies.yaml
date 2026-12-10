@@ -193,11 +193,7 @@ spec:
                 operator: In
                 values: ["redis", "redis-sentinel"]
       ports:
-        - port: 6379
-          protocol: TCP
         - port: 6380
-          protocol: TCP
-        - port: 26379
           protocol: TCP
         - port: 26380
           protocol: TCP
@@ -226,7 +222,8 @@ spec:
           protocol: TCP
 ---
 # otel-collector exports to Jaeger (4317); blackbox-exporter probes the
-# services' /ping (3000) and the edge-proxy's (8080).
+# services' /ping (3000) and the edge-proxy's (8080), and the mongo-audit
+# certificate expiry (27017, mongo-audit pods only).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -250,6 +247,13 @@ spec:
         - port: 4317
           protocol: TCP
         - port: 8080
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: mongodb-audit
+      ports:
+        - port: 27017
           protocol: TCP
 ---
 # kube-state-metrics lists objects on the API server. The backup CronJobs
