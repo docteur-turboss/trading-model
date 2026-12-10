@@ -71,7 +71,7 @@ export class ModelArtifactService {
 		private readonly _dataBuffer: MarketDataBuffer,
 		private readonly _deps: Pick<
 			TrainerDeps,
-			"models" | "instanceId" | "dailyCosts" | "settings"
+			"models" | "instanceId" | "dailyCosts"
 		>
 	) {}
 
@@ -228,18 +228,12 @@ export class ModelArtifactService {
 			return;
 		}
 		const costs = this._deps.dailyCosts(symbol);
-		// A bracket-exit model is replayed and admitted with the rule it learned (ADR-0096).
-		const bracketExits = this._deps.settings.bracketExits;
 		return {
 			...last.replay,
 			testFrom,
-			...(costs && { intervalMs: DAY_MS }),
-			...((costs || bracketExits) && {
-				simulator: {
-					...SIMULATOR_PARAMS,
-					...costs,
-					...(bracketExits && { bracketExits }),
-				},
+			...(costs && {
+				intervalMs: DAY_MS,
+				simulator: { ...SIMULATOR_PARAMS, ...costs },
 			}),
 		};
 	}

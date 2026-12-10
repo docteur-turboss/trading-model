@@ -62,7 +62,7 @@ interface ModelReplay extends ModelReplayWindow {
 
 type SimulatorParams = {
 	[Key in keyof typeof SIMULATOR_PARAMS]: number | boolean;
-} & { bracketExits?: boolean };
+};
 
 /** A shared part of a model (ADR-0076 §7), immutable once published: content-addressed, `version` is the prefix of `sha256`. */
 export interface ModelComponent {

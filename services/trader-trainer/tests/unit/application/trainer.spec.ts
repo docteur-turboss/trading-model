@@ -380,20 +380,6 @@ describe("model artifacts (ADR-0022)", () => {
 		});
 	});
 
-	it("stores the bracket-exit flag in the replay simulator, so admission and replay play the rule (ADR-0096)", async () => {
-		await useTrainedGenome();
-		const models = fakeStore();
-
-		await build({
-			models,
-			settings: { ...SETTINGS, bracketExits: true },
-		}).train(BTC);
-
-		expect(models.save.mock.calls[0][0].window.simulator).toMatchObject({
-			bracketExits: true,
-		});
-	});
-
 	it("a candle arriving after the split does not move the stored replay window", async () => {
 		const genome = await trainedGenome();
 		const models = fakeStore();

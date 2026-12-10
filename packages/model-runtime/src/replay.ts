@@ -66,8 +66,6 @@ export interface SimulatorParams {
 	observePosition: boolean;
 	/** Cap the model was trained with (manifest `riskLimits`); default when absent. */
 	maxExposureFraction?: number;
-	/** FEATURE_BRACKET_EXITS (ADR-0096): stop and 1:2 target on every entry. */
-	bracketExits?: boolean;
 }
 
 /** Network shape of a genome; the trainer adds its training settings. */
@@ -120,7 +118,6 @@ export function policyAgentConfig(
 		tradeFraction: simulator.tradeFraction,
 		inputMask: network.inputMask,
 		observePosition: simulator.observePosition,
-		bracketExits: simulator.bracketExits,
 	};
 }
 
@@ -163,7 +160,6 @@ function greedyAgent(
 
 /** The `playEpisode` view of an agent. */
 const player = (agent: TradingAgent) => ({
-	bar: (step: CandleStep) => agent.onBar(step),
 	step: (step: CandleStep, barsSince?: number) =>
 		agent.step(
 			step.features.toFloat32Array(),

@@ -3,11 +3,6 @@ import {
 	Probability,
 	Volume,
 } from "@trading-model/primitives/primitives";
-import {
-	bracketLevels,
-	bracketQuantity,
-	minStopFraction,
-} from "../env/bracket";
 import { createWallet, type WalletAPI } from "../env/multi-asset-wallet";
 import {
 	DEFAULT_MAX_EXPOSURE_FRACTION,
@@ -47,13 +42,6 @@ export interface TradingAgentConfig {
 	 * one unit costs more than the cash (BTC). A sale never exceeds the position.
 	 */
 	tradeFraction?: number;
-	/**
-	 * Bracket exits (ADR-0096, FEATURE_BRACKET_EXITS): every buy carries a stop
-	 * and a target at twice its distance, sized on risk; `onBar` closes it.
-	 * `stopFraction` is the stop distance, floored at the exposure-cap minimum.
-	 */
-	bracketExits?: boolean;
-	stopFraction?: number;
 }
 
 const VolumeDecimals = 1e8;
@@ -80,11 +68,6 @@ export class TradingAgent {
 	private readonly _inputMask: readonly boolean[] | undefined;
 	private readonly _exposureCash: number;
 	private readonly _tradeCash: number | undefined;
-	private readonly _bracket:
-		| { capital: number; stopFraction: number }
-		| undefined;
-	/** Levels of the open position, set by the last buy. */
-	private _levels: { stop: number; target: number } | undefined;
 	/** PnL just before the previous decision's trade; null before the first. */
 	private _pnlBeforeLastTrade: number | null = null;
 	private readonly _actionMapper: ActionMapper;
@@ -106,17 +89,6 @@ export class TradingAgent {
 			Number(cfg.wallet.initialCash) *
 			(cfg.wallet.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 		this.wallet = createWallet(cfg.wallet);
-		if (cfg.bracketExits) {
-			const exposure =
-				cfg.wallet.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION;
-			this._bracket = {
-				capital: Number(cfg.wallet.initialCash),
-				stopFraction: Math.max(
-					cfg.stopFraction ?? 0,
-					minStopFraction(exposure)
-				),
-			};
-		}
 		this._epsilonCfg = cfg.stateManagerCfg ?? {};
 		this._epsilon = Probability.of(this._epsilonCfg.epsilonStart ?? 1);
 		this._actionMapper = new ActionMapper(cfg);
@@ -151,9 +123,8 @@ export class TradingAgent {
 			this._epsilon
 		);
 		const size = this._tradeSize(action, amount, share);
-		const bought = action === TradeAction.Buy && this._buy(size, fillPrice);
 		const executed =
-			bought ||
+			(action === TradeAction.Buy && this.wallet.buy(size, fillPrice)) ||
 			(action === TradeAction.Sell && this.wallet.sell(size, fillPrice));
 		this._pnlBeforeLastTrade = markedPnl;
 		this._epsilon = Math.max(
@@ -167,53 +138,6 @@ export class TradingAgent {
 			actionIndex: outputIndex,
 			reward,
 		};
-	}
-
-	private _buy(size: Volume, fillPrice?: Price): boolean {
-		const bracket = this._bracket;
-		if (!bracket) {
-			return this.wallet.buy(size, fillPrice);
-		}
-		const entry = Number(fillPrice ?? this.wallet.getPrice());
-		const { stopFraction, capital } = bracket;
-		const position = Number(this.wallet.getPosition());
-		const units = bracketQuantity(
-			capital,
-			entry,
-			stopFraction,
-			position * entry * stopFraction
-		);
-		if (!this.wallet.buy(floorVolume(units), fillPrice)) {
-			return false;
-		}
-		this._levels = bracketLevels(entry, stopFraction);
-		return true;
-	}
-
-	/**
-	 * Closes the position at its stop, or at its target, when the bar reached
-	 * it; both in one bar: the stop (worst case). A gap fills at the level.
-	 */
-	public onBar(bar: { high?: number; low?: number }): void {
-		const levels = this._levels;
-		const position = this.wallet.getPosition();
-		if (
-			!levels ||
-			Number(position) <= 0 ||
-			bar.high === undefined ||
-			bar.low === undefined
-		) {
-			return;
-		}
-		const exit =
-			bar.low <= levels.stop
-				? levels.stop
-				: bar.high >= levels.target
-					? levels.target
-					: undefined;
-		if (exit !== undefined) {
-			this.wallet.sell(position, exit as Price);
-		}
 	}
 
 	private _tradeSize(
