@@ -4,7 +4,6 @@ metadata:
   name: mysql-headless
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   clusterIP: None
   ports:
@@ -20,7 +19,6 @@ metadata:
   name: mysql-primary
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3306
@@ -36,7 +34,6 @@ metadata:
   name: mysql
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3306
@@ -51,7 +48,6 @@ metadata:
   name: mysql
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: mysql-headless
   replicas: 1
@@ -63,7 +59,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: mysql
-        app.kubernetes.io/part-of: trading-model
     spec:
       affinity:
         podAntiAffinity:
@@ -122,13 +117,10 @@ spec:
               cpu: "1"
               memory: 2Gi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             # The schema comes from the db-migrate Job (scripts/migrations),
             # as in compose: no second copy in /docker-entrypoint-initdb.d.
@@ -206,14 +198,11 @@ spec:
               cpu: 50m
               memory: 64Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: mysql-tls
               mountPath: /etc/mysql-tls
@@ -249,14 +238,11 @@ spec:
               cpu: 100m
               memory: 128Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: mysql-client-tls
               mountPath: /etc/mysql-client
@@ -297,7 +283,6 @@ metadata:
   name: mysql-pdb
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   # ADR-0092: a voluntary drain is refused until the operator forces it.
   maxUnavailable: 0
@@ -311,7 +296,6 @@ metadata:
   name: mysql-network-policy
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

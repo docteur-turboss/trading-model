@@ -37,10 +37,11 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: api-gateway
-        action: keep
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=api-gateway
+    # Running pods of the selected component, HTTPS port 3000, labelled by pod.
+    relabel_configs: &running-https
       - source_labels: [__meta_kubernetes_pod_phase]
         regex: Running
         action: keep
@@ -61,18 +62,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: audit-logger
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=audit-logger
+    relabel_configs: *running-https
 
   - job_name: 'model-evaluator'
     scheme: https
@@ -85,18 +78,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: model-evaluator
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=model-evaluator
+    relabel_configs: *running-https
 
 
   - job_name: 'risk-execution'
@@ -110,18 +95,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: risk-execution
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=risk-execution
+    relabel_configs: *running-https
 
   - job_name: 'decision-consumer'
     scheme: https
@@ -134,18 +111,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: decision-consumer
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=decision-consumer
+    relabel_configs: *running-https
 
   - job_name: 'financial-scraper'
     scheme: https
@@ -158,18 +127,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: financial-scraper
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=financial-scraper
+    relabel_configs: *running-https
 
   # The scrape cron (fs_scrape_*) runs only here.
   - job_name: 'financial-scraper-collector'
@@ -184,18 +145,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: financial-scraper-collector
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=financial-scraper-collector
+    relabel_configs: *running-https
 
   - job_name: 'trader-trainer'
     scheme: https
@@ -208,18 +161,10 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: trader-trainer
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_number]
-        regex: '3000'
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=trader-trainer
+    relabel_configs: *running-https
 
   - job_name: 'spire-server'
     static_configs:
@@ -260,7 +205,7 @@ scrape_configs:
       - targets: ['https://decision-consumer:3000/ping']
         labels:
           service: decision-consumer
-    relabel_configs:
+    relabel_configs: &blackbox
       - source_labels: [__address__]
         target_label: __param_target
       - source_labels: [__param_target]
@@ -278,13 +223,7 @@ scrape_configs:
       - targets: ['http://edge-proxy:8080/ping']
         labels:
           service: edge-proxy
-    relabel_configs:
-      - source_labels: [__address__]
-        target_label: __param_target
-      - source_labels: [__param_target]
-        target_label: instance
-      - target_label: __address__
-        replacement: blackbox-exporter:9115
+    relabel_configs: *blackbox
 
   # mongo-audit server certificate, one target per member (MongoServerCertificateExpiring).
   - job_name: 'blackbox-mongo-audit'
@@ -298,13 +237,7 @@ scrape_configs:
           - mongo-audit-2.mongo-audit-headless:27017
         labels:
           service: mongo-audit
-    relabel_configs:
-      - source_labels: [__address__]
-        target_label: __param_target
-      - source_labels: [__param_target]
-        target_label: instance
-      - target_label: __address__
-        replacement: blackbox-exporter:9115
+    relabel_configs: *blackbox
 
   - job_name: 'backup-metrics'
     # busybox httpd types by extension: Prometheus 3 refuses its octet-stream /metrics.
@@ -360,10 +293,11 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: mysql
-        action: keep
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=mysql
+    # Running pods of the selected component, port `metrics`, labelled by pod.
+    relabel_configs: &running-metrics
       - source_labels: [__meta_kubernetes_pod_phase]
         regex: Running
         action: keep
@@ -378,51 +312,27 @@ scrape_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: mongodb-audit
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_name]
-        regex: metrics
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=mongodb-audit
+    relabel_configs: *running-metrics
 
   - job_name: 'redis'
     kubernetes_sd_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: redis
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_name]
-        regex: metrics
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=redis
+    relabel_configs: *running-metrics
 
   - job_name: 'redis-sentinel'
     kubernetes_sd_configs:
       - role: pod
         namespaces:
           own_namespace: true
-    relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: redis-sentinel
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_phase]
-        regex: Running
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_container_port_name]
-        regex: metrics
-        action: keep
-      - source_labels: [__meta_kubernetes_pod_name]
-        target_label: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/component=redis-sentinel
+    relabel_configs: *running-metrics

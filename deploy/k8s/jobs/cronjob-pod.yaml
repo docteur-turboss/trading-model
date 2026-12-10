@@ -9,14 +9,11 @@
 - op: add
   path: /spec/jobTemplate/spec/template/spec/containers/0/securityContext
   value:
-    runAsNonRoot: true
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:
       drop:
         - ALL
-    seccompProfile:
-      type: RuntimeDefault
 # backup-data is ReadWriteOnce: run next to the daily job's volume users
 # (exporter), on the same node when possible.
 - op: add

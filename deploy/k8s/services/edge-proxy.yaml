@@ -23,8 +23,7 @@ metadata:
     app.kubernetes.io/component: edge-proxy
 spec:
   strategy:
-    # Surge first: with one replica (staging), maxUnavailable 1 left no ready
-    # pod until the new one was ready (issue #699, as discovery-server #486).
+    # Surge first (issue #699): see api-gateway.yaml.
     rollingUpdate:
       maxUnavailable: 0
       maxSurge: 1
@@ -38,8 +37,7 @@ spec:
     spec:
       serviceAccountName: edge-proxy
       terminationGracePeriodSeconds: 10
-      # Even spread (ADR-0024): at most one pod more on a node than on the
-      # emptiest one; the zone is best effort (nodes without the label qualify).
+      # Even spread (ADR-0024): see api-gateway.yaml.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

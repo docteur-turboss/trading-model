@@ -99,7 +99,8 @@
     "thresholds": {
       "minSharpe": 1,
       "minSortino": 1.5,
-      "minCalmar": 1
+      "minCalmar": 2,
+      "maxDrawdown": 0.05
     }
   },
   "replay": {

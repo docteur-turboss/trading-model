@@ -16,6 +16,7 @@ RUN apk upgrade --no-cache && apk add --no-cache sqlite
 COPY --from=spire-server /opt/spire/bin/spire-server /opt/spire/bin/spire-server
 COPY bootstrap.sh /usr/local/bin/spire-bootstrap
 COPY k8s-entries.sh /usr/local/bin/spire-k8s-entries
+COPY upsert-entry.sh /usr/local/lib/spire-upsert-entry.sh
 RUN chmod +x /usr/local/bin/spire-bootstrap /usr/local/bin/spire-k8s-entries
 ENTRYPOINT ["/usr/local/bin/spire-bootstrap"]
 

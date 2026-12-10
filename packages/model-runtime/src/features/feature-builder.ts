@@ -64,9 +64,6 @@ export interface CandleStep {
 	fillPrice?: Price;
 	features: FeatureVector;
 	timestamp: number;
-	/** Range of the bar: the stop and target of bracket exits (ADR-0096) read it. */
-	high: number;
-	low: number;
 }
 
 /** Candles before a step that its features read (the sliding window). */
@@ -147,8 +144,6 @@ export function candleSteps(
 				fillPrice: candles[idx + 1]?.open,
 				features: buildFeatures({ state, idx }),
 				timestamp: candle.timestamp,
-				high: candle.high,
-				low: candle.low,
 			});
 		}
 	});

@@ -197,7 +197,6 @@ class TrainingSession {
 		return makeSeededBackendFactory(networkSeed, {
 			observePosition: this._settings.observePosition ?? true,
 			costs: this._settings.costs,
-			bracketExits: this._settings.bracketExits,
 		});
 	}
 }
