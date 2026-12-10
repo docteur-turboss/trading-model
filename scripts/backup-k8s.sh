@@ -108,7 +108,7 @@ backup_mysql() {
   fi
 
   local uuid coords pitr="${dest}/financial_scraper_${TIMESTAMP}.pitr${AGE_SUFFIX}"
-  if ! uuid=$(mysql_root_sh "${pod}" "mysql --user=root -N -e 'SELECT @@server_uuid'") || [ -z "$uuid" ]; then
+  if ! uuid=$(mysql_query "${pod}" 'SELECT @@server_uuid') || [ -z "$uuid" ]; then
     fail "MySQL backup failed: cannot read the server uuid of ${pod}"
     write_metric "mysql" 0
     return
@@ -118,7 +118,7 @@ backup_mysql() {
   for t in market_candles market_tickers signals; do
     q="${q:+$q UNION ALL }SELECT 'financial_scraper.$t', COUNT(*) FROM financial_scraper.$t"
   done
-  rows_from_counts < <(mysql_root_sh "${pod}" "mysql --user=root -N -e \"$q\"")
+  rows_from_counts < <(mysql_query "${pod}" "$q")
   if write_dump mysql "$file" mysql_dump_gz "${pod}" "$coords" &&
     sealed_write "$pitr" mysql_pitr "$uuid" "$coords"; then
     ok "MySQL backup complete: ${file}"
@@ -228,13 +228,7 @@ adopt_dump() {
   fi
 }
 
-banner "Trading Model — Database Backup (K8s)" "Timestamp: ${TIMESTAMP}"   "Backup Dir: ${BACKUP_DIR}" "Components: ${COMPONENTS}"
-
-if ! init_encryption; then
-  write_metric "encryption" 0
-  finalize_metrics
-  exit 1
-fi
+start_run "Trading Model — Database Backup (K8s)"
 
 IFS=',' read -ra PARTS <<< "$COMPONENTS"
 for part in "${PARTS[@]}"; do
