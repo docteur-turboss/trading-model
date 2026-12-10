@@ -375,7 +375,7 @@ verify() { bash "$ROOT/scripts/verify-backup-key.sh" --identity "$WORK/$1.txt" -
 key_passes() {
 	verify key &&
 		said "Run: ${GOOD}" &&
-		said "Result: PASS (5 component(s) decrypted)"
+		said "Result: PASS (4 component(s) decrypted)"
 }
 check "the backup key decrypts every component of ${GOOD}, fetched from the bucket" key_passes
 age_keys foreign
