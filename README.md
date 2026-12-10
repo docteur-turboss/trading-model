@@ -1,6 +1,6 @@
 # trading-model
 
-Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through an internal pub/sub broker.
+Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in every service (ADR-0073).
 
 ## Quick Start
 
@@ -25,12 +25,12 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Layer         | Technology                                                 |
 | ------------- | ---------------------------------------------------------- |
-| Runtime       | Built with Bun (version in `.bun-version`), run by Node 26.13 (Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
+| Runtime       | Built with Bun (version in `.bun-version`), run by Node (versions in `Dockerfile`; Bun lacks the peer certificate and `setSecureContext` that mTLS needs, ADR-0011) |
 | Language      | TypeScript (ES2020)                                        |
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
 | Security      | mTLS between services; database TLS per ADR-0060           |
-| Databases     | MongoDB 7, MySQL 8 (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis 7 (Sentinel) |
+| Databases     | MongoDB, MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (Sentinel in K8s); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |
 | Testing       | Jest + Stryker (weekly mutation run)                       |
 | Observability | Prometheus + Grafana + Jaeger + Loki                       |
@@ -52,8 +52,8 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Package                             | Purpose                                                                                             |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, retry-policy. Zero dependencies |
-| `@trading-model/contracts` | Shared runtime-free contracts: events, message envelope, service registry, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, retry |
+| `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, backoff-config. Zero dependencies |
+| `@trading-model/contracts` | Shared runtime-free contracts: events, message types, service resolver types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, retry |
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
 | `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
 | `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, circuit breaker, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
