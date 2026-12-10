@@ -28,10 +28,6 @@ All tables live in the `financial_scraper` database (configurable via `DB_NAME` 
 
 **Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`) again.
 
-### `market_trades` — Individual trade data
-
-No longer collected or read since issue #2693 (it held a sample of 100 trades per minute, not the trades); not purged or indexed any more; the table is dropped in a later release.
-
 ### `market_tickers` — 24-hour ticker statistics
 
 | Column | Type | Constraints | Description |

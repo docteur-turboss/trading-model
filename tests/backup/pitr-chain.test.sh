@@ -339,7 +339,7 @@ got="$(PATH="$STUB:$PATH" sh -c "$MYSQL_CORE_DUMP_SH" | mysql_core_if_not_exists
 on_failure() { indent "$got"; }
 core_dump() {
 	local table
-	for table in market_order_books market_trades signal_documents 'signals$'; do
+	for table in market_order_books signal_documents 'signals$'; do
 		grep -q -- "--ignore-table=financial_scraper.${table}" <<<"$got" || return 1
 	done
 	grep -qx -- 'USE `financial_scraper`;' <<<"$got" &&
