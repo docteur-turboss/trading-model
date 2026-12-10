@@ -121,6 +121,8 @@ exit 2
 STUB
 export STUB_LOG="$WORK/log" STUB_APPLIED="$WORK/applied"
 log_line() { grep -n "$1" "$WORK/log" | tail -1 | cut -d: -f1; }
+# deploy-release.sh `$@` on a fresh log.
+run() { : >"$WORK/log"; bash "$SCRIPT" "$@"; }
 
 STUB_REVS="trader-trainer=4 api-gateway=7" bash "$SCRIPT" record ns "$WORK/revs" >/dev/null
 grep -qx "trader-trainer 4" "$WORK/revs" && grep -qx "api-gateway 7" "$WORK/revs" &&
@@ -129,35 +131,30 @@ grep -qx "trader-trainer 4" "$WORK/revs" && grep -qx "api-gateway 7" "$WORK/revs
 	ok "record writes the Redis StatefulSets and the 9 Deployments, none when missing" || ko "record: $(cat "$WORK/revs")"
 
 printf 'trader-trainer 4\napi-gateway 7\n' >"$WORK/revs"
-: >"$WORK/log"
-STUB_UNDO_FAILS="" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
+STUB_UNDO_FAILS="" run rollback ns "$WORK/revs" >/dev/null &&
 	grep -q "rollout undo deployment/api-gateway -n ns --to-revision=7" "$WORK/log" &&
 	ok "rollback undoes to the recorded revision" || ko "rollback: $(cat "$WORK/log")"
 
 printf '#!/bin/sh\necho "sleep $*" >>"$STUB_LOG"\n' | stub sleep
 
 echo 2 >"$WORK/api-down"
-: >"$WORK/log"
-STUB_API_DOWN="$WORK/api-down" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null 2>&1 &&
+STUB_API_DOWN="$WORK/api-down" run rollback ns "$WORK/revs" >/dev/null 2>&1 &&
 	[ "$(grep -c '^sleep 10$' "$WORK/log")" -eq 2 ] && grep -q "rollout undo deployment/api-gateway -n ns --to-revision=7" "$WORK/log" &&
 	ok "rollback waits for the API server, then rolls back" || ko "rollback API wait: $(cat "$WORK/log")"
 echo 1000 >"$WORK/api-down"
-: >"$WORK/log"
-out="$(STUB_API_DOWN="$WORK/api-down" bash "$SCRIPT" rollback ns "$WORK/revs" 2>&1)" &&
+out="$(STUB_API_DOWN="$WORK/api-down" run rollback ns "$WORK/revs" 2>&1)" &&
 	ko "rollback succeeded with the API server down" ||
 	{ [[ $out == *"API server unreachable for 300 s"* ]] && ! grep -q "rollout undo\|delete configmap" "$WORK/log" &&
 		ok "rollback gives up after 300 s of API server down, nothing undone, ConfigMap kept" || ko "rollback API down: $out"; }
 rm "$WORK/bin/sleep"
 
 printf 'trader-trainer 4\nedge-proxy none\napi-gateway 7\n' >"$WORK/revs"
-: >"$WORK/log"
-out="$(STUB_UNDO_FAILS=trader-trainer bash "$SCRIPT" rollback ns "$WORK/revs" 2>&1)" &&
+out="$(STUB_UNDO_FAILS=trader-trainer run rollback ns "$WORK/revs" 2>&1)" &&
 	ko "rollback succeeded with a failed undo and a new Deployment" ||
 	{ grep -q "deployment/api-gateway" "$WORK/log" && grep -q "delete deployment/edge-proxy -n ns" "$WORK/log" &&
 		ok "rollback fails on a failed undo, deletes a new Deployment, still tries every Deployment" || ko "rollback: $out"; }
 
-: >"$WORK/log"
-out="$(STUB_CM_TS=2026-11-29T10:00:00Z STUB_CREATED="deployment/edge-proxy=2026-11-28T09:00:00Z" bash "$SCRIPT" rollback ns "$WORK/revs" 2>&1)" &&
+out="$(STUB_CM_TS=2026-11-29T10:00:00Z STUB_CREATED="deployment/edge-proxy=2026-11-28T09:00:00Z" run rollback ns "$WORK/revs" 2>&1)" &&
 	! grep -q "delete deployment/edge-proxy" "$WORK/log" && [[ $out == *"edge-proxy was created at 2026-11-28T09:00:00Z, before the record"* ]] &&
 	ok "rollback keeps a Deployment recorded none but created before the record" || ko "rollback stale none: $out"
 
@@ -170,8 +167,7 @@ out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' STUB_NO_HISTORY=deployment/ap
 		ok "record refuses a stale record and asks for forget" || ko "record stale: $out"; }
 # Partial rollback (issue #3214): the undo moved api-gateway's revision 7 to 9 and redis's to 3.
 printf 'statefulset/redis 2\ntrader-trainer 4\napi-gateway 7\n' >"$WORK/revs"
-: >"$WORK/log"
-STUB_UNDO_FAILS=trader-trainer STUB_REVS="api-gateway=9" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null 2>&1 &&
+STUB_UNDO_FAILS=trader-trainer STUB_REVS="api-gateway=9" run rollback ns "$WORK/revs" >/dev/null 2>&1 &&
 	ko "rollback succeeded with a failed undo" ||
 	{ cm="$(grep '^patch configmap deploy-revisions' "$WORK/log" | sed 's/.* -p //' | jq -r .data.revisions)" &&
 		[ "$cm" = "$(printf 'statefulset/redis 3\ntrader-trainer 4\napi-gateway 9')" ] && ! grep -q "create configmap\|delete configmap" "$WORK/log" &&
@@ -181,8 +177,7 @@ STUB_UNDO_FAILS=trader-trainer STUB_REVS="api-gateway=9" bash "$SCRIPT" rollback
 printf 'trader-trainer 4
 api-gateway 7
 ' >"$WORK/revs"
-: >"$WORK/log"
-out="$(STUB_STATUS_FAILS=trader-trainer bash "$SCRIPT" rollback ns "$WORK/revs" 2>&1)" &&
+out="$(STUB_STATUS_FAILS=trader-trainer run rollback ns "$WORK/revs" 2>&1)" &&
 	ko "rollback succeeded though a rollout did not come back" ||
 	{ grep -q "rollout status deployment/api-gateway -n ns --timeout=180s" "$WORK/log" &&
 		[[ $out == *"trader-trainer did not finish rolling back"* ]] &&
@@ -190,22 +185,19 @@ out="$(STUB_STATUS_FAILS=trader-trainer bash "$SCRIPT" rollback ns "$WORK/revs" 
 		ok "rollback waits for each rollout and fails if one does not come back" || ko "rollback status: $out"; }
 
 printf 'statefulset/redis 3\nstatefulset/redis-sentinel 2\ntrader-trainer 4\n' >"$WORK/revs"
-: >"$WORK/log"
-bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
+run rollback ns "$WORK/revs" >/dev/null &&
 	[ "$(grep -n 'rollout undo statefulset/redis-sentinel' "$WORK/log" | cut -d: -f1)" -lt \
 		"$(grep -n 'rollout status statefulset/redis ' "$WORK/log" | cut -d: -f1)" ] &&
 	ok "rollback undoes every resource before waiting (Redis and its sentinels restart together)" ||
 	ko "rollback order: $(cat "$WORK/log")"
 
 printf 'statefulset/redis 3\n' >"$WORK/revs"
-: >"$WORK/log"
-STUB_PODS='redis-0 redis-abc False\nredis-1 redis-new True\nredis-2 redis-new False\nredis-3 redis-new\n' bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
+STUB_PODS='redis-0 redis-abc False\nredis-1 redis-new True\nredis-2 redis-new False\nredis-3 redis-new\n' run rollback ns "$WORK/revs" >/dev/null &&
 	grep -qx "delete pod redis-2 redis-3 -n ns --ignore-not-found" "$WORK/log" &&
 	[ "$(grep -n 'delete pod' "$WORK/log" | cut -d: -f1)" -lt "$(grep -n 'rollout status statefulset/redis ' "$WORK/log" | cut -d: -f1)" ] &&
 	ok "rollback deletes the not-ready pods of the failed revision only, before waiting" || ko "stuck pods: $(cat "$WORK/log")"
 
-: >"$WORK/log"
-STUB_GRACE="financial-scraper-collector=360 api-gateway=30" bash "$SCRIPT" wait ns >/dev/null &&
+STUB_GRACE="financial-scraper-collector=360 api-gateway=30" run wait ns >/dev/null &&
 	grep -q "rollout status deployment/financial-scraper-collector -n ns --timeout=540s" "$WORK/log" &&
 	grep -q "rollout status deployment/api-gateway -n ns --timeout=210s" "$WORK/log" &&
 	grep -q "rollout status deployment/edge-proxy -n ns --timeout=210s" "$WORK/log" &&
@@ -213,16 +205,14 @@ STUB_GRACE="financial-scraper-collector=360 api-gateway=30" bash "$SCRIPT" wait 
 	ok "wait adds each template's termination grace to the timeout" || ko "wait: $(cat "$WORK/log")"
 bash "$SCRIPT" wait ns 3m >/dev/null 2>&1 && ko "wait accepted a timeout not in seconds" || ok "wait refuses a timeout not in seconds"
 for failing in deployment/api-gateway statefulset/redis; do
-	: >"$WORK/log"
-	out="$(STUB_STATUS_FAILS="${failing#*/}" STUB_PODS='api-1 0/1 CrashLoopBackOff 0 1m\njob-1 0/1 Completed 0 1m\n' bash "$SCRIPT" wait ns 2>&1)" &&
+	out="$(STUB_STATUS_FAILS="${failing#*/}" STUB_PODS='api-1 0/1 CrashLoopBackOff 0 1m\njob-1 0/1 Completed 0 1m\n' run wait ns 2>&1)" &&
 		ko "wait succeeded though $failing did not roll out" ||
 		{ grep -q "describe $failing -n ns" "$WORK/log" && grep -q "logs api-1 -n ns" "$WORK/log" &&
 			! grep -q "logs job-1" "$WORK/log" && [[ $out == *"Rollout of ${failing#*/} failed"* ]] &&
 			ok "wait diagnoses $failing (describe, logs of non-ready pods, Completed skipped)" || ko "wait $failing: $out"; }
 done
 
-: >"$WORK/log"
-DEPLOY_TIMEOUT_FACTOR=4 STUB_GRACE="api-gateway=30" bash "$SCRIPT" wait ns >/dev/null &&
+DEPLOY_TIMEOUT_FACTOR=4 STUB_GRACE="api-gateway=30" run wait ns >/dev/null &&
 	grep -q "rollout status statefulset/redis -n ns --timeout=720s" "$WORK/log" &&
 	grep -q "rollout status deployment/api-gateway -n ns --timeout=750s" "$WORK/log" &&
 	ok "DEPLOY_TIMEOUT_FACTOR multiplies the wait, not the grace" || ko "factor: $(cat "$WORK/log")"
@@ -231,9 +221,8 @@ DEPLOY_TIMEOUT_FACTOR=x bash "$SCRIPT" wait ns >/dev/null 2>&1 && ko "bad DEPLOY
 
 # The release steps of deploy.yml: overlay without Redis, Deployment rollouts, then Redis (issue #1156).
 bash "$ROOT/scripts/split-cluster-scope.sh" app <"$WORK/render.yaml" >"$WORK/app.yaml"
-: >"$WORK/log"
 : >"$WORK/applied"
-bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null
+run apply-overlay ns <"$WORK/app.yaml" >/dev/null
 mv "$WORK/applied" "$WORK/overlay.yaml"
 bash "$SCRIPT" wait ns >/dev/null && bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null || ko "wait / redis-last failed"
 sts_names() { awk '/^---/ { k = "" } /^kind:/ { k = $2 } k == "StatefulSet" && /^  name:/ { printf " %s", $2 }' "$1"; }
@@ -247,23 +236,20 @@ sts_names() { awk '/^---/ { k = "" } /^kind:/ { k = $2 } k == "StatefulSet" && /
 	ko "redis last: $(cat "$WORK/log")"
 printf '#!/bin/sh\n' | stub sleep
 echo ip-redis-0 >"$WORK/master"
-: >"$WORK/log"
 export STUB_SWAP="$WORK/swap"
 : >"$STUB_SWAP"
 held="CLIENT PAUSE SENTINEL FAILOVER REPLICAOF CLIENT UNPAUSE"
-STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" run redis-last ns <"$WORK/app.yaml" >/dev/null &&
 	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"partition\":0 \"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
 	[ "$(log_line 'patch statefulset redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis-sentinel')" ] &&
 	[ "$(log_line 'rollout status statefulset/redis-sentinel')" -lt "$(log_line 'SENTINEL FAILOVER')" ] &&
 	[ "$(cat "$WORK/master")" = ip-redis-0 ] &&
 	[ ! -s "$STUB_SWAP" ] && grep -q "SENTINEL RESET mymaster" "$WORK/log" &&
 	ok "partitioned redis-0 on an older template: sentinel rolled first, writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
-: >"$WORK/log"
-STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
+STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" run redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
 # Rollback to an older Redis (issue #3783): its replica could not load the master's RDB.
-: >"$WORK/log"
-STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new redis:8.10.3@sha256:b" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new redis:8.10.3@sha256:b" run redis-last ns <"$WORK/app.yaml" >/dev/null &&
 	! grep -qE 'SENTINEL FAILOVER|"replicas"' "$WORK/log" &&
 	[ "$(log_line 'patch statefulset redis -n ns.*"partition":0')" -lt "$(log_line 'delete pod redis-0')" ] &&
 	[ "$(log_line 'delete pod redis-0')" -lt "$(log_line 'component=redis-sentinel')" ] &&
@@ -294,38 +280,33 @@ cold rollback "8.12.0" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.12.0
 echo ip-redis-1 >"$WORK/master"
 echo 1 >"$STUB_SWAP"
 printf 'statefulset/redis 3\n' >"$WORK/revs"
-: >"$WORK/log"
-STUB_PAUSE=NOPERM STUB_MASTER="$WORK/master" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
+STUB_PAUSE=NOPERM STUB_MASTER="$WORK/master" run rollback ns "$WORK/revs" >/dev/null &&
 	[ "$(cat "$WORK/master")" = ip-redis-0 ] && [ ! -s "$STUB_SWAP" ] && ! grep -qE 'REPLICAOF|UNPAUSE' "$WORK/log" &&
 	[ "$(log_line '"replicas":1')" -lt "$(log_line 'rollout undo statefulset/redis ')" ] &&
 	ok "rollback inside a swap: redis-0 master again (old master unable to pause: plain failover), back to 1 pod before the Redis undo" || ko "rollback swap: $(cat "$WORK/log")"
 # A pause failing for another reason than NOPERM: no unpaused failover, the next pass pauses.
 echo ip-redis-1 >"$WORK/master"
 echo 1 >"$STUB_SWAP"
-: >"$WORK/log"
-STUB_PAUSE_FIRST="error: Timeout occurred" STUB_MASTER="$WORK/master" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
+STUB_PAUSE_FIRST="error: Timeout occurred" STUB_MASTER="$WORK/master" run rollback ns "$WORK/revs" >/dev/null &&
 	[ "$(grep -oE 'SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '
 ' ' ')" = "CLIENT PAUSE CLIENT PAUSE SENTINEL FAILOVER REPLICAOF CLIENT UNPAUSE " ] &&
 	ok "pause refused by a transient error: retried, failover only once paused" || ko "pause error: $(cat "$WORK/log")"
 # The sentinel never promotes: the old master is unpaused and the failover fails.
 echo ip-redis-0 >"$WORK/master"
 : >"$STUB_SWAP"
-: >"$WORK/log"
-STUB_NO_PROMOTE=1 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null 2>&1 && ko "failover without promotion succeeded" ||
+STUB_NO_PROMOTE=1 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" run redis-last ns <"$WORK/app.yaml" >/dev/null 2>&1 && ko "failover without promotion succeeded" ||
 	{ [ "$(grep -oE 'CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tail -n 1)" = "CLIENT UNPAUSE" ] && ! grep -q REPLICAOF "$WORK/log" &&
 		ok "sentinel never promotes: old master unpaused, failover fails"; } || ko "no promotion: $(tail -n 5 "$WORK/log")"
 rm "$WORK/bin/sleep"
 : >"$WORK/applied"
 STUB_NO_REDIS=1 bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null &&
 	ok "apply-overlay keeps the Redis StatefulSets on a first deploy" || ko "apply-overlay dropped documents on a first deploy"
-: >"$WORK/log"
 : >"$WORK/applied"
-STUB_TLS=optional bash "$SCRIPT" apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
+STUB_TLS=optional run apply-overlay ns <"$WORK/app.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "optional to required: Redis applied with the Deployments, partition kept" || ko "apply-overlay to required: $(cat "$WORK/log")"
 sed 's/value: required$/value: optional/' "$WORK/app.yaml" >"$WORK/optional.yaml"
-: >"$WORK/log"
 : >"$WORK/applied"
-bash "$SCRIPT" apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q 'patch statefulset redis -n ns.*"partition":0' "$WORK/log" &&
+run apply-overlay ns <"$WORK/optional.yaml" >/dev/null && diff -qB "$WORK/applied" "$WORK/optional.yaml" >/dev/null && grep -q 'patch statefulset redis -n ns.*"partition":0' "$WORK/log" &&
 	grep -q 'patch statefulset redis-sentinel -n ns.*"partition":0' "$WORK/log" &&
 	ok "required to optional (full rollback): Redis applied whole, partition 0 on redis and redis-sentinel" || ko "apply-overlay to optional: $(cat "$WORK/log")"
 
@@ -352,14 +333,12 @@ premigrate production && [ "$(jq -S "$no_cmd" "$WORK/applied")" = "$(jq -S "$no_
 	ok "pre-migrate-backup in production: the CronJob template, off-site required" || ko "pre-migrate production: $(cat "$WORK/applied")"
 STUB_JOB_STATE=Failed premigrate staging && ko "pre-migrate-backup passed on a failed dump" || ok "pre-migrate-backup fails on a failed Job"
 
-: >"$WORK/log"
 : >"$WORK/applied"
-STUB_PODS=node-1 bash "$SCRIPT" prepull ns <"$WORK/render.yaml" >/dev/null &&
+STUB_PODS=node-1 run prepull ns <"$WORK/render.yaml" >/dev/null &&
 	[ "$(grep -c '^ *nodeName: node-1$' "$WORK/applied")" -eq 2 ] && grep -q "image: r/risk-execution@sha256:" "$WORK/applied" &&
 	[ "$(grep -c '^delete pod prepull-' "$WORK/log")" -eq 2 ] &&
 	ok "prepull pulls the image N on the node of each Recreate pod, then deletes the pods" || ko "prepull: $(cat "$WORK/log")"
-: >"$WORK/log"
-out="$(STUB_WAIT_FAILS=1 STUB_PODS=node-1 bash "$SCRIPT" prepull ns <"$WORK/render.yaml" 2>&1)" &&
+out="$(STUB_WAIT_FAILS=1 STUB_PODS=node-1 run prepull ns <"$WORK/render.yaml" 2>&1)" &&
 	[[ $out == *"::warning::Pre-pull"* ]] && grep -q '^delete pod prepull-risk-execution' "$WORK/log" &&
 	ok "a failed pre-pull only warns" || ko "prepull failure: $out"
 
@@ -373,15 +352,14 @@ out="$(STUB_MASTER= STUB_IDS='001_a
 ' bash "$SCRIPT" schema-check ns "$WORK/migs" 2>&1)" &&
 	ko "schema-check accepted a newer schema" || { [[ "$out" == *"002_b"* ]] && ok "schema-check: newer schema refused, names 002_b" || ko "schema-check message: $out"; }
 
-: >"$WORK/log"
-echo x | STUB_NETPOL="keep default-deny-all" bash "$SCRIPT" prune-network-policies ns >/dev/null &&
+echo x | STUB_NETPOL="keep default-deny-all" run prune-network-policies ns >/dev/null &&
 	[ "$(grep -c '^delete ' "$WORK/log")" -eq 1 ] && grep -q '^delete -n ns networkpolicy/default-deny-all$' "$WORK/log" &&
 	ok "prune-network-policies deletes only the policy the render lacks" || ko "prune-network-policies: $(cat "$WORK/log")"
 
 # A new Role has no binding yet on the server: left out of the dry-run, the others stay (node agents too, issue #3689).
-: >"$STUB_APPLIED" && : >"$WORK/log"
+: >"$STUB_APPLIED"
 STUB_AGENTS='kind: Role\nmetadata:\n  name: spire-server-bundle\n  namespace: trading-model-node\n---\nkind: RoleBinding\nmetadata:\n  name: spire-server-bundle\n  namespace: trading-model-node\nroleRef:\n  name: spire-server-bundle\n' \
-	CLUSTER_KUBECONFIG=/dev/null bash "$SCRIPT" dry-run ns agents <"$WORK/render.yaml" >/dev/null 2>&1 &&
+	CLUSTER_KUBECONFIG=/dev/null run dry-run ns agents <"$WORK/render.yaml" >/dev/null 2>&1 &&
 	[ "$(awk '/^kind: /{k=$2} k=="RoleBinding" && /^  name: (backup-(volumes-)?runner|spire-server-bundle)$/' "$STUB_APPLIED" | sort -u)" = "  name: backup-runner" ] &&
 	grep -A5 '^kind: Role$' "$STUB_APPLIED" | grep -q 'name: backup-volumes-runner' &&
 	grep -A5 '^kind: Role$' "$STUB_APPLIED" | grep -q 'name: spire-server-bundle' &&
