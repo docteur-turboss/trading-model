@@ -16,7 +16,7 @@
     "release:test": "node --test tests/release/release.test.mjs",
     "lint": "bunx @biomejs/biome check .",
     "lint:fix": "bunx @biomejs/biome check . --write",
-    "deps:check": "knip --include dependencies,unlisted,exports,types && knip --production --include dependencies,unlisted",
+    "deps:check": "knip --include dependencies,unlisted,exports,types && knip --strict --include dependencies,unlisted",
     "typecheck:tests": "node scripts/typecheck-tests.mjs",
     "api:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/api-contract.mjs",
     "contracts:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/message-schemas.mjs && node --test scripts/schema-compat.test.mjs",

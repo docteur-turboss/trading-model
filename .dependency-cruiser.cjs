@@ -1,4 +1,4 @@
-/** Import rules of src (ADR-0015, ADR-0016): `bun run arch:check`. Dead files and exports are knip's (`bun run deps:third-party`). */
+/** Import rules of src (ADR-0015, ADR-0016, ADR-0029): `bun run arch:check`. Manifests and dead exports: knip (`bun run deps:check`). */
 const { readdirSync } = require('node:fs');
 const { join } = require('node:path');
 
@@ -35,6 +35,12 @@ module.exports = {
       severity: 'error',
       from: { path: '^(packages|services)/([^/]+)/' },
       to: { path: '^packages/[^/]+/src/(adapters|application|infrastructure|domain)/', pathNot: '^$1/$2/' },
+    },
+    {
+      name: 'no-self-import-by-name',
+      severity: 'error',
+      from: { path: '^packages/([^/]+)/' },
+      to: { path: '^packages/$1/', dependencyTypes: ['aliased'] },
     },
     {
       name: 'application-not-to-adapters',
