@@ -391,10 +391,9 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
 	});
 
-	it.each([false, true])(
-		"FEATURE_ALLOCATOR=%s: allocator.default over the managers of 2 sectors only when on, the other models unchanged (ADR-0076 §5)",
-		async (allocator) => {
-			await useTrainedGenome();
+	it("FEATURE_ALLOCATOR: allocator.default over the managers of 2 sectors, the 6 other models identical to the flag off (ADR-0076 §5)", async () => {
+		await useTrainedGenome();
+		const run = async (allocator: boolean) => {
 			// Both symbols on the same bars: sectors share their timestamps.
 			dataBuffer = new MarketDataBuffer({ maxSize: 500 });
 			jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
@@ -410,32 +409,42 @@ describe("model artifacts (ADR-0022)", () => {
 				},
 				sectorOf: async (symbol) => `crypto.${symbol}`,
 			});
-
 			await trainer.train(BTC);
 			await trainer.train(TradingSymbol.of("ETHUSDT"));
+			return models.save.mock.calls.map((call) => call[0]);
+		};
+		const models = (saved: Awaited<ReturnType<typeof run>>) =>
+			saved
+				.slice(0, 6)
+				.map(({ symbol, bestGenome, trainedWeights }) => ({
+					symbol,
+					bestGenome,
+					trainedWeights,
+				}));
 
-			const saved = models.save.mock.calls.map((call) => call[0]);
-			expect(saved.map((item) => item.symbol)).toEqual([
-				"BTCUSDT",
-				"analyst.BTCUSDT",
-				"sector.crypto.BTCUSDT",
-				"ETHUSDT",
-				"analyst.ETHUSDT",
-				"sector.crypto.ETHUSDT",
-				...(allocator ? ["allocator.default"] : []),
-			]);
-			if (allocator) {
-				expect(saved[6]).toMatchObject({
-					role: "allocator",
-					components: [
-						{ role: "sector", symbol: "sector.crypto.BTCUSDT" },
-						{ role: "sector", symbol: "sector.crypto.ETHUSDT" },
-					],
-					bestGenome: { network: { outputDim: 3 } },
-				});
-			}
-		}
-	);
+		const off = await run(false);
+		const on = await run(true);
+
+		expect(off).toHaveLength(6);
+		expect(models(on)).toEqual(models(off));
+		expect(on.map((item) => item.symbol)).toEqual([
+			"BTCUSDT",
+			"analyst.BTCUSDT",
+			"sector.crypto.BTCUSDT",
+			"ETHUSDT",
+			"analyst.ETHUSDT",
+			"sector.crypto.ETHUSDT",
+			"allocator.default",
+		]);
+		expect(on[6]).toMatchObject({
+			role: "allocator",
+			components: [
+				{ role: "sector", symbol: "sector.crypto.BTCUSDT" },
+				{ role: "sector", symbol: "sector.crypto.ETHUSDT" },
+			],
+			bestGenome: { network: { outputDim: 3 } },
+		});
+	});
 
 	it("an analyst session failure leaves the trading session a success, its model published (ADR-0017)", async () => {
 		await useTrainedGenome();
