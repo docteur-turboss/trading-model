@@ -39,7 +39,6 @@
     "test:db:coverage": "bun run --filter '*' test:db --coverage",
     "test:contract": "bun run --filter trading-model-contract-tests test:contract",
     "test:e2e": "bun run --filter trading-model-e2e test:e2e",
-    "test:e2e:docker": "bun run --filter trading-model-e2e test:docker",
     "docs:generate": "typedoc",
     "prepare": "husky"
   },
