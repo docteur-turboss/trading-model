@@ -90,11 +90,12 @@ patches:
 
   # One pod per data or observability StatefulSet: a release must not restart it (issue #700).
   # Not prometheus nor alertmanager: they must load each release's rules and scrape jobs
-  # (issue #2323); their restart leaves a short supervision gap, no service outage.
+  # (issue #2323), nor redis: it must load the ACL users of each release (issue #2882). Their
+  # restart leaves a short supervision or bus gap; Redis reloads its AOF.
   # Planned restart for a new template: docs/deployment/STAGING_LOCAL.md.
   - target:
       kind: StatefulSet
-      name: ^(mysql|redis|redis-sentinel|mongo-audit|grafana|loki)$
+      name: ^(mysql|mongo-audit|grafana|loki)$
     patch: |-
       - op: add
         path: /spec/updateStrategy

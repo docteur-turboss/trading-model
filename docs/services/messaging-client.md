@@ -8,7 +8,7 @@ Topic-based publish/consume over the Redis Streams journal (one stream per topic
 
 ## Bus library (`src/bus/`)
 
-`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, other `REDIS_*` and `JOURNAL_MIN_REPLICAS`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
+`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` and the other `REDIS_*`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
 
 | Module (`src/bus/`) | Role |
 | ---------------------------------------------- | ---- |

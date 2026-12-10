@@ -37,8 +37,7 @@ kubectl exec -n trading-model mysql-0 -c mysql -- \
 mongo_tool backup mongo-audit-0 mongodump --db audit --out /tmp/dump_audit_$(date +%Y%m%d_%H%M%S)
 
 # Redis dump (last RDB snapshot: no ACL user may run SAVE)
-# $REDIS_MASTER: see runbook-database-failover.md, Redis Failover
-kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- cat /data/dump.rdb > redis-dump.rdb
+kubectl exec -n trading-model redis-0 -c redis -- cat /data/dump.rdb > redis-dump.rdb
 ```
 
 The forensic dumps are plaintext and hold market data: keep them on an

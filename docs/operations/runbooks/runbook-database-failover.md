@@ -9,7 +9,7 @@ database host.
 | MySQL (market data) | StatefulSet `mysql`, Service `mysql-primary` pinned to pod `mysql-0` | **none** |
 | SPIRE server (SQLite datastore + CA keys, [ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)) | Deployment `spire-server`, 1 replica, PVC `spire-server-data` | **none** (SVIDs stay valid about 2 h after it stops) |
 | MongoDB audit trail | StatefulSet `mongo-audit`, replica set `rs0-audit`, database `audit` | automatic (replica set) |
-| Redis | StatefulSets `redis` + `redis-sentinel` | automatic (Sentinel) |
+| Redis (bus journal) | StatefulSet `redis`, 1 pod | **none** |
 
 ## Before any restore
 
@@ -199,44 +199,33 @@ K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
 Exit 1 on any KO
 ([BACKUP_DR.md, Recovery Verification](../../deployment/BACKUP_DR.md#recovery-verification)).
 
-## Redis Failover
+## Redis Outage
 
-**Alerts:** `RedisDown`, `RedisSentinelQuorumLost` (critical), or several services degraded  
+**Alerts:** `RedisDown` (critical), or several services degraded  
 **Severity:** L1-L2
 
-### Symptom Check
+One pod, no failover: the bus waits for it, publishers get errors meanwhile.
 
 ```bash
-# The default user is off: authenticate as ACL user `ha` (REDIS_INTERNAL_PASSWORD is in the pod env)
-# Any pod of the Redis HA group can be master: find the current one
-REDIS_MASTER=$(for p in redis-0 redis-1 redis-2; do
-  [ "$(kubectl exec -n trading-model "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user ha --raw ROLE' | head -n 1)" = master ] && echo "$p"
-done)
-kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user ha ping'
-
-# Check sentinel status (a sentinel takes the password only, no --user)
-kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 26380 sentinel masters'
+# The default user is off: authenticate as ACL user `operator` (REDIS_INTERNAL_PASSWORD is in the pod env)
+kubectl exec -n trading-model redis-0 -c redis -- sh /scripts/redis.sh probe && echo ok
+kubectl get pod redis-0 -n trading-model -o wide
+kubectl logs redis-0 -n trading-model -c redis --tail=50
 ```
 
-### Recovery
-
-Redis Sentinel should auto-failover. If not:
-
-```bash
-# Force sentinel failover
-kubectl exec -n trading-model redis-sentinel-0 -c sentinel -- sh -c 'REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 26380 sentinel failover mymaster'
-```
+A pod that does not come back: see `KubePodCrashLooping` / `KubePersistentVolumeFillingUp`
+([runbook-infrastructure](runbook-infrastructure.md)). It reloads the journal from its AOF.
 
 ### Full Redis data loss
 
-Redis is not backed up: if master and replicas are all lost, undelivered messages and dead letters are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). Read `mm_journal_oldest_pending_age_seconds` before the wipe (age of the oldest pending entry), then republish from the source. Redis restarts from AOF/RDB.
+Redis is not backed up: if its volume is lost, undelivered messages and dead letters are gone (RPO in [BACKUP_DR.md](../../deployment/BACKUP_DR.md)). Read `mm_journal_oldest_pending_age_seconds` before the wipe (age of the oldest pending entry), then republish from the source. Redis restarts from AOF/RDB.
 If persistence is corrupted:
 
-1. Clear Redis data. No ACL user may run `FLUSHALL` (`default` is off, `ha` is `-@all`): drop the volumes instead.
+1. Clear Redis data. No ACL user may run `FLUSHALL` (`default` is off): drop the volume instead.
    ```bash
    kubectl scale statefulset redis -n trading-model --replicas=0
-   kubectl delete pvc -n trading-model redis-data-redis-0 redis-data-redis-1 redis-data-redis-2
-   kubectl scale statefulset redis -n trading-model --replicas=3
+   kubectl delete pvc -n trading-model redis-data-redis-0
+   kubectl scale statefulset redis -n trading-model --replicas=1
    ```
 2. Services will reconnect and rebuild cache
 3. Watch `BusDeadLetters` and the consumer lag during rebuild

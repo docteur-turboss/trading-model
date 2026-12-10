@@ -43,7 +43,7 @@ describe("publishRiskEvent", () => {
 
 	it("does not throw when the bus client cannot be built", () => {
 		CREATE.mockImplementationOnce(() => {
-			throw new Error("REDIS_URL or REDIS_SENTINELS is required by the bus");
+			throw new Error("REDIS_URL is required by the bus");
 		});
 		expect(() => publish("order.transition", {})).not.toThrow();
 	});

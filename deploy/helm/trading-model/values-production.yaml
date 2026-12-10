@@ -6,18 +6,8 @@ edgeProxy:
 services:
   audit-logger:
     config:
-      # Redis master + 2 replicas in production only: a journal write is accepted
-      # once one replica holds it (ADR-0073).
-      JOURNAL_MIN_REPLICAS: "1"
       # The audit chain must be anchored (ADR-0027): audit-logger refuses to start without it.
       AUDIT_ANCHOR_REQUIRED: "true"
-  decision-consumer:
-    config: {JOURNAL_MIN_REPLICAS: "1"}
-  model-evaluator:
-    config: {JOURNAL_MIN_REPLICAS: "1"}
   risk-execution:
     config:
-      JOURNAL_MIN_REPLICAS: "1"
       DEPLOYMENT_ENV: production
-  trader-trainer:
-    config: {JOURNAL_MIN_REPLICAS: "1"}

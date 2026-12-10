@@ -24,7 +24,7 @@ tests/
 | Unit          | `.spec.ts`                 | `user.service.spec.ts`                |
 | Integration   | `.integration.spec.ts`     | `address-manager.integration.spec.ts` |
 | End-to-end    | `.e2e.spec.ts` (`tests/e2e/`) | `market-data-flow.e2e.spec.ts`     |
-| Database      | `.db.spec.ts`              | `k8s-redis-ha.db.spec.ts`             |
+| Database      | `.db.spec.ts`              | `redis.db.spec.ts`                    |
 | Fixtures      | `.fixture.ts`              | `users.fixture.ts`                    |
 | Helpers       | descriptive name           | `tests/helpers/express.ts`            |
 

@@ -25,7 +25,6 @@ export function redisReadinessCheck(env: RedisEnv) {
 					maxRetriesPerRequest: 1,
 					connectTimeout: 2000,
 					retryStrategy: () => null,
-					sentinelRetryStrategy: () => null,
 				});
 				try {
 					await client.connect();

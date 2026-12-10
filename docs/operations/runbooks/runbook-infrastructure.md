@@ -4,8 +4,7 @@
 
 Sources ([ADR-0056](../../adr/0056-infrastructure-metrics-exporters.md)):
 kube-state-metrics, kubelet/cAdvisor, node-exporter and one exporter sidecar per
-database pod. In compose, the rules on `kube_*`, `kubelet_*` and Sentinel have
-no data.
+database pod. In compose, the rules on `kube_*` and `kubelet_*` have no data.
 
 An exporter that cannot log in reports its database down: `MySQLDown`,
 `RedisDown` and `MongoDBDown` also fire when the `exporter` user is missing or has another
@@ -22,8 +21,8 @@ The users come from the keys `MYSQL_EXPORTER_PASSWORD` and
 `REDIS_EXPORTER_PASSWORD` of `trading-model-secrets`
 ([secrets.md](../../deployment/secrets.md)):
 MySQL user created by Job `db-migrate-user` (runs at every deploy), Redis user
-by `redis-ha.sh` when the pod starts (`kubectl -n $NS rollout restart
-statefulset/redis statefulset/redis-sentinel` after adding the key).
+by `redis.sh` when the pod starts (`kubectl -n $NS rollout restart
+statefulset/redis` after adding the key).
 
 ### Kubelet TLS (issue #851)
 
@@ -152,13 +151,13 @@ set it OFF by hand or `mysql.cnf` was not applied. Redeploy with `deploy.yml`:
 ## RedisDown
 
 1. Exporter login (see above): `WRONGPASS` or `NOPERM` means the `exporter`
-   ACL user (`redis-ha.sh`), not Redis.
+   ACL user (`redis.sh`), not Redis.
 2. Otherwise:
-   [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
+   [runbook-database-failover#redis-outage](runbook-database-failover.md#redis-outage).
 
 ## RedisMemoryHigh
 
-A Redis node uses over 80 % of its `maxmemory` (384 MiB, 75 % of the container
+Redis uses over 80 % of its `maxmemory` (384 MiB, 75 % of the container
 limit) for 10 minutes. Redis runs with `noeviction` and the journal streams are
 trimmed by age only (`MINID` 24 h, ADR-0073): nothing unread is dropped, so at
 100 % Redis refuses writes and publishes fail with `OOM command not allowed`.
@@ -169,39 +168,6 @@ kubectl -n $NS top pod -l app.kubernetes.io/component=redis
 
 A subscriber group stopped during a burst: restart it so it reads and acks.
 Otherwise raise the `redis` container memory limit and `--maxmemory` (75 % of it) in `redis.yaml`.
-
-## RedisReplicasMissing
-
-The master has fewer connected replicas than the `redis` StatefulSet minus
-one, for 5 minutes. Redis still serves, but a failover has fewer candidates
-and the message journal (ADR-0073) fewer copies.
-
-```bash
-kubectl -n $NS get pods -l app.kubernetes.io/component=redis
-kubectl -n $NS exec redis-0 -c redis -- sh /scripts/redis-ha.sh probe server && echo ok
-kubectl -n $NS logs redis-1 -c redis --tail=50       # a replica that cannot sync
-```
-
-A replica pod not running: see `KubePodCrashLooping` / `KubePersistentVolumeFillingUp`.
-A replica running but not connected: its log shows the sync error (master
-unreachable, `masterauth`, disk full); `kubectl -n $NS delete pod <pod>` lets
-`redis-ha.sh` find the master again.
-
-## RedisSentinelQuorumLost
-
-No sentinel can reach the quorum (`SENTINEL CKQUORUM`) for 5 minutes: the next
-master failure is not failed over. Environments with fewer than 2 sentinels
-(staging) never fire.
-
-```bash
-kubectl -n $NS get pods -l app.kubernetes.io/component=redis-sentinel
-kubectl -n $NS logs redis-sentinel-0 -c sentinel --tail=50
-```
-
-Bring the missing sentinels back (pods, node, NetworkPolicy on 26380). Ghost
-sentinels left by IP changes count as voters: `redis-ha.sh` gives each pod a
-stable id, a restart of the StatefulSet clears them
-([runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover)).
 
 ## MongoDBDown
 

@@ -7,7 +7,7 @@ import {
 } from "@trading-model/contracts/event-routes";
 
 const SCRIPT = readFileSync(
-	join(__dirname, "../../../../../deploy/k8s/infra/redis-ha.sh"),
+	join(__dirname, "../../../../../deploy/k8s/infra/redis.sh"),
 	"utf8"
 );
 
@@ -16,7 +16,7 @@ const RETAINED: Record<string, readonly string[]> = {
 	"audit-logger": ["audit.gap.detected", "audit.heartbeat"],
 };
 
-describe("redis-ha.sh bus users", () => {
+describe("redis.sh bus users", () => {
 	it("should grant every bus service the topics of EVENT_PUBLISHERS and EVENT_SUBSCRIBERS", () => {
 		const subs = EVENT_SUBSCRIBERS as Record<string, readonly string[]>;
 		for (const service of [

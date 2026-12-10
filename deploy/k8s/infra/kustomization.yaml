@@ -19,11 +19,11 @@ resources:
   - dashboards
   - loki.yaml
 
-# Start script of the Redis HA StatefulSets (redis.yaml).
+# Start script of the Redis StatefulSet (redis.yaml).
 configMapGenerator:
-  - name: redis-ha-scripts
+  - name: redis-scripts
     files:
-      - redis-ha.sh
+      - redis.sh
   # Users of both MongoDB replica sets, run by Jobs mongo-*-users (ADR-0067).
   - name: mongo-users-script
     files:

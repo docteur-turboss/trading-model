@@ -326,13 +326,3 @@ scrape_configs:
           - role: pod
             label: app.kubernetes.io/component=redis
     relabel_configs: *running-metrics
-
-  - job_name: 'redis-sentinel'
-    kubernetes_sd_configs:
-      - role: pod
-        namespaces:
-          own_namespace: true
-        selectors:
-          - role: pod
-            label: app.kubernetes.io/component=redis-sentinel
-    relabel_configs: *running-metrics

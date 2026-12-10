@@ -28,7 +28,7 @@ The graph is not kept by hand: each `package.json` is the source. `bun run deps:
 
 ## Workload Identity & Security Model
 
-- All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, MongoDB `requireTLS` ADR-0060 / ADR-0067, Redis ADR-0047: `REDIS_TLS_MODE=required`).
+- All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, MongoDB `requireTLS` ADR-0060 / ADR-0067, Redis ADR-0047: TLS only).
 - Workload identity is provided by **SPIFFE/SPIRE** (ADR-0011): each workload is
   attested and issued short-lived X.509-SVIDs (with a `spiffe://` URI SAN),
   consumed via `spiffe-helper` sidecars.

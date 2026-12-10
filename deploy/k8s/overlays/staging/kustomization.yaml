@@ -82,7 +82,7 @@ patches:
                   sizeLimit: 1Gi
   - target:
       kind: StatefulSet
-      name: "^(mysql|redis|redis-sentinel|mongo-audit)$"
+      name: "^(mysql|mongo-audit)$"
     patch: |-
       - op: replace
         path: /spec/replicas

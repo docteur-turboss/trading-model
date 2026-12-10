@@ -127,9 +127,11 @@ runner for any other bucket.
 
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
-`mysql`, `redis`, `redis-sentinel`, `mongo-audit`, `grafana` and `loki` with
+`mysql`, `mongo-audit`, `grafana` and `loki` with
 `updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). `prometheus` and `alertmanager` keep partition 0,
-so their rules and scrape jobs follow the release (issue #2323).
+so their rules and scrape jobs follow the release (issue #2323), and so does `redis`, which must
+load the ACL users of each release (issue #2882): a deploy that changes its template restarts it
+(the bus pauses, the journal is reloaded from the AOF).
 
 - a deploy never restarts the held pods;
 - a pod deleted, evicted or restarted comes back with the template of its
@@ -137,27 +139,17 @@ so their rules and scrape jobs follow the release (issue #2323).
   them);
 - a new cluster (or a deleted StatefulSet) gets the current template;
 - until restarted, they lack what the new template adds (for example exporters:
-  `MySQLDown`, `RedisDown`, `MongoDBDown` then stay silent);
-- except `redis`: `release.sh redis-last` updates `redis-0` through a
-  temporary `redis-1` and two Sentinel failovers at each deploy (issue #2882,
-  ADR-0090). From a `redis-0` older than ADR-0090, writes of one second can be
-  lost once. The PVC `redis-data-redis-1` stays: delete it to free the disk.
-  A deploy to an older Redis (rollback) restarts `redis-0` and the sentinels
-  instead: Redis is down meanwhile (issue #3783).
+  `MySQLDown`, `MongoDBDown` then stay silent).
 
 To take a new template, plan the restart (database down meanwhile) outside a
-deploy. `redis` alone needs none. Release `redis-sentinel` together with `redis`:
-a node restarted alone waits for the master its sentinel still names (PR #579).
+deploy.
 
 ```bash
 NS=trading-model-staging
-for sts in redis redis-sentinel; do   # or: mysql, mongo-audit, grafana, loki (one at a time)
-  kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
-done
-for sts in redis redis-sentinel; do kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s; done
-for sts in redis redis-sentinel; do
-  kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
-done
+sts=mysql   # or: mongo-audit, grafana, loki (one at a time)
+kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
+kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
 ```
 
 Check the pod, not the StatefulSet status (a partition hides an old template):
@@ -165,13 +157,7 @@ Check the pod, not the StatefulSet status (a partition hides an old template):
 must print `kubectl -n "$NS" get sts <x> -o jsonpath='{.status.updateRevision}'`.
 
 If the restarted pod never turns ready, fix the template and delete the pod
-(`OrderedReady`). If `redis-0` waits for a master, also
-`kubectl -n "$NS" rollout restart sts/redis-sentinel`.
-
-A failed deploy rolls `redis` back to the revision its pod ran, possibly older
-than the last release: check the image of `sts/redis` before a planned restart,
-and restore it with `kubectl -n "$NS" rollout undo sts/redis --to-revision=<n>`
-(`kubectl -n "$NS" get controllerrevision | grep ^redis-`).
+(`OrderedReady`).
 
 ## Recreate pause (risk-execution, model-evaluator)
 

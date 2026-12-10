@@ -307,15 +307,11 @@ release_script() {
 # release.sh `$1` (app, template, mysql-users) on the chart of checkout `$2` with the digests of file `$3`,
 # values staging (+ the KIND_OVERLAY ones) and ci, then helm arguments `${@:4}`.
 chart() {
-	local verb="$1" dir="$2" digests="$3" ns=("$NS") values=(staging) extra=() svc
+	local verb="$1" dir="$2" digests="$3" ns=("$NS") values=(staging)
 	shift 3
 	[ "$verb" != template ] || ns=()
 	[ "${KIND_OVERLAY:-staging}" = staging ] || values+=("$KIND_OVERLAY")
-	# The 3-node group (verify_ha): a journal write is held by a replica, as in production.
-	if [ "${CI_RENDER_HA:-}" = 1 ]; then
-		for svc in audit-logger trader-trainer model-evaluator; do extra+=(--set-string "services.$svc.config.JOURNAL_MIN_REPLICAS=1"); done
-	fi
-	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" "${values[@]}" ci -- "${extra[@]}" "$@"
+	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" "${values[@]}" ci -- "$@"
 }
 
 # The checks of deploy.yml (release.sh smoke-test, verify-release...) of checkout RELEASE_DIR.
@@ -401,7 +397,7 @@ deploy() {
 
 	log "release N-1: staging overlay, images pinned by digest"
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
-	# The TLS consumers (redis-sentinel, mysql, mongo) need their CA secrets: cert-manager
+	# The TLS consumers (redis, mysql, mongo) need their CA secrets: cert-manager
 	# never created them in run 43331271388. Bounded: a missing CA fails here, not 10 min later.
 	# Ingress certificates (letsencrypt-prod, ACME) cannot be issued without internet: left out.
 	local certs
@@ -634,9 +630,7 @@ upgrade() {
 	[ "$(applied_migrations)" = "$applied" ] || fail "the migrations after migrate-down 1 differ from before: $(applied_migrations | cut -f1 | tr '\n' ' ')" || return
 	log "  $last rolled back and applied again, same checksums"
 
-	# As staging-local (issue #2882): redis-0 held on N-1 by `partition: 1`; redis-last must
-	# bring it the users of N through Sentinel failovers, without losing a journal entry.
-	$KN patch statefulset redis -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+	# The journal of N-1 (AOF on the volume of redis-0) must survive the move to the Redis of N.
 	local journal_before journal_after
 	journal_before="$(journal_len)" || return 1
 	log "upgrade N-1 → N, availability probed through edge-proxy"
@@ -645,10 +639,11 @@ upgrade() {
 		"$($KN get statefulset redis -o jsonpath='{.status.updateRevision}')" ] &&
 		journal_after="$(journal_len)" && [ "$journal_after" -ge "$journal_before" ] &&
 		wait_for 300 '[ "$(risk_outbox_len)" = 0 ]' || {
-			log "partitioned redis-0 not on the template of N, journal entries lost (${journal_after:-?} after $journal_before) or risk-execution outbox not drained"
+			log "redis-0 not on the template of N, journal entries lost (${journal_after:-?} after $journal_before) or risk-execution outbox not drained"
 			return 1
 		}
-	log "  partitioned redis-0 on the template of N, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
+	[ -z "$($KN get statefulset redis-sentinel --ignore-not-found -o name)" ] || fail "the sentinels of N-1 are still there" || return
+	log "  redis-0 on the template of N, sentinels gone, journal $journal_before entries before, $journal_after after, risk-execution outbox empty"
 	# Issue #2057 (ADR-0088): the db-index-build Job reaches MySQL (NetworkPolicy) and builds the indexes; deploy does not wait for it.
 	log "db-index-build: idx_*_symbol_ts built, idx_*_symbol dropped"
 	wait_for 600 '[ "$(symbol_ts_indexes)" = "2 0" ]' || {
@@ -826,56 +821,9 @@ verify_network() {
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
 }
 
-# Production topology on 3 nodes (KIND_NODES=3, CI_RENDER_HA of ci-render.mjs and chart): Redis master + 2
-# replicas on 3 nodes, a journal write held by a replica (WAIT 1, JOURNAL_MIN_REPLICAS=1), a
-# Sentinel failover, a rolling restart of a 3-replica Deployment that never drops below 2 ready.
+# Production topology on 3 nodes (KIND_NODES=3): a rolling restart of a 3-replica Deployment
+# spread over the nodes (DoNotSchedule) never drops below 2 ready.
 verify_ha() {
-	log "Redis HA: 3 pods on 3 nodes, WAIT 1, Sentinel failover"
-	# After the upgrade and rollback drills (Redis at 1 pod there): release N again with the HA patches.
-	sentinel() {
-		$KN exec redis-sentinel-0 -c sentinel -- sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $REDIS_TLS -p 26380 --raw SENTINEL $*"
-	}
-	# Scale first, without a template change: the HA render rolls redis-0 (the master) seconds after the
-	# replicas are Ready, before the sentinels know them and each other, and no failover can follow.
-	$KN scale statefulset/redis statefulset/redis-sentinel --replicas=3 || return 1
-	rollout statefulset/redis || return 1
-	rollout statefulset/redis-sentinel || return 1
-	wait_for 120 '[ "$(sentinel replicas mymaster | grep -c "^ip$")" -ge 2 ] && sentinel ckquorum mymaster | grep -q "3 usable"' || return 1
-	CI_RENDER_HA=1 apply_release "$ROOT" "$WORK/digests-current" || return 1
-	CI_RENDER_HA=1 chart app "$ROOT" "$WORK/digests-current" || return 1
-	release_script redis-last "$NS" <"$WORK/app.yaml" || {
-		$KN get pod,pvc -o wide || true
-		$KN get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -20 || true
-		$KN logs redis-0 -c redis --tail=30 || true
-		$KN logs redis-0 -c redis --previous --tail=30 || true
-		for s in 0 1 2; do $KN logs "redis-sentinel-$s" -c sentinel --tail=25 || true; done
-		sentinel masters || true
-		sentinel replicas mymaster || true
-		return 1
-	}
-	[ "$($KN get pod -l app.kubernetes.io/component=redis -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | wc -l)" -eq 3 ] || {
-		log "the 3 Redis pods are not on 3 nodes"
-		return 1
-	}
-	master() {
-		local ip
-		ip="$(sentinel get-master-addr-by-name mymaster | head -n 1)"
-		$KN get pod -l app.kubernetes.io/component=redis -o jsonpath="{range .items[?(@.status.podIP==\"$ip\")]}{.metadata.name}{end}"
-	}
-	local old new
-	old="$(master)"
-	[ -n "$old" ] || { log "Sentinel names no Redis master"; return 1; }
-	# A bus user's SADD (idempotent member), then the replicas that hold it.
-	[ "$($KN exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $REDIS_TLS -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'dlq.entry.added|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
-		log "WAIT 1 on $old: no replica acknowledged"
-		return 1
-	}
-	$KN delete pod "$old" --wait=false
-	wait_for 180 '[ -n "$(master)" ] && [ "$(master)" != "'"$old"'" ]' || { log "Sentinel did not elect another master than $old"; return 1; }
-	new="$(master)"
-	rollout statefulset/redis
-	log "  master $old -> $new, 3 pods back"
-
 	# api-gateway: HPA in production (no HPA in CI, so back to 1 replica after), spread DoNotSchedule on 3 nodes.
 	log "rolling restart of api-gateway (3 replicas): at least 2 ready throughout"
 	$KN scale deployment/api-gateway --replicas=3
@@ -1118,8 +1066,8 @@ tcp_probe() {
 # Only the listed components reach MySQL and Redis (issue #747), controlled as verify_mongo_ingress.
 verify_db_ingress() {
 	local target host label
-	log "MySQL 3306, Redis 26380 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
-	for target in mysql-primary:3306:financial-scraper redis-sentinel-0.redis-sentinel-headless:26380:audit-logger api-gateway:3000:edge-proxy; do
+	log "MySQL 3306, Redis 6380 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
+	for target in mysql-primary:3306:financial-scraper redis-headless:6380:audit-logger api-gateway:3000:edge-proxy; do
 		label="${target##*:}"
 		host="${target%:*}"
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || fail "  a $label pod could not reach $host: the check proves nothing" || return
@@ -1127,25 +1075,14 @@ verify_db_ingress() {
 	done
 }
 
-# Redis TLS (issue #930, ADR-0047): verified by name on 6380 and 26380, clear ports only when "optional".
+# Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.
 verify_redis_tls() {
-	local mode node cli user
-	log "Redis TLS: certificate verified by name, clear ports follow REDIS_TLS_MODE"
+	local cli="REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli --user operator"
+	log "Redis TLS: certificate verified by name, clear port closed"
 	$KN wait --for=condition=Ready certificate/redis-tls --timeout=120s
-	mode="$($KN exec redis-0 -c redis -- printenv REDIS_TLS_MODE)"
-	for node in redis-0:redis:6379:6380 redis-sentinel-0:sentinel:26379:26380; do
-		IFS=: read -r pod container plain secure <<<"$node"
-		# Sentinels have no ha user (requirepass only): the data nodes take the ha user.
-		user=""; [ "$container" = redis ] && user="--user ha"
-		cli="REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $user"
-		[ "$($KN exec "$pod" -c "$container" -- sh -c "$cli $REDIS_TLS -p $secure PING")" = PONG ] || fail "  no TLS session verified by name on $pod:$secure" || return
-		if $KN exec "$pod" -c "$container" -- sh -c "$cli -p $plain PING" >/dev/null 2>&1; then
-			[ "$mode" = optional ] || fail "  clear port $pod:$plain answers with REDIS_TLS_MODE=$mode" || return
-		else
-			[ "$mode" = required ] || fail "  clear port $pod:$plain refused with REDIS_TLS_MODE=$mode: the check proves nothing" || return
-		fi
-	done
-	log "  REDIS_TLS_MODE=$mode, TLS session verified on the data node and the sentinel"
+	[ "$($KN exec redis-0 -c redis -- sh -c "$cli $REDIS_TLS -p 6380 PING")" = PONG ] || fail "  no TLS session verified by name on redis-0:6380" || return
+	! $KN exec redis-0 -c redis -- sh -c "$cli -p 6379 PING" >/dev/null 2>&1 || fail "  clear port redis-0:6379 answers" || return
+	log "  TLS session verified on redis-0, clear port refused"
 }
 
 # Entries of journal streams audit-logger reads in N-1 and N, summed (on redis-0, as audit-logger).
