@@ -21,15 +21,15 @@ The goal is many assets across classes (equities, ETFs, bonds, real estate, cryp
 
 One session of 50 generations (`TRAINER_GENERATIONS`) takes 100 to 200 s (one thread, order of magnitude), inside the 300 s budget of that time. At the production validation size (15 217 bars, 1 window, `dc000d335`, 2026-12-03) one generation takes about 14.4 s, so about 710 s for 50: `TRAINER_TIME_BUDGET_MS` is 900 s (issue #3447). Timings and method (issue #1306): `git show d6dd89526:docs/adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md`.
 
-**Budget of one session per asset count** (sequential, 100 to 200 s per asset, interval `TRAINER_INTERVAL_MS` = 1 h):
+**Budget of one session per asset count** (sequential, about 710 s measured to 900 s budget per asset at the production size, interval `TRAINER_INTERVAL_MS` = 4 h):
 
-| Assets | One pass over all of them | Fits the 1 h interval |
+| Assets | One pass over all of them | Fits the 4 h interval |
 | --- | --- | --- |
-| 10 | 17 to 33 min | yes |
-| 100 | 2.8 to 5.6 h | no |
-| 1 000 | 28 to 56 h | no |
+| 10 | 2 to 2.5 h | yes |
+| 100 | 20 to 25 h | no |
+| 1 000 | 200 to 250 h | no |
 
-Past about 20 assets the current design cannot refresh every model hourly, even before any inter-asset view.
+Past about 16 assets (20 at the measured 710 s) the current design cannot refresh every model every 4 h, even before any inter-asset view.
 
 ## Decision
 
