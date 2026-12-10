@@ -4,8 +4,10 @@ import {
 	type SequenceNumber,
 } from "@trading-model/primitives/primitives";
 
-const BaseDelayMs = DurationMs.of(1000);
-const MaxDelayMs = DurationMs.of(20_000);
+const BACKOFF = {
+	baseDelayMs: DurationMs.of(1000),
+	maxDelayMs: DurationMs.of(20_000),
+};
 
 /**
  * One delivery attempt lasts at most this long before another replica may claim
@@ -31,12 +33,10 @@ export const ABORT_GRACE_MS = DurationMs.of(CLAIM_MARGIN_MS - 1000);
  * that attempt has passed.
  */
 export function retryDueMs(deliveries: number): number {
-	const backoff = computeExponentialBackoffWithJitter(
-		deliveries as SequenceNumber,
-		{
-			baseDelayMs: BaseDelayMs,
-			maxDelayMs: MaxDelayMs,
-		}
+	return (
+		DELIVERY_ATTEMPT_TIMEOUT_MS +
+		Math.round(
+			computeExponentialBackoffWithJitter(deliveries as SequenceNumber, BACKOFF)
+		)
 	);
-	return DELIVERY_ATTEMPT_TIMEOUT_MS + Math.round(backoff);
 }

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Least-privilege identities of deploy.yml (ADR-0041)
 #  Usage:  bash scripts/deploy-identity.sh app|cluster [--namespace NS] [--environment ENV] [--server URL] [--duration 168h] [--revoke] > kubeconfig
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_APP --env production     (app)
@@ -20,7 +19,6 @@
 #  --revoke              delete the ServiceAccount first (suspected leak)
 #  Run with an admin kubeconfig. Idempotent. Exit 1 on a bad argument, kubectl
 #  failure, or a context without embedded CA.
-# =============================================================================
 
 set -euo pipefail
 
@@ -37,7 +35,7 @@ SERVER=""
 DURATION=168h
 REVOKE=false
 
-usage() { sed -n 4,5p "$0" | sed 's/^#  //'; }
+usage() { sed -n 3,4p "$0" | sed 's/^#  //'; }
 # shellcheck source=lib/identity-kubeconfig.sh
 source "$(dirname "$0")/lib/identity-kubeconfig.sh"
 

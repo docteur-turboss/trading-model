@@ -12,7 +12,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { ROOT, walk, workspaceDirs } from './lib/fs.mjs';
+import { exitOnErrors, ROOT, walk, workspaceDirs } from './lib/fs.mjs';
 
 const SCOPE = '@trading-model/';
 const STARTUP = new Set(['index.ts', 'server.ts', 'telemetry.ts']);
@@ -130,7 +130,6 @@ export function analyze(root) {
   };
 }
 
-/** Compares findings with the baseline; returns human-readable errors. */
 export function compare(current, baseline) {
   const errors = [];
   for (const kind of ['cycles', 'layers']) {
@@ -151,11 +150,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`baseline written: ${current.cycles.length} cycles, ${current.layers.length} layer violations`);
   } else {
     const errors = compare(current, JSON.parse(readFileSync(baselinePath, 'utf8')));
-    if (errors.length > 0) {
-      console.error(errors.join('\n'));
-      console.error(`\narchitecture:check failed (${errors.length}). Fix the code, never add to the baseline.`);
-      process.exit(1);
-    }
+    exitOnErrors('architecture:check failed, fix the code, never add to the baseline', errors);
     console.log(
       `architecture:check ok (${current.cycles.length} cycles, ${current.layers.length} layer violations in baseline)`
     );

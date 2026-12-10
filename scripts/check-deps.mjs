@@ -1,21 +1,14 @@
 /**
- * Verifies that every `@trading-model/*` import is backed by the importing
- * workspace's package.json, and that the declared package graph stays acyclic.
- *
- * Rules (each violation fails the check):
- *   - src imports must be listed in `dependencies`
- *   - test imports must be listed in `dependencies` or `devDependencies`
- *   - src must not import its own package by name (use a relative path)
- *   - every declared `@trading-model/*` dependency must actually be imported
- *   - `dependencies` between workspaces must not form a cycle
- *   - the package inventory of README.md equals `packages/*`
+ * Checks every `@trading-model/*` import against the importing workspace's package.json
+ * (dependencies, devDependencies for tests, no unused or self import), the acyclic package
+ * graph, and the package lists of README.md and docs/standards/architecture-standards.md.
  *
  * Usage: node scripts/check-deps.mjs
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { internalNames } from './jest-workspace-mapper.cjs';
-import { ROOT, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
+import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
 
 const SCOPE = '@trading-model/';
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
@@ -133,15 +126,10 @@ function checkServiceTable(workspaces) {
 }
 
 const workspaces = loadWorkspaces();
-const errors = [
+exitOnErrors('check-deps failed', [
   ...checkManifests(workspaces),
   ...checkCycles(workspaces),
   ...checkInventory(workspaces),
   ...checkServiceTable(workspaces),
-];
-if (errors.length > 0) {
-  console.error(`check-deps: ${errors.length} problem(s)\n`);
-  for (const error of errors) console.error(`  ✖ ${error}`);
-  process.exit(1);
-}
+]);
 console.log(`check-deps: ${workspaces.length} workspaces OK`);

@@ -3,7 +3,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
+import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 import { headingSlugs } from "./lib/markdown.mjs";
 
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
@@ -16,15 +16,9 @@ const info = [];
 
 const walk = (dir) => walkFiles(dir, (file) => file.endsWith(".ts"));
 
-function serviceFiles(service) {
-  return walk(join(ROOT, "services", service, "src")).map((p) =>
-    p.replace(/\\/g, "/")
-  );
-}
-
 // ── 1 + 2 + 5: /metrics routes, dead metrics, dependency-aware readiness ────
 for (const service of SERVICES) {
-  const files = serviceFiles(service);
+  const files = walk(join(ROOT, "services", service, "src")).map((p) => p.replace(/\\/g, "/"));
 
   const hasMetricsRoute = files.some((f) => {
     const content = readFileSync(f, "utf-8");
@@ -65,43 +59,25 @@ for (const service of SERVICES) {
   }
 }
 
-// ── 3: shared middleware mounted ─────────────────────────────────────────────
-{
-  const configureApp = readFileSync(join(ROOT, "packages/runtime-http/src/configure-app.ts"), "utf-8");
-  if (!configureApp.includes("httpMetricsMiddleware")) {
-    errors.push("runtime-http: httpMetricsMiddleware not mounted in configure-app");
-  }
-  if (!configureApp.includes("correlationIdMiddleware")) {
-    errors.push("runtime-http: correlationIdMiddleware not mounted in configure-app");
-  }
-  if (!configureApp.includes('"/health/ready"')) {
-    errors.push("runtime-http: /health/ready readiness route not mounted");
-  }
-}
-
-// ── 4: outgoing correlation/trace propagation ────────────────────────────────
-{
-  const httpUtils = readFileSync(join(ROOT, "packages/runtime-http/src/http-utils.ts"), "utf-8");
-  if (!httpUtils.includes("propagation.inject")) {
-    errors.push("packages/runtime-http: outgoing trace propagation (propagation.inject) missing");
-  }
-  if (!httpUtils.includes("getCorrelationId")) {
-    errors.push("packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing");
-  }
-}
-
-function alertRules(yamlText) {
-  const rules = new Map();
-  for (const group of Bun.YAML.parse(yamlText).groups ?? []) {
-    for (const rule of group.rules ?? []) {
-      if (rule.alert) rules.set(rule.alert, rule);
-    }
-  }
-  return rules;
+// ── 3: shared middleware mounted; 4: outgoing correlation/trace propagation ──
+for (const [file, needle, error] of [
+  ["configure-app.ts", "httpMetricsMiddleware", "runtime-http: httpMetricsMiddleware not mounted in configure-app"],
+  ["configure-app.ts", "correlationIdMiddleware", "runtime-http: correlationIdMiddleware not mounted in configure-app"],
+  ["configure-app.ts", '"/health/ready"', "runtime-http: /health/ready readiness route not mounted"],
+  ["http-utils.ts", "propagation.inject", "packages/runtime-http: outgoing trace propagation (propagation.inject) missing"],
+  ["http-utils.ts", "getCorrelationId", "packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing"],
+]) {
+  if (!readFileSync(join(ROOT, "packages/runtime-http/src", file), "utf-8").includes(needle)) errors.push(error);
 }
 
 /** A config file of a hashed ConfigMap (configMapGenerator of deploy/k8s/infra/kustomization.yaml). */
 const k8sConfigFile = (name) => readFileSync(join(ROOT, "deploy", "k8s", "infra", "config", name), "utf-8");
+const ALERT_GROUPS = Bun.YAML.parse(k8sConfigFile("alerting.yml")).groups ?? [];
+const ALERT_RULES = new Map(
+  ALERT_GROUPS.flatMap((group) => group.rules ?? [])
+    .filter((rule) => rule.alert)
+    .map((rule) => [rule.alert, rule])
+);
 
 const PROMQL_WORDS = new Set([
   "abs", "absent", "and", "avg", "avg_over_time", "bool", "by", "ceil", "clamp_max", "clamp_min", "count", "delta", "deriv", "group_left",
@@ -203,11 +179,9 @@ function runbookUrlProblem(url) {
 // ── 6 + 7: alert rules: same rules everywhere, on metrics that exist ─────────
 let allEmitted = new Set(); // emitted metrics + recording rules, reused by check 10
 {
-  const composeRules = alertRules(k8sConfigFile("alerting.yml"));
-
   // 7b. every rule links its procedure: a runbook_url on main that names a
   //     file of this repository (and a heading of it, for an #anchor).
-  for (const [name, rule] of composeRules) {
+  for (const [name, rule] of ALERT_RULES) {
     const problem = runbookUrlProblem(rule.annotations?.runbook_url);
     if (problem) errors.push(`Alert ${name}: ${problem}`);
   }
@@ -216,9 +190,8 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   //    exports never fires (ca_certificate_last_renewed outlived the CA).
   const emitted = emittedMetricNames();
   // Recording rules emit their own series; the metrics they read must exist too.
-  const groups = Bun.YAML.parse(k8sConfigFile("alerting.yml")).groups ?? [];
-  const recorded = new Set(groups.flatMap((group) => (group.rules ?? []).map((rule) => rule.record).filter(Boolean)));
-  for (const group of groups) {
+  const recorded = new Set(ALERT_GROUPS.flatMap((group) => (group.rules ?? []).map((rule) => rule.record).filter(Boolean)));
+  for (const group of ALERT_GROUPS) {
     for (const rule of group.rules ?? []) {
       if (!rule.record) continue;
       for (const metric of promqlMetricNames(rule.expr)) {
@@ -228,7 +201,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   }
   for (const name of recorded) emitted.add(name);
   allEmitted = emitted;
-  for (const [name, rule] of composeRules) {
+  for (const [name, rule] of ALERT_RULES) {
     for (const metric of promqlMetricNames(rule.expr)) {
       if (!isEmitted(metric, emitted)) {
         errors.push(`Alert ${name}: metric ${metric} is emitted by no service, script or exporter`);
@@ -237,12 +210,12 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   }
   // A rule without a promtool case lets a renamed label pass CI.
   const promtoolCases = readFileSync(join(ROOT, "tests", "alerts", "alerting.test.yml"), "utf-8");
-  for (const name of composeRules.keys()) {
+  for (const name of ALERT_RULES.keys()) {
     if (name !== "Watchdog" && !new RegExp(`alertname:\\s*${name}\\s*$`, "m").test(promtoolCases)) {
       errors.push(`Alert ${name}: no case in tests/alerts/alerting.test.yml (add an alert_rule_test with alertname: ${name})`);
     }
   }
-  info.push(`${composeRules.size} alert rules, all on emitted metrics, each with a runbook in the repository`);
+  info.push(`${ALERT_RULES.size} alert rules, all on emitted metrics, each with a runbook in the repository`);
 }
 
 // ── 8: Alertmanager: one config, file-based credentials, dead man's switch ───
@@ -345,7 +318,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   }
 
   // 10d. a rule on probe_* needs a blackbox job (metrics_path /probe) in each environment.
-  const probeRules = [...alertRules(k8sConfigFile("alerting.yml"))]
+  const probeRules = [...ALERT_RULES]
     .filter(([, rule]) => promqlMetricNames(rule.expr).some((m) => m.startsWith("probe_")))
     .map(([name]) => name);
   if (probeRules.length > 0) {
@@ -362,12 +335,7 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   info.push(`Dashboards: ${queryCount} queries on emitted metrics; datasources point to existing services; probe_* alerts have a blackbox job`);
 }
 
-if (errors.length > 0) {
-  console.error("\n  Observability gate FAILED:");
-  for (const error of errors) console.error(`    ✗ ${error}`);
-  console.error("\n");
-  process.exit(1);
-}
+exitOnErrors("Observability gate FAILED", errors);
 
 console.log("\n  Observability gate PASSED");
 for (const line of info) console.log(`    ✓ ${line}`);

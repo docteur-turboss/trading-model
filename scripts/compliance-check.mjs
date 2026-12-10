@@ -11,7 +11,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { ROOT as REPO, walk } from './lib/fs.mjs';
+import { exitOnErrors, ROOT as REPO, walk } from './lib/fs.mjs';
 
 const ROOT = resolve(process.argv[2] ?? REPO);
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -95,8 +95,5 @@ for (const doc of readdirSync(join(ROOT, 'docs/compliance')).filter((f) => f.end
   });
 }
 
-if (errors.length) {
-  console.error(`compliance:check failed\n${errors.join('\n')}`);
-  process.exit(1);
-}
+exitOnErrors('compliance:check failed', errors);
 console.log(`compliance:check ok (${CHECKS.length} values)`);

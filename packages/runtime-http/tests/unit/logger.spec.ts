@@ -68,14 +68,6 @@ describe("Logger", () => {
 		expect(line).toContain("[REDACTED PEM]");
 		expect(line).not.toContain("xxxx");
 	});
-
-	// Which keys are sensitive: sensitive-data-sanitizer.spec.
-	it("should redact sensitive keys", () => {
-		const line = written({ password: "supersecret", normalKey: "visible" });
-		expect(line).toContain('"[REDACTED]"');
-		expect(line).toContain("visible");
-		expect(line).not.toContain("supersecret");
-	});
 });
 
 describe("logger singleton", () => {

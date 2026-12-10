@@ -25,7 +25,6 @@ export interface ChainingIds {
 const toId = (id: CorrelationId | undefined) =>
 	id ? CorrelationId.of(IDS_METADATA_PREDICATE.parse(id) as string) : undefined;
 
-/** Builds the metadata of an outgoing message. */
 export class MessageMetadataBuilder {
 	public schemaVersion = "1.0.0" as const;
 	private _delivery?: DeliveryType;

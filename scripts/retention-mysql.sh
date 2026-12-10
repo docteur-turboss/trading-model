@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — MySQL retention job (ADR-0051, issue #534): batched DELETE
 #  of rows past their retention, idempotent. Run daily by the db-retention
 #  CronJob: docs/deployment/BACKUP_DR.md#retention-job. Variables:
 #  docs/deployment/ENV.md#mysql-retention-job-adr-0051. Exits 1 when any table
 #  fails; the others are still purged.
-# =============================================================================
 set -euo pipefail
 
 MYSQL_HOST="${MYSQL_HOST:-mysql-primary}"

@@ -14,10 +14,6 @@ Columns: `id`, `symbol`, `market` (`MarketType`), `source`, `interval_value`, OH
 
 **Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`) again.
 
-### `market_trades` — Individual trade data
-
-No longer collected or read since issue #2693 (it held a sample of 100 trades per minute, not the trades); not purged or indexed any more; the table is dropped in a later release.
-
 ### `market_tickers` — 24-hour ticker statistics
 
 Columns: `id`, `symbol`, `market`, `source`, the 24 h `open`/`high`/`low`, `last`, `volume`, `timestamp` (snapshot) and `close_time` (window close); types in the DDL.

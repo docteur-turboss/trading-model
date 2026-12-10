@@ -61,17 +61,13 @@ describe("formatLogEntry", () => {
 			delete process.env.INSTANCE_ID;
 		});
 
-		it("adds service and instance from the environment", () => {
-			setService("api-gateway", "gw-1");
-			expect(parse()).toMatchObject({
-				service: "api-gateway",
-				instance: "gw-1",
-			});
-		});
-
-		it("adds correlationId inside the async context only", () => {
+		it("adds correlationId inside the async context only, an explicit defined field wins", () => {
 			expect(parse()).not.toHaveProperty("correlationId");
 			expect(correlated()).toMatchObject({ correlationId: "corr-1" });
+			expect(correlated({ correlationId: "x" }).correlationId).toBe("x");
+			expect(correlated({ correlationId: undefined }).correlationId).toBe(
+				"corr-1"
+			);
 		});
 
 		it("adds trace_id and span_id with an active span, omits them otherwise", () => {
@@ -86,11 +82,7 @@ describe("formatLogEntry", () => {
 			});
 		});
 
-		it("lets an explicit context field win over the ambient one", () => {
-			expect(correlated({ correlationId: "x" }).correlationId).toBe("x");
-		});
-
-		it("never lets context override service and instance", () => {
+		it("adds service and instance from the environment, never from context", () => {
 			setService("audit-logger", "mm-1");
 			expect(parse({ service: "dest", instance: "other" })).toMatchObject({
 				service: "audit-logger",
@@ -100,11 +92,6 @@ describe("formatLogEntry", () => {
 
 		it("keeps context service when SERVICE_NAME is unset", () => {
 			expect(parse({ service: "explicit" }).service).toBe("explicit");
-		});
-
-		it("does not let an undefined context value erase an ambient field", () => {
-			const out = correlated({ correlationId: undefined });
-			expect(out.correlationId).toBe("corr-1");
 		});
 	});
 });

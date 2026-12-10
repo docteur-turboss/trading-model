@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Install the Sealed Secrets controller in its own namespace
 #  Usage:  bash scripts/install-sealed-secrets.sh [--dry-run]
 #          SEALED_SECRETS_NAMESPACE (default sealed-secrets)
@@ -11,7 +10,6 @@
 #  --dry-run  print the rendered manifests, apply nothing
 #  Idempotent. Exit 1 when the download or its checksum fails, kubectl fails,
 #  or the controller is not ready within 180 s. Needs kubectl, curl, sha256sum.
-# =============================================================================
 
 set -euo pipefail
 
@@ -23,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DRY_RUN=false
 
 usage() {
-	sed -n 4,5p "$0" | sed 's/^#  //'
+	sed -n 3,4p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do

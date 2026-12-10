@@ -67,6 +67,7 @@ Done 2026-10-28 to 2026-10-29, one service at a time (step detail: `git show d6d
 - It fails on an entry declared but not mounted. Health and metrics routes stay outside the registries.
 - The platform error handler answers `{ "error": ... }` and `"Internal server error"` for an error that is not an `AppError`, the message staying in the logs.
 - **Accepted 2026-10-29**: the `schemas` ratchet of `scripts/api-contract-known-gaps.json` is empty, `bun run api:check` keeps it so.
+- **2026-12-09**: the empty `scripts/api-contract-known-gaps.json` was removed (owner decision, #3662): `bun run api:check` now fails on any broken entry, with no list.
 
 ## Alternatives Considered
 
