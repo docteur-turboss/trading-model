@@ -19,5 +19,5 @@ app.kubernetes.io/part-of: trading-model
 {{- $s := index .root.Values.services .name -}}
 {{- $bus := dict -}}
 {{- if $s.bus }}{{ $bus = merge (dict "REDIS_USERNAME" .name) .root.Values.busConfig }}{{ end -}}
-{{- toYaml (merge (deepCopy (default dict $s.config)) $bus .root.Values.config) -}}
+{{- toYaml (merge (deepCopy (default dict $s.config)) $bus .root.Values.config (dict "APP_VERSION" (default "dev" .root.Values.release.version))) -}}
 {{- end }}

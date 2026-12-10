@@ -1073,7 +1073,8 @@ jobs:
         id: app
         shell: bash
         run: |
-          extra=(--set-string "release.gitSha=${{ steps.src.outputs.sha }}" --set-string "release.version=$RESOLVED_VERSION")
+          extra=(--set-string "release.gitSha=${{ steps.src.outputs.sha }}" --set-string "release.version=$RESOLVED_VERSION"
+            --description "v$RESOLVED_VERSION")
           [ "${{ inputs.rollback }}" != true ] || extra+=(--no-hooks)
           # shellcheck disable=SC2086 # HELM_VALUES is a space-separated list
           bash deploy/k8s/scripts/release.sh app "$NAMESPACE" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" $HELM_VALUES -- "${extra[@]}"
