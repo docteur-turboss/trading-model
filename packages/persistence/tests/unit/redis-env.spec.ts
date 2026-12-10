@@ -54,6 +54,7 @@ describe("redisConnectionFromEnv", () => {
 				],
 				name: "trading",
 				username: "audit-logger",
+				password: "service-pw",
 				sentinelPassword: "sentinel-pw",
 			},
 		});
