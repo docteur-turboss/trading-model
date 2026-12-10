@@ -26,11 +26,6 @@ import { readFileSync } from "node:fs";
 
 const DROPPED_KINDS = /^kind: (VerticalPodAutoscaler|HorizontalPodAutoscaler)$/m;
 
-function _quarterCpu(_match, indent, value, unit) {
-	const millis = unit === "m" ? Number(value) : Number(value) * 1000;
-	return `${indent}cpu: ${Math.max(1, Math.round(millis / 4))}m`;
-}
-
 // CI_RENDER_SCOPES: release N-1 predates the risk:admin scope and refuses it.
 // Public test values, for the throwaway kind cluster only (run-kind.sh API_KEY).
 const TEST_SECRET = `apiVersion: v1
@@ -49,12 +44,8 @@ stringData:
   MYSQL_MIGRATE_PASSWORD: dev-mysql-migrate
   MYSQL_RETENTION_PASSWORD: dev-mysql-retention
   MYSQL_EXPORTER_PASSWORD: dev-mysql-exporter
-  # Read only by release N-1 (development carries #822) until ADR-0065 ships; drop with the N-1 that lacks it.
-  MYSQL_SPIRE_PASSWORD: dev-mysql-spire
   GRAFANA_PASSWORD: dev-grafana
   REDIS_INTERNAL_PASSWORD: dev-redis-internal-password
-  # Read by release N-1 (v3.4.1) manifests: drop once N-1 is a release without them.
-  REDIS_DISCOVERY_PASSWORD: dev-redis-discovery-password
   REDIS_AUDIT_LOGGER_PASSWORD: dev-redis-audit-logger-password
   REDIS_RISK_EXECUTION_PASSWORD: dev-redis-risk-execution-password
   REDIS_DECISION_CONSUMER_PASSWORD: dev-redis-decision-consumer-password
@@ -80,13 +71,10 @@ function adapt(manifest) {
 		.replace(/imagePullPolicy: Always/g, "imagePullPolicy: IfNotPresent")
 		.replace(
 			/(requests:\n\s+)cpu: "?(\d+(?:\.\d+)?)(m?)"?/g,
-			(match, head, value, unit) => _quarterCpu(match, head, value, unit)
+			(_match, head, value, unit) => `${head}cpu: ${Math.max(1, Math.round((unit === "m" ? 1 : 1000) * value / 4))}m`
 		)
 		// kustomize drops the quotes of the ConfigMap value.
-		.replace(
-			/BINANCE_BASE_URL: "?https:\/\/api\.binance\.com"?/g,
-			'BINANCE_BASE_URL: "http://binance-stub:3000"'
-		)
+		.replace(/BINANCE_BASE_URL: "?https:\/\/api\.binance\.com"?/g, STUB_URL)
 		// Pages to the alert sink: api.pushover.net is unreachable from CI, and a
 		// failed page fires AlertmanagerNotificationsFailing, critical, so paged
 		// again. Alertmanager has no setting for the Pushover endpoint (its `url`
@@ -100,10 +88,7 @@ function adapt(manifest) {
 		// A cycle every 10 s (the E2E overlay's), so the collector handover gap
 		// measured by run-kind.sh (ADR-0057, < 30 s) is not hidden by the 1 min cadence.
 		.replace(/SCRAPE_INTERVAL: '\*\/1 \* \* \* \*'/g, "SCRAPE_INTERVAL: '*/10 * * * * *'")
-		.replace(
-			/SIGNAL_COLLECTION_ENABLED: "?true"?/g,
-			'SIGNAL_COLLECTION_ENABLED: "false"'
-		)
+		.replace(/SIGNAL_COLLECTION_ENABLED: "?true"?/g, NO_SIGNALS)
 		.replace(/sampling_percentage: 20$/gm, "sampling_percentage: 100")
 		// An egress item: "  - " then its lines indented by 4 or more (kustomize layout).
 		.replace(/^ {2}- .*\n(?: {4}.*\n)*/gm, (item) =>
@@ -148,28 +133,16 @@ $1terminationGracePeriodSeconds:`
 }
 
 const rendered = adapt(documents.join("---"));
-if (!rendered.includes(STUB_URL) || /BINANCE_BASE_URL: "?https:/.test(rendered)) {
-	process.stderr.write("ci-render: BINANCE_BASE_URL not pointed at the stub\n");
-	process.exit(1);
-}
-if (!rendered.includes(NO_SIGNALS) || /SIGNAL_COLLECTION_ENABLED: "?true/.test(rendered)) {
-	process.stderr.write("ci-render: SIGNAL_COLLECTION_ENABLED not turned off\n");
-	process.exit(1);
-}
-const PAGED = /name: critical-receiver/.test(rendered);
-if (
-	/pushover_configs:/.test(rendered) ||
-	(PAGED && !rendered.includes(PUSHOVER_SINK))
-) {
-	process.stderr.write("ci-render: Pushover not pointed at the alert sink\n");
-	process.exit(1);
-}
-if (/^kind: SealedSecret$/m.test(rendered)) {
-	process.stderr.write("ci-render: a SealedSecret is left\n");
-	process.exit(1);
-}
-if (rendered.includes("0.0.0.0/0")) {
-	process.stderr.write("ci-render: an internet egress rule is left\n");
-	process.exit(1);
-}
+const failures = [
+	[!rendered.includes(STUB_URL) || /BINANCE_BASE_URL: "?https:/.test(rendered), "BINANCE_BASE_URL not pointed at the stub"],
+	[!rendered.includes(NO_SIGNALS) || /SIGNAL_COLLECTION_ENABLED: "?true/.test(rendered), "SIGNAL_COLLECTION_ENABLED not turned off"],
+	[
+		/pushover_configs:/.test(rendered) || (/name: critical-receiver/.test(rendered) && !rendered.includes(PUSHOVER_SINK)),
+		"Pushover not pointed at the alert sink",
+	],
+	[/^kind: SealedSecret$/m.test(rendered), "a SealedSecret is left"],
+	[rendered.includes("0.0.0.0/0"), "an internet egress rule is left"],
+].filter(([failed]) => failed);
+for (const [, message] of failures) process.stderr.write(`ci-render: ${message}\n`);
+if (failures.length > 0) process.exit(1);
 process.stdout.write(rendered);

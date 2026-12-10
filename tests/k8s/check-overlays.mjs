@@ -1,39 +1,8 @@
-// Static checks of the rendered overlays, for the environments CI never
-// deploys (production) as much as for staging:
-//   - every overlay renders
-//   - every first-party image (ghcr.io/trading-model/<image>) is published by
-//     release.yml and rewritten by deploy.yml (IMAGES): an image missing there
-//     would stay on the logical name, which no registry serves (release.yml
-//     builds and signs exactly the deploy.yml IMAGES entries)
-//   - every overlay gets its application secrets from SealedSecrets only, never
-//     from a plain Secret (issue #417); staging-local renders no AgCHANGE_ME
-//     placeholder (issue #1065)
-//   - no PodDisruptionBudget of staging demands more pods than staging runs
-//     (its drains would block)
-//   - no Deployment driven by an HPA sets spec.replicas: every apply would reset
-//     the pod count the HPA chose (issue #416)
-//   - every Deployment that can run more than one pod (replicas or its HPA)
-//     spreads them across nodes (ADR-0024): otherwise one node can hold every
-//     replica and its loss takes the whole service down
-//   - every RollingUpdate Deployment that can run one pod (replicas 1 or HPA
-//     minReplicas 1) has an effective maxUnavailable of 0: it surges first
-//     instead of leaving no ready pod during a rollout (issue #699)
-//   - singleton Deployments (SINGLETONS) run one pod and work only while
-//     holding a Lease: replicas: 1, RollingUpdate maxUnavailable 0 / maxSurge 1,
-//     no HPA, no canary in deploy.yml, the Lease exists, its name is in the
-//     singleton's lease variable, and the Role bound to the pod's
-//     ServiceAccount grants only get/update on it (ADR-0057 collector,
-//     ADR-0058 trainer)
-//   - the data StatefulSets of staging-local (DATA_STATEFULSETS) set a
-//     partition >= replicas, so a release never restarts their single pods;
-//     staging (CI keeps testing their restarts) and production set none
-//     (issue #700); they mount no ConfigMap by a bare name: a
-//     restarted partitioned pod would read the newest release's content, not
-//     its revision's (issues #1456, #1460)
-//   - the deploy identities (ADR-0041) cover what the overlays apply: every
-//     kind of the application overlay is in deploy-identity/app-role.yaml (or,
-//     for the cluster-scope ones, cluster-role.yaml), every kind of the
-//     node-agents overlay in node-role.yaml or cluster-role.yaml
+// Static checks of the rendered overlays (staging, staging-local, production):
+// images, SealedSecrets (#417, #1065), PDBs, HPAs (#416), spread (ADR-0024),
+// maxUnavailable (#699), leased singletons (ADR-0057, ADR-0058), partitions of
+// the staging-local data StatefulSets (#700, #1456, #1460), deploy identity
+// rights (ADR-0041) and more: each check names its reason in its error.
 // Usage: node tests/k8s/check-overlays.mjs   (needs kubectl)
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -53,7 +22,10 @@ const DATABASES = ["mysql", "redis", "redis-sentinel", "mongo-audit"];
 const DATA_STATEFULSETS = [...DATABASES, "grafana", "loki"];
 // Bare names a database may mount: also applied by name outside kustomize (run-migrations.sh), read by the exporter sidecar only.
 const BARE_CONFIGMAPS = new Set(["mysql-client-tls"]);
+const DEPLOY_YML = readFileSync(".github/workflows/deploy.yml", "utf8");
 const IMAGE = /image: ghcr\.io\/trading-model\/([a-z0-9-]+)/g;
+
+const replicasOf = (text, fallback = 1) => Number(text?.match(/^ {2}replicas: (\d+)$/m)?.[1] ?? fallback);
 
 function render(dir) {
 	return execFileSync(
@@ -105,7 +77,7 @@ function unavailableSinglePods(docs) {
 	const minReplicas = hpaTargets(docs, "minReplicas");
 	return docs
 		.filter((doc) => doc.kind === "Deployment" && !/^ {4}type: Recreate$/m.test(doc.text))
-		.filter((doc) => (minReplicas.get(doc.name) ?? Number(doc.text.match(/^ {2}replicas: (\d+)$/m)?.[1] ?? 1)) === 1)
+		.filter((doc) => (minReplicas.get(doc.name) ?? replicasOf(doc.text)) === 1)
 		.filter((doc) => {
 			const value = doc.text.match(/^ {6}maxUnavailable: (\S+)$/m)?.[1]?.replace(/["']/g, "") ?? "25%";
 			return value.endsWith("%") ? Number.parseInt(value, 10) >= 100 : Number(value) > 0;
@@ -119,7 +91,7 @@ function unspreadDeployments(docs) {
 	return docs
 		.filter((doc) => doc.kind === "Deployment")
 		.filter((doc) => {
-			const replicas = Number(doc.text.match(/^ {2}replicas: (\d+)$/m)?.[1] ?? 1);
+			const replicas = replicasOf(doc.text);
 			return Math.max(replicas, maxReplicas.get(doc.name) ?? 0) > 1;
 		})
 		.filter((doc) => !spreadsAcrossNodes(doc.text))
@@ -228,28 +200,21 @@ function singletonViolations(docs) {
 			errors.push(`Deployment ${name} must set replicas: 1 (${adr}: singleton)`);
 		}
 		errors.push(...leaseViolations(docs, deployment, singleton));
-		const scaled = docs.some(
-			(doc) =>
-				doc.kind === "HorizontalPodAutoscaler" &&
-				doc.text.match(/scaleTargetRef:\n(?: {4}.*\n)*? {4}name: (\S+)$/m)?.[1] === name,
-		);
-		if (scaled) errors.push(`Deployment ${name} must have no HorizontalPodAutoscaler (${adr}: singleton)`);
+		if (hpaTargets(docs).has(name)) errors.push(`Deployment ${name} must have no HorizontalPodAutoscaler (${adr}: singleton)`);
 	}
 	return errors;
 }
 
 function deployImages() {
-	const workflow = readFileSync(".github/workflows/deploy.yml", "utf8");
-	const block = workflow.match(/^ {2}IMAGES: >-\n((?: {4}.*\n)+)/m);
+	const block = DEPLOY_YML.match(/^ {2}IMAGES: >-\n((?: {4}.*\n)+)/m);
 	if (!block) throw new Error("deploy.yml: env IMAGES not found");
 	return new Set(block[1].trim().split(/\s+/));
 }
 
 /** Singletons named by a deploy.yml step that runs `deploy-k8s.sh canary*`: a canary is a second pod. */
 function canarySingletons() {
-	const workflow = readFileSync(".github/workflows/deploy.yml", "utf8");
 	const errors = [];
-	for (const step of workflow.split(/^ {6}- name: /m).filter((text) => /deploy-k8s\.sh canary/.test(text))) {
+	for (const step of DEPLOY_YML.split(/^ {6}- name: /m).filter((text) => /deploy-k8s\.sh canary/.test(text))) {
 		const code = step.replace(/#.*$/gm, "");
 		for (const [name, { adr }] of Object.entries(SINGLETONS)) {
 			if (new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(code)) {
@@ -274,6 +239,8 @@ for (const env of OVERLAYS) {
 	const nodeAgents = render(`deploy/k8s/overlays/${env}/node-agents`);
 	const rendered = [app, nodeAgents].join("\n---\n");
 	const docs = documents(rendered);
+	const find = (kind, name) => docs.find((doc) => doc.kind === kind && doc.name === name);
+	const configMap = (prefix) => docs.find((doc) => doc.kind === "ConfigMap" && doc.name?.startsWith(prefix));
 
 	for (const [, image] of rendered.matchAll(IMAGE)) {
 		if (!deployed.has(image)) {
@@ -312,23 +279,23 @@ for (const env of OVERLAYS) {
 		errors.push(`${env}: Deployment ${name} is driven by an HPA but sets spec.replicas (each apply would reset it)`);
 	}
 
-	for (const error of singletonViolations(documents(rendered))) errors.push(`${env}: ${error}`);
+	for (const error of singletonViolations(docs)) errors.push(`${env}: ${error}`);
 
 	// ADR-0064 §6: only the production overlay is the "production" deployment and may set live.
-	const risk = docs.find((d) => d.kind === "ConfigMap" && d.name?.startsWith("risk-execution-config"))?.text ?? "";
+	const risk = configMap("risk-execution-config")?.text ?? "";
 	const riskValue = (key) => risk.match(new RegExp(`^ +${key}: "?([^"\n]+)"?$`, "m"))?.[1];
 	if (riskValue("EXECUTION_MODE") === "live" && env !== "production") errors.push(`${env}: risk-execution-config sets EXECUTION_MODE=live outside production (ADR-0064 §6)`);
 	if ((riskValue("DEPLOYMENT_ENV") === "production") !== (env === "production")) errors.push(`${env}: risk-execution-config DEPLOYMENT_ENV=${riskValue("DEPLOYMENT_ENV")}, only the production overlay may be production`);
 	if (env !== "production" && /BROKER_API_(KEY|SECRET)/.test(rendered)) errors.push(`${env}: live broker keys outside the production overlay (ADR-0064 §6)`);
 	// ADR-0064 §10 (issue #2879): one writer of the risk-execution volume, the rollout pause is accepted.
-	const riskDeployment = docs.find((d) => d.kind === "Deployment" && d.name === "risk-execution")?.text ?? "";
+	const riskDeployment = find("Deployment", "risk-execution")?.text ?? "";
 	if (!/^ {4}type: Recreate$/m.test(riskDeployment) || !/^ {2}replicas: 1$/m.test(riskDeployment) || hpaTargets(docs).has("risk-execution")) {
 		errors.push(`${env}: Deployment risk-execution must stay replicas: 1, strategy Recreate, no HPA: a second pod would write the same state (ADR-0064 §10)`);
 	}
 
 	// Issue #2821: replica-set members of production never share a node.
 	for (const name of ["redis", "redis-sentinel", "mongo-audit"]) {
-		const sts = docs.find((doc) => doc.kind === "StatefulSet" && doc.name === name);
+		const sts = find("StatefulSet", name);
 		if (env === "production" && sts && !spreadsAcrossNodes(sts.text)) {
 			errors.push(`production: StatefulSet ${name} lacks topologySpreadConstraints on kubernetes.io/hostname (DoNotSchedule)`);
 		}
@@ -336,8 +303,8 @@ for (const env of OVERLAYS) {
 
 	// Issue #809 (ADR-0062): production runs the alerting path twice, Alertmanager as one cluster.
 	for (const name of ["alertmanager", "prometheus"]) {
-		const sts = docs.find((doc) => doc.kind === "StatefulSet" && doc.name === name);
-		const replicas = Number(sts?.text.match(/^ {2}replicas: (\d+)$/m)?.[1] ?? 1);
+		const sts = find("StatefulSet", name);
+		const replicas = replicasOf(sts?.text);
 		const wanted = env === "production" ? 2 : 1;
 		if (replicas !== wanted) errors.push(`${env}: StatefulSet ${name} must run ${wanted} replica(s), found ${replicas} (ADR-0062)`);
 		if (replicas > 1 && sts && !spreadsAcrossNodes(sts.text)) {
@@ -351,7 +318,7 @@ for (const env of OVERLAYS) {
 			errors.push("production: alertmanager has no --cluster.peer (ADR-0062)");
 		}
 		if (name === "prometheus" && sts && env === "production") {
-			const config = docs.find((doc) => doc.kind === "ConfigMap" && doc.name?.startsWith("prometheus-config-"))?.text ?? "";
+			const config = configMap("prometheus-config-")?.text ?? "";
 			const promImage = (text) => text.match(/image: (prom\/prometheus:\S+)/)?.[1];
 			const composeImage = promImage(readFileSync("docker-compose.yml", "utf8"));
 			if (promImage(sts.text) !== composeImage) errors.push(`production: prometheus image differs from docker-compose.yml (${composeImage}): the alert rules would be tested on another version (#1892)`);
@@ -363,13 +330,13 @@ for (const env of OVERLAYS) {
 	}
 
 	// Issue #3492: blackbox-exporter reads its config at start only, so a change must change the pod template.
-	const blackbox = docs.find((doc) => doc.kind === "Deployment" && doc.name === "blackbox-exporter");
+	const blackbox = find("Deployment", "blackbox-exporter");
 	if (!/name: blackbox-exporter-config-[245-9bcdfghkmt]{10}$/m.test(blackbox?.text ?? "")) {
 		errors.push(`${env}: Deployment blackbox-exporter must mount the hashed ConfigMap blackbox-exporter-config (configMapGenerator)`);
 	}
 
 	for (const name of DATA_STATEFULSETS) {
-		const sts = docs.find((doc) => doc.kind === "StatefulSet" && doc.name === name);
+		const sts = find("StatefulSet", name);
 		if (!sts) {
 			errors.push(`${env}: StatefulSet ${name} not found`);
 			continue;
@@ -379,7 +346,7 @@ for (const env of OVERLAYS) {
 				errors.push(`${env}: StatefulSet ${name} mounts ConfigMap ${cm} by a bare name: generate it (configMapGenerator, hash suffix) so a restarted pod keeps its revision's config (issues #1456, #1460)`);
 			}
 		}
-		const replicas = Number(sts.text.match(/^ {2}replicas: (\d+)$/m)?.[1] ?? 1);
+		const replicas = replicasOf(sts.text);
 		const partition = Number(sts.text.match(/^ {6}partition: (\d+)$/m)?.[1] ?? 0);
 		if (env === "staging-local" && partition < replicas) {
 			errors.push(`${env}: StatefulSet ${name} needs updateStrategy.rollingUpdate.partition >= replicas (${replicas}): a release would restart its pods`);
@@ -399,7 +366,7 @@ for (const env of OVERLAYS) {
 	}
 
 	// Issue #2197: every Mongo pod adds itself to the replica set.
-	const auditBoot = docs.find((doc) => doc.kind === "StatefulSet" && doc.name === "mongo-audit")?.text.match(/^ +M="mongosh [\s\S]*?exec sleep infinity$/m)?.[0];
+	const auditBoot = find("StatefulSet", "mongo-audit")?.text.match(/^ +M="mongosh [\s\S]*?exec sleep infinity$/m)?.[0];
 	if (!auditBoot?.includes("rs.add(process.env.SELF)")) {
 		errors.push(`${env}: the mongodb-bootstrap script of mongo-audit must rs.add each member (issue #2197)`);
 	}
@@ -410,12 +377,12 @@ for (const env of OVERLAYS) {
 			const min = Number(pdb.text.match(/^ {2}minAvailable: (\d+)$/m)?.[1]);
 			const component = pdb.text.match(/^ {6}app\.kubernetes\.io\/component: (\S+)$/m)?.[1];
 			const workload = docs.find((doc) => ["Deployment", "StatefulSet"].includes(doc.kind) && doc.text.includes(`\n      app.kubernetes.io/component: ${component}\n`));
-			const replicas = Number(workload?.text.match(/^ {2}replicas: (\d+)$/m)?.[1]);
+			const replicas = replicasOf(workload?.text, Number.NaN);
 			if (min >= replicas) errors.push(`production: PodDisruptionBudget ${pdb.name} requires ${min} of ${replicas} pod(s) of ${workload.name}: node drains would block`);
 		}
 		// ADR-0092: the exception to #917, a drain of these singletons is refused until forced.
 		for (const name of ["mysql-pdb", "risk-execution-pdb"]) {
-			const pdb = docs.find((doc) => doc.kind === "PodDisruptionBudget" && doc.name === name);
+			const pdb = find("PodDisruptionBudget", name);
 			if (!/^ {2}maxUnavailable: 0$/m.test(pdb?.text ?? "")) errors.push(`production: PodDisruptionBudget ${name} must keep maxUnavailable: 0 (ADR-0092)`);
 		}
 	}
@@ -439,7 +406,7 @@ for (const env of OVERLAYS) {
 
 	// Issue #732: the rendered edge-proxy ConfigMap loads realip.inc from default.conf
 	// and carries the overlay's own trusted CIDRs (not the base ones).
-	const edge = docs.find((doc) => doc.kind === "ConfigMap" && doc.name?.startsWith("edge-proxy-nginx"));
+	const edge = configMap("edge-proxy-nginx");
 	if (!edge?.text.includes("include /etc/nginx/conf.d/realip.inc;")) {
 		errors.push(`${env}: edge-proxy-nginx does not include realip.inc in default.conf`);
 	}
@@ -453,7 +420,7 @@ for (const env of OVERLAYS) {
 	}
 
 	// Issue #740 (ADR-0063): per-person Grafana access, Viewer by default.
-	const grafana = docs.find((doc) => doc.kind === "StatefulSet" && doc.name === "grafana")?.text ?? "";
+	const grafana = find("StatefulSet", "grafana")?.text ?? "";
 	for (const [name, value] of [["GF_AUTH_ANONYMOUS_ENABLED", '"false"'], ["GF_USERS_ALLOW_SIGN_UP", '"false"'], ["GF_USERS_AUTO_ASSIGN_ORG_ROLE", "Viewer"]]) {
 		if (!new RegExp(`- name: ${name}\\n\\s+value: ${value}$`, "m").test(grafana)) errors.push(`${env}: grafana must set ${name}=${value} (ADR-0063)`);
 	}
@@ -468,10 +435,10 @@ for (const env of OVERLAYS) {
 	}
 
 	for (const name of SEALED_ONLY) {
-		if (docs.some((doc) => doc.kind === "Secret" && doc.name === name)) {
+		if (find("Secret", name)) {
 			errors.push(`${env}: Secret ${name} must come from a SealedSecret`);
 		}
-		if (!docs.some((doc) => doc.kind === "SealedSecret" && doc.name === name)) {
+		if (!find("SealedSecret", name)) {
 			errors.push(`${env}: no SealedSecret ${name}`);
 		}
 	}
