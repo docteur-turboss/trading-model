@@ -84,7 +84,7 @@ The network is hand-written TypeScript (`packages/model-runtime/src/neural-netwo
 | Option | Cost to write | Cost to run | Risk |
 | --- | --- | --- | --- |
 | Hand-written attention | about 300 to 400 lines (projections, softmax, its Jacobian, backpropagation) plus a gradient check against finite differences; estimate 2 to 3 working days | table of section 2 | the backward pass of softmax and layer norm is the usual source of silent errors; the gradient check is mandatory |
-| Library | adoption, plus the `deps:third-party` and image constraints (services run on Node, no native build in the images today); not evaluated here | unknown on this CPU | a native binding breaks the image build or ADR-0038 signing; a library with its own tensors needs a weight exporter to keep `network-serialization` (ADR-0022) |
+| Library | adoption, plus the `deps:check` and image constraints (services run on Node, no native build in the images today); not evaluated here | unknown on this CPU | a native binding breaks the image build or ADR-0038 signing; a library with its own tensors needs a weight exporter to keep `network-serialization` (ADR-0022) |
 | No attention: mean pooling | few lines, no new backward beyond dense | linear in `T` | loses pairwise weights; cheapest to try first |
 
 Start without attention (Q1).

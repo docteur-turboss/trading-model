@@ -4,13 +4,13 @@
 **Date:** 2026-10
 **Amended by:** [ADR-0073](./0073-message-bus-as-a-redis-streams-library.md) (issue #1241): dlq-service and message-manager, whose `src` this ADR reached, are removed; DLQ auto-retry went with dlq-service
 **Related:** [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) (import-reachability removal; its jobs row is corrected here), [ADR-0013](./0013-config-gated-dead-code-removal.md) (dead code that import reachability cannot see), [ADR-0018](./0018-temporary-frontend-removal.md) (frontend removal that orphaned the admin DTOs), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (the audit-logger CLI rooted here)
-**Verified by:** `bun run reach:check`, `bun run config:check`, `bun run api:check`, `packages/messaging-client/tests/unit/bus/bus.spec.ts`, `packages/messaging-client/tests/unit/create-service-address-manager.spec.ts`, `services/audit-logger/tests/unit/app/index.spec.ts`, `services/audit-logger/tests/unit/app/server.spec.ts`
+**Verified by:** `bun run arch:check`, `bun run config:check`, `bun run api:check`, `packages/messaging-client/tests/unit/bus/bus.spec.ts`, `packages/messaging-client/tests/unit/create-service-address-manager.spec.ts`, `services/audit-logger/tests/unit/app/index.spec.ts`, `services/audit-logger/tests/unit/app/server.spec.ts`
 
 ## Context
 
 The 2026-09-13 architecture audit asked for a formal decision on every orphan subsystem (short-term roadmap item CT8): "~40-50 % dead code per service cannot stay in a no man's land; each subsystem must be removed or wired." Expected result: a removal ADR or a wiring ticket for each one. Done criterion: the orphan share measured by a later audit goes down verifiably.
 
-`scripts/reachability.mjs` (entry points: each service's `main`; edges: static and dynamic imports, `require`, `new Worker`) measured 30 % of the monorepo unreachable at the audit date (17,107 / 57,427 lines), 1 % (501 / 45,097) before this ADR and 0 % after it. Earlier orphans were removed or wired by ADR-0007, ADR-0012, ADR-0013, ADR-0019, ADR-0023 and ADR-0026. Per-workspace table: `git show d6dd89526:docs/adr/0029-orphan-subsystems-retired-and-reachability-gate.md`.
+A reachability script (entry points: each service's `main`; edges: static and dynamic imports, `require`, `new Worker`) measured 30 % of the monorepo unreachable at the audit date (17,107 / 57,427 lines), 1 % (501 / 45,097) before this ADR and 0 % after it. Earlier orphans were removed or wired by ADR-0007, ADR-0012, ADR-0013, ADR-0019, ADR-0023 and ADR-0026. Per-workspace table: `git show d6dd89526:docs/adr/0029-orphan-subsystems-retired-and-reachability-gate.md`.
 
 ### What was left without a decision
 
@@ -22,7 +22,7 @@ The 2026-09-13 architecture audit asked for a formal decision on every orphan su
 2. **`@trading-model/validation/adapters/inbound/admin`** (9 files, 379 lines): request/response DTOs of the removed `admin-interface`. ADR-0018 removed the frontend but not them.
 3. **`@trading-model/http/adapters/inbound/validate-schema.ts`**: superseded by the route registry of ADR-0021, imported only by its own spec.
 4. **`services/audit-logger/src/application/chain-cli.ts`**: a false positive. It is the operator CLI of ADR-0027 (`runbook-audit-chain-broken.md`), run with `node dist/application/chain-cli.js`, but it was nobody's `main`.
-5. **No gate.** `reach:report` only reported. Nothing stopped the ratio from climbing back, and the script itself was not versioned.
+5. **No gate.** The script only reported. Nothing stopped the ratio from climbing back, and the script itself was not versioned.
 
 ## Decision
 
@@ -41,11 +41,11 @@ The `audit_jobs` collection is no longer created. Earlier versions created it at
 
 ### 3. Operator CLIs are entry points
 
-A service declares the CLIs operators run in the `bin` field of its `package.json`. The reachability script roots `bin` targets like `main`. audit-logger declares `"audit-chain": "./dist/application/chain-cli.js"`.
+A service declares the CLIs operators run in the `bin` field of its `package.json`. `arch:check` roots `bin` targets like `main`. audit-logger declares `"audit-chain": "./dist/application/chain-cli.js"`.
 
 ### 4. Reachability is a gate
 
-`bun run reach:check` (`node scripts/reachability.mjs --max-lines 0`) fails when any `src` line is unreachable from a `main` or `bin`, or when a spec only exercises unreachable code (it inflates coverage without guarding anything that runs). It runs in pre-push and in the CI `lint` job. The threshold is the baseline of this ADR, 0 lines. It may only go down: new code reaches an entry point in the change that adds it, or does not land.
+`bun run arch:check` (dependency-cruiser rule `no-unreachable`) fails when any `src` file is unreachable from a service `main` or `bin` (dist paths read as src; a `new Worker(path)` target is listed in `.dependency-cruiser.cjs`). With no unreachable file, no spec can exercise only dead code. It runs in pre-push and in the CI `lint` job. New code reaches an entry point in the change that adds it, or does not land.
 
 ### 5. Configuration that no deployment turns on is a gate too
 
@@ -90,7 +90,7 @@ Its first run found two routes without a client:
 | Keep the scheduler "ready" in audit-logger | The ADR-0012 and ADR-0013 reasoning applies: unexercised code rots, and here it also opened a WebSocket path and published constant metrics that looked like signals |
 | Move `@trading-model/jobs` out of audit-logger but keep the package | A package with no consumer is the same orphan one level down |
 | A percentage threshold (e.g. 5 %) | 1 % of the monorepo is about 450 lines, a whole subsystem. A line count at the baseline catches the first orphan file |
-| Keep `reach:report` report-only and rely on future audits | The done criterion of CT8 is a verifiable decrease; without a gate the ratio could only be measured after it had climbed back |
+| Keep the reachability report report-only and rely on future audits | The done criterion of CT8 is a verifiable decrease; without a gate the ratio could only be measured after it had climbed back |
 
 ## Consequences
 
