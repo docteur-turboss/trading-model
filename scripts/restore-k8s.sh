@@ -110,15 +110,23 @@ pitr_value() {
   open_backup "$1" | pitr_field "$2"
 }
 
-# Decrypts and decompresses every archive given, output discarded: a damaged
-# archive or a wrong key fails here, before any data is touched.
-check_archives() {
-  # Already done by the check pass that precedes any write.
+# load_chain <who> <"an oplog"|"a binlog"> <chain command...>: sets the
+# caller's `chain` to the archives listed, then decrypts and decompresses
+# each, output discarded: a gap, a damaged archive or a wrong key fails here
+# (after `fail`), before any data is touched (once: by the check pass).
+load_chain() {
+  local who="$1" kind="$2" list archive
+  shift 2
+  if ! list=$("$@"); then
+    fail "${who}: cannot restore up to ${UNTIL_SQL} UTC (reason above)"
+    return 1
+  fi
+  mapfile -t chain <<< "$list"
   $CHECKED && return 0
-  local archive
-  for archive in "$@"; do
+  for archive in "${chain[@]}"; do
     if ! open_backup "$archive" | gunzip -t 2>/dev/null; then
       echo "archive unreadable (key or content): ${archive}" >&2
+      fail "${who}: ${kind} archive cannot be read"
       return 1
     fi
   done
@@ -133,7 +141,7 @@ replay_oplog() {
   local archive
   for archive in "$@"; do
     open_backup "$archive" | gunzip || return 1
-  done | kubectl exec -i -n "${K8S_NAMESPACE}" "${primary}" -- sh -c \
+  done | kubectl_exec -i "${primary}" -- sh -c \
     "PWD_VAR=MONGO_ROOT_PASSWORD; ${MONGO_PWD_CFG}"'
 o=$(mktemp -d) && chmod 700 "$o" && cat > "$o/oplog.bson" && mongorestore --ssl --sslCAFile /keyfile/ca.crt --oplogReplay --oplogLimit "$1:0" --config "$d/c.yml" --username root --authenticationDatabase admin "$o"; rc=$?; rm -rf "$o"; exit $rc' \
     sh "$UNTIL_EPOCH"
@@ -171,7 +179,7 @@ restore_mongodb() {
     # oplog point, unbroken and readable, before anything is dropped.
     local chain=()
     if [ -n "$UNTIL_EPOCH" ]; then
-      local src meta start list
+      local src meta start
       src=$(dirname "$RESOLVED_FILE")
       meta=$(backup_file "${src}/${label}.pitr")
       if [ -z "$meta" ]; then
@@ -182,15 +190,7 @@ restore_mongodb() {
         fail "${label}: cannot read the oplog point ${meta} (age key?)"
         continue
       fi
-      if ! list=$(oplog_chain "${BACKUP_DIR}/mongodb/oplog/${label}" "$start" "$UNTIL_EPOCH"); then
-        fail "${label}: cannot restore up to ${UNTIL_SQL} UTC (reason above)"
-        continue
-      fi
-      mapfile -t chain <<< "$list"
-      if ! check_archives "${chain[@]}"; then
-        fail "${label}: an oplog archive cannot be read"
-        continue
-      fi
+      load_chain "$label" "an oplog" oplog_chain "${BACKUP_DIR}/mongodb/oplog/${label}" "$start" "$UNTIL_EPOCH" || continue
       log "${label}: ${#chain[@]} oplog archive(s) to replay from ${start}"
     fi
 
@@ -333,7 +333,7 @@ restore_mysql() {
     fail "MySQL: mysql-core has no binlog coordinates: --until needs --components mysql"
     return
   elif [ -n "$UNTIL_EPOCH" ]; then
-    local meta stamp uuid binlog list
+    local meta stamp uuid binlog
     stamp="${file##*/financial_scraper_}"
     stamp="${stamp%%.*}"
     meta=$(backup_file "${BACKUP_DIR}/mysql/financial_scraper_${stamp}.pitr")
@@ -354,15 +354,7 @@ restore_mysql() {
       fail "mysqlbinlog is not installed: run the restore from the backup-tools image"
       return
     fi
-    if ! list=$(binlog_chain "${BACKUP_DIR}/mysql/binlog/${uuid}" "$binlog" "$UNTIL_STAMP"); then
-      fail "MySQL: cannot restore up to ${UNTIL_SQL} UTC (reason above)"
-      return
-    fi
-    mapfile -t chain <<< "$list"
-    if ! check_archives "${chain[@]}"; then
-      fail "MySQL: a binlog archive cannot be read"
-      return
-    fi
+    load_chain MySQL "a binlog" binlog_chain "${BACKUP_DIR}/mysql/binlog/${uuid}" "$binlog" "$UNTIL_STAMP" || return 0
     log "MySQL: ${#chain[@]} binlog archive(s) to replay from ${binlog}:${pos}"
   fi
 
@@ -404,7 +396,7 @@ restore_checkpoints() {
     return
   fi
 
-  if open_backup "$file" | kubectl exec -i -n "${K8S_NAMESPACE}" "${pod}" -c trader-trainer -- \
+  if open_backup "$file" | kubectl_exec -i "${pod}" -c trader-trainer -- \
     sh -c 'mkdir -p /data/checkpoints && tar xzf - -C /data/checkpoints/'; then
     ok "Checkpoints restore complete (${pod})"
   else
@@ -421,14 +413,14 @@ restore_into_volume() {
   local component="$1" volume="$2" file="$3" script="$4"
   local deploy="deployment/${component}" pod="${component}-restore"
   local claim uid gid
-  claim=$(kubectl get -n "${K8S_NAMESPACE}" "$deploy" \
+  claim=$(kube get "$deploy" \
     -o jsonpath="{.spec.template.spec.volumes[?(@.name==\"${volume}\")].persistentVolumeClaim.claimName}" 2>/dev/null || true)
   if [ -z "$claim" ]; then
     fail "${component} has no ${volume} volume claim"
     return 1
   fi
-  uid=$(kubectl get -n "${K8S_NAMESPACE}" "$deploy" -o jsonpath='{.spec.template.spec.securityContext.runAsUser}')
-  gid=$(kubectl get -n "${K8S_NAMESPACE}" "$deploy" -o jsonpath='{.spec.template.spec.securityContext.runAsGroup}')
+  uid=$(kube get "$deploy" -o jsonpath='{.spec.template.spec.securityContext.runAsUser}')
+  gid=$(kube get "$deploy" -o jsonpath='{.spec.template.spec.securityContext.runAsGroup}')
 
   if $DRY_RUN; then
     warn "[DRY-RUN] Would restore ${file} into claim ${claim} of ${component}"
@@ -446,15 +438,15 @@ restore_into_volume() {
 
   log "Stopping ${component}..."
   # errexit is off in a function called with `||`: never write under a running service.
-  if ! kubectl scale -n "${K8S_NAMESPACE}" "$deploy" --replicas=0 >/dev/null; then
+  if ! kube scale "$deploy" --replicas=0 >/dev/null; then
     rm -f "$plain"
     fail "${component} restore failed: cannot stop ${deploy}"
     return 1
   fi
-  kubectl wait -n "${K8S_NAMESPACE}" --for=delete pod -l "app.kubernetes.io/component=${component}" --timeout=120s >/dev/null 2>&1 || true
+  kube wait --for=delete pod -l "app.kubernetes.io/component=${component}" --timeout=120s >/dev/null 2>&1 || true
 
-  kubectl delete pod -n "${K8S_NAMESPACE}" "$pod" --ignore-not-found >/dev/null
-  kubectl apply -n "${K8S_NAMESPACE}" -f - >/dev/null <<EOF
+  kube delete pod "$pod" --ignore-not-found >/dev/null
+  kube apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -488,20 +480,20 @@ spec:
         claimName: ${claim}
 EOF
   local written=false
-  if kubectl wait -n "${K8S_NAMESPACE}" --for=condition=ready "pod/${pod}" --timeout=120s >/dev/null &&
-    kubectl exec -i -n "${K8S_NAMESPACE}" "$pod" -- sh -c "set -e; umask 077; ${script}" < "$plain"; then
+  if kube wait --for=condition=ready "pod/${pod}" --timeout=120s >/dev/null &&
+    kubectl_exec -i "$pod" -- sh -c "set -e; umask 077; ${script}" < "$plain"; then
     written=true
   fi
   rm -f "$plain"
-  kubectl delete pod -n "${K8S_NAMESPACE}" "$pod" --wait=true >/dev/null 2>&1 || true
+  kube delete pod "$pod" --wait=true >/dev/null 2>&1 || true
 
   log "Starting ${component}..."
-  kubectl scale -n "${K8S_NAMESPACE}" "$deploy" --replicas=1 >/dev/null
+  kube scale "$deploy" --replicas=1 >/dev/null
   if ! $written; then
     fail "${component} restore failed: ${file} was not written (restarted with its previous state)"
     return 1
   fi
-  kubectl rollout status -n "${K8S_NAMESPACE}" "$deploy" --timeout=180s >/dev/null || {
+  kube rollout status "$deploy" --timeout=180s >/dev/null || {
     fail "${component} is not ready after the restore"
     return 1
   }
@@ -561,14 +553,8 @@ resolve_helper_image() {
 
 # One run for every component (backup-lib.sh select_common_run), before the
 # banner prints the timestamp.
-RUN_KEYS=()
-IFS=',' read -ra PARTS <<< "$COMPONENTS"
-for part in "${PARTS[@]}"; do
-  case "$part" in
-    mongodb-audit|mysql|mysql-core|checkpoints|spire|risk) RUN_KEYS+=("$part") ;;
-  esac
-done
-if ! select_common_run "${RUN_KEYS[@]}"; then
+parse_parts restore
+if ! select_common_run "${PARTS[@]}"; then
   echo "Restore REFUSED: nothing was touched"
   exit 1
 fi
@@ -593,7 +579,6 @@ run_components() {
       checkpoints) restore_checkpoints ;;
       spire)       restore_spire ;;
       risk)        restore_risk ;;
-      *)           fail "Unknown component: ${part}" ;;
     esac
     $DRY_RUN || log "restore-timing component=${part} seconds=$((SECONDS - started))"
   done

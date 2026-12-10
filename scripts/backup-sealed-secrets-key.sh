@@ -66,9 +66,7 @@ fi
 if [ -z "${BACKUP_S3_BUCKET:-}" ]; then
 	die "BACKUP_S3_BUCKET is not set: the keys must leave the cluster (s3://bucket/prefix)"
 fi
-if ! command -v kubectl >/dev/null; then
-	die "kubectl is not installed"
-fi
+need kubectl
 
 banner "Trading Model — SealedSecrets Key Backup" "Controller namespace: ${NAMESPACE}" \
 	"Bucket: ${BACKUP_S3_BUCKET:-(none)}" "Timestamp: ${TIMESTAMP}"

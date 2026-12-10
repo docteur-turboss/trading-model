@@ -115,9 +115,7 @@ BUCKET="${BACKUP_S3_BUCKET:-}"
 if [ -z "$BUCKET" ]; then
   die "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch from (s3://bucket/prefix)"
 fi
-if ! command -v rclone >/dev/null; then
-  die "rclone is not installed"
-fi
+need rclone
 # Same remote and credentials as upload_offsite (backup-lib.sh).
 REMOTE="$(offsite_remote "$BUCKET")"
 export RCLONE_S3_ENV_AUTH=true

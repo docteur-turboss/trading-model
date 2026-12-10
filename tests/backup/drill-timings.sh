@@ -77,12 +77,10 @@ drill_time() {
 # Records the `restore-timing component=<c> seconds=<n>` lines that
 # scripts/restore-k8s.sh logs, read from the file $1 (its captured output).
 drill_record_components() {
-	local line component seconds
+	local line re="restore-timing component=([a-z-]*) seconds=([0-9]*)"
 	while IFS= read -r line; do
-		component="$(echo "$line" | sed -n 's/.*restore-timing component=\([a-z-]*\) seconds=\([0-9]*\).*/\1/p')"
-		seconds="$(echo "$line" | sed -n 's/.*restore-timing component=\([a-z-]*\) seconds=\([0-9]*\).*/\2/p')"
-		[ -n "$component" ] || continue
-		drill_record "restore_${component}" "$seconds"
+		[[ "$line" =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ] || continue
+		drill_record "restore_${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 	done <"$1"
 }
 
