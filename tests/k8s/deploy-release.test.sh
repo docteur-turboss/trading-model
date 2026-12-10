@@ -272,16 +272,20 @@ STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 ne
 # Three nodes (issue #3794): a live pod on a newer Redis than the template (whoever applied it: redis_last,
 # apply_overlay, rollout undo) restarts every pod from the AOF, then the sentinels, before any rollout wait.
 cold() { : >"$WORK/log"; STUB_REPLICAS=3 STUB_TAG="$2" STUB_LIVE="$3" bash "$SCRIPT" "$1" ns "${@:4}" >/dev/null; }
+# Every Redis pod, then the sentinels, restarted before the rollout wait.
+cold_order() {
+	local pods="delete pod -n ns -l app.kubernetes.io/component=redis"
+	[ "$(log_line "$pods\$")" -lt "$(log_line "$pods-sentinel")" ] &&
+		[ "$(log_line "$pods-sentinel")" -lt "$(log_line 'rollout status statefulset/redis ')" ]
+}
 printf 'statefulset/redis 3\nstatefulset/redis-sentinel 2\n' >"$WORK/revs"
 cold redis-last "8.12.0" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.12.0@sha256:a" <"$WORK/app.yaml" &&
 	! grep -q 'delete pod' "$WORK/log" && ok "same Redis tag on three nodes: no cold restart" || ko "same tag: $(cat "$WORK/log")"
 cold redis-last "8.10.3" "redis:8.10.3@sha256:b redis:8.12.0@sha256:a redis:8.12.0@sha256:a" <"$WORK/app.yaml" &&
-	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis$')" -lt "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" ] &&
-	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis ')" ] &&
+	cold_order &&
 	ok "three nodes, live pods newer than the template (template already applied): all restarted from the AOF before the rollout wait" || ko "redis 3-node downgrade: $(cat "$WORK/log")"
 cold rollback "8.10.3" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.10.3@sha256:b" "$WORK/revs" &&
-	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis$')" -lt "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" ] &&
-	[ "$(log_line 'delete pod -n ns -l app.kubernetes.io/component=redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis ')" ] &&
+	cold_order &&
 	ok "rollback to an older Redis on three nodes: all pods then sentinels restarted before the rollout wait" || ko "rollback downgrade: $(cat "$WORK/log")"
 printf 'statefulset/redis-sentinel 2\n' >"$WORK/revs"
 cold rollback "8.12.0" "redis:8.12.0@sha256:a redis:8.12.0@sha256:a redis:8.12.0@sha256:a" "$WORK/revs" &&
