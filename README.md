@@ -15,7 +15,7 @@ Before the first `docker compose up`, replace the example secrets of `.env` with
 
 The Compose stack runs with `NODE_ENV=production` by default: without these values the gateway refuses to start.
 
-> **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it. See [SETUP.md](docs/deployment/SETUP.md#local-development-setup).
+> **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it. See the [quickstart](docs/getting-started/quickstart.md).
 
 mTLS is automatic via SPIRE (ADR-0011) — no manual certificate generation.
 
@@ -104,7 +104,6 @@ The pre-push git hook is `.husky/pre-push`.
 - [Compliance](docs/compliance/) — GDPR register, DPIA, retention policy, breach notification
 - [Operations](docs/operations/) — runbooks, SLOs, incident response, diagnostic guide
 - [Getting Started](docs/getting-started/quickstart.md) — 10-minute hands-on introduction
-- [Examples](examples/) — executable bash scripts for common API workflows
 
 ## Security
 

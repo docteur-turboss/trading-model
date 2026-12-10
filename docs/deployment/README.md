@@ -4,7 +4,6 @@
 
 | Topic                                  | Description                                                                               |
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [Setup Guide](SETUP.md)                | Prerequisites, installation, build, local dev & fleet verification                        |
 | [Docker](DOCKER.md)                    | Docker Compose, multi-stage Dockerfile, GHCR registry, TLS, ports, nginx  |
 | [Deployment](DEPLOY.md)                | Local `docker compose up`, rollback procedures               |
 | [CI/CD Pipeline](../ci-cd/README.md)| GitHub Actions: lint, typecheck, test, Docker image build & publish on `vX.Y.Z` tag push     |
