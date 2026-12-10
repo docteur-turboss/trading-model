@@ -48,7 +48,7 @@ Accepted reasons: readiness/health probes, validation predicates (`isValidX`), p
 
 | Mechanism | Catches |
 | --- | --- |
-| `suspicious/noEmptyBlockStatements` (`biome.json`, `src` only) | `catch {}`, `.catch(() => {})`, any empty function body. Intentional no-op stubs carry a `// Intentional no-op.` comment |
+| `suspicious/noEmptyBlockStatements` (`biome.json`, off in `tests/**`) | `catch {}`, `.catch(() => {})`, any empty function body. Intentional no-op stubs carry a `// Intentional no-op.` comment |
 | `biome-plugins/no-swallowed-errors.grit` (`**/src/**`) | Any `catch`/`.catch`/`.then(_, h)` handler that neither throws nor calls anything: `return null`, `() => undefined`, an assignment… |
 | Code review ([PR Standards](./pr-standards.md#review)) | What a linter cannot judge: a handler that calls something unrelated, a misleading success log, a fallback value that hides an outage |
 
