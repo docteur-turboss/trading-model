@@ -21,6 +21,7 @@ usage() {
   sed -n 3,6p "$0" | sed 's/^#  //'
 }
 
+# shellcheck disable=SC2034 # COMPONENTS is read by parse_components (backup-lib.sh)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dest) DEST="${2:-}"; shift 2 ;;
