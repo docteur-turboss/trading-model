@@ -262,7 +262,8 @@
 			},
 			"applicableDimensions": [
 				"market",
-				"macro"
+				"macro",
+				"legal"
 			],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
@@ -272,7 +273,7 @@
 			"name": "Euro area AAA government bonds, 2-year",
 			"assetType": "bond",
 			"identifier": { "scheme": "series", "provider": "ECB", "key": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y" },
-			"applicableDimensions": ["market", "macro"],
+			"applicableDimensions": ["market", "macro", "legal"],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
 		},
@@ -281,7 +282,7 @@
 			"name": "Euro area AAA government bonds, 30-year",
 			"assetType": "bond",
 			"identifier": { "scheme": "series", "provider": "ECB", "key": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_30Y" },
-			"applicableDimensions": ["market", "macro"],
+			"applicableDimensions": ["market", "macro", "legal"],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
 		},
@@ -1310,6 +1311,36 @@
 					"subject": { "area": "US" },
 					"dimension": "legal",
 					"url": "https://api.gdeltproject.org/api/v2/doc/doc?query=(lawsuit%20OR%20indictment%20OR%20%22class%20action%22)%20sourcecountry:US%20sourcelang:english&mode=artlist&maxrecords=75&timespan=1d&sort=datedesc&format=rss"
+				}
+			]
+		},
+		{
+			"id": "eur-lex",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "47 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "bond", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://eur-lex.europa.eu/content/legal-notice/legal-notice.html",
+				"attribution": "Source: EUR-Lex, © European Union",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "EA" },
+					"dimension": "legal",
+					"url": "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=162"
+				},
+				{
+					"subject": { "area": "EA" },
+					"dimension": "legal",
+					"url": "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=165"
 				}
 			]
 		}
