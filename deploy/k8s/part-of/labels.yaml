@@ -1,0 +1,27 @@
+# Label app.kubernetes.io/part-of of every resource and pod template. Not the
+# `labels` field with includeTemplates: it also labels the volumeClaimTemplates
+# of the StatefulSets, an immutable field (upgrade from N-1).
+apiVersion: builtin
+kind: LabelTransformer
+metadata:
+  name: part-of
+labels:
+  app.kubernetes.io/part-of: trading-model
+fieldSpecs:
+  - path: metadata/labels
+    create: true
+  - path: spec/template/metadata/labels
+    create: true
+    kind: Deployment
+  - path: spec/template/metadata/labels
+    create: true
+    kind: StatefulSet
+  - path: spec/template/metadata/labels
+    create: true
+    kind: DaemonSet
+  - path: spec/template/metadata/labels
+    create: true
+    kind: Job
+  - path: spec/jobTemplate/spec/template/metadata/labels
+    create: true
+    kind: CronJob

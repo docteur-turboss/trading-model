@@ -7,7 +7,6 @@ metadata:
   name: spire-agent
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 ---
 # Filled and kept current by the SPIRE server's k8sbundle notifier.
 apiVersion: v1
@@ -16,7 +15,6 @@ metadata:
   name: spire-bundle
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -24,7 +22,6 @@ metadata:
   name: spire-agent
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 spec:
   selector:
     matchLabels:
@@ -33,7 +30,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: spire-agent
-        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: spire-agent
       # The k8s workload attestor maps a caller PID to its pod (hostPID) and
@@ -130,7 +126,6 @@ metadata:
   name: spire-agent
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [""]
     resources: ["namespaces"]
@@ -152,7 +147,6 @@ metadata:
   name: spire-agent
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -169,7 +163,6 @@ metadata:
   name: spire-server-bundle
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -182,7 +175,6 @@ metadata:
   name: spire-server-bundle
   labels:
     app.kubernetes.io/component: spire-agent
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

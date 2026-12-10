@@ -13,3 +13,5 @@ resources:
   - ../ingress
   - ../jobs
   - ../autoscaling
+components:
+  - ../part-of

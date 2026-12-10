@@ -13,7 +13,6 @@ metadata:
   name: redis-selfsigned
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   selfSigned: {}
 ---
@@ -23,7 +22,6 @@ metadata:
   name: redis-ca
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   isCA: true
   commonName: trading-model-redis-ca
@@ -43,7 +41,6 @@ metadata:
   name: redis-ca
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   ca:
     secretName: redis-ca
@@ -54,7 +51,6 @@ metadata:
   name: redis-tls
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: redis-tls
   duration: 2160h

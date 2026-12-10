@@ -7,7 +7,6 @@ metadata:
   name: csi.spiffe.io
   labels:
     app.kubernetes.io/component: spiffe-csi-driver
-    app.kubernetes.io/part-of: trading-model
 spec:
   attachRequired: false
   # The driver reads the pod info to scope the mount.
@@ -23,7 +22,6 @@ metadata:
   name: spiffe-csi-driver
   labels:
     app.kubernetes.io/component: spiffe-csi-driver
-    app.kubernetes.io/part-of: trading-model
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -31,7 +29,6 @@ metadata:
   name: spiffe-csi-driver
   labels:
     app.kubernetes.io/component: spiffe-csi-driver
-    app.kubernetes.io/part-of: trading-model
 spec:
   selector:
     matchLabels:
@@ -40,7 +37,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: spiffe-csi-driver
-        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: spiffe-csi-driver
       containers:

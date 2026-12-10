@@ -4,7 +4,6 @@ metadata:
   name: blackbox-exporter
   labels:
     app.kubernetes.io/component: blackbox-exporter
-    app.kubernetes.io/part-of: trading-model
 ---
 apiVersion: v1
 kind: Service
@@ -12,7 +11,6 @@ metadata:
   name: blackbox-exporter
   labels:
     app.kubernetes.io/component: blackbox-exporter
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 9115
@@ -27,7 +25,6 @@ metadata:
   name: blackbox-exporter
   labels:
     app.kubernetes.io/component: blackbox-exporter
-    app.kubernetes.io/part-of: trading-model
 spec:
   replicas: 1
   selector:
@@ -37,7 +34,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: blackbox-exporter
-        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: blackbox-exporter
       automountServiceAccountToken: false
@@ -53,14 +49,11 @@ spec:
         - name: blackbox-exporter
           image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           args:
             - "--config.file=/etc/blackbox-exporter/config.yml"
           ports:
@@ -108,14 +101,11 @@ spec:
             - name: svid
               mountPath: /run/spire/svid
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
       volumes:
         - name: spiffe-helper-config
           configMap:
@@ -138,7 +128,6 @@ metadata:
   name: blackbox-exporter-network-policy
   labels:
     app.kubernetes.io/component: blackbox-exporter
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

@@ -4,7 +4,6 @@ metadata:
   name: prometheus
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 ---
 # Pod discovery of the scrape jobs: read-only, own namespace only (issue #559).
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13,7 +12,6 @@ metadata:
   name: prometheus
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [""]
     resources: [pods]
@@ -25,7 +23,6 @@ metadata:
   name: prometheus
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -45,7 +42,6 @@ metadata:
   name: prometheus-nodes
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 rules:
   - apiGroups: [""]
     resources: [nodes]
@@ -60,7 +56,6 @@ metadata:
   name: prometheus-nodes
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -78,7 +73,6 @@ metadata:
   name: prometheus
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 9090
@@ -93,7 +87,6 @@ metadata:
   name: prometheus
   labels:
     app.kubernetes.io/component: prometheus
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: prometheus
   replicas: 1
@@ -104,7 +97,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: prometheus
-        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: prometheus
       terminationGracePeriodSeconds: 120
@@ -119,14 +111,11 @@ spec:
         - name: prometheus
           image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           # Wait for the SVID files written by the spiffe-helper sidecar: a scrape pool
           # whose tls_config file is missing at startup is never created again, so every
           # mTLS job would silently stay unscraped (issue #425).
@@ -197,14 +186,11 @@ spec:
             - name: svid
               mountPath: /run/spire/svid
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
       volumes:
         - name: spiffe-helper-config
           configMap:
