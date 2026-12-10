@@ -39,7 +39,6 @@ export function busJournalFromEnv(
 	});
 }
 
-/** The bus client of a service, built from its env object. */
 export function createServiceBusClient(env: ServiceEnv): BusClient {
 	return new BusClient({
 		journal: busJournalFromEnv(env),
