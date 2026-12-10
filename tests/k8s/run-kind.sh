@@ -558,6 +558,8 @@ _release_under_probe() {
 # `migrate-down 1` and up again, then the upgrade to N.
 upgrade() {
 	local started=$SECONDS before_templates before_migrations
+	# The images of N-1 read the signal registry of N-1: a newer one may hold keys they refuse.
+	local previous_registry=(--set-file "signalRegistry=$PREVIOUS/services/financial-scraper/src/config/signal-registry.json")
 	# Admin step: ClusterRoles and bindings come from the admin; the identities only deploy.
 	identities || return 1
 	before_templates="$(templates)"
@@ -578,7 +580,7 @@ upgrade() {
 		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
 		# as the first Helm deploy of deploy.yml), on the images of N-1. Remove after the first Helm release.
 		log "the chart adopts the services of N-1 (helm --take-ownership, images of N-1)"
-		chart app "$ROOT" "$WORK/digests-previous" || fail "the chart did not adopt the services of N-1" || return
+		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || fail "the chart did not adopt the services of N-1" || return
 		before_templates="$(templates)"
 	fi
 
@@ -628,7 +630,7 @@ upgrade() {
 	[ "$(applied_migrations)" = "$(echo "$applied" | sed '$d')" ] || fail "migrate-down 1 did not undo exactly $last: $(applied_migrations | cut -f1 | tr '\n' ' ')" || return
 	# The hooks of the chart with the migrations of N, the services still on N-1.
 	{ grep -v '^db-migrate ' "$WORK/digests-previous"; grep '^db-migrate ' "$WORK/digests-current"; } >"$WORK/digests-migrate"
-	chart app "$ROOT" "$WORK/digests-migrate" || return 1
+	chart app "$ROOT" "$WORK/digests-migrate" "${previous_registry[@]}" || return 1
 	[ "$(applied_migrations)" = "$applied" ] || fail "the migrations after migrate-down 1 differ from before: $(applied_migrations | cut -f1 | tr '\n' ' ')" || return
 	log "  $last rolled back and applied again, same checksums"
 
