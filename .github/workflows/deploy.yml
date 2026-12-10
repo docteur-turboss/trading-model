@@ -398,9 +398,10 @@ jobs:
           REGISTRY="${{ steps.tag.outputs.registry }}"
           TAG="$RESOLVED_TAG"
           missing=""
+          retry3() { for _ in 1 2; do "$@" && return; sleep 10; done; "$@"; }
           : > "$RUNNER_TEMP/image-digests"
           for img in $IMAGES; do
-            if ! digest=$(docker buildx imagetools inspect "$REGISTRY/$img:$TAG" --format '{{.Manifest.Digest}}'); then
+            if ! digest=$(retry3 docker buildx imagetools inspect "$REGISTRY/$img:$TAG" --format '{{.Manifest.Digest}}'); then
               missing="$missing $img"
               continue
             fi
@@ -426,8 +427,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           failed=""
+          retry3() { for _ in 1 2; do "$@" && return; sleep 10; done; "$@"; }
           while read -r img digest; do
-            if ! cosign verify "$REGISTRY/$img@$digest" \
+            if ! retry3 cosign verify "$REGISTRY/$img@$digest" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \
               --certificate-identity-regexp "^https://github\.com/${REPO}/\.github/workflows/release\.yml@refs/tags/v" >/dev/null; then
               failed="$failed $img"
@@ -703,7 +705,8 @@ jobs:
           GATEWAY_CANARY_KEY: ${{ secrets.GATEWAY_CANARY_KEY }}
         run: |
           [ -n "$GATEWAY_CANARY_KEY" ] || { echo "::error::secret GATEWAY_CANARY_KEY is not set in this environment"; exit 1; }
-          printf '%s' "$GATEWAY_CANARY_KEY" | kubectl -n "$NAMESPACE" create secret generic gateway-canary-key             --from-file=GATEWAY_CANARY_KEY=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+          printf '%s' "$GATEWAY_CANARY_KEY" | kubectl -n "$NAMESPACE" create secret generic gateway-canary-key \
+            --from-file=GATEWAY_CANARY_KEY=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
 
       # The off-site backup copy must survive a compromised cluster, which holds
       # the bucket's credentials: Object Lock in compliance mode, default
@@ -782,7 +785,9 @@ jobs:
             [ -z "$sec_secret" ] || echo "::add-mask::$sec_secret"
           fi
           if [ -n "$sec" ]; then
-            AWS_ACCESS_KEY_ID="$sec_key_id" AWS_SECRET_ACCESS_KEY="$sec_secret" AWS_REGION="$sec_region"               bash scripts/backup-bucket-check.sh --environment "$DEPLOY_ENVIRONMENT"                 --bucket "$sec" --endpoint "$sec_endpoint" --min-days "$retention"
+            AWS_ACCESS_KEY_ID="$sec_key_id" AWS_SECRET_ACCESS_KEY="$sec_secret" AWS_REGION="$sec_region" \
+              bash scripts/backup-bucket-check.sh --environment "$DEPLOY_ENVIRONMENT" \
+              --bucket "$sec" --endpoint "$sec_endpoint" --min-days "$retention"
           fi
 
       # At least two distinct age recipients in production (operator key +
