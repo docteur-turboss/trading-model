@@ -2,9 +2,8 @@
 # Two age recipients in production and proof that a key decrypts the backups
 # (issue #327): BACKUP_MIN_RECIPIENTS in init_encryption (scripts/backup-lib.sh),
 # the deploy.yml check (scripts/backup-recipients-check.sh), and
-# scripts/verify-backup-key.sh on a run written by write_dump / write_manifest
-# for two keys: each key passes, a third key fails, a component sealed for
-# another key or missing from the run fails. Needs bash and age.
+# scripts/verify-backup-key.sh on runs written by write_dump / write_manifest
+# for two keys. Needs bash and age.
 #   bash tests/backup/backup-key-verify.test.sh
 set -euo pipefail
 
@@ -81,16 +80,13 @@ echo "verify-backup-key.sh"
 AGE_ARGS=() AGE_SUFFIX=""
 BACKUP_MIN_RECIPIENTS=2 BACKUP_AGE_RECIPIENTS="$OPERATOR $ESCROW" init_encryption 2>/dev/null
 METRICS_FILE=""
-plain() { printf '%s\n' "$1"; }
 
 # Writes run `$1` into directory `$2`, the way backup-k8s.sh lays it out,
 # with the components `$3` (comma separated, default all).
 backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$2"
-	TIMESTAMP="$ts"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
+	new_run "$ts"
 	mkdir -p "$BACKUP_DIR/mongodb/$ts" "$BACKUP_DIR/mysql" "$BACKUP_DIR/checkpoints" "$BACKUP_DIR/spire" "$BACKUP_DIR/risk"
 	IFS=',' read -ra parts <<<"${3:-mongodb-audit,mysql,checkpoints,spire,risk}"
 	for part in "${parts[@]}"; do

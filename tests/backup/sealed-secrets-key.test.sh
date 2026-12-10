@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
-# Backup and restore of the SealedSecrets controller keys (issue #328):
-# scripts/backup-sealed-secrets-key.sh and scripts/restore-sealed-secrets-key.sh
-# against stub `kubectl` and `rclone` commands (the real loop, with a real
-# controller on kind, is tests/k8s/sealed-secrets-key-drill.sh). Checks: the
-# keys reach the bucket encrypted for every recipient, no plaintext is ever
-# written, exit 1 and nothing in the bucket when no key is found, the export,
-# age or the copy fails; the restore picks the newest backup (or
-# --timestamp), refuses a wrong key before applying anything, restarts the
-# controller, and fails when a restored key is not found by name afterwards;
-# sealed-secrets-backup-identity.sh applies a Role limited to list Secrets and
-# prints a kubeconfig for it on stdout only, --rotate replaces the token, and
-# it refuses kube-system; install-sealed-secrets.sh refuses kube-system and a
-# controller.yaml whose checksum does not match (ADR-0035).
-# Needs bash and age.
+# Backup and restore of the SealedSecrets controller keys (issue #328, ADR-0035):
+# scripts/backup-sealed-secrets-key.sh, restore-sealed-secrets-key.sh,
+# sealed-secrets-backup-identity.sh and install-sealed-secrets.sh against stub
+# `kubectl`, `rclone` and `curl` commands (the real loop, with a real controller
+# on kind, is tests/k8s/sealed-secrets-key-drill.sh). Needs bash and age.
 #   bash tests/backup/sealed-secrets-key.test.sh
 set -euo pipefail
 

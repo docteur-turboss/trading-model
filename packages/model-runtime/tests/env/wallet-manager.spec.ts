@@ -131,13 +131,19 @@ describe("Wallet module", () => {
 				maxExposureFraction: 0.3,
 			});
 
-		test("a buy pays fill × (1 + cost) plus the fee, marked at the close", () => {
-			const wallet = costly();
-			expect(wallet.buy(Volume.of(2), Price.of(110))).toBe(true);
-			// 2 × 110 × 1.0005 = 220.11, fee 0.22011
-			expect(wallet.getCash()).toBeCloseTo(1000 - 220.11 - 0.22011, 8);
-			expect(wallet.getPrice()).toBe(100);
-		});
+		// 2 × 110 × 1.0005 = 220.11, fee 0.22011; no fill price: the close 100
+		test.each([
+			[2, Price.of(110), 220.11 + 0.22011],
+			[1, undefined, 100.05 + 0.10005],
+		])(
+			"a buy of %p at %p pays fill × (1 + cost) plus the fee, marked at the close",
+			(amount, fill, paid) => {
+				const wallet = costly();
+				expect(wallet.buy(Volume.of(amount), fill)).toBe(true);
+				expect(wallet.getCash()).toBeCloseTo(1000 - paid, 8);
+				expect(wallet.getPrice()).toBe(100);
+			}
+		);
 
 		test("a sale receives fill × (1 − cost) minus the fee", () => {
 			const wallet = costly();
@@ -146,12 +152,6 @@ describe("Wallet module", () => {
 			expect(wallet.sell(Volume.of(2), Price.of(110))).toBe(true);
 			// 2 × 110 × 0.9995 = 219.89, fee 0.21989
 			expect(wallet.getCash()).toBeCloseTo(cash + 219.89 - 0.21989, 8);
-		});
-
-		test("without a fill price, trades at the marked price", () => {
-			const wallet = costly();
-			wallet.buy(Volume.of(1));
-			expect(wallet.getCash()).toBeCloseTo(1000 - 100.05 - 0.10005, 8);
 		});
 
 		test("rejects an invalid fill price", () => {

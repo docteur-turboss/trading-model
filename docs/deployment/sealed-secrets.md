@@ -189,7 +189,7 @@ Object Lock keeps each file at least 30 days, no lifecycle rule expires
 
 ## Restore the controller keys in a new cluster
 
-Step of the total outage recovery ([BACKUP_DR.md](BACKUP_DR.md#recovery-steps-for-total-outage)),
+Step of the total outage recovery ([BACKUP_DR.md](BACKUP_DR.md#disaster-recovery-without-a-second-region)),
 before the manifests are deployed. It needs an age private key of the
 backups (operator key, or the escrow key from the safe):
 

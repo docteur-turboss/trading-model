@@ -2,7 +2,6 @@ import { describe, expect, it } from "@jest/globals";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import {
 	extractCanonicalServiceName,
-	normalizeServiceName,
 	parseSpiffeId,
 	TRUST_DOMAIN,
 } from "../../src/spiffe";
@@ -34,11 +33,6 @@ describe("parseSpiffeId", () => {
 		(id) => expect(parseSpiffeId(id)).toBeNull()
 	);
 });
-
-it.each(["api-gateway", "some-future-service"])(
-	"normalizeServiceName passes through %s",
-	(name) => expect(normalizeServiceName(name)).toBe(ServiceId.of(name))
-);
 
 describe("extractCanonicalServiceName", () => {
 	it.each([

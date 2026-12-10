@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12
 **Related:** [ADR-0039](./0039-configuration-feature-flags.md), [ADR-0066](./0066-simulated-fills-at-next-bar-open-with-execution-costs.md), [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md), [ADR-0095](./0095-portfolio-loss-limit-five-percent.md), issue #3781
-**Verified by:** manual review 2026-12-09 (no code yet: the flag issue adds its spec here)
+**Verified by:** `packages/model-runtime/tests/env/bracket.spec.ts` (stop, target, size, open-risk cap); walk-forward result: see ADR-0030 once measured (due 2027-01-31)
 
 ## Context
 

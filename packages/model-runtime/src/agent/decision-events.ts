@@ -8,6 +8,8 @@ interface MarketStep {
 	features: FeatureVector;
 	/** Open time of the bar, in ms: anchors the `frameSkip` cadence. */
 	timestamp?: number;
+	high?: number;
+	low?: number;
 }
 
 /** The decision gene of a genome (ADR-0076 §5). */
@@ -30,7 +32,6 @@ const EVENT_WINDOW = 5;
 /** Network input shown for a gap this long or longer (and for the first decision). */
 export const MAX_BARS_SINCE_DECISION = 50;
 
-/** Whether the genome decides on market events instead of on a fixed cadence. */
 export function isEventDriven(horizon: HorizonGenome): boolean {
 	return horizon.decision?.mode === "on_event";
 }
@@ -141,6 +142,8 @@ export function playEpisode<Step extends MarketStep>(
 	horizon: HorizonGenome,
 	agent: {
 		step(step: Step, barsSince?: number): void;
+		/** Called on every bar before its decision: stops and targets (ADR-0096). */
+		bar?(step: Step): void;
 		/** PnL of the wallet, marked to `mark`'s price when given. */
 		pnl(mark?: Step): number;
 	},
@@ -153,6 +156,7 @@ export function playEpisode<Step extends MarketStep>(
 	let lastPnl = startPnl;
 	for (let index = 0; index < steps.length; index++) {
 		let pnl = lastPnl;
+		agent.bar?.(steps[index]);
 		if (bars[rank] === index) {
 			agent.step(
 				steps[index],

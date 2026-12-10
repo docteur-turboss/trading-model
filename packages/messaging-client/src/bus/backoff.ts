@@ -7,15 +7,6 @@ import {
 const BaseDelayMs = DurationMs.of(1000);
 const MaxDelayMs = DurationMs.of(20_000);
 
-export function backoffDelay(deliveryAttempt: SequenceNumber): number {
-	return Math.round(
-		computeExponentialBackoffWithJitter(deliveryAttempt, {
-			baseDelayMs: BaseDelayMs,
-			maxDelayMs: MaxDelayMs,
-		})
-	);
-}
-
 /**
  * One delivery attempt lasts at most this long before another replica may claim
  * the entry. Above the slowest real handler: model-evaluator reads weights and
@@ -40,7 +31,12 @@ export const ABORT_GRACE_MS = DurationMs.of(CLAIM_MARGIN_MS - 1000);
  * that attempt has passed.
  */
 export function retryDueMs(deliveries: number): number {
-	return (
-		DELIVERY_ATTEMPT_TIMEOUT_MS + backoffDelay(deliveries as SequenceNumber)
+	const backoff = computeExponentialBackoffWithJitter(
+		deliveries as SequenceNumber,
+		{
+			baseDelayMs: BaseDelayMs,
+			maxDelayMs: MaxDelayMs,
+		}
 	);
+	return DELIVERY_ATTEMPT_TIMEOUT_MS + Math.round(backoff);
 }

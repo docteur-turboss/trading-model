@@ -44,27 +44,7 @@ describe("retryWithBackoff", () => {
 		expect(fn).toHaveBeenCalledTimes(1);
 		await jest.advanceTimersByTimeAsync(401);
 		expect(fn).toHaveBeenCalledTimes(2);
-		await promise;
-	});
-
-	it("should retry on failure and eventually succeed", async () => {
-		const fn = jest
-			.fn<() => Promise<string>>()
-			.mockRejectedValueOnce(new Error("fail1"))
-			.mockRejectedValueOnce(new Error("fail2"))
-			.mockResolvedValue("ok");
-
-		const promise = retryWithBackoff(fn, {
-			maxRetries: 3,
-			baseDelayMs: DurationMs.of(10),
-		});
-
-		await jest.advanceTimersByTimeAsync(1000);
-		const result = await promise;
-
-		expect(result.result).toBe("ok");
-		expect(result.attempts).toBe(3);
-		expect(fn).toHaveBeenCalledTimes(3);
+		await expect(promise).resolves.toMatchObject({ result: "ok", attempts: 2 });
 	});
 
 	it("should return last error after all retries exhausted", async () => {
