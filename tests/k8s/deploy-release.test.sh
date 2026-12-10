@@ -97,7 +97,8 @@ if [ "$1" = patch ]; then
 	[[ $* == *'redis-swap":null'* ]] && : >"$STUB_SWAP"
 	exit 0
 fi
-if [ "$1" = get ] && [ "$2" = statefulset ]; then [ -z "${STUB_NO_REDIS:-}" ] || exit 1; [ "$3" = redis ] && printf 'redis-abc'; exit 0; fi
+# updateRevision of redis-sentinel: $STUB_SENTINEL (its pod runs `old`).
+if [ "$1" = get ] && [ "$2" = statefulset ]; then [ -z "${STUB_NO_REDIS:-}" ] || exit 1; [ "$3" = redis ] && printf 'redis-abc' || printf '%s' "${STUB_SENTINEL:-}"; exit 0; fi
 [ "$1" = exec ] && [ -n "${STUB_IDS:-}" ] && { printf '%b' "$STUB_IDS"; exit 0; }
 [ "$1" = exec ] && exit 0
 if [ "$1" = create ] && [ "$2" = job ]; then cat "$STUB_JOB_JSON"; exit 0; fi
@@ -124,7 +125,7 @@ log_line() { grep -n "$1" "$WORK/log" | tail -1 | cut -d: -f1; }
 
 STUB_REVS="trader-trainer=4 api-gateway=7" bash "$SCRIPT" record ns "$WORK/revs" >/dev/null
 grep -qx "trader-trainer 4" "$WORK/revs" && grep -qx "api-gateway 7" "$WORK/revs" &&
-	grep -qx "edge-proxy none" "$WORK/revs" && grep -qx "statefulset/redis 3" "$WORK/revs" && grep -qx "statefulset/redis-sentinel none" "$WORK/revs" &&
+	grep -qx "edge-proxy none" "$WORK/revs" && grep -qx "statefulset/redis redis-abc" "$WORK/revs" && grep -qx "statefulset/redis-sentinel none" "$WORK/revs" &&
 	[ "$(wc -l <"$WORK/revs")" -eq 11 ] &&
 	ok "record writes the Redis StatefulSets and the 9 Deployments, none when missing" || ko "record: $(cat "$WORK/revs")"
 
@@ -168,14 +169,19 @@ out="$(STUB_CM='trader-trainer 4\napi-gateway 7\n' STUB_NO_HISTORY=deployment/ap
 	ko "record reused a record whose revision is gone" ||
 	{ [[ $out == *"Revision 7 of api-gateway is no longer in its history"* && $out == *forget* ]] &&
 		ok "record refuses a stale record and asks for forget" || ko "record stale: $out"; }
-# Partial rollback (issue #3214): the undo moved api-gateway's revision 7 to 9 and redis's to 3.
+out="$(STUB_CM='statefulset/redis redis-gone\n' bash "$SCRIPT" record ns "$WORK/revs" 2>&1)" &&
+	ko "record reused a record whose ControllerRevision is gone" ||
+	{ [[ $out == *"Revision redis-gone of statefulset/redis is no longer in its history"* ]] &&
+		ok "record refuses a record naming a ControllerRevision that is gone (issue #3870)" || ko "record stale name: $out"; }
+# Partial rollback (issue #3214): the undo moved api-gateway's revision 7 to 9; redis is kept by name.
 printf 'statefulset/redis 2\ntrader-trainer 4\napi-gateway 7\n' >"$WORK/revs"
 : >"$WORK/log"
 STUB_UNDO_FAILS=trader-trainer STUB_REVS="api-gateway=9" bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null 2>&1 &&
 	ko "rollback succeeded with a failed undo" ||
 	{ cm="$(grep '^patch configmap deploy-revisions' "$WORK/log" | sed 's/.* -p //' | jq -r .data.revisions)" &&
-		[ "$cm" = "$(printf 'statefulset/redis 3\ntrader-trainer 4\napi-gateway 9')" ] && ! grep -q "create configmap\|delete configmap" "$WORK/log" &&
+		[ "$cm" = "$(printf 'statefulset/redis redis-abc\ntrader-trainer 4\napi-gateway 9')" ] && ! grep -q "create configmap\|delete configmap" "$WORK/log" &&
 		STUB_CM="$cm" STUB_NO_HISTORY=deployment/api-gateway=7 bash "$SCRIPT" record ns "$WORK/revs" >/dev/null 2>&1 &&
+		grep -q "rollout history statefulset/redis -n ns --revision=3" "$WORK/log" &&
 		ok "partial rollback patches the new revision numbers, a re-run's record accepts them" || ko "partial rollback: $(cat "$WORK/log")"; }
 
 printf 'trader-trainer 4
@@ -189,9 +195,12 @@ out="$(STUB_STATUS_FAILS=trader-trainer bash "$SCRIPT" rollback ns "$WORK/revs" 
 		grep -q "describe deployment/trader-trainer -n ns" "$WORK/log" &&
 		ok "rollback waits for each rollout and fails if one does not come back" || ko "rollback status: $out"; }
 
-printf 'statefulset/redis 3\nstatefulset/redis-sentinel 2\ntrader-trainer 4\n' >"$WORK/revs"
+# redis by ControllerRevision name (its current number, issue #3870), redis-sentinel by number (older record).
+printf 'statefulset/redis redis-abc\nstatefulset/redis-sentinel 2\ntrader-trainer 4\n' >"$WORK/revs"
 : >"$WORK/log"
 bash "$SCRIPT" rollback ns "$WORK/revs" >/dev/null &&
+	grep -q "rollout undo statefulset/redis -n ns --to-revision=3" "$WORK/log" &&
+	grep -q "rollout undo statefulset/redis-sentinel -n ns --to-revision=2" "$WORK/log" &&
 	[ "$(grep -n 'rollout undo statefulset/redis-sentinel' "$WORK/log" | cut -d: -f1)" -lt \
 		"$(grep -n 'rollout status statefulset/redis ' "$WORK/log" | cut -d: -f1)" ] &&
 	ok "rollback undoes every resource before waiting (Redis and its sentinels restart together)" ||
@@ -252,15 +261,19 @@ export STUB_SWAP="$WORK/swap"
 : >"$STUB_SWAP"
 held="CLIENT PAUSE SENTINEL FAILOVER REPLICAOF CLIENT UNPAUSE"
 STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
-	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"partition\":0 \"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
-	[ "$(log_line 'patch statefulset redis-sentinel')" -lt "$(log_line 'rollout status statefulset/redis-sentinel')" ] &&
+	[ "$(grep -oE '"replicas":[0-9]|"partition":[0-9]|SENTINEL FAILOVER|CLIENT [A-Z]+|REPLICAOF' "$WORK/log" | tr '\n' ' ')" = "\"partition\":0 \"partition\":1 \"replicas\":2 $held \"partition\":0 $held \"replicas\":1 \"partition\":1 " ] &&
+	[ "$(log_line 'redis-sentinel -n ns -p .*"partition":0')" -lt "$(log_line 'rollout status statefulset/redis-sentinel')" ] &&
 	[ "$(log_line 'rollout status statefulset/redis-sentinel')" -lt "$(log_line 'SENTINEL FAILOVER')" ] &&
 	[ "$(cat "$WORK/master")" = ip-redis-0 ] &&
 	[ ! -s "$STUB_SWAP" ] && grep -q "SENTINEL RESET mymaster" "$WORK/log" &&
 	ok "partitioned redis-0 on an older template: sentinel rolled first, writes held over each failover, redis-0 updated and master again, back to 1 pod" || ko "redis swap: $(cat "$WORK/log")"
 : >"$WORK/log"
-STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
+STUB_SENTINEL=old STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null && ! grep -q patch "$WORK/log" &&
 	ok "partitioned redis-0 already on the current template: no swap" || ko "redis no swap: $(cat "$WORK/log")"
+: >"$WORK/log"
+STUB_MASTER="$WORK/master" STUB_REDIS="1 1 old" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
+	[ "$(grep -oE 'patch statefulset [a-z-]+|"replicas":[0-9]|"partition":[0-9]' "$WORK/log" | tr '\n' ' ')" = 'patch statefulset redis-sentinel "partition":0 patch statefulset redis-sentinel "partition":1 ' ] &&
+	ok "redis-0 current, redis-sentinel-0 behind: only the sentinel rolled, partition back to 1 (issue #3870)" || ko "sentinel behind: $(cat "$WORK/log")"
 # Rollback to an older Redis (issue #3783): its replica could not load the master's RDB.
 : >"$WORK/log"
 STUB_IMAGE="redis:8.12.0@sha256:a" STUB_MASTER="$WORK/master" STUB_REDIS="1 1 new redis:8.10.3@sha256:b" bash "$SCRIPT" redis-last ns <"$WORK/app.yaml" >/dev/null &&
