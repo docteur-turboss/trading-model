@@ -13,8 +13,8 @@ const METRICS_PATH = "/metrics";
 /**
  * Prometheus scrapes `GET /metrics` on every service with its own SVID: it is
  * not a caller of their APIs, so it gets this route only, not an ACL entry.
- * A service also reads its own metrics (the canary gate of deploy-k8s.sh
- * curls them from inside the canary pod, with the pod's SVID).
+ * A service also reads its own metrics (verify-market-data of release.sh
+ * reads them from inside the collector pod, with the pod's SVID).
  */
 function isMetricsScrape(
 	req: Request,

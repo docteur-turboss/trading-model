@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The `k8s` CI job (AGENTS.md, CI/CD) on kind: release N-1, the upgrade to this
-# checkout through deploy-release.sh with a forced failure and its rollback, then
-# end-to-end checks. Runs locally too.
+# checkout through release.sh (helm upgrade --atomic) with a forced failure and its
+# rollback, then end-to-end checks. Runs locally too.
 #
 #   tests/k8s/run-kind.sh [step]   # steps: the usage at the end; `delete`: cluster + its images
 #
@@ -15,7 +15,7 @@
 # KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
 # the data StatefulSets partitioned, issue #1066),
 # KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
-# Needs docker, git, kubectl, node, jq, sops.
+# Needs docker, git, kubectl, helm, node, jq, sops.
 #
 # `all` deletes the cluster when it ends: a forgotten cluster keeps the whole
 # staging stack (databases, Prometheus, Loki) writing into the Docker Desktop
@@ -40,11 +40,11 @@ REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
 API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+risk:admin:<secret> injected by ci-render.mjs
-SERVICES="$(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$ROOT/deploy/k8s/services/kustomization.yaml" | grep -vx edge-proxy | tr '\n' ' ')" # edge-proxy is not a first-party image
+SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vxE 'edge-proxy|financial-scraper-collector' | tr '\n' ' ')" # nginx; an instance of financial-scraper
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES spire-tools backup-tools db-migrate"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
-# Release N-1 checkout, image digests, recorded revisions: kept between the
+# Release N-1 checkout, image digests: kept between the
 # steps of the CI job, removed by `delete`.
 WORK="$(dirname "$ROOT")/.kind-${CLUSTER}"
 PREVIOUS="$WORK/previous"
@@ -142,17 +142,11 @@ build_images() {
 	retry 3 docker build -q -t "ghcr.io/trading-model/backup-tools:$2" "$root/deploy/backup"
 }
 
-# Release N-1: a worktree of $PREVIOUS_REF. Its service config gets one extra
-# key, so that every hashed ConfigMap of N-1 differs from N's and the rollback
-# check proves the configuration came back, not only the images.
+# Release N-1: a worktree of $PREVIOUS_REF.
 previous_checkout() {
 	git -C "$ROOT" worktree remove --force "$PREVIOUS" >/dev/null 2>&1 || rm -rf "$PREVIOUS"
 	mkdir -p "$WORK"
 	git -C "$ROOT" worktree add --detach "$PREVIOUS" "$PREVIOUS_REF" >/dev/null
-	local file
-	for file in "$PREVIOUS"/deploy/k8s/config/*.properties; do
-		printf '\nKIND_RELEASE_MARKER=previous\n' >>"$file"
-	done
 	log "release N-1: $PREVIOUS_REF = $(git -C "$PREVIOUS" log -1 --format='%h %s')"
 	summary "Release N-1: $PREVIOUS_REF = $(git -C "$PREVIOUS" rev-parse HEAD)"
 }
@@ -178,7 +172,14 @@ node_digests() {
 # gets a stand-in built from this checkout: N-1 manifests never deploy it.
 pull_previous_images() {
 	local img ref digest repo="${GITHUB_REPOSITORY:-docteur-turboss/trading-model}" missing=""
-	local released=" $(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml" | tr '\n' ' ') spire-tools backup-tools db-migrate "
+	local released
+	# shortcut: N-1 before the chart lists its services in deploy/k8s/services; remove after the first Helm release.
+	if [ -f "$PREVIOUS/deploy/k8s/services/kustomization.yaml" ]; then
+		released="$(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml")"
+	else
+		released="$(bash "$PREVIOUS/deploy/k8s/scripts/release.sh" deployments)"
+	fi
+	released=" $(echo $released) spire-tools backup-tools db-migrate "
 	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
@@ -293,19 +294,39 @@ identities() {
 	log "  deploy-cluster: self-bind, namespace relabel and DaemonSet create Forbidden, no nodes/proxy; deploy-app: no Secret in kube-system"
 }
 
-# deploy-release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
+# release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
+# shortcut: a release before the chart has deploy-release.sh instead; remove after the first Helm release.
 release_script() {
-	(cd "${RELEASE_DIR:-$ROOT}" && use_kube &&
-		bash deploy/k8s/scripts/deploy-release.sh "$@")
+	(cd "${RELEASE_DIR:-$ROOT}" && use_kube && if [ -f deploy/k8s/scripts/release.sh ]; then
+		bash deploy/k8s/scripts/release.sh "$@"
+	else
+		bash deploy/k8s/scripts/deploy-release.sh "$@"
+	fi)
 }
 
-# The migrations of the checkout `$1`, through its own run-migrations.sh.
-migrations() {
-	(cd "$1" && use_kube && bash deploy/k8s/scripts/run-migrations.sh "$NS" ${2:+"$2"})
+# release.sh `$1` (app, template, mysql-users) on the chart of checkout `$2` with the digests of file `$3`,
+# values staging (+ the KIND_OVERLAY ones) and ci, then helm arguments `${@:4}`.
+chart() {
+	local verb="$1" dir="$2" digests="$3" ns=("$NS") values=(staging) extra=() svc
+	shift 3
+	[ "$verb" != template ] || ns=()
+	[ "${KIND_OVERLAY:-staging}" = staging ] || values+=("$KIND_OVERLAY")
+	# The 3-node group (verify_ha): a journal write is held by a replica, as in production.
+	if [ "${CI_RENDER_HA:-}" = 1 ]; then
+		for svc in audit-logger trader-trainer model-evaluator; do extra+=(--set-string "services.$svc.config.JOURNAL_MIN_REPLICAS=1"); done
+	fi
+	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" "${values[@]}" ci -- "${extra[@]}" "$@"
+}
+
+# The checks of deploy.yml (release.sh smoke-test, verify-release...) of checkout RELEASE_DIR.
+release_check() {
+	# As the "Configure gateway API check key" step of deploy.yml: written by the admin, read by deploy-app (issue #2791).
+	$KN create secret generic gateway-canary-key --from-literal=GATEWAY_CANARY_KEY="$API_KEY" --dry-run=client -o yaml | $K apply -f - >/dev/null
+	release_script "$1" "$NS" "${@:2}"
 }
 
 # Release N's secrets as deploy.yml applies them: the test values of ci-render.mjs encrypted
-# with SOPS (test-only key, rule of .sops.yaml), decrypted, then deploy-release.sh apply-secrets.
+# with SOPS (test-only key, rule of .sops.yaml), decrypted, then release.sh apply-secrets.
 # Before the migrations, so db-migrate-user sees the keys N adds (issue #698).
 apply_secrets() {
 	(cd "$ROOT" && node tests/k8s/ci-render.mjs --secret | sops encrypt --filename-override tests/k8s/secrets.enc.yaml) >"$WORK/secrets.enc.yaml" &&
@@ -313,12 +334,12 @@ apply_secrets() {
 }
 
 # Overlay of checkout $1 pinned to the digests of file $2 as deploy.yml's
-# "Apply overlay", adapted to kind by ci-render.mjs, into file $3.
+# "Apply overlay", adapted to kind by the ci-render.mjs of that checkout, into file $3.
 # Each stage writes a file: node never shares a pipe with its producer (a node
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
-	release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
-	node "$ROOT/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
+	RELEASE_DIR="$1" release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
+	node "$1/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
 	rm -f "$3.raw"
 }
 
@@ -346,7 +367,7 @@ apply_release() {
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
 	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
-	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/deploy-release.sh" apply-overlay "$NS" <"$WORK/app.yaml"
+	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/release.sh" apply "$NS" <"$WORK/app.yaml"
 }
 
 wait_node_agents() {
@@ -388,12 +409,17 @@ deploy() {
 		--dry-run=client -o yaml | $K apply -f -
 	$KN apply -f "$ROOT/tests/k8s/binance-stub.yaml"
 
-	log "waiting for MySQL, then applying the migrations of release N-1"
+	log "waiting for MySQL, then the services and migrations of release N-1"
 	# 600 s/300 s: run 42498902230, cold deploy of N-1 took 4 m 25 s in all, slowest Deployment
 	# (collector) ~65 s, api-gateway ~77 s; DaemonSets ready within 3 s. Verify rollouts (3 replicas,
 	# rolling restart). Margins kept for slower runners.
 	rollout statefulset/mysql 600
-	migrations "$PREVIOUS"
+	if [ -f "$PREVIOUS/deploy/k8s/scripts/run-migrations.sh" ]; then
+		# shortcut: N-1 before the chart applied its services with the overlay; remove after the first Helm release.
+		(cd "$PREVIOUS" && bash deploy/k8s/scripts/run-migrations.sh "$NS")
+	else
+		RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" && chart app "$PREVIOUS" "$WORK/digests-previous"
+	fi
 
 	log "waiting for every workload"
 	for workload in $($KN get deployment,statefulset -o name); do
@@ -407,7 +433,7 @@ applied_migrations() {
 	mysql_root "SELECT id, checksum FROM financial_scraper._migrations ORDER BY id"
 }
 
-# Pod template of every Deployment (images, hashed ConfigMaps), one JSON line each.
+# Pod template of every Deployment (images, config checksum), one JSON line each.
 templates() {
 	local dep
 	for dep in $(release_script deployments); do
@@ -415,19 +441,15 @@ templates() {
 	done
 }
 
-# One release attempt in the order of deploy.yml: digests of file `$1`, base rollout timeout `$2`.
+# One release attempt in the order of deploy.yml: digests of file `$1`, more helm arguments `${@:2}`.
 release() {
 	apply_secrets || return 1
-	migrations "$ROOT" || return 1
-	release_script record "$NS" "$WORK/revisions" || return 1
-	release_script release-replicas "$NS" || return 1
 	apply_release "$ROOT" "$1" || return 1
-	release_script wait "$NS" "${2:-180s}" || return 1
+	release_script wait-infra "$NS" || return 1
+	chart app "$ROOT" "$1" "${@:2}" || return 1
+	release_script index-build "$NS" "ghcr.io/trading-model/db-migrate@$(awk '$1 == "db-migrate" { print $2 }' "$1")" || return 1
 	release_script redis-last "$NS" <"$WORK/app.yaml" || return 1
-	# Binds the users to their client certificates once mysql-0 serves the cert-manager certificate.
-	migrations "$ROOT" user-only || return 1
-	deploy_script smoke-test || return 1
-	release_script forget "$NS"
+	release_check smoke-test
 }
 
 # shellcheck source=tests/k8s/probe-availability.sh
@@ -543,31 +565,28 @@ upgrade() {
 
 	# deploy.yml preflight (issue #805): server-side dry-run of release N with
 	# deploy-app / deploy-cluster; it must pass and leave every pod template as it was.
-	log "preflight: dry-run of release N with the deploy identities (deploy-release.sh dry-run)"
+	log "preflight: dry-run of release N with the deploy identities (release.sh dry-run)"
 	render_kind "$ROOT" "$WORK/digests-current" "$WORK/preflight.yaml" || return 1
+	{ echo ---; chart template "$ROOT" "$WORK/digests-current"; } >>"$WORK/preflight.yaml" || return 1
 	release_script dry-run "$NS" "$ROOT/deploy/k8s/overlays/staging/node-agents" <"$WORK/preflight.yaml" || fail "the preflight dry-run of release N failed" || return
 	[ "$(templates)" = "$before_templates" ] || fail "the preflight dry-run changed a Deployment" || return
+
+	if [ -f "$PREVIOUS/deploy/k8s/scripts/deploy-release.sh" ]; then
+		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
+		# as the first Helm deploy of deploy.yml), on the images of N-1. Remove after the first Helm release.
+		log "the chart adopts the services of N-1 (helm --take-ownership, images of N-1)"
+		chart app "$ROOT" "$WORK/digests-previous" || fail "the chart did not adopt the services of N-1" || return
+		before_templates="$(templates)"
+	fi
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
 	sed 's/^api-gateway .*/api-gateway sha256:0000000000000000000000000000000000000000000000000000000000000000/' \
 		"$WORK/digests-current" >"$WORK/digests-broken"
-	# Short base timeout: this rollout can never complete (issue #486, was 210 s).
+	# Short timeout (the migration hooks included): this rollout can never complete (issue #486). --atomic rolls the chart back.
 	# Its ::error:: is expected: printed as plain text, or the job's first annotation misleads.
-	! release "$WORK/digests-broken" 30s 2>&1 | sed -u 's/^::error::/expected failure: /' || fail "an upgrade whose api-gateway image does not exist passed" || return
-	# A re-run of deploy.yml records again before its own rollback: it must find N-1, not N (issue #1192).
-	release_script record "$NS" "$WORK/revisions-rerun" >/dev/null
-	cmp -s "$WORK/revisions" "$WORK/revisions-rerun" || {
-		log "a re-run after the failed upgrade records other revisions than N-1"
-		diff "$WORK/revisions" "$WORK/revisions-rerun" || true
-		return 1
-	}
-	log "  the upgrade failed: rollback on failure (deploy-release.sh rollback)"
-	# rollback waits for every restored resource; a Deployment new in N is deleted, so no global wait
-	release_script rollback "$NS" "$WORK/revisions"
-	[ -z "$($KN get configmap deploy-revisions --ignore-not-found -o name)" ] || {
-		log "configmap/deploy-revisions left after a successful rollback: the next deploy would roll back to N-1"
-		return 1
-	}
+	! release "$WORK/digests-broken" --timeout 5m 2>&1 | sed -u 's/^::error::/expected failure: /' || fail "an upgrade whose api-gateway image does not exist passed" || return
+	[ "$(HELM_DRIVER=configmap helm status trading-model -n "$NS" --kube-context "kind-$CLUSTER" -o json | jq -r .info.status)" = deployed ] ||
+		fail "the chart is not back to a deployed revision after the failed upgrade" || return
 	# The first N-1 → N attempt ran db-migrate-user once, before the overlay that
 	# brings the exporter keys: the user exists only if their Secret keys were
 	# applied before the Job (issue #698). MySQL stays on N (not rolled back).
@@ -578,7 +597,6 @@ upgrade() {
 	local dep template expected
 	while read -r dep template; do
 		expected="$(echo "$before_templates" | sed -n "s/^$dep //p")"
-		[ -n "$expected" ] || continue # new in release N: deleted by the rollback
 		[ "$template" = "$expected" ] || {
 			log "$dep is not back on its N-1 pod template after the rollback"
 			diff <(echo "$expected" | jq .) <(echo "$template" | jq .) || true
@@ -593,29 +611,21 @@ upgrade() {
 		name="${name%@*}"
 		grep -qx "$name $digest" "$WORK/digests-previous" || fail "image $image is not the N-1 digest of $name" || return
 	done
-	# Every ConfigMap the templates read still exists, and at least one carries
-	# the marker previous_checkout added to N-1's config (the byte-for-byte
-	# template check above already pins every hashed ConfigMap name to N-1's).
-	local config marked=0
-	for config in $(templates | cut -d' ' -f2- | jq -r '.. | objects | (.configMapRef, .configMap) | objects | .name' | sort -u); do
-		$KN get configmap "$config" >/dev/null || fail "ConfigMap $config of release N-1 is gone" || return
-		[ "$($KN get configmap "$config" -o jsonpath='{.data.KIND_RELEASE_MARKER}')" != previous ] ||
-			marked=$((marked + 1))
-	done
-	[ "$marked" -gt 0 ] || fail "no ConfigMap the Deployments read carries the N-1 marker: the configuration is not N-1's" || return
 	local missing
 	missing="$(comm -23 <(echo "$before_migrations" | sort) <(applied_migrations | sort))"
 	[ -z "$missing" ] || fail "migrations of release N-1 no longer applied after the rollback: $missing" || return
-	deploy_script smoke-test
-	log "  rollback: every Deployment back on its N-1 pod template (image digests, $marked N-1 ConfigMaps), N-1 migrations applied"
+	release_check smoke-test
+	log "  rollback: every Deployment back on its N-1 pod template (images, config checksum), N-1 migrations applied"
 
 	log "migrate-down 1, then the migrations again"
 	local applied last
 	applied="$(applied_migrations)"
 	last="$(echo "$applied" | tail -1 | cut -f1)"
-	MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest deploy_script migrate-down 1
+	MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest release_check migrate-down 1
 	[ "$(applied_migrations)" = "$(echo "$applied" | sed '$d')" ] || fail "migrate-down 1 did not undo exactly $last: $(applied_migrations | cut -f1 | tr '\n' ' ')" || return
-	migrations "$ROOT"
+	# The hooks of the chart with the migrations of N, the services still on N-1.
+	{ grep -v '^db-migrate ' "$WORK/digests-previous"; grep '^db-migrate ' "$WORK/digests-current"; } >"$WORK/digests-migrate"
+	chart app "$ROOT" "$WORK/digests-migrate" || return 1
 	[ "$(applied_migrations)" = "$applied" ] || fail "the migrations after migrate-down 1 differ from before: $(applied_migrations | cut -f1 | tr '\n' ' ')" || return
 	log "  $last rolled back and applied again, same checksums"
 
@@ -665,32 +675,35 @@ upgrade() {
 
 # deploy.yml with rollback=true (issue #3021), from release N: the schema guard refuses a schema
 # N-1 does not know, then (after an explicit migrate-down, as the runbook says) N-1 is applied
-# whole with no migration, and NetworkPolicies and CronJobs are N-1's. Ends back on N.
-# wait, smoke-test and forget come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
+# whole with no migration (helm --no-hooks), and NetworkPolicies and CronJobs are N-1's. Ends back on N.
+# wait-infra and smoke-test come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
 # N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse (issue #3070).
 full_rollback() {
-	local drift unknown migrations_before out
+	local unknown migrations_before out drift
+	# shortcut: deploy.yml cannot roll back to a release before the chart (the deploy.yml of its tag can); remove after the first Helm release.
+	[ -f "$PREVIOUS/deploy/helm/trading-model/Chart.yaml" ] || {
+		log "full rollback skipped: release N-1 predates the chart"
+		return 0
+	}
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
 	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" 2>/dev/null || fail "schema-check accepted a live schema newer than N-1" || return
 	mysql_root "DELETE FROM financial_scraper._migrations WHERE id = '999_unknown_to_n1'" || return 1
 	unknown="$(comm -23 <(applied_migrations | cut -f1 | sort) <(ls "$PREVIOUS/scripts/migrations" | sed -n 's/\.up\.sql$//p' | sort) | wc -l)"
-	[ "$unknown" = 0 ] || MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest deploy_script migrate-down "$unknown"
+	[ "$unknown" = 0 ] || MIGRATE_IMAGE=ghcr.io/trading-model/db-migrate:latest release_check migrate-down "$unknown"
 	release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" || return 1
 	migrations_before="$(applied_migrations)"
 	out="$WORK/full-rollback.log"
 	{
-		release_script record "$NS" "$WORK/revisions" &&
-			release_script release-replicas "$NS" &&
-			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
+		apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
-			RELEASE_DIR="$PREVIOUS" release_script wait "$NS" &&
+			RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" &&
+			chart app "$PREVIOUS" "$WORK/digests-previous" --no-hooks &&
 			release_script redis-last "$NS" <"$WORK/app.yaml" &&
-			RELEASE_DIR="$PREVIOUS" deploy_script smoke-test &&
-			RELEASE_DIR="$PREVIOUS" release_script forget "$NS"
+			RELEASE_DIR="$PREVIOUS" release_check smoke-test
 	} 2>&1 | tee "$out"
 	[ "${PIPESTATUS[0]}" = 0 ] || return 1
-	! grep -qi 'db-migrate\|migrations applied' "$out" && [ "$(applied_migrations)" = "$migrations_before" ] || fail "the full rollback ran a migration" || return
+	[ "$(applied_migrations)" = "$migrations_before" ] || fail "the full rollback ran a migration" || return
 	# $WORK/app.yaml is N-1's render: any NetworkPolicy or CronJob still differing from it stayed on N.
 	drift="$($K diff -f "$WORK/app.yaml" 2>/dev/null | grep -E '^diff .*(NetworkPolicy|CronJob).' || true)"
 	[ -z "$drift" ] || fail "NetworkPolicies or CronJobs not back on N-1: $drift" || return
@@ -698,7 +711,6 @@ full_rollback() {
 	release "$WORK/digests-current"
 }
 
-# MySQL's clock (UTC, millisecond), the reference of collection_gap.
 mysql_now() {
 	mysql_root "SELECT UTC_TIMESTAMP(3)"
 }
@@ -809,12 +821,12 @@ verify_network() {
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
 }
 
-# Production topology on 3 nodes (KIND_NODES=3, ci-render.mjs CI_RENDER_HA): Redis master + 2
+# Production topology on 3 nodes (KIND_NODES=3, CI_RENDER_HA of ci-render.mjs and chart): Redis master + 2
 # replicas on 3 nodes, a journal write held by a replica (WAIT 1, JOURNAL_MIN_REPLICAS=1), a
 # Sentinel failover, a rolling restart of a 3-replica Deployment that never drops below 2 ready.
 verify_ha() {
 	log "Redis HA: 3 pods on 3 nodes, WAIT 1, Sentinel failover"
-	# After the upgrade and rollback drills (Redis at 1 pod there): release N again with the HA patches of ci-render.mjs.
+	# After the upgrade and rollback drills (Redis at 1 pod there): release N again with the HA patches.
 	sentinel() {
 		$KN exec redis-sentinel-0 -c sentinel -- sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $REDIS_TLS -p 26380 --raw SENTINEL $*"
 	}
@@ -825,6 +837,7 @@ verify_ha() {
 	rollout statefulset/redis-sentinel || return 1
 	wait_for 120 '[ "$(sentinel replicas mymaster | grep -c "^ip$")" -ge 2 ] && sentinel ckquorum mymaster | grep -q "3 usable"' || return 1
 	CI_RENDER_HA=1 apply_release "$ROOT" "$WORK/digests-current" || return 1
+	CI_RENDER_HA=1 chart app "$ROOT" "$WORK/digests-current" || return 1
 	release_script redis-last "$NS" <"$WORK/app.yaml" || {
 		$KN get pod,pvc -o wide || true
 		$KN get events --field-selector type=Warning --sort-by=.lastTimestamp | tail -20 || true
@@ -893,7 +906,6 @@ verify_observability() {
 	verify_spire_server_outage
 	verify_alerts
 	verify_release
-	verify_canary
 }
 
 wait_spire_server_healthy() {
@@ -918,7 +930,7 @@ verify_spire_server_outage() {
 	wait_spire_server_healthy
 	wait_for 60 prometheus_targets_down
 	# The stop itself fires ServiceDown{job=spire-server}: verify_release must not judge it.
-	wait_for 180 '! deploy_script firing-critical | grep -qF "\"job\":\"spire-server\""'
+	wait_for 180 '! release_check firing-critical | grep -qF "\"job\":\"spire-server\""'
 	log "  spire-server back and healthy"
 }
 
@@ -1178,52 +1190,10 @@ verify_mysql_tls() {
 	log "  TLS session verified, plain and certificate-less connections refused"
 }
 
-# Runs deploy-k8s.sh of checkout RELEASE_DIR (default this one) against the kind cluster, as deploy.yml does.
-deploy_script() {
-	# As the "Configure gateway canary key" step of deploy.yml: written by the admin, read by deploy-app (issue #2791).
-	$KN create secret generic gateway-canary-key --from-literal=GATEWAY_CANARY_KEY="$API_KEY" --dry-run=client -o yaml | $K apply -f - >/dev/null
-	(cd "${RELEASE_DIR:-$ROOT}" && use_kube &&
-		K8S_NAMESPACE="$NS" bash deploy/k8s/scripts/deploy-k8s.sh "$@")
-}
-
 # The post-rollout gate of deploy.yml: every service answers /health/ready.
 smoke() {
-	log "deploy smoke test (deploy-k8s.sh smoke-test)"
-	deploy_script smoke-test
-}
-
-# The canary gate of deploy.yml on api-gateway: with traffic through
-# edge-proxy the canary must get a share of it and pass the error-rate gate;
-# without traffic the gate must fail (no signal verifies nothing).
-verify_canary() {
-	log "canary gate on api-gateway, traffic through edge-proxy"
-	$KN port-forward svc/edge-proxy 18450:8080 >/dev/null 2>&1 &
-	local forward=$! traffic=""
-	trap 'kill ${traffic:-} ${forward:-} 2>/dev/null || true; deploy_script canary-cleanup api-gateway >/dev/null 2>&1 || true' RETURN
-	wait_for 30 'curl -s -o /dev/null http://localhost:18450/'
-	# 2.4 requests/s in bursts of 12 every 5 s (the gateway limits each API client
-	# to 100/min per pod: ~72/min each here). edge-proxy keeps a keep-alive pool to the gateway and
-	# kube-proxy picks the pod only when a connection opens: a request every
-	# 0.5 s reuses one connection for minutes (13 canary requests in 60 s, issue
-	# #724). A burst needs 12 connections and the 5 s pause outlives the pool's
-	# keepalive_timeout (4 s), so each burst draws 12 new pod picks (~50% canary).
-	(while :; do
-		for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-			curl -s -o /dev/null -H "x-api-key: $API_KEY" http://localhost:18450/v1/trader-trainer/training-status &
-		done
-		wait
-		sleep 5
-	done) >/dev/null 2>&1 &
-	traffic=$!
-	export CANARY_IMAGE_REPO=ghcr.io/trading-model CANARY_GATE_SECONDS=60 CANARY_MIN_REQUESTS=20
-	deploy_script canary api-gateway latest 10
-	deploy_script canary-cleanup api-gateway
-
-	kill "$traffic"
-	traffic=""
-	log "  without traffic the canary gate must fail"
-	! CANARY_GATE_SECONDS=20 deploy_script canary api-gateway latest 10 || fail "a canary that served no request passed the gate" || return
-	log "  canary gate: passes with traffic, fails without"
+	log "deploy smoke test (release.sh smoke-test)"
+	release_check smoke-test
 }
 
 # Alertmanager receivers pointed at the in-cluster sink (tests/k8s/alert-sink.yaml).
@@ -1246,14 +1216,14 @@ verify_alerts() {
 	# The optional Secret volume is filled by the kubelet's next sync.
 	wait_for 300 "$KN exec deployment/alert-sink -- bun -e 'const r = await (await fetch(\"http://localhost:8080/received\")).json(); process.exit(r.some((x) => x.path === \"/deadman\" && x.alerts.includes(\"Watchdog\")) ? 0 : 1)'"
 	log "  Watchdog delivered to the dead man's switch"
-	# No critical alert on a healthy stack: checked by verify_release (deploy-k8s.sh verify-release).
+	# No critical alert on a healthy stack: checked by verify_release (release.sh verify-release).
 }
 
 # The functional gate of deploy.yml, same command: API through edge-proxy,
 # fresh market data, no critical alert. One pass (no observation window).
 verify_release() {
-	log "release gate (deploy-k8s.sh verify-release)"
-	VERIFY_WINDOW_SECONDS=0 deploy_script verify-release
+	log "release gate (release.sh verify-release)"
+	VERIFY_WINDOW_SECONDS=0 release_check verify-release
 }
 
 # The writable primary of the MongoDB replica set labelled `$1`.
@@ -1516,7 +1486,7 @@ verify_backup() {
 	$KN delete pvc mysql-data-mysql-0 --wait=true
 	$KN scale statefulset/mysql --replicas=1
 	rollout statefulset/mysql
-	migrations "$ROOT" user-only || return 1
+	chart mysql-users "$ROOT" "$WORK/digests-current" || return 1
 	local claim
 	claim="$($KN get pvc spire-server-data -o json |
 		node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));
@@ -1809,7 +1779,7 @@ verify_group)
 	esac
 	;;
 *)
-	steps="images load cluster deploy upgrade smoke verify verify_egress verify_mongo_ingress verify_db_ingress verify_mysql_tls verify_redis_tls verify_canary verify_identity_without_mysql verify_release verify_alerts verify_backup verify_traces dump delete"
+	steps="images load cluster deploy upgrade smoke verify verify_egress verify_mongo_ingress verify_db_ingress verify_mysql_tls verify_redis_tls verify_identity_without_mysql verify_release verify_alerts verify_backup verify_traces dump delete"
 	[[ " $steps " == *" $1 "* ]] || {
 		echo "usage: $0 [all|verify_group <network|observability|backup>|${steps// /|}]" >&2
 		exit 64

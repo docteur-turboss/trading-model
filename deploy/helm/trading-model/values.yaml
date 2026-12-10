@@ -1,0 +1,621 @@
+# Values shared by every environment; values-<env>.yaml holds what differs
+# (deploy.yml: values-<environment>.yaml, then values-<K8S_OVERLAY>.yaml when it differs).
+# Config values are strings: a ConfigMap holds strings only, and Helm would print
+# a bare number such as 8388608 as 8.388608e+06.
+
+image:
+  # deploy.yml sets the registry and, per first-party image, the release digest (`digests`).
+  registry: ghcr.io/trading-model
+  tag: latest
+  pullPolicy: Always
+digests: {}
+spiffeHelper:
+  image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
+
+# DEPLOY_TIMEOUT_FACTOR of deploy.yml: multiplies the migration Job deadlines.
+timeoutFactor: 1
+# HPAs and VPAs (off where no metrics-server nor VPA CRD runs).
+autoscaling: true
+# NetworkPolicy rules open to 0.0.0.0/0 (off in CI: an outside call fails closed).
+internetEgress: true
+# Release metadata of the Deployments (deploy.yml): {gitSha, version}.
+release: {}
+progressDeadlineSeconds: null
+# --set-file signalRegistry=services/financial-scraper/src/config/signal-registry.json
+signalRegistry: ""
+edgeProxy:
+  podCidr: null
+
+# Environment of every Node service.
+config:
+  NODE_ENV: production
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  PORT: "3000"
+  TLS_KEY_PATH: /run/spire/svid/svid_key.pem
+  TLS_CERT_PATH: /run/spire/svid/svid.pem
+  TLS_CA_PATH: /run/spire/svid/bundle.pem
+  LOG_LEVEL: info
+
+# Environment of the bus clients (`bus: true`, ADR-0073): TLS only, sentinels on 26380 (ADR-0047).
+busConfig:
+  REDIS_SENTINELS: redis-sentinel-0.redis-sentinel-headless:26380,redis-sentinel-1.redis-sentinel-headless:26380,redis-sentinel-2.redis-sentinel-headless:26380
+  REDIS_SENTINEL_MASTER_NAME: mymaster
+  REDIS_TLS_MODE: required
+  REDIS_TLS_CA: /etc/redis-tls/ca.crt
+
+# decision-consumer splits and sizes orders on the limits of risk-execution: one value for both.
+risk:
+  capital: &riskCapital "10000"
+  instruments: &riskInstruments '{"BTCUSDT":{"maxQuantity":0.01}}'
+  # Global exposure cap of docs/compliance/risk-limits-policy.md §3.1 (10 %, issue #2194); the instrument cap stays at or below it.
+  limits: &riskLimits '{"globalExposurePct":0.1,"instrumentExposurePct":0.1}'
+
+x-env:
+  instanceId: &instanceId
+    name: INSTANCE_ID
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+  mysqlPassword: &mysqlPassword
+    - *instanceId
+    - name: DB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: trading-model-secrets
+          key: MYSQL_PASSWORD
+    - name: MYSQL_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: trading-model-secrets
+          key: MYSQL_PASSWORD
+  scraperVolumes: &scraperVolumes
+    - name: signal-registry
+      configMap:
+        name: financial-scraper-signal-registry
+    - name: mysql-tls
+      secret:
+        secretName: mysql-client-scraper
+  scraperMounts: &scraperMounts
+    - name: mysql-tls
+      mountPath: /etc/mysql-tls
+      readOnly: true
+    - name: signal-registry
+      mountPath: /etc/signal-registry
+      readOnly: true
+  scraperResources: &scraperResources
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  checkpointsVolume: &checkpointsVolume
+    name: trainer-models
+    persistentVolumeClaim:
+      claimName: trainer-checkpoints-pvc
+      readOnly: true
+  # Trainer artifacts, checkpoint PVC mounted read-only (ADR-0089).
+  checkpointsMount: &checkpointsMount
+    name: trainer-models
+    mountPath: /data/checkpoints
+    readOnly: true
+
+# Workloads (templates/services.yaml). Keys: image (default: the name), configFrom,
+# config, bus, singleton (one pod, no spread), replicas, strategy, lease, env,
+# envFrom, volumes, volumeMounts, resources, hpa, pdb, vpa, probe and stop timings.
+services:
+  api-gateway:
+    readinessDelaySeconds: 5
+    env:
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=128
+      - name: AUTH_TOKENS
+        valueFrom:
+          secretKeyRef:
+            name: trading-model-secrets
+            key: AUTH_TOKENS
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    config:
+      SERVICE_NAME: api-gateway
+      RATE_LIMIT_WINDOW_MS: "60000"
+      RATE_LIMIT_MAX: "100"
+      CACHE_TTL_MS: "30000"
+      AUTH_TOKEN_HEADER: x-api-key
+      PROXY_TIMEOUT_MS: "10000"
+      PROXY_MAX_CONCURRENT: "16"
+      PROXY_MAX_RESPONSE_BYTES: "8388608"
+    hpa:
+      minReplicas: 2
+      maxReplicas: 8
+      metrics: &cpu70
+        - type: Resource
+          resource:
+            name: cpu
+            target: {type: Utilization, averageUtilization: 70}
+      behavior:
+        scaleDown: {stabilizationWindowSeconds: 120}
+        scaleUp:
+          stabilizationWindowSeconds: 15
+          policies:
+            - {type: Percent, value: 100, periodSeconds: 15}
+    pdb: {minAvailable: 1}
+    vpa: &vpaSmall
+      minAllowed: {cpu: 50m, memory: 64Mi}
+      maxAllowed: {cpu: "1", memory: 512Mi}
+
+  audit-logger:
+    # Fixed: one lease holder writes the chain (ADR-0050), more pods only contend.
+    replicas: 2
+    env:
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=128
+      - name: MONGO_USERNAME
+        value: audit-logger
+      - name: MONGO_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: trading-model-secrets
+            key: MONGO_AUDIT_PASSWORD
+      - *instanceId
+    # Anchor store of the audit chain (ADR-0027), written by deploy.yml. Absent:
+    # chain verified only (AuditChainNotAnchored); production requires it.
+    envFrom:
+      - secretRef:
+          name: audit-anchor-s3
+          optional: true
+    volumes:
+      - name: mongo-tls
+        secret:
+          secretName: mongo-ca
+          items:
+            - {key: ca.crt, path: ca.crt}
+    volumeMounts:
+      - name: mongo-tls
+        mountPath: /etc/mongo-tls
+        readOnly: true
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    bus: true
+    config:
+      APP_VERSION: 1.0.0
+      SERVICE_NAME: audit-logger
+      CACHE_TTL_MS: "30000"
+      MONGODB_URI: mongodb://mongo-audit-0.mongo-audit-headless:27017,mongo-audit-1.mongo-audit-headless:27017,mongo-audit-2.mongo-audit-headless:27017/audit?replicaSet=rs0-audit&authSource=admin&tls=true&tlsCAFile=/etc/mongo-tls/ca.crt
+    pdb: {minAvailable: 1}
+    vpa: *vpaSmall
+
+  decision-consumer:
+    # One replica, no HPA: RollingUpdate keeps the old pod until the new one is Ready, so no bar
+    # is missed during a rollout. Two pods may decide the same bar meanwhile: the decisionId is
+    # `symbol:bar` (ADR-0087 §5) and risk-execution rejects the second intent (ADR-0064 §2).
+    singleton: true
+    livenessTimeoutSeconds: 5
+    readinessTimeoutSeconds: 3
+    env:
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=128
+      - *instanceId
+    volumes: [*checkpointsVolume]
+    volumeMounts: [*checkpointsMount]
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    bus: true
+    config:
+      APP_VERSION: 1.0.0
+      SERVICE_NAME: decision-consumer
+      TRAINER_MODEL_DIR: /data/checkpoints/models
+      # Models promoted by hand, symbol@version (ADR-0087 §2): a change is a reviewed PR and an audit event at load. Empty: nothing decides.
+      PROMOTED_MODELS: ""
+      DECISION_TICK_MS: "10000"
+      DECISION_WINDOW_BARS: "500"
+      RISK_INSTRUMENTS: *riskInstruments
+      RISK_LIMITS_JSON: *riskLimits
+      RISK_ALLOCATED_CAPITAL: *riskCapital
+
+  edge-proxy:
+    # Stock nginx: takes plain HTTP and forwards /v1 to the gateway with the
+    # edge-proxy SVID (ADR-0018), the only caller the gateway ACL allows.
+    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    terminationGracePeriodSeconds: 10
+    preStopSeconds: 5
+    livenessTimeoutSeconds: 5
+    readinessDelaySeconds: 5
+    readinessTimeoutSeconds: 3
+    # nginx reads proxy_ssl_trusted_certificate (the SPIRE bundle) once, at
+    # start: after a CA change (ADR-0065) it would reject the gateway until
+    # restarted. Reload when the bundle changes (the SVID itself is read per
+    # handshake, see default.conf).
+    command:
+      - /bin/sh
+      - -c
+      - |
+        nginx -g 'daemon off;' &
+        n=$!
+        trap 'kill -QUIT $n; wait $n; exit' TERM INT
+        last=$(cksum /run/spire/svid/bundle.pem)
+        while kill -0 $n 2>/dev/null; do
+          sleep 10 & wait $!
+          cur=$(cksum /run/spire/svid/bundle.pem)
+          [ "$cur" = "$last" ] || { nginx -s reload && last=$cur; }
+        done
+    volumes:
+      - name: nginx-conf
+        configMap:
+          name: edge-proxy-nginx
+      - {name: nginx-cache, emptyDir: {}}
+      - {name: nginx-run, emptyDir: {}}
+    volumeMounts:
+      - {name: nginx-cache, mountPath: /var/cache/nginx}
+      - {name: nginx-run, mountPath: /var/run}
+      - {name: tmp, mountPath: /tmp}
+      - {name: nginx-conf, mountPath: /etc/nginx/conf.d, readOnly: true}
+      - {name: svid, mountPath: /run/spire/svid, readOnly: true}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 250m, memory: 128Mi}
+    hpa:
+      minReplicas: 2
+      maxReplicas: 5
+      metrics: *cpu70
+      behavior:
+        scaleDown: {stabilizationWindowSeconds: 120}
+        scaleUp: {stabilizationWindowSeconds: 15}
+    pdb: {minAvailable: 1}
+
+  financial-scraper:
+    env: *mysqlPassword
+    volumes: *scraperVolumes
+    volumeMounts: *scraperMounts
+    resources: *scraperResources
+    config:
+      APP_VERSION: 2.0.0
+      SERVICE_NAME: financial-scraper
+      CACHE_TTL_MS: "30000"
+      DB_USER: scraper
+      DB_NAME: financial_scraper
+      DB_HOST: mysql-primary
+      DB_PORT: "3306"
+      # MySQL over TLS with host name check, as user `scraper` with its client certificate (ADR-0060).
+      DB_SSL_CA: /etc/mysql-tls/ca.crt
+      DB_SSL_CERT: /etc/mysql-tls/tls.crt
+      DB_SSL_KEY: /etc/mysql-tls/tls.key
+      # Same symbols as TRAINER_SYMBOLS: the trainer reads the candles through the scraper API.
+      SYMBOLS_TO_TRACK: BTCUSDT,ETHUSDT
+      SCRAPE_INTERVAL: "*/1 * * * *"
+      BINANCE_BASE_URL: https://api.binance.com
+      # HPA-scaled HTTP replicas never scrape: the collector pod overrides this, so each symbol is scraped once.
+      SCRAPE_SCHEDULER_ENABLED: "false"
+      # Signal registry sources (ADR-0036), collected by the collector pod only (off in CI).
+      # The contact e-mail of the User-Agent comes from ConfigMap signal-contact (deploy.yml).
+      SIGNAL_COLLECTION_ENABLED: "true"
+      SIGNAL_REGISTRY_FILE: /etc/signal-registry/signal-registry.json
+      # Non-commercial sources accepted (ADR-0075): empty, so production refuses to
+      # start while SIGNAL_KEY_TWELVEDATA is set; list the ids once the terms fit.
+      SIGNAL_NON_COMMERCIAL_ACCEPTED: ""
+    hpa:
+      minReplicas: 2
+      maxReplicas: 6
+      metrics: *cpu70
+      behavior:
+        scaleDown: {stabilizationWindowSeconds: 120}
+        scaleUp: {stabilizationWindowSeconds: 30}
+    pdb: {minAvailable: 1}
+    vpa:
+      minAllowed: {cpu: 50m, memory: 128Mi}
+      maxAllowed: {cpu: "1", memory: 1Gi}
+
+  # Scrape-cron instance: same image and config. Its own ServiceAccount, mapped by
+  # SPIRE to the SPIFFE ID of financial-scraper, and a Service exposing /metrics only.
+  # During a rollout the new pod starts next to the old one; only the Lease holder
+  # runs the crons (ADR-0057), the old one hands it over on SIGTERM.
+  financial-scraper-collector:
+    image: financial-scraper
+    configFrom: financial-scraper
+    singleton: true
+    lease: true
+    # On stop the collector waits for the running scrape cycle, then hands the lease over (ADR-0057).
+    terminationGracePeriodSeconds: 60
+    env:
+      - name: SCRAPE_SCHEDULER_ENABLED
+        value: "true"
+      - name: COLLECTOR_LEASE_NAME
+        value: financial-scraper-collector
+      - *instanceId
+      - name: DB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: trading-model-secrets
+            key: MYSQL_PASSWORD
+      - name: MYSQL_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: trading-model-secrets
+            key: MYSQL_PASSWORD
+      # Contact e-mail of the signal sources (ADR-0036), from the GitHub secret
+      # SIGNAL_CONTACT_EMAIL: never in the public repository. Absent: SEC EDGAR 403.
+      - name: SIGNAL_CONTACT_EMAIL
+        valueFrom:
+          configMapKeyRef:
+            name: signal-contact
+            key: SIGNAL_CONTACT_EMAIL
+            optional: true
+      # Keys of the signal sources (docs/deployment/secrets.md). Absent: that source alone is disabled.
+      - name: SIGNAL_KEY_EIA
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: SIGNAL_KEY_EIA, optional: true}
+      - name: SIGNAL_KEY_COURTLISTENER
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: SIGNAL_KEY_COURTLISTENER, optional: true}
+      - name: SIGNAL_KEY_FRED
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: SIGNAL_KEY_FRED, optional: true}
+      - name: SIGNAL_KEY_TWELVEDATA
+        valueFrom:
+          secretKeyRef: {name: trading-model-secrets, key: SIGNAL_KEY_TWELVEDATA, optional: true}
+    volumes: *scraperVolumes
+    volumeMounts: *scraperMounts
+    resources: *scraperResources
+
+  model-evaluator:
+    # One replica: the evaluation records live on a ReadWriteOnce volume (ADR-0049),
+    # so a rollout stops the old pod first. A bus delivery missed meanwhile stays in the journal.
+    singleton: true
+    strategy: {type: Recreate}
+    # Recreate: a rollout waits at most this long for a running evaluation.
+    terminationGracePeriodSeconds: 120
+    env:
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=128
+      - *instanceId
+    volumes:
+      - name: evaluations
+        persistentVolumeClaim:
+          claimName: model-evaluations-pvc
+      - *checkpointsVolume
+    volumeMounts:
+      - {name: evaluations, mountPath: /data/evaluations}
+      - *checkpointsMount
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    bus: true
+    config:
+      APP_VERSION: 1.0.0
+      SERVICE_NAME: model-evaluator
+      CACHE_TTL_MS: "30000"
+      EVALUATIONS_DIR: /data/evaluations
+      TRAINER_MODEL_DIR: /data/checkpoints/models
+
+  risk-execution:
+    # One replica: the state (kill switch, orders, paper ledger, ADR-0064) lives on a
+    # ReadWriteOnce volume, so a rollout stops the old pod first.
+    singleton: true
+    strategy: {type: Recreate}
+    env:
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=128
+      - *instanceId
+    volumes:
+      - name: state
+        persistentVolumeClaim:
+          claimName: risk-execution-pvc
+      - *checkpointsVolume
+    volumeMounts:
+      - {name: state, mountPath: /data/risk-execution}
+      - *checkpointsMount
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    bus: true
+    config:
+      APP_VERSION: 1.0.0
+      SERVICE_NAME: risk-execution
+      CACHE_TTL_MS: "30000"
+      EXECUTION_MODE: paper
+      # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
+      DEPLOYMENT_ENV: staging
+      RISK_STATE_DIR: /data/risk-execution
+      TRAINER_MODEL_DIR: /data/checkpoints/models
+      RISK_ALLOCATED_CAPITAL: *riskCapital
+      RISK_INSTRUMENTS: *riskInstruments
+      RISK_LIMITS_JSON: *riskLimits
+    # ADR-0092: a voluntary drain is refused until the operator forces it.
+    pdb: {maxUnavailable: 0}
+
+  trader-trainer:
+    # One trainer, no HPA (ADR-0044). During a rollout the new pod starts next to
+    # the old one and serves the read routes; only the Lease holder trains
+    # (ADR-0058). On SIGTERM the old pod ends its generation, stores and
+    # publishes its model, then releases the Lease.
+    replicas: 1
+    lease: true
+    revisionHistoryLimit: 3
+    terminationGracePeriodSeconds: 120
+    env:
+      - name: TRAINER_LEASE_NAME
+        value: trader-trainer
+      - name: NODE_OPTIONS
+        value: --max-old-space-size=1536
+      - *instanceId
+    volumes:
+      - name: trainer-checkpoints
+        persistentVolumeClaim:
+          claimName: trainer-checkpoints-pvc
+    volumeMounts:
+      - {name: trainer-checkpoints, mountPath: /data/checkpoints}
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {cpu: "1", memory: 2Gi}
+    bus: true
+    config:
+      APP_VERSION: 1.3.0
+      SERVICE_NAME: trader-trainer
+      CACHE_TTL_MS: "30000"
+      TRAINER_SYMBOLS: BTCUSDT,ETHUSDT
+      TRAINER_SYMBOL_ASSETS: ""
+      TRAINER_ASSETS: ""
+      TRAINER_ASSET_COSTS: "{}"
+      TRAINER_SIGNAL_FEATURES: ""
+      FEATURE_SIGNAL_INPUTS: "false"
+      FEATURE_INPUT_MASK_GENE: "false"
+      FEATURE_SHARED_TRUNK: "false"
+      FEATURE_SECTOR_MANAGER: "false"
+      TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: "0"
+      TRAINER_INPUT_MASK_PROTECT_CANDLE: "false"
+      TRAINER_DATA_WINDOW: "145000"
+      TRAINER_VALIDATION_SPLIT: "0.15"
+      TRAINER_TEST_SPLIT: "0.3"
+      TRAINER_GENERATIONS: "50"
+      TRAINER_POPULATION_SIZE: "20"
+      TRAINER_TIME_BUDGET_MS: "900000"
+      TRAINER_INTERVAL_MS: "14400000"
+      TRAINER_MAX_DATA_AGE_MS: "900000"
+      TRAINER_EPISODES_PER_INDIVIDUAL: "10"
+      # GA scalar fitness (ADR-0025): total_pnl | sharpe | sortino | calmar | composite
+      TRAINER_FITNESS_TYPE: total_pnl
+      # Feature flag (ADR-0039): false forces total_pnl whatever TRAINER_FITNESS_TYPE says
+      FEATURE_RISK_ADJUSTED_FITNESS: "true"
+      # Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes)
+      FEATURE_ACTION_SPACE_GENE: "false"
+      FEATURE_TOPOLOGY_GENES: "false"
+      # Show the agent its position (ADR-0025)
+      TRAINER_OBSERVE_POSITION: "true"
+      TRAINER_SEED_OFFSET: "0"
+      # Model artifacts on the checkpoint PVC (ADR-0022)
+      TRAINER_MODEL_DIR: /data/checkpoints/models
+      TRAINER_MODEL_RETENTION: "20"
+    vpa:
+      minAllowed: {cpu: 200m, memory: 256Mi}
+      maxAllowed: {cpu: "4", memory: 4Gi}
+
+persistentVolumeClaims:
+  model-evaluations-pvc:
+    component: model-evaluator
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  risk-execution-pvc:
+    component: risk-execution
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  # Checkpoints measure ~28 KB per model; a bound PVC cannot shrink (issue #2393).
+  trainer-checkpoints-pvc:
+    component: trader-trainer
+    accessModes: [ReadWriteMany]
+    storageClassName: rwx-csi
+    resources: {requests: {storage: 1Gi}}
+
+# Callers of :3000 are in the namespace of the policy, whatever the environment;
+# the namespace policies (default deny, DNS, telemetry) are in deploy/k8s/base.
+x-private: &private
+  - ipBlock: {cidr: 10.0.0.0/8}
+  - ipBlock: {cidr: 172.16.0.0/12}
+  - ipBlock: {cidr: 192.168.0.0/16}
+x-internet-https: &internetHttps
+  # Public addresses on 443: the exchanges and signal sources, the S3 anchor store.
+  ports: [{port: 443, protocol: TCP}]
+  to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+x-bus-ports: &busEgress
+  # HTTPS to the other services, Redis and its sentinels (bus, ADR-0073).
+  ports:
+    - {port: 3000, protocol: TCP}
+    - {port: 6380, protocol: TCP}
+    - {port: 26380, protocol: TCP}
+  to: [podSelector: {}]
+x-in-3000: &in3000
+  - from: [podSelector: {}]
+    ports: [{port: 3000, protocol: TCP}]
+networkPolicies:
+  api-gateway-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}
+    policyTypes: [Ingress, Egress]
+    # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
+    # and api-gateway itself (the deploy checks exec into the pod).
+    ingress:
+      - from:
+          - podSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: [edge-proxy, prometheus, blackbox-exporter, api-gateway]
+        ports: [{port: 3000, protocol: TCP}]
+    egress:
+      - ports: [{port: 3000, protocol: TCP}]
+        to: [podSelector: {}]
+      # The deploy checks call edge-proxy on its plain HTTP port from this pod.
+      - ports: [{port: 8080, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}]
+  audit-logger-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: audit-logger}}
+    policyTypes: [Ingress, Egress]
+    ingress: *in3000
+    egress:
+      - ports:
+          - {port: 27017, protocol: TCP}
+          - {port: 3000, protocol: TCP}
+          - {port: 6380, protocol: TCP}
+          - {port: 26380, protocol: TCP}
+        to: [podSelector: {}]
+      - *internetHttps
+  decision-consumer-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: decision-consumer}}
+    policyTypes: [Ingress, Egress]
+    ingress: *in3000
+    egress: [*busEgress]
+  edge-proxy-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}
+    policyTypes: [Ingress, Egress]
+    # Any namespace: the ingress controller's depends on the cluster.
+    ingress:
+      - from: [namespaceSelector: {}]
+        ports: [{port: 8080, protocol: TCP}]
+    egress:
+      - ports: [{port: 3000, protocol: TCP}]
+        to: [podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}]
+  financial-scraper-network-policy:
+    podSelector:
+      matchExpressions:
+        - key: app.kubernetes.io/component
+          operator: In
+          values: [financial-scraper, financial-scraper-collector]
+    policyTypes: [Ingress, Egress]
+    ingress: *in3000
+    egress:
+      - ports:
+          - {port: 3306, protocol: TCP}
+          - {port: 3000, protocol: TCP}
+        to: [podSelector: {}]
+      - *internetHttps
+  # The collector and the trainer read and renew their Lease on the Kubernetes API
+  # (ADR-0057, ADR-0058); private ranges only, kept in CI where the API server is the kind node.
+  financial-scraper-collector-apiserver:
+    podSelector: {matchLabels: {app.kubernetes.io/component: financial-scraper-collector}}
+    policyTypes: [Egress]
+    egress:
+      - ports: &apiserverPorts
+          - {port: 443, protocol: TCP}
+          - {port: 6443, protocol: TCP}
+        to: *private
+  model-evaluator-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: model-evaluator}}
+    policyTypes: [Ingress, Egress]
+    ingress: *in3000
+    egress: [*busEgress]
+  risk-execution-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: risk-execution}}
+    policyTypes: [Ingress, Egress]
+    ingress: *in3000
+    egress: [*busEgress]
+  trader-trainer-apiserver:
+    podSelector: {matchLabels: {app.kubernetes.io/component: trader-trainer}}
+    policyTypes: [Egress]
+    egress:
+      - ports: *apiserverPorts
+        to: *private
+  trader-trainer-network-policy:
+    podSelector: {matchLabels: {app.kubernetes.io/component: trader-trainer}}
+    policyTypes: [Ingress, Egress]
+    ingress: *in3000
+    egress: [*busEgress]

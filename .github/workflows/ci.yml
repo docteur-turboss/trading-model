@@ -215,18 +215,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Render and check the overlays
-        run: node tests/k8s/check-overlays.mjs
-      - name: check-overlays refuses a staging-local placeholder
-        run: bash tests/k8s/check-overlays.test.sh
-      - name: kubectl commands covered by the app deploy Role
-        run: node tests/k8s/check-deploy-commands.mjs
+      - name: Install helm
+        env:
+          HELM_VERSION: v3.19.0
+          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
+        run: |
+          curl -fsSLo helm.tgz --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
+      - name: Render the overlays and the chart of every environment
+        run: |
+          for env in staging staging-local production; do
+            kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$env" >/dev/null
+            values=(-f "deploy/helm/trading-model/values-$env.yaml")
+            [ "$env" != staging-local ] || values=(-f deploy/helm/trading-model/values-staging.yaml "${values[@]}")
+            helm lint --strict deploy/helm/trading-model "${values[@]}" --set signalRegistry=x
+          done
       - name: Deploy identities (stub kubectl)
         run: bash tests/k8s/deploy-identity.test.sh
       - name: Test the release N-1 resolution (stub git and docker)
         run: bash tests/k8s/resolve-previous-release.test.sh
-      - name: Test the canary gate
-        run: bash tests/k8s/canary-gate.test.sh
       - name: Test the release verification
         run: bash tests/k8s/verify-release.test.sh
       - name: Test the Grafana OIDC deploy gate
@@ -243,10 +251,6 @@ jobs:
         run: bash tests/k8s/probe-availability.test.sh
       - name: Test the deploy Slack notification (stub curl)
         run: bash tests/k8s/notify-slack.test.sh
-      - name: Test the migrations script (MYSQL_MIGRATE_PASSWORD guard)
-        run: bash tests/k8s/run-migrations.test.sh
-      - name: Test the release steps (deploy-release.sh)
-        run: bash tests/k8s/deploy-release.test.sh
       - name: Test the risk-admin operator script (JSON escaping, scope)
         run: bash tests/ops/risk-admin.test.sh
 
@@ -358,10 +362,9 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml -f tests/e2e/docker-compose.e2e.yml down -v
 
-  # The Kubernetes manifests had never run before 2026-10: deploy the staging
-  # overlay on kind (node agents, overlay, migrations, as deploy.yml does), run
-  # deploy.yml's smoke test and canary gate, and check SPIRE identities, the
-  # data flow, the external path and observability.
+  # Deploy the staging overlay and the chart on kind as deploy.yml does, run its
+  # smoke test and release gate, and check SPIRE identities, the data flow, the
+  # external path and observability.
   # Images of release N-1 (pulled) and N (built), saved once for the three k8s groups (run-kind.sh images).
   k8s-images:
     needs: gate
@@ -481,6 +484,14 @@ jobs:
           curl -fsSLo kind --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
           echo "${KIND_SHA256}  kind" | sha256sum -c -
           chmod +x kind
+      - name: Install helm
+        env:
+          HELM_VERSION: v3.19.0
+          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
+        run: |
+          curl -fsSLo helm.tgz --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
       - name: Install sops
         run: |
           curl -fsSLo sops --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64"
