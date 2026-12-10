@@ -15,7 +15,7 @@ Symptom to runbook index. For an `AppError` code seen in a response or log, see 
 | Database lost or to restore; corrupted data | [Database failover](../operations/runbooks/runbook-database-failover.md), [data corruption](../operations/runbooks/runbook-data-corruption.md) |
 | Deployment or migration failed | [Deployment failure](../operations/runbooks/runbook-deployment-failure.md) |
 | `Lock schema_migrations not obtained within 120s: another migration is running`, or `Applied migrations changed since they ran: <ids>` | [Deployment failure, Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback) |
-| Redis `WRONGPASS` or `NOPERM` (ACL user, ADR-0047), sentinel quorum lost | [RedisDown](../operations/runbooks/runbook-infrastructure.md#redisdown), [RedisSentinelQuorumLost](../operations/runbooks/runbook-infrastructure.md#redissentinelquorumlost) |
+| Redis `WRONGPASS` or `NOPERM` in a service log (its ACL user, ADR-0047) or in the redis-exporter log; sentinel quorum lost | [Redis ACL users](../architecture/databases.md#redis--who-uses-it-with-which-keys), [RedisDown (exporter)](../operations/runbooks/runbook-infrastructure.md#redisdown), [RedisSentinelQuorumLost](../operations/runbooks/runbook-infrastructure.md#redissentinelquorumlost) |
 | SVID or certificate expired | [Certificate expiry](../operations/runbooks/runbook-certificate-expiry.md) |
 | Other (latency, auth, market data, trainer, risk) | [All runbooks](../operations/runbooks/) |
 
