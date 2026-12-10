@@ -120,10 +120,10 @@ A release that changes `app-role.yaml` needs both commands again before its depl
   script and replace the secret before expiry (an expired token fails at
   "Configure kubeconfigs", before any change). On a suspected leak add
   `--revoke`: every token issued before stops working.
-- **Workload ClusterRoles** (`spire-server`, `spire-agent`, `promtail`) are
-  applied by the cluster script as admin; `deploy-cluster` can only read them.
-  When a release changes one, run the cluster script again before the deploy,
-  or it fails (forbidden).
+- **Workload ClusterRoles** (`spire-server`, `spire-agent`, `promtail`, `prometheus-nodes`,
+  `prometheus-operator`) and the Prometheus Operator CRDs are applied by the cluster
+  script as admin; `deploy-cluster` can only read them. When a release changes one,
+  run the cluster script again before the deploy, or it fails (forbidden).
 - **The cluster secret stays sensitive.** `deploy-cluster` deploys the node
   agents (DaemonSets in the privileged `trading-model-node` namespace): a leak
   is close to root on every node (ADR-0041). Prefer a short `--duration` for

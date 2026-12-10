@@ -127,9 +127,9 @@ runner for any other bucket.
 
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
-`mysql`, `mongo-audit`, `grafana` and `loki` with
-`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). `prometheus` and `alertmanager` keep partition 0,
-so their rules and scrape jobs follow the release (issue #2323), and so does `redis`, which must
+`mysql`, `mongo-audit` and `loki` with
+`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager (operator)
+reload their rules and scrape jobs in place (issue #2323). `redis` keeps partition 0: it must
 load the ACL users of each release (issue #2882): a deploy that changes its template restarts it
 (the bus pauses, the journal is reloaded from the AOF).
 
@@ -146,7 +146,7 @@ deploy.
 
 ```bash
 NS=trading-model-staging
-sts=mysql   # or: mongo-audit, grafana, loki (one at a time)
+sts=mysql   # or: mongo-audit, loki (one at a time)
 kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
 kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
 kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'

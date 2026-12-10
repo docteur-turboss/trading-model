@@ -11,8 +11,8 @@ Prometheus itself ─┘                                                        
 
 | What | Where |
 | --- | --- |
-| Rules | `deploy/k8s/infra/config/alerting.yml`, mounted by compose and the source of the K8s ConfigMap `prometheus-config` |
-| Routing | `deploy/k8s/infra/config/alertmanager.yml`, mounted by compose and the source of the K8s ConfigMap `alertmanager-config` |
+| Rules | `deploy/k8s/infra/config/alerting.yml`, mounted by compose and the source of the K8s PrometheusRule `trading-model` |
+| Routing | `deploy/k8s/infra/config/alertmanager.yml`, mounted by compose and the source of the K8s Secret `alertmanager-config` |
 | Credentials, K8s | Secret `alertmanager-credentials` (keys `SLACK_WEBHOOK_URL`, `PUSHOVER_USER_KEY`, `PUSHOVER_TOKEN`, `DEADMAN_URL`), written by `deploy.yml` from the GitHub environment secrets `ALERTMANAGER_SLACK_WEBHOOK_URL`, `ALERTMANAGER_PUSHOVER_USER_KEY`, `ALERTMANAGER_PUSHOVER_TOKEN`, `ALERTMANAGER_DEADMAN_URL` |
 | Credentials, compose | one file per key in `ALERTMANAGER_CREDENTIALS_DIR` (default `observability/alertmanager-credentials/`, git-ignored) |
 
@@ -34,7 +34,7 @@ Configure the heartbeat service with a 1 min period and a grace period of at lea
 
 ## High availability (production)
 
-Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl -n trading-model exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
+Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl -n trading-model exec alertmanager-monitoring-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
 
 ## Loki and the trace pipeline
 
@@ -174,5 +174,5 @@ Compose runs the same datasources as K8s, each one fed:
 
 Prometheus runs without `--web.enable-lifecycle` (issue #850): `POST /-/reload` and `/-/quit` answer 403/404 for any network client.
 
-- K8s: `prometheus-config` is hash-suffixed, so a changed rule file changes the pod template and `kubectl apply` rolls the StatefulSet (issue #2825); no in-pod reload.
+- K8s: the Prometheus Operator reloads Prometheus and Alertmanager through their config-reloader sidecar once the applied PrometheusRule or Secret changes.
 - Compose: `docker kill --signal=HUP trading-prometheus` after editing `deploy/k8s/infra/config/alerting.yml` or `observability/prometheus.yml`.

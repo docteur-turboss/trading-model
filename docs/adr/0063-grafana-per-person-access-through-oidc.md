@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0056](./0056-infrastructure-metrics-exporters.md) (observability stack)
-**Verified by:** `deploy/k8s/infra/grafana.yaml` (Viewer default role, sign-up closed, anonymous off, every OIDC key an optional Secret key), `tests/k8s/check-grafana-oidc.test.sh` (CI), `bun run config:check`
+**Verified by:** `deploy/k8s/infra/monitoring-values.yaml` (Viewer default role, sign-up closed, anonymous off, every OIDC key an optional Secret key), `tests/k8s/check-grafana-oidc.test.sh` (CI), `bun run config:check`
 
 ## Context
 

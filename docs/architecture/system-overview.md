@@ -99,7 +99,7 @@ flowchart TB
     svc --> rd["StatefulSet redis (1 pod)"]
     tt & re & dc --> rd
     ss["Deployment spire-server"] --> sspvc["PVC spire-server-data (SQLite)"]
-    obs["StatefulSets prometheus, alertmanager, grafana, loki<br/>Deployments jaeger, otel-collector, blackbox-exporter"]
+    obs["Prometheus, Alertmanager, Grafana (charts, Prometheus Operator)<br/>StatefulSet loki; Deployments jaeger, otel-collector, blackbox-exporter"]
     jobs["CronJobs db-backup, db-backup-incremental; Job migrate"]
   end
   subgraph node["namespace trading-model-node (privileged)"]

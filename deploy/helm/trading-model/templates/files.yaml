@@ -25,7 +25,7 @@ realip.inc: |
 {{- end -}}
 ---
 # spiffe-helper only takes a config file (-config): writes the pod's SVID into
-# the `svid` emptyDir. The infra StatefulSets read the same file (deploy/k8s/infra).
+# the `svid` emptyDir. Prometheus and blackbox-exporter mount it too (deploy/k8s/infra/*-values.yaml).
 apiVersion: v1
 kind: ConfigMap
 metadata:

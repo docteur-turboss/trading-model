@@ -8,9 +8,9 @@
 2. Close the Ingress to your IP only (the public form must never reopen):
    `kubectl -n <ns> annotate ingress grafana-ingress nginx.ingress.kubernetes.io/whitelist-source-range=<your-ip>/32 --overwrite`
 3. Set both Secret keys to `false` (`sops edit` the environment's file and deploy, or `kubectl patch` `trading-model-secrets`). Basic auth stays off during break-glass: log in through the form (step 5), not `curl -u`.
-4. Restart: `kubectl -n <ns> rollout restart statefulset/grafana`.
+4. Restart: `kubectl -n <ns> rollout restart deployment/grafana`.
 5. Log in as `admin` (`GRAFANA_PASSWORD`): `kubectl -n <ns> port-forward svc/grafana 3000:3000`, then `http://localhost:3000/login`.
-6. Password lost: `kubectl -n <ns> exec statefulset/grafana -- grafana cli admin reset-admin-password '<new>'`.
+6. Password lost: `kubectl -n <ns> exec deployment/grafana -- grafana cli admin reset-admin-password '<new>'`.
 
 ## Afterwards
 

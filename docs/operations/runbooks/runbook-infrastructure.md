@@ -27,12 +27,12 @@ statefulset/redis` after adding the key).
 ### Kubelet TLS (issue #851)
 
 Production verifies the kubelet serving certificate against the cluster CA
-(`ca_file` of the ServiceAccount, key `kubelet-scrape.yml` of ConfigMap
-`prometheus-config`). Each node needs `serverTLSBootstrap: true` in its
+(`ca_file` of the ServiceAccount, `kubeletTLS` of
+`deploy/k8s/infra/monitoring-values.yaml`). Each node needs `serverTLSBootstrap: true` in its
 kubelet config, and the `kubernetes.io/kubelet-serving` CSRs approved
 (`kubectl get csr`, `kubectl certificate approve <name>`). Without it the
 `kubelet` and `cadvisor` targets are down (`x509: certificate signed by unknown
-authority`). The staging overlays replace that key and keep
+authority`). The staging overlays replace it with
 `insecure_skip_verify: true` (kind signs the certificates itself).
 
 

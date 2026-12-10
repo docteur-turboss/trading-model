@@ -18,12 +18,12 @@ NS=trading-model
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 
 # 2. Sessions by result, and their duration
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=sum by (result) (increase(tt_training_sessions_total[1h]))'
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
 # Genome evaluation time (runs in a worker thread, not an event loop signal)
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
 # 3. Memory and restarts
@@ -70,7 +70,7 @@ loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
 NS=trading-model
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'
 ```
 

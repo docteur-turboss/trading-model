@@ -24,8 +24,8 @@ patches:
         value: 172.18.0.0/16
 
   # A laptop disk shared with other Docker stacks: MySQL's first initialisation
-  # and Grafana's schema migrations outlast the base probes, which then restart
-  # them for ever. Startup budget 30 min each (deploy.yml timeouts: the
+  # outlasts the base probes, which then restart it for ever (Grafana:
+  # monitoring-values.yaml). Startup budget 30 min (deploy.yml timeouts: the
   # environment variable DEPLOY_TIMEOUT_FACTOR).
   - target:
       kind: StatefulSet
@@ -66,18 +66,6 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: "no"
-  - target:
-      kind: StatefulSet
-      name: grafana
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/startupProbe
-        value:
-          httpGet:
-            path: /api/health
-            port: 3000
-          periodSeconds: 10
-          failureThreshold: 180
 
   # The kind node pulls images one at a time: 600 s x DEPLOY_TIMEOUT_FACTOR (4)
   # (run 44731618077); the services get it from values-staging-local.yaml.
@@ -89,13 +77,12 @@ patches:
         value: 2400
 
   # One pod per data or observability StatefulSet: a release must not restart it (issue #700).
-  # Not prometheus nor alertmanager: they must load each release's rules and scrape jobs
-  # (issue #2323), nor redis: it must load the ACL users of each release (issue #2882). Their
-  # restart leaves a short supervision or bus gap; Redis reloads its AOF.
+  # Not redis: it must load the ACL users of each release (issue #2882); its restart
+  # leaves a short bus gap, it reloads its AOF.
   # Planned restart for a new template: docs/deployment/STAGING_LOCAL.md.
   - target:
       kind: StatefulSet
-      name: ^(mysql|mongo-audit|grafana|loki)$
+      name: ^(mysql|mongo-audit|loki)$
     patch: |-
       - op: add
         path: /spec/updateStrategy
@@ -131,24 +118,6 @@ patches:
       kind: PersistentVolumeClaim
       metadata:
         name: jaeger-data
-  # Prometheus: 7 days and 4 GB instead of 30 days and 40 GB (2.3 GB in 6 days on
-  # 2026-11-29). Same launch command as deploy/k8s/infra/prometheus.yaml, retention only.
-  - target:
-      kind: StatefulSet
-      name: prometheus
-    patch: |-
-      - op: replace
-        path: /spec/template/spec/containers/0/args/0
-        value: |
-          for f in bundle.pem svid.pem svid_key.pem; do
-            until [ -s "/run/spire/svid/$f" ]; do echo "waiting for /run/spire/svid/$f"; sleep 2; done
-          done
-          exec /bin/prometheus \
-            --config.file=/etc/prometheus/prometheus.yml \
-            --storage.tsdb.path=/prometheus \
-            --storage.tsdb.retention.time=7d \
-            --storage.tsdb.retention.size=4GB \
-            --enable-feature=exemplar-storage
   # Each failed backup or retention Job keeps its pods; one is enough to read the logs.
   - target:
       kind: CronJob
