@@ -1,25 +1,13 @@
 #!/usr/bin/env bash
-# Disaster drill of the SealedSecrets controller keys (issue #328), on kind:
-#   1. cluster A: Sealed Secrets controller v0.27.1 installed by
-#      scripts/install-sealed-secrets.sh in its own namespace `sealed-secrets`
-#      (ADR-0035), a test secret sealed with kubeseal and applied, decrypted
-#      by the controller;
-#   2. scripts/sealed-secrets-backup-identity.sh: the restricted identity of
-#      the scheduled workflow (ADR-0035), checked with `kubectl auth can-i`
-#      (list Secrets of `sealed-secrets` only, nothing in kube-system), and
-#      what it can read listed: the controller keys and its own token only;
-#      with it,
-#      scripts/backup-sealed-secrets-key.sh: keys encrypted with age and copied
-#      to an S3 bucket (`rclone serve s3` in the backup-tools image);
-#   3. cluster A deleted, cluster B created: new cluster, new controller, its
-#      own new key. The same SealedSecret is applied: it must NOT decrypt
-#      (control: the drill would pass without the backup otherwise);
-#   4. scripts/restore-sealed-secrets-key.sh fetches the keys from the bucket,
-#      applies them and restarts the controller;
-#   5. the SealedSecret decrypts to the original value.
-# The backup and restore scripts run in the backup-tools image (kubectl, age,
-# rclone, as the CronJobs) on the `kind` Docker network, with the internal
-# kubeconfig of the cluster.
+# Disaster drill of the SealedSecrets controller keys (issue #328, ADR-0035), on
+# kind, steps logged below: cluster A seals and decrypts a secret; the keys are
+# backed up with the restricted identity of the scheduled workflow
+# (scripts/sealed-secrets-backup-identity.sh, its rights checked); cluster B,
+# with its own new key, must NOT decrypt (control: the drill would pass without
+# the backup otherwise) until scripts/restore-sealed-secrets-key.sh restores the
+# keys. The scripts run in the backup-tools image (kubectl, age, rclone, as the
+# CronJobs) on the `kind` Docker network, with the internal kubeconfig; the
+# bucket is `rclone serve s3` in the same image.
 #
 #   bash tests/k8s/sealed-secrets-key-drill.sh
 #

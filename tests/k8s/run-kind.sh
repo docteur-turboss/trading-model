@@ -36,6 +36,7 @@ K="kubectl --context kind-${CLUSTER}"
 KN="$K -n $NS"
 KNODE="$K -n trading-model-node"
 MONGOSH="mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt"
+REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
 API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+risk:admin:<secret> injected by ci-render.mjs
@@ -124,42 +125,21 @@ retry() {
 	done
 }
 
-# Builds the 10 images of the checkout `$1` as ghcr.io/trading-model/<image>:$2.
+# Builds the 10 images of the checkout `$1` as ghcr.io/trading-model/<image>:$2 (compose `image:` names them).
 build_images() {
-	local root="$1" tag="$2" svc services="$SERVICES${3:+ $3}"
+	local root="$1" svc have="" missing=""
 	# N-1 may predate a service: its image is a stand-in built from this checkout.
-	local have="" missing=""
 	# list first: `| grep -q` exits early and SIGPIPEs compose under pipefail
 	local listed; listed=$(docker compose -f "$root/docker-compose.yml" config --services)
-	for svc in $services; do
+	for svc in $SERVICES; do
 		if grep -qx "$svc" <<<"$listed"; then have="$have $svc"; else missing="$missing $svc"; fi
 	done
+	export IMAGE_TAG="$2"
 	# shellcheck disable=SC2086
-	local f="-f $root/docker-compose.yml"
-	[ ! -f "$root/docker-compose.build.yml" ] || f="$f -f $root/docker-compose.build.yml"
-	export IMAGE_TAG="$tag"
-	retry 3 docker compose $f build $have spire-bootstrap
+	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have spire-bootstrap migrate
 	# shellcheck disable=SC2086
-	# Not built by its compose file: its own Dockerfile if it has one (N-1 probes may need what N dropped, e.g. curl), else this checkout's.
-	for svc in $missing; do
-		if [ -f "$root/services/$svc/Dockerfile" ]; then
-			retry 3 docker build -q -t "ghcr.io/trading-model/$svc:$tag" -f "$root/services/$svc/Dockerfile" "$root"
-		else
-			retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build "$svc"
-		fi
-	done
-	retry 3 docker build -q -t "ghcr.io/trading-model/backup-tools:$tag" "$root/deploy/backup"
-	# N-1 may predate the image: its digest entry is a stand-in built from this checkout.
-	local mroot="$root"
-	[ -f "$root/deploy/migrate/Dockerfile" ] || mroot="$ROOT"
-	retry 3 docker build -q -t "ghcr.io/trading-model/db-migrate:$tag" -f "$mroot/deploy/migrate/Dockerfile" "$mroot"
-	# N-1 (no `image:` in compose) builds as <project>-<svc>; N builds straight to ghcr.io/trading-model/<svc>:$tag.
-	# The source name is dropped once tagged: left over, it would overwrite the direct build of the next release.
-	tag_built() { ! docker image inspect "$1" >/dev/null 2>&1 || { docker tag "$1" "$2" && docker rmi "$1" >/dev/null; }; }
-	tag_built "${COMPOSE_PROJECT_NAME}-spire-bootstrap" "ghcr.io/trading-model/spire-tools:$tag"
-	for svc in $services; do
-		tag_built "${COMPOSE_PROJECT_NAME}-${svc}" "ghcr.io/trading-model/${svc}:$tag"
-	done
+	[ -z "$missing" ] || retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
+	retry 3 docker build -q -t "ghcr.io/trading-model/backup-tools:$2" "$root/deploy/backup"
 }
 
 # Release N-1: a worktree of $PREVIOUS_REF. Its service config gets one extra
@@ -182,7 +162,7 @@ previous_checkout() {
 # only: a reference by digest is added, so pods pinned by digest find them.
 node_digests() {
 	local node="${CLUSTER}-control-plane" img ref digest n
-	for img in $IMAGES${2:+ $2}; do
+	for img in $IMAGES; do
 		ref="ghcr.io/trading-model/$img"
 		digest="$(docker exec "$node" ctr -n k8s.io images ls "name==$ref:$1" | awk 'NR == 2 {print $3}')"
 		[ -n "$digest" ] || fail "$ref:$1 is not in the kind node" || return
@@ -198,8 +178,7 @@ node_digests() {
 # gets a stand-in built from this checkout: N-1 manifests never deploy it.
 pull_previous_images() {
 	local img ref digest repo="${GITHUB_REPOSITORY:-docteur-turboss/trading-model}" missing=""
-	local released=" $(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml" | tr '\n' ' ') spire-tools backup-tools "
-	[ ! -f "$PREVIOUS/deploy/migrate/Dockerfile" ] || released="${released}db-migrate "
+	local released=" $(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml" | tr '\n' ' ') spire-tools backup-tools db-migrate "
 	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
@@ -208,22 +187,16 @@ pull_previous_images() {
 		ref="$KIND_PREVIOUS_REGISTRY/$img"
 		digest="$(docker buildx imagetools inspect "$ref:${PREVIOUS_REF#v}" --format '{{.Manifest.Digest}}')"
 		cosign verify "$ref@$digest" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-			--certificate-identity-regexp "^https://github\.com/${repo}/\.github/workflows/release\.yml@refs/tags/v" >/dev/null || {
-				log "$ref@$digest: no valid release.yml signature"
-				return 1
-			}
+			--certificate-identity-regexp "^https://github\.com/${repo}/\.github/workflows/release\.yml@refs/tags/v" >/dev/null ||
+			fail "$ref@$digest: no valid release.yml signature" || return
 		retry 3 docker pull -q "$ref@$digest" >/dev/null
 		docker tag "$ref@$digest" "ghcr.io/trading-model/$img:previous"
 	done
 	[ -n "$missing" ] || return 0
 	log "not in $PREVIOUS_REF, unsigned stand-in built from this checkout:$missing"
-	if [[ "$missing" == *" db-migrate"* ]]; then
-		retry 3 docker build -q -t ghcr.io/trading-model/db-migrate:previous -f "$ROOT/deploy/migrate/Dockerfile" "$ROOT"
-		missing="${missing/ db-migrate/}"
-	fi
 	export IMAGE_TAG=previous
 	# shellcheck disable=SC2086
-	[ -z "$missing" ] || retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
+	retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
 }
 
 release_images() {
@@ -295,6 +268,14 @@ use_kube() {
 	fi
 }
 
+# Fails with `$1` unless command `${@:2}` is refused as Forbidden.
+forbidden() {
+	local out
+	if out="$("${@:2}" 2>&1)" || ! grep -qi forbidden <<<"$out"; then
+		fail "$1 (or failed other than Forbidden): $out"
+	fi
+}
+
 # The two deploy identities, created as admin after the N-1 deploy (as in production),
 # then the rights ADR-0041 promises are checked for real.
 identities() {
@@ -302,29 +283,19 @@ identities() {
 	(cd "$ROOT" && kubectl config use-context "kind-${CLUSTER}" >/dev/null &&
 		bash scripts/deploy-identity.sh app --namespace "$NS" >"$WORK/app.kubeconfig" &&
 		bash scripts/deploy-identity.sh cluster --namespace "$NS" --environment staging >"$WORK/cluster.kubeconfig") || return 1
-	local out as_cluster="kubectl --kubeconfig $WORK/cluster.kubeconfig" as_app="kubectl --kubeconfig $WORK/app.kubeconfig"
-	if out="$($as_cluster create clusterrolebinding x --clusterrole=spire-agent --serviceaccount="$NS:deploy-cluster" 2>&1)" ||
-		! grep -qi forbidden <<<"$out"; then
-		log "deploy-cluster could bind itself to spire-agent (or failed other than Forbidden): $out"
-		return 1
-	fi
+	local as_cluster="kubectl --kubeconfig $WORK/cluster.kubeconfig" as_app="kubectl --kubeconfig $WORK/app.kubeconfig"
+	forbidden "deploy-cluster could bind itself to spire-agent" $as_cluster create clusterrolebinding x --clusterrole=spire-agent --serviceaccount="$NS:deploy-cluster" || return
 	# stderr dropped: kubectl warns that nodes/proxy is not namespace scoped, which is not the answer
 	[ "$($as_cluster auth can-i get nodes/proxy 2>/dev/null || true)" = no ] || fail "deploy-cluster can get nodes/proxy" || return
 	[ "$($as_app auth can-i get secrets -n kube-system 2>/dev/null || true)" = no ] || fail "deploy-app can read Secrets of kube-system" || return
-	if out="$($as_cluster label namespace "$NS" pod-security.kubernetes.io/enforce=privileged --overwrite 2>&1)" || ! grep -qi forbidden <<<"$out"; then
-		log "deploy-cluster could relabel the application namespace (or failed other than Forbidden): $out"
-		return 1
-	fi
-	if out="$($as_cluster -n trading-model-node create -f - 2>&1 <<<'{"apiVersion":"apps/v1","kind":"DaemonSet","metadata":{"name":"rogue"},"spec":{"selector":{"matchLabels":{"a":"b"}},"template":{"metadata":{"labels":{"a":"b"}},"spec":{"containers":[{"name":"c","image":"busybox"}]}}}}')" || ! grep -qi forbidden <<<"$out"; then
-		log "deploy-cluster could create a DaemonSet in trading-model-node (or failed other than Forbidden): $out"
-		return 1
-	fi
+	forbidden "deploy-cluster could relabel the application namespace" $as_cluster label namespace "$NS" pod-security.kubernetes.io/enforce=privileged --overwrite || return
+	forbidden "deploy-cluster could create a DaemonSet in trading-model-node" $as_cluster -n trading-model-node create -f - <<<'{"apiVersion":"apps/v1","kind":"DaemonSet","metadata":{"name":"rogue"},"spec":{"selector":{"matchLabels":{"a":"b"}},"template":{"metadata":{"labels":{"a":"b"}},"spec":{"containers":[{"name":"c","image":"busybox"}]}}}}' || return
 	log "  deploy-cluster: self-bind, namespace relabel and DaemonSet create Forbidden, no nodes/proxy; deploy-app: no Secret in kube-system"
 }
 
-# deploy-release.sh (the release steps of deploy.yml) against the kind cluster.
+# deploy-release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
 release_script() {
-	(cd "$ROOT" && use_kube &&
+	(cd "${RELEASE_DIR:-$ROOT}" && use_kube &&
 		bash deploy/k8s/scripts/deploy-release.sh "$@")
 }
 
@@ -341,18 +312,13 @@ migrations() {
 		SEALED_SECRETS_FILE="$sealed" SEED_MIGRATE_PASSWORD=true bash deploy/k8s/scripts/run-migrations.sh "$NS" ${2:+"$2"})
 }
 
-# Release N-1 runs as if it predated the exporter keys (ADR-0056): they are
-# dropped from its Secret and its exporters read another key, so N adds the
-# keys and restarts the database pods, as a real upgrade to 3.1.0 (issue #698).
 # Overlay of checkout $1 pinned to the digests of file $2 as deploy.yml's
 # "Apply overlay", adapted to kind by ci-render.mjs, into file $3.
 # Each stage writes a file: node never shares a pipe with its producer (a node
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
 	release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
-	local scopes="read+risk:admin+risk:rearm"
-	[ "$1" = "$ROOT" ] || scopes="read"
-	CI_RENDER_SCOPES="$scopes" node "$ROOT/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
+	node "$ROOT/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
 	rm -f "$3.raw"
 }
 
@@ -362,7 +328,8 @@ apply_release() {
 	render_kind "$1" "$2" "$file" || return 1
 	rendered="$(cat "$file")"
 	rm -f "$file"
-	# N-1 without the exporter keys (issue #698). Not in staging-local: mysql-0, held by `partition: 1`,
+	# N-1 runs as if it predated the exporter keys (ADR-0056, issue #698): N adds them and
+	# restarts the database pods, as a real upgrade to 3.1.0. Not in staging-local: mysql-0, held by `partition: 1`,
 	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
 	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] || rendered="$(sed -E -e '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' \
 		-e 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
@@ -411,9 +378,8 @@ deploy() {
 	# never created them in run 43331271388. Bounded: a missing CA fails here, not 10 min later.
 	# Ingress certificates (letsencrypt-prod, ACME) cannot be issued without internet: left out.
 	local certs
-	# None before TLS (v3.1.0-rc.1, KIND_OVERLAY=staging-local).
-	certs="$($KN get certificate -o name | grep -vE '/(api|grafana)-trading-model-tls$' || true)"
-	[ -z "$certs" ] || $KN wait --for=condition=Ready $certs --timeout=300s
+	certs="$($KN get certificate -o name | grep -vE '/(api|grafana)-trading-model-tls$')"
+	$KN wait --for=condition=Ready $certs --timeout=300s
 	$KN create configmap binance-stub \
 		--from-file=server.mjs="$ROOT/tests/e2e/binance-stub/server.mjs" \
 		--dry-run=client -o yaml | $K apply -f -
@@ -636,7 +602,7 @@ upgrade() {
 	local missing
 	missing="$(comm -23 <(echo "$before_migrations" | sort) <(applied_migrations | sort))"
 	[ -z "$missing" ] || fail "migrations of release N-1 no longer applied after the rollback: $missing" || return
-	SMOKE_SKIP="model-evaluator risk-execution decision-consumer" deploy_script smoke-test # new in N: deleted by the rollback
+	deploy_script smoke-test
 	log "  rollback: every Deployment back on its N-1 pod template (image digests, $marked N-1 ConfigMaps), N-1 migrations applied"
 
 	log "migrate-down 1, then the migrations again"
@@ -698,8 +664,6 @@ upgrade() {
 # whole with no migration, and NetworkPolicies and CronJobs are N-1's. Ends back on N.
 # wait, smoke-test and forget come from N-1's checkout, as deploy.yml runs them from the N-1 tag:
 # N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse (issue #3070).
-# N-1's smoke-test has no probe timeout before #3070: bounded here, so a silent drop fails in
-# 5 min, not at the job timeout.
 full_rollback() {
 	local drift unknown migrations_before out
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
@@ -716,11 +680,10 @@ full_rollback() {
 			release_script release-replicas "$NS" &&
 			apply_release "$PREVIOUS" "$WORK/digests-previous" &&
 			release_script prune-network-policies "$NS" <"$WORK/app.yaml" &&
-			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh wait "$NS") &&
+			RELEASE_DIR="$PREVIOUS" release_script wait "$NS" &&
 			release_script redis-last "$NS" <"$WORK/app.yaml" &&
-			(cd "$PREVIOUS" && use_kube && K8S_NAMESPACE="$NS" SMOKE_SKIP="model-evaluator risk-execution decision-consumer" timeout 300 bash deploy/k8s/scripts/deploy-k8s.sh smoke-test ||
-				{ [ $? != 124 ] || log "N-1 smoke test still running after 300 s: stopped"; false; }) &&
-			(cd "$PREVIOUS" && use_kube && bash deploy/k8s/scripts/deploy-release.sh forget "$NS")
+			RELEASE_DIR="$PREVIOUS" deploy_script smoke-test &&
+			RELEASE_DIR="$PREVIOUS" release_script forget "$NS"
 	} 2>&1 | tee "$out"
 	[ "${PIPESTATUS[0]}" = 0 ] || return 1
 	! grep -qi 'db-migrate\|migrations applied' "$out" && [ "$(applied_migrations)" = "$migrations_before" ] || fail "the full rollback ran a migration" || return
@@ -848,9 +811,8 @@ verify_network() {
 verify_ha() {
 	log "Redis HA: 3 pods on 3 nodes, WAIT 1, Sentinel failover"
 	# After the upgrade and rollback drills (Redis at 1 pod there): release N again with the HA patches of ci-render.mjs.
-	local redis="$KN exec redis-sentinel-0 -c sentinel --" tls="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 	sentinel() {
-		$redis sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $tls -p 26380 --raw SENTINEL $*"
+		$KN exec redis-sentinel-0 -c sentinel -- sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $REDIS_TLS -p 26380 --raw SENTINEL $*"
 	}
 	# Scale first, without a template change: the HA render rolls redis-0 (the master) seconds after the
 	# replicas are Ready, before the sentinels know them and each other, and no failover can follow.
@@ -875,14 +837,14 @@ verify_ha() {
 	}
 	master() {
 		local ip
-		ip="$($redis sh -c "REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $tls -p 26380 --raw SENTINEL get-master-addr-by-name mymaster" | head -n 1)"
+		ip="$(sentinel get-master-addr-by-name mymaster | head -n 1)"
 		$KN get pod -l app.kubernetes.io/component=redis -o jsonpath="{range .items[?(@.status.podIP==\"$ip\")]}{.metadata.name}{end}"
 	}
 	local old new
 	old="$(master)"
 	[ -n "$old" ] || { log "Sentinel names no Redis master"; return 1; }
 	# A bus user's SADD (idempotent member), then the replicas that hold it.
-	[ "$($KN exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $tls -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'dlq.entry.added|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
+	[ "$($KN exec "$old" -c redis -- sh -c "c() { REDISCLI_AUTH=\$REDIS_AUDIT_LOGGER_PASSWORD redis-cli $REDIS_TLS -p 6380 --user audit-logger --raw \"\$@\"; }; c SADD trading-model:message-manager:journal-groups 'dlq.entry.added|audit-logger' >/dev/null && c WAIT 1 5000")" -ge 1 ] || {
 		log "WAIT 1 on $old: no replica acknowledged"
 		return 1
 	}
@@ -1146,7 +1108,7 @@ verify_db_ingress() {
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380 and 26380, clear ports only when "optional".
 verify_redis_tls() {
-	local mode node cli user tls="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
+	local mode node cli user
 	log "Redis TLS: certificate verified by name, clear ports follow REDIS_TLS_MODE"
 	$KN wait --for=condition=Ready certificate/redis-tls --timeout=120s
 	mode="$($KN exec redis-0 -c redis -- printenv REDIS_TLS_MODE)"
@@ -1155,7 +1117,7 @@ verify_redis_tls() {
 		# Sentinels have no ha user (requirepass only): the data nodes take the ha user.
 		user=""; [ "$container" = redis ] && user="--user ha"
 		cli="REDISCLI_AUTH=\$REDIS_INTERNAL_PASSWORD redis-cli $user"
-		[ "$($KN exec "$pod" -c "$container" -- sh -c "$cli $tls -p $secure PING")" = PONG ] || fail "  no TLS session verified by name on $pod:$secure" || return
+		[ "$($KN exec "$pod" -c "$container" -- sh -c "$cli $REDIS_TLS -p $secure PING")" = PONG ] || fail "  no TLS session verified by name on $pod:$secure" || return
 		if $KN exec "$pod" -c "$container" -- sh -c "$cli -p $plain PING" >/dev/null 2>&1; then
 			[ "$mode" = optional ] || fail "  clear port $pod:$plain answers with REDIS_TLS_MODE=$mode" || return
 		else
@@ -1182,12 +1144,12 @@ risk_outbox_len() {
 # of the trainer with its own ACL user, and the audit-dlq CLI reaches the dead streams.
 verify_bus() {
 	local key=trading-model:message-manager:journal:training.model.published
-	local cli="$KN exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator"
+	local cli="$KN exec redis-0 -c redis -- sh -c 'REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli $REDIS_TLS -p 6380 --user model-evaluator"
 	log "bus: BusConsumer of model-evaluator, audit-dlq in audit-logger"
 	wait_for 120 "$cli XINFO CONSUMERS $key model-evaluator' | grep -q '^model-evaluator-'"
 	# Release N-1 workers may have read the entry first: assert on the group (read, nothing pending, no lag), not on this pod's counter.
 	wait_for 600 "$cli XINFO GROUPS $key' | awk 'prev==\"name\"{g=(\$0==\"model-evaluator\")} g&&prev==\"entries-read\"{r=\$0} g&&prev==\"pending\"{p=\$0} g&&prev==\"lag\"{l=\$0} {prev=\$0} END{exit !(r>=1 && p==0 && l==0)}'" || {
-		$KN exec redis-0 -c redis -- sh -c "REDISCLI_AUTH=\$REDIS_MODEL_EVALUATOR_PASSWORD redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user model-evaluator XINFO GROUPS $key" 2>&1 | tail -40
+		eval "$cli XINFO GROUPS $key'" 2>&1 | tail -40
 		$KN get pods -o wide | grep -E 'redis|model-evaluator|trader-trainer'
 		$KN logs deploy/trader-trainer -c trader-trainer --tail=60 2>&1 | grep -iE "train|publish|error" | grep -v ENOTFOUND | tail -30
 		return 1
@@ -1212,11 +1174,11 @@ verify_mysql_tls() {
 	log "  TLS session verified, plain and certificate-less connections refused"
 }
 
-# Runs deploy-k8s.sh against the kind cluster, as deploy.yml does.
+# Runs deploy-k8s.sh of checkout RELEASE_DIR (default this one) against the kind cluster, as deploy.yml does.
 deploy_script() {
 	# As the "Configure gateway canary key" step of deploy.yml: written by the admin, read by deploy-app (issue #2791).
 	$KN create secret generic gateway-canary-key --from-literal=GATEWAY_CANARY_KEY="$API_KEY" --dry-run=client -o yaml | $K apply -f - >/dev/null
-	(cd "$ROOT" && use_kube &&
+	(cd "${RELEASE_DIR:-$ROOT}" && use_kube &&
 		K8S_NAMESPACE="$NS" bash deploy/k8s/scripts/deploy-k8s.sh "$@")
 }
 
@@ -1430,9 +1392,6 @@ verify_backup() {
 	mysql_root "INSERT INTO financial_scraper.market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('DRILLEXP', 'spot', 'drill', 1, 1, 1, 1, 1, NOW() - INTERVAL 2000 DAY, NOW() - INTERVAL 2000 DAY);"
 	local bundle_before
 	bundle_before="$(spire_bundle)"
-	# risk:admin + risk:rearm only now: in the Secret from the N-1 deploy on, the upgrade under probe dropped requests (N-1 refuses the unknown scope).
-	$KN patch secret trading-model-secrets -p "{\"stringData\":{\"AUTH_TOKENS\":\"dev:read+risk:admin+risk:rearm:$API_KEY\"}}" >/dev/null
-	restart deployment/api-gateway 240 >/dev/null
 	# Engaged before the backup, re-armed after it: the restore must bring it back (issue #1933).
 	risk_admin kill-switch '{"scope":"symbol","symbol":"BTCUSDT","reason":"restore_drill"}' >/dev/null
 
@@ -1810,30 +1769,12 @@ prometheus_diagnostics() {
 		jq -r '.data.alerts[] | select(.state == "firing") | "\(.labels | to_entries | map("\(.key)=\(.value)") | join(" ")) activeAt=\(.activeAt)"' 2>&1 | head -40 || true
 }
 
-# What mysqld sees in the pod: which option files it can read, and why not.
+# Why mysql-0 is not ready: its security contexts, and a host AppArmor profile attached by
+# path (usr.sbin.mysqld on the GitHub runner) that confines the pod's mysqld shows in attr/current.
 mysql_diagnostics() {
 	[ "$($KN get pod mysql-0 -o jsonpath='{.status.containerStatuses[?(@.name=="mysql")].ready}' 2>/dev/null)" = "true" ] && return 0
 	echo "===== mysql-0 diagnostics"
 	$KN get pod mysql-0 -o jsonpath='{.spec.securityContext}{"\n"}{.spec.containers[0].securityContext}{"\n"}{.status.containerStatuses[0].imageID}{"\n"}' || true
-	$KN exec mysql-0 -c mysql -- sh -c '
-		set -x
-		id
-		ls -la /etc/my.cnf /etc/mysql /etc/mysql/conf.d/ /usr/share/mysql-8.4/english/errmsg.sys
-		cat /etc/my.cnf | grep -v "^#"
-		cat /proc/1/cmdline | tr "\0" " "; echo
-		env | grep -E "^(HOME|MYSQL_HOME|MYSQL_TEST|USER)=" || true
-		mysqld --print-defaults
-		my_print_defaults mysqld client
-		mysqladmin --print-defaults
-		ls -la /var/run/mysqld /var/lib/mysql/mysql.sock
-		grep -E " /etc| /usr| / " /proc/mounts
-		mysqld --print-defaults; echo "rc=$?"
-		mysqld --verbose --help 2>&1 | grep -E "^(basedir|datadir|socket|lc-messages-dir|character-sets-dir) "
-		grep -E "^(Seccomp|NoNewPrivs|Cap)" /proc/self/status
-		uname -r
-	' 2>&1 || true
-	# A host AppArmor profile attached by path (usr.sbin.mysqld on the GitHub
-	# runner) confines the pod's mysqld: it shows here.
 	$KN exec mysql-0 -c mysql -- cat /proc/1/attr/current 2>&1 || true
 }
 
