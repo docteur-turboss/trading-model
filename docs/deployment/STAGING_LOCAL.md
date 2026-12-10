@@ -128,8 +128,7 @@ runner for any other bucket.
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
 `mysql`, `redis`, `redis-sentinel`, `mongo-audit`, `grafana` and `loki` with
-`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709, enforced by
-`tests/k8s/check-overlays.mjs`). `prometheus` and `alertmanager` keep partition 0,
+`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). `prometheus` and `alertmanager` keep partition 0,
 so their rules and scrape jobs follow the release (issue #2323).
 
 - a deploy never restarts the held pods;
@@ -139,7 +138,7 @@ so their rules and scrape jobs follow the release (issue #2323).
 - a new cluster (or a deleted StatefulSet) gets the current template;
 - until restarted, they lack what the new template adds (for example exporters:
   `MySQLDown`, `RedisDown`, `MongoDBDown` then stay silent);
-- except `redis`: `deploy-release.sh redis-last` updates `redis-0` through a
+- except `redis`: `release.sh redis-last` updates `redis-0` through a
   temporary `redis-1` and two Sentinel failovers at each deploy (issue #2882,
   ADR-0090). From a `redis-0` older than ADR-0090, writes of one second can be
   lost once. The PVC `redis-data-redis-1` stays: delete it to free the disk.
@@ -177,9 +176,7 @@ and restore it with `kubectl -n "$NS" rollout undo sts/redis --to-revision=<n>`
 ## Recreate pause (risk-execution, model-evaluator)
 
 Both run one pod with `strategy: Recreate` (ADR-0064, ADR-0049), so their API and
-bus consumption pause during a rollout. `deploy-release.sh prepull` pulls image N
-onto the node first, through a throwaway pod `prepull-<deployment>`, to keep the
-pull out of the pause; a failed pre-pull only warns.
+bus consumption pause during a rollout, image pull included.
 
 ## Between deploys
 
@@ -199,7 +196,7 @@ kubectl --context kind-trading-staging get pods -A    # wait until every pod is 
 docker start trading-staging-runner
 ```
 
-Then run the smoke test: `bash deploy/k8s/scripts/deploy-k8s.sh -n trading-model-staging smoke-test`.
+Then run the smoke test: `bash deploy/k8s/scripts/release.sh smoke-test trading-model-staging`.
 
 While it is down:
 

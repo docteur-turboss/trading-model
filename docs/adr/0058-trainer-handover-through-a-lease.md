@@ -2,9 +2,9 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Amends:** [ADR-0044](./0044-singleton-trainer.md) (decisions 1 and 5 superseded: `Recreate` and its check; decisions 2, 3, 4 and 6 stand)
+**Amends:** [ADR-0044](./0044-singleton-trainer.md) (decision 1 superseded: `Recreate`; decisions 2 and 3 stand)
 **Related:** [ADR-0057](./0057-collector-handover-through-a-lease.md) (same election for the collector), [ADR-0022](./0022-versioned-model-artifacts.md) (models on the shared checkpoint volume), ADR-0045 (deleted) (the gateway calls the Service, so only ready pods get requests), [ADR-0041](./0041-least-privilege-deploy-identities.md), [ADR-0017](./0017-no-swallowed-errors.md)
-**Verified by:** `packages/runtime-http/tests/unit/leadership.spec.ts`, `services/trader-trainer/tests/unit/adapters/inbound/http/non-holder-read-routes.spec.ts`, `services/trader-trainer/tests/unit/application/trainer.spec.ts`, `tests/k8s/check-overlays.mjs`, `tests/k8s/run-kind.sh`, `tests/alerts/alerting.test.yml`
+**Verified by:** `packages/runtime-http/tests/unit/leadership.spec.ts`, `services/trader-trainer/tests/unit/adapters/inbound/http/non-holder-read-routes.spec.ts`, `services/trader-trainer/tests/unit/application/trainer.spec.ts`, `tests/k8s/run-kind.sh`, `tests/alerts/alerting.test.yml`
 
 ## Context
 
@@ -19,7 +19,7 @@ Under ADR-0044's `Recreate`, every release cut the public trainer read routes (i
 5. **Least privilege**, as ADR-0057 decision 5: the Lease is a manifest without `spec`; the Role `trader-trainer-lease` grants `get` and `update` on that name only; it is bound to the ServiceAccount `trader-trainer`, which keeps `automountServiceAccountToken: false` while the pod template sets `true`; the NetworkPolicy `trader-trainer-apiserver` opens 443 and 6443 to private ranges.
 6. **Without a Lease name** (compose, dev), the trainer trains at once, as before.
 7. **Observability.** `tt_training_leader` is 1 on the pod that trains. Alert `TrainerNoLeader` (warning) fires when no trainer pod reports 1 for 5 min, `TrainerNoLeaderProlonged` (warning) after 30 min ([runbook-trainer](../operations/runbooks/runbook-trainer.md#trainernoleader)).
-8. **Checks.** `check-overlays.mjs` treats the trainer as a leased singleton like the collector (strategy, `TRAINER_LEASE_NAME`, Lease, Role limited to it); it fails if the trainer goes back to `Recreate`. The kind job's availability probe (`tests/k8s/probe-availability.sh`) calls `/v1/trader-trainer/training-status` and a financial-scraper route next to discovery-server during the upgrade N-1 → N, with 0 failed requests allowed.
+8. **Checks.** The kind job's availability probe (`tests/k8s/probe-availability.sh`) calls `/v1/trader-trainer/training-status` and a financial-scraper route next to discovery-server during the upgrade N-1 → N, with 0 failed requests allowed.
 
 ## Consequences
 

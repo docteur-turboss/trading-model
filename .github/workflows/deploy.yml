@@ -1125,14 +1125,14 @@ jobs:
         shell: bash
         run: |
           failed=0
-          if [ "${{ steps.app.outcome }}" = success ]; then
-            if [ "$(helm history trading-model -n "$NAMESPACE" -o json | jq length)" -gt 1 ]; then
-              HELM_DRIVER=configmap helm rollback trading-model -n "$NAMESPACE" --wait --timeout "$((15 * DEPLOY_TIMEOUT_FACTOR))m" || failed=1
-            else
-              # shortcut: the first Helm deploy has no revision to return to; remove after the first Helm release.
-              echo "::error::First Helm deploy: no previous revision. Redeploy the previous release with the deploy.yml of its tag."
-              failed=1
-            fi
+          export HELM_DRIVER=configmap
+          revisions="$(helm history trading-model -n "$NAMESPACE" -o json 2>/dev/null | jq length)" || revisions=0
+          if [ "${{ steps.app.outcome }}" != skipped ] && [ "${revisions:-0}" -le 1 ]; then
+            # shortcut: the first Helm deploy has no revision to return to; remove after the first Helm release.
+            echo "::error::First Helm deploy: no previous revision. Redeploy the previous release with the deploy.yml of its tag."
+            failed=1
+          elif [ "${{ steps.app.outcome }}" = success ]; then
+            helm rollback trading-model -n "$NAMESPACE" --wait --timeout "$((15 * DEPLOY_TIMEOUT_FACTOR))m" || failed=1
           fi
           bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/release.sh" rollback-redis "$NAMESPACE" "$RUNNER_TEMP/redis-revisions" || failed=1
           exit "$failed"

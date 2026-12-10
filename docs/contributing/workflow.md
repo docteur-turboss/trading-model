@@ -111,7 +111,7 @@ Details, flags and workflow jobs: [release.md](release.md).
 
 Production runs on Kubernetes only. Docker Compose is for development hosts, with no real data.
 
-Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag: first `staging`, then `production`. Enable `canary` for a smoke test on live traffic with automatic rollback.
+Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag: first `staging`, then `production`.
 
 Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 

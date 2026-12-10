@@ -18,6 +18,11 @@
 #       of each <env>, the release digests and the signal registry. The hooks run the migrations.
 #   release.sh template <registry> <digests-file> <env>... [-- <helm args>]
 #       The same chart, rendered (preflight dry-run, cluster prerequisites).
+#   release.sh mysql-users <ns> <registry> <digests-file> <env>... [-- <helm args>]
+#       The db-migrate-user Job of the chart alone: binds the MySQL users to their client
+#       certificates, or recreates them on an empty MySQL (restore).
+#   release.sh record-redis <ns> > file | rollback-redis <ns> <file>
+#       Revisions of the Redis StatefulSets before a release; back to them after a failure.
 #   release.sh redis-last <ns> < app-scope.yaml
 #       After `app`: applies the Redis StatefulSets of the render and waits for their rollout (see redis_last).
 #   release.sh index-build <ns> <image>

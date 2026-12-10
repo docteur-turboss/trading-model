@@ -16,4 +16,4 @@ Services use `createServiceServer` from `@trading-model/runtime-http/service-ser
 
 ## Kubernetes Probe Configuration
 
-Probes are plain-HTTP `httpGet` on port 3001 (`HEALTH_PORT`), never on the mTLS port 3000 ([ADR-0091](../adr/0091-plain-http-probe-listener.md)). `createServiceServer` starts that listener, which serves only `/ping` and `/health/ready`. Liveness and startup call `/ping` (no dependency check), readiness calls `/health/ready`. Timings: [`risk-execution.yaml`](../../deploy/k8s/services/risk-execution.yaml).
+Probes are plain-HTTP `httpGet` on port 3001 (`HEALTH_PORT`), never on the mTLS port 3000 ([ADR-0091](../adr/0091-plain-http-probe-listener.md)). `createServiceServer` starts that listener, which serves only `/ping` and `/health/ready`. Liveness and startup call `/ping` (no dependency check), readiness calls `/health/ready`. Timings: [`services.yaml`](../../deploy/helm/trading-model/templates/services.yaml).
