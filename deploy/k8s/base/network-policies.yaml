@@ -9,6 +9,7 @@ kind: NetworkPolicy
 metadata:
   name: default-deny-all
   labels:
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector: {}
   policyTypes:
@@ -20,6 +21,7 @@ kind: NetworkPolicy
 metadata:
   name: allow-dns-and-telemetry-egress
   labels:
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector: {}
   policyTypes:
@@ -58,6 +60,7 @@ metadata:
   name: prometheus-network-policy
   labels:
     app.kubernetes.io/component: prometheus
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -101,6 +104,7 @@ metadata:
   name: loki-network-policy
   labels:
     app.kubernetes.io/component: loki
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -129,6 +133,7 @@ kind: NetworkPolicy
 metadata:
   name: grafana-alertmanager-egress
   labels:
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchExpressions:
@@ -171,6 +176,7 @@ metadata:
   name: redis-egress
   labels:
     app.kubernetes.io/component: redis
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchExpressions:
@@ -199,6 +205,7 @@ metadata:
   name: mongodb-egress
   labels:
     app.kubernetes.io/component: mongodb
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -222,6 +229,7 @@ kind: NetworkPolicy
 metadata:
   name: collector-and-probe-egress
   labels:
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchExpressions:
@@ -256,6 +264,7 @@ kind: NetworkPolicy
 metadata:
   name: apiserver-egress
   labels:
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchExpressions:
@@ -299,6 +308,7 @@ kind: NetworkPolicy
 metadata:
   name: db-jobs-egress
   labels:
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchExpressions:
@@ -330,6 +340,7 @@ metadata:
   name: backup-metrics-network-policy
   labels:
     app.kubernetes.io/component: backup-metrics
+    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

@@ -57,3 +57,6 @@ configMapGenerator:
   # read it too: issue #1460).
   - name: spiffe-helper-config
     files: [helper.conf]
+
+components:
+  - ../part-of

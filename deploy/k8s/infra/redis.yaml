@@ -343,8 +343,7 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_INTERNAL_PASSWORD
-            # TLS step of the expand/contract (redis-ha.sh, ADR-0047): optional =
-            # clear text and TLS (release N); required = TLS only (release N+1).
+            # TLS step (ADR-0047): as in the redis StatefulSet above.
             - name: REDIS_TLS_MODE
               value: required
             - name: SENTINEL_HOSTS
@@ -427,8 +426,7 @@ spec:
                   optional: true
             - name: REDIS_EXPORTER_CONFIG_COMMAND
               value: "-"
-            # Needed from the required step (REDIS_ADDR=rediss://127.0.0.1:6380 /
-            # 26380); the certificate carries 127.0.0.1.
+            # As for the redis exporter above.
             - name: REDIS_EXPORTER_TLS_CA_CERT_FILE
               value: /etc/redis-tls/ca.crt
           ports:
@@ -455,7 +453,7 @@ spec:
         - name: redis-tls
           secret:
             secretName: redis-tls
-        # The exporter sidecars read the CA only, never the private key.
+        # CA only, as above.
         - name: redis-ca
           secret:
             secretName: redis-tls

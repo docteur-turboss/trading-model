@@ -1,6 +1,7 @@
-# Label app.kubernetes.io/part-of of every resource and pod template. Not the
-# `labels` field with includeTemplates: it also labels the volumeClaimTemplates
-# of the StatefulSets, an immutable field (upgrade from N-1).
+# part-of label of every resource and pod template of the directories using
+# this component. Not `labels` with includeTemplates, which also labels the
+# immutable StatefulSet volumeClaimTemplates; not base/ nor node-agents/, whose
+# Namespace deploy-cluster may not patch.
 apiVersion: builtin
 kind: LabelTransformer
 metadata:

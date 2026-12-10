@@ -22,7 +22,4 @@ configMapGenerator:
   - name: spire-agent-config
     files: [agent.conf]
     options:
-      labels: {app.kubernetes.io/component: spire-agent}
-
-components:
-  - ../part-of
+      labels: {app.kubernetes.io/component: spire-agent, app.kubernetes.io/part-of: trading-model}

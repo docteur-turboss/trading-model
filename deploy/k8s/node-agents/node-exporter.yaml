@@ -10,6 +10,7 @@ metadata:
   name: node-exporter
   labels:
     app.kubernetes.io/component: node-exporter
+    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false
 ---
 apiVersion: apps/v1
@@ -18,6 +19,7 @@ metadata:
   name: node-exporter
   labels:
     app.kubernetes.io/component: node-exporter
+    app.kubernetes.io/part-of: trading-model
 spec:
   selector:
     matchLabels:
@@ -28,6 +30,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: node-exporter
+        app.kubernetes.io/part-of: trading-model
     spec:
       serviceAccountName: node-exporter
       automountServiceAccountToken: false

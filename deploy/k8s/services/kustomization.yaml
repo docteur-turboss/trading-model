@@ -13,6 +13,7 @@ resources:
 
 components:
   - ../spiffe-helper
+  - ../part-of
 
 # Restricted Pod Security profile of every Deployment: pod and service container
 # (inline: deploy-release.sh and run-kind.sh read each `- <file>.yaml` line as a service).

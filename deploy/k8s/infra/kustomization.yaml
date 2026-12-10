@@ -81,3 +81,6 @@ configMapGenerator:
 # Alertmanager notification credentials: Secret alertmanager-credentials,
 # written by deploy.yml from the GitHub environment, not generated here (a
 # generated placeholder silently sent every alert to CHANGE_ME).
+
+components:
+  - ../part-of

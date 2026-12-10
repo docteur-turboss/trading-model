@@ -24,3 +24,6 @@ patches:
   - path: cronjob-pod.yaml
     target:
       kind: CronJob
+
+components:
+  - ../part-of

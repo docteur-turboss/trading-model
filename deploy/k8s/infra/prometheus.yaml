@@ -198,8 +198,7 @@ spec:
         - name: config
           configMap:
             name: prometheus-config
-        # Workload API socket from the SPIFFE CSI driver (node-agents): the
-        # restricted Pod Security profile forbids a hostPath.
+        # Workload API socket: see spiffe-helper/sidecar.yaml.
         - name: spire-agent-socket
           csi:
             driver: csi.spiffe.io
