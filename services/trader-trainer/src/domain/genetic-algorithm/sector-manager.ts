@@ -1,5 +1,4 @@
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
-import { sampleGaussian } from "@trading-model/model-runtime/noise";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	managerInputDim,
@@ -7,9 +6,14 @@ import {
 	sectorDecision,
 	toAssetSignal,
 } from "@trading-model/model-runtime/sector-replay";
-import { PositiveInt, Reward } from "@trading-model/primitives/primitives";
+import {
+	type GenomeId,
+	PositiveInt,
+	Reward,
+} from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import { evolve, network, networkConfig } from "./analyst";
+import { mutateWeights } from "./evolution-engine";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
@@ -18,6 +22,8 @@ import type { DeepReadonly } from "./shared-types";
 /** One bar every asset of the sector has: each analyst's signal at the widest N, each asset's next-bar return. */
 interface SectorBar {
 	signals: number[][];
+	/** Manager input of each asset: its own signal, then the mean of the sector's. */
+	inputs: Float32Array[];
 	returns: number[];
 }
 
@@ -50,23 +56,22 @@ export function sectorBars(
 			const rows = byTime.map(
 				(steps) => steps.get(ts) as readonly MarketStep[]
 			);
+			const signals = rows.map(([step], idx) =>
+				toAssetSignal(
+					nets[idx].forward(step.features.toFloat32Array(), 0).output,
+					width
+				)
+			);
+			const pooled = poolSignals(signals, "mean");
 			return {
-				signals: rows.map(([step], idx) =>
-					toAssetSignal(
-						nets[idx].forward(step.features.toFloat32Array(), 0).output,
-						width
-					)
+				signals,
+				inputs: signals.map((signal) =>
+					Float32Array.from([...signal, ...pooled])
 				),
 				returns: rows.map(([step, next]) => next.price / step.price - 1),
 			};
 		});
 }
-
-/** Manager input of each asset: its own signal, then the mean of the sector's. */
-const inputs = ({ signals }: SectorBar) => {
-	const pooled = poolSignals(signals, "mean");
-	return signals.map((signal) => Float32Array.from([...signal, ...pooled]));
-};
 
 /** Compounded return of the sector: exposure times the weighted next-bar returns, bar after bar. */
 export function managerFitness(
@@ -77,7 +82,7 @@ export function managerFitness(
 	return (
 		bars.reduce((equity, bar) => {
 			const { weights, exposure } = sectorDecision(
-				inputs(bar).map((input) => nn.forward(input).output)
+				bar.inputs.map((input) => nn.forward(input).output)
 			);
 			const ret = weights.reduce(
 				(sum, weight, idx) => sum + weight * bar.returns[idx],
@@ -105,7 +110,7 @@ export function trainManager(
 	for (const bar of bars) {
 		const mean =
 			bar.returns.reduce((sum, ret) => sum + ret, 0) / bar.returns.length;
-		inputs(bar).forEach((input, idx) => {
+		bar.inputs.forEach((input, idx) => {
 			for (const [action, up] of [
 				bar.returns[idx] > mean,
 				mean > 0,
@@ -174,10 +179,15 @@ export async function runManagerSession(
 			fitness: (genome) => managerFitness(genome, validation),
 			child: (parent, id) => ({
 				...parent,
-				id: createDefaultGenome(`sector-${id}`).id,
-				trainedWeights: parent.trainedWeights?.map(
-					(weight) => weight + sampleGaussian(rng, MUTATION_SIGMA)
-				),
+				id: `sector-${id}` as GenomeId,
+				trainedWeights:
+					parent.trainedWeights &&
+					mutateWeights({
+						weights: parent.trainedWeights,
+						rate: 1,
+						std: MUTATION_SIGMA,
+						rng,
+					}),
 			}),
 		},
 		settings,

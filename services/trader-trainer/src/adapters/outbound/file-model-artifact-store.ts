@@ -178,21 +178,20 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		return (await unlessMissing(stat(path)))?.mtimeMs;
 	}
 
-	/** Versions of `symbol` named in the `components` of a stored sector manager (ADR-0076 §7). */
+	/** Versions of `symbol` named in the `components` of any stored manifest (a sector manager's analysts, ADR-0076 §7). */
 	private async _cited(symbol: string): Promise<Set<string>> {
 		const cited = new Set<string>();
-		const sectors = (await readdir(this._options.root)).filter((name) =>
-			name.startsWith("sector.")
-		);
-		for (const sector of sectors) {
-			for (const version of await this._versions(
-				join(this._options.root, sector)
+		const dirs = await readdir(this._options.root, { withFileTypes: true });
+		for (const dir of dirs.filter((entry) => entry.isDirectory())) {
+			const versions = await this._versions(join(this._options.root, dir.name));
+			const manifests = await Promise.all(
+				versions.map((version) => this.manifest(dir.name, version))
+			);
+			for (const component of manifests.flatMap(
+				(item) => item?.components ?? []
 			)) {
-				const manifest = await this.manifest(sector, version);
-				for (const component of manifest?.components ?? []) {
-					if (component.symbol === symbol) {
-						cited.add(component.version);
-					}
+				if (component.symbol === symbol) {
+					cited.add(component.version);
 				}
 			}
 		}
@@ -200,19 +199,18 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 	}
 
 	/**
-	 * Keeps the newest versions, and removes what a crash mid-write left. An
-	 * analyst version a stored sector manager names is kept (ADR-0022).
+	 * Keeps the newest versions, and removes what a crash mid-write left. A
+	 * version another stored manifest names in its `components` is kept (ADR-0022).
 	 */
 	private async _prune(symbolDir: string): Promise<void> {
-		const symbol = basename(symbolDir);
-		const cited = symbol.startsWith("analyst.")
-			? await this._cited(symbol)
+		const old = (await this._versions(symbolDir)).slice(
+			this._options.retention
+		);
+		const cited = old.length
+			? await this._cited(basename(symbolDir))
 			: new Set<string>();
-		const versions = await this._versions(symbolDir);
-		for (const version of versions.slice(this._options.retention)) {
-			if (!cited.has(version)) {
-				await rm(join(symbolDir, version), { recursive: true, force: true });
-			}
+		for (const version of old.filter((item) => !cited.has(item))) {
+			await rm(join(symbolDir, version), { recursive: true, force: true });
 		}
 		const now = this._now().getTime();
 		for (const name of await readdir(symbolDir)) {

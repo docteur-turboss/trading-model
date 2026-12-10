@@ -377,6 +377,7 @@ export class Trainer {
 		);
 		const fitness = Fitness.of(result.bestFitness);
 		const summary = buildSummary(result.bestGenome, fitness);
+		const id = `analyst.${symbol}` as TradingSymbol;
 		const stored = await this._artifacts.store(
 			{
 				success: true,
@@ -388,12 +389,11 @@ export class Trainer {
 			windowSets,
 			summary,
 			undefined,
-			{ role: "analyst", symbol: `analyst.${symbol}` }
+			{ role: "analyst", symbol: id }
 		);
 		if (!stored) {
 			return;
 		}
-		const id = `analyst.${symbol}` as TradingSymbol;
 		this._unpublished.set(id, { summary, ref: stored.ref });
 		await this._publishModel(id, summary, stored.ref);
 		const sector = await this._deps.sectorOf?.(symbol);
