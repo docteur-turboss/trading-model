@@ -28,7 +28,7 @@ Prerequisites:
 kubectl exec -n trading-model mysql-0 -c mysql -- sh -c   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations ORDER BY id"'
 
 # Roll back the last N migrations (default 1), or all
-MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1>   ./deploy/k8s/scripts/deploy-k8s.sh migrate-down [N|all]
+MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1>   bash deploy/k8s/scripts/release.sh migrate-down trading-model [N|all]
 ```
 
 `<registry>` is `${IMAGE_REGISTRY:-ghcr.io/<owner>}` (not the logical name
@@ -66,6 +66,6 @@ As in [runbook-service-down, Initial Triage](runbook-service-down.md#initial-tri
 ## Post-Recovery
 
 After the rollback: health endpoints return 200, the smoke test passes
-(`deploy/k8s/scripts/deploy-k8s.sh smoke-test`), alerts resolve, post-mortem
+(`bash deploy/k8s/scripts/release.sh smoke-test trading-model`), alerts resolve, post-mortem
 written. Redeploy only once the cause is fixed and CI is green: staging first
-(watch it 30 minutes), then production, with a canary for major changes.
+(watch it 30 minutes), then production.

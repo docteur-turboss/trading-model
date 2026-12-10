@@ -13,10 +13,9 @@ staging-local files, `production` for production.
 - **Check secrets**, before any change: required keys present, the file
   decrypts, no `CHANGE_ME` value left, the Grafana OIDC keys in production
   (`scripts/check-grafana-oidc.sh`, ADR-0063).
-- **Apply application secrets**, before the migrations:
-  `sops decrypt <file> | deploy-release.sh apply-secrets <ns>`, so that
-  `db-migrate-user` and the pods restarted by the overlay see the keys a
-  release adds (issue #698). A rollback keeps the live Secret.
+- **Apply application secrets**, before the overlay and the chart:
+  `sops decrypt <file> | release.sh apply-secrets <ns>`, so that the migration
+  hooks and the restarted pods see the keys a release adds (issue #698). A rollback keeps the live Secret.
 
 The kind CI encrypts the test values of `tests/k8s/ci-render.mjs` with the
 public test-only key `tests/k8s/sops-test-key.txt` and deploys them the same

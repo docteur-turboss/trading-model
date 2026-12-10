@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Verified by:** `services/risk-execution/tests/unit/risk-execution.pre-trade.spec.ts`, `services/risk-execution/tests/unit/risk-execution.order-lifecycle.spec.ts`, `services/risk-execution/tests/unit/risk-execution.kill-switch.spec.ts`, `services/risk-execution/tests/unit/risk-execution.accounting.spec.ts`, `services/risk-execution/tests/unit/risk-execution.safeguards.spec.ts` (reconciliation, stale data, paper/live lock), `services/risk-execution/tests/drill/kill-switch-drill.spec.ts` (policy §7 drill, logged in docs/compliance/risk-drill-log.md), `tests/k8s/check-overlays.mjs` (only the production overlay may say live; risk-execution stays one pod in Recreate, §10), `tests/alerts/alerting.test.yml`, `bun run api:check` (routes stay out of PUBLIC_ROUTES), `bun run deps:check`, `tests/contract/decision-consumer-routes.spec.ts` (the intent of the decision consumer reaches the intents route, ADR-0087)
+**Verified by:** `services/risk-execution/tests/unit/risk-execution.pre-trade.spec.ts`, `services/risk-execution/tests/unit/risk-execution.order-lifecycle.spec.ts`, `services/risk-execution/tests/unit/risk-execution.kill-switch.spec.ts`, `services/risk-execution/tests/unit/risk-execution.accounting.spec.ts`, `services/risk-execution/tests/unit/risk-execution.safeguards.spec.ts` (reconciliation, stale data, paper/live lock), `services/risk-execution/tests/drill/kill-switch-drill.spec.ts` (policy §7 drill, logged in docs/compliance/risk-drill-log.md), `deploy/helm/trading-model/values-production.yaml` (only production sets `DEPLOYMENT_ENV=production`; risk-execution stays one pod in Recreate, §10), `tests/alerts/alerting.test.yml`, `bun run api:check` (routes stay out of PUBLIC_ROUTES), `bun run deps:check`, `tests/contract/decision-consumer-routes.spec.ts` (the intent of the decision consumer reaches the intents route, ADR-0087)
 **Amended (issue #2689):** an intent carries its decision time, no longer the time of its price (§1, §7); the maximum age of 1 min applies to the decision, price freshness stays with `stale_price` and `price_gap`.
 **Amended (issue #3589):** the checks (`price_gap`, band, marketable limit) and the paper fill of a daily model use the freshest mark known to the service (the tick's), not the last daily close, which stays the decision price (§7).
 **Amended (issue #3354):** an `unknown` or `cancel_requested` order absent from the paper ledger is `expired`; `acknowledged` may become `broker_rejected` (§3).
@@ -93,7 +93,7 @@ Every limit has a hard ceiling in code that configuration cannot raise, and a co
 | Location | An execution mode read at startup (`paper` by default). `live` is accepted only when the deployment environment is production; the service refuses to start in any other combination: `live` outside production, `live` without live keys, `paper` with live keys present. |
 | Keys | Live broker keys exist only in the production Secret (SOPS file), never in compose, staging, CI or `.env.example`. Paper mode uses no broker key. |
 | Trace | Every order, event, metric and log line carries the mode. |
-| Proof | Specs on the startup check (each forbidden combination refuses to start). A K8s overlay check (`tests/k8s/check-overlays.mjs`) that only the production overlay may set `live`. |
+| Proof | Specs on the startup check (each forbidden combination refuses to start). Only `values-production.yaml` of the chart sets `DEPLOYMENT_ENV=production`. |
 
 ### 7. Stale market data and abnormal markets
 
@@ -143,7 +143,7 @@ Decision of the project owner, 2026-11-26, issue #2879. `risk-execution` keeps t
 
 - **Accepted** as an exception to the "no interruption during a release" objective: a single writer of financial state ranks above availability during a release, and a model with a standby pod adds a writer lease, shared storage and fencing of the old writer, i.e. new failure modes on the most sensitive state.
 - **No timing gate.** The duration is an order of magnitude, not a threshold: a check timed on the resource-limited CI kind cluster would fail on noise and block unrelated releases. The CI log of the pause stays informational.
-- **Static guard.** `tests/k8s/check-overlays.mjs` fails when an overlay gives `risk-execution` more than one replica, another strategy than `Recreate` or an HPA: a fix that removes the pause by a rolling update would run two writers of the volume.
+- **Static guard.** The chart values give `risk-execution` `singleton: true` (one replica, no HPA) and `strategy: Recreate`: a fix that removes the pause by a rolling update would run two writers of the volume.
 - **Reopening condition.** Before the "live" milestone of section 9, or before the decision consumer needs orders during a rollout, a new ADR must move this state out of the pod volume (database), add a writer lease (as ADR-0057 and ADR-0058) and fence the old writer, then remove the pause. Until then, an audit must not report this pause as an anomaly.
 
 ## Consequences

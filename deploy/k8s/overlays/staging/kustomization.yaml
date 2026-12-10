@@ -10,7 +10,7 @@ resources:
 components:
   - ../../ingress/hosts
 
-# Staging: one replica per workload; resources as production
+# Staging: one replica per workload; resources as production (services: values-staging.yaml of the chart)
 patches:
 
   # Kubelet certificates are not verified in staging (issue #851): kind (and a
@@ -88,26 +88,6 @@ patches:
         path: /spec/replicas
         value: 1
 
-  # Deployments with an HPA carry no spec.replicas (an apply must not reset them):
-  # staging pins the HPAs to one pod instead.
-  - target:
-      kind: HorizontalPodAutoscaler
-    patch: |-
-      - op: replace
-        path: /spec/minReplicas
-        value: 1
-      - op: replace
-        path: /spec/maxReplicas
-        value: 1
-
-  - target:
-      kind: Deployment
-      name: audit-logger
-    patch: |-
-      - op: replace
-        path: /spec/replicas
-        value: 1
-
   # One replica per StatefulSet: a PDB minAvailable of 2 would block every
   # node drain (issue #417).
   - target:
@@ -130,10 +110,3 @@ patches:
       - op: add
         path: /metadata/annotations/nginx.ingress.kubernetes.io~1whitelist-source-range
         value: 192.0.2.0/24
-
-# Pod CIDR trusted by the edge-proxy for X-Forwarded-For (issue #732).
-configMapGenerator:
-  - name: edge-proxy-nginx
-    behavior: merge
-    files:
-      - realip.inc=realip.inc

@@ -1,16 +1,11 @@
-// Adapts the rendered staging overlay (stdin) to a single kind node (stdout):
-//   - drops VerticalPodAutoscalers (kind has no VPA CRD)
-//   - drops HorizontalPodAutoscalers: the staging replicas (1) apply, no
-//     metrics-server is needed
+// Adapts the rendered staging overlay (stdin) to a single kind node (stdout); the services
+// get the same from the chart values deploy/helm/trading-model/values-ci.yaml:
+//   - drops VerticalPodAutoscalers and HorizontalPodAutoscalers (no VPA CRD, no metrics-server)
 //   - drops trading-model-secrets from an older release's render: run-kind.sh
 //     applies the test values below instead (SOPS for release N, as deploy.yml)
 //   - uses the images loaded into the node (imagePullPolicy IfNotPresent)
 //   - divides CPU requests by 4: the stack must fit a 4-vCPU CI runner; this
 //     test checks behaviour, not capacity
-//   - points the scraper at the in-cluster Binance stub
-//   - scrapes every 10 s instead of every minute (collector handover gap)
-//   - turns off the collection of the signal registry sources (real public
-//     APIs, ADR-0036)
 //   - sends the Pushover pages to the in-cluster alert sink (webhook)
 //   - drops every internet egress rule (`ipBlock` 0.0.0.0/0) of the
 //     NetworkPolicies: fail closed, a new outside call is refused in CI
@@ -18,7 +13,7 @@
 //   - keeps 100 % of the traces: verify_traces needs the api-gateway and
 //     trader-trainer spans of one request, the 20 % sampler makes it random
 //   - CI_RENDER_HA=1 (the 3-node group, issue #2657): Redis and its sentinels at 3 pods spread
-//     over the nodes (DoNotSchedule) and JOURNAL_MIN_REPLICAS=1, as the production overlay
+//     over the nodes (DoNotSchedule), as the production overlay
 //   - suspends the CronJobs: a cluster kept after the test must not run the
 //     nightly backup on the host disk (the drill starts its job by hand)
 // Usage: kubectl kustomize ... | node tests/k8s/ci-render.mjs > out.yaml
@@ -70,8 +65,6 @@ function adapt(manifest) {
 			/(requests:\n\s+)cpu: "?(\d+(?:\.\d+)?)(m?)"?/g,
 			(_match, head, value, unit) => `${head}cpu: ${Math.max(1, Math.round((unit === "m" ? 1 : 1000) * value / 4))}m`
 		)
-		// kustomize drops the quotes of the ConfigMap value.
-		.replace(/BINANCE_BASE_URL: "?https:\/\/api\.binance\.com"?/g, STUB_URL)
 		// Pages to the alert sink: api.pushover.net is unreachable from CI, and a
 		// failed page fires AlertmanagerNotificationsFailing, critical, so paged
 		// again. Alertmanager has no setting for the Pushover endpoint (its `url`
@@ -82,10 +75,6 @@ function adapt(manifest) {
 				`${i}webhook_configs:\n${i}  - ${PUSHOVER_SINK}\n` +
 				`${i}    send_resolved: true\n`
 		)
-		// A cycle every 10 s (the E2E overlay's), so the collector handover gap
-		// measured by run-kind.sh (ADR-0057, < 30 s) is not hidden by the 1 min cadence.
-		.replace(/SCRAPE_INTERVAL: '\*\/1 \* \* \* \*'/g, "SCRAPE_INTERVAL: '*/10 * * * * *'")
-		.replace(/SIGNAL_COLLECTION_ENABLED: "?true"?/g, NO_SIGNALS)
 		.replace(/sampling_percentage: 20$/gm, "sampling_percentage: 100")
 		// An egress item: "  - " then its lines indented by 4 or more (kustomize layout).
 		.replace(/^ {2}- .*\n(?: {4}.*\n)*/gm, (item) =>
@@ -93,10 +82,6 @@ function adapt(manifest) {
 		);
 }
 
-// A silent miss sends the scraper to the real Binance (HTTP 451 from CI).
-const STUB_URL = 'BINANCE_BASE_URL: "http://binance-stub:3000"';
-// Same for the signal sources: real public APIs, never called from CI runners.
-const NO_SIGNALS = 'SIGNAL_COLLECTION_ENABLED: "false"';
 const PUSHOVER_SINK = "url: http://alert-sink:8080/pushover";
 
 const documents = readFileSync(0, "utf8")
@@ -122,15 +107,11 @@ $1        app.kubernetes.io/component: ${component}
 $1terminationGracePeriodSeconds:`
 			);
 	}
-	return /^ {2}name: (message-manager|audit-logger|trader-trainer|model-evaluator)-config-/m.test(doc)
-		? doc.replace(/^ {2}JOURNAL_MIN_REPLICAS: .*\n/m, "").replace(/^data:\n/m, 'data:\n  JOURNAL_MIN_REPLICAS: "1"\n')
-		: doc;
+	return doc;
 }
 
 const rendered = adapt(documents.join("---"));
 const failures = [
-	[!rendered.includes(STUB_URL) || /BINANCE_BASE_URL: "?https:/.test(rendered), "BINANCE_BASE_URL not pointed at the stub"],
-	[!rendered.includes(NO_SIGNALS) || /SIGNAL_COLLECTION_ENABLED: "?true/.test(rendered), "SIGNAL_COLLECTION_ENABLED not turned off"],
 	[
 		/pushover_configs:/.test(rendered) || (/name: critical-receiver/.test(rendered) && !rendered.includes(PUSHOVER_SINK)),
 		"Pushover not pointed at the alert sink",

@@ -3,12 +3,12 @@
 **Status:** Accepted
 **Date:** 2026-11 (issue #2816; the owner revisited the ADR-0085 rejection on 2026-11-26)
 **Related:** [ADR-0085](./0085-single-mysql-and-spire-server-pods-accepted.md) (its "B, blocking PDB now" rejection is replaced here for MySQL; the single pods stay accepted), [ADR-0024](./0024-pod-spread-across-nodes.md) (spread and PDBs)
-**Verified by:** `tests/k8s/check-overlays.mjs` (production keeps maxUnavailable 0 on mysql-pdb and risk-execution-pdb; staging and staging-local render maxUnavailable 1)
+**Verified by:** `deploy/k8s/infra/mysql.yaml`, `deploy/helm/trading-model/values.yaml` (maxUnavailable 0 on mysql-pdb and risk-execution-pdb; staging overlay and `values-staging.yaml` set maxUnavailable 1)
 
 ## Decision
 
-- **Base manifests:** `mysql-pdb` (`deploy/k8s/infra/mysql.yaml`) and `risk-execution-pdb` (`deploy/k8s/services/risk-execution.yaml`) use `maxUnavailable: 0`. A voluntary eviction of `mysql-0` or of the risk-execution pod is refused. Every new overlay inherits it.
-- **Staging:** the overlay patch of every PodDisruptionBudget (`deploy/k8s/overlays/staging/kustomization.yaml`, inherited by `staging-local`) keeps `maxUnavailable: 1`, so kind and CI stay drainable.
+- **Base manifests:** `mysql-pdb` (`deploy/k8s/infra/mysql.yaml`) and `risk-execution-pdb` (`deploy/helm/trading-model/values.yaml`) use `maxUnavailable: 0`. A voluntary eviction of `mysql-0` or of the risk-execution pod is refused. Every new environment inherits it.
+- **Staging:** the overlay patch of every infrastructure PodDisruptionBudget (`deploy/k8s/overlays/staging/kustomization.yaml`, inherited by `staging-local`) and `values-staging.yaml` of the chart keep `maxUnavailable: 1`, so kind and CI stay drainable.
 - **Exception to the non-blocking PDB rule** of `docs/deployment/KUBERNETES.md` and issue #917: only these two singletons. Forcing a drain is an explicit operator act (`kubectl drain --disable-eviction`, or deleting the pod), which stops ingestion and trading; the kill switch is re-armed afterwards ([runbook-database-failover](../operations/runbooks/runbook-database-failover.md#loss-of-mysql-0-pod-or-node)).
 
 ### Exit condition

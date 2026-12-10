@@ -41,13 +41,13 @@ Common causes:
    candles after a restore; the error names the symbol. Check the source with
    [runbook-market-data-stale](runbook-market-data-stale.md).
 2. **Bad configuration after a change** of `TRAINER_*`
-   (`deploy/k8s/config/trader-trainer.properties`): `TRAINER_FITNESS_TYPE`,
-   `TRAINER_WALK_FORWARD_FOLDS` too high for `TRAINER_DATA_WINDOW`, population
-   or generations out of range. Compare the hashed ConfigMaps of two revisions:
+   (`services.trader-trainer.config` of `deploy/helm/trading-model/values.yaml`):
+   `TRAINER_FITNESS_TYPE`, `TRAINER_WALK_FORWARD_FOLDS` too high for
+   `TRAINER_DATA_WINDOW`, population or generations out of range. Compare two
+   chart revisions:
    ```bash
-   kubectl -n $NS rollout history deploy/trader-trainer
-   kubectl -n $NS rollout history deploy/trader-trainer --revision=<n> | grep trader-trainer-config
-   kubectl -n $NS get configmap <trader-trainer-config-hash> -o yaml
+   HELM_DRIVER=configmap helm history trading-model -n $NS
+   HELM_DRIVER=configmap helm get values trading-model -n $NS --revision <n> --all
    ```
 3. **Memory pressure**: `HighMemoryUsage` on `trader-trainer`, or pods
    `OOMKilled` ([runbook-service-down](runbook-service-down.md#1-oomkilled-out-of-memory)).
@@ -55,9 +55,9 @@ Common causes:
 
 ### Remediation
 
-- Bad configuration: `kubectl -n $NS rollout undo deploy/trader-trainer`
-  then fix `deploy/k8s/config/trader-trainer.properties` in Git and run
-  `Deploy`. Never edit a `trader-trainer-config-*` ConfigMap in place.
+- Bad configuration: `HELM_DRIVER=configmap helm rollback trading-model <n> -n $NS`,
+  then fix the chart values in Git and run `Deploy`. Never edit the
+  `trader-trainer-config` ConfigMap in place.
 - Regression: roll back ([runbook-deployment-failure](runbook-deployment-failure.md)).
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.

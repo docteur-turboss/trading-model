@@ -123,7 +123,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: "docker"
-    directories: ["/deploy/k8s/services", "/deploy/k8s/spiffe-helper"]
+    directory: "/deploy/helm/trading-model"
     target-branch: "development"
     schedule:
       interval: "weekly"

@@ -39,16 +39,16 @@ no certificate or TLS secret to create for services.
 ```bash
 # 1. Node agents (SPIRE agent, SPIFFE CSI driver, promtail), once per cluster
 kubectl kustomize deploy/k8s/overlays/staging/node-agents | kubectl apply -f -
-# 2. Application overlay (jobs/ packages a script from outside its directory)
+# 2. Databases, observability, SPIRE (jobs/ packages a script from outside its directory)
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/staging | kubectl apply -f -
-# 3. Schema (scripts/migrations) once MySQL is up
-bash deploy/k8s/scripts/run-migrations.sh trading-model-staging
+# 3. Services (Helm chart; its hooks run the migrations once MySQL is up)
+bash deploy/k8s/scripts/release.sh app trading-model-staging ghcr.io/trading-model <digests-file> staging
 ```
 
 ### Staging secrets, PDBs and access (issue #417)
 
 - **Secrets:** `overlays/<env>/secrets.enc.yaml` (SOPS, [secrets.md](secrets.md)); `deploy.yml` refuses a file that does not decrypt or holds `CHANGE_ME`. CI deploys public test values (`tests/k8s/ci-render.mjs`).
-- **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; enforced by `tests/k8s/check-overlays.mjs`).
+- **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; the chart default).
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
 The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`); on the release PR its advisory group `staging-local` starts from the version staging runs (`ci.yml`).
@@ -61,9 +61,9 @@ The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-
 > ConfigMap `ingress-nginx-controller` set `disable-access-log: "true"` (full caller IP, User-Agent
 > and Referer otherwise; `deploy/staging-local/bootstrap.sh prereqs` does it; `check-prereqs.sh` fails a production deploy otherwise) and leave `use-forwarded-headers` unset, so the controller
 > overwrites any `X-Forwarded-For` sent by the caller. The edge-proxy trusts that
-> header only from the pod CIDR of each overlay (`realip.inc` next to its
-> `kustomization.yaml`, merged into ConfigMap `edge-proxy-nginx`; set the
-> production one to the cluster's real pod CIDR before the first deploy) and logs the caller IP truncated (31 days in Loki). The
+> header only from the pod CIDR of each environment (`edgeProxy.podCidr` of
+> `deploy/helm/trading-model/values-<env>.yaml`; set the production one to the
+> cluster's real pod CIDR before the first deploy) and logs the caller IP truncated (31 days in Loki). The
 > controller's `error_log` keeps no request line but may show the peer IP: keep
 > node log rotation at 7 days or less.
 >
@@ -73,7 +73,7 @@ The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-
 > check once with a `curl` from a known address.
 >
 > **Rate limit at the edge.** `limit_req` / `limit_conn` of
-> `deploy/edge-proxy/default.conf` apply per edge-proxy pod; the three layers:
+> `deploy/helm/trading-model/files/edge-proxy/default.conf` apply per edge-proxy pod; the three layers:
 > [api-gateway.md](../services/api-gateway.md).
 
 ### 2. Configure secrets
@@ -93,27 +93,17 @@ the `letsencrypt-prod` ClusterIssuer must use a DNS-01 solver (zone on
 Cloudflare, API token limited to DNS Edit + Zone Read on that zone), HTTP-01
 cannot complete.
 
-### 4. Deploy all resources
+### 4. Deploy
 
-Staging and production deploy only through the `deploy.yml` workflow (digests, overlay, pre-checks: see [DEPLOY.md](DEPLOY.md)). `deploy-k8s.sh apply` applies the base with `:latest` tags and none of those checks, so it refuses any context but a local development cluster (`kind-*`, `k3d-*`, `minikube`, `docker-desktop`) and needs `ALLOW_DEV_APPLY=1`. Do not run `kubectl apply -k deploy/k8s/` on a shared cluster either.
-
-```bash
-# Local development cluster only
-ALLOW_DEV_APPLY=1 ./deploy/k8s/scripts/deploy-k8s.sh apply
-./deploy/k8s/scripts/deploy-k8s.sh status
-./deploy/k8s/scripts/deploy-k8s.sh smoke-test
-```
+Staging and production deploy only through the `deploy.yml` workflow (digests, overlay, chart, pre-checks: see [DEPLOY.md](DEPLOY.md)).
 
 ## Scaling
 
-### Autoscaling
-
-HPAs (min, max, CPU target) are in `deploy/k8s/config/<service>-autoscaling.yaml` (`audit-logger` and `trader-trainer` have none: two and one fixed replicas).
+HPAs (min, max, CPU target) are `services.<name>.hpa` in `deploy/helm/trading-model/values.yaml` (`audit-logger` and `trader-trainer` have none: two and one fixed replicas).
 
 ## Capacity and cost
 
-Computed from `kubectl kustomize deploy/k8s/overlays/production` (overlay patches
-applied), commit `c73cc1e91`. Per-pod figures sum every container that declares
+Computed from the production overlay and chart, commit `c73cc1e91`. Per-pod figures sum every container that declares
 resources; `spiffe-helper` declares none (it gets the LimitRange defaults, 10m / 32Mi
 requests), so it is not counted.
 Init containers, CronJobs, Jobs and the `trading-model-node` agents are not counted.
@@ -132,7 +122,8 @@ Limits are rarely all reached; size nodes on the requests.
 Recompute (per container; multiply by replicas, or the HPA min/max above, and sum):
 
 ```bash
-kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/production \
+{ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/production; echo ---
+  helm template t deploy/helm/trading-model -f deploy/helm/trading-model/values-production.yaml --set signalRegistry=x; } \
   | kubectl create --dry-run=client --validate=false -o json -f - \
   | jq -r 'select(.kind|IN("Deployment","StatefulSet")) | .metadata.name as $n | .spec.replicas as $r
       | .spec.template.spec.containers[]

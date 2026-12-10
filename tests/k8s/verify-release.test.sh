@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# `deploy-k8s.sh verify-release` (issue #425), off any cluster: a stub `kubectl`
+# `release.sh verify-release` (issue #425), off any cluster: a stub `kubectl`
 # answers the Secret, the edge-proxy call and Prometheus. Checks the pass, each
 # failing check, the key never on a command line, and the repeated window. Needs jq.
 #   bash tests/k8s/verify-release.test.sh
 # shellcheck source=tests/k8s/test-lib.sh
 . "$(dirname "$0")/test-lib.sh"
 
-DEPLOY="$ROOT/deploy/k8s/scripts/deploy-k8s.sh"
+DEPLOY="$ROOT/deploy/k8s/scripts/release.sh"
 
 stub kubectl <<'STUB'
 #!/usr/bin/env bash
@@ -14,7 +14,6 @@ DEFAULT_FRESH='{"data":{"result":[{"value":[0,"42"]}]}}'
 DEFAULT_ALERTS='{"data":{"result":[]}}'
 echo "$*" >>"$STUB_DIR/kubectl.log"
 case "$*" in
-*cluster-info* | "auth can-i"*) ;;
 *"get secret"*gateway-canary-key*) printf 'secret-key' | base64 ;;
 *"exec -i"*api-gateway*) cat >"$STUB_DIR/stdin"; printf '%s' "${STUB_CODE:-200}" ;;
 *prometheus-0*"fs_candles_persisted_total"*) echo "${STUB_FRESH:-$DEFAULT_FRESH}" ;;
@@ -27,16 +26,12 @@ STUB
 # deadline. One real second per call keeps the test short and bounded.
 printf '#!/usr/bin/env bash\necho "$*" >>"$STUB_DIR/sleep.log"\nexec /usr/bin/sleep 1\n' | stub sleep
 export STUB_DIR="$WORK" VERIFY_WINDOW_SECONDS=0
-run() { : >"$WORK/kubectl.log"; : >"$WORK/sleep.log"; bash "$DEPLOY" verify-release >"$WORK/out" 2>&1; }
+run() { : >"$WORK/kubectl.log"; : >"$WORK/sleep.log"; bash "$DEPLOY" verify-release ns >"$WORK/out" 2>&1; }
 
 echo "healthy release"
 if run; then ok "passes"; else ko "should pass"; cat "$WORK/out"; fi
-grep -qx "secret-key" "$WORK/stdin" && ok "canary key sent on stdin" || ko "key not sent"
+grep -qx "secret-key" "$WORK/stdin" && ok "key sent on stdin" || ko "key not sent"
 grep -q "secret-key" "$WORK/kubectl.log" && ko "key on a command line" || ok "key not on a command line"
-
-echo "-n reaches the prerequisite check (issue #3299)"
-: >"$WORK/kubectl.log"; bash "$DEPLOY" -n other firing-critical >/dev/null 2>&1 || true
-grep -qx "auth can-i get deployments -n other" "$WORK/kubectl.log" && ok "checks the -n namespace" || ko "prerequisite check ignored -n"
 
 echo "API call fails"
 if STUB_CODE=401 run; then ko "401 should fail"; else ok "fails"; fi
@@ -61,7 +56,7 @@ REDIS='{"metric":{"alertname":"RedisDown","severity":"critical"}}'
 HB_A='{"metric":{"alertname":"HeartbeatStopped","job":"audit-logger","severity":"critical"}}'
 HB_B='{"metric":{"alertname":"HeartbeatStopped","job":"api-gateway","severity":"critical"}}'
 # The baseline is what firing-critical wrote before the deploy.
-baseline() { : >"$WORK/kubectl.log"; STUB_ALERTS="$(alerts "$@")" bash "$DEPLOY" firing-critical >"$WORK/baseline"; }
+baseline() { : >"$WORK/kubectl.log"; STUB_ALERTS="$(alerts "$@")" bash "$DEPLOY" firing-critical ns >"$WORK/baseline"; }
 baseline "$STALE"
 grep -q 'alertname!%3D%22Watchdog%22' "$WORK/kubectl.log" && ok "firing-critical excludes Watchdog" || ko "Watchdog not excluded from firing-critical"
 if STUB_ALERTS="$(alerts "$STALE")" VERIFY_BASELINE_FILE="$WORK/baseline" run; then ok "baseline alert alone passes"; else ko "baseline alert should pass"; cat "$WORK/out"; fi

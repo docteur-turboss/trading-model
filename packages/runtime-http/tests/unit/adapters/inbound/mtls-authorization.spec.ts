@@ -36,7 +36,7 @@ describe("MTLSAuthorizationMiddleware", () => {
 	it.each([
 		["a caller listed in DEFAULT_ACL", "api-gateway", STATUS],
 		["prometheus on GET /metrics", "prometheus", "/metrics"],
-		["a service on its own GET /metrics (canary gate)", TRAINER, "/metrics"],
+		["a service on its own GET /metrics (release check)", TRAINER, "/metrics"],
 	])("lets through %s", async (_case, caller, path) => {
 		expect(await run(TRAINER, spiffe(caller), "GET", path)).toBeUndefined();
 	});

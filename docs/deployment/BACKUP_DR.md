@@ -280,7 +280,7 @@ rules above, then read them back. `deploy.yml` checks them.
 
 ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
 
-**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; `run-migrations.sh` runs that Job again after the migrations, so the grants exist on a new database.
+**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
 
 - **Before the first production deploy (manual):** `MYSQL_RETENTION_PASSWORD` in the production SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
@@ -513,8 +513,8 @@ bootstrap again within about a minute; if a workload still rejects peers,
 restart its `spiffe-helper` sidecar or wait for its rotation.
 
 **Restore MySQL accounts first** after the loss of the MySQL volume: run
-`bash deploy/k8s/scripts/run-migrations.sh trading-model user-only` (recreates
-`migrator`, `retention`, `exporter`) before
+`bash deploy/k8s/scripts/release.sh mysql-users trading-model <registry> <digests-file> <env>`
+(Job `db-migrate-user` of the chart alone: recreates `migrator`, `retention`, `exporter`) before
 `restore-k8s.sh --components mysql`.
 
 ## Disaster Recovery
@@ -541,7 +541,7 @@ K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
 It prints OK / KO per check and exits 1 on any KO: audit chain, dead letter
 count, `market_candles`, SPIRE entries and trust bundle, run manifest counts.
 Then the service checks:
-`bash deploy/k8s/scripts/deploy-k8s.sh -n <namespace> smoke-test`
+`bash deploy/k8s/scripts/release.sh smoke-test <namespace>`
 ([health endpoints](../operations/on-call.md#health-check-endpoints)).
 
 ### Disaster Recovery Without a Second Region

@@ -52,7 +52,7 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 - **Key:** the authenticated API client (`clientIdentity` from the token), falling back to the remote address. External requests all arrive from the `edge-proxy`, so a per-address limit would put every client in one bucket
 - **Failed authentications:** requests without a valid key are limited per client address (the /24 sent by the edge-proxy), with the same window and maximum. A valid key is never counted nor blocked by this limit
 - **Per pod:** the store is in memory, so each pod counts on its own: the effective limit per client is `RATE_LIMIT_MAX` x pods (HPA 2 to 8).
-- **Three layers:** (1) Ingress `limit-rps: 100` (`deploy/k8s/ingress/gateway-ingress.yaml`); (2) edge-proxy `limit_req` per client address, per edge-proxy replica (`deploy/edge-proxy/default.conf`); (3) this limiter, per gateway pod. The gateway limit is a last guard, not an exact quota.
+- **Three layers:** (1) Ingress `limit-rps: 100` (`deploy/k8s/ingress/gateway-ingress.yaml`); (2) edge-proxy `limit_req` per client address, per edge-proxy replica (`deploy/helm/trading-model/files/edge-proxy/default.conf`); (3) this limiter, per gateway pod. The gateway limit is a last guard, not an exact quota.
 - **Accepted trade-off:** no shared store, as the other in-process limiters ([ADR-0047](../adr/0047-redis-isolation-per-service.md)); an exact per-client quota would need its own decision.
 
 ## Caching

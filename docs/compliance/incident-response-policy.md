@@ -58,7 +58,7 @@ Upon incident detection, the maintainer shall:
 2. Apply security patches or configuration fixes
 3. Restore service from backup if required
 4. Verify fix with CI/CD pipeline (lint → build → test → security scan)
-5. Gradually restore service traffic (canary deployment if applicable)
+5. Gradually restore service traffic
 6. Re-run health checks and verify monitoring metrics normalised
 
 ### 3.5 Post-Mortem

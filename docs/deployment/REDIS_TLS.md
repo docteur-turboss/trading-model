@@ -4,7 +4,7 @@ Server certificate issued by **cert-manager** (same chain as [MySQL](./MYSQL_TLS
 
 ## Mode
 
-`REDIS_TLS_MODE=required` is active (issue #2529, [ADR-0047](../adr/0047-redis-isolation-per-service.md)): `port 0`, `tls-replication yes`, Redis on `6380`, sentinels on `26380`, `tls-expected-peer-name redis`. A change of `REDIS_TLS_MODE` makes `deploy-release.sh apply-overlay` roll Redis with the Deployments instead of last: the bus is down for the pods of the other release meanwhile (accepted, owner, 2026-11-30). The NetworkPolicies allow only `6380`/`26380`: the clear ports were removed once v3.5.0, the first release in `required`, became N-1 (issue #3247); going back to `optional` needs them added back first.
+`REDIS_TLS_MODE=required` is active (issue #2529, [ADR-0047](../adr/0047-redis-isolation-per-service.md)): `port 0`, `tls-replication yes`, Redis on `6380`, sentinels on `26380`, `tls-expected-peer-name redis`. A change of `REDIS_TLS_MODE` makes `release.sh apply` roll Redis with the overlay instead of last: the bus is down for the pods of the other release meanwhile (accepted, owner, 2026-11-30). The NetworkPolicies allow only `6380`/`26380`: the clear ports were removed once v3.5.0, the first release in `required`, became N-1 (issue #3247); going back to `optional` needs them added back first.
 
 ## What exists
 

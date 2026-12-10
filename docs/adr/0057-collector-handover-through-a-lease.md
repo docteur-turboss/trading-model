@@ -4,7 +4,7 @@
 **Date:** 2026-11
 **Supersedes:** ADR-0042 (deleted)
 **Related:** [ADR-0041](./0041-least-privilege-deploy-identities.md) (the deploy identity holds the rights of the new Role), [ADR-0044](./0044-singleton-trainer.md) and [ADR-0058](./0058-trainer-handover-through-a-lease.md) (the trainer got the same handover), [ADR-0017](./0017-no-swallowed-errors.md)
-**Verified by:** `packages/runtime-http/tests/unit/leadership.spec.ts`, `tests/k8s/check-overlays.mjs`, `tests/k8s/run-kind.sh`, `tests/alerts/alerting.test.yml`
+**Verified by:** `packages/runtime-http/tests/unit/leadership.spec.ts`, `tests/k8s/run-kind.sh`, `tests/alerts/alerting.test.yml`
 
 ## Context
 
@@ -19,7 +19,7 @@ Under the `Recreate` singleton of ADR-0042, each release left a collection gap t
 5. **Least privilege.** The Lease is a manifest (applied without `spec`, so a release never overwrites the holder). The Role `financial-scraper-collector-lease` grants `get` and `update` on that Lease name only, and has no `create` (which `resourceNames` cannot restrict). It is bound to the dedicated ServiceAccount `financial-scraper-collector` (issue #714; the HTTP replicas keep `financial-scraper` with no binding). SPIRE maps it to the SPIFFE ID `sa/financial-scraper` (`k8s-entries.sh`), so ACLs and discovery are unchanged. Only the collector pod mounts the token (`automountServiceAccountToken: true` on its template; both ServiceAccounts keep `false`). The NetworkPolicy `financial-scraper-collector-apiserver` opens 443 and 6443 to private ranges for the API server. The deploy identity gets `leases` in `app-role.yaml`.
 6. **Without a Lease name** (compose, dev), the collector collects at once, as before.
 7. **Observability.** `fs_collector_leader` is 1 on the pod that collects. Alert `CollectorNoLeader` fires when no scraper pod reports 1 for 2 min ([runbook-market-data-stale](../operations/runbooks/runbook-market-data-stale.md#collectornoleader)).
-8. **Checks.** `check-overlays.mjs` requires the strategy above, `COLLECTOR_LEASE_NAME`, the Lease, and a Role limited to it. The kind job measures, in MySQL with the Binance stub (scrape every 10 s), the longest gap between two order books of BTCUSDT across the upgrade N-1 → N and across a rolling restart of N. It must stay under 30 s. `verify-market-data` stays after the rollout.
+8. **Checks.** The kind job measures, in MySQL with the Binance stub (scrape every 10 s), the longest gap between two order books of BTCUSDT across the upgrade N-1 → N and across a rolling restart of N. It must stay under 30 s. `verify-market-data` stays after the rollout.
 
 ## Consequences
 

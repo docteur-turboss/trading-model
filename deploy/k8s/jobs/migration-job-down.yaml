@@ -1,7 +1,7 @@
 #  Rolls back applied SQL migrations against the MySQL database.
 #
 #  Used in the deployment rollback runbook (audit A10). Normally run through
-#  `deploy/k8s/scripts/deploy-k8s.sh migrate-down [N|all]`, which does the
+#  `deploy/k8s/scripts/release.sh migrate-down <namespace> [N|all]`, which does the
 #  steps below. Migrations are rolled back newest first.
 #
 #  ROLLBACK_COUNT (a positive integer, or "all" for every applied migration)
@@ -9,7 +9,7 @@
 #  missing value is never picked up silently: always (re)create it before the
 #  job. The pod template of a Job is immutable: delete the previous job first.
 #  The migrations are in the db-migrate image: use the digest of the release
-#  whose migrations are rolled back (MIGRATE_IMAGE, see deploy-k8s.sh).
+#  whose migrations are rolled back (MIGRATE_IMAGE, see release.sh).
 #
 #    kubectl create configmap migration-rollback -n <ns> \
 #      --from-literal=ROLLBACK_COUNT=<N|all> --dry-run=client -o yaml | kubectl apply -f -
@@ -44,7 +44,7 @@ spec:
       containers:
         - name: migrate
           image: ghcr.io/trading-model/db-migrate:latest
-          # run-migrations.sh pins the digest; IfNotPresent also lets kind use the loaded image.
+          # release.sh pins the digest; IfNotPresent also lets kind use the loaded image.
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: true

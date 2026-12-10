@@ -1,0 +1,24 @@
+# One pod per workload; a PDB never blocks a node drain (issue #417).
+edgeProxy:
+  # kind default pod CIDR; change it if the cluster uses another.
+  podCidr: 10.244.0.0/16
+
+services:
+  api-gateway:
+    hpa: {minReplicas: 1, maxReplicas: 1}
+    pdb: {minAvailable: null, maxUnavailable: 1}
+  audit-logger:
+    replicas: 1
+    pdb: {minAvailable: null, maxUnavailable: 1}
+  edge-proxy:
+    hpa: {minReplicas: 1, maxReplicas: 1}
+    pdb: {minAvailable: null, maxUnavailable: 1}
+  financial-scraper:
+    hpa: {minReplicas: 1, maxReplicas: 1}
+    pdb: {minAvailable: null, maxUnavailable: 1}
+  risk-execution:
+    pdb: {maxUnavailable: 1}
+
+persistentVolumeClaims:
+  trainer-checkpoints-pvc:
+    resources: {requests: {storage: 50Gi}}

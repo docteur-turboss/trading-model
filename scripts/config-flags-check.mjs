@@ -26,7 +26,7 @@ const ALLOWED_UNSET = {
 
 /** Profiles: what a real deployment can set. Tests and docs are not profiles. */
 const PROFILE_ROOTS = ['.env.example', 'docker-compose.yml', 'deploy', '.github/workflows/deploy.yml'];
-const PROFILE_FILE = /(\.ya?ml|\.conf|\.hcl|\.sh|\.env\.example|\.properties|Dockerfile|\.json)$/;
+const PROFILE_FILE = /(\.ya?ml|\.tpl|\.conf|\.hcl|\.sh|\.env\.example|Dockerfile|\.json)$/;
 
 const ENV_KEY = /^\s*([A-Z][A-Z0-9_]{2,}):\s*(z\b|[A-Za-z]+Schema\b)/;
 const PARSED_ENV_READ = /\b(?:env|ENV)\.([A-Z][A-Z0-9_]{2,})\b/g;
@@ -118,12 +118,6 @@ for (const [name, files] of [...parsedReads].sort(([a], [b]) => a.localeCompare(
 const envExample = readFileSync(join(ROOT, '.env.example'), 'utf8');
 for (const [, name] of readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8').matchAll(/\$\{([A-Z0-9_]+):\?/g)) {
   if (!new RegExp(`^${name}=`, 'm').test(envExample)) errors.push(`${name}: required by docker-compose.yml but has no uncommented line in .env.example`);
-}
-// decision-consumer splits and sizes orders on the limits of risk-execution: the two ConfigMaps must carry the same values.
-const properties = (service) => readFileSync(join(ROOT, 'deploy/k8s/config', `${service}.properties`), 'utf8');
-for (const name of ['RISK_ALLOCATED_CAPITAL', 'RISK_INSTRUMENTS', 'RISK_LIMITS_JSON']) {
-  const [dcn, rx] = ['decision-consumer', 'risk-execution'].map((service) => new RegExp(`^${name}=(.*)$`, 'm').exec(properties(service))?.[1]);
-  if (dcn !== rx) errors.push(`${name}: decision-consumer.properties (${dcn}) differs from risk-execution.properties (${rx})`);
 }
 for (const name of Object.keys(ALLOWED_UNSET)) {
   if (!read.has(name)) errors.push(`${name}: in ALLOWED_UNSET but no code reads it`);

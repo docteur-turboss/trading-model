@@ -168,7 +168,7 @@ acl_args() {
 	print_args --masteruser ha --masterauth "$REDIS_INTERNAL_PASSWORD"
 	print_args --user ha on ">$REDIS_INTERNAL_PASSWORD" allchannels -@all +psync +replconf +ping
 	print_args +role +info +multi +exec +slaveof +replicaof +subscribe +publish
-	# client|pause: writes held on the old master of a planned failover (deploy-release.sh, ADR-0090).
+	# client|pause: writes held on the old master of a planned failover (release.sh, ADR-0090).
 	print_args "+config|rewrite" "+client|setname" "+client|kill" "+script|kill" "+client|pause" "+client|unpause"
 	# Operator procedures (runbook-message-bus-outage, retired topic): destroys a consumer group. Shares the ha password.
 	print_args --user operator on ">$REDIS_INTERNAL_PASSWORD" -@all "~trading-model:message-manager:*" +xgroup +srem

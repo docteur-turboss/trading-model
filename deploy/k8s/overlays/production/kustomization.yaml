@@ -12,35 +12,6 @@ components:
   - ../../ingress/hosts
 
 patches:
-  # Redis runs master + 2 replicas in production only: a journal write is
-  # accepted once one replica holds it (ADR-0073). Staging has one Redis node,
-  # where WAIT 1 can never succeed. The bus services publish with their own XADD (ADR-0073).
-  - target:
-      kind: ConfigMap
-      name: "^(audit-logger|trader-trainer|model-evaluator|risk-execution|decision-consumer)-config$"
-    patch: |-
-      - op: add
-        path: /data/JOURNAL_MIN_REPLICAS
-        value: "1"
-  # Only this overlay names the deployment "production", the one environment
-  # where EXECUTION_MODE=live may ever be set (ADR-0064 §6, checked by
-  # tests/k8s/check-overlays.mjs). The mode stays paper: no live adapter exists.
-  - target:
-      kind: ConfigMap
-      name: risk-execution-config
-    patch: |-
-      - op: replace
-        path: /data/DEPLOYMENT_ENV
-        value: production
-  # The audit chain must be anchored in production (ADR-0027): audit-logger
-  # refuses to start without AUDIT_ANCHOR_BUCKET (Secret audit-anchor-s3).
-  - target:
-      kind: ConfigMap
-      name: audit-logger-config
-    patch: |-
-      - op: add
-        path: /data/AUDIT_ANCHOR_REQUIRED
-        value: "true"
   # Backups encrypted for at least two distinct age keys in production
   # (operator key + escrow key, issue #327): init_encryption refuses to write
   # a dump for fewer, and deploy.yml checks BACKUP_AGE_RECIPIENTS against this
@@ -62,15 +33,6 @@ patches:
       kind: CronJob
       name: db-backup-volumes
     patch: *min-recipients
-  # Checkpoints measure ~28 KB per model (1.1 MB for 2 symbols x 20 models). 1Gi
-  # here only: a bound PVC cannot shrink, and staging keeps its 50Gi (issue #2393).
-  - target:
-      kind: PersistentVolumeClaim
-      name: trainer-checkpoints-pvc
-    patch: |-
-      - op: replace
-        path: /spec/resources/requests/storage
-        value: 1Gi
   # Members of one replica set never share a node (issue #2821, ADR-0024). The
   # base keeps its preferred anti-affinity, which staging (one kind node) needs.
   - target: {kind: StatefulSet, name: redis}
@@ -153,10 +115,3 @@ patches:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/component: prometheus
-
-# Pod CIDR trusted by the edge-proxy for X-Forwarded-For (issue #732).
-configMapGenerator:
-  - name: edge-proxy-nginx
-    behavior: merge
-    files:
-      - realip.inc=realip.inc

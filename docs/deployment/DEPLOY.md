@@ -16,14 +16,13 @@ Open the **Actions** tab → **Deploy** → **Run workflow**, then select:
 |-------|-------------|
 | `environment` | `staging` or `production` |
 | `image_tag` | Required: release to deploy, `v1.2.3` or `1.2.3` (prereleases too). Staging also accepts `latest` (the highest stable release); production refuses anything but a release, before the cluster is reached. Resolved to image digests before anything is applied |
-| `canary` | Run canary + smoke test with automatic rollback on failure |
-| `rollback` | Full rollback to the previous release `image_tag`, with no backup, migration or canary: see [Rollback](#rollback) |
+| `rollback` | Full rollback to the previous release `image_tag`, with no backup or migration: see [Rollback](#rollback) |
 | `preflight_only` | Run every prerequisite guard and a server-side dry-run of the apply, change nothing: see [Preflight](#preflight) |
 
 ### Preflight
 
 `preflight_only: true` runs every guard of a real deploy (each goes on after a
-failure), then a server-side dry-run of the three applies (`deploy-release.sh dry-run`).
+failure), then a server-side dry-run of the applies, overlay and chart (`release.sh dry-run`).
 Nothing is written. The run summary lists every guard (never a secret value);
 the job fails when one would stop a real deploy.
 
@@ -39,7 +38,7 @@ In production a MySQL-only `db-backup` Job runs before the migrations; its end t
 ### Source of the manifests and migrations
 
 For a release `image_tag`, the workflow checks out that git tag, whatever branch
-it was dispatched from: overlay, node agents, migrations and scripts come from the
+it was dispatched from: overlay, chart, node agents, migrations and scripts come from the
 release (commit in the log and in annotation `trading-model.dev/git-sha`).
 Staging with `latest` keeps the dispatch ref, which may not match the images.
 A tag older than a script the workflow calls fails the deploy: deploy that release
@@ -145,16 +144,20 @@ lifecycle rules and read them back
 ```
 0. Resolve the release ref (production: vX.Y.Z or vX.Y.Z-rc.N only) and check out its tag
 1. Configure kubectl (two kubeconfigs: application and cluster-scope, from secrets)
-2. Resolve every image tag to a digest (fails if the release was not published)
+2. Resolve every image tag to a digest (fails if the release was not published), verify the signatures
 3. Check secrets (SOPS file decrypts with SOPS_AGE_KEY, every key, no CHANGE_ME)
-   Check ingress hosts and `realip.inc` (production: no `example.com`, no `PLACEHOLDER`; staging: warning)
-4. Apply cluster-scope objects (namespace, ClusterRoles), the application secrets, SPIFFE node components, run database migrations
-5. Canary gate on live traffic (if enabled)
-6. Apply overlay (deploy/k8s/overlays/<env>, images pinned by digest; namespaced part, application identity)
-7. Wait for rollout of all services, smoke test, `verify-market-data`, then `verify-release` (see "Release verification")
+   Check ingress hosts and edgeProxy.podCidr (production: no `example.com`, no `PLACEHOLDER`; staging: warning)
+4. Apply cluster-scope objects (namespace, ClusterRoles), the application secrets, SPIFFE node components
+5. Apply overlay (deploy/k8s/overlays/<env>: databases, observability, SPIRE, by digest; Redis held), wait for MySQL and Redis
+6. Deploy the services: `release.sh app`, helm upgrade --install --atomic of deploy/helm/trading-model
+   (values.yaml + values-<env>.yaml [+ values-<K8S_OVERLAY>.yaml], digests); hooks run the migrations first
+7. Roll Redis, smoke test, `verify-market-data`, then `verify-release` (see "Release verification")
 ```
 
-Keys and values: [secrets.md](secrets.md).
+Keys and values: [secrets.md](secrets.md). Service configuration is `services.<name>.config` in
+the chart values: a change rolls the pods (`checksum/config` annotation). The Helm release
+`trading-model` is stored in ConfigMaps (`HELM_DRIVER=configmap`). The release version and
+git SHA are Deployment annotations (`trading-model.dev/release-version`, `trading-model.dev/git-sha`).
 
 **Ingestion during a release.** The collector surges a second pod and hands over a
 Lease (ADR-0057): the gap is seconds. `Verify market data resumed` waits up to
@@ -162,17 +165,13 @@ Lease (ADR-0057): the gap is seconds. `Verify market data resumed` waits up to
 staging: warning; `MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).
 `CollectorNoLeader` fires if no pod holds the Lease for 2 min.
 
-Rollback on failure is automatic ([Rollback](#rollback)). The recorded revisions
-stay in ConfigMap `deploy-revisions` until a deploy or a rollback succeeds, so a
-re-run after an unfinished rollback still returns to them; after repairing the
-cluster by hand, delete it (`deploy-release.sh forget <ns>`). A re-run refuses a
-record whose revisions left the history.
+Rollback on failure is automatic ([Rollback](#rollback)).
 
 - **Failure or cancellation after "Apply overlay" started**: the rollback runs
   (Slack event `rolled-back`).
 - **Failure before "Apply overlay"**: no rollback (Slack `failed-before-overlay`).
   Never undone automatically: cluster-scope objects, SPIFFE node components, the
-  application secrets, expand migrations (ADR-0040), Mongo init Jobs.
+  application secrets.
 
 ## Production deployment
 
@@ -190,8 +189,8 @@ the repository can check, and lists every gap in one run. What stays manual
    [Prerequisites](#prerequisites-secrets).
 2. **Cluster**: the operators and classes of
    [KUBERNETES.md](KUBERNETES.md) (CRDs, `rwx-csi`, IngressClass `nginx`,
-   ClusterIssuer), the production pod CIDR in
-   `realip.inc` and the real Ingress hosts.
+   ClusterIssuer), the production pod CIDR in `edgeProxy.podCidr` of
+   `deploy/helm/trading-model/values-production.yaml` and the real Ingress hosts.
 3. **Deploy identities**: both kubeconfigs, [Deploy identities](#deploy-identities).
 4. **Secrets**: the age key in `SOPS_AGE_KEY` and every key encrypted in
    `deploy/k8s/overlays/production/secrets.enc.yaml` ([secrets.md](secrets.md)).
@@ -206,109 +205,55 @@ the repository can check, and lists every gap in one run. What stays manual
    the provider, region and DPA of every operator-chosen service of
    [third-party-dpas.md](../compliance/third-party-dpas.md#operator-chosen-services).
 
-Not checked by the preflight: the register, a canary or a real rollout.
+Not checked by the preflight: the register or a real rollout.
 
 ### Each production release
 
 1. `bun run release:publish` (on `development`), merge its PR into `main`, then `bun run release:tag` ([release.md](../contributing/release.md))
 2. Wait for `release.yml`
-3. Run the `Deploy` workflow against `production`, canary enabled
+3. Run the `Deploy` workflow against `production`
 
 ## Replicas and the HPA
 
-A Deployment driven by an HPA carries no `spec.replicas` in `deploy/k8s/services/` (an apply must not reset the pod count). `trader-trainer` (ADR-0044, ADR-0058) and `financial-scraper-collector` (ADR-0057) have no HPA, keep `replicas: 1` and surge one pod that works only once it holds its Lease. `check-overlays.mjs` enforces these rules. A tag older than ADR-0044 brings `trader-trainer-hpa` back and nothing removes it (issue #2655): delete it by hand.
-
-Moving an existing cluster over: `deploy.yml` removes `spec.replicas` from the `last-applied-configuration` annotation before the apply. By hand: `kubectl apply edit-last-applied deployment/<name> -n <ns>` and delete the `replicas` line before applying the new overlay, else the Deployment drops to 1 pod.
+The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`, `financial-scraper`). `trader-trainer` (ADR-0044, ADR-0058) and `financial-scraper-collector` (ADR-0057) have no HPA, keep `replicas: 1` and surge one pod that works only once it holds its Lease.
 
 ## Rollback
 
-Rollback is automatic on failure in the `Deploy` workflow: each Deployment goes
-back to the revision recorded before the overlay (`rollout undo --to-revision`,
-`deploy/k8s/scripts/deploy-release.sh`, exercised by the CI `k8s` job).
+Rollback is automatic in the `Deploy` workflow:
 
-**SPIRE order.** A SPIRE agent must not be newer than the server it talks to. The node agents are applied before the server, so a release bumps the server only; the agents (`deploy/k8s/node-agents/spire-agent.yaml`) take that version in the next release. The rollback above does not touch the agents: to downgrade, move the agents back first, then the server. `tests/k8s/check-overlays.mjs` fails when the agent minor is higher than the server's.
+- a failed "Deploy the services" (hook, rollout, timeout) is undone by `--atomic`: the chart returns to its previous revision;
+- a later failure (Redis, smoke test, verify) runs "Rollback on failure": `helm rollback` of the chart, and `release.sh rollback-redis`, which returns the Redis StatefulSets to the revisions recorded before the overlay. Their data is not restored;
+- the first Helm deploy of an environment adopts the objects of the last kustomize release (`--take-ownership`) without `--atomic`: it has no revision to return to. If it fails, deploy the previous release with the `deploy.yml` of its own tag.
 
-"Wait for rollout" gives each Deployment 180 s plus its
-`terminationGracePeriodSeconds`.
+The chart rollback restores the images, configuration, NetworkPolicies, PDBs, HPAs and Leases of the services. It does not restore the overlay (databases, observability, SPIRE, CronJobs), the SPIFFE node agents or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
 
-What the rollback restores:
+**SPIRE order.** A SPIRE agent must not be newer than the server it talks to. The node agents are applied before the server, so a release bumps the server only; the agents (`deploy/k8s/node-agents/spire-agent.yaml`) take that version in the next release. No rollback touches the agents: to downgrade, move the agents back first, then the server.
 
-- the image of every Deployment (by digest);
-- the Redis and Redis Sentinel StatefulSets, rolled back first (ADR-0047), and
-  deletes their pods of the failed release that never turned ready. Their data
-  is not restored;
-- the service configuration: pod templates name content-hashed ConfigMaps
-  (`<service>-config`, edge-proxy nginx), which are never pruned.
-
-The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; smoke and verify-release as for an upgrade; annotation `trading-model.dev/rollback-of`; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input; it runs the record, Redis and rollback steps with N's `deploy-release.sh`. Never return to N-1 by a plain deploy of its tag: N-1's script does not know N's Redis downgrade nor its record format (issue #3870):
+For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag: it applies the overlay of N-1, deletes the NetworkPolicies only N has outside the chart (`release.sh prune-network-policies`: N's `default-deny-all` would cut N-1 pods off DNS), then `helm upgrade --no-hooks` with the chart of N-1 (no migration), smoke and verify-release as for an upgrade (`tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N's overlay are not deleted. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N: it runs the schema, NetworkPolicy and Redis steps with N's `release.sh` (N-1's does not know N's Redis downgrade, issue #3870). A tag older than the chart cannot be redeployed this way: run the `deploy.yml` of that tag.
 
 ```bash
 gh workflow run deploy.yml --ref v<N> \
   -f environment=production -f image_tag=v<N-1> -f rollback=true
 ```
 
-What the automatic rollback does not restore (still at N+1):
-
-- the other Deployments (`spire-server`, whose `spire-entries` sidecar runs the
-  `spire-tools` image of the release, and the infrastructure ones);
-- the other StatefulSets (MySQL, MongoDB...), CronJobs, Jobs, HPAs, PDBs,
-  NetworkPolicies, Services, the SPIFFE node agents (`trading-model-node`) and
-  the fixed-name ConfigMaps (`backup-encryption`, `mysql-client-tls`);
-- the database schema: migrations already applied stay applied;
-- the `last-applied-configuration` annotation (still the manifest of N+1;
-  `kubectl` warns, the next apply works).
-
-A Deployment created by the failed deploy has no earlier revision: the step
-deletes it (the next deploy recreates it).
-
-By hand, per service (also when GHCR or Sigstore is unavailable and the
-workflow fails at `Resolve image digests` / `Verify image signatures`; images
-stay cached on the nodes). `kubectl set image` would only change the image and
-keep the new configuration. Each service's `<route>`:
-[on-call.md](../operations/on-call.md#health-check-endpoints).
+By hand (also when GHCR or Sigstore is unavailable and the workflow fails at `Resolve image digests` / `Verify image signatures`; images stay cached on the nodes):
 
 ```bash
-kubectl rollout history -n trading-model deployment/<service-name>
-# Previous revision, image and its hashed ConfigMap (--to-revision=<N> for another one)
-kubectl rollout undo -n trading-model deployment/<service-name>
-kubectl rollout status -n trading-model deployment/<service-name>
-kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
-  wget -qO- http://localhost:3001/<route>
+HELM_DRIVER=configmap helm history trading-model -n trading-model
+HELM_DRIVER=configmap helm rollback trading-model <revision> -n trading-model --wait
 ```
 
-The canary (`deploy-k8s.sh canary`) copies the running pod template, so it runs
-the new image with the configuration of the current release, not the new one.
-
-`deploy-k8s.sh migrate-down` provisions `migrator` itself (job `db-migrate-user`) before rolling the schema back; pass `MIGRATE_IMAGE` of the release being rolled back.
-Redeploying an old tag runs that tag's own `deploy.yml` and manifests, not the current ones.
-
-### Canary gate
-
-`deploy.yml` runs `deploy-k8s.sh canary-all`: 6 canaries in parallel over one
-window. The singletons (`trader-trainer`, `financial-scraper-collector`) get none.
-Every canary is removed if one gate fails.
-
-| GitHub variable | Default | Meaning |
-|---|---|---|
-| `CANARY_GATE_SECONDS` | `120` | Observation window |
-| `CANARY_MIN_REQUESTS` | `20` | Real requests a canary must serve: fewer is a failure (no signal is not a pass) |
-| `CANARY_ERROR_THRESHOLD_PCT` | `5` | Maximum 4xx/5xx share |
-| `CANARY_READINESS_ONLY` | empty | Comma-separated services whose gate checks readiness and routing only |
-
-`canary_start api-gateway` restarts `edge-proxy` so its keep-alive pool does not
-pin traffic to the old pods (a failed restart aborts the canary). Add a service to
-`CANARY_READINESS_ONLY` only when a healthy environment gives it no traffic.
-Test: `bash tests/k8s/canary-gate.test.sh`.
+`release.sh migrate-down <ns> [N|all]` rolls the schema back; pass `MIGRATE_IMAGE` of the release being rolled back.
 
 ### Release verification
 
-After the smoke test, `deploy.yml` runs `deploy-k8s.sh verify-release`. Each pass checks
-an API call through `edge-proxy` (200 expected, with the first `AUTH_TOKENS` key, never
-printed), a candle persisted in the last 15 min and no `severity="critical"` alert firing
+After the smoke test, `deploy.yml` runs `release.sh verify-release <ns>`. Each pass checks
+an API call through `edge-proxy` (200 expected, with the key of Secret `gateway-canary-key`,
+GitHub secret `GATEWAY_CANARY_KEY`, never printed), a candle persisted in the last 15 min and no `severity="critical"` alert firing
 (`Watchdog` excluded). Any failed pass over the window triggers "Rollback on failure";
 market data may be missing until first seen, then must stay.
 
-Critical alerts already firing before the deploy are recorded (`deploy-k8s.sh
+Critical alerts already firing before the deploy are recorded (`release.sh
 firing-critical`, `VERIFY_BASELINE_FILE`): staging only reports them (same `alertname` +
 `job` = same alert). Production refuses to start while one fires, unless the
 `workflow_dispatch` input `allow_firing_alerts` is set (hotfix; alerts and actor logged),
@@ -323,5 +268,5 @@ which then applies the same baseline. Staging skips the market-data check and ig
 
 Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` runs the same command.
 
-Schema: `deploy-k8s.sh migrate-down [N|all]`, see the runbook
+Schema: `release.sh migrate-down <ns> [N|all]`, see the runbook
 [Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).

@@ -1,37 +1,29 @@
-#  MySQL user of the migration Jobs
-#  Creates (or updates) the `migrator` user: DDL/DML on financial_scraper only,
-#  no other schema, no administrative privilege. db-migrate and
-#  db-migrate-down connect as this user, never as root.
-#
-#  This is the only Job that reads MYSQL_ROOT_PASSWORD. It is idempotent, so it
-#  runs on every deploy (deploy/k8s/scripts/run-migrations.sh): it covers a
-#  database initialised before the user existed, and applies a rotated
-#  MYSQL_MIGRATE_PASSWORD. Delete the previous job first (immutable template).
-#
-#  Also creates the `retention` user of the db-retention CronJob (ADR-0051):
-#  SELECT and DELETE on the four purged tables, nothing else. Its password is
-#  MYSQL_RETENTION_PASSWORD (optional key: a cluster whose Secret does not have
-#  it yet skips the user, and db-retention then fails visibly).
-#
-#  And the `exporter` user of the mysqld-exporter sidecars (ADR-0056): PROCESS,
-#  REPLICATION CLIENT, SELECT on performance_schema, 3 connections at most, no
-#  application data. Password MYSQL_EXPORTER_PASSWORD (optional key, skipped
-#  when absent: the exporters then report mysql_up 0).
-#
-#  Every network user (migrator, retention, exporter, and the image
-#  users scraper and root) is bound to its cert-manager client certificate with
-#  REQUIRE ISSUER / SUBJECT (issue #767, mysql-tls.yaml): CN = user name.
+{{- /*
+Migrations as Helm hooks (ADR-0040): before the Deployments change,
+db-migrate-user (root, idempotent) provisions the least-privilege `migrator`
+user, then db-migrate applies the pending migrations of the db-migrate image
+as `migrator`. After the rollout db-migrate-grants runs the user job again:
+the `retention` grants need the tables, and a mysql-0 that only now serves
+its cert-manager certificate gets its users bound (MYSQL_TLS.md).
+db-migrate-user also creates `retention` (ADR-0051) and `exporter` (ADR-0056);
+every network user is bound to its client certificate (issue #767): CN = user.
+A failed hook fails the release, which --atomic rolls back.
+*/ -}}
+{{- define "tm.userJob" -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: db-migrate-user
-  annotations:
-    description: "Creates the least-privilege MySQL user of the migration Jobs"
+  name: {{ .name }}
+  labels:
     app.kubernetes.io/part-of: trading-model
+  annotations:
+    helm.sh/hook: {{ .hook }}
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
   ttlSecondsAfterFinished: 600
   backoffLimit: 2
-  activeDeadlineSeconds: 180
+  activeDeadlineSeconds: {{ mul 180 .Values.timeoutFactor }}
   template:
     metadata:
       labels:
@@ -126,7 +118,7 @@ spec:
                 if [ "$(mysql -h mysql-primary -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='financial_scraper' AND table_name='$t'")" = 1 ]; then
                   mysql -h mysql-primary -u root -e "GRANT SELECT, DELETE ON financial_scraper.$t TO 'retention'@'%'"
                 else
-                  echo "table $t not created yet: grant on the next run (run-migrations.sh runs this job again after the migrations)"
+                  echo "table $t not created yet: granted by the post-upgrade run of this job"
                 fi
               done
               echo "retention user ready"
@@ -176,12 +168,94 @@ spec:
             secretName: mysql-client-root
         - name: mysql-client-tls
           configMap:
-            name: mysql-client-tls
+            name: mysql-client-tls{{- end }}
+{{ include "tm.userJob" (dict "name" "db-migrate-user" "hook" "pre-install,pre-upgrade" "Values" .Values) }}
 ---
-apiVersion: v1
-kind: ServiceAccount
+apiVersion: batch/v1
+kind: Job
 metadata:
-  name: migration-runner
-  annotations:
+  name: db-migrate
+  labels:
     app.kubernetes.io/part-of: trading-model
-automountServiceAccountToken: false
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 2
+  # 012 copies market_trades by batches: ~135 s per 3 M rows on the CI SSD, several times
+  # that on the staging-local HDD (issue #2377). The helm --timeout of release.sh is longer.
+  activeDeadlineSeconds: {{ mul 900 $.Values.timeoutFactor }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: db-migrate
+        app.kubernetes.io/part-of: trading-model
+    spec:
+      serviceAccountName: migration-runner
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ include "tm.image" (dict "root" $ "name" "db-migrate") }}
+          # Pinned by digest (deploy.yml); IfNotPresent also lets kind use the loaded image.
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          args:
+            - up
+          env:
+            - name: DB_HOST
+              value: mysql-primary
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_USER
+              value: migrator
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_MIGRATE_PASSWORD
+            - name: DB_NAME
+              value: financial_scraper
+            # Server certificate checked with the internal CA, host name included (ADR-0060).
+            - name: DB_SSL_CA
+              value: /etc/mysql-tls/ca.crt
+            # Client certificate of user `migrator` (Secret mysql-client-migrator).
+            - name: DB_SSL_CERT
+              value: /etc/mysql-tls/tls.crt
+            - name: DB_SSL_KEY
+              value: /etc/mysql-tls/tls.key
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: mysql-tls
+              mountPath: /etc/mysql-tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: mysql-tls
+          secret:
+            secretName: mysql-client-migrator
+---
+{{ include "tm.userJob" (dict "name" "db-migrate-grants" "hook" "post-install,post-upgrade" "Values" .Values) }}
