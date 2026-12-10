@@ -1,7 +1,7 @@
 /**
  * Checks every `@trading-model/*` import against the importing workspace's package.json
  * (dependencies, devDependencies for tests, no unused or self import), the acyclic package
- * graph, and the package lists of README.md and docs/standards/architecture-standards.md.
+ * graph, and the package list of README.md.
  *
  * Usage: node scripts/check-deps.mjs
  */
@@ -10,7 +10,6 @@ import { join, relative } from 'node:path';
 import { internalNames } from './jest-workspace-mapper.cjs';
 import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
 
-const SCOPE = '@trading-model/';
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test)\.(ts|tsx)$/;
 const IMPORT_SPECIFIER = /["'](@trading-model\/[a-z0-9-]+)(?:\/[^"']*)?["']/g;
@@ -108,27 +107,10 @@ function checkInventory(workspaces) {
   return errors;
 }
 
-/** The services table of architecture-standards.md must list each service's @trading-model/* dependencies exactly (issue #363). */
-function checkServiceTable(workspaces) {
-  const doc = readFileSync(join(ROOT, 'docs/standards/architecture-standards.md'), 'utf8');
-  const rows = new Map(
-    [...doc.matchAll(/^\| ([a-z-]+) \| ([a-z, -]+) \|\r?$/gm)].map((m) => [m[1], m[2].split(', ').sort().join(', ')]),
-  );
-  const errors = [];
-  for (const ws of workspaces.filter((w) => w.dir.startsWith(join(ROOT, 'services')))) {
-    const want = [...ws.deps].map((n) => n.slice(SCOPE.length)).sort().join(', ');
-    if (rows.get(ws.name) !== want) {
-      errors.push(`docs/standards/architecture-standards.md: ${ws.name} row is "${rows.get(ws.name)}", package.json has "${want}"`);
-    }
-  }
-  return errors;
-}
-
 const workspaces = loadWorkspaces();
 exitOnErrors('check-deps failed', [
   ...checkManifests(workspaces),
   ...checkCycles(workspaces),
   ...checkInventory(workspaces),
-  ...checkServiceTable(workspaces),
 ]);
 console.log(`check-deps: ${workspaces.length} workspaces OK`);

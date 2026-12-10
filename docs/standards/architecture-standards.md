@@ -26,18 +26,6 @@ The graph is not kept by hand: each `package.json` is the source. `bun run deps:
 
 > **Dependency direction:** `primitives` and `contracts` never import `runtime-http` or a higher package. The concrete logger lives in `runtime-http`, which fills the `LoggerPort` registry of `@trading-model/contracts/logger-registry` at import time.
 
-Services and their `@trading-model/*` dependencies (the `dependencies` of each `package.json`, checked by `bun run deps:check`; the trader-trainer directory is the package `trader-trainer`):
-
-| Service | Dependencies |
-| --- | --- |
-| api-gateway | contracts, runtime-http, primitives |
-| audit-logger | messaging-client, contracts, runtime-http, persistence, primitives |
-| model-evaluator | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-| risk-execution | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-| decision-consumer | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-| financial-scraper | contracts, runtime-http, primitives |
-| trader-trainer | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-
 ## Workload Identity & Security Model
 
 - All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, MongoDB `requireTLS` ADR-0060 / ADR-0067, Redis ADR-0047: `REDIS_TLS_MODE=required`).
@@ -63,8 +51,8 @@ services/<name>/
 │   ├── domain/             # Entities, domain services, ports (interfaces)
 │   ├── adapters/           # Driven/driving adapters (HTTP controllers, routes, clients)
 │   │   ├── inbound/        # Express controllers, route definitions
-│   │   └── outbound/       # HTTP/WS clients to other services
-│   ├── infrastructure/     # External integrations (Redis, MongoDB, HTTP), config/env.ts
+│   │   └── outbound/       # HTTP clients to other services
+│   ├── infrastructure/     # External integrations (Redis, MongoDB, HTTP), config/env.ts (Zod env)
 │   ├── config/             # container.ts (composition root), metrics, service clients
 │   └── shared/             # Shared types, constants, utils
 ├── tests/

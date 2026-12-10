@@ -213,47 +213,6 @@ Not checked by the preflight: the register or a real rollout.
 2. Wait for `release.yml`
 3. Run the `Deploy` workflow against `production`
 
-### Upgrading from 3.0.x: rewrite the Redis AOF first
-
-Redis 8.x (3.1.0 and later) crash-loops while replaying an AOF increment written
-by 7.4.11 (3.0.x, issue #2407):
-
-```
-# ==> listpack.c:1788 'lpValidateNext(lp, &p, lpbytes)' is not true
-```
-
-Emptying the AOF loses the bus journal (ADR-0073): rewrite it under 7.4 before
-the first start on 8.x, once per data volume, with `scripts/redis-aof-rewrite.sh`
-(offline: no ACL user may run `BGREWRITEAOF`). It prints the key count; the node
-on 8.x must report the same `DBSIZE`. Only nodes with the AOF on are concerned.
-Rewrite on a Docker or Kubernetes volume, never on a Windows bind mount
-(the rewrite fails there).
-
-Kubernetes, before the `Deploy` of 3.1.x (the bus is down until Redis is back):
-
-```bash
-OLD=redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf   # 7.4.11
-kubectl -n "$NS" scale statefulset redis --replicas=0
-kubectl -n "$NS" wait --for=delete pod -l app.kubernetes.io/component=redis --timeout=120s
-for i in 0 1 2; do
-  kubectl -n "$NS" run "redis-aof-rewrite-$i" --rm -i --restart=Never --image="$OLD" --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":999,"runAsGroup":999,"fsGroup":999,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"rewrite","image":"'"$OLD"'","command":["sh","-s"],"stdin":true,"stdinOnce":true,"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"redis-data-redis-'"$i"'"}}]}}' < scripts/redis-aof-rewrite.sh
-done
-```
-
-Then run the `Deploy` of 3.1.x: its apply brings the StatefulSet back to 3 pods
-on 8.x. A StatefulSet held by `partition` (staging-local) is restarted by hand
-instead ([STAGING_LOCAL.md](STAGING_LOCAL.md#database-pods-across-releases)).
-
-Compose, before `docker compose up` on 3.1.x:
-
-```bash
-docker compose stop redis
-docker run --rm -i -u 999 -v trading-model_redis-data:/data "$OLD" sh -s < scripts/redis-aof-rewrite.sh
-```
-
-`bash tests/ops/redis-aof-upgrade.test.sh` (Docker) checks the procedure. See
-"Rollback" for the way back.
-
 ## Replicas and the HPA
 
 The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`, `financial-scraper`). `trader-trainer` (ADR-0044, ADR-0058) and `financial-scraper-collector` (ADR-0057) have no HPA, keep `replicas: 1` and surge one pod that works only once it holds its Lease.
