@@ -4,7 +4,7 @@
 
 **Jest with ts-jest** — configuration per package/service. Every workspace uses it (the Vitest frontend was removed, ADR-0018).
 
-Every `jest.config.js` calls `jestConfig(__dirname, overrides)` from [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs): `ts-jest` preset, `testMatch` `**/?(*.)+(spec).ts` (`.spec.ts` only), 80 % global thresholds, `*.db.spec.ts` ignored (run by `bun run test:db`), `maxWorkers: '50%'`.
+Every `jest.config.js` calls `jestConfig(__dirname, overrides)` from [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs) (preset, `testMatch`, thresholds, ignored paths); conventions: [AGENTS.md](../../AGENTS.md#testing-conventions).
 
 ## Test Structure
 
@@ -32,9 +32,7 @@ Test names describe the behavior (`should return user when found`, not `works`).
 
 ## Coverage Thresholds
 
-All workspaces enforce an **80%** global threshold (statements, branches, functions, lines; `THRESHOLDS` of `scripts/jest-base.cjs`). Branch-only exception: `messaging-client` 75%. Below the threshold, tests fail.
-
-Coverage is checked by Jest on every test run (`bun run test:coverage`).
+`THRESHOLDS` of [`scripts/jest-base.cjs`](../../scripts/jest-base.cjs) (see [AGENTS.md](../../AGENTS.md#testing-conventions)); below them `bun run test:coverage` fails.
 
 ## Running Tests
 
@@ -63,4 +61,4 @@ Jest flags (`--watch`, `--coverage`, a file name, `--testNamePattern`) go after 
 
 ## Mutation testing
 
-Stryker runs weekly (`.github/workflows/mutation-testing.yml`, plus `workflow_dispatch`), never in PR gates or pre-push. Scope: `services/trader-trainer` `src/domain/**`, sharded into 5 jobs of 350 min each (shards in the workflow); `break: 50`. Locally: `bun run build`, then `bun run --filter trader-trainer stryker --mutate "<glob>"` (comma-separated patterns; Stryker splits on every comma, so no `{a,b}` braces; the default config mutates all of `src/domain`: hours) (the TypeScript checker needs the built packages). The report lands in `reports/mutation/` (HTML + JSON). The sandbox sits in the root `.stryker-tmp/` so the `../../scripts/*.cjs` required by `jest.config.js` still resolve.
+Stryker runs weekly (`.github/workflows/mutation-testing.yml`, plus `workflow_dispatch`), never in PR gates or pre-push. Scope, shards and `break` thresholds: the `matrix` of the workflow. Locally: `bun run build`, then `bun run --filter trader-trainer stryker --mutate "<glob>"` (comma-separated patterns; Stryker splits on every comma, so no `{a,b}` braces; the default config mutates all of `src/domain`: hours) (the TypeScript checker needs the built packages). The report lands in `reports/mutation/` (HTML + JSON). The sandbox sits in the root `.stryker-tmp/` so the `../../scripts/*.cjs` required by `jest.config.js` still resolve.
