@@ -1,6 +1,6 @@
 # Trader Trainer
 
-Evolves trading agents with a genetic algorithm and deep Q-learning on market data from the message bus.
+Evolves trading agents with a genetic algorithm and deep Q-learning on candles read from financial-scraper `GET /v2/candles` (ADR-0078).
 
 - Service doc (API, config, dependencies): [docs/services/trader-trainer.md](../../docs/services/trader-trainer.md)
 - Architecture: [ARCHITECTURE.md](./ARCHITECTURE.md)
