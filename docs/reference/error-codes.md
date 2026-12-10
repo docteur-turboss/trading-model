@@ -2,7 +2,7 @@
 
 Every `ErrorCode` value exported by `@trading-model/contracts/errors` (`packages/contracts/src/errors.ts`). The `code` field of an `AppError` holds the value in the first column; it stays in the server logs. A test (`packages/contracts/tests/unit/error-codes-catalog.spec.ts`) fails when a code has no row here.
 
-An HTTP client never receives `code`: the error body is `{"error": "<message>"}` (`ErrorResponse`, [ADR-0021](../adr/0021-http-api-schemas-and-generated-openapi.md); `packages/runtime-http/src/response-protocol.ts`). The message is the `AppError` message, or a fixed text: `Internal server error` (any other error, 500), `Invalid request body` (unparsable body, 4xx), `Request body too large` (413).
+An HTTP client never receives `code`: the error body is `ErrorResponse` (`packages/runtime-http/src/api-route/api-route.ts`, [ADR-0021](../adr/0021-http-api-schemas-and-generated-openapi.md)), `{"error": "<message>"}` plus an optional `details` (`[{field, message}]`, 400 `Validation failed` of the registry routes) and an optional `reason` (403 refusals: API key scope, mTLS). The message is the `AppError` message or a fixed text; fixed texts include `Internal server error` (any other error, 500), `Invalid request body` (unparsable body, 4xx), `Request body too large` (413), `Validation failed` (400) and `Route not found` (404, gateway).
 
 The HTTP status is the `httpStatus` passed by the code's factory to `makeErrorCode` (`packages/contracts/src/errors.ts`). `500` is the default when a code has no factory or the factory passes none.
 
