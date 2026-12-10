@@ -1265,6 +1265,30 @@
 			]
 		},
 		{
+			"id": "courtlistener-dockets",
+			"protocol": "rest_api",
+			"adapter": "courtlistener-dockets",
+			"schedule": "41 */6 * * *",
+			"reliabilityScore": 0.9,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://wiki.free.law/c/terms/courtlistener/courtlistenercom-terms-of-service-and-policies",
+				"attribution": "Source: CourtListener, Free Law Project",
+				"auth": { "type": "api_key", "env": "SIGNAL_KEY_COURTLISTENER", "in": "header", "name": "Authorization" },
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://www.courtlistener.com/api/rest/v4/dockets/?fields=id,court_id,date_filed,nature_of_suit&nature_of_suit=850&order_by=-date_filed"
+				}
+			]
+		},
+		{
 			"id": "gdelt-legal-news",
 			"protocol": "rest_api",
 			"format": "text",
