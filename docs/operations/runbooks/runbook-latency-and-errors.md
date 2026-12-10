@@ -1,6 +1,6 @@
 # Runbook: High Latency or Error Rate
 
-Metrics `http_request_duration_seconds` and `http_requests_total` (labels
+Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`) and `http_requests_total` (labels
 `method`, `path`, `status`), by `job`. Targets: [slo.md](../slo.md).
 
 ## Which alert tells what

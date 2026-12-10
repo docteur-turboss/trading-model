@@ -49,7 +49,7 @@ that holds, is refused.
 
 ## AuditChainVerificationStale
 
-No verification completed for 45 minutes: audit-logger logs
+No verification completed for 60 minutes: audit-logger logs
 `Audit chain cycle failed` with the cause (MongoDB unreachable most of the
 time). Fix the cause; the next cycle resumes from the last verified point.
 
@@ -59,7 +59,7 @@ time). Fix the cause; the next cycle resumes from the last verified point.
 
 ## AuditChainAnchoringStale
 
-Verification runs but no anchor was written for 45 minutes: the bucket refuses
+Verification runs but no anchor was written for 60 minutes: the bucket refuses
 the writes. Check the `audit-anchor-s3` Secret (credentials, bucket, region,
 endpoint), that the bucket has Object Lock enabled, and the egress to the
 store (port 443).

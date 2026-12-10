@@ -80,7 +80,7 @@ NS=trading-model
 kubectl -n $NS get lease financial-scraper-collector -o yaml
 kubectl -n $NS get pods -l app.kubernetes.io/component=financial-scraper-collector
 # Election logs: "Collector lease acquired", "Collector lease unreachable",
-# "Collector stops collecting" (with the reason)
+# "Collector stops its job" (with the reason)
 kubectl -n $NS logs deploy/financial-scraper-collector -c financial-scraper-collector --tail=200 | grep -i lease
 ```
 
