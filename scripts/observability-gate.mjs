@@ -3,7 +3,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
+import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 import { headingSlugs } from "./lib/markdown.mjs";
 
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
@@ -12,7 +12,6 @@ const METRIC_DEF_RE =
   /export\s+const\s+([A-Z0-9_]+)\s*=\s*new\s+(?:promClient\.)?(Counter|Gauge|Histogram|Summary)\b/g;
 
 const errors = [];
-const info = [];
 
 const walk = (dir) => walkFiles(dir, (file) => file.endsWith(".ts"));
 
@@ -24,21 +23,12 @@ for (const service of SERVICES) {
     const content = readFileSync(f, "utf-8");
     return content.includes('"/metrics"') && content.includes("metricsHandler");
   });
-  if (hasMetricsRoute) {
-    info.push(`${service}: /metrics route present`);
-  } else {
-    errors.push(`${service}: /metrics route with metricsHandler not found`);
-  }
+  if (!hasMetricsRoute) errors.push(`${service}: /metrics route with metricsHandler not found`);
 
   const definitionFiles = files.filter((f) => f.endsWith("/metrics.ts"));
   for (const def of definitionFiles) {
     const source = readFileSync(def, "utf-8");
-    const definitions = [...source.matchAll(METRIC_DEF_RE)];
-    if (definitions.length === 0) continue;
-    info.push(
-      `${service}: ${definitions.length} metrics defined in ${relative(ROOT, def)}`
-    );
-    for (const match of definitions) {
+    for (const match of source.matchAll(METRIC_DEF_RE)) {
       const name = match[1];
       const referencedElsewhere = files.some(
         (f) =>
@@ -177,7 +167,7 @@ function runbookUrlProblem(url) {
 }
 
 // ── 6 + 7: alert rules: same rules everywhere, on metrics that exist ─────────
-let allEmitted = new Set(); // emitted metrics + recording rules, reused by check 10
+const emitted = emittedMetricNames(); // + recording rules below, reused by check 10
 {
   // 7b. every rule links its procedure: a runbook_url on main that names a
   //     file of this repository (and a heading of it, for an #anchor).
@@ -188,19 +178,15 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
 
   // 8. every metric an alert reads is emitted: an alert on a metric nobody
   //    exports never fires (ca_certificate_last_renewed outlived the CA).
-  const emitted = emittedMetricNames();
   // Recording rules emit their own series; the metrics they read must exist too.
-  const recorded = new Set(ALERT_GROUPS.flatMap((group) => (group.rules ?? []).map((rule) => rule.record).filter(Boolean)));
-  for (const group of ALERT_GROUPS) {
-    for (const rule of group.rules ?? []) {
-      if (!rule.record) continue;
-      for (const metric of promqlMetricNames(rule.expr)) {
-        if (!recorded.has(metric) && !isEmitted(metric, emitted)) errors.push(`Recording rule ${rule.record}: metric ${metric} is emitted by no service, script or exporter`);
-      }
+  const records = ALERT_GROUPS.flatMap((group) => group.rules ?? []).filter((rule) => rule.record);
+  const recorded = new Set(records.map((rule) => rule.record));
+  for (const rule of records) {
+    for (const metric of promqlMetricNames(rule.expr)) {
+      if (!recorded.has(metric) && !isEmitted(metric, emitted)) errors.push(`Recording rule ${rule.record}: metric ${metric} is emitted by no service, script or exporter`);
     }
   }
   for (const name of recorded) emitted.add(name);
-  allEmitted = emitted;
   for (const [name, rule] of ALERT_RULES) {
     for (const metric of promqlMetricNames(rule.expr)) {
       if (!isEmitted(metric, emitted)) {
@@ -215,7 +201,6 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
       errors.push(`Alert ${name}: no case in tests/alerts/alerting.test.yml (add an alert_rule_test with alertname: ${name})`);
     }
   }
-  info.push(`${ALERT_RULES.size} alert rules, all on emitted metrics, each with a runbook in the repository`);
 }
 
 // ── 8: Alertmanager: one config, file-based credentials, dead man's switch ───
@@ -233,7 +218,6 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
   if (!deadman?.webhook_configs?.length) {
     errors.push("deploy/k8s/infra/config/alertmanager.yml: the Watchdog alert is not routed to a webhook (dead man's switch)");
   }
-  info.push("Alertmanager: file-based credentials, Watchdog → dead man's switch");
 }
 
 // ── 9: On-call diagnostics reach mTLS services with a client SVID ────────────
@@ -242,18 +226,16 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
 {
   const docs = ["docs/operations", "docs/troubleshooting"].flatMap((dir) => walkFiles(join(ROOT, dir), (p) => p.endsWith(".md")));
   for (const file of docs) {
-    const rel = relative(ROOT, file).replace(/\\/g, "/");
     // Join shell continuations so a multi-line curl is checked as one command.
     const commands = readFileSync(file, "utf-8").replace(/\\\r?\n/g, " ").split(/\r?\n/);
     for (const line of commands) {
       for (const command of line.split(/`|\||&&|;/)) {
         if (/\bcurl\b/.test(command) && /https:\/\//.test(command) && !/--cert\b/.test(command)) {
-          errors.push(`${rel}: curl to https:// without --cert/--key (mTLS only, ADR-0011): ${command.trim()}`);
+          errors.push(`${rel(file)}: curl to https:// without --cert/--key (mTLS only, ADR-0011): ${command.trim()}`);
         }
       }
     }
   }
-  info.push(`On-call docs: every curl to https:// carries a client SVID (${docs.length} files)`);
 }
 
 // ── 10: dashboards, datasources, blackbox jobs ──────────────────────────────
@@ -272,18 +254,16 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
       for (const child of Object.values(node)) queries(child, title, out);
     }
   };
-  let queryCount = 0;
   for (const file of dashboardFiles(dashboardDir)) {
     const found = [];
     const dashboard = JSON.parse(readFileSync(join(dashboardDir, file), "utf-8"));
     // File provisioning reads the model at the root: a { "dashboard": ... } API envelope is refused.
     if (!dashboard.title) errors.push(`Dashboard ${file}: no title at the root, Grafana provisioning refuses it`);
     queries(dashboard, "(no panel)", found);
-    queryCount += found.length;
     for (const { panel, expr } of found) {
       // Grafana variables ($service, $__rate_interval) are not metrics.
       for (const metric of promqlMetricNames(expr.replace(/\$\w+/g, ""))) {
-        if (!isEmitted(metric, allEmitted)) {
+        if (!isEmitted(metric, emitted)) {
           errors.push(`Dashboard ${file}, panel "${panel}": metric ${metric} is emitted by no service, script, recording rule or exporter`);
         }
       }
@@ -332,11 +312,8 @@ let allEmitted = new Set(); // emitted metrics + recording rules, reused by chec
       }
     }
   }
-  info.push(`Dashboards: ${queryCount} queries on emitted metrics; datasources point to existing services; probe_* alerts have a blackbox job`);
 }
 
 exitOnErrors("Observability gate FAILED", errors);
 
-console.log("\n  Observability gate PASSED");
-for (const line of info) console.log(`    ✓ ${line}`);
-console.log("\n");
+console.log(`Observability gate PASSED: ${SERVICES.length} services, ${ALERT_RULES.size} alert rules`);

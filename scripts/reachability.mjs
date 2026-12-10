@@ -6,9 +6,9 @@
  *
  * Usage: node scripts/reachability.mjs [--list] [--max-lines <n>]
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path';
-import { ROOT, walk as walkFiles } from './lib/fs.mjs';
+import { ROOT, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
 
 const LIST = process.argv.includes('--list');
 const MAX_LINES_ARG = process.argv.indexOf('--max-lines');
@@ -125,12 +125,11 @@ function phantomSpecs(dir, reached) {
   return specs;
 }
 
-const workspaceDirs = (group) => readdirSync(join(ROOT, group)).map((entry) => join(ROOT, group, entry));
-const services = workspaceDirs('services').filter((dir) => existsSync(join(dir, 'package.json')));
+const services = workspaceDirs().filter((dir) => basename(dirname(dir)) === 'services' && existsSync(join(dir, 'package.json')));
 const reached = reachableFiles(services);
 
 const rows = [];
-for (const dir of [...services, ...workspaceDirs('packages')]) {
+for (const dir of workspaceDirs()) {
   const sources = walk(join(dir, 'src')).filter((file) => !TEST_FILE.test(file)).map(normalize);
   const unreachable = sources.filter((file) => !reached.has(file)).map((file) => [relative(ROOT, file), lineCount(file)]);
   const phantoms = phantomSpecs(dir, reached);

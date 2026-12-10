@@ -10,8 +10,8 @@
  * Usage: node scripts/config-flags-check.mjs [--list]
  */
 import { readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { exitOnErrors, ROOT, walk, workspaceDirs } from './lib/fs.mjs';
+import { join } from 'node:path';
+import { exitOnErrors, ROOT, rel, walk, workspaceDirs } from './lib/fs.mjs';
 
 const LIST = process.argv.includes('--list');
 
@@ -43,7 +43,7 @@ const parsedReads = new Map();
 function record(name, kind, file) {
   const entry = read.get(name) ?? { kinds: new Set(), sources: new Set() };
   entry.kinds.add(kind);
-  entry.sources.add(relative(ROOT, file).replaceAll('\\', '/'));
+  entry.sources.add(rel(file));
   read.set(name, entry);
 }
 
@@ -68,7 +68,7 @@ for (const file of sourceFiles) {
     }
     for (const [, name] of lines[i].matchAll(PARSED_ENV_READ)) {
       const files = parsedReads.get(name) ?? new Set();
-      files.add(relative(ROOT, file).replaceAll('\\', '/'));
+      files.add(rel(file));
       parsedReads.set(name, files);
     }
     for (const match of lines[i].matchAll(PROCESS_ENV)) {
@@ -93,12 +93,7 @@ const switchedOnIn = (name) =>
   new RegExp(`(name:\\s*["']?|path:\\s*/data/)${name}["']?\\s*\\n\\s*value:\\s*["']?(true|1)\\b`, 'm').test(profileText);
 
 /** The weakest guarantee wins: a variable optional anywhere can be left unset. */
-function kindOf(entry) {
-  if (entry.kinds.has('off')) return 'off';
-  if (entry.kinds.has('optional')) return 'optional';
-  if (entry.kinds.has('required')) return 'required';
-  return 'default';
-}
+const kindOf = (entry) => ['off', 'optional', 'required'].find((kind) => entry.kinds.has(kind)) ?? 'default';
 
 const envDoc = readFileSync(join(ROOT, 'docs/deployment/ENV.md'), 'utf8');
 // Names are [A-Z0-9_] only: no regex escaping needed.
@@ -149,8 +144,4 @@ if (errors.length) {
   );
 }
 exitOnErrors('config-flags check failed', errors);
-const counts = {};
-for (const row of rows) counts[row.kind] = (counts[row.kind] ?? 0) + 1;
-console.log(
-  `config-flags OK: ${rows.length} variables read (${counts.required ?? 0} required, ${counts.default ?? 0} with default, ${counts.optional ?? 0} optional, ${counts.off ?? 0} off by default), ${profileFiles.length} profile files`,
-);
+console.log(`config-flags OK: ${rows.length} variables read, ${profileFiles.length} profile files`);

@@ -6,13 +6,13 @@
  *
  * shortcut: dynamic import() / require() edges are ignored, add them if a cycle hides there.
  *
- * Usage: node scripts/architecture-check.mjs [--write]   (--write regenerates the baseline)
+ * Usage: node scripts/architecture-check.mjs
  */
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { exitOnErrors, ROOT, walk, workspaceDirs } from './lib/fs.mjs';
+import { exitOnErrors, ROOT, rel as relTo, walk, workspaceDirs } from './lib/fs.mjs';
 
 const SCOPE = '@trading-model/';
 const STARTUP = new Set(['index.ts', 'server.ts', 'telemetry.ts']);
@@ -88,7 +88,7 @@ function cycles(graph) {
  * @returns {{cycles: string[], layers: string[]}} sorted, one string per finding
  */
 export function analyze(root) {
-  const rel = (p) => relative(root, p).split('\\').join('/');
+  const rel = (p) => relTo(p, root);
   const files = workspaceDirs(root).flatMap((dir) => sourceFiles(join(dir, 'src')));
   const graph = new Map(files.map((f) => [rel(f), new Set()]));
   const layers = new Set();
@@ -143,16 +143,10 @@ export function compare(current, baseline) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const baselinePath = join(ROOT, 'scripts/architecture-baseline.json');
   const current = analyze(ROOT);
-  if (process.argv.includes('--write')) {
-    writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
-    console.log(`baseline written: ${current.cycles.length} cycles, ${current.layers.length} layer violations`);
-  } else {
-    const errors = compare(current, JSON.parse(readFileSync(baselinePath, 'utf8')));
-    exitOnErrors('architecture:check failed, fix the code, never add to the baseline', errors);
-    console.log(
-      `architecture:check ok (${current.cycles.length} cycles, ${current.layers.length} layer violations in baseline)`
-    );
-  }
+  const errors = compare(current, JSON.parse(readFileSync(join(ROOT, 'scripts/architecture-baseline.json'), 'utf8')));
+  exitOnErrors('architecture:check failed, fix the code, never add to the baseline', errors);
+  console.log(
+    `architecture:check ok (${current.cycles.length} cycles, ${current.layers.length} layer violations in baseline)`
+  );
 }
