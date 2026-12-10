@@ -8,10 +8,11 @@ import { NeuralNetwork } from "../neural-network/neural-network";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
+import { clamp } from "./utils";
 
 /** GA bounds of the analyst genes (ADR-0076 §3, owner decision B.3 on #3171). */
-export const ANALYST_CLASSES = { min: 3, max: 9 };
-export const ANALYST_HORIZON = { min: 1, max: 24 };
+const ANALYST_CLASSES = { min: 3, max: 9 };
+const ANALYST_HORIZON = { min: 1, max: 24 };
 
 /** Analyst genes, written in the manifest genome: class `k` holds returns in `[bounds[k-1], bounds[k])`. */
 export interface AnalystGene {
@@ -81,8 +82,11 @@ const networkConfig = (genome: AnalystGenome, rng: () => number) => ({
 	rng,
 });
 
-function network(genome: AnalystGenome, rng: () => number): NeuralNetwork {
-	const nn = new NeuralNetwork(networkConfig(genome, rng));
+function network(
+	genome: AnalystGenome,
+	config = networkConfig(genome, Math.random)
+): NeuralNetwork {
+	const nn = new NeuralNetwork(config);
 	if (genome.trainedWeights?.length === nn.parameterCount()) {
 		nn.setWeights(new Float32Array(genome.trainedWeights));
 	}
@@ -102,13 +106,14 @@ export function trainAnalyst(
 	const { classes, horizon } = genome.analyst;
 	const returns = futureReturns(steps, horizon);
 	const bounds = classBounds(returns, classes);
-	const nn = network(genome, rng);
+	const config = networkConfig(genome, rng);
+	const nn = network(genome, config);
 	const { rl } = genome;
-	const pool = new AgentExperienceHandler(networkConfig(genome, rng));
+	const pool = new AgentExperienceHandler(config);
 	let epsilon: number = rl.discretePolicy.epsilonStart;
 	returns.forEach((ret, idx) => {
 		const input = steps[idx].features.toFloat32Array();
-		const qValues = nn.forward(input).output;
+		const qValues = nn.forward(input, 0).output;
 		const action =
 			rng() < epsilon
 				? Math.floor(rng() * classes)
@@ -140,18 +145,18 @@ export function analystFitness(
 	genome: AnalystGenome,
 	steps: MarketStep[]
 ): number {
-	const nn = network(genome, Math.random);
+	const nn = network(genome);
 	const returns = futureReturns(steps, genome.analyst.horizon);
 	const expected = returns.map((_, idx) =>
 		toAssetSignal(
-			nn.forward(steps[idx].features.toFloat32Array()).output
+			nn.forward(steps[idx].features.toFloat32Array(), 0).output
 		).reduce((sum, share, cls) => sum + share * cls, 0)
 	);
 	return returns.length > 1 ? rankCorrelation(expected, returns) : 0;
 }
 
 const between = (value: number, { min, max }: { min: number; max: number }) =>
-	Math.min(max, Math.max(min, value));
+	clamp(value, min, max);
 
 function analystGenome(
 	id: string,
