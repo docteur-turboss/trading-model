@@ -1,10 +1,10 @@
 # Training Process — Implementation Reference
 
-## 2. Training Trigger
+## Training Trigger
 
 Training starts when **enough candles** (formula in [Trader Trainer, Training Loop](../services/trader-trainer.md#training-loop)) have been received for a symbol; every `TRAINER_INTERVAL_MS` (4 h by default) one symbol is trained, round-robin (same section).
 
-## 3. Data Preparation (`MarketDataBuffer`)
+## Data Preparation (`MarketDataBuffer`)
 
 For each symbol, `getAllWindows()`:
 
@@ -31,9 +31,9 @@ Behind `FEATURE_EVENT_DRIVEN_DECISIONS` (default off) the agent decides only on 
 | 9-16  | Last 8 closes sliding window                     |
 | 17    | Bias (constant 1.0)                              |
 
-## 4. Training Session (`Trainer.train()`)
+## Training Session (`Trainer.train()`)
 
-`Trainer.train()` runs a `GeneticAlgorithmRunner` on the train/validation windows; the archive takes the Pareto front each generation, and `GET /best-agent` serves the best agent.
+`Trainer.train()` runs a `GeneticAlgorithmRunner` on the train/validation windows; the archive takes the Pareto front each generation, and `GET /v1/best-agent` serves the best agent.
 
 Genome evaluation and the generation loop: [GA Loop](genetic-algorithm.md#ga-loop-generation-cycle).
 
@@ -73,8 +73,8 @@ Reproducibility via seeded PRNG (mulberry32 algorithm):
 ```bash
 cd services/trader-trainer
 bun scripts/fetch-klines.ts BTCUSDT 1h 2100 /tmp/btc-1h.json
-bun scripts/mt4-walk-forward.ts --data /tmp/btc-1h.json,/tmp/eth-1h.json --out /tmp/results.json   --segments 15 --seeds 3 --fitness total_pnl,sharpe,composite [--variants shown,hidden] [--features klines]
+bun scripts/mt4-walk-forward.ts --data /tmp/btc-1h.json,/tmp/eth-1h.json --out /tmp/results.json   --segments 15 --seeds 3 --fitness total_pnl,sharpe,composite [--variants shown,hidden]
 bun scripts/mt4-walk-forward.ts --merge /tmp/a.json,/tmp/b.json   # summary of parallel runs (--seed-base)
 ```
 
-For each segment the real GA trains on `--window` candles (500), then the genome it would publish is evaluated on the next `--test` candles (100), which training never saw. The chained test segments of a symbol are its out-of-sample record: the summary gives per symbol and seed the annualised metrics next to buy and hold, then PASS / FAIL against each criterion of ADR-0030. `--seed-base` lets several processes share the seeds. Results: ADR-0025 (first run), ADR-0030.
+For each segment the real GA trains on `--window` candles (500), then the genome it would publish is evaluated on the next `--test` candles (100), which training never saw. The chained test segments of a symbol are its out-of-sample record: the summary gives per symbol and seed the annualised metrics next to buy and hold, then PASS / FAIL against the admission thresholds of ADR-0097 (`ADMISSION_THRESHOLDS`, `src/domain/model-admission.ts`). `--seed-base` lets several processes share the seeds. Results: ADR-0025 (first run), ADR-0030.
