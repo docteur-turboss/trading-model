@@ -54,6 +54,14 @@ const ManifestGenome = z.looseObject({
 		actionSet: z.enum(ACTION_SET_IDS).optional(),
 		inputMask: z.array(z.boolean()).optional(),
 	}),
+	/** `role: analyst`: N classes, horizon in bars, the `N - 1` class bounds of future return. */
+	analyst: z
+		.object({
+			classes: z.number().int(),
+			horizon: z.number().int(),
+			bounds: z.array(z.number()),
+		})
+		.optional(),
 	rl: z.looseObject({
 		gamma: z.number(),
 		learningRate: z.number(),
@@ -128,8 +136,8 @@ export const ModelManifestSchema = z.object({
 			}),
 		})
 		.optional(),
-	/** ADR-0076 step 4: `sector` = a manager over `components`, `allocator` = a portfolio allocator over sector `components`; absent = an asset model (N-1 readers ignore it). */
-	role: z.enum(["asset", "sector", "allocator"]).optional(),
+	/** ADR-0076 step 4: `analyst` = class outputs of `analyst.<symbol>` (bounds in `genome.analyst`), `sector` = a manager over `components`, `allocator` = a portfolio allocator over sector `components`; absent = an asset model (N-1 readers ignore it). */
+	role: z.enum(["asset", "analyst", "sector", "allocator"]).optional(),
 	/** Analysts of a sector, by `(symbol, version)`; older manifests list other components without a `symbol`. */
 	components: z
 		.array(

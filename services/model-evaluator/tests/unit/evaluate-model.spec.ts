@@ -199,6 +199,25 @@ describe("evaluate a published model", () => {
 		}
 	);
 
+	it("reads the candles of <symbol> for an analyst.<symbol> component, never replays an analyst alone (ADR-0076 §7)", async () => {
+		const read = reader();
+		const sector = {
+			"sector-tech": {
+				role: "sector",
+				components: [{ symbol: "analyst.BTCUSDT", version: MANIFEST.version }],
+			},
+		};
+		const analyst = { ...MANIFEST, symbol: "analyst.BTCUSDT" } as ModelManifest;
+		expect(
+			await run(composition(sector, analyst), read, "sector-tech")
+		).toMatchObject({ replay: "done" });
+		expect(read.mock.calls.map(([asset]) => asset)).toEqual(["BTCUSDT"]);
+		expect(await run(async () => windowed({ role: "analyst" }))).toMatchObject({
+			replay: "failed",
+			reason: "analyst-alone",
+		});
+	});
+
 	it("fails a sector whose analyst reads signal inputs", async () => {
 		const analyst = { ...MANIFEST, genome: SIGNAL_GENOME } as ModelManifest;
 		expect(

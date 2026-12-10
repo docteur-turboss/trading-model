@@ -68,7 +68,7 @@ async function loadSector(
 			const [analyst, candles] = await Promise.all([
 				loadVerified(deps.trainer, { symbol, version }),
 				deps.scraper.candles(
-					symbol,
+					symbol.replace(/^analyst\./, ""),
 					window.from,
 					window.to,
 					window.intervalMs,
@@ -104,6 +104,10 @@ async function replay(
 	const window = manifest.replay;
 	if (!window) {
 		return { replay: "failed", reason: "no-window" };
+	}
+	if (manifest.role === "analyst") {
+		// Allocates nothing: replayed only inside a sector (ADR-0076 §7).
+		return { replay: "failed", reason: "analyst-alone" };
 	}
 	if (!isSupportedInterval(window.intervalMs)) {
 		return {
