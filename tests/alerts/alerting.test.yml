@@ -519,6 +519,11 @@ tests:
       - series: 'http_requests_total{job="model-evaluator",instance="d",method="GET",path="/c",status="503"}'
         values: '0+20x40'
 
+      # time() is 12000 s at 200m: 3 h 20 min past a timestamp of 0, over the
+      # 3 h threshold plus the 15 min `for`.
+      - series: 'loki_discarded_samples_total{job="loki",reason="rate_limited"}'
+        values: '0+1x250'
+
       - series: *sessions-success
         values: '0+2x120'
       - series: *sessions-fail
@@ -723,6 +728,35 @@ tests:
   - name: scenarios on disjoint metrics (4)
     interval: 1m
     input_series:
+      # 20x more fast /metrics scrapes must not hide a slow business route. A job under
+      # 0.1 request/s (probes not counted) does not page.
+      - series: 'http_requests_total{job="api-gateway",path="/orders",status="200"}'
+        values: '0+10x40'
+      - series: 'http_requests_total{job="decision-consumer",path="/orders",status="200"}'
+        values: '0+2x40'
+      - series: 'http_requests_total{job="decision-consumer",path="/ping",status="200"}'
+        values: '0+200x40'
+      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="5"}'
+        values: '0x40'
+      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="10"}'
+        values: '0+2x40'
+      - series: 'http_request_duration_seconds_bucket{job="decision-consumer",path="/orders",le="+Inf"}'
+        values: '0+2x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="5"}'
+        values: '0x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="10"}'
+        values: '0+10x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/orders",le="+Inf"}'
+        values: '0+10x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="0.1"}'
+        values: '0+200x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="5"}'
+        values: '0+200x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="10"}'
+        values: '0+200x40'
+      - series: 'http_request_duration_seconds_bucket{job="api-gateway",path="/metrics",le="+Inf"}'
+        values: '0+200x40'
+
       # No session ever succeeds: the `success` series does not exist.
       - *tt-training-sessions-total
 
