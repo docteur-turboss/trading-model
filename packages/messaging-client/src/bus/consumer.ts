@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { normalizeError } from "@trading-model/contracts/errors";
 import { isExpectedPublisher } from "@trading-model/contracts/event-routes";
 import { getLogger } from "@trading-model/contracts/logger-registry";
@@ -20,13 +21,12 @@ import type { DeadStreams } from "./dead-streams";
 import {
 	classifyDeliveryError,
 	DlqReason,
-	ErrorActionType,
 	MAX_RETRIES,
 } from "./delivery-error-classifier";
-import { extractDeliveryParams } from "./delivery-metadata-extractor";
 import type { JournalEntry, JournalGroup } from "./journal.port";
 import {
 	BUS_DEAD_LETTERS,
+	HANDLER_DURATION_SECONDS,
 	JOURNAL_OLDEST_PENDING_AGE_SECONDS,
 	JOURNAL_PENDING_ENTRIES,
 	MESSAGES_DELIVERED_TOTAL,
@@ -49,8 +49,6 @@ export interface BusConsumerOptions {
 	deadStreams: DeadStreams;
 	/** Consumer group: the subscriber service, one group per service. */
 	service: string;
-	/** Name of this replica in the group. */
-	consumer?: string;
 	/** Throws to retry; `signal` aborts at the handler deadline (stop the work, it is redelivered); a `DeadLetterError` dead-letters at once. */
 	handle: (message: Message, signal: AbortSignal) => Promise<void>;
 	/** Called once an entry is in the dead stream. */
@@ -69,13 +67,14 @@ export interface BusConsumerOptions {
  * Replicas of a service share the group: one of them gets each entry.
  */
 export class BusConsumer {
+	/** Name of this replica in the group. */
 	private readonly _consumer: string;
 	private readonly _loops: Promise<void>[] = [];
 	private _stopped = true;
 	private _lagTimer?: NodeJS.Timeout;
 
 	constructor(private readonly _options: BusConsumerOptions) {
-		this._consumer = _options.consumer ?? `${_options.service}-${randomUUID()}`;
+		this._consumer = `${_options.service}-${randomUUID()}`;
 	}
 
 	/** Creates the groups (messages wait for a service that is down), then starts one loop per topic. */
@@ -213,7 +212,7 @@ export class BusConsumer {
 		group: JournalGroup,
 		entry: JournalEntry
 	): Promise<void> {
-		const { journal, deadStreams, handle, onDeadLetter } = this._options;
+		const { journal, deadStreams, onDeadLetter } = this._options;
 		const context = {
 			topic: group.topic,
 			service: group.service,
@@ -233,15 +232,14 @@ export class BusConsumer {
 		try {
 			const publisher = entry.message?.metadata?.publisher?.serviceName;
 			if (typeof publisher !== "string") {
-				const reason =
-					"invalid envelope: metadata.publisher.serviceName missing";
-				await deadLetter(reason);
+				await deadLetter(
+					"invalid envelope: metadata.publisher.serviceName missing"
+				);
 				return;
 			}
 			// Only a crash gets here past the limit: the classifier below never saw those deliveries.
 			if (entry.deliveries > MAX_RETRIES) {
-				const reason = DlqReason.MaxRetriesExceeded;
-				await deadLetter(reason);
+				await deadLetter(DlqReason.MaxRetriesExceeded);
 				return;
 			}
 			if (!isExpectedPublisher(group.topic, publisher)) {
@@ -256,38 +254,21 @@ export class BusConsumer {
 				return;
 			}
 			try {
-				const abort = new AbortController();
-				const running = runInMessageTraceContext(entry.message.metadata, () =>
-					handle(entry.message, abort.signal)
+				await runInMessageTraceContext(entry.message.metadata, () =>
+					this._handle(group.topic, entry.message)
 				);
-				try {
-					await withTimeout(
-						running,
-						HANDLER_TIMEOUT_MS,
-						"Bus handler timed out"
-					);
-				} catch (err) {
-					abort.abort(err);
-					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded by BATCH.
-					await Promise.race([
-						// biome-ignore lint/plugin: the late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return
-						running.catch(() => undefined),
-						sleep(ABORT_GRACE_MS),
-					]);
-					throw err;
-				}
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "success" });
 			} catch (err) {
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "failed" });
-				const action = classifyDeliveryError(
+				const reason = classifyDeliveryError(
 					err,
 					entry.deliveries as SequenceNumber,
-					extractDeliveryParams(entry.message)
+					entry.message
 				);
-				if (action.action === ErrorActionType.DLQ) {
-					await deadLetter(action.reason);
+				// No reason: left pending, due again after the backoff.
+				if (reason) {
+					await deadLetter(reason);
 				}
-				// RETRY: left pending, due again after the backoff.
 				return;
 			}
 			await journal.ack(group, entry.id);
@@ -298,5 +279,46 @@ export class BusConsumer {
 				error: normalizeError(err),
 			});
 		}
+	}
+
+	/** Runs the handler under its deadline, in one `process <topic>` span, and times it. */
+	private _handle(topic: Topic, message: Message): Promise<void> {
+		const { handle, service } = this._options;
+		return trace
+			.getTracer("messaging-client")
+			.startActiveSpan(`process ${topic}`, async (span) => {
+				const stopTimer = HANDLER_DURATION_SECONDS.startTimer({
+					topic,
+					service,
+				});
+				const abort = new AbortController();
+				let running: Promise<void> | undefined;
+				try {
+					running = handle(message, abort.signal);
+					await withTimeout(
+						running,
+						HANDLER_TIMEOUT_MS,
+						"Bus handler timed out"
+					);
+				} catch (err) {
+					const error = normalizeError(err);
+					span.recordException(error);
+					span.setStatus({
+						code: SpanStatusCode.ERROR,
+						message: error.message,
+					});
+					abort.abort(err);
+					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded by BATCH.
+					await Promise.race([
+						// biome-ignore lint/plugin: the late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return
+						running?.catch(() => undefined),
+						sleep(ABORT_GRACE_MS),
+					]);
+					throw err;
+				} finally {
+					stopTimer();
+					span.end();
+				}
+			});
 	}
 }

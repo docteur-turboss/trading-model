@@ -1,28 +1,14 @@
 # Runbook: Infrastructure (pods, nodes, volumes, databases)
 
-**Alerts:** `KubePodCrashLooping`, `KubeContainerOOMKilled`,
-`KubeContainerMemoryNearLimit`, `KubePodPending`, `KubePersistentVolumeFillingUp`, `NodeFilesystemAlmostFull`
-(warning); `RedisMemoryHigh` (warning); `KubeWorkloadUnavailable`, `MySQLDown`, `RedisDown`, `RedisSentinelQuorumLost`, `MongoDBDown`,
-`MongoDBReplicaSetNoPrimary` (critical); `RedisReplicasMissing`,
-`MongoDBReplicaSetMemberUnhealthy` (warning).
-
 ## Where the metrics come from
 
-ADR-0056. Prometheus scrapes, in K8s:
+Sources ([ADR-0056](../../adr/0056-infrastructure-metrics-exporters.md)):
+kube-state-metrics, kubelet/cAdvisor, node-exporter and one exporter sidecar per
+database pod. In compose, the rules on `kube_*`, `kubelet_*` and Sentinel have
+no data.
 
-| Job | Source | Metrics |
-| --- | --- | --- |
-| `kube-state-metrics` | Deployment `kube-state-metrics`, own namespace only (Role) | `kube_pod_*`, `kube_statefulset_*`, `kube_deployment_*`, `kube_persistentvolumeclaim_*` |
-| `kubelet`, `cadvisor` | kubelet of each node, port 10250 (ClusterRole `prometheus-nodes`: `nodes/metrics`) | `kubelet_volume_stats_*`, `container_cpu_usage_seconds_total`, `container_cpu_cfs_(throttled_)periods_total`, `container_memory_working_set_bytes`, `container_spec_memory_limit_bytes`, `container_oom_events_total` |
-| `node-exporter` | DaemonSet in `trading-model-node`, port 9100 of each node | `node_*` |
-| `mysql`, `mongo-audit`, `redis`, `redis-sentinel` | exporter sidecar of each database pod (port `metrics`) | `mysql_*`, `mongodb_*`, `redis_*` |
-
-Compose scrapes `mysqld-exporter`, `mongodb-exporter`, `redis-exporter` and
-`node-exporter` (on Docker Desktop: the disks of the Docker VM and the Windows drives). The rules on
-`kube_*`, `kubelet_*` and Sentinel have no data there.
-
-An exporter that cannot log in reports its database down: `MySQLDown` and
-`RedisDown` also fire when the `exporter` user is missing or has another
+An exporter that cannot log in reports its database down: `MySQLDown`,
+`RedisDown` and `MongoDBDown` also fire when the `exporter` user is missing or has another
 password. Look at the exporter logs first:
 
 ```bash
@@ -53,8 +39,6 @@ authority`). The staging overlays replace that key and keep
 
 ## KubePodCrashLooping
 
-A container of the namespace has been in `CrashLoopBackOff` for 5 minutes.
-
 ```bash
 kubectl -n $NS get pods | grep -v Running
 kubectl -n $NS describe pod <pod> | sed -n '/Last State/,/Ready/p'
@@ -71,12 +55,9 @@ kubectl -n $NS logs <pod> -c <container> --previous --tail=100
 
 ## KubeWorkloadUnavailable
 
-A Deployment or StatefulSet that wants at least one replica has had none
-available or ready for 5 minutes. For `spire-server`, every SVID expires about
-2 hours after it stopped
+For `spire-server`, every SVID expires about 2 hours after it stopped
 ([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
-kube-state-metrics does not read the nodes (ADR-0056): a lost node shows up
-here and as `KubePodPending`.
+A lost node shows up here and as `KubePodPending`.
 
 ```bash
 kubectl -n $NS get deploy,sts
@@ -90,8 +71,6 @@ pod <pod>` (readiness probe events).
 
 ## KubePodPending
 
-A pod has been `Pending` for 15 minutes.
-
 ```bash
 kubectl -n $NS describe pod <pod> | sed -n '/Events/,$p'
 ```
@@ -104,10 +83,9 @@ kubectl -n $NS describe pod <pod> | sed -n '/Events/,$p'
 
 ## KubeContainerOOMKilled
 
-A container was killed for exceeding its memory limit and restarted in the
-last 15 minutes (`KubeContainerMemoryNearLimit`: its working set has stayed
-above 90% of the limit for 5 minutes, the kill is close). `HighMemoryUsage` only sees the V8 heap of the services: a
-database, an exporter or native memory shows up here only.
+`KubeContainerMemoryNearLimit` warns before the kill. `HighMemoryUsage` only
+sees the V8 heap of the services: a database, an exporter or native memory shows
+up here only.
 
 ```bash
 kubectl -n $NS describe pod <pod> | grep -A5 "Last State"
@@ -122,9 +100,7 @@ query, leak) in the service logs. A single kill after a load peak: watch.
 
 ## KubePersistentVolumeFillingUp
 
-A PVC is more than 80% full for 15 minutes (`kubelet_volume_stats_*`; volumes
-whose driver reports no statistics, such as `local-path` on kind, are not
-seen).
+Volumes whose driver reports no statistics (`local-path` on kind) are not seen.
 
 ```bash
 kubectl -n $NS get pvc
@@ -145,11 +121,9 @@ then raise the `volumeClaimTemplates` size in the manifest for new pods.
 
 ## NodeFilesystemAlmostFull
 
-A node disk (label `device`, one alert whatever its mount points) has less
-than 15% free for 15 minutes. Past the kubelet eviction threshold, pods are
-evicted. On a Docker Desktop compose host the Windows drives show up as 9p
-devices (`C:\`): the Docker disk image lives on C: and never shrinks, and a
-full C: froze the whole VM (2026-10-28).
+Past the kubelet eviction threshold, pods are evicted. On a Docker Desktop
+compose host the Windows drives show up as 9p devices (`C:\`): the Docker disk
+image lives on C: and never shrinks.
 
 ```bash
 kubectl get nodes
@@ -164,8 +138,6 @@ old logs. Then grow the disk if the usage is real.
 
 ## MySQLDown
 
-`mysql_up == 0` for 5 minutes on a member: its exporter cannot query MySQL.
-
 1. Exporter login (see above): `Access denied for user 'exporter'` means the
    user or its password, not MySQL.
 2. Otherwise MySQL itself:
@@ -178,9 +150,6 @@ set it OFF by hand or `mysql.cnf` was not applied. Redeploy with `deploy.yml`:
 `db-migrate-user` sets `ON` on every member again.
 
 ## RedisDown
-
-`redis_up == 0` for 5 minutes on a data node (`job="redis"`) or a sentinel
-(`job="redis-sentinel"`).
 
 1. Exporter login (see above): `WRONGPASS` or `NOPERM` means the `exporter`
    ACL user (`redis-ha.sh`), not Redis.
@@ -229,22 +198,20 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=redis-sentinel
 kubectl -n $NS logs redis-sentinel-0 -c sentinel --tail=50
 ```
 
-Bring the missing sentinels back (pods, node, NetworkPolicy on 26379). Ghost
+Bring the missing sentinels back (pods, node, NetworkPolicy on 26380). Ghost
 sentinels left by IP changes count as voters: `redis-ha.sh` gives each pod a
 stable id, a restart of the StatefulSet clears them
 ([runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover)).
 
 ## MongoDBDown
 
-`mongodb_up == 0` for 5 minutes: the exporter sidecar cannot reach `mongod` on
-`127.0.0.1:27017` of its pod (no user involved: MongoDB runs without
-authentication, ADR-0056). The `mongod` container is down, restarting or
-stuck: [runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
+The exporter sidecar cannot reach or log in to `mongod` on `127.0.0.1:27017` of its pod:
+check the exporter logs ([above](#where-the-metrics-come-from)), then
+[runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
 
 ## EventLoopLagHigh
 
-`nodejs_eventloop_lag_p99_seconds` of a service above 200 ms for 5 min. A
-blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
+A blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
 service in the alert's `job` label, then its CPU throttling, GC and logs.
 
 ```bash
@@ -289,8 +256,10 @@ A member of `mongo-audit` (label `member_idx`) is unreachable or
 neither primary nor secondary (`RECOVERING`, `STARTUP2`, `DOWN`...) for 5
 minutes. The set still has a majority, one more failure takes it away.
 
+`mongo_tool` setup: [MongoDB (audit trail)](runbook-database-failover.md#mongodb-audit-trail).
+
 ```bash
-kubectl -n $NS exec mongo-audit-0 -c mongodb -- mongosh --quiet --eval \
+mongo_tool root mongo-audit-0 mongosh --quiet --eval \
   'rs.status().members.map((m) => [m.name, m.stateStr, m.health, m.lastHeartbeatMessage])'
 ```
 

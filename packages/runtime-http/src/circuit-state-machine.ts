@@ -4,17 +4,9 @@ import {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 
-/** Thresholds of a circuit: failures before opening, cooldown while open (then one half-open probe). */
-export interface CircuitBreakerConfig {
-	failureThreshold: number;
-	cooldownMs: DurationMs;
-}
-
-/** Default circuit config: opens after 5 failures, 30 s cooldown, one half-open probe. */
-export const DEFAULT_CIRCUIT_CONFIG: CircuitBreakerConfig = {
-	failureThreshold: 5,
-	cooldownMs: DurationMs.of(30_000),
-};
+/** Open for COOLDOWN_MS after FAILURE_THRESHOLD failures, then one half-open probe. */
+const FAILURE_THRESHOLD = 5;
+const COOLDOWN_MS = DurationMs.of(30_000);
 
 /** Closed / open / half-open state of one target; holds no timers, state is derived from the clock on each call. */
 export class CircuitStateMachine {
@@ -22,8 +14,6 @@ export class CircuitStateMachine {
 	protected _openUntil: UnixTimestamp = 0 as UnixTimestamp;
 	/** While in the future, the half-open probe is in flight: other callers see OPEN. */
 	protected _probeUntil: UnixTimestamp = 0 as UnixTimestamp;
-
-	constructor(protected readonly _config: CircuitBreakerConfig) {}
 
 	/** Half-open lets one caller through (the probe); the others see OPEN until its result or the cooldown. */
 	check(): CircuitState {
@@ -35,12 +25,8 @@ export class CircuitStateMachine {
 		if (this._probeUntil > now) {
 			return CircuitState.OPEN;
 		}
-		this._probeUntil = UnixTimestamp.add(now, this._config.cooldownMs);
+		this._probeUntil = UnixTimestamp.add(now, COOLDOWN_MS);
 		return state;
-	}
-
-	getFailureCount(): number {
-		return this._failures;
 	}
 
 	getState(now?: number): CircuitState {
@@ -54,33 +40,13 @@ export class CircuitStateMachine {
 		return CircuitState.CLOSED;
 	}
 
-	isOpen(now?: number): boolean {
-		const effectiveNow = now ?? UnixTimestamp.now();
-		if (this._openUntil > effectiveNow) {
-			return true;
-		}
-		if (this._openUntil > 0) {
-			this._openUntil = 0 as UnixTimestamp;
-		}
-		return false;
-	}
-
 	/** A failure during the half-open probe reopens the circuit; otherwise it opens at the threshold. */
-	recordFailure(): boolean {
-		const effectiveNow = UnixTimestamp.now();
+	recordFailure(): void {
 		this._probeUntil = 0 as UnixTimestamp;
 		this._failures++;
-		if (
-			this._openUntil > 0 ||
-			this._failures >= this._config.failureThreshold
-		) {
-			this._openUntil = UnixTimestamp.add(
-				effectiveNow,
-				this._config.cooldownMs
-			);
-			return true;
+		if (this._openUntil > 0 || this._failures >= FAILURE_THRESHOLD) {
+			this._openUntil = UnixTimestamp.add(UnixTimestamp.now(), COOLDOWN_MS);
 		}
-		return false;
 	}
 
 	recordSuccess(): void {

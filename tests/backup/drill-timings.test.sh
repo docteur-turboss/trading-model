@@ -4,19 +4,11 @@
 # output of scripts/restore-k8s.sh (issue #329).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILURES=0
+# shellcheck source=test-lib.sh
+source "$(dirname "$0")/test-lib.sh"
 
 # shellcheck source=drill-timings.sh
 source "$ROOT/tests/backup/drill-timings.sh"
-
-check() {
-	local name="$1"
-	shift
-	if "$@"; then echo "  ✓ $name"; else echo "  ✗ $name"; FAILURES=$((FAILURES + 1)); fi
-}
 
 json_field() { node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(String(process.argv[2].split(".").reduce((o, k) => o[k], v)))' "$1" "$2"; }
 
@@ -45,25 +37,16 @@ check "JSON: budget not exceeded" test "$(json_field "$WORK/timings.json" budget
 check "summary: table row" grep -q '^| fetch_offsite | 5 |$' "$WORK/summary.md"
 check "summary: budget respected" grep -q 'respected' "$WORK/summary.md"
 
-over_budget() { ! run_drill 10 5; }
-check "over budget: exit 1 by default" over_budget
+check "over budget: exit 1 by default" not run_drill 10 5
 check "over budget: ::error:: annotation" grep -q '^::error::test restore drill' "$WORK/out.txt"
 check "JSON: budget exceeded" test "$(json_field "$WORK/timings.json" budget_exceeded)" = true
 
-warn_mode() { RESTORE_DRILL_BUDGET_MODE=warn run_drill 10 5; }
-check "warn mode: exit 0" warn_mode
+RESTORE_DRILL_BUDGET_MODE=warn check "warn mode: exit 0" run_drill 10 5
 check "warn mode: ::warning:: annotation" grep -q '^::warning::test restore drill' "$WORK/out.txt"
-
-no_budget() { RESTORE_DRILL_BUDGET_SECONDS=0 run_drill 10 5; }
-check "budget 0: no check" no_budget
-
-env_budget() { RESTORE_DRILL_BUDGET_SECONDS=1000 run_drill 10 5; }
-check "RESTORE_DRILL_BUDGET_SECONDS overrides the default" env_budget
-
-bad_mode() { ! RESTORE_DRILL_BUDGET_MODE=ignore run_drill 1 100; }
-check "unknown mode refused" bad_mode
-bad_budget() { ! RESTORE_DRILL_BUDGET_SECONDS=soon run_drill 1 100; }
-check "non-numeric budget refused" bad_budget
+RESTORE_DRILL_BUDGET_SECONDS=0 check "budget 0: no check" run_drill 10 5
+RESTORE_DRILL_BUDGET_SECONDS=1000 check "RESTORE_DRILL_BUDGET_SECONDS overrides the default" run_drill 10 5
+RESTORE_DRILL_BUDGET_MODE=ignore check "unknown mode refused" not run_drill 1 100
+RESTORE_DRILL_BUDGET_SECONDS=soon check "non-numeric budget refused" not run_drill 1 100
 
 cat >"$WORK/restore.log" <<'LOG'
 [10:00:00] ✓ Every component checked: restoring
@@ -110,8 +93,4 @@ check "dying drill: earlier EXIT trap still runs" test -f "$WORK/prior-trap"
 check "passing drill: JSON status passed" run_drill 1 100
 check "passing drill: status passed" test "$(json_field "$WORK/timings.json" status)" = passed
 
-[ "$FAILURES" -eq 0 ] || {
-	echo "$FAILURES check(s) failed"
-	exit 1
-}
-echo "OK: restore drill timings"
+finish "OK: restore drill timings"

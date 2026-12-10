@@ -4,7 +4,6 @@ metadata:
   name: risk-execution
   labels:
     app.kubernetes.io/component: risk-execution
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -23,7 +22,6 @@ metadata:
   name: risk-execution
   labels:
     app.kubernetes.io/component: risk-execution
-    app.kubernetes.io/part-of: trading-model
 spec:
   replicas: 1
   strategy:
@@ -35,7 +33,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: risk-execution
-        app.kubernetes.io/part-of: trading-model
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "3000"
@@ -43,57 +40,10 @@ spec:
     spec:
       serviceAccountName: risk-execution
       terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        seccompProfile:
-          type: RuntimeDefault
-      initContainers:
-        - name: spiffe-helper
-          image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-          imagePullPolicy: IfNotPresent
-          restartPolicy: Always
-          startupProbe:
-            httpGet:
-              path: /ready
-              port: 8081
-            periodSeconds: 1
-            failureThreshold: 120
-          args:
-            - -config
-            - /etc/spiffe-helper/helper.conf
-          volumeMounts:
-            - name: spiffe-helper-config
-              mountPath: /etc/spiffe-helper
-              readOnly: true
-            - name: spire-agent-socket
-              mountPath: /run/spire/agent-sockets
-            - name: svid
-              mountPath: /run/spire/svid
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
       containers:
         - name: risk-execution
           image: ghcr.io/trading-model/risk-execution:latest
           imagePullPolicy: Always
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: https
@@ -167,17 +117,6 @@ spec:
                   - -c
                   - sleep 10
       volumes:
-        - name: spiffe-helper-config
-          configMap:
-            name: spiffe-helper-config
-        # Workload API socket from the SPIFFE CSI driver (node-agents): the
-        # restricted Pod Security profile forbids a hostPath.
-        - name: spire-agent-socket
-          csi:
-            driver: csi.spiffe.io
-            readOnly: true
-        - name: svid
-          emptyDir: {}
         - name: tmp
           emptyDir: {}
         - name: redis-tls
@@ -200,7 +139,6 @@ metadata:
   name: risk-execution-pvc
   labels:
     app.kubernetes.io/component: risk-execution
-    app.kubernetes.io/part-of: trading-model
 spec:
   accessModes:
     - ReadWriteOnce
@@ -214,7 +152,6 @@ metadata:
   name: risk-execution-pdb
   labels:
     app.kubernetes.io/component: risk-execution
-    app.kubernetes.io/part-of: trading-model
 spec:
   # ADR-0092: a voluntary drain is refused until the operator forces it.
   maxUnavailable: 0
@@ -228,7 +165,6 @@ metadata:
   name: risk-execution-network-policy
   labels:
     app.kubernetes.io/component: risk-execution
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -238,7 +174,6 @@ spec:
     - Egress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
@@ -250,11 +185,7 @@ spec:
       ports:
         - port: 3000
           protocol: TCP
-        - port: 6379
-          protocol: TCP
-        - port: 26379
-          protocol: TCP
-        # TLS listeners (REDIS_TLS_MODE, ADR-0047).
+        # Redis and its sentinels, TLS only (REDIS_TLS_MODE=required, ADR-0047).
         - port: 6380
           protocol: TCP
         - port: 26380
@@ -266,5 +197,4 @@ metadata:
   name: risk-execution
   labels:
     app.kubernetes.io/component: risk-execution
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false

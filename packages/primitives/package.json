@@ -18,12 +18,9 @@
     "./primitives/file-path": "./dist/primitives/file-path.js",
     "./primitives/general-ids": "./dist/primitives/general-ids.js",
     "./primitives/hostname": "./dist/primitives/hostname.js",
-    "./primitives/page-number": "./dist/primitives/page-number.js",
-    "./primitives/time-ids": "./dist/primitives/time-ids.js",
     "./service-identity": "./dist/service-identity.js",
     "./service-instance-name": "./dist/service-instance-name.js",
-    "./sleep": "./dist/sleep.js",
-    "./topic-binding": "./dist/topic-binding.js"
+    "./sleep": "./dist/sleep.js"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",

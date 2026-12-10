@@ -1,8 +1,9 @@
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { z } from "zod";
+import { daySignals } from "../../fixtures";
 
 const manifestGet = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/runtime-http/http-client", () => ({
@@ -62,55 +63,49 @@ describe("ScraperClient", () => {
 		closeTimestamp: new Date(minute * 60_000 + 59_999).toISOString(),
 	});
 
-	it("reads the window up to `to` exclusive, page after page, one-minute candles once", async () => {
+	beforeEach(() => {
 		manifestGet.mockReset();
+	});
+	const candles = (symbol = "BTCUSDT", from = 0, to = 119_999, ms = 60_000) =>
+		new ScraperClient(TLS, FIND).candles(symbol, from, to, ms);
+
+	it("reads the window up to `to` exclusive, page after page, one-minute candles once", async () => {
 		manifestGet
 			.mockResolvedValueOnce({
 				rows: [row(0), row(0), row(1, "1h")],
 				nextCursor: "c1",
 			})
 			.mockResolvedValueOnce({ rows: [row(1)], nextCursor: null });
-		const candles = await new ScraperClient(TLS, FIND).candles(
-			"BTCUSDT",
-			0,
-			119_999,
-			60_000
-		);
+		const read = await candles();
 
-		expect(candles.map((c) => c.timestamp)).toEqual([0, 60_000]);
+		expect(read.map((c) => c.timestamp)).toEqual([0, 60_000]);
 		expect(String(manifestGet.mock.calls[0][0])).toBe(
 			"https://trainer:3000/v2/candles/symbols/BTCUSDT?from=1970-01-01T00:00:00.000Z&to=1970-01-01T00:01:59.999Z&limit=5000"
 		);
 		expect(String(manifestGet.mock.calls[1][0])).toMatch(/&after=c1$/);
 	});
+	it("throws on an empty page", async () => {
+		manifestGet.mockResolvedValue(null);
+		await expect(candles()).rejects.toThrow("Empty candle page for BTCUSDT");
+	});
 	it("rejects a page whose candle has a non-positive price", async () => {
-		manifestGet.mockReset();
 		manifestGet.mockImplementation(async (_u, _o, schema) =>
 			schema.parse({
 				rows: [{ ...row(0), source: "binance", market: "spot", open: -1 }],
 				nextCursor: null,
 			})
 		);
-		await expect(
-			new ScraperClient(TLS, FIND).candles("BTCUSDT", 0, 119_999, 60_000)
-		).rejects.toThrow();
+		await expect(candles()).rejects.toThrow();
 	});
 	it("rebuilds daily bars from signals: bars from `from`, nothing observed after `to`", async () => {
 		const day = (date: string, close: number) =>
-			Object.entries({
+			daySignals(date, {
 				open: close,
 				high: close,
 				low: close,
 				close,
 				volume: 1,
-			}).map(([metric, value]) => ({
-				id: `${date}:${metric}`,
-				assetId: "AAPL",
-				dimension: "market",
-				observedAt: `${date}T22:00:00Z`,
-				payload: { metric, value, period: { start: date, end: date } },
-			}));
-		manifestGet.mockReset();
+			});
 		manifestGet.mockResolvedValue({
 			signals: [
 				...day("2026-03-10", 1),
@@ -120,7 +115,7 @@ describe("ScraperClient", () => {
 			],
 			truncated: false,
 		});
-		const bars = await new ScraperClient(TLS, FIND).candles(
+		const bars = await candles(
 			"AAPL",
 			Date.parse("2026-03-11T00:00:00Z"),
 			Date.parse("2026-03-13T00:00:00Z"),

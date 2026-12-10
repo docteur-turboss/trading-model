@@ -9,17 +9,6 @@
 
 The 13.09 operations audit (A16) noted that HPA and anti-affinity were missing. HPAs and PDBs exist, but no application Deployment constrained where its pods land, except `trader-trainer` (required anti-affinity) and `otel-collector` (preferred anti-affinity):
 
-| Deployment | Replicas (prod) | HPA max | Placement before |
-| --- | --- | --- | --- |
-| discovery-server | 3 | 10 | none |
-| message-manager | 3 | 12 | none |
-| api-gateway | 2 | 8 | none |
-| audit-logger, edge-proxy | 2 | 5 | none |
-| dlq-service | 2 | 4 | none |
-| financial-scraper | 2 | 6 | none |
-| trader-trainer | 2 | 3 | required anti-affinity |
-| otel-collector | 2 | — | preferred anti-affinity |
-
 The scheduler's default spreading is a scoring preference: under resource pressure, after a drain or over successive rollouts, every replica of a service can end up on one node, whose loss then stops the service. PDBs (`minAvailable`) only cover voluntary disruptions, not a node crash.
 
 Three mechanisms were compared:
@@ -59,14 +48,9 @@ The required anti-affinity of `trader-trainer` and the preferred one of `otel-co
 
 ## Consequences
 
-### Positive
-
-- Losing one node takes at most `ceil(replicas / nodes)` pods of a service, never all of them.
-- HPAs keep scaling past the node count.
-- A new multi-replica Deployment without the constraint fails CI.
+- Losing one node takes at most `ceil(replicas / nodes)` pods of a service, never all of them; HPAs keep scaling past the node count.
 
 ### Negative
 
 - `DoNotSchedule` can leave a pod `Pending` when the only nodes it may use without exceeding the skew are full; HPA scale-up then waits for capacity. The fix is capacity, not loosening the constraint.
-- Two `trader-trainer` pods may now share a node when nodes are fewer than pods (previously the extra pod stayed `Pending`).
 - Needs Kubernetes 1.27+ (`matchLabelKeys`, `nodeTaintsPolicy` on by default).

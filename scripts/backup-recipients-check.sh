@@ -1,28 +1,13 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Check the age recipients the backups are encrypted for
 #  Usage:  bash scripts/backup-recipients-check.sh --environment ENV [--min N]
 #          BACKUP_AGE_RECIPIENTS="age1... age1..."
 #
-#  Run by deploy.yml before the overlay is applied (issue #327). Every backup
-#  is readable only with the private key of one of its recipients: with a
-#  single recipient, losing that key (or a wrong value of the variable) makes
-#  every backup unreadable, and nobody notices before the restore. Production
-#  therefore needs at least two distinct `age1…` keys: the operator key and
-#  the escrow key (docs/deployment/ENCRYPTION_AT_REST.md, "Key custody").
-#
-#  The minimum is the larger of --min (deploy.yml passes the
-#  BACKUP_MIN_RECIPIENTS the overlay gives the backup CronJobs) and the floor
-#  of the environment: 2 in production, 1 elsewhere. A problem is an
-#  `::error::` and exit 1 in production, a `::warning::` and exit 0 elsewhere
-#  (the CronJob refuses to run anyway: init_encryption, scripts/backup-lib.sh).
-#  Problems: a recipient that is not an X25519 `age1…` public key (an SSH key
-#  holds a space: it cannot be listed in this variable), fewer distinct keys
-#  than the minimum (a key listed twice counts once).
+#  Run by deploy.yml before the overlay is applied (issue #327). Production needs
+#  two distinct `age1…` keys, operator and escrow (ENCRYPTION_AT_REST.md, "Key
+#  custody"); the minimum is the larger of --min and the environment floor.
 #  Exit codes: 0 compliant (or warned), 1 problem in production, 2 usage.
-#  Needs bash only (no age binary on the runner: the format is checked here,
-#  the key itself by init_encryption in the CronJob).
-# =============================================================================
+#  Needs bash only: init_encryption (backup-lib.sh) checks the key itself.
 
 set -euo pipefail
 
@@ -30,7 +15,7 @@ ENVIRONMENT=""
 MIN=1
 
 usage() {
-	sed -n 4,5p "$0" | sed 's/^#  //'
+	sed -n 3,4p "$0" | sed 's/^#  //'
 }
 
 usage_error() {

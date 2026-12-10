@@ -3,7 +3,7 @@ import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { createDecisionConsumerApp } from "../config/container";
 
-let _stop: (() => void) | null = null;
+let _stop: (() => Promise<void>) | null = null;
 
 createBootstrap({
 	name: "Decision Consumer",
@@ -13,7 +13,7 @@ createBootstrap({
 		return server;
 	},
 	onStop: async () => {
-		_stop?.();
+		await _stop?.();
 		await shutdownTelemetry();
 	},
 });

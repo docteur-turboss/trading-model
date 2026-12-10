@@ -1,24 +1,17 @@
 #!/usr/bin/env bash
-# scripts/rotate-secrets.sh against stub kubectl, kubeseal and openssl: --component
-# parsing, unknown / database components refused, DRY_RUN touches nothing, the
-# consumers restarted per component, the new key merged into the SealedSecret file
-# without losing the others, no value printed.
+# scripts/rotate-secrets.sh against stub kubectl, kubeseal and openssl.
 #   bash tests/backup/rotate-secrets.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SCRIPT="$ROOT/scripts/rotate-secrets.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
 # shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
+source "$(dirname "$0")/test-lib.sh"
+SCRIPT="$ROOT/scripts/rotate-secrets.sh"
 
-mkdir -p "$WORK/bin" "$WORK/state"
+mkdir -p "$WORK/state"
 # kubectl create secret prints a Secret YAML (data: base64); kubeseal merges its key into the file as
 # "    KEY: VALUE" (replacing the line); apply copies the file's lines to the live
 # Secret (state/live_<KEY>, base64 like the API) when STUB_DECRYPT != 0.
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >>"$STUB_STATE/calls"
 case " $* " in
@@ -40,11 +33,13 @@ case " $* " in
 *" rollout status "*) [ "${STUB_ROLLOUT_FAIL:-0}" = 0 ] ;;
 esac
 STUB
-cat >"$WORK/bin/kubeseal" <<'STUB'
+stub kubeseal <<'STUB'
 #!/usr/bin/env bash
 echo "kubeseal $*" >>"$STUB_STATE/calls"
 file=""
-while [ $# -gt 0 ]; do [ "$1" = --merge-into ] && file="$2"; shift; done
+format=json # kubeseal default: --merge-into would rewrite the YAML file as JSON
+while [ $# -gt 0 ]; do [ "$1" = --merge-into ] && file="$2"; [ "$1" = --format ] && format="$2"; shift; done
+[ "$format" = yaml ] || exit 1
 [ "${STUB_KUBESEAL_FAIL:-0}" = 0 ] || exit 1
 line=$(grep -E '^  [A-Z_]+: ' | tail -1)
 k=$(sed -E 's/^  ([A-Z_]+): .*/\1/' <<<"$line"); v=${line#*: }
@@ -52,11 +47,10 @@ grep -v "^    $k: " "$file" >"$file.new" || true
 echo "    $k: $v" >>"$file.new"
 mv "$file.new" "$file"
 STUB
-cat >"$WORK/bin/openssl" <<'STUB'
+stub openssl <<'STUB'
 #!/usr/bin/env bash
 echo "SECRETVALUE$3"
 STUB
-chmod +x "$WORK/bin/"*
 sleep() { :; }
 export -f sleep
 export PATH="$WORK/bin:$PATH" STUB_STATE="$WORK/state" WAIT_TRIES=2
@@ -66,9 +60,10 @@ run() { # <args...>: fresh state and sealed file; sets OUT and RC
 	[ -z "${SEED_TOKENS:-}" ] || printf '%s' "$SEED_TOKENS" | base64 | tr -d '
 ' >"$WORK/state/live_AUTH_TOKENS"
 	printf 'spec:\n  encryptedData:\n    MYSQL_ROOT_PASSWORD: b2xk\n    AUTH_TOKENS: b2xk\n' >"$WORK/sealed.yaml"
-	RC=0
-	OUT=$(SEALED_SECRETS_FILE="$WORK/sealed.yaml" bash "$SCRIPT" "$@" 2>&1) || RC=$?
+	again "$@"
 }
+# Same state and sealed file as they are.
+again() { SEALED_SECRETS_FILE="${SEALED_FILE:-$WORK/sealed.yaml}" capture bash "$SCRIPT" "$@"; }
 calls() { cat "$WORK/state/calls" 2>/dev/null || true; }
 restarts() { calls | sed -n 's|.*rollout restart deployment/\([a-z-]*\).*|\1|p' | sort | paste -sd ' ' -; }
 
@@ -128,7 +123,7 @@ printf 'spec:
   encryptedData:
     A: AgCHANGE_ME_RUN_KUBESEAL_Ag==
 ' >"$WORK/sealed.yaml"
-RC=0; OUT=$(SEALED_SECRETS_FILE="$WORK/sealed.yaml" bash "$SCRIPT" --component tokens 2>&1) || RC=$?
+again --component tokens
 [ "$RC" = 1 ] && grep -q SEALED_SECRETS_FILE <<<"$OUT" && [ -z "$(calls)" ] && pass "placeholder file refused before kubeseal/apply" || failed "placeholders: rc=$RC calls=$(calls)"
 
 STUB_KUBESEAL_FAIL=1 run --component tokens
@@ -136,11 +131,11 @@ STUB_KUBESEAL_FAIL=1 run --component tokens
 
 run --component tokens
 rm -f "$WORK/state/calls"; printf 'x' >"$WORK/state/live_MYSQL_MIGRATE_PASSWORD"
-RC=0; OUT=$(SEALED_SECRETS_FILE="$WORK/sealed.yaml" bash "$SCRIPT" --component tokens 2>&1) || RC=$?
+again --component tokens
 [ "$RC" = 1 ] && grep -q "MYSQL_MIGRATE_PASSWORD" <<<"$OUT" && ! calls | grep -q "kubectl apply" && pass "live key absent from file refused before apply" || failed "live key guard: rc=$RC"
 
 run --component tokens
-RC=0; OUT=$(SEALED_SECRETS_FILE="$WORK/missing.yaml" bash "$SCRIPT" --component tokens 2>&1) || RC=$?
+SEALED_FILE="$WORK/missing.yaml" again --component tokens
 [ "$RC" = 1 ] && pass "missing sealed file refused" || failed "missing file: rc=$RC"
 
 exit "$FAILED"

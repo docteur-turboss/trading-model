@@ -6,7 +6,7 @@ export const SlidingWindowSize = 8;
 const BiasIndex = FEATURE_DIM - 1;
 
 /** [layout name, key of the candle features]: the position in this list is the input index. */
-const FEATURE_FIELDS: readonly (readonly [
+export const FEATURE_FIELDS: readonly (readonly [
 	string,
 	keyof FeatureVector["candle"],
 ])[] = [

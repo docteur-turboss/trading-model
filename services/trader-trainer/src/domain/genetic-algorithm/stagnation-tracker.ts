@@ -1,45 +1,26 @@
-import type { GenomeFitnessMeta, LamarckGenome, PopMember } from "./genome";
-import type { DeepReadonly } from "./shared-types";
-
-export interface TrackResult {
-	genome: DeepReadonly<LamarckGenome>;
-	meta: GenomeFitnessMeta;
-}
+import type { GenomeFitnessMeta, PopMember } from "./genome";
 
 export class StagnationTracker {
 	private _bestFitness = Number.NEGATIVE_INFINITY;
 	private _stagnation = 0;
 	private readonly _efficiencyHistory: number[] = [];
 
-	private _findBestMember(popWithMeta: PopMember[]): PopMember {
-		return popWithMeta.reduce((best, member) =>
-			member.fitness > best.fitness ? member : best
-		);
-	}
-
-	private _handleImprovement(
-		bestScalar: number,
+	track(
 		popWithMeta: PopMember[],
 		avgEff: number
-	): TrackResult {
-		this._bestFitness = bestScalar;
-		const bestMember = this._findBestMember(popWithMeta);
-		this._stagnation = 0;
-		this._efficiencyHistory.push(avgEff);
-		return { genome: bestMember.genome, meta: bestMember.fitnessMeta };
-	}
-
-	private _handleStagnation(avgEff: number): void {
-		this._stagnation++;
-		this._efficiencyHistory.push(avgEff);
-	}
-
-	track(popWithMeta: PopMember[], avgEff: number): TrackResult | undefined {
+	): GenomeFitnessMeta | undefined {
 		const bestScalar = Math.max(...popWithMeta.map((member) => member.fitness));
-		if (bestScalar > this._bestFitness + 1e-6) {
-			return this._handleImprovement(bestScalar, popWithMeta, avgEff);
+		this._efficiencyHistory.push(avgEff);
+		if (!(bestScalar > this._bestFitness + 1e-6)) {
+			this._stagnation++;
+			return;
 		}
-		this._handleStagnation(avgEff);
+		this._bestFitness = bestScalar;
+		this._stagnation = 0;
+		const best = popWithMeta.reduce((top, member) =>
+			member.fitness > top.fitness ? member : top
+		);
+		return best.fitnessMeta;
 	}
 
 	get bestFitness(): number {

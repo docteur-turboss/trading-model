@@ -8,7 +8,7 @@ import {
 import * as pipeline from "../../../../src/domain/genetic-algorithm/evaluation-pipeline";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
-import { FitnessType } from "../../../../src/domain/genetic-algorithm/genome";
+import { MAX_ARCHIVE_MEMBERS } from "../../../../src/domain/genetic-algorithm/pareto/archive";
 import { makeSeededBackendFactory } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import {
 	rotatingWindowSets,
@@ -20,42 +20,22 @@ import {
 	buildModelManifest,
 	type NewModelArtifact,
 } from "../../../../src/domain/model-artifact";
-import {
-	symbolsPerGeneration,
-	type TrainingSettings,
-} from "../../../../src/domain/training-settings";
+import { symbolsPerGeneration } from "../../../../src/domain/training-settings";
 import { feedCandles } from "../../../fixtures/market-data.fixture";
 import { makeTrainer } from "../../../fixtures/trainer-deps.fixture";
+import { SETTINGS as APP_SETTINGS } from "../../../support/app-fixtures";
 
-jest.mock("../../../../src/config/metrics", () => {
-	const metric = {
-		set: jest.fn<(...args: any[]) => any>(),
-		inc: jest.fn<(...args: any[]) => any>(),
-		observe: jest.fn<(...args: any[]) => any>(),
-	};
-	return new Proxy({}, { get: () => metric });
-});
-
-const SETTINGS: TrainingSettings = {
-	validationSplit: 0.2,
-	testSplit: 0.15,
-	walkForwardFolds: 1,
+const SETTINGS = {
+	...APP_SETTINGS,
 	generations: 2,
 	populationSize: 4,
 	timeBudgetMs: 120_000,
 	episodesPerIndividual: 1,
-	fitnessType: FitnessType.TotalPnl,
 };
 const A = TradingSymbol.of("BTCUSDT");
 const B = TradingSymbol.of("ETHUSDT");
 
-async function run(
-	group: boolean,
-	options: {
-		failSave?: string;
-		dailyCosts?: (symbol: TradingSymbol) => never;
-	} = {}
-) {
+async function run(group: boolean, options: { failSave?: string } = {}) {
 	const buffer = new MarketDataBuffer({ maxSize: 600 } as never);
 	feedCandles(buffer, "BTCUSDT", 500);
 	feedCandles(buffer, "ETHUSDT", 500);
@@ -78,7 +58,6 @@ async function run(
 			return session;
 		},
 		models: models as never,
-		dailyCosts: options.dailyCosts ?? (() => undefined),
 	});
 	const result = group
 		? await trainer.trainGroup([A, B])
@@ -122,7 +101,7 @@ describe("FEATURE_SHARED_TRUNK", () => {
 		expect(Array.from(a.weights)).not.toEqual(Array.from(b.weights));
 
 		const { inputDim } = session.bestGenome.network;
-		const input = FeatureVector.fromFloat32Array(
+		const input = new FeatureVector(
 			Float32Array.from({ length: inputDim - 1 }, (_v, i) => Math.sin(i + 1))
 		);
 		for (const model of saved) {
@@ -149,17 +128,6 @@ describe("FEATURE_SHARED_TRUNK", () => {
 		const { saved, result } = await run(true, { failSave: "BTCUSDT" });
 		expect(result.success).toBe(true);
 		expect(saved.map((model) => model.symbol)).toEqual(["ETHUSDT"]);
-	}, 120_000);
-
-	it("flag on: refuses a group mixing a daily and an intraday symbol", async () => {
-		const costs = { fee: 0 } as never;
-		const { saved, result } = await run(true, {
-			dailyCosts: (symbol) => (symbol === B ? costs : (undefined as never)),
-		});
-		expect(saved).toEqual([]);
-		expect(String(!result.success && result.error.message)).toContain(
-			"mixes daily and intraday"
-		);
 	}, 120_000);
 });
 
@@ -201,6 +169,25 @@ describe("rotatingWindowSets", () => {
 });
 
 describe("selectOnAllSymbols", () => {
+	it("k < N: the archive keeps every genome, without its metrics", () => {
+		const windowSets = ["A", "B"].map((symbol) => ({ symbol })) as any[];
+		const processor = new GenerationProcessor({
+			windowSets,
+			symbolsPerGeneration: 1,
+		} as any);
+		const archive = (processor as any)._archive;
+		const count = 2 * MAX_ARCHIVE_MEMBERS;
+		for (let idx = 0; idx < count; idx++) {
+			archive.update(
+				[createDefaultGenome("g")],
+				[{ avgPnl: idx, sharpe: -idx, negFlops: 0 }],
+				[{ fitness: idx, meta: { pnlCurve: [] } }]
+			);
+		}
+		expect(archive.members).toHaveLength(count);
+		expect(archive.best().meta).toBeUndefined();
+	});
+
 	it("k < N: publishes the archive member best on all symbols, not on its slice", async () => {
 		const windowSets = ["A", "B", "C"].map((symbol) => ({ symbol })) as any[];
 		const cfg = { windowSets, symbolsPerGeneration: 1 } as any;

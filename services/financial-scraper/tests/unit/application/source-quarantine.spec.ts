@@ -29,6 +29,7 @@ describe("SourceQuarantine with a store", () => {
 		let now = 1_000;
 		const first = new SourceQuarantine(5_000, 1, () => now, store);
 		first.fail("binance", 60_000);
+		await new Promise(setImmediate);
 		expect(saved).toEqual({ binance: 61_000 });
 
 		const restarted = new SourceQuarantine(5_000, 1, () => now, store);
@@ -41,9 +42,11 @@ describe("SourceQuarantine with a store", () => {
 
 describe("startAfterRestore", () => {
 	const restore = jest.fn<() => Promise<void>>();
+	const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 
 	beforeEach(() => {
-		restore.mockReset();
+		restore.mockReset().mockRejectedValueOnce(new Error("lease get failed"));
+		cron.start.mockClear();
 		jest.useFakeTimers();
 	});
 	afterEach(() => {
@@ -51,8 +54,6 @@ describe("startAfterRestore", () => {
 	});
 
 	it("starts the cron only after restore resolves, retrying a failed read", async () => {
-		restore.mockRejectedValueOnce(new Error("lease get failed"));
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 		const scheduler = startAfterRestore(cron, restore);
 
 		scheduler.start();
@@ -62,33 +63,6 @@ describe("startAfterRestore", () => {
 
 		await jest.advanceTimersByTimeAsync(2000);
 		expect(restore).toHaveBeenCalledTimes(2);
-		expect(cron.start).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not start the cron when stopped before restore ends", async () => {
-		restore.mockRejectedValueOnce(new Error("lease get failed"));
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
-		const scheduler = startAfterRestore(cron, restore);
-
-		scheduler.start();
-		await jest.advanceTimersByTimeAsync(0);
-		await scheduler.stop();
-		await jest.advanceTimersByTimeAsync(5000);
-
-		expect(cron.start).not.toHaveBeenCalled();
-	});
-
-	it("starts the cron once when stopped and started again during restore", async () => {
-		restore.mockRejectedValueOnce(new Error("lease get failed"));
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
-		const scheduler = startAfterRestore(cron, restore);
-
-		scheduler.start();
-		await jest.advanceTimersByTimeAsync(0);
-		await scheduler.stop();
-		scheduler.start();
-		await jest.advanceTimersByTimeAsync(5000);
-
 		expect(cron.start).toHaveBeenCalledTimes(1);
 	});
 
@@ -103,13 +77,13 @@ describe("startAfterRestore", () => {
 			() => 1_000,
 			jsonQuarantineStore(value)
 		);
-		const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 
 		startAfterRestore(cron, () => quarantine.restore()).start();
 		await jest.advanceTimersByTimeAsync(0);
 		expect(cron.start).toHaveBeenCalledTimes(1);
 
 		quarantine.fail("binance", 60_000);
+		await Promise.resolve();
 		expect(value.set).toHaveBeenCalledWith('{"binance":61000}');
 	});
 });

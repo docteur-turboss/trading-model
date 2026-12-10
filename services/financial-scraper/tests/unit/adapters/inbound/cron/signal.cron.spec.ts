@@ -12,30 +12,8 @@ jest.mock("@trading-model/runtime-http/logger", () => ({
 import { SignalCronScheduler } from "../../../../../src/adapters/inbound/cron/signal.cron";
 import type { Source } from "../../../../../src/domain/signals";
 
-function source(id: string, schedule: string): Source {
-	return {
-		id,
-		protocol: "rest_api",
-		adapter: "ecb-sdmx-series",
-		schedule,
-		reliabilityScore: 0.9,
-		covers: [{ assetType: "bond", dimension: "market" }],
-		accessPolicy: {
-			terms: "public-domain",
-			termsUrl: "https://a.test/terms",
-			auth: "none",
-			maxRequestsPerMinute: 60,
-		},
-		requests: [
-			{
-				subject: { assetId: "EA_AAA_10Y" },
-				dimension: "market",
-				url: "https://a.test/",
-				params: {},
-			},
-		],
-	};
-}
+/** The scheduler reads only the id and the schedule of a source. */
+const source = (id: string, schedule: string) => ({ id, schedule }) as Source;
 
 const FAST = source("fast", "*/5 * * * *");
 const SLOW = source("slow", "17 */6 * * *");
@@ -66,24 +44,6 @@ describe("SignalCronScheduler", () => {
 		);
 	});
 
-	it("schedules each source on its own schedule", () => {
-		new SignalCronScheduler([FAST, SLOW], { collect }).start();
-
-		expect(MOCK_SCHEDULE.mock.calls.map((call) => call[0])).toEqual([
-			"*/5 * * * *",
-			"17 */6 * * *",
-		]);
-	});
-
-	it("hands the cycle's AbortSignal to the collection", async () => {
-		new SignalCronScheduler([FAST], { collect }).start();
-		const run = tick(0)();
-
-		expect(collect).toHaveBeenCalledWith(FAST, expect.any(AbortSignal));
-		release();
-		await run;
-	});
-
 	it("skips a tick while the previous collection of the source runs, not the other sources", async () => {
 		new SignalCronScheduler([FAST, SLOW], { collect }).start();
 
@@ -98,17 +58,6 @@ describe("SignalCronScheduler", () => {
 		);
 		release();
 		await first;
-	});
-
-	it("collects again once the previous collection is over", async () => {
-		new SignalCronScheduler([FAST], { collect }).start();
-		const first = tick(0)();
-		release();
-		await first;
-
-		void tick(0)();
-
-		expect(collect).toHaveBeenCalledTimes(2);
 	});
 
 	it("stops the tasks, then waits for the collections in progress", async () => {

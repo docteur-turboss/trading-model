@@ -33,13 +33,11 @@ export function parseCronField(
  */
 export function cronMaxGapMs(expression: string): number | undefined {
 	const fields = expression.trim().split(/\s+/);
-	const [minute, hour, day = "", month, weekday = ""] = [
-		parseCronField(fields[0] ?? "", 0, 59),
-		parseCronField(fields[1] ?? "", 0, 23),
-		fields[2],
-		parseCronField(fields[3] ?? "", 1, 12),
-		fields[4],
-	];
+	const [minutes = "", hours = "", day = "", months = "", weekday = ""] =
+		fields;
+	const minute = parseCronField(minutes, 0, 59);
+	const hour = parseCronField(hours, 0, 23);
+	const month = parseCronField(months, 1, 12);
 	const days = parseCronField(day, 1, 31);
 	const weekdays = parseCronField(weekday, 0, 7);
 	if (fields.length !== 5 || !minute || !hour || !month || !days || !weekdays) {

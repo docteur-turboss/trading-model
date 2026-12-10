@@ -5,17 +5,11 @@
 # the TLS path read on pod mysql-0 (issue #1066); `deploy-k8s.sh migrate-down`
 # refuses to run without MIGRATE_IMAGE (issue #3219).
 #   bash tests/k8s/run-migrations.test.sh
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 RUN="$ROOT/deploy/k8s/scripts/run-migrations.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
 
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 if [ "$1" = apply ] && [ "${*: -1}" = - ]; then cat >>"$STUB_LOG.manifests"; exit 0; fi
@@ -35,8 +29,7 @@ if [ "$1" = get ] && [ "$2" = secret ]; then
 fi
 exit 0
 STUB
-chmod +x "$WORK/bin/kubectl"
-export PATH="$WORK/bin:$PATH" STUB_LOG="$WORK/log"
+export STUB_LOG="$WORK/log"
 
 run() { : >"$STUB_LOG"; : >"$STUB_LOG.manifests"; set +e; OUT=$("$@" 2>&1); RC=$?; set -e; }
 
@@ -63,7 +56,7 @@ STUB_KEY=c2VjcmV0 run bash "$RUN" ns user-only
 export SEALED_WAIT_TRIES=1
 printf '#!/usr/bin/env bash
 exit 0
-' >"$WORK/bin/sleep"; chmod +x "$WORK/bin/sleep"
+' | stub sleep
 # A SealedSecret as committed: metadata, a comment and a template around the keys.
 cat >"$WORK/sealed.yaml" <<'YAML'
 apiVersion: bitnami.com/v1alpha1

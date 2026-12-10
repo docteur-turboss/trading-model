@@ -51,7 +51,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: blackbox-exporter
-          image: prom/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13
+          image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
@@ -76,6 +76,10 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /etc/blackbox-exporter
+              readOnly: true
+            # The SVID the http_2xx module presents to the services (written by spiffe-helper).
+            - name: svid
+              mountPath: /run/spire/svid
               readOnly: true
           livenessProbe:
             httpGet:
@@ -128,41 +132,6 @@ spec:
         - name: svid
           emptyDir: {}
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: blackbox-exporter-config
-  labels:
-    app.kubernetes.io/component: blackbox-exporter
-    app.kubernetes.io/part-of: trading-model
-data:
-  config.yml: |
-    modules:
-      http_2xx:
-        prober: http
-        timeout: 10s
-        http:
-          valid_status_codes: [200]
-          method: GET
-          fail_if_not_ssl: true
-          tls_config:
-            insecure_skip_verify: false
-            ca_file: /run/spire/svid/bundle.pem
-            cert_file: /run/spire/svid/svid.pem
-            key_file: /run/spire/svid/svid_key.pem
-      http_2xx_no_tls:
-        prober: http
-        timeout: 5s
-        http:
-          valid_status_codes: [200]
-          method: GET
-      tcp_connect:
-        prober: tcp
-        timeout: 5s
-      icmp:
-        prober: icmp
-        timeout: 5s
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -178,7 +147,6 @@ spec:
     - Ingress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 9115

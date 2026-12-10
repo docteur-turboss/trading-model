@@ -15,11 +15,9 @@ import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
 import type { WindowSet } from "../genetic-algorithm/generation-types";
 import type { MarketStep } from "../genetic-algorithm/genome";
 import type { SymbolState, TradingSymbol } from "../market-data-types";
-import type { MarketDataContext } from "./market-data-context";
 
 export { contiguousCandles };
 
-/** Minimum number of market steps required before training can start. */
 export const MIN_TRAINING_STEPS = PositiveInt.of(10);
 
 /** Default fraction of the steps held out for validation (selection). */
@@ -37,9 +35,6 @@ export const DEFAULT_TEST_SPLIT = Percentage.of(0.15);
  * last fill is the first dropped step's candle).
  */
 export const EMBARGO_STEPS = FEATURE_LOOKBACK;
-
-/** Default number of walk-forward folds (1 = single split, no rolling). */
-const DEFAULT_WALK_FORWARD_FOLDS = 1;
 
 /**
  * Whether `candleCount` candles give windows the training validator accepts.
@@ -74,7 +69,8 @@ export function hasEnoughTrainingData(
 	);
 }
 
-/** Handles building market steps and train/validation window splitting. */
+type Split = Pick<WindowSet, "id" | "train" | "validation">;
+
 export class WindowSplitter {
 	constructor(
 		private readonly _states: Map<TradingSymbol, SymbolState>,
@@ -117,8 +113,8 @@ export class WindowSplitter {
 	 * decision fills at the next candle's open (none for the last candle: it
 	 * fills at its close).
 	 */
-	buildMarketSteps(ctx: MarketDataContext): MarketStep[] {
-		const full = this._states.get(ctx.symbol);
+	buildMarketSteps(symbol: TradingSymbol): MarketStep[] {
+		const full = this._states.get(symbol);
 		const state = full && {
 			...full,
 			candles: contiguousCandles(full.candles),
@@ -129,7 +125,7 @@ export class WindowSplitter {
 		const steps: MarketStep[] = candleSteps(state.candles);
 		if (this.signalKeys.length > 0) {
 			const inputs = asOfSignalInputs(
-				this._signals.get(ctx.symbol) ?? new Map(),
+				this._signals.get(symbol) ?? new Map(),
 				this.signalKeys,
 				steps.map((_step, idx) => state.candles[idx + 1].closeTimestamp)
 			);
@@ -142,10 +138,7 @@ export class WindowSplitter {
 
 	private static _nextId = 0;
 
-	splitTrainValidation(
-		steps: MarketStep[],
-		validationSplit: number
-	): { train: MarketStep[]; validation: MarketStep[]; id: string } {
+	splitTrainValidation(steps: MarketStep[], validationSplit: number): Split {
 		const splitIdx = Math.floor(steps.length * (1 - validationSplit));
 		return {
 			id: `window_${++WindowSplitter._nextId}`,
@@ -155,21 +148,10 @@ export class WindowSplitter {
 	}
 
 	/**
-	 * Create expanding-window walk-forward splits.
-	 *
-	 * Given N folds, produces N-1 WindowSets:
-	 *   Window 1: train = fold 0,           validation = fold 1
-	 *   Window 2: train = folds 0..1,       validation = fold 2
-	 *   ...
-	 *   Window N-1: train = folds 0..N-2,   validation = fold N-1
-	 *
-	 * This ensures every validation fold is strictly out-of-sample
-	 * and the training window only expands (never looks ahead).
+	 * Expanding-window walk-forward: window i trains on folds 0..i-1 and
+	 * validates on fold i, so validation is always out-of-sample.
 	 */
-	splitWalkForward(
-		steps: MarketStep[],
-		folds: number
-	): { train: MarketStep[]; validation: MarketStep[]; id: string }[] {
+	splitWalkForward(steps: MarketStep[], folds: number): Split[] {
 		if (
 			folds < 2 ||
 			steps.length < (MIN_TRAINING_STEPS + EMBARGO_STEPS) * folds
@@ -178,11 +160,7 @@ export class WindowSplitter {
 		}
 
 		const chunkSize = Math.floor(steps.length / folds);
-		const windows: {
-			train: MarketStep[];
-			validation: MarketStep[];
-			id: string;
-		}[] = [];
+		const windows: Split[] = [];
 
 		for (let fold = 1; fold < folds; fold++) {
 			const trainEnd = fold * chunkSize;
@@ -198,12 +176,12 @@ export class WindowSplitter {
 	}
 
 	getAllWindows(
-		ctx: MarketDataContext,
+		symbol: TradingSymbol,
 		validationSplit: number = DEFAULT_VALIDATION_SPLIT,
-		walkForwardFolds: number = DEFAULT_WALK_FORWARD_FOLDS,
+		walkForwardFolds = 1,
 		testSplit: number = DEFAULT_TEST_SPLIT
 	): WindowSet[] | null {
-		const all = this.buildMarketSteps(ctx);
+		const all = this.buildMarketSteps(symbol);
 		// The newest steps are cut off first: train and validation never see them.
 		const testStart = Math.floor(all.length * (1 - testSplit));
 		const steps = all.slice(0, testStart);
@@ -211,9 +189,7 @@ export class WindowSplitter {
 		if (steps.length < MIN_TRAINING_STEPS || test.length < MIN_TRAINING_STEPS) {
 			return null;
 		}
-		const candles = contiguousCandles(
-			this._states.get(ctx.symbol)?.candles ?? []
-		);
+		const candles = contiguousCandles(this._states.get(symbol)?.candles ?? []);
 		const replay = candles.length
 			? {
 					from: candles[0].timestamp,
@@ -226,7 +202,7 @@ export class WindowSplitter {
 				: [this.splitTrainValidation(steps, validationSplit)]
 		).map((ws) => ({ ...ws, test, replay }));
 		return this.signalKeys.length
-			? sets.map((set) => this._normalizeSignals(ctx.symbol, set))
+			? sets.map((set) => this._normalizeSignals(symbol, set))
 			: sets;
 	}
 

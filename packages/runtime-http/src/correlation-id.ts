@@ -14,19 +14,12 @@ declare module "express-serve-static-core" {
 
 const correlationStore = new AsyncLocalStorage<CorrelationId>();
 
-/**
- * Returns the correlation id of the current request, when executed inside the
- * middleware's async context. Used by outbound adapters to propagate the id
- * to downstream services.
- */
+/** Correlation id of the current async context (request or job), if any. */
 export function getCorrelationId(): CorrelationId | undefined {
 	return correlationStore.getStore();
 }
 
-/**
- * Runs `fn` inside an async context bound to `correlationId` so outbound
- * requests spawned within it propagate the id on outgoing headers.
- */
+/** Outbound requests spawned within `fn` carry `correlationId`. */
 export function runWithCorrelationId<TResult>(
 	correlationId: CorrelationId,
 	fn: () => TResult
@@ -70,7 +63,6 @@ export function runJob<TResult>(
 // An external client must not inject arbitrary data into logs: other ids are replaced.
 const VALID_INCOMING_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
-/** Express middleware that attaches a correlation id to the request and the response. */
 export function correlationIdMiddleware(
 	req: Request,
 	res: Response,

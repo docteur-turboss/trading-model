@@ -17,11 +17,11 @@ Schemas: [openapi/internal/risk-execution.yaml](./openapi/internal/risk-executio
 
 ## Events and metrics
 
-Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*` (orders, kill switch, reconciliation, market data age, exposure, daily loss, equity, drawdown, open orders, tick failures, outbox): `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`.
+Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*`: `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`. `risk_intent_duration_seconds` is not on that dashboard.
 
 ## State
 
-Durable files in `RISK_STATE_DIR` (`/data/risk-execution`): `state.json` (kill switch, orders) and `paper-ledger.json`. Compose volume `risk-execution-data`; ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch.
+Durable files in `RISK_STATE_DIR` (`/data/risk-execution`): `state.json` (kill switch, orders) and `paper-ledger.json`. Compose volume `risk-execution-data`; ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch. A state write not done after `submitTimeoutMs` (5 s) leaves the pod not ready: no more writes or orders until a restart.
 
 ## Configuration
 

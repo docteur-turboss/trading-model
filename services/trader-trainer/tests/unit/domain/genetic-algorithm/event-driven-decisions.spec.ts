@@ -1,23 +1,23 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	barsSinceDecision,
-	decisionBars,
-} from "@trading-model/model-runtime/agent/decision-events";
+import { decisionBars } from "@trading-model/model-runtime/agent/decision-events";
 import { FeatureVector } from "@trading-model/model-runtime/feature-vector";
 import { Cash, Price } from "@trading-model/primitives/primitives";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
 import { crossoverDecision } from "../../../../src/domain/genetic-algorithm/genome-rl/decision";
 import type { RLBackend } from "../../../../src/domain/genetic-algorithm/rl-backend";
-import type { DeepReadonly } from "../../../../src/domain/genetic-algorithm/shared-types";
 import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
+import {
+	type Genome,
+	genomeWithRl,
+	stubBackend,
+} from "../../../support/ga-fixtures";
 
 /** `length` flat bars; the bars in `spikes` carry a volume of 9 deviations. */
 const market = (length: number, spikes: number[] = [], jumpAt?: number) =>
 	Array.from({ length }, (_unused, index) => {
-		const features = FeatureVector.fromFloat32Array(new Float32Array([0]));
+		const features = new FeatureVector(new Float32Array([0]));
 		features.candle.volumeRatio = (spikes.includes(index) ? 9 : 0) as never;
 		const price = jumpAt !== undefined && index >= jumpAt ? 120 : 100;
 		return { features, price: Price.of(price) };
@@ -28,27 +28,14 @@ const horizonOf = (minGap: number) => {
 	return { ...base, decision: { ...base.decision, minGap } } as never;
 };
 
-const genomeOf = (minGap: number, gamma = 0.5) => {
-	const base = createDefaultGenome("g0_0", undefined, true);
-	return {
-		...base,
-		rl: { ...base.rl, gamma, horizon: horizonOf(minGap) },
-	} as unknown as DeepReadonly<LamarckGenome>;
-};
+const genomeOf = (minGap: number, gamma = 0.5) =>
+	genomeWithRl(
+		{ gamma, horizon: horizonOf(minGap) },
+		createDefaultGenome("g0_0", undefined, true) as Genome
+	);
 
-const idleBackend = (
-	step: RLBackend["step"],
-	remember: RLBackend["remember"] = () => undefined
-): RLBackend => ({
-	forwardPass: () => new Float32Array(3),
-	step,
-	remember,
-	replay: () => undefined,
-	getWeights: () => new Float32Array(0),
-	setWeights: () => undefined,
-	getPnL: () => Cash.of(0),
-	resetEpisode: () => undefined,
-});
+const flatBackend = (overrides: Partial<RLBackend>) =>
+	stubBackend({ getPnL: () => Cash.of(0), ...overrides });
 
 describe("event-driven decisions", () => {
 	it("flag off: no decision gene and the base input width", () => {
@@ -86,8 +73,10 @@ describe("event-driven decisions", () => {
 	});
 
 	it("a session without any event does not crash and never trades", () => {
-		const backend = idleBackend(() => {
-			throw new Error("must not decide");
+		const backend = flatBackend({
+			step: () => {
+				throw new Error("must not decide");
+			},
 		});
 		const out = evalPhase({
 			genome: genomeOf(3),
@@ -105,12 +94,14 @@ describe("event-driven decisions", () => {
 				validationData: market(30, [4, 20]),
 				greedy: true,
 				backendFactory: () =>
-					idleBackend(() => ({
-						reward: 0,
-						action: 0,
-						traded,
-						state: new Float32Array(0),
-					})),
+					flatBackend({
+						step: () => ({
+							reward: 0,
+							action: 0,
+							traded,
+							state: new Float32Array(0),
+						}),
+					}),
 			}).trades;
 		expect(play(false)).toBe(0);
 		expect(play(true)).toBe(2);
@@ -119,19 +110,18 @@ describe("event-driven decisions", () => {
 	it("discounts by the bars elapsed between decisions", () => {
 		const stored: { discount?: number }[] = [];
 		const seen: (number | undefined)[] = [];
-		const backend = idleBackend(
-			(_input, barsSince) => {
+		const backend = flatBackend({
+			step: (_input, barsSince) => {
 				seen.push(barsSince);
 				return { reward: 0, action: 0, state: new Float32Array(1) };
 			},
-			(transition) => stored.push(transition)
-		);
+			remember: (transition) => stored.push(transition),
+		});
 		trainPhase({
 			backend,
 			trainData: market(30, [3, 5, 20]),
 			genome: genomeOf(1, 0.5),
 		});
-		expect(barsSinceDecision([3, 5, 20], 2)).toBe(15);
 		expect(seen).toEqual([50, 2, 15]);
 		// transitions are held one behind: the one from bar 3 to bar 5 is stored
 		// when the one from 5 to 20 arrives, and the last is stored at close.

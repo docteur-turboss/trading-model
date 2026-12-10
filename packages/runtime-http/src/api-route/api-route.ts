@@ -1,3 +1,4 @@
+import { isObject } from "@trading-model/contracts/wire/primitives";
 import { z } from "zod";
 
 /**
@@ -12,10 +13,8 @@ export const ErrorResponse = z.object({
 		.array(z.object({ field: z.string(), message: z.string() }))
 		.optional(),
 });
-/** Body shape of an error response sent by an API route. */
 export type ErrorResponse = z.output<typeof ErrorResponse>;
 
-/** HTTP methods an API route can be mounted on. */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
@@ -54,13 +53,6 @@ export interface ApiRouteInput<Route extends ApiRoute> {
 	body: Parsed<Route["body"]>;
 }
 
-/** Request parts as received from Express, before validation. */
-export interface RawRequest {
-	params?: unknown;
-	query?: unknown;
-	body?: unknown;
-}
-
 const PARTS = ["params", "query", "body"] as const;
 
 /**
@@ -69,7 +61,7 @@ const PARTS = ["params", "query", "body"] as const;
  */
 export function parseRequest<Route extends ApiRoute>(
 	route: Route,
-	request: RawRequest
+	request: { params?: unknown; query?: unknown; body?: unknown }
 ):
 	| { success: true; input: ApiRouteInput<Route> }
 	| { success: false; error: ErrorResponse } {
@@ -100,10 +92,6 @@ export function parseRequest<Route extends ApiRoute>(
 	return { success: true, input: input as unknown as ApiRouteInput<Route> };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Fields of the response that parsing dropped: object schemas strip unknown
  * keys, so a field the handler sends but the schema does not declare would
@@ -119,7 +107,7 @@ function undocumentedFields(
 			undocumentedFields(item, parsed[index], [...path, String(index)])
 		);
 	}
-	if (!(isRecord(wire) && isRecord(parsed))) {
+	if (!(isObject(wire) && isObject(parsed))) {
 		return [];
 	}
 	return Object.keys(wire).flatMap((key) =>

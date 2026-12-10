@@ -40,9 +40,7 @@ failover to a replica, SVID re-issue): T1 spire-server
 rebuild the *data* from backups after the store is lost: new volume or cluster,
 fetch from the off-site bucket, restore. It is also the "complete platform
 recovery within 4 hours" of the annual full recovery drill (§ 7). A service
-whose data is lost is back within the data-store RTO, not the tier RTO: for
-example spire-server (T1) is restarted in 15 minutes from its volume, but
-needs up to 4 hours when its datastore and CA keys must be restored.
+whose data is lost is back within the data-store RTO, not the tier RTO.
 
 **Data RPO, as committed (ADR-0031):** the databases are recovered to within
 **1 hour** of an incident: MongoDB `mongo-audit`, MySQL
@@ -81,7 +79,7 @@ met for its data, which is recovered to within 1 hour.
 1. **Detection:** Prometheus alert — MongoDB replica set state change
 2. **Response:** Automatic failover to secondary replica (MongoDB replica set, ≤ 5s)
 3. **Recovery:** Failed node re-joins as secondary after repair
-4. **Backup:** Daily `mongodump --oplog` of the audit replica set, plus the oplog archived every hour: `restore-k8s.sh --until <instant>` restores to any point of the last 72 h (RPO 1 h, ADR-0031).
+4. **Backup:** daily dump plus hourly oplog archives, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031).
 5. **Verification:** Replica set status: `rs.status().ok === 1`
 
 #### 3.2.3 SPIRE Server Outage
@@ -99,7 +97,7 @@ met for its data, which is recovered to within 1 hour.
 
 1. **Detection:** Complete loss of platform monitoring
 2. **Response:** Maintainer notified via out-of-band communication
-3. **Recovery:** follow [Recovery Steps for Total Outage](../deployment/BACKUP_DR.md#recovery-steps-for-total-outage): SealedSecrets controller keys first, then the manifests through `deploy.yml`, the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
+3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): SealedSecrets controller keys first, then the manifests through `deploy.yml`, the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
 
 ## 4. Backup Strategy
 
@@ -138,28 +136,10 @@ Monitoring Stack ───────────────┘
 | **Certificate expiry simulation** | Quarterly | Auto-renewal completes without manual intervention |
 | **Tabletop exercise** | Annual | Maintainer executes the response within RTO |
 | **Full recovery drill** | Annual | Complete platform recovery within 4 hours |
-| **Regional failover** (runbook: [BACKUP_DR.md](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region)) | Annual, with the full recovery drill; never exercised yet | New cluster, DNS and data restored from the off-site bucket within the 4 hour data-store RTO plus cluster creation |
+| **Regional failover** (runbook: [BACKUP_DR.md](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region)) | Annual, with the full recovery drill; never exercised yet | New cluster, DNS and off-site data restored within the 4 h data-store RTO plus cluster creation |
 | **Plan review** | Annual | All service dependencies and RTO/RPO targets verified |
 
 Every exercise is recorded in the [DR Exercise Log](dr-exercise-log.md) (date,
 scenario, environment, duration per step, gap to the RTO / RPO, actions). The
 automated restore drills time each step and compare the recovery with a budget
 (`RESTORE_DRILL_BUDGET_SECONDS`, see the log).
-
-## 8. Cross-References
-
-| Document | Relevance |
-|---|---|
-| [Incident Response Policy](incident-response-policy.md) | L1-L4 incident classification and response |
-| `docs/operations/runbooks/runbook-database-failover.md` | Technical database failover procedure |
-| `docs/operations/runbooks/runbook-service-down.md` | Single service recovery procedure |
-| `docs/operations/runbooks/runbook-certificate-expiry.md` | SVID / certificate expiry runbook |
-| `docs/operations/runbooks/runbook-data-corruption.md` | Data corruption recovery |
-| `docs/operations/runbooks/runbook-message-bus-outage.md` | Redis bus journal recovery |
-| `docs/operations/runbooks/runbook-deployment-failure.md` | Deployment failure recovery |
-| `docs/deployment/BACKUP_DR.md` | Technical backup and DR configuration |
-| [DR Exercise Log](dr-exercise-log.md) | Record of DR exercises and restore drill timings |
-| `docs/deployment/DATABASE.md` | Database setup and replication |
-| `docs/deployment/DOCKER.md` | Container orchestration |
-| `docs/deployment/KUBERNETES.md` | K8s deployment and scaling |
-| `scripts/` | Automation scripts for recovery operations |

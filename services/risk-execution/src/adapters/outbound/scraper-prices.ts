@@ -1,4 +1,7 @@
-import { CandleInterval } from "@trading-model/contracts/market-data.types";
+import {
+	CandleInterval,
+	SourceType,
+} from "@trading-model/contracts/market-data.types";
 import {
 	DurationMs,
 	ServiceId,
@@ -20,11 +23,18 @@ import type { MarketPrice, PricePort } from "../../domain/ports";
 const PRICE_TIMEOUT_MS = DurationMs.of(2_000);
 const PRICE_RETRY_COUNT = 1;
 
-const Row = z.object({
-	close: z.number().positive(),
-	closeTimestamp: z.iso.datetime(),
+/** The source the models train on (the manifest carries none; Binance is the only candle source). */
+const MODEL_SOURCE = SourceType.Binance;
+
+const Page = z.object({
+	rows: z.array(
+		z.object({
+			symbol: z.string(),
+			close: z.number().positive(),
+			closeTimestamp: z.iso.datetime(),
+		})
+	),
 });
-const Page = z.object({ rows: z.array(Row.extend({ symbol: z.string() })) });
 
 /**
  * Last closed candle of each symbol from financial-scraper
@@ -67,22 +77,19 @@ export class ScraperPrices implements PricePort {
 		);
 		const oldest =
 			now - (interval ? 2 * (barMs as number) : HARD_CEILINGS.haltAgeMs);
-		const keep = (symbol: string, close: number, closeTimestamp: string) => {
+		const page = await this._http.get(
+			URLString.of(
+				`https://${address}/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}&source=${MODEL_SOURCE}${interval ? `&interval=${interval}` : ""}`
+			),
+			options,
+			Page
+		);
+		for (const { symbol, close, closeTimestamp } of page?.rows ?? []) {
 			const at = Date.parse(closeTimestamp);
 			// A candle still open has a close time in the future: not a price yet.
 			if (at >= oldest && at <= now && at > (prices[symbol]?.at ?? 0)) {
 				prices[symbol] = { price: close, at };
 			}
-		};
-		const page = await this._http.get(
-			URLString.of(
-				`https://${address}/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}${interval ? `&interval=${interval}` : ""}`
-			),
-			options,
-			Page
-		);
-		for (const row of page?.rows ?? []) {
-			keep(row.symbol, row.close, row.closeTimestamp);
 		}
 		return prices;
 	}

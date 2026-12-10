@@ -4,16 +4,11 @@
 # every route of PROBE_ROUTES is requested (ADR-0058), and the key never
 # reaches the output.
 #   bash tests/k8s/probe-availability.test.sh
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
+# shellcheck source=tests/k8s/test-lib.sh
+. "$(dirname "$0")/test-lib.sh"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$WORK"' EXIT
-FAILED=0
-ok() { echo "  ✓ $*"; }
-ko() { echo "  ✗ $*"; FAILED=1; }
 
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/kubectl" <<'STUB'
+stub kubectl <<'STUB'
 #!/usr/bin/env bash
 # `port-forward svc/x PORT:8080`: serve the status code in $STUB_STATUS_FILE.
 port="${@: -1}"; port="${port%%:*}"
@@ -25,7 +20,6 @@ require("http").createServer((q, r) => {
   r.end("stub-body");
 }).listen(Number(process.argv[1]));' "$port"
 STUB
-chmod +x "$WORK/bin/kubectl"
 export STUB_STATUS_FILE="$WORK/status" STUB_PATHS_FILE="$WORK/paths" PROBE_PORT=18459
 K="$WORK/bin/kubectl" NS=test API_KEY="secret-key-value"
 # shellcheck source=tests/k8s/probe-availability.sh

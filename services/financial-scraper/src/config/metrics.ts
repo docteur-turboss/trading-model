@@ -1,4 +1,3 @@
-import { metricsHandler } from "@trading-model/runtime-http/metrics-handler";
 import promClient from "prom-client";
 
 export const COLLECTOR_LEADER = new promClient.Gauge({
@@ -113,5 +112,3 @@ export const SIGNAL_SOURCE_MAX_AGE = new promClient.Gauge({
 	help: "Age of the last collection beyond which a signal source is stale (alert SignalSourceStale)",
 	labelNames: ["source"] as const,
 });
-
-export { metricsHandler };

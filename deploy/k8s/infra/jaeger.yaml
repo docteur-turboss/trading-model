@@ -144,7 +144,6 @@ spec:
     - Ingress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 4317

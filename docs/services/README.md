@@ -1,7 +1,5 @@
 # Services
 
-This directory documents every package and service in the **trading-model** monorepo.
-
 > See [Architecture Standards](../standards/architecture-standards.md) for the dependency graph and tech stack, and [Security](../security/README.md) for the security model.
 
 ## Packages
@@ -30,7 +28,3 @@ This directory documents every package and service in the **trading-model** mono
 No frontend for now: `admin-interface` was removed ([ADR-0018](../adr/0018-temporary-frontend-removal.md)).
 
 To add a new service, see [How to Add a New Service](../contributing/adding-a-service.md).
-
-## Technical Debt
-
-See [Architecture Standards](../standards/architecture-standards.md#known-technical-debt) for known technical debt items.

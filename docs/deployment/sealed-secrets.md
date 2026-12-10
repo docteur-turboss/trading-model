@@ -1,14 +1,8 @@
 # Sealed Secrets — Encrypted Kubernetes Secrets
 
-The `trading-model-secrets` secret contains 11 sensitive values. Instead of storing them as plaintext in `kustomization.yaml` (which exposes them in git and requires manual `change-me-in-production` replacement), we use **Sealed Secrets** — encrypted secrets that are safe to commit to git.
-
-## How it works
-
-1. The **SealedSecrets controller** runs in the cluster and manages a cryptographic key pair
-2. The **kubeseal** CLI encrypts secrets using the controller's public key
-3. The encrypted `SealedSecret` can be committed to git — only the controller in the cluster can decrypt it
-4. The controller decrypts and creates a standard `Secret` resource
-5. The plaintext is never stored in git
+`trading-model-secrets` is committed as a **SealedSecret**: `kubeseal` encrypts
+it with the public key of the in-cluster controller, which alone decrypts it
+into a `Secret`. No plaintext in git.
 
 ## Setup
 
@@ -19,27 +13,14 @@ bash scripts/install-sealed-secrets.sh             # v0.27.1, namespace sealed-s
 bash scripts/install-sealed-secrets.sh --dry-run   # print the manifests, apply nothing
 ```
 
-The script downloads the upstream `controller.yaml` v0.27.1 (sha256 pinned)
-and installs it in the namespace **`sealed-secrets`**
-(`deploy/k8s/sealed-secrets/namespace.yaml`, Pod Security `restricted`), not
-in `kube-system` where `controller.yaml` puts it (ADR-0035). The identity of
-the daily key backup (below) can list every Secret of the controller
-namespace, since RBAC cannot filter by label. In a namespace of its own it
-reads the controller keys and its own token, and nothing else. Never deploy
-anything else in `sealed-secrets`. A cluster whose controller already runs in
-`kube-system`: [Move the controller out of kube-system](#move-the-controller-out-of-kube-system).
-`deploy.yml` refuses a production deploy when no controller runs in
-`sealed-secrets`.
+Namespace `sealed-secrets`, never `kube-system`, nothing else deployed there
+([ADR-0035](../adr/0035-sealed-secrets-key-daily-backup-by-github-actions.md)).
+A controller already in `kube-system`:
+[Move the controller out of kube-system](#move-the-controller-out-of-kube-system).
 
 `kubeseal` looks for the controller in `kube-system` by default: pass
-`--controller-namespace sealed-secrets`, or export it once:
-
-```bash
-export SEALED_SECRETS_CONTROLLER_NAMESPACE=sealed-secrets
-```
-
-`scripts/init-sealed-secrets.sh` and `scripts/rotate-secrets.sh` already use
-it (`CONTROLLER_NAMESPACE`, default `sealed-secrets`).
+`--controller-namespace sealed-secrets`, or
+`export SEALED_SECRETS_CONTROLLER_NAMESPACE=sealed-secrets`.
 
 ### 2. Encrypt your production secrets
 
@@ -48,38 +29,9 @@ cluster's controller key into
 `deploy/k8s/secrets/trading-model-sealed-secrets.yaml` (commit it);
 `deploy.yml` refuses to deploy production while a placeholder
 (`AgCHANGE_ME...`) is left. It draws new values for every key: never run it on a
-cluster whose databases are already initialised. By hand:
-
-```bash
-# Create a temporary plaintext secret file (NOT committed to git)
-kubectl create secret generic trading-model-secrets \
-  --namespace trading-model \
-  --from-literal=AUTH_TOKENS='your-real-tokens' \
-  --from-literal=MYSQL_ROOT_PASSWORD='your-mysql-root-password' \
-  --from-literal=MYSQL_PASSWORD='your-mysql-password' \
-  --from-literal=MYSQL_MIGRATE_PASSWORD='your-migration-user-password' \
-  --from-literal=MYSQL_RETENTION_PASSWORD='your-retention-user-password' \
-  --from-literal=MYSQL_EXPORTER_PASSWORD='your-mysql-exporter-password' \
-  --from-literal=GRAFANA_PASSWORD='your-grafana-password' \
-  --from-literal=REDIS_INTERNAL_PASSWORD='your-redis-ha-password' \
-  --from-literal=REDIS_AUDIT_LOGGER_PASSWORD='your-audit-logger-redis-password' \
-  --from-literal=REDIS_TRADER_TRAINER_PASSWORD='your-trader-trainer-redis-password' \
-  --from-literal=REDIS_RISK_EXECUTION_PASSWORD='your-risk-execution-redis-password' \
-  --from-literal=REDIS_DECISION_CONSUMER_PASSWORD='your-decision-consumer-redis-password' \n  --from-literal=REDIS_MODEL_EVALUATOR_PASSWORD='your-model-evaluator-redis-password' \
-  --from-literal=REDIS_EXPORTER_PASSWORD='your-exporter-redis-password' \
-  --from-literal=MONGO_ROOT_PASSWORD='your-mongo-root-password' \
-  --from-literal=MONGO_EXPORTER_PASSWORD='your-mongo-exporter-password' \
-  --from-literal=MONGO_BACKUP_PASSWORD='your-mongo-backup-password' \
-  --from-literal=MONGO_AUDIT_PASSWORD='your-mongo-audit-password' \
-  --from-literal=MONGO_AUDIT_KEYFILE="$(openssl rand -hex 64)" \
-  --dry-run=client -o yaml > /tmp/plaintext-secret.yaml
-
-# Seal it (requires kubeseal CLI)
-kubeseal --controller-namespace sealed-secrets -o yaml < /tmp/plaintext-secret.yaml > deploy/k8s/secrets/trading-model-sealed-secrets.yaml
-
-# Clean up
-rm /tmp/plaintext-secret.yaml
-```
+cluster whose databases are already initialised. To choose a value, export it
+first (`MYSQL_ROOT_PASSWORD='...' bash scripts/init-sealed-secrets.sh`); the
+key list is in the script.
 
 ### Adding one key to an existing SealedSecret
 
@@ -114,7 +66,7 @@ Before `kubectl apply` the script compares the live Secret keys with the file: a
 |-----------|-----|-----------|
 | `tokens` | `AUTH_TOKENS` (`name:scopes:secret`, ADR-0059): only the entry named `API_KEY_NAME` (default `ops`, scopes `API_KEY_SCOPES`) is replaced, the other keys are kept | api-gateway |
 
-The script merges the new key into `SEALED_SECRETS_FILE` (default `deploy/k8s/secrets/trading-model-sealed-secrets.yaml`, commit the result), applies it, waits until the live Secret holds the value, then restarts the consumers. It never prints a value and never puts one on a command line. `SEALED_SECRETS_FILE` must be the real sealed file of the overlay: a file with `CHANGE_ME` placeholders is refused before any `kubeseal` or `apply`.
+The script merges the new key into `SEALED_SECRETS_FILE` (default `deploy/k8s/secrets/trading-model-sealed-secrets.yaml`, commit the result), applies it, waits until the live Secret holds the value, then restarts the consumers. `SEALED_SECRETS_FILE` must be the real sealed file of the overlay: a file with `CHANGE_ME` placeholders is refused before any `kubeseal` or `apply`.
 
 For `tokens`, the new key is written to a `0600` temporary file whose path is logged: give the key to the client, then delete the file. Without that file, read it with `kubectl get secret trading-model-secrets -n trading-model -o jsonpath='{.data.AUTH_TOKENS}' | base64 -d`.
 
@@ -142,16 +94,13 @@ kubectl apply -f deploy/k8s/secrets/trading-model-sealed-secrets.yaml
 
 ## Back up the controller keys
 
-The SealedSecrets of `deploy/k8s/secrets/` decrypt only with the private keys
-of the controller that sealed them. They live in the cluster only: Secrets
-labelled `sealedsecrets.bitnami.com/sealed-secrets-key` in the controller
-namespace (`sealed-secrets`). Lose the cluster without a copy of them and no
-SealedSecret of the repository decrypts in the new one: every secret must be
+The controller private keys (Secrets labelled
+`sealedsecrets.bitnami.com/sealed-secrets-key` in `sealed-secrets`) live in the
+cluster only. Lose the cluster without a copy and every secret must be
 generated again, resealed and committed, and every API key rotated.
 
-`scripts/backup-sealed-secrets-key.sh` exports **every** key Secret (the
-controller adds a new key every 30 days and keeps the old ones to decrypt
-what they sealed), encrypts the export with age for `BACKUP_AGE_RECIPIENTS`
+`scripts/backup-sealed-secrets-key.sh` exports **every** key Secret
+([Key rotation](#key-rotation)), encrypts the export with age for `BACKUP_AGE_RECIPIENTS`
 while it is written (no plaintext on disk) and copies it to the off-site
 bucket of the database backups, as
 `<BACKUP_S3_BUCKET>/sealed-secrets-key/sealed-secrets-key_<TIMESTAMP>.yaml.age`.
@@ -169,29 +118,21 @@ bash scripts/backup-sealed-secrets-key.sh
 bash scripts/backup-sealed-secrets-key.sh --dest /media/usb   # also keep the encrypted file
 ```
 
-Exit 1, with nothing written, when no key Secret is found
-(`SEALED_SECRETS_NAMESPACE`, default `sealed-secrets`), or when kubectl, age or
-the off-site copy fails. Encryption and the bucket are mandatory: same
-recipient rules as the backup CronJob (`BACKUP_MIN_RECIPIENTS`,
-[Key custody](ENCRYPTION_AT_REST.md#key-custody)). The file holds only what
-the controller reads (name, labels, type, data), so it applies to any new
-cluster.
+It exits 1, with nothing written, when no key is found
+(`SEALED_SECRETS_NAMESPACE`, default `sealed-secrets`) or kubectl, age or the
+copy fails; encryption and the bucket are mandatory
+([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
 
-A key created since the last backup is lost with the cluster, and so are
-the secrets sealed with it. The daily workflow backs up an automatic key
-renewal (every 30 days by default, `--key-renew-period`) within 24 h. Do not
-wait for the next run, and run the script or the workflow (`gh workflow run
-sealed-secrets-key-backup.yml`) by hand:
+A key not yet backed up is lost with the cluster, with what it sealed. Do not
+wait for the daily run (`gh workflow run sealed-secrets-key-backup.yml`, or the
+script):
 
 - after every manual key renewal (see [Key rotation](#key-rotation));
-- after the controller is installed or reinstalled on a cluster, and after
-  a restore (below);
+- after the controller is installed or reinstalled, and after a restore;
 - before sealing a new secret with `kubeseal` or `scripts/init-sealed-secrets.sh`.
 
-List the keys and their dates with
-`kubectl -n sealed-secrets get secret -l sealedsecrets.bitnami.com/sealed-secrets-key`:
-a key newer than the newest `sealed-secrets-key_<TIMESTAMP>.yaml.age` of the
-bucket is not backed up yet.
+`kubectl -n sealed-secrets get secret -l sealedsecrets.bitnami.com/sealed-secrets-key`
+lists the keys: one newer than the newest file of the bucket is not backed up.
 
 ### Daily backup by GitHub Actions
 
@@ -210,8 +151,7 @@ branch, **no required reviewer** (it would block the schedule).
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_PROVIDER` | variables | as in `production` |
 | `SEALED_SECRETS_NAMESPACE` | variable | controller namespace, default `sealed-secrets`; never `kube-system` |
 
-The cluster identity lists the Secrets of the controller namespace and
-nothing else. Create it once per cluster with an admin kubeconfig, and pipe
+Create the cluster identity once per cluster with an admin kubeconfig, and pipe
 its kubeconfig straight into the secret (it is never written to disk):
 
 ```bash
@@ -224,18 +164,9 @@ bash scripts/sealed-secrets-backup-identity.sh --rotate \
   | gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup
 ```
 
-The script applies, in the controller namespace, the ServiceAccount
-`sealed-secrets-key-backup`, a Role with `list` on `secrets` only, its
-RoleBinding and the token Secret `sealed-secrets-key-backup-token`. RBAC
-cannot filter by label: the identity can list **every** Secret of the
-controller namespace. In `sealed-secrets` that is the controller keys and its
-own token, nothing else (the kind drill lists what the identity reads and
-fails on anything more). The script refuses `kube-system`: on k3s, the
-target cluster ([ENCRYPTION_AT_REST.md](ENCRYPTION_AT_REST.md)),
-`kube-system` also holds `k3s-serving` (private key of the API server
-serving certificate), the `<node>.node-password.k3s` Secrets (node
-registration passwords) and the Secrets of the bundled Helm charts, all of
-which the identity would read.
+The identity can only `list` the Secrets of the controller namespace. RBAC
+cannot filter by label, so it reads **every** Secret there; the script refuses
+`kube-system` (ADR-0035).
 
 Treat a leak of `SEALED_SECRETS_BACKUP_KUBECONFIG` as a leak of the
 controller keys, and so of every SealedSecret of the repository:
@@ -247,24 +178,18 @@ controller keys, and so of every SealedSecret of the repository:
    alone keeps values the attacker could already decrypt;
 3. back up the new keys (`gh workflow run sealed-secrets-key-backup.yml`).
 
-Nothing else of the cluster needs rotating, as long as `sealed-secrets` holds
-only the controller. Check it with `kubectl -n sealed-secrets get secret`:
-the keys and `sealed-secrets-key-backup-token` only.
+Nothing else needs rotating while `kubectl -n sealed-secrets get secret` shows
+only the keys and `sealed-secrets-key-backup-token`.
 
-The job writes the kubeconfig to a tmpfs (mode 600) and deletes it after
-the run. A missing secret or variable, an unreachable API server (it must be
-reachable from GitHub-hosted runners, as for `deploy.yml`) or bucket, no key
-found, age or the copy failing: the run fails and GitHub notifies on it. Its
-summary lists the keys found and the file written. A new cluster (total
-outage) has no identity yet: the run fails until the identity is created
-again and the secret updated.
-
-The bucket's Object Lock keeps each file at least 30 days; no lifecycle rule
-expires `sealed-secrets-key/`, and the newest file always holds every key.
+A failed run is notified by GitHub; its summary lists the keys found and the
+file written. The API server must be reachable from GitHub-hosted runners. A
+new cluster has no identity yet: the run fails until it is created again.
+Object Lock keeps each file at least 30 days, no lifecycle rule expires
+`sealed-secrets-key/`, and the newest file always holds every key.
 
 ## Restore the controller keys in a new cluster
 
-Step of the total outage recovery ([BACKUP_DR.md](BACKUP_DR.md#recovery-steps-for-total-outage)),
+Step of the total outage recovery ([BACKUP_DR.md](BACKUP_DR.md#disaster-recovery-without-a-second-region)),
 before the manifests are deployed. It needs an age private key of the
 backups (operator key, or the escrow key from the safe):
 
@@ -279,29 +204,19 @@ bash scripts/sealed-secrets-backup-identity.sh \
   | gh secret set SEALED_SECRETS_BACKUP_KUBECONFIG --env sealed-secrets-key-backup   # daily backup again
 ```
 
-The file is decrypted once before anything is applied (a wrong key or a
-corrupt file changes nothing), then straight into `kubectl apply`. Run it
-before installing the controller: it then starts with the restored keys. If
-the controller already runs, the script restarts it
-(`SEALED_SECRETS_CONTROLLER`, default `sealed-secrets-controller`), since it
-reads its keys at startup only; a controller started before the restore
-created a key of its own, hence the backup afterwards. Exit 1 when no file is
-found, it does not decrypt, the keys are not found after the apply, or the
-controller does not restart.
+A wrong key or a corrupt file changes nothing. Run it before installing the
+controller. If the controller already runs, the script restarts it (it reads
+its keys at startup only); that controller also created a key of its own, hence
+the backup afterwards. Exit 1: no file, no decryption, keys absent after the
+apply, or no restart.
 
-If no key backup can be fetched, the new controller generates its own key
-pair: reseal every secret against it with `bash scripts/init-sealed-secrets.sh`
-and commit `deploy/k8s/secrets`
+If no key backup can be fetched, reseal every secret against the new
+controller's key with `bash scripts/init-sealed-secrets.sh` and commit
+`deploy/k8s/secrets`
 ([Encrypt your production secrets](#2-encrypt-your-production-secrets)).
 
-`tests/k8s/sealed-secrets-key-drill.sh` proves the loop on kind (job
-`sealed-secrets-key` of `backup-test.yml`): a secret sealed in one cluster,
-the identity of the daily workflow created and its rights checked
-(`kubectl auth can-i`: list Secrets of `sealed-secrets` only, nothing in
-`kube-system`; what it reads: the keys and its own token, nothing else), keys backed up
-to S3 with that identity, the cluster deleted, a new cluster with a new
-controller that does not decrypt the SealedSecret, the keys restored, the
-SealedSecret decrypted to the original value.
+`tests/k8s/sealed-secrets-key-drill.sh` proves this loop on kind in
+`backup-test.yml`.
 
 ## Key rotation
 
@@ -359,7 +274,3 @@ kubeconfig of an identity in `kube-system`, if one was ever stored in GitHub,
 could read every Secret of `kube-system`: step 5 revokes it. If it may have
 leaked, also rotate the k3s serving certificate and the node passwords (k3s
 documentation), on top of the controller keys.
-
-## Migration from plaintext Kustomize
-
-The original `kustomization.yaml` with plaintext `literals` is replaced by the `trading-model-sealed-secrets.yaml` SealedSecret resource. Remove the `secretGenerator` with `literals` from `kustomization.yaml` once you have encrypted your secrets.

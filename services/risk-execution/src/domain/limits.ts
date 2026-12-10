@@ -14,9 +14,9 @@ export const DEFAULT_SLIPPAGE_BPS = DEFAULT_EXECUTION_COST_RATE * 10_000;
  * are the values of docs/compliance/risk-limits-policy.md (§3, §3.1).
  */
 export const HARD_CEILINGS = {
-	dailyLossPct: 0.02,
-	drawdownPct: 0.1,
-	cumulativeLossPct: 0.2,
+	dailyLossPct: 0.01,
+	drawdownPct: 0.03,
+	cumulativeLossPct: 0.05,
 	symbolDailyLossPct: 0.01,
 	globalExposurePct: 0.1,
 	instrumentExposurePct: 0.1,
@@ -34,10 +34,10 @@ const upTo = (max: number) => z.number().positive().max(max);
 export const RiskLimits = z.object({
 	/** Allocated capital of the mode (policy §2): every percentage below is a share of it. */
 	allocatedCapital: z.number().positive(),
-	dailyLossPct: upTo(HARD_CEILINGS.dailyLossPct).default(0.02),
-	drawdownPct: upTo(HARD_CEILINGS.drawdownPct).default(0.1),
+	dailyLossPct: upTo(HARD_CEILINGS.dailyLossPct).default(0.01),
+	drawdownPct: upTo(HARD_CEILINGS.drawdownPct).default(0.03),
 	/** Absolute stop: equity under (1 - this) x allocatedCapital, whatever the re-arms (policy §3). */
-	cumulativeLossPct: upTo(HARD_CEILINGS.cumulativeLossPct).default(0.2),
+	cumulativeLossPct: upTo(HARD_CEILINGS.cumulativeLossPct).default(0.05),
 	symbolDailyLossPct: upTo(HARD_CEILINGS.symbolDailyLossPct).default(0.01),
 	globalExposurePct: upTo(HARD_CEILINGS.globalExposurePct).default(0.1),
 	instrumentExposurePct: upTo(HARD_CEILINGS.instrumentExposurePct).default(0.1),

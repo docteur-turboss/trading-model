@@ -7,22 +7,16 @@ import { computeExponentialBackoffWithJitter } from "@trading-model/primitives/b
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
 
-/** Error raised by the HTTP client, with the status code when there is one. */
 export type HttpClientError = Error & {
 	readonly name: "HttpClientError";
 	readonly code: typeof ErrorCode.HttpClient;
 	readonly statusCode?: HttpStatusCode;
-	readonly cause?: unknown;
-	readonly reason?: string;
 };
 
-/** Error raised when an HTTP call exceeds its timeout. */
 export type HttpClientTimeoutError = Error & {
 	readonly name: "HttpClientTimeoutError";
 	readonly code: typeof ErrorCode.HttpClientTimeout;
 	readonly timeoutMs: number;
-	readonly cause?: unknown;
-	readonly reason?: string;
 };
 
 // The error name is its code: "HttpClientError", "HttpClientTimeoutError".
@@ -44,7 +38,6 @@ function _hasName(err: unknown, name: string): boolean {
 	);
 }
 
-/** Builds an HttpClientError with an optional HTTP status code. */
 export function createHttpClientError(
 	message: string,
 	statusCode?: HttpStatusCode
@@ -52,12 +45,10 @@ export function createHttpClientError(
 	return _create(ErrorCode.HttpClient, message, { statusCode });
 }
 
-/** Type guard for HttpClientError. */
 export function isHttpClientError(err: unknown): err is HttpClientError {
 	return _hasName(err, ErrorCode.HttpClient);
 }
 
-/** Builds an HttpClientTimeoutError for the given timeout. */
 export function createHttpClientTimeoutError(
 	message: string,
 	timeoutMs: number
@@ -65,24 +56,18 @@ export function createHttpClientTimeoutError(
 	return _create(ErrorCode.HttpClientTimeout, message, { timeoutMs });
 }
 
-/** Type guard for HttpClientTimeoutError. */
 export function isHttpClientTimeoutError(
 	err: unknown
 ): err is HttpClientTimeoutError {
 	return _hasName(err, ErrorCode.HttpClientTimeout);
 }
 
-// Retry policy of HttpClient.
-
 /** Retries after the first attempt when the caller sets none. */
 export const DEFAULT_RETRY_COUNT = 3 as PositiveInt;
 
-/** 5xx and 429. */
+/** 5xx. A 429 proves the target answers: it is not retried (Retry-After is not honoured). */
 export function isRetryableStatus(code: number): boolean {
-	return (
-		code >= HTTP_STATUS.INTERNAL_SERVER_ERROR ||
-		code === HTTP_STATUS.TOO_MANY_REQUESTS
-	);
+	return code >= HTTP_STATUS.INTERNAL_SERVER_ERROR;
 }
 
 /** Delay before retry `attempt`: exponential from 200 ms, at most 5 s, with jitter. */
@@ -93,7 +78,6 @@ export function computeRetryDelay(attempt: number): DurationMs {
 	});
 }
 
-/** Tells whether a failed outbound call is worth retrying. */
 export function shouldRetry(error: Error): boolean {
 	return (
 		isHttpClientTimeoutError(error) ||
@@ -102,7 +86,7 @@ export function shouldRetry(error: Error): boolean {
 	);
 }
 
-/** The target answered with a non-retryable HTTP status (4xx except 429): it is up. */
+/** The target answered with a non-retryable HTTP status (4xx, 429 included): it is up. */
 export function isTargetAnswer(error: Error): boolean {
 	return (
 		isHttpClientError(error) &&

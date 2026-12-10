@@ -76,13 +76,12 @@ bun run test:contract        # Cross-service contracts (real producer/client cod
 bun run api:check            # OpenAPI and documented routes vs the real routes
 bun run test:e2e             # E2E tests (requires Docker Compose up)
 bun run docs:generate        # TypeDoc HTML
-bun run commit               # Interactive gitmoji commit CLI
 # Release: see docs/contributing/release.md (bun run release, tag vX.Y.Z → "Release" workflow)
 ```
 
 ## Deployment
 
-- **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); the long-running stack is deployed from a release tag by the `deploy-compose.yml` workflow ([DEPLOY.md](docs/deployment/DEPLOY.md#local-deployment-development))
+- **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); no workflow deploys it
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SealedSecrets)
 - **Backup:** Daily CronJob → MongoDB (audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SealedSecrets (SealedSecret → controller decrypts → standard Secret)

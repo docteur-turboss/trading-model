@@ -50,37 +50,43 @@ function runVerifier(events: ChainedAuditEvent[]) {
 		anchors: [],
 		expiredBefore: new Date(0),
 	});
-	for (const event of events) {
-		if (!verifier.check(event)) {
-			break;
-		}
-	}
+	events.every((event) => verifier.check(event));
 	return verifier.finish();
 }
 
-const CASES: Record<string, () => ChainedAuditEvent[]> = {
-	valid: () => chainOf(6),
-	"legacy null correlationId": () => chainOf(6, { legacy: true }),
-	"expired head": () => chainOf(6).slice(2),
-	"missing event": () =>
-		chainOf(6).filter((event) => event.chainSequence !== 3),
-	"broken link": () =>
-		chainOf(4).map((event) =>
-			event.chainSequence === 3 ? { ...event, previousHash: "x" } : event
-		),
-	"changed payload": () =>
-		chainOf(4).map((event) =>
-			event.chainSequence === 2 ? { ...event, payload: { price: 1 } } : event
-		),
-};
+const changed = (sequence: number, change: object) => (e: ChainedAuditEvent) =>
+	e.chainSequence === sequence ? { ...e, ...change } : e;
+
+/** Name, chain, and the fault both verifiers must report. */
+const CASES: [string, ChainedAuditEvent[], string | null][] = [
+	["valid", chainOf(6), null],
+	// Events stored before 2026-10-31 hold correlationId: null.
+	["legacy null correlationId", chainOf(6, { legacy: true }), null],
+	["expired head", chainOf(6).slice(2), null],
+	[
+		"missing event",
+		chainOf(6).filter((e) => e.chainSequence !== 3),
+		"chainSequence 3 missing (next is 4)",
+	],
+	[
+		"broken link",
+		chainOf(4).map(changed(3, { previousHash: "x" })),
+		"chainSequence 3: previousHash is not the dataHash of 2",
+	],
+	[
+		"changed payload",
+		chainOf(4).map(changed(2, { payload: { price: 1 } })),
+		"chainSequence 2: dataHash does not match the stored content",
+	],
+];
 
 describe("tests/backup/audit-chain.js", () => {
-	it.each(Object.keys(CASES))("judges %s like ChainVerifier", (name) => {
-		const events = CASES[name]();
+	it.each(CASES)("judges %s like ChainVerifier", (_name, events, broken) => {
 		const script = runScript(events);
 		const verifier = runVerifier(events);
 
-		expect(script.broken).toBe(verifier.broken);
+		expect(verifier.broken).toBe(broken);
+		expect(script.broken).toBe(broken);
 		expect(script.count).toBe(verifier.count);
 	});
 });

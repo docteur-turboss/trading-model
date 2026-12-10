@@ -32,7 +32,8 @@
 #       than issue #1112 lose the registry when Redis restarts under them (ADR-0045,
 #       issue #1156). Clients of this release run against the previous Redis meanwhile
 #       (same TLS mode, same ACL users). A partitioned redis-0 on an older
-#       template (staging-local) is then replaced through a Sentinel failover (issue #2882).
+#       template (staging-local) is then replaced through a Sentinel failover (issue #2882), or
+#       restarted with the sentinels when the template runs an older Redis (rollback, issue #3783).
 #   deploy-release.sh dry-run <namespace> <node-agents-dir> < rendered.yaml
 #       Preflight (issue #805): `kubectl apply --dry-run=server` of the render
 #       on stdin, cluster scope + node agents with CLUSTER_KUBECONFIG, the rest
@@ -103,9 +104,13 @@ live_tls_mode() {
 }
 
 # `partition: 1` (staging-local) would keep redis-0 on `required` (port 0) under clear-text
-# sentinels, where its startup probe never passes: it rolls without a failover.
+# sentinels, where its startup probe never passes: it rolls without a failover. redis-sentinel-0
+# too: on `required` (clear port closed) no clear-text client of N-1 would reach it.
 redis_unpartition() {
-	kubectl patch statefulset redis -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+	local sts
+	for sts in $STATEFULSETS; do
+		kubectl patch statefulset "$sts" -n "$1" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' || return 1
+	done
 }
 
 apply_overlay() {
@@ -121,6 +126,33 @@ apply_overlay() {
 	[ "$live" != required ] || [ "$next" != optional ] || redis_unpartition "$ns"
 }
 
+# Tag of the Redis image in the template of statefulset/redis.
+redis_tag() {
+	local image
+	image=$(kubectl get statefulset redis -n "$1" -o jsonpath='{.spec.template.spec.containers[?(@.name=="redis")].image}') || return 1
+	image=${image%%@*}
+	echo "${image##*:}"
+}
+
+# A replica of an older Redis cannot load the RDB of a newer one (8.12 writes v17, unknown to 8.10), yet
+# its PING probe passes, so a rolling update would end on a master without its data (issue #3794). When a
+# live pod runs a newer Redis than the template (whoever applied it: apply_overlay, redis_last, rollout
+# undo, which may already be rolling redis-2), every Redis pod restarts at once from its AOF, then every
+# sentinel (none names an old IP), and the replicas sync from the new master.
+redis_cold_restart_on_downgrade() {
+	local ns="$1" next live
+	[ "$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.replicas}')" -gt 1 ] || return 0
+	next=$(redis_tag "$ns") || return 1
+	for live in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=redis -o jsonpath='{.items[*].spec.containers[?(@.name=="redis")].image}'); do
+		live=${live%%@*} live=${live##*:}
+		[ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C || continue
+		echo "Redis pod on $live, template $next: all pods restarted from the AOF, no failover"
+		kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis &&
+			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel
+		return
+	done
+}
+
 redis_last() {
 	local ns="$1" sts
 	# The pods mount Secret redis-tls (ADR-0047), issued from the Certificate the overlay
@@ -128,6 +160,7 @@ redis_last() {
 	kubectl wait --for=condition=Ready certificate/redis-tls -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	redis_unswap "$ns" || return 1
 	redis_statefulsets 1 | kubectl apply -f - || return 1
+	redis_cold_restart_on_downgrade "$ns" || return 1
 	for sts in $STATEFULSETS; do
 		kubectl rollout status "statefulset/$sts" -n "$ns" --timeout="$((300 * FACTOR))s" || return 1
 	done
@@ -188,11 +221,34 @@ failover_to() {
 # of an older release (issue #2882). Replaced without stopping the master: redis-1 joins on the new
 # template, takes the master role, redis-0 is updated as its replica and takes the role back.
 redis_swap() {
-	local ns="$1" part replicas upd t="--timeout=$((300 * FACTOR))s"
-	read -r part replicas upd <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision}')"
+	local ns="$1" part replicas upd live next t="--timeout=$((300 * FACTOR))s"
+	read -r part replicas upd next <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision} {.spec.template.spec.containers[?(@.name=="redis")].image}')"
 	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
 		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
 	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
+	# redis-sentinel-0, held by `partition: 1` too, would keep the TLS mode of N-1 and, across an
+	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first.
+	if [ "$(kubectl get pod redis-sentinel-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != \
+		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
+		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
+	fi
+	live=$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.spec.containers[?(@.name=="redis")].image}') || return 1
+	live=${live%%@*} next=${next%%@*}
+	live=${live##*:} next=${next##*:}
+	# A replica cannot load the RDB of a newer Redis (8.12 writes v17, unknown to 8.10): back to an older
+	# Redis, redis-0 restarts from its AOF (no RDB preamble) and the sentinels after it, so none names its
+	# old IP and it starts cold (redis-ha.sh). Redis is down during the restart.
+	if [ "$live" != "$next" ] && printf '%s\n' "$next" "$live" | sort -V -C; then
+		echo "redis-0 runs Redis $live, the template $next: restarted with the sentinels, no failover"
+		redis_unpartition "$ns" &&
+			kubectl delete pod redis-0 -n "$ns" &&
+			kubectl delete pod -n "$ns" -l app.kubernetes.io/component=redis-sentinel &&
+			kubectl rollout status statefulset/redis -n "$ns" "$t" &&
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" &&
+			kubectl patch statefulset redis -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
+		return
+	fi
 	kubectl patch statefulset redis -n "$ns" -p '{"metadata":{"annotations":{"trading-model/redis-swap":"1"}},"spec":{"replicas":2}}' &&
 		kubectl rollout status statefulset/redis -n "$ns" "$t" &&
 		failover_to "$ns" redis-1 &&
@@ -317,7 +373,8 @@ release_replicas() {
 	kubectl delete job $INIT_JOBS -n "$ns" --ignore-not-found
 	for dep in $(kubectl get hpa -n "$ns" \
 		-o jsonpath='{range .items[?(@.spec.scaleTargetRef.kind=="Deployment")]}{.spec.scaleTargetRef.name}{"\n"}{end}'); do
-		last=$(kubectl get deployment "$dep" -n "$ns" -o json | jq -r --arg a "$ann" '.metadata.annotations[$a] // empty')
+		# An HPA can outlive its Deployment (a failed first deploy rolled back): nothing to release.
+		last=$(kubectl get deployment "$dep" -n "$ns" --ignore-not-found -o json | jq -r --arg a "$ann" '.metadata.annotations[$a] // empty')
 		[ -n "$last" ] || continue
 		echo "$last" | jq -e '.spec | has("replicas")' >/dev/null || continue
 		kubectl annotate deployment "$dep" -n "$ns" --overwrite "$ann=$(echo "$last" | jq -c 'del(.spec.replicas)')"
@@ -367,6 +424,28 @@ render() {
 	rm -f "$rendered"
 }
 
+# Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
+# Role is dry-run (its rights are checked), its binding is left to the deploy.
+dry_run_apply() {
+	local roles
+	roles=$(kubectl get roles -n "$1" -o name) || return 1
+	awk -v jobs=" $INIT_JOBS " -v roles=" $(echo $roles) " '
+function flush() {
+	if (kind == "Role" && !index(roles, "/" name " ")) added[name] = 1
+	if (kind == "RoleBinding" && (ref in added)) print "::notice::RoleBinding " name " not dry-run: its Role is new" > "/dev/stderr"
+	else if (doc != "" && !(kind == "Job" && index(jobs, " " name " "))) { printf "%s%s", sep, doc; sep = "---\n" }
+	doc = ""; kind = ""; name = ""; ref = ""
+}
+/^[^ -]/ { inref = /^roleRef:/ }
+inref && /^  name:[ \t]/ { ref = $2 }
+/^---[ \t]*$/ { flush(); next }
+/^kind:[ \t]/ && kind == "" { kind = $2 }
+/^  name:[ \t]/ && name == "" { name = $2 }
+{ doc = doc $0 "\n" }
+END { flush() }
+' | kubectl apply --dry-run=server -f -
+}
+
 # Server-side dry-run of what "Apply cluster-scope objects", "Apply SPIFFE node
 # components" and "Apply overlay" send, each with its own identity: admission,
 # schemas, immutable fields and RBAC are checked by the API server, nothing is
@@ -383,7 +462,8 @@ dry_run() {
 	echo "Cluster-scope objects (deploy-cluster):"
 	bash "$split" cluster <<<"$rendered" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
 	echo "SPIFFE node components (deploy-cluster):"
-	kubectl kustomize "$agents" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
+	agents="$(kubectl kustomize "$agents")"
+	KUBECONFIG="$CLUSTER_KUBECONFIG" dry_run_apply "$(sed -n '/^  namespace: /{s///p;q}' <<<"$agents")" <<<"$agents"
 	# Only NotFound means "first deploy": Forbidden or an unreachable API fails.
 	if ! out=$(KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl get namespace "$ns" -o name 2>&1); then
 		grep -q NotFound <<<"$out" || {
@@ -394,17 +474,7 @@ dry_run() {
 		return 0
 	fi
 	echo "Overlay (deploy-app):"
-	bash "$split" app <<<"$rendered" | awk -v jobs=" $INIT_JOBS " '
-function flush() {
-	if (doc != "" && !(kind == "Job" && index(jobs, " " name " "))) { printf "%s%s", sep, doc; sep = "---\n" }
-	doc = ""; kind = ""; name = ""
-}
-/^---[ \t]*$/ { flush(); next }
-/^kind:[ \t]/ && kind == "" { kind = $2 }
-/^  name:[ \t]/ && name == "" { name = $2 }
-{ doc = doc $0 "\n" }
-END { flush() }
-' | kubectl apply --dry-run=server -f -
+	bash "$split" app <<<"$rendered" | dry_run_apply "$ns"
 }
 
 # Why a rollout did not finish (slow or broken), printed before the caller
@@ -542,6 +612,10 @@ rollback() {
 			undone+=("$target $dep $rev")
 		fi
 	done <"$file"
+	if [[ " ${undone[*]} " == *" statefulset/redis "* ]] && ! redis_cold_restart_on_downgrade "$ns"; then
+		echo "::error::Could not restart Redis from the AOF after the downgrade"
+		failed=1
+	fi
 	for entry in "${undone[@]}"; do
 		read -r target dep rev <<<"$entry"
 		if [[ $target == statefulset/* ]] && ! replace_stuck_pods "$ns" "${target#*/}"; then

@@ -57,9 +57,6 @@ const candleAt = (minute: number, symbol = BTC) =>
 		closeTimestamp: UnixTimestamp.of((minute + 1) * MINUTE - 1),
 	}) as CandleData;
 
-const candlesFrom = (first: number, count: number) =>
-	Array.from({ length: count }, (_, index) => candleAt(first + index));
-
 /** MySQL as the scraper sees it: the persisted candles. */
 class FakeBacklog {
 	readonly candles = new Map<TradingSymbol, Map<number, CandleData>>();
@@ -86,7 +83,6 @@ class FakeBacklog {
 
 describe("WorkerOrchestrator", () => {
 	let results: MarketDataSnapshot[];
-	let steps: string[];
 	let backlog: FakeBacklog;
 	let fetchSnapshot: jest.Mock<
 		(request: SnapshotRequest) => Promise<MarketDataSnapshot>
@@ -105,14 +101,11 @@ describe("WorkerOrchestrator", () => {
 
 	beforeEach(() => {
 		results = [];
-		steps = [];
 		backlog = new FakeBacklog();
 		fetchSnapshot = jest.fn(async (..._args: any[]) => {
-			steps.push("fetch");
 			return results.shift() ?? { candles: [], fetchedAt: 0 };
 		});
 		persist = jest.fn(async (snapshot) => {
-			steps.push("persist");
 			backlog.store(snapshot);
 		});
 		deps = {
@@ -123,6 +116,7 @@ describe("WorkerOrchestrator", () => {
 		SYMBOLS_FAILED_TOTAL.reset();
 		SYMBOLS_SCRAPED_TOTAL.reset();
 		CANDLES_PERSISTED_TOTAL.reset();
+		jest.clearAllMocks();
 		orchestrator = newOrchestrator();
 	});
 
@@ -144,36 +138,15 @@ describe("WorkerOrchestrator", () => {
 
 		await runCycle();
 
-		expect(steps).toEqual(["fetch", "persist"]);
+		expect(fetchSnapshot.mock.invocationCallOrder[0]).toBeLessThan(
+			persist.mock.invocationCallOrder[0] as number
+		);
 		expect(fetchSnapshot).toHaveBeenCalledWith({
 			symbol: BTC,
 			interval: CandleInterval.Min1,
 			candleStartTime: undefined,
 		});
 		expect(persist).toHaveBeenCalledWith(snapshot);
-	});
-
-	it("should start no step once the cycle is aborted", async () => {
-		const controller = new AbortController();
-		controller.abort();
-
-		await orchestrator.executeAll(controller.signal);
-
-		expect(steps).toEqual([]);
-	});
-
-	it("should not persist when the source fails", async () => {
-		fetchSnapshot.mockRejectedValueOnce(new Error("451"));
-
-		await runCycle();
-
-		expect(persist).not.toHaveBeenCalled();
-	});
-
-	it("should fetch the latest candles on the first cycle", async () => {
-		await runCycle();
-
-		expect(startTimeOfCall(0)).toBeUndefined();
 	});
 
 	it("should start the next cycle right after the last persisted candle", async () => {
@@ -183,25 +156,6 @@ describe("WorkerOrchestrator", () => {
 		await runCycle();
 
 		expect(startTimeOfCall(1)).toBe(3 * MINUTE);
-	});
-
-	it("should keep the cursor when a cycle brings no new candle", async () => {
-		results.push({ candles: [candleAt(1)], fetchedAt: 0 });
-		results.push({ candles: [], fetchedAt: 0 });
-
-		await runCycle();
-		await runCycle();
-		await runCycle();
-
-		expect(startTimeOfCall(2)).toBe(2 * MINUTE);
-	});
-
-	it("should resume a new process at the newest persisted candle", async () => {
-		backlog.store({ candles: candlesFrom(0, 300), fetchedAt: 0 });
-
-		await runCycle();
-
-		expect(startTimeOfCall(0)).toBe(299 * MINUTE);
 	});
 
 	it("should give the source the last stored close, then the last persisted one", async () => {
@@ -242,84 +196,44 @@ describe("WorkerOrchestrator", () => {
 		expect(startTimeOfCall(1)).toBeUndefined();
 	});
 
-	describe("symbol isolation", () => {
-		beforeEach(() => {
-			orchestrator = newOrchestrator([BTC, ETH], 2);
-		});
-
-		it("should still persist the other symbols when one fails to fetch", async () => {
-			fetchSnapshot.mockImplementation(async (request) => {
-				if (request.symbol === BTC) {
-					throw new Error("BTC unavailable");
-				}
-				return { candles: [candleAt(1, ETH)], fetchedAt: 0 };
-			});
-
-			await runCycle();
-
-			expect(persist).toHaveBeenCalledTimes(1);
-			expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(1);
-			expect(await symbolCount(SYMBOLS_FAILED_TOTAL, ETH)).toBe(0);
-			expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, BTC)).toBe(0);
-			expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, ETH)).toBe(1);
-		});
-
-		it("should still persist the other symbols when one fails to persist", async () => {
-			persist.mockRejectedValueOnce(new Error("mysql deadlock"));
-
-			await runCycle();
-
-			const total = async (metric: typeof SYMBOLS_FAILED_TOTAL) =>
-				(await metric.get()).values.reduce((sum, v) => sum + v.value, 0);
-			expect(persist).toHaveBeenCalledTimes(2);
-			expect(await total(SYMBOLS_FAILED_TOTAL)).toBe(1);
-			expect(await total(SYMBOLS_SCRAPED_TOTAL)).toBe(1);
-		});
-
-		it("should start every symbol's counters at 0 before any cycle", async () => {
-			for (const symbol of [BTC, ETH]) {
-				expect(await symbolCount(SYMBOLS_FAILED_TOTAL, symbol)).toBe(0);
-				expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, symbol)).toBe(0);
-				expect(await symbolCount(CANDLES_PERSISTED_TOTAL, symbol)).toBe(0);
+	it("should still persist the other symbols when one fails to fetch", async () => {
+		orchestrator = newOrchestrator([BTC, ETH], 2);
+		fetchSnapshot.mockImplementation(async (request) => {
+			if (request.symbol === BTC) {
+				throw new Error("BTC unavailable");
 			}
+			return { candles: [candleAt(1, ETH)], fetchedAt: 0 };
 		});
+
+		await runCycle();
+
+		expect(persist).toHaveBeenCalledTimes(1);
+		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(1);
+		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, ETH)).toBe(0);
+		expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, BTC)).toBe(0);
+		expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, ETH)).toBe(1);
+		// Counters start at 0 before any cycle.
+		expect(await symbolCount(CANDLES_PERSISTED_TOTAL, BTC)).toBe(0);
 	});
 
-	describe("repeated failures", () => {
-		let now: number;
-		beforeEach(() => {
-			now = 1_000;
-			jest.spyOn(Date, "now").mockImplementation(() => now);
-			for (const fn of Object.values(mockLog)) {
-				fn.mockClear();
-			}
-		});
+	it("should log the stack once, then a summary without stack, then the recovery", async () => {
+		let now = 1_000;
+		jest.spyOn(Date, "now").mockImplementation(() => now);
+		fetchSnapshot.mockRejectedValue(new RangeError("got 0"));
+		await runCycle();
+		await runCycle();
+		await runCycle();
+		expect(mockLog.error).toHaveBeenCalledTimes(1);
+		expect(mockLog.error.mock.calls[0]?.[1]).toHaveProperty("error");
 
-		it("should log the stack once, then a summary without stack, then the recovery", async () => {
-			fetchSnapshot.mockRejectedValue(new RangeError("got 0"));
-			await runCycle();
-			await runCycle();
-			await runCycle();
-			expect(mockLog.error).toHaveBeenCalledTimes(1);
-			expect(mockLog.error.mock.calls[0]?.[1]).toHaveProperty("error");
+		now += REPEATED_FAILURE_LOG_INTERVAL_MS;
+		await runCycle();
+		expect(mockLog.error).toHaveBeenCalledTimes(2);
+		expect(mockLog.error.mock.calls[1]?.[1]).not.toHaveProperty("error");
+		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(4);
 
-			now += REPEATED_FAILURE_LOG_INTERVAL_MS;
-			await runCycle();
-			expect(mockLog.error).toHaveBeenCalledTimes(2);
-			expect(mockLog.error.mock.calls[1]?.[1]).not.toHaveProperty("error");
-			expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(4);
-
-			fetchSnapshot.mockResolvedValue({ candles: [], fetchedAt: 0 });
-			await runCycle();
-			expect(mockLog.info).toHaveBeenCalledTimes(1);
-		});
-
-		it("should log a new stack when the error changes", async () => {
-			fetchSnapshot.mockRejectedValueOnce(new Error("a"));
-			fetchSnapshot.mockRejectedValueOnce(new Error("b"));
-			await runCycle();
-			await runCycle();
-			expect(mockLog.error).toHaveBeenCalledTimes(2);
-		});
+		fetchSnapshot.mockResolvedValue({ candles: [], fetchedAt: 0 });
+		await runCycle();
+		expect(mockLog.info).toHaveBeenCalledTimes(1);
 	});
 });

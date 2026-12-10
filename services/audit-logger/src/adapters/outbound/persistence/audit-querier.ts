@@ -1,4 +1,4 @@
-import { Limit } from "@trading-model/primitives/primitives/page-number";
+import { Limit } from "@trading-model/primitives/primitives";
 import type { Collection } from "mongodb";
 
 import {
@@ -25,10 +25,14 @@ export class AuditQuerier {
 		const limit = Limit.of(query.limit ?? 100, 1000);
 		const filter = buildAuditEventFilter(query);
 		// Keyset on the unique `chainSequence` index: the cost of a page does not grow with the trail.
+		// A date range is bounded on `chainSequence` too: only then can a plan
+		// check `receivedAt` on the keys of (chainSequence, receivedAt), before any fetch.
+		const before =
+			query.before ?? (query.dateRange ? Number.MAX_SAFE_INTEGER : undefined);
 		const pageFilter =
-			query.before === undefined
+			before === undefined
 				? filter
-				: { ...filter, chainSequence: { $lt: query.before } };
+				: { ...filter, chainSequence: { $lt: before } };
 
 		const [fetched, total] = await Promise.all([
 			this._collection

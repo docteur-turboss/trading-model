@@ -1,21 +1,12 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Check that backups have an encryption key and an off-site copy
 #  Usage:  bash scripts/backup-config-check.sh --environment ENV --namespace NS
 #          BACKUP_AGE_RECIPIENTS=... BACKUP_S3_BUCKET=... BACKUP_S3_SECONDARY_BUCKET=...
 #
-#  Run by deploy.yml before the overlay is applied (issue #331). Backups need
-#  the public age keys (variable BACKUP_AGE_RECIPIENTS, or the ConfigMap
-#  backup-encryption already in the namespace) and an off-site store (variable
-#  BACKUP_S3_BUCKET, or the Secret trading-model-backup-s3 already there, e.g.
-#  a SealedSecret). Without either the db-backup CronJob fails at its first run.
-#  A second off-site bucket at another provider (BACKUP_S3_SECONDARY_BUCKET, or
-#  that key in the Secret) is required too (ADR-0033); in production
-#  BACKUP_S3_SECONDARY_CHECK=warn downgrades only its absence to a warning.
-#  Production: `::error::` and exit 1. Elsewhere: `::warning::` and exit 0.
-#  The checks are independent and all reported. Needs kubectl.
+#  Run by deploy.yml before the overlay is applied (issue #331): age keys, an
+#  off-site bucket and a second one at another provider (ADR-0033), checks and
+#  fallbacks in docs/deployment/BACKUP_DR.md. All checks are reported. Needs kubectl.
 #  Exit codes: 0 compliant (or warned), 1 problem in production, 2 usage.
-# =============================================================================
 
 set -euo pipefail
 
@@ -25,7 +16,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--environment) ENVIRONMENT="${2:-}"; shift 2 ;;
 	--namespace) NS="${2:-}"; shift 2 ;;
-	-h | --help) sed -n 4,5p "$0" | sed 's/^#  //'; exit 0 ;;
+	-h | --help) sed -n 3,4p "$0" | sed 's/^#  //'; exit 0 ;;
 	*) echo "::error::Unknown option: $1" >&2; exit 2 ;;
 	esac
 done

@@ -7,9 +7,7 @@
 
 ## Context
 
-`GET /v1/trader-trainer/training-agents/:symbol` returned the last generation of a symbol (`generationContext`): the whole population and archive, every genome with its trained weights. A `Float32Array` serializes to JSON as an object keyed by index, so each weight cost about 20 bytes. The route was public: any holder of a gateway API key could read every trained network. No consumer in the repository read these fields.
-
-Meanwhile nothing kept a trained model. The best genome lived in the trainer's memory and was lost on restart. The `trainer-checkpoints` volume (ReadWriteMany, 50 Gi, encrypted daily backups by `backup-k8s.sh`) was mounted on both replicas, but no code wrote to it. Deploying or reproducing a model was impossible: the weights alone are useless without the network topology, the feature layout and the normalization statistics they were trained with.
+The public `training-agents` route returned every genome with its trained weights to any gateway API key, while no trained model was kept: the best one was lost on restart.
 
 ## Decision
 
@@ -66,14 +64,6 @@ The agent summary (`GET /best-agent`, `/training-agents`), the manifest metrics 
 
 ## Consequences
 
-### Positive
-
-- A trained agent survives restarts, is backed up (age-encrypted with the `checkpoints` component) and can be rebuilt exactly: topology, weights, feature layout, normalization.
-- No weights leave the cluster through the gateway; public responses are small.
-- The sha256 lets a consumer verify what it read against the public manifest.
-
-### Negative
-
-- Breaking change on `GET /training-agents/:symbol` (`generationContext` removed), and on the agent summary (`negFlops`, `complexityPenalty` removed).
-- Disk usage grows with symbols × retention × network size (a few MB per version for the current topologies).
-- A reader needs the artifact volume mounted.
+- A trained agent survives restarts, is backed up (age-encrypted with the `checkpoints` component) and can be rebuilt exactly.
+- No weights leave the cluster through the gateway; the sha256 lets a consumer verify what it read against the public manifest.
+- Breaking changes above; disk usage grows with symbols × retention × network size (a few MB per version); a reader needs the artifact volume mounted.

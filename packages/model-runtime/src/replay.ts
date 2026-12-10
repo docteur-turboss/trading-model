@@ -12,7 +12,10 @@ import {
 	playEpisode,
 } from "./agent/decision-events";
 import { TradingAgent, type TradingAgentConfig } from "./agent/trading-agent";
-import { DEFAULT_MAX_EXPOSURE_FRACTION } from "./env/wallet-config";
+import {
+	DEFAULT_MAX_EXPOSURE_FRACTION,
+	type WalletConfigParams,
+} from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
 import {
 	type CandleStep,
@@ -63,6 +66,8 @@ export interface SimulatorParams {
 	observePosition: boolean;
 	/** Cap the model was trained with (manifest `riskLimits`); default when absent. */
 	maxExposureFraction?: number;
+	/** FEATURE_BRACKET_EXITS (ADR-0096): stop and 1:2 target on every entry. */
+	bracketExits?: boolean;
 }
 
 /** Network shape of a genome; the trainer adds its training settings. */
@@ -86,6 +91,24 @@ export function policyNetworkConfig(network: PolicyGenome["network"]) {
 	};
 }
 
+/** Wallet of a manifest simulator, with the default exposure cap when absent. */
+export function simulatorWallet(
+	simulator: SimulatorParams
+): WalletConfigParams {
+	return {
+		initialCash: Cash.of(simulator.initialCash),
+		initialPrice: Price.of(1),
+		feeRate: Percentage.of(simulator.feeRate),
+		executionCostRate: Percentage.of(simulator.executionCostRate),
+		maxExposureFraction:
+			simulator.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
+	};
+}
+
+/** The bars of a window, cleaned as the trainer does: consistent OHLC, last gap-free run. */
+export const cleanCandles = (candles: CandleData[]): CandleData[] =>
+	contiguousCandles(candles.filter(isConsistentCandle));
+
 /** How a genome trades on a simulator. */
 export function policyAgentConfig(
 	network: PolicyGenome["network"],
@@ -93,29 +116,11 @@ export function policyAgentConfig(
 ): TradingAgentConfig {
 	return {
 		actionSet: network.actionSet,
-		wallet: {
-			initialCash: Cash.of(simulator.initialCash),
-			initialPrice: Price.of(1),
-			feeRate: Percentage.of(simulator.feeRate),
-			executionCostRate: Percentage.of(simulator.executionCostRate),
-			maxExposureFraction:
-				simulator.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
-		},
+		wallet: simulatorWallet(simulator),
 		tradeFraction: simulator.tradeFraction,
 		inputMask: network.inputMask,
 		observePosition: simulator.observePosition,
-	};
-}
-
-function emptyLayer(fanIn: number, fanOut: number): LayerMemory {
-	return {
-		fanIn: PositiveInt.of(fanIn),
-		fanOut: PositiveInt.of(fanOut),
-		weights: new Float32Array(fanIn * fanOut),
-		bias: new Float32Array(fanOut),
-		// Inference only: no backprop reads the gradients.
-		gradW: new Float32Array(0),
-		gradB: new Float32Array(0),
+		bracketExits: simulator.bracketExits,
 	};
 }
 
@@ -126,9 +131,17 @@ export function inferenceEngine(
 ): FeedForwardEngine {
 	const config = mergeConfig(policyNetworkConfig(network));
 	const sizes = config.neuronsByLayer;
-	const layers = sizes
-		.slice(1)
-		.map((fanOut, idx) => emptyLayer(sizes[idx], fanOut));
+	const layers = sizes.slice(1).map(
+		(fanOut, idx): LayerMemory => ({
+			fanIn: sizes[idx],
+			fanOut,
+			weights: new Float32Array(sizes[idx] * fanOut),
+			bias: new Float32Array(fanOut),
+			// Inference only: no backprop reads the gradients.
+			gradW: new Float32Array(0),
+			gradB: new Float32Array(0),
+		})
+	);
 	setWeights(layers, weights);
 	return new FeedForwardEngine(config, layers);
 }
@@ -148,13 +161,23 @@ function greedyAgent(
 	);
 }
 
-const stepOf = (agent: TradingAgent, step: CandleStep, barsSince?: number) =>
-	agent.step(
-		step.features.toFloat32Array(),
-		step.price,
-		step.fillPrice,
-		barsSinceInput(barsSince)
-	);
+/** The `playEpisode` view of an agent. */
+const player = (agent: TradingAgent) => ({
+	bar: (step: CandleStep) => agent.onBar(step),
+	step: (step: CandleStep, barsSince?: number) =>
+		agent.step(
+			step.features.toFloat32Array(),
+			step.price,
+			step.fillPrice,
+			barsSinceInput(barsSince)
+		),
+	pnl: (mark?: CandleStep) => {
+		if (mark) {
+			agent.wallet.setPrice(mark.price);
+		}
+		return Number(agent.wallet.getPnL());
+	},
+});
 
 /**
  * Replays a published model greedily (epsilon 0, ADR-0079 §3) on the candles
@@ -172,25 +195,10 @@ export function replayModel(input: {
 	candles: CandleData[];
 }): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
 	const { genome } = input;
-	const test = candleSteps(
-		contiguousCandles(input.candles.filter(isConsistentCandle))
-	).filter((step) => step.timestamp >= input.testFrom);
+	const test = candleSteps(cleanCandles(input.candles), input.testFrom);
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
-	playEpisode(
-		test,
-		genome.rl.horizon,
-		{
-			step: (step, barsSince) => stepOf(agent, step, barsSince),
-			pnl: (mark) => {
-				if (mark) {
-					agent.wallet.setPrice(mark.price);
-				}
-				return Number(agent.wallet.getPnL());
-			},
-		},
-		curve
-	);
+	playEpisode(test, genome.rl.horizon, player(agent), curve);
 	return {
 		...segmentRatios(new EpisodeScores(curve), barsPerYear(test) ?? 1, test),
 		...agent.wallet.getCostsPaid(),
@@ -204,7 +212,6 @@ export const MIN_DECISION_BARS = 50;
 export interface LastBarDecision {
 	/** Open time of the bar decided on: the caller checks it is the bar it expects. */
 	barTimestamp: number;
-	/** Close of that bar. */
 	price: number;
 	/** Simulated position (coin) after the last bar: what the model holds, whether or not it traded on this bar. */
 	position: number;
@@ -224,22 +231,14 @@ export function decideOnLastBar(input: {
 	simulator: SimulatorParams;
 	candles: CandleData[];
 }): LastBarDecision | undefined {
-	const window = contiguousCandles(input.candles.filter(isConsistentCandle));
+	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
 	const steps = candleSteps(window);
 	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);
-	playEpisode(
-		steps,
-		input.genome.rl.horizon,
-		{
-			step: (step, barsSince) => stepOf(agent, step, barsSince),
-			pnl: () => Number(agent.wallet.getPnL()),
-		},
-		[]
-	);
+	playEpisode(steps, input.genome.rl.horizon, player(agent), []);
 	return {
 		barTimestamp: last.timestamp,
 		price: Number(last.price),

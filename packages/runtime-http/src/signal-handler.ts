@@ -1,23 +1,12 @@
 import { logger } from "./logger";
 
-/** Callback signature for graceful shutdown. */
-export type ShutdownHandler = (signal: string) => Promise<void>;
-
-/** Callback signature for forced shutdown. */
-export type HardShutdownHandler = (code: number) => void;
-
 /** Removes the registered listeners; null while none are registered. */
 let cleanup: (() => void) | null = null;
 
-/**
- * Registers process-level signal and error handlers, once per process.
- *
- * @param shutdown  - Graceful shutdown handler (SIGTERM, SIGINT).
- * @param hardShutdown - Forced shutdown handler (uncaughtException, unhandledRejection).
- */
+/** Registers SIGTERM/SIGINT (graceful) and uncaught error (forced) handlers, once per process. */
 export function setupProcessHandlers(
-	shutdown: ShutdownHandler,
-	hardShutdown: HardShutdownHandler
+	shutdown: (signal: string) => Promise<void>,
+	hardShutdown: (code: number) => void
 ): void {
 	if (cleanup) {
 		return;
@@ -57,10 +46,7 @@ export function setupProcessHandlers(
 	};
 }
 
-/**
- * Removes all registered process handlers.
- * Useful for test cleanup to avoid side effects between tests.
- */
+/** Removes the registered process handlers (tests). */
 export function removeProcessHandlers(): void {
 	cleanup?.();
 	cleanup = null;

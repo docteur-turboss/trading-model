@@ -7,13 +7,7 @@
 
 ## Context
 
-The architecture audit of 2026-09-13 reported that `@trading-model/common` declared `crypto`, `server-utils` and `validation` as runtime dependencies although those packages depend on `common`, the imports coming only from orphan tests. Re-verified on 2026-10-23, that finding is closed (`common` now depends only on `primitives` and `contracts`), but the ADR-0007/0010 splits had moved the same pattern elsewhere:
-
-- `validation/src/domain/contracts/` mixed **four pure re-export shims** of `@trading-model/contracts` (`recovery.types`, `worker-protocol.types`, `market-events`, `audit-events`) with **four shared contracts that have nothing to do with validation** (`message.types`, `service-registry.types`, `signed-request.types`, `dlq.types`). Packages that need only types (`address-manager`, `broker-message`, `crypto`, `jobs`) and most services had to depend on `validation` to get them.
-- `jobs` tests imported `validation` without declaring it, and `validation` imported its own shim through its package name.
-- `common/tests/helpers/mock-common.ts` imported `@trading-model/http` (which depends on `common`); its only consumer was message-manager, via a dedicated Jest mapping.
-- Every Jest `moduleNameMapper` listed nearly all packages, so `primitives` tests could resolve `broker-message`: an undeclared or inverted import passed silently.
-- Several manifests declared internal dependencies that were never imported.
+The package splits of ADR-0007/0010 left shared contracts in `validation`, forcing type-only consumers to depend on it, and Jest mappers listed nearly all packages, so an undeclared or inverted internal import passed silently.
 
 ## Decision
 
@@ -41,20 +35,7 @@ The architecture audit of 2026-09-13 reported that `@trading-model/common` decla
 
 ## Consequences
 
-### Positive
-
-- One owner per contract; type-only consumers depend on `contracts` (zero-IO, built second) instead of `validation`.
-- Build order is no longer implicitly constrained by test-only imports; violations fail fast in CI and on push.
-- Jest configs shrink to one line for internal packages and stay in sync with manifests.
-
-### Negative
-
-- Breaking import paths for any out-of-tree consumer of `@trading-model/validation/domain/contracts/*` or `@trading-model/common/config/delivery-mode.types`.
-- `admin-interface` (Vitest/Vite aliases) is checked by `deps:check` but its aliases are not generated from the manifest.
-
-### Out of scope
-
-`common/config/services.types` is still a re-export of `primitives/service-instance-name` (71 importers). It should be removed the same way in a follow-up.
+- One owner per contract; violations fail in CI and on push.
 
 ### Amendment (issue #1210): explicit public entry points
 

@@ -33,187 +33,166 @@ import {
 const TIMING = { retryMs: 2000, renewDeadlineMs: 10_000 };
 
 /** Records start/stop calls and the order of events across instances. */
-function fakeJob(
-	events: string[],
-	name = "a"
-): LeaderJob & {
-	active: boolean;
-} {
-	const collection = {
+function fakeJob(events: string[], name = "a") {
+	const job = {
 		active: false,
 		start: jest.fn(() => {
-			collection.active = true;
+			job.active = true;
 			events.push(`${name}:start`);
 		}),
-		stop: jest.fn(async () => {
-			collection.active = false;
+		stop: jest.fn<() => Promise<void>>(async () => {
+			job.active = false;
 			events.push(`${name}:stop`);
 		}),
 	};
-	return collection;
-}
-
-function fakeLease(
-	events: string[]
-): LeaderLeasePort & { held: () => Promise<boolean> } {
-	const lease = {
-		held: jest.fn<() => Promise<boolean>>(async () => true),
-		tryAcquireOrRenew: () => lease.held(),
-		release: jest.fn(async () => {
-			events.push("release");
-		}),
-	};
-	return lease;
+	return job;
 }
 
 let gauge = -1;
-const setGauge = (value: 0 | 1) => {
-	gauge = value;
+const lead = (lease: LeaderLeasePort, job: LeaderJob) =>
+	new Leadership(
+		lease,
+		job,
+		(value) => {
+			gauge = value;
+		},
+		"Collector",
+		TIMING
+	);
+
+/** One instance on a fake lease (held by default) and a fake job. */
+function setup() {
+	const events: string[] = [];
+	const lease = {
+		held: jest.fn<() => Promise<boolean>>(async () => true),
+		tryAcquireOrRenew: () => lease.held(),
+		release: jest.fn<() => Promise<void>>(async () => {
+			events.push("release");
+		}),
+	};
+	const job = fakeJob(events);
+	return { events, lease, job, leadership: lead(lease, job) };
+}
+
+async function started(leadership: Leadership) {
+	leadership.start();
+	await jest.advanceTimersByTimeAsync(0);
+}
+
+const unreachable = async (): Promise<never> => {
+	throw new Error("API server unreachable");
 };
-const leaderGauge = async () => gauge;
 
 /**
  * In-memory Kubernetes API for one Lease: resourceVersion bumped on every
  * write, 409 on a stale resourceVersion, as the API server does.
  */
-function memoryLeaseApi(): LeaseApi & { lease: Lease } {
-	const store = {
-		lease: { metadata: { name: "collector", resourceVersion: "1" } } as Lease,
+function memoryLeaseApi(): LeaseApi {
+	let stored: Lease = {
+		metadata: { name: "collector", resourceVersion: "1" },
+	};
+	return {
 		async get() {
-			return structuredClone(store.lease);
+			return structuredClone(stored);
 		},
 		async update(lease: Lease) {
-			if (
-				lease.metadata.resourceVersion !== store.lease.metadata.resourceVersion
-			) {
+			const { resourceVersion } = stored.metadata;
+			if (lease.metadata.resourceVersion !== resourceVersion) {
 				return "conflict" as const;
 			}
-			const version = String(Number(store.lease.metadata.resourceVersion) + 1);
-			store.lease = structuredClone({
+			stored = structuredClone({
 				...lease,
-				metadata: { ...lease.metadata, resourceVersion: version },
+				metadata: {
+					...lease.metadata,
+					resourceVersion: String(Number(resourceVersion) + 1),
+				},
 			});
-			return structuredClone(store.lease);
+			return structuredClone(stored);
 		},
 	};
-	return store;
 }
 
-describe("Leadership", () => {
-	beforeEach(() => {
-		jest.useFakeTimers({ now: 0 });
-		gauge = -1;
-	});
-	afterEach(() => {
-		jest.useRealTimers();
-	});
+function instance(name: string, api: LeaseApi) {
+	const job = fakeJob([], name);
+	const lease = new KubernetesLease(name, api, Date.now);
+	return { job, leadership: lead(lease, job) };
+}
+type Instance = ReturnType<typeof instance>;
 
+/** Runs the clock, watching for both pods collecting at the same time. */
+async function watch(a: Instance, b: Instance, ms: number, step: number) {
+	const seen = { overlaps: 0, aStoppedAt: -1, bLeadingAt: -1 };
+	for (let t = step; t <= ms; t += step) {
+		await jest.advanceTimersByTimeAsync(step);
+		if (a.job.active && b.job.active) {
+			seen.overlaps++;
+		}
+		if (seen.aStoppedAt < 0 && !a.job.active) {
+			seen.aStoppedAt = t;
+		}
+		if (seen.bLeadingAt < 0 && b.leadership.leading) {
+			seen.bLeadingAt = t;
+		}
+	}
+	return seen;
+}
+
+beforeEach(() => {
+	jest.useFakeTimers({ now: 0 });
+	gauge = -1;
+});
+afterEach(() => {
+	jest.useRealTimers();
+});
+
+describe("Leadership", () => {
 	it("starts no cron while the lease is held by another instance", async () => {
-		const events: string[] = [];
-		const lease = fakeLease(events);
-		lease.held = jest.fn(async () => false);
-		const collection = fakeJob(events);
-		const leadership = new Leadership(
-			lease,
-			collection,
-			setGauge,
-			"Collector",
-			TIMING
-		);
+		const { lease, job, leadership } = setup();
+		lease.held.mockResolvedValue(false);
 
 		leadership.start();
 		await jest.advanceTimersByTimeAsync(30_000);
 
-		expect(collection.start).not.toHaveBeenCalled();
+		expect(job.start).not.toHaveBeenCalled();
 		expect(leadership.leading).toBe(false);
-		expect(await leaderGauge()).toBe(0);
+		expect(gauge).toBe(0);
 		await leadership.stop();
 		expect(lease.release).not.toHaveBeenCalled();
 	});
 
-	it("starts collecting on acquisition, once, and reports the gauge", async () => {
-		const events: string[] = [];
-		const collection = fakeJob(events);
-		const leadership = new Leadership(
-			fakeLease(events),
-			collection,
-			setGauge,
-			"Collector",
-			TIMING
-		);
-
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(10_000);
-
-		expect(collection.start).toHaveBeenCalledTimes(1);
-		expect(await leaderGauge()).toBe(1);
-		await leadership.stop();
-	});
-
 	it("stops collecting when another instance holds the lease", async () => {
-		const events: string[] = [];
-		const lease = fakeLease(events);
-		const collection = fakeJob(events);
-		const leadership = new Leadership(
-			lease,
-			collection,
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+		const { lease, job, leadership } = setup();
+		await started(leadership);
 
-		lease.held = jest.fn(async () => false);
+		lease.held.mockResolvedValue(false);
 		await jest.advanceTimersByTimeAsync(TIMING.retryMs);
 
-		expect(collection.stop).toHaveBeenCalledTimes(1);
+		expect(job.stop).toHaveBeenCalledTimes(1);
 		expect(leadership.leading).toBe(false);
-		expect(await leaderGauge()).toBe(0);
+		expect(gauge).toBe(0);
 		await leadership.stop();
 		expect(lease.release).not.toHaveBeenCalled();
 	});
 
 	it("stops collecting once the lease could not be renewed within the deadline", async () => {
-		const events: string[] = [];
-		const lease = fakeLease(events);
-		const collection = fakeJob(events);
-		const leadership = new Leadership(
-			lease,
-			collection,
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+		const { lease, job, leadership } = setup();
+		await started(leadership);
 
-		lease.held = jest.fn(async () => {
-			throw new Error("API server unreachable");
-		});
+		lease.held.mockImplementation(unreachable);
 		await jest.advanceTimersByTimeAsync(
 			TIMING.renewDeadlineMs - TIMING.retryMs
 		);
-		expect(collection.stop).not.toHaveBeenCalled();
+		expect(job.stop).not.toHaveBeenCalled();
 		await jest.advanceTimersByTimeAsync(TIMING.retryMs);
-		expect(collection.stop).toHaveBeenCalledTimes(1);
+		expect(job.stop).toHaveBeenCalledTimes(1);
 		await leadership.stop();
 	});
 
 	it("stops waiting for a job that does not drain, before the lease can expire", async () => {
-		const lease = fakeLease([]);
-		const job = fakeJob([]);
-		job.stop = jest.fn(() => new Promise<void>(() => undefined));
-		const leadership = new Leadership(
-			lease,
-			job,
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
-		lease.held = jest.fn(async () => false);
+		const { lease, job, leadership } = setup();
+		job.stop.mockReturnValue(new Promise<void>(() => undefined));
+		await started(leadership);
+		lease.held.mockResolvedValue(false);
 		await jest.advanceTimersByTimeAsync(TIMING.retryMs);
 		expect(job.stop).toHaveBeenCalledTimes(1);
 		// the next attempt waits for the drain, which gives up at the deadline
@@ -225,100 +204,63 @@ describe("Leadership", () => {
 		);
 	});
 
-	it("on stop drains the collection, then releases the lease", async () => {
-		const events: string[] = [];
-		const lease = fakeLease(events);
-		const leadership = new Leadership(
-			lease,
-			fakeJob(events),
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+	it("starts once on acquisition, on stop drains the job, then releases the lease", async () => {
+		const { events, leadership } = setup();
+		await started(leadership);
+		await jest.advanceTimersByTimeAsync(10_000);
+		expect(gauge).toBe(1);
 
 		await leadership.stop();
 		await jest.advanceTimersByTimeAsync(10_000);
 
 		expect(events).toEqual(["a:start", "a:stop", "release"]);
-		expect(await leaderGauge()).toBe(0);
+		expect(gauge).toBe(0);
 	});
 
 	it("finishes the shutdown when the release fails", async () => {
-		const events: string[] = [];
-		const lease = fakeLease(events);
-		lease.release = jest.fn(async () => {
-			throw new Error("API server unreachable");
-		});
-		const leadership = new Leadership(
-			lease,
-			fakeJob(events),
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+		const { lease, leadership } = setup();
+		lease.release.mockImplementation(unreachable);
+		await started(leadership);
 
 		await expect(leadership.stop()).resolves.toBeUndefined();
 	});
 
 	it("collects at once without a lease (single instance)", async () => {
 		const events: string[] = [];
-		const leadership = new Leadership(
-			SOLE_INSTANCE_LEASE,
-			fakeJob(events),
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+		const leadership = lead(SOLE_INSTANCE_LEASE, fakeJob(events));
+		await started(leadership);
 		await leadership.stop();
 		expect(events).toEqual(["a:start", "a:stop"]);
+	});
+
+	it("releases a lease acquired while stopping", async () => {
+		const { events, lease, job, leadership } = setup();
+		let acquire: (held: boolean) => void = () => undefined;
+		lease.held.mockReturnValue(
+			new Promise<boolean>((resolve) => {
+				acquire = resolve;
+			})
+		);
+		await started(leadership);
+
+		const stopping = leadership.stop();
+		acquire(true);
+		await stopping;
+
+		expect(job.start).not.toHaveBeenCalled();
+		expect(events).toEqual(["release"]);
 	});
 });
 
 describe("two collectors on one Kubernetes Lease", () => {
-	beforeEach(() => {
-		jest.useFakeTimers({ now: 0 });
-		gauge = -1;
-	});
-	afterEach(() => {
-		jest.useRealTimers();
-	});
-
-	function instance(name: string, api: LeaseApi, events: string[]) {
-		const collection = fakeJob(events, name);
-		const leadership = new Leadership(
-			new KubernetesLease(name, api, Date.now),
-			collection,
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		return { collection, leadership };
-	}
-
 	it("never collect at the same time, and hand over on release", async () => {
 		const api = memoryLeaseApi();
-		const events: string[] = [];
-		const a = instance("pod-a", api, events);
-		const b = instance("pod-b", api, events);
-		let overlaps = 0;
-		const check = () => {
-			if (a.collection.active && b.collection.active) {
-				overlaps++;
-			}
-		};
+		const a = instance("pod-a", api);
+		const b = instance("pod-b", api);
 
 		a.leadership.start();
 		b.leadership.start();
-		for (let t = 0; t < 60_000; t += 500) {
-			await jest.advanceTimersByTimeAsync(500);
-			check();
-		}
+		const { overlaps } = await watch(a, b, 60_000, 500);
 		const [first, second] = a.leadership.leading ? [a, b] : [b, a];
 		expect(first.leadership.leading).toBe(true);
 		expect(second.leadership.leading).toBe(false);
@@ -329,43 +271,27 @@ describe("two collectors on one Kubernetes Lease", () => {
 		await jest.advanceTimersByTimeAsync(0);
 		await stopping;
 		await jest.advanceTimersByTimeAsync(TIMING.retryMs);
-		check();
 		expect(second.leadership.leading).toBe(true);
+		expect(first.job.active).toBe(false);
 		expect(overlaps).toBe(0);
 		await second.leadership.stop();
 	});
 
 	it("a crashed holder is replaced only after the lease expired, never before", async () => {
 		const api = memoryLeaseApi();
-		const events: string[] = [];
 		// pod-a loses the API server (partition) without releasing.
 		let partitioned = false;
-		const unreachable = async (): Promise<never> => {
-			throw new Error("API server unreachable");
-		};
-		const aApi: LeaseApi = {
+		const a = instance("pod-a", {
 			get: () => (partitioned ? unreachable() : api.get()),
 			update: (lease) => (partitioned ? unreachable() : api.update(lease)),
-		};
-		const a = instance("pod-a", aApi, events);
-		a.leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+		});
+		await started(a.leadership);
 		expect(a.leadership.leading).toBe(true);
 
 		partitioned = true;
-		const b = instance("pod-b", api, events);
+		const b = instance("pod-b", api);
 		b.leadership.start();
-		let overlaps = 0;
-		let bLeadingAt = -1;
-		for (let t = 500; t <= 30_000; t += 500) {
-			await jest.advanceTimersByTimeAsync(500);
-			if (a.collection.active && b.collection.active) {
-				overlaps++;
-			}
-			if (bLeadingAt < 0 && b.leadership.leading) {
-				bLeadingAt = t;
-			}
-		}
+		const { overlaps, bLeadingAt } = await watch(a, b, 30_000, 500);
 		expect(overlaps).toBe(0);
 		expect(a.leadership.leading).toBe(false); // gave up at the renew deadline
 		// pod-b waited the lease duration (15 s) from when it first saw the lease.
@@ -377,81 +303,33 @@ describe("two collectors on one Kubernetes Lease", () => {
 
 	it("a holder whose API calls hang stops at the renew deadline, before the successor starts", async () => {
 		const api = memoryLeaseApi();
-		const events: string[] = [];
 		// pod-a's calls stay pending far past the deadline (slow API server, no error).
 		let hanging = false;
 		const slow = <T>(call: () => Promise<T>): Promise<T> =>
 			hanging
 				? new Promise((resolve) => setTimeout(() => resolve(call()), 60_000))
 				: call();
-		const aApi: LeaseApi = {
+		const a = instance("pod-a", {
 			get: () => slow(() => api.get()),
 			update: (lease) => slow(() => api.update(lease)),
-		};
-		const a = instance("pod-a", aApi, events);
-		a.leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
+		});
+		await started(a.leadership);
 		expect(a.leadership.leading).toBe(true);
 		const lastRenewal = Date.now();
 
 		hanging = true;
-		const b = instance("pod-b", api, events);
+		const b = instance("pod-b", api);
 		b.leadership.start();
-		let aStoppedAt = -1;
-		let bLeadingAt = -1;
-		let overlaps = 0;
-		for (let t = 100; t <= 30_000; t += 100) {
-			await jest.advanceTimersByTimeAsync(100);
-			if (a.collection.active && b.collection.active) {
-				overlaps++;
-			}
-			if (aStoppedAt < 0 && !a.collection.active) {
-				aStoppedAt = t;
-			}
-			if (bLeadingAt < 0 && b.leadership.leading) {
-				bLeadingAt = t;
-			}
-		}
-		expect(overlaps).toBe(0);
-		expect(aStoppedAt).toBeGreaterThan(0);
-		expect(aStoppedAt - lastRenewal).toBeLessThanOrEqual(
+		const seen = await watch(a, b, 30_000, 100);
+		expect(seen.overlaps).toBe(0);
+		expect(seen.aStoppedAt).toBeGreaterThan(0);
+		expect(seen.aStoppedAt - lastRenewal).toBeLessThanOrEqual(
 			TIMING.renewDeadlineMs
 		);
-		expect(bLeadingAt).toBeGreaterThan(aStoppedAt);
+		expect(seen.bLeadingAt).toBeGreaterThan(seen.aStoppedAt);
 		hanging = false; // let the pending calls end so stop() can await them
 		await jest.advanceTimersByTimeAsync(60_000);
 		await a.leadership.stop();
 		await b.leadership.stop();
-	});
-
-	it("releases a lease acquired while stopping", async () => {
-		const events: string[] = [];
-		let acquire: (held: boolean) => void = () => undefined;
-		const lease: LeaderLeasePort = {
-			tryAcquireOrRenew: () =>
-				new Promise<boolean>((resolve) => {
-					acquire = resolve;
-				}),
-			release: jest.fn(async () => {
-				events.push("release");
-			}),
-		};
-		const collection = fakeJob(events);
-		const leadership = new Leadership(
-			lease,
-			collection,
-			setGauge,
-			"Collector",
-			TIMING
-		);
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(0);
-
-		const stopping = leadership.stop();
-		acquire(true);
-		await stopping;
-
-		expect(collection.start).not.toHaveBeenCalled();
-		expect(events).toEqual(["release"]);
 	});
 });

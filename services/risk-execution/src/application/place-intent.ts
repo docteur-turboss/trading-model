@@ -5,8 +5,11 @@ import type { ExecutionContext } from "./execution-context";
 import type { OrderTracking } from "./order-tracking";
 import type { IntentResult } from "./risk-execution";
 
-/** Queues the pre-trade checks of one intent, then its submission; `actor` marks an operator order. */
-export function placeIntent(
+/**
+ * Reads the prices and halted symbols, then queues the pre-trade checks of one
+ * intent and its submission; `actor` marks an operator order.
+ */
+export async function placeIntent(
 	ctx: ExecutionContext,
 	orders: OrderTracking,
 	received: Intent,
@@ -14,8 +17,16 @@ export function placeIntent(
 	barMs: number | undefined,
 	actor?: string
 ): Promise<IntentResult> {
+	const { limits, broker, mode } = ctx.deps;
+	// Read outside the queue: a slow scraper never delays an engage, a cancel or a tick.
+	const [halted, read] = await Promise.all([
+		ctx.bounded(broker.haltedSymbols(), "broker").catch((error) => {
+			ctx.emit("broker.error", { error: String(error) });
+			return [received.symbol]; // status unknown: fail closed
+		}),
+		ctx.fetchPrices([received.symbol], barMs),
+	]);
 	return ctx.run(async () => {
-		const { limits, broker, mode } = ctx.deps;
 		const now = ctx.now();
 		const clientOrderId = `rx-${received.decisionId}`;
 		// First: an existing idempotency key is never rewritten (ADR-0064 §3).
@@ -29,15 +40,12 @@ export function placeIntent(
 				original: first && { status: first.status, reason: first.reason },
 			};
 		}
-		const [halted, read] = await Promise.all([
-			ctx.bounded(broker.haltedSymbols(), "broker").catch((error) => {
-				ctx.emit("broker.error", { error: String(error) });
-				return [received.symbol]; // status unknown: fail closed
-			}),
-			ctx.readPrices([received.symbol], barMs),
-		]);
+		ctx.markPrices(read, barMs);
 		rollDay(ctx.state, now, limits.haltAgeMs);
-		const price = read[received.symbol];
+		// The decision stays on the bar's close; the checks and the fill use the freshest mark (a daily close can be 48 h old).
+		const close = read[received.symbol];
+		const mark = ctx.state.marks[received.symbol];
+		const price = close && mark && mark.at > close.at ? mark : close;
 		const intent = actor
 			? { ...received, referencePrice: price?.price ?? 0, referenceAt: now }
 			: received;
@@ -70,6 +78,7 @@ export function placeIntent(
 			fee: 0,
 			createdAt: now,
 			mode,
+			modelVersion: intent.model.version,
 			actor,
 		};
 		ctx.state.orders[clientOrderId] = order;

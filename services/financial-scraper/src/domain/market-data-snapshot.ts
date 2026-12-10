@@ -36,5 +36,4 @@ export interface MarketDataSnapshot {
 	fetchedAt: number;
 }
 
-/** A kind of market data in a snapshot, fetched and persisted on its own. */
 export type SnapshotPart = Exclude<keyof MarketDataSnapshot, "fetchedAt">;

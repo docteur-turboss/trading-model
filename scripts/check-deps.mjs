@@ -1,33 +1,21 @@
 /**
- * Verifies that every `@trading-model/*` import is backed by the importing
- * workspace's package.json, and that the declared package graph stays acyclic.
- *
- * Rules (each violation fails the check):
- *   - src imports must be listed in `dependencies`
- *   - test imports must be listed in `dependencies` or `devDependencies`
- *   - src must not import its own package by name (use a relative path)
- *   - every declared `@trading-model/*` dependency must actually be imported
- *   - `dependencies` between workspaces must not form a cycle
- *   - the package inventory of README.md equals `packages/*`
+ * Checks every `@trading-model/*` import against the importing workspace's package.json
+ * (dependencies, devDependencies for tests, no unused or self import), the acyclic package
+ * graph, and the package lists of README.md and docs/standards/architecture-standards.md.
  *
  * Usage: node scripts/check-deps.mjs
  */
-import { existsSync, readdirSync, readFileSync, } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { WORKSPACE_ROOTS, walk as walkFiles } from './lib/fs.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { internalNames } from './jest-workspace-mapper.cjs';
+import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCOPE = '@trading-model/';
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test)\.(ts|tsx)$/;
 const IMPORT_SPECIFIER = /["'](@trading-model\/[a-z0-9-]+)(?:\/[^"']*)?["']/g;
 
 const walk = (dir) => walkFiles(dir, (file) => SOURCE_FILE.test(file) && !file.endsWith('.d.ts'));
-
-function internalNames(record = {}) {
-  return Object.keys(record).filter((name) => name.startsWith(SCOPE));
-}
 
 function collectImports(files) {
   const imports = new Map();
@@ -41,23 +29,20 @@ function collectImports(files) {
 
 function loadWorkspaces() {
   const workspaces = [];
-  for (const group of WORKSPACE_ROOTS) {
-    for (const entry of readdirSync(join(ROOT, group))) {
-      const dir = join(ROOT, group, entry);
-      const manifestPath = join(dir, 'package.json');
-      if (!existsSync(manifestPath)) continue;
-      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-      const all = walk(join(dir, 'src')).concat(walk(join(dir, 'tests')));
-      const isTest = (file) => TEST_FILE.test(file) || relative(dir, file).startsWith('tests');
-      workspaces.push({
-        dir,
-        name: manifest.name,
-        deps: new Set(internalNames(manifest.dependencies)),
-        devDeps: new Set(internalNames(manifest.devDependencies)),
-        srcImports: collectImports(all.filter((file) => !isTest(file))),
-        testImports: collectImports(all.filter(isTest)),
-      });
-    }
+  for (const dir of workspaceDirs()) {
+    const manifestPath = join(dir, 'package.json');
+    if (!existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const all = walk(join(dir, 'src')).concat(walk(join(dir, 'tests')));
+    const isTest = (file) => TEST_FILE.test(file) || relative(dir, file).startsWith('tests');
+    workspaces.push({
+      dir,
+      name: manifest.name,
+      deps: new Set(internalNames(manifest.dependencies)),
+      devDeps: new Set(internalNames(manifest.devDependencies)),
+      srcImports: collectImports(all.filter((file) => !isTest(file))),
+      testImports: collectImports(all.filter(isTest)),
+    });
   }
   return workspaces;
 }
@@ -116,18 +101,11 @@ function checkInventory(workspaces) {
   const real = new Set(workspaces.filter((ws) => ws.dir.startsWith(join(ROOT, 'packages'))).map((ws) => ws.name));
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   const readmeTable = readme.match(/### Shared Packages\r?\n([\s\S]*?)\r?\n\r?\n/)?.[1];
-  const lists = {
-    'README.md': readmeTable && [...readmeTable.matchAll(/^\| `(@trading-model\/[a-z0-9-]+)`/gm)].map((m) => m[1]),
-  };
+  const names = readmeTable && [...readmeTable.matchAll(/^\| `(@trading-model\/[a-z0-9-]+)`/gm)].map((m) => m[1]);
+  if (!names) return ['README.md: package inventory not found'];
   const errors = [];
-  for (const [file, names] of Object.entries(lists)) {
-    if (!names) {
-      errors.push(`${file}: package inventory not found`);
-      continue;
-    }
-    for (const name of real) if (!names.includes(name)) errors.push(`${file}: missing package ${name}`);
-    for (const name of names) if (!real.has(name)) errors.push(`${file}: lists ${name}, not in packages/`);
-  }
+  for (const name of real) if (!names.includes(name)) errors.push(`README.md: missing package ${name}`);
+  for (const name of names) if (!real.has(name)) errors.push(`README.md: lists ${name}, not in packages/`);
   return errors;
 }
 
@@ -148,15 +126,10 @@ function checkServiceTable(workspaces) {
 }
 
 const workspaces = loadWorkspaces();
-const errors = [
+exitOnErrors('check-deps failed', [
   ...checkManifests(workspaces),
   ...checkCycles(workspaces),
   ...checkInventory(workspaces),
   ...checkServiceTable(workspaces),
-];
-if (errors.length > 0) {
-  console.error(`check-deps: ${errors.length} problem(s)\n`);
-  for (const error of errors) console.error(`  ✖ ${error}`);
-  process.exit(1);
-}
+]);
 console.log(`check-deps: ${workspaces.length} workspaces OK`);

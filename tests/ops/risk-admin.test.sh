@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DRY_RUN of scripts/risk-admin.sh: JSON escaping, scope, usage errors. Needs jq.
+# scripts/risk-admin.sh: JSON escaping, scope, usage errors (DRY_RUN), HTTP error exit code. Needs jq.
 set -euo pipefail
 S="$(dirname "$0")/../../scripts/risk-admin.sh"
 export DRY_RUN=true
@@ -14,5 +14,20 @@ out=$(bash "$S" engage --reason "$reason")
 for bad in "engage" "engage --reason" "bogus" "" "reduce --symbol BTCUSDT" "reduce --symbol BTCUSDT --quantity 1e9x"; do
   # shellcheck disable=SC2086
   if bash "$S" $bad >/dev/null 2>&1; then echo "FAIL usage: $bad"; exit 1; fi
+done
+# curl stub: like an HTTP 403, it fails only when asked to with --fail-with-body.
+stub=$(mktemp -d)
+trap 'rm -rf "$stub"' EXIT
+cat >"$stub/curl" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '{"error":"forbidden"}'
+[[ " $* " != *" --fail-with-body "* ]] || exit 22
+STUB
+chmod +x "$stub/curl"
+for args in "engage --reason r" "rearm --reason r" "reduce --symbol BTCUSDT --quantity 1"; do
+  # shellcheck disable=SC2086
+  if out=$(PATH="$stub:$PATH" DRY_RUN=false RISK_ADMIN_URL=https://x RISK_ADMIN_KEY=k bash "$S" $args); then echo "FAIL http error: $args"; exit 1; fi
+  [ "$out" = '{"error":"forbidden"}' ] || { echo "FAIL error body: $args"; exit 1; }
 done
 echo "risk-admin tests passed"

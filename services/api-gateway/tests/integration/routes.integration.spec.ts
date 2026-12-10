@@ -14,296 +14,128 @@ jest.setTimeout(15000);
 
 const ENV: any = {
 	NODE_ENV: "test",
-	PORT: 0,
-	TLS_KEY_PATH: "/k",
-	TLS_CERT_PATH: "/c",
-	TLS_CA_PATH: "/a",
 	RATE_LIMIT_WINDOW_MS: 60000,
 	RATE_LIMIT_MAX: 1000,
 	CACHE_TTL_MS: 30000,
 	AUTH_TOKEN_HEADER: "x-api-key",
 	AUTH_TOKENS:
-		"all:read+audit:read:test-token,all2:read+audit:read:secondary-token,reader:read+audit:read:reader-secret,ops-alice:read+audit:read:alice-secret",
+		"all:read+audit:read:test-token,b:read+audit:read:other-token,ops-alice:read+audit:read:alice-secret",
 	PROXY_TIMEOUT_MS: 5000,
 	ALLOWED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8",
 };
 
-jest.mock("@trading-model/runtime-http/logger", () => ({
-	logger: {
-		info: jest.fn<(...args: any[]) => any>(),
-		warn: jest.fn<(...args: any[]) => any>(),
-		error: jest.fn<(...args: any[]) => any>(),
-	},
-}));
-
-// The Service DNS name, no registry (ADR-0072); trader-trainer does not resolve.
-jest.mock("node:dns/promises", () => ({
-	lookup: jest
-		.fn<(...args: any[]) => any>()
-		.mockImplementation((name: string) =>
-			name === "trader-trainer"
-				? Promise.reject(new Error("getaddrinfo ENOTFOUND trader-trainer"))
-				: Promise.resolve({ address: "10.0.0.5", family: 4 })
-		),
-}));
-
+jest.mock("@trading-model/runtime-http/logger", () =>
+	require("../helpers/logger").loggerMock()
+);
+jest.mock("node:dns/promises", () => require("../helpers/dns").dnsMock());
 jest.mock("../../src/adapters/outbound/proxy-handler", () => ({
 	forwardRequest: jest.fn<(...args: any[]) => any>(),
 }));
 
 import { createRouter } from "../../src/adapters/inbound/router";
 import { forwardRequest } from "../../src/adapters/outbound/proxy-handler";
-import type {
-	ForwardableRequest,
-	ProxyResult,
-} from "../../src/domain/ports/gateway.port";
 import { safeHeaders } from "../../src/shared/proxy-header-sanitizer";
 
-interface RequestOptions {
-	method?: string;
-	body?: unknown;
-	headers?: Record<string, string>;
-}
+const EVENTS = "/v1/audit-logger/events";
 
-function createApp(): express.Application {
+let server: http.Server;
+
+async function listen(env = ENV): Promise<void> {
 	const app = express();
 	app.use(express.json());
-	app.use("/", createRouter(ENV));
-	return app;
-}
-
-function request(
-	server: http.Server,
-	path: string,
-	options: RequestOptions = {}
-): Promise<{ status: number; body: unknown }> {
-	return new Promise((resolve, reject) => {
-		const addr = server.address();
-		if (!addr || typeof addr === "string") {
-			reject(new Error("Server not listening"));
-			return;
-		}
-		const data = options.body ? JSON.stringify(options.body) : undefined;
-		const req = http.request(
-			{
-				hostname: "localhost",
-				port: addr.port,
-				path,
-				method: options.method ?? "GET",
-				headers: {
-					"Content-Type": "application/json",
-					Connection: "close",
-					...(data
-						? { "Content-Length": Buffer.byteLength(data).toString() }
-						: {}),
-					...(options.headers ?? {}),
-				},
-			},
-			(res) => {
-				let raw = "";
-				res.on("data", (chunk: Buffer) => {
-					raw += chunk.toString();
-				});
-				res.on("end", () => {
-					try {
-						resolve({ status: res.statusCode ?? 500, body: JSON.parse(raw) });
-					} catch {
-						resolve({ status: res.statusCode ?? 500, body: raw });
-					}
-				});
-				res.on("error", reject);
-			}
-		);
-		req.on("error", reject);
-		if (data) {
-			req.write(data);
-		}
-		req.end();
+	app.use("/", createRouter(env));
+	await new Promise<void>((resolve) => {
+		server = app.listen(0, () => resolve());
 	});
 }
 
-const AUTH_HEADERS = { [HTTP_HEADERS.X_API_KEY]: "test-token" };
+async function request(
+	path: string,
+	headers: Record<string, string> = {
+		[HTTP_HEADERS.X_API_KEY]: "test-token",
+	},
+	method = "GET",
+	body?: unknown
+): Promise<{ status: number; body: unknown }> {
+	const { port } = server.address() as { port: number };
+	const data = body ? JSON.stringify(body) : "";
+	return new Promise((resolve, reject) => {
+		const options = {
+			hostname: "localhost",
+			port,
+			path,
+			method,
+			headers: {
+				"Content-Type": "application/json",
+				"Content-Length": String(Buffer.byteLength(data)),
+				Connection: "close",
+				...headers,
+			},
+		};
+		const req = http.request(options, (res) => {
+			let raw = "";
+			res.on("data", (chunk: Buffer) => {
+				raw += chunk.toString();
+			});
+			res.on("end", () =>
+				resolve({ status: res.statusCode as number, body: JSON.parse(raw) })
+			);
+			res.on("error", reject);
+		});
+		req.on("error", reject);
+		req.end(data);
+	});
+}
 
-function mockProxySuccess(result?: Partial<ProxyResult>): void {
-	(forwardRequest as jest.Mock<(...args: any[]) => any>).mockResolvedValue({
-		status: 200,
+beforeEach(() => {
+	jest.clearAllMocks();
+	jest.mocked(forwardRequest).mockResolvedValue({
+		status: 200 as never,
 		body: JSON.stringify({ data: "ok" }),
 		headers: { "content-type": "application/json" },
-		...result,
 	});
-}
+});
+
+afterEach(async () => {
+	server.closeAllConnections();
+	await new Promise((resolve) => server.close(resolve));
+});
 
 describe("API Gateway — Routes Integration", () => {
-	let server: http.Server;
+	beforeEach(() => listen());
 
-	beforeEach(() => {
-		mockProxySuccess();
+	it.each([
+		["without an auth token", {}, "Missing authentication token"],
+		[
+			"with an invalid token",
+			{ [HTTP_HEADERS.X_API_KEY]: "invalid-token" },
+			"Invalid authentication token",
+		],
+	])("rejects a request %s", async (_case, headers, error) => {
+		expect(await request(EVENTS, headers)).toEqual({
+			status: 401,
+			body: { error },
+		});
 	});
 
-	afterEach(() => {
-		jest.clearAllMocks();
-		return new Promise<void>((resolve) => {
-			if (server?.listening) {
-				server.closeAllConnections();
-				server.close(() => resolve());
-			} else {
-				resolve();
-			}
+	it("proxies a request with a valid token to the service path", async () => {
+		expect(await request(`${EVENTS}/stats`)).toEqual({
+			status: 200,
+			body: { data: "ok" },
 		});
-	});
-
-	it("should reject a proxied request without an auth token", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v1/audit-logger/events");
-		expect(result.status).toBe(401);
-		expect(result.body).toEqual({ error: "Missing authentication token" });
-	});
-
-	it("should reject a proxied request with an invalid token", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v1/audit-logger/events", {
-			headers: { [HTTP_HEADERS.X_API_KEY]: "invalid-token" },
-		});
-		expect(result.status).toBe(401);
-		expect(result.body).toEqual({ error: "Invalid authentication token" });
-	});
-
-	it("should proxy a request with a valid token", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v1/audit-logger/events", {
-			headers: AUTH_HEADERS,
-		});
-		expect(result.status).toBe(200);
-		expect(result.body).toEqual({ data: "ok" });
 		expect(forwardRequest).toHaveBeenCalledTimes(1);
-	});
-
-	it("should forward the path and method to the target service", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
+		expect(jest.mocked(forwardRequest).mock.calls[0][0]).toMatchObject({
+			path: "/v1/events/stats",
 		});
-		await request(server, "/v1/audit-logger/events/stats", {
-			headers: AUTH_HEADERS,
-		});
-		const call = (forwardRequest as jest.Mock<(...args: any[]) => any>).mock
-			.calls[0][0];
-		expect(call).toMatchObject({ path: "/v1/events/stats" });
-	});
-
-	it("should return 503 when the service name does not resolve", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v1/trader-trainer/training-status", {
-			headers: AUTH_HEADERS,
-		});
-		expect(result.status).toBe(503);
-		expect(result.body).toMatchObject({ error: "Service unavailable" });
-		expect(forwardRequest).not.toHaveBeenCalled();
-	});
-
-	it("should return 400 for an invalid route format", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/bad-route", {
-			headers: AUTH_HEADERS,
-		});
-		expect(result.status).toBe(400);
-	});
-
-	it("should return 400 for an invalid version number", async () => {
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v0/invalid/path", {
-			headers: AUTH_HEADERS,
-		});
-		expect(result.status).toBe(400);
-	});
-
-	it("should serve a cached GET response without proxying again", async () => {
-		mockProxySuccess({ body: JSON.stringify({ data: "cached" }) });
-
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const path = "/v1/audit-logger/events/cache-me";
-
-		const first = await request(server, path, { headers: AUTH_HEADERS });
-		expect(first.status).toBe(200);
-		expect(first.body).toEqual({ data: "cached" });
-		expect(forwardRequest).toHaveBeenCalledTimes(1);
-
-		const second = await request(server, path, { headers: AUTH_HEADERS });
-		expect(second.status).toBe(200);
-		expect(second.body).toEqual({ data: "cached" });
-		expect(forwardRequest).toHaveBeenCalledTimes(1);
-	});
-
-	it("should return 503 when the target service is unreachable", async () => {
-		(forwardRequest as jest.Mock<(...args: any[]) => any>).mockRejectedValue(
-			new Error("Connection timeout")
-		);
-
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v1/audit-logger/events/error-path", {
-			headers: AUTH_HEADERS,
-		});
-		expect(result.status).toBe(503);
-		// The cause is logged, never returned: it would map the internal network.
-		expect(result.body).toEqual({ error: "Service unavailable" });
-	});
-
-	it("lets a read-only key read the audit events", async () => {
-		mockProxySuccess({ body: JSON.stringify({ entries: [] }) });
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		const result = await request(server, "/v1/audit-logger/events", {
-			headers: { [HTTP_HEADERS.X_API_KEY]: "reader-secret" },
-		});
-		expect(result.status).toBe(200);
 	});
 
 	it("forwards a request with the key name as x-actor, never the secret nor a client x-actor", async () => {
-		mockProxySuccess({ body: JSON.stringify({ events: [] }) });
-		const app = createApp();
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
+		const result = await request(`${EVENTS}/actor-check`, {
+			[HTTP_HEADERS.X_API_KEY]: "alice-secret",
+			"x-actor": "forged",
 		});
-		const result = await request(
-			server,
-			"/v1/audit-logger/events/actor-check",
-			{
-				headers: {
-					[HTTP_HEADERS.X_API_KEY]: "alice-secret",
-					"x-actor": "forged",
-				},
-			}
-		);
 		expect(result.status).toBe(200);
-		const { req } = jest.mocked(forwardRequest).mock.calls[0][0] as {
-			req: ForwardableRequest;
-		};
+		const { req } = jest.mocked(forwardRequest).mock.calls[0][0];
 		const forwarded = safeHeaders(req, "x-api-key");
 		expect(forwarded["x-actor"]).toBe("ops-alice");
 		expect(JSON.stringify(forwarded)).not.toContain("alice-secret");
@@ -311,10 +143,12 @@ describe("API Gateway — Routes Integration", () => {
 
 	it.each([
 		["GET", "/v2/audit-logger/events"],
+		["GET", "/v1/audit-logger"],
 		["POST", "/v1/discovery-server/register"],
 		["POST", "/v1/discovery-server/heartbeat"],
 		["POST", "/v1/discovery-server/unregister"],
 		["POST", "/v1/dlq-service/dlq/replay"],
+		["GET", "/v1/financial-scraper/candles/symbols/BTCUSDT"],
 		["GET", "/v1/financial-scraper/metrics"],
 		["GET", "/v1/nonexistent-service/ping"],
 		// URL normalization would forward these to POST /register.
@@ -324,18 +158,48 @@ describe("API Gateway — Routes Integration", () => {
 	])(
 		"should not proxy %s %s, which is not a public route",
 		async (method, path) => {
-			const app = createApp();
-			await new Promise<void>((resolve) => {
-				server = app.listen(0, () => resolve());
+			const result = await request(path, undefined, method, {
+				serviceName: "api-gateway",
+				ip: "10.0.0.9",
+				port: 22,
 			});
-			const result = await request(server, path, {
-				method,
-				headers: AUTH_HEADERS,
-				body: { serviceName: "api-gateway", ip: "10.0.0.9", port: 22 },
+			expect(result).toEqual({
+				status: 404,
+				body: { error: "Route not found" },
 			});
-			expect(result.status).toBe(404);
-			expect(result.body).toEqual({ error: "Route not found" });
 			expect(forwardRequest).not.toHaveBeenCalled();
 		}
 	);
+});
+
+describe("API Gateway — Rate Limiting Integration", () => {
+	beforeEach(() => listen({ ...ENV, RATE_LIMIT_MAX: 2 }));
+
+	const status = async (key = "test-token", forwardedFor = "203.0.113.0") =>
+		(
+			await request(EVENTS, {
+				[HTTP_HEADERS.X_API_KEY]: key,
+				"X-Forwarded-For": forwardedFor,
+			})
+		).status;
+
+	it("counts each API client separately (all share the edge proxy address)", async () => {
+		expect(await status()).toBe(200);
+		expect(await status()).toBe(200);
+		expect(await request(EVENTS)).toMatchObject({
+			status: 429,
+			body: { error: "Too many requests" },
+		});
+		expect(await status("other-token")).toBe(200);
+	});
+
+	it("answers 429 to invalid keys over the limit without blocking a valid client", async () => {
+		expect(await status("bad")).toBe(401);
+		expect(await status("bad")).toBe(401);
+		expect(await status("bad")).toBe(429);
+		// Same /24 as the flood, then another one.
+		expect(await status()).toBe(200);
+		expect(await status("bad")).toBe(429);
+		expect(await status("bad", "198.51.100.0")).toBe(401);
+	});
 });

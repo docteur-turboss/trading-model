@@ -7,7 +7,7 @@
 
 ## Context
 
-601 TypeDoc HTML files were committed under `docs/architecture/code/`, with `media/*.md` copies of service READMEs and ARCHITECTURE files that drifted from their sources (ESLint, `createSecureServer` from common, Trader-Executor). They showed up in searches with false content. `release.yml` does not publish TypeDoc, so nothing regenerated them (audit documentation 2026-11-03, m6, issue #375).
+Committed TypeDoc HTML under `docs/architecture/code/` drifted from its sources, showed false content in searches, and nothing regenerated it (issue #375).
 
 ## Decision
 

@@ -23,7 +23,7 @@ const COLUMNS =
 /** A signal already stored keeps its row: a replayed collection changes nothing. */
 const INSERT_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? ON DUPLICATE KEY UPDATE id = id`;
 
-/** A restated observation (split-adjusted price) replaces the stored value; `ingested_at` moves with it, so the history stays point-in-time. */
+/** A restated observation (split-adjusted price) replaces the stored value. Not point-in-time: reads filter on `observed_at`, so a past date returns the latest scale (ADR-0093). */
 const RESTATE_SQL = `INSERT INTO signals (${COLUMNS}) VALUES ? AS new ON DUPLICATE KEY UPDATE payload = new.payload, ingested_at = new.ingested_at, confidence_score = new.confidence_score`;
 
 /**
@@ -49,11 +49,20 @@ const SELECT_FOR_ASSET_SQL = `${forSubject("asset_id = ?")}
 interface NewestRow extends RowDataPacket {
 	source_id: string;
 	ingested: Date;
+}
+
+interface ObservedRow extends RowDataPacket {
 	observed: Date | null;
 }
 
-const NEWEST_SQL = `SELECT source_id, MAX(ingested_at) AS ingested, MAX(CASE WHEN observed_at <> ingested_at THEN observed_at END) AS observed
-	FROM signals GROUP BY source_id`;
+// The freshness reads run at collector start, with no HTTP caller: they keep 30 s over the pool's 10 s.
+/** Loose index scan of `idx_signals_source_ingested` (migration 015): one lookup per source. */
+const NEWEST_INGESTED_SQL =
+	"SELECT /*+ MAX_EXECUTION_TIME(30000) */ source_id, MAX(ingested_at) AS ingested FROM signals GROUP BY source_id";
+
+// 31 days (one monthly cycle) before the source's newest ingestion, not before now: a stopped source keeps its value. A restated or backfilled source may still hold all its history there.
+const NEWEST_OBSERVED_SQL = `SELECT /*+ MAX_EXECUTION_TIME(30000) */ MAX(observed_at) AS observed FROM signals
+	WHERE source_id = ? AND ingested_at >= ? - INTERVAL 31 DAY AND observed_at <> ingested_at`;
 
 /** Rows were written from checked signals: the payload matches its dimension. */
 function _toSignal(row: SignalRow): Signal {
@@ -95,16 +104,21 @@ export const createMySqlSignalStore = (db: Pool): SignalStorePort => ({
 	},
 
 	async newestBySource() {
-		const [rows] = await db.promise().query<NewestRow[]>(NEWEST_SQL);
-		return new Map(
-			rows.map((row) => [
-				row.source_id,
-				{
-					ingestedAt: row.ingested.getTime(),
-					observedAt: row.observed?.getTime() ?? null,
-				},
-			])
-		);
+		const [rows] = await db.promise().query<NewestRow[]>(NEWEST_INGESTED_SQL);
+		const newestBySource: Awaited<
+			ReturnType<SignalStorePort["newestBySource"]>
+		> = new Map();
+		// One statement per source (a constant bound makes it an index range), one at a time to leave the pool free.
+		for (const { source_id, ingested } of rows) {
+			const [[newest]] = await db
+				.promise()
+				.query<ObservedRow[]>(NEWEST_OBSERVED_SQL, [source_id, ingested]);
+			newestBySource.set(source_id, {
+				ingestedAt: ingested.getTime(),
+				observedAt: newest.observed?.getTime() ?? null,
+			});
+		}
+		return newestBySource;
 	},
 
 	async findForAsset({

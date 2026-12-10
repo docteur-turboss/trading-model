@@ -2,54 +2,31 @@
 # Two age recipients in production and proof that a key decrypts the backups
 # (issue #327): BACKUP_MIN_RECIPIENTS in init_encryption (scripts/backup-lib.sh),
 # the deploy.yml check (scripts/backup-recipients-check.sh), and
-# scripts/verify-backup-key.sh on a run written by write_dump / write_manifest
-# for two keys: each key passes, a third key fails, a component sealed for
-# another key or missing from the run fails. Needs bash and age.
+# scripts/verify-backup-key.sh on runs written by write_dump / write_manifest
+# for two keys. Needs bash and age.
 #   bash tests/backup/backup-key-verify.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=test-lib.sh
+source "$(dirname "$0")/test-lib.sh"
 VERIFY="$ROOT/scripts/verify-backup-key.sh"
 CHECK="$ROOT/scripts/backup-recipients-check.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-
-# shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
-indent() {
-	local line
-	while IFS= read -r line; do echo "      $line"; done <<<"$1"
-}
 
 # shellcheck source=../../scripts/backup-lib.sh
 source "$ROOT/scripts/backup-lib.sh"
 
-for k in operator escrow foreign; do
-	age-keygen -o "$WORK/$k.txt" 2>/dev/null
-	chmod 600 "$WORK/$k.txt"
-done
-pub() { sed -n 's/^# public key: //p' "$WORK/$1.txt"; }
+age_keys operator escrow foreign
 OPERATOR="$(pub operator)" ESCROW="$(pub escrow)" FOREIGN="$(pub foreign)"
 
 # --- init_encryption: minimum number of recipients ---------------------------
 echo "init_encryption with BACKUP_MIN_RECIPIENTS"
+init_with() {
+	(AGE_ARGS=() AGE_SUFFIX="" BACKUP_MIN_RECIPIENTS="$1" BACKUP_AGE_RECIPIENTS="$2" init_encryption 2>/dev/null)
+}
 # accepts <name> <min> <recipients>: init_encryption succeeds
-accepts() {
-	if (AGE_ARGS=() AGE_SUFFIX="" BACKUP_MIN_RECIPIENTS="$2" BACKUP_AGE_RECIPIENTS="$3" init_encryption 2>/dev/null); then
-		pass "$1"
-	else
-		failed "$1: refused"
-	fi
-}
 # refuses <name> <min> <recipients>: init_encryption returns 1
-refuses() {
-	if (AGE_ARGS=() AGE_SUFFIX="" BACKUP_MIN_RECIPIENTS="$2" BACKUP_AGE_RECIPIENTS="$3" init_encryption 2>/dev/null); then
-		failed "$1: accepted"
-	else
-		pass "$1"
-	fi
-}
+accepts() { check "$1" init_with "$2" "$3"; }
+refuses() { check "$1" not init_with "$2" "$3"; }
 accepts "default minimum (1): one recipient accepted" "" "$OPERATOR"
 refuses "minimum 2: one recipient refused" 2 "$OPERATOR"
 refuses "minimum 2: the same key twice counts once" 2 "$OPERATOR $OPERATOR"
@@ -82,27 +59,9 @@ fi
 echo "backup-recipients-check.sh"
 # expect <name> <exit> <annotation: error|warning|none> <recipients> <args...>
 expect() {
-	local name="$1" want_exit="$2" want_note="$3" recipients="$4" out code=0
+	local name="$1" want_exit="$2" want_note="$3" recipients="$4"
 	shift 4
-	out="$(BACKUP_AGE_RECIPIENTS="$recipients" bash "$CHECK" "$@" 2>&1)" || code=$?
-	if [ "$code" -ne "$want_exit" ]; then
-		failed "$name: exit $code, expected $want_exit"
-		indent "$out"
-		return
-	fi
-	case "$want_note" in
-	none) if grep -q '^::\(error\|warning\)::' <<<"$out"; then
-		failed "$name: unexpected annotation"
-		indent "$out"
-		return
-	fi ;;
-	*) if ! grep -q "^::${want_note}::" <<<"$out"; then
-		failed "$name: no ::${want_note}::"
-		indent "$out"
-		return
-	fi ;;
-	esac
-	pass "$name"
+	BACKUP_AGE_RECIPIENTS="$recipients" expect_note "$name" "$want_exit" "$want_note" bash "$CHECK" "$@"
 }
 expect "production, two distinct keys: pass" 0 none "$OPERATOR $ESCROW" --environment production --min 2
 expect "production, one key: error" 1 error "$OPERATOR" --environment production --min 2
@@ -121,16 +80,13 @@ echo "verify-backup-key.sh"
 AGE_ARGS=() AGE_SUFFIX=""
 BACKUP_MIN_RECIPIENTS=2 BACKUP_AGE_RECIPIENTS="$OPERATOR $ESCROW" init_encryption 2>/dev/null
 METRICS_FILE=""
-plain() { printf '%s\n' "$1"; }
 
 # Writes run `$1` into directory `$2`, the way backup-k8s.sh lays it out,
 # with the components `$3` (comma separated, default all).
 backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$2"
-	TIMESTAMP="$ts"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
+	new_run "$ts"
 	mkdir -p "$BACKUP_DIR/mongodb/$ts" "$BACKUP_DIR/mysql" "$BACKUP_DIR/checkpoints" "$BACKUP_DIR/spire" "$BACKUP_DIR/risk"
 	IFS=',' read -ra parts <<<"${3:-mongodb-audit,mysql,checkpoints,spire,risk}"
 	for part in "${parts[@]}"; do
@@ -151,20 +107,18 @@ backup_run 2026-11-02_020000 "$RUNS"
 
 # verify <name> <exit> <grep pattern in the output> <args...>
 verify() {
-	local name="$1" want_exit="$2" pattern="$3" out code=0
+	local name="$1" want_exit="$2" pattern="$3"
 	shift 3
-	out="$(bash "$VERIFY" "$@" 2>&1)" || code=$?
-	if [ "$code" -ne "$want_exit" ]; then
-		failed "$name: exit $code, expected $want_exit"
-		indent "$out"
-		return
-	fi
-	if ! grep -q -- "$pattern" <<<"$out"; then
+	capture bash "$VERIFY" "$@"
+	if [ "$RC" -ne "$want_exit" ]; then
+		failed "$name: exit $RC, expected $want_exit"
+	elif ! grep -q -- "$pattern" <<<"$OUT"; then
 		failed "$name: output lacks '$pattern'"
-		indent "$out"
+	else
+		pass "$name"
 		return
 	fi
-	pass "$name"
+	indent "$OUT"
 }
 verify "operator key decrypts the newest run" 0 "Run: 2026-11-02_020000 (2026-11-02 02:00:00 UTC)" --identity "$WORK/operator.txt" --dir "$RUNS"
 verify "escrow key decrypts the newest run" 0 "Result: PASS (5 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$RUNS"
@@ -197,10 +151,8 @@ plain "spire other" | seal >"$TAMPERED/spire/keys_2026-11-05_020000.json.age"
 verify "a file that differs from the manifest fails" 1 "FAIL spire: spire/keys_2026-11-05_020000.json.age differs from the run manifest" --identity "$WORK/escrow.txt" --dir "$TAMPERED"
 
 # No plaintext written: the run directories still hold only sealed files.
-if [ -z "$(find "$RUNS" "$ONE" "$PARTIAL" "$TAMPERED" -type f ! -name '*.age')" ]; then
-	pass "no plaintext file written next to the runs"
-else
-	failed "plaintext files written: $(find "$RUNS" "$ONE" "$PARTIAL" "$TAMPERED" -type f ! -name '*.age')"
-fi
+plaintext="$(find "$RUNS" "$ONE" "$PARTIAL" "$TAMPERED" -type f ! -name '*.age')"
+on_failure() { indent "$plaintext"; }
+check "no plaintext file written next to the runs" test -z "$plaintext"
 
 exit "$FAILED"

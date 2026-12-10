@@ -13,9 +13,6 @@ interface AmountBrand<Tag extends string> extends NumberBrand<Tag> {
 	zero(): BrandedNumber<Tag>;
 	add(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): BrandedNumber<Tag>;
 	sub(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): BrandedNumber<Tag>;
-	gt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean;
-	lt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean;
-	toNumber(value: BrandedNumber<Tag>): number;
 }
 
 interface NumberBrandOptions {
@@ -23,10 +20,7 @@ interface NumberBrandOptions {
 	integer?: boolean;
 	min?: number;
 	max?: number;
-	message?: string | ((value: number) => string);
 }
-
-type NumberBrandConfig = NumberBrandOptions | ((value: number) => void);
 
 function createStringBrand<Tag extends string>(
 	tag: Tag,
@@ -48,17 +42,8 @@ function createStringBrand<Tag extends string>(
 
 function createNumberBrand<Tag extends string>(
 	tag: Tag,
-	config?: NumberBrandConfig
+	config?: NumberBrandOptions
 ): NumberBrand<Tag> {
-	if (typeof config === "function") {
-		return {
-			of(value: number): BrandedNumber<Tag> {
-				config(value);
-				return value as BrandedNumber<Tag>;
-			},
-		};
-	}
-
 	if (config === undefined) {
 		return {
 			of(value: number): BrandedNumber<Tag> {
@@ -89,30 +74,9 @@ function createNumberBrand<Tag extends string>(
 function createAmountBrand<Tag extends string>(tag: Tag): AmountBrand<Tag> {
 	return {
 		...createNumberBrand<Tag>(tag, { finite: true, min: 0 }),
-		zero(): BrandedNumber<Tag> {
-			return 0 as BrandedNumber<Tag>;
-		},
-		add(
-			left: BrandedNumber<Tag>,
-			right: BrandedNumber<Tag>
-		): BrandedNumber<Tag> {
-			return (left + right) as BrandedNumber<Tag>;
-		},
-		sub(
-			left: BrandedNumber<Tag>,
-			right: BrandedNumber<Tag>
-		): BrandedNumber<Tag> {
-			return (left - right) as BrandedNumber<Tag>;
-		},
-		gt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean {
-			return left > right;
-		},
-		lt(left: BrandedNumber<Tag>, right: BrandedNumber<Tag>): boolean {
-			return left < right;
-		},
-		toNumber(value: BrandedNumber<Tag>): number {
-			return value;
-		},
+		zero: () => 0 as BrandedNumber<Tag>,
+		add: (left, right) => (left + right) as BrandedNumber<Tag>,
+		sub: (left, right) => (left - right) as BrandedNumber<Tag>,
 	};
 }
 
@@ -121,12 +85,6 @@ function buildNumberBrandMessage<Tag extends string>(
 	options: NumberBrandOptions,
 	value: number
 ): string {
-	if (options.message !== undefined) {
-		return typeof options.message === "function"
-			? options.message(value)
-			: options.message;
-	}
-
 	const integer = options.integer === true;
 	const min = options.min;
 	const max = options.max;

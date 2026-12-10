@@ -8,13 +8,9 @@
 #   bash tests/backup/backup-retention.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-
 # shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
+source "$(dirname "$0")/test-lib.sh"
+
 # shellcheck source=../../scripts/backup-lib.sh
 source "$ROOT/scripts/backup-lib.sh"
 # The scenario promotes the `mysql` directory; the default (mysql-core, the
@@ -170,10 +166,6 @@ expected() {
 	! $WITH_PITR || echo "$ARCHIVES"
 }
 
-survivors() {
-	find "$BACKUP_DIR" -type f | sed "s|^${BACKUP_DIR}/||" | sort
-}
-
 # prune_old with weekly `$1` / monthly `$2` (empty: variables unset), then
 # compares the surviving files with expected().
 check_prune() {
@@ -185,7 +177,7 @@ check_prune() {
 	else
 		(unset RETENTION_WEEKLY_WEEKS RETENTION_MONTHLY_MONTHS && prune_old 2>/dev/null)
 	fi
-	survivors >"$WORK/got"
+	files "$BACKUP_DIR" >"$WORK/got"
 	expected "${weeks:-0}" "${months:-0}" | sort >"$WORK/want"
 	if diff -u "$WORK/want" "$WORK/got" >"$WORK/diff"; then
 		pass "${label}: exactly the expected $(wc -l <"$WORK/want" | tr -d ' ') files kept"
@@ -199,34 +191,26 @@ has() { grep -qx "$1" "$WORK/got"; }
 
 echo "default policy (no new variable): 30 days + newest complete run"
 check_prune "default" "" ""
-has "checkpoints/checkpoints_${CHECKPOINTS_STOP}_020000.tar.gz.age" &&
-	pass "the newest complete run of a component is kept beyond 30 days" ||
-	failed "the last checkpoints backup (${CHECKPOINTS_STOP}) was deleted"
-[ ! -d "$BACKUP_DIR/mongodb/${RUN_DAYS[0]}_020000" ] &&
-	pass "MongoDB run directories older than 30 days are removed whole" ||
-	failed "mongodb/${RUN_DAYS[0]}_020000 is still there"
-has "metrics/backup.prom" && pass "metrics are never pruned" || failed "metrics/backup.prom was deleted"
-! has "spire/old-copy.json.age" && has "spire/recent-copy.json.age" &&
-	pass "files without timestamp fall back to their mtime" ||
-	failed "untimestamped files: wrong fallback"
-[ -z "$(find "$BACKUP_DIR" -name '*.partial')" ] && pass "orphan .partial files are deleted" ||
-	failed "an orphan .partial survived"
+check "the newest complete run of a component is kept beyond 30 days" \
+	has "checkpoints/checkpoints_${CHECKPOINTS_STOP}_020000.tar.gz.age"
+check "MongoDB run directories older than 30 days are removed whole" test ! -d "$BACKUP_DIR/mongodb/${RUN_DAYS[0]}_020000"
+check "metrics are never pruned" has "metrics/backup.prom"
+mtime_fallback() { ! has "spire/old-copy.json.age" && has "spire/recent-copy.json.age"; }
+check "files without timestamp fall back to their mtime" mtime_fallback
+check "orphan .partial files are deleted" test -z "$(find "$BACKUP_DIR" -name '*.partial')"
 old_mysql="$(grep -c '^mysql/' "$WORK/got" || true)"
-[ "$old_mysql" -le 31 ] && pass "no mysql dump older than 30 days (${old_mysql} kept)" ||
-	failed "${old_mysql} mysql dumps kept with the default policy"
+check "no mysql dump older than 30 days (${old_mysql} kept)" test "$old_mysql" -le 31
 
 echo "GFS: 12 weekly, 60 monthly for mongodb-audit and mysql"
 check_prune "gfs 12w/60m" 12 60
-has "mysql/financial_scraper_2025-11-03_020000.sql.gz.age" &&
-	pass "a monthly run (first complete of 2025-11, 365 days old) survives" ||
-	failed "the 2025-11 monthly mysql dump was deleted"
-! has "mysql/financial_scraper_2026-01-01_020000.sql.gz.age" && ! has "mysql/financial_scraper_2026-01-02_020000.sql.gz.age" &&
-	has "mysql/financial_scraper_2026-01-03_020000.sql.gz.age" &&
-	pass "a failed run is never promoted: January's monthly is the 3rd" ||
-	failed "January 2026 monthly mysql dump: wrong run kept"
-has "mongodb/2026-01-01_020000/mongodb-audit.archive.gz.age" &&
-	pass "long components are promoted (mongodb-audit kept)" ||
-	failed "promotion applied to the wrong components"
+check "a monthly run (first complete of 2025-11, 365 days old) survives" has "mysql/financial_scraper_2025-11-03_020000.sql.gz.age"
+third_promoted() {
+	! has "mysql/financial_scraper_2026-01-01_020000.sql.gz.age" &&
+		! has "mysql/financial_scraper_2026-01-02_020000.sql.gz.age" &&
+		has "mysql/financial_scraper_2026-01-03_020000.sql.gz.age"
+}
+check "a failed run is never promoted: January's monthly is the 3rd" third_promoted
+check "long components are promoted (mongodb-audit kept)" has "mongodb/2026-01-01_020000/mongodb-audit.archive.gz.age"
 for d in "${RUN_DAYS[@]}"; do
 	if no_manifest "$d" && [ $((TODAY - EPOCH[$d])) -gt 30 ]; then
 		if grep -q "_${d}_\|/${d}_" "$WORK/got"; then
@@ -241,31 +225,38 @@ done
 echo "point-in-time files (.pitr, binlog / oplog archives) next to the dumps"
 WITH_PITR=true
 check_prune "default + pitr" "" ""
-has "mysql/binlog/uuid-1/binlog.000001_2025-04-17_013000.gz.age" &&
-	has "mongodb/oplog/mongodb-audit/1000.1_2000.1.bson.gz.age" &&
-	pass "binlog and oplog archives are left to backup-incremental-k8s.sh, whatever their age" ||
-	failed "prune_old deleted a binlog / oplog archive"
-! has "mysql/financial_scraper_${RUN_DAYS[0]}_020000.pitr.age" &&
-	pass "a .pitr file goes with its dump" || failed "the .pitr of a pruned dump survived"
+archives_kept() {
+	has "mysql/binlog/uuid-1/binlog.000001_2025-04-17_013000.gz.age" &&
+		has "mongodb/oplog/mongodb-audit/1000.1_2000.1.bson.gz.age"
+}
+check "binlog and oplog archives are left to backup-incremental-k8s.sh, whatever their age" archives_kept
+check "a .pitr file goes with its dump" not has "mysql/financial_scraper_${RUN_DAYS[0]}_020000.pitr.age"
 check_prune "gfs 12w/60m + pitr" 12 60
-has "mysql/financial_scraper_2025-11-03_020000.pitr.age" &&
-	has "mongodb/2026-01-01_020000/mongodb-audit.pitr.age" &&
-	pass "a .pitr file stays as long as its promoted dump on the volume" ||
-	failed "a .pitr file does not follow its dump"
+pitr_follows() {
+	has "mysql/financial_scraper_2025-11-03_020000.pitr.age" &&
+		has "mongodb/2026-01-01_020000/mongodb-audit.pitr.age"
+}
+check "a .pitr file stays as long as its promoted dump on the volume" pitr_follows
 build_tree
 TIMESTAMP="$NOW"
 plan="$(backup_listing | gfs_plan "$NOW" 30 0 0 "$RETENTION_LONG_COMPONENTS")"
-! grep -qE '/binlog/|/oplog/' <<<"$plan" && pass "gfs_plan never sees the archives (backup_listing leaves them out)" ||
-	failed "gfs_plan listed an archive: $(grep -E '/binlog/|/oplog/' <<<"$plan" | head -2)"
+check "gfs_plan never sees the archives (backup_listing leaves them out)" not grep -qE '/binlog/|/oplog/' <<<"$plan"
 # The newest mysql file of the volume is a binlog archive: without the
 # exclusion it would take the guard of a component without complete run.
 # Planned in 2027, when every dump is past the daily tier.
 rm -f "$BACKUP_DIR"/manifests/*
 plan="$(backup_listing | gfs_plan 2027-06-01_020000 30 0 0 "$RETENTION_LONG_COMPONENTS")"
 newest_mysql="$(cd "$BACKUP_DIR" && find mysql -maxdepth 1 -name '*.sql.gz.age' | sort | tail -1)"
-! grep -qx "D ${newest_mysql}" <<<"$plan" && pass "without any manifest, the newest mysql dump (not a binlog) keeps the guard" ||
-	failed "the newest mysql dump ${newest_mysql} would be deleted"
+check "without any manifest, the newest mysql dump (not a binlog) keeps the guard" not grep -qx "D ${newest_mysql}" <<<"$plan"
 WITH_PITR=false
+
+# tiers <description> <expected> <got>
+tiers() {
+	on_failure() { indent "got '$got'"; }
+	got="$3"
+	check "$1" test "$got" = "$2"
+	on_failure() { :; }
+}
 
 echo "off-site tiers"
 build_tree
@@ -274,13 +265,11 @@ OUTPUTS=("mongodb/${NOW}/mongodb-audit.archive.gz.age" "checkpoints/checkpoints_
 	"mysql/financial_scraper_${NOW}.sql.gz.age" "manifests/manifest_${NOW}.json.age")
 # 2026-11-03 is a Tuesday: Monday 2026-11-02 already holds a complete run
 # (unless it has no manifest), the 1st of the month too.
-[ "$(offsite_tiers "checkpoints/checkpoints_${NOW}.tar.gz.age")" = "daily" ] &&
-	pass "a short component is daily only" || failed "checkpoints got $(offsite_tiers "checkpoints/checkpoints_${NOW}.tar.gz.age")"
+check "a short component is daily only" test "$(offsite_tiers "checkpoints/checkpoints_${NOW}.tar.gz.age")" = "daily"
 want_audit="daily"
 no_manifest 2026-11-02 && ! no_manifest 2026-11-03 && want_audit="daily weekly"
 got="$(offsite_tiers "mongodb/${NOW}/mongodb-audit.archive.gz.age")"
-[ "$got" = "$want_audit" ] && pass "mid-week, mid-month run of a long component: ${got}" ||
-	failed "mongodb-audit tiers: '${got}', expected '${want_audit}'"
+check "mid-week, mid-month run of a long component: ${got}" test "$got" = "$want_audit"
 # A run on the first day of a new month and week: 2026-12-01 is a Tuesday,
 # so make it the first run of its ISO week by removing Monday 2026-11-30.
 TIMESTAMP="2026-12-01_020000"
@@ -288,14 +277,15 @@ mkdir -p "$BACKUP_DIR/mongodb/${TIMESTAMP}"
 echo x >"$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age"
 echo x >"$BACKUP_DIR/spire/keys_${TIMESTAMP}.json.age"
 echo '{}' >"$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
-got="$(offsite_tiers "mysql/financial_scraper_${TIMESTAMP}.sql.gz.age")"
-[ "$got" = "daily weekly monthly" ] && pass "first complete run of a month and week: ${got}" ||
-	failed "first run of December: '${got}'"
+tiers "first complete run of a month and week: daily weekly monthly" "daily weekly monthly" \
+	"$(offsite_tiers "mysql/financial_scraper_${TIMESTAMP}.sql.gz.age")"
 mkdir -p "$BACKUP_DIR/mysql-core"
 echo x >"$BACKUP_DIR/mysql-core/financial_scraper_${TIMESTAMP}.sql.gz.age"
-got="$(RETENTION_LONG_COMPONENTS="$DEFAULT_LONG_COMPONENTS" offsite_tiers "mysql/financial_scraper_${TIMESTAMP}.sql.gz.age") / $(RETENTION_LONG_COMPONENTS="$DEFAULT_LONG_COMPONENTS" offsite_tiers "mysql-core/financial_scraper_${TIMESTAMP}.sql.gz.age")"
-[ "$got" = "daily / daily weekly monthly" ] && pass "default policy: the full mysql dump is daily only, mysql-core is promoted" ||
-	failed "default policy, mysql / mysql-core: '${got}'"
+default_tiers() {
+	RETENTION_LONG_COMPONENTS="$DEFAULT_LONG_COMPONENTS" offsite_tiers "$1/financial_scraper_${TIMESTAMP}.sql.gz.age"
+}
+tiers "default policy: the full mysql dump is daily only, mysql-core is promoted" "daily / daily weekly monthly" \
+	"$(default_tiers mysql) / $(default_tiers mysql-core)"
 rm -r "$BACKUP_DIR/mysql-core"
 for f in "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "mongodb/${TIMESTAMP}/mongodb-audit.pitr.age" \
 	"mysql/binlog/uuid-1/binlog.000009_${TIMESTAMP}.gz.age" "mongodb/oplog/mongodb-audit/1.1_2.1.bson.gz.age"; do
@@ -304,17 +294,14 @@ for f in "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "mongodb/${TIMESTAMP}/m
 done
 pass "PITR starting points and archives are daily only off-site (useless without the 72 h archives)"
 OUTPUTS=("mysql/financial_scraper_${TIMESTAMP}.sql.gz.age" "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "spire/keys_${TIMESTAMP}.json.age" "manifests/manifest_${TIMESTAMP}.json.age")
-got="$(offsite_tiers "manifests/manifest_${TIMESTAMP}.json.age")"
-[ "$got" = "daily monthly weekly" ] && pass "the manifest follows its dumps to every tier" ||
-	failed "manifest tiers: '${got}'"
+tiers "the manifest follows its dumps to every tier" "daily monthly weekly" \
+	"$(offsite_tiers "manifests/manifest_${TIMESTAMP}.json.age")"
 rm "$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
-got="$(offsite_tiers "mysql/financial_scraper_${TIMESTAMP}.sql.gz.age")"
-[ "$got" = "daily" ] && pass "a run without manifest is daily only off-site" || failed "no manifest: '${got}'"
+tiers "a run without manifest is daily only off-site" "daily" "$(offsite_tiers "mysql/financial_scraper_${TIMESTAMP}.sql.gz.age")"
 echo '{}' >"$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
 
 echo "upload_offsite, tiered layout (rclone stub)"
-mkdir -p "$WORK/bin"
-cat >"$WORK/bin/rclone" <<'STUB'
+stub rclone <<'STUB'
 #!/usr/bin/env bash
 list="" dest="${@: -1}"
 while [ $# -gt 0 ]; do
@@ -323,7 +310,6 @@ while [ $# -gt 0 ]; do
 done
 while read -r f; do echo "${dest} ${f}"; done <"$list" >>"$RCLONE_LOG"
 STUB
-chmod +x "$WORK/bin/rclone"
 export RCLONE_LOG="$WORK/rclone.log"
 # Only the December run on the volume: the catch-up of earlier promoted runs
 # is tested on its own below.
@@ -347,8 +333,10 @@ diff -u "$WORK/want-copies" "$WORK/copies" && pass "default layout (tiered): eac
 : >"$RCLONE_LOG"
 PATH="$WORK/bin:$PATH" AGE_SUFFIX=".age" BACKUP_S3_BUCKET="s3://bucket/prod" BACKUP_OFFSITE_LAYOUT=flat METRICS_FILE="" \
 	upload_offsite 2>/dev/null
-[ "$(cut -d' ' -f1 "$RCLONE_LOG" | sort -u)" = ":s3:bucket/prod" ] && [ "$(wc -l <"$RCLONE_LOG")" -eq 4 ] &&
-	pass "flat layout: copy at the bucket root" || failed "flat layout: $(cat "$RCLONE_LOG")"
+on_failure() { indent "$(cat "$RCLONE_LOG")"; }
+destinations() { cut -d' ' -f1 "$RCLONE_LOG" | sort -u; }
+flat_root() { [ "$(destinations)" = ":s3:bucket/prod" ] && [ "$(wc -l <"$RCLONE_LOG")" -eq 4 ]; }
+check "flat layout: copy at the bucket root" flat_root
 
 echo "off-site catch-up of a promoted copy that failed (rclone stub)"
 # Writes the dumps and the manifest of a complete run `$1` and sets OUTPUTS.
@@ -393,15 +381,13 @@ EOF
 diff -u "$WORK/want-copies" "$WORK/copies" &&
 	pass "the next daily run sends the failed weekly and monthly copies of the 1st again (no CA keys)" ||
 	failed "catch-up copies differ"
-[ "$(grep -c '/daily ' "$RCLONE_LOG")" -eq 3 ] && pass "daily/ only gets the files of the run" ||
-	failed "daily copies: $(grep '/daily ' "$RCLONE_LOG")"
+check "daily/ only gets the files of the run" test "$(grep -c '/daily ' "$RCLONE_LOG")" -eq 3
 # Hourly incremental run (no manifest in OUTPUTS): no catch-up.
 mkdir -p "$BACKUP_DIR/mysql/binlog/uuid-1"
 echo x >"$BACKUP_DIR/mysql/binlog/uuid-1/binlog.000003_2026-11-02_030000.gz.age"
 OUTPUTS=("mysql/binlog/uuid-1/binlog.000003_2026-11-02_030000.gz.age")
 upload_run "2026-11-02_030000"
-[ "$(cut -d' ' -f1 "$RCLONE_LOG" | sort -u)" = ":s3:bucket/prod/daily" ] &&
-	pass "an incremental run (no manifest) catches nothing up" || failed "incremental run: $(cat "$RCLONE_LOG")"
+check "an incremental run (no manifest) catches nothing up" test "$(destinations)" = ":s3:bucket/prod/daily"
 # A month that started more than RETENTION_DAYS ago may have lost its first
 # run locally: its oldest run left is not promoted a second time.
 rm -rf "$BACKUP_DIR"
@@ -409,12 +395,7 @@ R1="2026-11-10_020000" R2="2026-12-05_020000"
 mkrun "$R1"
 mkrun "$R2"
 got="$(TIMESTAMP="$R2" offsite_catchup | grep -F "$R1" | cut -d' ' -f1 | sort -u | tr '\n' ' ')"
-[ "$got" = "weekly " ] && pass "a month started before the daily window is not caught up (its week still is)" ||
-	failed "catch-up of ${R1}: '${got}'"
+tiers "a month started before the daily window is not caught up (its week still is)" "weekly " "$got"
 
 echo ""
-if [ "$FAILED" -ne 0 ]; then
-	echo "FAILED"
-	exit 1
-fi
-echo "All retention tests passed"
+finish "All retention tests passed"

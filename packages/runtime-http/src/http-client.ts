@@ -9,7 +9,7 @@ import {
 import { parseServiceName } from "@trading-model/primitives/service-instance-name";
 import { sleep } from "@trading-model/primitives/sleep";
 import type { z } from "zod";
-import { CircuitBreaker } from "./circuit-breaker";
+import { CircuitStateMachine } from "./circuit-state-machine";
 import type { TlsPaths, TlsPemBundle } from "./config/tls-paths";
 import {
 	computeRetryDelay,
@@ -17,7 +17,6 @@ import {
 	createHttpClientTimeoutError,
 	DEFAULT_RETRY_COUNT,
 	isConnectionRefused,
-	isHttpClientError,
 	isTargetAnswer,
 	shouldRetry,
 } from "./http-client-errors";
@@ -35,8 +34,17 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 10_000 as DurationMs;
 
+const circuits = new Map<string, CircuitStateMachine>();
+
 /** One circuit per target, shared by every HttpClient of the process. */
-const circuit = new CircuitBreaker();
+function circuit(key: string): CircuitStateMachine {
+	let machine = circuits.get(key);
+	if (!machine) {
+		machine = new CircuitStateMachine();
+		circuits.set(key, machine);
+	}
+	return machine;
+}
 
 /** Circuit key of a call (its service name, else its hostname); throws while that circuit is open. */
 function admit(urlStr: URLString, options?: HttpRequestOptions): string {
@@ -45,7 +53,7 @@ function admit(urlStr: URLString, options?: HttpRequestOptions): string {
 		? parseServiceName(options.serviceName)
 		: undefined;
 	const key = serviceName ?? hostname;
-	if (circuit.check(key) === CircuitState.OPEN) {
+	if (circuit(key).check() === CircuitState.OPEN) {
 		circuitBreakerRejectionsTotal.inc({
 			target: key,
 			kind: serviceName ? "service" : "hostname",
@@ -63,13 +71,12 @@ function admit(urlStr: URLString, options?: HttpRequestOptions): string {
 /** A 4xx answer proves the target is up: only unavailability opens the circuit. */
 function recordFailure(key: string, error: Error): void {
 	if (isTargetAnswer(error)) {
-		circuit.recordSuccess(key);
+		circuit(key).recordSuccess();
 	} else {
-		circuit.recordFailure(key);
+		circuit(key).recordFailure();
 	}
 }
 
-/** Inputs of one outbound request: method, URL, options and response parser. */
 interface RequestContext<TResponse> {
 	method: HttpMethod;
 	urlStr: URLString;
@@ -89,12 +96,9 @@ type SchemaArg<TResponse> = [TResponse] extends [void]
 
 /** Outbound HTTP client: holds the TLS paths, retries and records each outcome in the shared circuit. */
 export class HttpClient {
-	private readonly _tlsPaths?: Partial<TlsPaths>;
-
-	constructor(tlsConfig?: Partial<TlsPaths>) {
-		this._tlsPaths = tlsConfig;
+	constructor(private readonly _tlsPaths?: Partial<TlsPaths>) {
 		// Read once now: a missing file fails at construction, not at the first call.
-		loadTlsPemBundleSync(tlsConfig);
+		loadTlsPemBundleSync(_tlsPaths);
 	}
 
 	get<TResponse = void>(
@@ -137,14 +141,14 @@ export class HttpClient {
 		const tls = loadTlsPemBundleSync(this._tlsPaths);
 		const retryCount = context.options?.retryCount ?? DEFAULT_RETRY_COUNT;
 
-		for (let attempt = 0; attempt <= retryCount; attempt++) {
+		for (let attempt = 0; ; attempt++) {
 			if (attempt > 0) {
 				// Every failed attempt counts in the circuit: stop once it opens.
 				key = admit(context.urlStr, context.options);
 			}
 			try {
 				const result = await this._send(context, tls);
-				circuit.recordSuccess(key);
+				circuit(key).recordSuccess();
 				return result;
 			} catch (error) {
 				const lastError =
@@ -154,12 +158,9 @@ export class HttpClient {
 				}
 				const idempotent =
 					context.options?.idempotent ?? context.method !== "POST";
-				// A 429 is never retried: Retry-After is not honoured, so the caller backs off.
-				const retryable =
-					!(isHttpClientError(lastError) && lastError.statusCode === 429) &&
-					(idempotent
-						? shouldRetry(lastError)
-						: isConnectionRefused(lastError));
+				const retryable = idempotent
+					? shouldRetry(lastError)
+					: isConnectionRefused(lastError);
 				recordFailure(key, lastError);
 				if (attempt < retryCount && retryable) {
 					await sleep(computeRetryDelay(attempt));
@@ -168,8 +169,6 @@ export class HttpClient {
 				throw lastError;
 			}
 		}
-		// Only reached with a negative retryCount: no attempt at all.
-		throw new Error("Request failed");
 	}
 
 	private _send<TResponse>(

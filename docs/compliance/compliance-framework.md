@@ -13,33 +13,15 @@ Map of the regulations that apply to the platform. Processing activities: [Data 
 | **MiCA** Regulation (EU) 2023/1114, Title VI (Art. 86-92) | Market abuse in crypto-assets (BTCUSDT, ETH…) | ⚠️ Would apply to any person from the first real trading of crypto-assets; not triggered while there is no live execution | Agents could generate manipulative patterns on traded pairs. Applicability to the operating entity to be confirmed by counsel |
 | **MAR** Regulation (EU) 596/2014 | Market abuse prevention | ⚠️ Only for financial instruments (equities via Twelve Data), if operated by an investment firm / financial entity; research by a natural person today | Same agent patterns, on instruments within MAR scope |
 | **PCI-DSS** | Payment card data | ❌ No | No payment card data processed |
-| **CCPA** (California) | Consumer privacy | ❌ No | No consumer data processed; only truncated caller IPs in API access logs |
+| **CCPA** (California) | Consumer privacy | ❌ No | No consumer data processed; personal data is limited to what the [register](data-processing-register.md) lists |
 | **LGPD** (Brazil) | Data protection | ❌ No | No Brazilian personal data. GDPR equivalence sufficient |
 | **SOX** (US) | Financial reporting | ❌ No | Not a publicly traded company |
 
 ## 2. Control Mapping by Regulation
 
-### 2.1 MiFID II Control Map
+MiFID II and MAR controls: [Algorithmic Trading Compliance](algorithmic-trading-compliance.md); record-keeping: [Data Retention Policy](data-retention-policy.md).
 
-| Article / RTS | Requirement | Platform Control | Document Reference |
-|---|---|---|---|
-| **Art. 17(1)** | Algorithmic trading governance | System design documented, conformance testing framework defined | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §3 |
-| **Art. 17(2)** | Risk controls for algo trading | Circuit breakers, rate limiting, agent behaviour bounds | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §4 |
-| **Art. 72** | Record-keeping (5 years) | 5-year retention: market data in MySQL (ADR-0051), audit, training and DLQ events in the audit trail (ADR-0027) | [Data Retention Policy](data-retention-policy.md) |
-| **RTS 6 Art. 1** | System characterisation | Architecture docs, ADRs, neural network topology documentation | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §2 |
-| **RTS 6 Art. 3** | Conformance testing | Market data validation, agent behaviour bounds, order generation testing | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §3.1 |
-| **RTS 6 Art. 5** | Stress testing | Feed loss, volatility, backpressure scenarios | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §3.2 |
-| **RTS 6 Art. 12-18** | Risk controls (pre-trade/post-trade) | Implemented at simulation level; production checklist defined | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §6 |
-
-### 2.2 MAR Control Map
-
-| Article | Requirement | Platform Control | Document Reference |
-|---|---|---|---|
-| **Art. 12** | Market manipulation definitions | Agent behaviour patterns assessed against spoofing, layering, quote stuffing | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §5.2 |
-| **Art. 16** | Suspicious transaction reporting | Audit trail enables reconstruction; automated detection not yet implemented | [Algorithmic Trading Compliance](algorithmic-trading-compliance.md) §5.1 |
-| **Art. 17** | Public disclosure of inside information | Not applicable — no inside information processed | — |
-
-### 2.3 DORA Control Map
+### 2.1 DORA Control Map
 
 DORA (Regulation (EU) 2022/2554) binds authorised financial entities, not an unauthorised natural person: this map is a good-practice reference, not an obligation.
 
@@ -71,5 +53,3 @@ DORA (Regulation (EU) 2022/2554) binds authorised financial entities, not an una
 | Authority | Regulation | Notification Period |
 |---|---|---|
 | **CNIL** (FR) | GDPR | 72h for personal data breach (Art. 33) |
-
-Not applicable at current research stage — contacts listed for production deployment readiness.

@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, describe, expect, it, jest } from "@jest/globals";
 import {
+	apiRequest,
 	CALLER,
 	containerHealth,
 	eventually,
-	externalRequest,
-	GATEWAY_API_KEY,
 	meshRequest,
 } from "./helpers";
 
@@ -26,10 +25,9 @@ const SCOPE = { scope: "global", reason: "e2e" };
 
 /** The API key name is the actor (ADR-0059): the overlay names it `e2e`. */
 const admin = (path: string) =>
-	externalRequest(`/v1/risk-execution/admin/${path}`, {
+	apiRequest(`/v1/risk-execution/admin/${path}`, {
 		method: "POST",
 		body: SCOPE,
-		headers: { "x-api-key": GATEWAY_API_KEY },
 	});
 
 jest.setTimeout(DECISION_TIMEOUT_MS + 60_000);
@@ -105,10 +103,11 @@ describe("risk-execution E2E", () => {
 		expect(status().killSwitch.global).toBeNull();
 	});
 
-	it.each([
-		[
-			"/intents",
-			{
+	it("refuses /intents from another service of the mesh", () => {
+		const before = status();
+		const res = meshRequest(CALLER.trainer, `${URL}/intents`, {
+			method: "POST",
+			body: {
 				decisionId: "e2e-denied",
 				symbol: "BTCUSDT",
 				side: "buy",
@@ -117,17 +116,10 @@ describe("risk-execution E2E", () => {
 				referenceAt: 1,
 				model: { symbol: "BTCUSDT", version: "e2e" },
 			},
-		],
-	])("refuses %s from another service of the mesh", (path, body) => {
-		const before = status();
-		const res = meshRequest(CALLER.trainer, `${URL}${path}`, {
-			method: "POST",
-			body,
 		});
 		expect(res.status).toBe(403);
-		const after = status();
-		expect(after.openOrders).toBe(before.openOrders);
-		expect(after.positions).toEqual(before.positions);
+		// Only the refused symbol: decision-consumer trades its own meanwhile, so `openOrders` moves too.
+		expect(status().positions.BTCUSDT).toBe(before.positions.BTCUSDT);
 	});
 
 	// No hand-made intent: decision-consumer promotes the fixed, always-long model of the overlay

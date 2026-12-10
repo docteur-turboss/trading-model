@@ -4,26 +4,17 @@ import { isExpectedPublisher } from "../../src/event-routes";
 import { RiskEvent } from "../../src/risk-events";
 import { TrainingEvent } from "../../src/training-events";
 
+const TRAINER = ServiceInstanceName.TraderTrainerService;
+
 describe("isExpectedPublisher", () => {
-	it("accepts a listed publisher of a known topic", () => {
-		expect(
-			isExpectedPublisher(
-				TrainingEvent.ModelPublished,
-				ServiceInstanceName.TraderTrainerService
-			)
-		).toBe(true);
-	});
-
-	it("rejects a known topic published under another name", () => {
-		expect(
-			isExpectedPublisher(
-				RiskEvent.KillSwitchEngaged,
-				ServiceInstanceName.TraderTrainerService
-			)
-		).toBe(false);
-	});
-
-	it("rejects a topic absent from the table", () => {
-		expect(isExpectedPublisher("unknown.topic", "anyone")).toBe(false);
+	it.each([
+		// A listed publisher of a known topic.
+		[TrainingEvent.ModelPublished, TRAINER, true],
+		// A known topic published under another name.
+		[RiskEvent.KillSwitchEngaged, TRAINER, false],
+		// A topic absent from the table.
+		["unknown.topic", "anyone", false],
+	])("%s from %s: %p", (topic, publisher, expected) => {
+		expect(isExpectedPublisher(topic, publisher)).toBe(expected);
 	});
 });

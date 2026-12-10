@@ -4,7 +4,6 @@ metadata:
   name: audit-logger-pdb
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 spec:
   minAvailable: 1
   selector:
@@ -17,7 +16,6 @@ metadata:
   name: audit-logger-network-policy
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:
@@ -27,26 +25,19 @@ spec:
     - Egress
   ingress:
     - from:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 3000
           protocol: TCP
   egress:
     - to:
-        # Same namespace as the policy, whatever the overlay's namespace.
         - podSelector: {}
       ports:
         - port: 27017
           protocol: TCP
         - port: 3000
           protocol: TCP
-        - port: 6379
-          protocol: TCP
-        # Sentinels (REDIS_SENTINELS).
-        - port: 26379
-          protocol: TCP
-        # TLS listeners (REDIS_TLS_MODE, ADR-0047).
+        # Redis and its sentinels, TLS only (REDIS_TLS_MODE=required, ADR-0047).
         - port: 6380
           protocol: TCP
         - port: 26380
@@ -69,5 +60,4 @@ metadata:
   name: audit-logger
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 automountServiceAccountToken: false

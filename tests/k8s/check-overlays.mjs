@@ -34,9 +34,6 @@
 //     kind of the application overlay is in deploy-identity/app-role.yaml (or,
 //     for the cluster-scope ones, cluster-role.yaml), every kind of the
 //     node-agents overlay in node-role.yaml or cluster-role.yaml
-//   - risk-execution stays replicas: 1, strategy Recreate, no HPA: one writer
-//     of its volume, the rollout pause is accepted (ADR-0064 §10, issue #2879)
-//   - mongo-audit runs a bootstrap script that adds every pod to the replica set (issue #2197)
 // Usage: node tests/k8s/check-overlays.mjs   (needs kubectl)
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -363,6 +360,12 @@ for (const env of OVERLAYS) {
 			if (!/alert_relabel_configs:\s+- action: labeldrop\s+regex: replica/.test(config)) errors.push("production: prometheus does not drop the replica label before sending alerts: both replicas' alerts would differ (ADR-0062)");
 			if (!/alertmanager-ready/.test(config) || /alertmanager-headless/.test(config)) errors.push("production: prometheus must discover Alertmanager through the ready-only Service alertmanager-ready (ADR-0062)");
 		}
+	}
+
+	// Issue #3492: blackbox-exporter reads its config at start only, so a change must change the pod template.
+	const blackbox = docs.find((doc) => doc.kind === "Deployment" && doc.name === "blackbox-exporter");
+	if (!/name: blackbox-exporter-config-[245-9bcdfghkmt]{10}$/m.test(blackbox?.text ?? "")) {
+		errors.push(`${env}: Deployment blackbox-exporter must mount the hashed ConfigMap blackbox-exporter-config (configMapGenerator)`);
 	}
 
 	for (const name of DATA_STATEFULSETS) {

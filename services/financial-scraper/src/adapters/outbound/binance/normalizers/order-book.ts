@@ -1,3 +1,4 @@
+import type { SymbolInterval } from "@trading-model/contracts/candlestick-query";
 import type { OrderBookLevel } from "@trading-model/contracts/market-data.types";
 import {
 	MarketType,
@@ -10,7 +11,6 @@ import {
 } from "@trading-model/primitives/primitives";
 import type { OrderBookData } from "../../../../domain/market-data.types";
 import type { BinanceDepthEntry, BinanceDepthResponse } from "../binance.api";
-import type { SymbolQuery } from "./query-types";
 
 function parseOrderBookSide(entries: BinanceDepthEntry[]): Set<OrderBookLevel> {
 	return new Set(
@@ -22,7 +22,7 @@ function parseOrderBookSide(entries: BinanceDepthEntry[]): Set<OrderBookLevel> {
 }
 
 export function normalizeOrderBook(
-	query: SymbolQuery,
+	query: Pick<SymbolInterval, "symbol">,
 	payload: BinanceDepthResponse
 ): OrderBookData {
 	return {

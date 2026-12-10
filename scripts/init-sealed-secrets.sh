@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  init-sealed-secrets.sh — Bootstrap the production SealedSecrets
 #
-#  Replaces the AgCHANGE_ME_RUN_KUBESEAL_Ag== placeholders in deploy/k8s/secrets/
-#  with real, kubeseal-encrypted values. Run this once per cluster before the
-#  production overlay can deploy (Mongo will not start without the encryption
-#  key, and the app secrets are not decryptable until sealed).
-#
-#  Requires: kubectl, kubeseal, openssl. The sealed-secrets controller must be
-#  installed by scripts/install-sealed-secrets.sh (namespace CONTROLLER_NAMESPACE,
-#  default sealed-secrets, ADR-0035; Deployment and Service CONTROLLER_NAME,
-#  default sealed-secrets-controller).
+#  Replaces the AgCHANGE_ME_RUN_KUBESEAL_Ag== placeholders with sealed random
+#  values, once per cluster: docs/deployment/sealed-secrets.md. Needs kubectl,
+#  kubeseal, openssl and the controller of scripts/install-sealed-secrets.sh
+#  (CONTROLLER_NAMESPACE, CONTROLLER_NAME; ADR-0035).
 #
 #  Usage:
 #    bash scripts/init-sealed-secrets.sh               # generate random values + seal
@@ -21,7 +15,6 @@
 #
 #  Override any value by exporting it, e.g.:
 #    MYSQL_ROOT_PASSWORD='s3cret' bash scripts/init-sealed-secrets.sh
-# =============================================================================
 
 set -euo pipefail
 
@@ -80,44 +73,13 @@ main() {
 
   if $DRY_RUN; then
     log "DRY RUN — no files written, nothing applied"
-  fi
-
-  # Resolve values: env override or random.
-  local AUTH_TOKENS SERVICE_BOOTSTRAP_TOKEN
-  local MYSQL_ROOT_PASSWORD MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD MYSQL_EXPORTER_PASSWORD
-  local GRAFANA_PASSWORD
-  local REDIS_INTERNAL_PASSWORD REDIS_EXPORTER_PASSWORD
-  local REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD
-  local MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_AUDIT_KEYFILE
-  # Gateway API key name:scopes:secret (ADR-0059).
-  AUTH_TOKENS="${AUTH_TOKENS:-ops:read:$(rand_hex 24)}"
-  SERVICE_BOOTSTRAP_TOKEN="${SERVICE_BOOTSTRAP_TOKEN:-$(rand_hex 24)}"
-  MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-$(rand_hex 16)}"
-  MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(rand_hex 16)}"
-  MYSQL_MIGRATE_PASSWORD="${MYSQL_MIGRATE_PASSWORD:-$(rand_hex 16)}"
-  MYSQL_RETENTION_PASSWORD="${MYSQL_RETENTION_PASSWORD:-$(rand_hex 16)}"
-  MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-$(rand_hex 16)}"
-  GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-$(rand_hex 16)}"
-  REDIS_INTERNAL_PASSWORD="${REDIS_INTERNAL_PASSWORD:-$(rand_hex 24)}"
-  REDIS_AUDIT_LOGGER_PASSWORD="${REDIS_AUDIT_LOGGER_PASSWORD:-$(rand_hex 24)}"
-  REDIS_TRADER_TRAINER_PASSWORD="${REDIS_TRADER_TRAINER_PASSWORD:-$(rand_hex 24)}"
-  REDIS_RISK_EXECUTION_PASSWORD="${REDIS_RISK_EXECUTION_PASSWORD:-$(rand_hex 24)}"
-  REDIS_DECISION_CONSUMER_PASSWORD="${REDIS_DECISION_CONSUMER_PASSWORD:-$(rand_hex 24)}"
-  REDIS_MODEL_EVALUATOR_PASSWORD="${REDIS_MODEL_EVALUATOR_PASSWORD:-$(rand_hex 24)}"
-  REDIS_RISK_EXECUTION_PASSWORD="${REDIS_RISK_EXECUTION_PASSWORD:-$(rand_hex 24)}"
-  REDIS_DECISION_CONSUMER_PASSWORD="${REDIS_DECISION_CONSUMER_PASSWORD:-$(rand_hex 24)}"
-  REDIS_EXPORTER_PASSWORD="${REDIS_EXPORTER_PASSWORD:-$(rand_hex 24)}"
-  MONGO_ROOT_PASSWORD="${MONGO_ROOT_PASSWORD:-$(rand_hex 24)}"
-  MONGO_EXPORTER_PASSWORD="${MONGO_EXPORTER_PASSWORD:-$(rand_hex 24)}"
-  MONGO_BACKUP_PASSWORD="${MONGO_BACKUP_PASSWORD:-$(rand_hex 24)}"
-  MONGO_AUDIT_PASSWORD="${MONGO_AUDIT_PASSWORD:-$(rand_hex 24)}"
-  MONGO_AUDIT_KEYFILE="${MONGO_AUDIT_KEYFILE:-$(rand_hex 64)}"
-
-  if ! $DRY_RUN; then
+  else
     # Global, not local: the EXIT trap must still see it when set -e exits mid-main.
     plaintext_app=$(umask 077; mktemp)
     trap 'rm -f "$plaintext_app"' EXIT
-    cat > "$plaintext_app" <<EOF
+    local spec key value
+    {
+      cat <<EOF
 apiVersion: v1
 kind: Secret
 metadata:
@@ -127,29 +89,22 @@ metadata:
     app.kubernetes.io/part-of: trading-model
 type: Opaque
 stringData:
-  AUTH_TOKENS: "${AUTH_TOKENS}"
-  SERVICE_BOOTSTRAP_TOKEN: "${SERVICE_BOOTSTRAP_TOKEN}"
-  MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
-  MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
-  MYSQL_MIGRATE_PASSWORD: "${MYSQL_MIGRATE_PASSWORD}"
-  MYSQL_RETENTION_PASSWORD: "${MYSQL_RETENTION_PASSWORD}"
-  MYSQL_EXPORTER_PASSWORD: "${MYSQL_EXPORTER_PASSWORD}"
-  GRAFANA_PASSWORD: "${GRAFANA_PASSWORD}"
-  REDIS_INTERNAL_PASSWORD: "${REDIS_INTERNAL_PASSWORD}"
-  REDIS_AUDIT_LOGGER_PASSWORD: "${REDIS_AUDIT_LOGGER_PASSWORD}"
-  REDIS_TRADER_TRAINER_PASSWORD: "${REDIS_TRADER_TRAINER_PASSWORD}"
-  REDIS_RISK_EXECUTION_PASSWORD: "${REDIS_RISK_EXECUTION_PASSWORD}"
-  REDIS_DECISION_CONSUMER_PASSWORD: "${REDIS_DECISION_CONSUMER_PASSWORD}"
-  REDIS_MODEL_EVALUATOR_PASSWORD: "${REDIS_MODEL_EVALUATOR_PASSWORD}"
-  REDIS_RISK_EXECUTION_PASSWORD: "${REDIS_RISK_EXECUTION_PASSWORD}"
-  REDIS_DECISION_CONSUMER_PASSWORD: "${REDIS_DECISION_CONSUMER_PASSWORD}"
-  REDIS_EXPORTER_PASSWORD: "${REDIS_EXPORTER_PASSWORD}"
-  MONGO_ROOT_PASSWORD: "${MONGO_ROOT_PASSWORD}"
-  MONGO_EXPORTER_PASSWORD: "${MONGO_EXPORTER_PASSWORD}"
-  MONGO_BACKUP_PASSWORD: "${MONGO_BACKUP_PASSWORD}"
-  MONGO_AUDIT_PASSWORD: "${MONGO_AUDIT_PASSWORD}"
-  MONGO_AUDIT_KEYFILE: "${MONGO_AUDIT_KEYFILE}"
 EOF
+      # Gateway API key name:scopes:secret (ADR-0059). Assigned first: set -e stops on a failed openssl.
+      value="${AUTH_TOKENS:-ops:read:$(rand_hex 24)}"
+      printf '  AUTH_TOKENS: "%s"\n' "$value"
+      # KEY:random bytes; an exported KEY wins over the random value.
+      for spec in SERVICE_BOOTSTRAP_TOKEN:24 MYSQL_ROOT_PASSWORD:16 MYSQL_PASSWORD:16 MYSQL_MIGRATE_PASSWORD:16 \
+        MYSQL_RETENTION_PASSWORD:16 MYSQL_EXPORTER_PASSWORD:16 GRAFANA_PASSWORD:16 REDIS_INTERNAL_PASSWORD:24 \
+        REDIS_AUDIT_LOGGER_PASSWORD:24 REDIS_TRADER_TRAINER_PASSWORD:24 REDIS_RISK_EXECUTION_PASSWORD:24 \
+        REDIS_DECISION_CONSUMER_PASSWORD:24 REDIS_MODEL_EVALUATOR_PASSWORD:24 REDIS_EXPORTER_PASSWORD:24 \
+        MONGO_ROOT_PASSWORD:24 MONGO_EXPORTER_PASSWORD:24 MONGO_BACKUP_PASSWORD:24 MONGO_AUDIT_PASSWORD:24 \
+        MONGO_AUDIT_KEYFILE:64; do
+        key="${spec%%:*}"
+        value="${!key:-$(rand_hex "${spec#*:}")}"
+        printf '  %s: "%s"\n' "$key" "$value"
+      done
+    } >"$plaintext_app"
     seal "$plaintext_app" "$SEALED_FILE"
     rm -f "$plaintext_app"
   fi

@@ -9,34 +9,11 @@ This ADR sets the direction (issue #504, audit architecture 2026-11-06, A5). The
 
 ## Context
 
-The audit judges the system too complex for its scope: one flow, Binance → MySQL → bus → trainer. This ADR re-measures the figures on commit `00b5bc78` and sets out the options. Since then ADR-0043, ADR-0044 and ADR-0045 (all Accepted) were merged and issue #503 closed: the Decision below takes them into account. The measurements stay dated `00b5bc78`.
+The audit judges the system too complex for its scope: one flow, Binance → MySQL → bus → trainer. Since then ADR-0043, ADR-0044 and ADR-0045 (all Accepted) were merged and issue #503 closed: the Decision below takes them into account.
 
 ### Measurements (commit `00b5bc78`)
 
-Commands, run from the repository root:
-
-- Source lines, non-spec `.ts` per workspace: `git ls-files <ws>/src | grep '\.ts$' | grep -v '\.spec\.ts$' | xargs cat | wc -l` (file count: same without `xargs cat | wc -l`, using `wc -l` on the list).
-- Compose services: `awk '/^services:/{f=1;next} /^[a-z]/{f=0} f&&/^  [a-zA-Z0-9_-]+:/{c++} END{print c}' docker-compose.yml`
-- ADRs: `ls docs/adr | grep -c '^[0-9]'`
-- Ops scripts: `git ls-files scripts deploy | grep -E '\.(sh|mjs|cjs)$' | xargs cat | wc -l`
-- Docs: `git ls-files docs | grep -c '\.md$'`
-
-| Workspace | src files | src lines | Role |
-| --- | --- | --- | --- |
-| trader-trainer | 201 | 12 865 | training (the product) |
-| financial-scraper | 62 | 4 633 | ingestion (the product) |
-| dlq-service | 73 | 4 237 | dead letters, MongoDB + Redis |
-| message-manager | 38 | 2 197 | custom broker |
-| discovery-server | 39 | 2 127 | service registry, Redis |
-| audit-logger | 30 | 2 062 | hash-chained audit trail |
-| api-gateway | 16 | 1 186 | public API |
-| address-manager (package) | 62 | 3 895 | service resolution client |
-| other packages (10, incl. broker-message) | 239 | 10 320 | shared libraries |
-| **All** | **760** | **43 523** | |
-
-Other figures: 29 compose services, 12 328 lines of `.sh/.mjs/.cjs` in `scripts/` and `deploy/` (10 693 in `scripts/` alone), 40 ADRs at `00b5bc78` (44 on the current base, this one included), 144 Markdown files under `docs/`.
-
-Differences from the audit: 43 523 source lines instead of 44 271 (dlq-service 4 237 instead of 4 310, discovery-server 2 127 instead of 2 166, address-manager 3 895 instead of 3 957: the audit likely counted blank or generated lines differently); 29 compose services instead of about 50; 12 328 ops lines instead of 17 884 (the audit probably included other trees: not reproducible with the command above). The direction of the finding holds; the compose figure is overstated by the audit.
+43 523 source lines in 760 files, 29 compose services, 12 328 ops script lines. The direction of the audit finding holds; its compose figure (about 50) is overstated. Commands and per-workspace table: `git show d6dd89526:docs/adr/0046-simplification-trajectory.md`.
 
 ### What the pieces return
 
@@ -74,8 +51,6 @@ Out of reach of an agent: any step that changes the deployed topology of product
 
 ## Consequences
 
-- Each step needs its own issue; this ADR is the map.
-- Until the ADR of a step is accepted, the existing ADRs stay as they are.
 - Step 2 supersedes the remaining parts of ADR-0023, ADR-0045 and ADR-0071 (issue #1208); step 4 supersedes ADR-0019, its amendment ADR-0043 and ADR-0048. Both need a later ADR (ADR-0072, ADR-0073).
 - ADR-0044 fixes the trainer at one pod: the "training worker" of option B already is a single process, so B gains nothing more there.
 

@@ -5,11 +5,11 @@
 #  the hourly :30 incremental run's busiest minute: Forbid is per CronJob, the
 #  deletes land in the binlogs the incremental job archives, as expected).
 #  Connects as the `retention` MySQL user (SELECT, DELETE on market_candles,
-#  market_trades, market_tickers, market_order_books, signals, signal_documents only; created by db-migrate-user).
+#  market_tickers, market_order_books, signals, signal_documents only; created by db-migrate-user).
 #
 #  Metrics: /backups/metrics/retention.prom, served by backup-metrics-exporter.
 #  Alerts: RetentionFailed, RetentionStale (runbook BACKUP_DR.md#retention-job).
-#  Durations: RETENTION_DAYS / RETENTION_SIGNALS_DAYS / RETENTION_ORDER_BOOKS_DAYS / RETENTION_TRADES_DAYS (docs/deployment/ENV.md).
+#  Durations: RETENTION_DAYS / RETENTION_SIGNALS_DAYS / RETENTION_ORDER_BOOKS_DAYS (docs/deployment/ENV.md).
 # =============================================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -40,29 +40,10 @@ spec:
         spec:
           serviceAccountName: backup-runner
           restartPolicy: Never
-          # backup-data is ReadWriteOnce: run next to the exporter's volume.
-          affinity:
-            podAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  podAffinityTerm:
-                    labelSelector:
-                      matchLabels:
-                        app.kubernetes.io/component: backup-metrics
-                    topologyKey: kubernetes.io/hostname
           containers:
             - name: retention
               image: ghcr.io/trading-model/backup-tools:latest
               imagePullPolicy: Always
-              securityContext:
-                runAsNonRoot: true
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop:
-                    - ALL
-                seccompProfile:
-                  type: RuntimeDefault
               command:
                 - sh
                 - -c
@@ -84,8 +65,6 @@ spec:
                 - name: RETENTION_DAYS
                   value: "1827"
                 - name: RETENTION_ORDER_BOOKS_DAYS
-                  value: "180"
-                - name: RETENTION_TRADES_DAYS
                   value: "180"
                 - name: RETENTION_BATCH_SIZE
                   value: "10000"
@@ -132,9 +111,3 @@ spec:
             - name: backup-data
               persistentVolumeClaim:
                 claimName: backup-data
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1001
-            fsGroup: 1001
-            seccompProfile:
-              type: RuntimeDefault

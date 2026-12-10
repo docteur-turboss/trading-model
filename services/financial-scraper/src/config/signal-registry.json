@@ -58,6 +58,7 @@
 				"macro"
 			],
 			"sector": "technology",
+			"entityNames": ["Apple Inc.","Apple","AAPL"],
 			"aliases": {
 				"twelvedata": "AAPL",
 				"cik": "0000320193",
@@ -82,6 +83,7 @@
 				"macro"
 			],
 			"sector": "technology",
+			"entityNames": ["Microsoft Corporation","Microsoft","MSFT"],
 			"aliases": {
 				"twelvedata": "MSFT",
 				"cik": "0000789019",
@@ -106,6 +108,7 @@
 				"macro"
 			],
 			"sector": "financials",
+			"entityNames": ["JPMorgan Chase","JPMorgan","JPM"],
 			"aliases": {
 				"twelvedata": "JPM",
 				"cik": "0000019617",
@@ -130,6 +133,7 @@
 				"macro"
 			],
 			"sector": "energy",
+			"entityNames": ["Exxon Mobil","ExxonMobil","XOM"],
 			"aliases": {
 				"twelvedata": "XOM",
 				"cik": "0000034088",
@@ -154,6 +158,7 @@
 				"macro"
 			],
 			"sector": "healthcare",
+			"entityNames": ["Johnson & Johnson","JNJ"],
 			"aliases": {
 				"twelvedata": "JNJ",
 				"cik": "0000200406",
@@ -1204,6 +1209,58 @@
 					"dimension": "contextual",
 					"url": "https://api.eia.gov/v2/petroleum/sum/sndw/data/?frequency=weekly&data[0]=value&facets[series][]=WCRFPUS2&sort[0][column]=period&sort[0][direction]=desc&length=5",
 					"params": { "metric": "crude_oil_production" }
+				}
+			]
+		},
+		{
+			"id": "federal-reserve-press-releases",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "23 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "equity", "dimension": "macro" },
+				{ "assetType": "etf", "dimension": "macro" },
+				{ "assetType": "commodity_proxy", "dimension": "macro" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://www.federalreserve.gov/disclaimer.htm",
+				"attribution": "Source: Board of Governors of the Federal Reserve System",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "macro",
+					"url": "https://www.federalreserve.gov/feeds/press_all.xml"
+				}
+			]
+		},
+		{
+			"id": "sec-litigation-releases",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "37 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://www.sec.gov/about/privacy-information#intellectualproperty",
+				"attribution": "Source: U.S. Securities and Exchange Commission",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://www.sec.gov/enforcement-litigation/litigation-releases/rss"
 				}
 			]
 		}

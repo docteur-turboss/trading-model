@@ -2,36 +2,13 @@ import { describe, expect, it } from "@jest/globals";
 import { NumericRange } from "../../src/numeric-range";
 
 describe("NumericRange", () => {
-	it("should create a range with lo and hi", () => {
-		const range = new NumericRange(0, 100);
-		expect(range.lo).toBe(0);
-		expect(range.hi).toBe(100);
-	});
-
-	it("should throw when lo is greater than hi", () => {
+	it("rejects lo above hi but not lo equal to hi", () => {
 		expect(() => new NumericRange(100, 0)).toThrow(RangeError);
+		expect(new NumericRange(5, 5)).toMatchObject({ lo: 5, hi: 5 });
 	});
 
-	it("should allow lo equal to hi", () => {
-		const range = new NumericRange(5, 5);
-		expect(range.lo).toBe(5);
-		expect(range.hi).toBe(5);
-	});
-
-	describe("clamp", () => {
-		it("should return the value when within range", () => {
-			const range = new NumericRange(0, 100);
-			expect(range.clamp(50)).toBe(50);
-		});
-
-		it("should return lo when value is below", () => {
-			const range = new NumericRange(0, 100);
-			expect(range.clamp(-10)).toBe(0);
-		});
-
-		it("should return hi when value is above", () => {
-			const range = new NumericRange(0, 100);
-			expect(range.clamp(200)).toBe(100);
-		});
+	it("clamps to its bounds", () => {
+		const range = new NumericRange(0, 100);
+		expect([50, -10, 200].map((n) => range.clamp(n))).toEqual([50, 0, 100]);
 	});
 });

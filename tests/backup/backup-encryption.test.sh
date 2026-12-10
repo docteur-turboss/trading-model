@@ -4,64 +4,63 @@
 #   bash tests/backup/backup-encryption.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-
 # shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
+source "$(dirname "$0")/test-lib.sh"
+
 # shellcheck source=../../scripts/backup-lib.sh
 source "$ROOT/scripts/backup-lib.sh"
 
-age-keygen -o "$WORK/key.txt" 2>/dev/null
-RECIPIENT="$(sed -n 's/^# public key: //p' "$WORK/key.txt")"
+age_keys key
+RECIPIENT="$(pub key)"
 
 echo "seal / open_backup"
 BACKUP_AGE_RECIPIENTS="$RECIPIENT" init_encryption
 [ "$AGE_SUFFIX" = ".age" ] && pass "encryption enabled by BACKUP_AGE_RECIPIENTS" || failed "AGE_SUFFIX=$AGE_SUFFIX"
 echo "CREATE TABLE market_candles (id INT);" | gzip | seal >"$WORK/dump.sql.gz.age"
-if gunzip -t <"$WORK/dump.sql.gz.age" 2>/dev/null; then
-	failed "the sealed file is readable without the key"
-else
-	pass "the sealed file is not readable without the key"
-fi
-if [ "$(BACKUP_AGE_IDENTITY="$WORK/key.txt" open_backup "$WORK/dump.sql.gz.age" | gunzip)" = "CREATE TABLE market_candles (id INT);" ]; then
-	pass "open_backup decrypts with the private key"
-else
-	failed "open_backup round trip"
-fi
-if (unset BACKUP_AGE_IDENTITY; open_backup "$WORK/dump.sql.gz.age" >/dev/null 2>&1); then
-	failed "an encrypted backup opened without BACKUP_AGE_IDENTITY"
-else
-	pass "an encrypted backup needs BACKUP_AGE_IDENTITY"
-fi
+readable_without_key() { gunzip -t <"$WORK/dump.sql.gz.age" 2>/dev/null; }
+check "the sealed file is not readable without the key" not readable_without_key
+check "open_backup decrypts with the private key" \
+	test "$(BACKUP_AGE_IDENTITY="$WORK/key.txt" open_backup "$WORK/dump.sql.gz.age" | gunzip)" = "CREATE TABLE market_candles (id INT);"
+open_without_identity() (
+	unset BACKUP_AGE_IDENTITY
+	open_backup "$WORK/dump.sql.gz.age" >/dev/null 2>&1
+)
+check "an encrypted backup needs BACKUP_AGE_IDENTITY" not open_without_identity
 
 echo "refusals"
-if (AGE_ARGS=(); BACKUP_AGE_RECIPIENTS="" BACKUP_REQUIRE_ENCRYPTION=true init_encryption 2>/dev/null); then
-	failed "BACKUP_REQUIRE_ENCRYPTION accepted no recipient"
-else
-	pass "BACKUP_REQUIRE_ENCRYPTION refuses to run without recipient"
-fi
-if (AGE_ARGS=(); BACKUP_AGE_RECIPIENTS="age1notakey" init_encryption 2>/dev/null); then
-	failed "an invalid recipient was accepted"
-else
-	pass "an invalid recipient is rejected before any dump"
-fi
-if (
+# init_with <VAR=value...>: init_encryption with these settings.
+init_with() (
+	AGE_ARGS=()
+	export "$@"
+	init_encryption 2>/dev/null
+)
+check "BACKUP_REQUIRE_ENCRYPTION refuses to run without recipient" \
+	not init_with BACKUP_AGE_RECIPIENTS= BACKUP_REQUIRE_ENCRYPTION=true
+check "an invalid recipient is rejected before any dump" not init_with BACKUP_AGE_RECIPIENTS=age1notakey
+unencrypted_upload_refused() (
 	AGE_SUFFIX="" BACKUP_S3_BUCKET="s3://bucket" METRICS_FILE="" OUTPUTS=("x")
 	upload_offsite 2>/dev/null
 	[ "$BACKUP_FAILURES" -eq 1 ]
-); then
-	pass "unencrypted backups are never copied off-site"
+)
+check "unencrypted backups are never copied off-site" unencrypted_upload_refused
+backup_without_recipient() {
+	BACKUP_DIR="$WORK/none" BACKUP_REQUIRE_ENCRYPTION=true BACKUP_AGE_RECIPIENTS="" \
+		K8S_NAMESPACE=test bash "$ROOT/scripts/backup-k8s.sh" >/dev/null 2>&1
+}
+check "backup-k8s.sh exits 1 without recipient under BACKUP_REQUIRE_ENCRYPTION" not backup_without_recipient
+
+echo "volume dumps staged by one job, adopted by the next (ADR-0094)"
+stub kubectl <<'SH'
+#!/usr/bin/env bash
+case "$1" in get) echo pod-1 ;; *) echo dump ;; esac
+SH
+volumes() { PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/volumes" BACKUP_AGE_RECIPIENTS="$RECIPIENT" BACKUP_VOLUME_MODE="$1" \
+	bash "$ROOT/scripts/backup-k8s.sh" --components checkpoints,spire,risk >/dev/null 2>&1; }
+if ! volumes adopt && volumes stage && volumes adopt &&
+	[ "$(age -d -i "$WORK/key.txt" "$WORK"/volumes/manifests/*.age | grep -c "\"sha256\":\"$(echo dump | sha256sum | cut -d' ' -f1)\"")" -eq 3 ]; then
+	pass "adopt fails without a staged dump, then lists the 3 staged dumps in its manifest"
 else
-	failed "upload_offsite accepted unencrypted backups"
-fi
-if BACKUP_DIR="$WORK/none" BACKUP_REQUIRE_ENCRYPTION=true BACKUP_AGE_RECIPIENTS="" \
-	K8S_NAMESPACE=test bash "$ROOT/scripts/backup-k8s.sh" >/dev/null 2>&1; then
-	failed "backup-k8s.sh ran without recipient under BACKUP_REQUIRE_ENCRYPTION"
-else
-	pass "backup-k8s.sh exits 1 without recipient under BACKUP_REQUIRE_ENCRYPTION"
+	failed "stage / adopt of the volume dumps"
 fi
 
 echo "metrics"
@@ -72,11 +71,10 @@ _METRICS_TMP=""
 write_metric mysql 0
 write_metric redis 1
 finalize_metrics 2>/dev/null
-grep -qx 'backup_last_success_timestamp{component="mysql"} 1700000000' "$METRICS_FILE" &&
-	pass "a failure keeps the previous success timestamp" || failed "failure overwrote the success timestamp"
-grep -qx 'backup_encrypted 1' "$METRICS_FILE" && pass "backup_encrypted 1 exported" || failed "backup_encrypted missing"
-[ "$(grep -c 'component="redis"' "$METRICS_FILE")" -eq 2 ] && pass "the metrics file is rewritten, not appended" ||
-	failed "duplicate series in the metrics file"
+check "a failure keeps the previous success timestamp" \
+	grep -qx 'backup_last_success_timestamp{component="mysql"} 1700000000' "$METRICS_FILE"
+check "backup_encrypted 1 exported" grep -qx 'backup_encrypted 1' "$METRICS_FILE"
+check "the metrics file is rewritten, not appended" test "$(grep -c 'component="redis"' "$METRICS_FILE")" -eq 2
 
 echo "off-site copy required"
 (
@@ -89,9 +87,10 @@ echo "off-site copy required"
 	failed "a run without off-site copy passed despite BACKUP_REQUIRE_OFFSITE=true"
 
 echo "off-site bucket size"
-mkdir -p "$WORK/bin"
-printf '#!/bin/sh\necho "{\\"count\\":3,\\"bytes\\":123456}"\n' >"$WORK/bin/rclone"
-chmod +x "$WORK/bin/rclone"
+stub rclone <<'SH'
+#!/bin/sh
+echo '{"count":3,"bytes":123456}'
+SH
 (
 	PATH="$WORK/bin:$PATH" METRICS_FILE="$WORK/size.prom" BACKUP_S3_BUCKET="s3://b" _METRICS_TMP=""
 	: >"$WORK/size.prom.tmp"

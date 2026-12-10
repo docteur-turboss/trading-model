@@ -20,27 +20,12 @@ export class StreamRedis implements BusRedis {
 	waitRefusals = 0;
 
 	async sadd(key: string, ...members: string[]): Promise<number> {
-		const set = this.sets.get(key) ?? new Set<string>();
-		for (const member of members) {
-			set.add(member);
-		}
-		this.sets.set(key, set);
+		this.sets.set(key, new Set([...(this.sets.get(key) ?? []), ...members]));
 		return members.length;
 	}
 
 	async smembers(key: string): Promise<string[]> {
 		return [...(this.sets.get(key) ?? [])];
-	}
-
-	async srem(key: string, ...members: string[]): Promise<number> {
-		const set = this.sets.get(key);
-		let removed = 0;
-		for (const member of members) {
-			if (set?.delete(member)) {
-				removed++;
-			}
-		}
-		return removed;
 	}
 
 	multi() {
@@ -73,18 +58,11 @@ export class StreamRedis implements BusRedis {
 		}
 		const [key = "", ...rest] = args;
 		switch (command) {
-			case "EXISTS":
-				return this.streams.has(key) ? 1 : 0;
 			case "WAIT":
 				return this.waitRefusals-- > 0 ? 0 : Number(key);
+			case "XLEN":
+				return this.streams.get(key)?.entries.length ?? 0;
 			case "XINFO":
-				if (key === "STREAM") {
-					const stream = this.streams.get(rest[0] as string);
-					if (!stream) {
-						throw new Error("ERR no such key");
-					}
-					return ["length", stream.entries.length];
-				}
 				return this._info(rest[0] as string);
 			case "XGROUP":
 				return this._createGroup(rest[0] as string, rest[1] as string);
@@ -213,11 +191,9 @@ export class StreamRedis implements BusRedis {
 	}
 
 	private _del(key: string, id: string): number {
-		const stream = this.streams.get(key);
-		const before = stream?.entries.length ?? 0;
-		if (stream) {
-			stream.entries = stream.entries.filter(([entry]) => entry !== id);
-		}
-		return before - (stream?.entries.length ?? 0);
+		const stream = this._stream(key);
+		const before = stream.entries.length;
+		stream.entries = stream.entries.filter(([entry]) => entry !== id);
+		return before - stream.entries.length;
 	}
 }

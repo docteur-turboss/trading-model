@@ -5,13 +5,9 @@
 #   bash tests/backup/pitr-chain.test.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-FAILED=0
-
 # shellcheck source=test-lib.sh
-source "$ROOT/tests/backup/test-lib.sh"
+source "$(dirname "$0")/test-lib.sh"
+
 # shellcheck source=../../scripts/backup-lib.sh
 source "$ROOT/scripts/backup-lib.sh"
 
@@ -45,14 +41,17 @@ refuse() {
 
 echo "dump binlog coordinates"
 C="$WORK/coords"
-echo "-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='mysql-bin.000003', SOURCE_LOG_POS=197;" >"$C"
-want="server_uuid=u-1 binlog_file=mysql-bin.000003 binlog_pos=197"
-got="$(mysql_pitr u-1 "$C" | paste -sd' ' -)"
-if [ "$got" = "$want" ]; then pass "MySQL 8.4 coordinates line"; else failed "MySQL 8.4 coordinates line: got '$got', want '$want'"; fi
-echo "-- CHANGE MASTER TO MASTER_LOG_FILE='binlog.000012', MASTER_LOG_POS=4;" >"$C"
-want="server_uuid=u-1 binlog_file=binlog.000012 binlog_pos=4"
-got="$(mysql_pitr u-1 "$C" | paste -sd' ' -)"
-if [ "$got" = "$want" ]; then pass "older CHANGE MASTER line"; else failed "older CHANGE MASTER line: got '$got', want '$want'"; fi
+# coordinates <description> <dump line> <binlog file> <position>
+coordinates() {
+	local want="server_uuid=u-1 binlog_file=$3 binlog_pos=$4" got
+	echo "$2" >"$C"
+	got="$(mysql_pitr u-1 "$C" | paste -sd' ' -)"
+	check "$1" test "$got" = "$want"
+}
+coordinates "MySQL 8.4 coordinates line" \
+	"-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='mysql-bin.000003', SOURCE_LOG_POS=197;" mysql-bin.000003 197
+coordinates "older CHANGE MASTER line" \
+	"-- CHANGE MASTER TO MASTER_LOG_FILE='binlog.000012', MASTER_LOG_POS=4;" binlog.000012 4
 : >"$C"
 refuse "dump without coordinates" mysql_pitr u-1 "$C"
 echo "-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='', SOURCE_LOG_POS=197;" >"$C"
@@ -135,12 +134,12 @@ mkdir -p "$G"
 for f in mysql-bin.000001_2026-11-01_013000 mysql-bin.000002_2026-11-01_023000 mysql-bin.000003_2026-11-01_033000; do
 	: >"$G/$f.gz.age"
 done
-[ -z "$(binlog_break "$G")" ] && pass "an unbroken binlog chain has no break" || failed "binlog_break on an unbroken chain"
+check "an unbroken binlog chain has no break" test -z "$(binlog_break "$G")"
 check_broken "no break, no daily dump: not broken" 0 mysql "$G"
 # 000004 and 000005 purged before the 04:30 run: it resumed at 000006.
 : >"$G/mysql-bin.000006_2026-11-01_043000.gz.age"
 : >"$G/mysql-bin.000007_2026-11-01_053000.gz.age"
-[ "$(binlog_break "$G")" = 2026-11-01_043000 ] && pass "the binlog break is at the run that resumed the chain" || failed "binlog_break: '$(binlog_break "$G")'"
+check "the binlog break is at the run that resumed the chain" test "$(binlog_break "$G")" = 2026-11-01_043000
 check_broken "a break and no daily dump at all: broken" 1 mysql "$G"
 : >"$BACKUP_DIR/mysql/financial_scraper_2026-11-01_020000.pitr.age"
 check_broken "a break after the newest dump: broken, even though the next run (05:30) succeeded" 1 mysql "$G"
@@ -155,7 +154,7 @@ check_broken "an unbroken oplog chain: not broken" 0 mongodb-audit "$GO"
 # Overwritten between e0+3600 and e0+5000: the next archive restarts at e0+5000.
 : >"$GO/$((e0 + 5000)).3_$((e0 + 7200)).1.bson.gz.age"
 : >"$GO/$((e0 + 7200)).1_$((e0 + 10800)).1.bson.gz.age"
-[ "$(oplog_break "$GO")" = "$((e0 + 5000))" ] && pass "the oplog break is at the archive that does not continue the previous one" || failed "oplog_break: '$(oplog_break "$GO")'"
+check "the oplog break is at the archive that does not continue the previous one" test "$(oplog_break "$GO")" = "$((e0 + 5000))"
 mkdir -p "$BACKUP_DIR/mongodb/2026-11-01_020000" "$BACKUP_DIR/mongodb/2026-11-01_050000"
 : >"$BACKUP_DIR/mongodb/2026-11-01_020000/mongodb-audit.pitr.age"
 : >"$BACKUP_DIR/mongodb/2026-11-01_050000/mongodb.pitr.age"
@@ -169,39 +168,39 @@ OUTPUTS=("mysql/binlog/uuid-1/mysql-bin.000007_2026-11-01_053000.gz.age")
 record_incremental_archives
 want="$(cd "$BACKUP_DIR" && find mysql/binlog mongodb/oplog -type f -name '*.gz.age' | sort)"
 got="$(printf '%s\n' "${OUTPUTS[@]}" | sort)"
-if [ "$got" = "$want" ] && [ "${#OUTPUTS[@]}" -eq "$(echo "$want" | wc -l)" ]; then
-	pass "every archive on the volume is queued for the off-site copy, once each, no .partial"
-else
-	failed "queued: $got"
-fi
+check "every archive on the volume is queued for the off-site copy, once each, no .partial" \
+	test "${#OUTPUTS[@]}:$got" = "$(echo "$want" | wc -l):$want"
 METRICS_FILE="$WORK/metrics/gap.prom"
 BACKUP_RUN=incremental
 _METRICS_TMP=""
 BACKUP_FAILURES=0
 write_pitr_gap mongodb-audit-oplog 1
 finalize_metrics >/dev/null 2>&1
-if grep -qx 'backup_pitr_gap{component="mongodb-audit-oplog",run="incremental"} 1' "$METRICS_FILE" && [ "$BACKUP_FAILURES" -eq 0 ]; then
-	pass "backup_pitr_gap carries run=\"incremental\" and is not counted as a failure"
-else
-	failed "backup_pitr_gap: $(cat "$METRICS_FILE")"
-fi
+on_failure() { indent "$(cat "$METRICS_FILE")"; }
+gap_metric() {
+	grep -qx 'backup_pitr_gap{component="mongodb-audit-oplog",run="incremental"} 1' "$METRICS_FILE" &&
+		[ "$BACKUP_FAILURES" -eq 0 ]
+}
+check "backup_pitr_gap carries run=\"incremental\" and is not counted as a failure" gap_metric
 METRICS_FILE=""
 BACKUP_RUN=""
 _METRICS_TMP=""
 OUTPUTS=()
 
 echo "helpers"
-[ "$(stamp_epoch 2026-11-01_020304)" = "$(date -u -d '2026-11-01 02:03:04' +%s)" ] &&
-	pass "stamp_epoch reads a backup stamp as UTC" || failed "stamp_epoch"
-oplog_le 10.2 10.10 && ! oplog_le 11.1 10.10 && oplog_le 10.10 10.10 &&
-	pass "oplog_le orders seconds then increments" || failed "oplog_le"
-[ "$(printf 'server_uuid=u\nbinlog_file=mysql-bin.000003\nbinlog_pos=864\n' | pitr_field binlog_pos)" = "864" ] &&
-	pass "pitr_field reads a metadata value" || failed "pitr_field"
-if sealed_write "$WORK/ok.txt" printf 'data' && [ "$(cat "$WORK/ok.txt")" = "data" ] && [ ! -e "$WORK/ok.txt.partial" ]; then
-	pass "sealed_write publishes a complete file"
-else
-	failed "sealed_write success"
-fi
+on_failure() { :; }
+check "stamp_epoch reads a backup stamp as UTC" \
+	test "$(stamp_epoch 2026-11-01_020304)" = "$(date -u -d '2026-11-01 02:03:04' +%s)"
+oplog_order() { oplog_le 10.2 10.10 && ! oplog_le 11.1 10.10 && oplog_le 10.10 10.10; }
+check "oplog_le orders seconds then increments" oplog_order
+check "pitr_field reads a metadata value" \
+	test "$(printf 'server_uuid=u\nbinlog_file=mysql-bin.000003\nbinlog_pos=864\n' | pitr_field binlog_pos)" = "864"
+published() {
+	sealed_write "$WORK/ok.txt" printf 'data' &&
+		[ "$(cat "$WORK/ok.txt")" = "data" ] &&
+		[ ! -e "$WORK/ok.txt.partial" ]
+}
+check "sealed_write publishes a complete file" published
 producer_fails() {
 	printf 'half'
 	return 1
@@ -219,43 +218,40 @@ METRICS_FILE="$WORK/metrics/incremental.prom"
 BACKUP_RUN=incremental
 write_metric "mysql-binlog" 1
 finalize_metrics >/dev/null 2>&1
-if grep -qx 'backup_last_status{component="mysql-binlog",run="incremental"} 1' "$METRICS_FILE" &&
-	grep -q '^backup_last_run_timestamp{run="incremental"} ' "$METRICS_FILE" &&
-	! grep -q '^backup_encrypted ' "$METRICS_FILE"; then
-	pass "every series carries run=\"incremental\": no clash with the daily job's file"
-else
-	failed "incremental metrics: $(cat "$METRICS_FILE")"
-fi
+on_failure() { indent "$(cat "$METRICS_FILE")"; }
+labelled() {
+	grep -qx 'backup_last_status{component="mysql-binlog",run="incremental"} 1' "$METRICS_FILE" &&
+		grep -q '^backup_last_run_timestamp{run="incremental"} ' "$METRICS_FILE" &&
+		! grep -q '^backup_encrypted ' "$METRICS_FILE"
+}
+check "every series carries run=\"incremental\": no clash with the daily job's file" labelled
 _METRICS_TMP=""
 write_metric "mysql-binlog" 0
 finalize_metrics >/dev/null 2>&1
 last="$(sed -n 's/^backup_last_success_timestamp{component="mysql-binlog",run="incremental"} //p' "$METRICS_FILE")"
-[ -n "$last" ] && [ "$last" != "0" ] && pass "a failed run keeps the previous success time" || failed "last success lost: $(cat "$METRICS_FILE")"
+kept_success() { [ -n "$last" ] && [ "$last" != "0" ]; }
+check "a failed run keeps the previous success time" kept_success
 METRICS_FILE=""
 BACKUP_RUN=""
 
 echo "daily run before the instant (restore-k8s.sh --until, RESTORE_NOT_AFTER)"
 BACKUP_DIR="$WORK/runs"
-for TIMESTAMP in 2026-11-01_020000 2026-11-02_020000; do
+for ts in 2026-11-01_020000 2026-11-02_020000; do
 	mkdir -p "$BACKUP_DIR/mysql"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
+	new_run "$ts"
 	write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz" printf 'dump %s\n' "$TIMESTAMP" 2>/dev/null
 	write_manifest >/dev/null 2>&1
 done
 RESTORE_TIMESTAMP=latest
-RESTORE_NOT_AFTER=2026-11-02_013000
-if resolve_backup mysql 2>/dev/null && [ "${RESOLVED_FILE##*/}" = "financial_scraper_2026-11-01_020000.sql.gz" ]; then
-	pass "the newest run taken before the instant is picked, not a later one"
-else
-	failed "RESTORE_NOT_AFTER=2026-11-02_013000 picked '${RESOLVED_FILE:-}'"
-fi
-RESTORE_NOT_AFTER=2026-11-02_020000
-if resolve_backup mysql 2>/dev/null && [ "${RESOLVED_FILE##*/}" = "financial_scraper_2026-11-02_020000.sql.gz" ]; then
-	pass "a run taken at the instant itself is picked"
-else
-	failed "RESTORE_NOT_AFTER=2026-11-02_020000 picked '${RESOLVED_FILE:-}'"
-fi
+on_failure() { indent "picked '${RESOLVED_FILE:-}'"; }
+# picks <RESTORE_NOT_AFTER> <expected dump stamp>
+picks() {
+	RESTORE_NOT_AFTER="$1"
+	resolve_backup mysql 2>/dev/null &&
+		[ "${RESOLVED_FILE##*/}" = "financial_scraper_$2.sql.gz" ]
+}
+check "the newest run taken before the instant is picked, not a later one" picks 2026-11-02_013000 2026-11-01_020000
+check "a run taken at the instant itself is picked" picks 2026-11-02_020000 2026-11-02_020000
 RESTORE_NOT_AFTER=2026-10-31_235959
 refuse "no run taken before the instant" resolve_backup mysql
 RESTORE_NOT_AFTER=""
@@ -266,43 +262,35 @@ echo "restore-k8s.sh --until checks every component before writing any"
 # alone). kubectl is a stub that records the commands it gets.
 R="$WORK/restore"
 BACKUP_DIR="$R/backups"
-STUB="$R/bin"
-mkdir -p "$STUB" "$BACKUP_DIR"
-cat >"$STUB/kubectl" <<'STUB_EOF'
-#!/usr/bin/env bash
-echo "$*" >>"$KUBECTL_LOG"
-# A pod reading a stream drains it (the restore pipes into kubectl exec -i).
-case " $* " in *" -i "*) cat >/dev/null ;; esac
-case "$*" in
-*"get pods"*) echo "mongo-0" ;;
-*"get service"*) echo "mysql-0" ;;
-*isWritablePrimary*) echo "true" ;;
-*"status.succeeded"*) echo -n 1 ;; # retention Job done
-esac
-exit 0
+STUB="$WORK/bin"
+mkdir -p "$BACKUP_DIR"
+kubectl_recorder
+stub mysqlbinlog <<'STUB_EOF'
+#!/bin/sh
+cat >/dev/null
 STUB_EOF
-printf '#!/bin/sh\ncat >/dev/null\n' >"$STUB/mysqlbinlog"
-chmod +x "$STUB/kubectl" "$STUB/mysqlbinlog"
-TIMESTAMP=2026-11-01_020000
+new_run 2026-11-01_020000
 DUMP_EPOCH="$(stamp_epoch "$TIMESTAMP")"
-OUTPUTS=()
-MANIFEST_ENTRIES=()
 mkdir -p "$BACKUP_DIR/mongodb/$TIMESTAMP" "$BACKUP_DIR/mysql" "$BACKUP_DIR/mongodb/oplog/mongodb-audit"
 gz_of() { printf '%s\n' "$1" | gzip; }
-for label in mongodb-audit; do
-	write_dump "$label" "$BACKUP_DIR/mongodb/$TIMESTAMP/$label.archive.gz" gz_of "$label" 2>/dev/null
-	echo "oplog_ts=$((DUMP_EPOCH - 10)).1" >"$BACKUP_DIR/mongodb/$TIMESTAMP/$label.pitr"
-	gz_of oplog >"$BACKUP_DIR/mongodb/oplog/$label/$((DUMP_EPOCH - 3600)).1_$((DUMP_EPOCH + 7200)).1.bson.gz"
-done
+label=mongodb-audit
+write_dump "$label" "$BACKUP_DIR/mongodb/$TIMESTAMP/$label.archive.gz" gz_of "$label" 2>/dev/null
+echo "oplog_ts=$((DUMP_EPOCH - 10)).1" >"$BACKUP_DIR/mongodb/$TIMESTAMP/$label.pitr"
+gz_of oplog >"$BACKUP_DIR/mongodb/oplog/$label/$((DUMP_EPOCH - 3600)).1_$((DUMP_EPOCH + 7200)).1.bson.gz"
 write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_$TIMESTAMP.sql.gz" gz_of "-- Dump completed" 2>/dev/null
 mkdir -p "$BACKUP_DIR/mysql-core"
 write_dump mysql-core "$BACKUP_DIR/mysql-core/financial_scraper_$TIMESTAMP.sql.gz" gz_of "-- Dump completed" 2>/dev/null
 printf 'server_uuid=u-1\nbinlog_file=mysql-bin.000001\nbinlog_pos=4\n' >"$BACKUP_DIR/mysql/financial_scraper_$TIMESTAMP.pitr"
 write_manifest >/dev/null 2>&1
 export KUBECTL_LOG="$R/kubectl.log"
-: >"$KUBECTL_LOG"
-if PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" --components mongodb,mysql \
-	--until "2026-11-01 03:00:00" >"$R/out" 2>&1; then
+on_failure() { indent "$(tail -8 "$R/out")"; }
+# restore <restore-k8s.sh args...>: against the stubs, output in $R/out.
+restore() {
+	: >"$KUBECTL_LOG"
+	PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" "$@" >"$R/out" 2>&1
+}
+UNTIL=(--until "2026-11-01 03:00:00")
+if restore --components mongodb,mysql "${UNTIL[@]}"; then
 	failed "restore-k8s.sh accepted a MySQL chain with no archive: $(tail -5 "$R/out")"
 elif grep -q mongorestore "$KUBECTL_LOG"; then
 	failed "MongoDB was restored before the MySQL refusal: $(grep mongorestore "$KUBECTL_LOG" | head -1)"
@@ -313,41 +301,51 @@ else
 fi
 mkdir -p "$BACKUP_DIR/mysql/binlog/u-1"
 gz_of binlog >"$BACKUP_DIR/mysql/binlog/u-1/mysql-bin.000001_2026-11-01_033000.gz"
-: >"$KUBECTL_LOG"
-if PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" --components mongodb,mysql \
-	--until "2026-11-01 03:00:00" >"$R/out" 2>&1 &&
-	[ "$(grep -c 'mongorestore --quiet --gzip --archive --drop --oplogReplay' "$KUBECTL_LOG")" -eq 1 ] &&
-	[ "$(grep -c 'Checksum verified' "$R/out")" -eq 2 ]; then
-	pass "once every chain reaches the instant, both stores (audit trail and MySQL) are restored, each dump checksummed once"
-else
-	failed "complete chains: $(tail -8 "$R/out")"
-fi
+both_restored() {
+	restore --components mongodb,mysql "${UNTIL[@]}" &&
+		[ "$(grep -c 'mongorestore --quiet --gzip --archive --drop --oplogReplay' "$KUBECTL_LOG")" -eq 1 ] &&
+		[ "$(grep -c 'Checksum verified' "$R/out")" -eq 2 ]
+}
+check "once every chain reaches the instant, both stores (audit trail and MySQL) are restored, each dump checksummed once" both_restored
 # The weekly / monthly MySQL dump (ADR-0032): restored, says which tables it
 # lacks, and never serves a point-in-time restore.
-if PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" --components mysql-core --timestamp "$TIMESTAMP" >"$R/out" 2>&1 && grep -q "mysql-core does not hold the rows of financial_scraper.market_trades" "$R/out"; then
-	pass "mysql-core restores and names the market tables it does not hold"
-else
-	failed "mysql-core restore: $(tail -8 "$R/out")"
-fi
-if ! PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" --components mysql-core --until "2026-11-01 03:00:00" >"$R/out" 2>&1 && grep -q "mysql-core has no binlog coordinates" "$R/out"; then
-	pass "mysql-core is refused for --until (no binlog coordinates)"
-else
-	failed "mysql-core with --until: $(tail -8 "$R/out")"
-fi
+core_restored() {
+	restore --components mysql-core --timestamp "$TIMESTAMP" &&
+		grep -q "mysql-core does not hold the rows of financial_scraper.market_candles" "$R/out"
+}
+check "mysql-core restores and names the tables whose rows it does not hold" core_restored
+core_until_refused() {
+	! restore --components mysql-core "${UNTIL[@]}" &&
+		grep -q "mysql-core has no binlog coordinates" "$R/out"
+}
+check "mysql-core is refused for --until (no binlog coordinates)" core_until_refused
 # The core dump command, run against stub clients that print their arguments:
-# rows of the excluded tables ignored, their structure added without DROP.
-printf '#!/bin/sh\necho financial_scraper\n' >"$STUB/mysql"
-printf '#!/bin/sh\necho "mysqldump $*"\n[ "$2" = --no-data ] && echo "CREATE TABLE \\`market_trades\\` ("\nexit 0\n' >"$STUB/mysqldump"
-chmod +x "$STUB/mysql" "$STUB/mysqldump"
+# rows of the excluded tables ignored, their structure added without DROP,
+# signals dumped apart without the Twelve Data rows (ADR-0080).
+stub mysql <<'STUB_EOF'
+#!/bin/sh
+echo financial_scraper
+STUB_EOF
+stub mysqldump <<'STUB_EOF'
+#!/bin/sh
+echo "mysqldump $*"
+[ "$2" = --no-data ] && echo "CREATE TABLE \`market_candles\` ("
+exit 0
+STUB_EOF
 got="$(PATH="$STUB:$PATH" sh -c "$MYSQL_CORE_DUMP_SH" | mysql_core_if_not_exists)"
-if grep -q -- "--ignore-table=financial_scraper.market_order_books" <<<"$got" &&
+on_failure() { indent "$got"; }
+core_dump() {
+	local table
+	for table in market_order_books signal_documents 'signals$'; do
+		grep -q -- "--ignore-table=financial_scraper.${table}" <<<"$got" || return 1
+	done
 	grep -qx -- 'USE `financial_scraper`;' <<<"$got" &&
-	grep -qx -- "mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper market_trades market_candles market_order_books" <<<"$got" &&
-	grep -qx -- 'CREATE TABLE IF NOT EXISTS `market_trades` (' <<<"$got"; then
-	pass "mysql-core dump adds the structure of the excluded tables, CREATE TABLE IF NOT EXISTS, no DROP"
-else
-	failed "mysql-core dump command: ${got}"
-fi
+		grep -qx -- "mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=source_id <> 'twelvedata-daily-prices' financial_scraper signals" <<<"$got" &&
+		grep -q '"id": "twelvedata-daily-prices"' "$ROOT/services/financial-scraper/src/config/signal-registry.json" &&
+		grep -qx -- "mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper market_candles market_order_books signal_documents" <<<"$got" &&
+		grep -qx -- 'CREATE TABLE IF NOT EXISTS `market_candles` (' <<<"$got"
+}
+check "mysql-core dump adds the structure of the excluded tables, CREATE TABLE IF NOT EXISTS, no DROP" core_dump
 rm "$STUB/mysql" "$STUB/mysqldump"
 unset KUBECTL_LOG
 TIMESTAMP=""
@@ -362,5 +360,4 @@ else
 fi
 
 echo ""
-[ "$FAILED" -eq 0 ] && echo "All PITR chain tests passed" || echo "PITR chain tests FAILED"
-exit "$FAILED"
+finish "All PITR chain tests passed" "PITR chain tests FAILED"

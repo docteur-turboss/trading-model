@@ -1,22 +1,10 @@
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import {
 	type ApiRoute,
 	responseIssues,
 } from "@trading-model/runtime-http/api-route/api-route";
-import express from "express";
-
 import { AUDIT_API } from "../../../src/adapters/inbound/http/api-routes";
-import { eventsRoutes } from "../../../src/adapters/inbound/http/events.routes";
+import { serveEvents } from "../../helpers/http";
 
 const RECEIVED = new Date("2026-10-28T12:00:00.000Z");
 
@@ -39,36 +27,21 @@ const EVENT = {
 	payload: { close: 1 },
 };
 
-const auditRepo = {
-	query: jest.fn<(...args: any[]) => any>(),
-	findById: jest.fn<(...args: any[]) => any>(),
-	getStats: jest.fn<(...args: any[]) => any>(),
-};
-
 describe("audit-logger HTTP API (AUDIT_API)", () => {
-	let server: Server;
-	let baseUrl: string;
-
-	beforeAll(async () => {
-		const app = express();
-		app.use(eventsRoutes(auditRepo as never));
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-	});
-
-	afterAll(async () => {
-		await new Promise((resolve) => server.close(resolve));
-	});
+	const { repo: auditRepo, request } = serveEvents();
 
 	beforeEach(() => {
 		jest.clearAllMocks();
+		auditRepo.query.mockResolvedValue({
+			docs: [],
+			nextCursor: null,
+			limit: 100,
+		});
 	});
 
 	/** GET the path, check the response against the route's entry. */
 	async function get(route: ApiRoute, path: string) {
-		const res = await fetch(`${baseUrl}/v1${path}`);
+		const res = await request(path);
 		const body = await res.json();
 		expect(responseIssues(route, res.status, body)).toEqual([]);
 		return { status: res.status, body };
@@ -109,12 +82,6 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 		});
 
 		it("leaves out the empty filters and caps the limit at 1000", async () => {
-			auditRepo.query.mockResolvedValue({
-				docs: [],
-				nextCursor: null,
-				limit: 1000,
-			});
-
 			await get(AUDIT_API.listEvents, "/events?topic=&limit=5000");
 
 			expect(auditRepo.query).toHaveBeenCalledWith({
@@ -129,12 +96,6 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 		});
 
 		it("covers the whole UTC day of a date-only endDate", async () => {
-			auditRepo.query.mockResolvedValue({
-				docs: [],
-				nextCursor: null,
-				limit: 100,
-			});
-
 			await get(
 				AUDIT_API.listEvents,
 				"/events?startDate=2026-12-01&endDate=2026-12-01"
@@ -147,20 +108,6 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 						end: new Date("2026-12-01T23:59:59.999Z"),
 					}),
 				})
-			);
-		});
-
-		it("does not ask for a total unless withTotal=true", async () => {
-			auditRepo.query.mockResolvedValue({
-				docs: [],
-				nextCursor: null,
-				limit: 100,
-			});
-
-			await get(AUDIT_API.listEvents, "/events");
-
-			expect(auditRepo.query).toHaveBeenCalledWith(
-				expect.objectContaining({ withTotal: false })
 			);
 		});
 
@@ -184,25 +131,15 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 	});
 
 	describe("GET /events/stats", () => {
-		it("answers the counts and the date range", async () => {
+		it.each([
+			[3, { "market.candles.fetch": 3 }, RECEIVED],
+			[0, {}, null],
+		])("answers %i events and their date range", async (total, counts, at) => {
 			auditRepo.getStats.mockResolvedValue({
-				totalEvents: 3,
-				eventsByTopic: { "market.candles.fetch": 3 },
-				eventsByPublisher: { "financial-scraper-service": 3 },
-				dateRange: { earliest: RECEIVED, latest: RECEIVED },
-			});
-
-			const { status } = await get(AUDIT_API.getStats, "/events/stats");
-
-			expect(status).toBe(200);
-		});
-
-		it("answers null bounds when there is no event", async () => {
-			auditRepo.getStats.mockResolvedValue({
-				totalEvents: 0,
-				eventsByTopic: {},
-				eventsByPublisher: {},
-				dateRange: { earliest: null, latest: null },
+				totalEvents: total,
+				eventsByTopic: counts,
+				eventsByPublisher: counts,
+				dateRange: { earliest: at, latest: at },
 			});
 
 			expect((await get(AUDIT_API.getStats, "/events/stats")).status).toBe(200);

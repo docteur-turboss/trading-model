@@ -1,14 +1,12 @@
-import { HttpMethod } from "@trading-model/contracts/signed-request";
 import type {
 	DurationMs,
 	ServiceId,
 } from "@trading-model/primitives/primitives";
 import type { TlsPemBundle } from "./config/tls-paths";
 
-/** Header map of an HTTP request or response. */
 export type HttpHeaders = Record<string, string>;
 
-interface HttpRequestOptions {
+export interface HttpRequestOptions {
 	timeoutMs?: DurationMs;
 	headers?: HttpHeaders;
 	/** Retries after the first attempt (default 3); 0 sends the request once. */
@@ -25,8 +23,6 @@ interface HttpRequestOptions {
 	signal?: AbortSignal;
 }
 
-export type { HttpRequestOptions };
-export { HttpMethod };
+export type { HttpMethod } from "@trading-model/contracts/signed-request";
 
-/** Combines HTTP request options with optional TLS PEM bundle for mTLS connections. */
 export type TlsHttpOptions = HttpRequestOptions & Partial<TlsPemBundle>;

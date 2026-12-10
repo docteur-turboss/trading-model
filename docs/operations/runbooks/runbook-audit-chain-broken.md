@@ -1,15 +1,10 @@
 # Runbook: Audit Chain Broken or Not Verified
 
 **Severity:** L1 (`AuditChainBroken`), L2 (`AuditChainVerificationStale`, `AuditChainAnchoringStale`), L3 (`AuditChainNotAnchored`)
-**Alerts:** `AuditChainBroken`, `AuditChainVerificationStale`, `AuditChainAnchoringStale`, `AuditChainNotAnchored`
 **Decision:** [ADR-0027](../../adr/0027-audit-chain-verification-and-anchoring.md)
 
-The audit trail kept for MiFID II is a hash chain. Every 15 minutes
-(`AUDIT_CHAIN_INTERVAL_MS`) audit-logger verifies the events written since the
-last check and writes the verified head to the anchor store: an S3 bucket in
-Object Lock compliance mode that nobody can rewrite. A broken chain is a
-possible tampering or data loss: **preserve the evidence before changing
-anything**.
+A broken chain is a possible tampering or data loss: **preserve the evidence
+before changing anything**.
 
 ## Get the report
 
@@ -19,8 +14,7 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js report > chain-report.json
 ```
 
-`verification.broken` names the first fault; exit code 1 when the chain is
-broken. The same report is what auditors receive, on request.
+`verification.broken` names the first fault; exit code 1 when the chain is broken.
 
 ## AuditChainBroken
 
@@ -39,10 +33,8 @@ broken. The same report is what auditors receive, on request.
 
 ### After a restore from an older backup
 
-The anchors written after the backup now lie beyond the restored trail (or
-differ from it once new events reuse their sequences): the alert is expected and
-the lost events are a real loss. Once the restore is explained, record it
-(immutable, listed in every later report):
+The alert is expected and the lost events are a real loss. Once the restore
+is explained, record it (immutable, listed in every later report):
 
 ```bash
 kubectl exec -n trading-model "$POD" -c audit-logger -- \
@@ -53,8 +45,7 @@ The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
 the report before new events are appended, afterwards the `chainSequence` of the
 first event received since the restore. It must lie within
 `verification.lost` (`from` to `to`) of the report: any other value, or a chain
-that holds, is refused and nothing is written. The next cycle verifies again;
-new events extend the restored chain.
+that holds, is refused.
 
 ## AuditChainVerificationStale
 
@@ -76,8 +67,7 @@ store (port 443).
 ## AuditChainNotAnchored
 
 `AUDIT_ANCHOR_BUCKET` is not set: the chain is verified but a rewrite of the
-whole chain would go unnoticed. Expected in compose and staging without a
-bucket; production refuses to deploy without one. Set the GitHub environment
+whole chain would go unnoticed. Expected in compose and staging. Set the GitHub environment
 variables `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_ENDPOINT`
 (non-AWS) and the secrets `AUDIT_ANCHOR_ACCESS_KEY_ID`,
 `AUDIT_ANCHOR_SECRET_ACCESS_KEY`, then redeploy.

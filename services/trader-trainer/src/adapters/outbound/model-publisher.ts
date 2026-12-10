@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import type { MessageMetadata } from "@trading-model/contracts/message-types";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
-import { HELPER } from "@trading-model/messaging-client";
+import { MessageMetadataBuilder } from "@trading-model/messaging-client";
 import type { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
 import {
 	CorrelationId,
@@ -26,7 +26,7 @@ interface PublishContext {
 }
 
 function buildMetadata(ctx: PublishContext): MessageMetadata {
-	return new HELPER.metadataBuilder(TOPIC, TrainingEvent.ModelPublished, {
+	return new MessageMetadataBuilder(TOPIC, TrainingEvent.ModelPublished, {
 		instanceId: InstanceId.of(ctx.instanceId),
 		serviceName: ServiceId.of(ctx.trainerId),
 	})
@@ -52,6 +52,7 @@ export class ModelPublisher implements ModelPublisherPort {
 		summary: BestAgentSummary,
 		stored: StoredModelRef
 	): Promise<void> {
+		const { actions: _actions, ...network } = summary.network;
 		const payload = {
 			version: stored.version,
 			sha256: stored.sha256,
@@ -65,29 +66,9 @@ export class ModelPublisher implements ModelPublisherPort {
 			admissible: stored.admissible,
 			minSharpe: stored.minSharpe,
 			agentId: summary.id,
-			gaControl: {
-				populationSize: summary.gaControl.populationSize,
-				elitismFraction: summary.gaControl.elitismFraction,
-				survivorFraction: summary.gaControl.survivorFraction,
-				episodesPerIndividual: summary.gaControl.episodesPerIndividual,
-				selectionType: summary.gaControl.selectionType,
-				fitnessType: summary.gaControl.fitnessType,
-			},
-			network: {
-				inputDim: summary.network.inputDim,
-				outputDim: summary.network.outputDim,
-				hiddenLayers: summary.network.hiddenLayers.map((hiddenLayer) => ({
-					neurons: hiddenLayer.neurons,
-					activation: hiddenLayer.activation,
-				})),
-			},
-			rl: {
-				gamma: summary.rl.gamma,
-				learningRate: summary.rl.learningRate,
-				epsilonStart: summary.rl.epsilonStart,
-				epsilonMin: summary.rl.epsilonMin,
-				epsilonDecay: summary.rl.epsilonDecay,
-			},
+			gaControl: summary.gaControl,
+			network,
+			rl: summary.rl,
 		};
 
 		const metadata = buildMetadata(this._ctx);

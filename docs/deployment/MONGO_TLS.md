@@ -11,7 +11,7 @@ The init container of each pod writes `server.pem` (certificate + key) and `ca.c
 
 ## Rotation
 
-mongod reads its certificate at start. After cert-manager renews `mongo-*-tls` (30 days before the end), restart the set: `kubectl rollout restart statefulset/mongo-audit` (rolling, a majority stays up). Services read the CA when they start: after a CA renewal (~4 years) restart the servers first, then `deployment/audit-logger`.
+After cert-manager renews `mongo-audit-tls` (30 days before the end), the `tls-reload` sidecar of each pod rewrites `/keyfile/server.pem` and runs `rotateCertificates` (checked every minute): no restart. `MongoServerCertificateExpiring` fires when a member still serves a certificate with under 7 days left. The CA is read at start: after a CA renewal (~4 years) restart the servers (`kubectl rollout restart statefulset/mongo-audit`, rolling), then `deployment/audit-logger`.
 
 ## Clients
 

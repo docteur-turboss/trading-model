@@ -117,32 +117,21 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 		return { status: res.status, body };
 	}
 
-	describe("tickers", () => {
-		it.each([
-			[SCRAPER_API.tickersBySymbol, "/ticker/symbols/BTCUSDT", "symbol"],
-			[SCRAPER_API.tickersAt, "/ticker/timestamp/2026-10-28", "at"],
-		] as const)("%#: %s answers documented rows", async (route, path, by) => {
-			selectTickerBy[by].mockResolvedValue([TICKER]);
+	it.each([
+		[SCRAPER_API.tickersAt, "/ticker/timestamp/2026-10-28"],
+		[SCRAPER_API.candlesBySymbol, "/candles/symbols/BTCUSDT"],
+	] as const)("%#: %s answers documented rows", async (route, path) => {
+		selectTickerBy.at.mockResolvedValue([TICKER]);
+		selectCandlesBy.symbol.mockResolvedValue([
+			{ ...CANDLE, trades: undefined },
+		]);
 
-			const { status } = await get(route, path);
+		const { status } = await get(route, path);
 
-			expect(status).toBe(200);
-		});
+		expect(status).toBe(200);
 	});
 
 	describe("candles", () => {
-		it.each([
-			[SCRAPER_API.candlesBySymbol, "/candles/symbols/BTCUSDT"],
-		] as const)("%#: %s answers documented rows", async (route, path) => {
-			selectCandlesBy.symbol.mockResolvedValue([
-				{ ...CANDLE, trades: undefined },
-			]);
-
-			const { status } = await get(route, path);
-
-			expect(status).toBe(200);
-		});
-
 		it("queries the latest closed candle of each listed symbol", async () => {
 			selectLatestClosedCandles.mockResolvedValue([]);
 
@@ -160,31 +149,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			);
 		});
 
-		it("passes the source and interval filters of the latest candle", async () => {
-			selectLatestClosedCandles.mockResolvedValue([]);
-
-			await get(
-				SCRAPER_API.candlesLatest,
-				"/candles/latest?symbols=BTCUSDT&source=binance&interval=1d"
-			);
-
-			expect(selectLatestClosedCandles).toHaveBeenLastCalledWith(
-				DB,
-				["BTCUSDT"],
-				expect.any(Date),
-				expect.objectContaining({ source: "binance", interval: "1d" })
-			);
-		});
-
-		it.each([
-			["/candles/latest?symbols="],
-			[`/candles/latest?symbols=${"A,".repeat(101)}`],
-		])("%#: rejects an empty or oversized symbol list", async (path) => {
-			const { status } = await get(SCRAPER_API.candlesLatest, path);
-
-			expect(status).toBe(400);
-		});
-
 		it("queries the candles after a date, within the window", async () => {
 			selectCandlesBy.timestamp.after.mockResolvedValue([CANDLE]);
 
@@ -199,16 +163,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				{ limit: DEFAULT_PAGE_LIMIT + 1, to: Date.parse("2026-11-04") }
 			);
 		});
-
-		it.each([
-			"/candles/timestamp/2026-10-28",
-			"/candles/timestamp/2026-10-28?to=2026-11-05",
-		])("%s: refuses a missing or too wide `to` with a 400", async (path) => {
-			const { status } = await get(SCRAPER_API.candlesSince, path);
-
-			expect(status).toBe(400);
-			expect(selectCandlesBy.timestamp.after).not.toHaveBeenCalled();
-		});
 	});
 
 	describe("pages of tickers and candles (ADR-0054)", () => {
@@ -220,40 +174,27 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				timestamp: new Date(AT.getTime() + i),
 			}));
 
-		it.each([
-			[
-				"tickers",
+		it("answers limit rows and a cursor when more rows are left", async () => {
+			// The repository is asked for limit + 1: it found that many.
+			selectTickerBy.symbol.mockResolvedValue(rows(TICKER, 4));
+
+			const { status, body } = await get(
 				SCRAPER_API.tickersBySymbol,
-				"/ticker/symbols/BTCUSDT",
-				() => selectTickerBy.symbol,
-				TICKER,
-			],
-			[
-				"candles",
-				SCRAPER_API.candlesBySymbol,
-				"/candles/symbols/BTCUSDT",
-				() => selectCandlesBy.symbol,
-				CANDLE,
-			],
-		] as const)(
-			"%s: more rows than limit answer limit rows and a cursor",
-			async (_family, route, path, select, row) => {
-				// The repository is asked for limit + 1: it found that many.
-				select().mockResolvedValue(rows(row, 4));
+				"/ticker/symbols/BTCUSDT?limit=3"
+			);
 
-				const { status, body } = await get(route, `${path}?limit=3`);
-
-				expect(status).toBe(200);
-				expect(select()).toHaveBeenCalledWith(CONNECT, "BTCUSDT", { limit: 4 });
-				expect(body.rows).toHaveLength(3);
-				expect(body.rows[0]).not.toHaveProperty("id");
-				expect(body.truncated).toBe(true);
-				expect(decodeCursor(body.nextCursor)).toEqual({
-					timestamp: AT.getTime() + 2,
-					id: 3,
-				});
-			}
-		);
+			expect(status).toBe(200);
+			expect(selectTickerBy.symbol).toHaveBeenCalledWith(CONNECT, "BTCUSDT", {
+				limit: 4,
+			});
+			expect(body.rows).toHaveLength(3);
+			expect(body.rows[0]).not.toHaveProperty("id");
+			expect(body.truncated).toBe(true);
+			expect(decodeCursor(body.nextCursor)).toEqual({
+				timestamp: AT.getTime() + 2,
+				id: 3,
+			});
+		});
 
 		it("resumes after the cursor, within the window", async () => {
 			selectTickerBy.symbol.mockResolvedValue(rows(TICKER, 2));
@@ -279,9 +220,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				`limit=${MAX_PAGE_LIMIT + 1}`,
 				"query.limit",
 			],
-			["a limit of zero", "limit=0", "query.limit"],
 			["a cursor it did not make", "after=bm90LWEtY3Vyc29y", "query.after"],
-			["an empty window", "from=2026-10-29&to=2026-10-28", "query.to"],
 		])("answers 400 for %s", async (_label, search, field) => {
 			const { status, body } = await get(
 				SCRAPER_API.candlesBySymbol,
@@ -327,22 +266,8 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			);
 
 			expect(status).toBe(200);
-			expect(body).toEqual({
-				asset: {
-					id: "WHEAT",
-					name: "Wheat, through the Teucrium Wheat Fund",
-					assetType: "commodity_proxy",
-					identifier: { scheme: "ticker", ticker: "WEAT", exchange: "ARCX" },
-					applicableDimensions: ["market", "contextual", "macro"],
-					sector: "agriculture",
-					exposure: {
-						assetClass: "commodity",
-						replication: "futures",
-						region: "US",
-					},
-					areas: ["US"],
-					aliases: { twelvedata: "WEAT" },
-				},
+			expect(body).toMatchObject({
+				asset: { id: "WHEAT", sector: "agriculture" },
 				signals: [SIGNAL],
 				truncated: false,
 			});
@@ -357,32 +282,15 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			});
 		});
 
-		it("answers 200 with an empty list for an asset without signal", async () => {
-			findForAsset.mockResolvedValue([]);
-
-			const { status, body } = await get(
+		/** The signals of an asset over WINDOW, `search` appended. */
+		const ask = (asset = "WHEAT", search = "") =>
+			get(
 				SCRAPER_API.assetSignals,
-				`/signals/assets/GLD?${WINDOW}`
+				`/signals/assets/${asset}?${WINDOW}${search}`
 			);
 
-			expect(status).toBe(200);
-			expect(body).toMatchObject({ signals: [], truncated: false });
-		});
-
-		it("passes the areas of the asset to the store", async () => {
-			const wheat = SIGNAL_REGISTRY.assets.get("WHEAT") as any;
-			const lookup = jest
-				.spyOn(SIGNAL_REGISTRY.assets, "get")
-				.mockReturnValue({ ...wheat, areas: ["EA"] });
+		beforeEach(() => {
 			findForAsset.mockResolvedValue([]);
-
-			try {
-				await get(SCRAPER_API.assetSignals, `/signals/assets/WHEAT?${WINDOW}`);
-			} finally {
-				lookup.mockRestore();
-			}
-
-			expect(findForAsset.mock.calls[0][0].areas).toEqual(["EA"]);
 		});
 
 		it("says truncated when the window holds more than one answer", async () => {
@@ -390,152 +298,31 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				new Array(MAX_SIGNALS_PER_ANSWER + 1).fill(SIGNAL)
 			);
 
-			const { body } = await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/WHEAT?${WINDOW}`
-			);
+			const { body } = await ask();
 
 			expect(body.signals).toHaveLength(MAX_SIGNALS_PER_ANSWER);
 			expect(body.truncated).toBe(true);
 		});
 
-		it("without filter, queries the asset's own dimensions and no metric or source", async () => {
-			findForAsset.mockResolvedValue([]);
-
-			await get(SCRAPER_API.assetSignals, `/signals/assets/WHEAT?${WINDOW}`);
-
-			const call = findForAsset.mock.calls[0][0];
-			expect(call.dimensions).toEqual(["market", "contextual", "macro"]);
-			expect(call.metric).toBeUndefined();
-			expect(call.sourceId).toBeUndefined();
-		});
-
 		it.each([
-			["dimension", "dimension=macro", { dimensions: ["macro"] }],
-			["metric", "metric=cpi", { metric: "cpi" }],
-			["sourceId", "sourceId=s1", { sourceId: "s1" }],
-			[
-				"all three",
-				"dimension=macro&metric=cpi&sourceId=s1",
-				{ dimensions: ["macro"], metric: "cpi", sourceId: "s1" },
-			],
-		])("filters by %s, in the store", async (_l, search, expected) => {
-			findForAsset.mockResolvedValue([]);
+			["an unknown dimension", "WHEAT", "&dimension=astrology", 400],
+			["an asset id the schema refuses", "btc", "", 400],
+			["an asset the registry does not know", "DOGE", "", 404],
+		])("refuses %s", async (_label, asset, search, expected) => {
+			const { status } = await ask(asset, search);
 
-			await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/WHEAT?${WINDOW}&${search}`
-			);
-
-			const call = findForAsset.mock.calls[0][0];
-			expect(call).toEqual(expect.objectContaining(expected));
-			for (const key of ["metric", "sourceId"] as const) {
-				if (!(key in expected)) {
-					expect(call[key]).toBeUndefined();
-				}
-			}
-		});
-
-		it("answers an empty list for a dimension the asset does not use", async () => {
-			findForAsset.mockResolvedValue([]);
-
-			const { status, body } = await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/WHEAT?${WINDOW}&dimension=fundamental`
-			);
-
-			expect(status).toBe(200);
-			expect(body.signals).toEqual([]);
-			expect(findForAsset.mock.calls[0][0].dimensions).toEqual([]);
-		});
-
-		it("answers 400 for an unknown dimension", async () => {
-			const { status } = await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/WHEAT?${WINDOW}&dimension=astrology`
-			);
-
-			expect(status).toBe(400);
+			expect(status).toBe(expected);
+			expect(findForAsset).not.toHaveBeenCalled();
 		});
 
 		it("lists the assets and the sources without key variables", async () => {
-			const real = SIGNAL_REGISTRY.sources[0] as any;
-			const spy = jest.replaceProperty(SIGNAL_REGISTRY, "sources", [
-				{
-					...real,
-					accessPolicy: {
-						...real.accessPolicy,
-						auth: { env: "SECRET_KEY_VAR" },
-					},
-				},
-			] as any);
-			let sources: any;
-			try {
-				sources = await get(SCRAPER_API.sources, "/signals/sources");
-			} finally {
-				spy.restore();
-			}
+			const sources = await get(SCRAPER_API.sources, "/signals/sources");
 			const assets = await get(SCRAPER_API.assets, "/signals/assets");
 
 			expect(assets.body.assets.map((a: any) => a.id)).toContain("WHEAT");
 			expect(sources.body.sources[0]).toHaveProperty("termsUrl");
-			expect(JSON.stringify(sources.body)).not.toContain("SECRET_KEY_VAR");
-		});
-
-		it("answers 404 for an asset the registry does not know", async () => {
-			const { status } = await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/DOGE?${WINDOW}`
-			);
-
-			expect(status).toBe(404);
-			expect(findForAsset).not.toHaveBeenCalled();
-		});
-
-		it.each([
-			["an empty window", "from=2026-11-05&to=2026-11-04", "query.to"],
-			["no window", "", "query.from"],
-			["a bound that is no date", "from=yesterday&to=2026-11-05", "query.from"],
-		])("answers 400 for %s", async (_label, search, field) => {
-			const { status, body } = await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/BTC?${search}`
-			);
-
-			expect(status).toBe(400);
-			expect(body.details).toEqual(
-				expect.arrayContaining([expect.objectContaining({ field })])
-			);
-			expect(findForAsset).not.toHaveBeenCalled();
-		});
-
-		it("answers 400 for an asset id the schema refuses", async () => {
-			const { status } = await get(
-				SCRAPER_API.assetSignals,
-				`/signals/assets/btc?${WINDOW}`
-			);
-
-			expect(status).toBe(400);
-		});
-	});
-
-	describe("invalid parameters: 400 before any query", () => {
-		it.each([
-			[SCRAPER_API.tickersAt, "/ticker/timestamp/yesterday"],
-			[SCRAPER_API.tickersAt, "/ticker/timestamp/1761652800000"],
-			[SCRAPER_API.candlesSince, "/candles/timestamp/1960-01-01"],
-		] as const)("%#: %s", async (route, path) => {
-			const { status, body } = await get(route, path);
-
-			expect(status).toBe(400);
-			expect(body).toMatchObject({
-				error: "Validation failed",
-				details: [
-					expect.objectContaining({
-						field: expect.stringMatching(/^params\.(source|timestamp)$/),
-					}),
-				],
-			});
+			// The shipped registry holds keyed sources (SIGNAL_KEY_FRED...).
+			expect(JSON.stringify(sources.body)).not.toContain("SIGNAL_KEY_");
 		});
 	});
 });

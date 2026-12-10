@@ -18,7 +18,6 @@ import {
 	MongoChainState,
 } from "../adapters/outbound/persistence/audit-chain-reader";
 import { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
-import { dropRetiredCollections } from "../adapters/outbound/persistence/retired-collections";
 import { ChainAudit } from "../application/audit-chain/chain-audit";
 import { ChainAuditScheduler } from "../application/audit-chain/chain-audit-scheduler";
 import { createServer } from "../application/server";
@@ -131,7 +130,7 @@ export async function createRepositories(
 	const mongoClient = await mongoManager.getConnection();
 	const db = mongoClient.db();
 	const auditRepo = new AuditRepository(db);
-	await Promise.all([auditRepo.ensureIndexes(), dropRetiredCollections(db)]);
+	await auditRepo.ensureIndexes();
 	return { mongoManager, db, auditRepo };
 }
 
@@ -156,10 +155,7 @@ export async function createAuditLoggerApp() {
 			try {
 				const db = (await mongoManager.getConnection()).db();
 				const auditRepo = new AuditRepository(db);
-				await Promise.all([
-					auditRepo.ensureIndexes(),
-					dropRetiredCollections(db),
-				]);
+				await auditRepo.ensureIndexes();
 				auditRepo.warmStats();
 				repo = auditRepo;
 				return createChainAudit(db, chainAuditSettingsFromEnv());

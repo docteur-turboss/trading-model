@@ -1,9 +1,13 @@
 import type { TLSSocket } from "node:tls";
+import {
+	HTTP_STATUS,
+	type HttpStatusCode,
+} from "@trading-model/contracts/http-status";
 import type { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
 import { catchSync } from "./catch-error";
-import { resolveMtlsIdentity } from "./mtls-identity";
 import { mtlsDenialsTotal } from "./outbound-metrics";
-import { ResponseException } from "./response-exception";
+import { sendResponse } from "./response-exception";
+import { extractCanonicalServiceName, parseSpiffeId } from "./spiffe";
 
 declare global {
 	namespace Express {
@@ -14,58 +18,56 @@ declare global {
 	}
 }
 
+const SPIFFE_URI = /spiffe:\/\/[^\s,]+/;
+
+/** Counts the denial under its `code` and throws the response sent to the caller. */
+export function deny(
+	code: string,
+	status: HttpStatusCode,
+	body: Record<string, unknown>
+): never {
+	mtlsDenialsTotal.inc({ reason: code });
+	throw sendResponse(body, status);
+}
+
 /**
- * mTLS Authentication Middleware
- *
- * Enforces mutual TLS (mTLS) authentication at the transport layer.
- * Rejects non-TLS connections immediately to prevent unauthenticated access.
- * Verifies that:
- *  - The socket is a valid TLS socket
- *  - The TLS handshake was successfully authorized
- *  - A valid client certificate was presented
- *  - A stable client identity can be extracted from the certificate
- *
- * The extracted identity is attached to the request object and can be used
- * downstream for authorization, auditing, or service-level authentication.
- *
- * Expected usage:
- *   - Mounted early in the middleware chain
- *   - Used on internal / service-to-service endpoints
+ * Rejects a request without an authorized TLS client certificate carrying a
+ * SPIFFE identity; sets `req.clientIdentity` otherwise.
  */
 export const MTLSAuthMiddleware = catchSync((req, _res, next) => {
-	const result = resolveMtlsIdentity(req);
+	const socket = req.socket as TLSSocket;
+	if (typeof socket?.getPeerCertificate !== "function") {
+		deny("non_tls", HTTP_STATUS.FORBIDDEN, {
+			error: "Non-TLS connection rejected",
+			reason: "mTLS authentication requires a TLS socket",
+		});
+	}
+	if (!socket.authorized) {
+		deny("unauthorized_handshake", HTTP_STATUS.FORBIDDEN, {
+			error: "mTLS authorization failed",
+			reason: socket.authorizationError,
+		});
+	}
+	const cert = socket.getPeerCertificate();
+	if (!cert || Object.keys(cert).length === 0) {
+		deny("no_client_certificate", HTTP_STATUS.UNAUTHORIZED, {
+			error: "Client certificate required",
+		});
+	}
 
-	if (!result) {
-		const socket = req.socket as TLSSocket;
-		if (typeof socket?.getPeerCertificate !== "function") {
-			mtlsDenialsTotal.inc({ reason: "non_tls" });
-			throw ResponseException({
-				error: "Non-TLS connection rejected",
-				reason: "mTLS authentication requires a TLS socket",
-			}).forbidden();
-		}
-		if (!socket.authorized) {
-			mtlsDenialsTotal.inc({ reason: "unauthorized_handshake" });
-			throw ResponseException({
-				error: "mTLS authorization failed",
-				reason: socket.authorizationError,
-			}).forbidden();
-		}
-		const cert = socket.getPeerCertificate();
-		if (!cert || Object.keys(cert).length === 0) {
-			mtlsDenialsTotal.inc({ reason: "no_client_certificate" });
-			throw ResponseException({
-				error: "Client certificate required",
-			}).unauthorized();
-		}
-		mtlsDenialsTotal.inc({ reason: "identity_unresolved" });
-		throw ResponseException({
+	// Only a SPIFFE URI SAN in the namespace of this service's own SVID counts.
+	const spiffeId = String(cert.subjectaltname ?? "").match(SPIFFE_URI)?.[0];
+	const own = socket.getCertificate?.() as { subjectaltname?: string } | null;
+	const ownId = own?.subjectaltname?.match(SPIFFE_URI)?.[0];
+	const namespace = ownId ? parseSpiffeId(ownId)?.namespace : undefined;
+	if (!(namespace && extractCanonicalServiceName(spiffeId ?? "", namespace))) {
+		deny("identity_unresolved", HTTP_STATUS.UNAUTHORIZED, {
 			error: "Client identity could not be resolved",
 			reason:
 				"Certificate has no SPIFFE SAN of this trust domain and namespace",
-		}).unauthorized();
+		});
 	}
 
-	req.clientIdentity = result.identity;
+	req.clientIdentity = spiffeId as ClientIdentity;
 	next();
 });

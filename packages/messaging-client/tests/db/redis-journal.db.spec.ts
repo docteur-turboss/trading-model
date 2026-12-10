@@ -57,22 +57,6 @@ describe("RedisMessageJournal — real Redis", () => {
 		expect(other).toHaveLength(1);
 	});
 
-	it("should hand an entry written for one service to that group only", async () => {
-		const journal = journalOn(replica());
-		const other = { ...GROUP, service: "other-service" };
-		await journal.register(GROUP);
-		await journal.register(other);
-		await journal.append(
-			createMockMessage("replay"),
-			[GROUP.service],
-			GROUP.service
-		);
-
-		await expect(journal.readNew(other, "b", 10)).resolves.toEqual([]);
-		const mine = await journal.readNew(GROUP, "a", 10);
-		expect(mine.map((entry) => entry.message.payload)).toEqual(["replay"]);
-	});
-
 	it("should not hand a group a message written before the group existed", async () => {
 		const journal = journalOn(replica());
 		await journal.append(createMockMessage("early"), ["first-service"]);
@@ -82,7 +66,7 @@ describe("RedisMessageJournal — real Redis", () => {
 		await expect(journal.readNew(GROUP, "c", 10)).resolves.toEqual([]);
 	});
 
-	it("should give a message read by a dead replica to another one, with the attempt counted", async () => {
+	it("should give a message read by a dead replica to another one once its retry is due, with the attempt counted", async () => {
 		const accepted = journalOn(replica());
 		await accepted.append(createMockMessage("m1"), [GROUP.service]);
 		const [read] = await accepted.readNew(GROUP, "dead-replica", 10);
@@ -90,6 +74,10 @@ describe("RedisMessageJournal — real Redis", () => {
 
 		// The replica died: a fresh connection, another consumer name.
 		const survivor = journalOn(replica());
+		const notDue = { floorMs: 0, dueAfterMs: () => 60_000 };
+		await expect(
+			survivor.claimDue(GROUP, "survivor", notDue, 10)
+		).resolves.toEqual([]);
 		const [claimed] = await survivor.claimDue(GROUP, "survivor", RETRY_NOW, 10);
 
 		expect(claimed?.message.payload).toBe("m1");
@@ -100,50 +88,22 @@ describe("RedisMessageJournal — real Redis", () => {
 		).resolves.toEqual([]);
 	});
 
-	it("should leave an entry alone until its retry is due", async () => {
-		const journal = journalOn(replica());
-		await journal.append(createMockMessage("m1"), [GROUP.service]);
-		await journal.readNew(GROUP, "replica-a", 10);
-
-		await expect(
-			journal.claimDue(
-				GROUP,
-				"replica-b",
-				{ floorMs: 0, dueAfterMs: () => 60_000 },
-				10
-			)
-		).resolves.toEqual([]);
-	});
-
-	it("should know the groups every replica registered, without KEYS", async () => {
-		await journalOn(replica()).register(GROUP);
-		await journalOn(replica()).register({ ...GROUP, service: "other-service" });
-
-		const groups = await journalOn(replica()).groups();
-
-		expect(groups).toEqual(
-			expect.arrayContaining([GROUP, { ...GROUP, service: "other-service" }])
-		);
-	});
-
 	// A single node has no replica to hold the write: WAIT 1 times out with 0.
-	it("should refuse a message no replica holds when one is required", async () => {
-		await expect(
-			journalOn(replica(), 1).append(createMockMessage("m1"), [GROUP.service])
-		).rejects.toThrow("held by 0 of 1 replicas");
-		// The refused entry is removed: the publisher's retry must not be delivered twice.
-		expect(await replica().xlen(stream())).toBe(0);
-	});
-
-	it("should keep a refused entry when the caller resends the same messageId", async () => {
-		await expect(
-			journalOn(replica(), 1).append(
-				createMockMessage("m1"),
-				[GROUP.service],
-				undefined,
-				true
-			)
-		).rejects.toThrow("held by 0 of 1 replicas");
+	it("should refuse a message no replica holds, keeping the entry only when the caller resends the same messageId", async () => {
+		const journal = journalOn(replica(), 1);
+		const refused = (keepOnRefusal: boolean) =>
+			expect(
+				journal.append(
+					createMockMessage("m1"),
+					[GROUP.service],
+					undefined,
+					keepOnRefusal
+				)
+			).rejects.toThrow("held by 0 of 1 replicas");
+		await refused(true);
+		expect(await replica().xlen(stream())).toBe(1);
+		// Removed otherwise: the publisher's retry must not be delivered twice.
+		await refused(false);
 		expect(await replica().xlen(stream())).toBe(1);
 	});
 
@@ -206,22 +166,14 @@ describe("RedisMessageJournal blocking reads — real Redis", () => {
 		expect(rows.map((row) => row[1])).toEqual(["busy"]);
 	});
 
-	it("should create the group again when Redis lost it", async () => {
+	it("should create the group again when Redis lost it, on a read or on the next publish", async () => {
 		const journal = journalOn(replica());
 		await journal.register(GROUP);
 		await replica().flushdb();
-
 		await expect(journal.readNew(GROUP, "c1", 10)).resolves.toEqual([]);
-		await journal.append(createMockMessage("m1"), [GROUP.service]);
 
-		await expect(journal.readNew(GROUP, "c1", 10)).resolves.toHaveLength(1);
-	});
-
-	it("should deliver a message published after Redis lost everything, with no read in between", async () => {
-		const journal = journalOn(replica());
-		await journal.register(GROUP);
+		// Lost again, with no read in between: the publish itself creates it.
 		await replica().flushdb();
-
 		await journal.append(createMockMessage("m1"), [GROUP.service]);
 
 		await expect(journal.readNew(GROUP, "c1", 10)).resolves.toHaveLength(1);

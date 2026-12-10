@@ -12,8 +12,7 @@ info:
 
     Paths and methods are read from the code. Routes mounted from a
     registry entry (ADR-0021) also describe their parameters, request body
-    and responses from the service's Zod schemas; the others do not yet
-    (scripts/api-contract-known-gaps.json, `schemas`).
+    and responses from the service's Zod schemas; the gateway's own routes do not.
 
     Privacy: the truncated caller IP is logged for 31 days, see the Art. 13
     notice, https://github.com/docteur-turboss/trading-model/blob/main/docs/compliance/privacy-notice.md
@@ -55,9 +54,625 @@ components:
       required:
         - "error"
       additionalProperties: false
+    StartDate:
+      anyOf:
+        - type: "string"
+          format: "date-time"
+        - $ref: "#/components/schemas/StartDate2"
+    StartDate2:
+      type: "string"
+      format: "date"
+      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    Docs:
+      type: "object"
+      properties:
+        _id:
+          type: "string"
+        receivedAt:
+          type: "string"
+          format: "date-time"
+        ttl:
+          type: "string"
+          format: "date-time"
+        dataHash:
+          type: "string"
+        previousHash:
+          type: "string"
+        chainSequence:
+          type: "integer"
+        metadata:
+          type: "object"
+          properties:
+            topic:
+              type: "string"
+            eventType:
+              type: "string"
+            publisher:
+              type: "string"
+            instanceId:
+              type: "string"
+            messageId:
+              type: "string"
+            correlationId:
+              type: "string"
+          required:
+            - "topic"
+            - "eventType"
+            - "publisher"
+            - "instanceId"
+            - "messageId"
+          additionalProperties: false
+        payload: {}
+      required:
+        - "_id"
+        - "receivedAt"
+        - "ttl"
+        - "dataHash"
+        - "previousHash"
+        - "chainSequence"
+        - "metadata"
+        - "payload"
+      additionalProperties: false
+    EventsByTopic:
+      type: "object"
+      additionalProperties:
+        type: "integer"
+    Earliest:
+      nullable: true
+      type: "string"
+      format: "date-time"
+    PostV1RiskExecutionAdminKillSwitchBody:
+      type: "object"
+      properties:
+        scope:
+          type: "string"
+          enum:
+            - "global"
+            - "symbol"
+        symbol:
+          type: "string"
+          minLength: 1
+        reason:
+          type: "string"
+          minLength: 1
+      required:
+        - "scope"
+        - "reason"
+    Quantity:
+      type: "number"
+      minimum: 0
+      exclusiveMinimum: true
+    Agent:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+        generation:
+          type: "integer"
+        fitness:
+          type: "number"
+        sharpe:
+          type: "number"
+        avgPnl:
+          type: "number"
+        maxDrawdown:
+          type: "number"
+          minimum: 0
+        evaluatedOn:
+          $ref: "#/components/schemas/EvaluatedOn"
+        gaControl:
+          type: "object"
+          properties:
+            populationSize:
+              type: "integer"
+            elitismFraction:
+              type: "number"
+            survivorFraction:
+              type: "number"
+            episodesPerIndividual:
+              type: "integer"
+            selectionType:
+              type: "string"
+            fitnessType:
+              type: "string"
+          required:
+            - "populationSize"
+            - "elitismFraction"
+            - "survivorFraction"
+            - "episodesPerIndividual"
+            - "selectionType"
+            - "fitnessType"
+          additionalProperties: false
+        network:
+          type: "object"
+          properties:
+            inputDim:
+              type: "integer"
+            outputDim:
+              type: "integer"
+            actions:
+              $ref: "#/components/schemas/Actions"
+            hiddenLayers:
+              type: "array"
+              items:
+                type: "object"
+                properties:
+                  neurons:
+                    type: "integer"
+                  activation:
+                    type: "string"
+                required:
+                  - "neurons"
+                  - "activation"
+                additionalProperties: false
+          required:
+            - "inputDim"
+            - "outputDim"
+            - "hiddenLayers"
+          additionalProperties: false
+        rl:
+          type: "object"
+          properties:
+            gamma:
+              type: "number"
+            learningRate:
+              type: "number"
+            epsilonStart:
+              type: "number"
+            epsilonMin:
+              type: "number"
+            epsilonDecay:
+              type: "number"
+          required:
+            - "gamma"
+            - "learningRate"
+            - "epsilonStart"
+            - "epsilonMin"
+            - "epsilonDecay"
+          additionalProperties: false
+      required:
+        - "id"
+        - "generation"
+        - "fitness"
+        - "sharpe"
+        - "avgPnl"
+        - "maxDrawdown"
+        - "evaluatedOn"
+        - "gaControl"
+        - "network"
+        - "rl"
+      additionalProperties: false
+    EvaluatedOn:
+      type: "string"
+      enum:
+        - "validation"
+        - "test"
+    Actions:
+      type: "array"
+      items:
+        type: "string"
+    Metrics:
+      type: "object"
+      properties:
+        metricsVersion:
+          type: "integer"
+        generation:
+          type: "integer"
+        fitness:
+          type: "number"
+        sharpe:
+          type: "number"
+        avgPnl:
+          type: "number"
+        maxDrawdown:
+          type: "number"
+          minimum: 0
+        evaluatedOn:
+          $ref: "#/components/schemas/EvaluatedOn"
+      required:
+        - "generation"
+        - "fitness"
+        - "sharpe"
+        - "avgPnl"
+        - "maxDrawdown"
+      additionalProperties: false
+    FormatVersion:
+      type: "number"
+      enum:
+        - 1
+    MaxExposureFraction:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    Assets:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+        name:
+          type: "string"
+          minLength: 1
+        assetType:
+          $ref: "#/components/schemas/AssetType"
+        identifier:
+          oneOf:
+            - type: "object"
+              properties:
+                scheme:
+                  type: "string"
+                  enum:
+                    - "ticker"
+                ticker:
+                  type: "string"
+                  pattern: "^[A-Z0-9.-]{1,16}$"
+                exchange:
+                  type: "string"
+                  pattern: "^[A-Z0-9]{4}$"
+              required:
+                - "scheme"
+                - "ticker"
+              additionalProperties: false
+            - type: "object"
+              properties:
+                scheme:
+                  type: "string"
+                  enum:
+                    - "isin"
+                isin:
+                  type: "string"
+                  pattern: "^[A-Z]{2}[A-Z0-9]{9}\\d$"
+              required:
+                - "scheme"
+                - "isin"
+              additionalProperties: false
+            - type: "object"
+              properties:
+                scheme:
+                  type: "string"
+                  enum:
+                    - "contract"
+                chain:
+                  type: "string"
+                  pattern: "^[a-z0-9-]{1,32}$"
+                address:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 128
+              required:
+                - "scheme"
+                - "chain"
+                - "address"
+              additionalProperties: false
+            - type: "object"
+              properties:
+                scheme:
+                  type: "string"
+                  enum:
+                    - "insee"
+                code:
+                  type: "string"
+                  pattern: "^(\\d{5}|2[AB]\\d{3})$"
+              required:
+                - "scheme"
+                - "code"
+              additionalProperties: false
+            - type: "object"
+              properties:
+                scheme:
+                  type: "string"
+                  enum:
+                    - "series"
+                provider:
+                  type: "string"
+                  minLength: 1
+                key:
+                  type: "string"
+                  minLength: 1
+              required:
+                - "scheme"
+                - "provider"
+                - "key"
+              additionalProperties: false
+        applicableDimensions:
+          minItems: 1
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ApplicableDimensions"
+        sector:
+          type: "string"
+          pattern: "^[a-z][a-z0-9_]{0,31}$"
+        areas:
+          type: "array"
+          items:
+            type: "string"
+            pattern: "^[A-Z][A-Z0-9]{1,7}$"
+        exposure:
+          type: "object"
+          properties:
+            assetClass:
+              type: "string"
+              enum:
+                - "equity"
+                - "bond"
+                - "real_estate"
+                - "commodity"
+                - "money_market"
+                - "crypto"
+                - "mixed"
+            replication:
+              type: "string"
+              enum:
+                - "physical"
+                - "synthetic"
+                - "futures"
+            region:
+              type: "string"
+              minLength: 1
+          required:
+            - "assetClass"
+            - "replication"
+          additionalProperties: false
+        entityNames:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 2
+        aliases:
+          type: "object"
+          additionalProperties:
+            type: "string"
+            minLength: 1
+      required:
+        - "id"
+        - "name"
+        - "assetType"
+        - "identifier"
+        - "applicableDimensions"
+        - "sector"
+      additionalProperties: false
+    AssetType:
+      type: "string"
+      enum:
+        - "crypto"
+        - "equity"
+        - "bond"
+        - "real_estate"
+        - "etf"
+        - "commodity_proxy"
+    ApplicableDimensions:
+      type: "string"
+      enum:
+        - "market"
+        - "fundamental"
+        - "social"
+        - "contextual"
+        - "legal"
+        - "macro"
+    AssetId:
+      nullable: true
+      type: "string"
+      pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+    Sector:
+      nullable: true
+      type: "string"
+      pattern: "^[a-z][a-z0-9_]{0,31}$"
+    Area:
+      nullable: true
+      type: "string"
+      pattern: "^[A-Z][A-Z0-9]{1,7}$"
+    Unit:
+      type: "string"
+      minLength: 1
+      maxLength: 32
+    Details:
+      type: "object"
+      additionalProperties:
+        anyOf:
+          - type: "string"
+          - type: "number"
+          - type: "boolean"
+          - type: "string"
+            nullable: true
+            enum:
+              - null
+    Period:
+      type: "object"
+      properties:
+        start:
+          $ref: "#/components/schemas/StartDate2"
+        end:
+          $ref: "#/components/schemas/StartDate2"
+      required:
+        - "start"
+        - "end"
+      additionalProperties: false
+  parameters:
+    Symbol:
+      name: "symbol"
+      in: "path"
+      required: true
+      schema:
+        type: "string"
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    Symbol2:
+      name: "symbol"
+      in: "path"
+      required: true
+      schema:
+        type: "string"
+        minLength: 1
+    Limit:
+      name: "limit"
+      in: "query"
+      required: false
+      schema:
+        default: 500
+        type: "integer"
+        minimum: 1
+        maximum: 5000
+    After:
+      name: "after"
+      in: "query"
+      required: false
+      schema:
+        type: "string"
+    From:
+      name: "from"
+      in: "query"
+      required: false
+      schema:
+        $ref: "#/components/schemas/StartDate"
+    To:
+      name: "to"
+      in: "query"
+      required: false
+      schema:
+        $ref: "#/components/schemas/StartDate"
+    Timestamp:
+      name: "timestamp"
+      in: "path"
+      required: true
+      schema:
+        $ref: "#/components/schemas/StartDate"
   responses:
     Unauthorized: { description: Missing or invalid API key }
     NotFound: { description: "Unknown route, or a major the service does not serve" }
+    Status400:
+      description: "Invalid request"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Status404:
+      description: "Not found"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Status403:
+      description: "Caller not allowed"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Status200:
+      description: "OK"
+      content:
+        "application/json":
+          schema:
+            type: "object"
+            properties:
+              rows:
+                type: "array"
+                items:
+                  type: "object"
+                  properties:
+                    symbol:
+                      type: "string"
+                    market:
+                      type: "string"
+                    source:
+                      type: "string"
+                    interval:
+                      type: "string"
+                    open:
+                      type: "number"
+                    high:
+                      type: "number"
+                    low:
+                      type: "number"
+                    close:
+                      type: "number"
+                    volume:
+                      type: "number"
+                    trades:
+                      type: "integer"
+                    timestamp:
+                      type: "string"
+                      format: "date-time"
+                    closeTimestamp:
+                      type: "string"
+                      format: "date-time"
+                  required:
+                    - "symbol"
+                    - "market"
+                    - "source"
+                    - "interval"
+                    - "open"
+                    - "high"
+                    - "low"
+                    - "close"
+                    - "volume"
+                    - "timestamp"
+                    - "closeTimestamp"
+                  additionalProperties: false
+              nextCursor:
+                nullable: true
+                type: "string"
+              truncated:
+                type: "boolean"
+            required:
+              - "rows"
+              - "nextCursor"
+              - "truncated"
+            additionalProperties: false
+    Status2002:
+      description: "OK"
+      content:
+        "application/json":
+          schema:
+            type: "object"
+            properties:
+              rows:
+                type: "array"
+                items:
+                  type: "object"
+                  properties:
+                    symbol:
+                      type: "string"
+                    market:
+                      type: "string"
+                    source:
+                      type: "string"
+                    open:
+                      type: "number"
+                    high:
+                      type: "number"
+                    low:
+                      type: "number"
+                    last:
+                      type: "number"
+                    volume:
+                      type: "number"
+                    timestamp:
+                      type: "string"
+                      format: "date-time"
+                    closeTimestamp:
+                      type: "string"
+                      format: "date-time"
+                  required:
+                    - "symbol"
+                    - "market"
+                    - "source"
+                    - "open"
+                    - "high"
+                    - "low"
+                    - "last"
+                    - "volume"
+                    - "timestamp"
+                    - "closeTimestamp"
+                  additionalProperties: false
+              nextCursor:
+                nullable: true
+                type: "string"
+              truncated:
+                type: "boolean"
+            required:
+              - "rows"
+              - "nextCursor"
+              - "truncated"
+            additionalProperties: false
 paths:
   /ping:
     get:
@@ -95,22 +710,12 @@ paths:
           in: "query"
           required: false
           schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            $ref: "#/components/schemas/StartDate"
         - name: "endDate"
           in: "query"
           required: false
           schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            $ref: "#/components/schemas/StartDate"
         - name: "withTotal"
           in: "query"
           required: false
@@ -142,55 +747,7 @@ paths:
                   docs:
                     type: "array"
                     items:
-                      type: "object"
-                      properties:
-                        _id:
-                          type: "string"
-                        receivedAt:
-                          type: "string"
-                          format: "date-time"
-                        ttl:
-                          type: "string"
-                          format: "date-time"
-                        dataHash:
-                          type: "string"
-                        previousHash:
-                          type: "string"
-                        chainSequence:
-                          type: "integer"
-                        metadata:
-                          type: "object"
-                          properties:
-                            topic:
-                              type: "string"
-                            eventType:
-                              type: "string"
-                            publisher:
-                              type: "string"
-                            instanceId:
-                              type: "string"
-                            messageId:
-                              type: "string"
-                            correlationId:
-                              type: "string"
-                          required:
-                            - "topic"
-                            - "eventType"
-                            - "publisher"
-                            - "instanceId"
-                            - "messageId"
-                          additionalProperties: false
-                        payload: {}
-                      required:
-                        - "_id"
-                        - "receivedAt"
-                        - "ttl"
-                        - "dataHash"
-                        - "previousHash"
-                        - "chainSequence"
-                        - "metadata"
-                        - "payload"
-                      additionalProperties: false
+                      $ref: "#/components/schemas/Docs"
                   total:
                     type: "integer"
                   nextCursor:
@@ -204,11 +761,7 @@ paths:
                   - "limit"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -233,24 +786,16 @@ paths:
                   totalEvents:
                     type: "integer"
                   eventsByTopic:
-                    type: "object"
-                    additionalProperties:
-                      type: "integer"
+                    $ref: "#/components/schemas/EventsByTopic"
                   eventsByPublisher:
-                    type: "object"
-                    additionalProperties:
-                      type: "integer"
+                    $ref: "#/components/schemas/EventsByTopic"
                   dateRange:
                     type: "object"
                     properties:
                       earliest:
-                        nullable: true
-                        type: "string"
-                        format: "date-time"
+                        $ref: "#/components/schemas/Earliest"
                       latest:
-                        nullable: true
-                        type: "string"
-                        format: "date-time"
+                        $ref: "#/components/schemas/Earliest"
                     required:
                       - "earliest"
                       - "latest"
@@ -287,71 +832,15 @@ paths:
           content:
             "application/json":
               schema:
-                type: "object"
-                properties:
-                  _id:
-                    type: "string"
-                  receivedAt:
-                    type: "string"
-                    format: "date-time"
-                  ttl:
-                    type: "string"
-                    format: "date-time"
-                  dataHash:
-                    type: "string"
-                  previousHash:
-                    type: "string"
-                  chainSequence:
-                    type: "integer"
-                  metadata:
-                    type: "object"
-                    properties:
-                      topic:
-                        type: "string"
-                      eventType:
-                        type: "string"
-                      publisher:
-                        type: "string"
-                      instanceId:
-                        type: "string"
-                      messageId:
-                        type: "string"
-                      correlationId:
-                        type: "string"
-                    required:
-                      - "topic"
-                      - "eventType"
-                      - "publisher"
-                      - "instanceId"
-                      - "messageId"
-                    additionalProperties: false
-                  payload: {}
-                required:
-                  - "_id"
-                  - "receivedAt"
-                  - "ttl"
-                  - "dataHash"
-                  - "previousHash"
-                  - "chainSequence"
-                  - "metadata"
-                  - "payload"
-                additionalProperties: false
+                $ref: "#/components/schemas/Docs"
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: "API key without the scope of the route (read)"
         "404":
-          description: "Not found"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status404"
   /v1/risk-execution/admin/kill-switch:
     post:
       operationId: "postV1RiskExecutionAdminKillSwitch"
@@ -364,22 +853,7 @@ paths:
         content:
           "application/json":
             schema:
-              type: "object"
-              properties:
-                scope:
-                  type: "string"
-                  enum:
-                    - "global"
-                    - "symbol"
-                symbol:
-                  type: "string"
-                  minLength: 1
-                reason:
-                  type: "string"
-                  minLength: 1
-              required:
-                - "scope"
-                - "reason"
+              $ref: "#/components/schemas/PostV1RiskExecutionAdminKillSwitchBody"
       responses:
         "200":
           description: "OK"
@@ -396,19 +870,11 @@ paths:
                   - "status"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"
         "404":
           $ref: "#/components/responses/NotFound"
   /v1/risk-execution/admin/kill-switch/rearm:
@@ -423,22 +889,7 @@ paths:
         content:
           "application/json":
             schema:
-              type: "object"
-              properties:
-                scope:
-                  type: "string"
-                  enum:
-                    - "global"
-                    - "symbol"
-                symbol:
-                  type: "string"
-                  minLength: 1
-                reason:
-                  type: "string"
-                  minLength: 1
-              required:
-                - "scope"
-                - "reason"
+              $ref: "#/components/schemas/PostV1RiskExecutionAdminKillSwitchBody"
       responses:
         "200":
           description: "OK"
@@ -455,19 +906,11 @@ paths:
                   - "status"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"
         "404":
           $ref: "#/components/responses/NotFound"
   /v1/risk-execution/admin/reduce:
@@ -488,13 +931,9 @@ paths:
                   type: "string"
                   minLength: 1
                 quantity:
-                  type: "number"
-                  minimum: 0
-                  exclusiveMinimum: true
+                  $ref: "#/components/schemas/Quantity"
                 limitPrice:
-                  type: "number"
-                  minimum: 0
-                  exclusiveMinimum: true
+                  $ref: "#/components/schemas/Quantity"
               required:
                 - "symbol"
                 - "quantity"
@@ -517,19 +956,11 @@ paths:
                   - "clientOrderId"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: "Caller not allowed"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status403"
         "404":
           $ref: "#/components/responses/NotFound"
   /v1/trader-trainer/best-agent:
@@ -551,110 +982,7 @@ paths:
                     type: "object"
                     properties:
                       agent:
-                        type: "object"
-                        properties:
-                          id:
-                            type: "string"
-                          generation:
-                            type: "integer"
-                          fitness:
-                            type: "number"
-                          sharpe:
-                            type: "number"
-                          avgPnl:
-                            type: "number"
-                          maxDrawdown:
-                            type: "number"
-                            minimum: 0
-                          evaluatedOn:
-                            type: "string"
-                            enum:
-                              - "validation"
-                              - "test"
-                          gaControl:
-                            type: "object"
-                            properties:
-                              populationSize:
-                                type: "integer"
-                              elitismFraction:
-                                type: "number"
-                              survivorFraction:
-                                type: "number"
-                              episodesPerIndividual:
-                                type: "integer"
-                              selectionType:
-                                type: "string"
-                              fitnessType:
-                                type: "string"
-                            required:
-                              - "populationSize"
-                              - "elitismFraction"
-                              - "survivorFraction"
-                              - "episodesPerIndividual"
-                              - "selectionType"
-                              - "fitnessType"
-                            additionalProperties: false
-                          network:
-                            type: "object"
-                            properties:
-                              inputDim:
-                                type: "integer"
-                              outputDim:
-                                type: "integer"
-                              actions:
-                                type: "array"
-                                items:
-                                  type: "string"
-                              hiddenLayers:
-                                type: "array"
-                                items:
-                                  type: "object"
-                                  properties:
-                                    neurons:
-                                      type: "integer"
-                                    activation:
-                                      type: "string"
-                                  required:
-                                    - "neurons"
-                                    - "activation"
-                                  additionalProperties: false
-                            required:
-                              - "inputDim"
-                              - "outputDim"
-                              - "hiddenLayers"
-                            additionalProperties: false
-                          rl:
-                            type: "object"
-                            properties:
-                              gamma:
-                                type: "number"
-                              learningRate:
-                                type: "number"
-                              epsilonStart:
-                                type: "number"
-                              epsilonMin:
-                                type: "number"
-                              epsilonDecay:
-                                type: "number"
-                            required:
-                              - "gamma"
-                              - "learningRate"
-                              - "epsilonStart"
-                              - "epsilonMin"
-                              - "epsilonDecay"
-                            additionalProperties: false
-                        required:
-                          - "id"
-                          - "generation"
-                          - "fitness"
-                          - "sharpe"
-                          - "avgPnl"
-                          - "maxDrawdown"
-                          - "evaluatedOn"
-                          - "gaControl"
-                          - "network"
-                          - "rl"
-                        additionalProperties: false
+                        $ref: "#/components/schemas/Agent"
                       training:
                         type: "boolean"
                       symbol:
@@ -675,11 +1003,7 @@ paths:
         "403":
           description: "API key without the scope of the route (read)"
         "404":
-          description: "Not found"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status404"
   /v1/trader-trainer/models/{symbol}:
     get:
       operationId: "getV1TraderTrainerModelsSymbol"
@@ -688,12 +1012,7 @@ paths:
       summary: "Stored model versions of a symbol, newest first"
       x-registry-entry: "listModels"
       parameters:
-        - name: "symbol"
-          in: "path"
-          required: true
-          schema:
-            type: "string"
-            pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        - $ref: "#/components/parameters/Symbol"
       responses:
         "200":
           description: "OK"
@@ -718,33 +1037,7 @@ paths:
                           type: "string"
                           pattern: "^[0-9a-f]{64}$"
                         metrics:
-                          type: "object"
-                          properties:
-                            metricsVersion:
-                              type: "integer"
-                            generation:
-                              type: "integer"
-                            fitness:
-                              type: "number"
-                            sharpe:
-                              type: "number"
-                            avgPnl:
-                              type: "number"
-                            maxDrawdown:
-                              type: "number"
-                              minimum: 0
-                            evaluatedOn:
-                              type: "string"
-                              enum:
-                                - "validation"
-                                - "test"
-                          required:
-                            - "generation"
-                            - "fitness"
-                            - "sharpe"
-                            - "avgPnl"
-                            - "maxDrawdown"
-                          additionalProperties: false
+                          $ref: "#/components/schemas/Metrics"
                       required:
                         - "symbol"
                         - "version"
@@ -756,11 +1049,7 @@ paths:
                   - "data"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -775,12 +1064,7 @@ paths:
       summary: "Manifest of a model version (everything but the weights)"
       x-registry-entry: "getModel"
       parameters:
-        - name: "symbol"
-          in: "path"
-          required: true
-          schema:
-            type: "string"
-            pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        - $ref: "#/components/parameters/Symbol"
         - name: "version"
           in: "path"
           required: true
@@ -799,9 +1083,7 @@ paths:
                     type: "object"
                     properties:
                       formatVersion:
-                        type: "number"
-                        enum:
-                          - 1
+                        $ref: "#/components/schemas/FormatVersion"
                       symbol:
                         type: "string"
                       version:
@@ -1015,9 +1297,7 @@ paths:
                           dim:
                             type: "integer"
                           fields:
-                            type: "array"
-                            items:
-                              type: "string"
+                            $ref: "#/components/schemas/Actions"
                         required:
                           - "dim"
                           - "fields"
@@ -1029,44 +1309,14 @@ paths:
                         type: "object"
                         properties:
                           maxExposureFraction:
-                            type: "number"
-                            minimum: 0
-                            maximum: 1
+                            $ref: "#/components/schemas/MaxExposureFraction"
                           maxConcentration:
-                            type: "number"
-                            minimum: 0
-                            maximum: 1
+                            $ref: "#/components/schemas/MaxExposureFraction"
                         required:
                           - "maxExposureFraction"
                         additionalProperties: false
                       metrics:
-                        type: "object"
-                        properties:
-                          metricsVersion:
-                            type: "integer"
-                          generation:
-                            type: "integer"
-                          fitness:
-                            type: "number"
-                          sharpe:
-                            type: "number"
-                          avgPnl:
-                            type: "number"
-                          maxDrawdown:
-                            type: "number"
-                            minimum: 0
-                          evaluatedOn:
-                            type: "string"
-                            enum:
-                              - "validation"
-                              - "test"
-                        required:
-                          - "generation"
-                          - "fitness"
-                          - "sharpe"
-                          - "avgPnl"
-                          - "maxDrawdown"
-                        additionalProperties: false
+                        $ref: "#/components/schemas/Metrics"
                       admission:
                         type: "object"
                         properties:
@@ -1194,21 +1444,13 @@ paths:
                   - "data"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: "API key without the scope of the route (read)"
         "404":
-          description: "Not found"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status404"
   /v1/trader-trainer/training-agents:
     get:
       operationId: "getV1TraderTrainerTrainingAgents"
@@ -1235,110 +1477,7 @@ paths:
                             symbol:
                               type: "string"
                             agent:
-                              type: "object"
-                              properties:
-                                id:
-                                  type: "string"
-                                generation:
-                                  type: "integer"
-                                fitness:
-                                  type: "number"
-                                sharpe:
-                                  type: "number"
-                                avgPnl:
-                                  type: "number"
-                                maxDrawdown:
-                                  type: "number"
-                                  minimum: 0
-                                evaluatedOn:
-                                  type: "string"
-                                  enum:
-                                    - "validation"
-                                    - "test"
-                                gaControl:
-                                  type: "object"
-                                  properties:
-                                    populationSize:
-                                      type: "integer"
-                                    elitismFraction:
-                                      type: "number"
-                                    survivorFraction:
-                                      type: "number"
-                                    episodesPerIndividual:
-                                      type: "integer"
-                                    selectionType:
-                                      type: "string"
-                                    fitnessType:
-                                      type: "string"
-                                  required:
-                                    - "populationSize"
-                                    - "elitismFraction"
-                                    - "survivorFraction"
-                                    - "episodesPerIndividual"
-                                    - "selectionType"
-                                    - "fitnessType"
-                                  additionalProperties: false
-                                network:
-                                  type: "object"
-                                  properties:
-                                    inputDim:
-                                      type: "integer"
-                                    outputDim:
-                                      type: "integer"
-                                    actions:
-                                      type: "array"
-                                      items:
-                                        type: "string"
-                                    hiddenLayers:
-                                      type: "array"
-                                      items:
-                                        type: "object"
-                                        properties:
-                                          neurons:
-                                            type: "integer"
-                                          activation:
-                                            type: "string"
-                                        required:
-                                          - "neurons"
-                                          - "activation"
-                                        additionalProperties: false
-                                  required:
-                                    - "inputDim"
-                                    - "outputDim"
-                                    - "hiddenLayers"
-                                  additionalProperties: false
-                                rl:
-                                  type: "object"
-                                  properties:
-                                    gamma:
-                                      type: "number"
-                                    learningRate:
-                                      type: "number"
-                                    epsilonStart:
-                                      type: "number"
-                                    epsilonMin:
-                                      type: "number"
-                                    epsilonDecay:
-                                      type: "number"
-                                  required:
-                                    - "gamma"
-                                    - "learningRate"
-                                    - "epsilonStart"
-                                    - "epsilonMin"
-                                    - "epsilonDecay"
-                                  additionalProperties: false
-                              required:
-                                - "id"
-                                - "generation"
-                                - "fitness"
-                                - "sharpe"
-                                - "avgPnl"
-                                - "maxDrawdown"
-                                - "evaluatedOn"
-                                - "gaControl"
-                                - "network"
-                                - "rl"
-                              additionalProperties: false
+                              $ref: "#/components/schemas/Agent"
                             training:
                               type: "boolean"
                             generation:
@@ -1375,12 +1514,7 @@ paths:
       summary: "Best agent of a symbol, with its latest stored model"
       x-registry-entry: "trainingAgent"
       parameters:
-        - name: "symbol"
-          in: "path"
-          required: true
-          schema:
-            type: "string"
-            minLength: 1
+        - $ref: "#/components/parameters/Symbol2"
       responses:
         "200":
           description: "OK"
@@ -1395,110 +1529,7 @@ paths:
                       symbol:
                         type: "string"
                       agent:
-                        type: "object"
-                        properties:
-                          id:
-                            type: "string"
-                          generation:
-                            type: "integer"
-                          fitness:
-                            type: "number"
-                          sharpe:
-                            type: "number"
-                          avgPnl:
-                            type: "number"
-                          maxDrawdown:
-                            type: "number"
-                            minimum: 0
-                          evaluatedOn:
-                            type: "string"
-                            enum:
-                              - "validation"
-                              - "test"
-                          gaControl:
-                            type: "object"
-                            properties:
-                              populationSize:
-                                type: "integer"
-                              elitismFraction:
-                                type: "number"
-                              survivorFraction:
-                                type: "number"
-                              episodesPerIndividual:
-                                type: "integer"
-                              selectionType:
-                                type: "string"
-                              fitnessType:
-                                type: "string"
-                            required:
-                              - "populationSize"
-                              - "elitismFraction"
-                              - "survivorFraction"
-                              - "episodesPerIndividual"
-                              - "selectionType"
-                              - "fitnessType"
-                            additionalProperties: false
-                          network:
-                            type: "object"
-                            properties:
-                              inputDim:
-                                type: "integer"
-                              outputDim:
-                                type: "integer"
-                              actions:
-                                type: "array"
-                                items:
-                                  type: "string"
-                              hiddenLayers:
-                                type: "array"
-                                items:
-                                  type: "object"
-                                  properties:
-                                    neurons:
-                                      type: "integer"
-                                    activation:
-                                      type: "string"
-                                  required:
-                                    - "neurons"
-                                    - "activation"
-                                  additionalProperties: false
-                            required:
-                              - "inputDim"
-                              - "outputDim"
-                              - "hiddenLayers"
-                            additionalProperties: false
-                          rl:
-                            type: "object"
-                            properties:
-                              gamma:
-                                type: "number"
-                              learningRate:
-                                type: "number"
-                              epsilonStart:
-                                type: "number"
-                              epsilonMin:
-                                type: "number"
-                              epsilonDecay:
-                                type: "number"
-                            required:
-                              - "gamma"
-                              - "learningRate"
-                              - "epsilonStart"
-                              - "epsilonMin"
-                              - "epsilonDecay"
-                            additionalProperties: false
-                        required:
-                          - "id"
-                          - "generation"
-                          - "fitness"
-                          - "sharpe"
-                          - "avgPnl"
-                          - "maxDrawdown"
-                          - "evaluatedOn"
-                          - "gaControl"
-                          - "network"
-                          - "rl"
-                        additionalProperties: false
+                        $ref: "#/components/schemas/Agent"
                       training:
                         type: "boolean"
                       generation:
@@ -1518,33 +1549,7 @@ paths:
                             type: "string"
                             pattern: "^[0-9a-f]{64}$"
                           metrics:
-                            type: "object"
-                            properties:
-                              metricsVersion:
-                                type: "integer"
-                              generation:
-                                type: "integer"
-                              fitness:
-                                type: "number"
-                              sharpe:
-                                type: "number"
-                              avgPnl:
-                                type: "number"
-                              maxDrawdown:
-                                type: "number"
-                                minimum: 0
-                              evaluatedOn:
-                                type: "string"
-                                enum:
-                                  - "validation"
-                                  - "test"
-                            required:
-                              - "generation"
-                              - "fitness"
-                              - "sharpe"
-                              - "avgPnl"
-                              - "maxDrawdown"
-                            additionalProperties: false
+                            $ref: "#/components/schemas/Metrics"
                         required:
                           - "symbol"
                           - "version"
@@ -1563,21 +1568,13 @@ paths:
                   - "data"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: "API key without the scope of the route (read)"
         "404":
-          description: "Not found"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status404"
   /v1/trader-trainer/training-status:
     get:
       operationId: "getV1TraderTrainerTrainingStatus"
@@ -1624,113 +1621,16 @@ paths:
       summary: "Candles of a symbol"
       x-registry-entry: "candlesBySymbol"
       parameters:
-        - name: "symbol"
-          in: "path"
-          required: true
-          schema:
-            type: "string"
-            minLength: 1
-        - name: "limit"
-          in: "query"
-          required: false
-          schema:
-            default: 500
-            type: "integer"
-            minimum: 1
-            maximum: 5000
-        - name: "after"
-          in: "query"
-          required: false
-          schema:
-            type: "string"
-        - name: "from"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-        - name: "to"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        - $ref: "#/components/parameters/Symbol2"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
       responses:
         "200":
-          description: "OK"
-          content:
-            "application/json":
-              schema:
-                type: "object"
-                properties:
-                  rows:
-                    type: "array"
-                    items:
-                      type: "object"
-                      properties:
-                        symbol:
-                          type: "string"
-                        market:
-                          type: "string"
-                        source:
-                          type: "string"
-                        interval:
-                          type: "string"
-                        open:
-                          type: "number"
-                        high:
-                          type: "number"
-                        low:
-                          type: "number"
-                        close:
-                          type: "number"
-                        volume:
-                          type: "number"
-                        trades:
-                          type: "integer"
-                        timestamp:
-                          type: "string"
-                          format: "date-time"
-                        closeTimestamp:
-                          type: "string"
-                          format: "date-time"
-                      required:
-                        - "symbol"
-                        - "market"
-                        - "source"
-                        - "interval"
-                        - "open"
-                        - "high"
-                        - "low"
-                        - "close"
-                        - "volume"
-                        - "timestamp"
-                        - "closeTimestamp"
-                      additionalProperties: false
-                  nextCursor:
-                    nullable: true
-                    type: "string"
-                  truncated:
-                    type: "boolean"
-                required:
-                  - "rows"
-                  - "nextCursor"
-                  - "truncated"
-                additionalProperties: false
+          $ref: "#/components/responses/Status200"
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1745,117 +1645,16 @@ paths:
       summary: "Candles opened after a date; `to` is required, at most 7 days after the date (400 otherwise)"
       x-registry-entry: "candlesSince"
       parameters:
-        - name: "timestamp"
-          in: "path"
-          required: true
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-        - name: "limit"
-          in: "query"
-          required: false
-          schema:
-            default: 500
-            type: "integer"
-            minimum: 1
-            maximum: 5000
-        - name: "after"
-          in: "query"
-          required: false
-          schema:
-            type: "string"
-        - name: "from"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-        - name: "to"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
       responses:
         "200":
-          description: "OK"
-          content:
-            "application/json":
-              schema:
-                type: "object"
-                properties:
-                  rows:
-                    type: "array"
-                    items:
-                      type: "object"
-                      properties:
-                        symbol:
-                          type: "string"
-                        market:
-                          type: "string"
-                        source:
-                          type: "string"
-                        interval:
-                          type: "string"
-                        open:
-                          type: "number"
-                        high:
-                          type: "number"
-                        low:
-                          type: "number"
-                        close:
-                          type: "number"
-                        volume:
-                          type: "number"
-                        trades:
-                          type: "integer"
-                        timestamp:
-                          type: "string"
-                          format: "date-time"
-                        closeTimestamp:
-                          type: "string"
-                          format: "date-time"
-                      required:
-                        - "symbol"
-                        - "market"
-                        - "source"
-                        - "interval"
-                        - "open"
-                        - "high"
-                        - "low"
-                        - "close"
-                        - "volume"
-                        - "timestamp"
-                        - "closeTimestamp"
-                      additionalProperties: false
-                  nextCursor:
-                    nullable: true
-                    type: "string"
-                  truncated:
-                    type: "boolean"
-                required:
-                  - "rows"
-                  - "nextCursor"
-                  - "truncated"
-                additionalProperties: false
+          $ref: "#/components/responses/Status200"
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1880,161 +1679,7 @@ paths:
                   assets:
                     type: "array"
                     items:
-                      type: "object"
-                      properties:
-                        id:
-                          type: "string"
-                          pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
-                        name:
-                          type: "string"
-                          minLength: 1
-                        assetType:
-                          type: "string"
-                          enum:
-                            - "crypto"
-                            - "equity"
-                            - "bond"
-                            - "real_estate"
-                            - "etf"
-                            - "commodity_proxy"
-                        identifier:
-                          oneOf:
-                            - type: "object"
-                              properties:
-                                scheme:
-                                  type: "string"
-                                  enum:
-                                    - "ticker"
-                                ticker:
-                                  type: "string"
-                                  pattern: "^[A-Z0-9.-]{1,16}$"
-                                exchange:
-                                  type: "string"
-                                  pattern: "^[A-Z0-9]{4}$"
-                              required:
-                                - "scheme"
-                                - "ticker"
-                              additionalProperties: false
-                            - type: "object"
-                              properties:
-                                scheme:
-                                  type: "string"
-                                  enum:
-                                    - "isin"
-                                isin:
-                                  type: "string"
-                                  pattern: "^[A-Z]{2}[A-Z0-9]{9}\\d$"
-                              required:
-                                - "scheme"
-                                - "isin"
-                              additionalProperties: false
-                            - type: "object"
-                              properties:
-                                scheme:
-                                  type: "string"
-                                  enum:
-                                    - "contract"
-                                chain:
-                                  type: "string"
-                                  pattern: "^[a-z0-9-]{1,32}$"
-                                address:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 128
-                              required:
-                                - "scheme"
-                                - "chain"
-                                - "address"
-                              additionalProperties: false
-                            - type: "object"
-                              properties:
-                                scheme:
-                                  type: "string"
-                                  enum:
-                                    - "insee"
-                                code:
-                                  type: "string"
-                                  pattern: "^(\\d{5}|2[AB]\\d{3})$"
-                              required:
-                                - "scheme"
-                                - "code"
-                              additionalProperties: false
-                            - type: "object"
-                              properties:
-                                scheme:
-                                  type: "string"
-                                  enum:
-                                    - "series"
-                                provider:
-                                  type: "string"
-                                  minLength: 1
-                                key:
-                                  type: "string"
-                                  minLength: 1
-                              required:
-                                - "scheme"
-                                - "provider"
-                                - "key"
-                              additionalProperties: false
-                        applicableDimensions:
-                          minItems: 1
-                          type: "array"
-                          items:
-                            type: "string"
-                            enum:
-                              - "market"
-                              - "fundamental"
-                              - "social"
-                              - "contextual"
-                              - "legal"
-                              - "macro"
-                        sector:
-                          type: "string"
-                          pattern: "^[a-z][a-z0-9_]{0,31}$"
-                        areas:
-                          type: "array"
-                          items:
-                            type: "string"
-                            pattern: "^[A-Z][A-Z0-9]{1,7}$"
-                        exposure:
-                          type: "object"
-                          properties:
-                            assetClass:
-                              type: "string"
-                              enum:
-                                - "equity"
-                                - "bond"
-                                - "real_estate"
-                                - "commodity"
-                                - "money_market"
-                                - "crypto"
-                                - "mixed"
-                            replication:
-                              type: "string"
-                              enum:
-                                - "physical"
-                                - "synthetic"
-                                - "futures"
-                            region:
-                              type: "string"
-                              minLength: 1
-                          required:
-                            - "assetClass"
-                            - "replication"
-                          additionalProperties: false
-                        aliases:
-                          type: "object"
-                          additionalProperties:
-                            type: "string"
-                            minLength: 1
-                      required:
-                        - "id"
-                        - "name"
-                        - "assetType"
-                        - "identifier"
-                        - "applicableDimensions"
-                        - "sector"
-                      additionalProperties: false
+                      $ref: "#/components/schemas/Assets"
                 required:
                   - "assets"
                 additionalProperties: false
@@ -2062,34 +1707,17 @@ paths:
           in: "query"
           required: true
           schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            $ref: "#/components/schemas/StartDate"
         - name: "to"
           in: "query"
           required: true
           schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            $ref: "#/components/schemas/StartDate"
         - name: "dimension"
           in: "query"
           required: false
           schema:
-            type: "string"
-            enum:
-              - "market"
-              - "fundamental"
-              - "social"
-              - "contextual"
-              - "legal"
-              - "macro"
+            $ref: "#/components/schemas/ApplicableDimensions"
         - name: "metric"
           in: "query"
           required: false
@@ -2111,161 +1739,7 @@ paths:
                 type: "object"
                 properties:
                   asset:
-                    type: "object"
-                    properties:
-                      id:
-                        type: "string"
-                        pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
-                      name:
-                        type: "string"
-                        minLength: 1
-                      assetType:
-                        type: "string"
-                        enum:
-                          - "crypto"
-                          - "equity"
-                          - "bond"
-                          - "real_estate"
-                          - "etf"
-                          - "commodity_proxy"
-                      identifier:
-                        oneOf:
-                          - type: "object"
-                            properties:
-                              scheme:
-                                type: "string"
-                                enum:
-                                  - "ticker"
-                              ticker:
-                                type: "string"
-                                pattern: "^[A-Z0-9.-]{1,16}$"
-                              exchange:
-                                type: "string"
-                                pattern: "^[A-Z0-9]{4}$"
-                            required:
-                              - "scheme"
-                              - "ticker"
-                            additionalProperties: false
-                          - type: "object"
-                            properties:
-                              scheme:
-                                type: "string"
-                                enum:
-                                  - "isin"
-                              isin:
-                                type: "string"
-                                pattern: "^[A-Z]{2}[A-Z0-9]{9}\\d$"
-                            required:
-                              - "scheme"
-                              - "isin"
-                            additionalProperties: false
-                          - type: "object"
-                            properties:
-                              scheme:
-                                type: "string"
-                                enum:
-                                  - "contract"
-                              chain:
-                                type: "string"
-                                pattern: "^[a-z0-9-]{1,32}$"
-                              address:
-                                type: "string"
-                                minLength: 1
-                                maxLength: 128
-                            required:
-                              - "scheme"
-                              - "chain"
-                              - "address"
-                            additionalProperties: false
-                          - type: "object"
-                            properties:
-                              scheme:
-                                type: "string"
-                                enum:
-                                  - "insee"
-                              code:
-                                type: "string"
-                                pattern: "^(\\d{5}|2[AB]\\d{3})$"
-                            required:
-                              - "scheme"
-                              - "code"
-                            additionalProperties: false
-                          - type: "object"
-                            properties:
-                              scheme:
-                                type: "string"
-                                enum:
-                                  - "series"
-                              provider:
-                                type: "string"
-                                minLength: 1
-                              key:
-                                type: "string"
-                                minLength: 1
-                            required:
-                              - "scheme"
-                              - "provider"
-                              - "key"
-                            additionalProperties: false
-                      applicableDimensions:
-                        minItems: 1
-                        type: "array"
-                        items:
-                          type: "string"
-                          enum:
-                            - "market"
-                            - "fundamental"
-                            - "social"
-                            - "contextual"
-                            - "legal"
-                            - "macro"
-                      sector:
-                        type: "string"
-                        pattern: "^[a-z][a-z0-9_]{0,31}$"
-                      areas:
-                        type: "array"
-                        items:
-                          type: "string"
-                          pattern: "^[A-Z][A-Z0-9]{1,7}$"
-                      exposure:
-                        type: "object"
-                        properties:
-                          assetClass:
-                            type: "string"
-                            enum:
-                              - "equity"
-                              - "bond"
-                              - "real_estate"
-                              - "commodity"
-                              - "money_market"
-                              - "crypto"
-                              - "mixed"
-                          replication:
-                            type: "string"
-                            enum:
-                              - "physical"
-                              - "synthetic"
-                              - "futures"
-                          region:
-                            type: "string"
-                            minLength: 1
-                        required:
-                          - "assetClass"
-                          - "replication"
-                        additionalProperties: false
-                      aliases:
-                        type: "object"
-                        additionalProperties:
-                          type: "string"
-                          minLength: 1
-                    required:
-                      - "id"
-                      - "name"
-                      - "assetType"
-                      - "identifier"
-                      - "applicableDimensions"
-                      - "sector"
-                    additionalProperties: false
+                    $ref: "#/components/schemas/Assets"
                   signals:
                     type: "array"
                     items:
@@ -2276,24 +1750,16 @@ paths:
                               type: "string"
                               pattern: "^[0-9a-f]{64}$"
                             schemaVersion:
-                              type: "number"
-                              enum:
-                                - 1
+                              $ref: "#/components/schemas/FormatVersion"
                             sourceId:
                               type: "string"
                               pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                             assetId:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+                              $ref: "#/components/schemas/AssetId"
                             sector:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[a-z][a-z0-9_]{0,31}$"
+                              $ref: "#/components/schemas/Sector"
                             area:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z][A-Z0-9]{1,7}$"
+                              $ref: "#/components/schemas/Area"
                             observedAt:
                               type: "string"
                               format: "date-time"
@@ -2301,9 +1767,7 @@ paths:
                               type: "string"
                               format: "date-time"
                             confidenceScore:
-                              type: "number"
-                              minimum: 0
-                              maximum: 1
+                              $ref: "#/components/schemas/MaxExposureFraction"
                             dimension:
                               type: "string"
                               enum:
@@ -2317,35 +1781,11 @@ paths:
                                 value:
                                   type: "number"
                                 unit:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 32
+                                  $ref: "#/components/schemas/Unit"
                                 details:
-                                  type: "object"
-                                  additionalProperties:
-                                    anyOf:
-                                      - type: "string"
-                                      - type: "number"
-                                      - type: "boolean"
-                                      - type: "string"
-                                        nullable: true
-                                        enum:
-                                          - null
+                                  $ref: "#/components/schemas/Details"
                                 period:
-                                  type: "object"
-                                  properties:
-                                    start:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                    end:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                  required:
-                                    - "start"
-                                    - "end"
-                                  additionalProperties: false
+                                  $ref: "#/components/schemas/Period"
                               required:
                                 - "metric"
                                 - "value"
@@ -2370,24 +1810,16 @@ paths:
                               type: "string"
                               pattern: "^[0-9a-f]{64}$"
                             schemaVersion:
-                              type: "number"
-                              enum:
-                                - 1
+                              $ref: "#/components/schemas/FormatVersion"
                             sourceId:
                               type: "string"
                               pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                             assetId:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+                              $ref: "#/components/schemas/AssetId"
                             sector:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[a-z][a-z0-9_]{0,31}$"
+                              $ref: "#/components/schemas/Sector"
                             area:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z][A-Z0-9]{1,7}$"
+                              $ref: "#/components/schemas/Area"
                             observedAt:
                               type: "string"
                               format: "date-time"
@@ -2395,9 +1827,7 @@ paths:
                               type: "string"
                               format: "date-time"
                             confidenceScore:
-                              type: "number"
-                              minimum: 0
-                              maximum: 1
+                              $ref: "#/components/schemas/MaxExposureFraction"
                             dimension:
                               type: "string"
                               enum:
@@ -2411,35 +1841,11 @@ paths:
                                 value:
                                   type: "number"
                                 unit:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 32
+                                  $ref: "#/components/schemas/Unit"
                                 details:
-                                  type: "object"
-                                  additionalProperties:
-                                    anyOf:
-                                      - type: "string"
-                                      - type: "number"
-                                      - type: "boolean"
-                                      - type: "string"
-                                        nullable: true
-                                        enum:
-                                          - null
+                                  $ref: "#/components/schemas/Details"
                                 period:
-                                  type: "object"
-                                  properties:
-                                    start:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                    end:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                  required:
-                                    - "start"
-                                    - "end"
-                                  additionalProperties: false
+                                  $ref: "#/components/schemas/Period"
                                 filing:
                                   type: "object"
                                   properties:
@@ -2487,24 +1893,16 @@ paths:
                               type: "string"
                               pattern: "^[0-9a-f]{64}$"
                             schemaVersion:
-                              type: "number"
-                              enum:
-                                - 1
+                              $ref: "#/components/schemas/FormatVersion"
                             sourceId:
                               type: "string"
                               pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                             assetId:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+                              $ref: "#/components/schemas/AssetId"
                             sector:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[a-z][a-z0-9_]{0,31}$"
+                              $ref: "#/components/schemas/Sector"
                             area:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z][A-Z0-9]{1,7}$"
+                              $ref: "#/components/schemas/Area"
                             observedAt:
                               type: "string"
                               format: "date-time"
@@ -2512,9 +1910,7 @@ paths:
                               type: "string"
                               format: "date-time"
                             confidenceScore:
-                              type: "number"
-                              minimum: 0
-                              maximum: 1
+                              $ref: "#/components/schemas/MaxExposureFraction"
                             dimension:
                               type: "string"
                               enum:
@@ -2528,20 +1924,9 @@ paths:
                                 value:
                                   type: "number"
                                 unit:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 32
+                                  $ref: "#/components/schemas/Unit"
                                 details:
-                                  type: "object"
-                                  additionalProperties:
-                                    anyOf:
-                                      - type: "string"
-                                      - type: "number"
-                                      - type: "boolean"
-                                      - type: "string"
-                                        nullable: true
-                                        enum:
-                                          - null
+                                  $ref: "#/components/schemas/Details"
                                 platform:
                                   type: "string"
                                   minLength: 1
@@ -2549,20 +1934,7 @@ paths:
                                   type: "string"
                                   minLength: 1
                                 period:
-                                  type: "object"
-                                  properties:
-                                    start:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                    end:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                  required:
-                                    - "start"
-                                    - "end"
-                                  additionalProperties: false
+                                  $ref: "#/components/schemas/Period"
                               required:
                                 - "metric"
                                 - "value"
@@ -2590,24 +1962,16 @@ paths:
                               type: "string"
                               pattern: "^[0-9a-f]{64}$"
                             schemaVersion:
-                              type: "number"
-                              enum:
-                                - 1
+                              $ref: "#/components/schemas/FormatVersion"
                             sourceId:
                               type: "string"
                               pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                             assetId:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+                              $ref: "#/components/schemas/AssetId"
                             sector:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[a-z][a-z0-9_]{0,31}$"
+                              $ref: "#/components/schemas/Sector"
                             area:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z][A-Z0-9]{1,7}$"
+                              $ref: "#/components/schemas/Area"
                             observedAt:
                               type: "string"
                               format: "date-time"
@@ -2615,9 +1979,7 @@ paths:
                               type: "string"
                               format: "date-time"
                             confidenceScore:
-                              type: "number"
-                              minimum: 0
-                              maximum: 1
+                              $ref: "#/components/schemas/MaxExposureFraction"
                             dimension:
                               type: "string"
                               enum:
@@ -2631,20 +1993,9 @@ paths:
                                 value:
                                   type: "number"
                                 unit:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 32
+                                  $ref: "#/components/schemas/Unit"
                                 details:
-                                  type: "object"
-                                  additionalProperties:
-                                    anyOf:
-                                      - type: "string"
-                                      - type: "number"
-                                      - type: "boolean"
-                                      - type: "string"
-                                        nullable: true
-                                        enum:
-                                          - null
+                                  $ref: "#/components/schemas/Details"
                                 location:
                                   type: "object"
                                   properties:
@@ -2688,24 +2039,16 @@ paths:
                               type: "string"
                               pattern: "^[0-9a-f]{64}$"
                             schemaVersion:
-                              type: "number"
-                              enum:
-                                - 1
+                              $ref: "#/components/schemas/FormatVersion"
                             sourceId:
                               type: "string"
                               pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                             assetId:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+                              $ref: "#/components/schemas/AssetId"
                             sector:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[a-z][a-z0-9_]{0,31}$"
+                              $ref: "#/components/schemas/Sector"
                             area:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z][A-Z0-9]{1,7}$"
+                              $ref: "#/components/schemas/Area"
                             observedAt:
                               type: "string"
                               format: "date-time"
@@ -2713,9 +2056,7 @@ paths:
                               type: "string"
                               format: "date-time"
                             confidenceScore:
-                              type: "number"
-                              minimum: 0
-                              maximum: 1
+                              $ref: "#/components/schemas/MaxExposureFraction"
                             dimension:
                               type: "string"
                               enum:
@@ -2729,20 +2070,9 @@ paths:
                                 value:
                                   type: "number"
                                 unit:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 32
+                                  $ref: "#/components/schemas/Unit"
                                 details:
-                                  type: "object"
-                                  additionalProperties:
-                                    anyOf:
-                                      - type: "string"
-                                      - type: "number"
-                                      - type: "boolean"
-                                      - type: "string"
-                                        nullable: true
-                                        enum:
-                                          - null
+                                  $ref: "#/components/schemas/Details"
                                 jurisdiction:
                                   type: "string"
                                   minLength: 1
@@ -2771,24 +2101,16 @@ paths:
                               type: "string"
                               pattern: "^[0-9a-f]{64}$"
                             schemaVersion:
-                              type: "number"
-                              enum:
-                                - 1
+                              $ref: "#/components/schemas/FormatVersion"
                             sourceId:
                               type: "string"
                               pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
                             assetId:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z0-9][A-Z0-9_-]{0,31}$"
+                              $ref: "#/components/schemas/AssetId"
                             sector:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[a-z][a-z0-9_]{0,31}$"
+                              $ref: "#/components/schemas/Sector"
                             area:
-                              nullable: true
-                              type: "string"
-                              pattern: "^[A-Z][A-Z0-9]{1,7}$"
+                              $ref: "#/components/schemas/Area"
                             observedAt:
                               type: "string"
                               format: "date-time"
@@ -2796,9 +2118,7 @@ paths:
                               type: "string"
                               format: "date-time"
                             confidenceScore:
-                              type: "number"
-                              minimum: 0
-                              maximum: 1
+                              $ref: "#/components/schemas/MaxExposureFraction"
                             dimension:
                               type: "string"
                               enum:
@@ -2812,38 +2132,14 @@ paths:
                                 value:
                                   type: "number"
                                 unit:
-                                  type: "string"
-                                  minLength: 1
-                                  maxLength: 32
+                                  $ref: "#/components/schemas/Unit"
                                 details:
-                                  type: "object"
-                                  additionalProperties:
-                                    anyOf:
-                                      - type: "string"
-                                      - type: "number"
-                                      - type: "boolean"
-                                      - type: "string"
-                                        nullable: true
-                                        enum:
-                                          - null
+                                  $ref: "#/components/schemas/Details"
                                 area:
                                   type: "string"
                                   minLength: 1
                                 period:
-                                  type: "object"
-                                  properties:
-                                    start:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                    end:
-                                      type: "string"
-                                      format: "date"
-                                      pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                                  required:
-                                    - "start"
-                                    - "end"
-                                  additionalProperties: false
+                                  $ref: "#/components/schemas/Period"
                               required:
                                 - "metric"
                                 - "value"
@@ -2872,21 +2168,13 @@ paths:
                   - "truncated"
                 additionalProperties: false
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: "API key without the scope of the route (read)"
         "404":
-          description: "Not found"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status404"
   /v2/financial-scraper/signals/sources:
     get:
       operationId: "getV2FinancialScraperSignalsSources"
@@ -2917,23 +2205,9 @@ paths:
                             type: "object"
                             properties:
                               assetType:
-                                type: "string"
-                                enum:
-                                  - "crypto"
-                                  - "equity"
-                                  - "bond"
-                                  - "real_estate"
-                                  - "etf"
-                                  - "commodity_proxy"
+                                $ref: "#/components/schemas/AssetType"
                               dimension:
-                                type: "string"
-                                enum:
-                                  - "market"
-                                  - "fundamental"
-                                  - "social"
-                                  - "contextual"
-                                  - "legal"
-                                  - "macro"
+                                $ref: "#/components/schemas/ApplicableDimensions"
                             required:
                               - "assetType"
                               - "dimension"
@@ -2973,108 +2247,16 @@ paths:
       summary: "24h tickers of a symbol"
       x-registry-entry: "tickersBySymbol"
       parameters:
-        - name: "symbol"
-          in: "path"
-          required: true
-          schema:
-            type: "string"
-            minLength: 1
-        - name: "limit"
-          in: "query"
-          required: false
-          schema:
-            default: 500
-            type: "integer"
-            minimum: 1
-            maximum: 5000
-        - name: "after"
-          in: "query"
-          required: false
-          schema:
-            type: "string"
-        - name: "from"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-        - name: "to"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        - $ref: "#/components/parameters/Symbol2"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
       responses:
         "200":
-          description: "OK"
-          content:
-            "application/json":
-              schema:
-                type: "object"
-                properties:
-                  rows:
-                    type: "array"
-                    items:
-                      type: "object"
-                      properties:
-                        symbol:
-                          type: "string"
-                        market:
-                          type: "string"
-                        source:
-                          type: "string"
-                        open:
-                          type: "number"
-                        high:
-                          type: "number"
-                        low:
-                          type: "number"
-                        last:
-                          type: "number"
-                        volume:
-                          type: "number"
-                        timestamp:
-                          type: "string"
-                          format: "date-time"
-                        closeTimestamp:
-                          type: "string"
-                          format: "date-time"
-                      required:
-                        - "symbol"
-                        - "market"
-                        - "source"
-                        - "open"
-                        - "high"
-                        - "low"
-                        - "last"
-                        - "volume"
-                        - "timestamp"
-                        - "closeTimestamp"
-                      additionalProperties: false
-                  nextCursor:
-                    nullable: true
-                    type: "string"
-                  truncated:
-                    type: "boolean"
-                required:
-                  - "rows"
-                  - "nextCursor"
-                  - "truncated"
-                additionalProperties: false
+          $ref: "#/components/responses/Status2002"
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3089,112 +2271,16 @@ paths:
       summary: "Latest 24h ticker of each symbol opened at or before this instant"
       x-registry-entry: "tickersAt"
       parameters:
-        - name: "timestamp"
-          in: "path"
-          required: true
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-        - name: "limit"
-          in: "query"
-          required: false
-          schema:
-            default: 500
-            type: "integer"
-            minimum: 1
-            maximum: 5000
-        - name: "after"
-          in: "query"
-          required: false
-          schema:
-            type: "string"
-        - name: "from"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-        - name: "to"
-          in: "query"
-          required: false
-          schema:
-            anyOf:
-              - type: "string"
-                format: "date-time"
-              - type: "string"
-                format: "date"
-                pattern: "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
       responses:
         "200":
-          description: "OK"
-          content:
-            "application/json":
-              schema:
-                type: "object"
-                properties:
-                  rows:
-                    type: "array"
-                    items:
-                      type: "object"
-                      properties:
-                        symbol:
-                          type: "string"
-                        market:
-                          type: "string"
-                        source:
-                          type: "string"
-                        open:
-                          type: "number"
-                        high:
-                          type: "number"
-                        low:
-                          type: "number"
-                        last:
-                          type: "number"
-                        volume:
-                          type: "number"
-                        timestamp:
-                          type: "string"
-                          format: "date-time"
-                        closeTimestamp:
-                          type: "string"
-                          format: "date-time"
-                      required:
-                        - "symbol"
-                        - "market"
-                        - "source"
-                        - "open"
-                        - "high"
-                        - "low"
-                        - "last"
-                        - "volume"
-                        - "timestamp"
-                        - "closeTimestamp"
-                      additionalProperties: false
-                  nextCursor:
-                    nullable: true
-                    type: "string"
-                  truncated:
-                    type: "boolean"
-                required:
-                  - "rows"
-                  - "nextCursor"
-                  - "truncated"
-                additionalProperties: false
+          $ref: "#/components/responses/Status2002"
         "400":
-          description: "Invalid request"
-          content:
-            "application/json":
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Status400"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

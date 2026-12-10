@@ -9,7 +9,7 @@ import {
 	eventInputLayout,
 	networkInputLayout,
 } from "../domain/agent/agent-state";
-import type { WindowSet } from "../domain/genetic-algorithm/ga-runner";
+import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import { SIMULATOR_PARAMS } from "../domain/genetic-algorithm/rl-backend";
 import { summaryFromManifest } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
@@ -70,7 +70,7 @@ export class ModelArtifactService {
 		private readonly _dataBuffer: MarketDataBuffer,
 		private readonly _deps: Pick<
 			TrainerDeps,
-			"models" | "instanceId" | "dailyCosts"
+			"models" | "instanceId" | "dailyCosts" | "settings"
 		>
 	) {}
 
@@ -213,12 +213,18 @@ export class ModelArtifactService {
 			return;
 		}
 		const costs = this._deps.dailyCosts(symbol);
+		// A bracket-exit model is replayed and admitted with the rule it learned (ADR-0096).
+		const bracketExits = this._deps.settings.bracketExits;
 		return {
 			...last.replay,
 			testFrom,
-			...(costs && {
-				intervalMs: DAY_MS,
-				simulator: { ...SIMULATOR_PARAMS, ...costs },
+			...(costs && { intervalMs: DAY_MS }),
+			...((costs || bracketExits) && {
+				simulator: {
+					...SIMULATOR_PARAMS,
+					...costs,
+					...(bracketExits && { bracketExits }),
+				},
 			}),
 		};
 	}

@@ -1,55 +1,17 @@
 #!/usr/bin/env bun
-// =============================================================================
-//  api-contract.mjs — HTTP API contract between the code, its OpenAPI and its
-//  documentation.
-//
-//  The routes are read from the services' Express route declarations (TypeScript
-//  AST, not regexes). From them:
-//    1. docs/services/openapi/api-gateway.yaml is generated (`--write`) from
-//       the gateway's PUBLIC_ROUTES and checked to be up to date (default):
-//       editing the spec by hand, or adding a route without regenerating it,
-//       fails CI. Every route of a proxied service must be either public or
-//       service-to-service, and every public route must exist.
-//       Routes mounted from a registry entry (`mountRoute(router, X.key, ...)`,
-//       ADR-0021) take their parameters, body and responses from the entry's
-//       Zod schemas; public routes without an entry are known gaps.
-//       Service-to-service routes must all come from an entry: they are
-//       published per service in docs/services/openapi/internal/<service>.yaml.
-//    2. The documentation cannot describe routes that do not exist: gateway
-//       URLs (`/v<major>/<service>/...`, public routes only) in any Markdown file, and the route tables
-//       of docs/services/<service>.md. Entries already broken are listed in
-//       api-contract-known-gaps.json: a new broken entry fails, and so does a
-//       listed entry that now works or no longer exists (the list can only
-//       shrink).
-//
-//    3. Every service-to-service route has a caller (CALLERS): the call is
-//       searched in the caller's sources, so a route nobody calls, or whose
-//       caller stopped calling it, fails. A route kept without a caller on
-//       purpose is listed in AWAITING_CALLER with its reason. No workspace
-//       may open a WebSocket server: the last one (audit-logger's worker
-//       protocol) had no client and was removed (ADR-0029).
-//
-//  There is no frontend consumer to check (admin-interface removed, ADR-0018).
-//
-//  Runs under bun: the registries are TypeScript, loaded from the workspace
-//  sources (no build needed, pre-push runs this before building) through the
-//  paths of scripts/api-contract.tsconfig.json.
-//
-//  Usage: bun run api:check | bun run api:write
-// =============================================================================
+// HTTP routes (TypeScript AST) vs the generated OpenAPI, the docs and the callers:
+// docs/services/openapi/README.md, ADR-0021, ADR-0029. Usage: bun run api:check | bun run api:write
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
-import { WORKSPACE_ROOTS, walk as walkFiles } from "./lib/fs.mjs";
+import { join, relative } from "node:path";
+import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 
-const ROOT = resolve(import.meta.dirname, "..");
 const SPEC_PATH = join(ROOT, "docs/services/openapi/api-gateway.yaml");
-const KNOWN_GAPS_PATH = join(ROOT, "scripts/api-contract-known-gaps.json");
-const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/config/workload-identity.ts");
+const IDENTITY_PATH = join(ROOT, "packages/runtime-http/src/spiffe.ts");
 const PUBLIC_ROUTES_PATH = join(ROOT, "services/api-gateway/src/shared/public-routes.ts");
 const API_MAJOR_VERSION = 1;
 
@@ -69,10 +31,7 @@ const SERVICE_TO_SERVICE = {
 	"financial-scraper": ["GET /v2/candles/latest"],
 };
 
-/**
- * Who calls each service-to-service route, and the call that proves it: a
- * pattern searched in the caller's non-test sources.
- */
+/** Caller of each service-to-service route and the call searched in its non-test sources. */
 const CALLERS = {
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
 	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /\/intents`/ },
@@ -90,17 +49,9 @@ const AWAITING_CALLER = {
 /** A WebSocket server needs a client in the repository; none exists (ADR-0029). */
 const WEBSOCKET_SERVER = /new\s+WebSocketServer\(|\.on\(\s*["']upgrade["']|handleUpgrade\(/;
 
-/**
- * Routes a service gets from a package, when its source calls the mounting
- * function. `files` are read like service sources; `routes` are declared here
- * when the package builds the path at runtime.
- */
-const ROUTE_PROVIDERS = [
-	{
-		mountedBy: /createServiceServer\(|createSecureServer\(/,
-		files: ["packages/runtime-http/src/configure-app.ts"],
-	},
-];
+/** Routes of runtime-http, read like service sources when the service calls the mounting function. */
+const PROVIDER_FILE = "packages/runtime-http/src/configure-app.ts";
+const PROVIDER_MOUNT = /createServiceServer\(|createSecureServer\(/;
 
 /** Markdown read for gateway URLs (generated TypeDoc output excluded). */
 const DOC_ROOTS = ["README.md", "docs", "services", "packages", "deploy"];
@@ -110,8 +61,6 @@ const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete"]);
 const ROUTE_RECEIVER = /^(app|router)$/i;
 
 const errors = [];
-
-// ── Source walking ───────────────────────────────────────────────────────────
 
 const walk = (dir, extension = /\.tsx?$/) =>
 	walkFiles(dir, (file) => extension.test(file) && !/\.(spec|test)\.tsx?$/.test(file));
@@ -128,8 +77,6 @@ function visit(node, fn) {
 function rel(file) {
 	return relative(ROOT, file).replaceAll("\\", "/");
 }
-
-// ── Route extraction ─────────────────────────────────────────────────────────
 
 /** `const NAME = "/..."` declarations, to resolve routes declared with a constant. */
 function pathConstants(files) {
@@ -195,20 +142,12 @@ function declaredRoutes(files, constants, mounts = []) {
 	return routes;
 }
 
-// ── Route registries (ADR-0021) ─────────────────────────────────────────────
-
 if (typeof Bun === "undefined") {
 	console.error("api-contract.mjs loads the TypeScript route registries: run it with bun");
 	process.exit(1);
 }
 
-/**
- * `@trading-model/<pkg>/<sub>` must load the package source, so nothing needs
- * building (pre-push runs this before the build, CI's lint job never builds):
- * the scripts run with --tsconfig-override=scripts/api-contract.tsconfig.json,
- * whose `paths` map every package to its `src`. Without it the registries
- * would silently use whatever `dist/` holds.
- */
+// Registries must load the package sources, never a stale dist/ (ADR-0021 step 3).
 const SOURCE_PATHS = join(ROOT, "scripts/api-contract.tsconfig.json");
 {
 	const mapped = Object.keys(JSON.parse(readFileSync(SOURCE_PATHS, "utf8")).compilerOptions.paths);
@@ -253,21 +192,6 @@ const REGISTRIES = Object.fromEntries(
 	)
 );
 
-/** Entries of the routes a package mounts for a service (ROUTE_PROVIDERS `registry`). */
-const PROVIDER_ENTRIES = new Map();
-for (const provider of ROUTE_PROVIDERS) {
-	for (const route of provider.routes ?? []) {
-		if (!route.registry) continue;
-		const { file, name, key } = route.registry;
-		const entry = (await import(join(ROOT, file)))[name]?.[key];
-		if (!isApiRoute(entry) || entry.method !== route.method || entry.path !== route.path) {
-			errors.push(`route provider: ${file} ${name}.${key} is not the entry of ${route.method} ${route.path}`);
-			continue;
-		}
-		PROVIDER_ENTRIES.set(route, { entry, operation: key });
-	}
-}
-
 /** Routes mounted with mountRoute, resolved to their entry; every entry mounted once. */
 function registryRoutes(service, mounts) {
 	const loaded = REGISTRIES[service];
@@ -293,10 +217,7 @@ function registryRoutes(service, mounts) {
 }
 
 const PACKAGE_CONSTANTS = pathConstants(
-	readdirSync(join(ROOT, "packages")).flatMap((name) => {
-		const src = join(ROOT, "packages", name, "src");
-		return statSync(src, { throwIfNoEntry: false }) ? walk(src) : [];
-	})
+	readdirSync(join(ROOT, "packages")).flatMap((name) => walk(join(ROOT, "packages", name, "src")))
 );
 
 function extractServiceRoutes(service) {
@@ -308,19 +229,9 @@ function extractServiceRoutes(service) {
 	// A rename of the route registration must not silently empty a service.
 	if (routes.length === 0) errors.push(`services/${service}: no route found`);
 
-	const source = files.map((file) => readFileSync(file, "utf8")).join("\n");
-	for (const provider of ROUTE_PROVIDERS) {
-		if (!provider.mountedBy.test(source)) continue;
-		if (provider.routes) {
-			routes.push(...provider.routes.map((route) => ({ ...route, ...PROVIDER_ENTRIES.get(route) })));
-		}
-		if (provider.files) {
-			const providerFiles = provider.files.map((file) => join(ROOT, file));
-			for (const file of providerFiles) {
-				if (!statSync(file, { throwIfNoEntry: false })) errors.push(`route provider ${rel(file)} not found`);
-			}
-			routes.push(...declaredRoutes(providerFiles.filter((f) => statSync(f, { throwIfNoEntry: false })), constants));
-		}
+	if (PROVIDER_MOUNT.test(files.map((file) => readFileSync(file, "utf8")).join("\n"))) {
+		if (existsSync(join(ROOT, PROVIDER_FILE))) routes.push(...declaredRoutes([join(ROOT, PROVIDER_FILE)], constants));
+		else errors.push(`route provider ${PROVIDER_FILE} not found`);
 	}
 	const unique = new Map(routes.map((route) => [routeKey(route), route]));
 	return [...unique.values()];
@@ -330,27 +241,29 @@ function routeKey(route) {
 	return `${route.method} ${route.path}`;
 }
 
-function isGatewayExternal(route) {
-	return !["/metrics", "/health/ready"].includes(route.path);
-}
-
 function isInternal(service, route) {
 	return INFRASTRUCTURE_PATHS.has(route.path) || (SERVICE_TO_SERVICE[service] ?? []).includes(routeKey(route));
+}
+
+/** Elements of the array literal `const <name> = [...]` (`as` / `satisfies` unwrapped) of `file`. */
+function arrayElements(file, name) {
+	const elements = [];
+	visit(parse(file), (node) => {
+		if (!ts.isVariableDeclaration(node) || node.name.getText() !== name || !node.initializer) return;
+		let init = node.initializer;
+		while (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init)) init = init.expression;
+		if (ts.isArrayLiteralExpression(init)) elements.push(...init.elements);
+	});
+	return elements;
 }
 
 /** The gateway's PUBLIC_ROUTES (`METHOD /v<major>/<service>/<path>`), by service, path `/v<major>/<path>`. */
 function readPublicRoutes() {
 	const entries = [];
-	visit(parse(PUBLIC_ROUTES_PATH), (node) => {
-		if (!ts.isVariableDeclaration(node) || node.name.getText() !== "PUBLIC_ROUTES" || !node.initializer) return;
-		let init = node.initializer;
-		while (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init)) init = init.expression;
-		if (!ts.isArrayLiteralExpression(init)) return;
-		for (const el of init.elements) {
-			if (ts.isStringLiteralLike(el)) entries.push(el.text);
-			else errors.push(`${rel(PUBLIC_ROUTES_PATH)}: PUBLIC_ROUTES entry ${el.getText()} is not a string literal`);
-		}
-	});
+	for (const el of arrayElements(PUBLIC_ROUTES_PATH, "PUBLIC_ROUTES")) {
+		if (ts.isStringLiteralLike(el)) entries.push(el.text);
+		else errors.push(`${rel(PUBLIC_ROUTES_PATH)}: PUBLIC_ROUTES entry ${el.getText()} is not a string literal`);
+	}
 	if (entries.length === 0) errors.push(`${rel(PUBLIC_ROUTES_PATH)}: PUBLIC_ROUTES not found`);
 	const byService = Object.fromEntries(PROXIED_SERVICES.map((service) => [service, []]));
 	for (const entry of entries) {
@@ -364,10 +277,7 @@ function readPublicRoutes() {
 	return byService;
 }
 
-/**
- * Public routes must exist, and must not be service-to-service routes; every
- * other route must be declared internal, so a new route is a deliberate choice.
- */
+/** Every route is public or internal, so a new route is a deliberate choice. */
 function checkRouteClassification(routesByService, publicByService) {
 	for (const service of PROXIED_SERVICES) {
 		const actual = new Map(routesByService[service].map((route) => [routeKey(route), route]));
@@ -390,7 +300,7 @@ function checkRouteClassification(routesByService, publicByService) {
 	}
 }
 
-function checkCallers() {
+function checkCallers(routesByService) {
 	const sources = new Map();
 	const sourceOf = (workspace) => {
 		if (!sources.has(workspace)) {
@@ -402,8 +312,10 @@ function checkCallers() {
 		return sources.get(workspace);
 	};
 	for (const [service, keys] of Object.entries(SERVICE_TO_SERVICE)) {
+		const actual = new Set(routesByService[service].map(routeKey));
 		for (const key of keys) {
 			const route = `${service} ${key}`;
+			if (!actual.has(key)) errors.push(`SERVICE_TO_SERVICE lists "${route}", which no longer exists`);
 			const caller = CALLERS[route];
 			if (caller && AWAITING_CALLER[route]) {
 				errors.push(`${route} is in CALLERS and AWAITING_CALLER: drop the exception`);
@@ -420,31 +332,12 @@ function checkCallers() {
 	for (const route of [...Object.keys(CALLERS), ...Object.keys(AWAITING_CALLER)]) {
 		if (!listed.has(route)) errors.push(`CALLERS/AWAITING_CALLER lists "${route}", which is not a service-to-service route`);
 	}
-	for (const group of WORKSPACE_ROOTS) {
-		for (const workspace of readdirSync(join(ROOT, group))) {
-			const src = join(ROOT, group, workspace, "src");
-			if (!existsSync(src)) continue;
-			for (const file of walk(src)) {
-				if (WEBSOCKET_SERVER.test(readFileSync(file, "utf8"))) {
-					errors.push(`${rel(file)} opens a WebSocket server: no client in the repository uses one (ADR-0029)`);
-				}
-			}
+	for (const file of workspaceDirs().flatMap((dir) => walk(join(dir, "src")))) {
+		if (WEBSOCKET_SERVER.test(readFileSync(file, "utf8"))) {
+			errors.push(`${rel(file)} opens a WebSocket server: no client in the repository uses one (ADR-0029)`);
 		}
 	}
 }
-
-function checkServiceToServiceList(routesByService) {
-	for (const [service, keys] of Object.entries(SERVICE_TO_SERVICE)) {
-		const actual = new Set(routesByService[service].map(routeKey));
-		for (const key of keys) {
-			if (!actual.has(key)) {
-				errors.push(`SERVICE_TO_SERVICE lists "${service} ${key}", which no longer exists`);
-			}
-		}
-	}
-}
-
-// ── OpenAPI generation ───────────────────────────────────────────────────────
 
 function toOpenApiPath(path) {
 	return path.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
@@ -459,8 +352,7 @@ function operationId(method, path) {
 	return [method.toLowerCase(), ...words.map((w) => w[0].toUpperCase() + w.slice(1))].join("");
 }
 
-// Zod of the runtime-http package, which owns ErrorResponse: the registries' schemas
-// are converted with it.
+// Zod of runtime-http, which owns ErrorResponse.
 const { z } = createRequire(join(ROOT, "packages/runtime-http/package.json"))("zod");
 const { ErrorResponse } = await import(join(ROOT, "packages/runtime-http/src/api-route/api-route.ts"));
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
@@ -540,7 +432,7 @@ const STATUS_TEXT = {
 };
 
 /** Operation of a route mounted from its registry entry; `gateway` adds the gateway's own answers. */
-function schemaOperation(lines, method, path, { tag, entry, operation: key }, gateway = true) {
+function schemaOperation(method, path, { tag, entry, operation: key }, gateway = true) {
 	const op = {
 		operationId: operationId(method, path),
 		tags: [tag],
@@ -577,14 +469,82 @@ function schemaOperation(lines, method, path, { tag, entry, operation: key }, ga
 		responses["404"] ??= { $ref: "#/components/responses/NotFound" };
 	}
 	op.responses = responses;
-	lines.push(`    ${method.toLowerCase()}:`, ...yaml(op, 6));
+	return op;
 }
 
-function operation(lines, method, path, { tag, summary, auth }) {
-	lines.push(`    ${method.toLowerCase()}:`);
-	lines.push(`      operationId: ${operationId(method, path)}`);
-	lines.push(`      tags: [${tag}]`);
-	lines.push(`      summary: ${JSON.stringify(summary)}`);
+/** Moves what is written more than once into components, rewriting `operations` in place. */
+function factorize(operations) {
+	const uses = new Map();
+	const components = { schemas: {}, parameters: {}, responses: {} };
+	const names = new Map();
+	let counting = true;
+	const share = (kind, node, hint, children) => {
+		if (node.$ref) return node;
+		const key = JSON.stringify(node);
+		if (counting) {
+			uses.set(key, (uses.get(key) ?? 0) + 1);
+			// Once per distinct node: what only repeats inside a shared parent stays inline.
+			if (uses.get(key) === 1) children(node);
+			return node;
+		}
+		// A $ref takes one line: sharing a node of one or two lines saves nothing.
+		if (uses.get(key) < 2 || yaml(node, 0).length < 3) return children(node);
+		if (!names.has(key)) {
+			const base = hint[0].toUpperCase() + hint.slice(1).replace(/\W/g, "");
+			let name = base;
+			for (let i = 2; name in components[kind] || name === "ErrorResponse"; i++) name = `${base}${i}`;
+			names.set(key, name);
+			components[kind][name] = {};
+			components[kind][name] = children(node);
+		}
+		return { $ref: `#/components/${kind}/${names.get(key)}` };
+	};
+	const schema = (node, hint) =>
+		share("schemas", node, hint, (n) => {
+			const out = { ...n };
+			if (n.properties) {
+				out.properties = Object.fromEntries(Object.entries(n.properties).map(([k, v]) => [k, schema(v, k)]));
+			}
+			for (const key of ["items", "additionalProperties"]) {
+				if (typeof n[key] === "object") out[key] = schema(n[key], hint);
+			}
+			for (const key of ["anyOf", "oneOf", "allOf"]) {
+				if (n[key]) out[key] = n[key].map((v) => schema(v, hint));
+			}
+			return out;
+		});
+	const body = (holder, hint) => {
+		const json = holder?.content?.["application/json"];
+		return json ? { ...holder, content: { "application/json": { schema: schema(json.schema, hint) } } } : holder;
+	};
+	for (counting of [true, false]) {
+		for (const op of operations) {
+			const parameters = op.parameters?.map((p) =>
+				share("parameters", p, p.name, (n) => ({ ...n, schema: schema(n.schema, n.name) }))
+			);
+			const requestBody = body(op.requestBody, `${op.operationId}Body`);
+			const responses = Object.fromEntries(
+				Object.entries(op.responses).map(([status, response]) => [
+					status,
+					share("responses", response, `Status${status}`, (r) => body(r, `${op.operationId}Response`)),
+				])
+			);
+			if (counting) continue;
+			if (parameters) op.parameters = parameters;
+			if (requestBody) op.requestBody = requestBody;
+			op.responses = responses;
+		}
+	}
+	return components;
+}
+
+/** Lines of an operation without a registry entry: path parameters and generic responses only. */
+function operation(method, path, { tag, summary, auth }) {
+	const lines = [
+		`      operationId: ${operationId(method, path)}`,
+		`      tags: [${tag}]`,
+		`      summary: ${JSON.stringify(summary)}`,
+	];
 	if (!auth) lines.push("      security: []");
 	const params = pathParams(path);
 	if (params.length > 0) {
@@ -597,6 +557,33 @@ function operation(lines, method, path, { tag, summary, auth }) {
 	lines.push('        "2XX": { description: Success }');
 	if (auth) lines.push('        "401": { $ref: "#/components/responses/Unauthorized" }');
 	lines.push('        "404": { $ref: "#/components/responses/NotFound" }');
+	return lines;
+}
+
+/** Appends the shared components (`responses`: written before the shared ones) and the sorted paths of `entries`. */
+function renderSpec(lines, entries, responses = []) {
+	const byPath = Map.groupBy(entries, (entry) => toOpenApiPath(entry.path));
+	const paths = [...byPath.keys()].sort();
+	for (const path of paths) byPath.get(path).sort((a, b) => a.method.localeCompare(b.method));
+	const shared = factorize(paths.flatMap((path) => byPath.get(path)).flatMap((entry) => entry.op ?? []));
+	lines.push(
+		"  schemas:",
+		"    ErrorResponse:",
+		...yaml(ERROR_RESPONSE_SCHEMA, 6),
+		...yaml(shared.schemas, 4)
+	);
+	if (Object.keys(shared.parameters).length > 0) lines.push("  parameters:", ...yaml(shared.parameters, 4));
+	if (responses.length + Object.keys(shared.responses).length > 0) {
+		lines.push("  responses:", ...responses, ...yaml(shared.responses, 4));
+	}
+	lines.push("paths:");
+	for (const path of paths) {
+		lines.push(`  ${path}:`);
+		for (const { op, method, path: route, meta } of byPath.get(path)) {
+			lines.push(`    ${method.toLowerCase()}:`, ...(op ? yaml(op, 6) : operation(method, route, meta)));
+		}
+	}
+	return `${lines.join("\n")}\n`;
 }
 
 function buildSpec(routesByService, publicByService) {
@@ -615,8 +602,7 @@ function buildSpec(routesByService, publicByService) {
 		"",
 		"    Paths and methods are read from the code. Routes mounted from a",
 		"    registry entry (ADR-0021) also describe their parameters, request body",
-		"    and responses from the service's Zod schemas; the others do not yet",
-		"    (scripts/api-contract-known-gaps.json, `schemas`).",
+		"    and responses from the service's Zod schemas; the gateway's own routes do not.",
 		"",
 		"    Privacy: the truncated caller IP is logged for 31 days, see the Art. 13",
 		"    notice, https://github.com/docteur-turboss/trading-model/blob/main/docs/compliance/privacy-notice.md",
@@ -638,16 +624,9 @@ function buildSpec(routesByService, publicByService) {
 		"      type: apiKey",
 		"      in: header",
 		"      name: x-api-key",
-		"  schemas:",
-		"    ErrorResponse:",
-		...yaml(ERROR_RESPONSE_SCHEMA, 6),
-		"  responses:",
-		"    Unauthorized: { description: Missing or invalid API key }",
-		"    NotFound: { description: \"Unknown route, or a major the service does not serve\" }",
-		"paths:",
 	];
 
-	const gatewayRoutes = routesByService["api-gateway"].filter(isGatewayExternal);
+	const gatewayRoutes = routesByService["api-gateway"].filter((route) => !["/metrics", "/health/ready"].includes(route.path));
 	const entries = [
 		...gatewayRoutes.map((route) => ({
 			path: route.path,
@@ -667,19 +646,14 @@ function buildSpec(routesByService, publicByService) {
 		),
 	];
 
-	const byPath = Map.groupBy(entries, (entry) => toOpenApiPath(entry.path));
-	for (const path of [...byPath.keys()].sort()) {
-		lines.push(`  ${path}:`);
-		const ops = byPath.get(path).sort((a, b) => a.method.localeCompare(b.method));
-		for (const op of ops) {
-			if (op.meta.entry) schemaOperation(lines, op.method, op.path, op.meta);
-			else operation(lines, op.method, op.path, op.meta);
-		}
+	for (const entry of entries) {
+		if (entry.meta.entry) entry.op = schemaOperation(entry.method, entry.path, entry.meta);
 	}
-	return `${lines.join("\n")}\n`;
+	return renderSpec(lines, entries, [
+		"    Unauthorized: { description: Missing or invalid API key }",
+		"    NotFound: { description: \"Unknown route, or a major the service does not serve\" }",
+	]);
 }
-
-// ── Internal (service-to-service) specs ─────────────────────────────────────
 
 const INTERNAL_DIR = join(ROOT, "docs/services/openapi/internal");
 
@@ -688,12 +662,8 @@ function buildInternalSpecs(routesByService) {
 	const specs = new Map();
 	for (const [service, keys] of Object.entries(SERVICE_TO_SERVICE)) {
 		const routes = routesByService[service].filter((route) => keys.includes(routeKey(route)));
-		for (const route of routes) {
-			if (!route.entry) {
-				errors.push(
-					`${service} ${routeKey(route)} (${route.file}) is a service-to-service route without a registry entry (ADR-0021)`
-				);
-			}
+		for (const route of routes.filter((r) => !r.entry)) {
+			errors.push(`${service} ${routeKey(route)} (${route.file}) is a service-to-service route without a registry entry (ADR-0021)`);
 		}
 		const documented = routes.filter((route) => route.entry);
 		const lines = [
@@ -715,36 +685,23 @@ function buildInternalSpecs(routesByService) {
 			"      host:",
 			`        default: ${JSON.stringify(service)}`,
 			"components:",
-			"  schemas:",
-			"    ErrorResponse:",
-			...yaml(ERROR_RESPONSE_SCHEMA, 6),
-			"paths:",
 		];
-		const byPath = Map.groupBy(documented, (route) => toOpenApiPath(route.path));
-		for (const path of [...byPath.keys()].sort()) {
-			lines.push(`  ${path}:`);
-			for (const route of byPath.get(path).sort((a, b) => a.method.localeCompare(b.method))) {
-				schemaOperation(lines, route.method, route.path, { tag: service, entry: route.entry, operation: route.operation }, false);
-			}
-		}
-		specs.set(`${service}.yaml`, `${lines.join("\n")}\n`);
+		const entries = documented.map(({ method, path, entry, operation }) => ({
+			method,
+			path,
+			op: schemaOperation(method, path, { tag: service, entry, operation }, false),
+		}));
+		specs.set(`${service}.yaml`, renderSpec(lines, entries));
 	}
 	return specs;
 }
 
-// ── Gateway path resolution ──────────────────────────────────────────────────
-
 /** Canonical service names the gateway resolves. */
 function resolvableServiceNames() {
-	const names = new Map();
-	visit(parse(IDENTITY_PATH), (node) => {
-		if (!ts.isVariableDeclaration(node) || !node.initializer) return;
-		let init = node.initializer;
-		while (ts.isAsExpression(init) || ts.isSatisfiesExpression?.(init)) init = init.expression;
-		if (node.name.getText() === "PLATFORM_SERVICES" && ts.isArrayLiteralExpression(init)) {
-			for (const el of init.elements) if (ts.isStringLiteralLike(el)) names.set(el.text, el.text);
-		}
-	});
+	const names = new Set();
+	for (const el of arrayElements(IDENTITY_PATH, "PLATFORM_SERVICES")) {
+		if (ts.isStringLiteralLike(el)) names.add(el.text);
+	}
 	if (names.size === 0) errors.push(`${rel(IDENTITY_PATH)}: service names not found`);
 	return names;
 }
@@ -778,44 +735,21 @@ function routeReason(service, path, method, routesByService) {
 /** Why a gateway path (`/<service>/<route>`, after `/v<major>`) reaches no public route, or null. */
 function gatewayReason(major, path, method, publicByService, serviceNames) {
 	const [service, ...segments] = path.split("/").filter(Boolean);
-	const canonical = serviceNames.get(service);
-	if (!canonical) return `no service named "${service}" behind the gateway`;
-	const reason = routeReason(canonical, `/v${major}/${segments.join("/")}`, method, publicByService);
+	if (!serviceNames.has(service)) return `no service named "${service}" behind the gateway`;
+	const reason = routeReason(service, `/v${major}/${segments.join("/")}`, method, publicByService);
 	return reason && `${reason} in PUBLIC_ROUTES`;
 }
 
-const KNOWN_GAPS = JSON.parse(readFileSync(KNOWN_GAPS_PATH, "utf8"));
-
-/**
- * Reports the broken entries that are not known gaps, and the known gaps that
- * are fixed or gone: the list of gaps can only shrink.
- */
-function applyKnownGaps(section, checked) {
-	const known = new Set(Object.keys(KNOWN_GAPS[section] ?? {}));
-	const seen = new Set();
-	let broken = 0;
+/** Fails on each broken entry; returns the number of distinct entries checked. */
+function checkEntries(section, checked) {
 	for (const { key, where, reason } of checked) {
-		seen.add(key);
-		if (reason) broken += 1;
-		if (reason && !known.has(key)) errors.push(`${section}: ${key} (${where}): ${reason}`);
-		if (!reason && known.has(key)) {
-			errors.push(`${section}: ${key} is fixed: remove it from ${rel(KNOWN_GAPS_PATH)}`);
-		}
+		if (reason) errors.push(`${section}: ${key} (${where}): ${reason}`);
 	}
-	for (const key of known) {
-		if (!seen.has(key)) errors.push(`${rel(KNOWN_GAPS_PATH)} lists "${key}" under ${section}, which is no longer found`);
-	}
-	return { checked: seen.size, broken };
+	return new Set(checked.map(({ key }) => key)).size;
 }
 
-// ── Documentation check ──────────────────────────────────────────────────────
-
 function markdownFiles() {
-	return DOC_ROOTS.flatMap((root) => {
-		const path = join(ROOT, root);
-		if (!statSync(path, { throwIfNoEntry: false })) return [];
-		return statSync(path).isDirectory() ? walk(path, /\.md$/) : [path];
-	}).filter((file) => !DOC_EXCLUDED.test(rel(file)));
+	return DOC_ROOTS.flatMap((root) => walk(join(ROOT, root), /\.md$/)).filter((file) => !DOC_EXCLUDED.test(rel(file)));
 }
 
 const GATEWAY_URL = /(?:^|[\s`(]|:\d+)\/v(\d+)\/([a-z][a-z0-9-]*(?:\/[^\s`'")\]│?#]*)?)/gm;
@@ -840,10 +774,7 @@ function documentedGatewayUrls(publicByService, serviceNames) {
 	return checked;
 }
 
-/**
- * Routes of docs/services/<service>.md: `` `METHOD /path` `` mentions, and
- * table rows (first `/path` cell, optional method cell).
- */
+/** `` `METHOD /path` `` mentions and table rows (first `/path` cell) of docs/services/<service>.md. */
 function documentedServiceRoutes(routesByService) {
 	const checked = [];
 	for (const service of ["api-gateway", ...PROXIED_SERVICES]) {
@@ -873,53 +804,38 @@ function documentedServiceRoutes(routesByService) {
 	return checked;
 }
 
-function checkDocs(routesByService, publicByService) {
-	const serviceNames = resolvableServiceNames();
-	return applyKnownGaps("docs", [
-		...documentedGatewayUrls(publicByService, serviceNames),
-		...documentedServiceRoutes(routesByService),
-	]);
-}
-
-// ── Main ─────────────────────────────────────────────────────────────────────
-
 const routesByService = Object.fromEntries(
 	["api-gateway", ...PROXIED_SERVICES].map((service) => [service, extractServiceRoutes(service)])
 );
-checkServiceToServiceList(routesByService);
-checkCallers();
+checkCallers(routesByService);
 const publicByService = readPublicRoutes();
 checkRouteClassification(routesByService, publicByService);
 
-const spec = buildSpec(routesByService, publicByService);
-if (process.argv.includes("--write")) {
-	writeFileSync(SPEC_PATH, spec);
-	console.log(`wrote ${rel(SPEC_PATH)}`);
-} else if (readFileSync(SPEC_PATH, "utf8").replaceAll("\r\n", "\n") !== spec) {
-	errors.push(`${rel(SPEC_PATH)} is out of date with the routes: run \`bun run api:write\``);
-}
-
 const internalSpecs = buildInternalSpecs(routesByService);
-const existingInternal = existsSync(INTERNAL_DIR) ? readdirSync(INTERNAL_DIR).filter((f) => f.endsWith(".yaml")) : [];
+const specs = new Map([
+	[SPEC_PATH, buildSpec(routesByService, publicByService)],
+	...[...internalSpecs].map(([file, spec]) => [join(INTERNAL_DIR, file), spec]),
+]);
+const unused = walk(INTERNAL_DIR, /\.yaml$/).filter((path) => !specs.has(path));
 if (process.argv.includes("--write")) {
 	mkdirSync(INTERNAL_DIR, { recursive: true });
-	for (const [file, spec] of internalSpecs) writeFileSync(join(INTERNAL_DIR, file), spec);
-	for (const file of existingInternal) if (!internalSpecs.has(file)) rmSync(join(INTERNAL_DIR, file));
-	console.log(`wrote ${internalSpecs.size} internal specs in ${rel(INTERNAL_DIR)}`);
+	for (const [path, spec] of specs) writeFileSync(path, spec);
+	for (const path of unused) rmSync(path);
+	console.log(`wrote ${rel(SPEC_PATH)} and ${internalSpecs.size} internal specs in ${rel(INTERNAL_DIR)}`);
 } else {
-	for (const [file, spec] of internalSpecs) {
-		const path = join(INTERNAL_DIR, file);
+	for (const [path, spec] of specs) {
 		if (!existsSync(path) || readFileSync(path, "utf8").replaceAll("\r\n", "\n") !== spec) {
 			errors.push(`${rel(path)} is out of date with the routes: run \`bun run api:write\``);
 		}
 	}
-	for (const file of existingInternal) {
-		if (!internalSpecs.has(file)) errors.push(`${rel(join(INTERNAL_DIR, file))} documents no service-to-service route: run \`bun run api:write\``);
-	}
+	for (const path of unused) errors.push(`${rel(path)} documents no service-to-service route: run \`bun run api:write\``);
 }
 
-const docs = checkDocs(routesByService, publicByService);
-const schemas = applyKnownGaps(
+const docs = checkEntries("docs", [
+	...documentedGatewayUrls(publicByService, resolvableServiceNames()),
+	...documentedServiceRoutes(routesByService),
+]);
+const schemas = checkEntries(
 	"schemas",
 	PROXIED_SERVICES.flatMap((service) =>
 		publicByService[service].map((pub) => {
@@ -933,15 +849,10 @@ const schemas = applyKnownGaps(
 	)
 );
 
-if (errors.length > 0) {
-	console.error(`API contract check failed (${errors.length}):`);
-	for (const error of errors) console.error(`  ✗ ${error}`);
-	process.exit(1);
-}
+exitOnErrors("API contract check failed", errors);
 const routeCount = Object.values(routesByService).reduce((n, routes) => n + routes.length, 0);
 console.log(
 	`API contract OK: ${routeCount} routes, OpenAPI up to date, ` +
-		`${docs.checked} documented routes (${docs.broken} known gaps), ` +
-		`${schemas.checked - schemas.broken}/${schemas.checked} public routes with schemas, ` +
+		`${docs} documented routes, ${schemas} public routes with schemas, ` +
 		`${internalSpecs.size} internal specs`
 );

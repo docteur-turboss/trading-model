@@ -138,6 +138,8 @@ export class AuditRepository {
 			{ key: { [METADATA_FIELDS.publisher]: 1, chainSequence: -1 } },
 			{ key: { [METADATA_FIELDS.topic]: 1, chainSequence: -1 } },
 			{ key: { receivedAt: -1 } },
+			// A wide, old date range fetches only its page; keys read still grow with its age.
+			{ key: { chainSequence: -1, receivedAt: -1 } },
 			{ key: { [METADATA_FIELDS.messageId]: 1 }, unique: true },
 			{ key: { ttl: 1 }, expireAfterSeconds: 0 },
 			{ key: { chainSequence: 1 }, unique: true },
@@ -169,11 +171,15 @@ export class AuditRepository {
 				collisions: 0,
 				enqueuedAt: Date.now(),
 			});
-			if (!this._draining) {
-				this._draining = true;
-				void this._drain();
-			}
+			this._startDrain();
 		});
+	}
+
+	private _startDrain(): void {
+		if (!this._draining) {
+			this._draining = true;
+			void this._drain();
+		}
 	}
 
 	/**
@@ -217,9 +223,8 @@ export class AuditRepository {
 			if (held) {
 				await this._release(owner);
 			}
-			if (this._pending.length > 0 && !this._draining) {
-				this._draining = true;
-				void this._drain();
+			if (this._pending.length > 0) {
+				this._startDrain();
 			}
 		}
 	}

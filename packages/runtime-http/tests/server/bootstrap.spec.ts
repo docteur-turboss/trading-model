@@ -15,10 +15,29 @@ import { createBootstrap } from "../../src/bootstrap";
 import { hardShutdown } from "../../src/bootstrap-shutdown";
 import { setupProcessHandlers } from "../../src/signal-handler";
 
-function createMockServer() {
-	return {
-		close: jest.fn().mockResolvedValue(undefined),
+const createMockServer = () => ({
+	close: jest.fn().mockResolvedValue(undefined),
+});
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+function spyLogger() {
+	const logger = {
+		info: jest.fn(),
+		error: jest.fn(),
+		warn: jest.fn(),
+		debug: jest.fn(),
 	};
+	setLogger(logger as never);
+	return logger;
+}
+
+function bootstrapWith(overrides: Record<string, unknown>) {
+	return createBootstrap({
+		name: "svc",
+		createServer: () => createMockServer(),
+		...overrides,
+	});
 }
 
 describe("createBootstrap", () => {
@@ -28,94 +47,46 @@ describe("createBootstrap", () => {
 		jest.spyOn(process, "exit").mockImplementation((() => undefined) as never);
 	});
 
-	it("should call setupProcessHandlers", () => {
-		const options = {
-			name: "test-service",
-			createServer: jest.fn().mockReturnValue(createMockServer()),
-		};
+	it("installs the process handlers and returns a shutdown that runs onStop", async () => {
+		const onStop = jest.fn();
 
-		createBootstrap(options);
+		const { shutdown } = bootstrapWith({ onStop });
+		await shutdown("SIGTERM");
 
 		expect(setupProcessHandlers).toHaveBeenCalledTimes(1);
-		expect(setupProcessHandlers).toHaveBeenCalledWith(
-			expect.any(Function),
-			expect.any(Function)
-		);
-	});
-
-	it("should return a shutdown function", () => {
-		const options = {
-			name: "test-service",
-			createServer: jest.fn().mockReturnValue(createMockServer()),
-		};
-
-		const result = createBootstrap(options);
-
-		expect(result).toHaveProperty("shutdown");
-		expect(typeof result.shutdown).toBe("function");
-	});
-
-	it("should call onStart callback when createServer completes", async () => {
-		const onStart = jest.fn();
-		const options = {
-			name: "test-service",
-			createServer: jest.fn().mockReturnValue(createMockServer()),
-			onStart,
-		};
-
-		createBootstrap(options);
-		await new Promise((r) => setImmediate(r));
-
-		expect(onStart).toHaveBeenCalledTimes(1);
+		expect(onStop).toHaveBeenCalled();
 	});
 
 	it("awaits an async onStart before logging success", async () => {
-		const logger = {
-			info: jest.fn(),
-			error: jest.fn(),
-			warn: jest.fn(),
-			debug: jest.fn(),
-		};
-		setLogger(logger as never);
+		const logger = spyLogger();
+		const success = ["Service started successfully", expect.anything()];
 		let release!: () => void;
-		const onStart = () =>
-			new Promise<void>((r) => {
-				release = r;
-			});
-		createBootstrap({
-			name: "svc",
-			createServer: () => createMockServer(),
-			onStart,
-		});
-		await new Promise((r) => setImmediate(r));
-		expect(logger.info).not.toHaveBeenCalledWith(
-			"Service started successfully",
-			expect.anything()
+		const onStart = jest.fn(
+			() =>
+				new Promise<void>((r) => {
+					release = r;
+				})
 		);
+
+		bootstrapWith({ onStart });
+		await flush();
+		expect(onStart).toHaveBeenCalledTimes(1);
+		expect(logger.info).not.toHaveBeenCalledWith(...success);
 		release();
-		await new Promise((r) => setImmediate(r));
-		expect(logger.info).toHaveBeenCalledWith(
-			"Service started successfully",
-			expect.anything()
-		);
+		await flush();
+		expect(logger.info).toHaveBeenCalledWith(...success);
 	});
 
 	it("routes a rejected onStart to the bootstrap error path", async () => {
-		const logger = {
-			info: jest.fn(),
-			error: jest.fn(),
-			warn: jest.fn(),
-			debug: jest.fn(),
-		};
-		setLogger(logger as never);
-		createBootstrap({
-			name: "svc",
-			createServer: () => createMockServer(),
+		const logger = spyLogger();
+
+		bootstrapWith({
 			onStart: async () => {
 				throw new Error("boom");
 			},
 		});
-		await new Promise((r) => setImmediate(r));
+		await flush();
+
 		expect(logger.error).toHaveBeenCalledWith(
 			"Fatal error during service bootstrap",
 			expect.anything()
@@ -125,21 +96,6 @@ describe("createBootstrap", () => {
 			expect.anything(),
 			expect.anything()
 		);
-	});
-
-	it("should call onStop via shutdown function", async () => {
-		const onStop = jest.fn();
-		const options = {
-			name: "test-service",
-			createServer: jest.fn().mockReturnValue(createMockServer()),
-			onStop,
-		};
-
-		const { shutdown } = createBootstrap(options);
-
-		await shutdown("SIGTERM");
-
-		expect(onStop).toHaveBeenCalled();
 	});
 });
 

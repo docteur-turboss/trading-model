@@ -1,4 +1,3 @@
-import type { SecureContextOptions } from "node:tls";
 import {
 	type CaPem,
 	type CertPem,
@@ -7,51 +6,25 @@ import {
 } from "@trading-model/primitives/primitives";
 import { z } from "zod";
 
-/** Canonical type for TLS file paths used across all services. */
 export interface TlsPaths {
 	caPath: FilePath;
 	certPath: FilePath;
 	keyPath: FilePath;
 }
 
-/** Environment variable names for TLS configuration.
- *  Services that read TLS_KEY_PATH, TLS_CERT_PATH, TLS_CA_PATH from env
- *  should use this interface instead of redeclaring them individually. */
-export interface TlsEnvVars {
-	TLS_KEY_PATH: string;
-	TLS_CERT_PATH: string;
-	TLS_CA_PATH: string;
-}
-
-/** Zod schema for the TLS env trio, keyed to `TlsEnvVars`. */
 export const TlsEnvVarsSchema = z.object({
 	TLS_KEY_PATH: z.string().min(1),
 	TLS_CERT_PATH: z.string().min(1),
 	TLS_CA_PATH: z.string().min(1),
 });
+export type TlsEnvVars = z.infer<typeof TlsEnvVarsSchema>;
 
-/** In-memory TLS PEM content (key, certificate, CA chain). */
 export interface TlsPemBundle {
 	keyPem: KeyPem;
 	certPem: CertPem;
 	caPem: CaPem;
 }
 
-/** Converts a TlsPemBundle to the object shape expected by tls.createServer / setSecureContext. */
-export function toSecureContextOptions(
-	bundle: TlsPemBundle
-): SecureContextOptions {
-	return {
-		key: bundle.keyPem,
-		cert: bundle.certPem,
-		ca: bundle.caPem,
-	};
-}
-
-/**
- * Build a TlsPaths object from an env dictionary that contains
- * TLS_CERT_PATH, TLS_KEY_PATH, and TLS_CA_PATH keys.
- */
 export function buildTlsFromEnv(env: TlsEnvVars): TlsPaths {
 	return {
 		certPath: FilePath.of(env.TLS_CERT_PATH),

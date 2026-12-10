@@ -1,28 +1,11 @@
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
-import express from "express";
-
-import { eventsRoutes } from "../../../src/adapters/inbound/http/events.routes";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { serveEvents } from "../../helpers/http";
 
 /**
  * Public routes (gateway PUBLIC_ROUTES): a MongoDB operator in a query or path
  * parameter must be refused or reach the repository as a literal string
  * (issue #648).
  */
-const auditRepo = {
-	query: jest.fn<(...args: any[]) => any>(),
-	findById: jest.fn<(...args: any[]) => any>(),
-	getStats: jest.fn<(...args: any[]) => any>(),
-};
 const PARAMS = [
 	"topic",
 	"publisher",
@@ -52,21 +35,7 @@ function prng(seed: number) {
 }
 
 describe("audit-logger public routes: operator injection", () => {
-	let server: Server;
-	let baseUrl: string;
-
-	beforeAll(async () => {
-		const app = express();
-		app.use(eventsRoutes(auditRepo as never));
-		await new Promise<void>((resolve) => {
-			server = app.listen(0, () => resolve());
-		});
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-	});
-
-	afterAll(async () => {
-		await new Promise((resolve) => server.close(resolve));
-	});
+	const { repo: auditRepo, request } = serveEvents();
 
 	beforeEach(() => {
 		jest.clearAllMocks();
@@ -83,7 +52,7 @@ describe("audit-logger public routes: operator injection", () => {
 	it.each(PARAMS.flatMap((p) => OPERATORS.map((op) => op(p))))(
 		"GET /events?%s never gives the repository an operator object",
 		async (qs) => {
-			const res = await fetch(`${baseUrl}/v1/events?${qs}`);
+			const res = await request(`/events?${qs}`);
 			expect(res.status).not.toBe(500);
 			for (const [filter] of auditRepo.query.mock.calls) {
 				for (const key of ["topic", "publisher", "correlationId"]) {
@@ -96,9 +65,7 @@ describe("audit-logger public routes: operator injection", () => {
 	);
 
 	it("GET /events/:messageId with an operator is a 400/404, never a document", async () => {
-		const res = await fetch(
-			`${baseUrl}/v1/events/${encodeURIComponent('{"$ne":null}')}`
-		);
+		const res = await request(`/events/${encodeURIComponent('{"$ne":null}')}`);
 		expect([400, 404]).toContain(res.status);
 		for (const [id] of auditRepo.findById.mock.calls) {
 			expect(typeof id).toBe("string");
@@ -106,7 +73,7 @@ describe("audit-logger public routes: operator injection", () => {
 	});
 
 	it("GET /events/stats ignores a hostile query", async () => {
-		const res = await fetch(`${baseUrl}/v1/events/stats?topic[$ne]=x&$where=1`);
+		const res = await request("/events/stats?topic[$ne]=x&$where=1");
 		expect(res.status).toBe(200);
 		expect(auditRepo.getStats).toHaveBeenCalledWith();
 	});
@@ -132,7 +99,7 @@ describe("audit-logger public routes: operator injection", () => {
 				rand() < 0.5
 					? `${p}[]=${pick(junk)}&${p}[]=${pick(junk)}`
 					: `${p}[a][b]=${pick(junk)}`;
-			const res = await fetch(`${baseUrl}/v1/events?${qs}`);
+			const res = await request(`/events?${qs}`);
 			expect(res.status).toBeLessThan(500);
 		}
 	});

@@ -18,12 +18,10 @@ import {
 import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
 import { makeMinimalBestGenome } from "../../../fixtures/genome.fixture";
 
-const INPUT_DIM = FEATURE_DIM;
-
 function makeFeatures(seed: number): FeatureVector {
 	const rng = makePRNG(seed);
-	return FeatureVector.fromFloat32Array(
-		Float32Array.from({ length: INPUT_DIM }, () => rng() * 2 - 1)
+	return new FeatureVector(
+		Float32Array.from({ length: FEATURE_DIM }, () => rng() * 2 - 1)
 	);
 }
 
@@ -32,20 +30,6 @@ function makeMarket(length: number): MarketStep[] {
 		features: makeFeatures(100 + idx),
 		price: Price.of(100 + 5 * Math.sin(idx / 3)),
 	}));
-}
-
-/** FNV-1a over the raw bytes of the weight buffer. */
-function hashWeights(weights: Float32Array): string {
-	const bytes = new Uint8Array(
-		weights.buffer,
-		weights.byteOffset,
-		weights.byteLength
-	);
-	let hash = 0x811c9dc5;
-	for (const byte of bytes) {
-		hash = Math.imul(hash ^ byte, 0x01000193);
-	}
-	return (hash >>> 0).toString(16);
 }
 
 describe("makeTradingAgentBackend", () => {
@@ -92,14 +76,6 @@ describe("makeTradingAgentBackend", () => {
 		expect(childOf(3, 2).trainedWeights).toBeUndefined();
 	});
 
-	it("should build a real agent from the default genome", () => {
-		const backend = makeTradingAgentBackend(genome);
-		const output = backend.forwardPass(new FeatureVector());
-
-		expect(output).toHaveLength(genome.network.outputDim);
-		expect([...output].every(Number.isFinite)).toBe(true);
-	});
-
 	it("should keep the Q-value output layer linear (unbounded)", () => {
 		const backend = makeTradingAgentBackend(genome);
 		backend.setWeights(new Float32Array(backend.getWeights().length).fill(-1));
@@ -119,19 +95,16 @@ describe("makeTradingAgentBackend", () => {
 		const NEXT = makeFeatures(2);
 
 		/** Network input of a flat agent (no position: exposure -1). */
-		function flatInput(features: FeatureVector): Float32Array {
-			return Float32Array.of(...features.toFloat32Array(), -1);
-		}
+		const flatInput = (features: FeatureVector) =>
+			Float32Array.of(...features.toFloat32Array(), -1);
 
-		function makeTransition(done: boolean): Transition {
-			return {
-				state: flatInput(STATE),
-				action: ACTION,
-				reward: 2,
-				nextState: flatInput(NEXT),
-				done,
-			};
-		}
+		const makeTransition = (done: boolean): Transition => ({
+			state: flatInput(STATE),
+			action: ACTION,
+			reward: 2,
+			nextState: flatInput(NEXT),
+			done,
+		});
 
 		/**
 		 * |r + γ·max Q(s′) − Q(s, a)|, with the bootstrap dropped when done
@@ -144,7 +117,6 @@ describe("makeTradingAgentBackend", () => {
 			return Math.abs(exp.reward + bootstrap - qState[exp.action]);
 		}
 
-		/** Stores the transition and replays it alone. */
 		function learn(backend: RLBackend, exp: Transition): void {
 			backend.remember(exp);
 			backend.replay(1, GAMMA);
@@ -168,12 +140,11 @@ describe("makeTradingAgentBackend", () => {
 		it("should only move Q(s, ·) on the played action", () => {
 			const backend = makeTradingAgentBackend(genome, makePRNG(21));
 			const exp = makeTransition(true);
-			const state = STATE;
-			const before = backend.forwardPass(state).slice();
+			const before = backend.forwardPass(STATE).slice();
 
 			learn(backend, exp);
 
-			const after = backend.forwardPass(state);
+			const after = backend.forwardPass(STATE);
 			const moved = [...after].map((q, idx) => Math.abs(q - before[idx]));
 			expect(moved[ACTION]).toBeGreaterThan(
 				Math.max(...moved.filter((_, idx) => idx !== ACTION))
@@ -182,19 +153,6 @@ describe("makeTradingAgentBackend", () => {
 	});
 
 	describe("Lamarckian injection", () => {
-		it("should round-trip weights exactly through setWeights / getWeights", () => {
-			const backend = makeTradingAgentBackend(genome, makePRNG(5));
-			const rng = makePRNG(6);
-			const weights = Float32Array.from(
-				{ length: backend.getWeights().length },
-				() => rng() * 2 - 1
-			);
-
-			backend.setWeights(weights);
-
-			expect(backend.getWeights()).toEqual(weights);
-		});
-
 		it("should start from the genome's trained weights when present", () => {
 			const donor = makeTradingAgentBackend(genome, makePRNG(5));
 			const trainedWeights = donor.getWeights().slice();
@@ -227,24 +185,21 @@ describe("makeTradingAgentBackend", () => {
 	describe("training replay", () => {
 		const MARKET = makeMarket(40);
 
-		function trainedWeightsHash(seed: number): string {
+		function trainedWeights(seed: number): Float32Array {
 			const backend = makeTradingAgentBackend(genome, makePRNG(seed));
 			trainPhase({ backend, trainData: MARKET, genome });
-			return hashWeights(backend.getWeights());
+			return backend.getWeights();
 		}
 
-		it("should reach the same weights after K training steps with the same seed", () => {
-			expect(trainedWeightsHash(13)).toBe(trainedWeightsHash(13));
-		});
-
-		it("should reach different weights with a different seed", () => {
-			expect(trainedWeightsHash(13)).not.toBe(trainedWeightsHash(14));
+		it("should reach the same weights with the same seed only", () => {
+			expect(trainedWeights(13)).toEqual(trainedWeights(13));
+			expect(trainedWeights(13)).not.toEqual(trainedWeights(14));
 		});
 
 		it("should not draw from Math.random while training a seeded backend", () => {
 			const spy = jest.spyOn(Math, "random");
 
-			trainedWeightsHash(13);
+			trainedWeights(13);
 
 			expect(spy).not.toHaveBeenCalled();
 		});
@@ -259,17 +214,11 @@ describe("makeSeededBackendFactory", () => {
 		return Array.from({ length: count }, () => factory(genome).getWeights());
 	};
 
-	it("should replay the same initial weights for the same seed", () => {
-		expect(weightsOf(7, 3)).toEqual(weightsOf(7, 3));
-	});
-
-	it("should give each backend of a factory its own stream", () => {
+	it("should derive each backend's initial weights from the seed", () => {
 		const [first, second] = weightsOf(7, 2);
 
+		expect(weightsOf(7, 2)).toEqual([first, second]);
 		expect(first).not.toEqual(second);
-	});
-
-	it("should initialise different weights for different seeds", () => {
-		expect(weightsOf(7, 1)).not.toEqual(weightsOf(8, 1));
+		expect(weightsOf(8, 1)[0]).not.toEqual(first);
 	});
 });

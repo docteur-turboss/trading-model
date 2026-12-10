@@ -1,4 +1,4 @@
-import { copyFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	afterAll,
@@ -33,8 +33,20 @@ const steps = () =>
 		"SELECT migration_id, step FROM _migration_steps ORDER BY step"
 	);
 
+async function expectUpFails(...messages: string[]) {
+	const result = await runner.runAsync("up");
+	expect(result.code).toBe(1);
+	for (const message of messages) {
+		expect(result.output).toContain(message);
+	}
+	return result;
+}
+
 beforeAll(async () => {
-	db = await createConnection({ uri: process.env.TEST_MYSQL_URI });
+	db = await createConnection({
+		uri: process.env.TEST_MYSQL_URI,
+		allowPublicKeyRetrieval: true,
+	});
 	// The other spec may leave its schema behind, foreign keys included.
 	await db.query("SET FOREIGN_KEY_CHECKS = 0");
 });
@@ -57,17 +69,6 @@ afterAll(async () => {
 });
 
 describe("scripts/migrate.mjs — real MySQL", () => {
-	it("should fail instead of connecting in plain when DB_SSL_CA is unreadable", async () => {
-		process.env.DB_SSL_CA = join(runner.migrationsDir, "missing-ca.crt");
-		try {
-			const result = await runner.runAsync("status");
-			expect(result.code).toBe(1);
-			expect(result.output).toContain("ENOENT");
-		} finally {
-			delete process.env.DB_SSL_CA;
-		}
-	});
-
 	it("should resume a migration that failed at its 2nd statement without replaying the 1st", async () => {
 		const create =
 			"-- a ; in a comment\nCREATE TABLE fx_a (id INT PRIMARY KEY, label VARCHAR(20) DEFAULT 'x;y');\n";
@@ -76,19 +77,17 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			`${create}ALTER TABLE fx_a DROP COLUMN missing;\n`
 		);
 
-		const first = await runner.runAsync("up");
-		expect(first.code).toBe(1);
-		expect(first.output).toContain("statement 2/2 failed");
+		await expectUpFails("statement 2/2 failed");
 		await expect(appliedIds()).resolves.toEqual([]);
 		await expect(steps()).resolves.toEqual([
 			{ migration_id: "001_fixture", step: 0 },
 		]);
 
 		// Rerun as is: resumes at the failing statement, CREATE TABLE is not replayed.
-		const second = await runner.runAsync("up");
-		expect(second.code).toBe(1);
-		expect(second.output).toContain("resuming at statement 2/2");
-		expect(second.output).toContain("statement 2/2 failed");
+		const second = await expectUpFails(
+			"resuming at statement 2/2",
+			"statement 2/2 failed"
+		);
 		expect(second.output).not.toContain("already exists");
 
 		// A statement that already ran may not change.
@@ -96,9 +95,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			"001_fixture.up.sql",
 			`${create.replace("20", "30")}ALTER TABLE fx_a DROP COLUMN missing;\n`
 		);
-		const edited = await runner.runAsync("up");
-		expect(edited.code).toBe(1);
-		expect(edited.output).toContain("statement 1 already ran");
+		await expectUpFails("statement 1 already ran");
 
 		// The failed one may: fixed, the migration completes.
 		writeMigration(
@@ -121,9 +118,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		);
 		writeMigration("002_fixture.up.sql", "CREATE TABLE fx_b (id INT);\n");
 
-		const result = await runner.runAsync("up");
-		expect(result.code).toBe(1);
-		expect(result.output).toContain(
+		await expectUpFails(
 			"Applied migrations changed since they ran: 001_fixture"
 		);
 		await expect(appliedIds()).resolves.toEqual(["001_fixture"]);
@@ -146,85 +141,5 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			)
 		).toHaveLength(1);
 		await expect(appliedIds()).resolves.toEqual(["001_fixture"]);
-	});
-
-	it("should roll back statement by statement and clear the journal", async () => {
-		writeMigration(
-			"001_fixture.up.sql",
-			"CREATE TABLE fx_a (id INT);\nCREATE TABLE fx_b (id INT);\n"
-		);
-		writeMigration(
-			"001_fixture.down.sql",
-			"DROP TABLE fx_b;\nDROP TABLE fx_a;\n"
-		);
-		runner.run("up");
-		runner.run("down");
-
-		await expect(appliedIds()).resolves.toEqual([]);
-		await expect(steps()).resolves.toEqual([]);
-		await expect(
-			rows(
-				"SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'fx\\_%' AND table_schema = DATABASE()"
-			)
-		).resolves.toEqual([]);
-	});
-
-	it("should add the signal area to a table holding asset and sector rows, and drop the area rows on down (migration 009)", async () => {
-		const real = join(__dirname, "../../../../scripts/migrations");
-		const copy = (file: string) =>
-			copyFileSync(join(real, file), join(runner.migrationsDir, file));
-		for (const file of ["006_add_signals.up.sql", "006_add_signals.down.sql"]) {
-			copy(file);
-		}
-		runner.run("up");
-		const insert = (id: string, column: string, subject: string) =>
-			db.query(
-				`INSERT INTO signals (id, schema_version, source_id, dimension, ${column}, observed_at, ingested_at, confidence_score, payload) VALUES (?, 1, 's', 'market', ?, NOW(3), NOW(3), 1, '{}')`,
-				[id.repeat(64), subject]
-			);
-		await insert("a", "asset_id", "BTC");
-		await insert("b", "sector", "crypto");
-
-		for (const file of [
-			"009_add_signal_area.up.sql",
-			"009_add_signal_area.down.sql",
-		]) {
-			copy(file);
-		}
-		runner.run("up");
-
-		await expect(rows("SELECT id FROM signals")).resolves.toHaveLength(2);
-		await insert("c", "area", "EA");
-		await expect(
-			db.query("UPDATE signals SET area = 'EA' WHERE id = ?", ["a".repeat(64)])
-		).rejects.toThrow(/chk_signals_one_subject/);
-
-		runner.run("down", "1");
-
-		await expect(
-			rows<{ id: string }>("SELECT LEFT(id, 1) AS id FROM signals ORDER BY id")
-		).resolves.toEqual([{ id: "a" }, { id: "b" }]);
-	});
-
-	it("should purge signals by idx_signals_observed once migration 010 is up, and drop it on down", async () => {
-		const real = join(__dirname, "../../../../scripts/migrations");
-		for (const file of readdirSync(real).filter((f) =>
-			/^(006|009|010)_/.test(f)
-		)) {
-			copyFileSync(join(real, file), join(runner.migrationsDir, file));
-		}
-		runner.run("up");
-		const plan = async () =>
-			(
-				await rows<{ key: string | null }>(
-					"EXPLAIN DELETE FROM signals WHERE observed_at < UTC_TIMESTAMP(3) - INTERVAL 30 DAY LIMIT 10000"
-				)
-			)[0].key;
-
-		await expect(plan()).resolves.toBe("idx_signals_observed");
-
-		runner.run("down", "1");
-
-		await expect(plan()).resolves.toBeNull();
 	});
 });

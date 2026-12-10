@@ -31,65 +31,7 @@ main ──────────────────╂─── (hotfix)
 
 ---
 
-## Code Organization
-
-The project is an bun workspaces monorepo:
-
-```
-trading-model/
-├── packages/     # shared libraries (@trading-model/*)
-│   ├── primitives/           # Branded types, domain primitives (zero dependencies)
-│   ├── contracts/            # Shared contracts, http-status/headers, logger-registry
-│   ├── persistence/          # Redis/Mongo stores
-│   ├── runtime-http/         # Middleware, HTTP client, logger
-│   ├── messaging-client/     # Message bus and service address client
-│   └── model-runtime/        # Forward pass, feature codec, portfolio simulator
-├── services/     # microservices (kebab-case directory names)
-│   ├── financial-scraper/
-│   ├── trader-trainer/      # bun name: trader-trainer
-│   ├── api-gateway/
-│   ├── audit-logger/
-│   ├── model-evaluator/
-│   ├── risk-execution/
-│   └── decision-consumer/
-├── deploy/       # K8s manifests + nginx configs
-├── docs/         # Centralized documentation
-└── scripts/      # Automation scripts
-```
-
-## Naming Conventions
-
-| Element               | Convention           | Example                |
-| --------------------- | -------------------- | ---------------------- |
-| Directories           | kebab-case           | `audit-logger/`        |
-| Files                 | kebab-case           | `address-manager.ts`   |
-| Classes & Types       | PascalCase           | `class AddressManager` |
-| Variables & Functions | camelCase            | `const addressManager` |
-| Constants             | SCREAMING_SNAKE_CASE | `DEFAULT_TIMEOUT`      |
-| Test files            | `.spec.ts` only      | `user.service.spec.ts` |
-
-File naming: `kebab-case` descriptive names; `.controller.ts`/`.service.ts`/`.repository.ts`/`.middleware.ts`/`.util.ts` are legacy suffixes (not required after the DDD migration). Tests use `*.spec.ts`.
-
-## Code Style
-
-- **Formatter**: Biome with tab indentation, `lineWidth: 80`, `trailingComma: "es5"`
-- **Linter**: Biome with TypeScript strict rules
-- **TypeScript**: `strict: true`, target ES2020
-
-### Import Order
-
-1. Node built-ins (`fs`, `path`)
-2. External deps (`express`, `zod`)
-3. Internal absolute (`@trading-model/*`)
-4. Internal relative (`../domain/`, `../adapters/`)
-5. Side effects (`import './setup'`)
-
-## Testing
-
-- **Framework**: Jest with `ts-jest` (every workspace)
-- **Convention**: Single `.spec.ts` suffix
-- **Coverage thresholds**: 80% across all workspaces (branch-only exceptions: `messaging-client` 75%)
-- **Structure**: Tests mirror source under `tests/unit/`, `tests/integration/`, `tests/e2e/`
+Layout: [AGENTS.md](../../AGENTS.md#monorepo-layout). Naming, style, imports: [Code Style](../standards/code-style.md). Tests: [Testing Standards](../standards/testing-standards.md).
 
 ---
 
@@ -129,20 +71,10 @@ bun run test           # Jest — minimum 80% coverage
 ### 5. Commit
 
 ```bash
-bun run commit     # interactive gitmoji tool
+git commit -m ":sparkles:(scope): subject"
 ```
 
-Conventional format:
-
-```
-:sparkles:(scraper): add new exchange client
-:bug:(broker): fix race condition on unsubscribe
-:memo:(docs): update API reference
-```
-
-Types: `sparkles` (feat), `bug` (fix), `memo` (docs), `recycle` (refactor), `zap` (perf), `white_check_mark` (test), `wrench` (chore), `construction_worker` (ci), `lock` (security), `boom` (breaking).
-
-See [`docs/standards/commit-standards.md`](../standards/commit-standards.md) for the full list of types.
+Format and types: [Commit Standards](../standards/commit-standards.md).
 
 ### 6. Push
 
@@ -185,22 +117,6 @@ Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 
 ---
 
-## Workflow at a Glance
-
-```
-dev  ──→ commit ──→ push ──→ PR ──→ merge ──→ beta deploy (canary)
-        bun run     git push  (auto      dev    deploy.yml
-        commit                 lint               staging + canary
-                               typecheck
-                               test)         (validate)
-
-main ←── merge dev ────→ tag v* ──→ release.yml ──→ stable deploy
-              (if OK)     bun run   full CI           deploy.yml
-                          release   docker (service and tool images) production
-```
-
----
-
 ## Roles
 
 ### New contributor
@@ -210,38 +126,3 @@ main ←── merge dev ────→ tag v* ──→ release.yml ──→ 
 3. Create an Issue or pick an existing one
 4. Create a branch and submit your first PR
 5. Request a review from a maintainer
-
-### General developer / Maintainer
-
-Full cycle steps 4–11:
-
-- Validate locally (lint, build, test)
-- Commit with `bun run commit`
-- Push and create the PR
-- Review others' PRs
-- Merge into `development`
-- Prepare and push the release tag
-
----
-
-## Command summary
-
-```bash
-# Dev
-git checkout development && git pull
-git checkout -b feature/my-feature
-bun install --frozen-lockfile && bun run build && bun run test
-# ... code ...
-bun run commit
-git push -u origin feature/my-feature
-
-# Release (maintainer)
-git checkout main && git pull
-bun run release:tag       # on main after the release PR: tag vX.Y.Z → Release workflow, see release.md
-```
-
----
-
-## Compose port publication gate
-
-`bun run compose-ports:check` (CI `lint` job, `pre-push`) fails when a `docker-compose*.yml` publishes a `ports:` entry without host `127.0.0.1` (short `"9090:9090"` or long form without `host_ip: 127.0.0.1`). `expose:` and `ports: !reset []` are ignored. A real exception goes in `EXCEPTIONS` of `scripts/compose-ports-check.mjs` (empty on purpose). The E2E job then checks `docker ps` after `compose up`: no `0.0.0.0:` or `[::]:` publication may remain.

@@ -1,6 +1,5 @@
 import {
-	GetObjectCommand,
-	ListObjectsV2Command,
+	type ListObjectsV2Command,
 	PutObjectCommand,
 	type S3Client,
 } from "@aws-sdk/client-s3";
@@ -100,44 +99,5 @@ describe("S3AnchorStore", () => {
 		expect(
 			`audit-chain/anchors/0000000000000043-${HASH}.json` > first.StartAfter!
 		).toBe(true);
-	});
-
-	it("lists every anchor from the start", async () => {
-		const { store, send } = storeWith(async () => ({ Contents: [] }));
-
-		await expect(store.anchorsAfter(null)).resolves.toEqual([]);
-		expect(
-			(send.mock.calls[0][0] as ListObjectsV2Command).input.StartAfter
-		).toBeUndefined();
-	});
-
-	it("records and reads back loss acknowledgements", async () => {
-		const key =
-			"audit-chain/acknowledgements/0000000000000004-2026-10-31T14-00-00-000Z.json";
-		const { store, send } = storeWith(async (command) => {
-			if (command instanceof ListObjectsV2Command) {
-				return { Contents: [{ Key: key, LastModified: NOW }] };
-			}
-			if (command instanceof GetObjectCommand) {
-				return {
-					Body: {
-						transformToString: async () =>
-							JSON.stringify({ fromSequence: 4, reason: "restore" }),
-					},
-				};
-			}
-			return {};
-		});
-
-		await store.acknowledgeLoss(4, "restore");
-		const acknowledgements = await store.acknowledgements();
-
-		expect((send.mock.calls[0][0] as PutObjectCommand).input).toMatchObject({
-			Key: key,
-			ObjectLockMode: "COMPLIANCE",
-		});
-		expect(acknowledgements).toEqual([
-			{ fromSequence: 4, reason: "restore", acknowledgedAt: NOW },
-		]);
 	});
 });

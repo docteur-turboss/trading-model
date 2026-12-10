@@ -6,7 +6,6 @@ import {
 import promClient from "prom-client";
 import { formatLogEntry } from "./console-formatter";
 import { isLogLevelAtLeast, LogLevel } from "./log-types";
-import { getNodeEnv, NODE_ENV } from "./shared/node-env";
 
 export { LogLevel };
 
@@ -16,7 +15,6 @@ const LOG_MESSAGES_TOTAL = new promClient.Counter({
 	labelNames: ["level"] as const,
 });
 
-/** Writes structured log entries at or above the configured level. */
 export class Logger {
 	private _logLevel: LogLevel;
 
@@ -58,18 +56,16 @@ export class Logger {
 }
 
 /**
- * Creates a logger whose level comes from `LOG_LEVEL` (a `LogLevel` value,
- * case-insensitive). Without `LOG_LEVEL`, the level follows `NODE_ENV`:
- * development → debug, staging → info, anything else → warn. An invalid
- * `LOG_LEVEL` falls back to that default and logs a WARN (never throws: the
- * global logger is created at import time, before the environment is validated).
+ * Level from `LOG_LEVEL` (case-insensitive), else from `NODE_ENV`. An invalid
+ * `LOG_LEVEL` falls back to that default with a WARN, never throws: the global
+ * logger is created at import time, before the environment is validated.
  */
 export function createLogger(): Logger {
-	const nodeEnv = getNodeEnv();
+	const nodeEnv = process.env.NODE_ENV ?? "development";
 	const defaultLevel =
-		nodeEnv === NODE_ENV.DEVELOPMENT
+		nodeEnv === "development"
 			? LogLevel.Debug
-			: nodeEnv === NODE_ENV.STAGING
+			: nodeEnv === "staging"
 				? LogLevel.Info
 				: LogLevel.Warn;
 	const raw = process.env.LOG_LEVEL;
@@ -90,7 +86,6 @@ export function createLogger(): Logger {
 	return created;
 }
 
-/** Global logger instance; level from `LOG_LEVEL`, else from `NODE_ENV` (see {@link createLogger}). */
 export const logger: Logger = createLogger();
 
 setLogger(logger);

@@ -8,7 +8,7 @@ FROM ghcr.io/spiffe/spire-server:1.16.0@sha256:ff546f4c62dafc479a0cd79eae9a7b6df
 FROM ghcr.io/spiffe/spire-agent:1.16.0@sha256:ab3a8ce70435374cc5d84c81eabf0278dc046ddbc0a736d59694ba9e5975b1b6 AS spire-agent
 
 # Runs as root: writes the shared bootstrap volumes and, in K8s, the SPIRE server datastore owned by root.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS bootstrap
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS bootstrap
 # sqlite: consistent snapshot of the K8s server datastore by the backup job
 # (`sqlite3 .backup` through the spire-entries sidecar, ADR-0065).
 # apk upgrade: Alpine fixes (openssl CVE-2026-124709) land before the pinned base digest is rebuilt (release scan, ADR-0038).
@@ -20,7 +20,7 @@ RUN chmod +x /usr/local/bin/spire-bootstrap /usr/local/bin/spire-k8s-entries
 ENTRYPOINT ["/usr/local/bin/spire-bootstrap"]
 
 # Runs as root: with pid: host the agent attests workloads by reading /proc and the Docker socket.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS agent
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS agent
 RUN apk upgrade --no-cache
 COPY --from=spire-agent /opt/spire/bin/spire-agent /opt/spire/bin/spire-agent
 COPY agent-entrypoint.sh /usr/local/bin/spire-agent-entrypoint

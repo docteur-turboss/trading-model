@@ -6,6 +6,8 @@ updates:
   - package-ecosystem: "bun"
     directory: "/"
     target-branch: "development"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
     schedule:
       interval: "weekly"
     cooldown:
@@ -81,6 +83,8 @@ updates:
   - package-ecosystem: "bun"
     directory: "/deploy/migrate"
     target-branch: "development"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
     schedule:
       interval: "weekly"
     cooldown:
@@ -89,6 +93,8 @@ updates:
   - package-ecosystem: "docker-compose"
     directory: "/"
     target-branch: "development"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
     schedule:
       interval: "weekly"
     ignore:
@@ -117,7 +123,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: "docker"
-    directory: "/deploy/k8s/services"
+    directories: ["/deploy/k8s/services", "/deploy/k8s/spiffe-helper"]
     target-branch: "development"
     schedule:
       interval: "weekly"
@@ -144,5 +150,7 @@ updates:
   - package-ecosystem: "docker-compose"
     directory: "/deploy/staging-local"
     target-branch: "development"
+    commit-message:
+      prefix: ":arrow_up:(deps)"
     schedule:
       interval: "weekly"

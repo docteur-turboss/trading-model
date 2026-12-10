@@ -26,7 +26,6 @@
  *   - every relative link in a tracked *.md (docs/architecture/code/ excluded,
  *     it is generated) points at an existing file or folder (issue #372)
  *
-
  * - every PascalCase `Name` cited in code in docs/architecture/*.md exists in
  *   services/ or packages/ (issue #498)
  * - a docs/architecture/*.md page that cites a superseded ADR also cites one
@@ -41,9 +40,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { exitOnErrors, ROOT } from './lib/fs.mjs';
+import { headingSlugs } from './lib/markdown.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ADR_DIR = join(ROOT, 'docs/adr');
 const INDEX_PATH = join(ADR_DIR, 'README.md');
 const ADR_FILE = /^(\d{4})-[a-z0-9-]+\.md$/;
@@ -182,18 +181,6 @@ function checkIndex(adrs) {
     if (!rows.has(file)) errors.push(`README.md: ${file} is not in the index`);
   }
 }
-/** GitHub heading anchors of a Markdown text (fences skipped, duplicates suffixed -1, -2). */
-function headingSlugs(text) {
-  const seen = new Map();
-  const slugs = new Set();
-  for (const [, title] of text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').matchAll(/^#{1,6}\s+(.+?)\s*#*$/gm)) {
-    const slug = title.trim().toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu, '').replaceAll(' ', '-');
-    const n = seen.get(slug) ?? 0;
-    seen.set(slug, n + 1);
-    slugs.add(n ? `${slug}-${n}` : slug);
-  }
-  return slugs;
-}
 assert.deepEqual([...headingSlugs('# A — B (c)\n## A — B (c)\n```\n# no\n```')], ['a--b-c', 'a--b-c-1']);
 
 /** Fails on a relative Markdown link whose target file or #anchor is missing (external URLs and same-page anchors skipped). */
@@ -226,12 +213,12 @@ assert.deepEqual(cites('`EndpointResolver` `FooBAR` `S3AnchorStore` `Foo` `HTTP`
 /** Names an architecture page may cite in code that are not symbols of services/ or packages/. */
 const SYMBOL_EXCEPTIONS = new Set(['EnumEventMessage']); // historical enum, named on purpose as removed
 /** Fails on a PascalCase `Name` cited in docs/architecture/*.md that no file of services/ or packages/ mentions. */
+const ARCHITECTURE_DIR = join(ROOT, 'docs/architecture');
+const ARCHITECTURE_PAGES = readdirSync(ARCHITECTURE_DIR).filter((f) => f.endsWith('.md'));
 function checkArchitectureSymbols() {
-  const dir = join(ROOT, 'docs/architecture');
-  const pages = readdirSync(dir).filter((f) => f.endsWith('.md'));
   const cited = new Map();
-  for (const page of pages) {
-    const text = readFileSync(join(dir, page), 'utf8');
+  for (const page of ARCHITECTURE_PAGES) {
+    const text = readFileSync(join(ARCHITECTURE_DIR, page), 'utf8');
     for (const [, name] of text.matchAll(SYMBOL_PATTERN)) {
       if (!SYMBOL_EXCEPTIONS.has(name)) cited.set(name, `docs/architecture/${page}`);
     }
@@ -255,9 +242,8 @@ assert.deepEqual(staleCitations('ADR-0048, now ADR-0073', new Map([['0048', ['00
 
 function checkArchitectureSupersededCitations(adrs) {
   const successors = new Map([...adrs.values()].map((adr) => [adr.number, adr.supersededBy.map((link) => link.number)]));
-  const dir = join(ROOT, 'docs/architecture');
-  for (const page of readdirSync(dir).filter((f) => f.endsWith('.md'))) {
-    for (const n of staleCitations(readFileSync(join(dir, page), 'utf8'), successors)) {
+  for (const page of ARCHITECTURE_PAGES) {
+    for (const n of staleCitations(readFileSync(join(ARCHITECTURE_DIR, page), 'utf8'), successors)) {
       errors.push(`docs/architecture/${page}: cites ADR-${n}, superseded by ADR-${successors.get(n).join('/ADR-')}, without its successor`);
     }
   }
@@ -277,10 +263,6 @@ checkArchitectureSymbols();
 checkArchitectureSupersededCitations(adrs);
 
 for (const warning of warnings) console.warn(`  ! ${warning}`);
-if (errors.length > 0) {
-  console.error(`ADR check failed (${errors.length}):`);
-  for (const error of errors) console.error(`  ✗ ${error}`);
-  process.exit(1);
-}
+exitOnErrors('ADR check failed', errors);
 const live = [...adrs.values()].filter((adr) => LIVE_STATUSES.has(adr.status)).length;
 console.log(`ADR check OK: ${adrs.size} ADRs, ${live} live, each with a check; supersession and index consistent`);

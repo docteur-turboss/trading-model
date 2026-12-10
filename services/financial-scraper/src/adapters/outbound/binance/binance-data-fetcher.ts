@@ -19,9 +19,9 @@ import type {
 } from "../../../domain/market-data-snapshot";
 import { dropPriceJumps } from "../../../domain/price-jump";
 import type {
-	Binance24hrTickerStatsResponse,
-	BinanceCandlestickDataResponse,
+	Binance24hrTickerStats,
 	BinanceDepthResponse,
+	RawBinanceCandlestick,
 } from "./binance.api";
 import type { BinanceClient } from "./binance.client";
 import { normalizeCandles } from "./normalizers/candles";
@@ -29,10 +29,10 @@ import { normalizeOrderBook } from "./normalizers/order-book";
 import { normalizeTicker24h } from "./normalizers/ticker";
 
 /** Raw answer of each Binance endpoint; absent when that request failed. */
-export interface RawBinanceData {
-	orderBookRaw?: BinanceDepthResponse;
-	candlesRaw?: BinanceCandlestickDataResponse;
-	ticker24hRaw?: Binance24hrTickerStatsResponse;
+interface RawBinanceData {
+	orderBook?: BinanceDepthResponse;
+	candles?: RawBinanceCandlestick[];
+	ticker24h?: Binance24hrTickerStats[];
 }
 
 /** HTTP status and `Retry-After` of a 429 (weight limit), 418 (IP ban), 403 (WAF block) or 451 (restricted location) error, else undefined: each further call extends a ban. */
@@ -40,10 +40,7 @@ export function banOf(
 	error: unknown
 ): { status: number; retryAfter?: string } | undefined {
 	const response = (error as AxiosError | undefined)?.response;
-	return response?.status === 429 ||
-		response?.status === 418 ||
-		response?.status === 451 ||
-		response?.status === 403
+	return response && [429, 418, 403, 451].includes(response.status)
 		? { status: response.status, retryAfter: response.headers?.["retry-after"] }
 		: undefined;
 }
@@ -51,12 +48,8 @@ export function banOf(
 /** Pod clock may run ahead of Binance's: a still-open candle must not pass for closed (the cursor never goes back). */
 const CLOSE_MARGIN_MS = 2000;
 
-type RawKey = keyof RawBinanceData;
-
-/** One request per ticker endpoint for the whole cycle, shared by its symbols. */
-export interface TickerBatch {
-	ticker24hRaw: Promise<Binance24hrTickerStatsResponse>;
-}
+/** One ticker request for the whole cycle, shared by its symbols. */
+export type TickerBatch = Promise<Binance24hrTickerStats[]>;
 
 /** Starts the ticker request of a cycle; over 100 symbols asks for all (Binance caps `symbols` at 100). */
 export function fetchTickerBatch(
@@ -65,38 +58,17 @@ export function fetchTickerBatch(
 	signal?: AbortSignal
 ): TickerBatch {
 	const list = symbols.length > 100 ? undefined : symbols;
-	const batch = {
-		ticker24hRaw: client.get24hrTickerStats(list, signal),
-	};
+	const batch = client.get24hrTickerStats(list, signal);
 	// Each symbol reports the failure; none stays unhandled when no symbol reads it.
-	void Promise.allSettled(Object.values(batch));
+	void Promise.allSettled([batch]);
 	return batch;
 }
 
-/** The rows of one symbol; absent from the batch response is that symbol's error. */
-async function rowsOf<Row extends { symbol: string }>(
-	batch: Promise<Row[]>,
-	symbol: TradingSymbol
-): Promise<Row[]> {
-	const rows = (await batch).filter((row) => row.symbol === symbol);
-	if (rows.length === 0) {
-		throw new Error(`${symbol} absent from the ticker response`);
-	}
-	return rows;
-}
-
-const PART_OF: Record<RawKey, SnapshotPart> = {
-	orderBookRaw: "orderBook",
-	candlesRaw: "candles",
-	ticker24hRaw: "ticker24h",
-};
-
 /**
- * Fetches the three endpoints of one symbol. A failed endpoint only leaves its
- * part out of the snapshot (logged, counted): an order book error must not
- * cost the candles. Rejects when every endpoint failed, with the first error
- * (a 429, 418, 403 or 451 wins over the others). `onBan` is called on a 429, 418, 403 or 451
- * from any endpoint, so a partial snapshot still opens the quarantine.
+ * A failed endpoint only leaves its part out of the snapshot (logged, counted):
+ * an order book error must not cost the candles. Rejects when every endpoint
+ * failed, with the first error (a ban wins over the others). `onBan` is called
+ * on a ban from any endpoint, so a partial snapshot still opens the quarantine.
  */
 export async function fetchAllRawData(
 	client: BinanceClient,
@@ -104,11 +76,10 @@ export async function fetchAllRawData(
 	tickers?: TickerBatch,
 	onBan?: (ban: NonNullable<ReturnType<typeof banOf>>) => void
 ): Promise<RawBinanceData> {
-	const { symbol, candleLimit, candleStartTime, orderBookLimit } = opts;
-	const { signal } = opts;
+	const { symbol, candleLimit, candleStartTime, orderBookLimit, signal } = opts;
 	const interval = opts.interval ?? CandleInterval.Min1;
-	const requests: Record<RawKey, () => Promise<unknown>> = {
-		orderBookRaw: () =>
+	const requests: Record<SnapshotPart, () => Promise<unknown>> = {
+		orderBook: () =>
 			client.getOrderBook(
 				{
 					symbol,
@@ -116,7 +87,7 @@ export async function fetchAllRawData(
 				},
 				signal
 			),
-		candlesRaw: () =>
+		candles: () =>
 			client.getCandlestickData(
 				{
 					symbol,
@@ -126,30 +97,37 @@ export async function fetchAllRawData(
 				},
 				signal
 			),
-		ticker24hRaw: () =>
-			tickers
-				? rowsOf(tickers.ticker24hRaw, symbol)
-				: client.get24hrTickerStats([symbol], signal),
+		ticker24h: async () => {
+			if (tickers === undefined) {
+				return client.get24hrTickerStats([symbol], signal);
+			}
+			// Absent from the batch response is that symbol's error.
+			const rows = (await tickers).filter((row) => row.symbol === symbol);
+			if (rows.length === 0) {
+				throw new Error(`${symbol} absent from the ticker response`);
+			}
+			return rows;
+		},
 	};
 
-	const keys = Object.keys(requests) as RawKey[];
+	const keys = Object.keys(requests) as SnapshotPart[];
 	const settled = await Promise.allSettled(keys.map((key) => requests[key]()));
 
 	const raw: Record<string, unknown> = {};
 	const errors: unknown[] = [];
 	settled.forEach((outcome, index) => {
-		const key = keys[index] as RawKey;
+		const part = keys[index] as SnapshotPart;
 		if (outcome.status === "fulfilled") {
-			raw[key] = outcome.value;
+			raw[part] = outcome.value;
 			return;
 		}
 		errors.push(outcome.reason);
 		if (signal?.aborted) {
 			return; // cancelled by the stop, not a failed part
 		}
-		SNAPSHOT_PARTS_FAILED_TOTAL.inc({ part: PART_OF[key] });
+		SNAPSHOT_PARTS_FAILED_TOTAL.inc({ part });
 		logger.warn("Market data part fetch failed", {
-			context: { symbol, part: PART_OF[key] },
+			context: { symbol, part },
 			error: normalizeError(outcome.reason),
 		});
 	});
@@ -192,21 +170,20 @@ export function buildResponse(
 	referenceClose?: number
 ): MarketDataSnapshot {
 	const fetchedAt = Date.now();
-	const { orderBookRaw, candlesRaw } = raw;
-	const { ticker24hRaw } = raw;
+	const { orderBook, candles, ticker24h } = raw;
 	return {
 		orderBook:
-			orderBookRaw &&
+			orderBook &&
 			normalizePart(query, "orderBook", () =>
-				normalizeOrderBook(query, orderBookRaw)
+				normalizeOrderBook(query, orderBook)
 			),
 		// Binance returns the still-open candle last: persisting it would store a
 		// partial candle that the next cycle overwrites with other values.
 		candles:
-			candlesRaw &&
+			candles &&
 			normalizePart(query, "candles", () => {
 				const { kept, dropped } = dropPriceJumps(
-					normalizeCandles(query, candlesRaw).filter(
+					normalizeCandles(query, candles).filter(
 						(candle) => candle.closeTimestamp + CLOSE_MARGIN_MS < fetchedAt
 					),
 					referenceClose
@@ -223,8 +200,8 @@ export function buildResponse(
 				return kept;
 			}),
 		ticker24h:
-			ticker24hRaw &&
-			normalizePart(query, "ticker24h", () => normalizeTicker24h(ticker24hRaw)),
+			ticker24h &&
+			normalizePart(query, "ticker24h", () => normalizeTicker24h(ticker24h)),
 		fetchedAt,
 	};
 }

@@ -1,23 +1,13 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Post-restore verification (Kubernetes), issue #322
 #  Usage:  bash scripts/verify-restore-k8s.sh [--max-candle-age-hours N]
 #          K8S_NAMESPACE=trading-model
 #          BACKUP_DIR=/backups BACKUP_AGE_IDENTITY=~/key.txt (optional: run
 #          manifest checks)
 #
-#  Run after restore-k8s.sh. Read-only: it only reads the databases and the
-#  SPIRE bundle, it creates nothing. Every check prints OK or KO; exit 1 when
-#  any KO.
-#    - audit trail: tests/backup/audit-chain.js, `broken` null and count > 0
-#    - financial_scraper.market_candles: rows > 0, latest timestamp reported
-#      (KO older than --max-candle-age-hours when given; after a restore the
-#      data is as old as the backup, so there is no default limit)
-#    - SPIRE datastore (SQLite, ADR-0065): registration entries > 0
-#    - SPIRE trust bundle readable (PEM certificate)
-#    - run manifest (BACKUP_DIR, issue #288): the manifest lists size and
-#      sha256 and row counts of the main tables: KO when a restored table has fewer rows.
-# =============================================================================
+#  Run after restore-k8s.sh. Read-only checks, OK or KO each, exit 1 when any
+#  KO: docs/deployment/BACKUP_DR.md, "Recovery Verification". No default
+#  --max-candle-age-hours: restored data is as old as its backup.
 
 set -euo pipefail
 
@@ -57,8 +47,7 @@ json_field() {
 mongo_eval() {
   local pod
   pod="$(mongo_primary "$1")" || return 1
-  # As `root` (ADR-0067); the password is in the pod's env.
-  kubectl exec -n "${K8S_NAMESPACE}" "$pod" -- sh -c 'mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt -u root -p "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --eval "$1"' sh "$2"
+  mongo_tool root "$pod" mongosh --quiet --eval "$2"
 }
 
 MYSQL_POD="$(mysql_primary_pod || true)"
@@ -72,8 +61,7 @@ check_audit() {
     fail "audit trail: cannot read the audit replica set"
     return
   fi
-  out="$(printf '%s
-' "$raw" | tail -1)"
+  out="$(printf '%s\n' "$raw" | tail -1)"
   local broken count
   if ! broken="$(json_field "$out" broken 2>/dev/null)"; then
     fail "audit trail: unreadable result of audit-chain.js: ${out}"
@@ -95,10 +83,8 @@ check_candles() {
     fail "market_candles: cannot be read"
     return
   fi
-  rows="$(echo "$row" | awk -F'\t' '{print $1}')"
-  latest="$(echo "$row" | awk -F'\t' '{print $2}')"
   local age
-  age="$(echo "$row" | awk -F'\t' '{print $3}')"
+  IFS=$'\t' read -r rows latest age <<<"$row"
   if ! [[ "$rows" =~ ^[0-9]+$ ]] || ! [[ "$age" =~ ^-?[0-9]+$ ]]; then
     fail "market_candles: unreadable result: ${row}"
   elif [ "$rows" -le 0 ]; then
@@ -114,8 +100,7 @@ check_candles() {
 # the server, not MySQL.
 check_spire_entries() {
   local count
-  count="$(kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server --     /opt/spire/bin/spire-server entry count -socketPath /run/spire/server-sockets/api.sock 2>/dev/null |
-    grep -oE '[0-9]+' | head -1 || true)"
+  count="$(spire_server entry count 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)"
   if [ -n "$count" ] && [ "$count" -gt 0 ]; then
     ok "SPIRE datastore: ${count} registration entries"
   else
@@ -125,9 +110,7 @@ check_spire_entries() {
 
 check_trust_bundle() {
   local bundle
-  if bundle="$(kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server -- \
-    /opt/spire/bin/spire-server bundle show -socketPath /run/spire/server-sockets/api.sock 2>/dev/null)" \
-    && echo "$bundle" | grep -q 'BEGIN CERTIFICATE'; then
+  if bundle="$(spire_server bundle show 2>/dev/null)" && echo "$bundle" | grep -q 'BEGIN CERTIFICATE'; then
     ok "SPIRE trust bundle: readable (sha256 $(echo "$bundle" | sha256sum | cut -d' ' -f1 | cut -c1-16))"
   else
     fail "SPIRE trust bundle: not retrievable from spire-server"

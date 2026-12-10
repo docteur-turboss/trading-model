@@ -1,5 +1,6 @@
-import { type KillTarget, limitBreaches } from "../domain/accounting";
+import { type KillTarget, limitBreaches, yearLoss } from "../domain/accounting";
 import { engages } from "../domain/kill-switch";
+import { HARD_CEILINGS } from "../domain/limits";
 import { equity } from "../domain/state";
 import type { ExecutionContext } from "./execution-context";
 
@@ -14,7 +15,9 @@ export class KillSwitch {
 	constructor(
 		private readonly _ctx: ExecutionContext,
 		/** Cancels the open orders of a symbol, or all of them (`null`). */
-		private readonly _cancelOpen: (symbol: string | null) => Promise<void>
+		private readonly _cancelOpen: (symbol: string | null) => Promise<void>,
+		/** Sells the positions of a symbol, or all of them (`null`), by limit orders in the price band. */
+		private readonly _exit: (symbol: string | null) => Promise<void>
 	) {}
 
 	engage(scope: KillTarget, reason: string, actor: string): Promise<void> {
@@ -39,7 +42,7 @@ export class KillSwitch {
 		return this._ctx.run(async () => {
 			if (this._ctx.broken) {
 				throw new RearmRefusedError(
-					"Kill switch state is unreadable: restore the state file, then restart"
+					"Kill switch state is unreadable or unwritable: fix the state file or its volume, then restart"
 				);
 			}
 			const { state, deps } = this._ctx;
@@ -51,7 +54,15 @@ export class KillSwitch {
 				equity(state) < (1 - cumulativeLossPct) * allocatedCapital
 			) {
 				throw new RearmRefusedError(
-					"Equity is under the cumulative loss floor: lower RISK_ALLOCATED_CAPITAL (the persisted cash is kept) and restart"
+					"Equity is under the cumulative loss floor: losses leave the 365-day window or the owner reviews the stop"
+				);
+			}
+			if (
+				symbol === undefined &&
+				yearLoss(state) >= HARD_CEILINGS.cumulativeLossPct * allocatedCapital
+			) {
+				throw new RearmRefusedError(
+					"The losses of the last 365 days reach the loss budget: no re-arm until they fall under it"
 				);
 			}
 			if (current === "drawdown" && actor !== deps.ownerActor) {
@@ -94,6 +105,32 @@ export class KillSwitch {
 		});
 	}
 
+	/**
+	 * An audit event was dropped (policy §4.3): engages the global switch, saved
+	 * before its own event is published. No-op once on, so that event dropping
+	 * another one cannot loop.
+	 */
+	auditLost(): Promise<void> {
+		const ks = this._ctx.state.killSwitch;
+		if (ks.global) {
+			return Promise.resolve();
+		}
+		const reason = "audit_outbox_overflow";
+		ks.global = reason;
+		return this._ctx.run(async () => {
+			// A rearm queued before may have cleared the flag set above.
+			ks.global ??= reason;
+			try {
+				await this._ctx.save();
+			} finally {
+				// A failed write still cancels: the switch stays on in memory.
+				this._emitEngaged(null, reason, "system");
+				await this._cancelOpen(null);
+			}
+			await this._ctx.save();
+		});
+	}
+
 	/** Automatic engagement: cancels the open orders when the switch was off. */
 	async trigger(
 		symbol: string | null,
@@ -102,6 +139,9 @@ export class KillSwitch {
 	): Promise<void> {
 		if (this._flag(symbol, reason, actor)) {
 			await this._cancelOpen(symbol);
+			if (reason === "drawdown" || reason === "cumulative_loss") {
+				await this._exit(symbol);
+			}
 		}
 	}
 
@@ -140,6 +180,11 @@ export class KillSwitch {
 			this._ctx.deps.limits
 		)) {
 			await this.trigger(symbol, reason);
+		}
+		// Every tick, so that an exit cut short by a failure or a restart resumes.
+		const { global } = this._ctx.state.killSwitch;
+		if (global === "drawdown" || global === "cumulative_loss") {
+			await this._exit(null);
 		}
 	}
 

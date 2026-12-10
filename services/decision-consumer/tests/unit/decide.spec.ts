@@ -11,13 +11,14 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
-import { verifyModel } from "@trading-model/model-runtime/model-manifest";
 import {
 	createDecisionTick,
 	startDecisionLoop,
 } from "../../src/application/decide";
 import {
+	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
+	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../../src/config/metrics";
 import { parsePromoted } from "../../src/domain/decision";
@@ -29,7 +30,7 @@ const WEIGHTS = new Uint8Array(8);
 const SHA = createHash("sha256").update(WEIGHTS).digest("hex");
 const MODEL = { symbol: "BTCUSDT", version: "v1" };
 
-function manifest(admissible: boolean, intervalMs = 60_000, signals = 0) {
+function manifest(admissible = true, intervalMs = 60_000, signals = 0) {
 	return {
 		symbol: "BTCUSDT",
 		version: "v1",
@@ -39,13 +40,20 @@ function manifest(admissible: boolean, intervalMs = 60_000, signals = 0) {
 			rl: { horizon: {} },
 		},
 		admission: { admissible },
-		replay: { intervalMs, simulator: { initialCash: 1_000_000 } },
+		replay: { intervalMs, simulator: { initialCash: 1_000 } },
 	} as never;
 }
 
-function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
+function build(
+	over: {
+		bytes?: Uint8Array;
+		held?: number;
+		promoted?: (typeof MODEL)[];
+		notionalPct?: number;
+	} = {}
+) {
 	const risk = {
-		position: jest.fn<(...args: any[]) => any>(async () => 0.005),
+		position: jest.fn<(...args: any[]) => any>(async () => over.held ?? 0.005),
 		send: jest.fn<(...args: any[]) => any>(async () => ({
 			status: "accepted",
 			clientOrderId: "o1",
@@ -53,102 +61,101 @@ function build(over: { admissible?: boolean; bytes?: Uint8Array } = {}) {
 	};
 	const audit = { promotionLoaded: jest.fn<(...args: any[]) => any>() };
 	const trainer = {
-		manifest: jest.fn<(...args: any[]) => any>(async () =>
-			manifest(over.admissible ?? true)
-		),
+		manifest: jest.fn<(...args: any[]) => any>(async () => manifest()),
 		weights: jest.fn<(...args: any[]) => any>(async () => ({
 			bytes: over.bytes ?? WEIGHTS,
 		})),
 	};
-	const scraper = { candles: jest.fn<(...args: any[]) => any>(async () => []) };
+	// One bar, so the probe finds it; decideOnLastBar is mocked.
+	const scraper = {
+		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
+	};
 	let now = NOW;
 	const tick = createDecisionTick({
-		promoted: [MODEL],
+		promoted: over.promoted ?? [MODEL],
 		trainer,
 		scraper,
 		risk,
 		audit,
 		windowBars: 50,
+		allocatedCapital: 1_000_000,
+		orderLimits: {
+			orderNotionalPct: over.notionalPct ?? 1,
+			priceBandPct: 0.01,
+			maxQuantity: {},
+		},
 		now: () => now,
 	});
-	return {
-		tick,
-		risk,
-		audit,
-		trainer,
-		scraper,
-		setNow: (v: number) => {
-			now = v;
-		},
+	const setNow = (v: number) => {
+		now = v;
 	};
+	/** Moves to the next bar, whose decision targets `position`. */
+	const nextBar = (position?: number) => {
+		setNow(NOW + 60_000);
+		target(BAR + 60_000, position);
+	};
+	const sent = (fields: object) =>
+		expect(risk.send).toHaveBeenCalledWith(expect.objectContaining(fields));
+	return { tick, risk, audit, trainer, scraper, setNow, nextBar, sent };
 }
 
 beforeEach(() => {
 	jest.clearAllMocks();
 	DECISION_INTENTS_TOTAL.reset();
 	DECISION_SKIPPED_TOTAL.reset();
-	decideOnLastBar.mockReturnValue({
-		barTimestamp: BAR,
-		price: 60_000,
-		position: 0.017345678912,
-	});
+	target(BAR, 0.017345678912);
 });
 
-const target = (barTimestamp: number, position = 0.5) =>
+function target(barTimestamp: number, position = 0.5) {
 	decideOnLastBar.mockReturnValue({ barTimestamp, price: 60_000, position });
+}
+
+const counts = async (metric: typeof DECISION_SKIPPED_TOTAL) =>
+	(await metric.get()).values;
 
 describe("decision tick", () => {
-	it("sends no intent for a model that is not admissible", async () => {
-		const { tick, risk, audit } = build({ admissible: false });
-		await tick();
-		expect(risk.send).not.toHaveBeenCalled();
-		expect(audit.promotionLoaded).not.toHaveBeenCalled();
-	});
-
-	it("reads a refused model once, and again when a new version is promoted", async () => {
-		const { trainer, risk, audit, scraper } = build();
-		trainer.manifest.mockImplementation(async () => manifest(false));
-		const promoted = [MODEL];
-		const tick = createDecisionTick({
-			promoted,
-			trainer,
-			scraper,
-			risk,
-			audit,
-			windowBars: 50,
-			now: () => NOW,
-		});
+	it.each([
+		["not-admissible", manifest(false)],
+		["unsupported-interval", manifest(true, 7)],
+		// Signal inputs: the decider feeds none.
+		["incompatible-features", manifest(true, 60_000, 2)],
+	])("refuses a %s manifest once, without throwing", async (reason, m) => {
+		const { tick, trainer, risk, audit } = build();
+		trainer.manifest.mockResolvedValue(m);
 		await tick();
 		await tick();
 		expect(trainer.manifest).toHaveBeenCalledTimes(1);
+		expect(trainer.weights).not.toHaveBeenCalled();
+		expect(audit.promotionLoaded).not.toHaveBeenCalled();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason }, value: 1 }),
+		]);
+	});
+
+	it("reads a refused model again when a new version is promoted", async () => {
+		const promoted = [MODEL];
+		const { tick, trainer } = build({ promoted });
+		trainer.manifest.mockResolvedValue(manifest(false));
+		await tick();
 		promoted[0] = { ...MODEL, version: "v2" };
 		await tick();
 		expect(trainer.manifest).toHaveBeenCalledTimes(2);
 	});
 
-	it("refuses a manifest with signal inputs without throwing", async () => {
-		const { tick, trainer, risk } = build();
-		trainer.manifest.mockImplementation(async () => manifest(true, 60_000, 2));
-		await tick();
-		await tick();
-		expect(trainer.weights).not.toHaveBeenCalled();
-		expect(trainer.manifest).toHaveBeenCalledTimes(1);
-		expect(risk.send).not.toHaveBeenCalled();
-	});
-
-	it("sends no intent for a model that is not promoted", async () => {
-		const { risk, trainer } = build();
-		const none = createDecisionTick({
-			promoted: [],
-			trainer,
-			scraper: { candles: async () => [] },
-			risk,
-			audit: { promotionLoaded: async () => undefined },
-			windowBars: 50,
-		});
-		await none();
-		expect(trainer.manifest).not.toHaveBeenCalled();
-		expect(risk.send).not.toHaveBeenCalled();
+	it("times the pass and the delay from the bar close to the send", async () => {
+		DECISION_PASS_DURATION_SECONDS.reset();
+		DECISION_BAR_TO_SEND_SECONDS.reset();
+		await build().tick();
+		const sum = async (h: typeof DECISION_BAR_TO_SEND_SECONDS) =>
+			(await h.get()).values.filter((v) =>
+				/_(count|sum)$/.test(v.metricName ?? "")
+			);
+		// BAR is NOW - 1 min and the model's bars last 1 min: sent as the bar closes.
+		expect(
+			(await sum(DECISION_BAR_TO_SEND_SECONDS)).map((v) => v.value)
+		).toEqual([0, 1]);
+		expect((await sum(DECISION_PASS_DURATION_SECONDS))[1].value).toBe(1);
 	});
 
 	it("sends no intent when the audit event is refused", async () => {
@@ -161,93 +168,60 @@ describe("decision tick", () => {
 	});
 
 	it("refuses weights that differ from the manifest", async () => {
-		const { tick, risk } = build({
-			bytes: new Uint8Array(WEIGHTS.length).fill(9),
-		});
+		const { tick, risk } = build({ bytes: new Uint8Array(8).fill(9) });
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
 	});
 
-	it("never sells more than the real position, nothing when flat", async () => {
-		decideOnLastBar.mockReturnValue({
-			barTimestamp: BAR,
-			price: 60_000,
-			position: 0,
-		});
-		const { tick, risk } = build();
-		await tick();
-		expect(risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({ side: "sell", quantity: 0.005 })
-		);
-		const flat = build();
-		flat.risk.position.mockResolvedValueOnce(0);
-		await flat.tick();
-		expect(flat.risk.send).not.toHaveBeenCalled();
-	});
-
-	it("bounds a buy by the room left under the exposure cap", async () => {
-		// cap = 1_000_000 x 0.1 / 60_000 = 1.667 coin; 1.66 already held
-		decideOnLastBar.mockReturnValue({
-			barTimestamp: BAR,
-			price: 60_000,
-			position: 3,
-		});
-		const { tick, risk } = build();
-		risk.position.mockResolvedValue(1.66);
-		await tick();
-		expect(risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({ side: "buy", quantity: 0.00666666 })
-		);
-		const full = build();
-		full.risk.position.mockResolvedValue(2);
-		await full.tick();
-		expect(full.risk.send).not.toHaveBeenCalled();
-	});
-
-	// Minimum gap: 1_000_000 x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
+	// Exposure cap: 1_000_000 of allocated capital x 0.1 / (60_000 x 1.01 / 0.99, worst market within the band, then the band) = 1.63366336 coin.
 	it.each([
+		["a sale bounded by the real position", 0, 0.005, "sell", 0.005],
+		["a buy bounded by the room under the cap", 3, 1.6, "buy", 0.03366336],
+		// The manifest cash is 1_000: not the base of the sizing.
+		["a full target sized on the allocated capital", 3, 0, "buy", 1.63366336],
+		["a close of a position below the minimum gap", 0, 0.000001, "sell", 1e-6],
+		["the remaining gap after a restart, half filled", 0.5, 0.25, "buy", 0.25],
+	])("sends %s", async (_case, position, held, side, quantity) => {
+		target(BAR, position);
+		const { tick, sent } = build({ held });
+		await tick();
+		sent({ side, quantity });
+	});
+
+	// Minimum gap: 1_000_000 of allocated capital x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
+	it.each([
+		["a flat target when flat", 0, 0, ""],
+		["a target already held", 0.5, 0.5, ""],
 		["a buy gap below the minimum", 0.50000002, 0.5, "below-min-gap"],
 		["a sale gap below the minimum", 0.499, 0.5, "below-min-gap"],
 		["a room below the minimum", 3, 1.666666, "no-room"],
+		["a position above the cap", 3, 2, "no-room"],
 		["a residue left by a close", 0, 9.99999949513608e-9, "below-min-gap"],
 		["a negative residue", 0, -9.99999949513608e-9, "below-min-gap"],
 	])("holds on %s", async (_case, position, held, reason) => {
 		target(BAR, position);
-		const { tick, risk } = build();
-		risk.position.mockResolvedValue(held);
+		const { tick, risk } = build({ held });
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
-		expect((await DECISION_INTENTS_TOTAL.get()).values).toEqual([
+		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
 			expect.objectContaining({ labels: { outcome: "hold", reason } }),
 		]);
 	});
 
-	it("closes a position smaller than the minimum gap", async () => {
-		target(BAR, 0);
-		const { tick, risk } = build();
-		risk.position.mockResolvedValue(0.000001);
-		await tick();
-		expect(risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({ side: "sell", quantity: 0.000001 })
-		);
-	});
-
-	it("sends one intent per bar with a decision id fixed by model and bar", async () => {
-		const { tick, risk, scraper, setNow } = build();
+	it("sends one intent per bar with a decision id fixed by symbol and bar", async () => {
+		const { tick, risk, scraper, setNow, nextBar, sent } = build();
 		// Off the minute boundary: the bar close time would differ from the decision time.
 		setNow(NOW + 30_000);
 		await tick();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
-		expect(risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({
-				decisionId: `BTCUSDT@v1:${BAR}`,
-				side: "buy",
-				quantity: 0.01234567,
-				referencePrice: 60_000,
-				referenceAt: NOW + 30_000,
-			})
-		);
+		sent({
+			decisionId: `BTCUSDT:${BAR}`,
+			side: "buy",
+			quantity: 0.01234567,
+			referencePrice: 60_000,
+			referenceAt: NOW + 30_000,
+		});
 		expect(scraper.candles).toHaveBeenCalledWith(
 			"BTCUSDT",
 			BAR - 50 * 60_000,
@@ -257,17 +231,39 @@ describe("decision tick", () => {
 		// A restart forgets the last bar: the same bar gives the same identifier.
 		const restarted = build();
 		await restarted.tick();
-		expect(restarted.risk.send.mock.calls[0][0].decisionId).toBe(
-			`BTCUSDT@v1:${BAR}`
-		);
-		decideOnLastBar.mockReturnValue({
-			barTimestamp: BAR + 60_000,
-			price: 1,
-			position: 0,
-		});
-		setNow(NOW + 60_000);
+		restarted.sent({ decisionId: `BTCUSDT:${BAR}` });
+		nextBar(0);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(2);
+	});
+
+	it("splits a gap above the per-order cap into slices that pass risk-execution", async () => {
+		// Cap 0.05 x 1 000 000 / (60 000 x 1.01) = 0.82508250: a gap of 1.5 takes 2 orders.
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		await tick();
+		const sent = risk.send.mock.calls.map(([intent]) => intent);
+		expect(sent.map((i) => i.decisionId)).toEqual([
+			`BTCUSDT:${BAR}`,
+			`BTCUSDT:${BAR}:1`,
+		]);
+		expect(sent.map((i) => i.allowRepeat)).toEqual([undefined, true]);
+		expect(sent.reduce((sum, i) => sum + i.quantity, 0)).toBeCloseTo(1.5, 7);
+		for (const i of sent) {
+			expect(i.quantity * 60_000 * 1.01).toBeLessThanOrEqual(50_000);
+		}
+	});
+
+	it("stops the slices at the first rejection", async () => {
+		target(BAR, 1.5);
+		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
+		risk.send.mockResolvedValueOnce({
+			status: "rejected",
+			reason: "rate_symbol",
+			clientOrderId: "o1",
+		});
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
@@ -288,127 +284,65 @@ describe("decision tick", () => {
 			original,
 		});
 		await tick();
-		const counts = (await DECISION_INTENTS_TOTAL.get()).values;
-		expect(counts).toEqual([expect.objectContaining({ labels, value: 1 })]);
+		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
+			expect.objectContaining({ labels, value: 1 }),
+		]);
 	});
 
-	it("counts a rejection by its reason and a hold without sending", async () => {
-		const { tick, risk, setNow } = build();
-		risk.send.mockResolvedValueOnce({
-			status: "rejected",
-			reason: "price_band",
-			clientOrderId: "o2",
-		});
-		await tick();
-		decideOnLastBar.mockReturnValue({
-			barTimestamp: BAR + 60_000,
-			price: 1,
-			position: 0.005,
-		});
-		setNow(NOW + 60_000);
-		await tick();
-		expect(risk.send).toHaveBeenCalledTimes(1);
-		const counts = (await DECISION_INTENTS_TOTAL.get()).values;
-		expect(counts).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					labels: { outcome: "rejected", reason: "price_band" },
-					value: 1,
-				}),
-				expect.objectContaining({
-					labels: { outcome: "hold", reason: "" },
-					value: 1,
-				}),
-			])
-		);
-	});
-
-	it("sends the full gap again on the next bar after a rejected order", async () => {
+	it("counts a rejection by its reason and sends the full gap again on the next bar", async () => {
 		target(BAR);
-		const { tick, risk, setNow } = build();
-		risk.position.mockResolvedValue(0);
+		const { tick, risk, nextBar, sent } = build({ held: 0 });
 		risk.send.mockResolvedValueOnce({
 			status: "rejected",
 			reason: "price_band",
 			clientOrderId: "o1",
 		});
 		await tick();
-		target(BAR + 60_000);
-		setNow(NOW + 60_000);
+		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
+			expect.objectContaining({
+				labels: { outcome: "rejected", reason: "price_band" },
+			}),
+		]);
+		nextBar();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(2);
-		expect(risk.send).toHaveBeenLastCalledWith(
-			expect.objectContaining({ side: "buy", quantity: 0.5 })
-		);
+		sent({ side: "buy", quantity: 0.5 });
 	});
 
-	it("catches up the gap after a skipped pass (missing-bar)", async () => {
-		target(BAR - 60_000);
-		const { tick, risk, setNow } = build();
-		risk.position.mockResolvedValue(0.1);
-		await tick();
-		expect(risk.send).not.toHaveBeenCalled();
-		target(BAR + 60_000);
-		setNow(NOW + 60_000);
-		await tick();
-		expect(risk.send).toHaveBeenCalledTimes(1);
-		expect(risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({ side: "buy", quantity: 0.4 })
-		);
-	});
-
-	it("sends only the remaining gap after a restart with a partial position", async () => {
+	it("decides nothing until the bar is in, then catches up the gap (missing-bar)", async () => {
 		target(BAR);
-		const first = build();
-		first.risk.position.mockResolvedValue(0);
-		await first.tick();
-		expect(first.risk.send).toHaveBeenLastCalledWith(
-			expect.objectContaining({ quantity: 0.5 })
-		);
-		// New tick: nothing remembered, the real position is half filled.
-		const restarted = build();
-		restarted.risk.position.mockResolvedValue(0.25);
-		await restarted.tick();
-		expect(restarted.risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({ side: "buy", quantity: 0.25 })
-		);
-	});
-
-	it("buys up to the target for a model already long in its window, then holds", async () => {
-		target(BAR);
-		const { tick, risk, setNow } = build();
-		risk.position.mockResolvedValue(0);
-		await tick();
-		expect(risk.send).toHaveBeenCalledWith(
-			expect.objectContaining({ side: "buy", quantity: 0.5 })
-		);
-		risk.position.mockResolvedValue(0.5);
-		target(BAR + 60_000);
-		setNow(NOW + 60_000);
-		await tick();
-		expect(risk.send).toHaveBeenCalledTimes(1);
-	});
-
-	it("decides nothing when the last bar is not in yet, and retries", async () => {
-		const { tick, risk } = build();
-		decideOnLastBar.mockReturnValueOnce({
-			barTimestamp: BAR - 60_000,
-			price: 1,
-		});
+		const { tick, risk, sent } = build({ held: 0.1 });
+		decideOnLastBar.mockReturnValueOnce({ barTimestamp: BAR - 60_000 });
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(1);
+		sent({ side: "buy", quantity: 0.4 });
+	});
+
+	it("reads the window only once the bar is in, and skips on too few bars", async () => {
+		const { tick, risk, scraper } = build();
+		scraper.candles.mockResolvedValueOnce([]);
+		await tick();
+		expect(scraper.candles.mock.calls).toEqual([
+			["BTCUSDT", BAR, BAR + 60_000, 60_000],
+		]);
+		expect(decideOnLastBar).not.toHaveBeenCalled();
+		// A gap leaves fewer than the minimum bars.
+		decideOnLastBar.mockReturnValueOnce(undefined);
+		await tick();
+		expect(scraper.candles).toHaveBeenCalledTimes(3);
+		expect(risk.send).not.toHaveBeenCalled();
 	});
 
 	it("counts every skip and logs it only when it changes", async () => {
-		const { tick, risk, setNow } = build();
+		const { tick, risk, nextBar } = build();
 		decideOnLastBar.mockReturnValue(undefined);
 		await tick();
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect((await DECISION_SKIPPED_TOTAL.get()).values).toEqual([
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
 			expect.objectContaining({ labels: { reason: "missing-bar" }, value: 2 }),
 		]);
 		const failed = (from: number) =>
@@ -423,64 +357,47 @@ describe("decision tick", () => {
 		// A decision clears the state: the same skip is logged again.
 		risk.position.mockResolvedValue(0.5);
 		await tick();
+		nextBar();
 		decideOnLastBar.mockReturnValue(undefined);
-		setNow(NOW + 60_000);
 		await tick();
 		expect(warn).toHaveBeenCalledTimes(3);
 	});
 });
 
-describe("domain", () => {
-	it("parses the promotion list and refuses a symbol twice or a bad entry", () => {
-		expect(parsePromoted("BTCUSDT@v1, ETHUSDT@v2")).toHaveLength(2);
-		expect(parsePromoted("")).toEqual([]);
-		expect(() => parsePromoted("BTCUSDT@v1,BTCUSDT@v2")).toThrow();
-		expect(() => parsePromoted("BTCUSDT")).toThrow();
-		expect(() => parsePromoted("../x@v1")).toThrow();
-	});
-
-	it("refuses a manifest of another model or a wrong byte length", () => {
-		const m = manifest(true) as never as { weights: { length: number } };
-		expect(() =>
-			verifyModel({
-				model: { symbol: "ETHUSDT", version: "v1" },
-				manifest: m as never,
-				weights: WEIGHTS,
-			})
-		).toThrow(/not the expected/);
-		m.weights.length = 3;
-		expect(() =>
-			verifyModel({
-				model: MODEL,
-				manifest: m as never,
-				weights: WEIGHTS,
-			})
-		).toThrow(/float32/);
-	});
+it("parses the promotion list and refuses a symbol twice or a bad entry", () => {
+	expect(parsePromoted("BTCUSDT@v1, ETHUSDT@v2")).toHaveLength(2);
+	expect(parsePromoted("")).toEqual([]);
+	for (const bad of ["BTCUSDT@v1,BTCUSDT@v2", "BTCUSDT", "../x@v1", "a@b@c"]) {
+		expect(() => parsePromoted(bad)).toThrow();
+	}
 });
 
-describe("startDecisionLoop", () => {
-	it("does not stack passes, survives a failed one and stops", async () => {
-		jest.useFakeTimers();
-		let fail: (error: Error) => void = () => {};
-		const tick = jest.fn(
-			() =>
-				new Promise<void>((_resolve, reject) => {
-					fail = reject;
-				})
-		);
-		const stop = startDecisionLoop(tick, 10 as never);
-		await jest.advanceTimersByTimeAsync(30);
-		expect(tick).toHaveBeenCalledTimes(1);
+it("does not stack passes, survives a failed one and stops", async () => {
+	jest.useFakeTimers();
+	let fail: (error: Error) => void = () => {};
+	const tick = jest.fn(
+		() =>
+			new Promise<void>((_resolve, reject) => {
+				fail = reject;
+			})
+	);
+	const stop = startDecisionLoop(tick, 10 as never);
+	await jest.advanceTimersByTimeAsync(30);
+	expect(tick).toHaveBeenCalledTimes(1);
 
-		fail(new Error("down"));
-		await jest.advanceTimersByTimeAsync(10);
-		expect(tick).toHaveBeenCalledTimes(2);
+	fail(new Error("down"));
+	await jest.advanceTimersByTimeAsync(10);
+	expect(tick).toHaveBeenCalledTimes(2);
 
-		stop();
-		fail(new Error("down"));
-		await jest.advanceTimersByTimeAsync(30);
-		expect(tick).toHaveBeenCalledTimes(2);
-		jest.useRealTimers();
+	let stopped = false;
+	void stop().then(() => {
+		stopped = true;
 	});
+	await jest.advanceTimersByTimeAsync(0);
+	expect(stopped).toBe(false);
+	fail(new Error("down"));
+	await jest.advanceTimersByTimeAsync(30);
+	expect(stopped).toBe(true);
+	expect(tick).toHaveBeenCalledTimes(2);
+	jest.useRealTimers();
 });

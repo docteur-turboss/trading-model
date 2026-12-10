@@ -29,21 +29,18 @@ describe("parseCIDRList", () => {
 describe("isAllowedProxyIP", () => {
 	const ranges = parseCIDRList(DEFAULT_PRIVATE_CIDRS);
 
-	it("accepts addresses inside a range, bounds included", () => {
-		expect(isAllowedProxyIP("10.1.2.3", ranges)).toBe(true);
-		expect(isAllowedProxyIP("172.31.255.255", ranges)).toBe(true);
-		expect(isAllowedProxyIP("127.0.0.1", ranges)).toBe(true);
-	});
-
-	it("rejects addresses outside every range", () => {
-		expect(isAllowedProxyIP("172.32.0.0", ranges)).toBe(false);
-		expect(isAllowedProxyIP("8.8.8.8", ranges)).toBe(false);
-	});
-
-	it("rejects malformed addresses", () => {
-		expect(isAllowedProxyIP("::1", ranges)).toBe(false);
-		expect(isAllowedProxyIP("10.0.0", ranges)).toBe(false);
-		expect(isAllowedProxyIP("10.0.0.x", ranges)).toBe(false);
-		expect(isAllowedProxyIP("10.0.0.300", ranges)).toBe(false);
+	// Inside a range (bounds included), outside every range, malformed.
+	it.each([
+		["10.1.2.3", true],
+		["172.31.255.255", true],
+		["127.0.0.1", true],
+		["172.32.0.0", false],
+		["8.8.8.8", false],
+		["::1", false],
+		["10.0.0", false],
+		["10.0.0.x", false],
+		["10.0.0.300", false],
+	])("%s: %p", (ip, allowed) => {
+		expect(isAllowedProxyIP(ip, ranges)).toBe(allowed);
 	});
 });

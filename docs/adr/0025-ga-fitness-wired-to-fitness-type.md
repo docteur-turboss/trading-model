@@ -7,14 +7,7 @@
 
 ## Context
 
-The 13.09 audit (Décision 4, CT3) found three competing pieces of fitness code and a `fitnessType` gene with no effect. The decision taken was to wire `fitnessType` to the implementation actually used while keeping the diversity of the Pareto front. Checked against the code on 2026-10-30:
-
-- `fitness.ts`, the only code that mapped `FitnessType` to a metric (`total`, `sharpe`, `sortino`, `calmar`, `composite`), had been deleted as unused code on 2026-10-12 (`728fe448`). The fitness in use was `evaluation-utils.ts`: the mean of the episode scores times a complexity penalty. `reward-shaping.ts` shapes the training reward; it is not a fitness, but it had lost the `scaleFactor` that `fitness.ts` applied.
-- `fitnessType` was always `total_pnl`: no setting reached it and it is never mutated. It was nevertheless published in every model summary, artifact and `training.model.published` event.
-- The episode scores were the sum of the **shaped** reward. Clipping, scaling and z-score normalisation are genes of the genome being judged, so a genome could rescale its own score (normalised rewards average to about 0 whatever the strategy). Both NSGA-II objectives `avgPnl` and `sharpe` were read from those scores.
-- The GA actually runs three selections: NSGA-II ranking on (`avgPnl`, `sharpe`, `negFlops`), a scalar score (`efficiencyScore`) for tournament/roulette/rank selection, stagnation and the reward threshold, and the published genome, which was `archive.members[0]`, an arbitrary member of the front.
-- Each evaluation episode replays the same validation window. Episodes only differ by exploration noise, so a ratio computed across 3 episodes measured that noise, not a market return.
-- The complexity penalty multiplied the fitness by `1 - λ·p`, which raises a negative fitness: a costlier losing network ranked higher.
+The 13.09 audit (Décision 4, CT3) found competing fitness code and a `fitnessType` gene with no effect. The scores summed the **shaped** reward, which a genome could rescale itself; ratios across replays of one window measured exploration noise; and the complexity penalty raised a negative fitness.
 
 ## Decision
 
@@ -37,12 +30,6 @@ The 13.09 audit (Décision 4, CT3) found three competing pieces of fitness code 
 | Ratios across episodes | Episodes replay the same window; the ratios would measure exploration noise |
 
 ## Consequences
-
-### Positive
-
-- Changing `TRAINER_FITNESS_TYPE` changes which genome is published and every scalar decision of the GA (CT3 end criterion, `fitness-type.spec.ts`).
-- Published `sharpe` and `maxDrawdown` describe the PnL curve of the evaluation, `avgPnl` the mean episode PnL.
-- Reward shaping can no longer inflate a genome's score.
 
 ### Negative
 
@@ -85,22 +72,9 @@ On this market the right action does not depend on the position, so showing it a
 
 ### First MT4 walk-forward run (2026-10-31)
 
-`services/trader-trainer/scripts/fetch-klines.ts` downloads Binance candles, `services/trader-trainer/scripts/mt4-walk-forward.ts` runs the real GA (`TrainingSession`, population 20, 30 generations, 10 evaluation episodes) on 500 candles, then evaluates the genome it would publish on the next 100 candles, unseen by training, segment after segment. BTCUSDT and ETHUSDT 1h, 2026-08-08 → 2026-10-30, 15 segments each, fitness `total_pnl`, both variants on the same segments and seeds. Only candle features (order book, trades and ticker inputs at 0).
-
-| Per 100-hour test segment | Position shown | Position hidden |
-| --- | --- | --- |
-| Mean return (% of cash) | −0.37 | −0.19 |
-| Mean annualised Sharpe | −1.83 | −1.72 |
-| Mean max drawdown (% of cash) | 1.99 | 1.67 |
-| Segments with a gain | 13/30 | 13/30 |
-| Correlation of returns with buy and hold | 0.78 | 0.68 |
-
-Buy and hold earned −0.15 % on the same segments.
-
-- **Position shown vs hidden: no measurable difference.** Shown does better on 18 of 30 paired segments but loses 0.18 points of return on average (standard deviation 1.46, t = −0.67): noise. The default stays `true` (decision of 2026-10-31).
-- **The engine shows no out-of-sample edge yet**: both variants lose a little after fees, below buy and hold, and their returns mostly follow the market (correlation 0.7–0.8): the published agents are long-biased rather than predictive. MT4's success criteria are not met.
+A first walk-forward run (BTCUSDT and ETHUSDT 1h, 2026-08-08 → 2026-10-30, 15 segments each, `services/trader-trainer/scripts/mt4-walk-forward.ts`) found no measurable difference between position shown and hidden (t = −0.67), so the default stays `true` (decision of 2026-10-31), and no out-of-sample edge: both variants lost a little after fees, below buy and hold, and followed the market (correlation 0.7–0.8). Its test segments were normalised with their own future: its figures are superseded by the run of [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (table: `git show d6dd89526:docs/adr/0025-ga-fitness-wired-to-fitness-type.md`).
 
 ### Still open
 
-- **MT4 on fuller data, several seeds, other fitnesses, explicit criteria**: moved to [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md), which also found that this run's test segments were normalised with their own future (point-in-time features), so its figures are superseded by ADR-0030's run.
+- **MT4 on fuller data, several seeds, other fitnesses, explicit criteria**: moved to [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md).
 - **Training costs about one minibatch per bar**: ~250 ms per genome and 400-bar window with the default batch of 8, so the 5-minute time budget ends a 20-genome run after about 60 generations of one window.

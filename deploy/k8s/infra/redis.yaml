@@ -14,9 +14,9 @@ spec:
   # Starting pods look each other up before any of them is ready.
   publishNotReadyAddresses: true
   ports:
-    - port: 6379
-      targetPort: 6379
-      name: redis
+    - port: 6380
+      targetPort: 6380
+      name: redis-tls
   selector:
     app.kubernetes.io/component: redis
 ---
@@ -61,7 +61,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: redis
-          image: redis:8.10.3@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53
+          image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
           command:
             - sh
             - /scripts/redis-ha.sh
@@ -69,6 +69,9 @@ spec:
           args:
             - "--appendonly"
             - "yes"
+            # AOF base in AOF format, not RDB: Redis 8.12 writes RDB v17, which 8.10 cannot load (rollback N to N-1).
+            - "--aof-use-rdb-preamble"
+            - "no"
             # 384 MiB = 75 % of the 512Mi limit, so a full Redis refuses writes (noeviction) instead of
             # being OOMKilled. maxmemory does not count the replication buffer (shared by the replicas
             # since Redis 7): capped at 64 MiB below (default 256 MiB would exceed the limit), which
@@ -145,8 +148,6 @@ spec:
             - name: SENTINEL_HOSTS
               value: "redis-sentinel-0.redis-sentinel-headless redis-sentinel-1.redis-sentinel-headless redis-sentinel-2.redis-sentinel-headless"
           ports:
-            - containerPort: 6379
-              name: redis
             - containerPort: 6380
               name: redis-tls
           resources:
@@ -294,9 +295,9 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   ports:
-    - port: 26379
-      targetPort: 26379
-      name: sentinel
+    - port: 26380
+      targetPort: 26380
+      name: sentinel-tls
   selector:
     app.kubernetes.io/component: redis-sentinel
 ---
@@ -338,7 +339,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sentinel
-          image: redis:8.10.3@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53
+          image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
           command:
             - sh
             - /scripts/redis-ha.sh
@@ -371,8 +372,6 @@ spec:
                   key: REDIS_EXPORTER_PASSWORD
                   optional: true
           ports:
-            - containerPort: 26379
-              name: sentinel
             - containerPort: 26380
               name: sentinel-tls
           resources:
@@ -519,9 +518,8 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Clients of 6379 / 26379 (issue #747): the services that use Redis, the
-    # ones that only read it while a rollback to N-1 is possible (expand/
-    # contract, ADR-0040) and the Redis pods themselves.
+    # Clients of 6380 / 26380 (issue #747): the services that use Redis and the
+    # Redis pods themselves.
     - from:
         - podSelector:
             matchExpressions:
@@ -536,11 +534,7 @@ spec:
                   - redis
                   - redis-sentinel
       ports:
-        - port: 6379
-          protocol: TCP
-        - port: 26379
-          protocol: TCP
-        # TLS listeners (REDIS_TLS_MODE, ADR-0047).
+        # TLS only (REDIS_TLS_MODE=required, ADR-0047).
         - port: 6380
           protocol: TCP
         - port: 26380

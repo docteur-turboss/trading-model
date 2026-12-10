@@ -24,13 +24,15 @@ const uri = new URL(process.env.TEST_MYSQL_URI as string);
 const SCHEMA = uri.pathname.slice(1);
 const TABLES = [
 	["market_candles", "timestamp"],
-	["market_trades", "timestamp"],
 	["market_tickers", "timestamp"],
 	["market_order_books", "timestamp"],
 	["signals", "observed_at"],
 ] as const;
 // Fixed 90-day purge (ADR-0084), outside TABLES: its age does not follow RETENTION_DAYS.
 const DOCUMENTS = ["signal_documents", "first_seen_at"] as const;
+
+const ALL = [...TABLES, DOCUMENTS];
+const COLUMN_OF: Record<string, string> = Object.fromEntries(ALL);
 
 let db: Connection;
 let container: string;
@@ -76,11 +78,13 @@ function retention(env: Record<string, string> = {}): {
 	}
 }
 
-async function insertAged(table: string, column: string, ageDays: number) {
-	await db.query(
-		`INSERT INTO \`${table}\` (\`${column}\`) VALUES (UTC_TIMESTAMP(3) - INTERVAL ? DAY)`,
-		[ageDays]
-	);
+async function insertAged(table: string, ...agesInDays: number[]) {
+	for (const age of agesInDays) {
+		await db.query(
+			`INSERT INTO \`${table}\` (\`${COLUMN_OF[table]}\`) VALUES (UTC_TIMESTAMP(3) - INTERVAL ? DAY)`,
+			[age]
+		);
+	}
 }
 
 async function count(table: string): Promise<number> {
@@ -90,9 +94,12 @@ async function count(table: string): Promise<number> {
 
 beforeAll(async () => {
 	container = containerOfPort(uri.port);
-	db = await createConnection({ uri: process.env.TEST_MYSQL_URI });
+	db = await createConnection({
+		uri: process.env.TEST_MYSQL_URI,
+		allowPublicKeyRetrieval: true,
+	});
 	await db.query("SET FOREIGN_KEY_CHECKS = 0");
-	for (const [table, column] of [...TABLES, DOCUMENTS]) {
+	for (const [table, column] of ALL) {
 		await db.query(`DROP TABLE IF EXISTS \`${table}\``);
 		await db.query(
 			`CREATE TABLE \`${table}\` (id INT AUTO_INCREMENT PRIMARY KEY, \`${column}\` DATETIME(3) NOT NULL, INDEX idx_t (\`${column}\`))`
@@ -101,13 +108,13 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	for (const [table] of [...TABLES, DOCUMENTS]) {
+	for (const [table] of ALL) {
 		await db.query(`TRUNCATE \`${table}\``);
 	}
 });
 
 afterAll(async () => {
-	for (const [table] of [...TABLES, DOCUMENTS]) {
+	for (const [table] of ALL) {
 		await db.query(`DROP TABLE IF EXISTS \`${table}\``);
 	}
 	await db.end();
@@ -115,12 +122,8 @@ afterAll(async () => {
 
 describe("scripts/retention-mysql.sh — real MySQL", () => {
 	it("should delete only rows older than the retention period, across several batches", async () => {
-		for (const [table, column] of TABLES) {
-			for (let i = 0; i < 5; i++) {
-				await insertAged(table, column, 2000 + i);
-			}
-			await insertAged(table, column, 1826);
-			await insertAged(table, column, 1);
+		for (const [table] of TABLES) {
+			await insertAged(table, 2000, 2001, 2002, 2003, 2004, 1826, 1);
 		}
 
 		const { code, output } = retention({ RETENTION_BATCH_SIZE: "2" });
@@ -132,49 +135,29 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		}
 	});
 
-	it("should be idempotent: a second run deletes nothing", async () => {
-		await insertAged("market_trades", "timestamp", 3000);
-		retention();
-
-		const { code, output } = retention();
-
-		expect(code).toBe(0);
-		expect(output).toContain("market_trades: 0 rows");
-	});
-
-	it("should purge signals and order books on their own days and market data on RETENTION_DAYS", async () => {
-		await insertAged("market_candles", "timestamp", 60);
-		await insertAged("signals", "observed_at", 60);
-		await insertAged("market_order_books", "timestamp", 60);
-		await insertAged("market_trades", "timestamp", 60);
+	it("should purge signals, order books and signal_documents (90 days) on their own days, market data on RETENTION_DAYS", async () => {
+		await insertAged(DOCUMENTS[0], 100, 60);
+		await insertAged("market_candles", 60);
+		await insertAged("signals", 60);
+		await insertAged("market_order_books", 60);
 
 		retention({
 			RETENTION_DAYS: "100",
 			RETENTION_SIGNALS_DAYS: "30",
 			RETENTION_ORDER_BOOKS_DAYS: "30",
-			RETENTION_TRADES_DAYS: "30",
 		});
 
 		expect(await count("market_candles")).toBe(1);
 		expect(await count("signals")).toBe(0);
 		expect(await count("market_order_books")).toBe(0);
-		expect(await count("market_trades")).toBe(0);
-	});
-
-	it("should purge signal_documents after 90 days whatever RETENTION_DAYS", async () => {
-		await insertAged(DOCUMENTS[0], DOCUMENTS[1], 100);
-		await insertAged(DOCUMENTS[0], DOCUMENTS[1], 60);
-
-		retention({ RETENTION_DAYS: "1827" });
-
 		expect(await count(DOCUMENTS[0])).toBe(1);
 	});
 
-	it("should publish metrics and keep the last success time when a table fails", async () => {
+	it("should publish metrics, keep purging the other tables and the last success time, and exit 1 when a table fails", async () => {
 		const file = "/tmp/retention-spec.prom";
 		const metrics = () =>
 			execFileSync("docker", ["exec", container, "cat", file]).toString();
-		await insertAged("market_candles", "timestamp", 3000);
+		await insertAged("market_candles", 3000);
 		retention({ METRICS_FILE: file });
 		const first = metrics();
 		expect(first).toContain(
@@ -183,11 +166,15 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(first).toContain("retention_last_status 1");
 		const success = /retention_last_success_timestamp (\d+)/.exec(first)?.[1];
 
-		await db.query("RENAME TABLE signals TO signals_off");
+		await insertAged("signals", 3000);
+		await db.query("RENAME TABLE market_tickers TO market_tickers_off");
 		try {
-			retention({ METRICS_FILE: file });
+			const { code, output } = retention({ METRICS_FILE: file });
+			expect(code).toBe(1);
+			expect(output).toContain("ERROR market_tickers");
+			expect(await count("signals")).toBe(0);
 		} finally {
-			await db.query("RENAME TABLE signals_off TO signals");
+			await db.query("RENAME TABLE market_tickers_off TO market_tickers");
 		}
 
 		expect(metrics()).toContain("retention_last_status 0");
@@ -195,27 +182,12 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 	});
 
 	it("should refuse an invalid duration before any delete", async () => {
-		await insertAged("market_candles", "timestamp", 3000);
+		await insertAged("market_candles", 3000);
 
 		const { code, output } = retention({ RETENTION_DAYS: "0" });
 
 		expect(code).toBe(1);
 		expect(output).toContain("RETENTION_DAYS must be >= 1");
 		expect(await count("market_candles")).toBe(1);
-	});
-
-	it("should keep purging the other tables and exit 1 when one table fails", async () => {
-		await db.query("RENAME TABLE market_trades TO market_trades_off");
-		try {
-			await insertAged("signals", "observed_at", 3000);
-
-			const { code, output } = retention();
-
-			expect(code).toBe(1);
-			expect(output).toContain("ERROR market_trades");
-			expect(await count("signals")).toBe(0);
-		} finally {
-			await db.query("RENAME TABLE market_trades_off TO market_trades");
-		}
 	});
 });

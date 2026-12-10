@@ -50,6 +50,7 @@ export function jsonQuarantineStore(value: {
  */
 export class SourceQuarantine {
 	private readonly _entries = new Map<string, Entry>();
+	private _saved: Promise<void> = Promise.resolve();
 
 	constructor(
 		private readonly _baseMs: number,
@@ -75,13 +76,15 @@ export class SourceQuarantine {
 	}
 
 	private _persist(): void {
-		const until: Record<string, number> = {};
-		for (const [key, entry] of this._entries) {
-			until[key] = entry.until;
-		}
-		this._store?.save(until).catch((error: unknown) => {
-			getLogger().error("Source quarantine not saved", { error });
-		});
+		const until = Object.fromEntries(
+			[...this._entries].map(([key, entry]) => [key, entry.until])
+		);
+		// One at a time: a retried older write must not replace a newer table.
+		this._saved = this._saved
+			.then(() => this._store?.save(until))
+			.catch((error: unknown) => {
+				getLogger().error("Source quarantine not saved", { error });
+			});
 	}
 
 	isOpen(key: string): boolean {
@@ -115,7 +118,6 @@ export class SourceQuarantine {
 		});
 	}
 
-	/** Records a call that did not fail: closes the quarantine. */
 	clear(key: string): void {
 		if (this.isOpen(key)) {
 			return;
@@ -127,11 +129,9 @@ export class SourceQuarantine {
 	}
 }
 
-const QUARANTINE_RESTORE_RETRY_MS = 2000;
-
 /**
- * `job`, started only once `restore` has read the ban deadline back: a cycle
- * before that would call Binance during a ban. A failed read is retried, never
+ * `job`, started only once `restore` has read the ban deadlines back: a cycle
+ * before that would call a source during its ban. A failed read is retried, never
  * skipped.
  */
 export function startAfterRestore(
@@ -149,10 +149,10 @@ export function startAfterRestore(
 						await restore();
 						break;
 					} catch (error) {
-						getLogger().error("Binance quarantine not restored, retrying", {
+						getLogger().error("Source quarantine not restored, retrying", {
 							error,
 						});
-						await sleep(QUARANTINE_RESTORE_RETRY_MS);
+						await sleep(2000);
 					}
 				}
 				if (started === term) {

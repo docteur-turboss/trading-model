@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { MessageMetadata } from "@trading-model/contracts/message-types";
+import type {
+	Message,
+	MessageMetadata,
+} from "@trading-model/contracts/message-types";
+import { MessageId, UnixTimestamp } from "@trading-model/primitives/primitives";
 import { messageManagerError } from "../shared/errors";
 import { withTraceparent } from "../shared/trace-context";
-import { createMessage } from "./message-factory";
-import { MESSAGES_UNROUTED_TOTAL } from "./metrics";
+import { MESSAGES_UNROUTED_TOTAL, PUBLISH_FAILURES_TOTAL } from "./metrics";
+import { sanitizePayload } from "./payload-sanitizer";
 import type { RedisMessageJournal } from "./redis-journal";
 
 /**
@@ -14,11 +19,20 @@ import type { RedisMessageJournal } from "./redis-journal";
 export async function publishToBus(
 	journal: RedisMessageJournal,
 	payload: unknown,
-	metadata: Omit<MessageMetadata, "emittedAt" | "messageId">
+	metadata: Omit<MessageMetadata, "emittedAt">
 ): Promise<void> {
-	const message = createMessage(payload, withTraceparent(metadata));
-	const { topic, messageId } = message.metadata;
-	if (!(await journal.hasSubscribers(topic))) {
+	const traced = withTraceparent(metadata);
+	const messageId = traced.messageId ?? MessageId.of(randomUUID());
+	const message: Message = {
+		metadata: { ...traced, emittedAt: UnixTimestamp.now(), messageId },
+		payload: sanitizePayload(payload),
+	};
+	const { topic } = message.metadata;
+	const countFailure = (err: unknown): never => {
+		PUBLISH_FAILURES_TOTAL.inc({ topic });
+		throw err;
+	};
+	if (!(await journal.hasSubscribers(topic).catch(countFailure))) {
 		if (message.metadata.delivery?.requireSubscriber) {
 			throw messageManagerError(
 				`No subscriber for topic ${topic}: publish refused, send it again`
@@ -30,11 +44,12 @@ export async function publishToBus(
 		});
 		return;
 	}
+	const append = () => journal.append(message, [], undefined, true);
 	try {
-		await journal.append(message, [], undefined, true);
+		await append();
 	} catch (err) {
 		if (!(err as { waitRefused?: boolean }).waitRefused) {
-			throw err;
+			countFailure(err);
 		}
 		getLogger().warn(
 			"Journal write refused by WAIT: resending the same messageId",
@@ -43,6 +58,6 @@ export async function publishToBus(
 			}
 		);
 		// shortcut: one resend; a second refusal rejects to the caller. Consumers deduplicate per process, not across replicas.
-		await journal.append(message, [], undefined, true);
+		await append().catch(countFailure);
 	}
 }

@@ -1,32 +1,15 @@
 /**
- * Reports source code that no service entry point can reach, and the specs
- * that only exercise such code. Coverage counts every file under `src/`, so
- * unreachable code with green specs inflates it without protecting anything
- * that runs (audit 2026-09-13: 27% of src was unreachable).
- *
- * Entry points: each service's package.json `main` and `bin` (dist paths
- * mapped back to src; `bin` declares the CLIs run by operators, e.g.
- * audit-logger's chain-cli) and, for a browser workspace, its `index.html` script. Edges: static and dynamic
- * imports, require(), and `new Worker(path)`. Anything built from a computed
- * path is invisible here, so a hit is a lead to check, not a verdict.
- *
- * Static reachability says nothing about what runs (a cron that config
- * leaves disabled, a server no client connects to, are still reachable):
- * pair it with the E2E data-flow tests (ADR-0013, ADR-0029).
- *
- * Gate (`--max-lines <n>`, `bun run reach:check`): exits 1 when more than n
- * src lines are unreachable or when a spec only exercises unreachable code.
- * The threshold is the ADR-0029 baseline; lower it, never raise it to let new
- * dead code in: wire it to an entry point or remove it.
+ * Reports src that no service `main` / `bin` (dist paths mapped to src) reaches, and the specs that only
+ * exercise it: green, they inflate coverage and guard nothing that runs (ADR-0029). Edges: static and dynamic
+ * imports, require(), `new Worker(path)`; a computed path is invisible, so a hit is a lead, not a verdict.
+ * `--max-lines <n>` (reach:check) fails above n unreachable lines or on such a spec: never raise n.
  *
  * Usage: node scripts/reachability.mjs [--list] [--max-lines <n>]
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { walk as walkFiles } from './lib/fs.mjs';
+import { ROOT, walk as walkFiles } from './lib/fs.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LIST = process.argv.includes('--list');
 const MAX_LINES_ARG = process.argv.indexOf('--max-lines');
 const MAX_LINES = MAX_LINES_ARG === -1 ? null : Number(process.argv[MAX_LINES_ARG + 1]);
@@ -107,11 +90,6 @@ function entryPoints(dir) {
   for (const target of [manifest.main, ...bins].filter(Boolean)) {
     const source = target.replace(/^\.?\/?dist\//, 'src/').replace(/\.js$/, '.ts');
     entries.push(resolveFile(join(dir, source)));
-  }
-  const html = join(dir, 'index.html');
-  if (existsSync(html)) {
-    const script = readFileSync(html, 'utf8').match(/<script[^>]+src="\/([^"]+)"/);
-    if (script) entries.push(resolveFile(join(dir, script[1])));
   }
   return entries.filter(Boolean).map(normalize);
 }

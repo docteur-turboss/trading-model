@@ -40,13 +40,12 @@ export function contiguousCandles(candles: CandleData[]): CandleData[] {
 	return start === 0 ? candles : candles.slice(start);
 }
 
-export interface CandleNormalizers {
-	close: NormalizationStats;
-	volume: NormalizationStats;
-	open: NormalizationStats;
-	high: NormalizationStats;
-	low: NormalizationStats;
-}
+const NORMALIZED_FIELDS = ["close", "volume", "open", "high", "low"] as const;
+
+export type CandleNormalizers = Record<
+	(typeof NORMALIZED_FIELDS)[number],
+	NormalizationStats
+>;
 
 /**
  * What a candle's features read: the data known at its close, normalised with
@@ -65,56 +64,13 @@ export interface CandleStep {
 	fillPrice?: Price;
 	features: FeatureVector;
 	timestamp: number;
-}
-
-function candleVolumeRatio(cur: CandleData, state: FeatureState): number {
-	const volStd = state.norm.candle.volume.getStd();
-	return volStd > 1e-10 ? cur.volume / volStd : 0;
-}
-
-function buildCandleFeatures(
-	features: FeatureVector,
-	state: FeatureState,
-	idx: number
-): void {
-	const cur = state.candles[idx];
-	const prev = state.candles[idx - 1];
-	const norm = state.norm.candle;
-	features.candle.close = norm.close.normalize(cur.close) as Price;
-	features.candle.volume = norm.volume.normalize(cur.volume) as Volume;
-	features.candle.returnRatio = (
-		prev && prev.close > 0 ? (cur.close - prev.close) / prev.close : 0
-	) as Ratio;
-	features.candle.positionRatio = (
-		cur.high - cur.low > 0 ? (cur.close - cur.open) / (cur.high - cur.low) : 0
-	) as Ratio;
-	features.candle.rangeRatio = (
-		cur.close > 0 ? (cur.high - cur.low) / cur.close : 0
-	) as Ratio;
-	features.candle.open = norm.open.normalize(cur.open) as Price;
-	features.candle.high = norm.high.normalize(cur.high) as Price;
-	features.candle.low = norm.low.normalize(cur.low) as Price;
-	features.candle.volumeRatio = candleVolumeRatio(cur, state) as Ratio;
+	/** Range of the bar: the stop and target of bracket exits (ADR-0096) read it. */
+	high: number;
+	low: number;
 }
 
 /** Candles before a step that its features read (the sliding window). */
 export const FEATURE_LOOKBACK = SlidingWindowSize;
-
-function buildSlidingWindowFeatures(
-	features: FeatureVector,
-	state: FeatureState,
-	idx: number
-): void {
-	const sw = features.slidingWindow();
-	const lookbackStart = Math.max(0, idx - FEATURE_LOOKBACK);
-	let swIdx = 0;
-	for (let j = lookbackStart; j < idx && swIdx < sw.length; j++) {
-		sw[swIdx++] = state.norm.candle.close.normalize(state.candles[j].close);
-	}
-	while (swIdx < sw.length) {
-		sw[swIdx++] = 0;
-	}
-}
 
 /** Features of candle `idx` from what was known at its close (ADR-0030). */
 export function buildFeatures(ctx: {
@@ -122,54 +78,77 @@ export function buildFeatures(ctx: {
 	idx: number;
 }): FeatureVector {
 	const { state, idx } = ctx;
+	const { candles } = state;
+	const norm = state.norm.candle;
+	const cur = candles[idx];
+	const prev = candles[idx - 1];
+	const volStd = norm.volume.getStd();
 	const features = new FeatureVector();
-	buildCandleFeatures(features, state, idx);
-	buildSlidingWindowFeatures(features, state, idx);
+	features.candle = {
+		close: norm.close.normalize(cur.close) as Price,
+		volume: norm.volume.normalize(cur.volume) as Volume,
+		returnRatio: (prev && prev.close > 0
+			? (cur.close - prev.close) / prev.close
+			: 0) as Ratio,
+		positionRatio: (cur.high - cur.low > 0
+			? (cur.close - cur.open) / (cur.high - cur.low)
+			: 0) as Ratio,
+		rangeRatio: (cur.close > 0 ? (cur.high - cur.low) / cur.close : 0) as Ratio,
+		open: norm.open.normalize(cur.open) as Price,
+		high: norm.high.normalize(cur.high) as Price,
+		low: norm.low.normalize(cur.low) as Price,
+		volumeRatio: (volStd > 1e-10 ? cur.volume / volStd : 0) as Ratio,
+	};
+	// The window of a fresh vector is zeros: a short history stays zero-padded.
+	features
+		.slidingWindow()
+		.set(
+			candles
+				.slice(Math.max(0, idx - FEATURE_LOOKBACK), idx)
+				.map((candle) => norm.close.normalize(candle.close))
+		);
 	features.bias = 1.0;
 	return features;
 }
 
-/** Fresh statistics of the five candle fields. */
-export function createCandleNorms(): CandleNormalizers {
-	return {
-		close: new NormalizationStats(),
-		volume: new NormalizationStats(),
-		open: new NormalizationStats(),
-		high: new NormalizationStats(),
-		low: new NormalizationStats(),
-	};
-}
+export const createCandleNorms = (): CandleNormalizers =>
+	Object.fromEntries(
+		NORMALIZED_FIELDS.map((field) => [field, new NormalizationStats()])
+	) as CandleNormalizers;
 
-/** Adds one candle to the statistics of its fields. */
 export function updateCandleNorms(
 	norm: CandleNormalizers,
 	candle: CandleData
 ): void {
-	norm.close.update(candle.close);
-	norm.volume.update(candle.volume);
-	norm.open.update(candle.open);
-	norm.high.update(candle.high);
-	norm.low.update(candle.low);
+	for (const field of NORMALIZED_FIELDS) {
+		norm[field].update(candle[field]);
+	}
 }
 
 /**
  * One step per candle after the first, each normalised with the statistics of
  * the candles known at its close, oldest first (ADR-0030): statistics of the
  * whole window would leak the future. The window is the only input, so the
- * trainer and a replay build the same steps (ADR-0078, ADR-0079).
+ * trainer and a replay build the same steps (ADR-0078, ADR-0079). Bars before
+ * `from` feed the statistics but get no step.
  */
-export function candleSteps(candles: CandleData[]): CandleStep[] {
+export function candleSteps(
+	candles: CandleData[],
+	from = Number.NEGATIVE_INFINITY
+): CandleStep[] {
 	const norm = { candle: createCandleNorms() };
 	const state = { candles, norm };
 	const steps: CandleStep[] = [];
 	candles.forEach((candle, idx) => {
 		updateCandleNorms(norm.candle, candle);
-		if (idx > 0) {
+		if (idx > 0 && candle.timestamp >= from) {
 			steps.push({
 				price: candle.close,
 				fillPrice: candles[idx + 1]?.open,
 				features: buildFeatures({ state, idx }),
 				timestamp: candle.timestamp,
+				high: candle.high,
+				low: candle.low,
 			});
 		}
 	});

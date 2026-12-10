@@ -20,7 +20,6 @@ const LOCK_TIMEOUT_SECONDS = 120;
 // (issue #1473, ADR-0088). [table, index, index it replaces]; every index is (symbol, timestamp, id).
 const PAGED_READ_INDEXES = [
   ['market_candles', 'idx_candles_symbol_ts', 'idx_candles_symbol'],
-  ['market_trades', 'idx_trades_symbol_ts', 'idx_trades_symbol'],
   ['market_tickers', 'idx_tickers_symbol_ts', 'idx_tickers_symbol'],
 ];
 const INDEX_LOCK_NAME = 'index_build';
@@ -66,9 +65,6 @@ function getChecksum(filePath) {
  * Splits a migration file into its statements on the `;` that are outside
  * quotes, backticks and comments. Comment-only chunks are dropped. Stored
  * programs (DELIMITER, BEGIN ... END bodies) are not supported.
- *
- * @param {string} sql
- * @returns {string[]}
  */
 function splitStatements(sql) {
   const statements = [];
@@ -115,11 +111,6 @@ function splitStatements(sql) {
  * DML; DDL commits on its own, so a crash between a DDL and its journal row
  * is the one window left). A rerun resumes after the last journaled statement
  * and refuses a file whose already-run statements changed.
- *
- * @param {import('mysql2/promise').Connection} connection
- * @param {string} id migration id
- * @param {'up' | 'down'} direction
- * @param {string} file path of the .up.sql / .down.sql file
  */
 async function runSteps(connection, id, direction, file) {
   const statements = splitStatements(readFileSync(file, 'utf8'));
@@ -168,10 +159,6 @@ async function runSteps(connection, id, direction, file) {
   }
 }
 
-/**
- * Records the migration as applied (up) or removed (down) and clears its
- * step journal, in one transaction.
- */
 async function finish(connection, id, direction, checksum, duration) {
   await connection.beginTransaction();
   try {
@@ -196,9 +183,6 @@ async function finish(connection, id, direction, checksum, duration) {
   }
 }
 
-/**
- * @returns {{ host: string, port: number, user: string, password: string, database: string }}
- */
 function getDbConfig() {
   return {
     host: process.env.DB_HOST,
@@ -206,6 +190,8 @@ function getDbConfig() {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
+    // mysql2 >= 3.25 refuses the RSA key exchange over plain TCP: only the disposable compose stack (no TLS) opts in.
+    ...(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true' ? { allowPublicKeyRetrieval: true } : {}),
     // DB_SSL_CA: verify the server certificate and host name; DB_SSL_CERT/KEY: client certificate (ADR-0060).
     ...(process.env.DB_SSL_CA
       ? {
@@ -227,11 +213,6 @@ for (const env of required) {
     console.error(`Missing required env var: ${env}`);
     process.exit(1);
   }
-}
-
-if (!existsSync(MIGRATIONS_DIR)) {
-  console.error(`Migrations directory not found: ${MIGRATIONS_DIR}`);
-  process.exit(1);
 }
 
 const allMigrations = readdirSync(MIGRATIONS_DIR)
@@ -337,17 +318,9 @@ async function migrate(connection) {
       return;
     }
 
-    const rawCount = restArgs[0];
-    const count =
-      rawCount === undefined || rawCount === '' || rawCount === 'all'
-        ? rawCount === 'all'
-          ? appliedSorted.length
-          : 1
-        : Number.parseInt(rawCount, 10);
-    const limit =
-      Number.isInteger(count) && count > 0
-        ? Math.min(count, appliedSorted.length)
-        : 1;
+    // No count, or not a positive integer: one migration.
+    const count = restArgs[0] === 'all' ? appliedSorted.length : Number.parseInt(restArgs[0] ?? '', 10);
+    const limit = Number.isInteger(count) && count > 0 ? Math.min(count, appliedSorted.length) : 1;
     // Newest first: a down script may depend on what later migrations added.
     const toRollback = appliedSorted.slice(-limit).reverse();
 
@@ -368,8 +341,6 @@ async function migrate(connection) {
  * makes redundant, in the same ALTER (one pass over the table). Idempotent: a
  * rerun after a failure or a kill (the server rolls the ALTER back) starts the
  * table again and skips what exists.
- *
- * @param {import('mysql2/promise').Connection} connection
  */
 async function indexBuild(connection) {
   for (const [table, index, redundant] of PAGED_READ_INDEXES) {
@@ -402,6 +373,16 @@ async function indexBuild(connection) {
   }
 }
 
+async function withLock(connection, name, seconds, busy, fn) {
+  const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, ?) AS locked', [name, seconds]);
+  if (locked !== 1) throw new Error(busy);
+  try {
+    await fn();
+  } finally {
+    await connection.query('SELECT RELEASE_LOCK(?)', [name]);
+  }
+}
+
 async function run() {
   const connection = await mysql.createConnection(getDbConfig());
   try {
@@ -411,29 +392,11 @@ async function run() {
     }
     if (command === 'index-build') {
       // Own lock, not schema_migrations: a build of hours must not stop a migration, and two builds must not overlap.
-      const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, 0) AS locked', [INDEX_LOCK_NAME]);
-      if (locked !== 1) throw new Error('another index-build is running');
-      try {
-        await indexBuild(connection);
-      } finally {
-        await connection.query('SELECT RELEASE_LOCK(?)', [INDEX_LOCK_NAME]);
-      }
+      await withLock(connection, INDEX_LOCK_NAME, 0, 'another index-build is running', () => indexBuild(connection));
       return;
     }
-    const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, ?) AS locked', [
-      LOCK_NAME,
-      LOCK_TIMEOUT_SECONDS,
-    ]);
-    if (locked !== 1) {
-      throw new Error(
-        `Lock ${LOCK_NAME} not obtained within ${LOCK_TIMEOUT_SECONDS}s: another migration is running`
-      );
-    }
-    try {
-      await migrate(connection);
-    } finally {
-      await connection.query('SELECT RELEASE_LOCK(?)', [LOCK_NAME]);
-    }
+    const busy = `Lock ${LOCK_NAME} not obtained within ${LOCK_TIMEOUT_SECONDS}s: another migration is running`;
+    await withLock(connection, LOCK_NAME, LOCK_TIMEOUT_SECONDS, busy, () => migrate(connection));
   } finally {
     await connection.end();
   }

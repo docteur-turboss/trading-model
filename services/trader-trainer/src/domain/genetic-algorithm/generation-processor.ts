@@ -24,24 +24,31 @@ import {
 } from "./population-builder";
 import { rotatingWindowSets } from "./shared-trunk";
 import { type DeepReadonly, deepFreeze } from "./shared-types";
-import { StagnationTracker, type TrackResult } from "./stagnation-tracker";
-
-export type {
-	GARunnerConfig,
-	GenerationContext,
-	WindowSet,
-} from "./generation-types";
+import { StagnationTracker } from "./stagnation-tracker";
 
 export class GenerationProcessor {
 	private _population: DeepReadonly<LamarckGenome>[] = [];
 	private _generation = 0;
-	private _archive = new ParetoArchive();
+	private _archive: ParetoArchive;
 	private _stagnationTracker = new StagnationTracker();
 	private _finalBest: ArchiveBest | undefined;
 	private readonly _telemetry: GaTelemetry;
 
 	constructor(private readonly _cfg: GARunnerConfig) {
 		this._telemetry = _cfg.telemetry ?? NoopGaTelemetry;
+		this._archive = this._newArchive();
+	}
+
+	/** True when a generation reads only a subset of the symbols (k < N). */
+	private _rotates(): boolean {
+		const all = this._cfg.windowSets;
+		return (
+			rotatingWindowSets(all, this._cfg.symbolsPerGeneration, 0, 1) !== all
+		);
+	}
+
+	private _newArchive(): ParetoArchive {
+		return new ParetoArchive(this._rotates());
 	}
 
 	get population(): DeepReadonly<LamarckGenome>[] {
@@ -72,7 +79,7 @@ export class GenerationProcessor {
 		);
 		this._generation = 0;
 		this._finalBest = undefined;
-		this._archive = new ParetoArchive();
+		this._archive = this._newArchive();
 		this._stagnationTracker = new StagnationTracker();
 	}
 
@@ -84,10 +91,7 @@ export class GenerationProcessor {
 	async selectOnAllSymbols(): Promise<void> {
 		const all = this._cfg.windowSets;
 		const members = this._archive.members;
-		if (
-			rotatingWindowSets(all, this._cfg.symbolsPerGeneration, 0, 1) === all ||
-			members.length === 0
-		) {
+		if (!this._rotates() || members.length === 0) {
 			return;
 		}
 		const rng = makePRNG(members[0].gaControl.seeding.mutationSeed);
@@ -110,7 +114,8 @@ export class GenerationProcessor {
 	async runGeneration(startTime?: number): Promise<GenerationContext> {
 		this._generation++;
 		this._telemetry.generationStarted(this._generation);
-		const { ctrl, rng } = this._initRunParams();
+		const ctrl = this._population[0].gaControl;
+		const rng = makePRNG(ctrl.seeding.mutationSeed + this._generation);
 		const evalResult = await evaluateFitness({
 			population: this._population,
 			windowSets: rotatingWindowSets(
@@ -128,26 +133,45 @@ export class GenerationProcessor {
 		const paretoResult = buildParetoFronts(
 			evalResult.updatedPop,
 			evalResult.objectives,
-			evalResult.metas,
-			rng
+			evalResult.metas
 		);
 		this._updateArchive(
 			paretoResult.popWithMeta,
 			evalResult.objectives,
 			paretoResult.popMeta
 		);
-		const newCtrl = this._adaptControl(ctrl);
-		const trackResult = this._stagnationTracker.track(
+		const newCtrl = adaptGAControl(
+			ctrl,
+			this._stagnationTracker.efficiencyHistory,
+			this._stagnationTracker.stagnation
+		);
+		const bestMeta = this._stagnationTracker.track(
 			paretoResult.popWithMeta,
 			paretoResult.avgFit
 		);
-		this._evolvePopulation({ result: paretoResult, newCtrl, ctrl, rng });
-		const ctx = this._buildContext({
-			result: paretoResult,
-			trackResult,
+		const ranked = sortPopulation(
+			paretoResult.popWithMeta,
+			paretoResult.popMeta
+		);
+		this._population = buildNextPopulation(selectElites(ranked, newCtrl), {
+			ranked,
 			newCtrl,
-			startTime,
+			ctrl,
+			rng,
+			generation: this._generation,
+			protectCandleGroup: this._cfg.protectCandleGroup,
 		});
+		const ctx: GenerationContext = {
+			generation: this._generation,
+			population: this._population,
+			archive: this._archive.members,
+			bestFitness: this._stagnationTracker.bestFitness,
+			bestFitnessMeta: bestMeta,
+			avgFitness: paretoResult.avgFit,
+			elapsedMs: Date.now() - (startTime ?? Date.now()),
+			stagnation: this._stagnationTracker.stagnation,
+			gaControl: newCtrl,
+		};
 		this._cfg.onGeneration?.(ctx);
 		this._telemetry.stagnationUpdated(ctx.stagnation);
 		return ctx;
@@ -158,12 +182,9 @@ export class GenerationProcessor {
 		objectives: ObjectiveVector[],
 		popMeta: PopulationMeta
 	): void {
-		const frontIdx = popMeta.paretoRank.reduce((acc, rank, idx) => {
-			if (rank === 0) {
-				acc.push(idx);
-			}
-			return acc;
-		}, [] as number[]);
+		const frontIdx = popMeta.paretoRank.flatMap((rank, idx) =>
+			rank === 0 ? [idx] : []
+		);
 		this._archive.update(
 			frontIdx.map((idx) => popWithMeta[idx].genome),
 			frontIdx.map((idx) => objectives[idx]),
@@ -172,66 +193,5 @@ export class GenerationProcessor {
 				meta: popWithMeta[idx].fitnessMeta,
 			}))
 		);
-	}
-
-	private _initRunParams(): {
-		ctrl: DeepReadonly<GAControlGenome>;
-		rng: () => number;
-	} {
-		const ctrl = this._population[0].gaControl;
-		const rng = makePRNG(ctrl.seeding.mutationSeed + this._generation);
-		return { ctrl, rng };
-	}
-
-	private _adaptControl(
-		ctrl: DeepReadonly<GAControlGenome>
-	): DeepReadonly<GAControlGenome> {
-		return adaptGAControl(
-			ctrl,
-			this._stagnationTracker.efficiencyHistory,
-			this._stagnationTracker.stagnation
-		);
-	}
-
-	private _evolvePopulation(params: {
-		result: {
-			popWithMeta: PopMember[];
-			popMeta: PopulationMeta;
-		};
-		newCtrl: DeepReadonly<GAControlGenome>;
-		ctrl: DeepReadonly<GAControlGenome>;
-		rng: () => number;
-	}): void {
-		const { result, newCtrl, ctrl, rng } = params;
-		const ranked = sortPopulation(result.popWithMeta, result.popMeta);
-		const elites = selectElites(ranked, newCtrl);
-		this._population = buildNextPopulation(elites, {
-			ranked,
-			newCtrl,
-			ctrl,
-			rng,
-			generation: this._generation,
-			protectCandleGroup: this._cfg.protectCandleGroup,
-		});
-	}
-
-	private _buildContext(params: {
-		result: { avgFit: number; popWithMeta: PopMember[] };
-		trackResult: TrackResult | undefined;
-		newCtrl: DeepReadonly<GAControlGenome>;
-		startTime?: number;
-	}): GenerationContext {
-		const { result, trackResult, newCtrl, startTime } = params;
-		return {
-			generation: this._generation,
-			population: this._population,
-			archive: this._archive.members,
-			bestFitness: this._stagnationTracker.bestFitness,
-			bestFitnessMeta: trackResult?.meta,
-			avgFitness: result.avgFit,
-			elapsedMs: Date.now() - (startTime ?? Date.now()),
-			stagnation: this._stagnationTracker.stagnation,
-			gaControl: newCtrl,
-		};
 	}
 }

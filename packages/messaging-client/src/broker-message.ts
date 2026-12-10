@@ -24,44 +24,27 @@ import { deadLetterError } from "./shared/errors";
 
 /** Publishes and subscribes to messages through the bus in Redis (ADR-0073). */
 export default class BusClient {
-	private _topics: EventEnumMap[] = [];
-	private readonly _journal: RedisMessageJournal;
 	private _consumer?: BusConsumer;
-	private readonly _serviceName: ServiceInstanceName;
-	private readonly _instanceId: InstanceId;
 
-	constructor({
-		journal,
-		instanceId,
-		serviceName,
-	}: {
-		journal: RedisMessageJournal;
-		instanceId: InstanceId;
-		serviceName: ServiceInstanceName;
-	}) {
-		this._journal = journal;
-		this._serviceName = serviceName;
-		this._instanceId = instanceId;
-	}
+	constructor(
+		private readonly _deps: {
+			journal: RedisMessageJournal;
+			instanceId: InstanceId;
+			serviceName: ServiceInstanceName;
+		}
+	) {}
 
 	/** Consumes the specified event topics in this process, each message through `handle`. */
 	async subscribe(
 		topics: readonly EventEnumMap[],
 		handle: (message: DeliveredMessage, signal?: AbortSignal) => Promise<void>
 	): Promise<void> {
-		this._topics = [...topics];
-		await this._consume(handle);
-	}
-
-	private async _consume(
-		handle: (message: DeliveredMessage, signal?: AbortSignal) => Promise<void>
-	): Promise<void> {
-		const journal = this._journal;
+		const { journal, serviceName } = this._deps;
 		await this._consumer?.stop();
 		this._consumer = new BusConsumer({
 			journal,
 			deadStreams: new DeadStreams(journal),
-			service: this._serviceName,
+			service: serviceName,
 			handle: async ({ metadata, payload }, signal) => {
 				if (!(await deliverToHandler({ metadata, payload }, handle, signal))) {
 					throw deadLetterError("Invalid payload format", {
@@ -72,7 +55,7 @@ export default class BusClient {
 			onDeadLetter: (group, _message, reason, deadId) =>
 				this._publishDeadLetterEvent(group.topic, reason, deadId),
 		});
-		void this._startConsumer(this._consumer, this._topics);
+		void this._startConsumer(this._consumer, [...topics]);
 	}
 
 	/**
@@ -105,47 +88,36 @@ export default class BusClient {
 		if (isDlqEventTopic(topic)) {
 			return;
 		}
-		void this._postBus(DlqEvent.EntryAdded, {
+		const metadata = new MessageMetadataBuilder(
+			Topic.of(DlqEvent.EntryAdded),
+			DlqEvent.EntryAdded,
+			{
+				instanceId: this._deps.instanceId,
+				serviceName: ServiceId.of(this._deps.serviceName),
+			}
+		)
+			.setDelivery({ mode: DeliveryMode.AtLeastOnce })
+			.toJSON();
+		const event: DlqEventMap[DlqEvent.EntryAdded] = {
 			entryId,
 			topic,
 			reason,
 			actor: null,
-		}).catch((err: unknown) =>
+		};
+		void this.publish(event, metadata).catch((err: unknown) =>
 			getLogger().error("Dead-letter event not published", {
 				context: { topic, entryId, error: normalizeError(err).message },
 			})
 		);
 	}
 
-	private _postBus<TEvent extends DlqEvent>(
-		event: TEvent,
-		payload: DlqEventMap[TEvent]
-	): Promise<void> {
-		return this.publish(
-			payload,
-			new MessageMetadataBuilder(Topic.of(event), event, {
-				instanceId: this._instanceId,
-				serviceName: ServiceId.of(this._serviceName),
-			})
-				.setDelivery({ mode: DeliveryMode.AtLeastOnce })
-				.toJSON()
-		);
-	}
-
-	/** Stops the consumer. */
 	async stop(): Promise<void> {
 		await this._consumer?.stop();
 		this._consumer = undefined;
-		this._topics = [];
 	}
 
 	/** Publishes a message to the bus; resolves once the entry is durable. */
 	publish(payload: unknown, metadata: MessageMetadata): Promise<void> {
-		return publishToBus(this._journal, payload, metadata);
+		return publishToBus(this._deps.journal, payload, metadata);
 	}
 }
-
-/** Metadata builder utility. */
-export const HELPER = {
-	metadataBuilder: MessageMetadataBuilder,
-};

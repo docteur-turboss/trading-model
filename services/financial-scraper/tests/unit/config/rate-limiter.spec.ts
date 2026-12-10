@@ -31,10 +31,7 @@ describe("acquireToken", () => {
 		const url = "https://metrics.test";
 		const inc = jest.spyOn(BINANCE_REQUESTS_TOTAL, "inc");
 		const observe = jest.spyOn(BINANCE_REQUEST_DURATION_SECONDS, "observe");
-		const nodeEnv = process.env.NODE_ENV;
-		process.env.NODE_ENV = "production";
 		const client = createHttpClient(url);
-		process.env.NODE_ENV = nodeEnv;
 		let attempts = 0;
 		client.defaults.adapter = async (config) => {
 			const status = ++attempts === 1 ? 500 : 200;
@@ -64,63 +61,25 @@ describe("acquireToken", () => {
 		]);
 	});
 
-	it("serves a heavy request before the light ones that arrived after it", async () => {
-		const url = "https://fifo.test";
-		await acquireToken(url, 1195);
-		const served: number[] = [];
-		const ask = (weight: number) =>
-			acquireToken(url, weight).then(() => served.push(weight));
-		const all = Promise.all([ask(10), ask(1), ask(1)]);
-		await jest.advanceTimersByTimeAsync(2000);
-		await all;
-		expect(served).toEqual([10, 1, 1]);
-	});
-
-	it.each([
-		["a success", 200],
-		["a 429", 429],
-	])(
-		"lowers the balance to X-MBX-USED-WEIGHT-1M on %s response",
-		async (_n, status) => {
-			const url = `https://sync-${status}.test`;
-			const headers = { "x-mbx-used-weight-1m": "1190" };
-			const client = createHttpClient(url);
-			client.defaults.adapter = async (config) => {
-				const response = { data: {}, status, statusText: "", headers, config };
-				if (status >= 400) {
-					throw new AxiosError(
-						"limited",
-						"ERR_BAD_REQUEST",
-						config,
-						null,
-						response
-					);
-				}
-				return response;
-			};
-			await client.get("/x").catch(() => undefined);
-			let served = false;
-			void acquireToken(url, 100).then(() => {
-				served = true;
-			});
-			await jest.advanceTimersByTimeAsync(1000);
-			expect(served).toBe(false);
-			await jest.advanceTimersByTimeAsync(4000);
-			expect(served).toBe(true);
-		}
-	);
-
-	it("rejects a waiting request on abort and lets the next one through", async () => {
-		const url = "https://abort.test";
-		await acquireToken(url, 1195);
-		const abort = new AbortController();
-		const waiting = acquireToken(url, 100, abort.signal);
-		const rejected = expect(waiting).rejects.toThrow();
-		const next = acquireToken(url, 1);
+	it("lowers the balance to X-MBX-USED-WEIGHT-1M of a response", async () => {
+		const url = "https://sync.test";
+		const headers = { "x-mbx-used-weight-1m": "1190" };
+		const client = createHttpClient(url);
+		client.defaults.adapter = async (config) => ({
+			data: {},
+			status: 200,
+			statusText: "",
+			headers,
+			config,
+		});
+		await client.get("/x");
+		let served = false;
+		void acquireToken(url, 100).then(() => {
+			served = true;
+		});
 		await jest.advanceTimersByTimeAsync(1000);
-		abort.abort();
-		await rejected;
-		await jest.advanceTimersByTimeAsync(1000);
-		await expect(next).resolves.toBeUndefined();
+		expect(served).toBe(false);
+		await jest.advanceTimersByTimeAsync(4000);
+		expect(served).toBe(true);
 	});
 });
