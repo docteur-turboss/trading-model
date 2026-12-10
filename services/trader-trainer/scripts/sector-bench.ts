@@ -21,7 +21,7 @@ import { runAnalystSession } from "../src/domain/genetic-algorithm/analyst";
 import { SIMULATOR_PARAMS } from "../src/domain/genetic-algorithm/rl-backend";
 import { runManagerSession } from "../src/domain/genetic-algorithm/sector-manager";
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
-import { ADMISSION_THRESHOLDS } from "../src/domain/model-admission";
+import { meetsThresholds } from "../src/domain/model-admission";
 import { arg, mean, SESSION_SETTINGS, splitTrainValidation } from "./common";
 import { type Kline, marketSteps, toCandle } from "./mt4-walk-forward";
 
@@ -37,12 +37,7 @@ interface SeedResult {
 }
 
 /** ADR-0069 thresholds a replay can be held to (no trade count: a manager always holds). */
-const admissible = (run: Replay) =>
-	run.sharpe >= ADMISSION_THRESHOLDS.minSharpe &&
-	run.sortino >= ADMISSION_THRESHOLDS.minSortino &&
-	run.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
-	run.maxDrawdown <= ADMISSION_THRESHOLDS.maxDrawdown &&
-	run.sharpe > run.buyAndHoldSharpe;
+const admissible = (run: Replay) => meetsThresholds(run, run.maxDrawdown);
 
 async function measure(seed: number): Promise<SeedResult> {
 	const window = Number(arg("window", "2000"));
@@ -83,18 +78,19 @@ async function measure(seed: number): Promise<SeedResult> {
 		genomes,
 		settings
 	);
+	const assets = sets.map((set, idx) => ({
+		symbol: set.symbol,
+		analyst: {
+			genome: genomes[idx],
+			weights: Float32Array.from(genomes[idx].trainedWeights ?? []),
+		},
+		candles: set.candles,
+	}));
 	const replay = (manager: SectorNetwork) =>
 		replaySectors({
 			sectors: [
 				{
-					assets: sets.map((set, idx) => ({
-						symbol: set.symbol,
-						analyst: {
-							genome: genomes[idx],
-							weights: Float32Array.from(genomes[idx].trainedWeights ?? []),
-						},
-						candles: set.candles,
-					})),
+					assets,
 					manager,
 					pooling: "mean",
 				},
