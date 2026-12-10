@@ -175,7 +175,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      APP_VERSION: 1.0.0
       SERVICE_NAME: audit-logger
       CACHE_TTL_MS: "30000"
       MONGODB_URI: mongodb://mongo-audit-0.mongo-audit-headless:27017,mongo-audit-1.mongo-audit-headless:27017,mongo-audit-2.mongo-audit-headless:27017/audit?replicaSet=rs0-audit&authSource=admin&tls=true&tlsCAFile=/etc/mongo-tls/ca.crt
@@ -200,7 +199,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      APP_VERSION: 1.0.0
       SERVICE_NAME: decision-consumer
       TRAINER_MODEL_DIR: /data/checkpoints/models
       # Models promoted by hand, symbol@version (ADR-0087 §2): a change is a reviewed PR and an audit event at load. Empty: nothing decides.
@@ -267,7 +265,6 @@ services:
     volumeMounts: *scraperMounts
     resources: *scraperResources
     config:
-      APP_VERSION: 2.0.0
       SERVICE_NAME: financial-scraper
       CACHE_TTL_MS: "30000"
       DB_USER: scraper
@@ -379,7 +376,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      APP_VERSION: 1.0.0
       SERVICE_NAME: model-evaluator
       CACHE_TTL_MS: "30000"
       EVALUATIONS_DIR: /data/evaluations
@@ -407,7 +403,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      APP_VERSION: 1.0.0
       SERVICE_NAME: risk-execution
       CACHE_TTL_MS: "30000"
       EXECUTION_MODE: paper
@@ -447,7 +442,6 @@ services:
       limits: {cpu: "1", memory: 2Gi}
     bus: true
     config:
-      APP_VERSION: 1.3.0
       SERVICE_NAME: trader-trainer
       CACHE_TTL_MS: "30000"
       TRAINER_SYMBOLS: BTCUSDT,ETHUSDT

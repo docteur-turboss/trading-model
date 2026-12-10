@@ -314,7 +314,7 @@ services:
       <<: *core-env
       # Registered for release N-1 gateways only (/v2/financial-scraper); the
       # major now lives in the service routes and PUBLIC_ROUTES (ADR-0072).
-      APP_VERSION: 2.0.0
+      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: financial-scraper
       INSTANCE_ID: financial-scraper-1
       # Same symbols as TRAINER_SYMBOLS: the trainer consumes what the scraper publishes.
@@ -372,7 +372,7 @@ services:
       - '127.0.0.1:${TRAINER_PORT:-8446}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${APP_VERSION:-1.3.0}
+      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: trader-trainer
       NODE_OPTIONS: --max-old-space-size=1536
       INSTANCE_ID: trader-trainer-1
@@ -474,7 +474,7 @@ services:
       - '127.0.0.1:${AUDIT_PORT:-8450}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${APP_VERSION:-1.0.0}
+      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: audit-logger
       INSTANCE_ID: audit-logger-1
       MONGODB_URI: mongodb://mongo:27017/audit-logger?authSource=admin
@@ -513,7 +513,7 @@ services:
       - '127.0.0.1:${MODEL_EVALUATOR_PORT:-8453}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${APP_VERSION:-1.0.0}
+      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
       INSTANCE_ID: model-evaluator-1
       EVALUATIONS_DIR: /data/evaluations
@@ -550,7 +550,7 @@ services:
       - '127.0.0.1:${RISK_EXECUTION_PORT:-8454}:3000'
     environment:
       <<: *message-env
-      APP_VERSION: ${APP_VERSION:-1.0.0}
+      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: risk-execution
       INSTANCE_ID: risk-execution-1
       EXECUTION_MODE: paper
@@ -587,7 +587,7 @@ services:
     mem_limit: 256m
     environment:
       <<: *message-env
-      APP_VERSION: ${APP_VERSION:-1.0.0}
+      APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
