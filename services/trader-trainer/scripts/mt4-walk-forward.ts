@@ -123,7 +123,7 @@ function parseArgs(argv: string[]): Options {
 	};
 }
 
-function toCandle(symbol: TradingSymbol, kline: Kline): CandleData {
+export function toCandle(symbol: TradingSymbol, kline: Kline): CandleData {
 	return {
 		symbol,
 		source: SourceType.Binance,
