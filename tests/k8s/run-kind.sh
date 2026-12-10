@@ -118,8 +118,8 @@ retry() {
 	local tries="$1" n=1
 	shift
 	until "$@"; do
-		[ "$n" -lt "$tries" ] || fail "failed after $n attempts: $*" || return
-		log "attempt $n/$tries failed, retrying in 10 s: $*"
+		[ "$n" -lt "$tries" ] || fail "failed after $n attempts: $*" >&2 || return
+		log "attempt $n/$tries failed, retrying in 10 s: $*" >&2
 		n=$((n + 1))
 		sleep 10
 	done
@@ -186,8 +186,8 @@ pull_previous_images() {
 			continue
 		}
 		ref="$KIND_PREVIOUS_REGISTRY/$img"
-		digest="$(docker buildx imagetools inspect "$ref:${PREVIOUS_REF#v}" --format '{{.Manifest.Digest}}')"
-		cosign verify "$ref@$digest" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+		digest="$(retry 3 docker buildx imagetools inspect "$ref:${PREVIOUS_REF#v}" --format '{{.Manifest.Digest}}')"
+		retry 3 cosign verify "$ref@$digest" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
 			--certificate-identity-regexp "^https://github\.com/${repo}/\.github/workflows/release\.yml@refs/tags/v" >/dev/null ||
 			fail "$ref@$digest: no valid release.yml signature" || return
 		retry 3 docker pull -q "$ref@$digest" >/dev/null

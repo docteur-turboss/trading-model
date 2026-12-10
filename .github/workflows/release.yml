@@ -221,8 +221,9 @@ jobs:
             exit 1
           fi
           missing=""
+          retry3() { for _ in 1 2; do "$@" && return; sleep 10; done; "$@"; }
           for img in $IMAGES; do
-            if ! digest=$(docker buildx imagetools inspect "$REGISTRY/$img:$TAG" --format '{{.Manifest.Digest}}'); then
+            if ! digest=$(retry3 docker buildx imagetools inspect "$REGISTRY/$img:$TAG" --format '{{.Manifest.Digest}}'); then
               missing="$missing $img"
               continue
             fi
