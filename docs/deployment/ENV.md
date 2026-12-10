@@ -91,7 +91,7 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`. `REDIS_SENTI
 | `TRAINER_TEST_SPLIT`              | number (]0, 1[) | `0.3`             | no       | Newest fraction of the steps never used by training nor selection; published metrics come from it (ADR-0068) | TT       |
 | `TRAINER_GENERATIONS`             | number       | `50`              | no       | Number of GA generations             | TT       |
 | `TRAINER_POPULATION_SIZE`         | number       | `20`              | no       | GA population size                   | TT       |
-| `TRAINER_TIME_BUDGET_MS`          | number       | `300000` (5min)   | no       | Max training time per run            | TT       |
+| `TRAINER_TIME_BUDGET_MS`          | number       | `900000` (15min)  | no       | Max training time per run            | TT       |
 | `TRAINER_INTERVAL_MS`             | number       | `14400000` (4h)   | no       | Time between two training sessions   | TT       |
 | `TRAINER_MAX_DATA_AGE_MS`         | number       | `900000` (15min)  | no       | Newest candle older than this: symbol not trained | TT       |
 | `TRAINER_EPISODES_PER_INDIVIDUAL` | number       | `10`              | no       | DRL episodes per genome evaluation (adaptive control keeps 10–30) | TT       |

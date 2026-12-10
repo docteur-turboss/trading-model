@@ -71,7 +71,7 @@ const TRAINER_ENV_SHAPE = {
 	TRAINER_WALK_FORWARD_FOLDS: z.coerce.number().int().min(1).max(20).default(1),
 	TRAINER_GENERATIONS: z.coerce.number().int().positive().default(50),
 	TRAINER_POPULATION_SIZE: z.coerce.number().int().positive().default(20),
-	TRAINER_TIME_BUDGET_MS: z.coerce.number().int().positive().default(300000),
+	TRAINER_TIME_BUDGET_MS: z.coerce.number().int().positive().default(900000),
 	/** Time between two training sessions (4 h: no paper trading consumes the models yet, a full retrain per hour was wasted CPU; 20 models then cover 80 h). Keep well above TRAINER_TIME_BUDGET_MS. */
 	TRAINER_INTERVAL_MS: z.coerce.number().int().positive().default(14400000),
 	/** Newest candle older than this: the symbol is not trained (15 min, like MarketDataStale). */
