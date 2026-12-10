@@ -38,17 +38,6 @@ function decompressResponse(
 	return pipeline(res, zlib, (err) => err && onError(err));
 }
 
-function parseResponseBody<TResponse>(
-	data: string,
-	contentType: string,
-	schema?: z.ZodType<TResponse>
-): TResponse {
-	const parsed: unknown = contentType.startsWith("application/json")
-		? JSON.parse(data)
-		: data;
-	return schema ? schema.parse(parsed) : (parsed as TResponse);
-}
-
 export function collectResponseBody<TResponse>(
 	context: ResponseCollectionContext<TResponse>
 ): Promise<TResponse | undefined> {
@@ -86,8 +75,12 @@ export function collectResponseBody<TResponse>(
 			}
 
 			try {
-				const contentType = res.headers["content-type"] || "";
-				resolve(parseResponseBody(data, contentType, schema));
+				const parsed: unknown = (res.headers["content-type"] || "").startsWith(
+					"application/json"
+				)
+					? JSON.parse(data)
+					: data;
+				resolve(schema ? schema.parse(parsed) : (parsed as TResponse));
 			} catch (err) {
 				reject(err instanceof Error ? err : new Error(String(err)));
 			}

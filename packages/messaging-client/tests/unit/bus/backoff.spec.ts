@@ -5,16 +5,11 @@ import {
 } from "../../../src/bus/backoff";
 
 describe("retryDueMs", () => {
-	it("should wait 2 s ±20 % after the first attempt's timeout", () => {
-		for (let i = 0; i < 50; i++) {
-			const backoff = retryDueMs(1) - DELIVERY_ATTEMPT_TIMEOUT_MS;
-			expect(backoff).toBeGreaterThanOrEqual(1600);
-			expect(backoff).toBeLessThanOrEqual(2400);
-		}
-	});
-
 	// A replica must not start an attempt while another one may still be in flight.
-	it("should wait for the previous attempt to time out, then for the backoff capped at 20s", () => {
+	it("should wait for the previous attempt to time out, then for the backoff: 2 s ±20 % doubled, capped at 20 s", () => {
+		const first = retryDueMs(1) - DELIVERY_ATTEMPT_TIMEOUT_MS;
+		expect(first).toBeGreaterThanOrEqual(1600);
+		expect(first).toBeLessThanOrEqual(2400);
 		for (let deliveries = 1; deliveries <= 10; deliveries++) {
 			const due = retryDueMs(deliveries);
 			expect(due).toBeGreaterThanOrEqual(DELIVERY_ATTEMPT_TIMEOUT_MS);

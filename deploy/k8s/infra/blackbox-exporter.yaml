@@ -77,6 +77,10 @@ spec:
             - name: config
               mountPath: /etc/blackbox-exporter
               readOnly: true
+            # The SVID the http_2xx module presents to the services (written by spiffe-helper).
+            - name: svid
+              mountPath: /run/spire/svid
+              readOnly: true
           livenessProbe:
             httpGet:
               path: /-/healthy

@@ -107,6 +107,7 @@ export function createTraderTrainerContainer(
 		episodesPerIndividual: settings.TRAINER_EPISODES_PER_INDIVIDUAL,
 		fitnessType: effectiveFitnessType(settings),
 		observePosition: settings.TRAINER_OBSERVE_POSITION,
+		bracketExits: settings.FEATURE_BRACKET_EXITS,
 		actionSpaceGene: settings.FEATURE_ACTION_SPACE_GENE,
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
 		eventDriven: settings.FEATURE_EVENT_DRIVEN_DECISIONS,
