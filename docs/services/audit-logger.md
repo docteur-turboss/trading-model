@@ -40,7 +40,7 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 
 **`GET /v1/events/stats`**
 
-Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is the whole collection).
+Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is an estimated count of the whole collection, so the breakdown sums can differ from it).
 
 **`GET /v1/events/:messageId`**
 
@@ -52,7 +52,7 @@ Get a single audit event by its message ID.
 
 No HTTP route: the service consumes the bus in process (`BusClient.subscribe`, ADR-0073) and records each message.
 
-Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). An instance chains each batch of queued messages (up to 100) in one ordered `insertMany`; if another replica takes the sequence first, the batch retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
+Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). An instance chains each batch of queued messages (up to 100) in one ordered `insertMany`; if another replica takes the sequence first, the batch retries on the new tail (up to 5 attempts). One writer at a time holds the chain head lease ([ADR-0050](../adr/0050-audit-chain-single-writer-lease.md)). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
 
 audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
 
