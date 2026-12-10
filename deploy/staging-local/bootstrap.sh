@@ -49,7 +49,8 @@ prereqs() {
 	curl -fsSL "https://github.com/kubernetes-sigs/metrics-server/releases/download/${METRICS_SERVER}/components.yaml" |
 		sed -E 's#^( *)- --cert-dir=/tmp$#&\n\1- --kubelet-insecure-tls#' | kubectl apply -f -
 	# hostPath dirs are root:root and fsGroup skips hostPath: the trainer (uid 10001) must write (#1246).
-	docker exec trading-staging-control-plane install -d -o 10001 -g 10001 /var/local/kind-rwx/trainer-checkpoints
+	# Git Bash would turn the node path into E:/... and create the wrong directory (#3878).
+	MSYS_NO_PATHCONV=1 docker exec trading-staging-control-plane install -d -o 10001 -g 10001 /var/local/kind-rwx/trainer-checkpoints
 	kubectl apply -f "$ROOT/tests/k8s/kind-fixtures.yaml"
 	# No access log at the controller: it would hold the full caller IP, User-Agent
 	# and Referer on the node (data-processing register, activity 6; issue #732).
