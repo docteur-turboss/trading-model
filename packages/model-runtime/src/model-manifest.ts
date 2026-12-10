@@ -124,6 +124,7 @@ export const ModelManifestSchema = z.object({
 				minSharpe: z.number(),
 				minSortino: z.number(),
 				minCalmar: z.number(),
+				maxDrawdown: z.number().optional(),
 			}),
 		})
 		.optional(),
