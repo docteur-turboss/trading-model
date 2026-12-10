@@ -414,13 +414,11 @@ describe("model artifacts (ADR-0022)", () => {
 			return models.save.mock.calls.map((call) => call[0]);
 		};
 		const models = (saved: Awaited<ReturnType<typeof run>>) =>
-			saved
-				.slice(0, 6)
-				.map(({ symbol, bestGenome, trainedWeights }) => ({
-					symbol,
-					bestGenome,
-					trainedWeights,
-				}));
+			saved.slice(0, 6).map(({ symbol, bestGenome, trainedWeights }) => ({
+				symbol,
+				bestGenome,
+				trainedWeights,
+			}));
 
 		const off = await run(false);
 		const on = await run(true);
