@@ -5,21 +5,17 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-WORK="$(mktemp -d)"
 # Git Bash: a C:/... path works for bash and the native bun/docker alike.
-if command -v cygpath >/dev/null; then ROOT="$(cygpath -m "$ROOT")"; WORK="$(cygpath -m "$WORK")"; fi
-trap 'rm -rf "$WORK"' EXIT
-# mktemp -d is 0700: the Prometheus image runs promtool as nobody.
-chmod 755 "$WORK"
+if command -v cygpath >/dev/null; then ROOT="$(cygpath -m "$ROOT")"; fi
 
 if command -v promtool >/dev/null; then
 	run_promtool() { promtool "$@"; }
 else
 	IMAGE="$(sed -n '/^  prometheus:/,/image:/s/^ *image: *//p' docker-compose.yml | head -1)"
-	# Mounts the repository (relative rule paths) and the work dir; paths stay
-	# inside the container: MSYS_NO_PATHCONV keeps Git Bash from rewriting them.
+	# Mounts the repository (relative rule paths); paths stay inside the
+	# container: MSYS_NO_PATHCONV keeps Git Bash from rewriting them.
 	run_promtool() {
-		MSYS_NO_PATHCONV=1 docker run --rm -v "${ROOT}:/repo:ro" -v "${WORK}:/work:ro" -w /repo \
+		MSYS_NO_PATHCONV=1 docker run --rm -v "${ROOT}:/repo:ro" -w /repo \
 			--entrypoint promtool "$IMAGE" "$@"
 	}
 fi
