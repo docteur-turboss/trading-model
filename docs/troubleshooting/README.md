@@ -14,6 +14,8 @@ Symptom to runbook index. For an `AppError` code seen in a response or log, see 
 | Backup, off-site copy or retention job failed or stale | [Backup monitoring](../deployment/BACKUP_DR.md#monitoring) |
 | Database lost or to restore; corrupted data | [Database failover](../operations/runbooks/runbook-database-failover.md), [data corruption](../operations/runbooks/runbook-data-corruption.md) |
 | Deployment or migration failed | [Deployment failure](../operations/runbooks/runbook-deployment-failure.md) |
+| `Lock schema_migrations not obtained within 120s: another migration is running`, or `Applied migrations changed since they ran: <ids>` | [Deployment failure, Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback) |
+| Redis `WRONGPASS` or `NOPERM` (ACL user, ADR-0047), sentinel quorum lost | [RedisDown](../operations/runbooks/runbook-infrastructure.md#redisdown), [RedisSentinelQuorumLost](../operations/runbooks/runbook-infrastructure.md#redissentinelquorumlost) |
 | SVID or certificate expired | [Certificate expiry](../operations/runbooks/runbook-certificate-expiry.md) |
 | Other (latency, auth, market data, trainer, risk) | [All runbooks](../operations/runbooks/) |
 
@@ -32,7 +34,7 @@ Start with `docker compose ps`, then `docker compose logs <service-name>`.
 | `403` from the gateway | Caller identity not in the gateway ACL | The ACL allows only `edge-proxy` (`acl-config.ts`); check the SPIRE entry `spiffe-helper-edge` |
 | `401` on `/v1/...` | Missing or unknown `x-api-key` | Use a value of the gateway's `AUTH_TOKENS` |
 | `404` on any path but `/v<n>`, `/ping` | Expected: no UI is served (ADR-0018) | — |
-| `ECONNREFUSED` on startup | SVID not written yet / SPIRE not ready| Check `docker compose logs spiffe-helper-<svc>` and `spire-agent`; wait for entries |
+| `ECONNREFUSED` on startup | SVID not written yet / SPIRE not ready| Check `docker compose logs spiffe-helper-<short name>` (`-gateway`, `-scraper`, `-risk`…, see `docker-compose.yml`) and `spire-agent`; wait for entries |
 | Certificate errors in logs | Stale SVID or missing bundle | `docker compose restart <svc>` to re-fetch the SVID via `spiffe-helper` |
 | `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | mTLS misconfiguration | Verify the service CA bundle (`bundle.pem`) matches the SPIRE trust domain |
 | SVID renewal failed | SPIRE agent attestation problem | Check `docker compose logs spire-agent`; `docker compose up -d --force-recreate spire-bootstrap spire-agent` (`spire-bootstrap` runs first: fresh token and bundle; the agent drops an expired cached SVID itself) |
