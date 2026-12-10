@@ -1,4 +1,4 @@
-# ADR-0060: Database Client Traffic Is Not Encrypted in the Cluster (Accepted Residual Risk, TLS Planned; MySQL Done)
+# ADR-0060: Database Client Traffic in the Cluster: TLS Required on MySQL, MongoDB, Redis and Sentinel (Was Accepted Residual Risk)
 
 **Status:** Accepted
 **Date:** 2026-11
@@ -11,7 +11,7 @@ Database client traffic and passwords travelled in clear text on the pod network
 
 ## Decision
 
-1. **Now (option B).** The three policies state exactly what is encrypted. mTLS with SPIRE SVIDs covers service-to-service HTTP traffic only. Client traffic to MySQL, MongoDB, Redis and Sentinel is plain TCP inside the cluster. Protection is NetworkPolicy isolation (see issue #747 for the current gaps), per-service credentials and LUKS2 on the data disks. The **residual risk is accepted in writing**: a compromised pod in the namespace, or a node, can read database credentials and data on the wire. The data are market data and platform events, not personal data (DPIA).
+1. **Now (option B).** The three policies state exactly what is encrypted. mTLS with SPIRE SVIDs covers service-to-service HTTP traffic only. Client traffic to MySQL, MongoDB, Redis and Sentinel is plain TCP inside the cluster. Protection is NetworkPolicy isolation (see issue #747 for the current gaps), per-service credentials and LUKS2 on the data disks. The **residual risk is accepted in writing**: a compromised pod in the namespace, or a node, can read database credentials and data on the wire. The data are market data and platform events, not personal data (DPIA). *Amended (2026-12): TLS is required on the three databases and Sentinel since 2026-12-02 (#767, #769, #930, #2529), so this residual risk is closed in Kubernetes; see Consequences.*
 2. **Later (option A), cert-manager.** TLS required on the three databases and Sentinel, server certificates issued by cert-manager (internal CA, clients verify the host name, because SVIDs carry URI SANs, not DNS), clients authenticated by SVID with the SPIRE CA in the server truststore. Expand/contract (ADR-0040): one release accepting TLS and clear text, then `require`. Tracked in #767 (cert-manager and MySQL), #768 closed without a merge, replaced by #930 (Redis and Sentinel), #769 (MongoDB, together with #669). Each of those issues updates this ADR and the policy lines when `require` is active.
 3. **Docker Compose** stays in clear text; it is a development stack.
 
