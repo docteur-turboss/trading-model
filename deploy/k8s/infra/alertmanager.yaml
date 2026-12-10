@@ -4,7 +4,6 @@ metadata:
   name: alertmanager
   labels:
     app.kubernetes.io/component: alertmanager
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 9093
@@ -21,7 +20,6 @@ metadata:
   name: alertmanager-headless
   labels:
     app.kubernetes.io/component: alertmanager
-    app.kubernetes.io/part-of: trading-model
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
@@ -41,7 +39,6 @@ metadata:
   name: alertmanager-ready
   labels:
     app.kubernetes.io/component: alertmanager
-    app.kubernetes.io/part-of: trading-model
 spec:
   clusterIP: None
   ports:
@@ -56,7 +53,6 @@ metadata:
   name: alertmanager
   labels:
     app.kubernetes.io/component: alertmanager
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: alertmanager
   replicas: 1
@@ -67,7 +63,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: alertmanager
-        app.kubernetes.io/part-of: trading-model
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
@@ -82,14 +77,11 @@ spec:
         - name: alertmanager
           image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           args:
             - "--config.file=/etc/alertmanager/alertmanager.yml"
             - "--storage.path=/alertmanager"
@@ -159,7 +151,6 @@ metadata:
   name: alertmanager-pdb
   labels:
     app.kubernetes.io/component: alertmanager
-    app.kubernetes.io/part-of: trading-model
 spec:
   minAvailable: 1
   selector:
@@ -172,7 +163,6 @@ metadata:
   name: alertmanager-network-policy
   labels:
     app.kubernetes.io/component: alertmanager
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

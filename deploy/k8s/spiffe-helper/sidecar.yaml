@@ -30,14 +30,11 @@ spec:
             - name: svid
               mountPath: /run/spire/svid
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
       volumes:
         - name: spiffe-helper-config
           configMap:

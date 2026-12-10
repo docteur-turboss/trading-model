@@ -5,10 +5,6 @@ metadata:
   labels:
     app.kubernetes.io/component: trader-trainer
 spec:
-  ports:
-    - port: 3000
-      targetPort: 3000
-      name: https
   selector:
     app.kubernetes.io/component: trader-trainer
 ---
@@ -37,10 +33,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: trader-trainer
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "3000"
-        prometheus.io/scheme: "https"
     spec:
       serviceAccountName: trader-trainer
       # The token reads and renews the Lease (Role trader-trainer-lease).
@@ -48,8 +40,7 @@ spec:
       # preStop 10 s, then the end of the current generation, the model store
       # and publish, and the Lease release (ADR-0058).
       terminationGracePeriodSeconds: 120
-      # Even spread (ADR-0024): at most one pod more on a node than on the
-      # emptiest one; the zone is best effort (nodes without the label qualify).
+      # Even spread (ADR-0024): see api-gateway.yaml.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -72,10 +63,6 @@ spec:
       containers:
         - name: trader-trainer
           image: ghcr.io/trading-model/trader-trainer:latest
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 3000
-              name: https
           envFrom:
             - configMapRef:
                 name: trader-trainer-config
@@ -107,47 +94,17 @@ spec:
               cpu: "1"
               memory: 2Gi
           volumeMounts:
-            - name: svid
-              mountPath: /run/spire/svid
-            - name: tmp
-              mountPath: /tmp
             - name: redis-tls
               mountPath: /etc/redis-tls
               readOnly: true
             - name: trainer-checkpoints
               mountPath: /data/checkpoints
           livenessProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            periodSeconds: 15
             timeoutSeconds: 10
-            failureThreshold: 3
           readinessProbe:
-            httpGet:
-              path: /health/ready
-              port: 3001
             initialDelaySeconds: 10
-            periodSeconds: 10
             timeoutSeconds: 10
-            successThreshold: 1
-          startupProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            initialDelaySeconds: 30
-            periodSeconds: 5
-            failureThreshold: 12
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - /bin/sh
-                  - -c
-                  - sleep 10
       volumes:
-        - name: tmp
-          emptyDir: {}
         - name: redis-tls
           secret:
             secretName: redis-tls

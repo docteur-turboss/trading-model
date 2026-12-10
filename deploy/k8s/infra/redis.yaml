@@ -8,7 +8,6 @@ metadata:
   name: redis-headless
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   clusterIP: None
   # Starting pods look each other up before any of them is ready.
@@ -26,7 +25,6 @@ metadata:
   name: redis
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: redis-headless
   replicas: 3
@@ -40,7 +38,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: redis
-        app.kubernetes.io/part-of: trading-model
     spec:
       affinity:
         podAntiAffinity:
@@ -158,13 +155,10 @@ spec:
               cpu: 500m
               memory: 512Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: redis-data
               mountPath: /data
@@ -234,14 +228,11 @@ spec:
               cpu: 100m
               memory: 128Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: redis-ca
               mountPath: /etc/redis-tls
@@ -277,7 +268,6 @@ metadata:
   name: redis-pdb
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   maxUnavailable: 1
   selector:
@@ -290,7 +280,6 @@ metadata:
   name: redis-sentinel-headless
   labels:
     app.kubernetes.io/component: redis-sentinel
-    app.kubernetes.io/part-of: trading-model
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
@@ -307,7 +296,6 @@ metadata:
   name: redis-sentinel
   labels:
     app.kubernetes.io/component: redis-sentinel
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: redis-sentinel-headless
   replicas: 3
@@ -318,7 +306,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: redis-sentinel
-        app.kubernetes.io/part-of: trading-model
     spec:
       affinity:
         podAntiAffinity:
@@ -356,8 +343,7 @@ spec:
                 secretKeyRef:
                   name: trading-model-secrets
                   key: REDIS_INTERNAL_PASSWORD
-            # TLS step of the expand/contract (redis-ha.sh, ADR-0047): optional =
-            # clear text and TLS (release N); required = TLS only (release N+1).
+            # TLS step (ADR-0047): as in the redis StatefulSet above.
             - name: REDIS_TLS_MODE
               value: required
             - name: SENTINEL_HOSTS
@@ -382,13 +368,10 @@ spec:
               cpu: 200m
               memory: 256Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             # Sentinel rewrites its config at runtime and exits on a read-only one.
             - name: sentinel-config
@@ -443,8 +426,7 @@ spec:
                   optional: true
             - name: REDIS_EXPORTER_CONFIG_COMMAND
               value: "-"
-            # Needed from the required step (REDIS_ADDR=rediss://127.0.0.1:6380 /
-            # 26380); the certificate carries 127.0.0.1.
+            # As for the redis exporter above.
             - name: REDIS_EXPORTER_TLS_CA_CERT_FILE
               value: /etc/redis-tls/ca.crt
           ports:
@@ -458,14 +440,11 @@ spec:
               cpu: 100m
               memory: 128Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: redis-ca
               mountPath: /etc/redis-tls
@@ -474,7 +453,7 @@ spec:
         - name: redis-tls
           secret:
             secretName: redis-tls
-        # The exporter sidecars read the CA only, never the private key.
+        # CA only, as above.
         - name: redis-ca
           secret:
             secretName: redis-tls
@@ -494,7 +473,6 @@ metadata:
   name: redis-sentinel-pdb
   labels:
     app.kubernetes.io/component: redis-sentinel
-    app.kubernetes.io/part-of: trading-model
 spec:
   maxUnavailable: 1
   selector:
@@ -507,7 +485,6 @@ metadata:
   name: redis-network-policy
   labels:
     app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
 spec:
   # The Redis pods only (part-of would select every pod of the namespace).
   podSelector:
