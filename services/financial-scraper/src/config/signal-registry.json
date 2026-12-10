@@ -1101,10 +1101,10 @@
 						"area": "EA"
 					},
 					"dimension": "macro",
-					"url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/une_rt_m?freq=M&s_adj=SA&age=TOTAL&unit=PC_ACT&sex=T&geo=EA&lastTimePeriod=12&format=JSON",
+					"url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/une_rt_m?freq=M&s_adj=SA&age=TOTAL&unit=PC_ACT&sex=T&geo=EA21&lastTimePeriod=12&format=JSON",
 					"params": {
 						"metric": "unemployment_rate",
-						"area": "EA"
+						"area": "EA21"
 					}
 				},
 				{
