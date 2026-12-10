@@ -24,12 +24,7 @@ spec:
       ports:
         - port: 3000
           protocol: TCP
-        # Redis and its sentinels (REDIS_SENTINELS).
-        - port: 6379
-          protocol: TCP
-        - port: 26379
-          protocol: TCP
-        # TLS listeners (REDIS_TLS_MODE, ADR-0047).
+        # Redis and its sentinels, TLS only (REDIS_TLS_MODE=required, ADR-0047).
         - port: 6380
           protocol: TCP
         - port: 26380

@@ -4,7 +4,10 @@ import type {
 	MessageMetadata as MetadataType,
 	ServiceIdentity,
 } from "@trading-model/contracts/message-types";
-import { CorrelationId, Topic } from "@trading-model/primitives/primitives";
+import {
+	CorrelationId,
+	type Topic,
+} from "@trading-model/primitives/primitives";
 import {
 	DELIVERY_METADATA_MODE_PREDICATE,
 	EVENT_TYPE_METADATA_PREDICATE,
@@ -24,25 +27,19 @@ const toId = (id: CorrelationId | undefined) =>
 
 /** Builds the metadata of an outgoing message. */
 export class MessageMetadataBuilder {
-	public topic: Topic;
-	public eventType: EventEnumMap;
-	public publisher: ServiceIdentity;
 	public schemaVersion = "1.0.0" as const;
 	private _delivery?: DeliveryType;
 	/** `undefined` until an id is set: toJSON then carries no id key at all. */
 	private _ids?: ChainingIds;
 
 	public constructor(
-		topic: Topic,
-		eventType: EventEnumMap,
-		publisher: ServiceIdentity
+		public topic: Topic,
+		public eventType: EventEnumMap,
+		public publisher: ServiceIdentity
 	) {
 		TOPIC_METADATA_PREDICATE.parse(topic);
 		EVENT_TYPE_METADATA_PREDICATE.parse(eventType);
 		PUBLISHER_METADATA_CONTEXT_PREDICATE.parse(publisher);
-		this.topic = Topic.of(topic);
-		this.eventType = eventType;
-		this.publisher = publisher;
 	}
 
 	public setDelivery(context: DeliveryType): this {

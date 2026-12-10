@@ -310,7 +310,7 @@ and Prometheus scrapes them (job `backup-metrics`).
 | `BackupIncrementalStale`  | a binlog / oplog archive last succeeded more than 2 h ago (2 × the interval) |
 | `BackupIncrementalMissing` | a binlog / oplog component reported nothing for 2 h                        |
 | `BackupIncrementalFailed` | the last hourly run of a binlog / oplog failed (warning; the next run retries) |
-| `SealedSecretsKeyBackupStale` | the newest off-site `sealed-secrets-key_<TS>.yaml.age` is over 48 h old, none exists, or the prefix cannot be listed (production: `BACKUP_SEALED_KEY_CHECK=true`) |
+| `SealedSecretsKeyBackupStale` | the newest off-site `sealed-secrets-key_<TS>.yaml.age` is over 48 h old, none exists, or the prefix cannot be listed (production, staging, staging-local: `BACKUP_SEALED_KEY_CHECK=true`) |
 | `BackupPitrGap`           | a binlog / oplog chain has a break after the newest daily dump: no `--until` past it, until the next daily dump (stays firing while the runs succeed again) |
 | `BackupMetricsAbsent`     | no metric of the daily job (`run=""`: the incremental job's series do not count; job never ran, exporter down) |
 | `BackupUnencrypted`       | no age recipient                                                             |
@@ -431,7 +431,9 @@ What `restore-k8s.sh` does:
 
 - **MongoDB**: `mongorestore --drop --oplogReplay` on the writable primary.
 - **MySQL**: pipes the dump (GTID statements filtered) into the pod behind
-  `mysql-primary`.
+  `mysql-primary`. The dump has no `--add-drop-database`: a table created by a
+  migration after the dump survives an in-place restore and `migrate up` can
+  fail, so restore in place after a migration from a blank volume.
 - **SPIRE**: scales `spire-server` to 0, writes `datastore.sqlite3` and
   `keys-sqlite.json` into its volume from a helper pod, scales it back and runs
   `spire-server healthcheck`. The helper image is `RESTORE_HELPER_IMAGE`, or
@@ -536,33 +538,6 @@ restart its `spiffe-helper` sidecar or wait for its rotation.
 | Full region failure    | Complete outage  | Redeploy the overlays in another region (single-region platform, see [below](#disaster-recovery-without-a-second-region)), restore from the off-site copy |
 | Secrets leak           | Security breach  | Rotate all secrets, rotate SPIRE trust bundle / SVIDs |
 
-### Recovery Steps for Total Outage
-
-In **another region**, follow
-[Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region),
-which calls the steps below.
-
-Before step 1 you need an age private key that decrypts the backups: the
-operator key, or the escrow key from the safe if it is lost
-([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
-
-1. Provision hosts and Kubernetes, restore the SealedSecrets controller keys
-   **before** deploying (`deploy.yml`), then re-arm the key backup (runbook
-   steps 2 and 9 below)
-2. Fetch the newest complete run, still encrypted:
-   `bash scripts/fetch-offsite.sh --dest ./restore`
-   ([From the off-site bucket](#from-the-off-site-bucket)). Add `--pitr` to
-   restore with `--until` (RPO 1 h)
-3. Check the key on the fetched run: `bash scripts/verify-backup-key.sh
-   --identity <key file> --dir ./restore` (exit 1: try the other key), then
-   restore the databases: MongoDB, MySQL
-4. Restore the SPIRE datastore and CA keys (`--components spire`), which
-   restarts the SPIRE server
-5. Restore the trainer checkpoints
-6. Run `bash scripts/verify-restore-k8s.sh`
-   ([Recovery Verification](#recovery-verification)), then verify health
-   endpoints and the Prometheus targets (all `up` means mTLS works)
-
 ### Recovery Verification
 
 After `restore-k8s.sh`, one read-only command checks the restored data:
@@ -657,9 +632,8 @@ credentials of the cloud account (not the ones stored in the cluster);
    financial-scraper-collector) with `kubectl -n <namespace> scale
    deployment/<name> --replicas=0`, and scale them back after step 7.
 
-6. **Fetch and restore the data.** Follow
-   [Recovery Steps for Total Outage](#recovery-steps-for-total-outage),
-   steps 2 to 5:
+6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the
+   escrow key from the safe if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
 
    ```bash
    bash scripts/fetch-offsite.sh --dest ./restore --pitr
@@ -670,6 +644,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    Without `--pitr`, restore with `--timestamp` of the fetched run instead of
    `--until`. Then acknowledge the audit chain loss
    ([Restore Procedures](#restore-procedures)); never edit `audit_events` by hand.
+   `restore-k8s.sh` also restores SPIRE and the trainer checkpoints.
 
 7. **Verify the restore**: [Recovery Verification](#recovery-verification),
    then all Prometheus targets `up` (mTLS through SPIRE works).
@@ -734,7 +709,7 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
 ## Ownership
 
 - Backup automation: maintainer
-- Restore procedure validation: CI (every run)
+- Restore procedure validation: CI (every push to development, every tag, and PRs touching backups)
 - Backup keys: [Key custody](ENCRYPTION_AT_REST.md#key-custody)
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
 - DR drill coordination: maintainer (annual)

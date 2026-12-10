@@ -101,7 +101,6 @@ describe("createChainAudit", () => {
 			async *eventsAfter() {
 				yield event;
 			},
-			head: async () => ({ chainSequence: 1, dataHash: event.dataHash }),
 		};
 		const collection = {
 			findOne: async () => null,

@@ -976,6 +976,7 @@ verify_network() {
 
 	verify_egress
 	verify_mongo_ingress
+	verify_mongo_tls_renewal
 	verify_db_ingress
 	verify_mysql_tls
 	verify_redis_tls
@@ -1066,6 +1067,8 @@ verify_observability() {
 
 	log "Prometheus scrapes every target over mTLS (SVID)"
 	wait_for 180 prometheus_targets_down
+	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
+	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
 	# The names read by SpireSvidSigningFailing, on the real server. The batch RPC
 	# series needs an agent call: a restarted agent renews its SVIDs at once.
 	$K -n trading-model-node rollout restart daemonset/spire-agent
@@ -1103,6 +1106,8 @@ verify_spire_server_outage() {
 	$K -n "$NS" rollout status deployment/spire-server --timeout=300s
 	wait_spire_server_healthy
 	wait_for 60 prometheus_targets_down
+	# The stop itself fires ServiceDown{job=spire-server}: verify_release must not judge it.
+	wait_for 180 '! deploy_script firing-critical | grep -qF "\"job\":\"spire-server\""'
 	log "  spire-server back and healthy"
 }
 
@@ -1261,6 +1266,33 @@ verify_mongo_ingress() {
 		log "  a pod without component label reached $host:27017"
 		return 1
 	fi
+}
+
+# Issue #3789: after a cert-manager renewal of mongo-audit-tls, mongod serves the new
+# certificate without a pod restart (sidecar `tls-reload` + rotateCertificates). The
+# renewal is forced by deleting the Secret (cert-manager reissues it, no cmctl needed);
+# the served serial is read from audit-logger, a listed client of 27017.
+mongo_served_serial() {
+	$K -n "$NS" exec deploy/audit-logger -c audit-logger -- node -e 'const s=require("tls").connect({host:"mongo-audit-0.mongo-audit-headless",port:27017,rejectUnauthorized:false},()=>{console.log(s.getPeerCertificate().serialNumber);s.end()});s.on("error",e=>{console.error(e.message);process.exit(1)})'
+}
+
+verify_mongo_tls_renewal() {
+	local before after uid_before uid_after
+	log "MongoDB TLS: a renewed mongo-audit-tls is served without a pod restart"
+	uid_before="$($K -n "$NS" get pod mongo-audit-0 -o jsonpath='{.metadata.uid}')"
+	before="$(retry 3 mongo_served_serial)" || return 1
+	$K -n "$NS" delete secret mongo-audit-tls
+	wait_for 300 "[ \"\$(mongo_served_serial)\" != \"$before\" ]" || {
+		log "  mongod still serves serial $before 300 s after the renewal"
+		return 1
+	}
+	after="$(mongo_served_serial)"
+	uid_after="$($K -n "$NS" get pod mongo-audit-0 -o jsonpath='{.metadata.uid}')"
+	[ "$uid_before" = "$uid_after" ] || {
+		log "  mongo-audit-0 was recreated ($uid_before -> $uid_after): the reload proves nothing"
+		return 1
+	}
+	log "  serial $before -> $after, same pod $uid_after"
 }
 
 # TCP connect of `$3` (host:port) from a throwaway pod `$1` with labels `$2`
@@ -1463,14 +1495,6 @@ verify_alerts() {
 # fresh market data, no critical alert. One pass (no observation window).
 verify_release() {
 	log "release gate (deploy-k8s.sh verify-release)"
-	# The upgrade can fire SLOAvailabilityFastBurn for a few minutes (5 m window, low kind
-	# traffic). Wait for it to clear (max 8 min) so the gate judges the settled stack; a
-	# persistent alert still fails it.
-	local waited=0
-	while [[ -n "$(deploy_script firing-critical 2>/dev/null)" ]] && (( waited < 480 )); do
-		sleep 30
-		waited=$((waited + 30))
-	done
 	VERIFY_WINDOW_SECONDS=0 deploy_script verify-release
 }
 

@@ -336,6 +336,7 @@ services:
       DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
       DB_HOST: mysql
       DB_PORT: '3306'
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     volumes:
       - svid-scraper:/run/spire/svid
       - ./services/financial-scraper/src/config/signal-registry.json:/etc/signal-registry/signal-registry.json:ro
@@ -396,6 +397,7 @@ services:
       TRAINER_FITNESS_TYPE: ${TRAINER_FITNESS_TYPE:-total_pnl}
       FEATURE_RISK_ADJUSTED_FITNESS: ${FEATURE_RISK_ADJUSTED_FITNESS:-true}
       FEATURE_ACTION_SPACE_GENE: ${FEATURE_ACTION_SPACE_GENE:-false}
+      FEATURE_BRACKET_EXITS: ${FEATURE_BRACKET_EXITS:-false}
       FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}

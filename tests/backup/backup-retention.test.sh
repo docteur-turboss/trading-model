@@ -166,10 +166,6 @@ expected() {
 	! $WITH_PITR || echo "$ARCHIVES"
 }
 
-survivors() {
-	find "$BACKUP_DIR" -type f | sed "s|^${BACKUP_DIR}/||" | sort
-}
-
 # prune_old with weekly `$1` / monthly `$2` (empty: variables unset), then
 # compares the surviving files with expected().
 check_prune() {
@@ -181,7 +177,7 @@ check_prune() {
 	else
 		(unset RETENTION_WEEKLY_WEEKS RETENTION_MONTHLY_MONTHS && prune_old 2>/dev/null)
 	fi
-	survivors >"$WORK/got"
+	files "$BACKUP_DIR" >"$WORK/got"
 	expected "${weeks:-0}" "${months:-0}" | sort >"$WORK/want"
 	if diff -u "$WORK/want" "$WORK/got" >"$WORK/diff"; then
 		pass "${label}: exactly the expected $(wc -l <"$WORK/want" | tr -d ' ') files kept"

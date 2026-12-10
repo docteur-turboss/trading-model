@@ -20,11 +20,7 @@ export class StreamRedis implements BusRedis {
 	waitRefusals = 0;
 
 	async sadd(key: string, ...members: string[]): Promise<number> {
-		const set = this.sets.get(key) ?? new Set<string>();
-		for (const member of members) {
-			set.add(member);
-		}
-		this.sets.set(key, set);
+		this.sets.set(key, new Set([...(this.sets.get(key) ?? []), ...members]));
 		return members.length;
 	}
 
@@ -195,11 +191,9 @@ export class StreamRedis implements BusRedis {
 	}
 
 	private _del(key: string, id: string): number {
-		const stream = this.streams.get(key);
-		const before = stream?.entries.length ?? 0;
-		if (stream) {
-			stream.entries = stream.entries.filter(([entry]) => entry !== id);
-		}
-		return before - (stream?.entries.length ?? 0);
+		const stream = this._stream(key);
+		const before = stream.entries.length;
+		stream.entries = stream.entries.filter(([entry]) => entry !== id);
+		return before - stream.entries.length;
 	}
 }

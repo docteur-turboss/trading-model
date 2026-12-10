@@ -27,6 +27,17 @@ kubectl logs -n trading-model deployment/spire-server -c spire-server --since=30
 The log error names the cause: CA or its key on the `spire-server-data` volume,
 datastore, rate limit or authorization.
 
+## MongoServerCertificateExpiring
+
+A mongo-audit member serves a certificate with under 7 days left: cert-manager did not renew `mongo-audit-tls`, or the `tls-reload` sidecar did not reload mongod.
+
+```bash
+kubectl -n trading-model get certificate mongo-audit-tls    # READY, renewal time
+kubectl -n trading-model logs mongo-audit-0 -c tls-reload   # "reload failed, retrying"?
+```
+
+Last resort: `kubectl rollout restart statefulset/mongo-audit` (rolling, a majority stays up).
+
 ## Manual Renewal
 
 ```bash

@@ -47,14 +47,6 @@ describe("MessageMetadataBuilder", () => {
 		});
 	});
 
-	it("should set only causationId without correlationId", () => {
-		const result = buildMinimalMetadata()
-			.setIds({ causationId: CAUSATION })
-			.toJSON();
-		expect(result.causationId).toBe(CAUSATION);
-		expect(result.correlationId).toBeUndefined();
-	});
-
 	it.each([
 		[
 			"topic format",

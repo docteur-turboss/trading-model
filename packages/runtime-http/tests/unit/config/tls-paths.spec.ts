@@ -1,9 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import type { TlsPemBundle } from "../../../src/config/tls-paths";
-import {
-	buildTlsFromEnv,
-	toSecureContextOptions,
-} from "../../../src/config/tls-paths";
+import { buildTlsFromEnv } from "../../../src/config/tls-paths";
 
 const env = {
 	TLS_CERT_PATH: "/etc/certs/cert.pem",
@@ -17,21 +13,6 @@ describe("buildTlsFromEnv", () => {
 			certPath: env.TLS_CERT_PATH,
 			keyPath: env.TLS_KEY_PATH,
 			caPath: env.TLS_CA_PATH,
-		});
-	});
-});
-
-describe("toSecureContextOptions", () => {
-	it("should map the PEM bundle fields", () => {
-		const bundle = {
-			keyPem: "key-pem",
-			certPem: "cert-pem",
-			caPem: "ca-pem",
-		} as unknown as TlsPemBundle;
-		expect(toSecureContextOptions(bundle)).toEqual({
-			key: "key-pem",
-			cert: "cert-pem",
-			ca: "ca-pem",
 		});
 	});
 });

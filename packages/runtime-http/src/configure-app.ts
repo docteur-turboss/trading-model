@@ -43,7 +43,6 @@ export function createHealthApp(readiness?: ReadinessCheck[]): Application {
 	return app;
 }
 
-/** Configures the Express app, JSON body parser, and ping route. */
 export function configureApp(readiness?: ReadinessCheck[]): Application {
 	const app = express();
 
