@@ -15,7 +15,7 @@ const ANALYST_CLASSES = { min: 3, max: 9 };
 const ANALYST_HORIZON = { min: 1, max: 24 };
 
 /** Analyst genes, written in the manifest genome: class `k` holds returns in `[bounds[k-1], bounds[k])`. */
-export interface AnalystGene {
+interface AnalystGene {
 	classes: number;
 	horizon: number;
 	bounds: number[];
