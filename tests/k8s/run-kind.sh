@@ -339,7 +339,10 @@ apply_secrets() {
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
 	RELEASE_DIR="$1" release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
-	node "$1/tests/k8s/ci-render.mjs" <"$3.raw" >"$3" || return 1
+	# trading-model-secrets is applied apart (deploy, apply_secrets): an older ci-render.mjs injects its own.
+	node "$1/tests/k8s/ci-render.mjs" <"$3.raw" |
+		awk '/^---/ { if (doc !~ /\n  name: trading-model-secrets\n/) printf "%s", doc; doc = "" } { doc = doc $0 "\n" }
+			END { if (doc !~ /\n  name: trading-model-secrets\n/) printf "%s", doc }' >"$3" || return 1
 	rm -f "$3.raw"
 }
 
