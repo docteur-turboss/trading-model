@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" media="screen" href="./../screen-rss.xsl"?>
+<rss version="2.0">
+<channel xmlns:dc="http://purl.org/dc/elements/1.1/">
+   <title>7 - Acts of the Official Journal L</title>
+   <pubDate>Thu, 10 Dec 2026 09:30:18 +0100</pubDate>
+   <description>This feed retrieves individual acts published in the latest editions of the L series (Legislation) of the Official Journal of the European Union.</description>
+   <language>en</language>
+   <link>https://eur-lex.europa.eu/homepage.html</link>
+   <image>
+      <title>7 - Acts of the Official Journal L</title>
+      <url>https://eur-lex.europa.eu/images/eurlex_logo.png</url>
+      <link>https://eur-lex.europa.eu/homepage.html</link>
+   </image>
+   <item>
+      <title>CELEX:32026R2711: Commission Implementing Regulation (EU) 2026/2711 of 8 December 2026 concerning the authorisation of L-arginine produced with Corynebacterium glutamicum CCTCC M 20232577 as a feed additive for all animal species</title>
+      <description/>
+      <link>https://eur-lex.europa.eu/./legal-content/AUTO/?uri=CELEX:32026R2711</link>
+      <guid>https://eur-lex.europa.eu/./legal-content/AUTO/?uri=CELLAR:d848c449-f370-11f1-a9c0-01aa75ed71a1</guid>
+      <category>Lex Alerts</category>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0100</pubDate>
+      <dc:creator>European Commission, Directorate-General for Health and Food Safety</dc:creator>
+   </item>
+   <item>
+      <title>CELEX:32026D2717: Commission Implementing Decision (EU) 2026/2717 of 7 December 2026 amending the Annex to Implementing Decision (EU) 2023/2447 concerning emergency measures in relation to outbreaks of highly pathogenic avian influenza in certain Member States (notified under document C(2026) 9148)</title>
+      <description/>
+      <link>https://eur-lex.europa.eu/./legal-content/AUTO/?uri=CELEX:32026D2717</link>
+      <guid>https://eur-lex.europa.eu/./legal-content/AUTO/?uri=CELLAR:705b9475-f371-11f1-a9c0-01aa75ed71a1</guid>
+      <category>Lex Alerts</category>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0100</pubDate>
+      <dc:creator>European Commission, Directorate-General for Health and Food Safety</dc:creator>
+   </item>
+</channel>
+</rss>

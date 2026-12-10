@@ -519,6 +519,20 @@ describe("rss", () => {
 		);
 	});
 
+	it("reads the EUR-Lex feed: CELEX title, relative CELLAR guid, empty description", () => {
+		const xml = readFileSync(
+			join(__dirname, "../../../../fixtures/signal-sources/eurlex-oj-l.xml"),
+			"utf8"
+		);
+		const [regulation] = RSS.normalizeDocuments(xml);
+		expect(regulation).toMatchObject({
+			key: "https://eur-lex.europa.eu/./legal-content/AUTO/?uri=CELLAR:d848c449-f370-11f1-a9c0-01aa75ed71a1",
+			publishedAt: "2026-12-08T23:00:00.000Z",
+			language: "en",
+		});
+		expect(regulation?.title).toMatch(/^CELEX:32026R2711: /);
+	});
+
 	it.each([
 		"<html></html>",
 		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,

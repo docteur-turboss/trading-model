@@ -1263,6 +1263,36 @@
 					"url": "https://www.sec.gov/enforcement-litigation/litigation-releases/rss"
 				}
 			]
+		},
+		{
+			"id": "eur-lex",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "41 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://eur-lex.europa.eu/content/legal-notice/legal-notice.html",
+				"attribution": "Source: EUR-Lex, © European Union",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "EA" },
+					"dimension": "legal",
+					"url": "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=162"
+				},
+				{
+					"subject": { "area": "EA" },
+					"dimension": "legal",
+					"url": "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=165"
+				}
+			]
 		}
 	]
 }
