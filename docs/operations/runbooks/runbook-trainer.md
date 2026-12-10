@@ -83,21 +83,10 @@ No trainer pod holds the Lease `trader-trainer`, so none trains (ADR-0058);
 the read routes still answer from the stored models.
 `TrainerNoLeaderProlonged` (30 min, far beyond a rollout handover): same steps.
 
-```bash
-NS=trading-model
-# Holder, last renewal, transitions. A holder that is no running pod: the
-# Lease expires 15 s after its last renewal and a running trainer takes it.
-kubectl -n $NS get lease trader-trainer -o yaml
-kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
-# Election logs: "Trainer lease acquired", "Trainer lease unreachable",
-# "Trainer stops its job" (with the reason)
-kubectl -n $NS logs deploy/trader-trainer -c trader-trainer --tail=200 | grep -i lease
-```
-
-Then follow
-[Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting),
-with `<component>` = `trader-trainer`, Role `trader-trainer-lease`, variable
-`TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
+Diagnosis as in [CollectorNoLeader](runbook-market-data-stale.md#collectornoleader),
+with `trader-trainer` in place of the Lease, pod label and `deploy/` target
+(`-c trader-trainer`), then [Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting)
+with Role `trader-trainer-lease`, variable `TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
 
 **Resolution check:** `max(tt_training_leader)` is 1 again and
 `tt_training_sessions_total` grows.

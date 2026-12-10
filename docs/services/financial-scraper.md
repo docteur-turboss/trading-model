@@ -38,7 +38,7 @@ Order books have no route (ADR-0053): the collector writes each snapshot to
 
 ## MySQL Tables
 
-All tables live in the `financial_scraper` database (configurable via `DB_NAME` env var). The ORM is `ts-sql-query` with a custom `DBConnection` wrapper.
+All tables live in the `financial_scraper` database ([DB_NAME](../deployment/DATABASE.md#mysql--financial-scraper)). The ORM is `ts-sql-query` with a custom `DBConnection` wrapper.
 
 Market data goes to `market_candles`, `market_tickers` and `market_order_books` (ADR-0053); `signals` holds the signals of every dimension ([Signals](#signals-adr-0036)). `market_trades` is no longer collected, read or purged (issue #2693); migration `016_drop_market_trades` drops it (ADR-0040).
 
