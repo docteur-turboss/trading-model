@@ -1,10 +1,10 @@
 name: Mutation Testing
 
 # Weekly Stryker run (issue #656). Not part of the PR gates or pre-push.
-# Triggers: schedule and workflow_dispatch run the 8 shards (no push: `matrix.exclude` cannot
+# Triggers: schedule and workflow_dispatch run the 7 shards (no push: `matrix.exclude` cannot
 # filter on `name`, GitHub rejected the file, issue #3141; the weekly run covers risk-execution, #2741).
 # Scope: trader-trainer `src/domain/**`, model-runtime `src/env/**` (portfolio simulator, ADR-0066),
-# `src/replay.ts`, `src/agent/**` and `src/features/signal-features.ts`, risk-execution
+# `src/replay.ts`, `src/agent/**`, `src/features/signal-features.ts` and `src/neural-network/{activation,normalizers}.ts`, risk-execution
 # `src/domain/**` (issue #2103) and decision-consumer `src/application/decide.ts` + `src/domain/**`
 # (issue #2742).
 # `break` 60 per shard, 50 for the two GA shards (MUTATION_BREAK, read by
@@ -45,14 +45,10 @@ jobs:
             dir: services/trader-trainer
             break: 60
             mutate: 'src/domain/**/*.ts,!src/domain/genetic-algorithm/**,!src/domain/neural-network/**'
-          - name: trader-trainer-neural-network-a
+          - name: trader-trainer-neural-network
             dir: services/trader-trainer
             break: 60
-            mutate: 'src/domain/neural-network/activation.ts,src/domain/neural-network/experience-pool.ts,src/domain/neural-network/normalizers.ts'
-          - name: trader-trainer-neural-network-b
-            dir: services/trader-trainer
-            break: 60
-            mutate: 'src/domain/neural-network/**/*.ts,!src/domain/neural-network/activation.ts,!src/domain/neural-network/experience-pool.ts,!src/domain/neural-network/normalizers.ts'
+            mutate: 'src/domain/neural-network/**/*.ts'
           - name: trader-trainer-ga-core
             dir: services/trader-trainer
             break: 50
@@ -64,7 +60,7 @@ jobs:
           - name: model-runtime-env
             dir: packages/model-runtime
             break: 70
-            mutate: 'src/env/**/*.ts,src/replay.ts,src/agent/**/*.ts,src/features/signal-features.ts'
+            mutate: 'src/env/**/*.ts,src/replay.ts,src/agent/**/*.ts,src/features/signal-features.ts,src/neural-network/activation.ts,src/neural-network/normalizers.ts'
           - name: risk-execution-domain
             dir: services/risk-execution
             break: 80
