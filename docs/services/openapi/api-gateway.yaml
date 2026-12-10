@@ -1230,6 +1230,22 @@ paths:
                               - "hiddenLayers"
                               - "normalization"
                             additionalProperties: {}
+                          analyst:
+                            type: "object"
+                            properties:
+                              classes:
+                                type: "integer"
+                              horizon:
+                                type: "integer"
+                              bounds:
+                                type: "array"
+                                items:
+                                  type: "number"
+                            required:
+                              - "classes"
+                              - "horizon"
+                              - "bounds"
+                            additionalProperties: false
                           rl:
                             type: "object"
                             properties:
@@ -1367,6 +1383,7 @@ paths:
                         type: "string"
                         enum:
                           - "asset"
+                          - "analyst"
                           - "sector"
                           - "allocator"
                       components:

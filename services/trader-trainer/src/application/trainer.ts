@@ -22,6 +22,7 @@ import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
 import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
 import type { SimulatorCosts } from "../domain/genetic-algorithm/rl-backend";
 import { trunkSha256 } from "../domain/genetic-algorithm/shared-trunk";
+import { buildSummary } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { TradingSymbol } from "../domain/market-data-types";
 import type { ModelComponent } from "../domain/model-artifact";
@@ -152,7 +153,11 @@ export class Trainer {
 		return await this._start(symbol, async (signal) => {
 			const { windowSets } = validation;
 			const session = await this._runSession(symbol, windowSets, signal);
-			return this._complete(symbol, session, windowSets);
+			const success = await this._complete(symbol, session, windowSets);
+			if (this._deps.settings.sectorManager && !signal.aborted) {
+				await this._completeAnalyst(symbol, windowSets, signal);
+			}
+			return success;
 		});
 	}
 
@@ -328,6 +333,44 @@ export class Trainer {
 			await this._publishModel(symbol, summary, stored.ref);
 		}
 		return success;
+	}
+
+	/**
+	 * FEATURE_SECTOR_MANAGER (ADR-0076 §3): trains the analysts of `symbol` on
+	 * the same windows, stores and publishes the best as `analyst.<symbol>`.
+	 * Leaves the trading model's snapshot and metrics untouched.
+	 */
+	private async _completeAnalyst(
+		symbol: TradingSymbol,
+		windowSets: WindowSet[],
+		signal: AbortSignal
+	): Promise<void> {
+		const result = await this._deps.runner(
+			windowSets,
+			{ ...this._deps.settings, analyst: true },
+			undefined,
+			signal
+		);
+		const fitness = Fitness.of(result.bestFitness);
+		const summary = buildSummary(result.bestGenome, fitness);
+		const stored = await this._artifacts.store(
+			{
+				success: true,
+				symbol,
+				bestGenome: result.bestGenome,
+				bestFitness: fitness,
+				generation: NonNegativeInt.of(result.generation),
+			},
+			windowSets,
+			summary,
+			undefined,
+			"analyst"
+		);
+		if (stored) {
+			const id = `analyst.${symbol}` as TradingSymbol;
+			this._unpublished.set(id, { summary, ref: stored.ref });
+			await this._publishModel(id, summary, stored.ref);
+		}
 	}
 
 	/** Out-of-sample metrics of a stored model next to buy and hold on its bars. */

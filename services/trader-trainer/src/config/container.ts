@@ -116,6 +116,7 @@ export function createTraderTrainerContainer(
 			? inputGroupNames(signalKeys)
 			: undefined,
 		protectCandleGroup: settings.TRAINER_INPUT_MASK_PROTECT_CANDLE,
+		sectorManager: settings.FEATURE_SECTOR_MANAGER,
 		symbolsPerGeneration: settings.FEATURE_SHARED_TRUNK
 			? symbolsPerGeneration(
 					settings.TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION,

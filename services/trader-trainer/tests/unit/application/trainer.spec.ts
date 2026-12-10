@@ -338,6 +338,32 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
 	});
 
+	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol>, role analyst, with its class bounds (ADR-0076 §7)", async () => {
+		await useTrainedGenome();
+		const { trainer, models, publish } = publishing(undefined, {
+			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+		});
+
+		await trainer.train(BTC);
+
+		const [asset, analyst] = models.save.mock.calls.map((call) => call[0]);
+		expect(asset).toMatchObject({ symbol: "BTCUSDT", role: undefined });
+		expect(analyst).toMatchObject({
+			symbol: "analyst.BTCUSDT",
+			role: "analyst",
+			admission: undefined,
+			features: { dim: 18 },
+		});
+		const { analyst: gene, network } = analyst.bestGenome;
+		expect(gene.bounds).toHaveLength(network.outputDim - 1);
+		expect(publish).toHaveBeenLastCalledWith(
+			"analyst.BTCUSDT",
+			expect.anything(),
+			expect.objectContaining({ role: "analyst" })
+		);
+		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
+	});
+
 	it("stores the replay window: first candle open, first test step, last candle close (ADR-0079)", async () => {
 		await useTrainedGenome();
 		const models = fakeStore();
