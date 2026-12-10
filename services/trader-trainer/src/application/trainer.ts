@@ -20,8 +20,10 @@ import {
 import { featureDriftScore } from "../domain/feature-drift";
 import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
 import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
+import type { LamarckGenome } from "../domain/genetic-algorithm/genome";
 import type { SimulatorCosts } from "../domain/genetic-algorithm/rl-backend";
 import { trunkSha256 } from "../domain/genetic-algorithm/shared-trunk";
+import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import { buildSummary } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { TradingSymbol } from "../domain/market-data-types";
@@ -60,6 +62,8 @@ export interface TrainerDeps {
 	runner: TrainingRunner;
 	/** Costs of a daily asset (ADR-0083); undefined: a crypto symbol on one-minute candles. */
 	dailyCosts: (symbol: TradingSymbol) => SimulatorCosts | undefined;
+	/** FEATURE_SECTOR_MANAGER: `<assetType>.<sector>` of the symbol in the scraper registry (ADR-0076 Q2); undefined: none. */
+	sectorOf?: (symbol: TradingSymbol) => Promise<string | undefined>;
 }
 
 enum TrainerStatus {
@@ -86,6 +90,16 @@ export class Trainer {
 		{ summary: BestAgentSummary; ref: StoredModelRef }
 	>();
 	private readonly _belowBuyAndHold = new Map<TradingSymbol, number>();
+	/** FEATURE_SECTOR_MANAGER: newest stored analyst of each symbol, its sector and newest fold. */
+	private readonly _analysts = new Map<
+		TradingSymbol,
+		{
+			sector: string;
+			genome: DeepReadonly<LamarckGenome>;
+			component: ModelComponent;
+			windowSet: WindowSet;
+		}
+	>();
 	/** The session in flight, and how to end it early (ADR-0058). */
 	private _session?: { abort: AbortController; done: Promise<TrainingResult> };
 
@@ -374,12 +388,76 @@ export class Trainer {
 			windowSets,
 			summary,
 			undefined,
-			"analyst"
+			{ role: "analyst", symbol: `analyst.${symbol}` }
+		);
+		if (!stored) {
+			return;
+		}
+		const id = `analyst.${symbol}` as TradingSymbol;
+		this._unpublished.set(id, { summary, ref: stored.ref });
+		await this._publishModel(id, summary, stored.ref);
+		const sector = await this._deps.sectorOf?.(symbol);
+		if (!sector) {
+			return;
+		}
+		const windowSet = windowSets[windowSets.length - 1];
+		this._analysts.set(symbol, {
+			sector,
+			genome: result.bestGenome,
+			component: {
+				role: "analyst",
+				id,
+				symbol: id,
+				version: stored.ref.version,
+				sha256: stored.ref.sha256,
+			},
+			windowSet,
+		});
+		await this._completeSector(symbol, sector, windowSet, signal);
+	}
+
+	/**
+	 * FEATURE_SECTOR_MANAGER (ADR-0076 §4): trains the manager of `sector` over
+	 * the newest analyst of each of its symbols, frozen, then stores and
+	 * publishes it as `sector.<sector>` naming those exact analyst versions.
+	 */
+	private async _completeSector(
+		symbol: TradingSymbol,
+		sector: string,
+		windowSet: WindowSet,
+		signal: AbortSignal
+	): Promise<void> {
+		const members = [...this._analysts.values()].filter(
+			(analyst) => analyst.sector === sector
+		);
+		const result = await this._deps.runner(
+			members.map((analyst) => analyst.windowSet),
+			{
+				...this._deps.settings,
+				sectorAnalysts: members.map((analyst) => analyst.genome),
+			},
+			undefined,
+			signal
+		);
+		const fitness = Fitness.of(result.bestFitness);
+		const summary = buildSummary(result.bestGenome, fitness);
+		const id = `sector.${sector}`;
+		const stored = await this._artifacts.store(
+			{
+				success: true,
+				symbol,
+				bestGenome: result.bestGenome,
+				bestFitness: fitness,
+				generation: NonNegativeInt.of(result.generation),
+			},
+			[windowSet],
+			summary,
+			members.map((analyst) => analyst.component),
+			{ role: "sector", symbol: id }
 		);
 		if (stored) {
-			const id = `analyst.${symbol}` as TradingSymbol;
-			this._unpublished.set(id, { summary, ref: stored.ref });
-			await this._publishModel(id, summary, stored.ref);
+			this._unpublished.set(id as TradingSymbol, { summary, ref: stored.ref });
+			await this._publishModel(id as TradingSymbol, summary, stored.ref);
 		}
 	}
 

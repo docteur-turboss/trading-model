@@ -76,6 +76,12 @@ export function createTraderTrainerContainer(
 	const bars = new SignalBarHistory(signalHistory, assets, (symbol, issue) =>
 		DAILY_BAR_ISSUES_TOTAL.inc({ symbol, issue })
 	);
+	const symbolAssets = new Map(
+		parseCommaSeparated(settings.TRAINER_SYMBOL_ASSETS).map((pair) => {
+			const [symbol, asset] = pair.split(":");
+			return [TradingSymbol.of(symbol), AssetId.parse(asset)];
+		})
+	);
 	const signalKeys = settings.FEATURE_SIGNAL_INPUTS
 		? parseCommaSeparated(settings.TRAINER_SIGNAL_FEATURES)
 		: [];
@@ -154,6 +160,13 @@ export function createTraderTrainerContainer(
 		instanceId,
 		// Training is CPU-bound: off the thread that serves the API (issue #508).
 		runner: runInWorker,
+		sectorOf: async (symbol) => {
+			const id = symbolAssets.get(symbol) ?? symbol;
+			const asset = (await signalHistory.assets()).find(
+				(item) => item.id === id
+			);
+			return asset && `${asset.assetType}.${asset.sector}`;
+		},
 	});
 	const trainingLoop = new TrainingLoop(
 		trainer,
@@ -165,12 +178,7 @@ export function createTraderTrainerContainer(
 		training,
 		{
 			history: signalHistory,
-			assets: new Map(
-				parseCommaSeparated(settings.TRAINER_SYMBOL_ASSETS).map((pair) => {
-					const [symbol, asset] = pair.split(":");
-					return [TradingSymbol.of(symbol), AssetId.parse(asset)];
-				})
-			),
+			assets: symbolAssets,
 			windowMs: SIGNAL_WINDOW_MS,
 		},
 		new Set(dailyCosts.keys()),

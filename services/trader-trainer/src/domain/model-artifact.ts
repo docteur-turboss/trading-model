@@ -66,7 +66,9 @@ type SimulatorParams = {
 
 /** A shared part of a model (ADR-0076 §7), immutable once published: content-addressed, `version` is the prefix of `sha256`. */
 export interface ModelComponent {
-	role: "trunk";
+	role: "trunk" | "analyst";
+	/** `analyst`: the stored model the component is, read by the sector replay. */
+	symbol?: string;
 	id: string;
 	version: string;
 	sha256: string;
@@ -102,8 +104,10 @@ export interface ModelManifest {
 	replay?: ModelReplay;
 	/** Shared parts the weights contain (FEATURE_SHARED_TRUNK); absent: self-contained. */
 	components?: ModelComponent[];
-	/** `analyst`: outputs are classes of future return, not actions (ADR-0076 §7); absent: an asset model. */
-	role?: "analyst";
+	/** `analyst`: outputs are classes of future return, not actions; `sector`: a manager over its analyst `components` (ADR-0076 §7); absent: an asset model. */
+	role?: "analyst" | "sector";
+	/** `sector`: how the manager pools its analysts' signals. */
+	pooling?: "mean";
 }
 
 /** What lists and API responses tell about a version, without the manifest body. */
@@ -127,7 +131,7 @@ export interface NewModelArtifact {
 	admission?: ModelAdmission;
 	window?: ModelReplayWindow;
 	components?: ModelComponent[];
-	role?: "analyst";
+	role?: "analyst" | "sector";
 }
 
 export function modelVersion(createdAt: Date, sha256: string): string {
@@ -179,6 +183,7 @@ export function buildModelManifest(
 		...(artifact.admission && { admission: artifact.admission }),
 		...(artifact.components && { components: artifact.components }),
 		...(artifact.role && { role: artifact.role }),
+		...(artifact.role === "sector" && { pooling: "mean" as const }),
 		...(artifact.window && {
 			replay: {
 				intervalMs: CANDLE_INTERVAL_MS,

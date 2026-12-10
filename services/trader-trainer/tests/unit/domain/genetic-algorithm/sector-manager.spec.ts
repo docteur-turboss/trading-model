@@ -1,0 +1,124 @@
+import { describe, expect, it } from "@jest/globals";
+import { makePRNG } from "@trading-model/model-runtime/prng";
+import {
+	poolSignals,
+	sectorDecision,
+} from "@trading-model/model-runtime/sector-replay";
+import { PositiveInt } from "@trading-model/primitives/primitives";
+import { network } from "../../../../src/domain/genetic-algorithm/analyst";
+import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
+import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
+import {
+	managerFitness,
+	runManagerSession,
+	sectorBars,
+	trainManager,
+} from "../../../../src/domain/genetic-algorithm/sector-manager";
+import { marketStep } from "../../../support/ga-fixtures";
+
+/** Frozen analyst with `classes` outputs, zero weights: a uniform class distribution. */
+function analyst(classes: number): LamarckGenome {
+	const base = createDefaultGenome(`a${classes}`);
+	const genome = {
+		...base,
+		network: {
+			...base.network,
+			inputDim: PositiveInt.of(18),
+			outputDim: PositiveInt.of(classes),
+		},
+	};
+	return {
+		...genome,
+		trainedWeights: new Float32Array(network(genome).parameterCount()),
+	};
+}
+
+/** `length` bars from `start`, the price moving by `move` each bar. */
+function steps(length: number, move: number, start = 0) {
+	let price = 100;
+	return Array.from({ length }, (_, idx) => {
+		const step = {
+			...marketStep(new Array(18).fill(0.5), price),
+			timestamp: start + idx,
+		};
+		price *= 1 + move;
+		return step;
+	});
+}
+
+const window = (move: number, start = 0) => {
+	const all = steps(60, move, start);
+	return {
+		id: "w",
+		train: all.slice(0, 40),
+		validation: all.slice(40, 50),
+		test: all.slice(50),
+	};
+};
+
+const MANAGER = (() => {
+	const base = createDefaultGenome("m");
+	return {
+		...base,
+		network: {
+			...base.network,
+			inputDim: PositiveInt.of(10),
+			outputDim: PositiveInt.of(2),
+		},
+	};
+})();
+
+describe("sector manager (ADR-0076 §4)", () => {
+	it("reads the bars every asset has, narrower analysts padded with zeros to the widest N", () => {
+		const bars = sectorBars(
+			[window(0.01), window(-0.005, 5)],
+			[analyst(3), analyst(5)],
+			"train"
+		);
+
+		expect(bars).toHaveLength(34);
+		expect(bars[0].signals.map((signal) => signal.length)).toEqual([5, 5]);
+		expect(bars[0].signals[0]).toEqual([1 / 3, 1 / 3, 1 / 3, 0, 0]);
+		expect(bars[0].returns[0]).toBeCloseTo(0.01);
+	});
+
+	it("learns the discretised targets: more weight on the asset that beats the sector, exposure up when it rises", () => {
+		const analysts = [analyst(3), analyst(5)];
+		const bars = sectorBars([window(0.01), window(-0.005)], analysts, "train");
+		const rng = makePRNG(3);
+		let trained: LamarckGenome = MANAGER;
+		for (let pass = 0; pass < 5; pass++) {
+			trained = trainManager(trained, bars, rng);
+		}
+		const nn = network(trained);
+		const pooled = poolSignals(bars[0].signals, "mean");
+		const { weights, exposure } = sectorDecision(
+			bars[0].signals.map(
+				(signal) => nn.forward(Float32Array.from([...signal, ...pooled])).output
+			)
+		);
+		expect(weights[0]).toBeGreaterThan(weights[1]);
+		expect(exposure).toBeGreaterThan(0.5);
+		expect(managerFitness(trained, bars)).toBeGreaterThan(0);
+	});
+
+	it("evolves a population of managers whose network fits the sector replay", async () => {
+		const result = await runManagerSession(
+			[window(0.01), window(-0.005)],
+			[analyst(3), analyst(5)],
+			{
+				generations: 2,
+				populationSize: 4,
+				timeBudgetMs: 60_000,
+			}
+		);
+
+		expect(result.generation).toBe(2);
+		expect(result.bestGenome.network).toMatchObject({
+			inputDim: 10,
+			outputDim: 2,
+		});
+		expect(result.bestGenome.trainedWeights?.length).toBeGreaterThan(0);
+		expect(Number.isFinite(result.bestFitness)).toBe(true);
+	});
+});

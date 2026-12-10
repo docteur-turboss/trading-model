@@ -8,7 +8,7 @@ import {
 	stat,
 	writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	MANIFEST_FILE,
 	MODEL_SYMBOL_PATTERN,
@@ -178,11 +178,41 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 		return (await unlessMissing(stat(path)))?.mtimeMs;
 	}
 
-	/** Keeps the newest versions, and removes what a crash mid-write left. */
+	/** Versions of `symbol` named in the `components` of a stored sector manager (ADR-0076 §7). */
+	private async _cited(symbol: string): Promise<Set<string>> {
+		const cited = new Set<string>();
+		const sectors = (await readdir(this._options.root)).filter((name) =>
+			name.startsWith("sector.")
+		);
+		for (const sector of sectors) {
+			for (const version of await this._versions(
+				join(this._options.root, sector)
+			)) {
+				const manifest = await this.manifest(sector, version);
+				for (const component of manifest?.components ?? []) {
+					if (component.symbol === symbol) {
+						cited.add(component.version);
+					}
+				}
+			}
+		}
+		return cited;
+	}
+
+	/**
+	 * Keeps the newest versions, and removes what a crash mid-write left. An
+	 * analyst version a stored sector manager names is kept (ADR-0022).
+	 */
 	private async _prune(symbolDir: string): Promise<void> {
+		const symbol = basename(symbolDir);
+		const cited = symbol.startsWith("analyst.")
+			? await this._cited(symbol)
+			: new Set<string>();
 		const versions = await this._versions(symbolDir);
 		for (const version of versions.slice(this._options.retention)) {
-			await rm(join(symbolDir, version), { recursive: true, force: true });
+			if (!cited.has(version)) {
+				await rm(join(symbolDir, version), { recursive: true, force: true });
+			}
 		}
 		const now = this._now().getTime();
 		for (const name of await readdir(symbolDir)) {
