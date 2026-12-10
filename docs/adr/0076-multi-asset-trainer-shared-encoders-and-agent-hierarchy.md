@@ -27,7 +27,8 @@ Machine: the owner's workstation, Bun, one thread, no other load. Numbers are an
 | Forward + backpropagation (`NeuralNetwork.train`) | 9.8 to 17.5 us over two runs (backpropagation 6.5 to 14 us) |
 | One generation, population 20, 10 episodes, 500 bars | 2.0 s |
 | One generation, population 20, 10 episodes, 2 000 bars | 4.0 s |
-| One session, 50 generations (`TRAINER_GENERATIONS`) | 100 to 200 s, inside `TRAINER_TIME_BUDGET_MS` (300 s) |
+| One session, 50 generations (`TRAINER_GENERATIONS`) | 100 to 200 s, inside `TRAINER_TIME_BUDGET_MS` (then 300 s) |
+| One generation, population 20, 10 episodes, 1 window, 15 217 validation bars (production size, `dc000d335`, Node, 2026-12-03, issue #3447) | 14.4 s, so about 710 s for 50 generations: `TRAINER_TIME_BUDGET_MS` raised to 900 s |
 
 **How to redo it.** From `services/trader-trainer`, a throwaway script (not committed) imports `NeuralNetwork` (`src/domain/neural-network/neural-network.ts`) and times 20 000 calls of `forward(x)` and `train(x, t)` after 2 000 warm-up calls. For the session it builds `WindowSet[]` of random `MarketStep` as in `tests/unit/domain/genetic-algorithm/ga-replay.spec.ts` and times `runInProcess(windowSets, settings)` with population 20, 10 episodes, `generations` 3; the generation time is the total divided by the generation count. Random features measure the compute, not the quality.
 

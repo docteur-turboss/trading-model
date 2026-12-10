@@ -670,7 +670,7 @@ groups:
 
       # The useful output of the trainer is a stored model, whatever stops it
       # (training failing, nothing to train, write failing). A session lasts at
-      # most TRAINER_TIME_BUDGET_MS (5 min) and the loop starts one every
+      # most TRAINER_TIME_BUDGET_MS (15 min) and the loop starts one every
       # TRAINER_INTERVAL_MS (4 h): 9 h (two missed sessions) without a stored model is abnormal; the 4 h of "for"
       # also covers a cold start (series born at 0). Fires only while a trainer
       # holds the Lease (no leader: TrainerNoLeader; trainer down: ServiceDown).
