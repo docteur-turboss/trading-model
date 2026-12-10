@@ -1,17 +1,16 @@
 # shellcheck shell=bash
-# =============================================================================
 #  Trading Model — backup helpers, sourced by the backup and restore scripts
 #  (a caller may define log/ok/fail/warn first; the defaults below only fill in
 #  the missing ones).
 #
 #  Variables, run manifest, off-site copy: docs/deployment/BACKUP_DR.md. Age
 #  keys: docs/deployment/ENCRYPTION_AT_REST.md. Point-in-time recovery: ADR-0031.
-# =============================================================================
 
 declare -F log >/dev/null || log() { echo "[$(date +%H:%M:%S)] $*"; }
 declare -F ok >/dev/null || ok() { log "✓ $*"; }
 declare -F fail >/dev/null || fail() { log "✗ $*"; }
 declare -F warn >/dev/null || warn() { log "⚠ $*"; }
+declare -F die >/dev/null || die() { fail "$*"; exit 1; }
 
 # Run header: `$1...`, one per line, between two rules.
 banner() {
@@ -28,6 +27,9 @@ OUTPUTS=()
 MANIFEST_ENTRIES=()
 BACKUP_FAILURES=0
 _METRICS_TMP=""
+# Run stamp (UTC): the name order is the time order.
+TS_PATTERN='[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
+SEALED_KEY_RE="^sealed-secrets-key_${TS_PATTERN}\\.yaml\\.age$"
 # sha256 of an empty input: a dump with no plaintext is never a backup.
 EMPTY_SHA256="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
@@ -44,7 +46,6 @@ distinct_recipients() {
 	done
 }
 
-# True when `$1` is a valid BACKUP_MIN_RECIPIENTS (positive integer).
 valid_min_recipients() {
 	[[ "$1" =~ ^[1-9][0-9]*$ ]]
 }
@@ -90,7 +91,6 @@ init_encryption() {
 	ok "Backups encrypted with age for ${count} recipient(s)"
 }
 
-# stdin → stdout, encrypted for the recipients when encryption is on.
 seal() {
 	if [ -n "$AGE_SUFFIX" ]; then
 		age "${AGE_ARGS[@]}"
@@ -130,7 +130,6 @@ record_output() {
 	OUTPUTS+=("${1#"${BACKUP_DIR}"/}")
 }
 
-# Size in bytes of file `$1`.
 file_size() {
 	wc -c <"$1" | tr -d ' '
 }
@@ -213,7 +212,6 @@ manifest_of() {
 	backup_file "${BACKUP_DIR}/manifests/manifest_$1.json"
 }
 
-# Manifests, newest run first.
 manifests_newest_first() {
 	find "${BACKUP_DIR}/manifests" -maxdepth 1 -type f \
 		\( -name 'manifest_*.json' -o -name 'manifest_*.json.age' \) 2>/dev/null | sort -r
@@ -506,7 +504,7 @@ write_sealed_key_timestamp() {
 		warn "Cannot list sealed-secrets-key/ (absent prefix or no access): publishing 0"
 		names=""
 	fi
-	stamp="$(grep -E '^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$' <<<"$names" | sort | tail -1 | sed -E 's/^sealed-secrets-key_([0-9-]+)_([0-9]{2})([0-9]{2})([0-9]{2})\..*/\1 \2:\3:\4/' || true)"
+	stamp="$(grep -E "$SEALED_KEY_RE" <<<"$names" | sort | tail -1 | sed -E 's/^sealed-secrets-key_([0-9-]+)_([0-9]{2})([0-9]{2})([0-9]{2})\..*/\1 \2:\3:\4/' || true)"
 	[ -z "$stamp" ] || ts="$(date -u -d "$stamp" +%s)"
 	echo "backup_sealed_secrets_key_timestamp ${ts}" >>"$_METRICS_TMP"
 }
@@ -906,7 +904,6 @@ kubectl_exec_probe() {
 	kubectl exec -n "${K8S_NAMESPACE}" "$@" 2>/dev/null
 }
 
-# Names of the pods carrying `app.kubernetes.io/component=$1`.
 component_pods() {
 	kubectl get pods -n "${K8S_NAMESPACE}" -l "app.kubernetes.io/component=$1" \
 		-o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true
@@ -918,6 +915,32 @@ component_pods() {
 normalize_components() {
 	printf '%s' "$1" | tr ',' '
 ' | sed 's/^mongodb$/mongodb-audit/' | awk '!seen[$0]++' | paste -sd, -
+}
+
+# Exits 1 when --timestamp `$1` is set and not a run stamp.
+check_timestamp() {
+	[ -z "$1" ] || [[ "$1" =~ ^${TS_PATTERN}$ ]] || die "--timestamp $1 is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
+}
+
+# Sets PARTS from COMPONENTS (normalized); exits 1 on an unknown component or
+# none (nothing to `$1`).
+parse_parts() {
+	local part
+	PARTS=()
+	IFS=',' read -ra REQUESTED <<<"$(normalize_components "$COMPONENTS")"
+	for part in "${REQUESTED[@]}"; do
+		case "$part" in
+		mongodb-audit | mysql | mysql-core | checkpoints | spire | risk) PARTS+=("$part") ;;
+		*) die "Unknown component: ${part}" ;;
+		esac
+	done
+	[ "${#PARTS[@]}" -gt 0 ] || die "No component to $1"
+}
+
+# Runs spire-server `$@` in the server pod (its image has no shell).
+spire_server() {
+	kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server -- \
+		/opt/spire/bin/spire-server "$@" -socketPath /run/spire/server-sockets/api.sock
 }
 
 # The writable primary of the MongoDB replica set labelled `$1`: dumps read
@@ -972,7 +995,6 @@ oplog_edge() {
 	  "const e = db.getSiblingDB('local').oplog.rs.find({}, {ts: 1}).sort({\$natural: $2}).limit(1).next(); const t = EJSON.serialize({ts: e.ts}).ts.\$timestamp; print(t.t + '.' + t.i)"
 }
 
-# Extended JSON of oplog point `$1`.
 oplog_json() {
 	echo "{\"\$timestamp\":{\"t\":${1%.*},\"i\":${1#*.}}}"
 }
@@ -1050,13 +1072,11 @@ backup_mysql_core() {
 # replaying an oplog entry twice is harmless), so a chain is unbroken exactly
 # when every `from` equals the previous `end`.
 
-# Unix time of stamp `$1`.
 stamp_epoch() {
 	local s="$1"
 	date -u -d "${s:0:10} ${s:11:2}:${s:13:2}:${s:15:2}" +%s
 }
 
-# 0 when oplog point `$1` <= `$2`.
 oplog_le() {
 	local at="${1%.*}" ai="${1#*.}" bt="${2%.*}" bi="${2#*.}"
 	[ "$at" -lt "$bt" ] || { [ "$at" -eq "$bt" ] && [ "$ai" -le "$bi" ]; }

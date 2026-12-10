@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Post-restore verification (Kubernetes), issue #322
 #  Usage:  bash scripts/verify-restore-k8s.sh [--max-candle-age-hours N]
 #          K8S_NAMESPACE=trading-model
@@ -9,7 +8,6 @@
 #  Run after restore-k8s.sh. Read-only checks, OK or KO each, exit 1 when any
 #  KO: docs/deployment/BACKUP_DR.md, "Recovery Verification". No default
 #  --max-candle-age-hours: restored data is as old as its backup.
-# =============================================================================
 
 set -euo pipefail
 
@@ -102,8 +100,7 @@ check_candles() {
 # the server, not MySQL.
 check_spire_entries() {
   local count
-  count="$(kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server --     /opt/spire/bin/spire-server entry count -socketPath /run/spire/server-sockets/api.sock 2>/dev/null |
-    grep -oE '[0-9]+' | head -1 || true)"
+  count="$(spire_server entry count 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)"
   if [ -n "$count" ] && [ "$count" -gt 0 ]; then
     ok "SPIRE datastore: ${count} registration entries"
   else
@@ -113,9 +110,7 @@ check_spire_entries() {
 
 check_trust_bundle() {
   local bundle
-  if bundle="$(kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server -- \
-    /opt/spire/bin/spire-server bundle show -socketPath /run/spire/server-sockets/api.sock 2>/dev/null)" \
-    && echo "$bundle" | grep -q 'BEGIN CERTIFICATE'; then
+  if bundle="$(spire_server bundle show 2>/dev/null)" && echo "$bundle" | grep -q 'BEGIN CERTIFICATE'; then
     ok "SPIRE trust bundle: readable (sha256 $(echo "$bundle" | sha256sum | cut -d' ' -f1 | cut -c1-16))"
   else
     fail "SPIRE trust bundle: not retrievable from spire-server"

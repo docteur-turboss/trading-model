@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Check that backups have an encryption key and an off-site copy
 #  Usage:  bash scripts/backup-config-check.sh --environment ENV --namespace NS
 #          BACKUP_AGE_RECIPIENTS=... BACKUP_S3_BUCKET=... BACKUP_S3_SECONDARY_BUCKET=...
@@ -8,7 +7,6 @@
 #  off-site bucket and a second one at another provider (ADR-0033), checks and
 #  fallbacks in docs/deployment/BACKUP_DR.md. All checks are reported. Needs kubectl.
 #  Exit codes: 0 compliant (or warned), 1 problem in production, 2 usage.
-# =============================================================================
 
 set -euo pipefail
 
@@ -18,7 +16,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--environment) ENVIRONMENT="${2:-}"; shift 2 ;;
 	--namespace) NS="${2:-}"; shift 2 ;;
-	-h | --help) sed -n 4,5p "$0" | sed 's/^#  //'; exit 0 ;;
+	-h | --help) sed -n 3,4p "$0" | sed 's/^#  //'; exit 0 ;;
 	*) echo "::error::Unknown option: $1" >&2; exit 2 ;;
 	esac
 done

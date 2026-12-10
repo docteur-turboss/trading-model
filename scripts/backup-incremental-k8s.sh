@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Incremental Backup (Kubernetes): hourly MySQL binlog and
 #  MongoDB oplog archives (ADR-0031, RPO 1 h):
 #  docs/deployment/BACKUP_DR.md#point-in-time-archives-adr-0031.
@@ -8,7 +7,6 @@
 #          INCREMENTAL_RETENTION_HOURS=72
 #  The state is in the archive names only (see backup-lib.sh).
 #  Exits 1 when any step fails, a gap in the archives included.
-# =============================================================================
 
 set -euo pipefail
 
@@ -31,7 +29,6 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 
-# stdout: binlog file `$2` of MySQL pod `$1`, gzipped.
 binlog_stream() {
   kubectl_exec "$1" -c mysql -- cat "$2" | gzip
 }
@@ -174,8 +171,6 @@ report_pitr_gaps() {
   done
 }
 
-# Deletes the archives older than INCREMENTAL_RETENTION_HOURS and the
-# `.partial` files a killed run left behind.
 prune_incremental() {
   log "Pruning incremental archives older than ${INCREMENTAL_RETENTION_HOURS} h..."
   local dir

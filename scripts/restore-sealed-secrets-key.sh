@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Restore the SealedSecrets controller keys into a cluster
 #  Usage:  bash scripts/restore-sealed-secrets-key.sh --identity KEY_FILE [--file FILE | --offsite [--timestamp TS]]
 #          --offsite (default): BACKUP_S3_BUCKET + AWS_* (+ RCLONE_S3_*), as scripts/fetch-offsite.sh
@@ -11,7 +10,6 @@
 #  before anything is applied, so a wrong key changes nothing. A controller
 #  already running is restarted: it only reads its keys at startup.
 #  Exit 1 on any failure. Needs kubectl, age (and rclone for --offsite).
-# =============================================================================
 
 set -euo pipefail
 
@@ -24,7 +22,7 @@ CONTROLLER="${SEALED_SECRETS_CONTROLLER:-sealed-secrets-controller}"
 KEY_LABEL="sealedsecrets.bitnami.com/sealed-secrets-key"
 
 usage() {
-	sed -n 4,6p "$0" | sed 's/^#  //'
+	sed -n 3,5p "$0" | sed 's/^#  //'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -40,7 +38,6 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-die() { fail "$*"; exit 1; }
 
 if [ -z "$IDENTITY" ]; then
 	die "--identity is required: the age private key file that decrypts the backups"
@@ -54,9 +51,7 @@ fi
 if [ -n "$FILE" ] && [ -n "$TIMESTAMP" ]; then
 	die "--timestamp picks a file of the bucket: it does not apply to --file"
 fi
-if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; then
-	die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-fi
+check_timestamp "$TIMESTAMP"
 for tool in kubectl age; do
 	if ! command -v "$tool" >/dev/null; then
 		die "${tool} is not installed"
@@ -76,8 +71,7 @@ if [ -z "$FILE" ]; then
 	if ! LISTING="$(rclone lsf --files-only "$REMOTE")"; then
 		die "Cannot list ${BUCKET%/}/sealed-secrets-key: unreachable, wrong credentials (AWS_*) or RCLONE_S3_ENDPOINT"
 	fi
-	# Timestamps are UTC YYYY-MM-DD_HHMMSS: the name order is the time order.
-	NAMES="$(grep -E '^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$' <<<"$LISTING" | sort || true)"
+	NAMES="$(grep -E "$SEALED_KEY_RE" <<<"$LISTING" | sort || true)"
 	if [ -n "$TIMESTAMP" ]; then
 		NAME="$(grep -xF "sealed-secrets-key_${TIMESTAMP}.yaml.age" <<<"$NAMES" || true)"
 	else
