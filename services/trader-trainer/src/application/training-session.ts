@@ -2,6 +2,7 @@ import { getLogger } from "@trading-model/contracts/logger-registry";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { runAnalystSession } from "../domain/genetic-algorithm/analyst";
 import { evalPhase } from "../domain/genetic-algorithm/evaluation-phase";
 import { computeAllResults } from "../domain/genetic-algorithm/evaluation-utils";
 import { createDefaultGenome } from "../domain/genetic-algorithm/factory";
@@ -20,6 +21,7 @@ import {
 	type BackendFactory,
 	makeSeededBackendFactory,
 } from "../domain/genetic-algorithm/rl-backend";
+import { runManagerSession } from "../domain/genetic-algorithm/sector-manager";
 import { weightsOf } from "../domain/genetic-algorithm/shared-trunk";
 import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import type { TrainingSettings } from "../domain/training-settings";
@@ -55,7 +57,12 @@ export const runInProcess: TrainingRunner = (
 	settings,
 	telemetry,
 	signal
-) => new TrainingSession(windowSets, settings, telemetry, signal).run();
+) =>
+	settings.sectorAnalysts
+		? runManagerSession(windowSets, settings.sectorAnalysts, settings, signal)
+		: settings.analyst
+			? runAnalystSession(windowSets, settings, signal)
+			: new TrainingSession(windowSets, settings, telemetry, signal).run();
 
 class TrainingSession {
 	constructor(
@@ -197,7 +204,6 @@ class TrainingSession {
 		return makeSeededBackendFactory(networkSeed, {
 			observePosition: this._settings.observePosition ?? true,
 			costs: this._settings.costs,
-			bracketExits: this._settings.bracketExits,
 		});
 	}
 }

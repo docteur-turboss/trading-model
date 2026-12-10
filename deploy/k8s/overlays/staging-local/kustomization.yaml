@@ -175,20 +175,13 @@ patches:
         path: /spec/failedJobsHistoryLimit
         value: 1
 
-  # Secrets sealed with the key of the kind cluster's controller, not the
-  # placeholders of ../staging (OVERLAY=staging-local bash scripts/init-sealed-secrets.sh).
-  - path: sealed-secrets.yaml
-    target:
-      kind: SealedSecret
-      name: trading-model-secrets
-
 # Pod CIDR trusted by the edge-proxy for X-Forwarded-For (issue #732).
 configMapGenerator:
   - name: edge-proxy-nginx
     behavior: merge
     files:
       - realip.inc=realip.inc
-  # The Twelve Data key is sealed for staging-local (sealed-secrets.yaml): its non-commercial
+  # The Twelve Data key is in the secrets of staging-local (secrets.enc.yaml): its non-commercial
   # terms (ADR-0075) fit this personal/research environment, accepted by the owner on 2026-11-29.
   # Without it financial-scraper refuses to start. Production keeps the empty list.
   - name: financial-scraper-config

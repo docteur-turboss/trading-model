@@ -154,18 +154,6 @@ groups:
           description: 'Last successful backup was more than 25 hours ago — check backup job.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
-      # The key backup runs from GitHub Actions: a disabled cron or a held run
-      # fails nothing. db-backup reads the bucket (BACKUP_SEALED_KEY_CHECK).
-      - alert: SealedSecretsKeyBackupStale
-        expr: 'time() - backup_sealed_secrets_key_timestamp > 172800'
-        for: 1h
-        labels:
-          severity: warning
-        annotations:
-          summary: 'SealedSecrets key backup is older than 48 hours (or missing)'
-          description: 'The newest sealed-secrets-key_<TS>.yaml.age of the off-site bucket is more than 48 hours old, none exists, or the bucket prefix cannot be listed: sealed-secrets-key-backup.yml stopped (schedule disabled, run held, kubeconfig expired).'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#sealedsecretskeybackupstale'
-
       - alert: BackupJobStale
         expr: 'time() - backup_last_run_timestamp > 93600'
         for: 1h
@@ -713,7 +701,7 @@ groups:
 
       # The useful output of the trainer is a stored model, whatever stops it
       # (training failing, nothing to train, write failing). A session lasts at
-      # most TRAINER_TIME_BUDGET_MS (5 min) and the loop starts one every
+      # most TRAINER_TIME_BUDGET_MS (15 min) and the loop starts one every
       # TRAINER_INTERVAL_MS (4 h): 9 h (two missed sessions) without a stored model is abnormal; the 4 h of "for"
       # also covers a cold start (series born at 0). Fires only while a trainer
       # holds the Lease (no leader: TrainerNoLeader; trainer down: ServiceDown).

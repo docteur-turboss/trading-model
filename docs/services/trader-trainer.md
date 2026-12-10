@@ -18,7 +18,7 @@ Training service for trading agents using genetic algorithms and neural networks
 | Route                      | Method | Description                                         |
 | -------------------------- | ------ | --------------------------------------------------- |
 | `/ping`                    | GET    | Health check (built-in via `createServiceServer`)   |
-| `/health/ready`            | GET    | Readiness (SVID readable)        |
+| `/health/ready`            | GET    | Readiness (SVID readable, Redis reachable) |
 | `/v1/training-status`         | GET    | Current training status                             |
 | `/v1/best-agent`              | GET    | Best trained agent                                  |
 | `/v1/training-agents`         | GET    | Trained agents of every symbol                      |
@@ -59,6 +59,10 @@ The `TRAINER_MODEL_RETENTION` newest versions are kept per symbol (default 20). 
 | network           | object | Neural network architecture              |
 | rl                | object | Reinforcement learning hyperparameters   |
 
+## Events
+
+Publishes `training.model.published` after each stored model (schema: [`schemas.json`](events/schemas.json)).
+
 ## Market Data
 
 The service subscribes to no topic (ADR-0078): the features are built from the candles alone, read from the stored candles of financial-scraper, so every bar of a window has the same inputs whatever the age of the pod. Candles are stored in a `MarketDataBuffer` (configurable window via `TRAINER_DATA_WINDOW`).
@@ -70,8 +74,10 @@ Candles are kept strictly increasing in time per symbol: a candle with the times
 - **Frequency**: every `TRAINER_INTERVAL_MS` (4 h by default)
 - **Condition**: `hasEnoughTrainingData` (`domain/market-data/window-splitter.ts`), the rule the validator applies too. Counting the candles after the last gap, the test segment (`TRAINER_TEST_SPLIT`) and either each walk-forward fold (`TRAINER_WALK_FORWARD_FOLDS >= 2`) or the train and validation segments (`TRAINER_VALIDATION_SPLIT`) must each hold `MIN_TRAINING_STEPS` steps after dropping `EMBARGO_STEPS` (= `FEATURE_LOOKBACK`) at each cut. It does not depend on `TRAINER_DATA_WINDOW`
 - **Parallelism**: one training session at a time (`trainer.isTraining()`)
-- **Time budget is the limiting factor**: genome evaluation is CPU-bound and runs sequentially on the single training worker thread (K8s limit `cpu: "1"`), so a generation costs the sum of its genomes. On a 500-candle window (about 100 validation bars) 50 generations fit the 300 s `TRAINER_TIME_BUDGET_MS`. At the production validation size (15 217 bars, 10 episodes) the budget binds: about 14 to 16 s per generation with 1 window, so about 18 to 22 of the 50 generations on the 2026-12-03 dev host (`tests/load/README.md`). More folds (`TRAINER_WALK_FORWARD_FOLDS`) or a slower CPU make the session stop at the budget before `TRAINER_GENERATIONS`. Raise the budget or lower population/generations/folds to fit; there is no worker pool.
+- **Time budget is the limiting factor**: genome evaluation is CPU-bound and runs sequentially on the single training worker thread (K8s limit `cpu: "1"`), so a generation costs the sum of its genomes. On a 500-candle window (about 100 validation bars) 50 generations fit in 300 s. At the production validation size (15 217 bars, 10 episodes) a generation takes about 14 to 16 s with 1 window on the 2026-12-03 dev host (`tests/load/README.md`), so 50 take about 710 s: `TRAINER_TIME_BUDGET_MS` is 900 s (issue #3447); the K8s pod is not measured. More folds (`TRAINER_WALK_FORWARD_FOLDS`) or a slower CPU make the session stop at the budget before `TRAINER_GENERATIONS`. Raise the budget or lower population/generations/folds to fit; there is no worker pool.
 - **Rotation**: each cycle trains one symbol of `TRAINER_SYMBOLS`, round-robin. The scan starts after the last symbol trained and takes the first eligible one (enough candles after the last gap, fresh data). Every eligible symbol gets its turn; a symbol that keeps failing does not hold the loop; a skipped symbol (stale or filling) is checked again on the next cycle; the loop warns once for too few candles and once per refusal reason (`Training failed` stays logged at each failed session)
+
+Until 2027-02-28 the trainer is measured against an equal-weight buy and hold reference ([ADR-0097](../adr/0097-trainer-measurement-gate-until-2027-02-28.md)); no flag.
 
 See [Training Process — Reference](../reference/training-process.md) for the full pipeline description.
 
@@ -96,4 +102,12 @@ Defaults, and the TLS paths: [ENV.md](../deployment/ENV.md).
 | `TRAINER_*`           | Generations, population size, time budget, etc. |
 | `TRAINER_MODEL_DIR`   | Model artifacts directory (`/data/checkpoints/models`) |
 | `TRAINER_MODEL_RETENTION` | Versions kept per symbol (default 20)        |
+| `TRAINER_ASSETS`      | `ASSET:type` registry assets trained on daily bars ([ADR-0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md)) |
 | `FEATURE_SIGNAL_INPUTS` | `true`: the signals of `TRAINER_SIGNAL_FEATURES` enter the network as value, age and confidence inputs (default `false`, [ADR-0081](../adr/0081-signal-inputs-to-the-network.md); GA input mask `FEATURE_INPUT_MASK_GENE`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
+| `FEATURE_INPUT_MASK_GENE` | `true`: the GA evolves a mask over the input groups (default `false`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
+| `FEATURE_SHARED_TRUNK` | `true`: all symbols trained in one session, shared hidden layers, one head per symbol (default `false`, [ADR-0076](../adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) step 1) |
+| `FEATURE_SECTOR_MANAGER` | `true`: after each symbol session, also trains and publishes the class-predicting analyst `analyst.<symbol>` (default `false`, ADR-0076 step 4) |
+| `FEATURE_RISK_ADJUSTED_FITNESS` | `false` forces `total_pnl` whatever `TRAINER_FITNESS_TYPE` (default `true`, [ADR-0025](../adr/0025-ga-fitness-wired-to-fitness-type.md)) |
+| `FEATURE_ACTION_SPACE_GENE` | `true`: the GA chooses the action space (default `false`, [ADR-0039](../adr/0039-configuration-feature-flags.md)) |
+| `FEATURE_TOPOLOGY_GENES` | `true`: bounds the evolved depth and width (default `false`, ADR-0076 §4) |
+| `FEATURE_EVENT_DRIVEN_DECISIONS` | `true`: the agent decides on market events, not every bar (default `false`, ADR-0076 §5) |

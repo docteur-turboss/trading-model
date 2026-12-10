@@ -3,6 +3,7 @@ import type {
 	SourceAdapter,
 } from "../../../domain/ports/signal-source.port";
 import { CFTC_COT_LEGACY } from "./cftc-cot-legacy";
+import { COURTLISTENER_DOCKETS } from "./courtlistener-dockets";
 import { DVF_COMMUNE_SALES } from "./dvf-commune-sales";
 import { ECB_SDMX_SERIES } from "./ecb-sdmx-series";
 import { EIA_OPEN_DATA } from "./eia-open-data";
@@ -22,6 +23,7 @@ type Adapter = SourceAdapter | DocumentAdapter;
 export const SOURCE_ADAPTERS = new Map<string, Adapter>([
 	["rss", RSS],
 	["cftc-cot-legacy", CFTC_COT_LEGACY],
+	["courtlistener-dockets", COURTLISTENER_DOCKETS],
 	["dvf-commune-sales", DVF_COMMUNE_SALES],
 	["ecb-sdmx-series", ECB_SDMX_SERIES],
 	["eia-open-data", EIA_OPEN_DATA],

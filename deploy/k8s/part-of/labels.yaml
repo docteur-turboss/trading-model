@@ -1,0 +1,28 @@
+# part-of label of every resource and pod template of the directories using
+# this component. Not `labels` with includeTemplates, which also labels the
+# immutable StatefulSet volumeClaimTemplates; not base/ nor node-agents/, whose
+# Namespace deploy-cluster may not patch.
+apiVersion: builtin
+kind: LabelTransformer
+metadata:
+  name: part-of
+labels:
+  app.kubernetes.io/part-of: trading-model
+fieldSpecs:
+  - path: metadata/labels
+    create: true
+  - path: spec/template/metadata/labels
+    create: true
+    kind: Deployment
+  - path: spec/template/metadata/labels
+    create: true
+    kind: StatefulSet
+  - path: spec/template/metadata/labels
+    create: true
+    kind: DaemonSet
+  - path: spec/template/metadata/labels
+    create: true
+    kind: Job
+  - path: spec/jobTemplate/spec/template/metadata/labels
+    create: true
+    kind: CronJob

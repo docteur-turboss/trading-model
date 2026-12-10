@@ -1,5 +1,3 @@
-# =============================================================================
-#  migration-job-down.yaml — Database Rollback Job
 #  Rolls back applied SQL migrations against the MySQL database.
 #
 #  Used in the deployment rollback runbook (audit A10). Normally run through
@@ -18,7 +16,6 @@
 #    kubectl delete job db-migrate-down -n <ns> --ignore-not-found
 #    kubectl apply -n <ns> -f deploy/k8s/jobs/migration-job-down.yaml
 #    kubectl wait --for=condition=complete job/db-migrate-down -n <ns> --timeout=180s
-# =============================================================================
 apiVersion: batch/v1
 kind: Job
 metadata:

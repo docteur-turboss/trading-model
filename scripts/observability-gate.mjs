@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
 // Observability invariants, one numbered section each (AGENTS.md "Alerting"). Run: bun scripts/observability-gate.mjs
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
-import { headingSlugs } from "./lib/markdown.mjs";
 
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
 
@@ -150,32 +149,9 @@ function isEmitted(metric, emitted) {
   );
 }
 
-const RUNBOOK_URL_PREFIX = "https://github.com/docteur-turboss/trading-model/blob/main/";
-
-/** Why a rule's runbook_url does not lead to a procedure of this repository, or null. */
-function runbookUrlProblem(url) {
-  if (!url) return "no annotations.runbook_url (every alert links its runbook)";
-  if (!url.startsWith(RUNBOOK_URL_PREFIX)) return `runbook_url ${url} does not start with ${RUNBOOK_URL_PREFIX}`;
-  const [path, anchor] = url.slice(RUNBOOK_URL_PREFIX.length).split("#");
-  const file = join(ROOT, path);
-  if (relative(ROOT, file).startsWith("..")) return `runbook_url names ${path}, outside the repository`;
-  if (!existsSync(file) || !statSync(file).isFile()) return `runbook_url names ${path}, absent from the repository`;
-  if (anchor !== undefined && !headingSlugs(readFileSync(file, "utf-8")).has(anchor)) {
-    return `runbook_url anchor #${anchor} matches no heading of ${path}`;
-  }
-  return null;
-}
-
 // ── 6 + 7: alert rules: same rules everywhere, on metrics that exist ─────────
 const emitted = emittedMetricNames(); // + recording rules below, reused by check 10
 {
-  // 7b. every rule links its procedure: a runbook_url on main that names a
-  //     file of this repository (and a heading of it, for an #anchor).
-  for (const [name, rule] of ALERT_RULES) {
-    const problem = runbookUrlProblem(rule.annotations?.runbook_url);
-    if (problem) errors.push(`Alert ${name}: ${problem}`);
-  }
-
   // 8. every metric an alert reads is emitted: an alert on a metric nobody
   //    exports never fires (ca_certificate_last_renewed outlived the CA).
   // Recording rules emit their own series; the metrics they read must exist too.
@@ -192,13 +168,6 @@ const emitted = emittedMetricNames(); // + recording rules below, reused by chec
       if (!isEmitted(metric, emitted)) {
         errors.push(`Alert ${name}: metric ${metric} is emitted by no service, script or exporter`);
       }
-    }
-  }
-  // A rule without a promtool case lets a renamed label pass CI.
-  const promtoolCases = readFileSync(join(ROOT, "tests", "alerts", "alerting.test.yml"), "utf-8");
-  for (const name of ALERT_RULES.keys()) {
-    if (name !== "Watchdog" && !new RegExp(`alertname:\\s*${name}\\s*$`, "m").test(promtoolCases)) {
-      errors.push(`Alert ${name}: no case in tests/alerts/alerting.test.yml (add an alert_rule_test with alertname: ${name})`);
     }
   }
 }

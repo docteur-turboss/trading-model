@@ -14,7 +14,6 @@ The jobs, steps and versions live in `.github/workflows/*.yml`: read the file, n
 | Backup Restore Test | `backup-test.yml` | weekly cron, pull request touching backup scripts, manual |
 | Backup Key Check | `backup-key-check.yml` | weekly cron, manual |
 | Mutation Testing | `mutation-testing.yml` | weekly cron, manual |
-| SealedSecrets Key Backup | `sealed-secrets-key-backup.yml` | daily cron, manual |
 | Secret Rotation Reminder | `secret-rotation-reminder.yml` | quarterly cron, manual |
 
 ## Docker Image Tags

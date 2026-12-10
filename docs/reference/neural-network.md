@@ -24,7 +24,7 @@ target[a] = r                            (terminal)
 
 Orchestrates NeuralNetwork + Wallet + epsilon schedule for the training loop. `step(features, price)` sets the wallet price, computes the previous decision's reward ([Reward Calculation](training-process.md#reward-calculation)), runs the network on `[features..., exposure]` (`agent-state.ts`), picks an action epsilon-greedy, trades it and decays epsilon; `remember` / `replay` feed and train the replay buffer.
 
-**Action mapping**: one Q-value per action, `0=sell, 1=hold, 2=buy`; a random action with probability epsilon, the argmax otherwise.
+**Action mapping**: one Q-value per action of the genome's `actionSet`, in the order of `ACTION_SETS` (`packages/model-runtime/src/agent/action-mapper.ts`; default `0=sell, 1=hold, 2=buy`); a random action with probability epsilon, the argmax otherwise.
 
 ### Activation Functions (`activation.ts`)
 
@@ -37,6 +37,7 @@ Orchestrates NeuralNetwork + Wallet + epsilon schedule for the training loop. `s
 | **ELU**       | (-α, ∞)       | Smooth ReLU alternative |
 | **Mish**      | ≈(-0.3, ∞)    | Self-regularized        |
 | **LeakyReLU** | (-∞, ∞)       | Avoids dead neurons     |
+| **Linear**    | (-∞, ∞)       | Identity (Q-value output) |
 
 ### Optimizer and loss (`backprop-engine.ts`)
 

@@ -36,7 +36,6 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: mysql
-        app.kubernetes.io/part-of: trading-model
   # Hashed so a config change recreates the pod: subPath mounts never refresh.
   - name: otel-collector-config
     files:
@@ -44,7 +43,6 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: otel-collector
-        app.kubernetes.io/part-of: trading-model
   # Configs of the partitioned observability StatefulSets, hashed for the same
   # reason (issue #1460).
   - name: prometheus-config
@@ -55,36 +53,34 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: prometheus
-        app.kubernetes.io/part-of: trading-model
   - name: alertmanager-config
     files:
       - config/alertmanager.yml
     options:
       labels:
         app.kubernetes.io/component: alertmanager
-        app.kubernetes.io/part-of: trading-model
   - name: blackbox-exporter-config
     files:
       - config.yml=config/blackbox.yml
     options:
       labels:
         app.kubernetes.io/component: blackbox-exporter
-        app.kubernetes.io/part-of: trading-model
   - name: loki-config
     files:
       - config/local-config.yaml
     options:
       labels:
         app.kubernetes.io/component: loki
-        app.kubernetes.io/part-of: trading-model
   - name: grafana-datasources
     files:
       - config/datasources.yml
     options:
       labels:
         app.kubernetes.io/component: grafana
-        app.kubernetes.io/part-of: trading-model
 
 # Alertmanager notification credentials: Secret alertmanager-credentials,
 # written by deploy.yml from the GitHub environment, not generated here (a
 # generated placeholder silently sent every alert to CHANGE_ME).
+
+components:
+  - ../part-of

@@ -6,9 +6,6 @@ namespace: trading-model-staging
 resources:
   - ../../base
   - ingress-hosts.yaml
-  # SealedSecret of staging (issue #417): placeholders until a human seals them
-  # with `OVERLAY=staging bash scripts/init-sealed-secrets.sh`.
-  - sealed-secrets.yaml
 
 components:
   - ../../ingress/hosts
@@ -29,13 +26,13 @@ patches:
           scrape_configs:
             - job_name: 'kubelet'
               scheme: https
-              authorization:
+              authorization: &token
                 credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-              tls_config:
+              tls_config: &kubelet-tls
                 insecure_skip_verify: true
-              kubernetes_sd_configs:
+              kubernetes_sd_configs: &nodes
                 - role: node
-              relabel_configs:
+              relabel_configs: &node-label
                 - source_labels: [__meta_kubernetes_node_name]
                   target_label: node
               metric_relabel_configs:
@@ -46,15 +43,10 @@ patches:
             - job_name: 'cadvisor'
               scheme: https
               metrics_path: /metrics/cadvisor
-              authorization:
-                credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-              tls_config:
-                insecure_skip_verify: true
-              kubernetes_sd_configs:
-                - role: node
-              relabel_configs:
-                - source_labels: [__meta_kubernetes_node_name]
-                  target_label: node
+              authorization: *token
+              tls_config: *kubelet-tls
+              kubernetes_sd_configs: *nodes
+              relabel_configs: *node-label
               metric_relabel_configs:
                 - source_labels: [__name__]
                   regex: 'container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|spec_memory_limit_bytes|oom_events_total)'
@@ -138,17 +130,6 @@ patches:
       - op: add
         path: /metadata/annotations/nginx.ingress.kubernetes.io~1whitelist-source-range
         value: 192.0.2.0/24
-
-  # Alert SealedSecretsKeyBackupStale: the daily job lists the key backups of the bucket.
-  - target:
-      kind: CronJob
-      name: db-backup
-    patch: |-
-      - op: add
-        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
-        value:
-          name: BACKUP_SEALED_KEY_CHECK
-          value: "true"
 
 # Pod CIDR trusted by the edge-proxy for X-Forwarded-For (issue #732).
 configMapGenerator:

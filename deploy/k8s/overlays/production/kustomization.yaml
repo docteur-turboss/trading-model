@@ -5,7 +5,6 @@ namespace: trading-model
 
 resources:
   - ../../base
-  - ../../secrets
   - ingress-hosts.yaml
   - prometheus-pdb.yaml
 
@@ -63,16 +62,6 @@ patches:
       kind: CronJob
       name: db-backup-volumes
     patch: *min-recipients
-  # Alert SealedSecretsKeyBackupStale: the daily job lists the key backups of the bucket.
-  - target:
-      kind: CronJob
-      name: db-backup
-    patch: |-
-      - op: add
-        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
-        value:
-          name: BACKUP_SEALED_KEY_CHECK
-          value: "true"
   # Checkpoints measure ~28 KB per model (1.1 MB for 2 symbols x 20 models). 1Gi
   # here only: a bound PVC cannot shrink, and staging keeps its 50Gi (issue #2393).
   - target:

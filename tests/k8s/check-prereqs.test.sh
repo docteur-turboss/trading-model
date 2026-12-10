@@ -19,7 +19,6 @@ STUB
 export STUB_METRICS=1
 
 ALL_CRDS='autoscaling.k8s.io/VerticalPodAutoscaler
-bitnami.com/SealedSecret
 cert-manager.io/ClusterIssuer
 cert-manager.io/Issuer
 cert-manager.io/Certificate
@@ -32,8 +31,8 @@ kind: ConfigMap
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 ---
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
+apiVersion: cert-manager.io/v1
+kind: Certificate
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -56,13 +55,13 @@ out=$(run "$ALL_CRDS" "$ALL_HAVE" "$RENDER")
 
 out=$(run "" "" "$RENDER")
 fails "" "" "$RENDER" && ok "bare cluster refused" || ko "bare cluster accepted"
-for want in "CRD autoscaling.k8s.io/VerticalPodAutoscaler" "CRD bitnami.com/SealedSecret" "StorageClass rwx-csi" "IngressClass nginx" "ClusterIssuer letsencrypt-prod"; do
+for want in "CRD autoscaling.k8s.io/VerticalPodAutoscaler" "CRD cert-manager.io/Certificate" "StorageClass rwx-csi" "IngressClass nginx" "ClusterIssuer letsencrypt-prod"; do
 	[[ $out == *"$want"* ]] && ok "lists $want" || ko "does not list $want"
 done
 [[ $out != *"ConfigMap"* && $out != *"CRD networking"* ]] && ok "native kinds ignored" || ko "native kind listed"
 
-out=$(run 'bitnami.com/SealedSecret\ncert-manager.io/ClusterIssuer\n' "$ALL_HAVE" "$RENDER")
-[[ $out == *"VerticalPodAutoscaler"* && $out != *"SealedSecret"* ]] && ok "only the VPA CRD missing" || ko "VPA only: $out"
+out=$(run 'cert-manager.io/Certificate\ncert-manager.io/ClusterIssuer\n' "$ALL_HAVE" "$RENDER")
+[[ $out == *"VerticalPodAutoscaler"* && $out != *"Certificate"* ]] && ok "only the VPA CRD missing" || ko "VPA only: $out"
 
 hpa='apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler'

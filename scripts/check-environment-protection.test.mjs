@@ -27,7 +27,7 @@ test('staging: missing release/*', () => assert.deepEqual(checkEnvironment(env([
 test('staging: extra branch', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main', 'release/*', 'x*'), ...tag], RULES.staging), ['unexpected deployment branch rule "x*"']));
 test('release: reviewer without self-review rule is enough', () => assert.deepEqual(checkEnvironment(env([rule({ prevent_self_review: false })]), tag, RULES.release), []));
 test('release: no reviewer', () => assert.deepEqual(checkEnvironment(env([]), tag, RULES.release), ['no required reviewer']));
-for (const name of ['backup-key-check', 'sealed-secrets-key-backup']) {
+for (const name of ['backup-key-check']) {
   const key = RULES[name];
   test(`${name}: main, no reviewer`, () => assert.deepEqual(checkEnvironment(env([]), br('main'), key), []));
   test(`${name}: main + reviewer`, () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), br('main'), key)[0], /required reviewer/));

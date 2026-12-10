@@ -4,3 +4,5 @@ kind: Kustomization
 resources:
   - gateway-ingress.yaml
   - grafana-ingress.yaml
+components:
+  - ../part-of

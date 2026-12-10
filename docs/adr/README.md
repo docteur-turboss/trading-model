@@ -42,7 +42,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0032](./0032-gfs-backup-retention.md) | Grandfather-Father-Son Backup Retention, Long Tiers Off-site for the Audit Trail and MySQL | Accepted | 2026-11 |
 | [ADR-0033](./0033-offsite-backup-bucket-object-lock.md) | Off-site Backup Bucket Under Object Lock (Compliance, 30-31 Days), Checked Before Every Deploy | Accepted | 2026-11 |
 | [ADR-0034](./0034-backup-key-custody-and-weekly-escrow-check.md) | Two Backup Keys in Production, Escrow Key Verified Weekly by GitHub Actions | Accepted | 2026-11 |
-| [ADR-0035](./0035-sealed-secrets-key-daily-backup-by-github-actions.md) | SealedSecrets Controller Keys Backed Up Daily by a Scheduled GitHub Actions Workflow | Accepted | 2026-11 |
+| ADR-0035 | SealedSecrets Controller Keys Backed Up Daily by a Scheduled GitHub Actions Workflow | Deleted (secrets in SOPS files, no controller key left) | 2026-11 |
 | [ADR-0036](./0036-multi-dimension-signals-mvp.md) | Multi-Dimension Signals MVP — Frozen Schema, Static Source Registry of Free Sources, Generic `rest_api` Worker | Accepted | 2026-11 |
 | [ADR-0037](./0037-typedoc-html-not-versioned.md) | Generated TypeDoc HTML Is Not Versioned | Accepted | 2026-11 |
 | [ADR-0038](./0038-release-images-scanned-attested-signed-and-verified.md) | Release Images Are Scanned, Carry SBOM and Provenance, Are Signed Keyless, and Are Verified at Deploy | Accepted | 2026-11 |
@@ -67,7 +67,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0057](./0057-collector-handover-through-a-lease.md) | Collector Handed Over Through a Kubernetes Lease | Accepted | 2026-11 |
 | [ADR-0058](./0058-trainer-handover-through-a-lease.md) | trader-trainer Handed Over Through a Kubernetes Lease | Accepted | 2026-11 |
 | [ADR-0059](./0059-scoped-api-keys-and-dlq-actor.md) | Scoped API Keys, and the Key Name as Actor of DLQ Audit Events | Accepted | 2026-11 |
-| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic Is Not Encrypted in the Cluster (Accepted Residual Risk, TLS Planned; MySQL Done) | Accepted | 2026-11 |
+| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, MongoDB, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
 | [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) | N-1 Compatibility of the Public API and the Bus Messages | Accepted | 2026-11 |
 | [ADR-0062](./0062-alerting-path-in-two-replicas-in-production.md) | Alerting Path in Two Replicas in Production | Accepted | 2026-11 |
 | [ADR-0063](./0063-grafana-per-person-access-through-oidc.md) | Grafana Per-Person Access Through OIDC | Accepted | 2026-11 |
@@ -103,7 +103,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) | A Split Rewrites the Whole Stored Price History of the Asset | Accepted | 2026-12 |
 | [ADR-0094](./0094-backup-runner-exec-limited-to-database-pods.md) | The Backup Job Execs Into the Database Pods Only | Accepted | 2026-12 |
 | [ADR-0095](./0095-portfolio-loss-limit-five-percent.md) | Portfolio Loss Limit of 5 % a Year, Automatic Exit Before Real Capital | Accepted | 2026-12 |
-| [ADR-0096](./0096-bracket-exits-in-the-simulator-first.md) | Stop and 1:2 Target Sized on Risk, Simulator First | Accepted | 2026-12 |
+| [ADR-0096](./0096-bracket-exits-in-the-simulator-first.md) | Stop and 1:2 Target Sized on Risk, Simulator First | Deprecated | 2026-12 |
 | [ADR-0097](./0097-trainer-measurement-gate-until-2027-02-28.md) | Trainer Measured Until 2027-02-28, Then Frozen Without an Admissible Model | Accepted | 2026-12 |
 | [ADR-0098](./0098-production-server-purchase-waits-for-measured-return.md) | The Production Server Purchase Waits for a Measured Net Return | Accepted | 2026-12 |
 
@@ -111,6 +111,4 @@ An ADR documents a significant architectural decision, including the context, al
 
 ## Keeping ADRs true to the runtime
 
-`bun run adr:check` (pre-push and CI) enforces the rules written at the top of `scripts/adr-check.mjs`: status values, two-way supersession, a `**Verified by:**` line, this index, links and cited symbols. When a change replaces what an ADR decided, write the superseding ADR in the same change.
-
-The check ties each decision to a live check, not every sentence: update the check when you change what an ADR describes.
+Write an ADR only for a decision that is costly to reverse. When a change makes an ADR false, fix or delete it in the same change instead of adding a new one; git history keeps the old text. No gate checks ADRs.

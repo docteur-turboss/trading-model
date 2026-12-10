@@ -3,6 +3,7 @@ import {
 	segmentRatios,
 } from "@trading-model/model-runtime/replay-metrics";
 import type { GenomeFitnessMeta, MarketStep } from "./genetic-algorithm/genome";
+import { SIMULATOR_PARAMS } from "./genetic-algorithm/rl-backend";
 
 /**
  * ADR-0030 thresholds one test segment can be held to (ADR-0069); the
@@ -12,7 +13,9 @@ export const ADMISSION_THRESHOLDS = {
 	minSharpe: 1.0,
 	minSortino: 1.5,
 	/** Annualised return / max drawdown. */
-	minCalmar: 1.0,
+	minCalmar: 2.0,
+	/** Largest fall of the test PnL, as a fraction of the initial cash (ADR-0097). */
+	maxDrawdown: 0.05,
 } as const;
 
 /**
@@ -92,13 +95,29 @@ export function assessAdmission(
 	return {
 		admissible:
 			meta.trades !== 0 &&
-			criteria.sharpe >= minSharpe &&
-			criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
-			criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
-			criteria.sharpe > criteria.buyAndHoldSharpe,
+			meetsThresholds(
+				criteria,
+				curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
+				minSharpe
+			),
 		evaluatedOn: "test",
 		criteria,
 		thresholds: { ...ADMISSION_THRESHOLDS, minSharpe },
 		...(attempt !== undefined && { attempt }),
 	};
+}
+
+/** ADR-0030 thresholds on test-segment ratios; `drawdown` is a fraction of the initial cash. */
+export function meetsThresholds(
+	criteria: SegmentRatios,
+	drawdown: number,
+	minSharpe: number = ADMISSION_THRESHOLDS.minSharpe
+): boolean {
+	return (
+		criteria.sharpe >= minSharpe &&
+		criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
+		criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
+		drawdown <= ADMISSION_THRESHOLDS.maxDrawdown &&
+		criteria.sharpe > criteria.buyAndHoldSharpe
+	);
 }

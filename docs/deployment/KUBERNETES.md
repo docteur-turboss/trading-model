@@ -13,7 +13,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   the trainer checkpoints PVC (`trainer-checkpoints-pvc`)
 - CRDs, installed before the first deploy (operators are not installed by the manifests):
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
-  the HPAs own scaling, on CPU), `sealedsecrets.bitnami.com` (production), cert-manager
+  the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
@@ -47,7 +47,7 @@ bash deploy/k8s/scripts/run-migrations.sh trading-model-staging
 
 ### Staging secrets, PDBs and access (issue #417)
 
-- **Secrets:** staging reads a SealedSecret (`overlays/staging/sealed-secrets.yaml`, placeholders `AgCHANGE_ME` in git). Until a human seals it with `OVERLAY=staging bash scripts/init-sealed-secrets.sh` (then commits the file), `deploy.yml` refuses to deploy staging. CI replaces it with public test values (`tests/k8s/ci-render.mjs`).
+- **Secrets:** `overlays/<env>/secrets.enc.yaml` (SOPS, [secrets.md](secrets.md)); `deploy.yml` refuses a file that does not decrypt or holds `CHANGE_ME`. CI deploys public test values (`tests/k8s/ci-render.mjs`).
 - **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; enforced by `tests/k8s/check-overlays.mjs`).
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
@@ -78,8 +78,7 @@ The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-
 
 ### 2. Configure secrets
 
-See the [Sealed Secrets guide](sealed-secrets.md) (sealing, key backup,
-rotation).
+See [secrets.md](secrets.md) (SOPS files, keys, rotation).
 
 Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it (issue #424).
 

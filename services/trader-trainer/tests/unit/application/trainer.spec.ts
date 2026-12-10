@@ -338,6 +338,80 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
 	});
 
+	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 §7)", async () => {
+		await useTrainedGenome();
+		const { trainer, models, publish } = publishing(undefined, {
+			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			sectorOf: async () => "crypto.crypto",
+		});
+
+		await trainer.train(BTC);
+
+		const [asset, analyst, sector] = models.save.mock.calls.map(
+			(call) => call[0]
+		);
+		expect(sector).toMatchObject({
+			symbol: "sector.crypto.crypto",
+			role: "sector",
+			admission: undefined,
+			components: [
+				{
+					role: "analyst",
+					symbol: "analyst.BTCUSDT",
+					version: "20261029T101530Z-0123456789ab",
+					sha256: "0123456789abcdef",
+				},
+			],
+			bestGenome: {
+				network: {
+					inputDim: 2 * analyst.bestGenome.network.outputDim,
+					outputDim: 2,
+				},
+			},
+		});
+		expect(publish).toHaveBeenLastCalledWith(
+			"sector.crypto.crypto",
+			expect.anything(),
+			expect.objectContaining({ role: "sector" })
+		);
+		expect(asset).toMatchObject({ symbol: "BTCUSDT", role: undefined });
+		expect(analyst).toMatchObject({
+			symbol: "analyst.BTCUSDT",
+			role: "analyst",
+			admission: undefined,
+			features: { dim: 18 },
+		});
+		const { analyst: gene, network } = analyst.bestGenome;
+		expect(gene.bounds).toHaveLength(network.outputDim - 1);
+		expect(publish).toHaveBeenCalledWith(
+			"analyst.BTCUSDT",
+			expect.anything(),
+			expect.objectContaining({ role: "analyst" })
+		);
+		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
+	});
+
+	it("an analyst session failure leaves the trading session a success, its model published (ADR-0017)", async () => {
+		await useTrainedGenome();
+		let calls = 0;
+		const { trainer, models, publish } = publishing(undefined, {
+			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			runner: (...args) =>
+				++calls === 1
+					? runInProcess(...args)
+					: Promise.reject(new Error("worker exited")),
+		});
+
+		await expect(trainer.train(BTC)).resolves.toMatchObject({ success: true });
+
+		expect(models.save).toHaveBeenCalledTimes(1);
+		expect(publish).toHaveBeenCalledWith(
+			"BTCUSDT",
+			expect.anything(),
+			expect.anything()
+		);
+	});
+
 	it("stores the replay window: first candle open, first test step, last candle close (ADR-0079)", async () => {
 		await useTrainedGenome();
 		const models = fakeStore();
@@ -351,20 +425,6 @@ describe("model artifacts (ADR-0022)", () => {
 			from: candles[0].timestamp,
 			testFrom: test[0].timestamp,
 			to: candles[candles.length - 1].closeTimestamp,
-		});
-	});
-
-	it("stores the bracket-exit flag in the replay simulator, so admission and replay play the rule (ADR-0096)", async () => {
-		await useTrainedGenome();
-		const models = fakeStore();
-
-		await build({
-			models,
-			settings: { ...SETTINGS, bracketExits: true },
-		}).train(BTC);
-
-		expect(models.save.mock.calls[0][0].window.simulator).toMatchObject({
-			bracketExits: true,
 		});
 	});
 

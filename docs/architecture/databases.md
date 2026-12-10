@@ -1,6 +1,6 @@
 # Database Architecture
 
-The project uses two database engines managed by different services.
+The project uses three database engines (MySQL, MongoDB, Redis) managed by different services.
 
 ## MySQL — Financial Scraper
 

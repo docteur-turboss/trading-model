@@ -15,10 +15,6 @@ resources:
 # `kubectl rollout undo` brings back the previous ConfigMap with the previous
 # image. Old ConfigMaps stay in the namespace (deploy.yml never prunes), so
 # every ReplicaSet revision still finds its own. Never set disableNameSuffixHash.
-labels:
-  - pairs:
-      app.kubernetes.io/part-of: trading-model
-
 configMapGenerator:
   - name: financial-scraper-config
     envs: [financial-scraper.properties]
@@ -61,3 +57,6 @@ configMapGenerator:
   # read it too: issue #1460).
   - name: spiffe-helper-config
     files: [helper.conf]
+
+components:
+  - ../part-of

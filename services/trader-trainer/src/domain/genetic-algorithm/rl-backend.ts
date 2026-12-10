@@ -81,8 +81,6 @@ export interface RLBackend {
 	setWeights(weights: Float32Array): void;
 	/** Wallet PnL, marked to `mark` when given. */
 	getPnL(mark?: Price): Cash;
-	/** Stop and target check on every bar (ADR-0096); absent: no bracket exits. */
-	onBar?(bar: { high?: number; low?: number }): void;
 	resetEpisode(): void;
 }
 
@@ -100,8 +98,6 @@ interface BackendOptions {
 	costs?: SimulatorCosts;
 	/** Show the agent its position (default true, ADR-0025). */
 	observePosition?: boolean;
-	/** FEATURE_BRACKET_EXITS (ADR-0096). */
-	bracketExits?: boolean;
 }
 
 function _buildAgentConfig(
@@ -116,7 +112,6 @@ function _buildAgentConfig(
 			...options.costs,
 			observePosition:
 				options.observePosition ?? SIMULATOR_PARAMS.observePosition,
-			bracketExits: options.bracketExits,
 		}),
 		nnConfig: {
 			...policyNetworkConfig(genome.network),
@@ -202,7 +197,6 @@ export function makeTradingAgentBackend(
 			}
 			return agent.wallet.getPnL();
 		},
-		onBar: (bar) => agent.onBar(bar),
 		resetEpisode: () => agent.resetEpisode(),
 	};
 }

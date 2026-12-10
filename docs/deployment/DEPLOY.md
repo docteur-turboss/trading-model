@@ -61,6 +61,7 @@ repository secrets.
 | `KUBECONFIG_STAGING_CLUSTER` | `staging` | `deploy-cluster`: namespaces, ClusterRoles, node-agents |
 | `KUBECONFIG_PRODUCTION_APP` | `production` | same, production cluster |
 | `KUBECONFIG_PRODUCTION_CLUSTER` | `production` | same, production cluster |
+| `SOPS_AGE_KEY` | `staging`, `production` | age private key of the environment's secrets file ([secrets.md](secrets.md)) |
 
 Protect the `production` environment (Settings → Environments → `production`):
 
@@ -113,8 +114,8 @@ A release that changes `app-role.yaml` needs both commands again before its depl
 
 | Identity | Rights | Used by |
 |----------|--------|---------|
-| `deploy-app` | Role `deploy/k8s/deploy-identity/app-role.yaml` in the application namespace | every step except the four below |
-| `deploy-cluster` | ClusterRole `cluster-role.yaml` (read-only on ClusterRoles and their bindings) + Roles in the node-agents and Sealed Secrets namespaces | "Apply cluster-scope objects", "Check sealed secrets" (CRD, controller), "Check cluster prerequisites" (CRDs, StorageClass, IngressClass, ClusterIssuer), "Apply SPIFFE node components" |
+| `deploy-app` | Role `deploy/k8s/deploy-identity/app-role.yaml` in the application namespace | every step except the ones below |
+| `deploy-cluster` | ClusterRole `cluster-role.yaml` (read-only on ClusterRoles and their bindings) + a Role in the node-agents namespace | "Apply cluster-scope objects", "Check cluster prerequisites" (CRDs, StorageClass, IngressClass, ClusterIssuer), "Apply SPIFFE node components" |
 
 - **Token rotation.** The token lasts `--duration` (default 168 h): rerun the
   script and replace the secret before expiry (an expired token fails at
@@ -128,7 +129,7 @@ A release that changes `app-role.yaml` needs both commands again before its depl
   agents (DaemonSets in the privileged `trading-model-node` namespace): a leak
   is close to root on every node (ADR-0041). Prefer a short `--duration` for
   production (for example `24h`, renewed before each deploy).
-- **Grafana access**: `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Also check by hand that the sealed Secret has `GRAFANA_OIDC_ENABLED=true` and a non-empty `GRAFANA_OIDC_ALLOWED_DOMAINS` (`check-grafana-oidc.sh` only checks the keys exist).
+- **Grafana access**: `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Also check by hand that the production secrets have `GRAFANA_OIDC_ENABLED=true` and a non-empty `GRAFANA_OIDC_ALLOWED_DOMAINS` (`check-grafana-oidc.sh` only checks the keys exist).
 - **Human settings** (cannot be checked by the workflow): required reviewer on
   `production` (above), and a second CODEOWNER on `/.github/`, `/deploy/` and
   `/deploy/k8s/secrets/` in `.github/CODEOWNERS` (only `@docteur-turboss` today).
@@ -145,15 +146,15 @@ lifecycle rules and read them back
 0. Resolve the release ref (production: vX.Y.Z or vX.Y.Z-rc.N only) and check out its tag
 1. Configure kubectl (two kubeconfigs: application and cluster-scope, from secrets)
 2. Resolve every image tag to a digest (fails if the release was not published)
-3. Check sealed secrets (production: controller CRD present, no placeholder)
+3. Check secrets (SOPS file decrypts with SOPS_AGE_KEY, every key, no CHANGE_ME)
    Check ingress hosts and `realip.inc` (production: no `example.com`, no `PLACEHOLDER`; staging: warning)
-4. Apply cluster-scope objects (namespace, ClusterRoles), SPIFFE node components, run database migrations
+4. Apply cluster-scope objects (namespace, ClusterRoles), the application secrets, SPIFFE node components, run database migrations
 5. Canary gate on live traffic (if enabled)
 6. Apply overlay (deploy/k8s/overlays/<env>, images pinned by digest; namespaced part, application identity)
 7. Wait for rollout of all services, smoke test, `verify-market-data`, then `verify-release` (see "Release verification")
 ```
 
-Seal `MYSQL_MIGRATE_PASSWORD` before step 4: the deploy fails with an explicit error otherwise. Without `MYSQL_RETENTION_PASSWORD` the deploy passes, but `db-retention` fails. Add ONLY the missing key to an existing file ([Adding one key](sealed-secrets.md#adding-one-key-to-an-existing-sealedsecret)); never rerun `init-sealed-secrets.sh`, which draws new values for every key not provided, `MYSQL_ROOT_PASSWORD` included.
+Keys and values: [secrets.md](secrets.md).
 
 **Ingestion during a release.** The collector surges a second pod and hands over a
 Lease (ADR-0057): the gap is seconds. `Verify market data resumed` waits up to
@@ -170,8 +171,8 @@ record whose revisions left the history.
 - **Failure or cancellation after "Apply overlay" started**: the rollback runs
   (Slack event `rolled-back`).
 - **Failure before "Apply overlay"**: no rollback (Slack `failed-before-overlay`).
-  Never undone automatically: cluster-scope objects, SPIFFE node components, a
-  SealedSecret applied for new keys, expand migrations (ADR-0040), Mongo init Jobs.
+  Never undone automatically: cluster-scope objects, SPIFFE node components, the
+  application secrets, expand migrations (ADR-0040), Mongo init Jobs.
 
 ## Production deployment
 
@@ -189,14 +190,11 @@ the repository can check, and lists every gap in one run. What stays manual
    [Prerequisites](#prerequisites-secrets).
 2. **Cluster**: the operators and classes of
    [KUBERNETES.md](KUBERNETES.md) (CRDs, `rwx-csi`, IngressClass `nginx`,
-   ClusterIssuer), the Sealed Secrets controller in namespace `sealed-secrets`
-   (`scripts/install-sealed-secrets.sh`), the production pod CIDR in
+   ClusterIssuer), the production pod CIDR in
    `realip.inc` and the real Ingress hosts.
 3. **Deploy identities**: both kubeconfigs, [Deploy identities](#deploy-identities).
-4. **Sealed secrets**: `bash scripts/init-sealed-secrets.sh` then commit
-   `deploy/k8s/secrets` (every key, including `MYSQL_MIGRATE_PASSWORD`,
-   `MYSQL_RETENTION_PASSWORD`, the Redis ACL and exporter passwords:
-   [sealed-secrets.md](sealed-secrets.md), [BACKUP_DR.md](BACKUP_DR.md#retention-job), ADR-0056).
+4. **Secrets**: the age key in `SOPS_AGE_KEY` and every key encrypted in
+   `deploy/k8s/overlays/production/secrets.enc.yaml` ([secrets.md](secrets.md)).
 5. **Environment secrets and variables**: `ALERTMANAGER_SLACK_WEBHOOK_URL`,
    `ALERTMANAGER_DEADMAN_URL`, `ALERTMANAGER_PUSHOVER_USER_KEY`,
    `ALERTMANAGER_PUSHOVER_TOKEN` (all four required in staging and production), `SIGNAL_CONTACT_EMAIL`,
@@ -215,47 +213,6 @@ Not checked by the preflight: the register, a canary or a real rollout.
 1. `bun run release:publish` (on `development`), merge its PR into `main`, then `bun run release:tag` ([release.md](../contributing/release.md))
 2. Wait for `release.yml`
 3. Run the `Deploy` workflow against `production`, canary enabled
-
-### Upgrading from 3.0.x: rewrite the Redis AOF first
-
-Redis 8.x (3.1.0 and later) crash-loops while replaying an AOF increment written
-by 7.4.11 (3.0.x, issue #2407):
-
-```
-# ==> listpack.c:1788 'lpValidateNext(lp, &p, lpbytes)' is not true
-```
-
-Emptying the AOF loses the bus journal (ADR-0073): rewrite it under 7.4 before
-the first start on 8.x, once per data volume, with `scripts/redis-aof-rewrite.sh`
-(offline: no ACL user may run `BGREWRITEAOF`). It prints the key count; the node
-on 8.x must report the same `DBSIZE`. Only nodes with the AOF on are concerned.
-Rewrite on a Docker or Kubernetes volume, never on a Windows bind mount
-(the rewrite fails there).
-
-Kubernetes, before the `Deploy` of 3.1.x (the bus is down until Redis is back):
-
-```bash
-OLD=redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf   # 7.4.11
-kubectl -n "$NS" scale statefulset redis --replicas=0
-kubectl -n "$NS" wait --for=delete pod -l app.kubernetes.io/component=redis --timeout=120s
-for i in 0 1 2; do
-  kubectl -n "$NS" run "redis-aof-rewrite-$i" --rm -i --restart=Never --image="$OLD" --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":999,"runAsGroup":999,"fsGroup":999,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"rewrite","image":"'"$OLD"'","command":["sh","-s"],"stdin":true,"stdinOnce":true,"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"redis-data-redis-'"$i"'"}}]}}' < scripts/redis-aof-rewrite.sh
-done
-```
-
-Then run the `Deploy` of 3.1.x: its apply brings the StatefulSet back to 3 pods
-on 8.x. A StatefulSet held by `partition` (staging-local) is restarted by hand
-instead ([STAGING_LOCAL.md](STAGING_LOCAL.md#database-pods-across-releases)).
-
-Compose, before `docker compose up` on 3.1.x:
-
-```bash
-docker compose stop redis
-docker run --rm -i -u 999 -v trading-model_redis-data:/data "$OLD" sh -s < scripts/redis-aof-rewrite.sh
-```
-
-`bash tests/ops/redis-aof-upgrade.test.sh` (Docker) checks the procedure. See
-"Rollback" for the way back.
 
 ## Replicas and the HPA
 
@@ -279,12 +236,11 @@ What the rollback restores:
 - the image of every Deployment (by digest);
 - the Redis and Redis Sentinel StatefulSets, rolled back first (ADR-0047), and
   deletes their pods of the failed release that never turned ready. Their data
-  is not restored: 7.4.11 cannot read an AOF rewritten by 8.x, so across
-  3.0.x / 3.1.x fix forward and keep the Redis of 3.1.x (issue #2407);
+  is not restored;
 - the service configuration: pod templates name content-hashed ConfigMaps
   (`<service>-config`, edge-proxy nginx), which are never pruned.
 
-The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; smoke and verify-release as for an upgrade; annotation `trading-model.dev/rollback-of`; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input:
+The automatic rollback restores Deployments and Redis only. For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag (it applies everything N-1 defines: StatefulSets, NetworkPolicies, CronJobs, HPAs, PDBs, ConfigMaps; smoke and verify-release as for an upgrade; annotation `trading-model.dev/rollback-of`; `tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N are not deleted, except NetworkPolicies (`deploy-release.sh prune-network-policies`): N's `default-deny-all` would cut N-1 pods off DNS. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N, whose workflow has the `rollback` input; it runs the record, Redis and rollback steps with N's `deploy-release.sh`. Never return to N-1 by a plain deploy of its tag: N-1's script does not know N's Redis downgrade nor its record format (issue #3870):
 
 ```bash
 gh workflow run deploy.yml --ref v<N> \
@@ -323,7 +279,7 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 The canary (`deploy-k8s.sh canary`) copies the running pod template, so it runs
 the new image with the configuration of the current release, not the new one.
 
-`deploy-k8s.sh migrate-down` provisions `migrator` itself (job `db-migrate-user`) before rolling the schema back; pass `MIGRATE_IMAGE` of the release being rolled back. Outside `deploy.yml`, set `SEALED_SECRETS_FILE` (the environment's SealedSecret file) when it carries a key the live Secret lacks: it is applied and waited for before the Jobs.
+`deploy-k8s.sh migrate-down` provisions `migrator` itself (job `db-migrate-user`) before rolling the schema back; pass `MIGRATE_IMAGE` of the release being rolled back.
 Redeploying an old tag runs that tag's own `deploy.yml` and manifests, not the current ones.
 
 ### Canary gate

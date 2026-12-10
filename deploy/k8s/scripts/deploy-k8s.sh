@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  deploy-k8s.sh — Kubernetes Deployment Script for Trading Model
-#  Usage:
-#    ./deploy-k8s.sh [-n <namespace>] apply           # Apply all manifests (dev cluster only, ALLOW_DEV_APPLY=1)
-#    ./deploy-k8s.sh [-n <namespace>] apply <service> # Apply a single service
-#    ./deploy-k8s.sh [-n <namespace>] status          # Show deployment status
-#    MIGRATE_IMAGE=<ref> ./deploy-k8s.sh [-n <namespace>] migrate-down [count|all]
-#    ./deploy-k8s.sh [-n <namespace>] canary <service> [image-tag] [percentage]
-#    ./deploy-k8s.sh [-n <namespace>] canary-all <image-tag> <percentage> <service>...
-#    ./deploy-k8s.sh [-n <namespace>] smoke-test      # Run smoke tests
-#    ./deploy-k8s.sh [-n <namespace>] verify-market-data  # Wait until the collector persists candles again (ADR-0057)
-#    ./deploy-k8s.sh [-n <namespace>] verify-release  # API call, fresh data, no critical alert, over a window
-#  Namespace: K8S_NAMESPACE env or -n/--namespace (default: trading-model)
+#  Usage: ./deploy-k8s.sh help (the commands are listed at the end of this file)
 # =============================================================================
 
 set -euo pipefail
@@ -23,24 +13,18 @@ log()  { echo "[$(date '+%H:%M:%S')] $*"; }
 err()  { echo "[$(date '+%H:%M:%S')] ERROR: $*" >&2; }
 
 # Resolve a container image reference (repo:tag) to an immutable @sha256 digest.
-# Uses crane when available, falling back to docker buildx imagetools inspect.
 resolve_image_digest() {
-  local repo="$1" tag="$2"
-  if command -v crane &>/dev/null; then
-    local digest
-    if digest="$(crane digest "$repo:$tag" 2>/dev/null)"; then
-      echo "$digest"
-      return 0
-    fi
-  fi
-  if command -v docker &>/dev/null; then
-    local digest
-    if digest="$(docker buildx imagetools inspect "$repo:$tag" --format '{{.Manifest.Digest}}' 2>/dev/null)"; then
-      echo "$digest"
-      return 0
-    fi
-  fi
-  return 1
+  local digest
+  digest="$(crane digest "$1:$2" 2>/dev/null)" ||
+    digest="$(docker buildx imagetools inspect "$1:$2" --format '{{.Manifest.Digest}}' 2>/dev/null)" ||
+    return 1
+  echo "$digest"
+}
+
+# GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
+svid_get() {
+  kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- \
+    node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
 }
 
 # jobs/ packages scripts/backup-k8s.sh from outside its directory, which the
@@ -62,7 +46,7 @@ check_prereqs() {
 }
 
 # apply renders the base with :latest tags and none of the deploy.yml gates
-# (SealedSecrets, audit anchor, Object Lock, age recipients, alerting).
+# (SOPS secrets, audit anchor, Object Lock, age recipients, alerting).
 # Only a local development cluster may use it, and only on request.
 require_dev_cluster() {
   local ctx
@@ -123,24 +107,7 @@ cmd_apply() {
 }
 
 cmd_status() {
-  log "=== Pod Status ==="
-  kubectl get pods -n "$NAMESPACE" -o wide
-
-  log ""
-  log "=== Service Status ==="
-  kubectl get services -n "$NAMESPACE"
-
-  log ""
-  log "=== HPA Status ==="
-  kubectl get hpa -n "$NAMESPACE"
-
-  log ""
-  log "=== PDB Status ==="
-  kubectl get pdb -n "$NAMESPACE"
-
-  log ""
-  log "=== Ingress Status ==="
-  kubectl get ingress -n "$NAMESPACE"
+  kubectl get pods,services,hpa,pdb,ingress -n "$NAMESPACE" -o wide
 }
 
 cmd_migrate_down() {
@@ -329,9 +296,7 @@ canary_check() {
 
   local total_reqs=0 error_reqs=0 pod metrics reqs errs
   for pod in $(kubectl get pods -n "$NAMESPACE" -l "app.kubernetes.io/component=${service},track=canary" -o name); do
-    if ! metrics=$(kubectl exec -n "$NAMESPACE" "$pod" -c "$service" -- \
-        node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' \
-        https://localhost:3000/metrics 2>/dev/null); then
+    if ! metrics=$(svid_get "$pod" "$service" https://localhost:3000/metrics 2>/dev/null); then
       abort_canary "$canary_name" "Canary pod ${pod#pod/} did not serve /metrics."
     fi
     read -r reqs errs < <(canary_request_counts <<<"$metrics")
@@ -350,7 +315,6 @@ canary_check() {
   fi
 }
 
-# Scales a passed canary to 0.
 canary_finish() {
   local canary_name="${1}-canary"
   # Scale canary to 0 after successful gate — no traffic drain needed.
@@ -520,9 +484,7 @@ cmd_verify_market_data() {
   local deadline=$((SECONDS + timeout)) persisted="" metrics="" last_err="no attempt made"
   log "Waiting up to ${timeout}s for the collector to persist candles..."
   while [[ "$SECONDS" -lt "$deadline" ]]; do
-    if metrics="$(kubectl exec -n "$NAMESPACE" deployment/financial-scraper-collector -c financial-scraper-collector -- \
-        node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' \
-        https://localhost:3000/metrics 2>&1)"; then
+    if metrics="$(svid_get deployment/financial-scraper-collector financial-scraper-collector https://localhost:3000/metrics 2>&1)"; then
       persisted="$(printf '%s\n' "$metrics" | awk '/^fs_candles_persisted_total/ {s += $NF} END {print s + 0}')"
       last_err="no fs_candles_persisted_total candle yet (0 persisted)"
     else
@@ -573,8 +535,7 @@ critical_alerts() {
 # Reason of the global kill switch of risk-execution (GET /admin/status with its
 # own SVID, from its pod); empty when off or unreachable.
 risk_global_reason() {
-  kubectl exec -n "$NAMESPACE" deployment/risk-execution -c risk-execution -- \
-    node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' https://localhost:3000/admin/status \
+  svid_get deployment/risk-execution risk-execution https://localhost:3000/admin/status \
     | jq -r '.killSwitch.global // empty' || true
 }
 
@@ -723,7 +684,7 @@ case "${1:-help}" in
     echo "Trading Model K8s Deploy Script"
     echo ""
     echo "Usage:"
-    echo "  $0 [-n namespace] apply [service]       Apply manifests"
+    echo "  $0 [-n namespace] apply [service]       Apply manifests (dev cluster only, ALLOW_DEV_APPLY=1)"
     echo "  $0 [-n namespace] status                Show cluster status"
     echo "  $0 [-n namespace] migrate-down [N|all]  Rollback N DB migrations (default: 1; needs MIGRATE_IMAGE)"
     echo "  $0 [-n namespace] canary <srv> [tag] [pct]     Canary deployment"

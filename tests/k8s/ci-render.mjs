@@ -2,8 +2,8 @@
 //   - drops VerticalPodAutoscalers (kind has no VPA CRD)
 //   - drops HorizontalPodAutoscalers: the staging replicas (1) apply, no
 //     metrics-server is needed
-//   - replaces the SealedSecret trading-model-secrets with a Secret of test
-//     values: kind has neither the controller nor its key (issue #417)
+//   - drops trading-model-secrets from an older release's render: run-kind.sh
+//     applies the test values below instead (SOPS for release N, as deploy.yml)
 //   - uses the images loaded into the node (imagePullPolicy IfNotPresent)
 //   - divides CPU requests by 4: the stack must fit a 4-vCPU CI runner; this
 //     test checks behaviour, not capacity
@@ -26,7 +26,6 @@ import { readFileSync } from "node:fs";
 
 const DROPPED_KINDS = /^kind: (VerticalPodAutoscaler|HorizontalPodAutoscaler)$/m;
 
-// CI_RENDER_SCOPES: release N-1 predates the risk:admin scope and refuses it.
 // Public test values, for the throwaway kind cluster only (run-kind.sh API_KEY).
 const TEST_SECRET = `apiVersion: v1
 kind: Secret
@@ -37,8 +36,7 @@ metadata:
     app.kubernetes.io/part-of: trading-model
 type: Opaque
 stringData:
-  AUTH_TOKENS: dev:${process.env.CI_RENDER_SCOPES ?? "read+risk:admin+risk:rearm"}:dev-token-0123456789abcdef0123456789abcdef
-  SERVICE_BOOTSTRAP_TOKEN: dev-bootstrap-change-me
+  AUTH_TOKENS: dev:read+risk:admin+risk:rearm:dev-token-0123456789abcdef0123456789abcdef
   MYSQL_ROOT_PASSWORD: dev-mysql-root
   MYSQL_PASSWORD: dev-mysql
   MYSQL_MIGRATE_PASSWORD: dev-mysql-migrate
@@ -59,8 +57,7 @@ stringData:
   MONGO_AUDIT_KEYFILE: devMongoAuditKeyfile0123456789abcdefghij
 `;
 
-// `--secret`: that Secret alone, the stand-in for the SealedSecret file deploy.yml
-// passes to run-migrations.sh as SEALED_SECRETS_FILE (run-kind.sh, issue #698).
+// `--secret`: that Secret alone, the stand-in for the SOPS file of the overlay (run-kind.sh).
 if (process.argv.includes("--secret")) {
 	process.stdout.write(TEST_SECRET);
 	process.exit(0);
@@ -104,9 +101,7 @@ const PUSHOVER_SINK = "url: http://alert-sink:8080/pushover";
 
 const documents = readFileSync(0, "utf8")
 	.split(/^---$/m)
-	.filter((doc) => !DROPPED_KINDS.test(doc))
-	.map((doc) => (/^kind: SealedSecret$/m.test(doc) ? `
-${TEST_SECRET}` : doc))
+	.filter((doc) => !DROPPED_KINDS.test(doc) && !/^ {2}name: trading-model-secrets$/m.test(doc))
 	.map((doc) => (process.env.CI_RENDER_HA === "1" ? haPatch(doc) : doc))
 	.map((doc) => (/^kind: CronJob$/m.test(doc) ? doc.replace(/^spec:\n/m, "spec:\n  suspend: true\n") : doc));
 // shortcut: textual patch of the rendered YAML, like adapt(); the staging overlay pins these to 1.
@@ -140,7 +135,6 @@ const failures = [
 		/pushover_configs:/.test(rendered) || (/name: critical-receiver/.test(rendered) && !rendered.includes(PUSHOVER_SINK)),
 		"Pushover not pointed at the alert sink",
 	],
-	[/^kind: SealedSecret$/m.test(rendered), "a SealedSecret is left"],
 	[rendered.includes("0.0.0.0/0"), "an internet egress rule is left"],
 ].filter(([failed]) => failed);
 for (const [, message] of failures) process.stderr.write(`ci-render: ${message}\n`);
