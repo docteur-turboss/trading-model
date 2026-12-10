@@ -42,7 +42,7 @@ const FIELDS = ["open", "high", "low", "close", "volume"] as const;
 export class SignalBarHistory {
 	/** `onIssue` counts a dropped or suspect day (`incomplete_day`, `split_suspect`). */
 	constructor(
-		private readonly _signals: SignalHistoryPort,
+		private readonly _signals: Pick<SignalHistoryPort, "loadWindow">,
 		private readonly _assets: ReadonlyMap<TradingSymbol, AssetType>,
 		private readonly _onIssue: (symbol: string, issue: string) => void = () =>
 			undefined

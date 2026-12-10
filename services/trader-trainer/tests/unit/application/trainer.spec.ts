@@ -338,15 +338,42 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
 	});
 
-	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol>, role analyst, with its class bounds (ADR-0076 §7)", async () => {
+	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 §7)", async () => {
 		await useTrainedGenome();
 		const { trainer, models, publish } = publishing(undefined, {
 			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			sectorOf: async () => "crypto.crypto",
 		});
 
 		await trainer.train(BTC);
 
-		const [asset, analyst] = models.save.mock.calls.map((call) => call[0]);
+		const [asset, analyst, sector] = models.save.mock.calls.map(
+			(call) => call[0]
+		);
+		expect(sector).toMatchObject({
+			symbol: "sector.crypto.crypto",
+			role: "sector",
+			admission: undefined,
+			components: [
+				{
+					role: "analyst",
+					symbol: "analyst.BTCUSDT",
+					version: "20261029T101530Z-0123456789ab",
+					sha256: "0123456789abcdef",
+				},
+			],
+			bestGenome: {
+				network: {
+					inputDim: 2 * analyst.bestGenome.network.outputDim,
+					outputDim: 2,
+				},
+			},
+		});
+		expect(publish).toHaveBeenLastCalledWith(
+			"sector.crypto.crypto",
+			expect.anything(),
+			expect.objectContaining({ role: "sector" })
+		);
 		expect(asset).toMatchObject({ symbol: "BTCUSDT", role: undefined });
 		expect(analyst).toMatchObject({
 			symbol: "analyst.BTCUSDT",
@@ -356,7 +383,7 @@ describe("model artifacts (ADR-0022)", () => {
 		});
 		const { analyst: gene, network } = analyst.bestGenome;
 		expect(gene.bounds).toHaveLength(network.outputDim - 1);
-		expect(publish).toHaveBeenLastCalledWith(
+		expect(publish).toHaveBeenCalledWith(
 			"analyst.BTCUSDT",
 			expect.anything(),
 			expect.objectContaining({ role: "analyst" })

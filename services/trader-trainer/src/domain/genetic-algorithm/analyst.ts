@@ -75,15 +75,15 @@ export function rankCorrelation(left: number[], right: number[]): number {
 	return varLeft * varRight > 0 ? cov / Math.sqrt(varLeft * varRight) : 0;
 }
 
-const networkConfig = (genome: AnalystGenome, rng: () => number) => ({
+export const networkConfig = (genome: LamarckGenome, rng: () => number) => ({
 	...policyNetworkConfig(genome.network),
 	learningRate: genome.rl.learningRate,
 	poolMaxSize: genome.rl.replayBuffer.bufferSize,
 	rng,
 });
 
-function network(
-	genome: AnalystGenome,
+export function network(
+	genome: LamarckGenome,
 	config = networkConfig(genome, Math.random)
 ): NeuralNetwork {
 	const nn = new NeuralNetwork(config);
@@ -204,13 +204,61 @@ export async function runAnalystSession(
 	const inputDim = last.train[0].features.toFloat32Array().length;
 	// shortcut: newest fold only, not every walk-forward fold; upgrade with the sector manager measure (#3856).
 	const { train, validation } = last;
-	let population = Array.from({ length: settings.populationSize }, (_, idx) =>
+	const population = Array.from({ length: settings.populationSize }, (_, idx) =>
 		analystGenome(`analyst-0-${idx}`, inputDim, {
 			classes: pick(ANALYST_CLASSES),
 			horizon: pick(ANALYST_HORIZON),
 		})
 	);
-	let scored: { genome: AnalystGenome; fitness: number }[] = [];
+	const { best, fitness, generation } = await evolve(
+		population,
+		{
+			train: (genome) => trainAnalyst(genome, train, rng),
+			fitness: (genome) => analystFitness(genome, validation),
+			child: (parent, id) => {
+				const { classes, horizon } = parent.analyst;
+				const moved = rng() < 0.5;
+				const step = rng() < 0.5 ? -1 : 1;
+				const gene = {
+					classes: moved ? between(classes + step, ANALYST_CLASSES) : classes,
+					horizon: moved ? horizon : between(horizon + step, ANALYST_HORIZON),
+				};
+				return analystGenome(
+					`analyst-${id}`,
+					inputDim,
+					gene,
+					parent.trainedWeights
+				);
+			},
+		},
+		settings,
+		signal
+	);
+	return {
+		bestGenome: best,
+		bestFitness: last.test?.length ? analystFitness(best, last.test) : fitness,
+		generation,
+	};
+}
+
+/**
+ * GA loop of the analyst and manager populations (ADR-0076 §4): every
+ * generation trains each genome and scores it; the better half survives and
+ * the other half are children of the survivors. Throws when no generation ran
+ * (an untrained genome is never published).
+ */
+export async function evolve<TGenome>(
+	initial: TGenome[],
+	ops: {
+		train: (genome: TGenome) => TGenome;
+		fitness: (genome: TGenome) => number;
+		child: (parent: TGenome, id: string) => TGenome;
+	},
+	settings: { generations: number; timeBudgetMs: number },
+	signal?: AbortSignal
+): Promise<{ best: TGenome; fitness: number; generation: number }> {
+	let population = initial;
+	let scored: { genome: TGenome; fitness: number }[] = [];
 	const start = Date.now();
 	let generation = 0;
 	while (
@@ -220,45 +268,21 @@ export async function runAnalystSession(
 	) {
 		generation++;
 		scored = population
-			.map((genome) => trainAnalyst(genome, train, rng))
-			.map((genome) => ({
-				genome,
-				fitness: analystFitness(genome, validation),
-			}))
+			.map(ops.train)
+			.map((genome) => ({ genome, fitness: ops.fitness(genome) }))
 			.sort((left, right) => right.fitness - left.fitness);
 		const parents = scored.slice(0, Math.ceil(scored.length / 2));
 		population = population.map((_, idx) => {
 			const parent = parents[idx % parents.length].genome;
-			if (idx < parents.length) {
-				return parent;
-			}
-			const { classes, horizon } = parent.analyst;
-			const moved = rng() < 0.5;
-			const step = rng() < 0.5 ? -1 : 1;
-			const gene = {
-				classes: moved ? between(classes + step, ANALYST_CLASSES) : classes,
-				horizon: moved ? horizon : between(horizon + step, ANALYST_HORIZON),
-			};
-			return analystGenome(
-				`analyst-${generation}-${idx}`,
-				inputDim,
-				gene,
-				parent.trainedWeights
-			);
+			return idx < parents.length
+				? parent
+				: ops.child(parent, `${generation}-${idx}`);
 		});
 		// The worker reads its stop message between generations (ADR-0058).
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
-	// No generation ran: the untrained genome has no bounds, never publish it.
 	if (!scored[0]) {
-		throw new Error("No analyst generation ran");
+		throw new Error("No generation ran");
 	}
-	const best = scored[0].genome;
-	return {
-		bestGenome: best,
-		bestFitness: last.test?.length
-			? analystFitness(best, last.test)
-			: scored[0].fitness,
-		generation,
-	};
+	return { best: scored[0].genome, fitness: scored[0].fitness, generation };
 }
