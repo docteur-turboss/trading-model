@@ -102,6 +102,16 @@ export class Trainer {
 			windowSet: WindowSet;
 		}
 	>();
+	/** FEATURE_ALLOCATOR: newest stored manager of each sector, over the analysts it was trained on. */
+	// shortcut: in memory only, as `_analysts`.
+	private readonly _managers = new Map<
+		string,
+		{
+			genome: DeepReadonly<LamarckGenome>;
+			component: ModelComponent;
+			members: { genome: DeepReadonly<LamarckGenome>; windowSet: WindowSet }[];
+		}
+	>();
 	/** The session in flight, and how to end it early (ADR-0058). */
 	private _session?: { abort: AbortController; done: Promise<TrainingResult> };
 
@@ -377,27 +387,17 @@ export class Trainer {
 			undefined,
 			signal
 		);
-		const fitness = Fitness.of(result.bestFitness);
-		const summary = buildSummary(result.bestGenome, fitness);
-		const id = `analyst.${symbol}` as TradingSymbol;
-		const stored = await this._artifacts.store(
-			{
-				success: true,
-				symbol,
-				bestGenome: result.bestGenome,
-				bestFitness: fitness,
-				generation: NonNegativeInt.of(result.generation),
-			},
+		const id = `analyst.${symbol}`;
+		const stored = await this._storeComposite(
+			symbol,
+			result,
 			windowSets,
-			summary,
 			undefined,
 			{ role: "analyst", symbol: id }
 		);
 		if (!stored) {
 			return;
 		}
-		this._unpublished.set(id, { summary, ref: stored.ref });
-		await this._publishModel(id, summary, stored.ref);
 		const sector = await this._deps.sectorOf?.(symbol);
 		if (!sector) {
 			return;
@@ -410,8 +410,8 @@ export class Trainer {
 				role: "analyst",
 				id,
 				symbol: id,
-				version: stored.ref.version,
-				sha256: stored.ref.sha256,
+				version: stored.version,
+				sha256: stored.sha256,
 			},
 			windowSet,
 		});
@@ -441,9 +441,77 @@ export class Trainer {
 			undefined,
 			signal
 		);
+		const id = `sector.${sector}`;
+		const stored = await this._storeComposite(
+			symbol,
+			result,
+			[windowSet],
+			members.map((analyst) => analyst.component),
+			{ role: "sector", symbol: id }
+		);
+		if (!(stored && this._deps.settings.allocator)) {
+			return;
+		}
+		this._managers.set(sector, {
+			genome: result.bestGenome,
+			component: {
+				role: "sector",
+				id,
+				symbol: id,
+				version: stored.version,
+				sha256: stored.sha256,
+			},
+			members,
+		});
+		if (this._managers.size >= 2 && !signal.aborted) {
+			await this._completeAllocator(symbol, windowSet, signal);
+		}
+	}
+
+	/**
+	 * FEATURE_ALLOCATOR (ADR-0076 §5): trains the allocator over the newest
+	 * manager of each sector, frozen with its analysts, then stores and
+	 * publishes it as `allocator.default` naming those exact manager versions.
+	 */
+	private async _completeAllocator(
+		symbol: TradingSymbol,
+		windowSet: WindowSet,
+		signal: AbortSignal
+	): Promise<void> {
+		const sectors = [...this._managers.values()];
+		const result = await this._deps.runner(
+			sectors.flatMap((sector) =>
+				sector.members.map((member) => member.windowSet)
+			),
+			{
+				...this._deps.settings,
+				allocatorSectors: sectors.map((sector) => ({
+					analysts: sector.members.map((member) => member.genome),
+					manager: sector.genome,
+				})),
+			},
+			undefined,
+			signal
+		);
+		await this._storeComposite(
+			symbol,
+			result,
+			[windowSet],
+			sectors.map((sector) => sector.component),
+			{ role: "allocator", symbol: "allocator.default" }
+		);
+	}
+
+	/** Stores and publishes an analyst, sector or allocator model under its group id; returns its ref, undefined if not stored. */
+	private async _storeComposite(
+		symbol: TradingSymbol,
+		result: TrainingSessionResult,
+		windowSets: WindowSet[],
+		components: ModelComponent[] | undefined,
+		as: { role: "analyst" | "sector" | "allocator"; symbol: string }
+	): Promise<StoredModelRef | undefined> {
 		const fitness = Fitness.of(result.bestFitness);
 		const summary = buildSummary(result.bestGenome, fitness);
-		const id = `sector.${sector}`;
 		const stored = await this._artifacts.store(
 			{
 				success: true,
@@ -452,15 +520,17 @@ export class Trainer {
 				bestFitness: fitness,
 				generation: NonNegativeInt.of(result.generation),
 			},
-			[windowSet],
+			windowSets,
 			summary,
-			members.map((analyst) => analyst.component),
-			{ role: "sector", symbol: id }
+			components,
+			as
 		);
 		if (stored) {
-			this._unpublished.set(id as TradingSymbol, { summary, ref: stored.ref });
-			await this._publishModel(id as TradingSymbol, summary, stored.ref);
+			const id = as.symbol as TradingSymbol;
+			this._unpublished.set(id, { summary, ref: stored.ref });
+			await this._publishModel(id, summary, stored.ref);
 		}
+		return stored?.ref;
 	}
 
 	/** Out-of-sample metrics of a stored model next to buy and hold on its bars. */

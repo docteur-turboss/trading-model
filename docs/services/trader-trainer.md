@@ -107,6 +107,7 @@ Defaults, and the TLS paths: [ENV.md](../deployment/ENV.md).
 | `FEATURE_INPUT_MASK_GENE` | `true`: the GA evolves a mask over the input groups (default `false`, [ADR-0082](../adr/0082-input-mask-gene.md)) |
 | `FEATURE_SHARED_TRUNK` | `true`: all symbols trained in one session, shared hidden layers, one head per symbol (default `false`, [ADR-0076](../adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) step 1) |
 | `FEATURE_SECTOR_MANAGER` | `true`: after each symbol session, also trains and publishes the class-predicting analyst `analyst.<symbol>` (default `false`, ADR-0076 step 4) |
+| `FEATURE_ALLOCATOR` | `true` (with `FEATURE_SECTOR_MANAGER`): once two sectors have a manager, also trains and publishes `allocator.default` over them (default `false`, ADR-0076 step 5) |
 | `FEATURE_RISK_ADJUSTED_FITNESS` | `false` forces `total_pnl` whatever `TRAINER_FITNESS_TYPE` (default `true`, [ADR-0025](../adr/0025-ga-fitness-wired-to-fitness-type.md)) |
 | `FEATURE_ACTION_SPACE_GENE` | `true`: the GA chooses the action space (default `false`, [ADR-0039](../adr/0039-configuration-feature-flags.md)) |
 | `FEATURE_TOPOLOGY_GENES` | `true`: bounds the evolved depth and width (default `false`, ADR-0076 §4) |

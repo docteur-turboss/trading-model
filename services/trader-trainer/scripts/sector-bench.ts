@@ -5,19 +5,28 @@
  * replayed by the evaluator's `replaySectors` on the next `test` candles,
  * which no training saw (ADR-0068). The reference is the untrained
  * equal-weight manager (decision 2 on #3171): equal weights, exposure output 1,
- * same analysts, same simulator.
+ * same analysts, same simulator. Groups separated by `;` measure ADR-0076
+ * step 5 (FEATURE_ALLOCATOR): one manager per group, then the allocator over
+ * them, against the untrained allocator (zero weights: equal sector shares,
+ * same limits, so the same exposure cap).
  *
- *   bun scripts/sector-bench.ts --data a.json,b.json,... --out seed0.json [--seed 0]
+ *   bun scripts/sector-bench.ts --data a.json,b.json,...[;c.json,...] --out seed0.json [--seed 0]
  *     [--window 2000] [--test 1500: ADR-0069 needs 1440 bars] [--population 20] [--generations 30]
  *   bun scripts/sector-bench.ts --merge seed0.json,seed1.json,seed2.json
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import {
 	replaySectors,
 	type SectorNetwork,
 } from "@trading-model/model-runtime/sector-replay";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
+import {
+	type AllocatorSector,
+	runAllocatorSession,
+} from "../src/domain/genetic-algorithm/allocator";
 import { runAnalystSession } from "../src/domain/genetic-algorithm/analyst";
+import type { LamarckGenome } from "../src/domain/genetic-algorithm/genome";
 import { SIMULATOR_PARAMS } from "../src/domain/genetic-algorithm/rl-backend";
 import { runManagerSession } from "../src/domain/genetic-algorithm/sector-manager";
 import { EMBARGO_STEPS } from "../src/domain/market-data/window-splitter";
@@ -48,66 +57,105 @@ async function measure(seed: number): Promise<SeedResult> {
 		populationSize: Number(arg("population", "20")),
 		seedOffset: seed,
 	};
-	const sets = arg("data")
-		.split(",")
-		.map((file) => {
-			const data = JSON.parse(readFileSync(file, "utf8")) as {
-				symbol: string;
-				klines: Kline[];
-			};
-			const symbol = TradingSymbol.of(data.symbol);
-			const klines = data.klines.slice(-(window + test));
-			const steps = marketSteps(symbol, klines);
-			return {
-				symbol: data.symbol,
-				candles: klines.map((kline) => toCandle(symbol, kline)),
-				windowSet: {
-					id: data.symbol,
-					...splitTrainValidation(steps.slice(0, -test)),
-					test: steps.slice(-test + EMBARGO_STEPS),
+	const groups = arg("data")
+		.split(";")
+		.map((group) =>
+			group.split(",").map((file) => {
+				const data = JSON.parse(readFileSync(file, "utf8")) as {
+					symbol: string;
+					klines: Kline[];
+				};
+				const symbol = TradingSymbol.of(data.symbol);
+				const klines = data.klines.slice(-(window + test));
+				const steps = marketSteps(symbol, klines);
+				return {
+					symbol: data.symbol,
+					candles: klines.map((kline) => toCandle(symbol, kline)),
+					windowSet: {
+						id: data.symbol,
+						...splitTrainValidation(steps.slice(0, -test)),
+						test: steps.slice(-test + EMBARGO_STEPS),
+					},
+				};
+			})
+		);
+	const analystTest: number[] = [];
+	const sectors: (AllocatorSector & {
+		manager: LamarckGenome;
+		assets: Parameters<typeof replaySectors>[0]["sectors"][number]["assets"];
+	})[] = [];
+	for (const sets of groups) {
+		const analysts = [];
+		for (const { windowSet } of sets) {
+			analysts.push(await runAnalystSession([windowSet], settings));
+		}
+		analystTest.push(...analysts.map((run) => run.bestFitness));
+		const genomes = analysts.map((run) => run.bestGenome);
+		const windowSets = sets.map((set) => set.windowSet);
+		const { bestGenome } = await runManagerSession(
+			windowSets,
+			genomes,
+			settings
+		);
+		sectors.push({
+			windowSets,
+			analysts: genomes,
+			manager: bestGenome,
+			assets: sets.map((set, idx) => ({
+				symbol: set.symbol,
+				analyst: {
+					genome: genomes[idx],
+					weights: Float32Array.from(genomes[idx].trainedWeights ?? []),
 				},
-			};
+				candles: set.candles,
+			})),
 		});
-	const analysts = [];
-	for (const { windowSet } of sets) {
-		analysts.push(await runAnalystSession([windowSet], settings));
 	}
-	const genomes = analysts.map((run) => run.bestGenome);
-	const { bestGenome } = await runManagerSession(
-		sets.map((set) => set.windowSet),
-		genomes,
-		settings
-	);
-	const assets = sets.map((set, idx) => ({
-		symbol: set.symbol,
-		analyst: {
-			genome: genomes[idx],
-			weights: Float32Array.from(genomes[idx].trainedWeights ?? []),
-		},
-		candles: set.candles,
-	}));
-	const replay = (manager: SectorNetwork) =>
+	const net = (genome: LamarckGenome) => ({
+		genome,
+		weights: Float32Array.from(genome.trainedWeights ?? []),
+	});
+	const replay = (manager: SectorNetwork, allocator?: SectorNetwork) =>
 		replaySectors({
-			sectors: [
-				{
-					assets,
-					manager,
-					pooling: "mean",
-				},
-			],
-			testFrom: Number(sets[0].windowSet.test[0].timestamp),
+			sectors: sectors.map((sector) => ({
+				assets: sector.assets,
+				manager: sectors.length > 1 ? net(sector.manager) : manager,
+				pooling: "mean",
+			})),
+			allocator: allocator && { network: allocator, limits },
+			testFrom: Number(groups[0][0].windowSet.test[0].timestamp),
 			simulator: SIMULATOR_PARAMS,
 		});
-	const weights = Float32Array.from(bestGenome.trainedWeights ?? []);
+	const limits = {
+		maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
+		maxConcentration: 1,
+	};
+	const symbols = groups.map((sets) => sets.map((set) => set.symbol).join("+"));
+	if (sectors.length > 1) {
+		const { bestGenome } = await runAllocatorSession(sectors, limits, settings);
+		const trained = net(bestGenome);
+		const equal = {
+			genome: bestGenome,
+			weights: new Float32Array(trained.weights.length),
+		};
+		return {
+			seed,
+			symbols,
+			analystTest,
+			manager: replay(trained, trained),
+			equalWeight: replay(trained, equal),
+		};
+	}
+	const trained = net(sectors[0].manager);
 	// Zero weights: every asset scores 0 (equal softmax weights); the last bias drives the exposure output to sigmoid(20), about 1.
-	const equal = new Float32Array(weights.length);
+	const equal = new Float32Array(trained.weights.length);
 	equal[equal.length - 1] = 20;
 	return {
 		seed,
-		symbols: sets.map((set) => set.symbol),
-		analystTest: analysts.map((run) => run.bestFitness),
-		manager: replay({ genome: bestGenome, weights }),
-		equalWeight: replay({ genome: bestGenome, weights: equal }),
+		symbols,
+		analystTest,
+		manager: replay(trained),
+		equalWeight: replay({ genome: trained.genome, weights: equal }),
 	};
 }
 
@@ -140,8 +188,9 @@ function summarise(results: SeedResult[]): void {
 	console.log(
 		`\n${results.length} graines, ${results[0].symbols.join(", ")}. Gestionnaire meilleur en Sharpe et drawdown sur chaque graine: ${beats ? "oui" : "non"}. Gain de Sharpe moyen ${mean(gains).toFixed(2)} (min ${Math.min(...gains).toFixed(2)}, max ${Math.max(...gains).toFixed(2)}). Admissibles ${managerAdmitted} contre ${equalAdmitted} (ADR-0069, pas pire: ${admissionOk ? "oui" : conclusive ? "non" : "non concluant: aucun admissible"}).`
 	);
+	const step = results[0].symbols.length > 1 ? 5 : 4;
 	console.log(
-		`Critère ADR-0076 étape 4 : ${beats && admissionOk && results.length >= 3 ? "atteint" : "non atteint"}`
+		`Critère ADR-0076 étape ${step} : ${beats && admissionOk && results.length >= 3 ? "atteint" : "non atteint"}`
 	);
 }
 

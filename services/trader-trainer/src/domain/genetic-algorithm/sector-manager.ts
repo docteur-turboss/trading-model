@@ -21,6 +21,7 @@ import type { DeepReadonly } from "./shared-types";
 
 /** One bar every asset of the sector has: each analyst's signal at the widest N, each asset's next-bar return. */
 interface SectorBar {
+	timestamp: number;
 	signals: number[][];
 	/** Manager input of each asset: its own signal, then the mean of the sector's. */
 	inputs: Float32Array[];
@@ -64,6 +65,7 @@ export function sectorBars(
 			);
 			const pooled = poolSignals(signals, "mean");
 			return {
+				timestamp: Number(ts),
 				signals,
 				inputs: signals.map((signal) =>
 					Float32Array.from([...signal, ...pooled])
@@ -131,6 +133,22 @@ export function trainManager(
 	return { ...genome, trainedWeights: nn.getWeights() };
 }
 
+/** Child of `parent`: its weights perturbed, id `<prefix>-<id>`. */
+export const mutatedChild =
+	(prefix: string, rng: () => number) =>
+	(parent: LamarckGenome, id: string): LamarckGenome => ({
+		...parent,
+		id: `${prefix}-${id}` as GenomeId,
+		trainedWeights:
+			parent.trainedWeights &&
+			mutateWeights({
+				weights: parent.trainedWeights,
+				rate: 1,
+				std: MUTATION_SIGMA,
+				rng,
+			}),
+	});
+
 /**
  * GA + DQN over the managers of one sector (ADR-0076 §4), analysts frozen:
  * one network, shared weights, applied to every asset (inputs: its signal and
@@ -183,18 +201,7 @@ export async function runManagerSession(
 		{
 			train: (genome) => trainManager(genome, train, rng),
 			fitness: (genome) => managerFitness(genome, validation),
-			child: (parent, id) => ({
-				...parent,
-				id: `sector-${id}` as GenomeId,
-				trainedWeights:
-					parent.trainedWeights &&
-					mutateWeights({
-						weights: parent.trainedWeights,
-						rate: 1,
-						std: MUTATION_SIGMA,
-						rng,
-					}),
-			}),
+			child: mutatedChild("sector", rng),
 		},
 		settings,
 		signal

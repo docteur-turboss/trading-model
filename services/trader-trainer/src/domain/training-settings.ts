@@ -36,6 +36,13 @@ export interface TrainingSettings {
 	analyst?: boolean;
 	/** This run trains the manager of a sector over these frozen analysts, one window set per analyst. */
 	sectorAnalysts?: DeepReadonly<LamarckGenome>[];
+	/** FEATURE_ALLOCATOR (ADR-0076 step 5): each new sector manager, once 2 sectors have one, also trains and publishes `allocator.default`. */
+	allocator?: boolean;
+	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
+	allocatorSectors?: {
+		analysts: DeepReadonly<LamarckGenome>[];
+		manager: DeepReadonly<LamarckGenome>;
+	}[];
 	/** ADR-0082: the candle group stays active in every mask. */
 	protectCandleGroup?: boolean;
 	/**
