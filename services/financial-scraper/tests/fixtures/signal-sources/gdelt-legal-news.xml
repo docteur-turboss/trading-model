@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+<title>GDELT Project DOC 2.0 API</title>
+<link>https://www.gdeltproject.org/</link>
+<description>GDELT DOC API Feed</description>
+<item><title>Shareholders file class action against chipmaker over guidance</title><link>https://news.example.com/markets/class-action-chipmaker</link><guid>https://news.example.com/markets/class-action-chipmaker</guid><pubDate>Wed, 09 Dec 2026 14:15:00 +0000</pubDate><description>Shareholders file class action against chipmaker over guidance</description></item>
+<item><title>Former bank executive indicted for fraud</title><link>https://wire.example.org/2026/12/09/bank-indictment</link><guid>https://wire.example.org/2026/12/09/bank-indictment</guid><pubDate>Wed, 09 Dec 2026 11:00:00 +0000</pubDate><description>Former bank executive indicted for fraud</description></item>
+</channel>
+</rss>

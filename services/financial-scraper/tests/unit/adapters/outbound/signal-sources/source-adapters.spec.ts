@@ -519,6 +519,23 @@ describe("rss", () => {
 		);
 	});
 
+	it("reads a GDELT DOC 2.0 article list", () => {
+		const xml = readFileSync(
+			join(
+				__dirname,
+				"../../../../fixtures/signal-sources/gdelt-legal-news.xml"
+			),
+			"utf8"
+		);
+		expect(RSS.normalizeDocuments(xml)).toEqual([
+			expect.objectContaining({
+				key: "https://news.example.com/markets/class-action-chipmaker",
+				publishedAt: "2026-12-09T14:15:00.000Z",
+			}),
+			expect.objectContaining({ publishedAt: "2026-12-09T11:00:00.000Z" }),
+		]);
+	});
+
 	it.each([
 		"<html></html>",
 		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
