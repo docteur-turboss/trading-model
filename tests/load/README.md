@@ -5,7 +5,7 @@
 | Variable   | Default                 | Meaning                                                      |
 | ---------- | ----------------------- | ------------------------------------------------------------ |
 | `BASE_URL` | `http://localhost:8449` | Edge-proxy URL                                               |
-| `API_KEY`  | empty                   | A key of `GATEWAY_AUTH_TOKENS` (E2E overlay: `e2e-api-key-0123456789abcdef0123456789abcdef`) |
+| `API_KEY`  | empty                   | A key of `GATEWAY_AUTH_TOKENS`; the commands below use `$KEY`, the E2E overlay key (`KEY=e2e-api-key-0123456789abcdef0123456789abcdef`) |
 
 Without a valid `API_KEY` the gateway answers 401: the checks fail and k6 exits non-zero.
 
@@ -13,8 +13,8 @@ Without a valid `API_KEY` the gateway answers 401: the checks fail and k6 exits 
 
 ```bash
 # Stack: docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait ...
-k6 run -e API_KEY=e2e-api-key-0123456789abcdef0123456789abcdef tests/load/k6/smoke-test.js      # 30 s, 2 VUs (what CI runs)
-k6 run -e API_KEY=e2e-api-key-0123456789abcdef0123456789abcdef tests/load/scenarios/candles.js  # 2 min ramp to 25 VUs
+k6 run -e API_KEY=$KEY tests/load/k6/smoke-test.js      # 30 s, 2 VUs (what CI runs)
+k6 run -e API_KEY=$KEY tests/load/scenarios/candles.js  # 2 min ramp to 25 VUs
 # Docker: docker run --rm -i --network host -v $PWD/tests/load:/load grafana/k6:1.4.0 run -e API_KEY=... /load/k6/smoke-test.js
 ```
 
@@ -56,30 +56,19 @@ EDGE_LIMIT_KEY_INC=./deploy/edge-proxy/edge-limit-key.off.inc docker compose -f 
 
 ## Scripts
 
-| Script                           | Route (all `GET`)                                | Thresholds |
-| -------------------------------- | ------------------------------------------------ | ---------- |
-| `scenarios/candles.js`           | `/v2/financial-scraper/candles/symbols/BTCUSDT`  | SLO        |
-| `scenarios/training-status.js`   | `/v1/trader-trainer/training-status`             | SLO        |
-| `scenarios/audit-events.js`      | `/v1/audit-logger/events`                        | SLO        |
-| `k6/smoke-test.js`               | the three above                                  | SLO        |
-| `k6/stress-test.js`              | the three above, up to 100 VUs                   | stress (see below; objective, not measured), not the SLO |
-| `k6/soak-test.js`                | the three above, constant `SOAK_VUS`, `SOAK_DURATION` | SLO on the first and last 10 % (see Soak) |
-
-**SLO thresholds** (`docs/operations/slo.md`, shared as `SLO_THRESHOLDS` in `lib/public-api.js`): `checks rate>0.99`, `http_req_duration p(95)<2000`, `http_req_failed rate<0.01`. A run that breaks them violates the SLO.
-
-**Stress thresholds** (`k6/stress-test.js`, declared in its header comment): `checks rate>0.95`, `http_req_duration p(95)<5000` and `p(99)<10000`, `http_req_failed rate<0.05`. They are deliberately looser: the stress test finds the load at which the system breaks, not whether it meets the SLO. A stress run that passes them can still violate the SLO, so never report it as SLO evidence.
+Each `scenarios/*.js` loads one route of `ROUTES` (`lib/public-api.js`), the `k6/*.js` all three. Scenarios and smoke use the SLO thresholds (`SLO_THRESHOLDS`, `docs/operations/slo.md`): a run that breaks them violates the SLO. The stress thresholds (`k6/stress-test.js`) are deliberately looser: the stress test finds the load at which the system breaks, so never report a stress run as SLO evidence.
 
 ## Capacity campaign (operator procedure)
 
 Run on a production-sized host. Nothing here is run by CI; no figure is committed until an operator measures it.
 
 1. **Prepare the host.** Free disk (Docker Desktop shares C: with other projects: `df -h /c`, keep 20 GB free), no other compose stack on the fixed `trading-*` names (or use the isolation overlay, see "Second stack" below), `.env` filled from `.env.example`. Stack up with the E2E overlay plus the rate-limit override above (`RATE_LIMIT_MAX: '1000000'` for stress and scenarios; for the soak see below).
-2. **Scenarios**: `k6 run -e API_KEY=e2e-api-key-0123456789abcdef0123456789abcdef --summary-export=out/<name>.json tests/load/scenarios/<file>.js` for each of the three.
-3. **Stress**: `k6 run -e API_KEY=e2e-api-key-0123456789abcdef0123456789abcdef --summary-export=out/stress.json tests/load/k6/stress-test.js`. Never report it as SLO evidence.
+2. **Scenarios**: `k6 run -e API_KEY=$KEY --summary-export=out/<name>.json tests/load/scenarios/<file>.js` for each of the three.
+3. **Stress**: `k6 run -e API_KEY=$KEY --summary-export=out/stress.json tests/load/k6/stress-test.js`. Never report it as SLO evidence.
 4. **Soak** (4 to 8 h):
    ```bash
    bash tests/load/soak-monitor.sh out/soak.csv 5 &      # samples every 5 min
-   k6 run -e API_KEY=e2e-api-key-0123456789abcdef0123456789abcdef -e SOAK_DURATION=4h --summary-export=out/soak.json tests/load/k6/soak-test.js
+   k6 run -e API_KEY=$KEY -e SOAK_DURATION=4h --summary-export=out/soak.json tests/load/k6/soak-test.js
    kill %1
    ```
 5. **GA benchmark**: `bun run --cwd services/trader-trainer bench > out/ga-bench.json` (Node via ts-node, with the Node version of `Dockerfile`; check `runtime` in the JSON; twice: generations and fitness must match; `BENCH_VALIDATION` sets the validation size).
@@ -87,7 +76,7 @@ Run on a production-sized host. Nothing here is run by CI; no figure is committe
 
 ### Soak
 
-`k6/soak-test.js`: constant load, `SOAK_VUS` (default 2). Each VU does at most 2 req/s (`sleep(0.5)` per request, latency only lowers it), so at most 240 req/min for 2 VUs. Measured on 2026-11-08 (2 VUs, 5 min): 3.82 req/s (about 229 req/min), 0 % failures, no 429 with `RATE_LIMIT_MAX=2000` (see Results). Set `RATE_LIMIT_MAX` above `120 × SOAK_VUS`. `SOAK_DURATION` is `90s`, `5m`, `4h` (default `4h`). The run is split in three tagged phases: `start` (first 10 %), `main`, `end` (last 10 %). Thresholds: `checks rate>0.99`, error rate < 1 % and p95 < 2 s on `start` and on `end`. Read the drift by comparing `http_req_duration{phase:start}` and `{phase:end}` p95 in the summary: the thresholds only fail on an SLO breach, not on a slow drift inside the limit.
+`k6/soak-test.js` (variables and phases in its header): each VU does at most 2 req/s, so set `RATE_LIMIT_MAX` above `120 × SOAK_VUS`. Read the drift by comparing `http_req_duration{phase:start}` and `{phase:end}` p95 in the summary: the thresholds only fail on an SLO breach, not on a slow drift inside the limit.
 
 #### Second stack (isolation overlay)
 
@@ -97,7 +86,7 @@ Run on a production-sized host. Nothing here is run by CI; no figure is committe
 P=soak
 docker compose -p $P -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml -f tests/load/docker-compose.isolate.yml up -d --build --wait
 bash tests/load/soak-monitor.sh out/soak.csv 1 $P- &
-docker run --rm -v "$PWD/tests/load:/load" grafana/k6:1.4.0 run -e BASE_URL=http://host.docker.internal:18449 -e API_KEY=e2e-api-key-0123456789abcdef0123456789abcdef -e SOAK_DURATION=5m /load/k6/soak-test.js   # from the host: BASE_URL=http://localhost:18449
+docker run --rm -v "$PWD/tests/load:/load" grafana/k6:1.4.0 run -e BASE_URL=http://host.docker.internal:18449 -e API_KEY=$KEY -e SOAK_DURATION=5m /load/k6/soak-test.js   # from the host: BASE_URL=http://localhost:18449
 kill %1
 docker compose -p $P -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml -f tests/load/docker-compose.isolate.yml down -v --rmi local
 ```
