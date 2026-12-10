@@ -95,25 +95,17 @@ tls_cli_args() {
 	return 0
 }
 
-# redis-cli against a data node / a sentinel, authenticated when ACLs are on.
-node_cli() {
-	if [ -n "${REDIS_INTERNAL_PASSWORD:-}" ]; then
-		# shellcheck disable=SC2046 # tls_cli_args prints several flags, the split is intended
-		REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli $(tls_cli_args) --user ha "$@"
-	else
-		# shellcheck disable=SC2046 # tls_cli_args prints several flags, the split is intended
-		redis-cli $(tls_cli_args) "$@"
-	fi
-}
+# redis-cli against a sentinel / a data node (user `ha`), authenticated when ACLs are on.
+# A subshell: REDISCLI_AUTH never reaches the redis-server this script execs.
+sentinel_cli() (
+	[ -z "${REDIS_INTERNAL_PASSWORD:-}" ] || export REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD"
+	# shellcheck disable=SC2046 # tls_cli_args prints several flags, the split is intended
+	redis-cli $(tls_cli_args) "$@"
+)
 
-sentinel_cli() {
-	if [ -n "${REDIS_INTERNAL_PASSWORD:-}" ]; then
-		# shellcheck disable=SC2046 # tls_cli_args prints several flags, the split is intended
-		REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD" redis-cli $(tls_cli_args) "$@"
-	else
-		# shellcheck disable=SC2046 # tls_cli_args prints several flags, the split is intended
-		redis-cli $(tls_cli_args) "$@"
-	fi
+node_cli() {
+	# shellcheck disable=SC2086 # two words: --user ha
+	sentinel_cli ${REDIS_INTERNAL_PASSWORD:+--user ha} "$@"
 }
 
 answers() {
@@ -210,18 +202,8 @@ print_args() {
 	printf "%s\n" "$@"
 }
 
-# $1 user, $2 password, $3 key pattern, $4... commands. Every service also gets
-# what ioredis sends on connect (INFO, ROLE, CLIENT SETNAME/SETINFO) and PING.
-service_user() {
-	[ -n "$2" ] || return 0
-	user="$1"
-	password="$2"
-	keys="$3"
-	shift 3
-	print_args --user "$user" on ">$password" -@all "~$keys" +ping +info +role "+client|setname" "+client|setinfo" +multi +exec "$@"
-}
-
-# $1 user, $2 password, $3 topics published, $4 topics subscribed. A selector per
+# $1 user, $2 password, $3 topics published, $4 topics subscribed. Every user also gets
+# what ioredis sends on connect (INFO, ROLE, CLIENT SETNAME/SETINFO) and PING. A selector per
 # stream (Redis 7): the journal of a published topic is written, that of a
 # subscribed topic is read and acknowledged, its dead stream is written.
 bus_user() {
@@ -307,11 +289,8 @@ start_sentinel() {
 	# the live sentinels a minority, no failover can be authorized.
 	myid=$(printf '%s' "$SELF_NAME" | sha1sum | cut -c1-40)
 	# Plain port stays open until the required step; `port 0` closes it.
-	if [ "$REDIS_TLS_MODE" = required ]; then
-		plain_port=0
-	else
-		plain_port="$SENTINEL_PORT"
-	fi
+	plain_port="$SENTINEL_PORT"
+	[ "$REDIS_TLS_MODE" != required ] || plain_port=0
 	cat >"$SENTINEL_CONF" <<EOF
 port $plain_port
 sentinel myid $myid
@@ -324,10 +303,6 @@ EOF
 		cat >>"$SENTINEL_CONF" <<EOF
 requirepass $REDIS_INTERNAL_PASSWORD
 sentinel sentinel-pass $REDIS_INTERNAL_PASSWORD
-EOF
-	fi
-	if [ -n "${REDIS_INTERNAL_PASSWORD:-}" ]; then
-		cat >>"$SENTINEL_CONF" <<EOF
 sentinel auth-user $MASTER_NAME ha
 sentinel auth-pass $MASTER_NAME $REDIS_INTERNAL_PASSWORD
 EOF
