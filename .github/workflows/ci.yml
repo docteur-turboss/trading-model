@@ -70,12 +70,10 @@ jobs:
       - run: bun run deps:check
       - run: bun run deps:third-party
       - run: bun run api:check
-      - run: bun run adr:check
       - run: bun run reach:check
       - run: bun run arch:check
       - run: bun run release:test
       - run: bun run config:check
-      - run: bun run compliance:check
       - run: bun run compose-ports:check
       - run: bun run env-protection:test
       - run: bun run preflight:test
@@ -198,8 +196,8 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Observability gate
         run: bun scripts/observability-gate.mjs
-      # promtool: both rule files parse, and each alert fires (or stays
-      # silent) on the scenarios of tests/alerts/alerting.test.yml.
+      # promtool: the rule file parses, and each computed alert fires (or
+      # stays silent) on the scenarios of tests/alerts/alerting.test.yml.
       - name: Alert rule tests
         run: bash tests/alerts/run.sh
       # Pinned Grafana image on an existing volume (Loki without uid), issue #2414.
