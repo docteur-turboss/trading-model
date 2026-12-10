@@ -6,7 +6,7 @@ Columns of the MySQL tables of the financial-scraper service. DDL: `scripts/migr
 
 ## MySQL — Financial Scraper
 
-Database and ORM: [DB_NAME](../deployment/DATABASE.md#mysql--financial-scraper), [service sheet](../services/financial-scraper.md).
+Database: [DB_NAME](../deployment/DATABASE.md#mysql--financial-scraper), [service sheet](../services/financial-scraper.md).
 
 ### `market_candles` — OHLCV candle data
 
