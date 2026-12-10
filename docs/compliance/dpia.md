@@ -34,7 +34,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 | Dimension       | Assessment                                                                                                        |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- |
 | **Likelihood**  | Low — mTLS between services, LUKS2 data disks, automountServiceAccountToken: false                   |
-| **Impact**      | High — compromise of SPIRE CA keys / SVIDs or service tokens could disrupt platform security                                    |
+| **Impact**      | High — compromise of the SPIFFE CA key / SVIDs or service tokens could disrupt platform security                                    |
 | **Severity**    | Tolerable (not PII-related)                                                                                       |
 | **Mitigations** | Automatic SVID rotation (4h TTL), backup CronJob daily, incident response procedure, SOPS-encrypted K8s secrets |
 

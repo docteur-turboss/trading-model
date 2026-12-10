@@ -132,7 +132,6 @@ const INFRA_EXPORTER_JOBS = {
   mysql_: "mysql",
   redis_: "redis",
   mongodb_: "mongo-audit",
-  spire_server_: "spire-server",
 };
 // K8s scrape jobs: a Helm template (additionalScrapeConfigs), whose loops name a job as a quoted string.
 const K8S_JOBS = "deploy/k8s/infra/monitoring-values.yaml";

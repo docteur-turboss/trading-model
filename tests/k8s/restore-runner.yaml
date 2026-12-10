@@ -4,7 +4,7 @@
 # then runs scripts/restore-k8s.sh on it, the way an operator's restore Job
 # would on a new cluster: backup-tools image, the scripts from the
 # backup-scripts ConfigMap, namespace admin rights (exec into the databases,
-# stop and start the SPIRE server). backup-inspector only reads backup-data to
+# stop and start the deployments whose volume it writes). backup-inspector only reads backup-data to
 # check what the CronJob wrote (encryption, metrics). CI only.
 apiVersion: v1
 kind: ServiceAccount

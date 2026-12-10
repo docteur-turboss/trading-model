@@ -2,8 +2,8 @@
 # The steps of deploy.yml that change or check the cluster, shared with the `k8s`
 # CI job (tests/k8s/run-kind.sh), so the path deploy.yml runs is the one CI tests.
 # The services are the Helm chart deploy/helm/trading-model (release `trading-model`,
-# stored in ConfigMaps: HELM_DRIVER=configmap); the databases, observability and
-# SPIRE are the kustomize overlay deploy/k8s/overlays/<env>, plus the observability charts
+# stored in ConfigMaps: HELM_DRIVER=configmap); the databases and observability
+# are the kustomize overlay deploy/k8s/overlays/<env>, plus the observability charts
 # it renders with `helm template`. kubectl and helm use the current context.
 #
 #   release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
@@ -281,8 +281,8 @@ END { flush() }
 ' | kubectl apply --dry-run=server -n "$1" -f -
 }
 
-# Server-side dry-run of what "Apply cluster-scope objects", "Apply SPIFFE node
-# components" and "Apply the overlay" send, each with its own identity: admission,
+# Server-side dry-run of what "Apply cluster-scope objects", "Apply node
+# agents" and "Apply the overlay" send, each with its own identity: admission,
 # schemas, immutable fields and RBAC are checked by the API server, nothing is
 # persisted. The init Jobs are left out: the real deploy deletes them first.
 dry_run() {
@@ -296,7 +296,7 @@ dry_run() {
 	}
 	echo "Cluster-scope objects (deploy-cluster):"
 	bash "$split" cluster <<<"$rendered" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
-	echo "SPIFFE node components (deploy-cluster):"
+	echo "Node agents (deploy-cluster):"
 	agents="$(kubectl kustomize "$agents")"
 	KUBECONFIG="$CLUSTER_KUBECONFIG" dry_run_apply "$(sed -n '/^  namespace: /{s///p;q}' <<<"$agents")" <<<"$agents"
 	# Only NotFound means "first deploy": Forbidden or an unreachable API fails.
@@ -398,7 +398,7 @@ mysql_users() {
 # GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
 svid_get() {
   kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- \
-    node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
+    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
 }
 
 cmd_migrate_down() {
@@ -482,7 +482,7 @@ cmd_smoke_test() {
     for try in $(seq 1 12); do
       # node, not curl: the service images (node alpine) ship no curl.
       code=$(kubectl exec -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
-        node -e 'const f=require("fs"),d="/run/spire/svid/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false,timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
+        node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false,timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
       [[ "$code" == "200" || "$try" -eq 12 ]] && break
       sleep 5
     done

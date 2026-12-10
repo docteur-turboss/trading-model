@@ -7,7 +7,7 @@
 
 ## 1. Policy Statement
 
-All access to platform resources is authenticated, authorised and audited: **zero trust**, every inter-service call is mutually authenticated by X.509 SVIDs (SPIFFE/SPIRE, ADR-0011) and authorised by an ACL.
+All access to platform resources is authenticated, authorised and audited: **zero trust**, every inter-service call is mutually authenticated by X.509 SVIDs (SPIFFE, ADR-0011) and authorised by an ACL.
 
 **Principle:** No service is trusted by default. Access is granted on a least-privilege, need-to-communicate basis.
 
@@ -33,7 +33,7 @@ All access to platform resources is authenticated, authorised and audited: **zer
 
 ### 3.1 SPIFFE-Based Identities
 
-Every service instance is provisioned with an X.509 SVID issued by the SPIRE Server after workload attestation. The SVID Subject Alternative Name (SAN) carries the SPIFFE ID `spiffe://trading-model.local/ns/<namespace>/sa/<service>`.
+Every service instance is provisioned with an X.509 SVID issued by cert-manager through its CSI driver from the pod spec, which only the deploy identities write. The SVID Subject Alternative Name (SAN) carries the SPIFFE ID `spiffe://trading-model.local/ns/<namespace>/sa/<service>`.
 
 **Enforcement:** `@trading-model/runtime-http/mtls-auth.ts` extracts the client identity from the SVID's verified SPIFFE ID SAN. Requests without a valid SVID are rejected at the TLS handshake level (all environments).
 
@@ -65,12 +65,11 @@ The default ACL maps each target service to the callers allowed to reach it. Its
 
 ### 5.2 Emergency Access (Break-Glass)
 
-In the event of SPIRE unavailability:
+In the event SVIDs are no longer issued:
 
-1. Restart the `spire-server` / `spire-agent` stack and let the `spire-entries` sidecar of the server pod reconcile the entries to re-issue SVIDs
+1. Restore cert-manager and its CSI driver ([runbook-certificate-expiry](../operations/runbooks/runbook-certificate-expiry.md)), then restart the workloads to re-issue SVIDs
 2. Write the override in the incident log with reason and timestamp
-3. Rotate SVIDs once SPIRE is stable
-4. Initiate incident response procedure
+3. Initiate incident response procedure
 
 ### 5.3 Grafana Break-Glass
 

@@ -5,8 +5,8 @@
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_CLUSTER --env production (cluster)
 #
 #  app: namespace-only identity; cluster: the cluster-scope steps of deploy.yml,
-#  and applies as admin the cluster-scope objects of --environment and the
-#  Prometheus Operator CRDs (renewal, release changes: docs/deployment/DEPLOY.md,
+#  and applies as admin the cluster-scope objects of --environment, the
+#  Prometheus Operator CRDs and the cert-manager CSI driver (renewal, release changes: docs/deployment/DEPLOY.md,
 #  "Deploy identities"). Needs helm.
 #  stdout carries the kubeconfig only, nothing is written to disk.
 #
@@ -112,6 +112,11 @@ else
 	log "CRDs of the Prometheus Operator"
 	helm template prometheus-operator-crds prometheus-operator-crds --version 33.0.2 \
 		--repo https://prometheus-community.github.io/helm-charts | kubectl apply --server-side --force-conflicts -f - >&2
+	# SPIFFE certificates of the pods (ADR-0011): the CSI driver, its ClusterRole and the
+	# privileged node DaemonSet are cluster scope, so an admin applies them here, pinned.
+	log "cert-manager CSI driver (cert-manager namespace)"
+	helm template cert-manager-csi-driver cert-manager-csi-driver --version v0.16.1 --repo https://charts.jetstack.io \
+		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f - >&2
 	log "ClusterRoles, bindings, Namespaces and node-agent DaemonSets of the ${ENVIRONMENT} overlays (deploy-cluster may not create or relabel them)"
 	{
 		kubectl kustomize --load-restrictor LoadRestrictionsNone "$ROOT/deploy/k8s/overlays/$ENVIRONMENT"

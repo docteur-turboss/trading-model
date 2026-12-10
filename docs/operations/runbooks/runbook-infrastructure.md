@@ -54,8 +54,6 @@ kubectl -n $NS logs <pod> -c <container> --previous --tail=100
 
 ## KubeWorkloadUnavailable
 
-For `spire-server`, every SVID expires about 2 hours after it stopped
-([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
 A lost node shows up here and as `KubePodPending`.
 
 ```bash

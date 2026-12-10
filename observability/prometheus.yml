@@ -10,17 +10,17 @@ alerting:
     - static_configs:
         - targets: ['alertmanager:9093']
 
-# Prometheus authenticates to each service's /metrics with its own SPIRE SVID
-# (spiffe-helper-prometheus writes it into /run/spire/svid, ADR-0011). The
+# Prometheus authenticates to each service's /metrics with its own SVID
+# (written into svid-prometheus by the `certs` job, ADR-0011). The
 # `prometheus` identity may only GET /metrics (MTLSAuthorizationMiddleware).
 
 scrape_configs:
   - job_name: 'api-gateway'
     scheme: https
     tls_config: &svid
-      ca_file: /run/spire/svid/bundle.pem
-      cert_file: /run/spire/svid/svid.pem
-      key_file: /run/spire/svid/svid_key.pem
+      ca_file: /var/run/secrets/spiffe.io/ca.crt
+      cert_file: /var/run/secrets/spiffe.io/tls.crt
+      key_file: /var/run/secrets/spiffe.io/tls.key
     static_configs:
       - targets: ['api-gateway:3000']
 
@@ -64,7 +64,7 @@ scrape_configs:
     static_configs:
       - targets: ['loki:3100']
   # SVID expiry of every service: GET /ping with the blackbox-exporter SVID
-  # (spiffe-helper-blackbox). /ping answers before the ACL: any valid SVID passes.
+  # (svid-blackbox). /ping answers before the ACL: any valid SVID passes.
   - job_name: 'blackbox-exporter'
     metrics_path: /probe
     params:

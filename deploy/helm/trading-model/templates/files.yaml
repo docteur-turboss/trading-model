@@ -13,7 +13,6 @@ realip.inc: |
 
 {{- /* What a pod reads from the chart's ConfigMaps, hashed into its checksum/config annotation. */ -}}
 {{- define "tm.podFiles" -}}
-{{ .root.Files.Get "files/spiffe-helper.conf" }}
 {{- if eq .name "edge-proxy" }}
 {{ include "tm.edgeProxyFiles" .root }}
 {{- else }}
@@ -23,17 +22,6 @@ realip.inc: |
 {{- end }}
 {{- end }}
 {{- end -}}
----
-# spiffe-helper only takes a config file (-config): writes the pod's SVID into
-# the `svid` emptyDir. Prometheus and blackbox-exporter mount it too (deploy/k8s/infra/*-values.yaml).
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: spiffe-helper
-  labels:
-    app.kubernetes.io/part-of: trading-model
-data:
-  helper.conf: {{ .Files.Get "files/spiffe-helper.conf" | quote }}
 ---
 # nginx config of the edge-proxy; default.conf is shared with docker-compose (ADR-0018).
 apiVersion: v1

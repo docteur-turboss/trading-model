@@ -1,9 +1,6 @@
-# Node-level agents (SPIRE agent, SPIFFE CSI driver, promtail, node-exporter). They need the
-# host (hostPID, hostNetwork, hostPath, a privileged CSI plugin, root to read
-# the node's pod logs), which the restricted profile of the application
-# namespace forbids, so they live apart. The application pods only receive
-# the Workload API socket through the csi.spiffe.io ephemeral volume, which
-# restricted allows.
+# Node-level agents (promtail, node-exporter). They need the host (hostPID,
+# hostNetwork, hostPath, root to read the node's pod logs), which the restricted
+# profile of the application namespace forbids, so they live apart.
 apiVersion: v1
 kind: Namespace
 metadata:

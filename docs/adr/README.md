@@ -20,7 +20,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0008 | Message Broker Choice | Deleted (superseded by ADR-0019) | 2026-06 |
 | ADR-0009 | Certificate Utils Structure | Deleted (superseded by ADR-0011) | 2026-06 |
 | [ADR-0010](./0010-clean-architecture-migration.md) | Clean Architecture Migration                    | Implemented | 2026-06 |
-| [ADR-0011](./0011-spiffe-spire-workload-identity.md) | SPIFFE/SPIRE Workload Identity                 | Accepted | 2026-09 |
+| [ADR-0011](./0011-spiffe-workload-identity.md) | SPIFFE Workload Identity Issued by the cert-manager CSI Driver | Accepted | 2026-09 |
 | [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) | Dead Code Removal via Reachability Analysis and Runtime Entrypoint Fix | Accepted | 2026-10 |
 | [ADR-0013](./0013-config-gated-dead-code-removal.md) | Removal of Configuration-Gated Dead Code Missed by Import Reachability (address-manager Discovery WebSocket Client) | Accepted | 2026-10 |
 | [ADR-0015](./0015-hexagonal-layering-completion.md) | Hexagonal Layering Completion Across Services | Accepted | 2026-10 |
@@ -72,7 +72,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0062](./0062-alerting-path-in-two-replicas-in-production.md) | Alerting Path in Two Replicas in Production | Accepted | 2026-11 |
 | [ADR-0063](./0063-grafana-per-person-access-through-oidc.md) | Grafana Per-Person Access Through OIDC | Accepted | 2026-11 |
 | [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md) | Risk and Execution Context, Independent of the Model, Required Before Any Order Flow | Accepted | 2026-11 |
-| [ADR-0065](./0065-spire-datastore-sqlite-and-4h-svid-ttl.md) | SPIRE Server Datastore in SQLite on Its Own Volume, SVID TTL 4 Hours | Accepted | 2026-11 |
+| ADR-0065 | SPIRE Server Datastore in SQLite on Its Own Volume, SVID TTL 4 Hours | Deleted (no SPIRE, ADR-0011) | 2026-11 |
 | [ADR-0066](./0066-simulated-fills-at-next-bar-open-with-execution-costs.md) | Simulated Fills at the Next Bar Open With Half-Spread and Slippage Costs | Accepted | 2026-11 |
 | [ADR-0067](./0067-mongodb-authentication.md) | MongoDB Authentication: keyFile, One User per Client, Switch in Two Releases | Accepted | 2026-11 |
 | [ADR-0068](./0068-test-segment-for-published-model-metrics.md) | Test Segment for the Published Model Metrics | Accepted | 2026-11 |
@@ -92,7 +92,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0082](./0082-input-mask-gene.md) | The GA Evolves a Mask over the Input Groups | Accepted | 2026-11 |
 | [ADR-0083](./0083-daily-bars-from-signals-for-registry-assets.md) | Registry Assets Train on Daily Bars Rebuilt from Market Signals | Accepted | 2026-11 |
 | [ADR-0084](./0084-text-signals-stored-as-documents-enriched-to-numbers.md) | Text Signals Are Stored as Documents and Enriched Into v1 Numeric Signals | Accepted | 2026-11 |
-| [ADR-0085](./0085-single-mysql-and-spire-server-pods-accepted.md) | One MySQL Pod and One spire-server Pod Are Accepted Until the Production Topology Is Known | Accepted | 2026-11 |
+| [ADR-0085](./0085-single-mysql-pod-accepted.md) | One MySQL Pod Is Accepted Until the Production Topology Is Known | Accepted | 2026-11 |
 | [ADR-0086](./0086-compose-stack-deployed-by-ci-from-released-images.md) | The Compose Stack Is Deployed by the CI From Released Images | Deprecated | 2026-11 |
 | [ADR-0087](./0087-paper-decision-consumer.md) | Paper Decision Consumer (ADR-0049 Option C) | Accepted | 2026-11 |
 | [ADR-0088](./0088-paged-read-indexes-built-outside-the-migration-job.md) | Paged Market Read Indexes Are Built Outside the Migration Job | Accepted | 2026-11 |

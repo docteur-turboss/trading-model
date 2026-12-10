@@ -334,8 +334,7 @@ newest_run() {
 }
 
 # select_common_run <key>...: with RESTORE_TIMESTAMP=latest, sets it to ONE
-# run holding every key (newest_run). Issue #330: a MySQL dump of day J-1 next
-# to the SPIRE keys of day J gives a CA out of step with its journal.
+# run holding every key (newest_run), so the components stay in step (issue #330).
 select_common_run() {
 	[ "$RESTORE_TIMESTAMP" = "latest" ] || return 0
 	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
@@ -924,17 +923,11 @@ parse_parts() {
 	IFS=',' read -ra REQUESTED <<<"$(normalize_components "$COMPONENTS")"
 	for part in "${REQUESTED[@]}"; do
 		case "$part" in
-		mongodb-audit | mysql | mysql-core | checkpoints | spire | risk) PARTS+=("$part") ;;
+		mongodb-audit | mysql | mysql-core | checkpoints | risk) PARTS+=("$part") ;;
 		*) die "Unknown component: ${part}" ;;
 		esac
 	done
 	[ "${#PARTS[@]}" -gt 0 ] || die "No component to $1"
-}
-
-# Runs spire-server `$@` in the server pod (its image has no shell).
-spire_server() {
-	kubectl_exec deployment/spire-server -c spire-server -- \
-		/opt/spire/bin/spire-server "$@" -socketPath /run/spire/server-sockets/api.sock
 }
 
 # The writable primary of the MongoDB replica set labelled `$1`: dumps read
@@ -1017,7 +1010,7 @@ mysql_query() {
 }
 
 # Shell command (run in the MySQL container, MYSQL_PWD set) dumping every
-# non-system database: financial_scraper, spire (SPIRE datastore)... The
+# non-system database (financial_scraper...). The
 # `mysql` schema is left out: it cannot be restored over a running server.
 # No GTID statement: the restore must go through the binlog to the replicas.
 MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')\") && exec mysqldump --user=root --databases \$dbs --single-transaction --quick --routines --events --set-gtid-purged=OFF"

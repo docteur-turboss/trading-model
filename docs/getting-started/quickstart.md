@@ -44,10 +44,10 @@ Edit `.env` and replace every `change-me` value of `.env.example`, and fill the 
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it.
 
-`docker-compose.yml` names the first-party images `ghcr.io/trading-model/*:${IMAGE_TAG:-latest}`, but releases are published under `ghcr.io/<owner>` and `spire-agent` is never pulled. Build the images of this guide from the sources:
+`docker-compose.yml` names the first-party images `ghcr.io/trading-model/*:${IMAGE_TAG:-latest}`, but releases are published under `ghcr.io/<owner>`. Build the images of this guide from the sources:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate spire-bootstrap spire-agent api-gateway audit-logger financial-scraper
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate api-gateway audit-logger financial-scraper
 ```
 
 ## Step 1: Start Core Infrastructure
@@ -62,7 +62,7 @@ docker compose ps redis mysql mongo
 
 ## Step 2: Start the API Gateway and the Audit Logger
 
-The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIRE identity, so the host reaches it through the `edge-proxy` (plain HTTP on port 8449, `/v1` and `/v2` forwarded to the gateway):
+The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIFFE identity, so the host reaches it through the `edge-proxy` (plain HTTP on port 8449, `/v1` and `/v2` forwarded to the gateway):
 
 ```bash
 docker compose up -d api-gateway edge-proxy audit-logger

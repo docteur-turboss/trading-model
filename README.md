@@ -17,7 +17,7 @@ The Compose stack runs with `NODE_ENV=production` by default: without these valu
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it. See the [quickstart](docs/getting-started/quickstart.md).
 
-mTLS is automatic via SPIRE (ADR-0011) — no manual certificate generation.
+mTLS is automatic (SPIFFE certificates, ADR-0011) — no manual certificate generation.
 
 See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute hands-on walkthrough.
 
@@ -61,7 +61,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 ### Workload identity
 
-- **SPIFFE/SPIRE (ADR-0011):** per-service X.509 SVIDs issued by a SPIRE Server after workload attestation, consumed via `spiffe-helper` sidecars. Replaces the in-house certificate-authority (decommissioned).
+- **SPIFFE (ADR-0011):** per-service X.509 SVIDs issued by cert-manager through its CSI driver (K8s) or by the `certs` job (compose), read as files.
 
 ## Commands
 
@@ -83,10 +83,10 @@ bun run docs:generate        # TypeDoc HTML
 
 - **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); no workflow deploys it
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SOPS secrets)
-- **Backup:** Daily CronJob → MongoDB (audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
+- **Backup:** Daily CronJob → MongoDB (audit) + MySQL + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SOPS + age files per environment, decrypted by `deploy.yml` into a standard Secret
 - **Probes:** `startupProbe` (90s window) + `livenessProbe` + `readinessProbe` on all services
-- **Identity/mTLS:** SPIRE Server + Agent (K8s PSAT / Docker attestor) issuing SVIDs to `spiffe-helper` sidecars (ADR-0011)
+- **Identity/mTLS:** cert-manager CSI driver (K8s) / `certs` job (compose) issuing SPIFFE SVIDs (ADR-0011)
 
 ## CI/CD
 
@@ -108,7 +108,7 @@ The pre-push git hook is `.husky/pre-push`.
 ## Security
 
 - **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
-- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
+- **mTLS between services (ADR-0011):** SPIFFE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
 - **Secrets:** SOPS + age, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring

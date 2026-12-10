@@ -22,8 +22,8 @@ Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`
 | `@trading-model/runtime-http/readiness` | `createReadinessHandler`, `svidReadinessCheck` | Readiness probe |
 | `@trading-model/runtime-http/leadership` | `Leadership`, `SOLE_INSTANCE_LEASE` | Runs a job only while this pod holds the lease ([ADR-0057](../adr/0057-collector-handover-through-a-lease.md), [ADR-0058](../adr/0058-trainer-handover-through-a-lease.md)) |
 | `@trading-model/runtime-http/kubernetes-lease` | `KubernetesLease`, `kubernetesLeaseApi` | Lease on a Kubernetes `Lease` |
-| `@trading-model/runtime-http/spiffe` | `extractCanonicalServiceName`, `parseSpiffeId` | SPIFFE IDs of the platform ([ADR-0011](../adr/0011-spiffe-spire-workload-identity.md)) |
-| `@trading-model/runtime-http/config/tls-paths` | `TlsPaths`, `TlsEnvVarsSchema`, `buildTlsFromEnv` | SPIRE SVID file paths |
+| `@trading-model/runtime-http/spiffe` | `extractCanonicalServiceName`, `parseSpiffeId` | SPIFFE IDs of the platform ([ADR-0011](../adr/0011-spiffe-workload-identity.md)) |
+| `@trading-model/runtime-http/config/tls-paths` | `TlsPaths`, `TlsEnvVarsSchema`, `buildTlsFromEnv` | SVID file paths |
 
 ## See also
 

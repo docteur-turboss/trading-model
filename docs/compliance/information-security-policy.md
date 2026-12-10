@@ -17,7 +17,7 @@ The trading-model platform processes machine-generated financial market data and
 | Objective | Metric | Target |
 |---|---|---|
 | Prevent unauthorised access to platform services | mTLS authentication coverage | 100% of service-to-service HTTP communication (database clients excluded, ADR-0060) |
-| Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of the SPIRE datastore, backups and data disks at rest; database client traffic: §5.1 |
+| Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of backups and data disks at rest; database client traffic: §5.1 |
 | Maintain service availability | Uptime per service | ≥ 99% over 30 days (production target, [SLO](../operations/slo.md)) |
 | Detect and respond to security incidents | Time to detect (TTD) | ≤ 15 minutes |
 | Ensure secure software development lifecycle | Critical/high vulnerabilities in production | 0 |
@@ -33,7 +33,7 @@ The trading-model platform processes machine-generated financial market data and
 
 ### 3.2 Segregation of Duties
 
-- SVID issuance (SPIRE Server) is separate from SVID consumption (spiffe-helper sidecars)
+- SVID issuance (cert-manager) is separate from SVID consumption (CSI volume of each pod)
 - Audit logging (audit-logger) is separate from message routing (the bus library)
 - Deployment secrets are SOPS files encrypted per environment; the age keys stay in GitHub environment secrets and the password manager, not exposed to developers
 
@@ -43,7 +43,7 @@ The trading-model platform processes machine-generated financial market data and
 
 | Classification | Definition | Examples |
 |---|---|---|
-| **Critical** | Compromise would severely impact platform operations | SPIRE CA keys, database credentials, API keys (`AUTH_TOKENS`) |
+| **Critical** | Compromise would severely impact platform operations | SPIFFE CA key, database credentials, API keys (`AUTH_TOKENS`) |
 | **High** | Compromise would impact service availability or data integrity | SVIDs / trust bundle, Redis bus journal and dead streams, MongoDB audit logs |
 | **Medium** | Compromise would cause limited operational impact | Market data (candles, trades, tickers), training checkpoints, risk-execution state, model evaluations |
 | **Low** | Compromise has negligible impact | Public documentation, TypeDoc output, example configurations |
@@ -60,13 +60,13 @@ All platform assets are documented in:
 
 ### 5.1 Network Access Control
 
-All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MongoDB, MySQL and Redis require TLS): [databases.md](../architecture/databases.md).
+All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MongoDB, MySQL and Redis require TLS): [databases.md](../architecture/databases.md).
 
 ### 5.2 Authentication Methods
 
 | Method | Used For | Implementation |
 |---|---|---|
-| mTLS (SPIRE SVIDs) | Service-to-service | SPIRE Server + `spiffe-helper` sidecars (Workload API) |
+| mTLS (SPIFFE SVIDs) | Service-to-service | cert-manager CSI driver |
 | API keys | External admin access | `AUTH_TOKENS` env var in `api-gateway` |
 
 ## 6. Cryptography
@@ -76,23 +76,22 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes 
 | Use Case | Algorithm | Key Length | Standard |
 |---|---|---|---|
 | Transport security (service-to-service HTTP; not database clients) | TLS 1.3 (mTLS) | EC P-256 / RSA 2048+ (SVIDs) | NIST SP 800-52 Rev. 2 |
-| Data at rest (SPIRE datastore) | LUKS2 (disk) | — | — |
-| SVID signing | EC P-256 (SPIRE CA) | 256-bit (EC) | NIST SP 800-186 |
+| SVID signing | EC P-256 (SPIFFE CA) | 256-bit (EC) | NIST SP 800-186 |
 | Secure random generation | CSPRNG | — | NIST SP 800-90A |
 
 ### 6.2 Key Management
 
 | Key Type | Storage | Rotation | Access |
 |---|---|---|---|
-| SPIRE CA keys / trust bundle | SPIRE datastore (SQLite on the server volume, ADR-0065) | Automated (SPIRE CA manager) | SPIRE Server only |
-| SVIDs | In-memory + `/run/spire/svid` (spiffe-helper) | Auto-renewal (TTL 4h) | Workload via Workload API |
+| SPIFFE CA key | Secret `spiffe-ca` | Automated (cert-manager, 5 years) | cert-manager only |
+| SVIDs | In-memory + `/var/run/secrets/spiffe.io` (CSI volume) | Auto-renewal (1h) | The pod |
 | Database credentials | SOPS files (age) | Manual rotation via `scripts/rotate-secrets.sh` | Service accounts via RBAC |
 
 ## 7. Physical & Environmental Security
 
 Production runs on a home host: physical security is the operator's. A stolen disk stays unreadable (LUKS2 + Tang, which never runs on the host it unlocks). The platform ensures:
 
-- No sensitive data written to persistent host volumes (except the SPIRE datastore)
+- No sensitive data written to persistent host volumes
 - Database data encrypted at rest: LUKS2 data disks (`deploy/host/`), age-encrypted backups ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
 - Secrets stored in git only encrypted with SOPS (age); the deploy workflow decrypts them into K8s Secrets, mounted as files or injected as environment variables
 

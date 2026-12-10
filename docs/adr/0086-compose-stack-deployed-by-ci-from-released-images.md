@@ -2,7 +2,7 @@
 
 **Status:** Deprecated
 **Date:** 2026-11 (issue #2312; context: #358, #1903, #1906)
-**Related:** [ADR-0011](./0011-spiffe-spire-workload-identity.md) (SPIRE), [ADR-0041](./0041-least-privilege-deploy-identities.md) (deploy identities); ADR-0040 (migrations expand/contract)
+**Related:** [ADR-0011](./0011-spiffe-workload-identity.md) (identity), [ADR-0041](./0041-least-privilege-deploy-identities.md) (deploy identities); ADR-0040 (migrations expand/contract)
 **Retired:** 2026-12-09 by the owner (issue #3535, option B). The `deploy-compose.yml` workflow never succeeded on the host (two failed runs on 2026-11-22, none since), and no compose target is planned. The workflow, `COMPOSE_SECRETS.md` and `scripts/compose-secrets.sh` are removed; Compose stays a local development stack, disposable and not backed up. The split between `docker-compose.yml` (released images) and `docker-compose.build.yml` (builds) is kept.
 
 ## Decision

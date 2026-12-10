@@ -13,7 +13,7 @@ The project is a monorepo with **bun workspaces**: shared libraries in `packages
 | Runtime      | Bun 1.x (install, build); Node.js 26 (service images) |
 | Language     | TypeScript (ES2020; module: node16 or commonjs)      |
 | API          | Express.js                                           |
-| Database     | MongoDB (audit-logger), MySQL (financial-scraper), SQLite (SPIRE datastore, ADR-0065), Redis (message bus journal and dead streams) |
+| Database     | MongoDB (audit-logger), MySQL (financial-scraper), Redis (message bus journal and dead streams) |
 | Validation   | Zod                                                  |
 | Scheduling   | node-cron                                            |
 | Formatting, linting | Biome                                    |
@@ -29,9 +29,9 @@ The graph is not kept by hand: each `package.json` is the source. `bun run deps:
 ## Workload Identity & Security Model
 
 - All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, MongoDB `requireTLS` ADR-0060 / ADR-0067, Redis ADR-0047: TLS only).
-- Workload identity is provided by **SPIFFE/SPIRE** (ADR-0011): each workload is
-  attested and issued short-lived X.509-SVIDs (with a `spiffe://` URI SAN),
-  consumed via `spiffe-helper` sidecars.
+- Workload identity is provided by **SPIFFE** (ADR-0011): each workload is
+  issued short-lived X.509-SVIDs (`spiffe://` URI SAN) by cert-manager's CSI
+  driver, read as files.
 - No service trusts another without explicit certificate/bundle validation.
 
 ## Service Conventions

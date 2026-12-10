@@ -54,6 +54,6 @@ MongoDB uses schema-on-read: no migration scripts.
 docker compose down -v
 ```
 
-Removes containers **and** all named volumes (`mongo-data`, `mysql-data`, `risk-execution-data`, `spire-server-data`, `spire-agent-data`, `spire-agent-sockets`, ...). On next `docker compose up -d`, the schema is recreated by the `migrate` service.
+Removes containers **and** all named volumes (`mongo-data`, `mysql-data`, `risk-execution-data`, `spiffe-ca`, `svid-*`, ...). On next `docker compose up -d`, the schema is recreated by the `migrate` service.
 
 MySQL is pinned to 8.4 LTS (same as K8s). A `mysql-data` volume started on the 26.10 innovation image does not start on 8.4: MySQL has no downgrade. Recreate it with `docker compose down -v`.

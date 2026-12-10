@@ -6,7 +6,7 @@ protected at two levels:
 
 | Layer | Covers | Tooling |
 | --- | --- | --- |
-| **Data disk** (LUKS2 + Clevis/Tang) | Everything a host stores: MySQL, MongoDB, Redis, Loki, Prometheus, SPIRE keys and datastore, K8s Secrets (k3s datastore), the in-cluster backup volume | `deploy/host/` |
+| **Data disk** (LUKS2 + Clevis/Tang) | Everything a host stores: MySQL, MongoDB, Redis, Loki, Prometheus, K8s Secrets (SPIFFE CA key included) (k3s datastore), the in-cluster backup volume | `deploy/host/` |
 | **Backups** (age) | Every dump, from the moment it is written: in the cluster and off-site | `scripts/backup-lib.sh`, image `backup-tools` |
 
 ## Threat model

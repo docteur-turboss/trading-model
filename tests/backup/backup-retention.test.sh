@@ -60,10 +60,10 @@ component_path() {
 	mongodb-audit) P="mongodb/${ts}/${2}.archive.gz.age" ;;
 	mysql) mysql_failed "$d" || P="mysql/financial_scraper_${ts}.sql.gz.age" ;;
 	checkpoints) [[ "$d" > "$CHECKPOINTS_STOP" ]] || P="checkpoints/checkpoints_${ts}.tar.gz.age" ;;
-	spire) P="spire/keys_${ts}.json.age" ;;
+	risk) P="risk/risk_${ts}.tar.gz.age" ;;
 	esac
 }
-COMPONENTS=(mongodb-audit mysql checkpoints spire)
+COMPONENTS=(mongodb-audit mysql checkpoints risk)
 
 # Point-in-time recovery files (ADR-0031), written when WITH_PITR=true: a
 # `.pitr` starting point next to each MongoDB and MySQL dump, and binlog /
@@ -86,7 +86,7 @@ mongodb/oplog/mongodb-audit/1000.1_2000.1.bson.gz.age"
 
 build_tree() {
 	rm -rf "$BACKUP_DIR"
-	mkdir -p "$BACKUP_DIR"/{mongodb,mysql,checkpoints,spire,manifests,metrics}
+	mkdir -p "$BACKUP_DIR"/{mongodb,mysql,checkpoints,risk,manifests,metrics}
 	local d c
 	(cd "$BACKUP_DIR/mongodb" && printf '%s_020000\n' "${RUN_DAYS[@]}" | xargs mkdir -p)
 	for d in "${RUN_DAYS[@]}"; do
@@ -103,9 +103,9 @@ build_tree() {
 	echo "backup_last_run_timestamp 1" >"$BACKUP_DIR/metrics/backup.prom"
 	touch -d '2025-01-01' "$BACKUP_DIR/metrics/backup.prom"
 	# A file without timestamp in its name: only its mtime tells its age.
-	echo x >"$BACKUP_DIR/spire/old-copy.json.age"
-	touch -d "${NOW_DAY} -60 days" "$BACKUP_DIR/spire/old-copy.json.age"
-	echo x >"$BACKUP_DIR/spire/recent-copy.json.age"
+	echo x >"$BACKUP_DIR/risk/old-copy.json.age"
+	touch -d "${NOW_DAY} -60 days" "$BACKUP_DIR/risk/old-copy.json.age"
+	echo x >"$BACKUP_DIR/risk/recent-copy.json.age"
 	if $WITH_PITR; then
 		local f
 		while read -r f; do
@@ -162,7 +162,7 @@ expected() {
 		fi
 	done
 	echo "metrics/backup.prom"
-	echo "spire/recent-copy.json.age"
+	echo "risk/recent-copy.json.age"
 	! $WITH_PITR || echo "$ARCHIVES"
 }
 
@@ -195,7 +195,7 @@ check "the newest complete run of a component is kept beyond 30 days" \
 	has "checkpoints/checkpoints_${CHECKPOINTS_STOP}_020000.tar.gz.age"
 check "MongoDB run directories older than 30 days are removed whole" test ! -d "$BACKUP_DIR/mongodb/${RUN_DAYS[0]}_020000"
 check "metrics are never pruned" has "metrics/backup.prom"
-mtime_fallback() { ! has "spire/old-copy.json.age" && has "spire/recent-copy.json.age"; }
+mtime_fallback() { ! has "risk/old-copy.json.age" && has "risk/recent-copy.json.age"; }
 check "files without timestamp fall back to their mtime" mtime_fallback
 check "orphan .partial files are deleted" test -z "$(find "$BACKUP_DIR" -name '*.partial')"
 old_mysql="$(grep -c '^mysql/' "$WORK/got" || true)"
@@ -275,7 +275,7 @@ check "mid-week, mid-month run of a long component: ${got}" test "$got" = "$want
 TIMESTAMP="2026-12-01_020000"
 mkdir -p "$BACKUP_DIR/mongodb/${TIMESTAMP}"
 echo x >"$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age"
-echo x >"$BACKUP_DIR/spire/keys_${TIMESTAMP}.json.age"
+echo x >"$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age"
 echo '{}' >"$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
 tiers "first complete run of a month and week: daily weekly monthly" "daily weekly monthly" \
 	"$(offsite_tiers "mysql/financial_scraper_${TIMESTAMP}.sql.gz.age")"
@@ -293,7 +293,7 @@ for f in "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "mongodb/${TIMESTAMP}/m
 	[ "$got" = daily ] || failed "${f}: '${got}', expected daily only"
 done
 pass "PITR starting points and archives are daily only off-site (useless without the 72 h archives)"
-OUTPUTS=("mysql/financial_scraper_${TIMESTAMP}.sql.gz.age" "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "spire/keys_${TIMESTAMP}.json.age" "manifests/manifest_${TIMESTAMP}.json.age")
+OUTPUTS=("mysql/financial_scraper_${TIMESTAMP}.sql.gz.age" "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "risk/risk_${TIMESTAMP}.tar.gz.age" "manifests/manifest_${TIMESTAMP}.json.age")
 tiers "the manifest follows its dumps to every tier" "daily monthly weekly" \
 	"$(offsite_tiers "manifests/manifest_${TIMESTAMP}.json.age")"
 rm "$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
@@ -322,7 +322,7 @@ cat >"$WORK/want-copies" <<EOF
 :s3:bucket/prod/daily manifests/manifest_${TIMESTAMP}.json.age
 :s3:bucket/prod/daily mysql/financial_scraper_${TIMESTAMP}.pitr.age
 :s3:bucket/prod/daily mysql/financial_scraper_${TIMESTAMP}.sql.gz.age
-:s3:bucket/prod/daily spire/keys_${TIMESTAMP}.json.age
+:s3:bucket/prod/daily risk/risk_${TIMESTAMP}.tar.gz.age
 :s3:bucket/prod/monthly manifests/manifest_${TIMESTAMP}.json.age
 :s3:bucket/prod/monthly mysql/financial_scraper_${TIMESTAMP}.sql.gz.age
 :s3:bucket/prod/weekly manifests/manifest_${TIMESTAMP}.json.age
@@ -379,7 +379,7 @@ cat >"$WORK/want-copies" <<EOF
 :s3:bucket/prod/weekly mysql/financial_scraper_${R2}.sql.gz.age
 EOF
 diff -u "$WORK/want-copies" "$WORK/copies" &&
-	pass "the next daily run sends the failed weekly and monthly copies of the 1st again (no CA keys)" ||
+	pass "the next daily run sends the failed weekly and monthly copies of the 1st again (daily-only components left out)" ||
 	failed "catch-up copies differ"
 check "daily/ only gets the files of the run" test "$(grep -c '/daily ' "$RCLONE_LOG")" -eq 3
 # Hourly incremental run (no manifest in OUTPUTS): no catch-up.

@@ -13,7 +13,7 @@ All security and operational incidents affecting the trading-model platform shal
 
 | Level | Severity | Definition | Examples | Response Time |
 |---|---|---|---|---|
-| **L1** | Critical | Compromise of cryptographic keys, persistent unauthorised access, or extended platform outage | SPIRE CA key compromise, full platform DoS, database exfiltration | Immediate (≤ 15 min) |
+| **L1** | Critical | Compromise of cryptographic keys, persistent unauthorised access, or extended platform outage | SPIFFE CA key compromise, full platform DoS, database exfiltration | Immediate (≤ 15 min) |
 | **L2** | High | Service degradation, data integrity concern, or potential unauthorised access | SVID compromise, audit-logger failure, persistent message loss | ≤ 1 hour |
 | **L3** | Medium | Isolated service failure, configuration error, or limited data loss | Single service crash, DLQ overflow, rate limit bypass | ≤ 4 hours |
 | **L4** | Low | Minor misconfiguration, alert noise, or non-security operational issue | Stale SVID warning, minor log formatting issue | ≤ 24 hours |
@@ -29,7 +29,7 @@ Detection → Triage → Containment → Eradication → Recovery → Post-Morte
 | **Automated alerts** | Prometheus + Alertmanager, Grafana | Anomaly detection, threshold-based alerts (CPU, memory, error rates) |
 | **Health checks** | Kubernetes liveness/readiness probes, service health endpoints | `/ping` and `/health/ready` on every service ([on-call](../operations/on-call.md#health-check-endpoints)) |
 | **Audit chain verification** | Audit-logger | Hash chain verified every 15 min, alert `AuditChainBroken` ([runbook-audit-chain-broken](../operations/runbooks/runbook-audit-chain-broken.md)) |
-| **SVID rotation / trust bundle update** | SPIRE + spiffe-helper sidecars | SVID rotation propagates via the Workload API |
+| **SVID rotation / trust bundle update** | cert-manager CSI driver | SVIDs renewed in place, re-read within 5 s |
 | **Log monitoring** | Loki + Promtail | Structured log aggregation and querying |
 
 ### 3.2 Triage
@@ -46,7 +46,7 @@ Upon incident detection, the maintainer shall:
 
 | Incident Type | Containment Strategy |
 |---|---|
-| **SVID / trust compromise** | Re-register workloads via SPIRE, rotate trust bundle. Scale compromised instance to zero. Rotate affected keys |
+| **SVID / trust compromise** | Delete the Secret `spiffe-ca` (cert-manager creates a new CA), restart every Deployment. Scale compromised instance to zero. Rotate affected keys |
 | **Service misconfiguration** | Rollback to last known good configuration. Halt deployment pipeline |
 | **Data integrity issue** | Stop affected service. Restore from backup. Initiate data validation |
 | **Unauthorised access** | Revoke the API key (`AUTH_TOKENS`). Rotate affected credentials. Isolate service network |

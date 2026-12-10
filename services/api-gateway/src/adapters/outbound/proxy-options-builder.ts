@@ -12,9 +12,9 @@ import { safeHeaders } from "../../shared/proxy-header-sanitizer";
 /**
  * The outbound leg presents the gateway's own SVID so services can authenticate
  * it via mTLS/ACL (ADR-0011). Read through the TLS loader cache, so
- * spiffe-helper rotation is picked up within 5 s. SVIDs carry only a
- * `spiffe://` URI SAN, so hostname verification is disabled in favour of the
- * SPIFFE trust bundle.
+ * a renewed certificate is picked up within 5 s. The target's service name
+ * is checked against the `spiffe://` URI SAN of its SVID (ADR-0011), chained to
+ * the SPIFFE CA.
  */
 export function buildProxyOptions(
 	{ target, req, path, serviceName }: ProxyRequestOptions,

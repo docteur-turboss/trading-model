@@ -17,7 +17,7 @@ BACKUP_AGE_RECIPIENTS="$(pub key)" init_encryption 2>/dev/null
 export BACKUP_AGE_IDENTITY="$WORK/key.txt"
 
 BACKUP_DIR="$WORK/backups"
-mkdir -p "$BACKUP_DIR/mysql" "$BACKUP_DIR/spire"
+mkdir -p "$BACKUP_DIR/mysql" "$BACKUP_DIR/risk"
 
 # A complete mysqldump, gzipped.
 DUMP_OK=$'CREATE TABLE t (id INT);\nINSERT INTO t VALUES (1);\n-- Dump completed on 2026-11-01  2:00:01\n'
@@ -56,17 +56,17 @@ check "no final file for the failed dump" test ! -e "$file"
 check "no .partial file left" test -z "$(find "$BACKUP_DIR" -name '*.partial*')"
 check "the failed dump is neither in the manifest nor copied off-site" \
 	test "${#MANIFEST_ENTRIES[@]}/${#OUTPUTS[@]}" = 0/0
-if write_dump spire "$BACKUP_DIR/spire/keys_${TIMESTAMP}.json.age" printf '' 2>/dev/null; then
+if write_dump risk "$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age" printf '' 2>/dev/null; then
 	failed "an empty dump was kept"
 else
-	check "an empty dump is refused and removed" test ! -e "$BACKUP_DIR/spire/keys_${TIMESTAMP}.json.age"
+	check "an empty dump is refused and removed" test ! -e "$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age"
 fi
 
 echo "a successful dump is listed in the run manifest"
 new_run 2026-11-01_020000
 file="$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age"
 write_dump mysql "$file" dump_ok 2>/dev/null
-write_dump spire "$BACKUP_DIR/spire/keys_${TIMESTAMP}.json.age" printf '{"keys":[]}' 2>/dev/null
+write_dump risk "$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age" printf 'risk' 2>/dev/null
 write_manifest 2>/dev/null
 manifest="$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
 check "the dump is renamed to its final name" test -f "$file"
@@ -92,40 +92,40 @@ check "entry with rows is still read" out_lines "^mysql/financial_scraper_${TIME
 rm -f "$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age" "$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age" # later cases read the newest runs
 
 echo "latest = the newest run whose manifest lists the component"
-# Run 2026-11-02: MySQL failed, SPIRE succeeded. A truncated dump of that run,
+# Run 2026-11-02: MySQL failed, risk succeeded. A truncated dump of that run,
 # as backups written before the fix left them, sits next to the good one.
 new_run 2026-11-02_020000
-write_dump spire "$BACKUP_DIR/spire/keys_${TIMESTAMP}.json.age" printf '{"keys":[2]}' 2>/dev/null
+write_dump risk "$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age" printf 'risk 2' 2>/dev/null
 write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age" dump_cut 2>/dev/null || true
 write_manifest 2>/dev/null
 (printf 'DROP TABLE IF EXISTS t;\nCREATE TABLE t' | gzip | seal) >"$BACKUP_DIR/mysql/financial_scraper_2026-11-02_020000.sql.gz.age"
-# Issue #330: MySQL and SPIRE come from the same run, the last one that holds
-# both (11-01), not SPIRE of 11-02 next to MySQL of 11-01.
+# Issue #330: MySQL and risk come from the same run, the last one that holds
+# both (11-01), not risk of 11-02 next to MySQL of 11-01.
 script=restore-k8s.sh
-out="$(restore_dry "$script" --components mysql,spire || true)"
+out="$(restore_dry "$script" --components mysql,risk || true)"
 same_run() {
 	out_lines 'Restoring run 2026-11-01_020000' \
 		'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
-		'Restoring spire from: .*keys_2026-11-01_020000' &&
-		! out_lines '2026-11-02_020000.json.age|financial_scraper_2026-11-02'
+		'Restoring risk from: .*risk_2026-11-01_020000' &&
+		! out_lines '2026-11-02_020000.tar.gz.age|financial_scraper_2026-11-02'
 }
-check "$script: MySQL and SPIRE both from the last complete run (11-01), 11-02 skipped" same_run
+check "$script: MySQL and risk both from the last complete run (11-01), 11-02 skipped" same_run
 # One component alone still takes the newest run that has it.
-out="$(restore_dry "$script" --components spire || true)"
-check "$script: SPIRE alone from its newest run (11-02)" out_lines 'Restoring spire from: .*keys_2026-11-02_020000'
+out="$(restore_dry "$script" --components risk || true)"
+check "$script: risk alone from its newest run (11-02)" out_lines 'Restoring risk from: .*risk_2026-11-02_020000'
 # No run holds every component: refused, nothing touched.
-if out="$(restore_dry "$script" --components mysql,spire,checkpoints)"; then
+if out="$(restore_dry "$script" --components mysql,risk,checkpoints)"; then
 	failed "$script accepted components no single run holds"
 else
 	check "$script exits 1 when no run holds every component" out_lines 'no single run holds every requested component'
 fi
 # Explicit opt-in: the old per-component rule, one warning per component.
-out="$(restore_dry "$script" --allow-mixed-runs --components mysql,spire || true)"
+out="$(restore_dry "$script" --allow-mixed-runs --components mysql,risk || true)"
 check "$script --allow-mixed-runs: per-component runs, one warning each" out_lines \
 	'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
-	'Restoring spire from: .*keys_2026-11-02_020000' \
+	'Restoring risk from: .*risk_2026-11-02_020000' \
 	'mysql: taken from run 2026-11-01_020000 on its own' \
-	'spire: taken from run 2026-11-02_020000 on its own'
+	'risk: taken from run 2026-11-02_020000 on its own'
 
 echo "--timestamp refuses a component the run did not back up"
 if out="$(restore_dry "$script" --components mysql --timestamp 2026-11-02_020000)"; then
@@ -236,19 +236,6 @@ no_manifest_refused() {
 		! out_lines 'Restoring mysql from'
 }
 check "refused with --timestamp: no manifest, no restore" no_manifest_refused
-
-echo "restore-k8s.sh restores SPIRE only from a run taken since ADR-0065"
-new_run 2026-11-05_020000
-write_dump spire "$BACKUP_DIR/spire/data_${TIMESTAMP}.tar.age" printf 'tar' 2>/dev/null
-write_manifest 2>/dev/null
-out="$(restore_dry restore-k8s.sh --components spire --timestamp 2026-11-05_020000 || true)"
-tar_restored() {
-	out_lines 'Restoring spire from: .*data_2026-11-05_020000.tar' &&
-		! out_lines 'taken before ADR-0065'
-}
-check "a datastore + keys tar (data_<TS>.tar) is restored" tar_restored
-out="$(restore_dry "$script" --components spire --timestamp 2026-11-01_020000 || true)"
-check "keys.json alone (datastore was in MySQL) is refused" out_lines 'taken before ADR-0065'
 
 echo "prune_old removes the partial files of a killed run"
 touch "$BACKUP_DIR/mysql/financial_scraper_2026-11-04_020000.sql.gz.age.partial"

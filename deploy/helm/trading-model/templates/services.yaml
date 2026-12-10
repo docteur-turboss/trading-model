@@ -107,35 +107,6 @@ spec:
               app.kubernetes.io/component: {{ $name }}
         {{- end }}
       {{- end }}
-      # SPIFFE mTLS (ADR-0011): the sidecar writes the pod's SVID into `svid`.
-      initContainers:
-        - name: spiffe-helper
-          image: {{ $root.Values.spiffeHelper.image }}
-          imagePullPolicy: IfNotPresent
-          restartPolicy: Always
-          startupProbe:
-            httpGet:
-              path: /ready
-              port: 8081
-            periodSeconds: 1
-            failureThreshold: 120
-          args:
-            - -config
-            - /etc/spiffe-helper/helper.conf
-          volumeMounts:
-            - name: spiffe-helper-config
-              mountPath: /etc/spiffe-helper
-              readOnly: true
-            - name: spire-agent-socket
-              mountPath: /run/spire/agent-sockets
-            - name: svid
-              mountPath: /run/spire/svid
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
       containers:
         - name: {{ $name }}
           {{- if $node }}
@@ -210,8 +181,9 @@ spec:
                   - sleep {{ default 10 $s.preStopSeconds }}
           volumeMounts:
             {{- if $node }}
-            - name: svid
-              mountPath: /run/spire/svid
+            - name: spiffe
+              mountPath: /var/run/secrets/spiffe.io
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             {{- end }}
@@ -226,17 +198,14 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-        - name: spiffe-helper-config
-          configMap:
-            name: spiffe-helper
-        # Workload API socket from the SPIFFE CSI driver (node-agents): the
-        # restricted Pod Security profile forbids a hostPath.
-        - name: spire-agent-socket
+        # SPIFFE certificate (ADR-0011), issued by the Issuer spiffe-ca and renewed
+        # by the cert-manager CSI driver: `identity` (default: the service name) is
+        # its URI SAN spiffe://trading-model.local/ns/<namespace>/sa/<identity> and DNS SAN.
+        - name: spiffe
           csi:
-            driver: csi.spiffe.io
+            driver: csi.cert-manager.io
             readOnly: true
-        - name: svid
-          emptyDir: {}
+            volumeAttributes: {{- include "tm.spiffe" (dict "root" $root "identity" (default $name $s.identity) "group" "10001") | nindent 14 }}
         {{- with $s.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

@@ -21,3 +21,15 @@ app.kubernetes.io/part-of: trading-model
 {{- if $s.bus }}{{ $bus = merge (dict "REDIS_USERNAME" .name) .root.Values.busConfig }}{{ end -}}
 {{- toYaml (merge (deepCopy (default dict $s.config)) $bus .root.Values.config (dict "APP_VERSION" (default "dev" .root.Values.release.version))) -}}
 {{- end }}
+
+{{/* volumeAttributes of the csi.cert-manager.io volume of SPIFFE identity `.identity` (ADR-0011), files readable by gid `.group`. */}}
+{{- define "tm.spiffe" -}}
+csi.cert-manager.io/issuer-name: spiffe-ca
+csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/{{ .identity }}
+csi.cert-manager.io/dns-names: {{ .identity }}
+csi.cert-manager.io/key-algorithm: ECDSA
+csi.cert-manager.io/duration: {{ .root.Values.spiffeDuration }}
+# Renewed with 20 min left: CertificateExpiry fires under 15.
+csi.cert-manager.io/renew-before: 20m
+csi.cert-manager.io/fs-group: {{ .group | quote }}
+{{- end }}

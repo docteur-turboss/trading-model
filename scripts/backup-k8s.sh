@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #  Trading Model — Database Backup Script (Kubernetes)
-#  Usage:  bash scripts/backup-k8s.sh [--dry-run] [--components mongodb-audit,mysql,checkpoints,spire,risk]
+#  Usage:  bash scripts/backup-k8s.sh [--dry-run] [--components mongodb-audit,mysql,checkpoints,risk]
 #          BACKUP_DIR=/backups BACKUP_S3_BUCKET=s3://my-bucket/backups
 #          BACKUP_AGE_RECIPIENTS=age1... (encryption, see backup-lib.sh)
 #          RETENTION_DAYS, RETENTION_WEEKLY_WEEKS, RETENTION_MONTHLY_MONTHS,
@@ -12,7 +12,7 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 # UTC: restore-k8s.sh --until compares these stamps with the requested instant.
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
 DRY_RUN=false
-COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
+COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
 METRICS_FILE="${METRICS_FILE:-}"
@@ -134,16 +134,13 @@ backup_mysql() {
 
 # Path, relative to BACKUP_DIR, of this run's dump of volume component `$1`.
 volume_file() {
-  case "$1" in
-    spire) echo "spire/data_${TIMESTAMP}.tar${AGE_SUFFIX}" ;;
-    *) echo "$1/$1_${TIMESTAMP}.tar.gz${AGE_SUFFIX}" ;;
-  esac
+  echo "$1/$1_${TIMESTAMP}.tar.gz${AGE_SUFFIX}"
 }
 
 # Component `$1`: a tar of a volume, streamed by command `$3...` run in
-# container `$2` (`<pod component>:<container>`, or one name for both).
+# container `$2` of the pod of the same component.
 backup_volume() {
-  local key="$1" component="${2%%:*}" container="${2#*:}"
+  local key="$1" component="$2" container="$2"
   shift 2
   log "Starting ${key} backup (${container} volume)..."
   mkdir -p "${BACKUP_DIR}/${key}"
@@ -171,23 +168,6 @@ backup_volume() {
     write_metric "$key" 0
   fi
 }
-
-# One tar (spire/data_<TS>.tar), like the Docker backup: the SQLite datastore
-# (bundle, CA journal, entries), snapshotted with `sqlite3 .backup` while the
-# server runs, then keys-sqlite.json (CA private keys), read AFTER the
-# snapshot on purpose: SPIRE stores a new CA key before journaling it, so the
-# key file holds every key that journal refers to (ADR-0065, issue #330).
-# Through the spire-entries sidecar (alpine + sqlite): the spire-server image
-# has no shell. The snapshot sits in its /tmp (memory) until streamed.
-SPIRE_BACKUP_SH=$(cat <<'SH'
-set -e
-d=$(mktemp -d)
-trap 'rm -rf "$d"' EXIT
-sqlite3 /run/spire/data/datastore.sqlite3 ".backup $d/datastore.sqlite3"
-cp /run/spire/data/keys-sqlite.json "$d/"
-tar -C "$d" -cf - datastore.sqlite3 keys-sqlite.json
-SH
-)
 
 # db-backup-volumes (`stage`) alone may exec into the Deployment pods; db-backup
 # (`adopt`) takes its dumps into its own run, so one manifest still holds every
@@ -234,7 +214,7 @@ IFS=',' read -ra PARTS <<< "$COMPONENTS"
 for part in "${PARTS[@]}"; do
   if [ "$VOLUME_MODE" = adopt ]; then
     case "$part" in
-      checkpoints|risk|spire) adopt_dump "$part"; continue ;;
+      checkpoints|risk) adopt_dump "$part"; continue ;;
     esac
   fi
   case "$part" in
@@ -243,7 +223,6 @@ for part in "${PARTS[@]}"; do
     checkpoints)  backup_volume checkpoints trader-trainer tar czf - -C /data/checkpoints . ;;
     # *.json only: never a half-written tmp file (JsonFile renames it into place).
     risk)         backup_volume risk risk-execution sh -c 'cd /data/risk-execution && tar czf - *.json' ;;
-    spire)        backup_volume spire spire-server:spire-entries sh -c "$SPIRE_BACKUP_SH" ;;
     *)            fail "Unknown component: ${part}"; write_metric "$part" 0 ;;
   esac
 done

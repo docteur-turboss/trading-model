@@ -7,7 +7,6 @@ database host.
 | Database | K8s topology ([ADR-0020](../../adr/0020-database-topology-as-deployed.md)) | Failover |
 | --- | --- | --- |
 | MySQL (market data) | StatefulSet `mysql`, Service `mysql-primary` pinned to pod `mysql-0` | **none** |
-| SPIRE server (SQLite datastore + CA keys, [ADR-0065](../../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)) | Deployment `spire-server`, 1 replica, PVC `spire-server-data` | **none** (SVIDs stay valid about 2 h after it stops) |
 | MongoDB audit trail | StatefulSet `mongo-audit`, replica set `rs0-audit`, database `audit` | automatic (replica set) |
 | Redis (bus journal) | StatefulSet `redis`, 1 pod | **none** |
 
@@ -91,38 +90,6 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
    kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=<overlay replicas>
    ```
 
-## SPIRE server
-
-**Alerts:** `CertificateExpiry` (an SVID with less than 90 minutes left), `KubeWorkloadUnavailable`,
-workloads failing mTLS, pods stuck without SVID  
-**Severity:** L1
-
-Datastore and CA keys (`datastore.sqlite3`, `keys-sqlite.json`) live on the
-RWO PVC `spire-server-data`. Recovery window: about 2 h after the server stops.
-Pods started meanwhile get no identity.
-
-1. **Pod crashed:** the Deployment recreates it on the same volume. Check
-   `kubectl exec -n trading-model deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server healthcheck -socketPath /run/spire/server-sockets/api.sock`.
-2. **Node lost:** as for `mysql-0`, the pod comes back once the node is known
-   gone and the volume can attach elsewhere.
-3. **Volume lost or corrupted:** restore the datastore and CA keys of the
-   last run (the script stops the server, writes both files, starts it and
-   runs its healthcheck):
-   ```bash
-   BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-     bash scripts/restore-k8s.sh --components spire
-   ```
-   The trust bundle comes back unchanged. If the server already started a new
-   CA on an empty volume, the SPIRE agents notice the change and bootstrap
-   again from the `spire-bundle` ConfigMap within about a minute
-   (`rebootstrap_mode`); `kubectl -n trading-model-node rollout restart daemonset/spire-agent`
-   does it at once. A workload that still rejects its peers holds an SVID of
-   the other CA: restart its pod.
-4. **No usable backup:** delete the PVC and let the server start empty. It
-   creates a new CA in the same trust domain, the `spire-entries` sidecar
-   recreates the entries and the agents bootstrap again; restart the
-   workloads that keep failing mTLS.
-
 ## MongoDB (audit trail)
 
 **Alerts:** `ServiceDown` on `audit-logger`,
@@ -192,7 +159,7 @@ of `audit.*` in place (use `--into-scratch` to inspect).
 ### After a MongoDB or MySQL restore
 
 ```bash
-# Read-only business checks: audit chain, market_candles, SPIRE entries and bundle
+# Read-only business checks: audit chain, market_candles
 K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
 ```
 

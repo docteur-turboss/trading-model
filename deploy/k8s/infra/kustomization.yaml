@@ -8,7 +8,7 @@ resources:
   - mongo-tls.yaml
   - mysql.yaml
   - mongo-audit.yaml
-  - spire
+  - spiffe-ca.yaml
   - otel-collector.yaml
   - jaeger.yaml
   - monitoring.yaml
