@@ -592,6 +592,8 @@ upgrade() {
 		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
 		# as the first Helm deploy of deploy.yml), on the images of N-1. Remove after the first Helm release.
 		log "the chart adopts the services of N-1 (helm --take-ownership, images of N-1)"
+		# The chart's pods mount certificates of the Issuer spiffe-ca, which the overlay of N brings later.
+		$KN apply -f "$ROOT/deploy/k8s/infra/spiffe-ca.yaml" || return 1
 		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || fail "the chart did not adopt the services of N-1" || return
 		before_templates="$(templates)"
 	fi

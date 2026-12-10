@@ -308,6 +308,7 @@ jobs:
           up -d --wait --wait-timeout 600
           financial-scraper trader-trainer
           api-gateway audit-logger model-evaluator risk-execution decision-consumer edge-proxy
+          docker-socket-proxy
       # Issue #844: no container of the started stack may publish on every interface.
       - name: "No port published on 0.0.0.0 or ::"
         run: |
