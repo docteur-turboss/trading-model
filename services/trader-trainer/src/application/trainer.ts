@@ -154,8 +154,17 @@ export class Trainer {
 			const { windowSets } = validation;
 			const session = await this._runSession(symbol, windowSets, signal);
 			const success = await this._complete(symbol, session, windowSets);
+			// shortcut: the analyst session adds to this session (TRAINER_TIME_BUDGET_MS each), give it its own budget if the cycle runs late.
 			if (this._deps.settings.sectorManager && !signal.aborted) {
-				await this._completeAnalyst(symbol, windowSets, signal);
+				// The asset model is already stored and published: an analyst failure must not fail it (ADR-0017).
+				await this._completeAnalyst(symbol, windowSets, signal).catch((err) =>
+					getLogger().error("Analyst training failed", {
+						context: {
+							symbol: `analyst.${symbol}`,
+							err: normalizeError(err).message,
+						},
+					})
+				);
 			}
 			return success;
 		});
@@ -180,6 +189,7 @@ export class Trainer {
 		for (const symbol of symbols) {
 			this._reportFeatureDrift(symbol);
 		}
+		// shortcut: no analyst is trained for grouped symbols (FEATURE_SECTOR_MANAGER ignored here), train one per symbol when sectors need them.
 		return await this._start(symbols[0], async (signal) => {
 			const session = await this._runSession(symbols[0], windowSets, signal);
 			const trunk = trunkSha256(

@@ -249,12 +249,16 @@ export async function runAnalystSession(
 		// The worker reads its stop message between generations (ADR-0058).
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
-	const best = scored[0]?.genome ?? population[0];
+	// No generation ran: the untrained genome has no bounds, never publish it.
+	if (!scored[0]) {
+		throw new Error("No analyst generation ran");
+	}
+	const best = scored[0].genome;
 	return {
 		bestGenome: best,
 		bestFitness: last.test?.length
 			? analystFitness(best, last.test)
-			: (scored[0]?.fitness ?? 0),
+			: scored[0].fitness,
 		generation,
 	};
 }
