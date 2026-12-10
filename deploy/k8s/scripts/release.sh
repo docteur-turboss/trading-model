@@ -240,12 +240,12 @@ render() {
 # The observability charts, pinned (their CRDs: deploy-identity.sh cluster), and what they read
 # from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
 monitoring() {
-	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" repo=https://prometheus-community.github.io/helm-charts env=() sum
-	[ ! -f "$overlay/monitoring-values.yaml" ] || env=(-f "$overlay/monitoring-values.yaml")
+	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" repo=https://prometheus-community.github.io/helm-charts extra=() sum
+	[ ! -f "$overlay/monitoring-values.yaml" ] || extra=(-f "$overlay/monitoring-values.yaml")
 	# Grafana reads its provisioning at startup only: a change rolls the pod.
 	sum=$(cat "$infra/config/datasources.yml" "$infra"/dashboards/* | sha256sum | cut -c1-16)
 	helm template monitoring kube-prometheus-stack --repo "$repo" --version 94.7.1 -n "$ns" \
-		-f "$infra/monitoring-values.yaml" "${env[@]}" --set "kube-state-metrics.namespaces=$ns" \
+		-f "$infra/monitoring-values.yaml" "${extra[@]}" --set "kube-state-metrics.namespaces=$ns" \
 		--set-string "grafana.podAnnotations.checksum/provisioning=$sum" || return 1
 	helm template blackbox-exporter prometheus-blackbox-exporter --repo "$repo" --version 12.1.1 -n "$ns" \
 		-f "$infra/blackbox-values.yaml" || return 1
