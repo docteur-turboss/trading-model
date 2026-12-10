@@ -9,7 +9,7 @@
 // Usage: node scripts/compose-ports-check.mjs [rootDir]
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
-import { walk } from './lib/fs.mjs';
+import { exitOnErrors, walk } from './lib/fs.mjs';
 
 // Exceptions: "<repo-relative file>:<line>" of a `ports:` item allowed to publish wider. Keep empty.
 export const EXCEPTIONS = [];
@@ -99,9 +99,6 @@ if (process.argv[1]?.endsWith('compose-ports-check.mjs')) {
   if (existsSync(join(root, ISOLATE))) {
     errors.push(...isolateDrift(readFileSync(join(root, 'docker-compose.yml'), 'utf8'), readFileSync(join(root, ISOLATE), 'utf8')));
   }
-  if (errors.length) {
-    console.error(`compose-ports-check: ${errors.length} error(s) (issues #844, #3772):\n${errors.join('\n')}`);
-    process.exit(1);
-  }
+  exitOnErrors('compose-ports-check failed (issues #844, #3772)', errors);
   console.log('compose-ports-check: all published ports bind 127.0.0.1, isolate overlay lists every service');
 }

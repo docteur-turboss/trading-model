@@ -159,10 +159,6 @@ async function runSteps(connection, id, direction, file) {
   }
 }
 
-/**
- * Records the migration as applied (up) or removed (down) and clears its
- * step journal, in one transaction.
- */
 async function finish(connection, id, direction, checksum, duration) {
   await connection.beginTransaction();
   try {
@@ -377,7 +373,6 @@ async function indexBuild(connection) {
   }
 }
 
-/** Runs `fn` holding the server-wide named lock `name`, waiting up to `seconds` for it. */
 async function withLock(connection, name, seconds, busy, fn) {
   const [[{ locked }]] = await connection.query('SELECT GET_LOCK(?, ?) AS locked', [name, seconds]);
   if (locked !== 1) throw new Error(busy);

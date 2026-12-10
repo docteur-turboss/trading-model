@@ -11,7 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { ROOT, walk, workspaceDirs } from './lib/fs.mjs';
+import { exitOnErrors, ROOT, walk, workspaceDirs } from './lib/fs.mjs';
 
 const LIST = process.argv.includes('--list');
 
@@ -144,13 +144,11 @@ for (const name of Object.keys(ALLOWED_UNSET)) {
 
 if (LIST) console.table(rows);
 if (errors.length) {
-  console.error(`config-flags check failed (${errors.length}):`);
-  for (const error of errors) console.error(`  - ${error}`);
   console.error(
     'Set the variable in a profile, remove the code it gates, or add it to ALLOWED_UNSET with a reason; document every variable in docs/deployment/ENV.md.',
   );
-  process.exit(1);
 }
+exitOnErrors('config-flags check failed', errors);
 const counts = {};
 for (const row of rows) counts[row.kind] = (counts[row.kind] ?? 0) + 1;
 console.log(

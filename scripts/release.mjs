@@ -10,7 +10,6 @@ const GITMOJI_MAP = {
   ':sparkles:': 'feat',
   '✨': 'feat',
   ':label:': 'feat',
-  '🏷️': 'feat',
   ':tada:': 'feat',
   '🎉': 'feat',
   ':bug:': 'fix',
@@ -18,7 +17,6 @@ const GITMOJI_MAP = {
   ':ambulance:': 'fix',
   '🚑': 'fix',
   ':pencil2:': 'fix',
-  '✏️': 'fix',
   ':fire:': 'fix',
   '🔥': 'fix',
   ':memo:': 'docs',
@@ -30,11 +28,9 @@ const GITMOJI_MAP = {
   ':shirt:': 'style',
   '👕': 'style',
   ':recycle:': 'refactor',
-  '♻️': 'refactor',
   ':art:': 'refactor',
   '🎨': 'refactor',
   ':wastebasket:': 'refactor',
-  '🗑️': 'refactor',
   ':zap:': 'perf',
   '⚡': 'perf',
   ':rocket:': 'perf',
@@ -50,9 +46,7 @@ const GITMOJI_MAP = {
   ':pushpin:': 'chore',
   '📌': 'chore',
   ':arrow_up:': 'chore',
-  '⬆️': 'chore',
   ':arrow_down:': 'chore',
-  '⬇️': 'chore',
   ':construction_worker:': 'ci',
   '👷': 'ci',
   ':green_heart:': 'ci',
@@ -60,7 +54,6 @@ const GITMOJI_MAP = {
   ':lock:': 'security',
   '🔒': 'security',
   ':shield:': 'security',
-  '🛡️': 'security',
 };
 
 const SCOPE_TO_PACKAGE = {
@@ -173,10 +166,8 @@ function getBumpType(commits) {
 function updatePackageJson(pkgPath, newVersion) {
   const filePath = join(ROOT, pkgPath, 'package.json');
   const pkg = JSON.parse(readFileSync(filePath, 'utf-8'));
-  const oldVersion = pkg.version;
   pkg.version = newVersion;
   writeFileSync(filePath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
-  return oldVersion;
 }
 
 const REPO_URL = process.env.GITHUB_REPOSITORY
@@ -189,16 +180,12 @@ function formatChangelogLine(c) {
   return `- ${hash} ${scope}${c.subject}`;
 }
 
+// In the order of the notes.
 const TYPE_LABEL = {
-  breaking: '💥 Breaking', feat: '✨ Features', fix: '🐛 Fix', perf: '⚡ Perf', security: '🔒 Security', docs: '📝 Docs', other: 'Other',
-  refactor: '♻️ Refactor', test: '✅ Test', chore: '🔧 Chore', ci: '👷 CI', style: '💄 Style',
+  breaking: '💥 Breaking', feat: '✨ Features', fix: '🐛 Fix', perf: '⚡ Perf', refactor: '♻️ Refactor', style: '💄 Style',
+  docs: '📝 Docs', test: '✅ Test', chore: '🔧 Chore', ci: '👷 CI', security: '🔒 Security', other: 'Other',
 };
 const FOLDED_TYPES = new Set(['refactor', 'test', 'chore', 'ci', 'style']);
-
-const TYPE_ORDER = [
-  'breaking', 'feat', 'fix', 'perf', 'refactor', 'style',
-  'docs', 'test', 'chore', 'ci', 'security', 'other',
-];
 
 function parseArgs() {
   const args = { dryRun: false, bump: null, version: null, publish: false, prepare: false, tag: false, prerelease: null, notes: null };
@@ -342,22 +329,22 @@ function groupByScope(commits) {
 }
 
 function handleExplicitVersion(args) {
-  const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
-  console.log(`  Root: ${rootPkg.version} → ${args.version}\n`);
-  bumpRoot(rootPkg, args.version, args.dryRun);
+  console.log(`  Root: ${rootVersion()} → ${args.version}\n`);
+  bumpRoot(args.version, args.dryRun);
   console.log(`\n  ── Release ${args.version} ──\n`);
   if (args.dryRun) console.log("  ⚠️  Dry run — no files written\n");
   else console.log("  ✓ package.json updated");
   console.log();
 }
 
+const rootVersion = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version;
+
 function resolveVersion(args, allCommits, stableTag) {
-  const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
-  const oldRootVer = rootPkg.version;
+  const oldRootVer = rootVersion();
   const rootBump = args.bump || getBumpType(allCommits);
   const target = bumpVersion(baseVersion(oldRootVer, stableTag), rootBump);
   const newVersion = args.prerelease ? prereleaseVersion(target, args.prerelease) : target;
-  return { rootPkg, oldRootVer, rootBump, newVersion };
+  return { oldRootVer, rootBump, newVersion };
 }
 
 /**
@@ -382,26 +369,19 @@ function bumpPackages(scoped, args, dryRun, stableTag) {
   return bumps;
 }
 
-/** Sets every services/<dir>/package.json to the release version: the root version is the tag and the image tag. */
-function alignServices(newVersion) {
-  for (const dir of readdirSync(join(ROOT, 'services'))) {
-    if (existsSync(join(ROOT, 'services', dir, 'package.json'))) {
-      updatePackageJson(`services/${dir}`, newVersion);
-    }
-  }
-}
-
-function bumpRoot(rootPkg, newVersion, dryRun) {
+/** Sets the root and every services/<dir>/package.json to the release version: the root version is the tag and the image tag. */
+function bumpRoot(newVersion, dryRun) {
   if (dryRun) return;
-  alignServices(newVersion);
-  rootPkg.version = newVersion;
-  writeFileSync(join(ROOT, 'package.json'), `${JSON.stringify(rootPkg, null, 2)}\n`, 'utf-8');
+  for (const dir of readdirSync(join(ROOT, 'services'))) {
+    if (existsSync(join(ROOT, 'services', dir, 'package.json'))) updatePackageJson(`services/${dir}`, newVersion);
+  }
+  updatePackageJson('.', newVersion);
 }
 
 function writeChangelogSection(entries, header) {
   if (entries.length === 0) return '';
   let section = `### ${header}\n\n`;
-  for (const t of TYPE_ORDER) {
+  for (const t of Object.keys(TYPE_LABEL)) {
     const filtered = entries.filter(c => c.type === t);
     if (filtered.length === 0) continue;
     const lines = filtered.map(formatChangelogLine).join('\n');
@@ -465,7 +445,7 @@ function publishRelease(newVersion, args) {
  * commit is reachable from both, which `lastStableTag` needs). Refuses a main that is not origin/main, and a squashed PR.
  */
 function tagRelease() {
-  const tag = `v${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version}`;
+  const tag = `v${rootVersion()}`;
   runOrDie('git fetch origin main --quiet');
   if (runOrDie('git rev-parse HEAD') !== runOrDie('git rev-parse origin/main')) {
     die('  ✗ HEAD is not origin/main: run `git pull --ff-only` first.\n');
@@ -509,9 +489,9 @@ function main() {
   }
 
   const { scoped, unscoped } = groupByScope(allCommits);
-  const { rootPkg, oldRootVer, rootBump, newVersion } = resolveVersion(args, allCommits, stableTag);
+  const { oldRootVer, rootBump, newVersion } = resolveVersion(args, allCommits, stableTag);
   const bumps = bumpPackages(scoped, args, args.dryRun, stableTag);
-  bumpRoot(rootPkg, newVersion, args.dryRun);
+  bumpRoot(newVersion, args.dryRun);
   console.log(buildReleaseNotes(bumps, scoped, unscoped, newVersion));
   printSummary(bumps, oldRootVer, newVersion, rootBump, args.dryRun);
   publishRelease(newVersion, args);
