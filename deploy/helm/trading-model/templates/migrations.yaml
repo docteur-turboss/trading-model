@@ -184,7 +184,7 @@ spec:
   ttlSecondsAfterFinished: 600
   backoffLimit: 2
   # 012 copies market_trades by batches: ~135 s per 3 M rows on the CI SSD, several times
-  # that on the staging-local HDD (issue #2377). run-migrations.sh waits as long.
+  # that on the staging-local HDD (issue #2377). The helm --timeout of release.sh is longer.
   activeDeadlineSeconds: {{ mul 900 $.Values.timeoutFactor }}
   template:
     metadata:
