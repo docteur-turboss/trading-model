@@ -556,6 +556,20 @@ upgrade() {
 	local started=$SECONDS before_templates before_migrations
 	# The images of N-1 read the signal registry of N-1: a newer one may hold keys they refuse.
 	local previous_registry=(--set-file "signalRegistry=$PREVIOUS/services/financial-scraper/src/config/signal-registry.json")
+	# shortcut: the images of N-1 before the single Redis authenticate only through Sentinel or a URL that
+	# carries the user (test passwords in a kind ConfigMap); remove once N-1 runs the single Redis.
+	if [ -f "$PREVIOUS/deploy/k8s/infra/redis-ha.sh" ]; then
+		local svc pw
+		{
+			echo "services:"
+			for svc in audit-logger decision-consumer model-evaluator risk-execution trader-trainer; do
+				pw="$($KN get secret trading-model-secrets -o "jsonpath={.data.REDIS_$(echo "$svc" | tr 'a-z-' 'A-Z_')_PASSWORD}" | base64 -d | jq -sRr @uri)"
+				[ -n "$pw" ] || fail "no Redis password for $svc" || return
+				echo "  $svc: {config: {REDIS_URL: \"redis://$svc:$pw@redis-headless:6380\"}}"
+			done
+		} >"$WORK/bus-previous.yaml"
+		previous_registry+=(-f "$WORK/bus-previous.yaml")
+	fi
 	# Admin step: ClusterRoles and bindings come from the admin; the identities only deploy.
 	identities || return 1
 	before_templates="$(templates)"
