@@ -527,13 +527,13 @@ describe("rss", () => {
 			),
 			"utf8"
 		);
-		expect(RSS.normalizeDocuments(xml)).toEqual([
-			expect.objectContaining({
-				key: "https://news.example.com/markets/class-action-chipmaker",
-				publishedAt: "2026-12-09T14:15:00.000Z",
-			}),
-			expect.objectContaining({ publishedAt: "2026-12-09T11:00:00.000Z" }),
-		]);
+		// Real response truncated (2026-12-10): no weekday in pubDate, same article on several sites.
+		const docs = RSS.normalizeDocuments(xml);
+		expect(docs).toHaveLength(4);
+		expect(docs[0]).toMatchObject({
+			key: expect.stringContaining("dailyadvance.com/news/national/missouri"),
+			publishedAt: "2026-12-10T23:45:00.000Z",
+		});
 	});
 
 	it.each([

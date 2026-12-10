@@ -1279,7 +1279,7 @@
 				"termsUrl": "https://www.gdeltproject.org/about.html#termsofuse",
 				"attribution": "Source: The GDELT Project",
 				"auth": "none",
-				"maxRequestsPerMinute": 6
+				"maxRequestsPerMinute": 1
 			},
 			"requests": [
 				{
