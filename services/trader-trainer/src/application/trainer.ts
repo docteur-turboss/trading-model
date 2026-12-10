@@ -91,6 +91,7 @@ export class Trainer {
 	>();
 	private readonly _belowBuyAndHold = new Map<TradingSymbol, number>();
 	/** FEATURE_SECTOR_MANAGER: newest stored analyst of each symbol, its sector and newest fold. */
+	// shortcut: in memory only, a restart forgets the analysts until each is retrained; rebuild from the store if sectors must train right after a restart.
 	private readonly _analysts = new Map<
 		TradingSymbol,
 		{
