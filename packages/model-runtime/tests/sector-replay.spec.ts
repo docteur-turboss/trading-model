@@ -189,10 +189,8 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(ratios.feesPaid).toBeGreaterThan(0);
 		expect(() => replaySectors(base)).toThrow("need an allocator");
 	});
-});
 
-describe("attention pooling", () => {
-	it("sizes the manager input from the heads and refuses missing weights", () => {
+	it("sizes the attention manager input from the heads and refuses missing weights", () => {
 		expect(managerInputDim(WIDTH, "attention", 2)).toBe(15);
 		const signal = toAssetSignal([0, 0, 0, 0, 0]);
 		expect(() => poolSignals([signal], "attention")).toThrow(/heads/);

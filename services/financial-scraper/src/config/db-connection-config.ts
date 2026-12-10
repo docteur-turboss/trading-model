@@ -14,8 +14,12 @@ import {
  * name. An unreadable file throws: the service must not start in plain text
  * when TLS was asked for. `DB_SSL_CERT` and `DB_SSL_KEY` (paths) are the client
  * certificate of the MySQL user (issue #767): both or none.
+ * `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` lets mysql2 fetch the server RSA key
+ * without TLS (compose and DB specs only).
  */
-export function createDbConfigFromEnv(): DbConnectionConfig {
+export function createDbConfigFromEnv(): DbConnectionConfig & {
+	allowPublicKeyRetrieval?: boolean;
+} {
 	const {
 		DB_SSL_CA: caPath,
 		DB_SSL_CERT: certPath,
@@ -40,6 +44,10 @@ export function createDbConfigFromEnv(): DbConnectionConfig {
 		user: DbUser.of(user),
 		password: DbPassword.of(password),
 		database: DbName.of(process.env.DB_NAME ?? "financial_scraper"),
+		// mysql2 >= 3.25 refuses the RSA key exchange over plain TCP: only the compose stack (no TLS) opts in.
+		...(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === "true"
+			? { allowPublicKeyRetrieval: true }
+			: {}),
 		...(caPath
 			? {
 					ssl: {

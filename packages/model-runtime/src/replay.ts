@@ -66,6 +66,8 @@ export interface SimulatorParams {
 	observePosition: boolean;
 	/** Cap the model was trained with (manifest `riskLimits`); default when absent. */
 	maxExposureFraction?: number;
+	/** FEATURE_BRACKET_EXITS (ADR-0096): stop and 1:2 target on every entry. */
+	bracketExits?: boolean;
 }
 
 /** Network shape of a genome; the trainer adds its training settings. */
@@ -118,18 +120,7 @@ export function policyAgentConfig(
 		tradeFraction: simulator.tradeFraction,
 		inputMask: network.inputMask,
 		observePosition: simulator.observePosition,
-	};
-}
-
-function emptyLayer(fanIn: number, fanOut: number): LayerMemory {
-	return {
-		fanIn: PositiveInt.of(fanIn),
-		fanOut: PositiveInt.of(fanOut),
-		weights: new Float32Array(fanIn * fanOut),
-		bias: new Float32Array(fanOut),
-		// Inference only: no backprop reads the gradients.
-		gradW: new Float32Array(0),
-		gradB: new Float32Array(0),
+		bracketExits: simulator.bracketExits,
 	};
 }
 
@@ -140,9 +131,17 @@ export function inferenceEngine(
 ): FeedForwardEngine {
 	const config = mergeConfig(policyNetworkConfig(network));
 	const sizes = config.neuronsByLayer;
-	const layers = sizes
-		.slice(1)
-		.map((fanOut, idx) => emptyLayer(sizes[idx], fanOut));
+	const layers = sizes.slice(1).map(
+		(fanOut, idx): LayerMemory => ({
+			fanIn: sizes[idx],
+			fanOut,
+			weights: new Float32Array(sizes[idx] * fanOut),
+			bias: new Float32Array(fanOut),
+			// Inference only: no backprop reads the gradients.
+			gradW: new Float32Array(0),
+			gradB: new Float32Array(0),
+		})
+	);
 	setWeights(layers, weights);
 	return new FeedForwardEngine(config, layers);
 }
@@ -164,6 +163,7 @@ function greedyAgent(
 
 /** The `playEpisode` view of an agent. */
 const player = (agent: TradingAgent) => ({
+	bar: (step: CandleStep) => agent.onBar(step),
 	step: (step: CandleStep, barsSince?: number) =>
 		agent.step(
 			step.features.toFloat32Array(),

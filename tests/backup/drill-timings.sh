@@ -25,12 +25,11 @@
 #   RESTORE_DRILL_BUDGET_MODE      fail (default: exit 1 when exceeded) or
 #                                  warn (::warning:: and exit 0)
 #
-# Default budgets come from the first CI run of the drills (run 41643357917,
-# docs/compliance/dr-exercise-log.md): recovery window 252 s on kind, 20 s on
-# Docker. Rule: about 5 times the measured window, rounded, so that a step
-# that doubles or hangs is caught while the writers' drain wait (kind, up to
-# 7 minutes) and image pulls (Docker) do not fail a healthy run: kind 1200 s,
-# Docker 300 s. Kind on a shared runner is not sized like production: the
+# The kind budget comes from the first CI run of the drill (run 41643357917,
+# docs/compliance/dr-exercise-log.md): recovery window 252 s. Rule: about 5
+# times the measured window, rounded, so that a step that doubles or hangs is
+# caught while the writers' drain wait (up to 7 minutes) does not fail a
+# healthy run: 1200 s. Kind on a shared runner is not sized like production: the
 # budget guards against a blow-up (an unbounded dump, a hung step), it is not
 # the RTO. Review the values when the log shows a new baseline.
 # The trend is in restore-drill-timings.json (artifact).

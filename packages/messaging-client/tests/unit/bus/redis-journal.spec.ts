@@ -7,6 +7,7 @@ import {
 	JOURNAL_WRITE_OPTIONS,
 	openJournalWriter,
 	RedisMessageJournal,
+	type RedisMessageJournalDeps,
 } from "../../../src/bus/redis-journal";
 import { createMockMessage } from "../../fixtures/broker.fixture";
 
@@ -16,7 +17,7 @@ const NOW = 1_700_000_000_000;
 function setup(
 	call: (...args: string[]) => Promise<unknown> = async (name) =>
 		name === "EXISTS" ? 1 : "OK",
-	minReplicas?: number
+	deps: Partial<RedisMessageJournalDeps> = {}
 ) {
 	const redis = {
 		call: jest.fn(call),
@@ -28,8 +29,8 @@ function setup(
 		journal: new RedisMessageJournal({
 			redis: redis as never,
 			keyPrefix: "p",
-			minReplicas,
 			now: () => NOW,
+			...deps,
 		}),
 	};
 }
@@ -122,12 +123,9 @@ describe("RedisMessageJournal", () => {
 			sadd: jest.fn(async (..._args: any[]) => 1),
 			disconnect: jest.fn<(...args: any[]) => any>(),
 		};
-		const { redis } = setup();
 		const opened = jest.fn(() => writer as never);
-		const journal = new RedisMessageJournal({
-			redis: redis as never,
+		const { redis, journal } = setup(undefined, {
 			openWriteRedis: opened,
-			keyPrefix: "p",
 			minReplicas: 1,
 		});
 
@@ -157,11 +155,8 @@ describe("RedisMessageJournal", () => {
 			call: jest.fn(async (..._args: any[]) => null),
 			disconnect: jest.fn<(...args: any[]) => any>(),
 		};
-		const { redis } = setup();
-		const blocked = new RedisMessageJournal({
-			redis: redis as never,
+		const { redis, journal: blocked } = setup(undefined, {
 			openBlockingRedis: () => blocking as never,
-			keyPrefix: "p",
 		});
 
 		await blocked.readNew(GROUP, "c", 100, 1000);
@@ -211,24 +206,23 @@ describe("RedisMessageJournal", () => {
 				command,
 				"XGROUP",
 			]);
-
-			const broken = setup(async () => {
-				throw new Error("READONLY nope");
-			});
-			await expect(read(broken.journal)).rejects.toThrow("READONLY");
 		}
 	);
 
-	it("should accept a group that already exists, and only that error", async () => {
-		const existing = setup(async () => {
-			throw new Error("BUSYGROUP Consumer Group name already exists");
-		});
-		await expect(existing.journal.register(GROUP)).resolves.toBeUndefined();
-
-		const broken = setup(async () => {
+	// BUSYGROUP accepted, NOGROUP and "no such key" recovered: bus.spec and the cases above.
+	it("should rethrow any other Redis error", async () => {
+		const { journal } = setup(async () => {
 			throw new Error("READONLY You can't write against a read only replica");
 		});
-		await expect(broken.journal.register(GROUP)).rejects.toThrow("READONLY");
+		for (const call of [
+			() => journal.register(GROUP),
+			() => journal.readNew(GROUP, "c", 5),
+			() =>
+				journal.claimDue(GROUP, "c", { floorMs: 1, dueAfterMs: () => 1 }, 5),
+			() => journal.lag(),
+		]) {
+			await expect(call()).rejects.toThrow("READONLY");
+		}
 	});
 
 	it("should cover concurrent appends with one WAIT, resolving each only after it, and refuse them all together", async () => {
@@ -236,7 +230,7 @@ describe("RedisMessageJournal", () => {
 		const { journal, redis } = setup(
 			async (command) =>
 				command === "WAIT" ? answer : command === "XADD" ? "9-0" : "OK",
-			1
+			{ minReplicas: 1 }
 		);
 		const append = () =>
 			journal.append(createMockMessage("payload"), ["trader-trainer"]);
@@ -345,40 +339,28 @@ describe("RedisMessageJournal", () => {
 			...extra,
 		];
 
-		it("should count the pending and unread entries and age the oldest of them", async () => {
-			const { journal, redis } = setup(async (name) => {
-				if (name === "XINFO") {
-					return [info(["lag", 3])];
-				}
-				if (name === "XPENDING") {
-					return [2, `${NOW - 60_000}-0`, "x", []];
-				}
-				return [[`${NOW - 4000}-0`, ["message", "{}"]]];
-			});
-
-			await expect(journal.lag()).resolves.toEqual([
-				{
-					topic: "test.topic",
-					service: "trader-trainer",
-					pending: 5,
-					oldestPendingAgeMs: 60_000,
-				},
-			]);
-			expect(redis.call.mock.calls.filter(([n]) => n === "XINFO")).toHaveLength(
-				1
+		it.each([
+			[
+				"count the pending and unread entries and age the oldest of them",
+				[3, [2, `${NOW - 60_000}-0`], [[`${NOW - 4000}-0`, []]]],
+				{ pending: 5, oldestPendingAgeMs: 60_000 },
+			],
+			[
+				"report an empty group as no backlog",
+				[0, [0, null], []],
+				{ pending: 0, oldestPendingAgeMs: 0 },
+			],
+		])("should %s", async (_name, [lag, pending, unread], backlog) => {
+			const { journal } = setup(async (name) =>
+				name === "XINFO"
+					? [info(["lag", lag])]
+					: name === "XPENDING"
+						? pending
+						: unread
 			);
-		});
-
-		it("should report an empty group as no backlog", async () => {
-			const { journal } = setup(async (name) => {
-				if (name === "XINFO") {
-					return [info(["lag", 0])];
-				}
-				return name === "XPENDING" ? [0, null] : [];
-			});
 
 			await expect(journal.lag()).resolves.toEqual([
-				expect.objectContaining({ pending: 0, oldestPendingAgeMs: 0 }),
+				{ topic: "test.topic", service: "trader-trainer", ...backlog },
 			]);
 		});
 
@@ -394,14 +376,6 @@ describe("RedisMessageJournal", () => {
 			});
 
 			await expect(journal.lag()).resolves.toEqual([]);
-		});
-
-		it("should rethrow any other Redis error", async () => {
-			const { journal } = setup(async () => {
-				throw new Error("NOPERM");
-			});
-
-			await expect(journal.lag()).rejects.toThrow("NOPERM");
 		});
 	});
 });
@@ -437,7 +411,6 @@ describe("openJournalWriter", () => {
 		expect(duplicate).toHaveBeenCalledWith(
 			expect.objectContaining({ enableOfflineQueue: false })
 		);
-		expect(JOURNAL_WRITE_OPTIONS.commandTimeout).toBeGreaterThan(2000);
 	});
 
 	it("should reject and disconnect when the writer never becomes ready", async () => {

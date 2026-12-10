@@ -13,7 +13,7 @@ overlay `production`.
 | Local secrets | `~/.trading-staging/env` (keys `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` required; `MINIO_IP`, `RUNNER_TOKEN` optional) and `~/.trading-staging/backup-age-identity.txt` (private age key of the staging backups): never committed |
 
 The Ingress answers on `https://localhost:9443` (self-signed certificate).
-The compose stack keeps `http://localhost:8449` (edge-proxy). It is deployed by the `deploy-compose.yml` workflow from a release tag (ADR-0086), which waits for a running `deploy.yml` of staging.
+The compose stack keeps `http://localhost:8449` (edge-proxy).
 
 ## Selection in deploy.yml
 
@@ -37,7 +37,7 @@ Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cl
 
 | Where | Setting | Lost on a crash of the Docker VM |
 |-------|---------|----------------------------------|
-| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s | etcd may be corrupt: rebuild the cluster |
+| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s with controller-manager `--node-monitor-grace-period=300s` (below that, the node goes NotReady every minute) | etcd may be corrupt: rebuild the cluster |
 | `bootstrap.sh prereqs` | cert-manager `--leader-elect=false`, ingress-nginx `--election-ttl=120s` | nothing |
 | Overlay, `mysql` | `--innodb-flush-log-at-trx-commit=2`, `--sync-binlog=0` | about 1 s of commits |
 | Overlay, `mongo-audit` | `--journalCommitInterval 500` | up to 500 ms of writes |

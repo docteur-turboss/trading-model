@@ -10,21 +10,7 @@ All tables live in the `financial_scraper` database (configurable via `DB_NAME` 
 
 ### `market_candles` — OHLCV candle data
 
-| Column | Type | Constraints | Description |
-| ------ | ---- | ----------- | ----------- |
-| `id` | `INT` | `AUTO_INCREMENT`, `PK` | Surrogate key |
-| `symbol` | `VARCHAR(32)` | `NOT NULL`, `PK` | Trading pair / ticker (e.g. `BTCUSDT`) |
-| `market` | `VARCHAR(16)` | `NOT NULL`, `PK` | Market type (`crypto`, `equity`, `bond`, `etf`, `fx`, `future`) |
-| `source` | `VARCHAR(32)` | `NOT NULL`, `PK` | Data provider (`binance`, `nyse`, `bloomberg`) |
-| `interval_value` | `VARCHAR(16)` | `NOT NULL`, `PK` | Candle interval (e.g. `1m`, `1h`, `1d`) |
-| `open` | `DECIMAL(20,10)` | `NOT NULL` | Open price |
-| `high` | `DECIMAL(20,10)` | `NOT NULL` | High price |
-| `low` | `DECIMAL(20,10)` | `NOT NULL` | Low price |
-| `close` | `DECIMAL(20,10)` | `NOT NULL` | Close price |
-| `volume` | `DECIMAL(30,10)` | `NOT NULL` | Volume |
-| `trades` | `INT` | `NULL` | Number of trades in the interval |
-| `timestamp` | `DATETIME(3)` | `NOT NULL`, `PK` | Candle open time |
-| `close_timestamp` | `DATETIME(3)` | `NOT NULL` | Candle close time |
+Columns: `id`, `symbol`, `market` (`MarketType`), `source`, `interval_value`, OHLC, `volume`, `trades` (nullable), `timestamp` (open time) and `close_timestamp`; types in the DDL (`0000000000000_initial_schema.up.sql`, `004`).
 
 **Primary key:** `(symbol, market, interval_value, timestamp, source)`, the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index (`idx_candles_id`) again.
 
@@ -34,19 +20,7 @@ No longer collected or read since issue #2693 (it held a sample of 100 trades pe
 
 ### `market_tickers` — 24-hour ticker statistics
 
-| Column | Type | Constraints | Description |
-| ------ | ---- | ----------- | ----------- |
-| `id` | `INT` | `AUTO_INCREMENT`, `PK` | Surrogate key |
-| `symbol` | `VARCHAR(32)` | `NOT NULL` | Trading pair / ticker |
-| `market` | `VARCHAR(16)` | `NOT NULL` | Market type |
-| `source` | `VARCHAR(32)` | `NOT NULL` | Data provider |
-| `open` | `DECIMAL(20,10)` | `NOT NULL` | Open price in 24h window |
-| `high` | `DECIMAL(20,10)` | `NOT NULL` | High price in 24h window |
-| `low` | `DECIMAL(20,10)` | `NOT NULL` | Low price in 24h window |
-| `last` | `DECIMAL(20,10)` | `NOT NULL` | Last price |
-| `volume` | `DECIMAL(30,10)` | `NOT NULL` | Volume in 24h window |
-| `timestamp` | `DATETIME(3)` | `NOT NULL` | Snapshot timestamp |
-| `close_time` | `DATETIME(3)` | `NOT NULL` | 24h window close time |
+Columns: `id`, `symbol`, `market`, `source`, the 24 h `open`/`high`/`low`, `last`, `volume`, `timestamp` (snapshot) and `close_time` (window close); types in the DDL.
 
 **Primary key:** `(symbol, market, timestamp, source)`; `id` keeps `idx_tickers_id`.
 
@@ -54,14 +28,7 @@ No longer collected or read since issue #2693 (it held a sample of 100 trades pe
 
 Migration 008, ADR-0053. One row per depth snapshot the collector fetched (100 bids + 100 asks per symbol, once a minute), kept for historical replay. No API route reads it; the trainer does not use order books (ADR-0078). Purged by `db-retention` on `timestamp` after `RETENTION_ORDER_BOOKS_DAYS` (180 in K8s, ADR-0053).
 
-| Column | Type | Constraints | Description |
-| ------ | ---- | ----------- | ----------- |
-| `symbol` | `VARCHAR(32)` | `NOT NULL`, `PK` | Trading pair / ticker |
-| `market` | `VARCHAR(16)` | `NOT NULL`, `PK` | Market type |
-| `source` | `VARCHAR(32)` | `NOT NULL`, `PK` | Data provider |
-| `timestamp` | `DATETIME(3)` | `NOT NULL`, `PK` | When the scraper took the snapshot |
-| `bids` | `JSON` | `NOT NULL` | `[price, quantity]` pairs, best (highest) first |
-| `asks` | `JSON` | `NOT NULL` | `[price, quantity]` pairs, best (lowest) first |
+Columns: `symbol`, `market`, `source`, `timestamp` (snapshot time), `bids` and `asks` (JSON `[price, quantity]` pairs, best first).
 
 **Primary key:** `(symbol, market, source, timestamp)`: a replayed snapshot overwrites its row. **Index:** `idx_order_books_timestamp` (visible), used by the retention job.
 
@@ -89,19 +56,7 @@ Migration 006, ADR-0036. One observation about an asset, a whole sector or an ec
 
 Migration 014, ADR-0084. One row per feed document: no body, no party or author name. Purged by `db-retention` on `first_seen_at` after 90 days.
 
-| Column | Type | Constraints | Description |
-| ------ | ---- | ----------- | ----------- |
-| `id` | `CHAR(64)` | `NOT NULL`, `PK` | sha256 of source and feed item id or URL |
-| `source_id` | `VARCHAR(64)` | `NOT NULL` | Registry source |
-| `url` | `VARCHAR(2048)` | `NOT NULL` | Document URL |
-| `title` | `VARCHAR(512)` | `NOT NULL` | Document title |
-| `published_at` | `DATETIME(3)` | `NULL` | Publication time given by the feed |
-| `first_seen_at` | `DATETIME(3)` | `NOT NULL`, default `CURRENT_TIMESTAMP(3)` | First collection |
-| `content_hash` | `CHAR(64)` | `NOT NULL` | Hash of the content |
-| `language` | `VARCHAR(16)` | `NULL` | Document language |
-| `enrichment_tool` | `VARCHAR(64)` | `NULL` | Enrichment tool |
-| `enrichment_version` | `VARCHAR(32)` | `NULL` | Its version |
-| `enrichment_result` | `JSON` | `NULL` | Its result |
+Columns (`014_add_signal_documents.up.sql`): `id` (sha256 of source and feed item id or URL), `source_id`, `url`, `title`, `published_at`, `first_seen_at`, `content_hash`, `language` and the nullable `enrichment_tool` / `enrichment_version` / `enrichment_result`.
 
 **Index:** `idx_signal_documents_first_seen` (`first_seen_at`).
 

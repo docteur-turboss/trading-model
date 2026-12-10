@@ -10,7 +10,6 @@ source "$(dirname "$0")/test-lib.sh"
 # shellcheck source=drill-timings.sh
 source "$ROOT/tests/backup/drill-timings.sh"
 
-
 json_field() { node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(String(process.argv[2].split(".").reduce((o, k) => o[k], v)))' "$1" "$2"; }
 
 # Runs a drill of `$1` seconds of recovery in a subshell with the given env;

@@ -58,6 +58,7 @@
 				"macro"
 			],
 			"sector": "technology",
+			"entityNames": ["Apple Inc.","Apple","AAPL"],
 			"aliases": {
 				"twelvedata": "AAPL",
 				"cik": "0000320193",
@@ -82,6 +83,7 @@
 				"macro"
 			],
 			"sector": "technology",
+			"entityNames": ["Microsoft Corporation","Microsoft","MSFT"],
 			"aliases": {
 				"twelvedata": "MSFT",
 				"cik": "0000789019",
@@ -106,6 +108,7 @@
 				"macro"
 			],
 			"sector": "financials",
+			"entityNames": ["JPMorgan Chase","JPMorgan","JPM"],
 			"aliases": {
 				"twelvedata": "JPM",
 				"cik": "0000019617",
@@ -130,6 +133,7 @@
 				"macro"
 			],
 			"sector": "energy",
+			"entityNames": ["Exxon Mobil","ExxonMobil","XOM"],
 			"aliases": {
 				"twelvedata": "XOM",
 				"cik": "0000034088",
@@ -154,6 +158,7 @@
 				"macro"
 			],
 			"sector": "healthcare",
+			"entityNames": ["Johnson & Johnson","JNJ"],
 			"aliases": {
 				"twelvedata": "JNJ",
 				"cik": "0000200406",
@@ -1231,6 +1236,31 @@
 					"subject": { "area": "US" },
 					"dimension": "macro",
 					"url": "https://www.federalreserve.gov/feeds/press_all.xml"
+				}
+			]
+		},
+		{
+			"id": "sec-litigation-releases",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "37 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://www.sec.gov/about/privacy-information#intellectualproperty",
+				"attribution": "Source: U.S. Securities and Exchange Commission",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://www.sec.gov/enforcement-litigation/litigation-releases/rss"
 				}
 			]
 		}
