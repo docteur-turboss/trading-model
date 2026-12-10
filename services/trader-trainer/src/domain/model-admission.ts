@@ -95,15 +95,29 @@ export function assessAdmission(
 	return {
 		admissible:
 			meta.trades !== 0 &&
-			criteria.sharpe >= minSharpe &&
-			criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
-			criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
-			curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash <=
-				ADMISSION_THRESHOLDS.maxDrawdown &&
-			criteria.sharpe > criteria.buyAndHoldSharpe,
+			meetsThresholds(
+				criteria,
+				curve.maxDrawdown() / SIMULATOR_PARAMS.initialCash,
+				minSharpe
+			),
 		evaluatedOn: "test",
 		criteria,
 		thresholds: { ...ADMISSION_THRESHOLDS, minSharpe },
 		...(attempt !== undefined && { attempt }),
 	};
+}
+
+/** ADR-0030 thresholds on test-segment ratios; `drawdown` is a fraction of the initial cash. */
+export function meetsThresholds(
+	criteria: SegmentRatios,
+	drawdown: number,
+	minSharpe: number = ADMISSION_THRESHOLDS.minSharpe
+): boolean {
+	return (
+		criteria.sharpe >= minSharpe &&
+		criteria.sortino >= ADMISSION_THRESHOLDS.minSortino &&
+		criteria.calmar >= ADMISSION_THRESHOLDS.minCalmar &&
+		drawdown <= ADMISSION_THRESHOLDS.maxDrawdown &&
+		criteria.sharpe > criteria.buyAndHoldSharpe
+	);
 }

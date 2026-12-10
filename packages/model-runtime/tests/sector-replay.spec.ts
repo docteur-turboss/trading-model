@@ -127,6 +127,7 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(ratios.sortino / Math.sqrt(perYear)).toBeCloseTo(10, 6);
 		// Annualised mean / drawdown 5 is in millions: clamped.
 		expect(ratios.calmar).toBe(100);
+		expect(ratios.maxDrawdown).toBeCloseTo(5 / simulator.initialCash, 6);
 	});
 
 	it("refuses a manager that does not fit the pooling mode, or assets sharing no bar", () => {
