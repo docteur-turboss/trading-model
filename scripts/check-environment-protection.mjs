@@ -28,8 +28,6 @@ export const RULES = {
   release: { reviewer: 'any', policies: [{ type: 'tag', name: 'v*' }] },
   // No reviewer: it would hold the weekly scheduled run (ADR-0034).
   'backup-key-check': { policies: [branch('main')], exact: true, noReviewer: true },
-  // Same, ADR-0035: no reviewer, it would hold the daily scheduled run.
-  'sealed-secrets-key-backup': { policies: [branch('main')], exact: true, noReviewer: true },
 };
 const FALLBACK = { reviewer: 'strict', policies: [] };
 

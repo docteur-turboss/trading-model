@@ -35,7 +35,7 @@ The trading-model platform processes machine-generated financial market data and
 
 - SVID issuance (SPIRE Server) is separate from SVID consumption (spiffe-helper sidecars)
 - Audit logging (audit-logger) is separate from message routing (the bus library)
-- CI/CD pipeline secrets are managed via SealedSecrets, not exposed to developers
+- Deployment secrets are SOPS files encrypted per environment; the age keys stay in GitHub environment secrets and the password manager, not exposed to developers
 
 ## 4. Asset Management
 
@@ -86,7 +86,7 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIRE SVIDs and passes 
 |---|---|---|---|
 | SPIRE CA keys / trust bundle | SPIRE datastore (SQLite on the server volume, ADR-0065) | Automated (SPIRE CA manager) | SPIRE Server only |
 | SVIDs | In-memory + `/run/spire/svid` (spiffe-helper) | Auto-renewal (TTL 4h) | Workload via Workload API |
-| Database credentials | K8s SealedSecrets | Manual rotation via `scripts/rotate-secrets.sh` | Service accounts via RBAC |
+| Database credentials | SOPS files (age) | Manual rotation via `scripts/rotate-secrets.sh` | Service accounts via RBAC |
 
 ## 7. Physical & Environmental Security
 
@@ -94,7 +94,7 @@ Production runs on a home host: physical security is the operator's. A stolen di
 
 - No sensitive data written to persistent host volumes (except the SPIRE datastore)
 - Database data encrypted at rest: LUKS2 data disks (`deploy/host/`), age-encrypted backups ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
-- Secrets stored in git only as SealedSecrets; the cluster decrypts them into K8s Secrets, mounted as files or injected as environment variables
+- Secrets stored in git only encrypted with SOPS (age); the deploy workflow decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security
 

@@ -36,7 +36,7 @@ This policy defines the Business Continuity (BC) and Disaster Recovery (DR) fram
 failover to a replica, SVID re-issue): T1 spire-server
 15 minutes, T2 audit-logger and trader-trainer 1 hour. The
 **data-store RTO** of [BACKUP_DR.md](../deployment/BACKUP_DR.md) (4 hours;
-1 hour for trained agents and the SealedSecrets controller keys) is the time to
+1 hour for trained agents) is the time to
 rebuild the *data* from backups after the store is lost: new volume or cluster,
 fetch from the off-site bucket, restore. It is also the "complete platform
 recovery within 4 hours" of the annual full recovery drill (§ 7). A service
@@ -97,7 +97,7 @@ met for its data, which is recovered to within 1 hour.
 
 1. **Detection:** Complete loss of platform monitoring
 2. **Response:** Maintainer notified via out-of-band communication
-3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): SealedSecrets controller keys first, then the manifests through `deploy.yml`, the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
+3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
 
 ## 4. Backup Strategy
 

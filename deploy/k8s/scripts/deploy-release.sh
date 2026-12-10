@@ -14,6 +14,9 @@
 #       Deletes retired HPAs and the finished Mongo init Jobs (immutable pod
 #       template, recreated by the apply), then drops spec.replicas from
 #       last-applied-configuration of HPA-driven Deployments (needs jq).
+#   deploy-release.sh apply-secrets <namespace> < secret.yaml
+#       Applies Secret trading-model-secrets, decrypted from the SOPS file of the overlay on stdin
+#       (`sops -d deploy/k8s/overlays/<env>/secrets.enc.yaml | ...`), before the migrations.
 #   deploy-release.sh render <overlay-dir> <registry> <digests-file> [<tag>]
 #       Prints the overlay with every first-party image pinned by digest
 #       ("<image> <sha256:...>" per line); the caller pipes it to kubectl apply.
@@ -305,7 +308,7 @@ spec:
 }
 
 usage() {
-	echo "usage: $0 apply-overlay <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
+	echo "usage: $0 apply-secrets <ns> | apply-overlay <ns> | prepull <ns> | redis-last <ns> | record <ns> <file> | release-replicas <ns> | render <overlay-dir> <registry> <digests-file> | dry-run <ns> <node-agents-dir> | wait <ns> [timeout] | rollback <ns> <file> | forget <ns> | pre-migrate-backup <ns> <job> <env> | schema-check <ns> <dir> | prune-network-policies <ns>" >&2
 	exit 64
 }
 
@@ -367,6 +370,14 @@ record() {
 
 forget() {
 	kubectl delete configmap "$REVISIONS_CM" -n "$1" --ignore-not-found
+}
+
+apply_secrets() {
+	kubectl apply -n "$1" -f - || return 1
+	# shortcut: a release before SOPS had the Secret written by a controller that owns it, and deleting
+	# that owner would garbage-collect it. Remove once every environment runs a SOPS release.
+	[ -z "$(kubectl get secret trading-model-secrets -n "$1" -o jsonpath='{.metadata.ownerReferences}')" ] ||
+		kubectl patch secret trading-model-secrets -n "$1" --type=json -p '[{"op":"remove","path":"/metadata/ownerReferences"}]'
 }
 
 # Deployments driven by an HPA carry no spec.replicas in the overlay. A
@@ -722,6 +733,7 @@ pre-migrate-backup) [ $# -eq 4 ] || usage; pre_migrate_backup "$2" "$3" "$4" ;;
 record) [ $# -eq 3 ] || usage; record "$2" "$3" ;;
 release-replicas) [ $# -eq 2 ] || usage; release_replicas "$2" ;;
 render) [ $# -ge 4 ] && [ $# -le 5 ] || usage; render "$2" "$3" "$4" "${5:-}" ;;
+apply-secrets) [ $# -eq 2 ] || usage; apply_secrets "$2" ;;
 apply-overlay) [ $# -eq 2 ] || usage; apply_overlay "$2" ;;
 redis-last) [ $# -eq 2 ] || usage; redis_last "$2" ;;
 prepull) [ $# -eq 2 ] || usage; prepull "$2" ;;

@@ -180,9 +180,6 @@ jobs:
       DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
       ALLOW_FIRING_ALERTS: ${{ inputs.allow_firing_alerts }}
       GRAFANA_ALLOWED_CIDRS: ${{ vars.GRAFANA_ALLOWED_CIDRS }}
-      # Keys removed on purpose from the SealedSecret, for every run-migrations.sh
-      # call (migrations and user-only bind): docs/deployment/sealed-secrets.md.
-      RETIRED_SECRET_KEYS: ${{ vars.RETIRED_SECRET_KEYS }}
     steps:
       # Manifests, node agents and migrations come from the released tag, not
       # from the branch picked at dispatch: production only deploys a vX.Y.Z
@@ -445,60 +442,52 @@ jobs:
             exit 1
           fi
 
-      # Production reads its secrets from SealedSecrets: without the controller
-      # the apply stops half way (unknown kind), and a placeholder never
-      # decrypts, so every pod waits on a missing Secret. Checked before
-      # anything is applied.
-      - name: Check sealed secrets
-        id: sealed
+      # trading-model-secrets comes from the SOPS file of the overlay (docs/deployment/secrets.md),
+      # decrypted with the environment secret SOPS_AGE_KEY (sops reads it from the environment:
+      # the key never reaches the disk). Checked before anything is applied.
+      - name: Install sops
+        shell: bash
+        env:
+          SOPS_VERSION: v3.13.3
+          SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSLo "$RUNNER_TEMP/bin/sops" --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64"
+          echo "${SOPS_SHA256}  $RUNNER_TEMP/bin/sops" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/sops"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Check secrets
+        id: secrets
+        if: ${{ !inputs.rollback }}
         continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           ENV="$DEPLOY_ENVIRONMENT"
-          rendered=$(kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$OVERLAY")
-          if ! grep -q '^kind: SealedSecret$' <<<"$rendered"; then
-            echo "$ENV uses no SealedSecret"
-            exit 0
-          fi
-          if ! KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl get crd sealedsecrets.bitnami.com >/dev/null 2>&1; then
-            echo "::error::The cluster has no SealedSecret CRD: install the Sealed Secrets controller (docs/deployment/sealed-secrets.md)"
-            exit 1
-          fi
-          # ADR-0035: the controller runs in its own namespace, so that the
-          # identity of the daily key backup reads its keys only, not every
-          # Secret of kube-system.
-          if ! KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl -n sealed-secrets get deployment sealed-secrets-controller >/dev/null 2>&1; then
-            echo "::error::No Sealed Secrets controller in the namespace sealed-secrets: install it with bash scripts/install-sealed-secrets.sh, or move it out of kube-system (docs/deployment/sealed-secrets.md, ADR-0035)"
-            exit 1
-          fi
-          if grep -q 'AgCHANGE_ME' <<<"$rendered"; then
-            echo "::error::$ENV still has placeholder SealedSecrets: run bash scripts/init-sealed-secrets.sh and commit deploy/k8s/secrets"
-            exit 1
-          fi
-          # Redis ACL users (ADR-0047): a SealedSecret sealed before they existed
-          # only fails at rollout (CreateContainerConfigError), then rolls back.
-          # MongoDB users and keyFiles (ADR-0067): the pods and Jobs read them.
-          # Exporter users (ADR-0056): optional keys for the pods, but without
-          # them MySQLDown / RedisDown fire and verify-release rolls back.
+          file="deploy/k8s/overlays/$OVERLAY/secrets.enc.yaml"
+          [ -n "$SOPS_AGE_KEY" ] || { echo "::error::Secret SOPS_AGE_KEY is not set in the GitHub environment $ENV"; exit 1; }
+          # Key names are in clear in a SOPS file. Redis ACL users (ADR-0047) and MongoDB users
+          # (ADR-0067) only fail at rollout; without the exporter users MySQLDown / RedisDown fire.
           missing=""
-          for key in REDIS_INTERNAL_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD MYSQL_EXPORTER_PASSWORD REDIS_EXPORTER_PASSWORD MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_AUDIT_KEYFILE; do
-            grep -qE "^ +$key: " <<<"$rendered" || missing="$missing $key"
+          for key in AUTH_TOKENS MYSQL_ROOT_PASSWORD MYSQL_PASSWORD MYSQL_MIGRATE_PASSWORD MYSQL_RETENTION_PASSWORD GRAFANA_PASSWORD REDIS_INTERNAL_PASSWORD REDIS_AUDIT_LOGGER_PASSWORD REDIS_TRADER_TRAINER_PASSWORD REDIS_RISK_EXECUTION_PASSWORD REDIS_DECISION_CONSUMER_PASSWORD REDIS_MODEL_EVALUATOR_PASSWORD MYSQL_EXPORTER_PASSWORD REDIS_EXPORTER_PASSWORD MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD MONGO_AUDIT_KEYFILE; do
+            grep -qE "^ +$key: " "$file" || missing="$missing $key"
           done
           if [ -n "$missing" ]; then
-            echo "::error::trading-model-secrets of $ENV lacks:$missing (run bash scripts/init-sealed-secrets.sh and commit deploy/k8s/secrets)"
+            echo "::error::$file lacks:$missing (docs/deployment/secrets.md)"
             exit 1
           fi
-          # A SealedSecret the controller cannot sync (e.g. the Secret exists but is
-          # not managed by it) leaves the Secret frozen: new keys never arrive and
-          # removed ones are never deleted. Absent on a first deploy: nothing to check.
-          # --ignore-not-found tolerates only the absent SealedSecret; any other error fails the step.
-          sync=$(kubectl -n "$NAMESPACE" get sealedsecret trading-model-secrets --ignore-not-found -o 'jsonpath={.status.conditions[?(@.type=="Synced")].status}|{.status.conditions[?(@.type=="Synced")].message}')
-          if [ "${sync%%|*}" = "False" ]; then
-            echo "::error::SealedSecret trading-model-secrets of $ENV is not synced: ${sync#*|}. If the Secret exists unmanaged, check its values then run: kubectl -n $NAMESPACE annotate secret trading-model-secrets sealedsecrets.bitnami.com/managed=true"
+          if ! plain=$(sops decrypt "$file"); then
+            echo "::error::$file does not decrypt with SOPS_AGE_KEY of $ENV: still the placeholder file, or encrypted for another key (docs/deployment/secrets.md)"
+            exit 1
+          fi
+          if grep -q CHANGE_ME <<<"$plain"; then
+            echo "::error::$file still holds CHANGE_ME placeholder values (docs/deployment/secrets.md)"
             exit 1
           fi
           # Grafana OIDC (ADR-0063): production refuses a shared admin as the only access.
-          bash scripts/check-grafana-oidc.sh "$ENV" <<<"$rendered"
+          bash scripts/check-grafana-oidc.sh "$ENV" <"$file"
 
       # Grafana is reachable only from the operator's CIDRs (issue #1630; docs/deployment/DEPLOY.md).
       - name: Check Grafana allowed CIDRs
@@ -660,6 +649,18 @@ jobs:
           kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$OVERLAY" |
             bash scripts/split-cluster-scope.sh cluster | kubectl apply -f -
 
+      # Before the migrations: db-migrate-user and the pods the overlay restarts read the keys a
+      # release adds (issue #698). A rollback keeps the live Secret.
+      - name: Apply application secrets
+        if: ${{ !inputs.preflight_only && !inputs.rollback }}
+        id: apply_secrets
+        shell: bash
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        run: |
+          sops decrypt "deploy/k8s/overlays/$OVERLAY/secrets.enc.yaml" |
+            bash deploy/k8s/scripts/deploy-release.sh apply-secrets "$NAMESPACE"
+
       # Writes the anchor store checked above ("Check audit chain anchor store").
       - name: Configure audit chain anchor store
         if: ${{ !inputs.preflight_only }}
@@ -704,7 +705,7 @@ jobs:
       # of the daily/ lifecycle rule (ADR-0033). Checked before anything is
       # applied, with the credentials the job will use: the GitHub environment
       # (BACKUP_S3_*), or else the trading-model-backup-s3 Secret already in
-      # the namespace (e.g. a SealedSecret). Production fails, other
+      # the namespace. Production fails, other
       # environments warn; BACKUP_S3_IMMUTABILITY_CHECK=warn downgrades
       # production while the bucket is set up (docs/deployment/BACKUP_DR.md).
       # The bucket's region must also be in BACKUP_S3_ALLOWED_REGIONS (EU by
@@ -806,8 +807,8 @@ jobs:
       # Production refuses to deploy without a backup encryption key and an
       # off-site copy at two providers (issue #331, #2599): each comes from
       # the GitHub environment or from the resource already in the namespace (ConfigMap
-      # backup-encryption, Secret trading-model-backup-s3, e.g. a
-      # SealedSecret). Other environments warn. Checked before any change.
+      # backup-encryption, Secret trading-model-backup-s3). Other environments
+      # warn. Checked before any change.
       - name: Check backup configuration is present
         id: backup_config
         continue-on-error: ${{ inputs.preflight_only }}
@@ -870,7 +871,7 @@ jobs:
             --from-literal=SIGNAL_CONTACT_EMAIL="$SIGNAL_CONTACT_EMAIL" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # CRDs of non-native kinds (VPA, SealedSecret...), StorageClasses,
+      # CRDs of non-native kinds (VPA, cert-manager...), StorageClasses,
       # IngressClasses and the cert-manager ClusterIssuer come from the render
       # itself. Missing ones stop the deploy here, not half way through the
       # apply (issue #419).
@@ -915,7 +916,7 @@ jobs:
             Kubeconfigs KUBECONFIG_<ENV>_APP / _CLUSTER=${{ steps.kube.outcome }}
             Image digests of the tag=${{ steps.digests.outcome }}
             Image signatures=${{ startsWith(inputs.image_tag, 'tree-') && steps.signatures.outcome == 'failure' && 'warning' || steps.signatures.outcome }}
-            Sealed secrets (CRD, controller, no placeholder, keys)=${{ steps.sealed.outcome }}
+            Secrets (SOPS file decrypts, no placeholder, keys)=${{ steps.secrets.outcome }}
             Ingress hosts=${{ steps.ingress.outcome }}
             Overlay ClusterRoles (deploy-identity.sh cluster)=${{ steps.cluster_rbac.outcome }}
             deploy-app Role (deploy-identity.sh app)=${{ steps.app_rbac.outcome }}
@@ -965,11 +966,6 @@ jobs:
           fi
           # The migrations job runs the released db-migrate image, by digest.
           digest=$(awk '$1 == "db-migrate" { print $2 }' "$RUNNER_TEMP/image-digests")
-          # Both environments are served by a SealedSecret (issue #417): applied before the
-          # migrations when it has a key the live Secret lacks (MYSQL_MIGRATE_PASSWORD, the
-          # exporter passwords...), then waited for: issue #698.
-          if [ "$DEPLOY_ENVIRONMENT" = staging ]; then export SEALED_SECRETS_FILE="deploy/k8s/overlays/$OVERLAY/sealed-secrets.yaml"
-          else export SEALED_SECRETS_FILE=deploy/k8s/secrets/trading-model-sealed-secrets.yaml; fi
           MIGRATE_IMAGE="${{ steps.tag.outputs.registry }}/db-migrate@$digest" \
             bash deploy/k8s/scripts/run-migrations.sh "$NS"
 
@@ -1055,7 +1051,7 @@ jobs:
       # db-backup job fails without it (BACKUP_REQUIRE_OFFSITE). Bucket,
       # region, endpoint and provider are variables of the GitHub environment,
       # the credentials are secrets. Unset: an existing trading-model-backup-s3
-      # Secret (e.g. a SealedSecret) is left as it is. Its Object Lock was
+      # Secret is left as it is. Its Object Lock was
       # checked before the overlay ("Check off-site backup bucket immutability").
       - name: Configure off-site backup copy
         if: ${{ !inputs.preflight_only }}
@@ -1131,10 +1127,6 @@ jobs:
         if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
-          if [ "$DEPLOY_ENVIRONMENT" = staging ]; then export SEALED_SECRETS_FILE="deploy/k8s/overlays/$OVERLAY/sealed-secrets.yaml"
-          else export SEALED_SECRETS_FILE=deploy/k8s/secrets/trading-model-sealed-secrets.yaml; fi
-          # Same key guard as the migrations step: it must accept the same retired keys.
-          export RETIRED_SECRET_KEYS="${{ vars.RETIRED_SECRET_KEYS }}"
           bash deploy/k8s/scripts/run-migrations.sh "$NAMESPACE" user-only
 
       # Runs on the new version, after the rollout; a failure triggers the rollback below.
@@ -1227,6 +1219,7 @@ jobs:
           CLUSTER_SCOPE: ${{ steps.cluster_scope.outcome }}
           NODE_AGENTS: ${{ steps.node_agents.outcome }}
           MIGRATE: ${{ steps.migrate.outcome }}
+          SECRETS: ${{ steps.apply_secrets.outcome }}
         run: |
           {
             echo "### Deploy stopped before \"Apply overlay\""
@@ -1234,7 +1227,8 @@ jobs:
             echo "Already changed by earlier steps, never undone automatically:"
             echo "- cluster-scope objects: $CLUSTER_SCOPE"
             echo "- SPIFFE node components (trading-model-node): $NODE_AGENTS"
-            echo "- database migrations (expand only, ADR-0040) and SealedSecret keys: $MIGRATE"
+            echo "- application secrets (trading-model-secrets): $SECRETS"
+            echo "- database migrations (expand only, ADR-0040): $MIGRATE"
             echo "- Mongo init Jobs may be deleted by \"Release replicas of autoscaled Deployments\""
           } >> "$GITHUB_STEP_SUMMARY"
 

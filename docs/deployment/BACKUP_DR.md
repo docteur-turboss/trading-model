@@ -17,7 +17,7 @@ disposable stack, no reference data
 | Trained agents                | trader-trainer (checkpoint files)             | Medium      | 24 h (daily tar)       | 1 hour     |
 | `risk-execution-pvc` (`state.json`, `paper-ledger.json`) | risk-execution (kill switch, orders, positions; paper ledger, ADR-0064) | High | 24 h (daily tar, K8s only; `--until` restores the daily run at or before the instant) | 1 hour (a missing state starts with the kill switch on until an operator re-arms) |
 | `model-evaluations-pvc`       | model-evaluator (evaluation results)          | Low         | Not backed up: recomputed by replay (ADR-0079) | Rebuilt |
-| SealedSecrets controller keys | Sealed Secrets controller (namespace `sealed-secrets`, ADR-0035): decrypts every SealedSecret of `deploy/k8s/secrets/` | Critical | 24 h (daily `sealed-secrets-key-backup.yml`, plus a [manual run](sealed-secrets.md#back-up-the-controller-keys) after a manual key change) | 1 hour |
+| SOPS age keys (`SOPS_AGE_KEY`) | `deploy.yml`: decrypt `deploy/k8s/overlays/<env>/secrets.enc.yaml` ([secrets.md](secrets.md)) | Critical | Never in the cluster: password manager and GitHub environment secret | None (nothing to restore) |
 | Redis                         | bus journal and dead streams (ADR-0048, ADR-0073), readiness | High (journal), Low (rest) | Not backed up: journal protected by AOF and replication only | Journal not rebuildable; rest rebuilt |
 | Loki (access and operational logs) | edge-proxy, Promtail-collected services | Low (security evidence kept 31 days) | Not backed up | Rebuilt |
 | Prometheus TSDB               | Prometheus | Low | Not backed up | Rebuilt |
@@ -219,7 +219,7 @@ off-site layout (`scripts/backup-lib.sh`):
   `RETENTION_MONTHLY_MONTHS` (long tiers on the volume, default 0; the 100Gi
   `backup-data` PVC is sized for dailies only), `RETENTION_LONG_COMPONENTS`
   (default `mongodb-audit mysql-core`), `BACKUP_OFFSITE_LAYOUT` (`tiered` by
-  default, `flat` for the SealedSecrets key backup).
+  default, or `flat`: the bucket root).
 - `checkpoints` and `spire/` (CA private keys) are never promoted:
   [data minimisation](../compliance/data-retention-policy.md#backups-and-data-minimisation).
 - Binlog and oplog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
@@ -282,7 +282,7 @@ ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`)
 
 **Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; `run-migrations.sh` runs that Job again after the migrations, so the grants exist on a new database.
 
-- **Before the first production deploy (manual):** add `MYSQL_RETENTION_PASSWORD` to `deploy/k8s/secrets/trading-model-sealed-secrets.yaml` with every other key (see [sealed-secrets.md](sealed-secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
+- **Before the first production deploy (manual):** `MYSQL_RETENTION_PASSWORD` in the production SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
 - Run now: `kubectl -n trading-model create job retention-manual --from=cronjob/db-retention`, then `kubectl -n trading-model logs job/retention-manual`.
 - Suspend: `kubectl -n trading-model patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
@@ -310,7 +310,6 @@ and Prometheus scrapes them (job `backup-metrics`).
 | `BackupIncrementalStale`  | a binlog / oplog archive last succeeded more than 2 h ago (2 × the interval) |
 | `BackupIncrementalMissing` | a binlog / oplog component reported nothing for 2 h                        |
 | `BackupIncrementalFailed` | the last hourly run of a binlog / oplog failed (warning; the next run retries) |
-| `SealedSecretsKeyBackupStale` | the newest off-site `sealed-secrets-key_<TS>.yaml.age` is over 48 h old, none exists, or the prefix cannot be listed (production, staging, staging-local: `BACKUP_SEALED_KEY_CHECK=true`) |
 | `BackupPitrGap`           | a binlog / oplog chain has a break after the newest daily dump: no `--until` past it, until the next daily dump (stays firing while the runs succeed again) |
 | `BackupMetricsAbsent`     | no metric of the daily job (`run=""`: the incremental job's series do not count; job never ran, exporter down) |
 | `BackupUnencrypted`       | no age recipient                                                             |
@@ -468,15 +467,6 @@ SPIRE server running: `restore-k8s.sh` stops it itself.
 The window is the last 72 h. Before that, restore a daily backup with
 `--timestamp`.
 
-#### SealedSecretsKeyBackupStale
-
-`sealed-secrets-key-backup.yml` stopped, or `db-backup` cannot list the prefix (S3 credentials, endpoint) (schedule disabled after 60 days
-without activity, run held, kubeconfig or S3 credentials expired). Check
-`gh workflow list --all` and the last runs, re-enable or fix it, then run it
-once by hand (`gh workflow run sealed-secrets-key-backup.yml`): the alert
-resolves at the next `db-backup` run. Until then a renewed controller key may
-be missing from the bucket.
-
 #### Point-in-time chain broken
 
 `BackupPitrGap` fires: binlogs were purged or oplog entries overwritten before
@@ -560,8 +550,7 @@ The platform runs in one region (ADR-0020); a second one needs a new ADR. A lost
 region is recovered by redeploying the overlays elsewhere and restoring the
 encrypted off-site backups.
 
-> **Status: not exercised.** The restore drill and the SealedSecrets key drill
-> run separately, never this sequence on a real second region. Record the first
+> **Status: not exercised.** The restore drill runs alone, never this sequence on a real second region. Record the first
 > exercise in the [DR Exercise Log](../compliance/dr-exercise-log.md)
 > ([Business Continuity Policy](../compliance/business-continuity-policy.md)
 > § 7) and correct this runbook.
@@ -571,15 +560,16 @@ encrypted off-site backups.
 **Prerequisites.** Have: the age private key (operator, or escrow from the
 safe); admin access to the GitHub repository and its environments; admin
 credentials of the cloud account (not the ones stored in the cluster);
-`kubectl`, `kubeseal`, `rclone`, `age`, `gh` and `bash` on the workstation.
+`kubectl`, `rclone`, `age`, `gh` and `bash` on the workstation.
 
 1. **Create the cluster.** Provision Kubernetes in the new region with the
    `nginx` ingress class, cert-manager and its `letsencrypt-prod` issuer
    (used by `deploy/k8s/ingress/gateway-ingress.yaml`) and a default storage
    class. Check `kubectl get nodes` and `kubectl get storageclass`.
 
-2. **SealedSecrets controller and keys.** Do this **before** any manifest is
-   applied: [sealed-secrets.md, Restore the controller keys in a new cluster](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
+2. **Secrets.** Nothing to restore in the cluster: `deploy.yml` decrypts the
+   SOPS files with `SOPS_AGE_KEY` of the GitHub environment (step 5,
+   [secrets.md](secrets.md)). Check that the secret is set.
 
 3. **Access to the buckets from the new region.** The off-site backup bucket
    and the audit anchor bucket are S3 or S3-compatible. Their data is only
@@ -622,8 +612,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    | secrets | `AUDIT_ANCHOR_ACCESS_KEY_ID`, `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | only if the credentials changed |
 
    `deploy.yml` stops before any change when the production anchor bucket or
-   the backup recipients are missing. The environment
-   `sealed-secrets-key-backup` is handled in step 9.
+   the backup recipients are missing.
 
 5. **Deploy the platform.** Actions → **Deploy** → environment and
    `image_tag` (the last released tag, resolved to digests); see
@@ -658,10 +647,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    host with a gateway key. Tell clients that pin the old address or keep IP
    allow-lists.
 
-9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys and
-   create the identity of the daily workflow again (last two commands of
-   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
-   Check that the next `db-backup` and `db-backup-incremental` runs succeed
+9. **Re-arm the backups.** Check that the next `db-backup` and `db-backup-incremental` runs succeed
    and copy off-site. Set the bucket lifecycle rules only if the bucket is
    new ([DEPLOY.md](DEPLOY.md#prerequisites-off-site-backup-bucket)).
 
@@ -681,7 +667,6 @@ the off-site bucket is intact. Cluster creation and DNS propagation add to the
 | Where | What |
 | ----- | ---- |
 | `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers, `market_candles` and the SPIRE bundle |
-| `backup-test.yml`, job `sealed-secrets-key` (weekly, on changes to the scripts) | Key backup and restore across two kind clusters (`tests/backup/sealed-secrets-key.test.sh`, `tests/k8s/sealed-secrets-key-drill.sh`), see `docs/deployment/sealed-secrets.md` |
 | `backup-test.yml` (weekly, on changes to the scripts) | Library tests of `tests/backup/` |
 
 Drill timings (issue #329): job summary and artifact `restore-drill-timings-kind`,
@@ -692,7 +677,7 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
 
 - **A disabled schedule** (GitHub, 60 days without activity) stops
   `backup-key-check.yml` (ADR-0034) silently, no alert: at each quarterly
-  operator-key check, confirm it and `sealed-secrets-key-backup.yml` are
+  operator-key check, confirm it is
   enabled (`gh workflow list --all`).
 - **RPO 1 h, not continuous** (ADR-0031): point in time only over the last
   72 h. The SPIRE datastore and CA keys stay daily.
