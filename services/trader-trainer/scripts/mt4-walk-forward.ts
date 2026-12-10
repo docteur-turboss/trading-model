@@ -11,7 +11,7 @@
  *   bun scripts/mt4-walk-forward.ts --data btc.json,eth.json --out results.json
  *     [--segments 12] [--window 500] [--test 100] [--population 20]
  *     [--generations 30] [--fitness total_pnl,sharpe,composite]
- *     [--variants shown|bracket] [--seeds 3] [--seed-base 0]
+ *     [--variants shown] [--seeds 3] [--seed-base 0]
  *   bun scripts/mt4-walk-forward.ts --merge a.json,b.json   # summary only
  *
  * Variants: `shown` / `hidden` = the agent sees its position or a constant
@@ -25,9 +25,12 @@ import {
 	MarketType,
 	SourceType,
 } from "@trading-model/contracts/market-data.types";
+import { holdReferencePnl } from "@trading-model/model-runtime/env/multi-asset-wallet";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import {
+	Cash,
+	Percentage,
 	Price,
 	TradingSymbol,
 	UnixTimestamp,
@@ -167,8 +170,6 @@ async function runSegment(
 	run: { segment: number; fitness: FitnessType; variant: string; seed: number }
 ): Promise<SegmentResult> {
 	const observePosition = run.variant !== "hidden";
-	// Variant `bracket`: stop and 1:2 target on every entry (ADR-0096).
-	const bracketExits = run.variant === "bracket";
 	const end = klines.length - (opts.segments - 1 - run.segment) * opts.test;
 	const start = end - opts.test - opts.window;
 	if (start < 0) {
@@ -196,7 +197,6 @@ async function runSegment(
 			populationSize: opts.population,
 			fitnessType: run.fitness,
 			observePosition,
-			bracketExits,
 			topologyGenes: run.variant === "topology",
 			seedOffset: run.seed,
 		}
@@ -208,7 +208,7 @@ async function runSegment(
 		validationData: test,
 		backendFactory: makeSeededBackendFactory(
 			bestGenome.gaControl.seeding.networkSeed,
-			{ observePosition, bracketExits }
+			{ observePosition }
 		),
 	});
 	const closes = test.map((step) => Number(step.price));
@@ -271,6 +271,18 @@ function buyAndHoldPnl(closes: number[]): number[] {
 	);
 }
 
+/** ADR-0097 reference over the same test bars, with the simulator's costs and cap. */
+const referencePnl = (symbol: string, closes: number[]) =>
+	holdReferencePnl(
+		{
+			initialCash: Cash.of(SIMULATOR_PARAMS.initialCash),
+			initialPrice: Price.of(closes[0]),
+			feeRate: Percentage.of(SIMULATOR_PARAMS.feeRate),
+			executionCostRate: Percentage.of(SIMULATOR_PARAMS.executionCostRate),
+		},
+		{ [symbol]: closes }
+	);
+
 const fmt = (value: number, digits = 2) =>
 	Number.isFinite(value) ? value.toFixed(digits) : String(value);
 
@@ -280,6 +292,7 @@ function summariseGroup(rows: SegmentResult[], label: string): void {
 	const segments = new Set(rows.map((row) => row.segment)).size;
 	const records: (TrackRecord & { symbol: string; seed: number })[] = [];
 	const holds: Record<string, TrackRecord> = {};
+	const references: Record<string, TrackRecord> = {};
 	for (const symbol of symbols) {
 		for (const seed of seeds) {
 			const chain = rows
@@ -298,6 +311,10 @@ function summariseGroup(rows: SegmentResult[], label: string): void {
 			});
 			holds[symbol] ??= trackRecord(
 				chain.flatMap((row) => buyAndHoldPnl(row.closes)),
+				chain[0].barsPerYear
+			);
+			references[symbol] ??= trackRecord(
+				chain.flatMap((row) => referencePnl(symbol, row.closes)),
 				chain[0].barsPerYear
 			);
 		}
@@ -362,6 +379,12 @@ ADR-0030 criteria (${symbols.length} symbols, ${segments} segments, ${seeds.leng
 			calmar,
 			CRITERIA.minCalmar
 		),
+		[
+			"max drawdown",
+			Math.max(...records.map((rec) => rec.maxDrawdownPct)) <=
+				100 * CRITERIA.maxDrawdown,
+			`worst ${fmt(Math.max(...records.map((rec) => rec.maxDrawdownPct)))} % <= ${100 * CRITERIA.maxDrawdown} %`,
+		] as const,
 		atLeast(
 			"significance",
 			tStat,
@@ -382,6 +405,17 @@ ADR-0030 criteria (${symbols.length} symbols, ${segments} segments, ${seeds.leng
 	];
 	for (const [name, ok, detail] of checks) {
 		console.log(`${ok ? "PASS" : "FAIL"}  ${name}: ${detail}`);
+	}
+	console.log(
+		"\nADR-0097 reference (equal-weight buy and hold, same costs and cap), admission checks:"
+	);
+	for (const [symbol, ref] of Object.entries(references)) {
+		const ok =
+			ref.calmar >= CRITERIA.minCalmar &&
+			ref.maxDrawdownPct <= 100 * CRITERIA.maxDrawdown;
+		console.log(
+			`${ok ? "PASS" : "FAIL"}  ${symbol}: sharpe ${fmt(ref.sharpe)}, calmar ${fmt(ref.calmar)} >= ${CRITERIA.minCalmar}, maxDD ${fmt(ref.maxDrawdownPct)} % <= ${100 * CRITERIA.maxDrawdown} %`
+		);
 	}
 	console.log(
 		"OPEN  paper trading vs backtest gap: no paper-trading runner (ADR-0030)"

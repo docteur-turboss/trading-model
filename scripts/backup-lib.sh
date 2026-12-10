@@ -12,6 +12,20 @@ declare -F fail >/dev/null || fail() { log "✗ $*"; }
 declare -F warn >/dev/null || warn() { log "⚠ $*"; }
 declare -F die >/dev/null || die() { fail "$*"; exit 1; }
 
+# need <tool>...: exits 1 (`die`) at the first one not installed.
+need() {
+	local tool
+	for tool in "$@"; do
+		command -v "$tool" >/dev/null || die "${tool} is not installed"
+	done
+}
+
+# need_identity <what it is for>: exits 1 unless --identity is a readable file.
+need_identity() {
+	[ -n "$IDENTITY" ] || die "--identity is required: $1"
+	[ -f "$IDENTITY" ] && [ -r "$IDENTITY" ] || die "--identity ${IDENTITY} is not a readable file"
+}
+
 # Run header: `$1...`, one per line, between two rules.
 banner() {
 	echo ""
@@ -285,27 +299,22 @@ read_manifest_entry() {
 	fi
 }
 
-# select_common_run <key>...: with RESTORE_TIMESTAMP=latest, sets it to ONE
-# run holding every key (selection rule: BACKUP_DR.md#run-manifest). Issue
-# #330: a MySQL dump of day J-1 next to the SPIRE keys of day J gives a CA out
-# of step with its journal. Returns 1 (after `fail`) when no run holds them all.
-select_common_run() {
-	[ "$RESTORE_TIMESTAMP" = "latest" ] || return 0
-	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
-	[ "$#" -gt 0 ] || return 0
-	local manifest stamp key entry path found=false complete
+# newest_run <key>...: sets NEWEST_RUN by the selection rule of
+# BACKUP_DR.md#run-manifest. Returns 1 (after `fail`) when a manifest cannot be
+# read (never skipped) or no run holds every key.
+newest_run() {
+	local manifest stamp key path found=false complete
 	while read -r stamp manifest; do
 		found=true
 		complete=true
 		for key in "$@"; do
 			read_manifest_entry "$key" "$manifest" || return 1
-			entry="$MANIFEST_ENTRY"
-			if [ -z "$entry" ]; then
+			if [ -z "$MANIFEST_ENTRY" ]; then
 				log "run ${stamp} skipped: ${key} is not in its manifest (that dump failed)"
 				complete=false
 				break
 			fi
-			read -r path _ _ <<<"$entry"
+			read -r path _ _ <<<"$MANIFEST_ENTRY"
 			if [ ! -f "${BACKUP_DIR}/${path}" ]; then
 				warn "run ${stamp} skipped: ${path} listed in its manifest is missing"
 				complete=false
@@ -313,70 +322,58 @@ select_common_run() {
 			fi
 		done
 		if $complete; then
-			RESTORE_TIMESTAMP="$stamp"
-			log "Restoring run ${stamp}: it holds every requested component ($*)"
+			NEWEST_RUN="$stamp"
 			return 0
 		fi
 	done < <(candidate_runs)
 	if ! $found; then
 		fail "no run manifest in ${BACKUP_DIR}/manifests${RESTORE_NOT_AFTER:+ taken at or before ${RESTORE_NOT_AFTER}}; runs without a manifest are no longer restorable"
 	else
-		fail "no single run holds every requested component ($*): restore an older run with --timestamp, or --allow-mixed-runs to take each component from its own newest run (components may then be out of step)"
+		fail "no single run holds every requested component ($*): restore an older run with --timestamp$([ "${ALLOW_MIXED_RUNS:-false}" = true ] || echo ", or --allow-mixed-runs to take each component from its own newest run (components may then be out of step)")"
 	fi
 	return 1
 }
 
-# resolve_backup <key>: sets RESOLVED_FILE, RESOLVED_SIZE, RESOLVED_SHA256 by
-# the selection rule of BACKUP_DR.md#run-manifest (RESTORE_TIMESTAMP, and
-# RESTORE_NOT_AFTER for --until). Returns 1 (after `fail`) when no backup can
-# be restored; `latest` never skips a run whose manifest is unreadable.
+# select_common_run <key>...: with RESTORE_TIMESTAMP=latest, sets it to ONE
+# run holding every key (newest_run). Issue #330: a MySQL dump of day J-1 next
+# to the SPIRE keys of day J gives a CA out of step with its journal.
+select_common_run() {
+	[ "$RESTORE_TIMESTAMP" = "latest" ] || return 0
+	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
+	[ "$#" -gt 0 ] || return 0
+	newest_run "$@" || return 1
+	RESTORE_TIMESTAMP="$NEWEST_RUN"
+	log "Restoring run ${NEWEST_RUN}: it holds every requested component ($*)"
+}
+
+# resolve_backup <key>: sets RESOLVED_FILE, RESOLVED_SIZE, RESOLVED_SHA256 from
+# run RESTORE_TIMESTAMP (`latest`: newest_run). Returns 1 (after `fail`) if none.
 resolve_backup() {
-	local key="$1"
+	local key="$1" run="$RESTORE_TIMESTAMP" manifest path
 	RESOLVED_FILE="" RESOLVED_SIZE="" RESOLVED_SHA256=""
-	local manifest entry path
-	if [ "$RESTORE_TIMESTAMP" = "latest" ]; then
-		local found=false stamp
-		while read -r stamp manifest; do
-			found=true
-			read_manifest_entry "$key" "$manifest" || return 1
-			entry="$MANIFEST_ENTRY"
-			[ -n "$entry" ] || continue
-			read -r path RESOLVED_SIZE RESOLVED_SHA256 <<<"$entry"
-			if [ ! -f "${BACKUP_DIR}/${path}" ]; then
-				warn "${key}: ${path} listed in $(basename "$manifest") is missing, trying an older run"
-				continue
-			fi
-			RESOLVED_FILE="${BACKUP_DIR}/${path}"
-			if [ "${ALLOW_MIXED_RUNS:-false}" = "true" ]; then
-				warn "${key}: taken from run ${stamp} on its own (--allow-mixed-runs): it may not match the other components"
-			fi
-			return 0
-		done < <(candidate_runs)
-		if ! $found; then
-			fail "${key}: no run manifest in ${BACKUP_DIR}/manifests${RESTORE_NOT_AFTER:+ taken at or before ${RESTORE_NOT_AFTER}}; runs without a manifest are no longer restorable"
-		else
-			fail "${key}: no complete backup in any run manifest of ${BACKUP_DIR}/manifests"
+	if [ "$run" = "latest" ]; then
+		newest_run "$key" || return 1
+		run="$NEWEST_RUN"
+		if [ "${ALLOW_MIXED_RUNS:-false}" = "true" ]; then
+			warn "${key}: taken from run ${run} on its own (--allow-mixed-runs): it may not match the other components"
 		fi
+	fi
+	manifest="$(manifest_of "$run")"
+	if [ -z "$manifest" ]; then
+		fail "${key}: run ${run} has no run manifest in ${BACKUP_DIR}/manifests: runs without a manifest are no longer restorable"
 		return 1
 	fi
-	manifest="$(manifest_of "$RESTORE_TIMESTAMP")"
-	if [ -n "$manifest" ]; then
-		read_manifest_entry "$key" "$manifest" || return 1
-		entry="$MANIFEST_ENTRY"
-		if [ -z "$entry" ]; then
-			fail "${key}: run ${RESTORE_TIMESTAMP} did not back it up successfully (absent from $(basename "$manifest"))"
-			return 1
-		fi
-		read -r path RESOLVED_SIZE RESOLVED_SHA256 <<<"$entry"
-		if [ ! -f "${BACKUP_DIR}/${path}" ]; then
-			fail "${key}: ${BACKUP_DIR}/${path} listed in $(basename "$manifest") is missing"
-			return 1
-		fi
-		RESOLVED_FILE="${BACKUP_DIR}/${path}"
-		return 0
+	read_manifest_entry "$key" "$manifest" || return 1
+	if [ -z "$MANIFEST_ENTRY" ]; then
+		fail "${key}: run ${run} did not back it up successfully (absent from $(basename "$manifest"))"
+		return 1
 	fi
-	fail "${key}: run ${RESTORE_TIMESTAMP} has no run manifest in ${BACKUP_DIR}/manifests: runs without a manifest are no longer restorable"
-	return 1
+	read -r path RESOLVED_SIZE RESOLVED_SHA256 <<<"$MANIFEST_ENTRY"
+	if [ ! -f "${BACKUP_DIR}/${path}" ]; then
+		fail "${key}: ${BACKUP_DIR}/${path} listed in $(basename "$manifest") is missing"
+		return 1
+	fi
+	RESOLVED_FILE="${BACKUP_DIR}/${path}"
 }
 
 # verify_backup <file> <size> <sha256>: refuses (`fail`, returns 1) a file
@@ -534,6 +531,16 @@ finalize_metrics() {
 	echo "backup_last_run_timestamp $(date +%s)" | _emit
 	mv "$_METRICS_TMP" "$METRICS_FILE"
 	ok "Metrics written to ${METRICS_FILE}"
+}
+
+# start_run <title>: run header, then the age recipients; a refusal is
+# published (component "encryption" 0) and ends the run.
+start_run() {
+	banner "$1" "Timestamp: ${TIMESTAMP}" "Backup Dir: ${BACKUP_DIR}" "Components: ${COMPONENTS}"
+	init_encryption && return 0
+	write_metric "encryption" 0
+	finalize_metrics
+	exit 1
 }
 
 # Runs `$2...` and writes its output, sealed, to `$1` through `$1.partial`:
@@ -894,14 +901,21 @@ offsite_catchup() {
 
 # --- Kubernetes (backup-k8s.sh, restore-k8s.sh) -----------------------------
 
+# kube <verb> <args...>: kubectl <verb> in K8S_NAMESPACE.
+kube() {
+	local verb="$1"
+	shift
+	kubectl "$verb" -n "${K8S_NAMESPACE}" "$@"
+}
+
 # stderr is kept: the tool's own error reaches the job log (issue #332).
 kubectl_exec() {
-	kubectl exec -n "${K8S_NAMESPACE}" "$@"
+	kube exec "$@"
 }
 
 # Same, for probes where a failure is a normal answer (is this pod the primary?).
 kubectl_exec_probe() {
-	kubectl exec -n "${K8S_NAMESPACE}" "$@" 2>/dev/null
+	kubectl_exec "$@" 2>/dev/null
 }
 
 component_pods() {
@@ -939,7 +953,7 @@ parse_parts() {
 
 # Runs spire-server `$@` in the server pod (its image has no shell).
 spire_server() {
-	kubectl exec -n "${K8S_NAMESPACE}" deployment/spire-server -c spire-server -- \
+	kubectl_exec deployment/spire-server -c spire-server -- \
 		/opt/spire/bin/spire-server "$@" -socketPath /run/spire/server-sockets/api.sock
 }
 
@@ -1013,8 +1027,13 @@ mysql_primary_pod() {
 # Runs `$2` with sh in the mysql container of pod `$1`, logged in as root
 # with the container's own password (never on a command line).
 mysql_root_sh() {
-	kubectl exec -i -n "${K8S_NAMESPACE}" "$1" -c mysql -- \
+	kubectl_exec -i "$1" -c mysql -- \
 		sh -c "export MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\"; $2"
+}
+
+# mysql_query <pod> <sql>: rows of <sql> run as root, tab separated, no header.
+mysql_query() {
+	mysql_root_sh "$1" "mysql --user=root -N -e \"$2\""
 }
 
 # Shell command (run in the MySQL container, MYSQL_PWD set) dumping every

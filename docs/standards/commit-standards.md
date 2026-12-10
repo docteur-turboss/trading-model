@@ -23,7 +23,7 @@ Add `!` after the scope to signal a breaking change:
 Examples:
 
 ```
-:recycle:(common)!: rename ServiceInstance to RegisteredInstance
+:recycle:(contracts)!: rename ServiceInstance to RegisteredInstance
 ```
 
 ## Gitmoji Reference
@@ -40,10 +40,10 @@ Examples:
 | 🔧    | `:wrench:`              | chore    | Configuration, tooling        |
 | 👷    | `:construction_worker:` | ci       | CI/CD changes                 |
 | 🔒    | `:lock:`                | security | Security fix                  |
-| 🚀    | `:rocket:`              | release  | Release / version bump        |
+| 🚀    | `:rocket:`              | perf     | Performance (the release version commit `:rocket:(release): vX.Y.Z` is left out of the changelog) |
 | 💥    | `:boom:`                | breaking | Breaking change               |
 
-Variants: 🏷️ feat-types, 🎉 feat-init, 🚑 fix-hotfix, ✏️ fix-typo, 🔥 fix-remove, 📚 docs-api, 👕 style-lint, 🗑️ refactor-depr, 💥 test-breaking, 📌 chore-pin, ⬆️ chore-up, ⬇️ chore-down, 💚 ci-fix, 🛡️ security-audit.
+Variants (write the code: `scripts/release.mjs` leaves out of the changelog a commit headed by the emoji form of 🏷️ ✏️ 🗑️ ⬆️ ⬇️ 🛡️): `:label:` feat-types, `:tada:` feat-init, `:ambulance:` fix-hotfix, `:pencil2:` fix-typo, `:fire:` fix-remove, `:books:` docs-api, `:shirt:` style-lint, `:art:` / `:wastebasket:` refactor, `:test_tube:` test, `:pushpin:` chore-pin, `:arrow_up:` chore-up, `:arrow_down:` chore-down, `:green_heart:` ci-fix, `:shield:` security-audit. `:boom:` / 💥 anywhere in the header makes the commit breaking (major bump).
 
 ## Scopes
 

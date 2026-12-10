@@ -1,9 +1,10 @@
 # ADR-0096: Stop and 1:2 Target Sized on Risk, Simulator First
 
-**Status:** Accepted
+**Status:** Deprecated
 **Date:** 2026-12
 **Related:** [ADR-0039](./0039-configuration-feature-flags.md), [ADR-0066](./0066-simulated-fills-at-next-bar-open-with-execution-costs.md), [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md), [ADR-0095](./0095-portfolio-loss-limit-five-percent.md), issue #3781
-**Verified by:** `packages/model-runtime/tests/env/bracket.spec.ts` (stop, target, size, open-risk cap); walk-forward result: see ADR-0030 once measured (due 2027-01-31)
+**Verified by:** walk-forward of 2026-12-10 in [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (issue #3853): test Sharpe −6.10 with the rule, −5.49 without
+**Retired:** 2026-12-10 (issue #3853). Critère ADR-0096 : non atteint. `FEATURE_BRACKET_EXITS` and its code are removed (revert of #3811).
 
 ## Context
 

@@ -39,12 +39,7 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 
-if [ -z "$IDENTITY" ]; then
-	die "--identity is required: the age private key file that decrypts the backups"
-fi
-if [ ! -f "$IDENTITY" ] || [ ! -r "$IDENTITY" ]; then
-	die "--identity ${IDENTITY} is not a readable file"
-fi
+need_identity "the age private key file that decrypts the backups"
 if [ -n "$FILE" ] && $OFFSITE; then
 	die "--file and --offsite are exclusive"
 fi
@@ -52,20 +47,14 @@ if [ -n "$FILE" ] && [ -n "$TIMESTAMP" ]; then
 	die "--timestamp picks a file of the bucket: it does not apply to --file"
 fi
 check_timestamp "$TIMESTAMP"
-for tool in kubectl age; do
-	if ! command -v "$tool" >/dev/null; then
-		die "${tool} is not installed"
-	fi
-done
+need kubectl age
 
 if [ -z "$FILE" ]; then
 	BUCKET="${BACKUP_S3_BUCKET:-}"
 	if [ -z "$BUCKET" ]; then
 		die "BACKUP_S3_BUCKET is not set: the off-site bucket to fetch the keys from (s3://bucket/prefix), or use --file"
 	fi
-	if ! command -v rclone >/dev/null; then
-		die "rclone is not installed"
-	fi
+	need rclone
 	export RCLONE_S3_ENV_AUTH=true
 	REMOTE="$(offsite_remote "${BUCKET%/}/sealed-secrets-key")"
 	if ! LISTING="$(rclone lsf --files-only "$REMOTE")"; then

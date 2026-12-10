@@ -62,7 +62,7 @@ interface ModelReplay extends ModelReplayWindow {
 
 type SimulatorParams = {
 	[Key in keyof typeof SIMULATOR_PARAMS]: number | boolean;
-} & { bracketExits?: boolean };
+};
 
 /** A shared part of a model (ADR-0076 §7), immutable once published: content-addressed, `version` is the prefix of `sha256`. */
 export interface ModelComponent {
@@ -102,6 +102,8 @@ export interface ModelManifest {
 	replay?: ModelReplay;
 	/** Shared parts the weights contain (FEATURE_SHARED_TRUNK); absent: self-contained. */
 	components?: ModelComponent[];
+	/** `analyst`: outputs are classes of future return, not actions (ADR-0076 §7); absent: an asset model. */
+	role?: "analyst";
 }
 
 /** What lists and API responses tell about a version, without the manifest body. */
@@ -125,6 +127,7 @@ export interface NewModelArtifact {
 	admission?: ModelAdmission;
 	window?: ModelReplayWindow;
 	components?: ModelComponent[];
+	role?: "analyst";
 }
 
 export function modelVersion(createdAt: Date, sha256: string): string {
@@ -175,6 +178,7 @@ export function buildModelManifest(
 		}),
 		...(artifact.admission && { admission: artifact.admission }),
 		...(artifact.components && { components: artifact.components }),
+		...(artifact.role && { role: artifact.role }),
 		...(artifact.window && {
 			replay: {
 				intervalMs: CANDLE_INTERVAL_MS,

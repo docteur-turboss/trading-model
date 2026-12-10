@@ -41,19 +41,12 @@ done
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
 
-if [ -z "$IDENTITY" ]; then
-	die "--identity is required: the age private key file to verify"
-fi
-if [ ! -f "$IDENTITY" ] || [ ! -r "$IDENTITY" ]; then
-	die "--identity ${IDENTITY} is not a readable file"
-fi
+need_identity "the age private key file to verify"
 if [ -n "$DIR" ] && $OFFSITE; then
 	die "--dir and --offsite are exclusive"
 fi
 [ -n "$DIR" ] || OFFSITE=true
-if ! command -v age >/dev/null || ! command -v age-keygen >/dev/null; then
-	die "age is not installed"
-fi
+need age age-keygen
 check_timestamp "$TIMESTAMP"
 parse_parts verify
 

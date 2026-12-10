@@ -5,10 +5,6 @@ metadata:
   labels:
     app.kubernetes.io/component: financial-scraper
 spec:
-  ports:
-    - port: 3000
-      targetPort: 3000
-      name: https
   selector:
     app.kubernetes.io/component: financial-scraper
 ---
@@ -20,8 +16,7 @@ metadata:
     app.kubernetes.io/component: financial-scraper
 spec:
   strategy:
-    # Surge first: with one replica (staging), maxUnavailable 1 left no ready
-    # pod until the new one was ready (issue #699, as discovery-server #486).
+    # Surge first (issue #699): see api-gateway.yaml.
     rollingUpdate:
       maxUnavailable: 0
       maxSurge: 1
@@ -32,15 +27,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: financial-scraper
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "3000"
-        prometheus.io/scheme: "https"
     spec:
       serviceAccountName: financial-scraper
       terminationGracePeriodSeconds: 30
-      # Even spread (ADR-0024): at most one pod more on a node than on the
-      # emptiest one; the zone is best effort (nodes without the label qualify).
+      # Even spread (ADR-0024): see api-gateway.yaml.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -63,10 +53,6 @@ spec:
       containers:
         - name: financial-scraper
           image: ghcr.io/trading-model/financial-scraper:latest
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 3000
-              name: https
           envFrom:
             - configMapRef:
                 name: financial-scraper-config
@@ -93,10 +79,6 @@ spec:
               cpu: 500m
               memory: 512Mi
           volumeMounts:
-            - name: svid
-              mountPath: /run/spire/svid
-            - name: tmp
-              mountPath: /tmp
             - name: mysql-tls
               mountPath: /etc/mysql-tls
               readOnly: true
@@ -104,40 +86,14 @@ spec:
               mountPath: /etc/signal-registry
               readOnly: true
           livenessProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            periodSeconds: 15
             timeoutSeconds: 10
-            failureThreshold: 3
           readinessProbe:
-            httpGet:
-              path: /health/ready
-              port: 3001
             initialDelaySeconds: 10
-            periodSeconds: 10
             timeoutSeconds: 10
-            successThreshold: 1
-          startupProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            initialDelaySeconds: 30
-            periodSeconds: 5
-            failureThreshold: 12
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - /bin/sh
-                  - -c
-                  - sleep 10
       volumes:
         - name: signal-registry
           configMap:
             name: financial-scraper-signal-registry
-        - name: tmp
-          emptyDir: {}
         - name: mysql-tls
           secret:
             secretName: mysql-client-scraper
@@ -160,10 +116,6 @@ metadata:
   labels:
     app.kubernetes.io/component: financial-scraper-collector
 spec:
-  ports:
-    - port: 3000
-      targetPort: 3000
-      name: https
   selector:
     app.kubernetes.io/component: financial-scraper-collector
 ---
@@ -190,10 +142,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: financial-scraper-collector
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "3000"
-        prometheus.io/scheme: "https"
     spec:
       serviceAccountName: financial-scraper-collector
       # The token reads and renews the Lease (Role financial-scraper-collector-lease);
@@ -205,10 +153,6 @@ spec:
       containers:
         - name: financial-scraper-collector
           image: ghcr.io/trading-model/financial-scraper:latest
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 3000
-              name: https
           envFrom:
             - configMapRef:
                 name: financial-scraper-config
@@ -276,10 +220,6 @@ spec:
               cpu: 500m
               memory: 512Mi
           volumeMounts:
-            - name: svid
-              mountPath: /run/spire/svid
-            - name: tmp
-              mountPath: /tmp
             - name: mysql-tls
               mountPath: /etc/mysql-tls
               readOnly: true
@@ -287,40 +227,14 @@ spec:
               mountPath: /etc/signal-registry
               readOnly: true
           livenessProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            periodSeconds: 15
             timeoutSeconds: 10
-            failureThreshold: 3
           readinessProbe:
-            httpGet:
-              path: /health/ready
-              port: 3001
             initialDelaySeconds: 10
-            periodSeconds: 10
             timeoutSeconds: 10
-            successThreshold: 1
-          startupProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            initialDelaySeconds: 30
-            periodSeconds: 5
-            failureThreshold: 12
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - /bin/sh
-                  - -c
-                  - sleep 10
       volumes:
         - name: signal-registry
           configMap:
             name: financial-scraper-signal-registry
-        - name: tmp
-          emptyDir: {}
         - name: mysql-tls
           secret:
             secretName: mysql-client-scraper

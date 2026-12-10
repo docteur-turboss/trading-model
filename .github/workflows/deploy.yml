@@ -216,6 +216,8 @@ jobs:
 
       # Rollback helpers (schema-check, prune-network-policies) postdate every
       # published tag: run them from the workflow's own revision, not the target.
+      # So do the record, Redis and rollback steps: N-1's script does not know N's
+      # Redis downgrade nor its record format (issue #3870).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ inputs.rollback }}
         with:
@@ -1002,7 +1004,7 @@ jobs:
         if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
-          bash deploy/k8s/scripts/deploy-release.sh record "$NAMESPACE" "$RUNNER_TEMP/deploy-revisions"
+          bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/deploy-release.sh" record "$NAMESPACE" "$RUNNER_TEMP/deploy-revisions"
 
       # HPA-driven Deployments: spec.replicas leaves last-applied-configuration
       # first, or the apply resets them to 1 (deploy-release.sh).
@@ -1022,9 +1024,7 @@ jobs:
           bash deploy/k8s/scripts/deploy-release.sh prepull "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
           # Redis last ("Wait for rollout", issue #1156), except when REDIS_TLS_MODE changes
           # (issue #2529). A rollback target predates the verb: the workflow's own script.
-          script=deploy/k8s/scripts/deploy-release.sh
-          [ "${{ inputs.rollback }}" != true ] || script="workflow-src/$script"
-          bash "$script" apply-overlay "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
+          bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/deploy-release.sh" apply-overlay "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
           # Full rollback: NetworkPolicies only N has (default-deny-all) would cut N-1 pods off DNS.
           if [ "${{ inputs.rollback }}" = true ]; then
             bash workflow-src/deploy/k8s/scripts/deploy-release.sh prune-network-policies "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
@@ -1120,9 +1120,7 @@ jobs:
         run: |
           bash deploy/k8s/scripts/deploy-release.sh wait "$NAMESPACE"
           # A rollback target may predate the restart to an older Redis (issue #3783): the workflow's own script.
-          script=deploy/k8s/scripts/deploy-release.sh
-          [ "${{ inputs.rollback }}" != true ] || script="workflow-src/$script"
-          bash "$script" redis-last "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
+          bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/deploy-release.sh" redis-last "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
 
       # First upgrade to a release with MySQL TLS: the migrations ran while mysqld still served
       # its auto-generated certificate and left the users unbound. run-migrations.sh binds them
@@ -1217,7 +1215,7 @@ jobs:
         run: |
           # Every Deployment back to the revision recorded before the overlay
           # (image and hashed ConfigMaps of the previous release, issue #410).
-          bash deploy/k8s/scripts/deploy-release.sh rollback "$NAMESPACE" "$RUNNER_TEMP/deploy-revisions"
+          bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/deploy-release.sh" rollback "$NAMESPACE" "$RUNNER_TEMP/deploy-revisions"
 
       # No rollback ran because the overlay was never applied: say so, and list
       # what the earlier steps already changed (none of it is undone automatically).

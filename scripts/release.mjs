@@ -70,30 +70,21 @@ const SCOPE_TO_PACKAGE = {
   trainer: 'services/trader-trainer',
 };
 
-function run(cmd) {
+/** Output of `cmd`, '' on failure; `strict`: exits 1 printing its stderr (ADR-0017: no swallowed error). */
+function run(cmd, strict = false) {
   try {
-    return execSync(cmd, {
-      cwd: ROOT,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'ignore'],
-    }).trim();
-  } catch {
+    return execSync(cmd, { cwd: ROOT, encoding: 'utf-8', stdio: ['pipe', 'pipe', strict ? 'pipe' : 'ignore'] }).trim();
+  } catch (err) {
+    if (strict) die(`\n  ✗ Command failed: ${cmd}\n${String(err.stderr || err.message).trim()}`);
     return '';
   }
 }
 
+const runOrDie = (cmd) => run(cmd, true);
+
 function die(message) {
   console.error(message);
   process.exit(1);
-}
-
-/** Like run(), but a failing command prints itself and its stderr, then exits 1 (ADR-0017: no swallowed error). */
-function runOrDie(cmd) {
-  try {
-    return execSync(cmd, { cwd: ROOT, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
-  } catch (err) {
-    die(`\n  ✗ Command failed: ${cmd}\n${String(err.stderr || err.message).trim()}`);
-  }
 }
 
 function parseCommits(raw) {
@@ -339,14 +330,6 @@ function handleExplicitVersion(args) {
 
 const rootVersion = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version;
 
-function resolveVersion(args, allCommits, stableTag) {
-  const oldRootVer = rootVersion();
-  const rootBump = args.bump || getBumpType(allCommits);
-  const target = bumpVersion(baseVersion(oldRootVer, stableTag), rootBump);
-  const newVersion = args.prerelease ? prereleaseVersion(target, args.prerelease) : target;
-  return { oldRootVer, rootBump, newVersion };
-}
-
 /**
  * Bumps each touched package from its version at the last stable tag, not its current one:
  * rc.1, rc.2 and the stable release give the same version (no double bump). A package
@@ -489,7 +472,10 @@ function main() {
   }
 
   const { scoped, unscoped } = groupByScope(allCommits);
-  const { oldRootVer, rootBump, newVersion } = resolveVersion(args, allCommits, stableTag);
+  const oldRootVer = rootVersion();
+  const rootBump = args.bump || getBumpType(allCommits);
+  const target = bumpVersion(baseVersion(oldRootVer, stableTag), rootBump);
+  const newVersion = args.prerelease ? prereleaseVersion(target, args.prerelease) : target;
   const bumps = bumpPackages(scoped, args, args.dryRun, stableTag);
   bumpRoot(newVersion, args.dryRun);
   console.log(buildReleaseNotes(bumps, scoped, unscoped, newVersion));

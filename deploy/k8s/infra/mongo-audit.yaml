@@ -4,7 +4,6 @@ metadata:
   name: mongo-audit-headless
   labels:
     app.kubernetes.io/component: mongodb-audit
-    app.kubernetes.io/part-of: trading-model
 spec:
   clusterIP: None
   # A restarted member must resolve its own name before it is Ready, or it
@@ -23,7 +22,6 @@ metadata:
   name: mongo-audit
   labels:
     app.kubernetes.io/component: mongodb-audit
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 27017
@@ -38,7 +36,6 @@ metadata:
   name: mongo-audit
   labels:
     app.kubernetes.io/component: mongodb-audit
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: mongo-audit-headless
   replicas: 3
@@ -49,7 +46,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: mongodb-audit
-        app.kubernetes.io/part-of: trading-model
     spec:
       affinity:
         podAntiAffinity:
@@ -86,14 +82,11 @@ spec:
                   name: trading-model-secrets
                   key: MONGO_AUDIT_KEYFILE
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: keyfile
               mountPath: /keyfile
@@ -148,13 +141,10 @@ spec:
               cpu: "1"
               memory: 2Gi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           # The scripts of deploy/ and backup run inside the pod with these.
           env:
             - name: MONGO_BACKUP_PASSWORD
@@ -240,13 +230,10 @@ spec:
               cpu: 200m
               memory: 256Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: keyfile
               mountPath: /keyfile
@@ -305,13 +292,10 @@ spec:
               mountPath: /keyfile
               readOnly: true
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           resources:
             requests:
               cpu: 10m
@@ -346,14 +330,11 @@ spec:
               cpu: 100m
               memory: 128Mi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: mongo-ca
               mountPath: /etc/mongo-tls
@@ -380,7 +361,6 @@ metadata:
   name: mongo-audit-users
   labels:
     app.kubernetes.io/component: mongodb-audit
-    app.kubernetes.io/part-of: trading-model
 spec:
   ttlSecondsAfterFinished: 600
   template:
@@ -388,7 +368,6 @@ spec:
       # Allowed in by the database NetworkPolicy (label of the init Job).
       labels:
         app.kubernetes.io/component: mongodb-audit-init
-        app.kubernetes.io/part-of: trading-model
     spec:
       restartPolicy: OnFailure
       securityContext:
@@ -461,7 +440,6 @@ metadata:
   name: mongo-audit-pdb
   labels:
     app.kubernetes.io/component: mongodb-audit
-    app.kubernetes.io/part-of: trading-model
 spec:
   minAvailable: 2
   selector:
@@ -474,7 +452,6 @@ metadata:
   name: mongo-audit-network-policy
   labels:
     app.kubernetes.io/component: mongodb-audit
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

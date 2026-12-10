@@ -14,4 +14,3 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: edge-proxy
-        app.kubernetes.io/part-of: trading-model

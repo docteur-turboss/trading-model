@@ -18,8 +18,6 @@ export interface TrainingSettings {
 	observePosition?: boolean;
 	/** Costs of the symbol's asset class (ADR-0083); absent: `SIMULATOR_PARAMS`. */
 	costs?: SimulatorCosts;
-	/** FEATURE_BRACKET_EXITS (ADR-0096): stop and 1:2 target on every simulated entry. */
-	bracketExits?: boolean;
 	/** FEATURE_ACTION_SPACE_GENE (ADR-0039): the GA may choose the action set. */
 	actionSpaceGene?: boolean;
 	/** FEATURE_TOPOLOGY_GENES (ADR-0039): the GA evolves depth and width within fixed bounds. */
@@ -30,6 +28,10 @@ export interface TrainingSettings {
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK (ADR-0076 step 1): symbols per generation, in [1, N] of the group; absent: all. */
 	symbolsPerGeneration?: number;
+	/** FEATURE_SECTOR_MANAGER (ADR-0076 step 4): each symbol session also trains and publishes `analyst.<symbol>`. */
+	sectorManager?: boolean;
+	/** This run trains the analysts of the symbol, not its trading models. */
+	analyst?: boolean;
 	/** ADR-0082: the candle group stays active in every mask. */
 	protectCandleGroup?: boolean;
 	/**

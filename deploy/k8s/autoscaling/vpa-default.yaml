@@ -5,7 +5,6 @@ metadata:
   name: financial-scraper-vpa
   labels:
     app.kubernetes.io/component: financial-scraper
-    app.kubernetes.io/part-of: trading-model
 spec:
   targetRef:
     apiVersion: apps/v1
@@ -30,7 +29,6 @@ metadata:
   name: trader-trainer-vpa
   labels:
     app.kubernetes.io/component: trader-trainer
-    app.kubernetes.io/part-of: trading-model
 spec:
   targetRef:
     apiVersion: apps/v1
@@ -55,7 +53,6 @@ metadata:
   name: api-gateway-vpa
   labels:
     app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: trading-model
 spec:
   targetRef:
     apiVersion: apps/v1
@@ -80,7 +77,6 @@ metadata:
   name: audit-logger-vpa
   labels:
     app.kubernetes.io/component: audit-logger
-    app.kubernetes.io/part-of: trading-model
 spec:
   targetRef:
     apiVersion: apps/v1

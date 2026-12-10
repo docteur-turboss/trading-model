@@ -317,6 +317,15 @@
 			"minSharpe": {
 				"type": "number"
 			},
+			"role": {
+				"type": "string",
+				"enum": [
+					"asset",
+					"analyst",
+					"sector",
+					"allocator"
+				]
+			},
 			"gaControl": {
 				"type": "object",
 				"properties": {
