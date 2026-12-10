@@ -32,7 +32,7 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 
 # 4. Current status (mTLS only: use its SVID)
 kubectl exec -n $NS deployment/trader-trainer -c trader-trainer -- \
-  node -e "$SVID_GET" https://localhost:3000/training-status
+  node -e "$SVID_GET" https://localhost:3000/v1/training-status
 ```
 
 Common causes:
@@ -90,7 +90,7 @@ NS=trading-model
 kubectl -n $NS get lease trader-trainer -o yaml
 kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 # Election logs: "Trainer lease acquired", "Trainer lease unreachable",
-# "Trainer stops training" (with the reason)
+# "Trainer stops its job" (with the reason)
 kubectl -n $NS logs deploy/trader-trainer -c trader-trainer --tail=200 | grep -i lease
 ```
 

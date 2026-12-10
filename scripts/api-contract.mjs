@@ -725,7 +725,8 @@ function markdownFiles() {
 	return DOC_ROOTS.flatMap((root) => walk(join(ROOT, root), /\.md$/)).filter((file) => !DOC_EXCLUDED.test(rel(file)));
 }
 
-const GATEWAY_URL = /(?:^|[\s`(]|:\d+)\/v(\d+)\/([a-z][a-z0-9-]*(?:\/[^\s`'")\]│?#]*)?)/gm;
+// Port 3000 is a service's own container port (pod-local calls), never the gateway entry (edge-proxy 8449).
+const GATEWAY_URL = /(?:^|[\s`(]|:(?!3000\/)\d+)\/v(\d+)\/([a-z][a-z0-9-]*(?:\/[^\s`'")\]│?#]*)?)/gm;
 const METHOD_CELL = /^`?(GET|POST|PUT|PATCH|DELETE)`?$/;
 const PATH_CELL = /^`(\/[^`{]*)`$/;
 const METHOD_PATH = /`(GET|POST|PUT|PATCH|DELETE) (\/[^`\s{]*)`/g;

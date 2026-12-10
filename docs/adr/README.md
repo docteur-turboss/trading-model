@@ -111,6 +111,4 @@ An ADR documents a significant architectural decision, including the context, al
 
 ## Keeping ADRs true to the runtime
 
-`bun run adr:check` (pre-push and CI) enforces the rules written at the top of `scripts/adr-check.mjs`: status values, two-way supersession, a `**Verified by:**` line, this index, links and cited symbols. When a change replaces what an ADR decided, write the superseding ADR in the same change.
-
-The check ties each decision to a live check, not every sentence: update the check when you change what an ADR describes.
+Write an ADR only for a decision that is costly to reverse. When a change makes an ADR false, fix or delete it in the same change instead of adding a new one; git history keeps the old text. No gate checks ADRs.

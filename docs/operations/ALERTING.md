@@ -34,22 +34,22 @@ Configure the heartbeat service with a 1 min period and a grace period of at lea
 
 ## High availability (production)
 
-Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
+Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl -n trading-model exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
 
 ## Loki and the trace pipeline
 
 Loki deletes logs older than 744 h (31 days), Jaeger keeps traces 72 h.
 Observability data is not backed up.
 
-- `LokiPushFailing`: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
-- `LokiRetentionStale`: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
+- `LokiPushFailing`: `kubectl -n trading-model logs sts/loki`; `kubectl -n trading-model exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
+- `LokiRetentionStale`: `kubectl -n trading-model logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
 
 ### OtelSpanExportFailing
 
 K8s only. Spans are dropped between collector and Jaeger after 15 minutes of
 retries.
 
-1. `kubectl logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
+1. `kubectl -n trading-model logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
 2. Check the `jaeger` Service has ready endpoints.
 3. Once Jaeger answers, the alert clears after 10 minutes; dropped spans are not replayed.
 
@@ -162,7 +162,7 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 ## Writing a rule
 
 See "Alerting" in [AGENTS.md](../../AGENTS.md#alerting) (aggregation, test case,
-`runbook_url`, gate). Add a line to the table above. `histogram_quantile` never
+gate). `histogram_quantile` never
 returns more than the largest finite bucket: the HTTP histogram goes up to 30s.
 
 ## Compose observability stack (parity with K8s)
@@ -178,4 +178,4 @@ Compose runs the same datasources as K8s, each one fed:
 Prometheus runs without `--web.enable-lifecycle` (issue #850): `POST /-/reload` and `/-/quit` answer 403/404 for any network client.
 
 - K8s: `prometheus-config` is hash-suffixed, so a changed rule file changes the pod template and `kubectl apply` rolls the StatefulSet (issue #2825); no in-pod reload.
-- Compose: `docker kill --signal=HUP trading-prometheus` after editing `observability/*.yml`.
+- Compose: `docker kill --signal=HUP trading-prometheus` after editing `deploy/k8s/infra/config/alerting.yml` or `observability/prometheus.yml`.
