@@ -36,7 +36,7 @@ Successful sessions over all sessions of trader-trainer.
 | Latency P95         | ≤ 2s     | 30d    | fast: P95 > 5s over 5m; slow: P95 > 3s over 1h (single window) |
 | Message Delivery    | ≥ 99.95% | 30d    | `MessageDeliveryLowSuccessRate`: < 99.5% over 5m (no slow burn) |
 | Training Completion | ≥ 99%    | 30d    | `TrainingCompletionRateLow` (warning): < 95% over 12h; `TrainingCompletionRateCritical` (critical, pages): < 50% over 12h (no slow burn) |
-| Data Freshness      | ≤ 15 min | 30d    | `MarketDataStale` |
+| Data Freshness      | ≤ 15 min | 30d    | `MarketDataStale`: no candle persisted over 15m, for 5m (fires at 20 min) |
 
 The Message Delivery and Training SLOs have no slow-burn alert: their
 traffic is low and bursty, so a 1h ratio flaps (a slow burn needs a

@@ -112,7 +112,7 @@ kubectl -n $NS exec <pod> -- df -h <mount path>
   volume.
 - `mongo-*-data-*`, `redis-data-*`: grow the volume; for Redis also check the
   journal backlog ([runbook-message-bus-outage](runbook-message-bus-outage.md#3-backlog-of-a-subscriber)).
-- `prometheus-data-*`, `loki-*`: retention (Prometheus 30 days) or volume size.
+- `prometheus-data-*`, `data-loki-*`: retention (Prometheus 30 days) or volume size.
 - `backup-data`: `BackupVolumeFilling` covers it ([BACKUP_DR](../../deployment/BACKUP_DR.md#monitoring)).
 
 Grow a volume when its StorageClass allows it (`allowVolumeExpansion: true`):
@@ -215,7 +215,7 @@ A blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
 service in the alert's `job` label, then its CPU throttling, GC and logs.
 
 ```bash
-kubectl -n $NS top pod -l app.kubernetes.io/name=<job>
+kubectl -n $NS top pod -l app.kubernetes.io/component=<job>
 ```
 
 Causes: CPU limit, JSON parsing, GC, memory pressure. Trainer: see
