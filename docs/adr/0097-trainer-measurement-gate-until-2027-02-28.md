@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12
 **Related:** [ADR-0001](./0001-ga-dqn-training.md), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md), [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md), [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md), issue #3778
-**Verified by:** `services/trader-trainer/tests/unit/adapters/outbound/model-metrics.spec.ts` (admission thresholds, test drawdown); walk-forward results: ADR-0030 (pending, #3861)
+**Verified by:** `services/trader-trainer/tests/unit/adapters/outbound/model-metrics.spec.ts` (admission thresholds, test drawdown); `packages/model-runtime/tests/env/wallet-manager.spec.ts` (reference strategy); walk-forward results: ADR-0030 (pending, #3861)
 
 ## Context
 
@@ -13,6 +13,7 @@ After three measurement campaigns no model is admissible (0 of 30 on bench #2423
 
 1. Until 2027-02-28 the trainer receives measurements only: the walk-forward replayed at the current sha, a simple reference strategy in the same simulator, and the daily bars of the registry assets.
 2. `ADMISSION_THRESHOLDS.minCalmar` becomes 2.0, and a maximum drawdown of 5 % on the test segment is added.
+   The reference is an equal-weight buy and hold (`holdReferencePnl`, `@trading-model/model-runtime`): each asset bought once for an equal share of the exposure cap, costs included, then held; it is the passive portfolio the owner's profile would fall back on. `mt4-walk-forward.ts` applies the admission Calmar and drawdown checks to it on the same test segments.
 3. At 2027-02-28, without a model admissible on at least 2 symbols × 3 seeds (ADR-0030 criteria), the trainer is frozen: maintenance only. If the reference strategy fails too, active trading is closed and the reference becomes the passive portfolio.
 
 ## Consequences
