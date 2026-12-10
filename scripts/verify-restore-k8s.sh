@@ -51,9 +51,6 @@ mongo_eval() {
 }
 
 MYSQL_POD="$(mysql_primary_pod || true)"
-mysql_q() {
-  mysql_root_sh "$MYSQL_POD" "mysql --user=root -N -e \"$1\""
-}
 
 check_audit() {
   local out raw
@@ -79,7 +76,7 @@ check_audit() {
 
 check_candles() {
   local row rows latest
-  if [ -z "$MYSQL_POD" ] || ! row="$(mysql_q "SELECT COUNT(*), IFNULL(DATE_FORMAT(MAX(timestamp), '%Y-%m-%d %H:%i:%s'), 'none'), IFNULL(TIMESTAMPDIFF(HOUR, MAX(timestamp), UTC_TIMESTAMP()), -1) FROM financial_scraper.market_candles" 2>/dev/null)"; then
+  if [ -z "$MYSQL_POD" ] || ! row="$(mysql_query "$MYSQL_POD" "SELECT COUNT(*), IFNULL(DATE_FORMAT(MAX(timestamp), '%Y-%m-%d %H:%i:%s'), 'none'), IFNULL(TIMESTAMPDIFF(HOUR, MAX(timestamp), UTC_TIMESTAMP()), -1) FROM financial_scraper.market_candles" 2>/dev/null)"; then
     fail "market_candles: cannot be read"
     return
   fi
@@ -138,7 +135,7 @@ check_manifest() {
     for pair in $(printf '%s' "$line" | sed -n 's/.*"rows":{\([^}]*\)}.*/\1/p' | tr -d '"' | tr ',' ' '); do
       name="${pair%%:*}"; want="${pair#*:}"
       if [ "$comp" = mysql ]; then
-        got="$(mysql_q "SELECT COUNT(*) FROM ${name}" 2>/dev/null || true)"
+        got="$(mysql_query "$MYSQL_POD" "SELECT COUNT(*) FROM ${name}" 2>/dev/null || true)"
       else
         got="$(mongo_eval "$comp" "print(db.getSiblingDB('${name%%.*}').${name#*.}.countDocuments({}))" 2>/dev/null | tail -1 || true)"
       fi

@@ -1,7 +1,7 @@
 // Refuses a deploy / escrow-key check when the GitHub environment is not protected as RULES
 // expects (docs/deployment/DEPLOY.md "Protect the production environment").
 // Usage: node scripts/check-environment-protection.mjs <environment> [owner/repo]
-// Needs `gh` and GH_TOKEN. production, staging, backup-key-check, sealed-secrets-key-backup, release: errors, exit 1. Any other: warnings only.
+// Needs `gh` and GH_TOKEN. An environment of RULES: errors, exit 1. Any other: warnings only.
 // Writes exists=true|false to $GITHUB_OUTPUT when set (nothing when the API call fails).
 //   node scripts/check-environment-protection.mjs --fork-approval [owner/repo]
 // Refuses (error, exit 1, any environment) a deploy on the self-hosted runner unless fork pull

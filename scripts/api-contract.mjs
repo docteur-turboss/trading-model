@@ -4,8 +4,8 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative } from "node:path";
-import { exitOnErrors, ROOT, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
+import { join } from "node:path";
+import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib/fs.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -74,10 +74,6 @@ function visit(node, fn) {
 	ts.forEachChild(node, (child) => visit(child, fn));
 }
 
-function rel(file) {
-	return relative(ROOT, file).replaceAll("\\", "/");
-}
-
 /** `const NAME = "/..."` declarations, to resolve routes declared with a constant. */
 function pathConstants(files) {
 	const constants = new Map();
@@ -140,11 +136,6 @@ function declaredRoutes(files, constants, mounts = []) {
 		});
 	}
 	return routes;
-}
-
-if (typeof Bun === "undefined") {
-	console.error("api-contract.mjs loads the TypeScript route registries: run it with bun");
-	process.exit(1);
 }
 
 // Registries must load the package sources, never a stale dist/ (ADR-0021 step 3).
@@ -301,16 +292,7 @@ function checkRouteClassification(routesByService, publicByService) {
 }
 
 function checkCallers(routesByService) {
-	const sources = new Map();
-	const sourceOf = (workspace) => {
-		if (!sources.has(workspace)) {
-			sources.set(
-				workspace,
-				walk(join(ROOT, workspace, "src")).map((file) => readFileSync(file, "utf8")).join("\n")
-			);
-		}
-		return sources.get(workspace);
-	};
+	const sourceOf = (workspace) => walk(join(ROOT, workspace, "src")).map((file) => readFileSync(file, "utf8")).join("\n");
 	for (const [service, keys] of Object.entries(SERVICE_TO_SERVICE)) {
 		const actual = new Set(routesByService[service].map(routeKey));
 		for (const key of keys) {
@@ -636,12 +618,11 @@ function buildSpec(routesByService, publicByService) {
 		...PROXIED_SERVICES.flatMap((service) =>
 			routesByService[service]
 				.filter((route) => publicByService[service].some((pub) => routeKey(pub) === routeKey(route)))
+				.filter((route) => route.entry || !errors.push(`schemas: ${service} ${routeKey(route)} (${route.file}): public route without a registry entry (ADR-0021)`))
 				.map((route) => ({
 					path: route.path.replace(/^\/(v\d+)/, `/$1/${service}`),
 					method: route.method,
-					meta: route.entry
-						? { tag: service, entry: route.entry, operation: route.operation }
-						: { tag: service, summary: `Proxied to ${service} ${route.method} ${route.path} (${route.file})`, auth: true },
+					meta: { tag: service, entry: route.entry, operation: route.operation },
 				}))
 		),
 	];
@@ -740,14 +721,6 @@ function gatewayReason(major, path, method, publicByService, serviceNames) {
 	return reason && `${reason} in PUBLIC_ROUTES`;
 }
 
-/** Fails on each broken entry; returns the number of distinct entries checked. */
-function checkEntries(section, checked) {
-	for (const { key, where, reason } of checked) {
-		if (reason) errors.push(`${section}: ${key} (${where}): ${reason}`);
-	}
-	return new Set(checked.map(({ key }) => key)).size;
-}
-
 function markdownFiles() {
 	return DOC_ROOTS.flatMap((root) => walk(join(ROOT, root), /\.md$/)).filter((file) => !DOC_EXCLUDED.test(rel(file)));
 }
@@ -766,7 +739,6 @@ function documentedGatewayUrls(publicByService, serviceNames) {
 			if (/^docs\/services\/[^/]+\.md$/.test(rel(file)) && !serviceNames.has(match[2].split("/")[0])) continue;
 			checked.push({
 				key: `${rel(file)} /v${match[1]}/${match[2]}`,
-				where: rel(file),
 				reason: gatewayReason(match[1], `/${match[2]}`, null, publicByService, serviceNames),
 			});
 		}
@@ -784,7 +756,6 @@ function documentedServiceRoutes(routesByService) {
 		for (const [, method, path] of text.matchAll(METHOD_PATH)) {
 			checked.push({
 				key: `${rel(file)} ${method} ${path}`,
-				where: rel(file),
 				reason: routeReason(service, path, method, routesByService),
 			});
 		}
@@ -796,7 +767,6 @@ function documentedServiceRoutes(routesByService) {
 			const method = cells.map((cell) => cell.match(METHOD_CELL)?.[1]).find(Boolean) ?? null;
 			checked.push({
 				key: `${rel(file)} ${method ?? "ANY"} ${path}`,
-				where: rel(file),
 				reason: routeReason(service, path, method, routesByService),
 			});
 		}
@@ -831,23 +801,13 @@ if (process.argv.includes("--write")) {
 	for (const path of unused) errors.push(`${rel(path)} documents no service-to-service route: run \`bun run api:write\``);
 }
 
-const docs = checkEntries("docs", [
+const documented = [
 	...documentedGatewayUrls(publicByService, resolvableServiceNames()),
 	...documentedServiceRoutes(routesByService),
-]);
-const schemas = checkEntries(
-	"schemas",
-	PROXIED_SERVICES.flatMap((service) =>
-		publicByService[service].map((pub) => {
-			const route = routesByService[service].find((r) => routeKey(r) === routeKey(pub));
-			return {
-				key: `${service} ${routeKey(pub)}`,
-				where: route?.file ?? service,
-				reason: route && !route.entry ? "public route without a registry entry (ADR-0021)" : null,
-			};
-		})
-	)
-);
+];
+for (const { key, reason } of documented) if (reason) errors.push(`docs: ${key}: ${reason}`);
+const docs = new Set(documented.map(({ key }) => key)).size;
+const schemas = PROXIED_SERVICES.reduce((n, service) => n + publicByService[service].length, 0);
 
 exitOnErrors("API contract check failed", errors);
 const routeCount = Object.values(routesByService).reduce((n, routes) => n + routes.length, 0);

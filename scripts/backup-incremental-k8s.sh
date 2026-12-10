@@ -33,10 +33,6 @@ binlog_stream() {
   kubectl_exec "$1" -c mysql -- cat "$2" | gzip
 }
 
-mysql_query() {
-  mysql_root_sh "$1" "mysql --user=root -N -e '$2'"
-}
-
 archive_binlogs() {
   log "Archiving MySQL binlogs..."
   local pod
@@ -183,13 +179,7 @@ prune_incremental() {
   ok "Old incremental archives pruned"
 }
 
-banner "Trading Model — Incremental Backup (K8s)" "Timestamp: ${TIMESTAMP}"   "Backup Dir: ${BACKUP_DIR}" "Components: ${COMPONENTS}"
-
-if ! init_encryption; then
-  write_metric "encryption" 0
-  finalize_metrics
-  exit 1
-fi
+start_run "Trading Model — Incremental Backup (K8s)"
 
 IFS=',' read -ra PARTS <<< "$(normalize_components "$COMPONENTS")"
 for part in "${PARTS[@]}"; do

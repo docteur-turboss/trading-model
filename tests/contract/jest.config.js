@@ -5,7 +5,6 @@ module.exports = {
   testEnvironment: 'node',
   roots: [resolve(__dirname)],
   testMatch: ['**/*.spec.ts'],
-  testPathIgnorePatterns: ['/node_modules/'],
   transform: {
     '^.+\.ts$': [
       'ts-jest',
@@ -15,8 +14,6 @@ module.exports = {
       },
     ],
   },
-  moduleNameMapper: {
-    ...workspaceModuleNameMapper(__dirname),
-  },
+  moduleNameMapper: workspaceModuleNameMapper(__dirname),
   testTimeout: 30000,
 };
