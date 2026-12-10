@@ -238,7 +238,7 @@ only `mongodb-audit`, `mysql-core` and the manifests.
 `MYSQL_CORE_EXCLUDED_TABLES` (`backup-lib.sh`): `market_candles`,
 `market_order_books` (ADR-0053) and `signal_documents` (ADR-0084). Restoring it
 recreates those tables empty when missing and never touches existing rows.
-`market_trades` is left out entirely (not recreated). `signals` has no
+`signals` has no
 `twelvedata-daily-prices` rows (ADR-0080): restoring replaces the table, so
 none of those rows remain.
 

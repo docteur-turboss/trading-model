@@ -1011,11 +1011,9 @@ MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM informat
 # deleting them after termination, which the long tiers cannot (ADR-0080).
 MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE="twelvedata-daily-prices"
 MYSQL_CORE_EXCLUDED_TABLES="financial_scraper.market_candles financial_scraper.market_order_books financial_scraper.signal_documents"
-# market_trades (unused, awaiting its DROP) is only ignored: naming it in the
-# --no-data dump would fail once it is gone.
 # shellcheck disable=SC2086 # one --ignore-table per table
 # shellcheck disable=SC2034 # expanded by the scripts that source this library
-MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.market_trades financial_scraper.signals) && echo 'USE \`financial_scraper\`;' && mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=\"source_id <> '${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE}'\" financial_scraper signals && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
+MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.signals) && echo 'USE \`financial_scraper\`;' && mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=\"source_id <> '${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE}'\" financial_scraper signals && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
 
 # Filter of the core dump: CREATE TABLE IF NOT EXISTS, so the structure of an
 # excluded table never fails on a live one (kept tables are dropped first).
