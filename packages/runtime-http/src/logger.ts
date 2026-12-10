@@ -15,7 +15,6 @@ const LOG_MESSAGES_TOTAL = new promClient.Counter({
 	labelNames: ["level"] as const,
 });
 
-/** Writes structured log entries at or above the configured level. */
 export class Logger {
 	private _logLevel: LogLevel;
 

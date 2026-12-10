@@ -97,7 +97,7 @@ describe("createServiceServer", () => {
 		);
 	});
 
-	it("listens with TLSv1.3 and mandatory client certificates", async () => {
+	it("listens with TLSv1.3 and mandatory client certificates, probes in plain HTTP on 3001", async () => {
 		await create();
 
 		expect(https.createServer).toHaveBeenCalledWith(
@@ -109,6 +109,8 @@ describe("createServiceServer", () => {
 			mockApp
 		);
 		expect(listen).toHaveBeenCalledWith(3000, expect.any(Function));
+		expect(http.createServer).toHaveBeenCalledWith("health-app");
+		expect(healthListen).toHaveBeenCalledWith(3001, expect.any(Function));
 	});
 
 	it("reloads a rewritten SVID once, keeps the old context otherwise", async () => {
@@ -143,13 +145,6 @@ describe("createServiceServer", () => {
 		expect(jest.getTimerCount()).toBe(0);
 		warn.mockRestore();
 		jest.useRealTimers();
-	});
-
-	it("serves the probes in plain HTTP on 3001, apart from the mTLS port", async () => {
-		await create();
-
-		expect(http.createServer).toHaveBeenCalledWith("health-app");
-		expect(healthListen).toHaveBeenCalledWith(3001, expect.any(Function));
 	});
 
 	it("resolves close when the server closes and rejects on error", async () => {

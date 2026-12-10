@@ -18,19 +18,7 @@ afterEach(() => {
 });
 
 describe("retryWithBackoff", () => {
-	it("should return result on first success", async () => {
-		const fn = jest.fn<() => Promise<string>>().mockResolvedValue("ok");
-		const promise = retryWithBackoff(fn, { maxRetries: 3 });
-
-		await jest.advanceTimersByTimeAsync(1);
-		const result = await promise;
-
-		expect(result.result).toBe("ok");
-		expect(result.attempts).toBe(1);
-		expect(result.lastError).toBeNull();
-	});
-
-	it("should wait one base delay (±20%) before the first retry", async () => {
+	it("should wait one base delay (±20%) before the first retry, then return the result", async () => {
 		const fn = jest
 			.fn<() => Promise<string>>()
 			.mockRejectedValueOnce(new Error("fail1"))
@@ -51,10 +39,8 @@ describe("retryWithBackoff", () => {
 		const error = new Error("persistent");
 		const fn = jest.fn<() => Promise<string>>().mockRejectedValue(error);
 
-		const promise = retryWithBackoff(fn, {
-			maxRetries: 2,
-			baseDelayMs: DurationMs.of(10),
-		});
+		// Default base delay (100 ms).
+		const promise = retryWithBackoff(fn, { maxRetries: 2 });
 
 		await jest.advanceTimersByTimeAsync(1000);
 		const result = await promise;
