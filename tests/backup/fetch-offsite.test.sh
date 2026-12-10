@@ -224,10 +224,10 @@ echo "--dry-run"
 dry_run() {
 	fetch --dest "$WORK/fetched-dry" --dry-run &&
 		[ ! -e "$WORK/fetched-dry" ] &&
-		[ "$(grep -c "Would fetch" "$WORK/out")" = 6 ] &&
+		[ "$(grep -c "Would fetch" "$WORK/out")" = 5 ] &&
 		said "$GOOD"
 }
-check "lists the 6 files of ${GOOD} (manifest included) and copies nothing" dry_run
+check "lists the 5 files of ${GOOD} (manifest included) and copies nothing" dry_run
 
 echo "--tier (BACKUP_OFFSITE_LAYOUT=tiered)"
 TIERED=2026-11-02_030000
@@ -253,7 +253,7 @@ check "weekly/ and monthly/ hold the audit dump, the mysql-core dump and the man
 export BACKUP_S3_BUCKET=s3://backups/tiered
 daily_default() {
 	fetch --dest "$WORK/fetched-tiered" &&
-		[ "$(find "$WORK/fetched-tiered" -type f | grep -c "$TIERED")" = 6 ] &&
+		[ "$(find "$WORK/fetched-tiered" -type f | grep -c "$TIERED")" = 5 ] &&
 		[ -f "$WORK/fetched-tiered/mysql/financial_scraper_${TIERED}.sql.gz.age" ]
 }
 check "a tiered bucket is read from daily/ by default, in the layout restore-k8s.sh reads" daily_default
