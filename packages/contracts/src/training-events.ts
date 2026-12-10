@@ -35,6 +35,8 @@ export interface TrainingModelPublishedPayload {
 	version: string;
 	/** sha256 of the stored weights, to verify them on download (ADR-0049 §1.2). */
 	sha256: string;
+	/** ADR-0076 §7: `analyst` = class outputs, never actions; absent = an asset model. */
+	role?: "asset" | "analyst" | "sector" | "allocator";
 	gaControl: {
 		populationSize: number;
 		elitismFraction: number;

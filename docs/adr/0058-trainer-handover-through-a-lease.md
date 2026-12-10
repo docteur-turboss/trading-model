@@ -38,5 +38,5 @@ Under ADR-0044's `Recreate`, every release cut the public trainer read routes (i
 | --- | --- |
 | Keep ADR-0044 (`Recreate`) | Cuts the six public read routes on every release |
 | Move the lease code to a shared package | Two callers of ~300 lines; a package needs its own build, coverage and dependency graph entry. Worth it at a third caller |
-| Wait for the session in flight to end instead of ending it after the generation | A session lasts up to `TRAINER_TIME_BUDGET_MS` (5 min): the grace would have to cover it |
+| Wait for the session in flight to end instead of ending it after the generation | A session lasts up to `TRAINER_TIME_BUDGET_MS` (15 min): the grace would have to cover it |
 | Separate read Deployment (HPA) and training Deployment | Two Deployments, a second ServiceAccount and Service routing for the same image; the Lease gives the same continuity with one |

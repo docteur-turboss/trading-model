@@ -43,6 +43,8 @@ Limits:
   Restore instead: `restore-k8s.sh --until <instant>` (PITR, RPO 1 h,
   [ADR-0031](../../adr/0031-point-in-time-recovery-hourly-archives.md)).
 - A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
+- `Lock schema_migrations not obtained within 120s`: `SELECT IS_USED_LOCK('schema_migrations')` gives the holder's connection id; wait for it, or `KILL <id>` if that run is dead.
+- `Applied migrations changed since they ran`: never edit an applied migration; restore the file and put the change in a new one ([ADR-0040](../../adr/0040-locked-resumable-migrations-and-expand-contract.md)).
 
 ## Root Cause Investigation
 

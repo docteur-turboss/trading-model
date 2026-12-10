@@ -8,8 +8,10 @@ import {
 } from "@trading-model/primitives/primitives";
 import {
 	createWallet,
+	holdReferencePnl,
 	MultiAssetWallet,
 } from "../../src/env/multi-asset-wallet";
+import { makePRNG } from "../../src/prng";
 
 const make = (cfg: Partial<Parameters<typeof createWallet>[0]> = {}) =>
 	createWallet({
@@ -184,5 +186,31 @@ describe("MultiAssetWallet", () => {
 		const w = new MultiAssetWallet(shared, ["A"]);
 		expect(() => w.position("Z")).toThrow("unknown asset");
 		expect(() => new MultiAssetWallet(shared, ["A", "A"])).toThrow();
+	});
+});
+
+describe("holdReferencePnl", () => {
+	const params = {
+		initialCash: Cash.of(1000),
+		initialPrice: Price.of(1),
+		feeRate: Percentage.of(0.001),
+		executionCostRate: Percentage.of(0.0005),
+	};
+
+	test("buys an equal share of the cap once, pays the costs, then follows the prices", () => {
+		const rng = makePRNG(7);
+		const btc = Array.from({ length: 20 }, () => 50 + 10 * rng());
+		const eth = Array.from({ length: 20 }, () => 5 + rng());
+		const pnl = holdReferencePnl(params, { btc, eth });
+		expect(pnl).toHaveLength(20);
+		expect(pnl[0]).toBeLessThan(0);
+		expect(pnl[0]).toBeGreaterThan(-0.2);
+		const held = 50 / 1.01;
+		expect(pnl[19]).toBeCloseTo(
+			(held / btc[0]) * (btc[19] - btc[18]) +
+				(held / eth[0]) * (eth[19] - eth[18]),
+			4
+		);
+		expect(holdReferencePnl(params, { btc, eth })).toEqual(pnl);
 	});
 });
