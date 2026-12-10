@@ -64,9 +64,6 @@ export interface MarketStep {
 	fillPrice?: Price;
 	features: FeatureVector;
 	timestamp?: number;
-	/** Range of the bar, for bracket exits (ADR-0096). */
-	high?: number;
-	low?: number;
 }
 
 const FlopSoftCapMacs = 5_000_000;
