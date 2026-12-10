@@ -5,10 +5,6 @@ metadata:
   labels:
     app.kubernetes.io/component: decision-consumer
 spec:
-  ports:
-    - port: 3000
-      targetPort: 3000
-      name: https
   selector:
     app.kubernetes.io/component: decision-consumer
 ---
@@ -36,20 +32,12 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: decision-consumer
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "3000"
-        prometheus.io/scheme: "https"
     spec:
       serviceAccountName: decision-consumer
       terminationGracePeriodSeconds: 30
       containers:
         - name: decision-consumer
           image: ghcr.io/trading-model/decision-consumer:latest
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 3000
-              name: https
           envFrom:
             - configMapRef:
                 name: decision-consumer-config
@@ -78,10 +66,6 @@ spec:
               cpu: 500m
               memory: 256Mi
           volumeMounts:
-            - name: svid
-              mountPath: /run/spire/svid
-            - name: tmp
-              mountPath: /tmp
             - name: redis-tls
               mountPath: /etc/redis-tls
               readOnly: true
@@ -89,37 +73,11 @@ spec:
               mountPath: /data/checkpoints
               readOnly: true
           livenessProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            periodSeconds: 15
             timeoutSeconds: 5
-            failureThreshold: 3
           readinessProbe:
-            httpGet:
-              path: /health/ready
-              port: 3001
             initialDelaySeconds: 10
-            periodSeconds: 10
             timeoutSeconds: 3
-            successThreshold: 1
-          startupProbe:
-            httpGet:
-              path: /ping
-              port: 3001
-            initialDelaySeconds: 30
-            periodSeconds: 5
-            failureThreshold: 12
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - /bin/sh
-                  - -c
-                  - sleep 10
       volumes:
-        - name: tmp
-          emptyDir: {}
         - name: redis-tls
           secret:
             secretName: redis-tls

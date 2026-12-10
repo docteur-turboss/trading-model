@@ -1,12 +1,9 @@
-# =============================================================================
-#  migration-job.yaml — Database Migration Job
 #  Runs pending SQL migrations against the MySQL database before deployment.
 #
 #  The migrations are in the db-migrate image (deploy/migrate, released by
 #  release.yml), connecting as the `migrator` user (migration-user-job.yaml).
 #  deploy/k8s/scripts/run-migrations.sh pins the image by digest, applies this
 #  job and waits for it.
-# =============================================================================
 apiVersion: batch/v1
 kind: Job
 metadata:

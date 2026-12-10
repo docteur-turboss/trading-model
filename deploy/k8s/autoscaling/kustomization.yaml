@@ -3,3 +3,5 @@ kind: Kustomization
 
 resources:
   - vpa-default.yaml
+components:
+  - ../part-of

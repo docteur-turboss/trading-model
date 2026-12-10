@@ -8,8 +8,6 @@ apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
   name: mongo-selfsigned
-  labels:
-    app.kubernetes.io/part-of: trading-model
 spec:
   selfSigned: {}
 ---
@@ -17,8 +15,6 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: mongo-ca
-  labels:
-    app.kubernetes.io/part-of: trading-model
 spec:
   isCA: true
   commonName: trading-model-mongo-ca
@@ -36,8 +32,6 @@ apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
   name: mongo-ca
-  labels:
-    app.kubernetes.io/part-of: trading-model
 spec:
   ca:
     secretName: mongo-ca
@@ -46,8 +40,6 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: mongo-audit-tls
-  labels:
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mongo-audit-tls
   duration: 2160h

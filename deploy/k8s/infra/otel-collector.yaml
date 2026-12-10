@@ -4,7 +4,6 @@ metadata:
   name: otel-collector
   labels:
     app.kubernetes.io/component: otel-collector
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 4318
@@ -22,7 +21,6 @@ metadata:
   name: otel-collector
   labels:
     app.kubernetes.io/component: otel-collector
-    app.kubernetes.io/part-of: trading-model
 spec:
   # One replica: tail_sampling decides per collector on the spans it saw, so
   # every span of a trace must land on the same one.
@@ -34,7 +32,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: otel-collector
-        app.kubernetes.io/part-of: trading-model
     spec:
       securityContext:
         runAsNonRoot: true
@@ -47,14 +44,11 @@ spec:
         - name: otel-collector
           image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           args:
             - "--config"
             - "/etc/otel-collector.yml"
@@ -99,7 +93,6 @@ metadata:
   name: otel-collector-network-policy
   labels:
     app.kubernetes.io/component: otel-collector
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

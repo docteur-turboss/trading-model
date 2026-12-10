@@ -1368,6 +1368,8 @@ paths:
                                 type: "number"
                               minCalmar:
                                 type: "number"
+                              maxDrawdown:
+                                type: "number"
                             required:
                               - "minSharpe"
                               - "minSortino"

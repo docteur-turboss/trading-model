@@ -4,7 +4,6 @@ metadata:
   name: loki
   labels:
     app.kubernetes.io/component: loki
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3100
@@ -19,7 +18,6 @@ metadata:
   name: loki
   labels:
     app.kubernetes.io/component: loki
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: loki
   replicas: 1
@@ -30,7 +28,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: loki
-        app.kubernetes.io/part-of: trading-model
     spec:
       terminationGracePeriodSeconds: 60
       securityContext:
@@ -56,14 +53,11 @@ spec:
               cpu: "1"
               memory: 1Gi
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           volumeMounts:
             - name: tmp
               mountPath: /tmp

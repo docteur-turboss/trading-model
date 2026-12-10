@@ -4,7 +4,6 @@ metadata:
   name: grafana
   labels:
     app.kubernetes.io/component: grafana
-    app.kubernetes.io/part-of: trading-model
 spec:
   ports:
     - port: 3000
@@ -19,7 +18,6 @@ metadata:
   name: grafana
   labels:
     app.kubernetes.io/component: grafana
-    app.kubernetes.io/part-of: trading-model
 spec:
   serviceName: grafana
   replicas: 1
@@ -30,7 +28,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/component: grafana
-        app.kubernetes.io/part-of: trading-model
     spec:
       terminationGracePeriodSeconds: 60
       securityContext:
@@ -44,14 +41,11 @@ spec:
         - name: grafana
           image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
           securityContext:
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-            seccompProfile:
-              type: RuntimeDefault
           ports:
             - containerPort: 3000
               name: http
@@ -204,7 +198,6 @@ metadata:
   name: grafana-network-policy
   labels:
     app.kubernetes.io/component: grafana
-    app.kubernetes.io/part-of: trading-model
 spec:
   podSelector:
     matchLabels:

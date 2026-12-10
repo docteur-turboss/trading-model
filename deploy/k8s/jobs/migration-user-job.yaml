@@ -1,5 +1,4 @@
-# =============================================================================
-#  migration-user-job.yaml — MySQL user of the migration Jobs
+#  MySQL user of the migration Jobs
 #  Creates (or updates) the `migrator` user: DDL/DML on financial_scraper only,
 #  no other schema, no administrative privilege. db-migrate and
 #  db-migrate-down connect as this user, never as root.
@@ -22,7 +21,6 @@
 #  Every network user (migrator, retention, exporter, and the image
 #  users scraper and root) is bound to its cert-manager client certificate with
 #  REQUIRE ISSUER / SUBJECT (issue #767, mysql-tls.yaml): CN = user name.
-# =============================================================================
 apiVersion: batch/v1
 kind: Job
 metadata:
