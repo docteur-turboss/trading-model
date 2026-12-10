@@ -1128,9 +1128,11 @@ jobs:
           export HELM_DRIVER=configmap
           revisions="$(helm history trading-model -n "$NAMESPACE" -o json 2>/dev/null | jq length)" || revisions=0
           if [ "${{ steps.app.outcome }}" != skipped ] && [ "${revisions:-0}" -le 1 ]; then
-            # shortcut: the first Helm deploy has no revision to return to; remove after the first Helm release.
-            echo "::error::First Helm deploy: no previous revision. Redeploy the previous release with the deploy.yml of its tag."
-            failed=1
+            # shortcut: the first Helm deploy has no revision to return to, and the N-1 Redis needs the
+            # Sentinel objects redis-last deleted, so Redis stays on N with the services; remove after the
+            # first Helm release on each environment.
+            echo "::error::First Helm deploy: no previous revision. The services and Redis stay on this release: see docs/deployment/DEPLOY.md (Rollback)."
+            exit 1
           elif [ "${{ steps.app.outcome }}" = success ]; then
             helm rollback trading-model -n "$NAMESPACE" --wait --timeout "$((15 * DEPLOY_TIMEOUT_FACTOR))m" || failed=1
           fi
