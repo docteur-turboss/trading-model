@@ -387,27 +387,17 @@ export class Trainer {
 			undefined,
 			signal
 		);
-		const fitness = Fitness.of(result.bestFitness);
-		const summary = buildSummary(result.bestGenome, fitness);
-		const id = `analyst.${symbol}` as TradingSymbol;
-		const stored = await this._artifacts.store(
-			{
-				success: true,
-				symbol,
-				bestGenome: result.bestGenome,
-				bestFitness: fitness,
-				generation: NonNegativeInt.of(result.generation),
-			},
+		const id = `analyst.${symbol}`;
+		const stored = await this._storeComposite(
+			symbol,
+			result,
 			windowSets,
-			summary,
 			undefined,
 			{ role: "analyst", symbol: id }
 		);
 		if (!stored) {
 			return;
 		}
-		this._unpublished.set(id, { summary, ref: stored.ref });
-		await this._publishModel(id, summary, stored.ref);
 		const sector = await this._deps.sectorOf?.(symbol);
 		if (!sector) {
 			return;
@@ -420,8 +410,8 @@ export class Trainer {
 				role: "analyst",
 				id,
 				symbol: id,
-				version: stored.ref.version,
-				sha256: stored.ref.sha256,
+				version: stored.version,
+				sha256: stored.sha256,
 			},
 			windowSet,
 		});
@@ -512,13 +502,13 @@ export class Trainer {
 		);
 	}
 
-	/** Stores and publishes a sector or allocator model under its group id; returns its ref, undefined if not stored. */
+	/** Stores and publishes an analyst, sector or allocator model under its group id; returns its ref, undefined if not stored. */
 	private async _storeComposite(
 		symbol: TradingSymbol,
 		result: TrainingSessionResult,
 		windowSets: WindowSet[],
-		components: ModelComponent[],
-		as: { role: "sector" | "allocator"; symbol: string }
+		components: ModelComponent[] | undefined,
+		as: { role: "analyst" | "sector" | "allocator"; symbol: string }
 	): Promise<StoredModelRef | undefined> {
 		const fitness = Fitness.of(result.bestFitness);
 		const summary = buildSummary(result.bestGenome, fitness);
