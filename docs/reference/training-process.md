@@ -33,7 +33,7 @@ Behind `FEATURE_EVENT_DRIVEN_DECISIONS` (default off) the agent decides only on 
 
 ## Training Session (`Trainer.train()`)
 
-`Trainer.train()` runs a `GeneticAlgorithmRunner` on the train/validation windows; the archive takes the Pareto front each generation, and `GET /v1/best-agent` serves the best agent.
+`Trainer.train()` runs a `GeneticAlgorithmRunner` on the train/validation windows; the archive takes the Pareto front each generation, and `GET /v1/trader-trainer/best-agent` (gateway) serves the best agent.
 
 Genome evaluation and the generation loop: [GA Loop](genetic-algorithm.md#ga-loop-generation-cycle).
 
