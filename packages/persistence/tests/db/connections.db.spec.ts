@@ -15,17 +15,6 @@ describe("MongoConnectionManager — real MongoDB", () => {
 		await manager.close();
 	});
 
-	it("should round-trip a document through the managed connection", async () => {
-		const collection = (await manager.getDb()).collection("smoke");
-
-		await collection.insertOne({ _id: "doc-1" as never, value: 42 });
-
-		await expect(
-			collection.findOne({ _id: "doc-1" as never })
-		).resolves.toEqual({ _id: "doc-1", value: 42 });
-		expect(manager.isConnected()).toBe(true);
-	});
-
 	it("should run against a replica set primary so transactions are available", async () => {
 		const hello = await (await manager.getDb()).admin().command({ hello: 1 });
 

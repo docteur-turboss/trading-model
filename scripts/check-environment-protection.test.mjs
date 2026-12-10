@@ -25,7 +25,6 @@ test('staging: no branch limit', () => assert.match(checkEnvironment(env([], fal
 test('staging: missing main', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'release/*'), ...tag], RULES.staging), ['no deployment branch rule "main"']));
 test('staging: missing release/*', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main'), ...tag], RULES.staging), ['no deployment branch rule "release/*"']));
 test('staging: extra branch', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main', 'release/*', 'x*'), ...tag], RULES.staging), ['unexpected deployment branch rule "x*"']));
-test('compose: staging rule without release/*', () => assert.deepEqual(RULES.compose.policies, RULES.staging.policies.filter((p) => p.name !== 'release/*')));
 test('release: reviewer without self-review rule is enough', () => assert.deepEqual(checkEnvironment(env([rule({ prevent_self_review: false })]), tag, RULES.release), []));
 test('release: no reviewer', () => assert.deepEqual(checkEnvironment(env([]), tag, RULES.release), ['no required reviewer']));
 const key = RULES['backup-key-check'];

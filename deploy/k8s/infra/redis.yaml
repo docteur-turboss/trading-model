@@ -14,9 +14,9 @@ spec:
   # Starting pods look each other up before any of them is ready.
   publishNotReadyAddresses: true
   ports:
-    - port: 6379
-      targetPort: 6379
-      name: redis
+    - port: 6380
+      targetPort: 6380
+      name: redis-tls
   selector:
     app.kubernetes.io/component: redis
 ---
@@ -148,8 +148,6 @@ spec:
             - name: SENTINEL_HOSTS
               value: "redis-sentinel-0.redis-sentinel-headless redis-sentinel-1.redis-sentinel-headless redis-sentinel-2.redis-sentinel-headless"
           ports:
-            - containerPort: 6379
-              name: redis
             - containerPort: 6380
               name: redis-tls
           resources:
@@ -297,9 +295,9 @@ spec:
   clusterIP: None
   publishNotReadyAddresses: true
   ports:
-    - port: 26379
-      targetPort: 26379
-      name: sentinel
+    - port: 26380
+      targetPort: 26380
+      name: sentinel-tls
   selector:
     app.kubernetes.io/component: redis-sentinel
 ---
@@ -374,8 +372,6 @@ spec:
                   key: REDIS_EXPORTER_PASSWORD
                   optional: true
           ports:
-            - containerPort: 26379
-              name: sentinel
             - containerPort: 26380
               name: sentinel-tls
           resources:
@@ -522,9 +518,8 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Clients of 6379 / 26379 (issue #747): the services that use Redis, the
-    # ones that only read it while a rollback to N-1 is possible (expand/
-    # contract, ADR-0040) and the Redis pods themselves.
+    # Clients of 6380 / 26380 (issue #747): the services that use Redis and the
+    # Redis pods themselves.
     - from:
         - podSelector:
             matchExpressions:
@@ -539,11 +534,7 @@ spec:
                   - redis
                   - redis-sentinel
       ports:
-        - port: 6379
-          protocol: TCP
-        - port: 26379
-          protocol: TCP
-        # TLS listeners (REDIS_TLS_MODE, ADR-0047).
+        # TLS only (REDIS_TLS_MODE=required, ADR-0047).
         - port: 6380
           protocol: TCP
         - port: 26380

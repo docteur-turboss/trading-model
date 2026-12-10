@@ -51,8 +51,7 @@ export class Leadership {
 		private readonly _job: LeaderJob,
 		private readonly _onLeaderChange: (leader: 0 | 1) => void,
 		private readonly _label: string,
-		private readonly _timing: LeadershipTiming = DEFAULT_LEADERSHIP_TIMING,
-		private readonly _now: () => number = Date.now
+		private readonly _timing: LeadershipTiming = DEFAULT_LEADERSHIP_TIMING
 	) {}
 
 	get leading(): boolean {
@@ -99,7 +98,7 @@ export class Leadership {
 			return;
 		}
 		// The write may have landed as early as this: renewals count from here.
-		const startedAt = this._now();
+		const startedAt = Date.now();
 		let held: boolean | undefined;
 		try {
 			held = await this._lease.tryAcquireOrRenew();
@@ -113,7 +112,7 @@ export class Leadership {
 			return;
 		}
 		if (held) {
-			const deadlineIn = startedAt + this._timing.renewDeadlineMs - this._now();
+			const deadlineIn = startedAt + this._timing.renewDeadlineMs - Date.now();
 			if (deadlineIn <= 0) {
 				return; // Answered too late to count; the deadline timer stops a leader.
 			}

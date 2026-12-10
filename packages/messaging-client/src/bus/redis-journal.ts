@@ -105,7 +105,6 @@ function toRecord(flat: unknown[]): Record<string, unknown> {
 
 type StreamReply = [id: string, fields: string[] | null][] | null;
 
-/** True when `err` is a Redis error whose message contains `code` (e.g. "NOGROUP"). */
 export function isRedisError(err: unknown, code: string): boolean {
 	return err instanceof Error && err.message.includes(code);
 }

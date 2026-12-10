@@ -45,6 +45,7 @@ describe("createDbConfigFromEnv", () => {
 			DB_USER: "admin",
 			DB_PASSWORD: "secret",
 			DB_NAME: "test_db",
+			DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true",
 		});
 
 		expect(createDbConfigFromEnv()).toEqual({
@@ -53,6 +54,7 @@ describe("createDbConfigFromEnv", () => {
 			user: "admin",
 			password: "secret",
 			database: "test_db",
+			allowPublicKeyRetrieval: true,
 		});
 	});
 

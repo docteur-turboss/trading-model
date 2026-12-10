@@ -2,7 +2,7 @@
 
 ## Local deployment (development)
 
-See the [quickstart](../getting-started/quickstart.md). Images and registry: [DOCKER.md](DOCKER.md#images-and-registry). The long-running compose stack is deployed by the `deploy-compose.yml` workflow from a release tag, never by `git checkout` + `docker compose up` on the host (ADR-0086).
+See the [quickstart](../getting-started/quickstart.md). Images and registry: [DOCKER.md](DOCKER.md#images-and-registry). Compose is a local development stack only: no workflow deploys it (the CI deploy path of ADR-0086 was retired in #3535).
 
 ## Kubernetes deployment (GitHub Actions)
 

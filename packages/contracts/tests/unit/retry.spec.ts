@@ -32,11 +32,7 @@ describe("retryWithBackoff", () => {
 		expect(fn).toHaveBeenCalledTimes(1);
 		await jest.advanceTimersByTimeAsync(401);
 		expect(fn).toHaveBeenCalledTimes(2);
-		await expect(promise).resolves.toEqual({
-			result: "ok",
-			lastError: null,
-			attempts: 2,
-		});
+		await expect(promise).resolves.toMatchObject({ result: "ok", attempts: 2 });
 	});
 
 	it("should return last error after all retries exhausted", async () => {

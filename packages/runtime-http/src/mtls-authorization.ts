@@ -1,12 +1,10 @@
+import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import type { ServiceId } from "@trading-model/primitives/primitives";
 import type { Request } from "express";
 import { DEFAULT_ACL } from "./acl-config";
 import { catchSync } from "./catch-error";
-import { mtlsDenialsTotal } from "./outbound-metrics";
-import { ResponseException } from "./response-exception";
+import { deny } from "./mtls-auth";
 import { extractCanonicalServiceName } from "./spiffe";
-
-export { DEFAULT_ACL } from "./acl-config";
 
 /** Identities allowed to read every service's metrics, and nothing else. */
 const METRICS_SCRAPERS: readonly string[] = ["prometheus"];
@@ -32,15 +30,15 @@ function isMetricsScrape(
 }
 
 function forbidden(code: string, reason: string): never {
-	mtlsDenialsTotal.inc({ reason: code });
-	throw ResponseException({ error: "Forbidden", reason }).forbidden();
+	deny(code, HTTP_STATUS.FORBIDDEN, { error: "Forbidden", reason });
 }
 
 /** Canonical service name of the caller identified by MTLSAuthMiddleware. */
 function resolveCallerName(req: Request): ServiceId {
 	if (!req.clientIdentity) {
-		mtlsDenialsTotal.inc({ reason: "unauthenticated" });
-		throw ResponseException({ error: "Unauthenticated" }).unauthorized();
+		deny("unauthenticated", HTTP_STATUS.UNAUTHORIZED, {
+			error: "Unauthenticated",
+		});
 	}
 	return (
 		extractCanonicalServiceName(req.clientIdentity) ??

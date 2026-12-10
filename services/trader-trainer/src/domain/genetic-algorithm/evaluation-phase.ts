@@ -69,6 +69,7 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 			validationData,
 			genome.rl.horizon,
 			{
+				bar: (step) => backend.onBar?.(step),
 				step: (step, barsSince) => {
 					trades += backend.step(step, barsSince).traded ? 1 : 0;
 				},

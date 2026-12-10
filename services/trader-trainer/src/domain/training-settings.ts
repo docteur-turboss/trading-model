@@ -18,6 +18,8 @@ export interface TrainingSettings {
 	observePosition?: boolean;
 	/** Costs of the symbol's asset class (ADR-0083); absent: `SIMULATOR_PARAMS`. */
 	costs?: SimulatorCosts;
+	/** FEATURE_BRACKET_EXITS (ADR-0096): stop and 1:2 target on every simulated entry. */
+	bracketExits?: boolean;
 	/** FEATURE_ACTION_SPACE_GENE (ADR-0039): the GA may choose the action set. */
 	actionSpaceGene?: boolean;
 	/** FEATURE_TOPOLOGY_GENES (ADR-0039): the GA evolves depth and width within fixed bounds. */

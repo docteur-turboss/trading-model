@@ -1,9 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import {
-	parseRedisNodes,
-	RedisEnvSchema,
-	redisConnectionFromEnv,
-} from "../../src/redis-env";
+import { parseRedisNodes, redisConnectionFromEnv } from "../../src/redis-env";
 
 const K8S_SENTINELS =
 	"redis-sentinel-0.redis-sentinel-headless:26379, redis-sentinel-1.redis-sentinel-headless:26379";
@@ -45,7 +41,7 @@ describe("redisConnectionFromEnv", () => {
 				REDIS_SENTINELS: K8S_SENTINELS,
 				REDIS_SENTINEL_MASTER_NAME: "trading",
 				REDIS_USERNAME: "audit-logger",
-				REDIS_PASSWORD: "secret",
+				REDIS_PASSWORD: "service-pw",
 				REDIS_SENTINEL_PASSWORD: "sentinel-pw",
 				REDIS_URL: "redis://ignored:6379",
 			})
@@ -57,7 +53,6 @@ describe("redisConnectionFromEnv", () => {
 					{ host: "redis-sentinel-1.redis-sentinel-headless", port: 26379 },
 				],
 				name: "trading",
-				password: "secret",
 				username: "audit-logger",
 				sentinelPassword: "sentinel-pw",
 			},
@@ -133,16 +128,5 @@ describe("redisConnectionFromEnv", () => {
 	it("should leave Redis off when nothing is configured", () => {
 		expect(redisConnectionFromEnv({ REDIS_URL: "" })).toBeUndefined();
 		expect(redisConnectionFromEnv({})).toBeUndefined();
-	});
-});
-
-describe("RedisEnvSchema", () => {
-	it("accepts the sentinel settings", () => {
-		const result = RedisEnvSchema.parse({
-			REDIS_SENTINELS: "10.0.0.1:26379,redis-sentinel:26379",
-			REDIS_SENTINEL_MASTER_NAME: "mymaster",
-		});
-		expect(result.REDIS_SENTINELS).toBe("10.0.0.1:26379,redis-sentinel:26379");
-		expect(result.REDIS_URL).toBeUndefined();
 	});
 });

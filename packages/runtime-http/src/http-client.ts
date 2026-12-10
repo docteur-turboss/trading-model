@@ -9,10 +9,7 @@ import {
 import { parseServiceName } from "@trading-model/primitives/service-instance-name";
 import { sleep } from "@trading-model/primitives/sleep";
 import type { z } from "zod";
-import {
-	CircuitStateMachine,
-	DEFAULT_CIRCUIT_CONFIG,
-} from "./circuit-state-machine";
+import { CircuitStateMachine } from "./circuit-state-machine";
 import type { TlsPaths, TlsPemBundle } from "./config/tls-paths";
 import {
 	computeRetryDelay,
@@ -43,7 +40,7 @@ const circuits = new Map<string, CircuitStateMachine>();
 function circuit(key: string): CircuitStateMachine {
 	let machine = circuits.get(key);
 	if (!machine) {
-		machine = new CircuitStateMachine(DEFAULT_CIRCUIT_CONFIG);
+		machine = new CircuitStateMachine();
 		circuits.set(key, machine);
 	}
 	return machine;
@@ -99,12 +96,9 @@ type SchemaArg<TResponse> = [TResponse] extends [void]
 
 /** Outbound HTTP client: holds the TLS paths, retries and records each outcome in the shared circuit. */
 export class HttpClient {
-	private readonly _tlsPaths?: Partial<TlsPaths>;
-
-	constructor(tlsConfig?: Partial<TlsPaths>) {
-		this._tlsPaths = tlsConfig;
+	constructor(private readonly _tlsPaths?: Partial<TlsPaths>) {
 		// Read once now: a missing file fails at construction, not at the first call.
-		loadTlsPemBundleSync(tlsConfig);
+		loadTlsPemBundleSync(_tlsPaths);
 	}
 
 	get<TResponse = void>(
@@ -147,7 +141,7 @@ export class HttpClient {
 		const tls = loadTlsPemBundleSync(this._tlsPaths);
 		const retryCount = context.options?.retryCount ?? DEFAULT_RETRY_COUNT;
 
-		for (let attempt = 0; attempt <= retryCount; attempt++) {
+		for (let attempt = 0; ; attempt++) {
 			if (attempt > 0) {
 				// Every failed attempt counts in the circuit: stop once it opens.
 				key = admit(context.urlStr, context.options);
@@ -175,8 +169,6 @@ export class HttpClient {
 				throw lastError;
 			}
 		}
-		// Only reached with a negative retryCount: no attempt at all.
-		throw new Error("Request failed");
 	}
 
 	private _send<TResponse>(

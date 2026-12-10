@@ -49,18 +49,10 @@ const sentinel = (port = 26379) => ({
 	name: "mymaster",
 });
 
-describe("BASE_RETRY_STRATEGY", () => {
-	it("should grow the delay, never give up and cap it at 5 s", () => {
-		expect(BASE_RETRY_STRATEGY(1)).toBe(200);
-		expect(BASE_RETRY_STRATEGY(21)).toBe(4200);
-		expect(BASE_RETRY_STRATEGY(1000)).toBe(5000);
-	});
-});
-
-describe("SENTINEL_RETRY_STRATEGY", () => {
-	it("caps at 1 s and never gives up", () => {
-		expect(SENTINEL_RETRY_STRATEGY(1)).toBe(200);
-		expect(SENTINEL_RETRY_STRATEGY(100)).toBe(1000);
+describe("retry strategies", () => {
+	it("never give up, 5 s cap (1 s through Sentinel)", () => {
+		expect([1, 21, 1000].map(BASE_RETRY_STRATEGY)).toEqual([200, 4200, 5000]);
+		expect([1, 100].map(SENTINEL_RETRY_STRATEGY)).toEqual([200, 1000]);
 	});
 });
 

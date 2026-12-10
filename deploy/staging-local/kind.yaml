@@ -27,6 +27,8 @@ nodes:
         controllerManager:
           extraArgs:
             leader-elect: "false"
+            # Above the 240 s node lease: the kubelet renews it every 60 s, past the 50 s default the node flaps NotReady every minute.
+            node-monitor-grace-period: "300s"
         scheduler:
           extraArgs:
             leader-elect: "false"

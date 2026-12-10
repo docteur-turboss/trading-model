@@ -129,7 +129,9 @@ describe("createServiceServer", () => {
 		expect(setSecureContext).toHaveBeenCalledTimes(1);
 		expect(setSecureContext).toHaveBeenCalledWith(
 			expect.objectContaining({
+				key: expect.stringContaining("v2-rotated"),
 				cert: expect.stringContaining("v2-rotated"),
+				ca: expect.stringContaining("v2-rotated"),
 				minVersion: "TLSv1.3",
 			})
 		);
