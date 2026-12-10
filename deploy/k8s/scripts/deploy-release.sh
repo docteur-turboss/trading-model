@@ -7,8 +7,8 @@
 #   deploy-release.sh deployments
 #       Prints the Deployments a release rolls out.
 #   deploy-release.sh record <namespace> <revisions-file>
-#       Revision each Deployment runs before the overlay ("<deployment> <rev>",
-#       `none` when it does not exist yet), kept in configmap/deploy-revisions:
+#       Revision each Deployment runs before the overlay ("<deployment> <rev>", ControllerRevision
+#       name for a StatefulSet, `none` when it does not exist yet), kept in configmap/deploy-revisions:
 #       while it exists, a new run reuses it instead.
 #   deploy-release.sh release-replicas <namespace>
 #       Deletes retired HPAs and the finished Mongo init Jobs (immutable pod
@@ -223,16 +223,18 @@ failover_to() {
 redis_swap() {
 	local ns="$1" part replicas upd live next t="--timeout=$((300 * FACTOR))s"
 	read -r part replicas upd next <<<"$(kubectl get statefulset redis -n "$ns" -o jsonpath='{.spec.updateStrategy.rollingUpdate.partition} {.spec.replicas} {.status.updateRevision} {.spec.template.spec.containers[?(@.name=="redis")].image}')"
-	[ "$part" = 1 ] && [ "$replicas" = 1 ] &&
-		[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
-	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
+	[ "$part" = 1 ] && [ "$replicas" = 1 ] || return 0
 	# redis-sentinel-0, held by `partition: 1` too, would keep the TLS mode of N-1 and, across an
-	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first.
+	# optional → required change, never reach the TLS-only redis-1 (NOGOODSLAVE): it rolls first,
+	# also when redis-0 is already current (left behind by a partial deploy, issue #3870).
 	if [ "$(kubectl get pod redis-sentinel-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != \
 		"$(kubectl get statefulset redis-sentinel -n "$ns" -o jsonpath='{.status.updateRevision}')" ]; then
 		kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}' &&
-			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" || return 1
+			kubectl rollout status statefulset/redis-sentinel -n "$ns" "$t" &&
+			kubectl patch statefulset redis-sentinel -n "$ns" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}' || return 1
 	fi
+	[ "$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.metadata.labels.controller-revision-hash}')" != "$upd" ] || return 0
+	echo "redis-0 runs a template older than $upd: replaced through a Sentinel failover"
 	live=$(kubectl get pod redis-0 -n "$ns" -o jsonpath='{.spec.containers[?(@.name=="redis")].image}') || return 1
 	live=${live%%@*} next=${next%%@*}
 	live=${live##*:} next=${next##*:}
@@ -314,8 +316,19 @@ usage() {
 # one renumbers what it undid): a re-run after a rollback that could not finish (API
 # server down) must return to N-1, not to the half-applied N it now finds (issue #1192).
 # Delete it after a manual fix.
+# Number of revision $3 of $2 now. A StatefulSet entry names its ControllerRevision: applying a
+# template it already had renumbers that revision (issue #3870). A number: record of an older release.
+revision_number() {
+	[[ $2 == statefulset/* && ! $3 =~ ^[0-9]+$ ]] || {
+		echo "$3"
+		return
+	}
+	local n
+	n=$(kubectl get controllerrevision "$3" -n "$1" -o jsonpath='{.revision}') && [ -n "$n" ] && echo "$n"
+}
+
 record() {
-	local ns="$1" file="$2" dep rev sts cr target stale=0
+	local ns="$1" file="$2" dep rev sts cr target n stale=0
 	kubectl get configmap "$REVISIONS_CM" -n "$ns" --ignore-not-found -o jsonpath='{.data.revisions}' >"$file" || return 1
 	if [ -s "$file" ]; then
 		echo "Revisions recorded by an unfinished deploy (configmap/$REVISIONS_CM):"
@@ -326,7 +339,7 @@ record() {
 			[ "$rev" != none ] || continue
 			target="$dep"
 			[[ $dep == */* ]] || target="deployment/$dep"
-			kubectl rollout history "$target" -n "$ns" --revision="$rev" >/dev/null || {
+			n=$(revision_number "$ns" "$dep" "$rev") && kubectl rollout history "$target" -n "$ns" --revision="$n" >/dev/null || {
 				echo "::error::Revision $rev of $dep is no longer in its history"
 				stale=1
 			}
@@ -341,9 +354,7 @@ record() {
 		for sts in $STATEFULSETS; do
 			cr=$(kubectl get statefulset "$sts" -n "$ns" --ignore-not-found \
 				-o jsonpath='{.status.currentRevision}')
-			rev=""
-			[ -z "$cr" ] || rev=$(kubectl get controllerrevision "$cr" -n "$ns" -o jsonpath='{.revision}')
-			echo "statefulset/$sts ${rev:-none}"
+			echo "statefulset/$sts ${cr:-none}"
 		done
 		for dep in $DEPLOYMENTS; do
 			rev=$(kubectl get deployment "$dep" -n "$ns" --ignore-not-found \
@@ -568,7 +579,7 @@ resync_last_applied() {
 # back alone restarts while the sentinels still name its old pod IP, waits for
 # that dead master and fails its startup probe (PR #579).
 rollback() {
-	local ns="$1" file="$2" dep rev failed=0 target entry undone=() waited=0 unswapped=yes created recorded
+	local ns="$1" file="$2" dep rev n failed=0 target entry undone=() waited=0 unswapped=yes created recorded
 	# The apply may have failed because the API server went down (run 43665338171): wait for it.
 	until kubectl get deployments -n "$ns" >/dev/null; do
 		[ "$waited" -lt $((300 * FACTOR)) ] || {
@@ -597,7 +608,7 @@ rollback() {
 				echo "::error::Could not remove $dep: it did not exist before this deploy"
 				failed=1
 			}
-		elif ! kubectl rollout undo "$target" -n "$ns" --to-revision="$rev"; then
+		elif ! n=$(revision_number "$ns" "$dep" "$rev") || ! kubectl rollout undo "$target" -n "$ns" --to-revision="$n"; then
 			echo "::error::Could not roll back $dep to revision $rev"
 			failed=1
 		else
@@ -636,14 +647,13 @@ rollback() {
 	}
 	# Each undo gave its N-1 template a new number (issue #3214): patched, not recreated
 	# (its creationTimestamp dates the record), so a re-run still returns to N-1.
-	local revisions="" cr
+	local revisions=""
 	while read -r dep rev; do
 		target="$dep"
 		[[ $dep == */* ]] || target="deployment/$dep"
 		if [[ " ${undone[*]} " == *" $target $dep $rev "* ]]; then
 			if [[ $target == statefulset/* ]]; then
-				cr=$(kubectl get "$target" -n "$ns" -o jsonpath='{.status.updateRevision}') &&
-					rev=$(kubectl get controllerrevision "$cr" -n "$ns" -o jsonpath='{.revision}')
+				rev=$(kubectl get "$target" -n "$ns" -o jsonpath='{.status.updateRevision}')
 			else
 				rev=$(kubectl get deployment "$dep" -n "$ns" -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')
 			fi && [ -n "$rev" ] || {
