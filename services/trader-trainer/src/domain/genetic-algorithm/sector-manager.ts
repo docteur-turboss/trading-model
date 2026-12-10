@@ -157,6 +157,12 @@ export async function runManagerSession(
 	const [train, validation, test] = (
 		["train", "validation", "test"] as const
 	).map((segment) => sectorBars(windowSets, analysts, segment));
+	if (train.length < 2 || validation.length < 2) {
+		// An untrained manager is never published (as for the analyst).
+		throw new Error(
+			`Sector manager: fewer than 2 shared bars (train ${train.length}, validation ${validation.length})`
+		);
+	}
 	const width = Math.max(...analysts.map((item) => item.network.outputDim));
 	const population = Array.from(
 		{ length: settings.populationSize },

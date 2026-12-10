@@ -121,4 +121,14 @@ describe("sector manager (ADR-0076 §4)", () => {
 		expect(result.bestGenome.trainedWeights?.length).toBeGreaterThan(0);
 		expect(Number.isFinite(result.bestFitness)).toBe(true);
 	});
+
+	it("refuses to train (nothing published) when the assets share fewer than 2 bars", async () => {
+		await expect(
+			runManagerSession(
+				[window(0.01), window(0.01, 1_000)],
+				[analyst(3), analyst(5)],
+				{ generations: 1, populationSize: 2, timeBudgetMs: 60_000 }
+			)
+		).rejects.toThrow("fewer than 2 shared bars");
+	});
 });

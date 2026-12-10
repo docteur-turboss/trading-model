@@ -92,6 +92,7 @@ export class Trainer {
 	private readonly _belowBuyAndHold = new Map<TradingSymbol, number>();
 	/** FEATURE_SECTOR_MANAGER: newest stored analyst of each symbol, its sector and newest fold. */
 	// shortcut: in memory only, a restart forgets the analysts until each is retrained; rebuild from the store if sectors must train right after a restart.
+	// shortcut: keeps one full fold per symbol (every MarketStep, ~tens of MB intraday) and copies the sector's folds to the worker at each manager session; revisit beyond a few intraday symbols or before the #3856 measure.
 	private readonly _analysts = new Map<
 		TradingSymbol,
 		{
@@ -173,7 +174,7 @@ export class Trainer {
 			if (this._deps.settings.sectorManager && !signal.aborted) {
 				// The asset model is already stored and published: an analyst failure must not fail it (ADR-0017).
 				await this._completeAnalyst(symbol, windowSets, signal).catch((err) =>
-					getLogger().error("Analyst training failed", {
+					getLogger().error("Analyst or sector manager training failed", {
 						context: {
 							symbol: `analyst.${symbol}`,
 							err: normalizeError(err).message,

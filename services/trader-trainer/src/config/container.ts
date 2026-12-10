@@ -165,6 +165,14 @@ export function createTraderTrainerContainer(
 			const asset = (await signalHistory.assets()).find(
 				(item) => item.id === id
 			);
+			if (!asset) {
+				getLogger().warn(
+					"No sector in the scraper registry: no sector manager",
+					{
+						context: { symbol, assetId: id },
+					}
+				);
+			}
 			return asset && `${asset.assetType}.${asset.sector}`;
 		},
 	});
