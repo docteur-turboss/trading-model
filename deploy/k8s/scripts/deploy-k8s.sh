@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  deploy-k8s.sh — Kubernetes Deployment Script for Trading Model
-#  Usage:
-#    ./deploy-k8s.sh [-n <namespace>] apply           # Apply all manifests (dev cluster only, ALLOW_DEV_APPLY=1)
-#    ./deploy-k8s.sh [-n <namespace>] apply <service> # Apply a single service
-#    ./deploy-k8s.sh [-n <namespace>] status          # Show deployment status
-#    MIGRATE_IMAGE=<ref> ./deploy-k8s.sh [-n <namespace>] migrate-down [count|all]
-#    ./deploy-k8s.sh [-n <namespace>] canary <service> [image-tag] [percentage]
-#    ./deploy-k8s.sh [-n <namespace>] canary-all <image-tag> <percentage> <service>...
-#    ./deploy-k8s.sh [-n <namespace>] smoke-test      # Run smoke tests
-#    ./deploy-k8s.sh [-n <namespace>] verify-market-data  # Wait until the collector persists candles again (ADR-0057)
-#    ./deploy-k8s.sh [-n <namespace>] verify-release  # API call, fresh data, no critical alert, over a window
-#  Namespace: K8S_NAMESPACE env or -n/--namespace (default: trading-model)
+#  Usage: ./deploy-k8s.sh help (the commands are listed at the end of this file)
 # =============================================================================
 
 set -euo pipefail
@@ -694,7 +684,7 @@ case "${1:-help}" in
     echo "Trading Model K8s Deploy Script"
     echo ""
     echo "Usage:"
-    echo "  $0 [-n namespace] apply [service]       Apply manifests"
+    echo "  $0 [-n namespace] apply [service]       Apply manifests (dev cluster only, ALLOW_DEV_APPLY=1)"
     echo "  $0 [-n namespace] status                Show cluster status"
     echo "  $0 [-n namespace] migrate-down [N|all]  Rollback N DB migrations (default: 1; needs MIGRATE_IMAGE)"
     echo "  $0 [-n namespace] canary <srv> [tag] [pct]     Canary deployment"
