@@ -57,6 +57,7 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_SHARED_TRUNK: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 step 4): true also trains and publishes the class-predicting analyst `analyst.<symbol>` after each symbol session; false: sessions unchanged. */
 	FEATURE_SECTOR_MANAGER: featureFlag(false),
+	FEATURE_ALLOCATOR: featureFlag(false),
 	/** ADR-0076 step 1: symbols each generation trains on, in [1, number of symbols]; 0: max(1, floor(N / 3)); read only with FEATURE_SHARED_TRUNK. */
 	TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: z.coerce
 		.number()

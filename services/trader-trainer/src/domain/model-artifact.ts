@@ -66,7 +66,7 @@ type SimulatorParams = {
 
 /** A shared part of a model (ADR-0076 §7), immutable once published: content-addressed, `version` is the prefix of `sha256`. */
 export interface ModelComponent {
-	role: "trunk" | "analyst";
+	role: "trunk" | "analyst" | "sector";
 	/** `analyst`: the stored model the component is, read by the sector replay. */
 	symbol?: string;
 	id: string;
@@ -105,7 +105,7 @@ export interface ModelManifest {
 	/** Shared parts the weights contain (FEATURE_SHARED_TRUNK); absent: self-contained. */
 	components?: ModelComponent[];
 	/** `analyst`: outputs are classes of future return, not actions; `sector`: a manager over its analyst `components` (ADR-0076 §7); absent: an asset model. */
-	role?: "analyst" | "sector";
+	role?: "analyst" | "sector" | "allocator";
 	/** `sector`: how the manager pools its analysts' signals. */
 	pooling?: "mean";
 }
@@ -131,7 +131,7 @@ export interface NewModelArtifact {
 	admission?: ModelAdmission;
 	window?: ModelReplayWindow;
 	components?: ModelComponent[];
-	role?: "analyst" | "sector";
+	role?: "analyst" | "sector" | "allocator";
 }
 
 export function modelVersion(createdAt: Date, sha256: string): string {
