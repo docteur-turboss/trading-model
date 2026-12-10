@@ -47,10 +47,6 @@ age_keys key
 BACKUP_AGE_RECIPIENTS="$(pub key)" init_encryption
 METRICS_FILE=""
 
-# Writes the plaintext `$1`.
-plain() {
-	printf '%s\n' "$1"
-}
 
 # sealed_output <relative path> <content>: encrypted file of the run.
 sealed_output() {
@@ -72,9 +68,7 @@ queue_archives() {
 backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$WORK/local/$ts"
-	TIMESTAMP="$ts"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
+	new_run "$ts"
 	mkdir -p "$BACKUP_DIR"/{mongodb/"$ts",mysql,mysql-core,checkpoints,risk,spire}
 	IFS=',' read -ra parts <<<"$2"
 	for part in "${parts[@]}"; do

@@ -99,6 +99,14 @@ age_keys() {
 }
 pub() { sed -n 's/^# public key: //p' "$WORK/$1.txt"; }
 
+# Starts backup run `$1` of scripts/backup-lib.sh, as backup-k8s.sh does.
+new_run() {
+	TIMESTAMP="$1"
+	OUTPUTS=()
+	MANIFEST_ENTRIES=()
+}
+# Producer of write_dump: the plaintext `$1`.
+plain() { printf '%s\n' "$1"; }
 # Files under a directory, relative and sorted (nothing when it is absent).
 files() { (cd "$1" 2>/dev/null && find . -type f | sed 's|^\./||' | sort); }
 
