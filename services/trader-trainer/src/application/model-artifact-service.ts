@@ -140,8 +140,8 @@ export class ModelArtifactService {
 		windowSets: WindowSet[],
 		summary: BestAgentSummary | null,
 		components?: ModelComponent[],
-		/** Stored as `analyst.<symbol>` (ADR-0076 §7): no admission verdict, market inputs only. */
-		role?: "analyst"
+		/** Stored as `analyst.<symbol>` or `sector.<assetType>.<sector>` (ADR-0076 §7): no admission verdict, market inputs only; the window stays `result.symbol`'s. */
+		as?: { role: "analyst" | "sector"; symbol: string }
 	): Promise<{ ref: StoredModelRef; lastModel: LastModel } | undefined> {
 		const models = this._deps.models;
 		const weights = result.bestGenome.trainedWeights;
@@ -157,7 +157,7 @@ export class ModelArtifactService {
 		}
 		const normalization = this._dataBuffer.snapshotNormalization(result.symbol);
 		const last = windowSets[windowSets.length - 1];
-		const symbol = role ? `${role}.${result.symbol}` : result.symbol;
+		const { role, symbol = result.symbol } = as ?? {};
 		try {
 			const admission = role
 				? undefined

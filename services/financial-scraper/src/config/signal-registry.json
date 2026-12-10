@@ -1263,6 +1263,31 @@
 					"url": "https://www.sec.gov/enforcement-litigation/litigation-releases/rss"
 				}
 			]
+		},
+		{
+			"id": "gdelt-legal-news",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "43 */6 * * *",
+			"reliabilityScore": 0.6,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "attribution",
+				"termsUrl": "https://www.gdeltproject.org/about.html#termsofuse",
+				"attribution": "Source: The GDELT Project",
+				"auth": "none",
+				"maxRequestsPerMinute": 1
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://api.gdeltproject.org/api/v2/doc/doc?query=(lawsuit%20OR%20indictment%20OR%20%22class%20action%22)%20sourcecountry:US%20sourcelang:english&mode=artlist&maxrecords=75&timespan=1d&sort=datedesc&format=rss"
+				}
+			]
 		}
 	]
 }
