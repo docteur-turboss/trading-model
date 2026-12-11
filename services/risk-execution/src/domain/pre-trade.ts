@@ -1,6 +1,7 @@
 import {
 	type Intent,
 	marketableLimit,
+	POSITION_EPSILON,
 } from "@trading-model/contracts/order-intent";
 import type { RiskLimits } from "./limits";
 import type { MarketPrice } from "./ports";
@@ -128,7 +129,7 @@ function exposureReject(ctx: PricedContext): string | null {
 	const signed = intent.side === "buy" ? intent.quantity : -intent.quantity;
 	if (
 		(projectedPositions(state, "sell")[intent.symbol] ?? 0) + signed <
-		-1e-12
+		-POSITION_EPSILON
 	) {
 		return "short_selling";
 	}

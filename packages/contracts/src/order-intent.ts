@@ -14,6 +14,9 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+/** Float residue of a closed position: a position above `-POSITION_EPSILON` is flat, never a short. */
+export const POSITION_EPSILON = 1e-12;
+
 /** Hard ceilings of the per-order caps (ADR-0064 §2): code, not configuration. */
 export const ORDER_LIMIT_CEILINGS = {
 	orderNotionalPct: 0.1,

@@ -1,4 +1,7 @@
-import { Intent } from "@trading-model/contracts/order-intent";
+import {
+	Intent,
+	POSITION_EPSILON,
+} from "@trading-model/contracts/order-intent";
 import {
 	DurationMs,
 	ServiceId,
@@ -18,7 +21,7 @@ const Result = z.object({
 		.object({ status: z.string(), reason: z.string().optional() })
 		.optional(),
 });
-const Position = z.object({ quantity: z.number().min(0) });
+const Position = z.object({ quantity: z.number().min(-POSITION_EPSILON) });
 export type IntentResult = z.infer<typeof Result>;
 
 /** Sends intents to risk-execution with the SVID of the service; it holds no other power over it. */
@@ -45,7 +48,7 @@ export class RiskClient {
 		if (!result) {
 			throw new Error(`Empty answer to position ${symbol}`);
 		}
-		return result.quantity;
+		return Math.max(0, result.quantity);
 	}
 
 	/** A rejection is a result (`status: "rejected"`); a transport error or a 4xx throws. */

@@ -215,6 +215,14 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		);
 	});
 
+	it("a state file of the wrong shape counts as unreadable", async () => {
+		const ctx = build();
+		ctx.store.value = {} as never;
+		await ctx.svc.start();
+		expect(ctx.global()).toBe("state_unreadable");
+		expect(ctx.svc.isReady()).toBe(false);
+	});
+
 	it("a state write that never returns fails closed: not ready, no order sent, never written again", async () => {
 		const ctx = await started({ limits: { ...LIMITS, submitTimeoutMs: 20 } });
 		const sent = jest.spyOn(ctx.broker, "submit");
