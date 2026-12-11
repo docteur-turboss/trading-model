@@ -22,3 +22,6 @@ export interface MarketDataPage {
 	/** Epoch milliseconds, exclusive. */
 	to?: number;
 }
+
+/** Accepted trading symbol (`SYMBOLS_TO_TRACK`, HTTP routes). */
+export const SYMBOL_PATTERN = /^[A-Z0-9]+$/;
