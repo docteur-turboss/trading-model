@@ -76,7 +76,8 @@ x-env:
         secretName: mysql-client-scraper
   # Client certificate of the pod's MySQL user (mysql-client-<user>).
   scraperMounts: &scraperMounts
-    - name: mysql-tls
+    - &mysqlTlsMount
+      name: mysql-tls
       mountPath: /etc/mysql-tls
       readOnly: true
     - name: signal-registry
@@ -163,7 +164,7 @@ services:
       - name: mysql-tls
         secret:
           secretName: mysql-client-audit-logger
-    volumeMounts: *scraperMounts
+    volumeMounts: [*mysqlTlsMount]
     resources:
       requests: {cpu: 100m, memory: 128Mi}
       limits: {cpu: 500m, memory: 256Mi}
