@@ -5,7 +5,7 @@ import { weakSecretReason } from "@trading-model/runtime-http/config/secret-stre
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
 
-import { parseApiKey } from "../../shared/api-keys";
+import { parseApiKey } from "../shared/api-keys";
 
 const API_GATEWAY_ENV_SHAPE = {
 	RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60000),
@@ -60,6 +60,3 @@ const API_GATEWAY_ENV_SCHEMA = BaseEnvSchema.extend(
 });
 
 export const ENV = validateEnv(API_GATEWAY_ENV_SCHEMA);
-
-/** The validated environment of the gateway. */
-export type Env = typeof ENV;

@@ -3,7 +3,7 @@ import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import type { Application } from "express";
 import { createRouter } from "../adapters/inbound/router";
-import { ENV } from "../infrastructure/config/env";
+import { ENV } from "../config/env";
 
 export function createServer() {
 	return createServiceServer({

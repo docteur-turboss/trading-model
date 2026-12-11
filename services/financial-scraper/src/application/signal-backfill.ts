@@ -150,7 +150,7 @@ async function _main(): Promise<number> {
 	);
 	const { closeDatabase, DATABASE } = await import("../config/db.js");
 	const { SIGNAL_REGISTRY } = await import("../config/signal-registry.js");
-	const { ENV } = await import("../infrastructure/config/env.js");
+	const { ENV } = await import("../config/env.js");
 	// shortcut: progress lives in the pod's temp dir, so a new pod starts over (harmless: same ids); upgrade if backfills grow long.
 	const file = join(tmpdir(), "signal-backfill-progress.json");
 	const read = (): Record<string, string> =>

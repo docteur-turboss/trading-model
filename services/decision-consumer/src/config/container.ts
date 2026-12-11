@@ -9,8 +9,8 @@ import { RiskClient } from "../adapters/outbound/risk-client";
 import { createDecisionTick, startDecisionLoop } from "../application/decide";
 import { createServer } from "../application/server";
 import { orderLimitsFromEnv, parsePromoted } from "../domain/decision";
-import { ENV } from "../infrastructure/config/env";
 import { FIND_A_SERVICE } from "./address-manager";
+import { ENV } from "./env";
 
 /** Wires the service: trainer, scraper and risk clients, the promotion list and the decision pass (paper only: no broker, no kill switch). */
 export async function createDecisionConsumerApp() {

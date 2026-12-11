@@ -8,7 +8,7 @@ import axios, {
 	type AxiosResponse,
 } from "axios";
 
-import { ENV } from "../infrastructure/config/env";
+import { ENV } from "./env";
 import {
 	BINANCE_REQUEST_DURATION_SECONDS,
 	BINANCE_REQUESTS_TOTAL,

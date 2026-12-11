@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { TRADER_TRAINER_ENV_SCHEMA } from "../../../../src/infrastructure/config/env";
+import { TRADER_TRAINER_ENV_SCHEMA } from "../../../../src/config/env";
 
 // Importing env.ts parses process.env into ENV; only the schema is under test here.
 jest.mock("@trading-model/runtime-http/config/validate-env", () => ({

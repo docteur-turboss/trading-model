@@ -30,7 +30,7 @@ jest.mock("axios", () => {
 	};
 });
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: { BINANCE_BASE_URL: "http://binance-stub:8080" },
 }));
 

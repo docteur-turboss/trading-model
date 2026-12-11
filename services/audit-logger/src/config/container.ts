@@ -22,8 +22,8 @@ import { ChainAuditScheduler } from "../application/audit-chain/chain-audit-sche
 import { createServer } from "../application/server";
 import { MS_PER_DAY } from "../domain/audit-chain";
 import type { ChainAuditMetricsPort } from "../domain/ports/audit-chain.port";
-import { ENV } from "../infrastructure/config/env";
 import { createBusClient } from "./broker-setup";
+import { ENV } from "./env";
 import {
 	CHAIN_ANCHORED_SEQUENCE,
 	CHAIN_ANCHORING_ENABLED,
