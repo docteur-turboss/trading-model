@@ -111,6 +111,22 @@ describe("Trainer", () => {
 		expect(opts.initialControl.population.size).toBe(SETTINGS.populationSize);
 	});
 
+	it("reports the symbol of the session in flight, not the previous one", async () => {
+		const trainer = build();
+		feed();
+		feedCandles(dataBuffer, "ETHUSDT", 130);
+		await trainer.train(BTC);
+		let during: string | undefined;
+		mockRunImpl = async () => {
+			during = trainer.getCurrentSymbol();
+			return { ...createDefaultGenome("eth"), fitness: 2, generation: 1 };
+		};
+
+		await trainer.train(TradingSymbol.of("ETHUSDT"));
+
+		expect(during).toBe("ETHUSDT");
+	});
+
 	it("should return failure result with error details when training throws", async () => {
 		mockRunImpl = () => Promise.reject(new Error("training error"));
 		const trainer = build();
