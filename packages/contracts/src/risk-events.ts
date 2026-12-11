@@ -6,6 +6,4 @@ export enum RiskEvent {
 	OrderTransitioned = "risk.order.transitioned",
 	KillSwitchEngaged = "risk.kill-switch.engaged",
 	KillSwitchRearmed = "risk.kill-switch.rearmed",
-	/** The decision consumer started deciding with a promoted model (ADR-0087 §2). */
-	PromotionLoaded = "risk.promotion.loaded",
 }

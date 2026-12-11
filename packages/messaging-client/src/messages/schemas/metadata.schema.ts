@@ -1,3 +1,4 @@
+import { DecisionEvent } from "@trading-model/contracts/decision-events";
 import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { DlqEvent } from "@trading-model/contracts/dlq-events";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
@@ -60,6 +61,7 @@ const ALL_EVENT_TYPES = [
 	...Object.values(TrainingEvent),
 	...Object.values(DlqEvent),
 	...Object.values(RiskEvent),
+	...Object.values(DecisionEvent),
 ] as const;
 
 export const EVENT_TYPE_METADATA_PREDICATE = z.enum(

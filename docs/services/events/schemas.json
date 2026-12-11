@@ -1,4 +1,31 @@
 {
+	"decision.promotion.loaded": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"eventId": {
+				"type": "string",
+				"minLength": 1
+			},
+			"symbol": {
+				"type": "string",
+				"minLength": 1
+			},
+			"version": {
+				"type": "string",
+				"minLength": 1
+			},
+			"sha256": {
+				"type": "string",
+				"pattern": "^[0-9a-f]{64}$"
+			}
+		},
+		"required": [
+			"symbol",
+			"version",
+			"sha256"
+		]
+	},
 	"dlq.entries.deleted": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

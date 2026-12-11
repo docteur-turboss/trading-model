@@ -6,6 +6,7 @@
   "type": "commonjs",
   "exports": {
     "./candlestick-query": "./dist/candlestick-query.js",
+    "./decision-events": "./dist/decision-events.js",
     "./delivery-mode": "./dist/delivery-mode.js",
     "./dlq-events": "./dist/dlq-events.js",
     "./errors": "./dist/errors.js",
