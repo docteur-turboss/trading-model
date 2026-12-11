@@ -16,10 +16,7 @@ import {
 } from "@trading-model/primitives/primitives";
 import { z } from "zod";
 import * as tlsLoader from "../../src/http-tls-loader";
-import {
-	circuitBreakerRejectionsTotal,
-	outboundRequestsTotal,
-} from "../../src/outbound-metrics";
+import { outboundRequestsTotal } from "../../src/outbound-metrics";
 
 jest.mock("https");
 jest.mock("fs", () => ({
@@ -326,92 +323,6 @@ describe("HttpClient", () => {
 		});
 	});
 
-	describe("circuit breaker", () => {
-		beforeEach(() => {
-			jest.useFakeTimers();
-		});
-
-		// EHOSTUNREACH: a socket error outside the retry list opens it too.
-		it.each(["econnreset", "ehostunreach"])(
-			"should reject with circuit open after 5 %s failures",
-			async (error) => {
-				const target = url(`cb-${error}`);
-				await failCalls(target, 5, {}, error.toUpperCase());
-
-				const promise = client.get(target, { retryCount: 0 });
-				await expect(promise).rejects.toMatchObject({
-					name: "HttpClientError",
-				});
-				await expect(promise).rejects.toThrow(
-					`Circuit breaker open for cb-${error}.example.com`
-				);
-				const { values } = await circuitBreakerRejectionsTotal.get();
-				expect(values).toContainEqual(
-					expect.objectContaining({
-						labels: { target: `cb-${error}.example.com`, kind: "hostname" },
-						value: 1,
-					})
-				);
-			}
-		);
-
-		it.each([429, 404])(
-			"should not open the circuit on %i responses",
-			async (statusCode) => {
-				const target = url(`cb-${statusCode}`);
-				for (let i = 0; i < 6; i++) {
-					const promise = client.get(target, { retryCount: 0 });
-					respondJson({}, statusCode);
-					await expect(promise).rejects.toMatchObject({
-						name: "HttpClientError",
-						code: "HttpClientError",
-						statusCode,
-					});
-				}
-				await expectOk(client.get(target));
-			}
-		);
-
-		it("should reopen the circuit on a half-open failure", async () => {
-			const target = url("cb-reopen");
-			await failCalls(target, 5);
-			jest.advanceTimersByTime(30_001);
-			await failCalls(target, 1);
-
-			requestMock.mockClear();
-			await expect(client.get(target, { retryCount: 0 })).rejects.toThrow(
-				"Circuit breaker open for cb-reopen.example.com"
-			);
-			expect(https.request).not.toHaveBeenCalled();
-		});
-
-		it.each([
-			["hostname", undefined],
-			["service", "audit-logger" as unknown as ServiceId],
-		])(
-			"should reset the %s circuit on success after cooldown",
-			async (kind, serviceName) => {
-				const target = url(`cb-reset-${kind}`);
-				await failCalls(target, 5, { serviceName });
-				jest.advanceTimersByTime(30_001);
-
-				await expectOk(client.get(target, { retryCount: 0, serviceName }));
-			}
-		);
-
-		it("should key a named service's circuit by service, whatever the host", async () => {
-			const serviceName = "financial-scraper" as unknown as ServiceId;
-			await failCalls(url("cb-svc-open-host"), 5, { serviceName });
-
-			await expect(
-				client.get(url("different-host-for-svc"), {
-					retryCount: 0,
-					serviceName,
-				})
-			).rejects.toThrow("Circuit breaker open for service financial-scraper");
-		});
-	});
-
 	describe("retry", () => {
 		const failure = (status = 503, headers?: Record<string, string>) =>
 			fakeResponse(status, "", "text/plain", headers);
@@ -434,16 +345,6 @@ describe("HttpClient", () => {
 			errorHandler(new Error("ECONNRESET"));
 			await expect(promise).rejects.toThrow("ECONNRESET");
 			expect(requestMock).toHaveBeenCalledTimes(1);
-		});
-
-		it("should open the circuit after 5 failed attempts, not 5 calls x 4 attempts", async () => {
-			const calls = answerEveryRequest(() =>
-				failure(503, { "retry-after": "30" })
-			);
-			for (let i = 0; i < 10; i++) {
-				await client.get(url("budget")).catch(() => undefined);
-			}
-			expect(calls()).toBe(5);
 		});
 
 		it("should not retry a 429", async () => {

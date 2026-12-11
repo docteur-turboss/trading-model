@@ -40,7 +40,7 @@ Packages must be built in this order before services:
 
 1. `@trading-model/primitives` (zero dependencies — branded types, domain primitives)
 2. `@trading-model/contracts` (depends on primitives; owner of every shared runtime-free contract — events, message envelope, service resolver, signed request, DLQ, order intent — plus http-status/headers, logger-registry; see ADR-0016)
-3. `@trading-model/runtime-http` (depends on primitives + contracts; middleware, http client, logging, circuit breaker, Kubernetes Lease and leader election, TLS paths, SPIFFE identity; no domain client)
+3. `@trading-model/runtime-http` (depends on primitives + contracts; middleware, http client, logging, Kubernetes Lease and leader election, TLS paths, SPIFFE identity; no domain client)
 4. `@trading-model/persistence` (depends on primitives + contracts; Redis stores, MySQL env config `mysql-env`)
 5. `@trading-model/model-runtime` (depends on primitives + contracts + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
 6. `@trading-model/messaging-client` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073, and DNS addresses of services, ADR-0072)

@@ -52,11 +52,11 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Package                             | Purpose                                                                                             |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, backoff-config. Zero dependencies |
+| `@trading-model/primitives` | Pure domain primitives: branded types, pagination, backoff-config. Zero dependencies |
 | `@trading-model/contracts` | Shared runtime-free contracts: events, message types, service resolver types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, retry |
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
 | `@trading-model/persistence` | Redis client and readiness check, MySQL settings from the environment |
-| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, circuit breaker, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
+| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
 | `@trading-model/messaging-client` | Typed event messaging and DNS service resolution |
 
 ### Workload identity
