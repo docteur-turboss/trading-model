@@ -1,6 +1,6 @@
 # trading-model
 
-Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in every service (ADR-0073).
+Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in the 5 bus services (ADR-0073).
 
 ## Quick Start
 
