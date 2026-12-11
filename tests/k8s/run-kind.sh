@@ -571,6 +571,31 @@ upgrade() {
 		} >"$WORK/bus-previous.yaml"
 		previous_registry+=(-f "$WORK/bus-previous.yaml")
 	fi
+	# shortcut: the audit-logger image of N-1 writes to MongoDB (mongo-audit of N-1, still running);
+	# remove once N-1 stores the audit trail in MySQL.
+	if [ -f "$PREVIOUS/deploy/k8s/infra/mongo-audit.yaml" ]; then
+		cat >"$WORK/audit-previous.yaml" <<-'YAML'
+			services:
+			  audit-logger:
+			    env:
+			      - {name: NODE_OPTIONS, value: --max-old-space-size=128}
+			      - {name: MONGO_USERNAME, value: audit-logger}
+			      - {name: MONGO_PASSWORD, valueFrom: {secretKeyRef: {name: trading-model-secrets, key: MONGO_AUDIT_PASSWORD}}}
+			      - {name: INSTANCE_ID, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+			    volumes: [{name: mongo-tls, secret: {secretName: mongo-ca, items: [{key: ca.crt, path: ca.crt}]}}]
+			    volumeMounts: [{name: mongo-tls, mountPath: /etc/mongo-tls, readOnly: true}]
+			    config:
+			      MONGODB_URI: mongodb://mongo-audit-0.mongo-audit-headless:27017,mongo-audit-1.mongo-audit-headless:27017,mongo-audit-2.mongo-audit-headless:27017/audit?replicaSet=rs0-audit&authSource=admin&tls=true&tlsCAFile=/etc/mongo-tls/ca.crt
+			networkPolicies:
+			  audit-logger-network-policy:
+			    egress:
+			      - ports: [{port: 27017, protocol: TCP}, {port: 3000, protocol: TCP}, {port: 6380, protocol: TCP}]
+			        to: [podSelector: {}]
+			      - ports: [{port: 443, protocol: TCP}]
+			        to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}}]
+		YAML
+		previous_registry+=(-f "$WORK/audit-previous.yaml")
+	fi
 	# Admin step: ClusterRoles and bindings come from the admin; the identities only deploy.
 	identities || return 1
 	before_templates="$(templates)"
