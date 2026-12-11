@@ -52,7 +52,7 @@ interface Loaded {
 	intervalMs: number;
 }
 
-const floor8 = (value: number): number => Math.floor(value * 1e8) / 1e8;
+const floor8 = (value: number): number => Math.floor(value * 1e8 + 1e-8) / 1e8;
 
 /**
  * Order quantity bounded by the real position (sale) or the room left under the exposure cap (buy), 8 decimals.
@@ -230,7 +230,8 @@ export function createDecisionTick(deps: {
 					maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
 				)
 			);
-			let remaining = quantity;
+			// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
+			let remaining = slice > 0 ? quantity : 0;
 			let rank = 0;
 			while (remaining > 0) {
 				const part = Math.min(remaining, slice);

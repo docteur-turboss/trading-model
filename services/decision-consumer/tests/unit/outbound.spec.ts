@@ -41,6 +41,14 @@ describe("RiskClient", () => {
 		expect(get.mock.calls[0][0]).toBe("https://risk:3000/positions/BTCUSDT");
 	});
 
+	it("reads a float residue as flat and refuses a real short", async () => {
+		get.mockResolvedValueOnce({ symbol: "BTCUSDT", quantity: -2.78e-17 });
+		expect(await client.position("BTCUSDT")).toBe(0);
+		const schema = get.mock.calls[0][2];
+		expect(schema.safeParse({ quantity: -2.78e-17 }).success).toBe(true);
+		expect(schema.safeParse({ quantity: -1e-6 }).success).toBe(false);
+	});
+
 	it("throws on an empty answer and on a malformed intent", async () => {
 		post.mockResolvedValueOnce(undefined);
 		get.mockResolvedValueOnce(undefined);

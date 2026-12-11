@@ -254,6 +254,17 @@ describe("decision tick", () => {
 		}
 	});
 
+	it("sends 0.29 whole and nothing when the cap rounds to 0", async () => {
+		target(BAR, 0.29);
+		const a = build({ held: 0 });
+		await a.tick();
+		expect(a.risk.send.mock.calls[0][0].quantity).toBe(0.29);
+		target(BAR, 0.29);
+		const b = build({ held: 0, notionalPct: 1e-12 });
+		await b.tick();
+		expect(b.risk.send).not.toHaveBeenCalled();
+	});
+
 	it("stops the slices at the first rejection", async () => {
 		target(BAR, 1.5);
 		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
