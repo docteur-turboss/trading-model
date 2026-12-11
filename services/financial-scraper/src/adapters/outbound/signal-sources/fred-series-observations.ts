@@ -52,9 +52,9 @@ export const FRED_SERIES_OBSERVATIONS: SourceAdapter = {
 				{
 					key: `${row.date}@${row.realtime_start}`,
 					observedAt: Math.min(
-							Date.parse(row.realtime_start) + DAY_MS,
-							ingestedAt ?? Number.POSITIVE_INFINITY
-						),
+						Date.parse(row.realtime_start) + DAY_MS,
+						ingestedAt ?? Number.POSITIVE_INFINITY
+					),
 					payload: {
 						metric: params.metric,
 						value,

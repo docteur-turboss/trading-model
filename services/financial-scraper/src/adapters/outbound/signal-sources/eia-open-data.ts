@@ -32,7 +32,10 @@ const Rows = z.object({
 function _publishedAt(friday: string) {
 	const monday = Date.parse(`${friday}T00:00:00Z`) + 3 * DAY_MS;
 	const year = new Date(monday).getUTCFullYear();
-	const holidays = new Set([...federalHolidays(year), ...federalHolidays(year + 1)]);
+	const holidays = new Set([
+		...federalHolidays(year),
+		...federalHolidays(year + 1),
+	]);
 	const delayed = [0, 1, 2].some((offset) =>
 		holidays.has(monday + offset * DAY_MS)
 	);
