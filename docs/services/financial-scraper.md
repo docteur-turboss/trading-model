@@ -156,7 +156,7 @@ is unset. A value that
 is no e-mail address disables the signal collection (error logged at start);
 the Binance collection goes on.
 
-**Point in time**: `observedAt` is never earlier than the value was public:
+**Point in time**: `observedAt` is never later than the collection, and never earlier than the value was public:
 the source's own time when it gives a safe one (an EDGAR fact once its filing
 day is over, US Eastern), otherwise the first collection that saw the value
 (the ECB, NWS and Wikimedia give no release time; the store keeps that first
