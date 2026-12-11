@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { Request, Response } from "express";
-import { metricsHandler } from "../../src/infrastructure/config/metrics";
+import { metricsHandler } from "../../src/config/metrics";
 
 describe("metrics", () => {
 	it("metricsHandler sets the content type and sends the metrics", async () => {

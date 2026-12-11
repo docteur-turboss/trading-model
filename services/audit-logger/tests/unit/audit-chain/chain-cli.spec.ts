@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
-jest.mock("../../../src/infrastructure/config/env", () => ({ ENV: {} }));
+jest.mock("../../../src/config/env", () => ({ ENV: {} }));
 jest.mock("../../../src/config/container", () => ({}));
 
 import type { ChainReport } from "../../../src/application/audit-chain/chain-audit";

@@ -7,7 +7,7 @@ const CREATE = jest.fn<(...args: any[]) => unknown>();
 jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
 	createServiceBusClient: (...args: any[]) => CREATE(...args),
 }));
-jest.mock("../../src/infrastructure/config/env", () => ({
+jest.mock("../../src/config/env", () => ({
 	ENV: { INSTANCE_ID: "risk-execution-1", SERVICE_NAME: "risk-execution" },
 }));
 

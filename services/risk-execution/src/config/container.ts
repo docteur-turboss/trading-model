@@ -14,9 +14,9 @@ import { startRiskLoop } from "../application/risk-loop";
 import { assertExecutionLock } from "../domain/execution-mode";
 import { RiskLimits } from "../domain/limits";
 import type { RiskState } from "../domain/state";
-import { ENV } from "../infrastructure/config/env";
 import { FIND_A_SERVICE } from "./address-manager";
 import { createRiskOutbox, publishRiskEvent } from "./audit";
+import { ENV } from "./env";
 import { RISK_ORDERS_TOTAL } from "./metrics";
 
 export type RiskExecutionApp = Awaited<
