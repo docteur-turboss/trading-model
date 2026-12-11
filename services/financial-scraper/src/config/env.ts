@@ -2,8 +2,7 @@ import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import cron from "node-cron";
 import { z } from "zod";
-
-const SYMBOL_PATTERN = /^[A-Z0-9]+$/;
+import { SYMBOL_PATTERN } from "../domain/market-data.types";
 
 /**
  * Parses SYMBOLS_TO_TRACK as a JSON array (`["BTCUSDT","ETHUSDT"]`) or a CSV
