@@ -8,9 +8,8 @@ import { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
 import { catchSync } from "@trading-model/runtime-http/catch-error";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import type { Request, RequestHandler } from "express";
-
-import type { Env } from "../../infrastructure/config/env";
-import { AUTH_FAILURES_TOTAL } from "../../infrastructure/config/metrics";
+import { AUTH_FAILURES_TOTAL } from "../../config/metrics";
+import type { GatewaySettings as Env } from "../../domain/ports/gateway.port";
 import { type ApiKey, type ApiScope, parseApiKey } from "../../shared/api-keys";
 
 /** What the auth middleware sets on an authenticated request. */
@@ -24,22 +23,18 @@ export interface AuthenticatedRequest {
 const sha256 = (value: string): Buffer =>
 	createHash("sha256").update(value).digest();
 
-/** A key with the sha256 of its secret, computed once per AUTH_TOKENS value. */
+/** A key with the sha256 of its secret. */
 type HashedKey = ApiKey & { digest: Buffer };
-let parsedFrom: string | undefined;
-let parsedKeys: HashedKey[] = [];
 
-/** The valid keys of AUTH_TOKENS, parsed again only when it changes. */
-function getValidKeys(authTokens: string): HashedKey[] {
-	if (parsedFrom !== authTokens) {
-		parsedFrom = authTokens;
-		parsedKeys = parseCommaSeparated(authTokens)
+/** The valid keys of AUTH_TOKENS, each with the digest of its secret. */
+export function parseKeys(authTokens: string): HashedKey[] {
+	return (
+		parseCommaSeparated(authTokens)
 			.map(parseApiKey)
 			// The env schema refuses a malformed entry at startup: none is left here.
 			.filter((key): key is ApiKey => "secret" in key)
-			.map((key) => ({ ...key, digest: sha256(key.secret) }));
-	}
-	return parsedKeys;
+			.map((key) => ({ ...key, digest: sha256(key.secret) }))
+	);
 }
 
 /** Fixed-length digests compared in constant time; no early exit on a match. */
@@ -59,25 +54,17 @@ export function authOf(req: Request): AuthenticatedRequest {
 	return req as unknown as AuthenticatedRequest;
 }
 
-/** Settings the auth middleware reads, passed by the composition root. */
-export type AuthSettings = Pick<Env, "AUTH_TOKENS" | "AUTH_TOKEN_HEADER">;
-
-/** The token of the configured header, else of `authorization`. */
-function presentedToken(req: Request, env: AuthSettings): string | undefined {
-	const raw =
-		req.headers[env.AUTH_TOKEN_HEADER.toLowerCase()] ??
-		req.headers.authorization;
+/** The token of `x-api-key`, else of `authorization`. */
+function presentedToken(req: Request): string | undefined {
+	const raw = req.headers["x-api-key"] ?? req.headers.authorization;
 	// Accept both `<token>` and `Bearer <token>` (scheme is case-insensitive).
 	return typeof raw === "string" ? raw.replace(/^Bearer\s+/i, "") : undefined;
 }
 
 /** Whether the request carries a key of AUTH_TOKENS (constant-time comparison). */
-export function hasValidKey(req: Request, env: AuthSettings): boolean {
-	const token = presentedToken(req, env);
-	if (!token) {
-		return false;
-	}
-	return findKey(sha256(token), getValidKeys(env.AUTH_TOKENS)) !== undefined;
+export function hasValidKey(req: Request, keys: HashedKey[]): boolean {
+	const token = presentedToken(req);
+	return token !== undefined && findKey(sha256(token), keys) !== undefined;
 }
 
 function refuse(error: string, status: HttpStatusCode) {
@@ -85,16 +72,18 @@ function refuse(error: string, status: HttpStatusCode) {
 	return sendResponse({ error }, status);
 }
 
-export const createAuthMiddleware = (env: AuthSettings): RequestHandler =>
-	catchSync((req, res, next) => {
-		const token = presentedToken(req, env);
+export function createAuthMiddleware(
+	env: Pick<Env, "AUTH_TOKENS">
+): RequestHandler {
+	const validKeys = parseKeys(env.AUTH_TOKENS);
+	return catchSync((req, res, next) => {
+		const token = presentedToken(req);
 
 		if (!token) {
 			return refuse("Missing authentication token", HTTP_STATUS.UNAUTHORIZED);
 		}
 
 		const digest = sha256(token);
-		const validKeys = getValidKeys(env.AUTH_TOKENS);
 		if (validKeys.length === 0) {
 			return refuse(
 				"Server misconfiguration: no valid tokens configured",
@@ -116,3 +105,4 @@ export const createAuthMiddleware = (env: AuthSettings): RequestHandler =>
 		auth.apiKeyScopes = key.scopes;
 		next();
 	});
+}

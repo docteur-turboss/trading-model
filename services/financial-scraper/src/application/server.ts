@@ -4,11 +4,11 @@ import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { FINANCIAL_ROUTES } from "../adapters/inbound/http/routes";
 import * as db from "../config/db";
+import { ENV } from "../config/env";
 import { SIGNAL_REGISTRY } from "../config/signal-registry";
-import { ENV } from "../infrastructure/config/env";
 
 /**
- * Secure Express server: financial routes, address manager, metrics. The
+ * Secure Express server: financial routes and metrics. The
  * scraper subscribes to nothing and publishes nothing, so it mounts no bus route.
  */
 export function createServer() {

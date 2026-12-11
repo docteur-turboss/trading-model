@@ -118,8 +118,6 @@ services:
       SERVICE_NAME: api-gateway
       RATE_LIMIT_WINDOW_MS: "60000"
       RATE_LIMIT_MAX: "100"
-      CACHE_TTL_MS: "30000"
-      AUTH_TOKEN_HEADER: x-api-key
       PROXY_TIMEOUT_MS: "10000"
       PROXY_MAX_CONCURRENT: "16"
       PROXY_MAX_RESPONSE_BYTES: "8388608"
@@ -171,7 +169,6 @@ services:
     bus: true
     config:
       SERVICE_NAME: audit-logger
-      CACHE_TTL_MS: "30000"
       # Tables audit_events and audit_chain_state, as user `audit-logger` with its client certificate.
       DB_USER: audit-logger
       DB_NAME: financial_scraper
@@ -204,7 +201,8 @@ services:
       SERVICE_NAME: decision-consumer
       TRAINER_MODEL_DIR: /data/checkpoints/models
       # Models promoted by hand, symbol@version (ADR-0087 §2): a change is a reviewed PR and an audit event at load. Empty: nothing decides.
-      PROMOTED_MODELS: ""
+      # Also read by trader-trainer (*promotedModels): a promoted version is never pruned.
+      PROMOTED_MODELS: &promotedModels ""
       DECISION_TICK_MS: "10000"
       DECISION_WINDOW_BARS: "500"
       RISK_INSTRUMENTS: *riskInstruments
@@ -267,7 +265,6 @@ services:
     resources: *scraperResources
     config:
       SERVICE_NAME: financial-scraper
-      CACHE_TTL_MS: "30000"
       DB_USER: scraper
       DB_NAME: financial_scraper
       DB_HOST: mysql-primary
@@ -355,23 +352,15 @@ services:
     resources: *scraperResources
 
   model-evaluator:
-    # One replica: the evaluation records live on a ReadWriteOnce volume (ADR-0049),
-    # so a rollout stops the old pod first. A bus delivery missed meanwhile stays in the journal.
-    singleton: true
-    strategy: {type: Recreate}
-    # Recreate: a rollout waits at most this long for a running evaluation.
+    # A rollout waits at most this long for a running evaluation.
     terminationGracePeriodSeconds: 120
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
       - *instanceId
     volumes:
-      - name: evaluations
-        persistentVolumeClaim:
-          claimName: model-evaluations-pvc
       - *checkpointsVolume
     volumeMounts:
-      - {name: evaluations, mountPath: /data/evaluations}
       - *checkpointsMount
     resources:
       requests: {cpu: 50m, memory: 128Mi}
@@ -379,8 +368,6 @@ services:
     bus: true
     config:
       SERVICE_NAME: model-evaluator
-      CACHE_TTL_MS: "30000"
-      EVALUATIONS_DIR: /data/evaluations
       TRAINER_MODEL_DIR: /data/checkpoints/models
 
   risk-execution:
@@ -406,7 +393,6 @@ services:
     bus: true
     config:
       SERVICE_NAME: risk-execution
-      CACHE_TTL_MS: "30000"
       EXECUTION_MODE: paper
       # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
       DEPLOYMENT_ENV: staging
@@ -445,7 +431,6 @@ services:
     bus: true
     config:
       SERVICE_NAME: trader-trainer
-      CACHE_TTL_MS: "30000"
       TRAINER_SYMBOLS: BTCUSDT,ETHUSDT
       TRAINER_SYMBOL_ASSETS: ""
       TRAINER_ASSETS: ""
@@ -480,15 +465,12 @@ services:
       # Model artifacts on the checkpoint PVC (ADR-0022)
       TRAINER_MODEL_DIR: /data/checkpoints/models
       TRAINER_MODEL_RETENTION: "20"
+      PROMOTED_MODELS: *promotedModels
     vpa:
       minAllowed: {cpu: 200m, memory: 256Mi}
       maxAllowed: {cpu: "4", memory: 4Gi}
 
 persistentVolumeClaims:
-  model-evaluations-pvc:
-    component: model-evaluator
-    accessModes: [ReadWriteOnce]
-    resources: {requests: {storage: 1Gi}}
   risk-execution-pvc:
     component: risk-execution
     accessModes: [ReadWriteOnce]

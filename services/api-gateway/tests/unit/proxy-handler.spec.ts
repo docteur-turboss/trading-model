@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createReq } from "../helpers/express";
 
 const ENV: any = {
-	AUTH_TOKEN_HEADER: "x-api-key",
 	PROXY_TIMEOUT_MS: 10000,
 	PROXY_MAX_RESPONSE_BYTES: 16,
 	PROXY_MAX_CONCURRENT: 1,
@@ -18,8 +17,6 @@ jest.mock("@trading-model/runtime-http/http-tls-loader", () => ({
 jest.mock("@trading-model/runtime-http/logger", () =>
 	require("../helpers/logger").loggerMock()
 );
-
-const TARGET = { host: "10.0.1.5", port: 3000, version: "1.0.0" };
 
 /** Replaces `https.request`; `answer` plays the upstream. */
 function stubUpstream(
@@ -63,7 +60,10 @@ function forward(request: Record<string, unknown> = {}) {
 		forwardRequest,
 	} = require("../../src/adapters/outbound/proxy-handler");
 	const req = createReq({ method: "GET", ...request });
-	return forwardRequest({ req, target: TARGET, path: "/test" }, ENV);
+	return forwardRequest(
+		{ req, serviceName: "audit-logger", path: "/test" },
+		ENV
+	);
 }
 
 // Required after resetModules: `instanceof` needs the same module instance.

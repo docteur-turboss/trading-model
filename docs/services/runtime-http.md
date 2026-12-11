@@ -13,7 +13,7 @@ Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`
 | `@trading-model/runtime-http/response-exception` | `sendResponse` | Typed responses |
 | `@trading-model/runtime-http/logger` | `logger`, `createLogger`, `Logger`, `LogLevel` | Logger used by services |
 | `@trading-model/runtime-http/api-route/mount-route` | `mountRoute`, `ApiRouteHandler` | Declarative route mounting |
-| `@trading-model/runtime-http/http-client` | `HttpClient` | mTLS client with retry and circuit breaker |
+| `@trading-model/runtime-http/http-client` | `HttpClient` | mTLS client with timeout and retry |
 | `@trading-model/runtime-http/api-route/api-route` | `defineRoute`, `ApiRoute` | Route metadata |
 | `@trading-model/runtime-http/bootstrap` | `createBootstrap` | Start / stop sequence of a service |
 | `@trading-model/runtime-http/service-server-factory` | `createServiceServer`, `ServiceServerOptions` | HTTPS server with mTLS |

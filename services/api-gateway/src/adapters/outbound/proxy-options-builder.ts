@@ -1,13 +1,17 @@
 import type https from "node:https";
-import { HostPort } from "@trading-model/primitives/service-identity";
 import {
 	buildTlsFromEnv,
 	type TlsEnvVars,
 } from "@trading-model/runtime-http/config/tls-paths";
 import { buildHttpsAgentOptions } from "@trading-model/runtime-http/http-tls-loader";
-import type { ProxyRequestOptions } from "../../domain/ports/gateway.port";
-import type { Env } from "../../infrastructure/config/env";
+import type {
+	GatewaySettings as Env,
+	ProxyRequestOptions,
+} from "../../domain/ports/gateway.port";
 import { safeHeaders } from "../../shared/proxy-header-sanitizer";
+
+/** Every service listens on HTTPS port 3000 behind its DNS name, no registry (ADR-0072). */
+const SERVICE_PORT = 3000;
 
 /**
  * The outbound leg presents the gateway's own SVID so services can authenticate
@@ -17,16 +21,16 @@ import { safeHeaders } from "../../shared/proxy-header-sanitizer";
  * the SPIFFE CA.
  */
 export function buildProxyOptions(
-	{ target, req, path, serviceName }: ProxyRequestOptions,
+	{ req, path, serviceName }: ProxyRequestOptions,
 	env: Env
 ): https.RequestOptions {
-	const url = new URL(path, `https://${HostPort.toAddress(target)}`);
+	const url = new URL(path, `https://${serviceName}:${SERVICE_PORT}`);
 	return {
-		hostname: target.host,
-		port: target.port,
+		hostname: serviceName,
+		port: SERVICE_PORT,
 		path: url.pathname + url.search,
 		method: req.method,
-		headers: safeHeaders(req, env.AUTH_TOKEN_HEADER),
+		headers: safeHeaders(req),
 		rejectUnauthorized: true,
 		...(buildHttpsAgentOptions(
 			buildTlsFromEnv(env as TlsEnvVars),

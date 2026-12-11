@@ -5,7 +5,7 @@ import type { Leadership } from "@trading-model/runtime-http/leadership";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { createCollector } from "../config/container";
 import { closeDatabase } from "../config/db";
-import { ENV } from "../infrastructure/config/env";
+import { ENV } from "../config/env";
 import { createServer } from "./server";
 
 let collector: Leadership | null = null;

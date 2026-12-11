@@ -1,12 +1,9 @@
+import { DECISION_EVENT_VALIDATORS } from "@trading-model/contracts/decision-events";
+import { DLQ_EVENT_VALIDATORS } from "@trading-model/contracts/dlq-events";
 import type { EventEnumMap } from "@trading-model/contracts/event-map";
+import { RISK_EVENT_VALIDATORS } from "@trading-model/contracts/risk-events";
+import { TRAINING_EVENT_VALIDATORS } from "@trading-model/contracts/training-events";
 import { z } from "zod";
-
-import { DLQ_EVENT_VALIDATORS } from "./dlq-event.schema";
-import {
-	DECISION_EVENT_VALIDATORS,
-	RISK_EVENT_VALIDATORS,
-} from "./risk-event.schema";
-import { TRAINING_EVENT_VALIDATORS } from "./training-event.schema";
 
 export const EVENT_VALIDATORS = {
 	...TRAINING_EVENT_VALIDATORS,

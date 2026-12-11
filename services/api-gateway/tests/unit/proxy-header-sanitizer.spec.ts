@@ -3,8 +3,7 @@ import { safeHeaders } from "../../src/shared/proxy-header-sanitizer";
 import { createReq } from "../helpers/express";
 
 /** The headers forwarded for a request built from `req`. */
-const sent = (req: Record<string, unknown>, tokenHeader = "x-api-key") =>
-	safeHeaders(createReq(req), tokenHeader);
+const sent = (req: Record<string, unknown>) => safeHeaders(createReq(req));
 
 describe("safeHeaders", () => {
 	it("joins array values and drops values that are not strings", () => {
@@ -78,15 +77,5 @@ describe("safeHeaders", () => {
 		expect(
 			sent({ headers: { "x-request-id": value } })["x-request-id"]
 		).toMatch(expected);
-	});
-
-	it("drops the configured AUTH_TOKEN_HEADER, whatever its name", () => {
-		const headers = sent(
-			{ headers: { "x-gateway-key": "secret", accept: "a" } },
-			"X-Gateway-Key"
-		);
-
-		expect(headers["x-gateway-key"]).toBeUndefined();
-		expect(headers.accept).toBe("a");
 	});
 });

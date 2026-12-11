@@ -113,14 +113,6 @@ components:
         - "metadata"
         - "payload"
       additionalProperties: false
-    EventsByTopic:
-      type: "object"
-      additionalProperties:
-        type: "integer"
-    Earliest:
-      nullable: true
-      type: "string"
-      format: "date-time"
     PostV1RiskExecutionAdminKillSwitchBody:
       type: "object"
       properties:
@@ -501,7 +493,8 @@ components:
       required: true
       schema:
         type: "string"
-        minLength: 1
+        maxLength: 32
+        pattern: "^[A-Z0-9]+$"
     Limit:
       name: "limit"
       in: "query"
@@ -762,50 +755,6 @@ paths:
                 additionalProperties: false
         "400":
           $ref: "#/components/responses/Status400"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: "API key without the scope of the route (read)"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /v1/audit-logger/events/stats:
-    get:
-      operationId: "getV1AuditLoggerEventsStats"
-      tags:
-        - "audit-logger"
-      summary: "Event counts by topic and publisher"
-      x-registry-entry: "getStats"
-      responses:
-        "200":
-          description: "OK"
-          content:
-            "application/json":
-              schema:
-                type: "object"
-                properties:
-                  totalEvents:
-                    type: "integer"
-                  eventsByTopic:
-                    $ref: "#/components/schemas/EventsByTopic"
-                  eventsByPublisher:
-                    $ref: "#/components/schemas/EventsByTopic"
-                  dateRange:
-                    type: "object"
-                    properties:
-                      earliest:
-                        $ref: "#/components/schemas/Earliest"
-                      latest:
-                        $ref: "#/components/schemas/Earliest"
-                    required:
-                      - "earliest"
-                      - "latest"
-                    additionalProperties: false
-                required:
-                  - "totalEvents"
-                  - "eventsByTopic"
-                  - "eventsByPublisher"
-                  - "dateRange"
-                additionalProperties: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1533,7 +1482,12 @@ paths:
       summary: "Best agent of a symbol, with its latest stored model"
       x-registry-entry: "trainingAgent"
       parameters:
-        - $ref: "#/components/parameters/Symbol2"
+        - name: "symbol"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
       responses:
         "200":
           description: "OK"
@@ -1661,7 +1615,7 @@ paths:
       operationId: "getV2FinancialScraperCandlesTimestampTimestamp"
       tags:
         - "financial-scraper"
-      summary: "Candles opened after a date; `to` is required, at most 7 days after the date (400 otherwise)"
+      summary: "Candles opened after a date; `to` is required, after the date and at most 7 days after it (400 otherwise)"
       x-registry-entry: "candlesSince"
       parameters:
         - $ref: "#/components/parameters/Timestamp"

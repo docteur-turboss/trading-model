@@ -285,8 +285,9 @@ services:
       FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
-      # Model artifacts (ADR-0022)
+      # Model artifacts (ADR-0022); the promoted versions are never pruned
       TRAINER_MODEL_DIR: /data/checkpoints/models
+      PROMOTED_MODELS: ${PROMOTED_MODELS:-}
     volumes:
       - svid-trainer:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints
@@ -321,8 +322,6 @@ services:
       SERVICE_NAME: api-gateway
       RATE_LIMIT_WINDOW_MS: '60000'
       RATE_LIMIT_MAX: '100'
-      CACHE_TTL_MS: '30000'
-      AUTH_TOKEN_HEADER: x-api-key
       # Required: in production the gateway refuses to start without API keys.
       AUTH_TOKENS: ${GATEWAY_AUTH_TOKENS:-}
       PROXY_TIMEOUT_MS: '10000'
@@ -403,11 +402,9 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
       INSTANCE_ID: model-evaluator-1
-      EVALUATIONS_DIR: /data/evaluations
       TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
       - svid-evaluator:/var/run/secrets/spiffe.io:ro
-      - model-evaluations:/data/evaluations
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
@@ -826,7 +823,6 @@ networks:
 volumes:
   redis-data:
   trainer-checkpoints:
-  model-evaluations:
   risk-execution-data:
   mysql-data:
   spiffe-ca:

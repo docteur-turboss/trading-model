@@ -11,17 +11,14 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
-import {
-	createDecisionTick,
-	startDecisionLoop,
-} from "../../src/application/decide";
+import { createDecisionTick } from "../../src/application/decide";
 import {
 	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
 	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../../src/config/metrics";
-import { parsePromoted } from "../../src/domain/decision";
+import { orderLimitsFromEnv, parsePromoted } from "../../src/domain/decision";
 
 const HOUR = 3_600_000;
 const NOW = 100 * HOUR + 5 * 60_000;
@@ -254,6 +251,17 @@ describe("decision tick", () => {
 		}
 	});
 
+	it("sends 0.29 whole and nothing when the cap rounds to 0", async () => {
+		target(BAR, 0.29);
+		const a = build({ held: 0 });
+		await a.tick();
+		expect(a.risk.send.mock.calls[0][0].quantity).toBe(0.29);
+		target(BAR, 0.29);
+		const b = build({ held: 0, notionalPct: 1e-12 });
+		await b.tick();
+		expect(b.risk.send).not.toHaveBeenCalled();
+	});
+
 	it("stops the slices at the first rejection", async () => {
 		target(BAR, 1.5);
 		const { tick, risk } = build({ held: 0, notionalPct: 0.05 });
@@ -372,32 +380,17 @@ it("parses the promotion list and refuses a symbol twice or a bad entry", () => 
 	}
 });
 
-it("does not stack passes, survives a failed one and stops", async () => {
-	jest.useFakeTimers();
-	let fail: (error: Error) => void = () => {};
-	const tick = jest.fn(
-		() =>
-			new Promise<void>((_resolve, reject) => {
-				fail = reject;
-			})
-	);
-	const stop = startDecisionLoop(tick, 10 as never);
-	await jest.advanceTimersByTimeAsync(30);
-	expect(tick).toHaveBeenCalledTimes(1);
-
-	fail(new Error("down"));
-	await jest.advanceTimersByTimeAsync(10);
-	expect(tick).toHaveBeenCalledTimes(2);
-
-	let stopped = false;
-	void stop().then(() => {
-		stopped = true;
+it("reads the per-order caps with risk-execution's defaults and refuses one above its ceiling", () => {
+	const env = {
+		RISK_LIMITS_JSON: "{}",
+		RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":2}}',
+	};
+	expect(orderLimitsFromEnv(env)).toEqual({
+		orderNotionalPct: 0.05,
+		priceBandPct: 0.01,
+		maxQuantity: { BTCUSDT: 2 },
 	});
-	await jest.advanceTimersByTimeAsync(0);
-	expect(stopped).toBe(false);
-	fail(new Error("down"));
-	await jest.advanceTimersByTimeAsync(30);
-	expect(stopped).toBe(true);
-	expect(tick).toHaveBeenCalledTimes(2);
-	jest.useRealTimers();
+	expect(() =>
+		orderLimitsFromEnv({ ...env, RISK_LIMITS_JSON: '{"priceBandPct":0.06}' })
+	).toThrow();
 });

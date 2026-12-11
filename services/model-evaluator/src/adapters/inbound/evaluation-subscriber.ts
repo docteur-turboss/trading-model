@@ -2,7 +2,6 @@ import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { DeliveredMessage } from "@trading-model/messaging-client/messages.controller";
 import { deadLetterError } from "@trading-model/messaging-client/shared/errors";
 import type { createEvaluateModel } from "../../application/evaluate-model";
-import { MODEL_EVALUATIONS_TOTAL } from "../../config/metrics";
 import { PublishedModel } from "../../domain/model-evaluation";
 
 /** Evaluates a `training.model.published` message; a malformed payload is logged and goes to the dead stream at once, never retried into success. */
@@ -21,8 +20,6 @@ export function createMessageHandler(
 				reason: "REJECTED_BY_SUBSCRIBER",
 			});
 		}
-		MODEL_EVALUATIONS_TOTAL.inc({
-			outcome: await evaluate(event.data, signal),
-		});
+		getLogger().info("Model evaluated", await evaluate(event.data, signal));
 	};
 }

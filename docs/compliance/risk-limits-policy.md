@@ -28,7 +28,7 @@ Bound the loss of any order flow, including the worst case where the operator is
 |---|---|---|---|
 | Daily loss | 1 % of allocated capital (2 % until 2026-12-09, issue #3780) | Equity at 00:00 UTC minus current equity | Global kill switch |
 | Drawdown stop | 3 % of allocated capital (10 % until 2026-12-09, issue #3780) | High-water mark minus current equity | Global kill switch, then automatic reduction (§4.1); re-arming also requires the owner's review of the strategy (§4.4) |
-| Cumulative loss floor | 5 % of allocated capital (20 % until 2026-12-09, issue #3780) | Allocated capital minus current equity, whatever the re-arms | Global kill switch (`cumulative_loss`); re-arming is refused while equity is under the floor, or while the net losses of the last 365 rolling days reach 5 % of allocated capital (persisted daily P&L; lowering the capital does not lift this). The stop is lifted only when the losses leave the 365-day window; the budget is 5 % (hard ceiling), whatever the configured floor or capital |
+| Cumulative loss floor | 5 % of allocated capital (20 % until 2026-12-09, issue #3780) | Allocated capital minus current equity, whatever the re-arms | Global kill switch (`cumulative_loss`); re-arming is refused while equity is under the floor, or while the net losses of the last 365 rolling days reach 5 % of allocated capital (persisted daily P&L; lowering the capital does not lift this). Equity no longer rises once the positions are sold, so the floor stays until the owner reviews the stop and changes the allocated capital, and the 365-day budget then still applies; the budget is 5 % (hard ceiling), whatever the configured floor or capital |
 | Daily loss per symbol | 1 % of allocated capital | Loss of the symbol's position and fees since 00:00 UTC | Kill switch of that symbol |
 
 The limits are checked on every fill and on every reference price update, and before every intent: an intent whose worst case (fill at the limit of the price band) would cross a limit is rejected (ADR-0064 §2). Every order has a limit price inside the band (default: the band edge, ADR-0064 §2), so fill slippage is bounded by the band; a gap beyond it crosses the limit after the fill and the switch engages on the next check. The daily figures restart at 00:00 UTC, but a switch engaged by a limit stays on until an operator re-arms it (§4.4).
@@ -37,7 +37,7 @@ The limits are checked on every fill and on every reference price update, and be
 
 | Cap | Value | Measured on | Effect |
 |---|---|---|---|
-| Global exposure (ADR-0064 §2) | 10 % of allocated capital (lowered from 30 % by the owner on 2026-11-23, issue #2194: §6) | Sum of the notionals of all positions, open orders counted as filled | An intent that would cross it is rejected |
+| Global exposure (ADR-0064 §2) | 10 % of allocated capital (lowered from 30 % by the owner on 2026-11-23, issue #2194: §6) | Sum of the notionals of all positions, open orders counted as filled | A buy that would cross it is rejected |
 
 This cap is set here because it bounds the loss once the kill switch is on (§6). The other pre-trade caps of ADR-0064 §2 (size per order, price band, exposure per instrument, order rate) are not set by this policy: the project owner sets them in the Risk/Execution service configuration, with the same change process as below, at or below the global exposure cap.
 

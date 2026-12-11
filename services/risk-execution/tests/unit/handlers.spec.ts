@@ -101,7 +101,12 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 		expect([
 			await status("adminEngage", viaGateway("op"), noSymbol),
 			await status("adminRearm", viaGateway("op"), noSymbol),
-		]).toEqual([400, 400]);
+			await status("adminEngage", viaGateway("op"), {
+				scope: "global",
+				reason: "drawdown",
+			}),
+		]).toEqual([400, 400, 400]);
+		expect(risk.engage).not.toHaveBeenCalled();
 		risk.rearm.mockRejectedValueOnce(
 			new RearmRefusedError("Only the owner re-arms after the drawdown stop")
 		);

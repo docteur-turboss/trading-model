@@ -234,8 +234,8 @@ Signal windows could not be read (`tt_signal_read_errors_total`, by `symbol`): t
 
 [model-evaluator](../../services/model-evaluator.md) has no alert of its own.
 Symptom: `ServiceTargetsMissing`, or no
-`model_evaluations_total{outcome="recorded"}` increase after a
-`training.model.published`.
+`mm_messages_delivered_total{job="model-evaluator",topic="training.model.published",status="success"}`
+increase after a `training.model.published`.
 
 ### Diagnosis
 
@@ -243,8 +243,6 @@ Symptom: `ServiceTargetsMissing`, or no
 NS=trading-model
 kubectl -n $NS logs deployment/model-evaluator -c model-evaluator --tail=200
 kubectl -n $NS get pods -l app.kubernetes.io/component=model-evaluator
-# Volume bound (PVC model-evaluations-pvc, one replica, Recreate)
-kubectl -n $NS get pvc model-evaluations-pvc
 ```
 
 `No manifest of` / `No weights of ... in the store` in the logs: the version is

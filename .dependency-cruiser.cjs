@@ -1,12 +1,14 @@
 /** Import rules of src (ADR-0015, ADR-0016, ADR-0029): `bun run arch:check`. Manifests and dead exports: knip (`bun run deps:check`). */
-const { readdirSync } = require('node:fs');
+const { existsSync, readdirSync } = require('node:fs');
 const { join } = require('node:path');
 
 // Build order of AGENTS.md: a package never imports a later one, so the package graph stays acyclic.
 const ORDER = ['primitives', 'contracts', 'runtime-http', 'persistence', 'model-runtime', 'messaging-client'];
 // Service main and bin targets, dist/X.js read as src/X.ts: every src file must be reachable from one (ADR-0029).
 // A `new Worker(path)` target is invisible to the import graph: list it here.
-const ENTRIES = readdirSync(join(__dirname, 'services')).flatMap((name) => {
+const ENTRIES = readdirSync(join(__dirname, 'services'))
+  .filter((name) => existsSync(join(__dirname, 'services', name, 'package.json')))
+  .flatMap((name) => {
   const { main, bin = {} } = require(`./services/${name}/package.json`);
   return [main, ...Object.values(bin)].map((target) => `^services/${name}/${target.replace(/^\.\/dist\/(.*)\.js$/, 'src/$1.ts')}$`);
 });

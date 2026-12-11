@@ -1,5 +1,5 @@
 import { AssetType } from "@trading-model/contracts/wire/signals";
-import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
+import { BusEnvSchema } from "@trading-model/messaging-client/create-message-manager";
 import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
@@ -7,7 +7,7 @@ import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { featureFlag } from "@trading-model/runtime-http/config/feature-flags";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
-import { FitnessType } from "../../domain/genetic-algorithm/genome-control";
+import { FitnessType } from "../domain/genetic-algorithm/genome-control";
 
 const COST_RATE = z.number().min(0).max(0.1);
 /** Overrides of `DEFAULT_ASSET_COSTS`, by asset type. */
@@ -68,6 +68,8 @@ const TRAINER_ENV_SHAPE = {
 	/** Model artifacts (ADR-0022): on the checkpoint volume shared by the replicas. */
 	TRAINER_MODEL_DIR: z.string().min(1).default("/data/checkpoints/models"),
 	TRAINER_MODEL_RETENTION: z.coerce.number().int().min(1).default(20),
+	/** Same list as decision-consumer (`symbol@version,…`, ADR-0087 §2): these versions are never pruned. */
+	PROMOTED_MODELS: z.string().default(""),
 	TRAINER_DATA_WINDOW: z.coerce.number().int().positive().default(145000),
 	TRAINER_VALIDATION_SPLIT: z.coerce.number().gt(0).lt(1).default(0.15),
 	/** Newest fraction never used by training nor selection; published metrics come from it (ADR-0068). */
@@ -107,9 +109,7 @@ const TRAINER_ENV_SHAPE = {
 	TRAINER_LEASE_NAME: z.string().trim().default(""),
 } satisfies Record<string, z.ZodTypeAny>;
 
-export const TRADER_TRAINER_ENV_SCHEMA = BaseEnvSchema.merge(
-	AddressManagerEnvSchema
-)
+export const TRADER_TRAINER_ENV_SCHEMA = BaseEnvSchema.merge(BusEnvSchema)
 	.extend(RedisEnvSchema.shape)
 	.extend(TRAINER_ENV_SHAPE);
 

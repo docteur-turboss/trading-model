@@ -1,4 +1,8 @@
-import type { Intent } from "@trading-model/contracts/order-intent";
+import {
+	type Intent,
+	marketableLimit,
+	POSITION_EPSILON,
+} from "@trading-model/contracts/order-intent";
 import type { RiskLimits } from "./limits";
 import type { MarketPrice } from "./ports";
 import {
@@ -53,13 +57,7 @@ export function preTradeReject(ctx: PreTradeContext): string | null {
 	);
 }
 
-/** The limit an order without one is sent with: marketable, at the far end of the price band (ADR-0064 §2). */
-export const marketableLimit = (
-	side: Intent["side"],
-	market: number,
-	limits: RiskLimits
-): number =>
-	market * (side === "buy" ? 1 + limits.priceBandPct : 1 - limits.priceBandPct);
+export { marketableLimit };
 
 const orderPrice = ({ intent, market, limits }: PricedContext): number =>
 	intent.limitPrice ?? marketableLimit(intent.side, market, limits);
@@ -131,9 +129,13 @@ function exposureReject(ctx: PricedContext): string | null {
 	const signed = intent.side === "buy" ? intent.quantity : -intent.quantity;
 	if (
 		(projectedPositions(state, "sell")[intent.symbol] ?? 0) + signed <
-		-1e-12
+		-POSITION_EPSILON
 	) {
 		return "short_selling";
+	}
+	// A spot sell only lowers exposure and leverage: it passes caps still exceeded after it (policy §4.1).
+	if (intent.side === "sell") {
+		return null;
 	}
 	const projected = projectedPositions(state, "buy");
 	const after = (projected[intent.symbol] ?? 0) + signed;

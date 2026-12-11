@@ -1,6 +1,9 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { Intent } from "@trading-model/contracts/order-intent";
+import {
+	type Intent,
+	worstPriceFactor,
+} from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
@@ -12,8 +15,7 @@ import {
 } from "@trading-model/model-runtime/model-manifest";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
 import type { DurationMs } from "@trading-model/primitives/primitives";
-import { runJob } from "@trading-model/runtime-http/correlation-id";
-import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
+import { startJobLoop } from "@trading-model/runtime-http/timer-handle";
 import {
 	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
@@ -22,7 +24,7 @@ import {
 } from "../config/metrics";
 import {
 	decisionId,
-	type OrderLimits,
+	type orderLimitsFromEnv,
 	type PromotedModel,
 } from "../domain/decision";
 
@@ -49,10 +51,7 @@ interface Loaded {
 	intervalMs: number;
 }
 
-/** Worst order price over the reference price: risk-execution accepts a market up to `1 / (1 - band)` of it (`price_gap`), then adds the band. */
-const worstFactor = (bandPct: number): number => (1 + bandPct) / (1 - bandPct);
-
-const floor8 = (value: number): number => Math.floor(value * 1e8) / 1e8;
+const floor8 = (value: number): number => Math.floor(value * 1e8 + 1e-8) / 1e8;
 
 /**
  * Order quantity bounded by the real position (sale) or the room left under the exposure cap (buy), 8 decimals.
@@ -71,7 +70,7 @@ function sized(
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room =
 		order.side === "buy"
-			? Math.max(0, cap / (price * worstFactor(bandPct)) - held)
+			? Math.max(0, cap / (price * worstPriceFactor(bandPct)) - held)
 			: held;
 	return floor8(Math.min(order.quantity, room));
 }
@@ -99,7 +98,7 @@ export function createDecisionTick(deps: {
 	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
 	allocatedCapital: number;
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
-	orderLimits: OrderLimits;
+	orderLimits: ReturnType<typeof orderLimitsFromEnv>;
 	now?: () => number;
 }) {
 	const now = deps.now ?? Date.now;
@@ -226,11 +225,12 @@ export function createDecisionTick(deps: {
 			const slice = floor8(
 				Math.min(
 					(orderNotionalPct * deps.allocatedCapital) /
-						(decision.price * worstFactor(priceBandPct)),
+						(decision.price * worstPriceFactor(priceBandPct)),
 					maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
 				)
 			);
-			let remaining = quantity;
+			// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
+			let remaining = slice > 0 ? quantity : 0;
 			let rank = 0;
 			while (remaining > 0) {
 				const part = Math.min(remaining, slice);
@@ -314,30 +314,15 @@ export function createDecisionTick(deps: {
 	};
 }
 
-/** Runs `tick` every `intervalMs`; returns the stop, which resolves once the pass in flight ends. */
+/** Runs `tick` every `intervalMs`, one pass at a time; the stop resolves once the pass in flight ends. */
 export function startDecisionLoop(
 	tick: () => Promise<unknown>,
 	intervalMs: DurationMs
 ): () => Promise<void> {
-	let running: Promise<unknown> | undefined;
-	const timer = new TimerHandle();
-	timer.startInterval(() => {
-		if (running !== undefined) {
-			return;
-		}
-		running = runJob("decision-consumer.tick", tick)
-			.catch((error: unknown) => {
-				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
-				getLogger().error("decision pass failed", {
-					error: normalizeError(error),
-				});
-			})
-			.finally(() => {
-				running = undefined;
-			});
-	}, intervalMs);
-	return async () => {
-		timer.stop();
-		await running;
-	};
+	return startJobLoop("decision-consumer.tick", tick, intervalMs, (error) => {
+		DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
+		getLogger().error("decision pass failed", {
+			error: normalizeError(error),
+		});
+	});
 }

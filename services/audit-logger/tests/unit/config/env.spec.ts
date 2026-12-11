@@ -11,7 +11,7 @@ const REQUIRED_ENV: Record<string, string> = {
 
 describe("env validation", () => {
 	it("should accept the required env vars and throw when TLS_KEY_PATH is missing", () => {
-		const load = () => require("../../../src/infrastructure/config/env").ENV;
+		const load = () => require("../../../src/config/env").ENV;
 		Object.assign(process.env, REQUIRED_ENV);
 		jest.isolateModules(() => expect(load()).toMatchObject(REQUIRED_ENV));
 		delete process.env.TLS_KEY_PATH;

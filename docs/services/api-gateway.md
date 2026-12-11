@@ -23,7 +23,7 @@ Single external entry point for the system. Routes, authenticates, rate-limits, 
 
 Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/shared/public-routes.ts`, published as `docs/services/openapi/api-gateway.yaml`) to the target internal service, reached at its DNS name (ADR-0072). `PUBLIC_ROUTES` lists each route per major (`/v2/financial-scraper/candles/symbols/:symbol`): a major a service does not serve answers `404`. Any other route answers `404` before resolution: the gateway calls with its own SVID, which must not be lent to API clients. A path that URL normalization would change (`..`, `%2e`, `\`) is refused too.
 
-**Authentication:** all routes except `/ping` require authentication via `x-api-key: <token>` or `Authorization: Bearer <token>` (the `Bearer ` prefix is case-insensitive and also stripped from the configured header). Validated against `AUTH_TOKENS` (compose sets it from `GATEWAY_AUTH_TOKENS` of `.env`) by SHA-256 digests compared with `timingSafeEqual`; the rate-limit identity is `client:` + 32 hex chars of that digest (one quota per token, no token material in logs).
+**Authentication:** all routes except `/ping` require authentication via `x-api-key: <token>` or `Authorization: Bearer <token>` (the `Bearer ` prefix is case-insensitive and also stripped from `x-api-key`). Validated against `AUTH_TOKENS` (compose sets it from `GATEWAY_AUTH_TOKENS` of `.env`) by SHA-256 digests compared with `timingSafeEqual`; the rate-limit identity is `client:` + 32 hex chars of that digest (one quota per token, no token material in logs).
 
 **Scopes (ADR-0059).** Each key of `AUTH_TOKENS` is `name:scope1+scope2:secret`. `read` opens the `GET` routes except the audit trail (`audit:read`), `risk:admin` engages the risk-execution kill switch and reduces a position (`POST .../admin/reduce`), `risk:rearm` re-arms it. `dlq:write` is an unknown scope (ADR-0073): a key declaring it is refused at startup (issue #2620). A key without the scope a route needs gets `403`. The gateway replaces any client `x-actor` with `x-actor: <key name>` (never the secret). A bare secret (old format) is refused at startup.
 
@@ -38,9 +38,9 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 | `403`  | Key lacks the scope  | `{ "error": "Forbidden", "reason": "API key lacks the <scope> scope" }` |
 | `429`  | Rate limited         | `{ "error": "Too many requests", "retryAfter": <seconds> }` |
 | `404`  | Not a public route   | `{ "error": "Route not found" }`                            |
-| `503`  | Service unavailable  | `{ "error": "Service unavailable" }` (name does not resolve, IP outside `ALLOWED_PROXY_CIDRS` or call failed; cause in the log only) |
+| `503`  | Service unavailable  | `{ "error": "Service unavailable" }` (name does not resolve or call failed; cause in the log only) |
 | `503`  | Gateway overloaded   | `{ "error": "Gateway overloaded" }` with `Retry-After: 1` (`PROXY_MAX_CONCURRENT`) |
-| `503`  | Misconfiguration     | `{ "error": "Service unavailable — server misconfiguration" }` (`ALLOWED_PROXY_CIDRS` empty in production), `{ "error": "Server misconfiguration: no valid tokens configured" }` |
+| `503`  | Misconfiguration     | `{ "error": "Server misconfiguration: no valid tokens configured" }` |
 | `502`  | Upstream too large   | `{ "error": "Upstream response too large" }`                |
 | `504`  | Upstream timeout     | `{ "error": "Upstream timeout" }` (`PROXY_TIMEOUT_MS`)      |
 
@@ -55,17 +55,14 @@ Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/s
 - **Three layers:** (1) Ingress `limit-rps: 100` (`deploy/k8s/ingress/gateway-ingress.yaml`); (2) edge-proxy `limit_req` per client address, per edge-proxy replica (`deploy/helm/trading-model/files/edge-proxy/default.conf`); (3) this limiter, per gateway pod. The gateway limit is a last guard, not an exact quota.
 - **Accepted trade-off:** no shared store, as the other in-process limiters ([ADR-0047](../adr/0047-redis-isolation-per-service.md)); an exact per-client quota would need its own decision.
 
-## Caching
+## Response size
 
-- In-memory GET response cache (status 200 only, never an answer with `Retry-After` or `Cache-Control`)
-- Upstream answers capped at `PROXY_MAX_RESPONSE_BYTES`: larger ones are cut and answered 502 (ADR-0054)
-- Default TTL: 30s (configurable via `CACHE_TTL_MS`)
-- Metric `gateway_response_cache_lookups_total{result="hit"|"miss"}`: one count per cache read of a GET (an expired entry is a miss)
+Upstream answers are capped at `PROXY_MAX_RESPONSE_BYTES`: larger ones are cut and answered 502 (ADR-0054). Nothing is cached.
 
 ## Architecture
 
 - **Versioned Routing:** Pattern `/v{major}/{serviceName}/**`, allowed when `PUBLIC_ROUTES` lists it; each service serves its majors itself, an old major is removed one release after its successor (ADR-0072). The path is forwarded with its `/v{major}`
-- **Service Resolution:** the canonical service name resolved by the platform DNS to an IP (checked against `ALLOWED_PROXY_CIDRS`), port 3000, no registry (ADR-0072). A resolved address is reused for 2 s (a failed lookup is not); a request waits at most 2 s for a lookup, then gets `503`; one pending lookup per name. The gateway does not read `DNS_NAME_MAP`
+- **Service Resolution:** the canonical service name, called on port 3000 through the platform DNS, no registry (ADR-0072); the target must present the SVID of that name
 - **Proxy:** Forwards over HTTPS, strips sensitive headers (`x-api-key`, `authorization`, `host`, `connection`), injects `x-forwarded-for` (the address given by the edge proxy, else the caller's, anonymized), `x-forwarded-proto`, `x-request-id`
 - **Startup order:** needs only its SVID (readiness `svid`)
 

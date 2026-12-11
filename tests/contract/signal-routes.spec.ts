@@ -20,6 +20,7 @@ jest.mock(
 	() => ({ createMySqlSignalStore: () => ({ findForAsset }) })
 );
 jest.mock("@trading-model/runtime-http/http-client", () => ({
+	serviceUrl: (name: string, path: string) => `https://${name}:3000${path}`,
 	HttpClient: {
 		createWithTls: () => ({
 			get: async (url: string, _options: unknown, schema: any) => {
@@ -66,10 +67,7 @@ describe("signal contract: trader-trainer → financial-scraper", () => {
 		await new Promise((resolve) => server.close(resolve));
 	});
 
-	const history = new ScraperSignalHistory(
-		{} as never,
-		async () => ({ host: "scraper", port: 3000 }) as never
-	);
+	const history = new ScraperSignalHistory({} as never);
 
 	it("reads a window the route cuts, once each, and rejects an unknown asset", async () => {
 		const all = Array.from({ length: 5002 }, (_, n) => SIGNAL(n));

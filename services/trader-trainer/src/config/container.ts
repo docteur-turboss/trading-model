@@ -30,7 +30,7 @@ import {
 	symbolsPerGeneration,
 	type TrainingSettings,
 } from "../domain/training-settings";
-import type { ENV } from "../infrastructure/config/env";
+import type { ENV } from "./env";
 import { busClient } from "./message-manager";
 import {
 	CURRENT_GENERATION,
@@ -144,13 +144,11 @@ export function createTraderTrainerContainer(
 		},
 	});
 	const instanceId = settings.INSTANCE_ID;
-	const publisher = new ModelPublisher(busClient, {
-		trainerId: "trader-trainer",
-		instanceId,
-	});
+	const publisher = new ModelPublisher(busClient);
 	const models = new FileModelArtifactStore({
 		root: settings.TRAINER_MODEL_DIR,
 		retention: settings.TRAINER_MODEL_RETENTION,
+		promoted: new Set(parseCommaSeparated(settings.PROMOTED_MODELS)),
 	});
 	const trainer = new Trainer(dataBuffer, {
 		settings: training,

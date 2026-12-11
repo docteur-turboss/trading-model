@@ -5,16 +5,20 @@ import {
 } from "@trading-model/persistence/redis-env";
 import { InstanceId } from "@trading-model/primitives/primitives";
 import { parseServiceName } from "@trading-model/primitives/service-instance-name";
+import { z } from "zod";
 import BusClient from "./broker-message";
 import { openJournalWriter, RedisMessageJournal } from "./bus/redis-journal";
 
 /** Key prefix of the bus streams, kept from message-manager (ADR-0073: a rename would lose entries). */
 export const BUS_KEY_PREFIX = "trading-model:message-manager";
 
-interface ServiceEnv extends RedisEnv {
-	INSTANCE_ID: string;
-	SERVICE_NAME: string;
-}
+/** Who publishes: `SERVICE_NAME` and `INSTANCE_ID` (a pod name in K8s, `<service>-<n>` in compose). */
+export const BusEnvSchema = z.object({
+	SERVICE_NAME: z.string().min(1),
+	INSTANCE_ID: z.string().min(1),
+});
+
+type ServiceEnv = RedisEnv & z.infer<typeof BusEnvSchema>;
 
 /**
  * The bus of a service (ADR-0073): the journal in the shared Redis.

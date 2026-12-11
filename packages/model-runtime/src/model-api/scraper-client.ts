@@ -1,9 +1,11 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
-import { HostPort } from "@trading-model/primitives/service-identity";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
-import { HttpClient } from "@trading-model/runtime-http/http-client";
+import {
+	HttpClient,
+	serviceUrl,
+} from "@trading-model/runtime-http/http-client";
 import { DAY_MS } from "../features/feature-builder";
 import { fetchMinuteCandles } from "../signals/candle-pages";
 import { ScraperSignalHistory } from "../signals/scraper-signal-history";
@@ -20,14 +22,11 @@ export class ScraperClient {
 	private readonly _http: HttpClient;
 	private readonly _daily: SignalBarHistory;
 
-	constructor(
-		tls: TlsPaths,
-		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>
-	) {
+	constructor(tls: TlsPaths) {
 		this._http = HttpClient.createWithTls(tls);
 		// No asset-type map: every asset reads as equity (market label only, no effect on replay).
 		this._daily = new SignalBarHistory(
-			new ScraperSignalHistory(tls, _find),
+			new ScraperSignalHistory(tls),
 			new Map()
 		);
 	}
@@ -52,10 +51,10 @@ export class ScraperClient {
 			signal?.throwIfAborted();
 			return bars.filter((bar) => bar.timestamp >= from);
 		}
-		const target = await this._find(
-			ServiceInstanceName.FinancialScraperService
+		const base = serviceUrl(
+			ServiceInstanceName.FinancialScraperService,
+			`/v2/candles/symbols/${symbol}?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}&limit=${PAGE_LIMIT}`
 		);
-		const base = `https://${HostPort.toAddress(target)}/v2/candles/symbols/${symbol}?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}&limit=${PAGE_LIMIT}`;
 		return fetchMinuteCandles(this._http, base, symbol, signal);
 	}
 }

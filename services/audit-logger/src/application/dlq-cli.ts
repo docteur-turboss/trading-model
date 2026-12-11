@@ -59,6 +59,15 @@ export async function runDlqCli(
 		deps.out(JSON.stringify(await deps.streams.list(topic, ids[0]), null, 2));
 		return 0;
 	}
+	if (command === "delete") {
+		// Published first: a deletion never happens without its audit event.
+		await deps.publish(DlqEvent.EntriesDeleted, {
+			topic,
+			ids,
+			deleted: ids.length,
+			actor,
+		});
+	}
 	const done: string[] = [];
 	const errors: unknown[] = [];
 	try {
@@ -70,8 +79,13 @@ export async function runDlqCli(
 	} catch (error) {
 		errors.push(error);
 	}
-	try {
-		if (command === "replay") {
+	if (command === "delete" && errors.length > 0) {
+		deps.err(
+			`not deleted: ${ids.filter((id) => !done.includes(id)).join(" ")}`
+		);
+	}
+	if (command === "replay") {
+		try {
 			await deps.publish(DlqEvent.ReplayCompleted, {
 				batchId: randomUUID(),
 				topic,
@@ -80,18 +94,12 @@ export async function runDlqCli(
 				failed: ids.length - done.length,
 				actor,
 			});
-		} else {
-			await deps.publish(DlqEvent.EntriesDeleted, {
-				ids: done,
-				deleted: done.length,
-				actor,
-			});
+		} catch (publishError) {
+			deps.err(
+				`audit event not published: ${normalizeError(publishError).message}`
+			);
+			errors.push(publishError);
 		}
-	} catch (publishError) {
-		deps.err(
-			`audit event not published: ${normalizeError(publishError).message}`
-		);
-		errors.push(publishError);
 	}
 	if (errors.length > 0) {
 		throw errors[0];
