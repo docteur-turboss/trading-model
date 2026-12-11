@@ -37,8 +37,8 @@ RUN printf '%s\n' '[mysql-8.4-community]' 'name=MySQL 8.4 Community' \
 		bash coreutils-single findutils gawk grep gzip sed tar diffutils \
 	&& microdnf clean all \
 	&& mysqlbinlog --version && age --version && rclone version >/dev/null
-ARG KUBECTL_VERSION=v1.37.3
-ARG KUBECTL_SHA512=50a0fed97d5ffd7e41b81d63a15c569e5dcfa320bdb2df950260aeeb90106b09464d93f5c470b7c5177a04855b1c414a209cbdeaf7b700d5a205bdc85e6726a6
+ARG KUBECTL_VERSION=v1.37.4
+ARG KUBECTL_SHA512=e6366e529cdb10d41f89edd1745ecb0cd0c05ccbb8c4b37ddc192d51c5faf1e0f0b27cf7a6fe868b53c2e6b0fca86a714c233d604b2b2852bfcdacca0a60b32f
 RUN curl -fsSLo /tmp/kubectl.tar.gz --retry 5 --retry-all-errors \
 		"https://dl.k8s.io/${KUBECTL_VERSION}/kubernetes-client-linux-amd64.tar.gz" \
 	&& echo "${KUBECTL_SHA512}  /tmp/kubectl.tar.gz" | sha512sum -c - \
