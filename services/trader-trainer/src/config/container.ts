@@ -30,8 +30,8 @@ import {
 	symbolsPerGeneration,
 	type TrainingSettings,
 } from "../domain/training-settings";
-import type { ENV } from "./env";
 import { busClient } from "./bus-client";
+import type { ENV } from "./env";
 import {
 	CURRENT_GENERATION,
 	DAILY_BAR_ISSUES_TOTAL,
