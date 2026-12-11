@@ -54,7 +54,7 @@ export class KillSwitch {
 				equity(state) < (1 - cumulativeLossPct) * allocatedCapital
 			) {
 				throw new RearmRefusedError(
-					"Equity is under the cumulative loss floor: losses leave the 365-day window or the owner reviews the stop"
+					"Equity is under the cumulative loss floor: no re-arm until equity is back over it, after an owner review of the stop and a change of the allocated capital"
 				);
 			}
 			if (
