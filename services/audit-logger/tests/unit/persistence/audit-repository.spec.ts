@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
+import { isDeadLetterError } from "@trading-model/messaging-client/shared/errors";
 import type { Pool } from "mysql2/promise";
 import { buildAuditDocument } from "../../../src/adapters/outbound/persistence/audit-document-builder";
 import { AuditRepository } from "../../../src/adapters/outbound/persistence/audit-repository";
@@ -27,6 +28,21 @@ const row = (sequence: number) => ({
 	message_id: `m-${sequence}`,
 	correlation_id: null,
 	payload: null,
+});
+
+describe("buildAuditDocument", () => {
+	it.each([
+		{ topic: "t" },
+		{ topic: "t", messageId: "m", correlationId: "c".repeat(256) },
+	])("dead-letters a permanent error at once: %#", (metadata) => {
+		let error: unknown;
+		try {
+			buildAuditDocument({ metadata }, 1);
+		} catch (caught) {
+			error = caught;
+		}
+		expect(isDeadLetterError(error)).toBe(true);
+	});
 });
 
 describe("AuditRepository", () => {

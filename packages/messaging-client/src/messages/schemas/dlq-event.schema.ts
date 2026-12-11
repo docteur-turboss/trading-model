@@ -19,6 +19,7 @@ export const DLQ_EVENT_VALIDATORS = {
 		actor: ACTOR,
 	}),
 	[DlqEvent.EntriesDeleted]: z.object({
+		topic: z.string().optional(),
 		ids: z.array(z.string()),
 		deleted: z.number().int(),
 		actor: ACTOR,
