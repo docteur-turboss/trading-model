@@ -96,6 +96,18 @@ describe("fred-series-observations", () => {
 			payload: { period: { start: "2026-09-01", end: "2026-09-30" } },
 		});
 	});
+
+	it("never dates a vintage after its collection", () => {
+		const ingestedAt = Date.parse("2026-11-07T12:00:00Z");
+		const observations = FRED_SERIES_OBSERVATIONS.normalize(
+			fixture("fred-unrate"),
+			{ params, ingestedAt }
+		);
+		expect(observations.map((o) => o.observedAt)).toEqual([
+			Date.parse("2026-10-04"),
+			ingestedAt,
+		]);
+	});
 });
 
 describe("ecb-sdmx-series", () => {
@@ -297,6 +309,18 @@ describe("eia-open-data", () => {
 		});
 		expect(previous.observedAt).toBeUndefined();
 		expect(latest.key).toBe("2026-11-06|414417");
+	});
+	it("delays the report when 1 January falls in the following week", () => {
+		const payload = {
+			response: {
+				data: [{ period: "2024-12-27", value: "1", units: "MBBL" }],
+			},
+		};
+		const [{ observedAt }] = EIA_OPEN_DATA.normalize(payload, {
+			params: { metric: "crude_oil_stocks" },
+			ingestedAt: Date.parse("2025-01-02T16:00:00Z"),
+		});
+		expect(observedAt).toBe(Date.parse("2025-01-02T15:30:00Z"));
 	});
 	it("dates natural gas storage at the collection, its Thursday report is not the petroleum one", () => {
 		const gas = Object.values(fixture("eia-open-data-series")).find(
