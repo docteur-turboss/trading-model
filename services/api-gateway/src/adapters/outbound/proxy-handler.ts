@@ -1,7 +1,6 @@
 import https from "node:https";
 import type { HttpStatusCode } from "@trading-model/contracts/http-status";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import { HostPort } from "@trading-model/primitives/service-identity";
 import { logger } from "@trading-model/runtime-http/logger";
 import type { GatewaySettings as Env } from "../../domain/ports/gateway.port";
 import {
@@ -29,7 +28,7 @@ export function forwardRequest(
 }
 
 function _forward(opts: ProxyRequestOptions, env: Env): Promise<ProxyResult> {
-	const { req, target, path } = opts;
+	const { req, serviceName, path } = opts;
 	return new Promise((resolve, rejectRaw) => {
 		// Total deadline (send + whole answer): a socket idle timeout never fires
 		// on an upstream that trickles a byte every few seconds.
@@ -77,7 +76,7 @@ function _forward(opts: ProxyRequestOptions, env: Env): Promise<ProxyResult> {
 		proxyReq.on("error", (err: Error) => {
 			logger.error("Proxy request failed", {
 				context: {
-					target: HostPort.toAddress(target),
+					serviceName,
 					path,
 					error: err.message,
 				},

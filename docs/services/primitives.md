@@ -13,11 +13,11 @@ Imports use the subpaths listed in `package.json#exports`. The most used by serv
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
 | `@trading-model/primitives/primitives` | `ClientIdentity`, `ServiceId`, `InstanceId`, … (`X.of(value)` brands) | Branded string/number types so ids cannot be mixed |
-| `@trading-model/primitives/service-identity` | `ServiceIdentity`, `HostPort` | Who a service is and where it listens |
+| `@trading-model/primitives/service-identity` | `ServiceIdentity` | Who a service is |
 | `@trading-model/primitives/service-instance-name` | `ServiceInstanceName`, `parseServiceName` | Canonical list of service names |
 | `@trading-model/primitives/numeric-range` | `NumericRange` | Min/max bounds (GA genes, parameters) |
 
-Also present: `circuit-state`, `date-range`, `pagination`, `db-connection-config`, `backoff-config`, `comma-separated`, `sleep`.
+Also present: `date-range`, `pagination`, `db-connection-config`, `backoff-config`, `comma-separated`, `sleep`.
 
 ## See also
 

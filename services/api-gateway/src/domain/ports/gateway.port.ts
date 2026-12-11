@@ -1,6 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
 import type { HttpStatusCode } from "@trading-model/contracts/http-status";
-import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
 
 /** What the forward port reads of the inbound request (an express `Request` satisfies it). */
 export interface ForwardableRequest {
@@ -13,12 +12,11 @@ export interface ForwardableRequest {
 	apiKeyName?: string | null;
 }
 
-/** Call the forward port makes: the request, its resolved target and the path to hit. */
+/** Call the forward port makes: the request, its service and the path to hit. */
 export interface ProxyRequestOptions {
 	req: ForwardableRequest;
-	target: ResolvedEndpoint;
 	path: string;
-	/** Service whose SVID the target must present. */
+	/** Service called by its DNS name; it must present the SVID of that name. */
 	serviceName: string;
 }
 
@@ -59,18 +57,8 @@ export class UpstreamTimeoutError extends Error {
 	}
 }
 
-/** Short-lived cache of successful GET answers, keyed by method + path + query. */
-export interface ResponseCachePort {
-	get(key: string): { data: unknown; status: HttpStatusCode } | undefined;
-	set(
-		key: string,
-		value: { data: unknown; status: HttpStatusCode; chars?: number }
-	): void;
-}
-
 export interface ProxyDeps {
 	forward: ForwardRequestPort;
-	cache: ResponseCachePort;
 	observeDuration(
 		labels: { service: string; status: string },
 		seconds: number
@@ -84,9 +72,6 @@ export interface GatewaySettings {
 	TLS_CERT_PATH: string;
 	TLS_CA_PATH: string;
 	AUTH_TOKENS: string;
-	AUTH_TOKEN_HEADER: string;
-	ALLOWED_PROXY_CIDRS: string;
-	CACHE_TTL_MS: number;
 	RATE_LIMIT_WINDOW_MS: number;
 	RATE_LIMIT_MAX: number;
 	PROXY_TIMEOUT_MS: number;

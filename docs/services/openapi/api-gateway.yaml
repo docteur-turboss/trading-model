@@ -113,14 +113,6 @@ components:
         - "metadata"
         - "payload"
       additionalProperties: false
-    EventsByTopic:
-      type: "object"
-      additionalProperties:
-        type: "integer"
-    Earliest:
-      nullable: true
-      type: "string"
-      format: "date-time"
     PostV1RiskExecutionAdminKillSwitchBody:
       type: "object"
       properties:
@@ -763,50 +755,6 @@ paths:
                 additionalProperties: false
         "400":
           $ref: "#/components/responses/Status400"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: "API key without the scope of the route (read)"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /v1/audit-logger/events/stats:
-    get:
-      operationId: "getV1AuditLoggerEventsStats"
-      tags:
-        - "audit-logger"
-      summary: "Event counts by topic and publisher"
-      x-registry-entry: "getStats"
-      responses:
-        "200":
-          description: "OK"
-          content:
-            "application/json":
-              schema:
-                type: "object"
-                properties:
-                  totalEvents:
-                    type: "integer"
-                  eventsByTopic:
-                    $ref: "#/components/schemas/EventsByTopic"
-                  eventsByPublisher:
-                    $ref: "#/components/schemas/EventsByTopic"
-                  dateRange:
-                    type: "object"
-                    properties:
-                      earliest:
-                        $ref: "#/components/schemas/Earliest"
-                      latest:
-                        $ref: "#/components/schemas/Earliest"
-                    required:
-                      - "earliest"
-                      - "latest"
-                    additionalProperties: false
-                required:
-                  - "totalEvents"
-                  - "eventsByTopic"
-                  - "eventsByPublisher"
-                  - "dateRange"
-                additionalProperties: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

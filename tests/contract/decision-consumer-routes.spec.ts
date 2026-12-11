@@ -27,9 +27,6 @@ import { newState } from "../../services/risk-execution/src/domain/state";
 jest.mock("@trading-model/model-runtime/replay", () => ({
 	decideOnLastBar: jest.fn(),
 }));
-jest.mock("@trading-model/primitives/service-identity", () => ({
-	HostPort: { toAddress: () => "risk:3000" },
-}));
 
 let baseUrl = "";
 const post = (caller: string, body: unknown) =>
@@ -47,6 +44,7 @@ const parse = async (res: Response, schema: any) => {
 	return schema.parse(await res.json());
 };
 jest.mock("@trading-model/runtime-http/http-client", () => ({
+	serviceUrl: (name: string, path: string) => `https://${name}:3000${path}`,
 	HttpClient: {
 		createWithTls: () => ({
 			get: async (url: string, _o: unknown, schema: any) =>
@@ -104,8 +102,6 @@ const MANIFEST = {
 
 /** risk-execution's clock: a test moves it to a bar of its own (one order per symbol and bar). */
 let clock = NOW;
-
-const FIND = async () => ({ host: "risk", port: 3000 }) as never;
 
 type TickOptions = Parameters<typeof createDecisionTick>[0];
 /** decision-consumer's tick on model `version`, its intents sent by `client` and their results kept. */
@@ -179,7 +175,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	});
 
 	it("accepts the intent of the consumer, and the same decision twice makes one order", async () => {
-		const client = new RiskClient({} as never, FIND);
+		const client = new RiskClient({} as never);
 		const first = await client.send(INTENT);
 		const again = await client.send(INTENT);
 		expect(first.status).not.toBe("rejected");
@@ -187,7 +183,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	});
 
 	it("reads the real position: the fill of the intent, 0 when flat, 403 for any other identity", async () => {
-		const client = new RiskClient({} as never, FIND);
+		const client = new RiskClient({} as never);
 		expect(await client.position("BTCUSDT")).toBeCloseTo(INTENT.quantity);
 		expect(await client.position("ETHUSDT")).toBe(0);
 		for (const caller of ["api-gateway", "model-evaluator", "risk-execution"]) {
@@ -196,7 +192,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 	});
 
 	it("answers a rejection as a result with its reason code", async () => {
-		const result = await new RiskClient({} as never, FIND).send({
+		const result = await new RiskClient({} as never).send({
 			...INTENT,
 			decisionId: "BTCUSDT:2",
 			quantity: 5,
@@ -217,7 +213,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			});
 		}
 		const results: { status: string; reason?: string }[] = [];
-		const client = new RiskClient({} as never, FIND);
+		const client = new RiskClient({} as never);
 		// One consumer per version, as the two pods of a rollout.
 		const limits = {
 			allocatedCapital: 1_000_000,
@@ -244,7 +240,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 				price,
 				position,
 			});
-			const client = new RiskClient({} as never, FIND);
+			const client = new RiskClient({} as never);
 			const results: { status: string }[] = [];
 			await tickOf(client, results, "v3", {
 				allocatedCapital: LIMITS.allocatedCapital,

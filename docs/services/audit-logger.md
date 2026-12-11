@@ -38,10 +38,6 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 
 `nextCursor` is `null` on the last page; `total` only appears with `withTotal=true`.
 
-**`GET /v1/events/stats`**
-
-Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is a live count of the whole collection, so the breakdown sums can differ from it).
-
 **`GET /v1/events/:messageId`**
 
 Get a single audit event by its message ID.

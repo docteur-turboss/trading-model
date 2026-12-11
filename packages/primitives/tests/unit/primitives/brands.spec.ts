@@ -51,7 +51,6 @@ const BRANDS: [keyof typeof p, unknown[], unknown[]][] = [
 		["example.com", "localhost"],
 		["", "bad host!", "a".repeat(254)],
 	],
-	["IPAddress", ["192.168.1.1", "::1", "2001:db8::1", ""], ["not-an-ip"]],
 	["URLString", ["https://example.com", ""], ["not-a-url"]],
 ];
 

@@ -16,18 +16,14 @@ const ENV: any = {
 	NODE_ENV: "test",
 	RATE_LIMIT_WINDOW_MS: 60000,
 	RATE_LIMIT_MAX: 1000,
-	CACHE_TTL_MS: 30000,
-	AUTH_TOKEN_HEADER: "x-api-key",
 	AUTH_TOKENS:
 		"all:read+audit:read:test-token,b:read+audit:read:other-token,ops-alice:read+audit:read:alice-secret",
 	PROXY_TIMEOUT_MS: 5000,
-	ALLOWED_PROXY_CIDRS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8",
 };
 
 jest.mock("@trading-model/runtime-http/logger", () =>
 	require("../helpers/logger").loggerMock()
 );
-jest.mock("node:dns/promises", () => require("../helpers/dns").dnsMock());
 jest.mock("../../src/adapters/outbound/proxy-handler", () => ({
 	forwardRequest: jest.fn<(...args: any[]) => any>(),
 }));
@@ -119,13 +115,13 @@ describe("API Gateway — Routes Integration", () => {
 	});
 
 	it("proxies a request with a valid token to the service path", async () => {
-		expect(await request(`${EVENTS}/stats`)).toEqual({
+		expect(await request(`${EVENTS}/m-1`)).toEqual({
 			status: 200,
 			body: { data: "ok" },
 		});
 		expect(forwardRequest).toHaveBeenCalledTimes(1);
 		expect(jest.mocked(forwardRequest).mock.calls[0][0]).toMatchObject({
-			path: "/v1/events/stats",
+			path: "/v1/events/m-1",
 		});
 	});
 
@@ -136,7 +132,7 @@ describe("API Gateway — Routes Integration", () => {
 		});
 		expect(result.status).toBe(200);
 		const { req } = jest.mocked(forwardRequest).mock.calls[0][0];
-		const forwarded = safeHeaders(req, "x-api-key");
+		const forwarded = safeHeaders(req);
 		expect(forwarded["x-actor"]).toBe("ops-alice");
 		expect(JSON.stringify(forwarded)).not.toContain("alice-secret");
 	});

@@ -334,7 +334,6 @@
       "devDependencies": {
         "@jest/globals": "^30.5.2",
         "@trading-model/model-runtime": "*",
-        "@trading-model/primitives": "*",
         "@trading-model/runtime-http": "*",
         "express": "^5.3.0",
         "jest": "^30.5.2",

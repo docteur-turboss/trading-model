@@ -29,10 +29,9 @@ import { createServer } from "../../../src/application/server";
 describe("createServer", () => {
 	it("should create a secure server and register all routes", async () => {
 		const auditRepo = { insert: fn() } as any;
-		let ready = false;
 		const pool = { query: jest.fn(async (..._args: any[]) => [[]]) } as any;
 
-		const server = await createServer(auditRepo, pool, () => ready);
+		const server = await createServer(auditRepo, pool);
 
 		expect(server).toBe(MOCK_SERVER);
 		expect(createServiceServer).toHaveBeenCalledWith(
@@ -54,8 +53,6 @@ describe("createServer", () => {
 		const mysqlCheck = secureServerOptions.readiness.find(
 			(c: { name: string } | undefined) => c?.name === "mysql"
 		);
-		expect(await mysqlCheck.check()).toBe(false);
-		ready = true;
 		expect(await mysqlCheck.check()).toBe(true);
 		expect(pool.query).toHaveBeenCalledWith("SELECT 1");
 

@@ -14,7 +14,6 @@ import { startRiskLoop } from "../application/risk-loop";
 import { assertExecutionLock } from "../domain/execution-mode";
 import { RiskLimits } from "../domain/limits";
 import type { RiskState } from "../domain/state";
-import { FIND_A_SERVICE } from "./address-manager";
 import { createRiskOutbox, publishRiskEvent } from "./audit";
 import { ENV } from "./env";
 import { RISK_ORDERS_TOTAL } from "./metrics";
@@ -68,7 +67,7 @@ export async function createRiskExecutionApp() {
 		),
 		store: new JsonFile<RiskState>(join(ENV.RISK_STATE_DIR, "state.json")),
 		admission: new TrainerAdmission(ENV.TRAINER_MODEL_DIR),
-		prices: new ScraperPrices(tls, FIND_A_SERVICE),
+		prices: new ScraperPrices(tls),
 		emit: (event, fields) => {
 			getLogger().info(event, fields);
 			publishRiskEvent(outbox, event, fields);

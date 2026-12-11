@@ -55,11 +55,11 @@ describe("publishRiskEvent", () => {
 	])("publishes %s as %s with its payload", async (event, topic) => {
 		publish(event, { mode: "paper" });
 		await outbox.replay();
-		const [payload, metadata] =
+		const [published, payload, options] =
 			POST.mock.calls[POST.mock.calls.length - 1] ?? [];
 		expect(payload).toMatchObject({ mode: "paper" });
-		expect(metadata.topic).toBe(topic);
-		expect(metadata.delivery.requireSubscriber).toBe(true);
+		expect(published).toBe(topic);
+		expect(options.requireSubscriber).toBe(true);
 	});
 
 	it("keeps a refused event in the file, replays it once, then empties the file", async () => {
@@ -73,7 +73,7 @@ describe("publishRiskEvent", () => {
 		POST.mockReset().mockResolvedValue();
 		await init(disk);
 		expect(disk.saved).toHaveLength(0);
-		const [payload] = POST.mock.calls[0] ?? [];
+		const [, payload] = POST.mock.calls[0] ?? [];
 		expect(payload).toMatchObject({ mode: "paper" });
 		expect(payload.eventId).toEqual(expect.any(String));
 	});
@@ -89,8 +89,12 @@ describe("publishRiskEvent", () => {
 		expect(disk.saved).toHaveLength(2);
 
 		await init(disk);
-		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
-		const [first, again] = POST.mock.calls.map(([, meta]) => meta.messageId);
+		expect(POST.mock.calls.map(([, payload]) => payload.seq)).toEqual([
+			1, 1, 2,
+		]);
+		const [first, again] = POST.mock.calls.map(
+			([, , options]) => options.messageId
+		);
 		expect(first).toEqual(expect.any(String));
 		expect(again).toBe(first);
 		expect(disk.saved).toEqual([]);
@@ -104,7 +108,9 @@ describe("publishRiskEvent", () => {
 		publish("order.transition", { seq: 2 });
 		await settle();
 		await outbox.replay();
-		expect(POST.mock.calls.map(([payload]) => payload.seq)).toEqual([1, 1, 2]);
+		expect(POST.mock.calls.map(([, payload]) => payload.seq)).toEqual([
+			1, 1, 2,
+		]);
 	});
 
 	it("writes the events published behind a waiting one without sending them", async () => {

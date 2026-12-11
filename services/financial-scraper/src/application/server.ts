@@ -8,7 +8,7 @@ import { ENV } from "../config/env";
 import { SIGNAL_REGISTRY } from "../config/signal-registry";
 
 /**
- * Secure Express server: financial routes, address manager, metrics. The
+ * Secure Express server: financial routes and metrics. The
  * scraper subscribes to nothing and publishes nothing, so it mounts no bus route.
  */
 export function createServer() {

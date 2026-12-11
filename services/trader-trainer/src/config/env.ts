@@ -1,5 +1,5 @@
 import { AssetType } from "@trading-model/contracts/wire/signals";
-import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
+import { BusEnvSchema } from "@trading-model/messaging-client/create-message-manager";
 import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
@@ -109,9 +109,7 @@ const TRAINER_ENV_SHAPE = {
 	TRAINER_LEASE_NAME: z.string().trim().default(""),
 } satisfies Record<string, z.ZodTypeAny>;
 
-export const TRADER_TRAINER_ENV_SCHEMA = BaseEnvSchema.merge(
-	AddressManagerEnvSchema
-)
+export const TRADER_TRAINER_ENV_SCHEMA = BaseEnvSchema.merge(BusEnvSchema)
 	.extend(RedisEnvSchema.shape)
 	.extend(TRAINER_ENV_SHAPE);
 

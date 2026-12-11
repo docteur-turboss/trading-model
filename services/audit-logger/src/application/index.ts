@@ -7,6 +7,7 @@ import { type AuditLoggerApp, createAuditLoggerApp } from "../config/container";
 import { ENV } from "../config/env";
 
 let _context: Omit<AuditLoggerApp, "server"> | null = null;
+let stopChainAudit: (() => Promise<void>) | undefined;
 
 createBootstrap({
 	name: "Audit Logger",
@@ -20,7 +21,7 @@ createBootstrap({
 		if (!_context) {
 			return;
 		}
-		_context.chainAuditScheduler.start();
+		stopChainAudit = _context.startChainAudit();
 		logger.info("Audit Logger fully operational", {
 			context: {
 				port: ENV.PORT,
@@ -37,8 +38,8 @@ createBootstrap({
 			await shutdownTelemetry();
 			return;
 		}
-		const { brokerMessage, pool, chainAuditScheduler } = _context;
-		chainAuditScheduler.stop();
+		const { brokerMessage, pool } = _context;
+		await stopChainAudit?.();
 		await brokerMessage.stop();
 		await pool.end();
 		_context = null;

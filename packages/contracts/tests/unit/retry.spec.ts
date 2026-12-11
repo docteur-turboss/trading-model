@@ -7,7 +7,7 @@ import {
 	jest,
 } from "@jest/globals";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import { retryWithBackoff, withTimeout } from "../../src/retry";
+import { withTimeout } from "../../src/retry";
 
 beforeEach(() => {
 	jest.useFakeTimers();
@@ -15,40 +15,6 @@ beforeEach(() => {
 
 afterEach(() => {
 	jest.useRealTimers();
-});
-
-describe("retryWithBackoff", () => {
-	it("should wait one base delay (±20%) before the first retry, then return the result", async () => {
-		const fn = jest
-			.fn<() => Promise<string>>()
-			.mockRejectedValueOnce(new Error("fail1"))
-			.mockResolvedValue("ok");
-		const promise = retryWithBackoff(fn, {
-			maxRetries: 2,
-			baseDelayMs: DurationMs.of(1000),
-		});
-
-		await jest.advanceTimersByTimeAsync(799);
-		expect(fn).toHaveBeenCalledTimes(1);
-		await jest.advanceTimersByTimeAsync(401);
-		expect(fn).toHaveBeenCalledTimes(2);
-		await expect(promise).resolves.toMatchObject({ result: "ok", attempts: 2 });
-	});
-
-	it("should return last error after all retries exhausted", async () => {
-		const error = new Error("persistent");
-		const fn = jest.fn<() => Promise<string>>().mockRejectedValue(error);
-
-		// Default base delay (100 ms).
-		const promise = retryWithBackoff(fn, { maxRetries: 2 });
-
-		await jest.advanceTimersByTimeAsync(1000);
-		const result = await promise;
-
-		expect(result.result).toBeNull();
-		expect(result.lastError).toBe(error);
-		expect(result.attempts).toBe(2);
-	});
 });
 
 describe("withTimeout", () => {

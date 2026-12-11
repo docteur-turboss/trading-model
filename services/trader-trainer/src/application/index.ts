@@ -1,4 +1,5 @@
 import "./telemetry";
+import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { ScraperSignalHistory } from "@trading-model/model-runtime/signals/scraper-signal-history";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
@@ -6,7 +7,6 @@ import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import type { Leadership } from "@trading-model/runtime-http/leadership";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
-import { FIND_A_SERVICE } from "../config/address-manager";
 import {
 	createTraderTrainerContainer,
 	createTrainingLeadership,
@@ -19,8 +19,8 @@ let leadership: Leadership | null = null;
 
 const { trainer, trainingLoop, symbols, models } = createTraderTrainerContainer(
 	ENV,
-	new ScraperCandleHistory(buildTlsFromEnv(ENV), FIND_A_SERVICE),
-	new ScraperSignalHistory(buildTlsFromEnv(ENV), FIND_A_SERVICE)
+	new ScraperCandleHistory(new ScraperClient(buildTlsFromEnv(ENV))),
+	new ScraperSignalHistory(buildTlsFromEnv(ENV))
 );
 
 createBootstrap({

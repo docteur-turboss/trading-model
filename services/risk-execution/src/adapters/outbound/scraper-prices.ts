@@ -2,15 +2,13 @@ import {
 	CandleInterval,
 	SourceType,
 } from "@trading-model/contracts/market-data.types";
-import {
-	DurationMs,
-	ServiceId,
-	URLString,
-} from "@trading-model/primitives/primitives";
-import { HostPort } from "@trading-model/primitives/service-identity";
+import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
-import { HttpClient } from "@trading-model/runtime-http/http-client";
+import {
+	HttpClient,
+	serviceUrl,
+} from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 import { HARD_CEILINGS } from "../../domain/limits";
 import type { MarketPrice, PricePort } from "../../domain/ports";
@@ -47,7 +45,6 @@ export class ScraperPrices implements PricePort {
 
 	constructor(
 		tls: TlsPaths,
-		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>,
 		private readonly _now: () => number = Date.now
 	) {
 		this._http = HttpClient.createWithTls(tls);
@@ -57,14 +54,10 @@ export class ScraperPrices implements PricePort {
 		symbols: readonly string[],
 		barMs?: number
 	): Promise<Record<string, MarketPrice>> {
-		const target = await this._find(
-			ServiceInstanceName.FinancialScraperService
-		);
 		const prices: Record<string, MarketPrice> = {};
 		if (symbols.length === 0) {
 			return prices;
 		}
-		const address = HostPort.toAddress(target);
 		const options = {
 			serviceName: ServiceId.of("financial-scraper"),
 			timeoutMs: PRICE_TIMEOUT_MS,
@@ -78,8 +71,9 @@ export class ScraperPrices implements PricePort {
 		const oldest =
 			now - (interval ? 2 * (barMs as number) : HARD_CEILINGS.haltAgeMs);
 		const page = await this._http.get(
-			URLString.of(
-				`https://${address}/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}&source=${MODEL_SOURCE}${interval ? `&interval=${interval}` : ""}`
+			serviceUrl(
+				ServiceInstanceName.FinancialScraperService,
+				`/v2/candles/latest?symbols=${encodeURIComponent(symbols.join(","))}&source=${MODEL_SOURCE}${interval ? `&interval=${interval}` : ""}`
 			),
 			options,
 			Page

@@ -7,7 +7,7 @@ import {
 	jest,
 } from "@jest/globals";
 import type { DurationMs } from "@trading-model/primitives/primitives";
-import { TimerHandle } from "../../src/timer-handle";
+import { startJobLoop, TimerHandle } from "../../src/timer-handle";
 
 describe("TimerHandle", () => {
 	beforeEach(() => {
@@ -30,4 +30,42 @@ describe("TimerHandle", () => {
 			expect(tick).toHaveBeenCalledTimes(1);
 		}
 	);
+
+	it("startJobLoop runs once at a time, survives a failed run and stops after the run in flight", async () => {
+		let fail: (error: Error) => void = () => {};
+		const job = jest.fn(
+			() =>
+				new Promise<void>((_resolve, reject) => {
+					fail = reject;
+				})
+		);
+		const onError = jest.fn();
+		const stop = startJobLoop(
+			"job",
+			job,
+			10 as DurationMs,
+			onError,
+			5 as DurationMs
+		);
+		await jest.advanceTimersByTimeAsync(5);
+		expect(job).toHaveBeenCalledTimes(1);
+		await jest.advanceTimersByTimeAsync(30);
+		expect(job).toHaveBeenCalledTimes(1);
+
+		fail(new Error("down"));
+		await jest.advanceTimersByTimeAsync(10);
+		expect(onError).toHaveBeenCalledTimes(1);
+		expect(job).toHaveBeenCalledTimes(2);
+
+		let stopped = false;
+		void stop().then(() => {
+			stopped = true;
+		});
+		await jest.advanceTimersByTimeAsync(0);
+		expect(stopped).toBe(false);
+		fail(new Error("down"));
+		await jest.advanceTimersByTimeAsync(30);
+		expect(stopped).toBe(true);
+		expect(job).toHaveBeenCalledTimes(2);
+	});
 });

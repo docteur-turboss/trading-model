@@ -90,16 +90,6 @@ groups:
           description: 'The served X.509-SVID expires in less than 15 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
 
-      - alert: HttpCircuitBreakerRejecting
-        expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: '{{ $labels.job }} refuses calls to {{ $labels.target }}'
-          description: '{{ $labels.job }} has had its outbound calls to {{ $labels.kind }} {{ $labels.target }} refused by the open HTTP circuit breaker for 10 minutes.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-circuit-breaker-open.md#symptom'
-
       - alert: ErrorLogBurst
         # Catches errors that have no metric of their own (logger counts every written line).
         expr: sum by (job) (increase(log_messages_total{level="error"}[15m])) > 20

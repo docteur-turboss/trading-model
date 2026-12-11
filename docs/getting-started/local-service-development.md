@@ -50,6 +50,3 @@ Use `--no-deps` only after step 1 has run once; with it Compose does not start m
 
 When done, `docker compose -p tm down -v --rmi local` ([why: AGENTS.md](../../AGENTS.md)).
 
-## `DNS_NAME_MAP`
-
-Only for deployments where service hostnames do not resolve through Docker or Kubernetes DNS: a JSON object mapping a name to an address, see [ENV.md](../deployment/ENV.md). The Compose stack does not need it.
