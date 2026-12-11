@@ -8,7 +8,6 @@ import { InstanceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { createMessageHandler } from "../adapters/inbound/evaluation-subscriber";
-import { FileEvaluationStore } from "../adapters/outbound/file-evaluation-store";
 import { createEvaluateModel } from "../application/evaluate-model";
 import { createServer } from "../application/server";
 import { FIND_A_SERVICE } from "./address-manager";
@@ -21,7 +20,6 @@ export type ModelEvaluatorApp = Awaited<
 export async function createModelEvaluatorApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const evaluate = createEvaluateModel({
-		store: new FileEvaluationStore(ENV.EVALUATIONS_DIR),
 		trainer: new TrainerClient(ModelManifest, ENV.TRAINER_MODEL_DIR),
 		scraper: new ScraperClient(tls, FIND_A_SERVICE),
 	});

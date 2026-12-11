@@ -243,8 +243,6 @@ Symptom: `ServiceTargetsMissing`, or no
 NS=trading-model
 kubectl -n $NS logs deployment/model-evaluator -c model-evaluator --tail=200
 kubectl -n $NS get pods -l app.kubernetes.io/component=model-evaluator
-# Volume bound (PVC model-evaluations-pvc, one replica, Recreate)
-kubectl -n $NS get pvc model-evaluations-pvc
 ```
 
 `No manifest of` / `No weights of ... in the store` in the logs: the version is

@@ -111,7 +111,6 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
-| `EVALUATIONS_DIR` | string | `/data/evaluations` | no | Directory of the evaluation records, one file per `(symbol, version)` created exclusively; a ReadWriteOnce PVC in K8s, a volume in compose (ADR-0049) | ME |
 
 ## Risk/Execution
 

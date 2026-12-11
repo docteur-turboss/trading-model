@@ -355,23 +355,15 @@ services:
     resources: *scraperResources
 
   model-evaluator:
-    # One replica: the evaluation records live on a ReadWriteOnce volume (ADR-0049),
-    # so a rollout stops the old pod first. A bus delivery missed meanwhile stays in the journal.
-    singleton: true
-    strategy: {type: Recreate}
-    # Recreate: a rollout waits at most this long for a running evaluation.
+    # A rollout waits at most this long for a running evaluation.
     terminationGracePeriodSeconds: 120
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
       - *instanceId
     volumes:
-      - name: evaluations
-        persistentVolumeClaim:
-          claimName: model-evaluations-pvc
       - *checkpointsVolume
     volumeMounts:
-      - {name: evaluations, mountPath: /data/evaluations}
       - *checkpointsMount
     resources:
       requests: {cpu: 50m, memory: 128Mi}
@@ -380,7 +372,6 @@ services:
     config:
       SERVICE_NAME: model-evaluator
       CACHE_TTL_MS: "30000"
-      EVALUATIONS_DIR: /data/evaluations
       TRAINER_MODEL_DIR: /data/checkpoints/models
 
   risk-execution:
@@ -485,10 +476,6 @@ services:
       maxAllowed: {cpu: "4", memory: 4Gi}
 
 persistentVolumeClaims:
-  model-evaluations-pvc:
-    component: model-evaluator
-    accessModes: [ReadWriteOnce]
-    resources: {requests: {storage: 1Gi}}
   risk-execution-pvc:
     component: risk-execution
     accessModes: [ReadWriteOnce]
