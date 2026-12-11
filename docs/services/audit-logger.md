@@ -30,7 +30,7 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 | `topic`         | string                | Filter by event topic (empty: no filter)        |
 | `publisher`     | string                | Filter by publisher service                     |
 | `correlationId` | string                | Filter by correlation ID                        |
-| `startDate`     | ISO date or date-time | `receivedAt` at or after                        |
+| `startDate`     | ISO date or date-time | `receivedAt` (emitter's `emittedAt`) at or after                        |
 | `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
@@ -40,7 +40,7 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 
 **`GET /v1/events/stats`**
 
-Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is an estimated count of the whole collection, so the breakdown sums can differ from it).
+Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is a live count of the whole collection, so the breakdown sums can differ from it).
 
 **`GET /v1/events/:messageId`**
 

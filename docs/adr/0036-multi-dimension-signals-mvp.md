@@ -99,3 +99,7 @@ Adding a source of a known format is an entry in `signal-registry.json` with its
 - Periods are dates: an intraday period (rain over the last hour) stays in the metric name.
 - Values are numbers: text (posts, filing text) needs schema v2 with an enrichment step.
 - No per-source secret exists: none of the test sources has a key. The first keyed source adds one, separate per source.
+
+## Amendment (2026-12-11)
+
+Statements no longer true: decision 2 `auth` is `none` only (FRED, EIA, Twelve Data and CourtListener use a key); decision 6 the worker times out at 30 s and retries a timeout twice (3 attempts); decision 9 the trades table was dropped by migration 016; decision 10 the route is `/v2/financial-scraper/signals/assets/:assetId`; the last consequence ("No per-source secret exists") no longer holds.
