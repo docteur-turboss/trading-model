@@ -575,11 +575,23 @@ describe("rss", () => {
 		expect(regulation?.title).toMatch(/^CELEX:32026R2711: /);
 	});
 
-	it.each([
-		"<html></html>",
-		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
-	])("refuses %s", (xml) => {
+	it.each(["<html></html>", "<rss><channel><item>"])("refuses %s", (xml) => {
 		expect(() => RSS.normalizeDocuments(xml)).toThrow();
+	});
+
+	it("drops an item without title, link or readable date, and reads a zoneless date in UTC", () => {
+		const item = (inner: string) => `<item>${inner}</item>`;
+		const xml = `<rss><channel>${[
+			item(`<title></title><link>${url}</link>`),
+			item("<title>no link</title>"),
+			item(`<title>bad date</title><link>${url}</link><pubDate>soon</pubDate>`),
+			item(
+				`<title>ok</title><link>${url}</link><pubDate>Wed, 04 Nov 2026 12:00:00</pubDate>`
+			),
+		].join("")}</channel></rss>`;
+		expect(RSS.normalizeDocuments(xml)).toMatchObject([
+			{ title: "ok", publishedAt: "2026-11-04T12:00:00.000Z" },
+		]);
 	});
 });
 
