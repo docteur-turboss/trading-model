@@ -886,7 +886,7 @@ jobs:
       # IngressClasses and the cert-manager ClusterIssuer come from the render
       # itself. Missing ones stop the deploy here, not half way through the
       # apply (issue #419).
-      # Reads CRDs, StorageClasses, IngressClasses, ClusterIssuers: cluster identity (ADR-0041).
+      # Reads CRDs, StorageClasses, IngressClasses, ClusterIssuers, CSIDrivers: cluster identity (ADR-0041).
       - name: Check cluster prerequisites
         id: prereqs
         continue-on-error: ${{ inputs.preflight_only }}
