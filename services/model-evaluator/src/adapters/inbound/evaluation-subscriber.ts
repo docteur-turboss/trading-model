@@ -21,8 +21,7 @@ export function createMessageHandler(
 				reason: "REJECTED_BY_SUBSCRIBER",
 			});
 		}
-		MODEL_EVALUATIONS_TOTAL.inc({
-			outcome: await evaluate(event.data, signal),
-		});
+		getLogger().info("Model evaluated", await evaluate(event.data, signal));
+		MODEL_EVALUATIONS_TOTAL.inc({ outcome: "recorded" });
 	};
 }

@@ -1,35 +1,16 @@
 import { createHash } from "node:crypto";
-import {
-	mkdir,
-	mkdtemp,
-	readdir,
-	readFile,
-	rm,
-	writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { deliverToHandler } from "@trading-model/messaging-client/messages.controller";
 import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
 import { DAY_MS } from "@trading-model/model-runtime/features/feature-builder";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
-import { FileEvaluationStore } from "../../src/adapters/outbound/file-evaluation-store";
+import { createMessageHandler } from "../../src/adapters/inbound/evaluation-subscriber";
 import { createEvaluateModel } from "../../src/application/evaluate-model";
 import { MODEL_REPLAY_SHARPE_GAP } from "../../src/config/metrics";
-import type {
-	EvaluationRecord,
-	PublishedModel,
-} from "../../src/domain/model-evaluation";
+import type { PublishedModel } from "../../src/domain/model-evaluation";
 
 const WEIGHTS = new Float32Array([0.5, -1, 2]);
 const BYTES = Buffer.from(WEIGHTS.buffer);
@@ -118,27 +99,18 @@ const candle = (index: number, ms = 60_000) =>
 type Deps = Parameters<typeof createEvaluateModel>[0];
 
 describe("evaluate a published model", () => {
-	let dir: string;
-	beforeEach(async () => {
-		dir = await mkdtemp(join(tmpdir(), "evaluations-"));
-	});
-	afterEach(() => rm(dir, { recursive: true, force: true }));
-
 	const twoBars = async () => [candle(0), candle(1)];
 	const reader = () => jest.fn<Deps["scraper"]["candles"]>(twoBars);
 	const evaluator = ({
 		manifest = async () => MANIFEST,
 		bytes = BYTES,
 		candles = twoBars,
-		store = new FileEvaluationStore(dir),
 	}: {
 		manifest?: Deps["trainer"]["manifest"];
 		bytes?: Buffer;
 		candles?: Deps["scraper"]["candles"];
-		store?: Deps["store"];
 	} = {}) =>
 		createEvaluateModel({
-			store,
 			scraper: { candles },
 			trainer: { manifest, weights: async () => ({ bytes }) },
 		});
@@ -147,18 +119,7 @@ describe("evaluate a published model", () => {
 		manifest: Deps["trainer"]["manifest"],
 		candles: Deps["scraper"]["candles"] = twoBars,
 		symbol = "BTCUSDT"
-	) => {
-		const records: EvaluationRecord[] = [];
-		await evaluator({
-			manifest,
-			candles,
-			store: {
-				has: async () => false,
-				create: async (record) => records.push(record) > 0,
-			},
-		})({ ...EVENT, symbol } as PublishedModel);
-		return records[0];
-	};
+	) => evaluator({ manifest, candles })({ ...EVENT, symbol } as PublishedModel);
 
 	/** The manifests of a composition: `levels` by symbol, windowed, any other symbol `analyst`. */
 	const composition =
@@ -256,18 +217,15 @@ describe("evaluate a published model", () => {
 		expect(read.mock.calls[0][4]?.aborted).toBe(true);
 	});
 
-	it("fails at the global budget, recording nothing", async () => {
+	it("fails at the global budget", async () => {
 		const timeout = jest
 			.spyOn(AbortSignal, "timeout")
 			.mockReturnValue(AbortSignal.abort(new Error("budget")));
-		const store = new FileEvaluationStore(dir);
-		const create = jest.spyOn(store, "create");
-		const evaluate = evaluator({ store, manifest: async () => windowed() });
+		const evaluate = evaluator({ manifest: async () => windowed() });
 
 		await expect(evaluate(EVENT as PublishedModel)).rejects.toThrow("budget");
 		expect(timeout).toHaveBeenCalledWith(75_000);
 		timeout.mockRestore();
-		expect(create).not.toHaveBeenCalled();
 	});
 
 	const BASE = { ...MANIFEST, features: { dim: 19, fields: ["Bias"] } };
@@ -311,15 +269,35 @@ describe("evaluate a published model", () => {
 		expect(ModelManifest.safeParse(manifest).success).toBe(valid);
 	});
 
-	it("records one evaluation and nothing more for a redelivery", async () => {
+	it("evaluates a redelivered message once (bus messageId, ADR-0073)", async () => {
 		const manifest = jest.fn(async () => MANIFEST);
-		const evaluate = evaluator({ manifest });
-		expect(await evaluate(EVENT)).toBe("recorded");
-		expect(await evaluate(EVENT)).toBe("duplicate");
+		const handle = createMessageHandler(evaluator({ manifest }));
+		const message = {
+			metadata: { topic: "training.model.published", messageId: "m-1" },
+			payload: {
+				...EVENT,
+				...{ generation: 0, fitness: 0, sharpe: 0, avgPnl: 0, maxDrawdown: 0 },
+				evaluatedOn: "test",
+				agentId: "a",
+				gaControl: {
+					...{ populationSize: 1, elitismFraction: 0, survivorFraction: 1 },
+					episodesPerIndividual: 1,
+					selectionType: "tournament",
+					fitnessType: "sharpe",
+				},
+				network: GENOME.network,
+				rl: {
+					gamma: 1,
+					learningRate: 0,
+					epsilonStart: 0,
+					epsilonMin: 0,
+					epsilonDecay: 1,
+				},
+			},
+		};
+		expect(await deliverToHandler(message, handle)).toBe(true);
+		expect(await deliverToHandler(message, handle)).toBe(true);
 		expect(manifest).toHaveBeenCalledTimes(1);
-		expect(await readdir(join(dir, "BTCUSDT"))).toEqual([
-			`${MANIFEST.version}.json`,
-		]);
 	});
 
 	it.each([
@@ -403,7 +381,7 @@ describe("evaluate a published model", () => {
 			});
 		});
 
-		it("records nothing on a read error, then `done` on the redelivery", async () => {
+		it("fails on a read error, then `done` on the redelivery", async () => {
 			const evaluate = evaluator({
 				manifest: async () => windowed(),
 				candles: jest
@@ -411,20 +389,11 @@ describe("evaluate a published model", () => {
 					.mockRejectedValueOnce(new Error("scraper down")),
 			});
 			await expect(evaluate(EVENT)).rejects.toThrow("scraper down");
-			await expect(readdir(dir)).resolves.toEqual([]);
-			expect(await evaluate(EVENT)).toBe("recorded");
-			expect(
-				JSON.parse(
-					await readFile(
-						join(dir, "BTCUSDT", `${MANIFEST.version}.json`),
-						"utf8"
-					)
-				)
-			).toMatchObject({ replay: "done" });
+			expect(await evaluate(EVENT)).toMatchObject({ replay: "done" });
 		});
 	});
 
-	it("refuses weights whose sha256 differs from the manifest, and records nothing", async () => {
+	it("refuses weights whose sha256 differs from the manifest", async () => {
 		const tampered = Buffer.from(new Float32Array([9, 9, 9]).buffer);
 		await expect(evaluator({ bytes: tampered })(EVENT)).rejects.toThrow(
 			/refused/
@@ -432,51 +401,5 @@ describe("evaluate a published model", () => {
 		await expect(
 			evaluator()({ ...EVENT, sha256: "0".repeat(64) })
 		).rejects.toThrow(/refused/);
-		await expect(readdir(dir)).resolves.toEqual([]);
-	});
-
-	it("does not hide a store failure as a missing record", async () => {
-		await writeFile(join(dir, "file"), "x");
-		const store = new FileEvaluationStore(join(dir, "file"));
-		const invalid = new FileEvaluationStore(`${dir}\u0000`);
-		await expect(invalid.has("BTCUSDT", "v1")).rejects.toThrow();
-		await expect(
-			store.create({ symbol: "BTCUSDT" } as never)
-		).rejects.toThrow();
-	});
-
-	it("publishes no final file when the sync fails", async () => {
-		const fsp =
-			jest.requireActual<typeof import("node:fs/promises")>("node:fs/promises");
-		const write = fsp.writeFile;
-		jest.spyOn(fsp, "writeFile").mockImplementationOnce(async (...args) => {
-			await write(...args);
-			throw new Error("EIO");
-		});
-		await expect(
-			new FileEvaluationStore(dir).create({
-				symbol: "BTCUSDT",
-				version: "v1",
-			} as never)
-		).rejects.toThrow("EIO");
-		expect(await readdir(join(dir, "BTCUSDT"))).toEqual([]);
-		jest.restoreAllMocks();
-	});
-
-	it("creates once under concurrency and ignores orphan temporaries", async () => {
-		const store = new FileEvaluationStore(dir);
-		const record = { symbol: "BTCUSDT", version: "v1" } as never;
-		await mkdir(join(dir, "BTCUSDT"));
-		await writeFile(join(dir, "BTCUSDT", ".tmp-orphan"), "{");
-		expect(await store.has("BTCUSDT", "v1")).toBe(false);
-		const results = await Promise.all([
-			store.create(record),
-			store.create(record),
-		]);
-		expect(results.filter(Boolean)).toHaveLength(1);
-		expect(await readdir(join(dir, "BTCUSDT"))).toEqual([
-			".tmp-orphan",
-			"v1.json",
-		]);
 	});
 });
