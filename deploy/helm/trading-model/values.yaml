@@ -204,7 +204,8 @@ services:
       SERVICE_NAME: decision-consumer
       TRAINER_MODEL_DIR: /data/checkpoints/models
       # Models promoted by hand, symbol@version (ADR-0087 §2): a change is a reviewed PR and an audit event at load. Empty: nothing decides.
-      PROMOTED_MODELS: ""
+      # Also read by trader-trainer (*promotedModels): a promoted version is never pruned.
+      PROMOTED_MODELS: &promotedModels ""
       DECISION_TICK_MS: "10000"
       DECISION_WINDOW_BARS: "500"
       RISK_INSTRUMENTS: *riskInstruments
@@ -471,6 +472,7 @@ services:
       # Model artifacts on the checkpoint PVC (ADR-0022)
       TRAINER_MODEL_DIR: /data/checkpoints/models
       TRAINER_MODEL_RETENTION: "20"
+      PROMOTED_MODELS: *promotedModels
     vpa:
       minAllowed: {cpu: 200m, memory: 256Mi}
       maxAllowed: {cpu: "4", memory: 4Gi}
