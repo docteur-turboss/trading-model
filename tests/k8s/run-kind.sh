@@ -437,7 +437,8 @@ applied_migrations() {
 templates() {
 	local dep
 	for dep in $(release_script deployments); do
-		echo "$dep $($KN get deployment "$dep" -o json | jq -cS .spec.template)"
+		# Env sorted by name: a rollback patch may reorder it (no env reads another through $(VAR)).
+		echo "$dep $($KN get deployment "$dep" -o json | jq -cS '.spec.template | .spec.containers[].env |= (. // [] | sort_by(.name))')"
 	done
 }
 
