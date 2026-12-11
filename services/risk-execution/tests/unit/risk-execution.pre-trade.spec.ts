@@ -347,9 +347,13 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		for (const over of [
 			{ globalExposurePct: HARD_CEILINGS.globalExposurePct + 0.01 },
 			{ maxIntentAgeMs: 61_000 },
+			{ priceBandPct: 0.01, slippageBps: 100 },
 		]) {
 			expect(() => RiskLimits.parse({ ...LIMITS, ...over })).toThrow();
 		}
+		expect(() =>
+			RiskLimits.parse({ ...LIMITS, priceBandPct: 0.01, slippageBps: 10 })
+		).not.toThrow();
 		expect(() => RiskLimits.parse({ allocatedCapital: 1 })).toThrow();
 	});
 

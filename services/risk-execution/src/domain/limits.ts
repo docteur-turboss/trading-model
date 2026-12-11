@@ -72,5 +72,8 @@ export const RiskLimits = z.object({
 			(instruments) => Object.keys(instruments).length > 0,
 			"at least one instrument"
 		),
-});
+}).refine(
+	(l) => l.slippageBps / 10_000 < l.priceBandPct,
+	"slippageBps must stay under the price band (the paper broker would cancel every order, exits included)"
+);
 export type RiskLimits = z.output<typeof RiskLimits>;
