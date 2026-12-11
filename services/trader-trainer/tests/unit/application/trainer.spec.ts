@@ -275,17 +275,19 @@ describe("model artifacts (ADR-0022)", () => {
 		await trainer.train(BTC);
 
 		expect(models.save).toHaveBeenCalledTimes(1);
+		expect(models.save.mock.calls[0][0]).toMatchObject({ attempt: undefined });
 	});
 
 	it.each([
 		[0, undefined, 1],
-		[20, 500, 501],
+		[20, { admission: { attempt: 500 } }, 501],
+		// Rank 57 then a manifest without verdict: the rank is outside `admission`.
+		[20, { attempt: 57 }, 58],
 	])(
-		"ranks attempts above the pruned history (%i held, last %s: %i)",
-		async (held, recorded, expected) => {
+		"ranks attempts above the pruned history (%i held, last %j: %i)",
+		async (held, latest, expected) => {
 			const store = {
-				latest: async () =>
-					recorded ? { admission: { attempt: recorded } } : undefined,
+				latest: async () => latest,
 				list: async () => new Array(held).fill({}),
 			};
 
@@ -333,6 +335,7 @@ describe("model artifacts (ADR-0022)", () => {
 				fields: expect.arrayContaining(["CandleClose", "AgentExposure"]),
 			},
 			summary: { id: genome.id },
+			attempt: 1,
 		});
 		expect([...artifact.weights]).toEqual([0.5, -0.25, 1]);
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
