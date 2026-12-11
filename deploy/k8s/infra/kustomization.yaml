@@ -5,9 +5,7 @@ resources:
   - redis-tls.yaml
   - redis.yaml
   - mysql-tls.yaml
-  - mongo-tls.yaml
   - mysql.yaml
-  - mongo-audit.yaml
   - spiffe-ca.yaml
   - otel-collector.yaml
   - jaeger.yaml
@@ -19,10 +17,6 @@ configMapGenerator:
   - name: redis-scripts
     files:
       - redis.sh
-  # Users of both MongoDB replica sets, run by Jobs mongo-*-users (ADR-0067).
-  - name: mongo-users-script
-    files:
-      - users.js=../../mongo/users.js
   # mysqld config of mysql.yaml, hashed: a partitioned or restarted pod keeps the
   # config of its own revision, never a newer release's (issue #1456).
   - name: mysql-config

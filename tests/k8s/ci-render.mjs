@@ -43,6 +43,8 @@ stringData:
   REDIS_TRADER_TRAINER_PASSWORD: dev-redis-trader-trainer-password
   REDIS_MODEL_EVALUATOR_PASSWORD: dev-redis-model-evaluator-password
   REDIS_EXPORTER_PASSWORD: dev-redis-exporter-password
+  MYSQL_AUDIT_PASSWORD: dev-mysql-audit
+  # shortcut: the MongoDB of release N-1 (deployed first by run-kind.sh) needs these; drop them once N-1 has no MongoDB.
   MONGO_ROOT_PASSWORD: dev-mongo-root-password
   MONGO_EXPORTER_PASSWORD: dev-mongo-exporter-password
   MONGO_BACKUP_PASSWORD: dev-mongo-backup-password

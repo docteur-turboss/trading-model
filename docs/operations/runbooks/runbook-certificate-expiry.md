@@ -46,14 +46,3 @@ and a `ca.crt` of the new CA:
 ```bash
 kubectl rollout restart deployment -n trading-model
 ```
-
-## MongoServerCertificateExpiring
-
-A mongo-audit member serves a certificate with under 7 days left: cert-manager did not renew `mongo-audit-tls`, or the `tls-reload` sidecar did not reload mongod.
-
-```bash
-kubectl -n trading-model get certificate mongo-audit-tls    # READY, renewal time
-kubectl -n trading-model logs mongo-audit-0 -c tls-reload   # "reload failed, retrying"?
-```
-
-Last resort: `kubectl rollout restart statefulset/mongo-audit` (rolling, a majority stays up).

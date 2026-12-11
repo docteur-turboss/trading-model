@@ -150,7 +150,7 @@ prometheus:
       {{- end }}
       # Pods of a component, exporter port (a sidecar in each database pod): Running,
       # or ready for Alertmanager (a starting or draining pod is no failed target, ADR-0062).
-      {{- range $job, $p := dict "mysql" (list "mysql" "metrics") "redis" (list "redis" "metrics") "mongo-audit" (list "mongodb-audit" "metrics") "kube-state-metrics" (list "metrics" "http") "alertmanager" (list "alertmanager" "http-web") }}
+      {{- range $job, $p := dict "mysql" (list "mysql" "metrics") "redis" (list "redis" "metrics") "kube-state-metrics" (list "metrics" "http") "alertmanager" (list "alertmanager" "http-web") }}
       - job_name: '{{ $job }}'
         kubernetes_sd_configs:
           - role: pod
@@ -177,16 +177,15 @@ prometheus:
       - job_name: 'prometheus'
         static_configs: [{targets: ['localhost:9090']}]
       # /ping of every service with the blackbox SVID (CertificateExpiry); edge-proxy is
-      # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing);
-      # the mongo-audit certificate of each member (MongoServerCertificateExpiring).
-      {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/ping" "edge-proxy") "blackbox-mongo-audit" (list "tcp_tls" "mongo-audit-%s.mongo-audit-headless:27017" "0" "1" "2") }}
+      # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing).
+      {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/ping" "edge-proxy") }}
       - job_name: '{{ $job }}'
         metrics_path: /probe
         params: {module: [{{ index $p 0 }}]}
         static_configs:
           {{- range slice $p 2 }}
           - targets: ['{{ printf (index $p 1) . }}']
-            labels: {service: {{ if eq $job "blackbox-mongo-audit" }}mongo-audit{{ else }}{{ . }}{{ end }}}
+            labels: {service: {{ . }}}
           {{- end }}
         relabel_configs:
           - {source_labels: [__address__], target_label: __param_target}

@@ -41,57 +41,6 @@ x-message-env: &message-env
 
 services:
   # ---------------------------------------------------------------------------
-  #  MongoDB — audit-logger (audit trail)
-  # ---------------------------------------------------------------------------
-  mongo:
-    logging: *default-logging
-    image: mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
-    container_name: trading-mongo
-    stop_grace_period: 2m
-    restart: unless-stopped
-    mem_limit: 2g
-    # Authentication on (issue #669, ADR-0067): the image creates `root` on an
-    # empty volume, `mongo-users` the other users. A volume created before
-    # needs `docker compose down -v`, or the localhost exception:
-    # docker exec trading-mongo mongosh admin --eval 'db.createUser({user: "root", pwd: process.env.MONGO_INITDB_ROOT_PASSWORD, roles: ["root"]})'
-    command: mongod --auth
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?MONGO_BACKUP_PASSWORD must be set (MongoDB user, ADR-0067)}
-    volumes:
-      - mongo-data:/data/db
-    networks:
-      - data-net
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # One user per client, from deploy/mongo/users.js (same script as the K8s
-  # Jobs mongo-*-users). Idempotent: runs at every `up`.
-  mongo-users:
-    logging: *default-logging
-    image: mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
-    container_name: trading-mongo-users
-    restart: "no"
-    command: mongosh --quiet mongo:27017/admin --file /scripts/users.js
-    environment:
-      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_EXPORTER_PASSWORD: ${MONGO_EXPORTER_PASSWORD:?MONGO_EXPORTER_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?MONGO_BACKUP_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_AUDIT_PASSWORD: ${MONGO_AUDIT_PASSWORD:?MONGO_AUDIT_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_AUDIT_DB: audit-logger
-    volumes:
-      - ./deploy/mongo/users.js:/scripts/users.js:ro
-    networks:
-      - data-net
-    depends_on:
-      mongo:
-        condition: service_healthy
-
-  # ---------------------------------------------------------------------------
   #  Redis — the message bus (journal and dead streams, ADR-0073)
   #  (single node for dev/E2E)
   # ---------------------------------------------------------------------------
@@ -127,7 +76,7 @@ services:
       retries: 5
 
   # ---------------------------------------------------------------------------
-  #  MySQL — Financial Scraper persistence
+  #  MySQL — market data (financial-scraper) and audit trail (audit-logger)
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
@@ -410,9 +359,14 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: audit-logger
       INSTANCE_ID: audit-logger-1
-      MONGODB_URI: mongodb://mongo:27017/audit-logger?authSource=admin
-      MONGO_USERNAME: audit-logger
-      MONGO_PASSWORD: ${MONGO_AUDIT_PASSWORD:?MONGO_AUDIT_PASSWORD must be set (MongoDB user, ADR-0067)}
+      # shortcut: compose uses the scraper's MySQL user (all rights on the database); K8s
+      # binds a least-privilege `audit-logger` user to its certificate. Add one if compose ever matters.
+      DB_USER: ${MYSQL_USER:-scraper}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
+      DB_HOST: mysql
+      DB_PORT: '3306'
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     volumes:
       - svid-audit:/var/run/secrets/spiffe.io:ro
     networks:
@@ -428,7 +382,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-      mongo-users:
+      migrate:
         condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
@@ -655,23 +609,6 @@ services:
       mysql-exporter-user:
         condition: service_completed_successfully
 
-  # One standalone mongod serves audit-logger in compose: no replica set collector.
-  mongodb-exporter:
-    logging: *default-logging
-    image: percona/mongodb_exporter:0.55.0@sha256:97036738a551ced8134e4fb5e742df9dcac1a94a654b3a4cd9027c20ce59bb2a
-    container_name: trading-mongodb-exporter
-    restart: unless-stopped
-    mem_limit: 128m
-    environment:
-      MONGODB_URI: mongodb://exporter:${MONGO_EXPORTER_PASSWORD:?MONGO_EXPORTER_PASSWORD must be set (MongoDB user, ADR-0067)}@mongo:27017/admin?directConnection=true
-    networks:
-      - data-net
-      - backend-net
-    depends_on:
-      mongo-users:
-        condition: service_completed_successfully
-
-  # Compose Redis has no ACL (single dev node): no exporter user.
   redis-exporter:
     logging: *default-logging
     image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
@@ -887,7 +824,6 @@ networks:
     driver: bridge
 
 volumes:
-  mongo-data:
   redis-data:
   trainer-checkpoints:
   model-evaluations:

@@ -14,16 +14,16 @@ source "$ROOT/scripts/backup-lib.sh"
 # Fake kubectl: prints a diagnostic on stderr and fails.
 stub kubectl <<'EOF'
 #!/usr/bin/env bash
-echo "mongodump: Failed: authentication failed" >&2
+echo "mysqldump: Failed: authentication failed" >&2
 exit 1
 EOF
 export PATH="$WORK/bin:$PATH"
 K8S_NAMESPACE=test
 
 on_failure() { indent "$out"; }
-out="$(kubectl_exec pod -- mongodump 2>&1 >/dev/null || true)"
+out="$(kubectl_exec pod -- mysqldump 2>&1 >/dev/null || true)"
 check "kubectl_exec keeps the tool's stderr" grep -qF "authentication failed" <<<"$out"
-out="$(kubectl_exec_probe pod -- mongosh 2>&1 >/dev/null || true)"
+out="$(kubectl_exec_probe pod -- mysql 2>&1 >/dev/null || true)"
 check "kubectl_exec_probe hides stderr" test -z "$out"
 
 if declare -f mysql_root_sh | grep -q 'MYSQL_PWD' && ! declare -f mysql_root_sh | grep -q 'MYSQL_ROOT_PASSWORD}'; then
@@ -49,11 +49,8 @@ if [ "$1" = get ]; then
 	exit 0
 fi
 case "$all" in
-*isWritablePrimary*) echo true ;;
-*oplog.rs*) echo "1700000000.1" ;;
 *server_uuid*) echo "uuid-1" ;;
 *mysqldump*) echo "mysqldump: FAKE-MYSQL access denied" >&2; exit 2 ;;
-*mongodump*) echo "mongodump: FAKE-MONGO authentication failed" >&2; exit 1 ;;
 *" tar "*) echo "tar: FAKE-TAR cannot open" >&2; exit 2 ;;
 esac
 exit 0
@@ -73,6 +70,6 @@ check_output() {
 }
 
 out="$(BACKUP_DIR="$WORK/k8s" K8S_NAMESPACE=test bash "$ROOT/scripts/backup-k8s.sh" 2>&1 || true)"
-check_output "backup-k8s.sh" "$out" FAKE-MONGO FAKE-MYSQL FAKE-TAR
+check_output "backup-k8s.sh" "$out" FAKE-MYSQL FAKE-TAR
 
 exit "$FAILED"

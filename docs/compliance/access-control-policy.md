@@ -59,7 +59,6 @@ The default ACL maps each target service to the callers allowed to reach it. Its
 | Resource | Access Method | Authentication | Authorisation |
 |---|---|---|---|
 | Database (MySQL) | TLS, plain TCP refused | Password (SOPS file) and a client certificate per user ([MYSQL_TLS.md](../deployment/MYSQL_TLS.md)) | NetworkPolicy, SQL grants |
-| Database (MongoDB) | TLS `requireTLS`; operators through `kubectl exec` | One user per service, replica-set `keyFile` (ADR-0067) | NetworkPolicy ([databases.md](../architecture/databases.md#mongodb--audit)), Kubernetes RBAC |
 | Grafana (metrics, Loki logs) | HTTPS through the ingress | OIDC, one account per person (ADR-0063); local `admin` kept for break-glass only | Role `Viewer` by default, no sign-up, no anonymous access; Admin granted by hand |
 | Kubernetes API | kubectl + client cert | mTLS certificate | RBAC roles |
 

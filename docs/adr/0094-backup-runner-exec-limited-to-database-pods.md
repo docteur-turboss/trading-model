@@ -11,7 +11,7 @@ The Role `backup-runner` allowed `pods/exec` on every pod: a compromised backup 
 
 ## Decision
 
-1. `backup-runner` execs into `mysql-0` and `mongo-audit-0` to `-2` only.
+1. `backup-runner` execs into `mysql-0` only.
 2. The CronJob `db-backup-volumes`, with its own ServiceAccount and a Role that keeps the wide exec right, dumps `checkpoints` and `risk` into `staging/` on `backup-data`. It has no off-site credentials.
 3. `db-backup` links the dumps staged less than 4 h before into its own run: one manifest still holds every component, so restore, fetch, retention and alerts are unchanged.
 

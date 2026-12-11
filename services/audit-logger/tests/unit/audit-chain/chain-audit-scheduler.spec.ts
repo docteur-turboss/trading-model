@@ -33,9 +33,7 @@ describe("ChainAuditScheduler", () => {
 	});
 
 	it("survives a failing cycle", async () => {
-		const scheduler = schedulerOf(() =>
-			Promise.reject(new Error("mongo down"))
-		);
+		const scheduler = schedulerOf(() => Promise.reject(new Error("db down")));
 
 		await expect(scheduler.runOnce()).resolves.toBeUndefined();
 	});

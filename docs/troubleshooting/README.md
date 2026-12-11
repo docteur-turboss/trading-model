@@ -28,7 +28,6 @@ Start with `docker compose ps`, then `docker compose logs <service-name>`.
 | Symptom | Likely cause | Fix |
 | ------- | ------------ | --- |
 | Table not found | Migrations not applied | `docker compose up -d` runs the `migrate` service; check `docker compose logs migrate` |
-| `Authentication failed` (audit-logger) | Volume created before authentication (ADR-0067) | `docker compose down -v`, or use the localhost exception (see the `mongo` service) |
 | `502 Bad Gateway` on `/v1/...` | api-gateway down, or no SVID in `svid-edge` | `docker compose logs edge-proxy certs`; check `api-gateway` health |
 | `403` from the gateway | Caller identity not in the gateway ACL | The ACL allows only `edge-proxy` (`acl-config.ts`); check the URI SAN of the certificate in `svid-edge` |
 | `401` on `/v1/...` | Missing or unknown `x-api-key` | Use a value of the gateway's `AUTH_TOKENS` |

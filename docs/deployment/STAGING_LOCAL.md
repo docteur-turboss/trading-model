@@ -40,10 +40,9 @@ Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cl
 | `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s with controller-manager `--node-monitor-grace-period=300s` (below that, the node goes NotReady every minute) | etcd may be corrupt: rebuild the cluster |
 | `bootstrap.sh prereqs` | cert-manager `--leader-elect=false`, ingress-nginx `--election-ttl=120s` | nothing |
 | Overlay, `mysql` | `--innodb-flush-log-at-trx-commit=2`, `--sync-binlog=0` | about 1 s of commits |
-| Overlay, `mongo-audit` | `--journalCommitInterval 500` | up to 500 ms of writes |
 | Overlay, `redis` | `--appendfsync no` | about 30 s of bus journal entries |
 
-The cluster settings apply to a new cluster only; the overlay ones reach `mysql`, `mongo-audit` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
+The cluster settings apply to a new cluster only; the overlay ones reach `mysql` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
 
 Disk space (#3123): this overlay shortens Prometheus retention and keeps Jaeger traces in `/tmp`. Deploys never prune: on an existing cluster, delete the old PVC once the new Jaeger pod runs (`kubectl -n trading-model delete pvc jaeger-data`).
 
@@ -127,7 +126,7 @@ runner for any other bucket.
 
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
-`mysql`, `mongo-audit` and `loki` with
+`mysql` and `loki` with
 `updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager (operator)
 reload their rules and scrape jobs in place (issue #2323). `redis` keeps partition 0: it must
 load the ACL users of each release (issue #2882): a deploy that changes its template restarts it
@@ -139,14 +138,14 @@ load the ACL users of each release (issue #2882): a deploy that changes its temp
   them);
 - a new cluster (or a deleted StatefulSet) gets the current template;
 - until restarted, they lack what the new template adds (for example exporters:
-  `MySQLDown`, `MongoDBDown` then stay silent).
+  `MySQLDown` then stays silent).
 
 To take a new template, plan the restart (database down meanwhile) outside a
 deploy.
 
 ```bash
 NS=trading-model-staging
-sts=mysql   # or: mongo-audit, loki (one at a time)
+sts=mysql   # or: loki (one at a time)
 kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
 kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
 kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
@@ -189,7 +188,7 @@ While it is down:
 - backups, retention and audit-chain verification do not run; the
   `backup-key-check.yml` jobs that target this runner stay queued or fail;
 - no PITR gap for a short stop; `BackupPitrGap` fires only if the stop outlasts
-  the MySQL binlog retention or the MongoDB oplog window
+  the MySQL binlog retention
   ([Point-in-time archives](BACKUP_DR.md#point-in-time-archives-adr-0031));
 - after the start, the `*Stale` backup, retention and audit-chain alerts may
   fire until the next run;
@@ -200,7 +199,7 @@ start it before a deploy: `deploy.yml` fails otherwise.
 
 ## Rebuild from scratch
 
-`bash deploy/staging-local/bootstrap.sh rebuild <tag>`, run by the owner: asks for the cluster name, deletes and recreates the cluster, runs `prereqs` and `identities`, runs `deploy.yml` for `<tag>` (secrets from the SOPS file), then restores the newest MySQL/MongoDB backup of MinIO. Needs the variables of `fetch-offsite.sh` and `~/.trading-staging/backup-age-identity.txt`. No fresh data backup is taken first: up to 24 h of MySQL/MongoDB data after the last scheduled backup is lost. Check with `deploy.yml` `preflight_only=true`.
+`bash deploy/staging-local/bootstrap.sh rebuild <tag>`, run by the owner: asks for the cluster name, deletes and recreates the cluster, runs `prereqs` and `identities`, runs `deploy.yml` for `<tag>` (secrets from the SOPS file), then restores the newest MySQL backup of MinIO. Needs the variables of `fetch-offsite.sh` and `~/.trading-staging/backup-age-identity.txt`. No fresh data backup is taken first: up to 24 h of MySQL data after the last scheduled backup is lost. Check with `deploy.yml` `preflight_only=true`.
 
 ## Renewal and teardown
 

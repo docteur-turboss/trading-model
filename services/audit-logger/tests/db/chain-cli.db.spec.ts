@@ -10,7 +10,6 @@ import {
 	expect,
 	it,
 } from "@jest/globals";
-import { MongoClient } from "mongodb";
 import {
 	GenericContainer,
 	type StartedTestContainer,
@@ -19,10 +18,10 @@ import {
 import { buildAuditDocument } from "../../src/adapters/outbound/persistence/audit-document-builder";
 import { AuditRepository } from "../../src/adapters/outbound/persistence/audit-repository";
 import { serviceEnv } from "./chain-cli-env";
-import { envelope } from "./fixtures";
+import { auditDb, dbEnv, envelope } from "./fixtures";
 
 /**
- * chain-cli wired as in production (real MongoDB, real S3Client against an S3
+ * chain-cli wired as in production (real MySQL, real S3Client against an S3
  * API). The store is `rclone serve s3` from the backup-tools image, the one
  * the repo already uses as a local S3. It does not implement Object Lock: the
  * headers are accepted and ignored, so immutability itself is not proven here.
@@ -31,7 +30,7 @@ import { envelope } from "./fixtures";
 let serviceVars: Record<string, string>;
 let runChainCli: typeof import("../../src/application/chain-cli.js").runChainCli;
 let createChainAudit: typeof import("../../src/config/container.js").createChainAudit;
-let createRepositories: typeof import("../../src/config/container.js").createRepositories;
+let createAuditPool: typeof import("../../src/config/container.js").createAuditPool;
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SERVICE = join(__dirname, "..", "..");
@@ -39,11 +38,10 @@ const ACCESS_KEY = "cli-test";
 const SECRET_KEY = "cli-test-secret-key";
 const USAGE_START = "Audit chain tools (ADR-0027)";
 
-describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
-	let mongo: MongoClient;
+describe("chain-cli against a real MySQL and an S3 anchor store", () => {
+	const db = auditDb();
 	let s3Container: StartedTestContainer;
 	let endpoint: string;
-	let dbName: string;
 	let bucketSeq = 0;
 	let bucket: string;
 	const settings = () => ({
@@ -56,15 +54,14 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 	});
 
 	beforeAll(async () => {
-		serviceVars = serviceEnv();
+		serviceVars = { ...serviceEnv(), ...dbEnv() };
 		Object.assign(process.env, serviceVars);
 		({ runChainCli } = await import("../../src/application/chain-cli.js"));
-		({ createChainAudit, createRepositories } = await import(
+		({ createChainAudit, createAuditPool } = await import(
 			"../../src/config/container.js"
 		));
 		process.env.AWS_ACCESS_KEY_ID = ACCESS_KEY;
 		process.env.AWS_SECRET_ACCESS_KEY = SECRET_KEY;
-		mongo = await MongoClient.connect(process.env.TEST_MONGO_URI as string);
 		const image = await GenericContainer.fromDockerfile(
 			join(ROOT, "deploy", "backup")
 		).build("trading-model-chain-cli-s3:test");
@@ -80,7 +77,6 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 	}, 600_000);
 
 	beforeEach(async () => {
-		dbName = `chain-cli-${Date.now()}`;
 		bucket = `anchors-${++bucketSeq}`;
 		await new S3Client({
 			region: "us-east-1",
@@ -90,12 +86,8 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 	});
 
 	afterAll(async () => {
-		await mongo?.close();
 		await s3Container?.stop();
 	});
-
-	const mongoUri = () =>
-		`${process.env.TEST_MONGO_URI}`.replace(/\/(\?|$)/, `/${dbName}$1`);
 
 	/** Same `open()` as the entry point, on the test database. */
 	async function cli(args: string[]) {
@@ -103,10 +95,10 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		const err: string[] = [];
 		const code = await runChainCli(args, {
 			open: async () => {
-				const { mongoManager, db } = await createRepositories(mongoUri());
+				const pool = createAuditPool();
 				return {
-					audit: createChainAudit(db, settings()),
-					close: () => mongoManager.close(),
+					audit: createChainAudit(pool, settings()),
+					close: () => pool.end(),
 				};
 			},
 			out: (text) => out.push(text),
@@ -116,23 +108,15 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 	}
 
 	async function writeChainAndAnchor(count: number) {
-		const db = mongo.db(dbName);
-		const repository = new AuditRepository(db);
-		await repository.ensureIndexes();
+		const repository = new AuditRepository(db());
 		for (let i = 1; i <= count; i++) {
 			await repository.insert(buildAuditDocument(envelope(i), 30));
 		}
-		const { mongoManager, db: wired } = await createRepositories(mongoUri());
-		try {
-			await createChainAudit(wired, settings()).runCycle();
-		} finally {
-			await mongoManager.close();
-		}
-		return db;
+		await createChainAudit(db(), settings()).runCycle();
 	}
 
 	it("reports a healthy chain, flags a restore, then lists the acknowledged loss", async () => {
-		const db = await writeChainAndAnchor(5);
+		await writeChainAndAnchor(5);
 
 		const healthy = await cli(["report"]);
 		expect(healthy.code).toBe(0);
@@ -147,19 +131,9 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		);
 
 		// A restore from an older backup: events from sequence 4 on are gone.
-		await db
-			.collection("audit_events")
-			.deleteMany({ chainSequence: { $gte: 4 } });
-		const restored = await db
-			.collection("audit_events")
-			.findOne({ chainSequence: 3 });
-		await db.collection("audit_chain_state").updateMany(
-			{},
-			{
-				$set: {
-					verified: { chainSequence: 3, dataHash: restored?.dataHash },
-				},
-			}
+		await db().query("DELETE FROM audit_events WHERE chain_sequence >= 4");
+		await db().query(
+			"UPDATE audit_chain_state SET verified_sequence = 3, verified_hash = (SELECT data_hash FROM audit_events WHERE chain_sequence = 3)"
 		);
 		const broken = await cli(["report"]);
 		expect(broken.code).toBe(1);
@@ -201,7 +175,6 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 					...process.env,
 					...serviceVars,
 					NODE_ENV: "test",
-					MONGODB_URI: mongoUri(),
 					AUDIT_ANCHOR_BUCKET: bucket,
 					AUDIT_ANCHOR_ENDPOINT: endpoint,
 					AUDIT_ANCHOR_REQUIRED: "true",
@@ -213,14 +186,12 @@ describe("chain-cli against a real MongoDB and an S3 anchor store", () => {
 		}
 
 		it("exits 0, 1 and 2 like the runbook expects", async () => {
-			const db = await writeChainAndAnchor(3);
+			await writeChainAndAnchor(3);
 			expect((await spawnCli(["report"])).code).toBe(0);
 			// A refused command (thrown error) exits 1.
 			expect((await spawnCli(["acknowledge-loss", "1", "typo"])).code).toBe(1);
 
-			await db
-				.collection("audit_events")
-				.deleteMany({ chainSequence: { $gte: 2 } });
+			await db().query("DELETE FROM audit_events WHERE chain_sequence >= 2");
 			expect((await spawnCli(["report"])).code).toBe(1);
 
 			const bad = await spawnCli(["acknowledge-loss"]);

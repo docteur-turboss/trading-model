@@ -30,8 +30,7 @@ separated, ADR-0059), `GRAFANA_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
 `REDIS_AUDIT_LOGGER_PASSWORD`, `REDIS_DECISION_CONSUMER_PASSWORD`,
 `REDIS_MODEL_EVALUATOR_PASSWORD`, `REDIS_RISK_EXECUTION_PASSWORD`,
 `REDIS_TRADER_TRAINER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`,
-`MONGO_ROOT_PASSWORD`, `MONGO_AUDIT_PASSWORD`, `MONGO_AUDIT_KEYFILE`,
-`MONGO_BACKUP_PASSWORD`, `MONGO_EXPORTER_PASSWORD`.
+`MYSQL_AUDIT_PASSWORD`.
 
 Required in production, optional elsewhere (ADR-0063): `GRAFANA_OIDC_ENABLED`,
 `GRAFANA_OIDC_CLIENT_ID`, `GRAFANA_OIDC_CLIENT_SECRET`, `GRAFANA_OIDC_AUTH_URL`,
@@ -42,8 +41,7 @@ Optional: `SIGNAL_KEY_FRED`, `SIGNAL_KEY_EIA`, `SIGNAL_KEY_TWELVEDATA`
 (staging-local only: its terms are non-commercial, ADR-0075).
 
 Draw passwords with `openssl rand -hex 16`: `db-migrate-user` refuses
-characters outside `[A-Za-z0-9_.@%+=-]`. `MONGO_AUDIT_KEYFILE`: 6 to 1024
-base64 characters. Never change `MYSQL_ROOT_PASSWORD` or `MONGO_ROOT_PASSWORD`
+characters outside `[A-Za-z0-9_.@%+=-]`. Never change `MYSQL_ROOT_PASSWORD`
 of an initialised database in the file alone: change it in the database first.
 
 ## Set up an environment
@@ -93,6 +91,5 @@ earlier run stopped midway) is refused: run
 Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
 single `mysql` pod: quiet window, then rerun `db-migrate-user`); every
 `REDIS_*_PASSWORD` (`ACL SETUSER <user> >new` on every data node, Secret,
-restart the consumer, `ACL SETUSER <user> <old`; ADR-0047); Mongo `root`
-(`db.getSiblingDB("admin").changeUserPassword("root", <new>)`, the other Mongo
-users follow the `mongo-*-users` Jobs).
+restart the consumer, `ACL SETUSER <user> <old`; ADR-0047);
+`MYSQL_AUDIT_PASSWORD` (Secret, rerun `db-migrate-user`, restart audit-logger).

@@ -105,12 +105,9 @@ tests:
 
       # Point-in-time archives (ADR-0031): db-backup-incremental runs hourly. The
       # binlog archive last succeeded at 60m: stale once 2 h old (180m) plus
-      # `for`. The oplogs keep succeeding. A daily-job series, however old, is not
-      # an incremental archive.
+      # `for`. A daily-job series, however old, is not an incremental archive.
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql-binlog",run="incremental"}'
         values: '0x59 3600x140'
-      - series: &oplog-last-success 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit-oplog",run="incremental"}'
-        values: '0+60x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
         values: '0x3100'
 
@@ -202,23 +199,6 @@ tests:
         values: '360000000x15'
       - series: 'redis_memory_max_bytes{job="redis",pod="redis-2"}'
         values: '0x15'
-
-      # Two exporters report the same members (deduplicated): member 1 is down,
-      # member 2 is RECOVERING, member 0 is a healthy primary.
-      - series: 'mongodb_members_health{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-0:27017",member_state="PRIMARY",rs_nm="rs0"}'
-        values: '1x10'
-      - series: 'mongodb_members_state{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-0:27017",member_state="PRIMARY",rs_nm="rs0"}'
-        values: '1x10'
-      - series: 'mongodb_members_health{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-1:27017",member_state="(not reachable/healthy)",rs_nm="rs0"}'
-        values: '0x10'
-      - series: 'mongodb_members_state{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-1:27017",member_state="(not reachable/healthy)",rs_nm="rs0"}'
-        values: '8x10'
-      - series: 'mongodb_members_health{job="mongo-audit",instance="c",pod="mongo-audit-2",member_idx="mongo-audit-1:27017",member_state="(not reachable/healthy)",rs_nm="rs0"}'
-        values: '0x10'
-      - series: 'mongodb_members_health{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-2:27017",member_state="RECOVERING",rs_nm="rs0"}'
-        values: '1x10'
-      - series: 'mongodb_members_state{job="mongo-audit",instance="a",pod="mongo-audit-0",member_idx="mongo-audit-2:27017",member_state="RECOVERING",rs_nm="rs0"}'
-        values: '3x10'
 
       - series: 'risk_model_drawdown_ratio{job="risk-execution",mode="paper",symbol="BTCUSDT",model_version="v1"}'
         values: '0.02 0.08+0x30'
@@ -402,7 +382,7 @@ tests:
           - exp_labels: {severity: warning, namespace: trading-model, persistentvolumeclaim: mysql-data-mysql-0}
             exp_annotations:
               summary: 'PVC mysql-data-mysql-0 is over 80% full'
-              description: 'Volume mysql-data-mysql-0 is 90% full: a full MySQL, MongoDB, Redis, Prometheus or Loki volume stops writes.'
+              description: 'Volume mysql-data-mysql-0 is 90% full: a full MySQL, Redis, Prometheus or Loki volume stops writes.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubepersistentvolumefillingup'
       - eval_time: 16m
         alertname: NodeFilesystemAlmostFull
@@ -431,19 +411,6 @@ tests:
               summary: 'Redis redis-0 uses over 80 % of its maxmemory'
               description: 'Redis redis-0 has used 90% of its maxmemory for 10 minutes. At 100 % it refuses writes (noeviction): publishes fail with OOM command not allowed until entries are consumed or trimmed.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redismemoryhigh'
-      - eval_time: 6m
-        alertname: MongoDBReplicaSetMemberUnhealthy
-        exp_alerts:
-          - exp_labels: {severity: warning, job: mongo-audit, member_idx: 'mongo-audit-1:27017'}
-            exp_annotations:
-              summary: 'MongoDB mongo-audit member mongo-audit-1:27017 is not healthy'
-              description: 'Replica set member mongo-audit-1:27017 of mongo-audit is unreachable, or neither primary nor secondary, for 5 minutes: one more failure and the replica set loses its majority.'
-              runbook_url: &infrastructure-mongodbreplicasetmemberunhealthy-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbreplicasetmemberunhealthy'
-          - exp_labels: {severity: warning, job: mongo-audit, member_idx: 'mongo-audit-2:27017'}
-            exp_annotations:
-              summary: 'MongoDB mongo-audit member mongo-audit-2:27017 is not healthy'
-              description: 'Replica set member mongo-audit-2:27017 of mongo-audit is unreachable, or neither primary nor secondary, for 5 minutes: one more failure and the replica set loses its majority.'
-              runbook_url: *infrastructure-mongodbreplicasetmemberunhealthy-runbook
       - eval_time: 10m
         alertname: ModelDrawdownAboveTest
         exp_alerts: []
@@ -529,20 +496,6 @@ tests:
       - series: 'mm_journal_trimmed_pending_total{job="audit-logger",instance="m",topic="market.candle",service="trader-trainer"}'
         values: '_ _ 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
 
-      - series: *oplog-last-success
-        values: '0+60x200'
-
-      # mongo-test: only secondaries. mongo-audit: a primary. The standalone
-      # compose mongod has no replica set metric at all: silent.
-      - series: 'mongodb_myState{job="mongo-test",instance="a",pod="mongo-test-0",rs_nm="rs0"}'
-        values: '2x10'
-      - series: 'mongodb_members_state{job="mongo-test",instance="a",pod="mongo-test-0",member_idx="mongo-test-0:27017",member_state="SECONDARY",rs_nm="rs0"}'
-        values: '2x10'
-      - series: 'mongodb_myState{job="mongo-audit",instance="b",pod="mongo-audit-0",rs_nm="rs0-audit"}'
-        values: '1x10'
-      - series: 'mongodb_members_state{job="mongo-audit",instance="b",pod="mongo-audit-0",member_idx="mongo-audit-0:27017",member_state="PRIMARY",rs_nm="rs0-audit"}'
-        values: '1x10'
-
       - series: 'risk_orders_total{job="risk-execution",mode="live",outcome="broker_rejected"}'
         values: '0+1x90'
       - series: 'decision_intents_total{job="decision-consumer",outcome="broker_rejected",reason="min_notional"}'
@@ -583,17 +536,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, component: mysql-binlog, run: incremental}
             exp_annotations:
-              summary: 'A binlog or oplog is no longer archived: mysql-binlog'
+              summary: 'The binlog is no longer archived: mysql-binlog'
               description: 'db-backup-incremental reported nothing for mysql-binlog (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
               runbook_url: &backup-dr-monitoring-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
-      - eval_time: 3m
-        alertname: MongoDBReplicaSetNoPrimary
-        exp_alerts:
-          - exp_labels: {severity: critical, job: mongo-test}
-            exp_annotations:
-              summary: 'MongoDB mongo-test has no primary'
-              description: 'No member of the mongo-test replica set is primary for 2 minutes: writes fail (audit events).'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbreplicasetnoprimary'
       - eval_time: 35m
         alertname: RiskRejectRatioHigh
         exp_alerts:
@@ -915,10 +860,6 @@ tests:
     interval: 10m
     input_series:
       # The risk-execution state stops being backed up.
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb"}'
-        values: '0+600x200'
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit"}'
-        values: '0+600x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
         values: '0+600x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="checkpoints"}'

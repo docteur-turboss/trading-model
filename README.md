@@ -30,7 +30,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
 | Security      | mTLS between services; database TLS per ADR-0060           |
-| Databases     | MongoDB, MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
+| Databases     | MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |
 | Testing       | Jest + Stryker (weekly mutation run)                       |
 | Observability | Prometheus + Grafana + Jaeger + Loki                       |
@@ -55,7 +55,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, backoff-config. Zero dependencies |
 | `@trading-model/contracts` | Shared runtime-free contracts: events, message types, service resolver types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, retry |
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
-| `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
+| `@trading-model/persistence` | Redis client and readiness check, MySQL settings from the environment |
 | `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, circuit breaker, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
 | `@trading-model/messaging-client` | Typed event messaging and DNS service resolution |
 
@@ -83,7 +83,7 @@ bun run docs:generate        # TypeDoc HTML
 
 - **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); no workflow deploys it
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SOPS secrets)
-- **Backup:** Daily CronJob → MongoDB (audit) + MySQL + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
+- **Backup:** Daily CronJob → MySQL (market data, audit trail) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SOPS + age files per environment, decrypted by `deploy.yml` into a standard Secret
 - **Probes:** `startupProbe` (90s window) + `livenessProbe` + `readinessProbe` on all services
 - **Identity/mTLS:** cert-manager CSI driver (K8s) / `certs` job (compose) issuing SPIFFE SVIDs (ADR-0011)
@@ -107,8 +107,8 @@ The pre-push git hook is `.husky/pre-push`.
 
 ## Security
 
-- **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
-- **mTLS between services (ADR-0011):** SPIFFE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
+- **OWASP-hardened:** query injection tests, timed-safe token comparison, log redaction
+- **mTLS between services (ADR-0011):** SPIFFE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
 - **Secrets:** SOPS + age, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring

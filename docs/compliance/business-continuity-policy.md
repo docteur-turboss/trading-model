@@ -9,7 +9,7 @@
 
 This policy defines the Business Continuity (BC) and Disaster Recovery (DR) framework for the trading-model platform. It ensures that critical platform functions can be maintained or restored within defined timeframes in the event of a disruption.
 
-**Scope:** All services and shared packages, databases (MongoDB, MySQL, Redis), CI/CD infrastructure, and supporting observability stack.
+**Scope:** All services and shared packages, databases (MySQL, Redis), CI/CD infrastructure, and supporting observability stack.
 
 ## 2. Business Impact Analysis (BIA)
 
@@ -43,8 +43,8 @@ recovery within 4 hours" of the annual full recovery drill (§ 7). A service
 whose data is lost is back within the data-store RTO, not the tier RTO.
 
 **Data RPO, as committed (ADR-0031):** the databases are recovered to within
-**1 hour** of an incident: MongoDB `mongo-audit`, MySQL
-`financial_scraper` (hourly binlog / oplog archives,
+**1 hour** of an incident: MySQL `financial_scraper`, audit trail included
+(hourly binlog archives,
 point-in-time restore over the last 72 hours, daily backups for 30 days before
 that). This is the
 RPO of the data behind every tier: the ≤ 5 minutes of T2 (audit-logger) is not
@@ -73,13 +73,12 @@ met for its data, which is recovered to within 1 hour.
 3. **Recovery:** Service resumes within seconds (stateless) to minutes (stateful with warm-up)
 4. **Verification:** Health endpoint returns 200
 
-#### 3.2.2 Database Node Failure (MongoDB)
+#### 3.2.2 Database Node Failure (MySQL)
 
-1. **Detection:** Prometheus alert — MongoDB replica set state change
-2. **Response:** Automatic failover to secondary replica (MongoDB replica set, ≤ 5s)
-3. **Recovery:** Failed node re-joins as secondary after repair
-4. **Backup:** daily dump plus hourly oplog archives, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031).
-5. **Verification:** Replica set status: `rs.status().ok === 1`
+1. **Detection:** Prometheus alert `MySQLDown`
+2. **Response:** Kubernetes reschedules the `mysql` StatefulSet pod; its volume follows it
+3. **Recovery:** restore if the volume is lost: daily dump plus hourly binlog archives, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031)
+4. **Verification:** `scripts/verify-restore-k8s.sh` after a restore, readiness of financial-scraper and audit-logger
 
 #### 3.2.3 SVID Issuance Outage
 
@@ -104,14 +103,14 @@ Backup schedule, retention, encryption, verification and restore drills: see [BA
 cert-manager ────────────────────┐
                                 │
                                 ├──► All Other Services
-Database (MongoDB/MySQL/Redis)──┤
+Database (MySQL/Redis)──────────┤
                                 │
 Monitoring Stack ───────────────┘
 ```
 
 **Ordered recovery sequence:**
 
-1. **Databases** — MongoDB, MySQL, Redis (restore from backup if needed)
+1. **Databases** — MySQL, Redis (restore from backup if needed)
 2. **cert-manager and its CSI driver** — issue the SVIDs (a new CA if it was lost)
 3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside each service (ADR-0073)
 4. **Monitoring Stack** — Prometheus, Grafana, Loki, Jaeger

@@ -9,7 +9,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 - cert-manager for TLS certificate management; its CSI driver for the pods' SPIFFE certificates
   is applied by `bash scripts/deploy-identity.sh cluster` (chart `cert-manager-csi-driver`,
   `deploy/k8s/csi-driver/values.yaml`; rerun it when the chart version changes)
-- Default StorageClass for the ReadWriteOnce PVCs (MySQL, MongoDB, Redis,
+- Default StorageClass for the ReadWriteOnce PVCs (MySQL, Redis,
   Prometheus, Grafana, Loki)
 - A ReadWriteMany StorageClass named `rwx-csi` (NFS, EFS, Azure Files...) for
   the trainer checkpoints PVC (`trainer-checkpoints-pvc`)
@@ -132,14 +132,14 @@ Recompute (per container; multiply by replicas, or the HPA min/max above, and su
       | [$n,$r,.name,.resources.requests.cpu,.resources.requests.memory,.resources.limits.cpu,.resources.limits.memory] | @tsv'
 ```
 
-Persistent volumes: **310 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
+Persistent volumes: **260 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
 
 | Component             | Volumes          | GiB |
 | --------------------- | ---------------- | --- |
 | Prometheus            | 2 × 50           | 100 |
 | `backup-data`         | 1 × 100          | 100 |
 | Trainer checkpoints, model evaluations, risk execution | 1 × 1 each | 3 |
-| MongoDB audit, Redis  | 3 × 10 each      | 60  |
+| Redis                 | 1 × 10           | 10  |
 | MySQL                 | 1 × 20           | 20  |
 | Grafana, Loki         | 10 each          | 20  |
 | Jaeger, Alertmanager (2 × 1) | 5 + 2 | 7 |

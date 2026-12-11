@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #  Trading Model — Prove that an age private key decrypts the real backups
 #  Usage:  bash scripts/verify-backup-key.sh --identity KEY_FILE [--dir DIR | --offsite]
-#            [--timestamp TS] [--tier T] [--components mongodb-audit,mysql,mysql-core,checkpoints,risk]
+#            [--timestamp TS] [--tier T] [--components mysql,mysql-core,checkpoints,risk]
 #          --offsite: BACKUP_S3_BUCKET + AWS_* (+ RCLONE_S3_*), as scripts/fetch-offsite.sh
 #
 #  Only decrypting proves that a key still opens the backups (issue #327,
@@ -18,7 +18,7 @@ DIR=""
 OFFSITE=false
 TIMESTAMP=""
 TIER=""
-COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
+COMPONENTS="mysql,checkpoints,risk"
 
 usage() {
 	sed -n 3,5p "$0" | sed 's/^#  //'

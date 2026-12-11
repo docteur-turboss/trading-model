@@ -17,7 +17,7 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 
 | Layer | May depend on | Must not depend on |
 | ----- | ------------- | ------------------ |
-| `domain/` | primitives, contracts, other `domain/` code | adapters, infrastructure, application (own or another package's), IO/framework libraries (mongodb, ioredis, express, prom-client, node:fs …), `@trading-model/persistence` |
+| `domain/` | primitives, contracts, other `domain/` code | adapters, infrastructure, application (own or another package's), IO/framework libraries (ioredis, express, prom-client, node:fs …), `@trading-model/persistence` |
 | `application/` | `domain/`, ports, `config/` read-only settings, `@trading-model/contracts/logger-registry` | its own `adapters/` and `infrastructure/`, another package's `adapters/`/`infrastructure/` layers, IO libraries |
 | `adapters/` | `domain/`, `application/`, `config/metrics` | the rest of `config/` (injected as parameters) |
 | `config/container.ts` | everything | — (composition root: the only place concrete adapters are bound to ports) |
@@ -28,7 +28,7 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 - **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/runtime-http/infrastructure/logger`.
 - **Runtime settings** are injected as plain objects (`SchedulerConfig`, `TrainingSettings`, `DlqReplaySettings`). When configuration may change after wiring, the container exposes them as **getters reading `ENV` on access**.
 - **Metrics** reach the domain only through ports or hooks (`DiscoveryMetricsPort`, `GaTelemetry`, `MarketDataBuffer.onDataAdded`); the Prometheus collectors stay in `config/metrics.ts` / `infrastructure/monitoring/`.
-- **Reclassify before abstracting**: a file that builds HTTP responses is an inbound adapter, a file that queries MongoDB is an outbound adapter, whatever folder it lived in. Ports are introduced only for the orchestration that genuinely belongs to the application layer.
+- **Reclassify before abstracting**: a file that builds HTTP responses is an inbound adapter, a file that queries a database is an outbound adapter, whatever folder it lived in. Ports are introduced only for the orchestration that genuinely belongs to the application layer.
 - Entry points are `src/application/index.ts` in every service (dlq-service and trader-trainer moved from `infrastructure/…`); `package.json` `main`/`dev`, Dockerfile `CMD` and the TypeDoc config were updated accordingly.
 
 ### Result
@@ -57,7 +57,7 @@ Applied the same day to discovery-server, audit-logger, financial-scraper, trade
 `bun run arch:check` (dependency-cruiser, rules in `.dependency-cruiser.cjs`; `.husky/pre-push` and the CI `lint` job) fails, over `packages/*/src` and `services/*/src`, on:
 
 - a **runtime import cycle** (a cycle made only of `import type` / `export type` edges is allowed);
-- a **layer violation** (services only, type imports included): an `application/` file importing `adapters/` or `infrastructure/` (`application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt; a dynamic `import()` is a composition root's and is allowed); a `domain/` file importing `adapters/`, `infrastructure/`, `application/`, `config/` or `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`; an `adapters/` file importing `config/` (`config/metrics` excepted): what it needs is a parameter.
+- a **layer violation** (services only, type imports included): an `application/` file importing `adapters/` or `infrastructure/` (`application/index.ts`, `server.ts` and `telemetry.ts` are the startup files and are exempt; a dynamic `import()` is a composition root's and is allowed); a `domain/` file importing `adapters/`, `infrastructure/`, `application/`, `config/` or `express`, `ioredis`, `mysql2`, `prom-client`; an `adapters/` file importing `config/` (`config/metrics` excepted): what it needs is a parameter.
 
 There is no baseline: a finding is fixed in the change that adds it.
 

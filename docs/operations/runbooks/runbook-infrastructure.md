@@ -6,15 +6,14 @@ Sources ([ADR-0056](../../adr/0056-infrastructure-metrics-exporters.md)):
 kube-state-metrics, kubelet/cAdvisor, node-exporter and one exporter sidecar per
 database pod. In compose, the rules on `kube_*` and `kubelet_*` have no data.
 
-An exporter that cannot log in reports its database down: `MySQLDown`,
-`RedisDown` and `MongoDBDown` also fire when the `exporter` user is missing or has another
+An exporter that cannot log in reports its database down: `MySQLDown` and
+`RedisDown` also fire when the `exporter` user is missing or has another
 password. Look at the exporter logs first:
 
 ```bash
 NS=trading-model
 kubectl -n $NS logs mysql-0 -c mysqld-exporter --tail=20     # "Access denied" = user
 kubectl -n $NS logs redis-0 -c redis-exporter --tail=20      # "WRONGPASS" = user
-kubectl -n $NS logs mongo-audit-0 -c mongodb-exporter --tail=20
 ```
 
 The users come from the keys `MYSQL_EXPORTER_PASSWORD` and
@@ -107,7 +106,7 @@ kubectl -n $NS exec <pod> -- df -h <mount path>
 - `mysql-data-*`: market data grows; check that `db-retention` runs
   ([BACKUP_DR](../../deployment/BACKUP_DR.md#retention-job)), then grow the
   volume.
-- `mongo-*-data-*`, `redis-data-*`: grow the volume; for Redis also check the
+- `redis-data-*`: grow the volume; for Redis also check the
   journal backlog ([runbook-message-bus-outage](runbook-message-bus-outage.md#3-backlog-of-a-subscriber)).
 - `prometheus-data-*`, `data-loki-*`: retention (Prometheus 30 days) or volume size.
 - `backup-data`: `BackupVolumeFilling` covers it ([BACKUP_DR](../../deployment/BACKUP_DR.md#monitoring)).
@@ -166,12 +165,6 @@ kubectl -n $NS top pod -l app.kubernetes.io/component=redis
 A subscriber group stopped during a burst: restart it so it reads and acks.
 Otherwise raise the `redis` container memory limit and `--maxmemory` (75 % of it) in `redis.yaml`.
 
-## MongoDBDown
-
-The exporter sidecar cannot reach or log in to `mongod` on `127.0.0.1:27017` of its pod:
-check the exporter logs ([above](#where-the-metrics-come-from)), then
-[runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
-
 ## EventLoopLagHigh
 
 A blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
@@ -202,8 +195,8 @@ failed Job and rerun `bun scripts/migrate.mjs index-build` through
 `status.currentRevision` differs from `status.updateRevision` for 24 hours: the
 pods run an older pod template than the one applied. On `staging-local` this is
 the `partition: 1` of issue #700 (a deploy never restarts the data pods), so
-new sidecars such as the exporters do not run and `MySQLDown`, `RedisDown` and
-`MongoDBDown` stay silent.
+new sidecars such as the exporters do not run and `MySQLDown` and `RedisDown`
+stay silent.
 
 ```bash
 kubectl -n $NS get sts -o custom-columns=NAME:.metadata.name,CUR:.status.currentRevision,UPD:.status.updateRevision
@@ -212,27 +205,3 @@ kubectl -n $NS get sts -o custom-columns=NAME:.metadata.name,CUR:.status.current
 Do the planned restart of the section "Database pods across releases" of
 [STAGING_LOCAL](../../deployment/STAGING_LOCAL.md#database-pods-across-releases).
 Elsewhere (no partition), the rollout is blocked: look at the pod events.
-
-## MongoDBReplicaSetMemberUnhealthy
-
-A member of `mongo-audit` (label `member_idx`) is unreachable or
-neither primary nor secondary (`RECOVERING`, `STARTUP2`, `DOWN`...) for 5
-minutes. The set still has a majority, one more failure takes it away.
-
-`mongo_tool` setup: [MongoDB (audit trail)](runbook-database-failover.md#mongodb-audit-trail).
-
-```bash
-mongo_tool root mongo-audit-0 mongosh --quiet --eval \
-  'rs.status().members.map((m) => [m.name, m.stateStr, m.health, m.lastHeartbeatMessage])'
-```
-
-A member far behind (`RECOVERING`, oplog too short) must resync: follow
-[runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
-
-## MongoDBReplicaSetNoPrimary
-
-No member of the replica set reports `PRIMARY` for 2 minutes: writes fail
-(audit events). Follow
-[runbook-database-failover#no-primary-elected](runbook-database-failover.md#no-primary-elected).
-For `mongo-audit`, check the audit chain afterwards
-([runbook-audit-chain-broken](runbook-audit-chain-broken.md)).

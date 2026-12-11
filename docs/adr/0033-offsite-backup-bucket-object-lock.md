@@ -32,7 +32,7 @@ The off-site copy is the only copy left after the loss of the cluster, yet the c
 
 - Production deploys fail until the bucket has Object Lock in compliance mode with a 30- or 31-day default retention, or until `BACKUP_S3_IMMUTABILITY_CHECK=warn` is set. Object Lock is enabled at bucket creation on most providers (AWS also on an existing versioned bucket): an existing bucket without it is replaced, not converted.
 - Weekly and monthly copies older than 30 days are protected by the credentials' missing delete right, not by the lock: someone holding the account's admin credentials can still delete them. Accepted; per-object retention is the next step if needed.
-- Binlog and oplog archives (ADR-0031) stay locked 30 days though their lifecycle rule hides them after 3: storage of about 30 days of archives instead of 3.
+- Binlog archives (ADR-0031) stay locked 30 days though their lifecycle rule hides them after 3: storage of about 30 days of archives instead of 3.
 - Under Object Lock the bucket is versioned: lifecycle expiry puts a delete marker, noncurrent versions need their own expiry rule (`BACKUP_DR.md`, Off-site tiers). rclone `copy --s3-no-check-bucket` only adds versions (verified on 2026-11-03 against an S3 emulator with Object Lock: uploads, multipart, re-copy skipped, modification-time update as a new version, delete of a locked version refused).
 - Trust moves to the provider's Object Lock implementation, as for the anchors (ADR-0027). The real configuration of the production bucket is outside the repository: the check proves it at each deploy, not continuously.
 - No error is swallowed (ADR-0017): an unreadable configuration is a problem, never a pass.

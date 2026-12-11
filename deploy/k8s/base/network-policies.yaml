@@ -260,32 +260,8 @@ spec:
         - port: 443
           protocol: TCP
 ---
-# MongoDB (dlq) replica set peers, as mongo-audit-network-policy does.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: mongodb-egress
-  labels:
-    app.kubernetes.io/component: mongodb
-    app.kubernetes.io/part-of: trading-model
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: mongodb
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: mongodb
-      ports:
-        - port: 27017
-          protocol: TCP
----
 # otel-collector exports to Jaeger (4317); blackbox-exporter probes the
-# services' /ping (3000) and the edge-proxy's (8080), and the mongo-audit
-# certificate expiry (27017, mongo-audit pods only).
+# services' /ping (3000) and the edge-proxy's (8080).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -309,13 +285,6 @@ spec:
         - port: 4317
           protocol: TCP
         - port: 8080
-          protocol: TCP
-    - to:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: mongodb-audit
-      ports:
-        - port: 27017
           protocol: TCP
 ---
 # kube-state-metrics (component `metrics`) and the Prometheus Operator use the API server. The backup CronJobs
@@ -382,8 +351,6 @@ spec:
           - db-migrate-user
           - db-index-build
           - retention
-          - mongodb-init
-          - mongodb-audit-init
   policyTypes:
     - Egress
   egress:
@@ -391,8 +358,6 @@ spec:
         - podSelector: {}
       ports:
         - port: 3306
-          protocol: TCP
-        - port: 27017
           protocol: TCP
 ---
 # backup-metrics-exporter: read by Prometheus only.

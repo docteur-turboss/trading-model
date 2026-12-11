@@ -56,8 +56,8 @@ flowchart TB
 
   binance["Binance"] --> fs
   sig["Public signal sources<br/>(signal-registry.json)"] --> fs
-  fs --> mysql[("MySQL<br/>market data")]
-  al --> mongoA[("MongoDB audit<br/>mongo-audit in K8s")]
+  fs --> mysql[("MySQL<br/>market data, audit trail")]
+  al --> mysql
   al --> redis[("Redis<br/>bus journal")]
   tt --> ckpt[("checkpoints volume")]
 
@@ -74,7 +74,7 @@ flowchart TB
   prom -.->|"scrape /metrics"| services
 ```
 
-The bus is a library in each service, over Redis Streams (ADR-0073). MongoDB belongs to audit-logger: compose runs one `mongo` container (database `audit-logger`); K8s runs one StatefulSet, `mongo-audit`.
+The bus is a library in each service, over Redis Streams (ADR-0073). MySQL holds the market data and the audit trail of audit-logger.
 
 ## 3. Kubernetes deployment
 
@@ -93,7 +93,6 @@ flowchart TB
       dc -->|"candles"| svc
     end
     svc --> mysql["StatefulSet mysql"]
-    svc --> mA["StatefulSet mongo-audit"]
     svc --> rd["StatefulSet redis (1 pod)"]
     tt & re & dc --> rd
     ca["Issuer spiffe-ca (cert-manager)"]

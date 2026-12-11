@@ -90,18 +90,6 @@ groups:
           description: 'The served X.509-SVID expires in less than 15 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
 
-      - alert: MongoServerCertificateExpiring
-        # cert-manager renews 30 days before the end and the tls-reload sidecar
-        # reloads mongod within minutes: 7 days left means a member still serves the old one.
-        expr: probe_ssl_earliest_cert_expiry{job="blackbox-mongo-audit"} - time() < 7 * 86400
-        for: 1h
-        labels:
-          severity: warning
-        annotations:
-          summary: 'mongo-audit certificate close to expiry on {{ $labels.instance }}'
-          description: 'The server certificate served by {{ $labels.instance }} expires in less than 7 days: cert-manager has not renewed it or the tls-reload sidecar has not reloaded mongod; audit-logger and the exporter are refused when it expires.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring'
-
       - alert: HttpCircuitBreakerRejecting
         expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
         for: 10m
@@ -165,25 +153,25 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupIncrementalMissing
-        expr: '(absent(backup_last_success_timestamp{component="mysql-binlog",run="incremental"}) or absent(backup_last_success_timestamp{component="mongodb-audit-oplog",run="incremental"}))'
+        expr: 'absent(backup_last_success_timestamp{component="mysql-binlog",run="incremental"})'
         for: 2h
         labels:
           severity: warning
         annotations:
-          summary: 'A binlog or oplog is no longer archived: {{ $labels.component }}'
+          summary: 'The binlog is no longer archived: {{ $labels.component }}'
           description: 'db-backup-incremental reported nothing for {{ $labels.component }} (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
-      # A run of a flux failed (S3, pod, oplog read). The next run retries it,
+      # A run of a flux failed (S3, pod, binlog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|mongodb-audit-oplog"} == 0'
+        expr: 'backup_last_status{run="incremental",component="mysql-binlog"} == 0'
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: 'Point-in-time archive run failed: {{ $labels.component }}'
-          description: 'The last db-backup-incremental run could not archive {{ $labels.component }}: see the job logs. A gap (binlog purged, oplog overwritten) also raises BackupPitrGap.'
+          description: 'The last db-backup-incremental run could not archive {{ $labels.component }}: see the job logs. A gap (binlog purged) also raises BackupPitrGap.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       # The chain lost entries after the newest daily dump: computed from the
@@ -196,7 +184,7 @@ groups:
           severity: critical
         annotations:
           summary: 'Point-in-time recovery broken: {{ $labels.component }}'
-          description: 'The {{ $labels.component }} archives have a gap after the newest daily dump (binlog purged or oplog overwritten before being archived): no restore --until past the gap until the next daily dump succeeds. Take a dump now (BACKUP_DR.md, "Point-in-time chain broken").'
+          description: 'The {{ $labels.component }} archives have a gap after the newest daily dump (binlog purged before being archived): no restore --until past the gap until the next daily dump succeeds. Take a dump now (BACKUP_DR.md, "Point-in-time chain broken").'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#point-in-time-chain-broken'
 
       - alert: BackupMetricsAbsent
@@ -210,7 +198,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mongodb-audit"}) or absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
         for: 26h
         labels:
           severity: warning
@@ -439,7 +427,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Audit trail no longer verified'
-          description: 'audit-logger has not completed an audit chain verification for more than 45 minutes (MongoDB unreachable, or the cycle fails): a broken chain would go unnoticed (runbook-audit-chain-broken).'
+          description: 'audit-logger has not completed an audit chain verification for more than 45 minutes (MySQL unreachable, or the cycle fails): a broken chain would go unnoticed (runbook-audit-chain-broken).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainverificationstale'
 
       - alert: AuditChainAnchoringStale
@@ -829,15 +817,6 @@ groups:
           description: 'Signal windows could not be read from financial-scraper: the sessions train on market data only.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainersignalreaderrors'
 
-      - alert: AuditChainCollisionsExhausted
-        expr: 'sum by (job) (increase(audit_chain_sequence_collisions_total{outcome="exhausted"}[1h])) > 0'
-        labels:
-          severity: warning
-        annotations:
-          summary: 'audit-logger gave up appending an event after repeated chain collisions'
-          description: 'Retries on the chain sequence ran out (writers contend for the head, ADR-0050): the event was not appended.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchaincollisionsexhausted'
-
       - alert: Watchdog
         expr: vector(1)
         for: 0m
@@ -950,7 +929,7 @@ groups:
           severity: warning
         annotations:
           summary: 'PVC {{ $labels.persistentvolumeclaim }} is over 80% full'
-          description: 'Volume {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full: a full MySQL, MongoDB, Redis, Prometheus or Loki volume stops writes.'
+          description: 'Volume {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full: a full MySQL, Redis, Prometheus or Loki volume stops writes.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubepersistentvolumefillingup'
 
       - alert: NodeFilesystemAlmostFull
@@ -1006,16 +985,6 @@ groups:
           description: 'Redis {{ $labels.pod }} has used {{ $value | humanizePercentage }} of its maxmemory for 10 minutes. At 100 % it refuses writes (noeviction): publishes fail with OOM command not allowed until entries are consumed or trimmed.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redismemoryhigh'
 
-      - alert: MongoDBDown
-        expr: mongodb_up == 0
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'MongoDB {{ $labels.job }} {{ $labels.instance }} does not answer its exporter'
-          description: 'mongodb_exporter of {{ $labels.instance }} ({{ $labels.job }}) cannot reach mongod for 5 minutes.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbdown'
-
       # Partitioned StatefulSets (staging-local, issue #700) stay on the old pod
       # template after `kubectl rollout status` reports success.
       - alert: StatefulSetStuckOnOldRevision
@@ -1027,27 +996,3 @@ groups:
           summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} still runs an old revision'
           description: 'StatefulSet {{ $labels.statefulset }} has pods on a revision other than its update revision for 24 hours: a partition holds the rollout back, so new sidecars (exporters) and their alerts are not running.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#statefulsetstuckonoldrevision'
-
-      # Each member's exporter reports every member: max by member dedupes.
-      # State 1 PRIMARY, 2 SECONDARY; anything else (RECOVERING, DOWN...) does not serve.
-      - alert: MongoDBReplicaSetMemberUnhealthy
-        expr: max by (job, member_idx) (mongodb_members_health) == 0 or max by (job, member_idx) (mongodb_members_state != 1 and mongodb_members_state != 2)
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: 'MongoDB {{ $labels.job }} member {{ $labels.member_idx }} is not healthy'
-          description: 'Replica set member {{ $labels.member_idx }} of {{ $labels.job }} is unreachable, or neither primary nor secondary, for 5 minutes: one more failure and the replica set loses its majority.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbreplicasetmemberunhealthy'
-
-      # mongodb_myState exists only where replSetGetStatus answers (not the
-      # standalone compose mongod).
-      - alert: MongoDBReplicaSetNoPrimary
-        expr: count by (job) (mongodb_myState) unless on (job) count by (job) (mongodb_members_state == 1)
-        for: 2m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'MongoDB {{ $labels.job }} has no primary'
-          description: 'No member of the {{ $labels.job }} replica set is primary for 2 minutes: writes fail (audit events).'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbreplicasetnoprimary'

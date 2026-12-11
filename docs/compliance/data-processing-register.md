@@ -43,7 +43,7 @@ This register documents the processing activities of the trading-model platform,
 | **Recipients**           | Internal platform services only                                                                           |
 | **Transfers outside EU** | None — all services are self-hosted                                                                       |
 | **Retention period**     | payloads journaled 24 h in Redis Streams (`JOURNAL_RETENTION_MS` = 24 h, `XADD … MINID` trim; AOF + replication; one ACL user per service, ADR-0048, ADR-0073), no personal data by design. Dead letters stay in the dead streams until an operator replays or deletes them, 7 days at most (`DEAD_LETTER_RETENTION_MS`, `XADD … MINID` trim) |
-| **Technical measures**   | mTLS between services (databases: MongoDB, MySQL and Redis require TLS), payload sanitization, deduplication                                                      |
+| **Technical measures**   | mTLS between services (databases: MySQL and Redis require TLS), payload sanitization, deduplication                                                      |
 | **System**               | bus library in each service (Redis Streams journal, consumed in process) → dead streams (Redis)                                       |
 
 ## Processing Activity 3: Audit Logging
@@ -53,11 +53,11 @@ This register documents the processing activities of the trading-model platform,
 | **Purpose**              | Hash-chained audit trail of service events, decisions and errors, for traceability                               |
 | **Data categories**      | Service event metadata (publisher identity, message ID, topic, correlation ID, timestamp), payload snapshots     |
 | **Personal data**        | None, except the operator pseudonym in `actor` of `dlq.*` events (activity 8)                                          |
-| **Recipients**           | Internal: operators (read-only, via api-gateway), compliance (MongoDB queries)                                   |
+| **Recipients**           | Internal: operators (read-only, via api-gateway), compliance (MySQL queries)                                   |
 | **Transfers outside EU** | None                                                                                                             |
 | **Retention period**     | 1827 days (5 years): `AUDIT_RETENTION_DAYS`, TTL index on the `ttl` field set at insert                          |
 | **Technical measures**   | Append-only hash chain verified every 15 min and anchored (ADR-0027), LUKS2 data disks, age-encrypted backups                                   |
-| **System**               | audit-logger → MongoDB (`audit_events`)                                                                          |
+| **System**               | audit-logger → MySQL (`audit_events`)                                                                          |
 
 ## Processing Activity 4: Workload Identity (SPIFFE SVIDs)
 
@@ -126,6 +126,6 @@ This register documents the processing activities of the trading-model platform,
 | **Transfers outside EU** | None from the platform; the identity provider's region is the operator's choice: see its sheet in `third-party-dpas.md` |
 | **Retention period**     | Grafana accounts (PVC `grafana-data`): deleted when the operator leaves, at the latest at the quarterly Grafana account review. Login logs: 31 days (Loki). `actor`: 1827 days in the immutable audit chain; before delivery, in `risk-event-outbox.json` of the risk-execution PVC (up to 1000 events, removed once the bus accepts them) (Art. 17(3)(b) when a record-keeping obligation applies, otherwise (e)) |
 | **Technical measures**   | Key names and the `dlq-cli` `<operator>` must be pseudonyms (`op-01`, ADR-0059); the mapping to a person is kept outside the system, so erasing an operator means destroying its mapping row, never touching the chain. Viewer role by default, `GRAFANA_OIDC_ALLOWED_DOMAINS` |
-| **System**               | Grafana (`grafana-data`), Promtail → Loki, audit-logger → MongoDB                                    |
+| **System**               | Grafana (`grafana-data`), Promtail → Loki, audit-logger → MySQL                                    |
 
 For callers, since a truncated address cannot be linked to a requester, Art. 11 applies (no additional data collected to identify them).

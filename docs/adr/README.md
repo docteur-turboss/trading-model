@@ -12,7 +12,7 @@ An ADR documents a significant architectural decision, including the context, al
 | --------------------------------------------- | ------------------------------------------------------ | -------- | ------- |
 | [ADR-0001](./0001-ga-dqn-training.md)         | Genetic Algorithm + Deep Q-Learning for Agent Training | Accepted | 2026-06 |
 | ADR-0002 | Redis Streams for Inter-Service Messaging | Deleted (superseded by ADR-0019) | 2026-06 |
-| ADR-0003 | MongoDB for Audit and DLQ Persistence | Deleted (superseded by ADR-0020) | 2026-06 |
+| ADR-0003 | Audit and DLQ Persistence | Deleted (superseded by ADR-0020) | 2026-06 |
 | ADR-0004 | MySQL with Group Replication for Market Data | Deleted (superseded by ADR-0020) | 2026-06 |
 | ADR-0005 | Mutual TLS for All Inter-Service Communication | Deleted (superseded by ADR-0011) | 2026-06 |
 | [ADR-0006](./0006-monorepo-bun-workspaces.md) | Monorepo Structure with bun Workspaces                 | Accepted | 2026-06 |
@@ -28,17 +28,17 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0017](./0017-no-swallowed-errors.md) | No Swallowed Errors — Lint Rule, GritQL Plugin and Review Criterion | Accepted | 2026-10 |
 | [ADR-0018](./0018-temporary-frontend-removal.md) | Temporary Removal of the Admin Frontend (`admin-interface`) | Accepted | 2026-10 |
 | ADR-0019 | Message Broker As Built — HTTP Pub/Sub Without Message Persistence | Deleted (superseded by ADR-0048, then ADR-0073) | 2026-10 |
-| [ADR-0020](./0020-database-topology-as-deployed.md) | Database Topology As Deployed — MySQL and MongoDB | Accepted | 2026-10 |
+| [ADR-0020](./0020-database-topology-as-deployed.md) | Database Topology As Deployed — MySQL | Accepted | 2026-10 |
 | [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) | HTTP API Schemas Owned by Services, OpenAPI Generated From Zod | Accepted | 2026-10 |
 | [ADR-0022](./0022-versioned-model-artifacts.md) | Versioned Model Artifacts Instead of Genomes in the Public API | Accepted | 2026-10 |
 | ADR-0023 | Discovery Registry Shared Through Redis | Deleted (superseded by ADR-0072) | 2026-10 |
 | [ADR-0024](./0024-pod-spread-across-nodes.md) | Replicas Spread Evenly Across Nodes | Accepted | 2026-10 |
 | [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md) | GA Fitness Computed on Wallet PnL and Selected by `fitnessType`; DQN Learning From Its Own Experience | Accepted | 2026-10 |
 | [ADR-0026](./0026-binance-public-market-data-kept.md) | Binance Kept as the Market Data Source While Its Public API Answers From the EU | Accepted | 2026-10 |
-| [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) | Audit Trail Verified by audit-logger and Anchored Outside MongoDB | Accepted | 2026-10 |
+| [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) | Audit Trail Verified by audit-logger and Anchored Outside the Database | Accepted | 2026-10 |
 | [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md) | Orphan Subsystems Retired (audit-logger Job Scheduler, `@trading-model/jobs`) and Reachability Made a Gate | Accepted | 2026-10 |
 | [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) | Point-in-Time Features and Explicit Success Criteria for the MT4 Walk-Forward Validation | Accepted | 2026-10 |
-| [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) | Point-in-Time Recovery From Hourly Binlog and Oplog Archives (RPO 1 h, 72 h Window) | Accepted | 2026-11 |
+| [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) | Point-in-Time Recovery From Hourly Binlog Archives (RPO 1 h, 72 h Window) | Accepted | 2026-11 |
 | [ADR-0032](./0032-gfs-backup-retention.md) | Grandfather-Father-Son Backup Retention, Long Tiers Off-site for the Audit Trail and MySQL | Accepted | 2026-11 |
 | [ADR-0033](./0033-offsite-backup-bucket-object-lock.md) | Off-site Backup Bucket Under Object Lock (Compliance, 30-31 Days), Checked Before Every Deploy | Accepted | 2026-11 |
 | [ADR-0034](./0034-backup-key-custody-and-weekly-escrow-check.md) | Two Backup Keys in Production, Escrow Key Verified Weekly by GitHub Actions | Accepted | 2026-11 |
@@ -57,9 +57,9 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0047](./0047-redis-isolation-per-service.md) | Redis Isolated Per Service — ACL Users, In-Process Address Cache, In-Memory DLQ Rate Limiter | Accepted | 2026-11 |
 | ADR-0048 | Durable Message Journal in Redis Streams — Accept First, Deliver Afterwards | Deleted (superseded by ADR-0073) | 2026-11 |
 | [ADR-0049](./0049-downstream-context-for-models-and-signals.md) | Downstream Context and Contract for Trained Models and Collected Signals | Accepted | 2026-11 |
-| [ADR-0050](./0050-audit-chain-single-writer-lease.md) | One Writer at a Time on the Audit Chain Head (Lease) | Accepted | 2026-11 |
+| [ADR-0050](./0050-audit-chain-single-writer-lease.md) | One Writer at a Time on the Audit Chain Head (MySQL Named Lock) | Accepted | 2026-11 |
 | [ADR-0051](./0051-mysql-retention-cronjob.md) | MySQL Retention Job for Market Data and Signals (CronJob, `retention` User) | Accepted | 2026-11 |
-| [ADR-0052](./0052-audit-chain-amortized-lease-batched-writes.md) | Amortized Audit Chain Lease and Batched Writes | Accepted | 2026-11 |
+| ADR-0052 | Amortized Audit Chain Lease and Batched Writes | Deleted (folded into ADR-0050) | 2026-11 |
 | [ADR-0053](./0053-order-books-persisted-not-served.md) | Order Books Persisted in MySQL for Replay, Not Served by the API | Accepted | 2026-11 |
 | [ADR-0054](./0054-public-read-pagination-and-proxy-response-cap.md) | Keyset Pagination of the Public Market Data Reads, Capped Proxied Answers | Accepted | 2026-11 |
 | [ADR-0055](./0055-observability-storage-retention.md) | Observability Storage on K8s: Jaeger Badger on a PVC, Bounded Loki Retention | Accepted | 2026-11 |
@@ -67,14 +67,14 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0057](./0057-collector-handover-through-a-lease.md) | Collector Handed Over Through a Kubernetes Lease | Accepted | 2026-11 |
 | [ADR-0058](./0058-trainer-handover-through-a-lease.md) | trader-trainer Handed Over Through a Kubernetes Lease | Accepted | 2026-11 |
 | [ADR-0059](./0059-scoped-api-keys-and-dlq-actor.md) | Scoped API Keys, and the Key Name as Actor of DLQ Audit Events | Accepted | 2026-11 |
-| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, MongoDB, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
+| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
 | [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) | N-1 Compatibility of the Public API and the Bus Messages | Accepted | 2026-11 |
 | [ADR-0062](./0062-alerting-path-in-two-replicas-in-production.md) | Alerting Path in Two Replicas in Production | Accepted | 2026-11 |
 | [ADR-0063](./0063-grafana-per-person-access-through-oidc.md) | Grafana Per-Person Access Through OIDC | Accepted | 2026-11 |
 | [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md) | Risk and Execution Context, Independent of the Model, Required Before Any Order Flow | Accepted | 2026-11 |
 | ADR-0065 | SPIRE Server Datastore in SQLite on Its Own Volume, SVID TTL 4 Hours | Deleted (no SPIRE, ADR-0011) | 2026-11 |
 | [ADR-0066](./0066-simulated-fills-at-next-bar-open-with-execution-costs.md) | Simulated Fills at the Next Bar Open With Half-Spread and Slippage Costs | Accepted | 2026-11 |
-| [ADR-0067](./0067-mongodb-authentication.md) | MongoDB Authentication: keyFile, One User per Client, Switch in Two Releases | Accepted | 2026-11 |
+| ADR-0067 | Audit Database Authentication | Deleted (database removed) | 2026-11 |
 | [ADR-0068](./0068-test-segment-for-published-model-metrics.md) | Test Segment for the Published Model Metrics | Accepted | 2026-11 |
 | [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md) | Model Admission Verdict on the Test Segment | Accepted | 2026-11 |
 | ADR-0070 | A Replayed Dead Letter That Fails Again Reopens Its Entry | Deleted (superseded by ADR-0073) | 2026-11 |

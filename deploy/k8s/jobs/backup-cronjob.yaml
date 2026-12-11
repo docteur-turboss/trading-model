@@ -19,7 +19,7 @@ metadata:
   labels:
     app.kubernetes.io/component: backup
   annotations:
-    description: "Daily backup of MongoDB (audit), MySQL, checkpoints and risk-execution state"
+    description: "Daily backup of MySQL (audit trail included), checkpoints and risk-execution state"
 spec:
   schedule: "0 2 * * *"
   concurrencyPolicy: Forbid
@@ -54,7 +54,7 @@ spec:
                 - |
                   set -euo pipefail
                   /scripts/backup-k8s.sh \
-                    --components mongodb,mysql,checkpoints,risk
+                    --components mysql,checkpoints,risk
               # Keys of the Secret as they are: BACKUP_S3_BUCKET, AWS_* and BACKUP_S3_SECONDARY_*.
               envFrom:
                 - secretRef:
@@ -71,7 +71,7 @@ spec:
                 - name: METRICS_FILE
                   value: /backups/metrics/backup.prom
                 # Daily tier only on backup-data (ADR-0032): the weekly and
-                # monthly tiers of mongodb-audit and mysql live off-site, under
+                # monthly tiers of mysql-core live off-site, under
                 # weekly/ and monthly/, expired by the bucket lifecycle rules
                 # (docs/deployment/BACKUP_DR.md, "Off-site tiers").
                 - name: RETENTION_DAYS
@@ -175,7 +175,7 @@ rules:
   # The database StatefulSet pods only (ADR-0094).
   - apiGroups: [""]
     resources: ["pods/exec"]
-    resourceNames: ["mysql-0", "mongo-audit-0", "mongo-audit-1", "mongo-audit-2"]
+    resourceNames: ["mysql-0"]
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["pods/log"]

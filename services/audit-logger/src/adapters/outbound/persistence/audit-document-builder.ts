@@ -6,7 +6,6 @@ import {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
-import { BSON } from "mongodb";
 import { MS_PER_DAY } from "../../../domain/audit-chain";
 import type { AuditEventDocument } from "./audit-repository";
 
@@ -23,6 +22,21 @@ export interface DeliveredEnvelope {
 	payload?: unknown;
 }
 
+/** VARCHAR(255) of the metadata columns (migration 017). */
+const MAX_FIELD = 255;
+
+/**
+ * The string as MySQL stores it: a lone UTF-16 surrogate becomes U+FFFD in
+ * UTF-8, so the hash covers what a read returns.
+ */
+function stored(value: string, field: string): string {
+	const text = Buffer.from(value).toString();
+	if (text.length > MAX_FIELD) {
+		throw new Error(`Audit event ${field} exceeds ${MAX_FIELD} characters`);
+	}
+	return text;
+}
+
 export function buildAuditDocument(
 	{ metadata, payload }: DeliveredEnvelope,
 	ttlDays: number
@@ -33,28 +47,33 @@ export function buildAuditDocument(
 	}
 	// No schema validates emittedAt: an unreadable one would be stored as 1970.
 	const emittedAt = new Date(metadata.emittedAt || Number.NaN);
-	const document: AuditEventDocument = {
+	return {
 		receivedAt: Number.isNaN(emittedAt.getTime()) ? new Date() : emittedAt,
 		ttl: new Date(Date.now() + ttlDays * MS_PER_DAY),
 		dataHash: "",
 		previousHash: "",
 		chainSequence: 0,
 		metadata: {
-			topic: Topic.of(metadata.topic),
+			topic: Topic.of(stored(metadata.topic, "topic")),
 			// Without an event type the topic is stored as is.
-			eventType: metadata.eventType ?? metadata.topic,
-			publisher: ServiceId.of(metadata.publisher?.serviceName ?? "unknown"),
-			instanceId: InstanceId.of(metadata.publisher?.instanceId ?? "unknown"),
-			messageId: MessageId.of(metadata.messageId),
-			correlationId: metadata.correlationId
-				? CorrelationId.of(metadata.correlationId)
-				: undefined,
+			eventType: stored(metadata.eventType ?? metadata.topic, "eventType"),
+			publisher: ServiceId.of(
+				stored(metadata.publisher?.serviceName ?? "unknown", "publisher")
+			),
+			instanceId: InstanceId.of(
+				stored(metadata.publisher?.instanceId ?? "unknown", "instanceId")
+			),
+			messageId: MessageId.of(stored(metadata.messageId, "messageId")),
+			...(metadata.correlationId
+				? {
+						correlationId: CorrelationId.of(
+							stored(metadata.correlationId, "correlationId")
+						),
+					}
+				: {}),
 		},
-		payload,
+		// Stored as JSON text: the hash covers what JSON.parse gives back.
+		payload:
+			payload === undefined ? undefined : JSON.parse(JSON.stringify(payload)),
 	};
-	// The hash must cover what a read returns, and BSON does not keep everything
-	// (a lone UTF-16 surrogate comes back as U+FFFD).
-	return BSON.deserialize(
-		BSON.serialize(document, { ignoreUndefined: true })
-	) as AuditEventDocument;
 }
