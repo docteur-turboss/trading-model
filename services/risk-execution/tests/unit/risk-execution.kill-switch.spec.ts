@@ -64,6 +64,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		const resting = await ctx.submit({ limitPrice: 59_500, quantity: 0.0001 });
 		world.market.BTCUSDT = 30_000; // -2 400 on 0.08 BTC: past 2 % of 100 000
 		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await ctx.svc.tick();
 		expect(ctx.global()).toBe("daily_loss");
 		expect(ctx.state().orders[resting.clientOrderId].status).toBe("cancelled");
 		const restarted = await started({ store: ctx.store, broker: ctx.broker });
@@ -115,6 +117,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		const resting = await ctx.submit({ limitPrice: 59_500, quantity: 0.0001 });
 		world.market.BTCUSDT = 48_000; // -600: past 0.5 %, under the 2 % daily and 1 % symbol limits
 		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await ctx.svc.tick();
 		expect(ctx.global()).toBe("drawdown");
 		expect(ctx.svc.status().drawdownRatio).toBeGreaterThanOrEqual(1);
 		expect(ctx.state().orders[resting.clientOrderId].status).toBe("cancelled");
@@ -138,9 +142,13 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.submit();
 		world.market.BTCUSDT = 48_000; // -600: drawdown only, floor (99 150) not crossed
 		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await ctx.svc.tick();
 		await ctx.svc.rearm(GLOBAL, "reviewed", "owner");
 		await ctx.submit({ referencePrice: 48_000 }); // the stop sold the first position: buy again
 		world.market.BTCUSDT = 42_000; // -300 more: drawdown and floor both crossed
+		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
 		await ctx.svc.tick();
 		await ctx.svc.tick();
 		const engaged = ctx.events
@@ -343,6 +351,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 			1
 		); // the failed cancel only, no illegal transition at each tick
 		world.market.BTCUSDT = 30_000;
+		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
 		await ctx.svc.tick();
 		expect(ctx.global()).toBe("daily_loss");
 		expect(orders()[resting.clientOrderId].status).toBe("cancelled");
