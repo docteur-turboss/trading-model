@@ -15,8 +15,7 @@ import {
 } from "@trading-model/model-runtime/model-manifest";
 import { decideOnLastBar } from "@trading-model/model-runtime/replay";
 import type { DurationMs } from "@trading-model/primitives/primitives";
-import { runJob } from "@trading-model/runtime-http/correlation-id";
-import { TimerHandle } from "@trading-model/runtime-http/timer-handle";
+import { startJobLoop } from "@trading-model/runtime-http/timer-handle";
 import {
 	DECISION_BAR_TO_SEND_SECONDS,
 	DECISION_INTENTS_TOTAL,
@@ -315,30 +314,15 @@ export function createDecisionTick(deps: {
 	};
 }
 
-/** Runs `tick` every `intervalMs`; returns the stop, which resolves once the pass in flight ends. */
+/** Runs `tick` every `intervalMs`, one pass at a time; the stop resolves once the pass in flight ends. */
 export function startDecisionLoop(
 	tick: () => Promise<unknown>,
 	intervalMs: DurationMs
 ): () => Promise<void> {
-	let running: Promise<unknown> | undefined;
-	const timer = new TimerHandle();
-	timer.startInterval(() => {
-		if (running !== undefined) {
-			return;
-		}
-		running = runJob("decision-consumer.tick", tick)
-			.catch((error: unknown) => {
-				DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
-				getLogger().error("decision pass failed", {
-					error: normalizeError(error),
-				});
-			})
-			.finally(() => {
-				running = undefined;
-			});
-	}, intervalMs);
-	return async () => {
-		timer.stop();
-		await running;
-	};
+	return startJobLoop("decision-consumer.tick", tick, intervalMs, (error) => {
+		DECISION_SKIPPED_TOTAL.inc({ reason: "error" });
+		getLogger().error("decision pass failed", {
+			error: normalizeError(error),
+		});
+	});
 }

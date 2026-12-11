@@ -234,8 +234,8 @@ Signal windows could not be read (`tt_signal_read_errors_total`, by `symbol`): t
 
 [model-evaluator](../../services/model-evaluator.md) has no alert of its own.
 Symptom: `ServiceTargetsMissing`, or no
-`model_evaluations_total{outcome="recorded"}` increase after a
-`training.model.published`.
+`mm_messages_delivered_total{job="model-evaluator",topic="training.model.published",status="success"}`
+increase after a `training.model.published`.
 
 ### Diagnosis
 

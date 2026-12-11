@@ -1,15 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import type BusClient from "@trading-model/messaging-client";
-import { MessageMetadataBuilder } from "@trading-model/messaging-client";
 import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
-import {
-	InstanceId,
-	ServiceId,
-	Topic,
-} from "@trading-model/primitives/primitives";
-import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { type PendingRiskEvent, RiskOutbox } from "../application/risk-outbox";
 import type { StatePort } from "../domain/ports";
 import { ENV } from "./env";
@@ -30,14 +22,8 @@ async function _send({
 	fields,
 	messageId,
 }: PendingRiskEvent): Promise<void> {
-	const metadata = new MessageMetadataBuilder(Topic.of(topic), topic, {
-		instanceId: InstanceId.of(ENV.INSTANCE_ID),
-		serviceName: ServiceId.of(ServiceInstanceName.RiskExecutionService),
-	})
-		.setDelivery({ mode: DeliveryMode.AtLeastOnce, requireSubscriber: true })
-		.toJSON();
 	bus ??= createServiceBusClient(ENV);
-	await bus.publish(fields, { ...metadata, messageId });
+	await bus.publish(topic, fields, { messageId, requireSubscriber: true });
 }
 
 /** Wires the outbox to the bus, the metrics and its file, then replays what a previous run kept. */

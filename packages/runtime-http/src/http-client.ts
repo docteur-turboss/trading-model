@@ -1,5 +1,9 @@
 import https from "node:https";
-import type { DurationMs, URLString } from "@trading-model/primitives/primitives";
+import {
+	type DurationMs,
+	URLString,
+} from "@trading-model/primitives/primitives";
+import type { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { sleep } from "@trading-model/primitives/sleep";
 import type { z } from "zod";
 import type { TlsPaths, TlsPemBundle } from "./config/tls-paths";
@@ -22,6 +26,11 @@ import {
 } from "./outbound-metrics";
 
 const DEFAULT_TIMEOUT_MS = 10_000 as DurationMs;
+
+/** URL of `path` on a service: its DNS name (compose service, K8s Service) on HTTPS port 3000 (ADR-0072). */
+export function serviceUrl(name: ServiceInstanceName, path: string): URLString {
+	return URLString.of(`https://${name}:3000${path}`);
+}
 
 interface RequestContext<TResponse> {
 	method: HttpMethod;
@@ -53,7 +62,7 @@ export class HttpClient {
 		...[schema]: SchemaArg<TResponse>
 	): Promise<TResponse | undefined> {
 		return this._request({
-			method: "GET" as HttpMethod,
+			method: "GET",
 			urlStr: url,
 			options,
 			schema,
@@ -67,7 +76,7 @@ export class HttpClient {
 		...[schema]: SchemaArg<TResponse>
 	): Promise<TResponse | undefined> {
 		return this._request({
-			method: "POST" as HttpMethod,
+			method: "POST",
 			urlStr: url,
 			body,
 			options,

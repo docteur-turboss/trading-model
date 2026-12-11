@@ -1,5 +1,5 @@
+import { RlParamsSchema } from "@trading-model/contracts/training-events";
 import { brand } from "@trading-model/contracts/wire/brand";
-import { RlParamsSchema } from "@trading-model/messaging-client/messages/schemas/training-event.schema";
 import {
 	MODEL_SYMBOL_PATTERN,
 	MODEL_VERSION_PATTERN,

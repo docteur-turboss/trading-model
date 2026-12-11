@@ -1,4 +1,3 @@
-import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import {
 	DlqEvent,
 	type DlqEventMap,
@@ -7,20 +6,29 @@ import {
 import { normalizeError } from "@trading-model/contracts/errors";
 import type { EventEnumMap } from "@trading-model/contracts/event-map";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { MessageMetadata } from "@trading-model/contracts/message-types";
-import {
-	type InstanceId,
-	ServiceId,
-	Topic,
+import type {
+	CorrelationId,
+	InstanceId,
+	MessageId,
 } from "@trading-model/primitives/primitives";
+import { ServiceId, Topic } from "@trading-model/primitives/primitives";
 import type { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { BusConsumer } from "./bus/consumer";
 import { DeadStreams } from "./bus/dead-streams";
 import { publishToBus } from "./bus/publisher";
 import type { RedisMessageJournal } from "./bus/redis-journal";
-import { MessageMetadataBuilder } from "./messages/message-metadata-builder";
 import { type DeliveredMessage, deliverToHandler } from "./messages.controller";
 import { deadLetterError } from "./shared/errors";
+
+export interface PublishOptions {
+	messageId?: MessageId;
+	/** Shared by the messages of one logical flow. */
+	correlationId?: CorrelationId;
+	/** Id of the message that caused this one. */
+	causationId?: CorrelationId;
+	/** Refuse the publish instead of dropping it when the topic has no subscriber. */
+	requireSubscriber?: boolean;
+}
 
 /** Publishes and subscribes to messages through the bus in Redis (ADR-0073). */
 export default class BusClient {
@@ -88,23 +96,13 @@ export default class BusClient {
 		if (isDlqEventTopic(topic)) {
 			return;
 		}
-		const metadata = new MessageMetadataBuilder(
-			Topic.of(DlqEvent.EntryAdded),
-			DlqEvent.EntryAdded,
-			{
-				instanceId: this._deps.instanceId,
-				serviceName: ServiceId.of(this._deps.serviceName),
-			}
-		)
-			.setDelivery({ mode: DeliveryMode.AtLeastOnce })
-			.toJSON();
 		const event: DlqEventMap[DlqEvent.EntryAdded] = {
 			entryId,
 			topic,
 			reason,
 			actor: null,
 		};
-		void this.publish(event, metadata).catch((err: unknown) =>
+		void this.publish(DlqEvent.EntryAdded, event).catch((err: unknown) =>
 			getLogger().error("Dead-letter event not published", {
 				context: { topic, entryId, error: normalizeError(err).message },
 			})
@@ -116,8 +114,22 @@ export default class BusClient {
 		this._consumer = undefined;
 	}
 
-	/** Publishes a message to the bus; resolves once the entry is durable. */
-	publish(payload: unknown, metadata: MessageMetadata): Promise<void> {
-		return publishToBus(this._deps.journal, payload, metadata);
+	/** Publishes a message on `topic` as this service; resolves once the entry is durable. */
+	publish(
+		topic: EventEnumMap,
+		payload: unknown,
+		{ requireSubscriber, ...ids }: PublishOptions = {}
+	): Promise<void> {
+		return publishToBus(this._deps.journal, payload, {
+			eventType: topic,
+			topic: Topic.of(topic),
+			schemaVersion: "1.0.0",
+			publisher: {
+				instanceId: this._deps.instanceId,
+				serviceName: ServiceId.of(this._deps.serviceName),
+			},
+			...ids,
+			...(requireSubscriber && { delivery: { requireSubscriber } }),
+		});
 	}
 }

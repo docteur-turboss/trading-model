@@ -39,11 +39,11 @@ bun run release:test            # Version/base cases of release.mjs (--prereleas
 Packages must be built in this order before services:
 
 1. `@trading-model/primitives` (zero dependencies — branded types, domain primitives)
-2. `@trading-model/contracts` (depends on primitives; owner of every shared runtime-free contract — events, message envelope, service resolver, signed request, DLQ, order intent — plus http-status/headers, logger-registry; see ADR-0016)
+2. `@trading-model/contracts` (depends on primitives; owner of every shared contract — events and their payload schemas, message envelope, DLQ, order intent — plus http-status/headers, logger-registry; see ADR-0016)
 3. `@trading-model/runtime-http` (depends on primitives + contracts; middleware, http client, logging, Kubernetes Lease and leader election, TLS paths, SPIFFE identity; no domain client)
 4. `@trading-model/persistence` (depends on primitives + contracts; Redis stores, MySQL env config `mysql-env`)
 5. `@trading-model/model-runtime` (depends on primitives + contracts + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
-6. `@trading-model/messaging-client` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073, and DNS addresses of services, ADR-0072)
+6. `@trading-model/messaging-client` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073)
 Services can then be built in any order. The root `bun run build` builds the packages above. Use `bun run build:ts` for a full build of everything.
 
 ## Testing conventions
@@ -104,7 +104,6 @@ Services can then be built in any order. The root `bun run build` builds the pac
 - Tear down every ad hoc stack (`docker compose -p <name> down -v --rmi local`) and kind cluster (`tests/k8s/run-kind.sh delete`; `all` deletes its own unless `KEEP_CLUSTER=1`) once done: Docker Desktop's disk image lives on C: and never shrinks; when C: filled up (2026-10-28) the whole Docker VM froze, taking down an unrelated production project on the same host
 - Each compose service has its own `INSTANCE_ID`; never set a shared one in `.env`
 - Required env vars from `.env.example`: `MYSQL_ROOT_PASSWORD`, `GATEWAY_AUTH_TOKENS` (gateway API keys: in production it refuses to start without one)
-- `DNS_NAME_MAP` JSON env var needed for non-Docker environments to resolve service hostnames
 
 ## CI/CD
 

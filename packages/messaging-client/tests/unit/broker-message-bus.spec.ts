@@ -10,7 +10,6 @@ import {
 import BusClient from "../../src/broker-message";
 import { DeadStreams } from "../../src/bus/dead-streams";
 import { RedisMessageJournal } from "../../src/bus/redis-journal";
-import { MessageMetadataBuilder } from "../../src/messages/message-metadata-builder";
 import { StreamRedis } from "../fixtures/stream-redis";
 
 const TOPIC = "training.model.published";
@@ -28,16 +27,16 @@ function broker() {
 }
 
 /** A payload no topic schema accepts, from a publisher allowed on the topic. */
-function publishInvalid(bus: BusClient, topic: string, publisher: string) {
-	const metadata = new MessageMetadataBuilder(
-		topic as never,
-		topic as never,
-		{
-			instanceId: "i-1",
-			serviceName: publisher,
-		} as never
-	).toJSON();
-	return bus.publish({ not: "valid" }, metadata);
+function publishInvalid(
+	journal: RedisMessageJournal,
+	topic: string,
+	publisher: string
+) {
+	return new BusClient({
+		journal,
+		instanceId: "i-1" as never,
+		serviceName: publisher as never,
+	}).publish(topic as never, { not: "valid" });
 }
 
 /** Runs the consumer loops on the fake clock, then stops them. */
@@ -56,6 +55,29 @@ describe("BusClient on the bus (ADR-0073)", () => {
 		jest.useRealTimers();
 	});
 
+	it("should publish as this service, with the ids given and no delivery block unless asked", async () => {
+		const { redis, journal, bus } = broker();
+		await journal.register({ topic: TOPIC as never, service: "audit-logger" });
+
+		await bus.publish(
+			TOPIC as never,
+			{ a: 1 },
+			{ correlationId: "c" as never }
+		);
+
+		const [[, fields]] =
+			redis.streams.get(journal.stream(TOPIC))?.entries ?? [];
+		const { metadata } = JSON.parse(fields[1] as string);
+		expect(metadata).toMatchObject({
+			topic: TOPIC,
+			eventType: TOPIC,
+			schemaVersion: "1.0.0",
+			publisher: { serviceName: "model-evaluator", instanceId: "i-1" },
+			correlationId: "c",
+		});
+		expect(metadata).not.toHaveProperty("delivery");
+	});
+
 	it("should dead-letter a rejected payload and publish dlq.entry.added", async () => {
 		const { redis, journal, bus } = broker();
 		await journal.register({
@@ -65,7 +87,7 @@ describe("BusClient on the bus (ADR-0073)", () => {
 		const handle = jest.fn(async () => undefined);
 		await bus.subscribe([TOPIC] as never, handle);
 
-		await publishInvalid(bus, TOPIC, "trader-trainer");
+		await publishInvalid(journal, TOPIC, "trader-trainer");
 		await drain(bus);
 
 		const [dead] = await new DeadStreams(journal).list(TOPIC);
@@ -88,7 +110,7 @@ describe("BusClient on the bus (ADR-0073)", () => {
 		const { redis, journal, bus } = broker();
 		await bus.subscribe([DLQ_TOPIC] as never, async () => undefined);
 
-		await publishInvalid(bus, DLQ_TOPIC, "audit-logger");
+		await publishInvalid(journal, DLQ_TOPIC, "audit-logger");
 		await drain(bus);
 
 		expect(await new DeadStreams(journal).length(DLQ_TOPIC)).toBe(1);
@@ -107,7 +129,7 @@ describe("BusClient on the bus (ADR-0073)", () => {
 		await jest.advanceTimersByTimeAsync(5000);
 		expect(register).toHaveBeenCalledTimes(2);
 
-		await publishInvalid(bus, TOPIC, "trader-trainer");
+		await publishInvalid(journal, TOPIC, "trader-trainer");
 		await drain(bus);
 		expect(await new DeadStreams(journal).length(TOPIC)).toBe(1);
 	});

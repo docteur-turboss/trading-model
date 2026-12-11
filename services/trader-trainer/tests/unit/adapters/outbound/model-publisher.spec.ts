@@ -2,10 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { ModelPublisher } from "../../../../src/adapters/outbound/model-publisher";
 
 const publish = jest.fn<(...args: any[]) => any>();
-const publisher = new ModelPublisher({ publish } as any, {
-	trainerId: "trader-trainer",
-	instanceId: "i1",
-});
+const publisher = new ModelPublisher({ publish });
 const send = async (symbol: string, version: string) => {
 	publish.mockClear();
 	await publisher.publish(
@@ -13,7 +10,7 @@ const send = async (symbol: string, version: string) => {
 		{ network: {} } as any,
 		{ version, sha256: "x" } as any
 	);
-	return publish.mock.calls[0][1].messageId;
+	return publish.mock.calls[0][2].messageId;
 };
 
 describe("ModelPublisher messageId", () => {

@@ -262,8 +262,7 @@ export class BusConsumer {
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "failed" });
 				const reason = classifyDeliveryError(
 					err,
-					entry.deliveries as SequenceNumber,
-					entry.message
+					entry.deliveries as SequenceNumber
 				);
 				// No reason: left pending, due again after the backoff.
 				if (reason) {

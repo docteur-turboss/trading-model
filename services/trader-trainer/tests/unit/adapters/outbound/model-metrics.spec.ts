@@ -80,15 +80,12 @@ const STORED = {
 
 async function publishedMessage(scores?: number[], stored = STORED) {
 	const posted: { payload: Record<string, unknown>; metadata: any }[] = [];
-	const publisher = new ModelPublisher(
-		{
-			publish: (payload: Record<string, unknown>, metadata: unknown) => {
-				posted.push({ payload, metadata });
-				return Promise.resolve();
-			},
-		} as never,
-		{ trainerId: "trader-trainer", instanceId: "trader-trainer-1" }
-	);
+	const publisher = new ModelPublisher({
+		publish: (_topic, payload, metadata) => {
+			posted.push({ payload: payload as Record<string, unknown>, metadata });
+			return Promise.resolve();
+		},
+	});
 	await publisher.publish("BTCUSDT" as never, summaryOf(scores), stored);
 	return posted[0];
 }
@@ -142,7 +139,7 @@ describe("training.model.published identity of the artifact", () => {
 		const message = await publishedMessage();
 		expect(message.payload).toMatchObject(STORED);
 		expect(message.payload).not.toHaveProperty("role");
-		expect(message.metadata.delivery.requireSubscriber).toBe(true);
+		expect(message.metadata.requireSubscriber).toBe(true);
 	});
 
 	it("an analyst carries role analyst in the event and the manifest, with its class bounds (ADR-0076 §7)", async () => {

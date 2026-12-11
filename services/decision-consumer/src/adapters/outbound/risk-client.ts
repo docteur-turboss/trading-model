@@ -2,15 +2,13 @@ import {
 	Intent,
 	POSITION_EPSILON,
 } from "@trading-model/contracts/order-intent";
-import {
-	DurationMs,
-	ServiceId,
-	URLString,
-} from "@trading-model/primitives/primitives";
-import { HostPort } from "@trading-model/primitives/service-identity";
+import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
-import { HttpClient } from "@trading-model/runtime-http/http-client";
+import {
+	HttpClient,
+	serviceUrl,
+} from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 
 const Result = z.object({
@@ -28,19 +26,16 @@ export type IntentResult = z.infer<typeof Result>;
 export class RiskClient {
 	private readonly _http: HttpClient;
 
-	constructor(
-		tls: TlsPaths,
-		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>
-	) {
+	constructor(tls: TlsPaths) {
 		this._http = HttpClient.createWithTls(tls);
 	}
 
 	/** Real paper position of `symbol` (0 when flat); a transport error or a 4xx throws. */
 	async position(symbol: string): Promise<number> {
-		const target = await this._find(ServiceInstanceName.RiskExecutionService);
 		const result = await this._http.get(
-			URLString.of(
-				`https://${HostPort.toAddress(target)}/positions/${encodeURIComponent(symbol)}`
+			serviceUrl(
+				ServiceInstanceName.RiskExecutionService,
+				`/positions/${encodeURIComponent(symbol)}`
 			),
 			{ serviceName: ServiceId.of("risk-execution") },
 			Position
@@ -53,9 +48,8 @@ export class RiskClient {
 
 	/** A rejection is a result (`status: "rejected"`); a transport error or a 4xx throws. */
 	async send(intent: Intent): Promise<IntentResult> {
-		const target = await this._find(ServiceInstanceName.RiskExecutionService);
 		const result = await this._http.post(
-			URLString.of(`https://${HostPort.toAddress(target)}/intents`),
+			serviceUrl(ServiceInstanceName.RiskExecutionService, "/intents"),
 			Intent.parse(intent),
 			{
 				serviceName: ServiceId.of("risk-execution"),

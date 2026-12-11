@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Events the bus library and the audit-dlq CLI publish on the bus so the audit trail records what
  * happens to undelivered messages (audit-logger subscribes to these topics).
@@ -8,43 +10,41 @@ export enum DlqEvent {
 	EntriesDeleted = "dlq.entries.deleted",
 }
 
-export interface DlqEntryAddedPayload {
-	/** Id of the stored entry (dead stream). */
-	entryId: string;
-	/** Topic of the dead-lettered message, null when unknown. */
-	topic: string | null;
-	reason: string | null;
-	/** Name of the API key that sent it through api-gateway (ADR-0059), null for internal callers. */
-	actor: string | null;
-}
+const ACTOR = z.string().nullable();
 
-export interface DlqReplayCompletedPayload {
-	batchId: string;
-	/** Topic the replay was restricted to, null for every topic. */
-	topic: string | null;
-	/** Ids of the replayed entries, absent from an N-1 publisher (ADR-0061). */
-	ids?: string[];
-	replayed: number;
-	failed: number;
-	/** API key name of a manual replay (ADR-0059), null for the auto-retry. */
-	actor: string | null;
-}
+export const DLQ_EVENT_VALIDATORS = {
+	[DlqEvent.EntryAdded]: z.object({
+		/** Id of the stored entry (dead stream). */
+		entryId: z.string(),
+		/** Topic of the dead-lettered message, null when unknown. */
+		topic: z.string().nullable(),
+		reason: z.string().nullable(),
+		/** Name of the API key that sent it through api-gateway (ADR-0059), null for internal callers. */
+		actor: ACTOR,
+	}),
+	[DlqEvent.ReplayCompleted]: z.object({
+		batchId: z.string(),
+		/** Topic the replay was restricted to, null for every topic. */
+		topic: z.string().nullable(),
+		/** Ids of the replayed entries, absent from an N-1 publisher (ADR-0061). */
+		ids: z.array(z.string()).optional(),
+		replayed: z.number().int(),
+		failed: z.number().int(),
+		actor: ACTOR,
+	}),
+	[DlqEvent.EntriesDeleted]: z.object({
+		/** Topic of the dead stream; absent from events of releases before #3988. */
+		topic: z.string().optional(),
+		/** Ids the operator asked to delete, published before the deletion. */
+		ids: z.array(z.string()),
+		deleted: z.number().int(),
+		actor: ACTOR,
+	}),
+};
 
-export interface DlqEntriesDeletedPayload {
-	/** Topic of the dead stream; absent from events of releases before #3988. */
-	topic?: string;
-	/** Ids the operator asked to delete, published before the deletion. */
-	ids: string[];
-	deleted: number;
-	/** API key name of the operator (ADR-0059), null when not called through api-gateway. */
-	actor: string | null;
-}
-
-export interface DlqEventMap {
-	[DlqEvent.EntryAdded]: DlqEntryAddedPayload;
-	[DlqEvent.ReplayCompleted]: DlqReplayCompletedPayload;
-	[DlqEvent.EntriesDeleted]: DlqEntriesDeletedPayload;
-}
+export type DlqEventMap = {
+	[TEvent in DlqEvent]: z.infer<(typeof DLQ_EVENT_VALIDATORS)[TEvent]>;
+};
 
 const DLQ_TOPICS = new Set<string>(Object.values(DlqEvent));
 
