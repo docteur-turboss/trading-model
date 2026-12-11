@@ -7,6 +7,7 @@ import type { createServiceBusClient } from "@trading-model/messaging-client/cre
 import {
 	CorrelationId,
 	InstanceId,
+	MessageId,
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
@@ -25,11 +26,18 @@ interface PublishContext {
 	instanceId: string;
 }
 
-function buildMetadata(ctx: PublishContext): MessageMetadata {
-	return new MessageMetadataBuilder(TOPIC, TrainingEvent.ModelPublished, {
-		instanceId: InstanceId.of(ctx.instanceId),
-		serviceName: ServiceId.of(ctx.trainerId),
-	})
+function buildMetadata(
+	ctx: PublishContext,
+	messageId: MessageId
+): MessageMetadata {
+	const metadata = new MessageMetadataBuilder(
+		TOPIC,
+		TrainingEvent.ModelPublished,
+		{
+			instanceId: InstanceId.of(ctx.instanceId),
+			serviceName: ServiceId.of(ctx.trainerId),
+		}
+	)
 		.setDelivery({
 			mode: DeliveryMode.AtLeastOnce,
 			requireSubscriber: true,
@@ -39,6 +47,7 @@ function buildMetadata(ctx: PublishContext): MessageMetadata {
 			correlationId: getBusCorrelationId() ?? CorrelationId.of(randomUUID()),
 		})
 		.toJSON();
+	return { ...metadata, messageId };
 }
 
 export class ModelPublisher implements ModelPublisherPort {
@@ -72,7 +81,11 @@ export class ModelPublisher implements ModelPublisherPort {
 			...(stored.role && { role: stored.role }),
 		};
 
-		const metadata = buildMetadata(this._ctx);
+		const metadata = buildMetadata(
+			this._ctx,
+			// Same (symbol, version) = same id: audit and bus drop a republication.
+			MessageId.of(`${symbol}:${stored.version}`)
+		);
 		await this._bus.publish(payload, metadata);
 	}
 }
