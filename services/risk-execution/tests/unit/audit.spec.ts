@@ -137,6 +137,18 @@ describe("publishRiskEvent", () => {
 		expect(await value("risk_outbox_pending")).toBe(1000);
 	});
 
+	it("counts a failed file write as a dropped event and still posts the event", async () => {
+		const disk = await init();
+		onDropped.mockClear();
+		disk.save = async () => {
+			throw new Error("disk full");
+		};
+		publish("order.transition", {});
+		await settle();
+		expect(onDropped).toHaveBeenCalled();
+		expect(POST).toHaveBeenCalledTimes(1);
+	});
+
 	// Until Redis restarts with the new ACL user (#1241): the auth refusal must reach the outbox.
 	it.each([
 		"WRONGPASS invalid username-password pair or user is disabled.",
