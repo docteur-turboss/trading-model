@@ -18,6 +18,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
 - Prometheus Operator CRDs: `bash scripts/deploy-identity.sh cluster` applies them at the chart's operator version (Helm never upgrades CRDs); rerun it when `deploy/k8s/scripts/release.sh` changes the kube-prometheus-stack version
+- CSIDriver `csi.cert-manager.io` (SPIFFE volumes of every pod, ADR-0011): `bash scripts/deploy-identity.sh cluster` installs it
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
   refuses, listing what is missing, before the first apply

@@ -50,7 +50,7 @@ COPY --chown=appuser:appgroup deploy/probe.js ./probe.js
 RUN chown appuser:appgroup /app
 # A named volume copies the owner of its mount point: without this, compose mounts the data dir root-owned (EACCES on mkdir).
 # trader-trainer checkpoints (ADR-0022), model-evaluator, risk-execution.
-RUN mkdir -p /data/checkpoints /data/evaluations /data/risk-execution && chown appuser:appgroup /data/checkpoints /data/evaluations /data/risk-execution
+RUN mkdir -p /data/checkpoints /data/risk-execution && chown appuser:appgroup /data/checkpoints /data/risk-execution
 ARG BUILD_VERSION=dev
 ARG GIT_SHA=unknown
 ENV BUILD_VERSION=$BUILD_VERSION GIT_SHA=$GIT_SHA SERVICE=$SERVICE

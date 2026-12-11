@@ -403,11 +403,9 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
       INSTANCE_ID: model-evaluator-1
-      EVALUATIONS_DIR: /data/evaluations
       TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
       - svid-evaluator:/var/run/secrets/spiffe.io:ro
-      - model-evaluations:/data/evaluations
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
@@ -826,7 +824,6 @@ networks:
 volumes:
   redis-data:
   trainer-checkpoints:
-  model-evaluations:
   risk-execution-data:
   mysql-data:
   spiffe-ca:
