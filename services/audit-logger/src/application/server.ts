@@ -8,11 +8,7 @@ import type { AuditRepository } from "../adapters/outbound/persistence/audit-rep
 import { ENV } from "../config/env";
 import { metricsHandler } from "../config/metrics";
 
-export function createServer(
-	auditRepo: AuditRepository,
-	pool: Pool,
-	isReady: () => boolean
-) {
+export function createServer(auditRepo: AuditRepository, pool: Pool) {
 	return createServiceServer({
 		env: ENV,
 		serviceId: ServiceId.of("audit-logger"),
@@ -24,9 +20,6 @@ export function createServer(
 			{
 				name: "mysql",
 				check: async () => {
-					if (!isReady()) {
-						return false;
-					}
 					await pool.query("SELECT 1");
 					return true;
 				},

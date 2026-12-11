@@ -7,7 +7,7 @@ import { fn } from "./mock";
 
 /** Serves the events routes over a mock repository for the current suite. */
 export function serveEvents() {
-	const repo = { query: fn(), findById: fn(), getStats: fn() };
+	const repo = { query: fn(), findById: fn() };
 	let server: Server;
 	beforeAll(async () => {
 		const app = express();

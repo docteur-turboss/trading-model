@@ -232,37 +232,4 @@ describe("AuditRepository", () => {
 			await expect(repository.findById("none")).resolves.toBeNull();
 		});
 	});
-
-	describe("getStats", () => {
-		it("returns the live total and range with the cached 24 h breakdown", async () => {
-			const earliest = new Date("2026-01-01T00:00:00.000Z");
-			pool.query.mockImplementation(async (sql: string) => {
-				if (sql.includes("GROUP BY topic")) {
-					return [[{ k: "market.data", n: 3 }]];
-				}
-				if (sql.includes("GROUP BY publisher")) {
-					return [[{ k: "financial-scraper", n: 3 }]];
-				}
-				if (sql.includes("MIN(received_at)")) {
-					return [[{ earliest, latest: earliest }]];
-				}
-				return [[{ n: 3 }]];
-			});
-
-			repository.warmStats();
-			const stats = await repository.getStats();
-			await repository.getStats();
-
-			expect(stats).toEqual({
-				totalEvents: 3,
-				eventsByTopic: { "market.data": 3 },
-				eventsByPublisher: { "financial-scraper": 3 },
-				dateRange: { earliest, latest: earliest },
-			});
-			const groupBys = pool.query.mock.calls.filter(([sql]) =>
-				String(sql).includes("GROUP BY topic")
-			);
-			expect(groupBys).toHaveLength(1);
-		});
-	});
 });
