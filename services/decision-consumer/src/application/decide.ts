@@ -4,7 +4,7 @@ import type { Intent } from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import type { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
+import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -26,7 +26,7 @@ import {
 	type PromotedModel,
 } from "../domain/decision";
 
-type Trainer = Pick<TrainerClient<ModelManifest>, "manifest" | "weights">;
+type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Scraper = Pick<ScraperClient, "candles">;
 
 interface Risk {

@@ -31,7 +31,7 @@ import {
 	type TrainingSettings,
 } from "../domain/training-settings";
 import type { ENV } from "../infrastructure/config/env";
-import { busClient } from "./message-manager";
+import { busClient } from "./bus-client";
 import {
 	CURRENT_GENERATION,
 	DAILY_BAR_ISSUES_TOTAL,

@@ -1,5 +1,5 @@
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import type { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
+import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
 	isSupportedInterval,
 	type ModelManifest,
@@ -22,7 +22,7 @@ interface Store {
 	create(record: EvaluationRecord): Promise<boolean>;
 }
 
-type Trainer = Pick<TrainerClient<ModelManifest>, "manifest" | "weights">;
+type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Scraper = Pick<ScraperClient, "candles">;
 
 /** Whole evaluation, under the bus handler deadline (85 s) so it stops before its redelivery starts. */

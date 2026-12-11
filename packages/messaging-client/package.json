@@ -9,7 +9,7 @@
     "./bus/dead-streams": "./dist/bus/dead-streams.js",
     "./bus/publisher": "./dist/bus/publisher.js",
     "./config/address-manager-env": "./dist/config/address-manager-env.js",
-    "./create-message-manager": "./dist/create-message-manager.js",
+    "./create-bus-client": "./dist/create-bus-client.js",
     "./create-service-address-manager": "./dist/create-service-address-manager.js",
     "./messages/schemas/training-event.schema": "./dist/messages/schemas/training-event.schema.js",
     "./messages.controller": "./dist/messages.controller.js",

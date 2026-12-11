@@ -7,11 +7,11 @@ import type { Leadership } from "@trading-model/runtime-http/leadership";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
 import { FIND_A_SERVICE } from "../config/address-manager";
+import { busClient } from "../config/bus-client";
 import {
 	createTraderTrainerContainer,
 	createTrainingLeadership,
 } from "../config/container";
-import { busClient } from "../config/message-manager";
 import { ENV } from "../infrastructure/config/env";
 import { createServer } from "./server";
 

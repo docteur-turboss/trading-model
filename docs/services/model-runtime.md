@@ -36,7 +36,7 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 | `neural-network/feed-forward-engine` | forward pass | |
 | `neural-network/network-serialization` | weights to and from one buffer | |
 | `neural-network/type` | network config, experiences, forward context | |
-| `model-artifact-reader` | artifact file names and readers | [0022](../adr/0022-versioned-model-artifacts.md), [0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md) |
+| `model-artifact-reader` | artifact file names and readers, `ModelArtifactReader` (model read from the read-only volume) | [0022](../adr/0022-versioned-model-artifacts.md), [0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md) |
 | `model-manifest` | manifest and metrics schemas | [0022](../adr/0022-versioned-model-artifacts.md) |
 | `noise` | Gaussian sample | |
 | `prng` | seeded `makePRNG` | |
@@ -44,7 +44,6 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 | `replay-metrics` | bars per year, buy-and-hold Sharpe, segment ratios | |
 | `sector-replay` | sector manager: signal pooling, attention, decision | [0076](../adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) |
 | `model-api/scraper-client` | candles and daily bars from financial-scraper | [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
-| `model-api/trainer-client` | model read from the read-only artifact volume | [0089](../adr/0089-model-readers-mount-the-artifact-volume-read-only.md) |
 | `signals/candle-pages` | one-minute candles from the keyset-paged route | |
 | `signals/scraper-signal-history` | stored signals of an asset | [0036](../adr/0036-multi-dimension-signals-mvp.md) |
 | `signals/signal-bar-history` | daily bars rebuilt from signals | [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |

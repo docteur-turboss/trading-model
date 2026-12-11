@@ -17,13 +17,13 @@ jest.mock("@trading-model/primitives/service-identity", () => ({
 }));
 
 import { ScraperClient } from "../../../src/model-api/scraper-client";
-import { TrainerClient } from "../../../src/model-api/trainer-client";
+import { ModelArtifactReader } from "../../../src/model-artifact-reader";
 
 const TLS = { keyPath: "k", certPath: "c", caPath: "ca" } as never;
 
 const VERSION = "20261101T000000Z-aaaaaaaaaaaa";
 
-describe("TrainerClient", () => {
+describe("ModelArtifactReader", () => {
 	it("reads manifest and weights from the store, and fails on an absent model", async () => {
 		const root = mkdtempSync(join(tmpdir(), "models-"));
 		const dir = join(root, "BTCUSDT", VERSION);
@@ -37,7 +37,7 @@ describe("TrainerClient", () => {
 			join(dir, "manifest.json")
 		);
 
-		const client = new TrainerClient(z.object({}).loose(), root);
+		const client = new ModelArtifactReader(z.object({}).loose(), root);
 		const { bytes } = await client.weights("BTCUSDT", VERSION);
 		expect([...bytes]).toEqual([1, 2, 3, 4]);
 		await client.manifest("BTCUSDT", VERSION);

@@ -3,7 +3,7 @@ import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import type BusClient from "@trading-model/messaging-client";
 import { MessageMetadataBuilder } from "@trading-model/messaging-client";
-import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
+import { createServiceBusClient } from "@trading-model/messaging-client/create-bus-client";
 import {
 	InstanceId,
 	ServiceId,

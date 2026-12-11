@@ -3,7 +3,7 @@ import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import type { MessageMetadata } from "@trading-model/contracts/message-types";
 import { TrainingEvent } from "@trading-model/contracts/training-events";
 import { MessageMetadataBuilder } from "@trading-model/messaging-client";
-import type { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
+import type { createServiceBusClient } from "@trading-model/messaging-client/create-bus-client";
 import {
 	CorrelationId,
 	InstanceId,

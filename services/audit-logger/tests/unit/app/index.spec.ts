@@ -76,7 +76,7 @@ const MOCK_BROKER_MESSAGE_INSTANCE = {
 	stop: fn(),
 };
 
-jest.mock("@trading-model/messaging-client/create-message-manager", () => ({
+jest.mock("@trading-model/messaging-client/create-bus-client", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
 }));
 

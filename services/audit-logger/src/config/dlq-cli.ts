@@ -6,7 +6,7 @@ import type {
 import { MessageMetadataBuilder } from "@trading-model/messaging-client";
 import { DeadStreams } from "@trading-model/messaging-client/bus/dead-streams";
 import { publishToBus } from "@trading-model/messaging-client/bus/publisher";
-import { busJournalFromEnv } from "@trading-model/messaging-client/create-message-manager";
+import { busJournalFromEnv } from "@trading-model/messaging-client/create-bus-client";
 import {
 	InstanceId,
 	ServiceId,

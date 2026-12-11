@@ -1,5 +1,5 @@
 import BusClient from "@trading-model/messaging-client";
-import { busJournalFromEnv } from "@trading-model/messaging-client/create-message-manager";
+import { busJournalFromEnv } from "@trading-model/messaging-client/create-bus-client";
 import type { DeliveredMessage } from "@trading-model/messaging-client/messages.controller";
 import { InstanceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";

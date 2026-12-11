@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { z } from "zod";
 import { type ModelManifestData, ModelManifestSchema } from "./model-manifest";
 
 export const WEIGHTS_FILE = "weights.f32";
@@ -45,4 +46,33 @@ export async function readModelManifest(
 	return json
 		? ModelManifestSchema.parse(JSON.parse(json.toString("utf8")))
 		: undefined;
+}
+
+export class ModelArtifactReader<Manifest> {
+	/** `manifest` is the part of the trainer manifest the caller relies on. */
+	constructor(
+		private readonly _manifest: z.ZodType<Manifest>,
+		private readonly _modelDir: string
+	) {}
+
+	async manifest(symbol: string, version: string): Promise<Manifest> {
+		const stored = await readModelManifest(this._modelDir, symbol, version);
+		if (!stored) {
+			throw new Error(`No manifest of ${symbol}/${version} in the store`);
+		}
+		return this._manifest.parse(stored);
+	}
+
+	async weights(symbol: string, version: string): Promise<{ bytes: Buffer }> {
+		const bytes = await readModelFile(
+			this._modelDir,
+			symbol,
+			version,
+			WEIGHTS_FILE
+		);
+		if (!bytes) {
+			throw new Error(`No weights of ${symbol}/${version} in the store`);
+		}
+		return { bytes };
+	}
 }
