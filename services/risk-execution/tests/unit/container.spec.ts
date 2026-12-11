@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
-jest.mock("../../src/infrastructure/config/env", () => ({
+jest.mock("../../src/config/env", () => ({
 	ENV: {
 		EXECUTION_MODE: "live",
 		DEPLOYMENT_ENV: "production",

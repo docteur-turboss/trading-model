@@ -5,8 +5,10 @@ import {
 	type TlsEnvVars,
 } from "@trading-model/runtime-http/config/tls-paths";
 import { buildHttpsAgentOptions } from "@trading-model/runtime-http/http-tls-loader";
-import type { ProxyRequestOptions } from "../../domain/ports/gateway.port";
-import type { Env } from "../../infrastructure/config/env";
+import type {
+	GatewaySettings as Env,
+	ProxyRequestOptions,
+} from "../../domain/ports/gateway.port";
 import { safeHeaders } from "../../shared/proxy-header-sanitizer";
 
 /**

@@ -21,7 +21,7 @@ import {
 	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
 } from "../../src/config/metrics";
-import { parsePromoted } from "../../src/domain/decision";
+import { orderLimitsFromEnv, parsePromoted } from "../../src/domain/decision";
 
 const HOUR = 3_600_000;
 const NOW = 100 * HOUR + 5 * 60_000;
@@ -370,6 +370,21 @@ it("parses the promotion list and refuses a symbol twice or a bad entry", () => 
 	for (const bad of ["BTCUSDT@v1,BTCUSDT@v2", "BTCUSDT", "../x@v1", "a@b@c"]) {
 		expect(() => parsePromoted(bad)).toThrow();
 	}
+});
+
+it("reads the per-order caps with risk-execution's defaults and refuses one above its ceiling", () => {
+	const env = {
+		RISK_LIMITS_JSON: "{}",
+		RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":2}}',
+	};
+	expect(orderLimitsFromEnv(env)).toEqual({
+		orderNotionalPct: 0.05,
+		priceBandPct: 0.01,
+		maxQuantity: { BTCUSDT: 2 },
+	});
+	expect(() =>
+		orderLimitsFromEnv({ ...env, RISK_LIMITS_JSON: '{"priceBandPct":0.06}' })
+	).toThrow();
 });
 
 it("does not stack passes, survives a failed one and stops", async () => {

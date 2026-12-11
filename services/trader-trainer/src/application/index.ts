@@ -11,8 +11,8 @@ import {
 	createTraderTrainerContainer,
 	createTrainingLeadership,
 } from "../config/container";
+import { ENV } from "../config/env";
 import { busClient } from "../config/message-manager";
-import { ENV } from "../infrastructure/config/env";
 import { createServer } from "./server";
 
 let leadership: Leadership | null = null;

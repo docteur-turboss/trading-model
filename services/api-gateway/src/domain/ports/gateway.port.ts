@@ -76,3 +76,20 @@ export interface ProxyDeps {
 		seconds: number
 	): void;
 }
+
+/** Settings the adapters read, passed by the composition root (`config/env.ts` satisfies it). */
+export interface GatewaySettings {
+	NODE_ENV: string;
+	TLS_KEY_PATH: string;
+	TLS_CERT_PATH: string;
+	TLS_CA_PATH: string;
+	AUTH_TOKENS: string;
+	AUTH_TOKEN_HEADER: string;
+	ALLOWED_PROXY_CIDRS: string;
+	CACHE_TTL_MS: number;
+	RATE_LIMIT_WINDOW_MS: number;
+	RATE_LIMIT_MAX: number;
+	PROXY_TIMEOUT_MS: number;
+	PROXY_MAX_RESPONSE_BYTES: number;
+	PROXY_MAX_CONCURRENT: number;
+}

@@ -16,7 +16,7 @@ jest.mock("../../../src/adapters/inbound/http/routes", () => ({
 	FINANCIAL_ROUTES: jest.fn((..._args: any[]) => MOCK_APP),
 }));
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		PORT: 3000,
 		TLS_KEY_PATH: "/etc/tls/key.pem",
