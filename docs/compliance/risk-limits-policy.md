@@ -37,7 +37,7 @@ The limits are checked on every fill and on every reference price update, and be
 
 | Cap | Value | Measured on | Effect |
 |---|---|---|---|
-| Global exposure (ADR-0064 §2) | 10 % of allocated capital (lowered from 30 % by the owner on 2026-11-23, issue #2194: §6) | Sum of the notionals of all positions, open orders counted as filled | An intent that would cross it is rejected |
+| Global exposure (ADR-0064 §2) | 10 % of allocated capital (lowered from 30 % by the owner on 2026-11-23, issue #2194: §6) | Sum of the notionals of all positions, open orders counted as filled | A buy that would cross it is rejected |
 
 This cap is set here because it bounds the loss once the kill switch is on (§6). The other pre-trade caps of ADR-0064 §2 (size per order, price band, exposure per instrument, order rate) are not set by this policy: the project owner sets them in the Risk/Execution service configuration, with the same change process as below, at or below the global exposure cap.
 
