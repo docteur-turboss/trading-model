@@ -159,7 +159,7 @@ export class Trainer {
 				this._lastModels.set(symbol, lastModel);
 			}
 			const summary = snapshot.buildBestAgentSummary();
-			// Reached the bus before the restart? Unknown: the leader publishes it once, model-evaluator deduplicates.
+			// Reached the bus before the restart? Unknown: it is published again under the same messageId (symbol:version), which audit and bus deduplicate.
 			if (summary && !this._unpublished.has(symbol)) {
 				this._unpublished.set(symbol, { summary, ref });
 			}
