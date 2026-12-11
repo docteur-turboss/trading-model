@@ -4,7 +4,7 @@ The project uses two database engines (MySQL, Redis) managed by different servic
 
 ## MySQL — Financial Scraper
 
-Used by `financial-scraper` to persist market data. All tables live in the `financial_scraper` database. The ORM is [`ts-sql-query`](https://github.com/vernic/ts-sql-query) with a custom `DBConnection` wrapper.
+Used by `financial-scraper` to persist market data. All tables live in the `financial_scraper` database. Queries are raw SQL over the `mysql2` pool.
 
 Column specs: [Table Schemas Reference](../reference/table-schemas.md).
 

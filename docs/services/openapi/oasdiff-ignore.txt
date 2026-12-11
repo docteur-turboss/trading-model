@@ -20,3 +20,4 @@ GET /v2/financial-scraper/candles/symbols/{symbol} added the pattern `^[A-Z0-9]+
 GET /v2/financial-scraper/ticker/symbols/{symbol} for the `path` request parameter `symbol`, the maxLength was set to `32`
 GET /v2/financial-scraper/ticker/symbols/{symbol} added the pattern `^[A-Z0-9]+$` to the `path` request parameter `symbol`
 GET /v1/audit-logger/events/stats api path removed without deprecation
+GET /v2/financial-scraper/candles/timestamp/{timestamp} api path removed without deprecation

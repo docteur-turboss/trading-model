@@ -1,38 +1,9 @@
+import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import cron from "node-cron";
 import { z } from "zod";
 import { SYMBOL_PATTERN } from "../domain/market-data.types";
-
-/**
- * Parses SYMBOLS_TO_TRACK as a JSON array (`["BTCUSDT","ETHUSDT"]`) or a CSV
- * list (`BTCUSDT,ETHUSDT`, the TRAINER_SYMBOLS format). A malformed value is a
- * validation error: it must never silently disable market data collection.
- */
-function _parseSymbols(value: string): string[] | string {
-	const trimmed = value.trim();
-	if (trimmed === "") {
-		return [];
-	}
-	let symbols: unknown[];
-	if (trimmed.startsWith("[")) {
-		// biome-ignore lint/plugin: the parse error is returned as the validation message
-		try {
-			symbols = JSON.parse(trimmed);
-		} catch {
-			return `SYMBOLS_TO_TRACK is not a valid JSON array: ${value}`;
-		}
-	} else {
-		symbols = trimmed.split(",").map((symbol) => symbol.trim());
-	}
-	const invalid = symbols.filter(
-		(symbol) => typeof symbol !== "string" || !SYMBOL_PATTERN.test(symbol)
-	);
-	if (invalid.length > 0) {
-		return `SYMBOLS_TO_TRACK contains invalid symbols ${JSON.stringify(invalid)} (expected uppercase alphanumerics, e.g. BTCUSDT)`;
-	}
-	return [...new Set(symbols as string[])];
-}
 
 /** Each variable is documented in docs/deployment/ENV.md. */
 const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
@@ -40,17 +11,22 @@ const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
 	INSTANCE_ID: z.string().min(1),
 	/** Public market data only: no Binance account or API key (ADR-0026). */
 	BINANCE_BASE_URL: z.url().default("https://api.binance.com"),
+	/** CSV list (`BTCUSDT,ETHUSDT`, the TRAINER_SYMBOLS format); an invalid symbol fails startup, never disables collection silently. */
 	SYMBOLS_TO_TRACK: z
 		.string()
-		.default("[]")
-		.transform((value, ctx) => {
-			const result = _parseSymbols(value);
-			if (typeof result === "string") {
-				ctx.addIssue({ code: "custom", message: result });
-				return z.NEVER;
-			}
-			return result;
-		}),
+		.default("")
+		.transform(parseCommaSeparated)
+		.pipe(
+			z.array(
+				z
+					.string()
+					.regex(
+						SYMBOL_PATTERN,
+						"expected uppercase alphanumerics, e.g. BTCUSDT"
+					)
+			)
+		)
+		.transform((symbols) => [...new Set(symbols)]),
 	SCRAPE_INTERVAL: z
 		.string()
 		.default("*/1 * * * *")

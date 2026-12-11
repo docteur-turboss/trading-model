@@ -3,32 +3,18 @@ import {
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
-import { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
-import { MockQueryRunner } from "ts-sql-query/queryRunners/MockQueryRunner";
 import {
 	insertCandles,
 	selectCandlesBy,
 } from "../../../../../src/adapters/outbound/persistence/schema/candles.schema";
-import type { DBConnection } from "../../../../../src/adapters/outbound/persistence/schema/market-table";
 import { insertOrderBook } from "../../../../../src/adapters/outbound/persistence/schema/order-book.schema";
 import {
 	insertTicker,
 	selectTickerBy,
 } from "../../../../../src/adapters/outbound/persistence/schema/ticker24h.schema";
-import type { MarketDataPage } from "../../../../../src/domain/market-data.types";
 
 const query = jest.fn<(...args: any[]) => any>();
 const db = { promise: () => ({ query }) } as never;
-
-/** SQL and parameters the selects sent: the real query builder over a recording runner. */
-const sent: Array<{ sql: string; params: unknown[] }> = [];
-const runner = new MockQueryRunner((_type, sql, params) => {
-	// Backticks dropped: MySQL quotes only some identifiers.
-	sent.push({ sql: sql.replaceAll("`", ""), params: [...params] });
-	return [];
-});
-class Connection extends MySqlConnection<"DBConnection"> {}
-const connect = (): DBConnection => new Connection(runner);
 
 const BTC = TradingSymbol.of("BTCUSDT");
 const AT = UnixTimestamp.of(Date.UTC(2024, 0, 1));
@@ -47,8 +33,8 @@ const ITEM = {
 type Insert = (db: never, data: unknown[]) => Promise<void>;
 
 beforeEach(() => {
-	query.mockClear();
-	sent.length = 0;
+	query.mockReset();
+	query.mockResolvedValue([[]]);
 });
 
 describe("market table upserts", () => {
@@ -82,51 +68,39 @@ describe("market table upserts", () => {
 });
 
 describe("paged market selects", () => {
-	it.each([
-		[
-			"market_candles",
-			"timestamp > ?",
-			(page: MarketDataPage) =>
-				selectCandlesBy.timestamp.after(connect, AT, page),
-		],
-		[
-			"market_tickers",
-			"timestamp <= ?",
-			(page: MarketDataPage) => selectTickerBy.at(connect, AT, page),
-		],
-	])(
-		"pages %s on %s by (timestamp, id), limit applied",
-		async (table, predicate, select) => {
-			expect(await select({ limit: 3 })).toEqual([]);
+	it("pages the instant's tickers by (timestamp, id), limit applied", async () => {
+		expect(await selectTickerBy.at(db, AT, { limit: 3 })).toEqual([]);
 
-			const [{ sql, params }] = sent;
-			expect(sql).toContain(`from ${table}`);
-			expect(sql).toContain(predicate);
-			expect(sql).toMatch(/order by timestamp, id limit \?$/);
-			expect(params.at(-1)).toBe(3);
-		}
-	);
+		const [sql, params] = query.mock.calls[0];
+		expect(sql).toContain("FROM market_tickers WHERE id IN (");
+		expect(sql).toContain("timestamp <= ?");
+		expect(sql).toMatch(/ORDER BY timestamp, id LIMIT \?$/);
+		expect(params).toEqual([new Date(AT), 3]);
+	});
 
-	it("adds the window and the cursor of the page", async () => {
-		await selectCandlesBy.symbol(connect, BTC, {
+	it("adds the window and the cursor of the page, and drops a null trade count", async () => {
+		query.mockResolvedValue([[{ id: 1, trades: null }]]);
+
+		const rows = await selectCandlesBy.symbol(db, BTC, {
 			limit: 10,
 			after: { timestamp: 5000, id: 7 },
 			from: 1000,
 			to: 9000,
 		});
 
-		const [{ sql, params }] = sent;
-		expect(sql).toContain("timestamp >= ?");
-		expect(sql).toContain("timestamp < ?");
-		expect(sql).toContain("(timestamp > ? or (timestamp = ? and id > ?))");
-		expect(params).toEqual(
-			expect.arrayContaining([
-				new Date(1000),
-				new Date(9000),
-				new Date(5000),
-				7,
-				10,
-			])
+		const [sql, params] = query.mock.calls[0];
+		expect(sql).toContain(
+			"WHERE symbol = ? AND timestamp >= ? AND timestamp < ? AND (timestamp > ? OR (timestamp = ? AND id > ?))"
 		);
+		expect(params).toEqual([
+			BTC,
+			new Date(1000),
+			new Date(9000),
+			new Date(5000),
+			new Date(5000),
+			7,
+			10,
+		]);
+		expect(rows).toEqual([{ id: 1 }]);
 	});
 });

@@ -522,12 +522,6 @@ components:
       required: false
       schema:
         $ref: "#/components/schemas/StartDate"
-    Timestamp:
-      name: "timestamp"
-      in: "path"
-      required: true
-      schema:
-        $ref: "#/components/schemas/StartDate"
   responses:
     Unauthorized: { description: Missing or invalid API key }
     NotFound: { description: "Unknown route, or a major the service does not serve" }
@@ -550,67 +544,6 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Status200:
-      description: "OK"
-      content:
-        "application/json":
-          schema:
-            type: "object"
-            properties:
-              rows:
-                type: "array"
-                items:
-                  type: "object"
-                  properties:
-                    symbol:
-                      type: "string"
-                    market:
-                      type: "string"
-                    source:
-                      type: "string"
-                    interval:
-                      type: "string"
-                    open:
-                      type: "number"
-                    high:
-                      type: "number"
-                    low:
-                      type: "number"
-                    close:
-                      type: "number"
-                    volume:
-                      type: "number"
-                    trades:
-                      type: "integer"
-                    timestamp:
-                      type: "string"
-                      format: "date-time"
-                    closeTimestamp:
-                      type: "string"
-                      format: "date-time"
-                  required:
-                    - "symbol"
-                    - "market"
-                    - "source"
-                    - "interval"
-                    - "open"
-                    - "high"
-                    - "low"
-                    - "close"
-                    - "volume"
-                    - "timestamp"
-                    - "closeTimestamp"
-                  additionalProperties: false
-              nextCursor:
-                nullable: true
-                type: "string"
-              truncated:
-                type: "boolean"
-            required:
-              - "rows"
-              - "nextCursor"
-              - "truncated"
-            additionalProperties: false
-    Status2002:
       description: "OK"
       content:
         "application/json":
@@ -1601,31 +1534,66 @@ paths:
         - $ref: "#/components/parameters/To"
       responses:
         "200":
-          $ref: "#/components/responses/Status200"
-        "400":
-          $ref: "#/components/responses/Status400"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: "API key without the scope of the route (read)"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /v2/financial-scraper/candles/timestamp/{timestamp}:
-    get:
-      operationId: "getV2FinancialScraperCandlesTimestampTimestamp"
-      tags:
-        - "financial-scraper"
-      summary: "Candles opened after a date; `to` is required, after the date and at most 7 days after it (400 otherwise)"
-      x-registry-entry: "candlesSince"
-      parameters:
-        - $ref: "#/components/parameters/Timestamp"
-        - $ref: "#/components/parameters/Limit"
-        - $ref: "#/components/parameters/After"
-        - $ref: "#/components/parameters/From"
-        - $ref: "#/components/parameters/To"
-      responses:
-        "200":
-          $ref: "#/components/responses/Status200"
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  rows:
+                    type: "array"
+                    items:
+                      type: "object"
+                      properties:
+                        symbol:
+                          type: "string"
+                        market:
+                          type: "string"
+                        source:
+                          type: "string"
+                        interval:
+                          type: "string"
+                        open:
+                          type: "number"
+                        high:
+                          type: "number"
+                        low:
+                          type: "number"
+                        close:
+                          type: "number"
+                        volume:
+                          type: "number"
+                        trades:
+                          type: "integer"
+                        timestamp:
+                          type: "string"
+                          format: "date-time"
+                        closeTimestamp:
+                          type: "string"
+                          format: "date-time"
+                      required:
+                        - "symbol"
+                        - "market"
+                        - "source"
+                        - "interval"
+                        - "open"
+                        - "high"
+                        - "low"
+                        - "close"
+                        - "volume"
+                        - "timestamp"
+                        - "closeTimestamp"
+                      additionalProperties: false
+                  nextCursor:
+                    nullable: true
+                    type: "string"
+                  truncated:
+                    type: "boolean"
+                required:
+                  - "rows"
+                  - "nextCursor"
+                  - "truncated"
+                additionalProperties: false
         "400":
           $ref: "#/components/responses/Status400"
         "401":
@@ -2227,7 +2195,7 @@ paths:
         - $ref: "#/components/parameters/To"
       responses:
         "200":
-          $ref: "#/components/responses/Status2002"
+          $ref: "#/components/responses/Status200"
         "400":
           $ref: "#/components/responses/Status400"
         "401":
@@ -2244,14 +2212,18 @@ paths:
       summary: "Latest 24h ticker of each symbol opened at or before this instant"
       x-registry-entry: "tickersAt"
       parameters:
-        - $ref: "#/components/parameters/Timestamp"
+        - name: "timestamp"
+          in: "path"
+          required: true
+          schema:
+            $ref: "#/components/schemas/StartDate"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/From"
         - $ref: "#/components/parameters/To"
       responses:
         "200":
-          $ref: "#/components/responses/Status2002"
+          $ref: "#/components/responses/Status200"
         "400":
           $ref: "#/components/responses/Status400"
         "401":

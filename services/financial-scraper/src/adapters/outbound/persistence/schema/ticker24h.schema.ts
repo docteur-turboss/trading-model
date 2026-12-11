@@ -2,39 +2,28 @@ import type {
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
-import { extractColumnsFrom } from "ts-sql-query/extras/utils";
-import { Table } from "ts-sql-query/Table";
-
+import type { Pool } from "mysql2";
 import type {
 	MarketDataPage,
 	TickerData,
 } from "../../../../domain/market-data.types";
-import { type DBConnection, defineUpsert, pagedSelect } from "./market-table";
+import { defineUpsert, type PageRow, pagedSelect } from "./market-table";
 
-const T_MARKET_TICKER = new (class TMarketTicker extends Table<
-	DBConnection,
-	"TMarketTicker"
-> {
-	/** AUTO_INCREMENT: tie-break of the page order (ADR-0054). */
-	id = this.column("id", "int");
-	low = this.column("low", "double");
-	open = this.column("open", "double");
-	high = this.column("high", "double");
-	last = this.column("last", "double");
-	symbol = this.primaryKey("symbol", "string");
-	market = this.primaryKey("market", "string");
-	source = this.primaryKey("source", "string");
-	volume = this.column("volume", "double");
-	timestamp = this.primaryKey("timestamp", "localDateTime");
-	closeTimestamp = this.primaryKey("close_time", "localDateTime");
+interface TickerRow extends PageRow {
+	low: number;
+	open: number;
+	high: number;
+	last: number;
+	symbol: string;
+	market: string;
+	source: string;
+	volume: number;
+	closeTimestamp: Date;
+}
 
-	constructor() {
-		super("market_tickers");
-	}
-})();
-
-// Every column, in the field order above (the order of the JSON rows).
-const SELECT = extractColumnsFrom(T_MARKET_TICKER);
+// Every column, in the order of the JSON rows; DECIMAL read as numbers.
+const COLUMNS =
+	"id, CAST(low AS DOUBLE) AS low, CAST(open AS DOUBLE) AS open, CAST(high AS DOUBLE) AS high, CAST(last AS DOUBLE) AS last, symbol, market, source, CAST(volume AS DOUBLE) AS volume, timestamp, close_time AS closeTimestamp";
 
 export const insertTicker = defineUpsert<TickerData>({
 	table: "market_tickers",
@@ -67,51 +56,23 @@ export const insertTicker = defineUpsert<TickerData>({
 
 /** Query helpers for the market_tickers table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
 export const selectTickerBy = {
-	symbol: (
-		connect: () => DBConnection,
-		symbol: TradingSymbol,
-		page: MarketDataPage
-	) =>
-		pagedSelect(
-			connect,
-			T_MARKET_TICKER,
-			SELECT,
-			T_MARKET_TICKER.symbol.equals(symbol),
+	symbol: (db: Pool, symbol: TradingSymbol, page: MarketDataPage) =>
+		pagedSelect<TickerRow>(
+			db,
+			"market_tickers",
+			COLUMNS,
+			"symbol = ?",
+			[symbol],
 			page
 		),
-	at: (
-		connect: () => DBConnection,
-		timestamp: UnixTimestamp,
-		page: MarketDataPage
-	) => {
-		const db = connect();
-		// GROUP BY symbol is a loose scan of `(symbol, timestamp, id)`: one probe per symbol, not the table.
-		const latest = db
-			.selectFrom(T_MARKET_TICKER)
-			.where(T_MARKET_TICKER.timestamp.lessOrEquals(new Date(timestamp)))
-			.select({
-				symbol: T_MARKET_TICKER.symbol,
-				at: db.max(T_MARKET_TICKER.timestamp),
-			})
-			.groupBy("symbol")
-			.forUseInQueryAs("latest");
-		const newest = T_MARKET_TICKER.as("newest");
-		const ids = db
-			.selectFrom(newest)
-			.innerJoin(latest)
-			.on(
-				newest.symbol
-					.equals(latest.symbol)
-					.and(newest.timestamp.equals(latest.at))
-			)
-			.selectOneColumn(newest.id);
-		return pagedSelect(
-			connect,
-			T_MARKET_TICKER,
-			SELECT,
-			// `as never`: the subquery widens the filter type to "no table required"
-			T_MARKET_TICKER.id.in(ids) as never,
+	// GROUP BY symbol is a loose scan of `(symbol, timestamp, id)`: one probe per symbol, not the table.
+	at: (db: Pool, timestamp: UnixTimestamp, page: MarketDataPage) =>
+		pagedSelect<TickerRow>(
+			db,
+			"market_tickers",
+			COLUMNS,
+			"id IN (SELECT newest.id FROM market_tickers AS newest INNER JOIN (SELECT symbol, MAX(timestamp) AS at FROM market_tickers WHERE timestamp <= ? GROUP BY symbol) AS latest ON newest.symbol = latest.symbol AND newest.timestamp = latest.at)",
+			[new Date(timestamp)],
 			page
-		);
-	},
+		),
 };

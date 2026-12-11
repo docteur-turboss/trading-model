@@ -11,18 +11,6 @@ export const SCRAPE_CYCLES_TOTAL = new promClient.Counter({
 	labelNames: ["result"] as const,
 });
 
-export const SCRAPE_DURATION_SECONDS = new promClient.Histogram({
-	name: "fs_scrape_duration_seconds",
-	help: "Duration of a full scrape cycle in seconds",
-	buckets: [1, 5, 10, 30, 60, 120, 300],
-});
-
-export const SYMBOLS_SCRAPED_TOTAL = new promClient.Counter({
-	name: "fs_symbols_scraped_total",
-	help: "Symbol scrapes that succeeded, per symbol (series born at 0 for every tracked symbol)",
-	labelNames: ["symbol"] as const,
-});
-
 export const SYMBOLS_FAILED_TOTAL = new promClient.Counter({
 	name: "fs_symbols_failed_total",
 	help: "Symbol scrapes that failed, per symbol (series born at 0 for every tracked symbol; see SymbolMarketDataStale)",
