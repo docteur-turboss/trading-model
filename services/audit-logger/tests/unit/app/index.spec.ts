@@ -26,7 +26,7 @@ jest.mock("@trading-model/runtime-http/telemetry", () => ({
 	shutdownTelemetry: fn(),
 }));
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		PORT: 3001,
 		INSTANCE_ID: "instance-1",

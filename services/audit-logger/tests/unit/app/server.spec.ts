@@ -10,7 +10,7 @@ jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 	),
 }));
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		TLS_KEY_PATH: "/some/key.pem",
 		TLS_CERT_PATH: "/some/cert.pem",

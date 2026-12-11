@@ -13,7 +13,7 @@ import {
 	Topic,
 } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
-import { ENV } from "../infrastructure/config/env";
+import { ENV } from "./env";
 
 /** The bus of the operator CLI: dead streams and the `dlq.*` publisher, over the service's Redis settings. */
 export function openDlqCli() {

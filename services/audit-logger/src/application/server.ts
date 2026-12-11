@@ -5,8 +5,8 @@ import type { Application } from "express";
 import type { Pool } from "mysql2/promise";
 import { eventsRoutes } from "../adapters/inbound/http/events.routes";
 import type { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
+import { ENV } from "../config/env";
 import { metricsHandler } from "../config/metrics";
-import { ENV } from "../infrastructure/config/env";
 
 export function createServer(
 	auditRepo: AuditRepository,

@@ -7,8 +7,8 @@ import {
 	TRAINER_ROUTES,
 	type TrainerRoutesOptions,
 } from "../adapters/inbound/http/routes";
+import { ENV } from "../config/env";
 import { metricsHandler } from "../config/metrics";
-import { ENV } from "../infrastructure/config/env";
 import type { Trainer } from "./trainer";
 
 export function createServer(trainer: Trainer, models: TrainerRoutesOptions) {

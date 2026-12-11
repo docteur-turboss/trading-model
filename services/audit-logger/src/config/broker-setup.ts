@@ -4,8 +4,8 @@ import type { DeliveredMessage } from "@trading-model/messaging-client/messages.
 import { InstanceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { logger } from "@trading-model/runtime-http/logger";
-import { ENV } from "../infrastructure/config/env";
 import { auditedTopics } from "./audited-topics";
+import { ENV } from "./env";
 
 export async function createBusClient(
 	handle: (message: DeliveredMessage) => Promise<void>

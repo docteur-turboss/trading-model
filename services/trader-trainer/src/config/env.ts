@@ -7,7 +7,7 @@ import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { featureFlag } from "@trading-model/runtime-http/config/feature-flags";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
-import { FitnessType } from "../../domain/genetic-algorithm/genome-control";
+import { FitnessType } from "../domain/genetic-algorithm/genome-control";
 
 const COST_RATE = z.number().min(0).max(0.1);
 /** Overrides of `DEFAULT_ASSET_COSTS`, by asset type. */

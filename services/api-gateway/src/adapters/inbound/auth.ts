@@ -8,9 +8,8 @@ import { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
 import { catchSync } from "@trading-model/runtime-http/catch-error";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import type { Request, RequestHandler } from "express";
-
-import type { Env } from "../../infrastructure/config/env";
-import { AUTH_FAILURES_TOTAL } from "../../infrastructure/config/metrics";
+import { AUTH_FAILURES_TOTAL } from "../../config/metrics";
+import type { GatewaySettings as Env } from "../../domain/ports/gateway.port";
 import { type ApiKey, type ApiScope, parseApiKey } from "../../shared/api-keys";
 
 /** What the auth middleware sets on an authenticated request. */

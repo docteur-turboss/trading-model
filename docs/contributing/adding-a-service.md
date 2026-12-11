@@ -2,14 +2,14 @@
 
 ## Directory Structure
 
-Create `services/my-service/` with the layout of [Architecture Standards](../standards/architecture-standards.md#service-structure), `src/infrastructure/config/env.ts` validating the environment with Zod, and its `package.json` declaring every `@trading-model/*` it imports.
+Create `services/my-service/` with the layout of [Architecture Standards](../standards/architecture-standards.md#service-structure), `src/config/env.ts` validating the environment with Zod, and its `package.json` declaring every `@trading-model/*` it imports.
 
 ## Entry Point (`src/application/index.ts`)
 
 ```typescript
 import { createBootstrap } from '@trading-model/runtime-http/bootstrap';
 import { createServer } from './server';
-import '../infrastructure/config/env';
+import '../config/env';
 
 createBootstrap({
   name: 'MyService',
@@ -25,7 +25,7 @@ createBootstrap({
 import { ServiceId } from '@trading-model/primitives/primitives';
 import { createServiceServer } from '@trading-model/runtime-http/service-server-factory';
 import { myRoutes } from '../adapters/inbound/my.routes';
-import { env } from '../infrastructure/config/env';
+import { env } from '../config/env';
 
 export function createServer() {
   return createServiceServer({

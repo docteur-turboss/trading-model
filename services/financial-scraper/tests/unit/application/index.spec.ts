@@ -12,7 +12,7 @@ jest.mock("../../../src/application/server", () => ({
 	})),
 }));
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		NODE_ENV: "test",
 		PORT: 3000,

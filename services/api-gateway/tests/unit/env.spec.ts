@@ -25,7 +25,7 @@ describe("env", () => {
 	});
 
 	const loadEnv = (): Record<string, unknown> =>
-		require("../../src/infrastructure/config/env").ENV;
+		require("../../src/config/env").ENV;
 
 	it("applies defaults when no env vars are set", () => {
 		delete process.env.NODE_ENV;

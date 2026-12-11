@@ -1,6 +1,9 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
-import type { Intent } from "@trading-model/contracts/order-intent";
+import {
+	type Intent,
+	worstPriceFactor,
+} from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
@@ -22,7 +25,7 @@ import {
 } from "../config/metrics";
 import {
 	decisionId,
-	type OrderLimits,
+	type orderLimitsFromEnv,
 	type PromotedModel,
 } from "../domain/decision";
 
@@ -49,9 +52,6 @@ interface Loaded {
 	intervalMs: number;
 }
 
-/** Worst order price over the reference price: risk-execution accepts a market up to `1 / (1 - band)` of it (`price_gap`), then adds the band. */
-const worstFactor = (bandPct: number): number => (1 + bandPct) / (1 - bandPct);
-
 const floor8 = (value: number): number => Math.floor(value * 1e8) / 1e8;
 
 /**
@@ -71,7 +71,7 @@ function sized(
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room =
 		order.side === "buy"
-			? Math.max(0, cap / (price * worstFactor(bandPct)) - held)
+			? Math.max(0, cap / (price * worstPriceFactor(bandPct)) - held)
 			: held;
 	return floor8(Math.min(order.quantity, room));
 }
@@ -99,7 +99,7 @@ export function createDecisionTick(deps: {
 	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
 	allocatedCapital: number;
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
-	orderLimits: OrderLimits;
+	orderLimits: ReturnType<typeof orderLimitsFromEnv>;
 	now?: () => number;
 }) {
 	const now = deps.now ?? Date.now;
@@ -226,7 +226,7 @@ export function createDecisionTick(deps: {
 			const slice = floor8(
 				Math.min(
 					(orderNotionalPct * deps.allocatedCapital) /
-						(decision.price * worstFactor(priceBandPct)),
+						(decision.price * worstPriceFactor(priceBandPct)),
 					maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
 				)
 			);

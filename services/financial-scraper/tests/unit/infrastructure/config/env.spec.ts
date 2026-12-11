@@ -29,7 +29,7 @@ function load(vars: Record<string, string | undefined> = {}) {
 			delete process.env[name];
 		}
 	}
-	return require("../../../../src/infrastructure/config/env").ENV;
+	return require("../../../../src/config/env").ENV;
 }
 
 describe("env", () => {

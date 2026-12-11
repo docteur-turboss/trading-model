@@ -12,7 +12,7 @@ import {
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { type PendingRiskEvent, RiskOutbox } from "../application/risk-outbox";
 import type { StatePort } from "../domain/ports";
-import { ENV } from "../infrastructure/config/env";
+import { ENV } from "./env";
 import { RISK_OUTBOX_DROPPED, RISK_OUTBOX_PENDING } from "./metrics";
 
 /** Domain events that go on the bus; the others (`broker.error`, ...) stay in the log. */
