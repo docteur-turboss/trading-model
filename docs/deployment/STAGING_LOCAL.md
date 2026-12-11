@@ -212,5 +212,7 @@ start it before a deploy: `deploy.yml` fails otherwise.
   `deploy/k8s/overlays/staging-local/secrets.enc.yaml` too (`sops edit`,
   [secrets.md](secrets.md)); never draw new values for existing keys: they
   would no longer match the initialized databases.
+- The first deploy of v3.7.0 (SPIRE to `spiffe-ca`) drops a few requests for a
+  few seconds ([DEPLOY.md](DEPLOY.md)).
 - Teardown (why: [AGENTS.md](../../AGENTS.md)): `kind delete cluster --name trading-staging` and
   `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml down` (`-v` drops MinIO's data).

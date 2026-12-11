@@ -456,14 +456,14 @@ release() {
 # shellcheck source=tests/k8s/probe-availability.sh
 . "$(dirname "${BASH_SOURCE[0]}")/probe-availability.sh"
 
-# The final upgrade to N under the probe (PROBE_ROUTES through edge-proxy). Fails above
-# PROBE_MAX_FAILURES (default 0: a release must not drop a request) failed requests or
-# when a BTCUSDT candle is missing (the stub serves 1m klines) during the window.
+# Runs `$2...` (a release step named `$1`) under the probe (PROBE_ROUTES through edge-proxy).
+# Fails above PROBE_MAX_FAILURES (default 0: a release must not drop a request) failed
+# requests or when a BTCUSDT candle is missing (the stub serves 1m klines) during the window.
 release_under_probe() {
 	local rc=0
 	rm -rf "$WORK/probe-logs"
 	mkdir -p "$WORK/probe-logs"
-	_release_under_probe || rc=$?
+	_release_under_probe "$@" || rc=$?
 	[ "$rc" = 0 ] || probe_failure_report
 	return "$rc"
 }
@@ -483,7 +483,7 @@ probe_failure_report() {
 }
 
 _release_under_probe() {
-	local stop="$WORK/probe.stop" out="$WORK/probe.count" max="${PROBE_MAX_FAILURES:-0}" pid gap_pid start rc=0 began svc pod
+	local step="$1" stop="$WORK/probe.stop" out="$WORK/probe.count" max="${PROBE_MAX_FAILURES:-0}" pid gap_pid start rc=0 began svc pod
 	local requests failures row candles gap need
 	rm -f "$stop" "$out" "$out.err"
 	echo "0 0" >"$out"
@@ -513,19 +513,20 @@ _release_under_probe() {
 		echo "$down" >"$WORK/risk-down"
 	) &
 	gap_pid=$!
-	release "$WORK/digests-current" || rc=$?
+	shift
+	"$@" || rc=$?
 	touch "$stop"
 	wait "$pid" || true
 	wait "$gap_pid" || true
-	log "  risk-execution had no ready pod for about $(cat "$WORK/risk-down" 2>/dev/null || echo '?') s during the upgrade (Recreate)"
+	log "  risk-execution had no ready pod for about $(cat "$WORK/risk-down" 2>/dev/null || echo '?') s during the $step (Recreate)"
 	read -r requests failures <"$out"
-	log "  availability during the upgrade: $requests requests, $failures failed (threshold $max)"
-	summary "Availability probe during the upgrade to N (edge-proxy, $PROBE_ROUTES): $requests requests, $failures failed (threshold $max)"
+	log "  availability during the $step: $requests requests, $failures failed (threshold $max)"
+	summary "Availability probe during the $step (edge-proxy, $PROBE_ROUTES): $requests requests, $failures failed (threshold $max)"
 	[ "$rc" = 0 ] || return "$rc"
 	[ "$requests" -gt 0 ] || fail "the availability probe sent no request" || return
 	[ "$failures" -le "$max" ] || {
 		# 000 is a timeout or refused connection (a route without ready pod); 4xx/5xx come from the route itself.
-		log "the upgrade dropped $failures request(s) (threshold $max); status codes: $(sed -n 's/^probe: .* answered //p' "$out.err" | sort | uniq -c | tr -s ' 
+		log "the $step dropped $failures request(s) (threshold $max); status codes: $(sed -n 's/^probe: .* answered //p' "$out.err" | sort | uniq -c | tr -s ' 
 ' ' ')"
 		return 1
 	}
@@ -546,9 +547,9 @@ _release_under_probe() {
 		{ [ "$candles" -lt "$need" ] && [ "$SECONDS" -lt "$deadline" ]; } || break
 		sleep 5
 	done
-	log "  BTCUSDT 1m candles during the upgrade: $candles (need $need), largest gap ${gap}s"
-	[ "$candles" -ge "$need" ] || fail "too few market candles during the upgrade: $candles < $need" || return
-	[ "$gap" -le 60 ] || fail "a market candle was missed during the upgrade (gap ${gap}s > 60 s)" || return
+	log "  BTCUSDT 1m candles during the $step: $candles (need $need), largest gap ${gap}s"
+	[ "$candles" -ge "$need" ] || fail "too few market candles during the $step: $candles < $need" || return
+	[ "$gap" -le 60 ] || fail "a market candle was missed during the $step (gap ${gap}s > 60 s)" || return
 }
 
 # Upgrade N-1 to N the way deploy.yml does it (issue #413): a forced failure and its
@@ -619,7 +620,11 @@ upgrade() {
 		log "the chart adopts the services of N-1 (helm --take-ownership, images of N-1)"
 		# The chart's pods mount certificates of the Issuer spiffe-ca, which the overlay of N brings later.
 		$KN apply -f "$ROOT/deploy/k8s/infra/spiffe-ca.yaml" || return 1
-		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || fail "the chart did not adopt the services of N-1" || return
+		# Issue #3971: the N-1 pods trust the SPIRE bundle only, the adopted ones spiffe-ca only
+		# (CI: 1-2 of 40-52 requests answered 502, DEPLOY.md).
+		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
+		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
+			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 30 s or more" || return
 		before_templates="$(templates)"
 	fi
 
@@ -677,7 +682,7 @@ upgrade() {
 	local journal_before journal_after
 	journal_before="$(journal_len)" || return 1
 	log "upgrade N-1 → N, availability probed through edge-proxy"
-	verify_collection_gap "upgrade N-1 → N" release_under_probe || fail "the upgrade to release N failed, dropped requests, or stopped the market data 30 s or more" || return
+	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 30 s or more" || return
 	[ "$($KN get pod redis-0 -o jsonpath='{.metadata.labels.controller-revision-hash}')" = \
 		"$($KN get statefulset redis -o jsonpath='{.status.updateRevision}')" ] &&
 		journal_after="$(journal_len)" && [ "$journal_after" -ge "$journal_before" ] &&
