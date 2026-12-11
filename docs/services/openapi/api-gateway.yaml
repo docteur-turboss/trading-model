@@ -66,6 +66,8 @@ components:
     Docs:
       type: "object"
       properties:
+        _id:
+          type: "string"
         receivedAt:
           type: "string"
           format: "date-time"
@@ -102,6 +104,7 @@ components:
           additionalProperties: false
         payload: {}
       required:
+        - "_id"
         - "receivedAt"
         - "ttl"
         - "dataHash"

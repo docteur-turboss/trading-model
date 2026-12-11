@@ -47,7 +47,7 @@ describe("chain-cli against a real MySQL and an S3 anchor store", () => {
 	const settings = () => ({
 		retentionDays: 1827,
 		anchorBucket: bucket,
-		anchorPrefix: "audit-chain/",
+		anchorPrefix: "audit-chain-mysql/",
 		anchorRegion: "us-east-1",
 		anchorEndpoint: endpoint,
 		anchorRequired: true,

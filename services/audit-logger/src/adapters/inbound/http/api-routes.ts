@@ -33,6 +33,8 @@ const DATE_TIME = z.iso.datetime();
 
 /** A stored event, as `GET /events` and `GET /events/:messageId` send it. */
 const AuditEvent = z.object({
+	/** Chain sequence, as a string. */
+	_id: z.string(),
 	receivedAt: DATE_TIME,
 	/** Expiry of the event (retention job). */
 	ttl: DATE_TIME,

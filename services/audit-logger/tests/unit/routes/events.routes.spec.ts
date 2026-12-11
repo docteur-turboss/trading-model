@@ -10,6 +10,7 @@ const RECEIVED = new Date("2026-10-28T12:00:00.000Z");
 
 /** An event as the repository returns it (Dates). */
 const EVENT = {
+	_id: "42",
 	receivedAt: RECEIVED,
 	ttl: new Date("2027-10-28T12:00:00.000Z"),
 	dataHash: "a".repeat(64),
@@ -63,6 +64,7 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 
 			expect(status).toBe(200);
 			expect(body.docs[0]).toMatchObject({
+				_id: "42",
 				receivedAt: RECEIVED.toISOString(),
 			});
 			expect(auditRepo.query).toHaveBeenCalledWith({

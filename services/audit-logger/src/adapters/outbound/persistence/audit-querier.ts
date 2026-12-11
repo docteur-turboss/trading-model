@@ -12,12 +12,20 @@ import {
 	whereOf,
 } from "./filter-builder";
 
+/** An event as the API sends it: `_id` is its chain sequence, as a string. */
+export type StoredAuditEvent = AuditEventDocument & { _id: string };
+
+const storedOf = (row: AuditEventRow): StoredAuditEvent => ({
+	_id: String(row.chain_sequence),
+	...eventOf(row),
+});
+
 /**
  * A page, newest first. `nextCursor` is the `chainSequence` to send back as
  * `before` for the next page (null on the last one); `total` only when asked for.
  */
 export interface AuditPage {
-	docs: AuditEventDocument[];
+	docs: StoredAuditEvent[];
 	total?: number;
 	nextCursor: number | null;
 	limit: number;
@@ -57,7 +65,7 @@ export class AuditQuerier {
 		]);
 
 		const hasMore = fetched.length > limit;
-		const docs = (hasMore ? fetched.slice(0, limit) : fetched).map(eventOf);
+		const docs = (hasMore ? fetched.slice(0, limit) : fetched).map(storedOf);
 		return {
 			docs,
 			...(total === undefined ? {} : { total }),
@@ -79,11 +87,11 @@ export class AuditQuerier {
 		return Number(row.n);
 	}
 
-	async findById(messageId: string): Promise<AuditEventDocument | null> {
+	async findById(messageId: string): Promise<StoredAuditEvent | null> {
 		const [[row]] = await this._pool.query<AuditEventRow[]>(
 			`SELECT * FROM ${EVENTS_TABLE} WHERE message_id = ?`,
 			[messageId]
 		);
-		return row ? eventOf(row) : null;
+		return row ? storedOf(row) : null;
 	}
 }

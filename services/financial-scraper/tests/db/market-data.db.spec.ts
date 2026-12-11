@@ -164,6 +164,8 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 	const ALL_TABLES = [
 		"_migration_steps",
 		"_migrations",
+		"audit_chain_state",
+		"audit_events",
 		"market_candles",
 		"market_order_books",
 		"market_tickers",

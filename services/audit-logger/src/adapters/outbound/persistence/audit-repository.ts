@@ -11,7 +11,11 @@ import {
 	headOf,
 	rowOf,
 } from "./audit-chain-reader";
-import { type AuditPage, AuditQuerier } from "./audit-querier";
+import {
+	type AuditPage,
+	AuditQuerier,
+	type StoredAuditEvent,
+} from "./audit-querier";
 import type { AuditEventDocument, AuditEventQuery } from "./filter-builder";
 import { StatsAggregator } from "./stats-aggregator";
 
@@ -164,7 +168,7 @@ export class AuditRepository {
 		}
 	}
 
-	findById(messageId: string): Promise<AuditEventDocument | null> {
+	findById(messageId: string): Promise<StoredAuditEvent | null> {
 		return this._querier.findById(messageId);
 	}
 
