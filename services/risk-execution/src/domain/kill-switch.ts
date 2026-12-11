@@ -9,6 +9,7 @@ export const SYSTEM_REASONS: readonly string[] = [
 	"audit_outbox_overflow",
 	"stale_data",
 	"rejects",
+	"reconciliation",
 ];
 
 /** True when `reason` may replace the `current` reason of a switch (none engaged, or an override). */
