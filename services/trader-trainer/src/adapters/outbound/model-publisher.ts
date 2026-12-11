@@ -30,10 +30,14 @@ function buildMetadata(
 	ctx: PublishContext,
 	messageId: MessageId
 ): MessageMetadata {
-	const metadata = new MessageMetadataBuilder(TOPIC, TrainingEvent.ModelPublished, {
-		instanceId: InstanceId.of(ctx.instanceId),
-		serviceName: ServiceId.of(ctx.trainerId),
-	})
+	const metadata = new MessageMetadataBuilder(
+		TOPIC,
+		TrainingEvent.ModelPublished,
+		{
+			instanceId: InstanceId.of(ctx.instanceId),
+			serviceName: ServiceId.of(ctx.trainerId),
+		}
+	)
 		.setDelivery({
 			mode: DeliveryMode.AtLeastOnce,
 			requireSubscriber: true,
