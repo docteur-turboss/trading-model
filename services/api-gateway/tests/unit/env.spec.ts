@@ -36,8 +36,6 @@ describe("env", () => {
 			LOG_LEVEL: "info",
 			RATE_LIMIT_WINDOW_MS: 60000,
 			RATE_LIMIT_MAX: 100,
-			CACHE_TTL_MS: 30000,
-			AUTH_TOKEN_HEADER: "x-api-key",
 			AUTH_TOKENS: "",
 			PROXY_TIMEOUT_MS: 10000,
 		});
