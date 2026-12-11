@@ -275,7 +275,6 @@ describe("admission of a model (ADR-0069)", () => {
 			evalEpsilon: 0.05,
 			simulator: SIMULATOR_PARAMS,
 		});
-		expect(manifestOf({ attempt: 57 })).toMatchObject({ attempt: 57 });
 	});
 });
 

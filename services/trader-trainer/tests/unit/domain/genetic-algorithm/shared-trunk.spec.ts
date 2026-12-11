@@ -42,6 +42,7 @@ async function run(group: boolean, options: { failSave?: string } = {}) {
 	const saved: NewModelArtifact[] = [];
 	let session: TrainingSessionResult | undefined;
 	const models = {
+		latest: async () => undefined,
 		list: async () => [],
 		save: async (artifact: NewModelArtifact) => {
 			if (artifact.symbol === options.failSave) {

@@ -267,15 +267,20 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(publish).toHaveBeenCalledTimes(4);
 	});
 
-	it("still stores the model when the attempt rank cannot be read", async () => {
+	it("stores no rankless model when the attempt rank cannot be read", async () => {
 		await useTrainedGenome();
-		const { trainer, models } = publishing();
-		models.list.mockRejectedValue(new Error("EIO"));
+		const { trainer, models, publish } = publishing();
+		models.list.mockRejectedValueOnce(new Error("EIO"));
 
 		await trainer.train(BTC);
+		expect(models.save).not.toHaveBeenCalled();
+		expect(publish).not.toHaveBeenCalled();
 
-		expect(models.save).toHaveBeenCalledTimes(1);
-		expect(models.save.mock.calls[0][0]).toMatchObject({ attempt: undefined });
+		// Next session, store readable: the rank still comes from the last manifest.
+		models.latest.mockResolvedValue({ attempt: 57 });
+		models.list.mockResolvedValue(new Array(20).fill({}));
+		await trainer.train(BTC);
+		expect(models.save.mock.calls[0][0]).toMatchObject({ attempt: 58 });
 	});
 
 	it.each([
