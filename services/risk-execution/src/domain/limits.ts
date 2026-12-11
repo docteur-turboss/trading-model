@@ -1,4 +1,8 @@
 import {
+	ORDER_LIMIT_CEILINGS,
+	PerOrderLimits,
+} from "@trading-model/contracts/order-intent";
+import {
 	DEFAULT_EXECUTION_COST_RATE,
 	DEFAULT_FEE_RATE,
 } from "@trading-model/model-runtime/env/wallet-config";
@@ -20,8 +24,7 @@ export const HARD_CEILINGS = {
 	symbolDailyLossPct: 0.01,
 	globalExposurePct: 0.1,
 	instrumentExposurePct: 0.1,
-	orderNotionalPct: 0.1,
-	priceBandPct: 0.05,
+	...ORDER_LIMIT_CEILINGS,
 	maxIntentAgeMs: 60_000,
 	haltAgeMs: 900_000,
 	ordersPerMinutePerSymbol: 10,
@@ -41,8 +44,7 @@ export const RiskLimits = z.object({
 	symbolDailyLossPct: upTo(HARD_CEILINGS.symbolDailyLossPct).default(0.01),
 	globalExposurePct: upTo(HARD_CEILINGS.globalExposurePct).default(0.1),
 	instrumentExposurePct: upTo(HARD_CEILINGS.instrumentExposurePct).default(0.1),
-	orderNotionalPct: upTo(HARD_CEILINGS.orderNotionalPct).default(0.05),
-	priceBandPct: upTo(HARD_CEILINGS.priceBandPct).default(0.01),
+	...PerOrderLimits.shape,
 	maxIntentAgeMs: upTo(HARD_CEILINGS.maxIntentAgeMs).default(60_000),
 	haltAgeMs: upTo(HARD_CEILINGS.haltAgeMs).default(900_000),
 	ordersPerMinutePerSymbol: upTo(

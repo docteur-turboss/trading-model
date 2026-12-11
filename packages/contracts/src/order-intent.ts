@@ -14,6 +14,31 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+/** Hard ceilings of the per-order caps (ADR-0064 §2): code, not configuration. */
+export const ORDER_LIMIT_CEILINGS = {
+	orderNotionalPct: 0.1,
+	priceBandPct: 0.05,
+} as const;
+
+const upTo = (max: number) => z.number().positive().max(max);
+
+/** Per-order caps of risk-execution `RISK_LIMITS_JSON`, also read by the decision consumer to size its orders; above a ceiling refuses to start. */
+export const PerOrderLimits = z.object({
+	orderNotionalPct: upTo(ORDER_LIMIT_CEILINGS.orderNotionalPct).default(0.05),
+	priceBandPct: upTo(ORDER_LIMIT_CEILINGS.priceBandPct).default(0.01),
+});
+
+/** The limit an order without one is sent with: marketable, at the far end of the price band (ADR-0064 §2). */
+export const marketableLimit = (
+	side: Intent["side"],
+	market: number,
+	{ priceBandPct }: { priceBandPct: number }
+): number => market * (side === "buy" ? 1 + priceBandPct : 1 - priceBandPct);
+
+/** Worst buy price over the reference price: risk-execution accepts a market up to `1 / (1 - band)` of it (`price_gap`), then sends the marketable limit. */
+export const worstPriceFactor = (priceBandPct: number): number =>
+	marketableLimit("buy", 1, { priceBandPct }) / (1 - priceBandPct);
+
 /** Order life cycle of ADR-0064 §3. */
 export type OrderStatus =
 	| "received"
