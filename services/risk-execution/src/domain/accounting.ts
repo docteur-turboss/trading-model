@@ -10,10 +10,7 @@ export type KillTarget =
 	| { scope: "symbol"; symbol: string };
 
 /** `modelVersion` of the orders no promoted model placed: they move the position, never the model's tracking. */
-export const NON_MODEL_VERSIONS: readonly string[] = [
-	"kill-switch",
-	"operator",
-];
+const NON_MODEL_VERSIONS: readonly string[] = ["kill-switch", "operator"];
 
 /** Books the delta of the broker's cumulative fills (cash, position, day flow, order totals). Returns the filled delta. */
 export function applyFill(
