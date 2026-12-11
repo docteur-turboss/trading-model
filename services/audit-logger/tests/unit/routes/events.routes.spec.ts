@@ -130,22 +130,6 @@ describe("audit-logger HTTP API (AUDIT_API)", () => {
 		});
 	});
 
-	describe("GET /events/stats", () => {
-		it.each([
-			[3, { "market.candles.fetch": 3 }, RECEIVED],
-			[0, {}, null],
-		])("answers %i events and their date range", async (total, counts, at) => {
-			auditRepo.getStats.mockResolvedValue({
-				totalEvents: total,
-				eventsByTopic: counts,
-				eventsByPublisher: counts,
-				dateRange: { earliest: at, latest: at },
-			});
-
-			expect((await get(AUDIT_API.getStats, "/events/stats")).status).toBe(200);
-		});
-	});
-
 	describe("GET /events/:messageId", () => {
 		it("answers the event", async () => {
 			auditRepo.findById.mockResolvedValue(EVENT);

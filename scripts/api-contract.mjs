@@ -34,7 +34,7 @@ const SERVICE_TO_SERVICE = {
 /** Caller of each service-to-service route and the call searched in its non-test sources. */
 const CALLERS = {
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
-	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /\/intents`/ },
+	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /"\/intents"/ },
 	"risk-execution GET /positions/:symbol": { caller: "services/decision-consumer", call: /\/positions\// },
 };
 

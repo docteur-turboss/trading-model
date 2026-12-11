@@ -73,12 +73,21 @@ describe("dlq-cli", () => {
 		);
 		expect(err).toEqual([]);
 
-		publish.mockRejectedValueOnce(new Error("bus down"));
 		streams.delete.mockRejectedValueOnce(new Error("redis down"));
 		await expect(run(["alice", "delete", "t", "1-0"])).rejects.toThrow(
 			"redis down"
 		);
-		expect(err[0]).toContain("bus down");
+		expect(err).toEqual(["not deleted: 1-0"]);
+	});
+
+	it("deletes nothing when the audit event is not published", async () => {
+		const { run, publish, streams } = cli();
+		publish.mockRejectedValueOnce(new Error("bus down"));
+
+		await expect(run(["alice", "delete", "t", "1-0"])).rejects.toThrow(
+			"bus down"
+		);
+		expect(streams.delete).not.toHaveBeenCalled();
 	});
 
 	it("deletes entries and records dlq.entries.deleted", async () => {
@@ -88,6 +97,7 @@ describe("dlq-cli", () => {
 
 		expect(streams.delete).toHaveBeenCalledWith("t", "1-0");
 		expect(publish).toHaveBeenCalledWith("dlq.entries.deleted", {
+			topic: "t",
 			ids: ["1-0"],
 			deleted: 1,
 			actor: "alice",

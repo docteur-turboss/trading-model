@@ -221,6 +221,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				"query.limit",
 			],
 			["a cursor it did not make", "after=bm90LWEtY3Vyc29y", "query.after"],
+			["a negative bound", "from=1969-12-31", "query.from"],
 		])("answers 400 for %s", async (_label, search, field) => {
 			const { status, body } = await get(
 				SCRAPER_API.candlesBySymbol,
@@ -233,6 +234,33 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			);
 			expect(selectCandlesBy.symbol).not.toHaveBeenCalled();
 		});
+	});
+
+	it.each([
+		[
+			"a symbol over 32 characters",
+			SCRAPER_API.candlesBySymbol,
+			`/candles/symbols/${"A".repeat(40)}`,
+		],
+		[
+			"a symbol with a slash",
+			SCRAPER_API.candlesBySymbol,
+			"/candles/symbols/A%2FB",
+		],
+		[
+			"an invalid entry of symbols",
+			SCRAPER_API.candlesLatest,
+			"/candles/latest?symbols=BTCUSDT,bad%20one",
+		],
+		[
+			"`to` not after the date",
+			SCRAPER_API.candlesSince,
+			"/candles/timestamp/2026-11-05?to=2026-11-04",
+		],
+	])("answers 400 for %s", async (_label, route, path) => {
+		const { status } = await get(route, path);
+
+		expect(status).toBe(400);
 	});
 
 	describe("signals of an asset (ADR-0036)", () => {

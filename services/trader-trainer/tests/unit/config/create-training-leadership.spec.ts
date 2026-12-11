@@ -89,6 +89,7 @@ describe("createTraderTrainerContainer with FEATURE_SHARED_TRUNK", () => {
 				TRAINER_ASSETS: assets,
 				TRAINER_ASSET_COSTS: {},
 				TRAINER_SYMBOL_ASSETS: "",
+				PROMOTED_MODELS: "",
 				TRAINER_DATA_WINDOW: 1000,
 				TRAINER_VALIDATION_SPLIT: 0.2,
 				TRAINER_TEST_SPLIT: 0.15,

@@ -163,6 +163,8 @@ describe("kill switch drill (policy §7)", () => {
 		({ svc } = await fresh());
 		world.market.BTCUSDT = 49_000; // -1 100: daily loss only
 		await svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await svc.tick();
 		expect(svc.status().killSwitch.global).toBe("daily_loss");
 
 		// 7b. Stale data (the feed stops).

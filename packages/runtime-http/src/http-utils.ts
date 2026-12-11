@@ -32,7 +32,6 @@ function _buildDefaultHeaders(options: TlsHttpOptions): HttpHeaders {
 
 	return {
 		"Content-Type": "application/json",
-		"Accept-Encoding": "gzip, deflate",
 		...(correlationId ? { [HTTP_HEADERS.CORRELATION_ID]: correlationId } : {}),
 		...(carrier.traceparent ? { traceparent: carrier.traceparent } : {}),
 		...(carrier.baggage ? { baggage: carrier.baggage } : {}),

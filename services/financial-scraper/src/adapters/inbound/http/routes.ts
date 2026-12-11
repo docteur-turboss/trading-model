@@ -84,9 +84,15 @@ export const FINANCIAL_ROUTES = (
 	);
 	mountRoute(router, SCRAPER_API.candlesSince, ({ params, query }) => {
 		const { to } = query;
-		if (to === undefined || to > params.timestamp + MAX_SINCE_WINDOW_MS) {
+		if (
+			to === undefined ||
+			to <= params.timestamp ||
+			to > params.timestamp + MAX_SINCE_WINDOW_MS
+		) {
 			return sendResponse(
-				{ error: "`to` is required and at most 7 days after the date" },
+				{
+					error: "`to` is required, after the date and at most 7 days after it",
+				},
 				HTTP_STATUS.BAD_REQUEST
 			);
 		}

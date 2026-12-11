@@ -242,6 +242,25 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		expect(check(0.0655, { BTCUSDT: 0.1 })).toBe("instrument_exposure");
 	});
 
+	it("lets a sell that lowers the exposure pass caps still exceeded after it (policy §4.1)", () => {
+		const over = (positions: Record<string, number>) => ({
+			...newState(CAPITAL, T0),
+			positions,
+			marks: { ETHUSDT: { price: 3_000, at: T0 } },
+		});
+		// 20 000 of BTC after a rise: 15 200 left, still over the 10 000 cap.
+		const btc = over({ BTCUSDT: 1 / 3 });
+		expect(verdict({ side: "sell", quantity: 0.08 }, btc)).toBeNull();
+		expect(verdict({ quantity: 0.08 }, btc)).toBe("instrument_exposure");
+		// 15 000 in total: 12 000 left, still over the global cap.
+		expect(
+			verdict(
+				{ side: "sell", quantity: 0.05 },
+				over({ BTCUSDT: 0.1, ETHUSDT: 3 })
+			)
+		).toBeNull();
+	});
+
 	it("rejects a replayed intent with no second broker call, and the duplicate window", async () => {
 		const ctx = await started();
 		const first = intent({ allowRepeat: false });
@@ -328,9 +347,13 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		for (const over of [
 			{ globalExposurePct: HARD_CEILINGS.globalExposurePct + 0.01 },
 			{ maxIntentAgeMs: 61_000 },
+			{ priceBandPct: 0.01, slippageBps: 100 },
 		]) {
 			expect(() => RiskLimits.parse({ ...LIMITS, ...over })).toThrow();
 		}
+		expect(() =>
+			RiskLimits.parse({ ...LIMITS, priceBandPct: 0.01, slippageBps: 10 })
+		).not.toThrow();
 		expect(() => RiskLimits.parse({ allocatedCapital: 1 })).toThrow();
 	});
 

@@ -1,9 +1,5 @@
-import type { ResolvedEndpoint } from "@trading-model/contracts/wire/service-resolver.types";
 import type { Request } from "express";
-import {
-	proxyAndCache,
-	tryServeFromCache,
-} from "../../src/application/proxy-dispatcher";
+import { proxy } from "../../src/application/proxy-dispatcher";
 import {
 	type ProxyDeps,
 	ProxyOverloadedError,
@@ -14,10 +10,8 @@ import {
 const CTX = {
 	serviceName: "svc" as never,
 	majorVersion: 1,
-	cacheKey: "GET:/x",
 	path: "/x",
 };
-const TARGET = { host: "h", port: 1 } as unknown as ResolvedEndpoint;
 
 function deps() {
 	return {
@@ -26,26 +20,20 @@ function deps() {
 			body: '{"a":1}',
 			headers: { "content-type": "application/json; charset=utf-8" },
 		}),
-		cache: { get: jest.fn(), set: jest.fn() },
 		observeDuration: jest.fn(),
 	} satisfies ProxyDeps;
 }
 
-const run = (d: ProxyDeps, method = "GET") =>
-	proxyAndCache({ method, headers: {} } as Request, TARGET, CTX, d);
+const run = (d: ProxyDeps) =>
+	proxy({ method: "GET", headers: {} } as Request, CTX, d);
 
-describe("proxyAndCache", () => {
-	it("forwards and caches a GET 200", async () => {
+describe("proxy", () => {
+	it("forwards and relays the answer", async () => {
 		const d = deps();
 		const res = await run(d);
 		expect(res.status).toBe(200);
 		expect(res.data).toBe('{"a":1}');
 		expect(res.contentType).toBe("application/json; charset=utf-8");
-		expect(d.cache.set).toHaveBeenCalledWith("GET:/x", {
-			data: '{"a":1}',
-			status: 200,
-			chars: 7,
-		});
 		expect(d.observeDuration).toHaveBeenCalledTimes(1);
 		expect(d.observeDuration).toHaveBeenCalledWith(
 			{ service: "svc", status: "200" },
@@ -53,7 +41,7 @@ describe("proxyAndCache", () => {
 		);
 	});
 
-	it("relays only Retry-After and Cache-Control, without caching", async () => {
+	it("relays only Retry-After and Cache-Control", async () => {
 		const d = deps();
 		const relayed = { "retry-after": "5", "cache-control": "no-store" };
 		d.forward.mockResolvedValue({
@@ -67,13 +55,6 @@ describe("proxyAndCache", () => {
 		});
 		const res = await run(d);
 		expect(res.headers).toEqual(relayed);
-		expect(d.cache.set).not.toHaveBeenCalled();
-	});
-
-	it("does not cache a POST", async () => {
-		const d = deps();
-		await run(d, "POST");
-		expect(d.cache.set).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -98,25 +79,9 @@ describe("proxyAndCache", () => {
 		expect(res.status).toBe(status);
 		expect(res.data).toEqual({ error });
 		expect(res.headers).toEqual(headers);
-		expect(d.cache.set).not.toHaveBeenCalled();
 		expect(d.observeDuration).toHaveBeenCalledWith(
 			{ service: "svc", status: String(status) },
 			expect.any(Number)
 		);
-	});
-});
-
-describe("tryServeFromCache", () => {
-	it("serves a hit and skips non-GET", () => {
-		const cache = {
-			get: jest.fn().mockReturnValue({ data: { a: 1 }, status: 200 }),
-			set: jest.fn(),
-		};
-		const count = jest.fn();
-		expect(tryServeFromCache("GET", "k", cache, count)?.status).toBe(200);
-		expect(tryServeFromCache("POST", "k", cache, count)).toBeNull();
-		cache.get.mockReturnValue(undefined);
-		expect(tryServeFromCache("GET", "k", cache, count)).toBeNull();
-		expect(count.mock.calls).toEqual([["hit"], ["miss"]]);
 	});
 });

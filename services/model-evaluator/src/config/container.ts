@@ -10,7 +10,6 @@ import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { createMessageHandler } from "../adapters/inbound/evaluation-subscriber";
 import { createEvaluateModel } from "../application/evaluate-model";
 import { createServer } from "../application/server";
-import { FIND_A_SERVICE } from "./address-manager";
 import { ENV } from "./env";
 
 export type ModelEvaluatorApp = Awaited<
@@ -21,7 +20,7 @@ export async function createModelEvaluatorApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const evaluate = createEvaluateModel({
 		trainer: new ModelArtifactReader(ModelManifest, ENV.TRAINER_MODEL_DIR),
-		scraper: new ScraperClient(tls, FIND_A_SERVICE),
+		scraper: new ScraperClient(tls),
 	});
 	const server = await createServer();
 	const brokerMessage = new BusClient({

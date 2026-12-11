@@ -10,15 +10,18 @@ jest.mock("@trading-model/runtime-http/response-exception", () => ({
 
 import { createAuthMiddleware } from "../../src/adapters/inbound/auth";
 
-const ENV: any = { AUTH_TOKEN_HEADER: "x-api-key" };
-const MIDDLEWARE = createAuthMiddleware(ENV);
+const ENV: any = {};
 
 const authenticate = async (
 	headers: Record<string, string>,
 	req: any = createReq(),
 	res: any = createRes()
 ): Promise<unknown> =>
-	MIDDLEWARE(Object.assign(req, { headers }), res, () => undefined);
+	createAuthMiddleware(ENV)(
+		Object.assign(req, { headers }),
+		res,
+		() => undefined
+	);
 
 describe("AUTH_MIDDLEWARE", () => {
 	beforeEach(() => {

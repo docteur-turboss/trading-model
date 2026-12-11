@@ -6,6 +6,7 @@ import {
 	Volume,
 } from "@trading-model/primitives/primitives";
 import { logger } from "@trading-model/runtime-http/logger";
+import { CANDLES_REJECTED_TOTAL } from "../../../../config/metrics";
 import type { CandleData } from "../../../../domain/market-data.types";
 import { MarketType, SourceType } from "../../../../domain/market-data.types";
 import type { RawBinanceCandlestick } from "../binance.api";
@@ -32,6 +33,10 @@ export function normalizeCandles(
 		);
 	});
 	if (valid.length < payload.length) {
+		CANDLES_REJECTED_TOTAL.inc(
+			{ reason: "invalid" },
+			payload.length - valid.length
+		);
 		logger.warn(
 			"Binance candles dropped: invalid prices, volume or trade count",
 			{

@@ -6,7 +6,6 @@
   "type": "commonjs",
   "exports": {
     "./backoff-config": "./dist/backoff-config.js",
-    "./circuit-state": "./dist/circuit-state.js",
     "./comma-separated": "./dist/comma-separated.js",
     "./date-range": "./dist/date-range.js",
     "./db-connection-config": "./dist/db-connection-config.js",

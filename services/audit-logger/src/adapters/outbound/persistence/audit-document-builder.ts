@@ -1,4 +1,5 @@
 import type { EventEnumMap } from "@trading-model/contracts/event-map";
+import { deadLetterError } from "@trading-model/messaging-client/shared/errors";
 import {
 	CorrelationId,
 	InstanceId,
@@ -32,7 +33,9 @@ const MAX_FIELD = 255;
 function stored(value: string, field: string): string {
 	const text = Buffer.from(value).toString();
 	if (text.length > MAX_FIELD) {
-		throw new Error(`Audit event ${field} exceeds ${MAX_FIELD} characters`);
+		throw deadLetterError(
+			`Audit event ${field} exceeds ${MAX_FIELD} characters`
+		);
 	}
 	return text;
 }
@@ -43,7 +46,7 @@ export function buildAuditDocument(
 ): AuditEventDocument {
 	// A shared "unknown" would hit the unique index and drop every later event.
 	if (!metadata.messageId) {
-		throw new Error(`Audit event on ${metadata.topic} has no messageId`);
+		throw deadLetterError(`Audit event on ${metadata.topic} has no messageId`);
 	}
 	// No schema validates emittedAt: an unreadable one would be stored as 1970.
 	const emittedAt = new Date(metadata.emittedAt || Number.NaN);

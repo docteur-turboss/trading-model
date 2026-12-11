@@ -3,9 +3,11 @@ import { TradingSymbol } from "@trading-model/primitives/primitives";
 
 const get = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/runtime-http/http-client", () => ({
+	serviceUrl: (name: string, path: string) => `https://${name}:3000${path}`,
 	HttpClient: { createWithTls: () => ({ get }) },
 }));
 
+import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { ScraperCandleHistory } from "../../../../src/adapters/outbound/scraper-candle-history";
 
 const BTC = TradingSymbol.of("BTCUSDT");
@@ -24,14 +26,7 @@ const row = (open: string, close: string, interval = "1m") => ({
 });
 
 describe("ScraperCandleHistory", () => {
-	const history = new ScraperCandleHistory(
-		{} as never,
-		async () =>
-			({
-				host: "scraper",
-				port: 3000,
-			}) as never
-	);
+	const history = new ScraperCandleHistory(new ScraperClient({} as never));
 
 	it("pages, keeps closed 1m candles once, bounded by the instant", async () => {
 		get

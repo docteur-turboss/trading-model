@@ -1,6 +1,4 @@
 import type { IncomingMessage } from "node:http";
-import { pipeline } from "node:stream";
-import { createGunzip, createInflate } from "node:zlib";
 import {
 	HTTP_STATUS,
 	type HttpStatusCode,
@@ -17,26 +15,8 @@ interface ResponseCollectionContext<TResponse> {
 	schema?: z.ZodType<TResponse>;
 }
 
-/** Largest decompressed body accepted: 16 MiB, far above any known answer (Binance, signal sources: well under 1 MiB). */
+/** Largest body accepted: 16 MiB, far above any known answer (Binance, signal sources: well under 1 MiB). */
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-
-function decompressResponse(
-	res: IncomingMessage,
-	onError: (err: Error) => void
-): NodeJS.ReadableStream {
-	const contentEncoding = (res.headers["content-encoding"] as string) || "";
-	const zlib = contentEncoding.includes("gzip")
-		? createGunzip()
-		: contentEncoding.includes("deflate")
-			? createInflate()
-			: undefined;
-	if (!zlib) {
-		res.on("error", onError);
-		return res;
-	}
-	// pipeline forwards errors of both streams, `pipe` does not
-	return pipeline(res, zlib, (err) => err && onError(err));
-}
 
 export function collectResponseBody<TResponse>(
 	context: ResponseCollectionContext<TResponse>
@@ -45,10 +25,10 @@ export function collectResponseBody<TResponse>(
 	return new Promise<TResponse | undefined>((resolve, reject) => {
 		let data = "";
 		let bytes = 0;
-		const stream = decompressResponse(res, reject);
-		stream.setEncoding("utf8");
+		res.on("error", reject);
+		res.setEncoding("utf8");
 
-		stream.on("data", (chunk: string) => {
+		res.on("data", (chunk: string) => {
 			bytes += Buffer.byteLength(chunk);
 			if (bytes > MAX_RESPONSE_BYTES) {
 				res.destroy();
@@ -60,7 +40,7 @@ export function collectResponseBody<TResponse>(
 			}
 			data += chunk;
 		});
-		stream.on("end", () => {
+		res.on("end", () => {
 			if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
 				return reject(
 					createHttpClientError(

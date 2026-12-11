@@ -1,10 +1,8 @@
 import { ErrorCode, makeErrorCode } from "@trading-model/contracts/errors";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
-import type { ServiceId, Topic } from "@trading-model/primitives/primitives";
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { EVENTS_STORED_TOTAL } from "../../../config/metrics";
 import { computeAuditHash, hashedContentOf } from "../../../domain/audit-chain";
-import type { DateBounds } from "../../../domain/date-range";
 import {
 	EVENT_COLUMNS,
 	EVENTS_TABLE,
@@ -17,16 +15,8 @@ import {
 	type StoredAuditEvent,
 } from "./audit-querier";
 import type { AuditEventDocument, AuditEventQuery } from "./filter-builder";
-import { StatsAggregator } from "./stats-aggregator";
 
 export type { AuditEventDocument, AuditEventQuery };
-
-export interface AuditStats {
-	totalEvents: number;
-	eventsByTopic: Record<Topic, number>;
-	eventsByPublisher: Record<ServiceId, number>;
-	dateRange: DateBounds<Date>;
-}
 
 const agentError = makeErrorCode(
 	ErrorCode.Agent,
@@ -51,19 +41,12 @@ interface PendingWrite {
 
 export class AuditRepository {
 	private readonly _querier: AuditQuerier;
-	private readonly _stats: StatsAggregator;
 	/** Events of this instance waiting for the next batch. */
 	private _pending: PendingWrite[] = [];
 	private _draining = false;
 
 	constructor(private readonly _pool: Pool) {
 		this._querier = new AuditQuerier(_pool);
-		this._stats = new StatsAggregator(_pool);
-	}
-
-	/** Off the request path: the first getStats finds the breakdown ready. */
-	warmStats(): void {
-		this._stats.warm();
 	}
 
 	/**
@@ -174,9 +157,5 @@ export class AuditRepository {
 
 	query(query: AuditEventQuery): Promise<AuditPage> {
 		return this._querier.query(query);
-	}
-
-	getStats(): Promise<AuditStats> {
-		return this._stats.getStats();
 	}
 }

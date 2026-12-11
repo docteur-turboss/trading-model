@@ -18,7 +18,10 @@ import {
 	ErrorResponse,
 } from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
-import type { MarketDataPage } from "../../../domain/market-data.types";
+import {
+	type MarketDataPage,
+	SYMBOL_PATTERN,
+} from "../../../domain/market-data.types";
 import { Source } from "../../../domain/signals";
 
 /**
@@ -27,16 +30,17 @@ import { Source } from "../../../domain/signals";
  * in the OpenAPI.
  */
 
+/** Symbols are stored in a `VARCHAR(32)`; same pattern as `SYMBOLS_TO_TRACK`. */
+const SYMBOL = z.string().max(32).regex(SYMBOL_PATTERN);
+
 const BY_SYMBOL = z.object({
-	symbol: z
-		.string()
-		.min(1)
-		.transform(brand<string, TradingSymbol>(TradingSymbol.of)),
+	symbol: SYMBOL.transform(brand<string, TradingSymbol>(TradingSymbol.of)),
 });
 
 const ISO_DATE_MS = z
 	.union([z.iso.datetime({ offset: true }), z.iso.date()])
-	.transform((value) => Date.parse(value));
+	.transform((value) => Date.parse(value))
+	.refine((ms) => ms >= 0, "must not be before 1970");
 
 const AT_DATE = z.object({
 	timestamp: ISO_DATE_MS.transform(brand(UnixTimestamp.of)),
@@ -186,7 +190,7 @@ export const SCRAPER_API = {
 			symbols: z
 				.string()
 				.transform((list) => list.split(",").filter(Boolean))
-				.pipe(z.array(z.string()).min(1).max(100)),
+				.pipe(z.array(SYMBOL).min(1).max(100)),
 			source: z.enum(SourceType.values()).optional(),
 			interval: z.enum(CandleInterval.values()).optional(),
 		}),
@@ -205,7 +209,7 @@ export const SCRAPER_API = {
 	}),
 	candlesSince: query(
 		"/v2/candles/timestamp/:timestamp",
-		"Candles opened after a date; `to` is required, at most 7 days after the date (400 otherwise)",
+		"Candles opened after a date; `to` is required, after the date and at most 7 days after it (400 otherwise)",
 		AT_DATE,
 		Candle
 	),

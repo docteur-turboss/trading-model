@@ -111,6 +111,22 @@ describe("Trainer", () => {
 		expect(opts.initialControl.population.size).toBe(SETTINGS.populationSize);
 	});
 
+	it("reports the symbol of the session in flight, not the previous one", async () => {
+		const trainer = build();
+		feed();
+		feedCandles(dataBuffer, "ETHUSDT", 130);
+		await trainer.train(BTC);
+		let during: string | undefined;
+		mockRunImpl = async () => {
+			during = trainer.getCurrentSymbol();
+			return { ...createDefaultGenome("eth"), fitness: 2, generation: 1 };
+		};
+
+		await trainer.train(TradingSymbol.of("ETHUSDT"));
+
+		expect(during).toBe("ETHUSDT");
+	});
+
 	it("should return failure result with error details when training throws", async () => {
 		mockRunImpl = () => Promise.reject(new Error("training error"));
 		const trainer = build();
@@ -267,25 +283,32 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(publish).toHaveBeenCalledTimes(4);
 	});
 
-	it("still stores the model when the attempt rank cannot be read", async () => {
+	it("stores no rankless model when the attempt rank cannot be read", async () => {
 		await useTrainedGenome();
-		const { trainer, models } = publishing();
-		models.list.mockRejectedValue(new Error("EIO"));
+		const { trainer, models, publish } = publishing();
+		models.list.mockRejectedValueOnce(new Error("EIO"));
 
 		await trainer.train(BTC);
+		expect(models.save).not.toHaveBeenCalled();
+		expect(publish).not.toHaveBeenCalled();
 
-		expect(models.save).toHaveBeenCalledTimes(1);
+		// Next session, store readable: the rank still comes from the last manifest.
+		models.latest.mockResolvedValue({ attempt: 57 });
+		models.list.mockResolvedValue(new Array(20).fill({}));
+		await trainer.train(BTC);
+		expect(models.save.mock.calls[0][0]).toMatchObject({ attempt: 58 });
 	});
 
 	it.each([
 		[0, undefined, 1],
-		[20, 500, 501],
+		[20, { admission: { attempt: 500 } }, 501],
+		// Rank 57 then a manifest without verdict: the rank is outside `admission`.
+		[20, { attempt: 57 }, 58],
 	])(
-		"ranks attempts above the pruned history (%i held, last %s: %i)",
-		async (held, recorded, expected) => {
+		"ranks attempts above the pruned history (%i held, last %j: %i)",
+		async (held, latest, expected) => {
 			const store = {
-				latest: async () =>
-					recorded ? { admission: { attempt: recorded } } : undefined,
+				latest: async () => latest,
 				list: async () => new Array(held).fill({}),
 			};
 
@@ -333,6 +356,7 @@ describe("model artifacts (ADR-0022)", () => {
 				fields: expect.arrayContaining(["CandleClose", "AgentExposure"]),
 			},
 			summary: { id: genome.id },
+			attempt: 1,
 		});
 		expect([...artifact.weights]).toEqual([0.5, -0.25, 1]);
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);

@@ -135,6 +135,30 @@ describe("FileModelArtifactStore", () => {
 		});
 	});
 
+	it("keeps a promoted version beyond the retention, prunes the others", async () => {
+		const save = async (target: FileModelArtifactStore, second: number) => {
+			clock = new Date(Date.UTC(2026, 9, 29, 10, 17, second));
+			return (await target.save(artifact([second]))).version;
+		};
+		const promotedVersion = await save(store, 0);
+		const dropped = await save(store, 1);
+		const promoting = new FileModelArtifactStore({
+			root,
+			retention: 20,
+			promoted: new Set([`BTCUSDT@${promotedVersion}`]),
+			now: () => clock,
+		});
+		for (let second = 2; second < 22; second++) {
+			await save(promoting, second);
+		}
+
+		const kept = (await store.list("BTCUSDT")).map((model) => model.version);
+
+		expect(kept).toHaveLength(21);
+		expect(kept).toContain(promotedVersion);
+		expect(kept).not.toContain(dropped);
+	});
+
 	it("writes a version once: the same weights in the same second are the same artifact", async () => {
 		const first = await store.save(artifact([1, 2]));
 		const second = await store.save(artifact([1, 2]));

@@ -38,18 +38,12 @@ jest.mock("../../../src/config/env", () => ({
 	},
 }));
 
-const MOCK_CHAIN_AUDIT_SCHEDULER = {
-	start: fn(),
-	stop: fn(),
-};
-jest.mock("../../../src/application/audit-chain/chain-audit-scheduler", () => ({
-	ChainAuditScheduler: jest.fn((..._args: any[]) => MOCK_CHAIN_AUDIT_SCHEDULER),
+const STOP_CHAIN_AUDIT = fn();
+jest.mock("@trading-model/runtime-http/timer-handle", () => ({
+	startJobLoop: () => STOP_CHAIN_AUDIT,
 }));
 
-const MOCK_AUDIT_REPOSITORY_INSTANCE = {
-	findById: fn(),
-	warmStats: fn(),
-};
+const MOCK_AUDIT_REPOSITORY_INSTANCE = { findById: fn() };
 
 jest.mock(
 	"../../../src/adapters/outbound/persistence/audit-repository",
@@ -96,31 +90,15 @@ describe("Audit Logger entry point (index.ts)", () => {
 		await capturedOptions.onStop();
 		await capturedOptions.onStop();
 
+		expect(STOP_CHAIN_AUDIT).toHaveBeenCalledTimes(1);
 		expect(MOCK_BROKER_MESSAGE_INSTANCE.stop).toHaveBeenCalledTimes(1);
 		expect(MOCK_POOL.end).toHaveBeenCalledTimes(1);
 	});
 
-	it("listens while MySQL is down, answers 503, then serves once it is up", async () => {
-		const { createServer } = jest.requireMock(
-			"../../../src/application/server"
-		) as { createServer: jest.Mock<(...args: any[]) => any> };
+	it("fails the start while MySQL is down", async () => {
 		MOCK_POOL.query.mockRejectedValueOnce(new Error("ECONNREFUSED"));
-		createServer.mockClear();
-		jest.useFakeTimers();
-
-		await capturedOptions.createServer();
-		const [repo, pool, isReady] = createServer.mock.calls[0];
-		expect(pool).toBe(MOCK_POOL);
-		expect(isReady()).toBe(false);
-		expect(() => repo.findById("m1")).toThrow(/not ready/);
-
-		await jest.advanceTimersByTimeAsync(3000);
-		jest.useRealTimers();
-		expect(isReady()).toBe(true);
-		expect(MOCK_AUDIT_REPOSITORY_INSTANCE.warmStats).toHaveBeenCalled();
-		repo.findById("m1");
-		expect(MOCK_AUDIT_REPOSITORY_INSTANCE.findById).toHaveBeenCalledWith("m1");
-		capturedOptions.onStart();
-		await capturedOptions.onStop();
+		await expect(capturedOptions.createServer()).rejects.toThrow(
+			"ECONNREFUSED"
+		);
 	});
 });

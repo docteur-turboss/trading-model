@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Env every service's ENV schema requires. The address manager loads the TLS
- * files at import, so a throwaway self-signed pair is generated (never used
- * to connect: chain-cli does not call other services).
+ * Env every service's ENV schema requires, with a throwaway self-signed TLS
+ * pair (never used to connect: chain-cli does not call other services).
  */
 export function serviceEnv(): Record<string, string> {
 	const dir = mkdtempSync(join(tmpdir(), "chain-cli-tls-"));

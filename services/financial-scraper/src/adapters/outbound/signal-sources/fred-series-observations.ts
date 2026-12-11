@@ -30,7 +30,7 @@ function _periodEnd(start: string, span: keyof typeof MONTHS | "day") {
  * One FRED series of a US federal agency (FRED API, request with
  * `realtime_start=1776-07-04&realtime_end=9999-12-31` so every vintage comes):
  * a `macro` payload per (period, vintage). `observedAt` is the end of the
- * vintage day (`realtime_start`, UTC: FRED gives no release time), so a revision is a second signal and the first stays.
+ * vintage day (`realtime_start`, UTC: FRED gives no release time) or the collection time when that comes first, so a revision is a second signal and the first stays.
  */
 export const FRED_SERIES_OBSERVATIONS: SourceAdapter = {
 	dimensions: ["macro"],
@@ -40,7 +40,7 @@ export const FRED_SERIES_OBSERVATIONS: SourceAdapter = {
 		period: z.enum(["day", "month", "quarter"]),
 		series: z.string().min(1),
 	}),
-	normalize(payload, { params }) {
+	normalize(payload, { params, ingestedAt }) {
 		const span = params.period as keyof typeof MONTHS | "day";
 		return Observations.parse(payload).observations.flatMap((row) => {
 			const value = Number(row.value);
@@ -51,7 +51,10 @@ export const FRED_SERIES_OBSERVATIONS: SourceAdapter = {
 			return [
 				{
 					key: `${row.date}@${row.realtime_start}`,
-					observedAt: Date.parse(row.realtime_start) + DAY_MS,
+					observedAt: Math.min(
+						Date.parse(row.realtime_start) + DAY_MS,
+						ingestedAt ?? Number.POSITIVE_INFINITY
+					),
 					payload: {
 						metric: params.metric,
 						value,

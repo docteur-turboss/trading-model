@@ -1,4 +1,4 @@
-import { AddressManagerEnvSchema } from "@trading-model/messaging-client/config/address-manager-env";
+import { BusEnvSchema } from "@trading-model/messaging-client/create-bus-client";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
@@ -10,7 +10,7 @@ const MODEL_EVALUATOR_ENV_SHAPE = {
 };
 
 export const ENV = validateEnv(
-	BaseEnvSchema.extend(AddressManagerEnvSchema.shape)
+	BaseEnvSchema.extend(BusEnvSchema.shape)
 		.extend(RedisEnvSchema.shape)
 		.extend(MODEL_EVALUATOR_ENV_SHAPE)
 );
