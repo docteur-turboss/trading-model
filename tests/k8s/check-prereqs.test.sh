@@ -23,7 +23,7 @@ cert-manager.io/ClusterIssuer
 cert-manager.io/Issuer
 cert-manager.io/Certificate
 '
-ALL_HAVE='storageclass/rwx-csi ingressclass/nginx clusterissuer/letsencrypt-prod csidriver/csi.cert-manager.io'
+ALL_HAVE='storageclass/rwx-csi ingressclass/nginx clusterissuer/letsencrypt-prod csidriver/csi.cert-manager.io csidriver/other.csi.example'
 # Minimal render: one object per kind of prerequisite, plus native kinds.
 RENDER='apiVersion: v1
 kind: ConfigMap
@@ -61,7 +61,17 @@ spec:
         - name: app
           env:
             - name: driver
-              value: not-a-csi-driver'
+              value: not-a-csi-driver
+---
+apiVersion: apps/v1
+kind: StatefulSet
+spec:
+  template:
+    spec:
+      volumes:
+      - csi:
+          driver: other.csi.example
+        name: spiffe'
 
 run() { STUB_CRDS="$1" STUB_HAVE="$2" bash "$CHECK" <<<"$3" 2>&1 || true; }
 fails() { STUB_CRDS="$1" STUB_HAVE="$2" bash "$CHECK" <<<"$3" >/dev/null 2>&1 && return 1 || return 0; }
@@ -101,7 +111,7 @@ out=$(DEPLOY_ENVIRONMENT=production run "$ALL_CRDS" "$ALL_HAVE" "$RENDER")
 [[ $out == *"present"* ]] && ok "production passes with access log off" || ko "production access log off: $out"
 
 out=$(run "$ALL_CRDS" "${ALL_HAVE% *}" "$RENDER")
-fails "$ALL_CRDS" "${ALL_HAVE% *}" "$RENDER" && [[ $out == *"CSIDriver csi.cert-manager.io"* && $out != *"StorageClass"* ]] && ok "only the CSIDriver missing" || ko "CSIDriver only: $out"
+fails "$ALL_CRDS" "${ALL_HAVE% *}" "$RENDER" && [[ $out == *"CSIDriver other.csi.example"* && $out != *"CSIDriver csi.cert-manager.io"* && $out != *"StorageClass"* ]] && ok "only the toYaml-shaped (- csi:) CSIDriver missing" || ko "CSIDriver only: $out"
 
 # the real overlays: every prerequisite they name is a known one
 for env in staging production; do

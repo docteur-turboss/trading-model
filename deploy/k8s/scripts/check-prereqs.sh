@@ -46,7 +46,7 @@ while IFS= read -r n; do [ -z "$n" ] || check clusterissuer "$n" ClusterIssuer; 
 # CSI driver of every csi volume: absent, the pods stay in ContainerCreating (issue #3972).
 while IFS= read -r n; do [ -z "$n" ] || check csidriver "$n" CSIDriver; done < <(awk 'BEGIN { ind = -1 }
 	match($0, /^[[:space:]]*/) && RLENGTH <= ind { ind = -1 }
-	/^[[:space:]]*csi:[[:space:]]*$/ { match($0, /^[[:space:]]*/); ind = RLENGTH; next }
+	/^[[:space:]]*(-[[:space:]]+)?csi:[[:space:]]*$/ { match($0, /^[[:space:]]*(-[[:space:]]+)?/); ind = RLENGTH; next }
 	ind >= 0 && $1 == "driver:" { gsub(/"/, "", $2); print $2 }
 ' <<<"$rendered" | sort -u)
 
