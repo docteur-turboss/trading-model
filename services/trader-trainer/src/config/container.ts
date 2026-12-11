@@ -151,6 +151,7 @@ export function createTraderTrainerContainer(
 	const models = new FileModelArtifactStore({
 		root: settings.TRAINER_MODEL_DIR,
 		retention: settings.TRAINER_MODEL_RETENTION,
+		promoted: new Set(parseCommaSeparated(settings.PROMOTED_MODELS)),
 	});
 	const trainer = new Trainer(dataBuffer, {
 		settings: training,
