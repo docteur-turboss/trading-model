@@ -14,7 +14,7 @@
 #              server address the runner container sees on the `kind` network,
 #              and stores both kubeconfigs in the GitHub environment `staging`.
 #  rebuild <tag>  deletes and recreates the cluster from scratch, then deploys <tag>
-#              (secrets from its SOPS file) and restores the newest MySQL/MongoDB
+#              (secrets from its SOPS file) and restores the newest MySQL
 #              backup of the local MinIO. Run by the owner (cluster admin). Needs
 #              BACKUP_S3_BUCKET, AWS_* / RCLONE_S3_* (as fetch-offsite.sh) and the age
 #              identity of the backups (BACKUP_AGE_IDENTITY, default
@@ -128,7 +128,7 @@ rebuild() {
 	DEST="$(mktemp -d)"
 	trap 'rm -rf "$DEST"' EXIT
 	bash "$ROOT/scripts/fetch-offsite.sh" --dest "$DEST"
-	BACKUP_DIR="$DEST" BACKUP_AGE_IDENTITY="$identity" bash "$ROOT/scripts/restore-k8s.sh" --components mongodb-audit,mysql
+	BACKUP_DIR="$DEST" BACKUP_AGE_IDENTITY="$identity" bash "$ROOT/scripts/restore-k8s.sh" --components mysql
 	echo "Left to do on GitHub: check the environment 'staging' secrets (kubeconfigs are stored by identities), then run deploy.yml with preflight_only=true."
 }
 

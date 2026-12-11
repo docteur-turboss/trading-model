@@ -131,7 +131,7 @@ case "$COMPONENT" in
   all) rotate_component tokens ;;
   exporter | MYSQL_EXPORTER_PASSWORD)
     die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Set it in the SOPS file, apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/secrets.md)" ;;
-  MYSQL_* | MONGO_ROOT_PASSWORD | REDIS_* | redis | mongo)
+  MYSQL_* | REDIS_* | redis)
     die "this database password is not rotated by this script (Redis: ACL rights for a rotation identity are not granted, ADR-0047): follow 'Rotation' in docs/deployment/secrets.md" ;;
   *) echo "$USAGE" >&2; exit 1 ;;
 esac

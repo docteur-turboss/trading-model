@@ -3,7 +3,6 @@ x-isolated: &isolated
   container_name: !reset null
   ports: !reset []
 services:
-  mongo: *isolated
   redis: *isolated
   mysql: *isolated
   migrate: *isolated
@@ -25,8 +24,6 @@ services:
   node-exporter: *isolated
   mysql-exporter-user: *isolated
   mysqld-exporter: *isolated
-  mongodb-exporter: *isolated
-  mongo-users: *isolated
   model-evaluator: *isolated
   risk-execution: *isolated
   index-build: *isolated

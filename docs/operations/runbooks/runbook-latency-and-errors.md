@@ -41,7 +41,7 @@ Compose: see [on-call.md](../on-call.md#health-check-endpoints).
 
 Common causes:
 
-1. **A slow dependency**: MongoDB, MySQL or Redis (see
+1. **A slow dependency**: MySQL or Redis (see
    [runbook-database-failover](runbook-database-failover.md)), Binance for the
    scraper, Redis for publishers (see
    [runbook-message-bus-outage](runbook-message-bus-outage.md)). The slow path

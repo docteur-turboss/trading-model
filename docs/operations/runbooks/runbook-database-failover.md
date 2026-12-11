@@ -6,8 +6,7 @@ database host.
 
 | Database | K8s topology ([ADR-0020](../../adr/0020-database-topology-as-deployed.md)) | Failover |
 | --- | --- | --- |
-| MySQL (market data) | StatefulSet `mysql`, Service `mysql-primary` pinned to pod `mysql-0` | **none** |
-| MongoDB audit trail | StatefulSet `mongo-audit`, replica set `rs0-audit`, database `audit` | automatic (replica set) |
+| MySQL (market data, audit trail) | StatefulSet `mysql`, Service `mysql-primary` pinned to pod `mysql-0` | **none** |
 | Redis (bus journal) | StatefulSet `redis`, 1 pod | **none** |
 
 ## Before any restore
@@ -22,12 +21,13 @@ then `BACKUP_DIR=./restore`.
 
 ## MySQL
 
-**Alerts:** `ServiceDown` on `financial-scraper` with MySQL connectivity
-errors, `MarketDataStale`  
+**Alerts:** `ServiceDown` on `financial-scraper` or `audit-logger` with MySQL
+connectivity errors, `MarketDataStale`, `AuditChainBroken` after a restore  
 **Severity:** L1
 
 One pod is accepted by ADR-0085, with the RTO 4 h of `BACKUP_DR.md`. Losing
-`mysql-0` stops market data ingestion (financial-scraper, financial-scraper-collector).
+`mysql-0` stops market data ingestion (financial-scraper, financial-scraper-collector)
+and the audit trail (audit-logger: the bus keeps the events until it is back).
 A cluster created before issue #814 may still have the empty PVCs
 `mysql-data-mysql-1` / `mysql-data-mysql-2`: once `mysql-0` is healthy, mount
 each one to confirm it is empty, then
@@ -73,7 +73,7 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
 
 1. Stop the MySQL writers:
    ```bash
-   kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=0
+   kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector audit-logger --replicas=0
    ```
 2. If the volume is gone, let `mysql-0` start on a new empty PVC (delete the
    broken PVC `mysql-data-mysql-0` and the pod) and wait for it to be ready.
@@ -87,76 +87,16 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
    ```
 4. Scale the writers back to the replica counts of the overlay:
    ```bash
-   kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=<overlay replicas>
+   kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector audit-logger --replicas=<overlay replicas>
    ```
-
-## MongoDB (audit trail)
-
-**Alerts:** `ServiceDown` on `audit-logger`,
-`AuditChainBroken` after a restore  
-**Severity:** L1
-
-One replica set: `mongo-audit-*` (audit-logger). Losing one member is absorbed by the election.
-
-mongod refuses clients without TLS and credentials (ADR-0060, ADR-0067): run
-every tool through `mongo_tool` ([backup-lib.sh](../../../scripts/backup-lib.sh)),
-which takes the password from the pod's own environment. In a `bash` shell at
-the repository root, once per shell:
-
-```bash
-source scripts/backup-lib.sh
-export K8S_NAMESPACE=trading-model
-# mongo_tool root|backup <pod> mongosh --quiet --eval '<script>'   (this argument order only)
-# mongo_tool root|backup <pod> mongodump|mongorestore <options>
-```
-
-### Symptom check
-
-```bash
-mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.status().members.map(m => m.name + ' ' + m.stateStr)"
-mongo_tool root mongo-audit-0 mongosh --quiet --eval "db.hello().primary"
-
-# Services see their database
-kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
-  wget -qO- http://localhost:3001/health/ready
-```
-
-### No primary elected
-
-```bash
-# Ask the current primary to step down
-mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.stepDown()"
-
-# A member that will not come back: remove it; once rebuilt, its pod adds
-# itself back at start (mongodb-bootstrap sidecar, issue #2197)
-mongo_tool root mongo-audit-0 mongosh --quiet --eval "rs.remove('mongo-audit-2.mongo-audit-headless:27017')"
-```
-
-Run these against the primary (or, with no primary, a member that sees the
-majority).
-
-### Full data loss: audit trail (`mongo-audit`)
-
-Never edit `audit_events` or `audit_chain_state` by hand, never restore part
-of `audit.*` in place (use `--into-scratch` to inspect).
-
-1. Stop the writer: `kubectl scale deployment -n trading-model audit-logger --replicas=0`.
-2. Restore the audit replica set alone:
-   ```bash
-   BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-     bash scripts/restore-k8s.sh --components mongodb-audit
-   # point in time (fetch-offsite.sh --pitr: PITR archives of mongodb-audit)
-   BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-     bash scripts/restore-k8s.sh --until <instant> --components mongodb-audit
-   ```
-   Older than the daily tier: `fetch-offsite.sh --tier weekly|monthly --components mongodb-audit`.
-3. Scale audit-logger back. `AuditChainBroken` fires when anchors were
-   written after the restored point: those events are lost. Once the restore
-   is explained, acknowledge the loss with `chain-cli.js acknowledge-loss`, as
-   in [runbook-audit-chain-broken, After a restore from an older backup](runbook-audit-chain-broken.md#after-a-restore-from-an-older-backup),
+   Never edit `audit_events` or `audit_chain_state` by hand. `AuditChainBroken`
+   fires when anchors were written after the restored point: those events are
+   lost. Once the restore is explained, acknowledge the loss with
+   `chain-cli.js acknowledge-loss`
+   ([runbook-audit-chain-broken](runbook-audit-chain-broken.md#after-a-restore-from-an-older-backup))
    and escalate to compliance.
 
-### After a MongoDB or MySQL restore
+### After a restore
 
 ```bash
 # Read-only business checks: audit chain, market_candles

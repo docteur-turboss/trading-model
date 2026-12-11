@@ -86,9 +86,6 @@ redis_statefulsets() {
 apply_infra() {
 	local ns="$1" render sts
 	render="$(cat)"
-	# A Job's pod template is immutable: the apply fails on a finished init Job whose template
-	# changed (issues #727 and #771). It is idempotent and runs again from the overlay.
-	kubectl delete job mongo-audit-users -n "$ns" --ignore-not-found || return 1
 	# shortcut: the releases before the observability charts ran these workloads with other selectors
 	# (immutable), and objects the charts replace; remove once every environment runs the charts.
 	kubectl delete -n "$ns" --ignore-not-found statefulset,deployment \

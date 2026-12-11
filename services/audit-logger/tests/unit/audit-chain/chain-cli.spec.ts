@@ -74,9 +74,9 @@ describe("chain-cli", () => {
 
 	it("closes the connection when the command fails", async () => {
 		const { run, audit, close } = cli();
-		audit.report.mockRejectedValueOnce(new Error("mongo down"));
+		audit.report.mockRejectedValueOnce(new Error("db down"));
 
-		await expect(run(["report"])).rejects.toThrow("mongo down");
+		await expect(run(["report"])).rejects.toThrow("db down");
 		expect(close).toHaveBeenCalled();
 	});
 });

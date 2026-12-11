@@ -43,17 +43,6 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: "--sync-binlog=0"
-  # Same reason: the MongoDB journal syncs every 500 ms (default 100 ms).
-  - target:
-      kind: StatefulSet
-      name: ^mongo-audit$
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/args/-
-        value: "--journalCommitInterval"
-      - op: add
-        path: /spec/template/spec/containers/0/args/-
-        value: "500"
   # Same reason: the AOF is left to the kernel writeback instead of an fsync
   # every second (bus journal entries of the last ~30 s lost on a node crash).
   - target:
@@ -82,7 +71,7 @@ patches:
   # Planned restart for a new template: docs/deployment/STAGING_LOCAL.md.
   - target:
       kind: StatefulSet
-      name: ^(mysql|mongo-audit|loki)$
+      name: ^(mysql|loki)$
     patch: |-
       - op: add
         path: /spec/updateStrategy

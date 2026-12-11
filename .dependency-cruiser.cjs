@@ -53,7 +53,7 @@ module.exports = {
       name: 'domain-pure',
       severity: 'error',
       from: { path: layer('domain') },
-      to: { path: ['/src/(adapters|infrastructure|application|config)/', 'node_modules/(express|ioredis|mongodb|mysql2|prom-client)/'] },
+      to: { path: ['/src/(adapters|infrastructure|application|config)/', 'node_modules/(express|ioredis|mysql2|prom-client)/'] },
     },
     {
       name: 'adapters-not-to-config',

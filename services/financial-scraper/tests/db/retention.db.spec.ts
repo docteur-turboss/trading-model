@@ -30,8 +30,10 @@ const TABLES = [
 ] as const;
 // Fixed 90-day purge (ADR-0084), outside TABLES: its age does not follow RETENTION_DAYS.
 const DOCUMENTS = ["signal_documents", "first_seen_at"] as const;
+// Expiry date written by audit-logger (AUDIT_RETENTION_DAYS): purged once past.
+const AUDIT = ["audit_events", "expires_at"] as const;
 
-const ALL = [...TABLES, DOCUMENTS];
+const ALL = [...TABLES, DOCUMENTS, AUDIT];
 const COLUMN_OF: Record<string, string> = Object.fromEntries(ALL);
 
 let db: Connection;
@@ -135,8 +137,9 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		}
 	});
 
-	it("should purge signals, order books and signal_documents (90 days) on their own days, market data on RETENTION_DAYS", async () => {
+	it("should purge signals, order books and signal_documents (90 days) on their own days, market data on RETENTION_DAYS, audit events once expired", async () => {
 		await insertAged(DOCUMENTS[0], 100, 60);
+		await insertAged(AUDIT[0], 1, -1);
 		await insertAged("market_candles", 60);
 		await insertAged("signals", 60);
 		await insertAged("market_order_books", 60);
@@ -151,6 +154,7 @@ describe("scripts/retention-mysql.sh — real MySQL", () => {
 		expect(await count("signals")).toBe(0);
 		expect(await count("market_order_books")).toBe(0);
 		expect(await count(DOCUMENTS[0])).toBe(1);
+		expect(await count(AUDIT[0])).toBe(1);
 	});
 
 	it("should publish metrics, keep purging the other tables and the last success time, and exit 1 when a table fails", async () => {

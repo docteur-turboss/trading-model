@@ -39,13 +39,6 @@ config:
       timeout: 5s
       http:
         valid_status_codes: [200]
-    # Reads the served certificate only (expiry); the name is not verified.
-    tcp_tls:
-      prober: tcp
-      timeout: 5s
-      tcp:
-        tls: true
-        tls_config: {insecure_skip_verify: true}
 # SPIFFE certificate (ADR-0011), same attributes as the chart's tm.spiffe.
 extraVolumes:
   - name: spiffe

@@ -6,7 +6,6 @@ import {
 } from "@opentelemetry/instrumentation-express";
 import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { IORedisInstrumentation } from "@opentelemetry/instrumentation-ioredis";
-import { MongoDBInstrumentation } from "@opentelemetry/instrumentation-mongodb";
 import { MySQL2Instrumentation } from "@opentelemetry/instrumentation-mysql2";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
@@ -78,10 +77,9 @@ export function startTelemetry(serviceName: ServiceInstanceName): void {
 		instrumentations: [
 			createHttpInstrumentation(),
 			createExpressInstrumentation(),
-			// No query values in spans: mysql2 masks literals, mongodb replaces
-			// them by default, redis keeps the command name only (no key, no value).
+			// No query values in spans: mysql2 masks literals, redis keeps the
+			// command name only (no key, no value).
 			new MySQL2Instrumentation({ maskStatement: true }),
-			new MongoDBInstrumentation(),
 			new IORedisInstrumentation({ dbStatementSerializer: (cmd) => cmd }),
 		],
 		// Traces only: metrics go through Prometheus, and the collector has no

@@ -9,18 +9,6 @@ describe("sanitizePayload", () => {
 		}
 	);
 
-	it.each([{ $where: "malicious" }, { nested: { $ne: 1 } }])(
-		"should throw on the MongoDB operator key of %j",
-		(value) => {
-			expect(() => sanitizePayload(value)).toThrow("Blocked operator");
-		}
-	);
-
-	it("should not block keys starting with $ that are not MongoDB operators", () => {
-		const input = { $custom: "value", $$ref: "data" };
-		expect(sanitizePayload(input)).toEqual(input);
-	});
-
 	const nested = (depth: number): object =>
 		depth === 0 ? {} : { nested: nested(depth - 1) };
 

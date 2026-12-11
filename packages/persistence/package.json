@@ -1,12 +1,11 @@
 {
   "name": "@trading-model/persistence",
   "version": "1.0.0",
-  "description": "Persistence adapters (Redis/Mongo connection managers, store adapters, key builders)",
+  "description": "Persistence adapters (Redis connection manager, MySQL settings, store adapters, key builders)",
   "license": "ISC",
   "type": "commonjs",
   "exports": {
-    "./mongo-connection-manager": "./dist/mongo-connection-manager.js",
-    "./mongo-utils": "./dist/mongo-utils.js",
+    "./mysql-env": "./dist/mysql-env.js",
     "./redis-connection-manager": "./dist/redis-connection-manager.js",
     "./redis-env": "./dist/redis-env.js",
     "./redis-readiness": "./dist/redis-readiness.js"
@@ -15,7 +14,6 @@
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
     "ioredis": "^6.1.1",
-    "mongodb": "^7.10.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -29,7 +27,7 @@
   "scripts": {
     "test": "jest",
     "test:coverage": "jest --coverage",
-    "test:db": "NODE_OPTIONS=--experimental-vm-modules jest -c jest.db.config.js",
+    "test:db": "jest -c jest.db.config.js",
     "build": "tsc"
   }
 }

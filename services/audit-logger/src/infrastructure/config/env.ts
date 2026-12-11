@@ -2,21 +2,16 @@ import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";
 import { z } from "zod";
-import { MongoUriSchema } from "./mongo-uri";
 
 const AUDIT_LOGGER_ENV_SHAPE = {
 	SERVICE_NAME: z.string().min(1),
 	INSTANCE_ID: z.string().min(1),
-	MONGODB_URI: MongoUriSchema.default("mongodb://localhost:27017/audit-logger"),
-	/** The `audit-logger` MongoDB user (issue #669); unset: no authentication (dev). */
-	MONGO_USERNAME: z.string().min(1).optional(),
-	MONGO_PASSWORD: z.string().min(1).optional(),
 	AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(1827),
 	/** Verification + anchoring cycle of the audit chain (ADR-0027). */
 	AUDIT_CHAIN_INTERVAL_MS: z.coerce.number().int().positive().default(900_000),
 	/** S3 bucket with Object Lock holding the chain anchors; unset: no anchors. */
 	AUDIT_ANCHOR_BUCKET: z.string().min(1).optional(),
-	AUDIT_ANCHOR_PREFIX: z.string().default("audit-chain/"),
+	AUDIT_ANCHOR_PREFIX: z.string().default("audit-chain-mysql/"),
 	AUDIT_ANCHOR_REGION: z.string().default("us-east-1"),
 	/** S3-compatible endpoint (MinIO, Scaleway...); unset: AWS. */
 	AUDIT_ANCHOR_ENDPOINT: z.url().optional(),

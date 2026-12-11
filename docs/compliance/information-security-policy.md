@@ -44,7 +44,7 @@ The trading-model platform processes machine-generated financial market data and
 | Classification | Definition | Examples |
 |---|---|---|
 | **Critical** | Compromise would severely impact platform operations | SPIFFE CA key, database credentials, API keys (`AUTH_TOKENS`) |
-| **High** | Compromise would impact service availability or data integrity | SVIDs / trust bundle, Redis bus journal and dead streams, MongoDB audit logs |
+| **High** | Compromise would impact service availability or data integrity | SVIDs / trust bundle, Redis bus journal and dead streams, audit trail (MySQL) |
 | **Medium** | Compromise would cause limited operational impact | Market data (candles, trades, tickers), training checkpoints, risk-execution state, model evaluations |
 | **Low** | Compromise has negligible impact | Public documentation, TypeDoc output, example configurations |
 
@@ -60,7 +60,7 @@ All platform assets are documented in:
 
 ### 5.1 Network Access Control
 
-All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MongoDB, MySQL and Redis require TLS): [databases.md](../architecture/databases.md).
+All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes a caller ACL (ADR-0011). Layers, ACL, privileged and database access: [Access Control Policy](access-control-policy.md). Database transport (MySQL and Redis require TLS): [databases.md](../architecture/databases.md).
 
 ### 5.2 Authentication Methods
 
@@ -102,7 +102,7 @@ Production runs on a home host: physical security is the operator's. A stolen di
 | Component | Tool | Retention |
 |---|---|---|
 | Structured application logs | stdout → Promtail → Loki | 31 days (`744h`) |
-| Audit events | MongoDB (audit-logger) | 1827 days (5 years) |
+| Audit events | MySQL (audit-logger) | 1827 days (5 years) |
 | Service metrics | Prometheus → Grafana | 30 days |
 | Distributed traces | OpenTelemetry → Jaeger | 72 hours |
 
@@ -110,7 +110,7 @@ Production runs on a home host: physical security is the operator's. A stolen di
 
 All logs pass through two layers of sensitive data redaction before persistence:
 
-1. **Sensitive-key patterns** — 11 patterns (token, password, IP keys, etc.) redacted in logged objects and in context objects before MongoDB write
+1. **Sensitive-key patterns** — 11 patterns (token, password, IP keys, etc.) redacted in logged objects and in context objects before the audit write
 2. **PEM sanitizer** — Strips PEM blocks (certificates, private keys) from log output
 
 Implementation: `@trading-model/runtime-http/sensitive-data-sanitizer.ts`

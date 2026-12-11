@@ -38,7 +38,7 @@
     "test": "jest",
     "test:detectOpenHandles": "jest --detectOpenHandles",
     "test:coverage": "jest --coverage",
-    "test:db": "NODE_OPTIONS=--experimental-vm-modules jest -c jest.db.config.js",
+    "test:db": "jest -c jest.db.config.js",
     "build": "tsc"
   }
 }

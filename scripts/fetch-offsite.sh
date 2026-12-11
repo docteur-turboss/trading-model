@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #  Trading Model — Fetch a backup run from the off-site bucket
 #  Usage:  bash scripts/fetch-offsite.sh --dest DIR [--timestamp TS] [--tier T] [--pitr] [--dry-run]
-#            [--components mongodb-audit,mysql,mysql-core,checkpoints,risk]
+#            [--components mysql,mysql-core,checkpoints,risk]
 #          BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 #          RCLONE_S3_ENDPOINT / RCLONE_S3_PROVIDER for a non-AWS store
 #
@@ -14,7 +14,7 @@ DEST=""
 TIMESTAMP=""
 DRY_RUN=false
 PITR=false
-COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
+COMPONENTS="mysql,checkpoints,risk"
 TIER=""
 
 usage() {
@@ -42,10 +42,6 @@ source "$(dirname "$0")/backup-lib.sh"
 # with its PITR starting points when --pitr.
 component_files() {
   case "$1" in
-    mongodb-audit)
-      echo "mongodb/$2/mongodb-audit.archive.gz.age"
-      ! $PITR || echo "mongodb/$2/mongodb-audit.pitr.age"
-      ;;
     mysql)
       echo "mysql/financial_scraper_$2.sql.gz.age"
       ! $PITR || echo "mysql/financial_scraper_$2.pitr.age"
@@ -55,35 +51,21 @@ component_files() {
   esac
 }
 
-# Binlog / oplog archives of LISTING that can follow run `$1` (--pitr):
-# binlogs archived at or after the run (the dump's binlog was still open
-# when it started), oplog archives ending at or after it (the starting point
-# is read once the run has started). restore-k8s.sh --until picks the chain.
+# Binlog archives of LISTING archived at or after run `$1` (--pitr): the
+# dump's binlog was still open when it started. restore-k8s.sh --until picks
+# the chain.
 pitr_archives() {
-  local part file stamp end since
-  since="$(stamp_epoch "$1")"
-  for part in "${PARTS[@]}"; do
-    case "$part" in
-      mysql)
-        grep -E "^mysql/binlog/[^/]+/[^/]+_${TS_PATTERN}\.gz\.age$" <<<"$LISTING" | while read -r file; do
-          stamp="$(grep -oE "${TS_PATTERN}\.gz\.age$" <<<"$file")"
-          [[ "${stamp%.gz.age}" < "$1" ]] || echo "$file"
-        done
-        ;;
-      mongodb-audit)
-        grep -E "^mongodb/oplog/mongodb-audit/[0-9]+\.[0-9]+_[0-9]+\.[0-9]+\.bson\.gz\.age$" <<<"$LISTING" | while read -r file; do
-          end="${file##*_}"
-          end="${end%%.*}"
-          [ "$end" -lt "$since" ] || echo "$file"
-        done
-        ;;
-    esac
+  local file stamp
+  [[ " ${PARTS[*]} " == *" mysql "* ]] || return 0
+  grep -E "^mysql/binlog/[^/]+/[^/]+_${TS_PATTERN}\.gz\.age$" <<<"$LISTING" | while read -r file; do
+    stamp="$(grep -oE "${TS_PATTERN}\.gz\.age$" <<<"$file")"
+    [[ "${stamp%.gz.age}" < "$1" ]] || echo "$file"
   done
 }
 
 # Timestamps of the runs present in the listing on stdin, oldest first.
 run_timestamps() {
-  grep -oE "^(mongodb/${TS_PATTERN}/|mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
+  grep -oE "^(mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
     grep -oE "$TS_PATTERN" | sort -u
 }
 
@@ -171,7 +153,7 @@ fi
 if [ -z "$SELECTED" ]; then
   fail "No complete run (every dump and its run manifest) in ${BUCKET} for ${PARTS[*]}"
   case "$TIER" in
-    weekly|monthly) warn "The ${TIER} tier only holds the audit trail and the mysql-core dump (no PITR starting point): try --components mongodb-audit,mysql-core without --pitr" ;;
+    weekly|monthly) warn "The ${TIER} tier only holds the mysql-core dump (no PITR starting point): try --components mysql-core without --pitr" ;;
   esac
   exit 1
 fi
@@ -190,9 +172,9 @@ if $PITR; then
     ARCHIVES=$((ARCHIVES + 1))
   done < <(pitr_archives "$SELECTED")
   if [ "$ARCHIVES" -eq 0 ]; then
-    warn "No binlog or oplog archive after run ${SELECTED}: restore-k8s.sh --until can only reach the dump itself"
+    warn "No binlog archive after run ${SELECTED}: restore-k8s.sh --until can only reach the dump itself"
   else
-    ok "${ARCHIVES} binlog / oplog archive(s) after run ${SELECTED}"
+    ok "${ARCHIVES} binlog archive(s) after run ${SELECTED}"
   fi
 fi
 

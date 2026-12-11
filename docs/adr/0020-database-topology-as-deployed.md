@@ -40,7 +40,7 @@ Schema, keys and query patterns (composite primary keys, `ts-sql-query`, migrati
 | audit-logger | `mongo` (standalone, shared), database `audit-logger`, collections `audit_events`, `audit_chain_state` (`audit_jobs` retired by ADR-0029) | `mongo-audit` replica set `rs0-audit`, database `audit` |
 | dlq-service | same `mongo`, database `dlq`, collection `dlq_entries` | `mongo-dlq` replica set `rs0`, database `dlq` |
 
-The K8s split is kept: the audit trail (hash-chained, compliance) and the DLQ have different retention and backup needs, and a DLQ storm must not slow the audit writes. The compose sharing is a dev simplification only.
+The K8s split is kept: the audit trail (hash-chained, compliance) and the DLQ have different retention and backup needs, and a DLQ storm must not slow the audit writes. The compose sharing is a dev simplification only. *Amended: dlq-service and `mongo-dlq` removed by [ADR-0073](./0073-message-bus-as-a-redis-streams-library.md); MongoDB removed, the audit trail lives in MySQL ([databases.md](../architecture/databases.md#mysql--audit-logger)).*
 
 ### Making MySQL highly available
 

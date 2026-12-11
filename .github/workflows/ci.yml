@@ -47,7 +47,7 @@ jobs:
           # A PR only runs kind when it changes what kind deploys or runs; the merge push to development
           # (k8s-images/k8s below) proves the rest, a red commit status there means revert.
           # deploy/: manifests, tool images, migrate; tests/k8s/: the kind runner; scripts/: the deploy, migration,
-          # backup/restore (incl. verify-restore-k8s.sh) scripts the jobs call; tests/backup/: audit-chain.js and
+          # backup/restore (incl. verify-restore-k8s.sh) scripts the jobs call; tests/backup/:
           # drill-timings.sh of the restore drill (same filter as the drill step); tests/e2e/binance-stub/: the stub run-kind.sh
           # loads in the cluster; Dockerfile: the images kind builds;
           # ci.yml: this job definition. services/*/src and packages/*/src alone: unit/e2e jobs cover them.
@@ -264,10 +264,6 @@ jobs:
       MYSQL_PASSWORD: ci-mysql-app-password
       GRAFANA_PASSWORD: ci-grafana-password
       MYSQL_EXPORTER_PASSWORD: ci-mysql-exporter-password
-      MONGO_ROOT_PASSWORD: ci-mongo-root
-      MONGO_EXPORTER_PASSWORD: ci-mongo-exporter
-      MONGO_BACKUP_PASSWORD: ci-mongo-backup
-      MONGO_AUDIT_PASSWORD: ci-mongo-audit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -554,7 +550,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # A failing git diff must run the drill, never skip it.
             changed=$(git diff --name-only HEAD^1 HEAD) || changed='?'
-            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|mongo|k8s/jobs|k8s/scripts|migrate)/|deploy/k8s/infra/(mongo|mysql)|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
+            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|k8s/jobs|k8s/scripts|migrate)/|deploy/k8s/infra/mysql|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi

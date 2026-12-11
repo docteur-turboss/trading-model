@@ -87,11 +87,10 @@ backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$2"
 	new_run "$ts"
-	mkdir -p "$BACKUP_DIR/mongodb/$ts" "$BACKUP_DIR/mysql" "$BACKUP_DIR/checkpoints" "$BACKUP_DIR/risk"
-	IFS=',' read -ra parts <<<"${3:-mongodb-audit,mysql,checkpoints,risk}"
+	mkdir -p "$BACKUP_DIR/mysql" "$BACKUP_DIR/checkpoints" "$BACKUP_DIR/risk"
+	IFS=',' read -ra parts <<<"${3:-mysql,checkpoints,risk}"
 	for part in "${parts[@]}"; do
 		case "$part" in
-		mongodb-audit) write_dump "$part" "$BACKUP_DIR/mongodb/$ts/$part.archive.gz.age" plain "$part $ts" ;;
 		mysql) write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_$ts.sql.gz.age" plain "mysql $ts" ;;
 		checkpoints) write_dump checkpoints "$BACKUP_DIR/checkpoints/checkpoints_$ts.tar.gz.age" plain "checkpoints $ts" ;;
 		risk) write_dump risk "$BACKUP_DIR/risk/risk_$ts.tar.gz.age" plain "risk $ts" ;;
@@ -120,7 +119,7 @@ verify() {
 	indent "$OUT"
 }
 verify "operator key decrypts the newest run" 0 "Run: 2026-11-02_020000 (2026-11-02 02:00:00 UTC)" --identity "$WORK/operator.txt" --dir "$RUNS"
-verify "escrow key decrypts the newest run" 0 "Result: PASS (4 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$RUNS"
+verify "escrow key decrypts the newest run" 0 "Result: PASS (3 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$RUNS"
 verify "the report names the key" 0 "Key: ${ESCROW}" --identity "$WORK/escrow.txt" --dir "$RUNS"
 verify "a foreign key fails" 1 "does not decrypt with ${FOREIGN}" --identity "$WORK/foreign.txt" --dir "$RUNS"
 verify "--timestamp verifies an older run" 0 "Run: 2026-11-01_020000" --identity "$WORK/escrow.txt" --dir "$RUNS" --timestamp 2026-11-01_020000
@@ -139,9 +138,9 @@ verify "the other components are still reported" 1 "OK   checkpoints" --identity
 
 # A component whose dump failed (absent from the manifest).
 PARTIAL="$WORK/partial"
-backup_run 2026-11-04_020000 "$PARTIAL" mongodb,mongodb-audit,mysql,checkpoints
+backup_run 2026-11-04_020000 "$PARTIAL" mysql,checkpoints
 verify "a component absent from the run fails" 1 "FAIL risk: absent from the run manifest" --identity "$WORK/escrow.txt" --dir "$PARTIAL"
-verify "--components limits the check" 0 "Result: PASS (2 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$PARTIAL" --components mongodb-audit,mysql
+verify "--components limits the check" 0 "Result: PASS (2 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$PARTIAL" --components mysql,checkpoints
 
 # A decrypted file that differs from the manifest (replaced after the run).
 TAMPERED="$WORK/tampered"

@@ -6,7 +6,7 @@
 > backup metrics. Do not store real data in it. Real data belongs in the
 > [Kubernetes deployment](KUBERNETES.md) ([BACKUP_DR.md](BACKUP_DR.md#known-limits)).
 
-The platform runs the services listed in [services/README.md](../services/README.md) plus infrastructure containers (MongoDB, MySQL, Redis, the one-shot `certs` job). The exact list is `docker compose config --services`.
+The platform runs the services listed in [services/README.md](../services/README.md) plus infrastructure containers (MySQL, Redis, the one-shot `certs` job). The exact list is `docker compose config --services`.
 
 ## Dockerfile
 

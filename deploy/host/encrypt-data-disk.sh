@@ -158,7 +158,7 @@ if $MIGRATE && [ -d "$MOUNT" ] && [ -n "$(ls -A "$MOUNT")" ]; then
 		for svc in "${SERVICES[@]}"; do
 			log "stopping $svc"
 			systemctl stop "$svc"
-			# Stopping k3s leaves its containers (MySQL, Redis, Mongo) running.
+			# Stopping k3s leaves its containers (MySQL, Redis) running.
 			case "$svc" in
 			k3s | k3s-agent) k3s-killall.sh ;;
 			docker) systemctl stop docker.socket || log "docker.socket not stopped (unit absent?)" ;;

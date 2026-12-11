@@ -14,7 +14,7 @@ A reachability script (entry points: each service's `main`; edges: static and dy
 
 ### What was left without a decision
 
-1. **audit-logger job scheduler + worker protocol + `@trading-model/jobs`.** `config/container.ts` built a `JobScheduler` (priority queue, back-pressure, ACK deadlines, orphan detection and re-allocation, Mongo collection `audit_jobs`) and a `WorkerProtocol` WebSocket server on the HTTPS server. Import reachability counted all of it as live. At runtime it did nothing:
+1. **audit-logger job scheduler + worker protocol + `@trading-model/jobs`.** `config/container.ts` built a `JobScheduler` (priority queue, back-pressure, ACK deadlines, orphan detection and re-allocation, collection `audit_jobs`) and a `WorkerProtocol` WebSocket server on the HTTPS server. Import reachability counted all of it as live. At runtime it did nothing:
    - `JobScheduler.submit()` had no caller: no route, no bus subscription, no internal producer;
    - no service implemented a worker: the client stack was removed by ADR-0012, and no workspace opened a WebSocket to audit-logger.
 

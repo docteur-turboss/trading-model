@@ -69,11 +69,10 @@ backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$WORK/local/$ts"
 	new_run "$ts"
-	mkdir -p "$BACKUP_DIR"/{mongodb/"$ts",mysql,mysql-core,checkpoints,risk}
+	mkdir -p "$BACKUP_DIR"/{mysql,mysql-core,checkpoints,risk}
 	IFS=',' read -ra parts <<<"$2"
 	for part in "${parts[@]}"; do
 		case "$part" in
-		mongodb-audit) write_dump "$part" "$BACKUP_DIR/mongodb/$ts/$part.archive.gz.age" plain "$part $ts" ;;
 		mysql)
 			write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_$ts.sql.gz.age" plain "mysql $ts"
 			write_dump mysql-core "$BACKUP_DIR/mysql-core/financial_scraper_$ts.sql.gz.age" plain "mysql-core $ts"
@@ -81,7 +80,6 @@ backup_run() {
 		checkpoints | risk) write_dump "$part" "$BACKUP_DIR/$part/${part}_$ts.tar.gz.age" plain "$part $ts" ;;
 		pitr)
 			# PITR starting points (backup-k8s.sh, ADR-0031).
-			sealed_output "mongodb/$ts/mongodb-audit.pitr.age" "oplog_ts=1.1"
 			sealed_output "mysql/financial_scraper_$ts.pitr.age" "binlog_file=binlog.000002"
 			;;
 		esac
@@ -98,23 +96,20 @@ backup_run() {
 # No run manifest: refused, even with --timestamp.
 OLD=2026-10-30_020000
 GOOD=2026-10-31_020000
-# The mongodb-audit dump failed: upload_offsite never received it.
+# The risk dump failed: upload_offsite never received it.
 BROKEN=2026-11-01_020000
 # Every dump, but no run manifest: restore-k8s.sh could not check it.
 NOMANIFEST=2026-11-02_020000
-backup_run "$OLD" mongodb-audit,mysql,checkpoints,risk nomanifest
-backup_run "$GOOD" mongodb-audit,mysql,checkpoints,risk,pitr
+backup_run "$OLD" mysql,checkpoints,risk nomanifest
+backup_run "$GOOD" mysql,checkpoints,risk,pitr
 backup_run "$BROKEN" mysql,checkpoints
-backup_run "$NOMANIFEST" mongodb-audit,mysql,checkpoints,risk nomanifest
-# Binlog and oplog archives (backup-incremental-k8s.sh): one before GOOD
-# (never needed by it), two after.
-GOOD_EPOCH="$(stamp_epoch "$GOOD")"
+backup_run "$NOMANIFEST" mysql,checkpoints,risk nomanifest
+# Binlog archives (backup-incremental-k8s.sh): one before GOOD (never
+# needed by it), two after.
 BACKUP_DIR="$WORK/local/archives"
 OUTPUTS=()
-ARCHIVES_BEFORE="mysql/binlog/uuid-1/binlog.000001_2026-10-30_230000.gz.age
-mongodb/oplog/mongodb-audit/$((GOOD_EPOCH - 7200)).1_$((GOOD_EPOCH - 3600)).4.bson.gz.age"
-ARCHIVES_AFTER="mongodb/oplog/mongodb-audit/$((GOOD_EPOCH - 60)).1_$((GOOD_EPOCH + 3600)).2.bson.gz.age
-mysql/binlog/uuid-1/binlog.000002_${GOOD}.gz.age
+ARCHIVES_BEFORE="mysql/binlog/uuid-1/binlog.000001_2026-10-30_230000.gz.age"
+ARCHIVES_AFTER="mysql/binlog/uuid-1/binlog.000002_${GOOD}.gz.age
 mysql/binlog/uuid-1/binlog.000003_2026-10-31_030000.gz.age"
 # shellcheck disable=SC2086 # one word per archive
 queue_archives $ARCHIVES_BEFORE $ARCHIVES_AFTER
@@ -147,7 +142,6 @@ DEST="$WORK/fetched-latest"
 check "exit 0" fetch --dest "$DEST"
 expected="checkpoints/checkpoints_${GOOD}.tar.gz.age
 manifests/manifest_${GOOD}.json.age
-mongodb/${GOOD}/mongodb-audit.archive.gz.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
 risk/risk_${GOOD}.tar.gz.age"
 check "the newest complete run (${GOOD}) and its manifest are fetched, not ${BROKEN} (a dump missing) nor ${NOMANIFEST} (no manifest)" \
@@ -168,7 +162,7 @@ restore_lookup() {
 	)
 }
 layout=true
-for key in mongodb-audit mysql checkpoints risk; do
+for key in mysql checkpoints risk; do
 	for ts in latest "$GOOD"; do
 		resolved="$(restore_lookup "$DEST" "$ts" "$key")" || resolved=""
 		case "$resolved" in
@@ -185,7 +179,7 @@ check "a run without manifest is refused even with --timestamp" \
 	refused "manifests/manifest_${OLD}" --dest "$WORK/fetched-old" --timestamp "$OLD"
 incomplete_refused() {
 	refused "incomplete" --dest "$WORK/fetched-broken" --timestamp "$BROKEN" &&
-		said "mongodb-audit.archive.gz.age" &&
+		said "risk_${BROKEN}.tar.gz.age" &&
 		[ ! -e "$WORK/fetched-broken" ]
 }
 check "exit 1 on an incomplete run, naming the missing file, nothing copied" incomplete_refused
@@ -204,7 +198,6 @@ echo "--pitr"
 check "exit 1 with --pitr on a run without starting points (taken before ADR-0031)" \
 	refused "financial_scraper_${OLD}.pitr.age" --dest "$WORK/fetched-pitr" --pitr --timestamp "$OLD"
 expected="$(printf '%s\n' "checkpoints/checkpoints_${GOOD}.tar.gz.age" \
-	"mongodb/${GOOD}/mongodb-audit.archive.gz.age" "mongodb/${GOOD}/mongodb-audit.pitr.age" \
 	"manifests/manifest_${GOOD}.json.age" \
 	"mysql/financial_scraper_${GOOD}.pitr.age" "mysql/financial_scraper_${GOOD}.sql.gz.age" \
 	"risk/risk_${GOOD}.tar.gz.age"; echo "$ARCHIVES_AFTER")"
@@ -214,7 +207,7 @@ pitr_fetched() {
 		said "restore-k8s.sh --until"
 }
 check "the run, its starting points and only the archives that can follow it (${GOOD}) are fetched" pitr_fetched
-check "--pitr --components mysql leaves the oplog archives out" \
+check "--pitr --components mysql fetches the MySQL files only" \
 	fetched "$WORK/fetched-pitr-mysql" "$(printf '%s\n' \
 		"manifests/manifest_${GOOD}.json.age" \
 		"mysql/binlog/uuid-1/binlog.000002_${GOOD}.gz.age" "mysql/binlog/uuid-1/binlog.000003_2026-10-31_030000.gz.age" \
@@ -224,21 +217,19 @@ echo "--dry-run"
 dry_run() {
 	fetch --dest "$WORK/fetched-dry" --dry-run &&
 		[ ! -e "$WORK/fetched-dry" ] &&
-		[ "$(grep -c "Would fetch" "$WORK/out")" = 5 ] &&
+		[ "$(grep -c "Would fetch" "$WORK/out")" = 4 ] &&
 		said "$GOOD"
 }
-check "lists the 5 files of ${GOOD} (manifest included) and copies nothing" dry_run
+check "lists the 4 files of ${GOOD} (manifest included) and copies nothing" dry_run
 
 echo "--tier (BACKUP_OFFSITE_LAYOUT=tiered)"
 TIERED=2026-11-02_030000
-TIERED_EPOCH="$(stamp_epoch "$TIERED")"
-BACKUP_S3_BUCKET=s3://backups/tiered BACKUP_OFFSITE_LAYOUT=tiered backup_run "$TIERED" mongodb-audit,mysql,checkpoints,risk,pitr
+BACKUP_S3_BUCKET=s3://backups/tiered BACKUP_OFFSITE_LAYOUT=tiered backup_run "$TIERED" mysql,checkpoints,risk,pitr
 # The incremental job (backup-incremental-cronjob.yaml) uploads tiered too:
 # its archives go under daily/ only, next to the dumps and .pitr files.
 BACKUP_DIR="$WORK/local/tiered-archives"
 OUTPUTS=()
-TIERED_ARCHIVES="mysql/binlog/uuid-2/binlog.000010_${TIERED}.gz.age
-mongodb/oplog/mongodb-audit/$((TIERED_EPOCH - 60)).1_$((TIERED_EPOCH + 3600)).1.bson.gz.age"
+TIERED_ARCHIVES="mysql/binlog/uuid-2/binlog.000010_${TIERED}.gz.age"
 # shellcheck disable=SC2086
 queue_archives $TIERED_ARCHIVES
 BACKUP_FAILURES=0
@@ -246,61 +237,38 @@ BACKUP_S3_BUCKET=s3://backups/tiered BACKUP_OFFSITE_LAYOUT=tiered upload_offsite
 long_tiers="$(cd "$WORK/s3/backups/tiered" && find weekly monthly -type f | sort)"
 long_tiers_only() {
 	[ "$BACKUP_FAILURES" -eq 0 ] &&
-		! grep -qE '\.pitr\.age$|/binlog/|/oplog/|/mysql/' <<<"$long_tiers" &&
-		[ "$(grep -c . <<<"$long_tiers")" = 6 ]
+		! grep -qE '\.pitr\.age$|/binlog/|/mysql/' <<<"$long_tiers" &&
+		[ "$(grep -c . <<<"$long_tiers")" = 4 ]
 }
-check "weekly/ and monthly/ hold the audit dump, the mysql-core dump and the manifest only: no full mysql, no .pitr, no binlog / oplog archive" long_tiers_only
+check "weekly/ and monthly/ hold the mysql-core dump and the manifest only: no full mysql, no .pitr, no binlog archive" long_tiers_only
 export BACKUP_S3_BUCKET=s3://backups/tiered
 daily_default() {
 	fetch --dest "$WORK/fetched-tiered" &&
-		[ "$(find "$WORK/fetched-tiered" -type f | grep -c "$TIERED")" = 5 ] &&
+		[ "$(find "$WORK/fetched-tiered" -type f | grep -c "$TIERED")" = 4 ] &&
 		[ -f "$WORK/fetched-tiered/mysql/financial_scraper_${TIERED}.sql.gz.age" ]
 }
 check "a tiered bucket is read from daily/ by default, in the layout restore-k8s.sh reads" daily_default
 daily_pitr() {
 	fetch --dest "$WORK/fetched-tiered-pitr" --pitr &&
-		[ "$(files "$WORK/fetched-tiered-pitr" | grep -E '/(binlog|oplog)/')" = "$(sort <<<"$TIERED_ARCHIVES")" ] &&
-		[ "$(files "$WORK/fetched-tiered-pitr" | grep -c '\.pitr\.age$')" = 2 ]
+		[ "$(files "$WORK/fetched-tiered-pitr" | grep /binlog/)" = "$TIERED_ARCHIVES" ] &&
+		[ "$(files "$WORK/fetched-tiered-pitr" | grep -c '\.pitr\.age$')" = 1 ]
 }
 check "--pitr on a tiered bucket fetches the run, its starting points and the archives, all from daily/" daily_pitr
 check "--tier monthly --components mysql-core fetches the monthly MySQL dump and its manifest" \
 	fetched "$WORK/fetched-monthly" "manifests/manifest_${TIERED}.json.age
 mysql-core/financial_scraper_${TIERED}.sql.gz.age" --tier monthly --components mysql-core
-AUDIT_DIR="$WORK/fetched-monthly-audit"
-monthly_audit() {
-	fetched "$AUDIT_DIR" "manifests/manifest_${TIERED}.json.age
-mongodb/${TIERED}/mongodb-audit.archive.gz.age" --tier monthly --components mongodb-audit &&
-		said "restore-k8s.sh --timestamp ${TIERED} --components mongodb-audit"
-}
-check "--tier monthly --components mongodb-audit fetches the audit trail alone, with its manifest" monthly_audit
 weekly_long() {
-	fetch --dest "$WORK/fetched-weekly-long" --tier weekly --components mongodb-audit,mysql-core &&
-		[ "$(files "$WORK/fetched-weekly-long" | grep -c .)" = 3 ]
+	fetch --dest "$WORK/fetched-weekly-long" --tier weekly --components mysql-core &&
+		[ "$(files "$WORK/fetched-weekly-long" | grep -c .)" = 2 ]
 }
-check "--tier weekly --components mongodb-audit,mysql-core fetches both long-term dumps" weekly_long
-check "exit 1 on the monthly tier for every component, suggesting --components mongodb-audit,mysql-core" \
-	refused "try --components mongodb-audit,mysql-core" --dest "$WORK/fetched-monthly-all" --tier monthly
+check "--tier weekly --components mysql-core fetches the weekly MySQL dump and its manifest" weekly_long
+check "exit 1 on the monthly tier for every component, suggesting --components mysql-core" \
+	refused "try --components mysql-core" --dest "$WORK/fetched-monthly-all" --tier monthly
 check "exit 1 with --pitr on the monthly tier (no .pitr there)" \
 	not fetch --dest "$WORK/fetched-monthly-pitr" --tier monthly --components mysql --pitr
 export BACKUP_S3_BUCKET=s3://backups/staging
 check "exit 1 on an unknown tier" not fetch --dest "$WORK/fetched-badtier" --tier yearly
 
-echo "restore-k8s.sh: the audit trail alone, from the monthly tier"
-# kubectl is a stub that records the commands it gets.
-STUB="$WORK/bin"
-kubectl_recorder
-export KUBECTL_LOG="$WORK/kubectl.log"
-: >"$KUBECTL_LOG"
-audit_restored() {
-	PATH="$STUB:$PATH" BACKUP_DIR="$AUDIT_DIR" BACKUP_AGE_IDENTITY="$WORK/key.txt" \
-		bash "$ROOT/scripts/restore-k8s.sh" --timestamp "$TIERED" --components mongodb-audit >"$WORK/out" 2>&1 &&
-		[ "$(grep -c 'mongorestore --quiet --gzip --archive --drop --oplogReplay' "$KUBECTL_LOG")" -eq 1 ] &&
-		said "MongoDB restore complete: mongodb-audit" &&
-		said "Checksum verified" &&
-		! said "Starting MongoDB restore (mongodb "
-}
-check "--components mongodb-audit restores the monthly audit dump alone (checksum verified, exit 0)" audit_restored
-unset KUBECTL_LOG
 echo "off-site catch-up of the incremental archives"
 # backup-incremental-k8s.sh: run N cannot reach the store, run N+1 can. Run
 # N+1 must send N's archive too (record_incremental_archives), or the chain
@@ -308,7 +276,7 @@ echo "off-site catch-up of the incremental archives"
 BACKUP_DIR="$WORK/local/catchup"
 CATCHUP=s3://backups/catchup
 OUTPUTS=()
-queue_archives mysql/binlog/uuid-9/binlog.000001_2026-11-01_013000.gz.age mongodb/oplog/mongodb-audit/1000.1_2000.1.bson.gz.age
+queue_archives mysql/binlog/uuid-9/binlog.000001_2026-11-01_013000.gz.age
 # One quick failure instead of rclone's retries.
 export RCLONE_LOW_LEVEL_RETRIES=1 RCLONE_RETRIES=1 RCLONE_CONTIMEOUT=2s
 BACKUP_FAILURES=0
@@ -318,7 +286,7 @@ on_failure() { indent "off-site holds: $(files "$WORK/s3/backups/catchup")"; }
 store_down() { [ "$BACKUP_FAILURES" -gt 0 ] && [ ! -e "$WORK/s3/backups/catchup" ]; }
 check "run N: the store is unreachable, the copy fails (offsite 0), nothing off-site" store_down
 OUTPUTS=()
-queue_archives mysql/binlog/uuid-9/binlog.000002_2026-11-01_023000.gz.age mongodb/oplog/mongodb-audit/2000.1_3000.1.bson.gz.age
+queue_archives mysql/binlog/uuid-9/binlog.000002_2026-11-01_023000.gz.age
 record_incremental_archives
 BACKUP_FAILURES=0
 BACKUP_S3_BUCKET="$CATCHUP" upload_offsite >/dev/null 2>&1
@@ -330,10 +298,9 @@ check "run N+1 copies its own archives and run N's: the off-site chain is comple
 mkdir -p "$WORK/catchup-fetched"
 RCLONE_S3_ENV_AUTH=true rclone copy "$(offsite_remote "$CATCHUP")" "$WORK/catchup-fetched" 2>/dev/null
 chains_complete() {
-	binlog_chain "$WORK/catchup-fetched/mysql/binlog/uuid-9" binlog.000001 2026-11-01_020000 >/dev/null 2>&1 &&
-		oplog_chain "$WORK/catchup-fetched/mongodb/oplog/mongodb-audit" 1500.1 2500 >/dev/null 2>&1
+	binlog_chain "$WORK/catchup-fetched/mysql/binlog/uuid-9" binlog.000001 2026-11-01_020000 >/dev/null 2>&1
 }
-check "the chains fetched back from off-site reach across run N" chains_complete
+check "the chain fetched back from off-site reaches across run N" chains_complete
 # Second bucket (BACKUP_S3_SECONDARY_*): same files, same layout, own metric;
 # an unreachable one fails the run without touching the primary copy.
 SECOND=s3://backups/second
@@ -375,7 +342,7 @@ verify() { bash "$ROOT/scripts/verify-backup-key.sh" --identity "$WORK/$1.txt" -
 key_passes() {
 	verify key &&
 		said "Run: ${GOOD}" &&
-		said "Result: PASS (4 component(s) decrypted)"
+		said "Result: PASS (3 component(s) decrypted)"
 }
 check "the backup key decrypts every component of ${GOOD}, fetched from the bucket" key_passes
 age_keys foreign

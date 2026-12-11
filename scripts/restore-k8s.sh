@@ -1,32 +1,28 @@
 #!/usr/bin/env bash
 #  Trading Model — Database Restore Script (Kubernetes)
-#  Usage:  bash scripts/restore-k8s.sh [--dry-run] [--components mongodb-audit,mysql,mysql-core,checkpoints,risk]
+#  Usage:  bash scripts/restore-k8s.sh [--dry-run] [--components mysql,mysql-core,checkpoints,risk]
 #          [--timestamp 2025-01-01_120000 | --until 2025-01-01T13:45:00Z]
 #          [--no-retention]
-#          [--allow-mixed-runs] [--ns <db.coll|db.*>]... [--into-scratch]
+#          [--allow-mixed-runs]
 #          BACKUP_DIR=/backups RESTORE_TIMESTAMP=2025-01-01_120000
 #          BACKUP_AGE_IDENTITY=~/backup-key.txt (to read *.age backups)
 #
 #  Details: docs/deployment/BACKUP_DR.md, "Restore Procedures". Stop the writers
 #  first. Every component and archive is checked before the first write; without
-#  --timestamp all components come from ONE run. --ns never restores `audit.*`
-#  in place (hash chain, ADR-0027). Exits 1 when any step fails.
+#  --timestamp all components come from ONE run. Exits 1 when any step fails.
 
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
-COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
+COMPONENTS="mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
 # Helper pod writing the risk volume; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
 CHECKED=false
-# --ns patterns and --into-scratch (issue #335).
-NS_INCLUDE=()
-INTO_SCRATCH=false
 # false (--no-retention): keep the rows past their retention (forensics).
 RUN_RETENTION=true
 # Upper bound for the purge Job (the CronJob allows 4 h: activeDeadlineSeconds).
@@ -39,40 +35,10 @@ while [[ $# -gt 0 ]]; do
     --timestamp) RESTORE_TIMESTAMP="$2"; shift 2 ;;
     --until) RESTORE_UNTIL="$2"; shift 2 ;;
     --allow-mixed-runs) ALLOW_MIXED_RUNS=true; shift ;;
-    --ns) [ $# -ge 2 ] || { echo "--ns needs a pattern"; exit 1; }; NS_INCLUDE+=("$2"); shift 2 ;;
-    --into-scratch) INTO_SCRATCH=true; shift ;;
     --no-retention) RUN_RETENTION=false; shift ;;
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
-
-if [ "${#NS_INCLUDE[@]}" -gt 0 ] || $INTO_SCRATCH; then
-  IFS=',' read -ra _NS_COMPONENTS <<< "$COMPONENTS"
-  for _c in "${_NS_COMPONENTS[@]}"; do
-    case "$_c" in
-      mongodb-audit | mongodb) ;; # alias, see normalize_components
-      *) echo "--ns / --into-scratch only apply to --components mongodb-audit, not ${_c}"; exit 1 ;;
-    esac
-  done
-  if [ -n "${RESTORE_UNTIL:-}" ]; then
-    echo "--ns / --into-scratch cannot be combined with --until: mongorestore refuses --oplogReplay with --nsInclude"
-    exit 1
-  fi
-  for _p in "${NS_INCLUDE[@]}"; do
-    if ! [[ "$_p" =~ ^[A-Za-z0-9_*-]+\.[A-Za-z0-9_.*-]+$ ]]; then
-      echo "--ns: expected <db>.<collection> or <db>.*, got: ${_p}"
-      exit 1
-    fi
-    # The database part is a glob for mongorestore: refuse every pattern that
-    # can match `audit` (audit.x, a*.x, *dit.*, *.x...).
-    _db_part="${_p%%.*}"
-    # shellcheck disable=SC2053
-    if ! $INTO_SCRATCH && [[ audit == $_db_part ]]; then
-      echo "--ns ${_p}: restoring the audit trail partially in place can break its hash chain (ADR-0027): add --into-scratch"
-      exit 1
-    fi
-  done
-fi
 
 # --until: the instant as Unix time, as a backup stamp (to pick the backups
 # taken before it) and as mysqlbinlog reads it (UTC).
@@ -103,13 +69,12 @@ fail() { log "✗ $*"; RESTORE_FAILURES=$((RESTORE_FAILURES + 1)); }
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-COMPONENTS="$(normalize_components "$COMPONENTS")"
 
 pitr_value() {
   open_backup "$1" | pitr_field "$2"
 }
 
-# load_chain <who> <"an oplog"|"a binlog"> <chain command...>: sets the
+# load_chain <who> <kind> <chain command...>: sets the
 # caller's `chain` to the archives listed, then decrypts and decompresses
 # each, output discarded: a gap, a damaged archive or a wrong key fails here
 # (after `fail`), before any data is touched (once: by the check pass).
@@ -127,130 +92,6 @@ load_chain() {
       echo "archive unreadable (key or content): ${archive}" >&2
       fail "${who}: ${kind} archive cannot be read"
       return 1
-    fi
-  done
-}
-
-# Replays oplog archives `$2...` into MongoDB primary `$1`, up to --until
-# (excluded). mongorestore reads an oplog from a file only: it is written to
-# a private directory of the pod and deleted afterwards.
-replay_oplog() {
-  local primary="$1"
-  shift
-  local archive
-  for archive in "$@"; do
-    open_backup "$archive" | gunzip || return 1
-  done | kubectl_exec -i "${primary}" -- sh -c \
-    "PWD_VAR=MONGO_ROOT_PASSWORD; ${MONGO_PWD_CFG}"'
-o=$(mktemp -d) && chmod 700 "$o" && cat > "$o/oplog.bson" && mongorestore --ssl --sslCAFile /keyfile/ca.crt --oplogReplay --oplogLimit "$1:0" --config "$d/c.yml" --username root --authenticationDatabase admin "$o"; rc=$?; rm -rf "$o"; exit $rc' \
-    sh "$UNTIL_EPOCH"
-}
-
-# Current `admin` users and roles of primary `$1` as extended JSON (kept in
-# memory, never written to disk).
-save_mongo_users() {
-  mongo_tool root "$1" mongosh --quiet --eval \
-    "const a = db.getSiblingDB('admin'); print(EJSON.stringify({u: a.system.users.find().toArray(), r: a.system.roles.find().toArray()}))"
-}
-
-# Replaces the users and roles of primary `$1` by the JSON `$2` of
-# save_mongo_users. The restored root has the password of the dump's day, so
-# the keyFile's internal user (`__system`) signs in instead.
-put_back_mongo_users() {
-  printf '%s' "$2" | kubectl_exec -i "$1" -c mongodb -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval \
-    "db.getSiblingDB('local').auth('__system', require('fs').readFileSync('/keyfile/keyfile', 'utf8').trim());
-const s = EJSON.parse(require('fs').readFileSync(0, 'utf8')); const a = db.getSiblingDB('admin');
-for (const [c, docs] of [['system.users', s.u], ['system.roles', s.r]]) { a.getCollection(c).deleteMany({}); if (docs.length) a.getCollection(c).insertMany(docs); }"
-}
-
-restore_mongodb() {
-  log "Starting MongoDB restore ($*)..."
-  local label primary
-  for label in "$@"; do
-    primary=$(mongo_primary "$label") || primary=""
-    resolve_and_verify "$label" || continue
-    if [ -z "$primary" ]; then
-      fail "No writable MongoDB primary for ${label}"
-      continue
-    fi
-
-    # --until: the oplog archives must reach the instant from the dump's
-    # oplog point, unbroken and readable, before anything is dropped.
-    local chain=()
-    if [ -n "$UNTIL_EPOCH" ]; then
-      local src meta start
-      src=$(dirname "$RESOLVED_FILE")
-      meta=$(backup_file "${src}/${label}.pitr")
-      if [ -z "$meta" ]; then
-        fail "${label}: the backup in ${src} has no oplog point (taken before ADR-0031): no point-in-time restore from it"
-        continue
-      fi
-      if ! start=$(pitr_value "$meta" oplog_ts) || [ -z "$start" ]; then
-        fail "${label}: cannot read the oplog point ${meta} (age key?)"
-        continue
-      fi
-      load_chain "$label" "an oplog" oplog_chain "${BACKUP_DIR}/mongodb/oplog/${label}" "$start" "$UNTIL_EPOCH" || continue
-      log "${label}: ${#chain[@]} oplog archive(s) to replay from ${start}"
-    fi
-
-    if $DRY_RUN; then
-      warn "[DRY-RUN] Would restore MongoDB ${label} into ${primary} from ${RESOLVED_FILE}${UNTIL_SQL:+, then its oplog up to ${UNTIL_SQL} UTC}"
-      continue
-    fi
-
-    # The dumps carry their oplog (mongodump --oplog): replaying it brings the
-    # restore to the point in time the dump ended.
-    local mr_args=(--quiet --gzip --archive --drop) users_json=""
-    if [ "${#NS_INCLUDE[@]}" -gt 0 ] || $INTO_SCRATCH; then
-      # No --oplogReplay: refused by mongorestore with --nsInclude.
-      local p
-      if [ "${#NS_INCLUDE[@]}" -gt 0 ]; then
-        for p in "${NS_INCLUDE[@]}"; do mr_args+=(--nsInclude "$p"); done
-      else
-        mr_args+=(--nsInclude '*')
-      fi
-      if $INTO_SCRATCH; then
-        # Name from the run actually restored (its directory is the stamp),
-        # never from "latest"; run time if the layout has no stamp.
-        local scratch_ts
-        scratch_ts=$(basename "$(dirname "$RESOLVED_FILE")")
-        [[ "$scratch_ts" =~ ^${TS_PATTERN}$ ]] || scratch_ts=$(date -u +%Y-%m-%d_%H%M%S)
-        # admin.system.* cannot be created under another name (InvalidNamespace,
-        # verified on the compose image): never restored into a scratch copy.
-        mr_args+=(--nsExclude 'admin.*')
-        mr_args+=(--nsFrom '$db$.$coll$' --nsTo "restore_${scratch_ts}_\$db\$.\$coll\$")
-        log "${label}: restoring into scratch databases restore_${scratch_ts}_<db> (one per restored database)"
-      fi
-    else
-      mr_args+=(--oplogReplay)
-      # --oplogReplay refuses --nsExclude and the dump holds the users of its
-      # day: save the current ones now, put them back after (ADR-0067).
-      if ! users_json=$(save_mongo_users "$primary"); then
-        fail "${label}: cannot read the current MongoDB users (nothing restored)"
-        continue
-      fi
-    fi
-    if ! open_backup "$RESOLVED_FILE" | MONGO_TOOL_STDIN=true mongo_tool root "${primary}" \
-      mongorestore "${mr_args[@]}"; then
-      fail "MongoDB restore failed: ${label} (${primary})"
-      continue
-    fi
-    if [ -n "$users_json" ] && ! put_back_mongo_users "$primary" "$users_json"; then
-      fail "${label}: the current MongoDB users could not be put back (${primary})"
-      continue
-    fi
-    if [ "${#chain[@]}" -eq 0 ]; then
-      ok "MongoDB restore complete: ${label} (${primary})"
-      continue
-    fi
-    # The chain starts before the dump did: replaying an entry the dump
-    # already holds is harmless, oplog entries are idempotent.
-    # The replayed window may hold a user change of the dump's day: put the current users back again.
-    if replay_oplog "$primary" "${chain[@]}" &&
-      { [ -z "$users_json" ] || put_back_mongo_users "$primary" "$users_json"; }; then
-      ok "MongoDB restore complete: ${label} (${primary}), up to ${UNTIL_SQL} UTC"
-    else
-      fail "MongoDB oplog replay failed: ${label} (${primary}); restore again"
     fi
   done
 }
@@ -279,13 +120,18 @@ replay_binlogs() {
 # Data policy: a restore must not bring back rows past their retention. Runs
 # the db-retention CronJob once (same user, secrets and metrics), waits for it.
 purge_expired_rows() {
+  # `user-only` on an empty volume ran before the audit tables existed: audit-logger cannot start without these grants.
+  printf '%s\n' "GRANT SELECT, INSERT ON financial_scraper.audit_events TO 'audit-logger'@'%';" \
+    "GRANT SELECT, INSERT, UPDATE ON financial_scraper.audit_chain_state TO 'audit-logger'@'%';" |
+    mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
+    warn "audit-logger grants not applied (no audit-logger user?): run db-migrate-user again"
   if ! $RUN_RETENTION; then
     warn "--no-retention: rows past their retention stay until the next db-retention run"
     return
   fi
   # `user-only` on an empty volume ran before these tables existed: the retention user has no grant yet.
   local t
-  for t in market_candles market_tickers market_order_books signals signal_documents; do
+  for t in market_candles market_tickers market_order_books signals signal_documents audit_events; do
     echo "GRANT SELECT, DELETE ON financial_scraper.${t} TO 'retention'@'%';"
   done | mysql_root_sh "$(mysql_primary_pod)" 'mysql --user=root' ||
     warn "Retention grants not applied (no retention user?): the purge below may be denied"
@@ -546,7 +392,6 @@ run_components() {
   for part in "${PARTS[@]}"; do
     started=$SECONDS
     case "$part" in
-      mongodb-audit) restore_mongodb mongodb-audit ;;
       mysql)       restore_mysql ;;
       mysql-core)  restore_mysql mysql-core ;;
       checkpoints) restore_checkpoints ;;

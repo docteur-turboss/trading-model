@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
-import { createDbConfigFromEnv } from "../../../src/config/db-connection-config";
+import { createDbConfigFromEnv } from "../../src/mysql-env";
 
 describe("createDbConfigFromEnv", () => {
 	const OLD_ENV = process.env;

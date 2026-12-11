@@ -74,8 +74,10 @@ x-env:
     - name: mysql-tls
       secret:
         secretName: mysql-client-scraper
+  # Client certificate of the pod's MySQL user (mysql-client-<user>).
   scraperMounts: &scraperMounts
-    - name: mysql-tls
+    - &mysqlTlsMount
+      name: mysql-tls
       mountPath: /etc/mysql-tls
       readOnly: true
     - name: signal-registry
@@ -141,18 +143,16 @@ services:
       maxAllowed: {cpu: "1", memory: 512Mi}
 
   audit-logger:
-    # Fixed: one lease holder writes the chain (ADR-0050), more pods only contend.
+    # Fixed: one lock holder writes the chain (ADR-0050), more pods only contend.
     replicas: 2
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
-      - name: MONGO_USERNAME
-        value: audit-logger
-      - name: MONGO_PASSWORD
+      - name: DB_PASSWORD
         valueFrom:
           secretKeyRef:
             name: trading-model-secrets
-            key: MONGO_AUDIT_PASSWORD
+            key: MYSQL_AUDIT_PASSWORD
       - *instanceId
     # Anchor store of the audit chain (ADR-0027), written by deploy.yml. Absent:
     # chain verified only (AuditChainNotAnchored); production requires it.
@@ -161,15 +161,10 @@ services:
           name: audit-anchor-s3
           optional: true
     volumes:
-      - name: mongo-tls
+      - name: mysql-tls
         secret:
-          secretName: mongo-ca
-          items:
-            - {key: ca.crt, path: ca.crt}
-    volumeMounts:
-      - name: mongo-tls
-        mountPath: /etc/mongo-tls
-        readOnly: true
+          secretName: mysql-client-audit-logger
+    volumeMounts: [*mysqlTlsMount]
     resources:
       requests: {cpu: 100m, memory: 128Mi}
       limits: {cpu: 500m, memory: 256Mi}
@@ -177,7 +172,14 @@ services:
     config:
       SERVICE_NAME: audit-logger
       CACHE_TTL_MS: "30000"
-      MONGODB_URI: mongodb://mongo-audit-0.mongo-audit-headless:27017,mongo-audit-1.mongo-audit-headless:27017,mongo-audit-2.mongo-audit-headless:27017/audit?replicaSet=rs0-audit&authSource=admin&tls=true&tlsCAFile=/etc/mongo-tls/ca.crt
+      # Tables audit_events and audit_chain_state, as user `audit-logger` with its client certificate.
+      DB_USER: audit-logger
+      DB_NAME: financial_scraper
+      DB_HOST: mysql-primary
+      DB_PORT: "3306"
+      DB_SSL_CA: /etc/mysql-tls/ca.crt
+      DB_SSL_CERT: /etc/mysql-tls/tls.crt
+      DB_SSL_KEY: /etc/mysql-tls/tls.key
     pdb: {minAvailable: 1}
     vpa: *vpaSmall
 
@@ -546,7 +548,7 @@ networkPolicies:
     ingress: *in3000
     egress:
       - ports:
-          - {port: 27017, protocol: TCP}
+          - {port: 3306, protocol: TCP}
           - {port: 3000, protocol: TCP}
           - {port: 6380, protocol: TCP}
         to: [podSelector: {}]

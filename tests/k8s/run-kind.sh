@@ -35,7 +35,6 @@ NS="trading-model-staging"
 K="kubectl --context kind-${CLUSTER}"
 KN="$K -n $NS"
 KNODE="$K -n trading-model-node"
-MONGOSH="mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt"
 REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
@@ -57,7 +56,7 @@ export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"
 export MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-kind-ci}"
-# compose interpolates these (ADR-0067) even for `build`
+# shortcut: the compose file of release N-1 interpolates these even for `build`; drop once N-1 has no MongoDB.
 for v in MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD; do
 	export "$v=${!v:-kind-ci}"
 done
@@ -399,7 +398,7 @@ deploy() {
 
 	log "release N-1: staging overlay, images pinned by digest"
 	apply_release "$PREVIOUS" "$WORK/digests-previous"
-	# The TLS consumers (redis, mysql, mongo) need their CA secrets: cert-manager
+	# The TLS consumers (redis, mysql) need their CA secrets: cert-manager
 	# never created them in run 43331271388. Bounded: a missing CA fails here, not 10 min later.
 	# Ingress certificates (letsencrypt-prod, ACME) cannot be issued without internet: left out.
 	local certs
@@ -438,7 +437,8 @@ applied_migrations() {
 templates() {
 	local dep
 	for dep in $(release_script deployments); do
-		echo "$dep $($KN get deployment "$dep" -o json | jq -cS .spec.template)"
+		# Env sorted by name: a rollback patch may reorder it (no env reads another through $(VAR)).
+		echo "$dep $($KN get deployment "$dep" -o json | jq -cS '.spec.template | .spec.containers[].env |= (. // [] | sort_by(.name))')"
 	done
 }
 
@@ -572,6 +572,31 @@ upgrade() {
 		} >"$WORK/bus-previous.yaml"
 		previous_registry+=(-f "$WORK/bus-previous.yaml")
 	fi
+	# shortcut: the audit-logger image of N-1 writes to MongoDB (mongo-audit of N-1, still running);
+	# remove once N-1 stores the audit trail in MySQL.
+	if [ -f "$PREVIOUS/deploy/k8s/infra/mongo-audit.yaml" ]; then
+		cat >"$WORK/audit-previous.yaml" <<-'YAML'
+			services:
+			  audit-logger:
+			    env:
+			      - {name: NODE_OPTIONS, value: --max-old-space-size=128}
+			      - {name: MONGO_USERNAME, value: audit-logger}
+			      - {name: MONGO_PASSWORD, valueFrom: {secretKeyRef: {name: trading-model-secrets, key: MONGO_AUDIT_PASSWORD}}}
+			      - {name: INSTANCE_ID, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+			    volumes: [{name: mongo-tls, secret: {secretName: mongo-ca, items: [{key: ca.crt, path: ca.crt}]}}]
+			    volumeMounts: [{name: mongo-tls, mountPath: /etc/mongo-tls, readOnly: true}]
+			    config:
+			      MONGODB_URI: mongodb://mongo-audit-0.mongo-audit-headless:27017,mongo-audit-1.mongo-audit-headless:27017,mongo-audit-2.mongo-audit-headless:27017/audit?replicaSet=rs0-audit&authSource=admin&tls=true&tlsCAFile=/etc/mongo-tls/ca.crt
+			networkPolicies:
+			  audit-logger-network-policy:
+			    egress:
+			      - ports: [{port: 27017, protocol: TCP}, {port: 3000, protocol: TCP}, {port: 6380, protocol: TCP}]
+			        to: [podSelector: {}]
+			      - ports: [{port: 443, protocol: TCP}]
+			        to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}}]
+		YAML
+		previous_registry+=(-f "$WORK/audit-previous.yaml")
+	fi
 	# Admin step: ClusterRoles and bindings come from the admin; the identities only deploy.
 	identities || return 1
 	before_templates="$(templates)"
@@ -673,13 +698,10 @@ upgrade() {
 	verify_collection_gap "restart N → N" restart deployment/financial-scraper-collector || return 1
 	# Every exporter reaches its database, so neither MySQLDown nor RedisDown
 	# (critical, verify-release rolls back on them) fires (issue #698).
-	# mongodb_up = 1 means the `exporter` user (clusterMonitor, ADR-0067) exists on
-	# every member: the Jobs mongo-*-users ran after the transition step.
-	log "exporters up after the upgrade: min(mysql_up) = min(redis_up) = min(mongodb_up) = 1, no MySQLDown / RedisDown / MongoDBDown"
+	log "exporters up after the upgrade: min(mysql_up) = min(redis_up) = 1, no MySQLDown / RedisDown"
 	wait_for 180 '[ "$(prometheus_value "min(mysql_up)")" = 1 ] && [ "$(prometheus_value "min(redis_up)")" = 1 ] &&
-		[ "$(prometheus_value "min(mongodb_up)")" = 1 ] &&
-		[ -z "$(prometheus_value "ALERTS{alertname=~\"MySQLDown|RedisDown|MongoDBDown\"}")" ]' || {
-			log "  min(mysql_up)=$(prometheus_value 'min(mysql_up)') min(redis_up)=$(prometheus_value 'min(redis_up)') min(mongodb_up)=$(prometheus_value 'min(mongodb_up)')"
+		[ -z "$(prometheus_value "ALERTS{alertname=~\"MySQLDown|RedisDown\"}")" ]' || {
+			log "  min(mysql_up)=$(prometheus_value 'min(mysql_up)') min(redis_up)=$(prometheus_value 'min(redis_up)')"
 			return 1
 		}
 	if [ "${KIND_FULL_ROLLBACK:-1}" = 0 ]; then
@@ -820,8 +842,6 @@ verify_network() {
 	log "  candles=$(mysql_count market_candles)"
 
 	verify_egress
-	verify_mongo_ingress
-	verify_mongo_tls_renewal
 	verify_db_ingress
 	verify_mysql_tls
 	verify_redis_tls
@@ -977,55 +997,6 @@ probe_pod() {
 	}"
 }
 
-# mongosh ping of host `$3` from probe pod `$1` / labels `$2`.
-mongo_ping() {
-	local img uri
-	img="$(grep -m1 -oE 'mongo(:[^@ ]+)?@sha256:[0-9a-f]+' "$ROOT/deploy/k8s/infra/mongo-audit.yaml")"
-	# Probe only checks reachability under NetworkPolicy; the CA is not mounted in this pod.
-	uri="mongodb://$3:27017/?directConnection=true&tls=true&tlsAllowInvalidCertificates=true&serverSelectionTimeoutMS=5000&connectTimeoutMS=5000"
-	probe_pod "$1" "$2" "$img" "[\"mongosh\", \"--quiet\", \"$uri\", \"--eval\", \"db.adminCommand({ping: 1}).ok\"]"
-}
-
-# Only the listed components reach 27017 of the Mongo replica sets (issue
-# #727). Control: the same pod labelled as the init Job connects, so the
-# refusal comes from the NetworkPolicy, not from the image or the name.
-verify_mongo_ingress() {
-	local host=mongo-audit-0.mongo-audit-headless component=mongodb-audit-init
-	log "MongoDB 27017: refused to an unlisted pod, allowed to the init Job label"
-	retry 3 mongo_ping mongo-probe-allowed "app.kubernetes.io/component=$component" "$host" >/dev/null || {
-		log "  a $component pod could not reach $host: the check proves nothing"
-		return 1
-	}
-	! mongo_ping mongo-probe-denied "" "$host" >/dev/null 2>&1 || fail "  a pod without component label reached $host:27017" || return
-}
-
-# Issue #3789: after a cert-manager renewal of mongo-audit-tls, mongod serves the new
-# certificate without a pod restart (sidecar `tls-reload` + rotateCertificates). The
-# renewal is forced by deleting the Secret (cert-manager reissues it, no cmctl needed);
-# the served serial is read from audit-logger, a listed client of 27017.
-mongo_served_serial() {
-	$KN exec deploy/audit-logger -c audit-logger -- node -e 'const s=require("tls").connect({host:"mongo-audit-0.mongo-audit-headless",port:27017,rejectUnauthorized:false},()=>{console.log(s.getPeerCertificate().serialNumber);s.end()});s.on("error",e=>{console.error(e.message);process.exit(1)})'
-}
-
-verify_mongo_tls_renewal() {
-	local before after uid_before uid_after
-	log "MongoDB TLS: a renewed mongo-audit-tls is served without a pod restart"
-	uid_before="$($KN get pod mongo-audit-0 -o jsonpath='{.metadata.uid}')"
-	before="$(retry 3 mongo_served_serial)" || return 1
-	$KN delete secret mongo-audit-tls
-	wait_for 300 "[ \"\$(mongo_served_serial)\" != \"$before\" ]" || {
-		log "  mongod still serves serial $before 300 s after the renewal"
-		return 1
-	}
-	after="$(mongo_served_serial)"
-	uid_after="$($KN get pod mongo-audit-0 -o jsonpath='{.metadata.uid}')"
-	[ "$uid_before" = "$uid_after" ] || {
-		log "  mongo-audit-0 was recreated ($uid_before -> $uid_after): the reload proves nothing"
-		return 1
-	}
-	log "  serial $before -> $after, same pod $uid_after"
-}
-
 # TCP connect of `$3` (host:port) from a throwaway pod `$1` with labels `$2`
 # (none when empty), with bash of the MySQL image (issue #747).
 tcp_probe() {
@@ -1034,7 +1005,7 @@ tcp_probe() {
 	probe_pod "$1" "$2" "$img" "[\"timeout\", \"5\", \"bash\", \"-c\", \"exec 3<>/dev/tcp/${3%:*}/${3#*:}\"]"
 }
 
-# Only the listed components reach MySQL and Redis (issue #747), controlled as verify_mongo_ingress.
+# Only the listed components reach MySQL and Redis (issue #747).
 verify_db_ingress() {
 	local target host label
 	log "MySQL 3306, Redis 6380 and api-gateway 3000: refused to an unlisted pod, allowed to a listed component (issue #813)"
@@ -1139,23 +1110,6 @@ verify_release() {
 	VERIFY_WINDOW_SECONDS=0 release_check verify-release
 }
 
-# The writable primary of the MongoDB replica set labelled `$1`.
-mongo_primary() {
-	local pod
-	for pod in $($KN get pods -l "app.kubernetes.io/component=$1" -o jsonpath='{.items[*].metadata.name}'); do
-		if [ "$($KN exec "$pod" -- $MONGOSH --eval 'db.hello().isWritablePrimary' 2>/dev/null)" = "true" ]; then
-			echo "$pod"
-			return 0
-		fi
-	done
-	return 1
-}
-
-mongo_eval() {
-	# As `root` (ADR-0067); the password is in the pod's env.
-	$KN exec "$(mongo_primary "$1")" -- sh -c 'mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt -u root -p "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --eval "$1"' sh "$2"
-}
-
 mysql_root() {
 	$KN exec mysql-0 -c mysql -- sh -c "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -uroot -N -e \"$1\""
 }
@@ -1187,10 +1141,17 @@ risk_admin() {
 	curl -sf -H "x-api-key: $API_KEY" -H content-type:application/json -d "${2:-}" "http://localhost:18452/v1/risk-execution/admin/$1"
 }
 
-# The real audit trail: tests/backup/audit-chain.js on the `audit` database
-# (JSON: count, first, last, digest, broken).
+# The real audit trail in MySQL (JSON: count, first, last, digest of the hashes, broken = a
+# sequence gap or a previousHash that is not the dataHash before it). The content hashes are
+# checked by audit-logger itself (audit_metric, chain-cli report).
 audit_chain() {
-	mongo_eval mongodb-audit "const AUDIT_DB = 'audit'; $(cat "$ROOT/tests/backup/audit-chain.js")"
+	mysql_root "SET SESSION group_concat_max_len = 1073741824;
+		SELECT JSON_OBJECT('count', COUNT(*), 'first', MIN(chain_sequence), 'last', MAX(chain_sequence),
+			'digest', SHA2(GROUP_CONCAT(data_hash ORDER BY chain_sequence SEPARATOR ''), 256),
+			'broken', IF(SUM(bad) > 0, CONCAT(SUM(bad), ' broken links'), NULL))
+		FROM (SELECT chain_sequence, data_hash, COALESCE(LAG(chain_sequence) OVER w <> chain_sequence - 1
+			OR LAG(data_hash) OVER w <> previous_hash, 0) AS bad
+			FROM financial_scraper.audit_events WINDOW w AS (ORDER BY chain_sequence)) chain" | tr -d '\r'
 }
 
 # Publishes a dlq.entries.deleted audit event: dlq-cli delete of an unknown id, on a subscribed
@@ -1227,11 +1188,9 @@ audit_metric() {
 	done
 }
 
-# The services writing to the databases, stopped during a restore
-# (BACKUP_DR.md): a write between the dump restore and the binlog / oplog
-# replay would make the replay fail.
-MONGO_WRITERS="audit-logger"
-MYSQL_WRITERS="financial-scraper financial-scraper-collector"
+# The services writing to MySQL, stopped during a restore (BACKUP_DR.md): a
+# write between the dump restore and the binlog replay would make it fail.
+WRITERS="audit-logger financial-scraper financial-scraper-collector"
 
 # Creates job `$1` from CronJob `$2` (a leftover one deleted first) and waits for it.
 run_cronjob() {
@@ -1265,9 +1224,6 @@ audit_intact() {
 verify_backup() {
 	drill_begin kind
 	log "restore drill: seeding known data"
-	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertMany([{_id: 1}, {_id: 2}, {_id: 3}])" >/dev/null
-	# Its password changes after the instant (issue #1050): the restore must keep the current one.
-	mongo_eval mongodb-audit "const a = db.getSiblingDB('admin'); try { a.dropUser('drill') } catch (e) {} a.createUser({user: 'drill', pwd: 'drill-old', roles: []})" >/dev/null
 	mysql_root "CREATE DATABASE restore_drill; CREATE TABLE restore_drill.markers (id INT PRIMARY KEY); INSERT INTO restore_drill.markers VALUES (1), (2), (3);"
 	# Past retention (1827 days) and in the dump: restore-k8s.sh must purge it (issue #743).
 	mysql_root "INSERT INTO financial_scraper.market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('DRILLEXP', 'spot', 'drill', 1, 1, 1, 1, 1, NOW() - INTERVAL 2000 DAY, NOW() - INTERVAL 2000 DAY);"
@@ -1292,7 +1248,7 @@ verify_backup() {
 		--dry-run=client -o yaml | $K apply -f -
 	local step_started=$SECONDS target
 	# ADR-0094: backup-runner execs into the database pods only.
-	for target in mysql-0:yes mongo-audit-2:yes redis-0:no; do
+	for target in mysql-0:yes redis-0:no; do
 		[ "$($KN auth can-i create "pods/${target%:*}" --subresource=exec \
 			--as="system:serviceaccount:$NS:backup-runner" || true)" = "${target#*:}" ] || fail "backup-runner exec right on ${target%:*} is not '${target#*:}'" || return
 	done
@@ -1311,9 +1267,9 @@ verify_backup() {
 	inspector "grep -qx 'backup_last_status{component=\"offsite\"} 1' /backups/metrics/backup.prom"
 	local offsite
 	offsite="$($KN exec deployment/backup-s3 -- sh -c "find /data/backups/staging -name '*.age' | wc -l")"
-	# 4 dumps + 2 PITR starting points (mysql, mongodb-audit) + the
-	# run manifest (backup-lib.sh, write_manifest).
-	[ "$offsite" -ge 7 ] || fail "only $offsite encrypted file(s) copied off-site (expected 7)" || return
+	# 3 dumps (mysql, checkpoints, risk) + the PITR starting point of mysql +
+	# the run manifest (backup-lib.sh, write_manifest).
+	[ "$offsite" -ge 5 ] || fail "only $offsite encrypted file(s) copied off-site (expected 5)" || return
 	local listed
 	listed="$(inspector "find /backups/manifests -name 'manifest_*.json.age' | wc -l")"
 	[ "$listed" -ge 1 ] || fail "the backup run wrote no manifest: restore-k8s.sh would find nothing to restore" || return
@@ -1323,21 +1279,20 @@ verify_backup() {
 	log "point-in-time: writes after the daily dump (markers, audit events)"
 	local audit_dumped
 	audit_dumped="$(audit_chain | json_field last)"
-	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertOne({_id: 4})" >/dev/null
 	mysql_root "INSERT INTO restore_drill.markers VALUES (4);"
 	audit_grows last "$audit_dumped"
 
-	log "restore drill: writers stopped ($MONGO_WRITERS $MYSQL_WRITERS), as BACKUP_DR.md requires"
+	log "restore drill: writers stopped ($WRITERS), as BACKUP_DR.md requires"
 	local writer
 	local -A replicas
-	for writer in $MONGO_WRITERS $MYSQL_WRITERS; do
+	for writer in $WRITERS; do
 		replicas[$writer]="$($KN get deployment "$writer" -o jsonpath='{.spec.replicas}')"
 		$KN scale deployment "$writer" --replicas=0
 	done
 	# financial-scraper-collector drains its candle backlog on shutdown
 	# (terminationGracePeriodSeconds: 360): a writer still running would write
 	# after the instant, or during the restore.
-	for writer in $MONGO_WRITERS $MYSQL_WRITERS; do
+	for writer in $WRITERS; do
 		$KN wait --for=delete pod -l "app.kubernetes.io/component=$writer" --timeout=420s || true
 		if [ -n "$($KN get pod -l "app.kubernetes.io/component=$writer" -o name)" ]; then
 			log "writer $writer still has pods after 420 s: the point-in-time drill needs every writer stopped"
@@ -1353,18 +1308,16 @@ verify_backup() {
 	until="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	sleep 2
 	# After the instant: archived, but must not come back.
-	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').markers.insertOne({_id: 5})" >/dev/null
-	mongo_eval mongodb-audit "db.getSiblingDB('admin').updateUser('drill', {pwd: 'drill-new'})" >/dev/null
 	mysql_root "INSERT INTO restore_drill.markers VALUES (5);"
 	log "  instant $until: audit chain up to sequence $(echo "$audit_pitr" | json_field last) (dump: $audit_dumped)"
 
-	log "point-in-time: binlog and oplog archives (db-backup-incremental CronJob)"
+	log "point-in-time: binlog archives (db-backup-incremental CronJob)"
 	step_started=$SECONDS
 	run_cronjob backup-incremental-ci db-backup-incremental || return 1
 	drill_record backup_incremental $((SECONDS - step_started))
 	$KN logs job/backup-incremental-ci | grep -E '✓|✗|⚠' | sed 's/^/  /'
 	no_clear_files "unencrypted or partial backup files" || return 1
-	for component in mysql-binlog mongodb-audit-oplog; do
+	for component in mysql-binlog; do
 		inspector "grep -qx 'backup_last_status{component=\"$component\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom" || {
 			log "incremental archive of $component did not succeed"
 			return 1
@@ -1381,10 +1334,7 @@ verify_backup() {
 
 	drill_disaster
 	step_started=$SECONDS
-	log "restore drill: disaster (audit database, markers, MySQL volume deleted)"
-	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').dropDatabase()" >/dev/null
-	mongo_eval mongodb-audit "db.getSiblingDB('audit').dropDatabase()" >/dev/null
-	[ "$(audit_chain | json_field count)" = "0" ] || fail "the audit database survived its drop: the drill tests nothing" || return
+	log "restore drill: disaster (MySQL volume with the market data and the audit trail deleted)"
 	# The MySQL volume itself: empty `mysql` schema (no migrator/retention/exporter), new server_uuid.
 	$KN scale statefulset/mysql --replicas=0
 	$KN wait --for=delete pod/mysql-0 --timeout=120s
@@ -1403,24 +1353,24 @@ verify_backup() {
 	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The run: 4 dumps + 2 PITR starting points + the run manifest, which
+	# The run: 3 dumps + 1 PITR starting point + the run manifest, which
 	# restore-k8s.sh selects and verifies with; then the archives replayed.
-	fetched="$(runner "find /restore -type f \( -name '*.archive.gz.age' -o -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 7 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (4 dumps, 2 PITR starting points, run manifest)"
+	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
+	[ "$fetched" -eq 5 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 5 (3 dumps, 1 PITR starting point, run manifest)"
 		return 1
 	}
-	for dir in mysql/binlog mongodb/oplog/mongodb-audit; do
+	for dir in mysql/binlog; do
 		[ "$(runner "find /restore/$dir -type f -name '*.gz.age' | wc -l")" -ge 1 ] || fail "fetch-offsite.sh --pitr fetched no archive into $dir" || return
 	done
 
 	# An instant the archives do not reach yet: refused before touching data.
 	local refused restore="BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=/tmp/identity K8S_NAMESPACE=$NS bash /scripts/restore-k8s.sh"
-	if refused="$(with_identity "$restore --dry-run --components mongodb-audit,mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1")"; then
+	if refused="$(with_identity "$restore --dry-run --components mysql --until $(date -u +%Y-%m-%dT%H:%M:%SZ) 2>&1")"; then
 		log "restore-k8s.sh --until accepted an instant after the last archive: $refused"
 		return 1
 	fi
-	[ "$(echo "$refused" | grep -cE 'do not reach the requested instant|before the requested instant')" -eq 2 ] || {
+	[ "$(echo "$refused" | grep -c 'do not reach the requested instant')" -eq 1 ] || {
 		log "restore-k8s.sh --until refused for another reason: $refused"
 		return 1
 	}
@@ -1431,7 +1381,7 @@ verify_backup() {
 	# Output kept: restore-k8s.sh logs the duration of each component.
 	local restore_log
 	restore_log="$(mktemp)"
-	with_identity "$restore --components mongodb-audit,mysql,checkpoints,risk --until $until" | tee "$restore_log"
+	with_identity "$restore --components mysql,checkpoints,risk --until $until" | tee "$restore_log"
 	restore_seconds=$((SECONDS - started))
 	drill_record_components "$restore_log"
 	rm -f "$restore_log"
@@ -1441,15 +1391,6 @@ verify_backup() {
 	log "restore drill: checking the restored data"
 	step_started=$SECONDS
 	# Markers 1-3 from the dump, 4 from the replay, never 5 (after the instant).
-	local markers
-	markers="$(mongo_eval mongodb-audit "print(db.getSiblingDB('restore_drill').markers.find().sort({_id: 1}).toArray().map((m) => m._id).join(','))")"
-	[ "$markers" = "1,2,3,4" ] || fail "MongoDB mongodb-audit: drill markers $markers instead of 1,2,3,4" || return
-	# The dump holds drill-old: the restore must keep the Secret-era password (issue #1050).
-	$KN exec "$(mongo_primary mongodb-audit)" -- $MONGOSH -u drill -p drill-new --authenticationDatabase admin \
-		--eval "db.runCommand({connectionStatus: 1}).authInfo.authenticatedUsers.length" | grep -qx 1 || {
-			log "MongoDB mongodb-audit: the user changed after the dump no longer authenticates with its current password"
-			return 1
-		}
 	local mysql_markers
 	mysql_markers="$(mysql_root "SELECT GROUP_CONCAT(id ORDER BY id) FROM restore_drill.markers")"
 	[ "$mysql_markers" = "1,2,3,4" ] || fail "MySQL: drill markers $mysql_markers instead of 1,2,3,4" || return
@@ -1478,57 +1419,13 @@ verify_backup() {
 	log "  audit trail restored up to the instant: $(echo "$audit_restored" | json_field count) events" \
 		"(sequence $audit_dumped at the dump, $(echo "$audit_restored" | json_field last) restored), same hashes, chain verified"
 
-	# Operator command (issue #322): same checks a real restore gets, read-only.
-	log "restore drill: scripts/verify-restore-k8s.sh on the restored data"
-	# The run manifest, decrypted in the runner, gives it the row counts of the dump.
-	local mdir verify_out comp
-	mdir="$(mktemp -d)"
-	mkdir "$mdir/manifests"
-	with_identity "age -d -i /tmp/identity /restore/manifests/manifest_*.json.age" >"$mdir/manifests/manifest_drill.json"
-	for comp in mysql mongodb-audit; do
-		grep "\"component\":\"$comp\"" "$mdir/manifests/manifest_drill.json" | grep -q '"rows":{' || {
-			log "the run manifest has no rows for $comp: the row count at the dump failed silently"
-			return 1
-		}
-	done
-	verify_out="$(BACKUP_DIR="$mdir" K8S_NAMESPACE="$NS" bash "$ROOT/scripts/verify-restore-k8s.sh" 2>&1)" || {
-		log "verify-restore-k8s.sh failed on a correctly restored cluster: $verify_out"
-		return 1
-	}
-	echo "$verify_out" | grep -q "rows (manifest" || fail "verify-restore-k8s.sh compared no row counts: $verify_out" || return
-	# Negative test: a manifest counting more rows than restored (partial restore) must fail.
-	sed -i 's/"audit.audit_events":[0-9]*/"audit.audit_events":999999999/' "$mdir/manifests/manifest_drill.json"
-	if BACKUP_DIR="$mdir" K8S_NAMESPACE="$NS" bash "$ROOT/scripts/verify-restore-k8s.sh" >/dev/null 2>&1; then
-		log "verify-restore-k8s.sh accepted a table with fewer rows than the manifest"
-		return 1
-	fi
-	rm -rf "$mdir"
-	log "  row counts of the manifest compared; a table below the manifest fails"
-	# Negative test: one altered audit event must make it fail (then put back).
-	local audit_hash
-	audit_hash="$(mongo_eval mongodb-audit "const e = db.getSiblingDB('audit').audit_events.find().sort({chainSequence: -1}).limit(1).next(); print(e.dataHash)" | tail -1)"
-	local tamper="db.getSiblingDB('audit').audit_events.updateOne"
-	mongo_eval mongodb-audit "$tamper({dataHash: '$audit_hash'}, {\$set: {dataHash: 'tampered'}})" >/dev/null
-	! K8S_NAMESPACE="$NS" bash "$ROOT/scripts/verify-restore-k8s.sh" >/dev/null 2>&1
-	local rejected=$?
-	mongo_eval mongodb-audit "$tamper({dataHash: 'tampered'}, {\$set: {dataHash: '$audit_hash'}})" >/dev/null
-	[ "$rejected" = 0 ] || fail "verify-restore-k8s.sh accepted an altered audit event" || return
-	log "  verify-restore-k8s.sh passes on the restore and fails on an altered audit event"
-
-	# TTL indexes came back with mongorestore (no --noIndexRestore) and purge.
-	# audit_events is a hash chain: only its index is checked, never a document.
-	local ttl_audit
-	ttl_audit="$(mongo_eval mongodb-audit "print(db.getSiblingDB('audit').audit_events.getIndexes().filter((i) => i.expireAfterSeconds === 0).length)" | tail -1)"
-	[ "$ttl_audit" = 1 ] || fail "TTL index missing after restore (audit: $ttl_audit)" || return
-	log "  TTL index of audit_events restored"
-
 	drill_record verify_data $((SECONDS - step_started))
 	step_started=$SECONDS
 	log "restore drill: writers restarted"
-	for writer in $MONGO_WRITERS $MYSQL_WRITERS; do
+	for writer in $WRITERS; do
 		$KN scale deployment "$writer" --replicas="${replicas[$writer]}"
 	done
-	for writer in $MONGO_WRITERS $MYSQL_WRITERS; do
+	for writer in $WRITERS; do
 		rollout "deployment/$writer"
 	done
 	local restored_last
@@ -1547,7 +1444,42 @@ verify_backup() {
 		return 1
 	}
 	log "  audit-logger verified the restored chain up to $(audit_metric audit_chain_verified_sequence | sort -n | tail -1)"
-	log "  MongoDB (audit) and MySQL restored"
+	log "  MySQL (market data and audit trail) restored"
+	# Operator command (issue #322): same checks a real restore gets, read-only (audit-logger running).
+	log "restore drill: scripts/verify-restore-k8s.sh on the restored data"
+	# The run manifest, decrypted in the runner, gives it the row counts of the dump.
+	local mdir verify_out comp
+	mdir="$(mktemp -d)"
+	mkdir "$mdir/manifests"
+	with_identity "age -d -i /tmp/identity /restore/manifests/manifest_*.json.age" >"$mdir/manifests/manifest_drill.json"
+	for comp in mysql; do
+		grep "\"component\":\"$comp\"" "$mdir/manifests/manifest_drill.json" | grep -q '"rows":{' || {
+			log "the run manifest has no rows for $comp: the row count at the dump failed silently"
+			return 1
+		}
+	done
+	verify_out="$(BACKUP_DIR="$mdir" K8S_NAMESPACE="$NS" bash "$ROOT/scripts/verify-restore-k8s.sh" 2>&1)" || {
+		log "verify-restore-k8s.sh failed on a correctly restored cluster: $verify_out"
+		return 1
+	}
+	echo "$verify_out" | grep -q "rows (manifest" || fail "verify-restore-k8s.sh compared no row counts: $verify_out" || return
+	# Negative test: a manifest counting more rows than restored (partial restore) must fail.
+	sed -i 's/"financial_scraper.audit_events":[0-9]*/"financial_scraper.audit_events":999999999/' "$mdir/manifests/manifest_drill.json"
+	if BACKUP_DIR="$mdir" K8S_NAMESPACE="$NS" bash "$ROOT/scripts/verify-restore-k8s.sh" >/dev/null 2>&1; then
+		log "verify-restore-k8s.sh accepted a table with fewer rows than the manifest"
+		return 1
+	fi
+	rm -rf "$mdir"
+	log "  row counts of the manifest compared; a table below the manifest fails"
+	# Negative test: one altered audit event (the oldest: audit-logger chains on the newest) must make it fail.
+	local first
+	first="$(audit_chain | json_field first)"
+	mysql_root "UPDATE financial_scraper.audit_events SET data_hash = REVERSE(data_hash) WHERE chain_sequence = $first"
+	! K8S_NAMESPACE="$NS" bash "$ROOT/scripts/verify-restore-k8s.sh" >/dev/null 2>&1
+	local rejected=$?
+	mysql_root "UPDATE financial_scraper.audit_events SET data_hash = REVERSE(data_hash) WHERE chain_sequence = $first"
+	[ "$rejected" = 0 ] || fail "verify-restore-k8s.sh accepted an altered audit event" || return
+	log "  verify-restore-k8s.sh passes on the restore and fails on an altered audit event"
 	log "  workloads still get trusted SVIDs: Prometheus scrapes every target over mTLS"
 	wait_for 300 prometheus_targets_down
 	drill_record verify_services $((SECONDS - step_started))
@@ -1582,12 +1514,6 @@ dump() {
 	done
 	echo "===== mysql-0 (mysql)"
 	$KN logs mysql-0 -c mysql --tail=60 2>&1 | cut -c1-300 || true
-	# The databases of pods that look healthy: a restarted member may not serve.
-	echo "===== mongo-audit-0"
-	$KN logs mongo-audit-0 -c mongodb --tail=40 2>&1 | cut -c1-300 || true
-	echo "----- mongo-audit-0 mongodb-bootstrap"
-	$KN logs mongo-audit-0 -c mongodb-bootstrap --tail=40 2>&1 | cut -c1-300 || true
-	$KN exec mongo-audit-0 -c mongodb -- $MONGOSH --eval 'JSON.stringify(rs.status())' 2>&1 | cut -c1-600 || true
 	echo "===== loki-0 (loki), promtail warnings, loki labels"
 	$KN logs loki-0 -c loki --tail=200 2>&1 | cut -c1-300 || true
 	$KN logs loki-0 -c loki --previous --tail=100 2>&1 | cut -c1-300 || true
@@ -1655,7 +1581,7 @@ verify_group)
 	esac
 	;;
 *)
-	steps="images load cluster deploy upgrade smoke verify verify_egress verify_mongo_ingress verify_db_ingress verify_mysql_tls verify_redis_tls verify_release verify_alerts verify_backup verify_traces dump delete"
+	steps="images load cluster deploy upgrade smoke verify verify_egress verify_db_ingress verify_mysql_tls verify_redis_tls verify_release verify_alerts verify_backup verify_traces dump delete"
 	[[ " $steps " == *" $1 "* ]] || {
 		echo "usage: $0 [all|verify_group <network|observability|backup>|${steps// /|}]" >&2
 		exit 64

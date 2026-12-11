@@ -17,8 +17,7 @@ spec:
     requests.storage: 512Gi
 ---
 # A quota on limits.* refuses any container without limits: these defaults
-# cover the ones that declare none (Mongo keyfile init, mongosh
-# Jobs, the kind test pods).
+# cover the ones that declare none (the kind test pods).
 apiVersion: v1
 kind: LimitRange
 metadata:

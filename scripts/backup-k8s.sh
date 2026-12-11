@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #  Trading Model — Database Backup Script (Kubernetes)
-#  Usage:  bash scripts/backup-k8s.sh [--dry-run] [--components mongodb-audit,mysql,checkpoints,risk]
+#  Usage:  bash scripts/backup-k8s.sh [--dry-run] [--components mysql,checkpoints,risk]
 #          BACKUP_DIR=/backups BACKUP_S3_BUCKET=s3://my-bucket/backups
 #          BACKUP_AGE_RECIPIENTS=age1... (encryption, see backup-lib.sh)
 #          RETENTION_DAYS, RETENTION_WEEKLY_WEEKS, RETENTION_MONTHLY_MONTHS,
@@ -12,7 +12,7 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 # UTC: restore-k8s.sh --until compares these stamps with the requested instant.
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
 DRY_RUN=false
-COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
+COMPONENTS="mysql,checkpoints,risk"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
 METRICS_FILE="${METRICS_FILE:-}"
@@ -34,45 +34,6 @@ source "$(dirname "$0")/backup-lib.sh"
 rows_from_counts() {
   DUMP_ROWS="$(awk -F'	' 'NF==2 && $2 ~ /^[0-9]+$/ { printf "%s\"%s\":%s", (n++ ? "," : ""), $1, $2 } END { if (n) printf "}" }' | sed 's/^/{/')" || true
   [ -n "$DUMP_ROWS" ] || warn "row counts unavailable: manifest entry without rows"
-}
-
-backup_mongodb() {
-  log "Starting MongoDB backup..."
-  local dest="${BACKUP_DIR}/mongodb/${TIMESTAMP}"
-  mkdir -p "$dest"
-
-  # One dump of the audit replica set, from its primary: every member holds the same data.
-  local label=mongodb-audit primary
-  if ! primary=$(mongo_primary "$label"); then
-    fail "No writable MongoDB primary for ${label}"
-    write_metric "$label" 0
-    return
-  fi
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would backup MongoDB ${label} from ${primary}"
-    return
-  fi
-  # Point-in-time recovery replays the archived oplog from this point on
-  # (ADR-0031): read before the dump, so nothing between the two is missed.
-  local start
-  if ! start=$(oplog_edge "$primary" -1) || ! [[ "$start" =~ ^[0-9]+\.[0-9]+$ ]]; then
-    fail "Cannot read the oplog of ${label} (${primary})"
-    write_metric "$label" 0
-    return
-  fi
-  local coll=audit.audit_events
-  rows_from_counts < <(mongo_tool backup "${primary}" mongosh --quiet --eval       "print('${coll}	' + db.getSiblingDB('${coll%%.*}').${coll#*.}.countDocuments({}))")
-  local file="${dest}/${label}.archive.gz${AGE_SUFFIX}"
-  local pitr="${dest}/${label}.pitr${AGE_SUFFIX}"
-  if write_dump "$label" "$file" mongo_tool backup "${primary}" mongodump --quiet --gzip --archive --oplog &&
-    sealed_write "$pitr" echo "oplog_ts=${start}"; then
-    ok "MongoDB backup complete: ${label} (${primary}, oplog from ${start})"
-    record_output "$pitr"
-    write_metric "$label" 1
-  else
-    fail "MongoDB backup failed: ${label} (${primary})"
-    write_metric "$label" 0
-  fi
 }
 
 # Gzipped dump of every non-system database from MySQL pod `$1`. Point-in-time
@@ -115,7 +76,7 @@ backup_mysql() {
   fi
   coords=$(mktemp)
   local t q=""
-  for t in market_candles market_tickers signals; do
+  for t in market_candles market_tickers signals audit_events; do
     q="${q:+$q UNION ALL }SELECT 'financial_scraper.$t', COUNT(*) FROM financial_scraper.$t"
   done
   rows_from_counts < <(mysql_query "${pod}" "$q")
@@ -218,7 +179,6 @@ for part in "${PARTS[@]}"; do
     esac
   fi
   case "$part" in
-    mongodb|mongodb-audit) backup_mongodb ;;
     mysql)        backup_mysql ;;
     checkpoints)  backup_volume checkpoints trader-trainer tar czf - -C /data/checkpoints . ;;
     # *.json only: never a half-written tmp file (JsonFile renames it into place).

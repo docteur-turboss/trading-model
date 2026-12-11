@@ -1,122 +1,68 @@
 import { describe, expect, it } from "@jest/globals";
-import type { Db, MongoClient } from "mongodb";
-import {
-	type AuditEventDocument,
-	AuditRepository,
-} from "../../src/adapters/outbound/persistence/audit-repository";
-import { CHAIN_COLLISIONS_TOTAL } from "../../src/config/metrics";
-import { chainAuditOf, mongoClient } from "./fixtures";
+import type { Pool, RowDataPacket } from "mysql2/promise";
+import { buildAuditDocument } from "../../src/adapters/outbound/persistence/audit-document-builder";
+import { AuditRepository } from "../../src/adapters/outbound/persistence/audit-repository";
+import { auditDb, chainAuditOf, envelope, poolOf } from "./fixtures";
 
 const PER_WRITER = 40;
 
-function doc(id: string, i: number): AuditEventDocument {
-	return {
-		receivedAt: new Date(Date.UTC(2026, 10, 7, 12, 0, i)),
-		metadata: {
-			messageId: id,
-			emittedAt: new Date(Date.UTC(2026, 10, 7, 12, 0, i)).toISOString(),
-			publisher: { serviceName: "financial-scraper", instanceId: "fs-1" },
-		},
-		payload: { i },
-	} as unknown as AuditEventDocument;
+/** No gap, no duplicate chain_sequence, and the verifier accepts the chain. */
+async function expectIntactChain(pool: Pool, expected: number): Promise<void> {
+	const [rows] = await pool.query<RowDataPacket[]>(
+		"SELECT chain_sequence FROM audit_events ORDER BY chain_sequence"
+	);
+	expect(rows.map((row) => Number(row.chain_sequence))).toEqual(
+		Array.from({ length: expected }, (_, i) => i + 1)
+	);
+	expect(await chainAuditOf(pool).verify("full")).toMatchObject({
+		broken: null,
+	});
 }
 
-async function counter(outcome: string): Promise<number> {
-	const m = await CHAIN_COLLISIONS_TOTAL.get();
-	return m.values.find((v) => v.labels.outcome === outcome)?.value ?? 0;
-}
+describe("audit chain with concurrent writers (ADR-0050)", () => {
+	const db = auditDb();
 
-/** No gap, no duplicate chainSequence, and the verifier accepts the chain. */
-async function expectIntactChain(
-	client: MongoClient,
-	db: Db,
-	expected: number
-): Promise<void> {
-	const seqs = (
-		await db
-			.collection("audit_events")
-			.find({}, { projection: { chainSequence: 1 } })
-			.sort({ chainSequence: 1 })
-			.toArray()
-	).map((d) => d.chainSequence);
-	expect(seqs).toEqual(Array.from({ length: expected }, (_, i) => i + 1));
-	const report = await chainAuditOf(client, db.databaseName).verify("full");
-	expect(report).toMatchObject({ broken: null });
-}
-
-describe("audit chain contention between writers (issue #496)", () => {
-	const client = mongoClient();
-
-	it.each([1, 2, 5])(
-		"measures retries and failures with %i writers",
+	it.each([2, 5])(
+		"chains every event of %i replicas once, without a fork",
 		async (n) => {
-			const db = client().db(`audit-contention-${n}-${Date.now()}`);
-			const repos = Array.from({ length: n }, () => new AuditRepository(db));
-			await repos[0].ensureIndexes();
-			const retried0 = await counter("retried");
-			const exhausted0 = await counter("exhausted");
-			const started = Date.now();
-			const results = await Promise.allSettled(
-				repos.flatMap((r, w) =>
-					Array.from({ length: PER_WRITER }, (_, i) =>
-						r.insert(doc(`w${w}-${i}`, i))
+			const pools = Array.from({ length: n }, poolOf);
+			try {
+				const repos = pools.map((pool) => new AuditRepository(pool));
+				const results = await Promise.allSettled(
+					repos.flatMap((repo, w) =>
+						Array.from({ length: PER_WRITER }, (_, i) =>
+							repo.insert(buildAuditDocument(envelope(w * 1000 + i), 30))
+						)
 					)
-				)
-			);
-			const ms = Date.now() - started;
-			const failed = results.filter((r) => r.status === "rejected").length;
-			const stored = await db.collection("audit_events").countDocuments();
-			const retries = (await counter("retried")) - retried0;
-			const exhausted = (await counter("exhausted")) - exhausted0;
-			console.info(
-				`MEASURE writers=${n} events=${n * PER_WRITER} stored=${stored} failed=${failed} retries=${retries} exhausted=${exhausted} ms=${ms} eps=${Math.round((stored * 1000) / ms)}`
-			);
-			expect(failed).toBe(0);
-			expect(exhausted).toBe(0);
-			expect(stored).toBe(n * PER_WRITER);
-			await expectIntactChain(client(), db, n * PER_WRITER);
+				);
+
+				expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+				await expectIntactChain(db(), n * PER_WRITER);
+			} finally {
+				await Promise.all(pools.map((pool) => pool.end()));
+			}
 		},
-		120000
+		120_000
 	);
 
-	it("keeps the chain intact when a holder freezes past the lease TTL (ADR-0052)", async () => {
-		const db = client().db(`audit-frozen-${Date.now()}`);
-		const frozen = new AuditRepository(db);
-		const other = new AuditRepository(db);
-		await frozen.ensureIndexes();
-		const leases = db.collection("audit_chain_lease");
+	it("waits while another replica holds the head lock, then chains after it", async () => {
+		const holder = await db().getConnection();
+		try {
+			await holder.query("SELECT GET_LOCK('audit_chain_head', 5)");
+			const write = new AuditRepository(db()).insert(
+				buildAuditDocument(envelope(1), 30)
+			);
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			const [[before]] = await db().query<RowDataPacket[]>(
+				"SELECT COUNT(*) AS n FROM audit_events"
+			);
+			expect(Number(before.n)).toBe(0);
 
-		// The frozen holder takes the lease, then stalls before its insertMany.
-		const events = db.collection("audit_events");
-		let thaw: () => void = () => undefined;
-		const stalled = new Promise<void>((resolve) => {
-			thaw = resolve;
-		});
-		const realInsertMany = (
-			frozen as unknown as { _collection: { insertMany: (...a: any[]) => any } }
-		)._collection;
-		const original = realInsertMany.insertMany.bind(realInsertMany);
-		realInsertMany.insertMany = async (...args: any[]) => {
-			await stalled;
-			return original(...args);
-		};
-		const frozenWrite = frozen.insert(doc("frozen-0", 0));
-		for (let i = 0; i < 100 && !(await leases.findOne({})); i++) {
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await holder.query("DO RELEASE_LOCK('audit_chain_head')");
+			await write;
+			await expectIntactChain(db(), 1);
+		} finally {
+			holder.release();
 		}
-		// Simulates LEASE_TTL_MS elapsing: the lease is expired.
-		await leases.updateOne(
-			{ _id: "head" as never },
-			{ $set: { expiresAt: new Date(0) } }
-		);
-
-		await Promise.all([1, 2, 3].map((i) => other.insert(doc(`other-${i}`, i))));
-		expect(await events.countDocuments()).toBe(3);
-
-		// The stale holder wakes up: its stale tail collides, it must not fork.
-		thaw();
-		await frozenWrite;
-		expect(await events.countDocuments()).toBe(4);
-		await expectIntactChain(client(), db, 4);
-	}, 60000);
+	});
 });

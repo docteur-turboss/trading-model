@@ -20,7 +20,7 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
 
 | `broken` says | Meaning | Action |
 | --- | --- | --- |
-| `dataHash does not match the stored content` | an event was changed in MongoDB | incident: compare with the latest backup, find who wrote to `audit_events` (MongoDB logs, access) |
+| `dataHash does not match the stored content` | an event was changed in MySQL | incident: compare with the latest backup, find who wrote to `audit_events` (MySQL users, binlog) |
 | `chainSequence N missing` / `previousHash is not the dataHash of N` | an event was deleted or the chain was rewritten in the middle | incident, as above |
 | `differs from the anchor of …` | the chain was rewritten and rehashed after that anchor | incident: the anchor proves the original hash, unless an explained restore (see below) |
 | `lies beyond the last event` / `the trail ends at …` | events after a sequence are gone | a restore from an older backup (expected, see below) or a deletion (incident) |
@@ -50,12 +50,8 @@ that holds, is refused.
 ## AuditChainVerificationStale
 
 No verification completed for 60 minutes: audit-logger logs
-`Audit chain cycle failed` with the cause (MongoDB unreachable most of the
+`Audit chain cycle failed` with the cause (MySQL unreachable most of the
 time). Fix the cause; the next cycle resumes from the last verified point.
-
-## AuditChainCollisionsExhausted
-
-`audit_chain_sequence_collisions_total{outcome="exhausted"}`: an append gave up after its retries because another writer kept taking the sequence. Check that a single audit-logger holds the chain lease (ADR-0050); a second holder or a stuck lease is the usual cause. The bus redelivers the event.
 
 ## AuditChainAnchoringStale
 
@@ -80,5 +76,14 @@ variables `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_ENDPOINT`
 - Its own credentials, allowed `s3:PutObject`, `s3:ListBucket`,
   `s3:GetObject` only: no delete, no lifecycle or bucket policy change. Not
   the backup bucket's credentials.
-- Layout: `audit-chain/anchors/<sequence>-<hash>.json` (date = object
-  LastModified, set by S3) and `audit-chain/acknowledgements/<sequence>-<date>.json`.
+- Layout under `AUDIT_ANCHOR_PREFIX` (default `audit-chain-mysql/`):
+  `anchors/<sequence>-<hash>.json` (date = object LastModified, set by S3) and
+  `acknowledgements/<sequence>-<date>.json`.
+
+## The chain started in MySQL (2026-12)
+
+The audit trail moved to MySQL with a new chain starting at sequence 1; the
+events of the previous chain were not migrated. Its anchors stay, locked, under
+`audit-chain/`; the new chain writes under `audit-chain-mysql/`, so no old
+anchor applies to it and no `acknowledge-loss` is needed. Record the break once
+in the compliance log (date of the first deploy, reason: storage change).

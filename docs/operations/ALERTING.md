@@ -68,7 +68,6 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 | `EdgeProxyProbeFailing` | critical | [runbook-service-down#edge-proxy-probe-failing](runbooks/runbook-service-down.md#edge-proxy-probe-failing) |
 | `ServiceTargetsMissing` | critical | [runbook-service-down#no-scrape-target](runbooks/runbook-service-down.md#no-scrape-target) |
 | `CertificateExpiry` | critical | [runbook-certificate-expiry](runbooks/runbook-certificate-expiry.md) |
-| `MongoServerCertificateExpiring` | warning | [runbook-certificate-expiry#mongoservercertificateexpiring](runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring) |
 | `HttpCircuitBreakerRejecting` | warning | [runbook-circuit-breaker-open#symptom](runbooks/runbook-circuit-breaker-open.md#symptom) |
 | `ErrorLogBurst` | warning | [runbook-latency-and-errors#errorlogburst](runbooks/runbook-latency-and-errors.md#errorlogburst) |
 | `HighMemoryUsage` | warning | [runbook-service-down#1-oomkilled-out-of-memory](runbooks/runbook-service-down.md#1-oomkilled-out-of-memory) |
@@ -125,15 +124,11 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 | `RedisDown` | critical | [runbook-infrastructure#redisdown](runbooks/runbook-infrastructure.md#redisdown) |
 | `RedisMemoryHigh` | warning | [runbook-infrastructure#redismemoryhigh](runbooks/runbook-infrastructure.md#redismemoryhigh) |
 | `StatefulSetStuckOnOldRevision` | warning | [runbook-infrastructure#statefulsetstuckonoldrevision](runbooks/runbook-infrastructure.md#statefulsetstuckonoldrevision) |
-| `MongoDBDown` | critical | [runbook-infrastructure#mongodbdown](runbooks/runbook-infrastructure.md#mongodbdown) |
-| `MongoDBReplicaSetMemberUnhealthy` | warning | [runbook-infrastructure#mongodbreplicasetmemberunhealthy](runbooks/runbook-infrastructure.md#mongodbreplicasetmemberunhealthy) |
-| `MongoDBReplicaSetNoPrimary` | critical | [runbook-infrastructure#mongodbreplicasetnoprimary](runbooks/runbook-infrastructure.md#mongodbreplicasetnoprimary) |
 | `CollectorNoLeader` | critical | [runbook-market-data-stale#collectornoleader](runbooks/runbook-market-data-stale.md#collectornoleader) |
 | `BusPublisherRejected` | critical | [runbook-message-bus-outage#7-entries-dropped-unreadable-or-publisher-rejected](runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected) |
 | `BusJournalUnreadable` | warning | [runbook-message-bus-outage#7-entries-dropped-unreadable-or-publisher-rejected](runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected) |
 | `ModelPublishFailing` | warning | [runbook-trainer#modelpublishfailing](runbooks/runbook-trainer.md#modelpublishfailing) |
 | `TrainerSignalReadErrors` | warning | [runbook-trainer#trainersignalreaderrors](runbooks/runbook-trainer.md#trainersignalreaderrors) |
-| `AuditChainCollisionsExhausted` | warning | [runbook-audit-chain-broken#auditchaincollisionsexhausted](runbooks/runbook-audit-chain-broken.md#auditchaincollisionsexhausted) |
 | `KillSwitchEngaged` | critical | [runbook-risk-execution#killswitchengaged](runbooks/runbook-risk-execution.md#killswitchengaged) |
 | `RiskDrawdownApproaching` | warning | [runbook-risk-execution#riskdrawdownapproaching](runbooks/runbook-risk-execution.md#riskdrawdownapproaching) |
 | `ModelDrawdownAboveTest` | warning | [runbook-risk-execution#modeldrawdownabovetest](runbooks/runbook-risk-execution.md#modeldrawdownabovetest) |

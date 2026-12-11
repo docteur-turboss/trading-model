@@ -1,56 +1,71 @@
 import { Limit } from "@trading-model/primitives/primitives";
-import type { Collection } from "mongodb";
-
+import type { Pool, RowDataPacket } from "mysql2/promise";
+import {
+	type AuditEventRow,
+	EVENTS_TABLE,
+	eventOf,
+} from "./audit-chain-reader";
 import {
 	type AuditEventDocument,
 	type AuditEventQuery,
 	buildAuditEventFilter,
+	whereOf,
 } from "./filter-builder";
+
+/** An event as the API sends it: `_id` is its chain sequence, as a string. */
+export type StoredAuditEvent = AuditEventDocument & { _id: string };
+
+const storedOf = (row: AuditEventRow): StoredAuditEvent => ({
+	_id: String(row.chain_sequence),
+	...eventOf(row),
+});
 
 /**
  * A page, newest first. `nextCursor` is the `chainSequence` to send back as
  * `before` for the next page (null on the last one); `total` only when asked for.
  */
 export interface AuditPage {
-	docs: AuditEventDocument[];
+	docs: StoredAuditEvent[];
 	total?: number;
 	nextCursor: number | null;
 	limit: number;
 }
 
+/**
+ * Events in the trail, from the primary key alone: the chain is contiguous
+ * (retention removes its oldest end only), so exact while it holds.
+ */
+export async function countAll(pool: Pool): Promise<number> {
+	const [[row]] = await pool.query<RowDataPacket[]>(
+		`SELECT COALESCE(MAX(chain_sequence) - MIN(chain_sequence) + 1, 0) AS n FROM ${EVENTS_TABLE}`
+	);
+	return Number(row.n);
+}
+
 export class AuditQuerier {
-	constructor(private readonly _collection: Collection<AuditEventDocument>) {}
+	constructor(private readonly _pool: Pool) {}
 
 	async query(query: AuditEventQuery): Promise<AuditPage> {
 		const limit = Limit.of(query.limit ?? 100, 1000);
 		const filter = buildAuditEventFilter(query);
-		// Keyset on the unique `chainSequence` index: the cost of a page does not grow with the trail.
-		// A date range is bounded on `chainSequence` too: only then can a plan
-		// check `receivedAt` on the keys of (chainSequence, receivedAt), before any fetch.
-		const before =
-			query.before ?? (query.dateRange ? Number.MAX_SAFE_INTEGER : undefined);
-		const pageFilter =
-			before === undefined
-				? filter
-				: { ...filter, chainSequence: { $lt: before } };
+		// Keyset on the primary key: the cost of a page does not grow with the trail.
+		const page = buildAuditEventFilter(query);
+		if (query.before !== undefined) {
+			page.conditions.push("chain_sequence < ?");
+			page.values.push(query.before);
+		}
 
-		const [fetched, total] = await Promise.all([
-			this._collection
-				.find(pageFilter)
-				.sort({ chainSequence: -1 })
-				.limit(limit + 1) // one extra document tells whether another page exists
-				.toArray(),
-			// Opt-in: countDocuments is O(n) on a broad filter.
-			// No filter: the collection counter, not a scan (estimate, exact once TTL settles).
-			query.withTotal === true
-				? Object.keys(filter).length === 0
-					? this._collection.estimatedDocumentCount()
-					: this._collection.countDocuments(filter)
-				: undefined,
+		const [[fetched], total] = await Promise.all([
+			this._pool.query<AuditEventRow[]>(
+				`SELECT * FROM ${EVENTS_TABLE}${whereOf(page)} ORDER BY chain_sequence DESC LIMIT ?`,
+				[...page.values, limit + 1] // one extra row tells whether another page exists
+			),
+			// Opt-in: COUNT(*) is O(n) on a broad filter.
+			query.withTotal === true ? this._count(filter) : undefined,
 		]);
 
 		const hasMore = fetched.length > limit;
-		const docs = hasMore ? fetched.slice(0, limit) : fetched;
+		const docs = (hasMore ? fetched.slice(0, limit) : fetched).map(storedOf);
 		return {
 			docs,
 			...(total === undefined ? {} : { total }),
@@ -59,7 +74,24 @@ export class AuditQuerier {
 		};
 	}
 
-	async findById(messageId: string): Promise<AuditEventDocument | null> {
-		return await this._collection.findOne({ "metadata.messageId": messageId });
+	private async _count(
+		filter: ReturnType<typeof buildAuditEventFilter>
+	): Promise<number> {
+		if (filter.conditions.length === 0) {
+			return countAll(this._pool);
+		}
+		const [[row]] = await this._pool.query<RowDataPacket[]>(
+			`SELECT COUNT(*) AS n FROM ${EVENTS_TABLE}${whereOf(filter)}`,
+			filter.values
+		);
+		return Number(row.n);
+	}
+
+	async findById(messageId: string): Promise<StoredAuditEvent | null> {
+		const [[row]] = await this._pool.query<AuditEventRow[]>(
+			`SELECT * FROM ${EVENTS_TABLE} WHERE message_id = ?`,
+			[messageId]
+		);
+		return row ? storedOf(row) : null;
 	}
 }

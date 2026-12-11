@@ -16,7 +16,7 @@ source "$ROOT/scripts/backup-lib.sh"
 # The scenario promotes the `mysql` directory; the default (mysql-core, the
 # full mysql dump daily only) is checked in "off-site tiers".
 DEFAULT_LONG_COMPONENTS="$RETENTION_LONG_COMPONENTS"
-RETENTION_LONG_COMPONENTS="mongodb-audit mysql"
+RETENTION_LONG_COMPONENTS="mysql-core mysql"
 
 NOW_DAY="2026-11-03"
 NOW="${NOW_DAY}_020000"
@@ -57,38 +57,34 @@ component_path() {
 	local d="$1" ts="${1}_020000"
 	P=""
 	case "$2" in
-	mongodb-audit) P="mongodb/${ts}/${2}.archive.gz.age" ;;
+	mysql-core) P="mysql-core/financial_scraper_${ts}.sql.gz.age" ;;
 	mysql) mysql_failed "$d" || P="mysql/financial_scraper_${ts}.sql.gz.age" ;;
 	checkpoints) [[ "$d" > "$CHECKPOINTS_STOP" ]] || P="checkpoints/checkpoints_${ts}.tar.gz.age" ;;
 	risk) P="risk/risk_${ts}.tar.gz.age" ;;
 	esac
 }
-COMPONENTS=(mongodb-audit mysql checkpoints risk)
+COMPONENTS=(mysql-core mysql checkpoints risk)
 
 # Point-in-time recovery files (ADR-0031), written when WITH_PITR=true: a
-# `.pitr` starting point next to each MongoDB and MySQL dump, and binlog /
-# oplog archives, which backup-incremental-k8s.sh prunes itself (72 h).
+# `.pitr` starting point next to each full MySQL dump, and binlog archives,
+# which backup-incremental-k8s.sh prunes itself (72 h).
 WITH_PITR=false
 # Sets Q to the `.pitr` file of dump P (empty for the other components).
 pitr_path() {
 	Q=""
 	case "$P" in
-	mongodb/*) Q="${P%.archive.gz.age}.pitr.age" ;;
 	mysql/*) Q="${P%.sql.gz.age}.pitr.age" ;;
 	esac
 }
 # Archives: an old binlog (its name carries a timestamp, 200 days old), one
-# newer than every dump (would become mysql's newest file), oplog slices
-# (no timestamp in the name, old mtime).
+# newer than every dump (would become mysql's newest file).
 ARCHIVES="mysql/binlog/uuid-1/binlog.000001_2025-04-17_013000.gz.age
-mysql/binlog/uuid-1/binlog.000002_${NOW_DAY}_033000.gz.age
-mongodb/oplog/mongodb-audit/1000.1_2000.1.bson.gz.age"
+mysql/binlog/uuid-1/binlog.000002_${NOW_DAY}_033000.gz.age"
 
 build_tree() {
 	rm -rf "$BACKUP_DIR"
-	mkdir -p "$BACKUP_DIR"/{mongodb,mysql,checkpoints,risk,manifests,metrics}
+	mkdir -p "$BACKUP_DIR"/{mysql-core,mysql,checkpoints,risk,manifests,metrics}
 	local d c
-	(cd "$BACKUP_DIR/mongodb" && printf '%s_020000\n' "${RUN_DAYS[@]}" | xargs mkdir -p)
 	for d in "${RUN_DAYS[@]}"; do
 		for c in "${COMPONENTS[@]}"; do
 			component_path "$d" "$c"
@@ -142,7 +138,7 @@ expected() {
 			keep=false
 			if [ "$age" -le 30 ] || [ "${lastdone[$c]}" = "$d" ]; then
 				keep=true
-			elif ! no_manifest "$d" && { [ "$c" = mysql ] || [ "$c" = mongodb-audit ]; }; then
+			elif ! no_manifest "$d" && { [ "$c" = mysql ] || [ "$c" = mysql-core ]; }; then
 				[ "${firstw[$c:${MONDAY[$d]}]}" = "$d" ] &&
 					[ $(((now_monday - MONDAY[$d]) / 7)) -lt "$weeks" ] && keep=true
 				[ "${firstm[$c:${MONTH[$d]}]}" = "$d" ] &&
@@ -193,7 +189,6 @@ echo "default policy (no new variable): 30 days + newest complete run"
 check_prune "default" "" ""
 check "the newest complete run of a component is kept beyond 30 days" \
 	has "checkpoints/checkpoints_${CHECKPOINTS_STOP}_020000.tar.gz.age"
-check "MongoDB run directories older than 30 days are removed whole" test ! -d "$BACKUP_DIR/mongodb/${RUN_DAYS[0]}_020000"
 check "metrics are never pruned" has "metrics/backup.prom"
 mtime_fallback() { ! has "risk/old-copy.json.age" && has "risk/recent-copy.json.age"; }
 check "files without timestamp fall back to their mtime" mtime_fallback
@@ -201,7 +196,7 @@ check "orphan .partial files are deleted" test -z "$(find "$BACKUP_DIR" -name '*
 old_mysql="$(grep -c '^mysql/' "$WORK/got" || true)"
 check "no mysql dump older than 30 days (${old_mysql} kept)" test "$old_mysql" -le 31
 
-echo "GFS: 12 weekly, 60 monthly for mongodb-audit and mysql"
+echo "GFS: 12 weekly, 60 monthly for mysql-core and mysql"
 check_prune "gfs 12w/60m" 12 60
 check "a monthly run (first complete of 2025-11, 365 days old) survives" has "mysql/financial_scraper_2025-11-03_020000.sql.gz.age"
 third_promoted() {
@@ -210,7 +205,7 @@ third_promoted() {
 		has "mysql/financial_scraper_2026-01-03_020000.sql.gz.age"
 }
 check "a failed run is never promoted: January's monthly is the 3rd" third_promoted
-check "long components are promoted (mongodb-audit kept)" has "mongodb/2026-01-01_020000/mongodb-audit.archive.gz.age"
+check "long components are promoted (mysql-core kept)" has "mysql-core/financial_scraper_2026-01-01_020000.sql.gz.age"
 for d in "${RUN_DAYS[@]}"; do
 	if no_manifest "$d" && [ $((TODAY - EPOCH[$d])) -gt 30 ]; then
 		if grep -q "_${d}_\|/${d}_" "$WORK/got"; then
@@ -222,25 +217,23 @@ for d in "${RUN_DAYS[@]}"; do
 	fi
 done
 
-echo "point-in-time files (.pitr, binlog / oplog archives) next to the dumps"
+echo "point-in-time files (.pitr, binlog archives) next to the dumps"
 WITH_PITR=true
 check_prune "default + pitr" "" ""
 archives_kept() {
-	has "mysql/binlog/uuid-1/binlog.000001_2025-04-17_013000.gz.age" &&
-		has "mongodb/oplog/mongodb-audit/1000.1_2000.1.bson.gz.age"
+	has "mysql/binlog/uuid-1/binlog.000001_2025-04-17_013000.gz.age"
 }
-check "binlog and oplog archives are left to backup-incremental-k8s.sh, whatever their age" archives_kept
+check "binlog archives are left to backup-incremental-k8s.sh, whatever their age" archives_kept
 check "a .pitr file goes with its dump" not has "mysql/financial_scraper_${RUN_DAYS[0]}_020000.pitr.age"
 check_prune "gfs 12w/60m + pitr" 12 60
 pitr_follows() {
-	has "mysql/financial_scraper_2025-11-03_020000.pitr.age" &&
-		has "mongodb/2026-01-01_020000/mongodb-audit.pitr.age"
+	has "mysql/financial_scraper_2025-11-03_020000.pitr.age"
 }
 check "a .pitr file stays as long as its promoted dump on the volume" pitr_follows
 build_tree
 TIMESTAMP="$NOW"
 plan="$(backup_listing | gfs_plan "$NOW" 30 0 0 "$RETENTION_LONG_COMPONENTS")"
-check "gfs_plan never sees the archives (backup_listing leaves them out)" not grep -qE '/binlog/|/oplog/' <<<"$plan"
+check "gfs_plan never sees the archives (backup_listing leaves them out)" not grep -q '/binlog/' <<<"$plan"
 # The newest mysql file of the volume is a binlog archive: without the
 # exclusion it would take the guard of a component without complete run.
 # Planned in 2027, when every dump is past the daily tier.
@@ -261,19 +254,18 @@ tiers() {
 echo "off-site tiers"
 build_tree
 TIMESTAMP="$NOW" RETENTION_DAYS=30
-OUTPUTS=("mongodb/${NOW}/mongodb-audit.archive.gz.age" "checkpoints/checkpoints_${NOW}.tar.gz.age"
+OUTPUTS=("mysql-core/financial_scraper_${NOW}.sql.gz.age" "checkpoints/checkpoints_${NOW}.tar.gz.age"
 	"mysql/financial_scraper_${NOW}.sql.gz.age" "manifests/manifest_${NOW}.json.age")
 # 2026-11-03 is a Tuesday: Monday 2026-11-02 already holds a complete run
 # (unless it has no manifest), the 1st of the month too.
 check "a short component is daily only" test "$(offsite_tiers "checkpoints/checkpoints_${NOW}.tar.gz.age")" = "daily"
 want_audit="daily"
 no_manifest 2026-11-02 && ! no_manifest 2026-11-03 && want_audit="daily weekly"
-got="$(offsite_tiers "mongodb/${NOW}/mongodb-audit.archive.gz.age")"
+got="$(offsite_tiers "mysql-core/financial_scraper_${NOW}.sql.gz.age")"
 check "mid-week, mid-month run of a long component: ${got}" test "$got" = "$want_audit"
 # A run on the first day of a new month and week: 2026-12-01 is a Tuesday,
 # so make it the first run of its ISO week by removing Monday 2026-11-30.
 TIMESTAMP="2026-12-01_020000"
-mkdir -p "$BACKUP_DIR/mongodb/${TIMESTAMP}"
 echo x >"$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz.age"
 echo x >"$BACKUP_DIR/risk/risk_${TIMESTAMP}.tar.gz.age"
 echo '{}' >"$BACKUP_DIR/manifests/manifest_${TIMESTAMP}.json.age"
@@ -287,8 +279,7 @@ default_tiers() {
 tiers "default policy: the full mysql dump is daily only, mysql-core is promoted" "daily / daily weekly monthly" \
 	"$(default_tiers mysql) / $(default_tiers mysql-core)"
 rm -r "$BACKUP_DIR/mysql-core"
-for f in "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "mongodb/${TIMESTAMP}/mongodb-audit.pitr.age" \
-	"mysql/binlog/uuid-1/binlog.000009_${TIMESTAMP}.gz.age" "mongodb/oplog/mongodb-audit/1.1_2.1.bson.gz.age"; do
+for f in "mysql/financial_scraper_${TIMESTAMP}.pitr.age" "mysql/binlog/uuid-1/binlog.000009_${TIMESTAMP}.gz.age"; do
 	got="$(offsite_tiers "$f")"
 	[ "$got" = daily ] || failed "${f}: '${got}', expected daily only"
 done
@@ -341,11 +332,11 @@ check "flat layout: copy at the bucket root" flat_root
 echo "off-site catch-up of a promoted copy that failed (rclone stub)"
 # Writes the dumps and the manifest of a complete run `$1` and sets OUTPUTS.
 mkrun() {
-	mkdir -p "$BACKUP_DIR"/{mongodb/"$1",mysql,manifests}
-	echo x >"$BACKUP_DIR/mongodb/$1/mongodb-audit.archive.gz.age"
+	mkdir -p "$BACKUP_DIR"/{mysql-core,mysql,manifests}
+	echo x >"$BACKUP_DIR/mysql-core/financial_scraper_$1.sql.gz.age"
 	echo x >"$BACKUP_DIR/mysql/financial_scraper_$1.sql.gz.age"
 	echo '{}' >"$BACKUP_DIR/manifests/manifest_$1.json.age"
-	OUTPUTS=("mongodb/$1/mongodb-audit.archive.gz.age"
+	OUTPUTS=("mysql-core/financial_scraper_$1.sql.gz.age"
 		"mysql/financial_scraper_$1.sql.gz.age" "manifests/manifest_$1.json.age")
 }
 # upload_offsite of run `$1` in the tiered layout.
@@ -369,15 +360,16 @@ upload_run "$R2"
 grep -E '/(weekly|monthly) ' "$RCLONE_LOG" | sort >"$WORK/copies"
 cat >"$WORK/want-copies" <<EOF
 :s3:bucket/prod/monthly manifests/manifest_${R1}.json.age
-:s3:bucket/prod/monthly mongodb/${R1}/mongodb-audit.archive.gz.age
+:s3:bucket/prod/monthly mysql-core/financial_scraper_${R1}.sql.gz.age
 :s3:bucket/prod/monthly mysql/financial_scraper_${R1}.sql.gz.age
 :s3:bucket/prod/weekly manifests/manifest_${R1}.json.age
 :s3:bucket/prod/weekly manifests/manifest_${R2}.json.age
-:s3:bucket/prod/weekly mongodb/${R1}/mongodb-audit.archive.gz.age
-:s3:bucket/prod/weekly mongodb/${R2}/mongodb-audit.archive.gz.age
+:s3:bucket/prod/weekly mysql-core/financial_scraper_${R1}.sql.gz.age
+:s3:bucket/prod/weekly mysql-core/financial_scraper_${R2}.sql.gz.age
 :s3:bucket/prod/weekly mysql/financial_scraper_${R1}.sql.gz.age
 :s3:bucket/prod/weekly mysql/financial_scraper_${R2}.sql.gz.age
 EOF
+sort -o "$WORK/want-copies" "$WORK/want-copies"
 diff -u "$WORK/want-copies" "$WORK/copies" &&
 	pass "the next daily run sends the failed weekly and monthly copies of the 1st again (daily-only components left out)" ||
 	failed "catch-up copies differ"
