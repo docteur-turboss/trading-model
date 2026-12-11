@@ -20,14 +20,14 @@ import {
 	proxyAndCache,
 	tryServeFromCache,
 } from "../../application/proxy-dispatcher";
-import { ResponseCache } from "../../infrastructure/cache";
-import type { Env } from "../../infrastructure/config/env";
 import {
 	CACHE_LOOKUPS_TOTAL,
 	metricsHandler,
 	PROXY_REQUEST_DURATION_SECONDS,
 	SERVICE_ERRORS_TOTAL,
-} from "../../infrastructure/config/metrics";
+} from "../../config/metrics";
+import type { GatewaySettings as Env } from "../../domain/ports/gateway.port";
+import { ResponseCache } from "../../infrastructure/cache";
 import { requiredScope } from "../../shared/api-keys";
 import { parseRequestPath } from "../../shared/path-parser";
 import { matchPublicRoute } from "../../shared/public-routes";

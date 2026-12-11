@@ -11,8 +11,8 @@ import { createMessageHandler } from "../adapters/inbound/evaluation-subscriber"
 import { FileEvaluationStore } from "../adapters/outbound/file-evaluation-store";
 import { createEvaluateModel } from "../application/evaluate-model";
 import { createServer } from "../application/server";
-import { ENV } from "../infrastructure/config/env";
 import { FIND_A_SERVICE } from "./address-manager";
+import { ENV } from "./env";
 
 export type ModelEvaluatorApp = Awaited<
 	ReturnType<typeof createModelEvaluatorApp>

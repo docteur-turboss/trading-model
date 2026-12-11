@@ -4,7 +4,7 @@ import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
 import { logger } from "@trading-model/runtime-http/logger";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { type AuditLoggerApp, createAuditLoggerApp } from "../config/container";
-import { ENV } from "../infrastructure/config/env";
+import { ENV } from "../config/env";
 
 let _context: Omit<AuditLoggerApp, "server"> | null = null;
 

@@ -1,7 +1,7 @@
 import type { Request } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
-import type { Env } from "../../infrastructure/config/env";
+import type { GatewaySettings as Env } from "../../domain/ports/gateway.port";
 import { forwardedAddress } from "../../shared/anonymize-ip";
 import { type AuthSettings, hasValidKey } from "./auth";
 

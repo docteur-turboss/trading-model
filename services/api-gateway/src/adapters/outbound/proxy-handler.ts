@@ -3,6 +3,7 @@ import type { HttpStatusCode } from "@trading-model/contracts/http-status";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import { HostPort } from "@trading-model/primitives/service-identity";
 import { logger } from "@trading-model/runtime-http/logger";
+import type { GatewaySettings as Env } from "../../domain/ports/gateway.port";
 import {
 	ProxyOverloadedError,
 	type ProxyRequestOptions,
@@ -10,7 +11,6 @@ import {
 	UpstreamResponseTooLargeError,
 	UpstreamTimeoutError,
 } from "../../domain/ports/gateway.port";
-import type { Env } from "../../infrastructure/config/env";
 import { buildProxyOptions } from "./proxy-options-builder";
 
 let inFlight = 0;
