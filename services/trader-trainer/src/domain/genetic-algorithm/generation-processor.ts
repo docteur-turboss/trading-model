@@ -128,6 +128,7 @@ export class GenerationProcessor {
 			telemetry: this._telemetry,
 			rng,
 			shouldStop: () =>
+				this._cfg.signal?.aborted === true ||
 				Date.now() - (startTime ?? Date.now()) >= ctrl.termination.timeBudgetMs,
 		});
 		const paretoResult = buildParetoFronts(
