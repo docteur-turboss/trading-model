@@ -31,7 +31,9 @@ export interface DlqReplayCompletedPayload {
 }
 
 export interface DlqEntriesDeletedPayload {
-	/** Ids the operator asked to delete. */
+	/** Topic of the dead stream; absent from events of releases before #3988. */
+	topic?: string;
+	/** Ids the operator asked to delete, published before the deletion. */
 	ids: string[];
 	deleted: number;
 	/** API key name of the operator (ADR-0059), null when not called through api-gateway. */
