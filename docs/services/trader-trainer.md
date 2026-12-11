@@ -27,7 +27,7 @@ Training service for trading agents using genetic algorithms and neural networks
 | `/v1/models/:symbol/:version` | GET    | Manifest of a model version (no weights)            |
 | `/metrics`                 | GET    | Prometheus metrics                                  |
 
-`/v1/best-agent` returns the summary of the most recent generation ([fields](#bestagentsummary-type)). After a restart, until the first new training, it is the summary of the newest stored model manifest (`/v1/training-agents/:symbol` also returns it as `model`).
+`/v1/best-agent` returns the best agent of the last completed session ([fields](#bestagentsummary-type)), with `training`, the symbol of the session in flight (else of the last completed one) and the generation of the last completed session; `/v1/training-status` returns the same `training`, `symbol` and `generation`. After a restart, until the first new training, it is the summary of the newest stored model manifest (`/v1/training-agents/:symbol` also returns it as `model`).
 
 Successful responses are wrapped in `{ "data": ... }`; errors are not. Parameters and responses are declared in `src/adapters/inbound/http/api-routes.ts` (`TRAINER_API`, ADR-0021) and published in the [OpenAPI](openapi/api-gateway.yaml). Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`. `model` holds version, sha256 and metrics, never the population or weights.
 

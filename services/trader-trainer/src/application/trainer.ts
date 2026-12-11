@@ -114,6 +114,8 @@ export class Trainer {
 	>();
 	/** The session in flight, and how to end it early (ADR-0058). */
 	private _session?: { abort: AbortController; done: Promise<TrainingResult> };
+	/** Symbol of the session in flight (`_lastInfo` only changes when it ends). */
+	private _trainingSymbol?: TradingSymbol;
 
 	private readonly _artifacts: ModelArtifactService;
 
@@ -128,8 +130,9 @@ export class Trainer {
 		return this._status === TrainerStatus.Training;
 	}
 
+	/** Symbol of the session in flight, else of the last completed one. */
 	getCurrentSymbol(): TradingSymbol {
-		return this._lastInfo.symbol;
+		return this._trainingSymbol ?? this._lastInfo.symbol;
 	}
 
 	getGeneration(): number {
@@ -293,6 +296,7 @@ export class Trainer {
 		work: () => Promise<TrainingSuccess>
 	): Promise<TrainingResult> {
 		this._status = TrainerStatus.Training;
+		this._trainingSymbol = symbol;
 		TRAINING_STATUS.set(1);
 		const start = performance.now();
 
@@ -308,6 +312,7 @@ export class Trainer {
 			TRAINING_DURATION_SECONDS.observe(duration);
 			TRAINING_STATUS.set(0);
 			this._status = TrainerStatus.Idle;
+			this._trainingSymbol = undefined;
 			this._session = undefined;
 		}
 	}
