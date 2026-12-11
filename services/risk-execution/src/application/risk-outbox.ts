@@ -80,11 +80,17 @@ export class RiskOutbox {
 		}
 	}
 
-	/** A failed write is logged and does not hold the event back from the bus. */
+	/**
+	 * A failed write is logged and counted as a lost event (a crash now loses it);
+	 * it does not hold the event back from the bus.
+	 */
 	private _save(): Promise<void> {
 		this._writes = this._writes
 			.then(() => this._deps.store.save(this._pending))
-			.catch(this._logFailure);
+			.catch((error) => {
+				this._logFailure(error);
+				this._deps.onDropped();
+			});
 		return this._writes;
 	}
 
