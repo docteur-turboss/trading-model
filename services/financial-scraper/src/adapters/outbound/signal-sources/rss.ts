@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { getLogger } from "@trading-model/contracts/logger-registry";
 import { Dimension } from "@trading-model/contracts/wire/signals";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { z } from "zod";
+import { CANDLES_REJECTED_TOTAL } from "../../../config/metrics";
 import {
 	type DocumentAdapter,
 	InvalidPayloadError,
@@ -46,7 +48,7 @@ const Feed = z.union([
 			channel: container(
 				z.object({
 					language: Text.optional(),
-					item: z.array(Item).default([]),
+					item: z.array(z.unknown()).default([]),
 				})
 			),
 		}),
@@ -55,7 +57,7 @@ const Feed = z.union([
 		feed: container(
 			z.object({
 				"@_xml:lang": z.string().optional(),
-				entry: z.array(Item).default([]),
+				entry: z.array(z.unknown()).default([]),
 			})
 		),
 	}),
@@ -65,6 +67,12 @@ const Feed = z.union([
 const Url = z.url({ protocol: /^https?$/ }).max(2048);
 const MAX_TITLE = 512;
 const MAX_LANGUAGE = 16;
+
+/** A date without zone (letter or ±hh:mm ending) is read in UTC, not in the pod's zone; a date-only ISO is already UTC. */
+const withZone = (date: string) =>
+	/[a-z]$|[+-]\d{2}:?\d{2}$|^\d{4}-\d{2}-\d{2}$/i.test(date)
+		? date
+		: `${date}${date.includes("T") ? "Z" : " UTC"}`;
 
 /**
  * RSS 2.0 and Atom feeds (`format: "text"`), ADR-0084 decision 3. A feed holds
@@ -84,7 +92,17 @@ export const RSS: DocumentAdapter = {
 			"rss" in feed
 				? [feed.rss.channel.item, feed.rss.channel.language]
 				: [feed.feed.entry, feed.feed["@_xml:lang"]];
-		return items.map((item) => {
+		return items.flatMap((raw) => {
+			const parsed = Item.safeParse(raw);
+			const reject = (reason: string) => {
+				CANDLES_REJECTED_TOTAL.inc({ reason });
+				getLogger().warn("Feed item dropped", { reason });
+				return [];
+			};
+			if (!parsed.success) {
+				return reject("rss_item");
+			}
+			const item = parsed.data;
 			// Atom: the `alternate` link (the default rel); RSS: the text of `<link>`.
 			const link = item.link
 				.map((node) =>
@@ -96,15 +114,21 @@ export const RSS: DocumentAdapter = {
 				)
 				.find(Boolean);
 			// An RSS item without <link> may give its permalink as guid.
-			const url = Url.parse(link ?? item.guid);
+			const url = Url.safeParse(link ?? item.guid);
+			if (!url.success) {
+				return reject("rss_link");
+			}
 			const date = item.pubDate ?? item.published ?? item.updated;
+			const time = date ? Date.parse(withZone(date)) : null;
+			if (time !== null && Number.isNaN(time)) {
+				return reject("rss_date");
+			}
 			return {
 				// An empty <guid/> or <id/> parses to "".
-				key: item.guid || item.id || url,
-				url,
+				key: item.guid || item.id || url.data,
+				url: url.data,
 				title: item.title.slice(0, MAX_TITLE),
-				// Throws on an unreadable date.
-				publishedAt: date ? new Date(date).toISOString() : null,
+				publishedAt: time === null ? null : new Date(time).toISOString(),
 				contentHash: createHash("sha256")
 					.update(
 						JSON.stringify([item.title, item.description ?? item.summary ?? ""])

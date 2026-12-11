@@ -37,7 +37,7 @@ export const SNAPSHOT_PARTS_FAILED_TOTAL = new promClient.Counter({
 
 export const CANDLES_REJECTED_TOTAL = new promClient.Counter({
 	name: "fs_candles_rejected_total",
-	help: "Candles dropped at ingestion before persistence, per reason (invalid: empty or inconsistent prices, volume or trade count; price_jump: close far from the last kept close)",
+	help: "Candles and feed items dropped at ingestion before persistence, per reason (rss_item, rss_link, rss_date: invalid feed item, link or date; invalid: empty or inconsistent prices, volume or trade count; price_jump: close far from the last kept close)",
 	labelNames: ["reason"] as const,
 });
 
