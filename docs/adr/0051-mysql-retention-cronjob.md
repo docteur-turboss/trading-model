@@ -31,6 +31,6 @@ MySQL is the only 5-year record of market data: audit-logger no longer chains `M
 
 See [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) (MySQL part done).
 
-The `retention` CronJob connects with `MYSQL_HOME=/etc/mysql-client` (ConfigMap `mysql-client-tls`: `ssl-mode=VERIFY_IDENTITY`, CA of Secret `mysql-tls`). `db-migrate-user` and the SPIRE init container use the same file.
+The `retention` CronJob connects with `MYSQL_HOME=/etc/mysql-client` (ConfigMap `mysql-client-tls`: `ssl-mode=VERIFY_IDENTITY`, CA of Secret `mysql-tls`). `db-migrate-user` uses the same file.
 
 The CronJob presents the client certificate of user `retention` (`ssl-cert` / `ssl-key` of `my.cnf`, Secret `mysql-client-retention`).

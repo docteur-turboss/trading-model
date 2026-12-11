@@ -54,7 +54,6 @@ case "$all" in
 *server_uuid*) echo "uuid-1" ;;
 *mysqldump*) echo "mysqldump: FAKE-MYSQL access denied" >&2; exit 2 ;;
 *mongodump*) echo "mongodump: FAKE-MONGO authentication failed" >&2; exit 1 ;;
-*sqlite3*) echo "Error: FAKE-SQLITE unable to open database" >&2; exit 1 ;;
 *" tar "*) echo "tar: FAKE-TAR cannot open" >&2; exit 2 ;;
 esac
 exit 0
@@ -74,6 +73,6 @@ check_output() {
 }
 
 out="$(BACKUP_DIR="$WORK/k8s" K8S_NAMESPACE=test bash "$ROOT/scripts/backup-k8s.sh" 2>&1 || true)"
-check_output "backup-k8s.sh" "$out" FAKE-MONGO FAKE-MYSQL FAKE-TAR FAKE-SQLITE
+check_output "backup-k8s.sh" "$out" FAKE-MONGO FAKE-MYSQL FAKE-TAR
 
 exit "$FAILED"

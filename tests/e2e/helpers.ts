@@ -39,8 +39,8 @@ const GATEWAY_API_KEY =
 
 // The service images have no curl: an https request run by node from the container, with its SVID.
 // argv: method, url, headers (JSON), "1" to present no client certificate. Prints the body, then the status.
-const MESH_SCRIPT = `const f=require("fs"),d="/run/spire/svid/",[m,u,h,n]=process.argv.slice(1);
-const q=require("https").request(u,{method:m,headers:JSON.parse(h),ca:f.readFileSync(d+"bundle.pem"),checkServerIdentity:()=>{},...(n?{}:{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem")})},r=>{r.pipe(process.stdout,{end:false});r.on("end",()=>process.stdout.write("\\n__HTTP_STATUS__:"+r.statusCode))});
+const MESH_SCRIPT = `const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u,h,n]=process.argv.slice(1);
+const q=require("https").request(u,{method:m,headers:JSON.parse(h),ca:f.readFileSync(d+"ca.crt"),checkServerIdentity:()=>{},...(n?{}:{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key")})},r=>{r.pipe(process.stdout,{end:false});r.on("end",()=>process.stdout.write("\\n__HTTP_STATUS__:"+r.statusCode))});
 q.on("error",()=>process.exit(1));process.stdin.pipe(q)`;
 const STATUS_MARKER = "\n__HTTP_STATUS__:";
 

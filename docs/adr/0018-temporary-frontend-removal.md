@@ -2,14 +2,14 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Related:** [ADR-0011](./0011-spiffe-spire-workload-identity.md), [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md), [API Gateway OpenAPI](../services/openapi/README.md)
+**Related:** [ADR-0011](./0011-spiffe-workload-identity.md), [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md), [API Gateway OpenAPI](../services/openapi/README.md)
 **Verified by:** `bun run api:check`
 
 ## Context
 
 The `admin-interface` SPA did not work: **none of its 24 API calls reached a route** (wrong path prefixes, or endpoints no service exposes: jobs, workers, cache administration, discovery config, training control), while its tests mocked the API client. It still cost a separate toolchain, an image and deployment, a public ingress, and an admin token readable in the bundle (`VITE_ADMIN_TOKEN`). Fixing it was product work with no user.
 
-Its nginx was also the only external entry point to the gateway, which accepts only SPIFFE mTLS clients ([ADR-0011](./0011-spiffe-spire-workload-identity.md)), and it never reloaded its SVID.
+Its nginx was also the only external entry point to the gateway, which accepts only SPIFFE mTLS clients ([ADR-0011](./0011-spiffe-workload-identity.md)), and it never reloaded its SVID.
 
 ## Decision
 
@@ -32,6 +32,6 @@ Its nginx was also the only external entry point to the gateway, which accepts o
 
 - No graphical console: data is read through the gateway API (`curl` with an API token) or in the databases, and training is only visible through its metrics and logs.
 - The public API Ingress goes through the gateway, so auth and rate limiting apply; the rate limit is per API client, since every external request arrives from the proxy's address.
-- `edge-proxy` is a workload to deploy, scale (HPA 2–5) and register in SPIRE.
+- `edge-proxy` is a workload to deploy, scale (HPA 2–5) and give a SPIFFE identity.
 - The api-gateway keeps its public HTTP API (`AUTH_TOKENS` / `x-api-key`), which is what scripts and a later frontend use.
 - Earlier ADRs that mention `admin-interface` (ADR-0007, ADR-0012, ADR-0016) are left unchanged: they describe the state at the time.

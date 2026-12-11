@@ -18,10 +18,10 @@ fi
 exit 1
 K
 
-# run <env assignments...>: dry run of the spire component, output in $OUT.
+# run <env assignments...>: dry run of the risk component, output in $OUT.
 run() {
 	OUT="$(env PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/backups" "$@" \
-		bash "$ROOT/scripts/restore-k8s.sh" --dry-run --components spire --timestamp 2026-01-01_000000 2>&1)"
+		bash "$ROOT/scripts/restore-k8s.sh" --dry-run --components risk --timestamp 2026-01-01_000000 2>&1)"
 }
 
 run FAKE_CRONJOB_IMAGE="$DIGEST"

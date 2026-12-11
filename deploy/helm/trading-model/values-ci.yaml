@@ -4,6 +4,8 @@ image:
   pullPolicy: IfNotPresent
 autoscaling: false
 internetEgress: false
+# Renewed every 10 min: run-kind.sh sees two successive certificates of a pod.
+spiffeDuration: 30m
 
 services:
   # CPU requests divided by 4: the stack must fit the runner; this checks behaviour, not capacity.

@@ -120,7 +120,7 @@ A release that changes `app-role.yaml` needs both commands again before its depl
   script and replace the secret before expiry (an expired token fails at
   "Configure kubeconfigs", before any change). On a suspected leak add
   `--revoke`: every token issued before stops working.
-- **Workload ClusterRoles** (`spire-server`, `spire-agent`, `promtail`, `prometheus-nodes`,
+- **Workload ClusterRoles** (`promtail`, `prometheus-nodes`,
   `prometheus-operator`) and the Prometheus Operator CRDs are applied by the cluster
   script as admin; `deploy-cluster` can only read them. When a release changes one,
   run the cluster script again before the deploy, or it fails (forbidden).
@@ -147,8 +147,8 @@ lifecycle rules and read them back
 2. Resolve every image tag to a digest (fails if the release was not published), verify the signatures
 3. Check secrets (SOPS file decrypts with SOPS_AGE_KEY, every key, no CHANGE_ME)
    Check ingress hosts and edgeProxy.podCidr (production: no `example.com`, no `PLACEHOLDER`; staging: warning)
-4. Apply cluster-scope objects (namespace, ClusterRoles), the application secrets, SPIFFE node components
-5. Apply overlay (deploy/k8s/overlays/<env>: databases, observability, SPIRE, by digest; Redis held), wait for MySQL and Redis
+4. Apply cluster-scope objects (namespace, ClusterRoles), the application secrets, node agents
+5. Apply overlay (deploy/k8s/overlays/<env>: databases, observability, SPIFFE CA Issuer, by digest; Redis held), wait for MySQL and Redis
 6. Deploy the services: `release.sh app`, helm upgrade --install --atomic of deploy/helm/trading-model
    (values.yaml + values-<env>.yaml [+ values-<K8S_OVERLAY>.yaml], digests); hooks run the migrations first
 7. Roll Redis, smoke test, `verify-market-data`, then `verify-release` (see "Release verification")
@@ -225,9 +225,7 @@ Rollback is automatic in the `Deploy` workflow:
 - a later failure (Redis, smoke test, verify) runs "Rollback on failure": `helm rollback` of the chart, and `release.sh rollback-redis`, which returns the Redis StatefulSets to the revisions recorded before the overlay. Their data is not restored;
 - the first Helm deploy of an environment adopts the objects of the last kustomize release (`--take-ownership`) without `--atomic`: it has no revision to return to. If it fails, the services and Redis stay on N (no `rollback-redis`: the N-1 Redis needs the Sentinel objects N deleted); fix forward, or redeploy the previous release with the `deploy.yml` of its own tag, which first needs the Sealed Secrets controller back and `trading-model-secrets` annotated `sealedsecrets.bitnami.com/managed=true`.
 
-The chart rollback restores the images, configuration, NetworkPolicies, PDBs, HPAs and Leases of the services. It does not restore the overlay (databases, observability, SPIRE, CronJobs), the SPIFFE node agents or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
-
-**SPIRE order.** A SPIRE agent must not be newer than the server it talks to. The node agents are applied before the server, so a release bumps the server only; the agents (`deploy/k8s/node-agents/spire-agent.yaml`) take that version in the next release. No rollback touches the agents: to downgrade, move the agents back first, then the server.
+The chart rollback restores the images, configuration, NetworkPolicies, PDBs, HPAs and Leases of the services. It does not restore the overlay (databases, observability, SPIFFE CA Issuer, CronJobs), the node agents, the CSI driver or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
 
 For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag: it applies the overlay of N-1, deletes the NetworkPolicies only N has outside the chart (`release.sh prune-network-policies`: N's `default-deny-all` would cut N-1 pods off DNS), then `helm upgrade --no-hooks` with the chart of N-1 (no migration), smoke and verify-release as for an upgrade (`tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N's overlay are not deleted. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N: it runs the schema, NetworkPolicy and Redis steps with N's `release.sh` (N-1's does not know N's Redis downgrade, issue #3870). A tag older than the chart cannot be redeployed this way: run the `deploy.yml` of that tag.
 

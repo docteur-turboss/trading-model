@@ -69,7 +69,6 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 | `ServiceTargetsMissing` | critical | [runbook-service-down#no-scrape-target](runbooks/runbook-service-down.md#no-scrape-target) |
 | `CertificateExpiry` | critical | [runbook-certificate-expiry](runbooks/runbook-certificate-expiry.md) |
 | `MongoServerCertificateExpiring` | warning | [runbook-certificate-expiry#mongoservercertificateexpiring](runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring) |
-| `SpireSvidSigningFailing` | critical | [runbook-certificate-expiry#spiresvidsigningfailing](runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing) |
 | `HttpCircuitBreakerRejecting` | warning | [runbook-circuit-breaker-open#symptom](runbooks/runbook-circuit-breaker-open.md#symptom) |
 | `ErrorLogBurst` | warning | [runbook-latency-and-errors#errorlogburst](runbooks/runbook-latency-and-errors.md#errorlogburst) |
 | `HighMemoryUsage` | warning | [runbook-service-down#1-oomkilled-out-of-memory](runbooks/runbook-service-down.md#1-oomkilled-out-of-memory) |
@@ -168,7 +167,7 @@ Compose runs the same datasources as K8s, each one fed:
 
 - **Logs**: `promtail` reads the containers through `docker-socket-proxy` (ADR-0011 amendment) and pushes to Loki with the K8s pipeline. Check: Grafana → Explore → Loki → `{component="api-gateway"}`.
 - **Traces**: services export OTLP/HTTP straight to `jaeger:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`); there is no OTel collector in compose. UI on `JAEGER_PORT` (default 16686).
-- **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID (`spiffe-helper-blackbox`). `CertificateExpiry` carries the `service` label in both environments.
+- **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID. `CertificateExpiry` carries the `service` label in both environments.
 
 ## Reloading the Prometheus configuration
 

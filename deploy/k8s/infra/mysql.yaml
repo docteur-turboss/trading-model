@@ -305,10 +305,8 @@ spec:
     - Egress
   ingress:
     # Clients of 3306 (issue #747): the market-data service and its
-    # collector, the migration and retention Jobs. spire-server only for a rollback to a release before ADR-0065
-    # (its datastore was the `spire` database): removed in a later release
-    # (ADR-0040). Backups and restores go through `kubectl exec`, not the
-    # network. A new client must be added here.
+    # collector, the migration and retention Jobs. Backups and restores go
+    # through `kubectl exec`, not the network. A new client must be added here.
     - from:
         - podSelector:
             matchExpressions:
@@ -317,7 +315,6 @@ spec:
                 values:
                   - financial-scraper
                   - financial-scraper-collector
-                  - spire-server
                   - db-migrate
                   - db-migrate-down
                   - db-migrate-user

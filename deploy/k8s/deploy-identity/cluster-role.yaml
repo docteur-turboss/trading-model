@@ -5,7 +5,7 @@
 #
 # No write on RBAC at cluster scope: scripts/deploy-identity.sh (run by an
 # admin) applies the ClusterRoles and ClusterRoleBindings of the overlays
-# (spire-server, spire-agent, promtail). This identity can only read them, so
+# (promtail, prometheus-nodes). This identity can only read them, so
 # it cannot grant itself their rights (`nodes/proxy`: kubelet API, exec in any
 # pod; `pods`; `tokenreviews`): no `bind`, no `escalate`, no create/update on
 # clusterroles or clusterrolebindings (tests/k8s/deploy-identity.test.sh). A

@@ -59,18 +59,18 @@ This register documents the processing activities of the trading-model platform,
 | **Technical measures**   | Append-only hash chain verified every 15 min and anchored (ADR-0027), LUKS2 data disks, age-encrypted backups                                   |
 | **System**               | audit-logger → MongoDB (`audit_events`)                                                                          |
 
-## Processing Activity 4: Workload Identity (SPIRE SVIDs)
+## Processing Activity 4: Workload Identity (SPIFFE SVIDs)
 
 | Field                    | Value                                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Purpose**              | SPIFFE/SPIRE workload identity (SVID issuance/rotation) for mTLS between all platform services                                 |
+| **Purpose**              | SPIFFE workload identity (SVID issuance/rotation) for mTLS between all platform services                                 |
 | **Data categories**      | Service identities (service names, namespaces, service accounts), short-lived X.509 SVIDs, trust bundle                       |
 | **Personal data**        | None — service identities only                                                                                                 |
-| **Recipients**           | All platform services (SVID distribution via `spiffe-helper` sidecars)                                                        |
+| **Recipients**           | All platform services (SVIDs mounted by the cert-manager CSI driver)                                                        |
 | **Transfers outside EU** | None                                                                                                                           |
-| **Retention period**     | SVIDs: 4h TTL (auto-rotated, ADR-0065). Trust bundle: 168h (ca_ttl). SPIRE datastore entries: workload lifecycle                         |
+| **Retention period**     | SVIDs: 1h (auto-rotated, ADR-0011). SPIFFE CA: 5 years                         |
 | **Technical measures**   | Workload attestation (docker / k8s_psat), short-lived SVIDs, automatic rotation                                               |
-| **System**               | SPIRE Server → SPIRE Agent → spiffe-helper (datastore: SQLite on its volume)                                                         |
+| **System**               | cert-manager → CSI driver (CA in the Secret `spiffe-ca`)                                                         |
 
 ## Processing Activity 5: ML Training Data
 

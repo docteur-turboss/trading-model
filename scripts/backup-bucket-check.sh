@@ -118,7 +118,7 @@ fi
 [ "$retention" -ge "$MIN_DAYS" ] ||
 	problem "Bucket ${name} locks files ${retention} days, less than the ${MIN_DAYS} days the backups are kept (RETENTION_DAYS)"
 [ "$retention" -le "$MAX_DAYS" ] ||
-	problem "Bucket ${name} locks files ${retention} days, more than the ${MAX_DAYS} days of the daily/ lifecycle rule: daily copies (checkpoints, SPIRE CA keys) would outlive their retention (ADR-0032)"
+	problem "Bucket ${name} locks files ${retention} days, more than the ${MAX_DAYS} days of the daily/ lifecycle rule: daily copies (checkpoints, risk) would outlive their retention (ADR-0032)"
 
 if ! location="$(aws "${endpoint[@]}" s3api get-bucket-location --bucket "$name" --output json 2>"$err")"; then
 	problem "Region of bucket ${name} not readable, cannot check it is in the allowed list (${ALLOWED_REGIONS}): $(tr '\n' ' ' <"$err")"

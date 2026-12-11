@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #  Trading Model — Fetch a backup run from the off-site bucket
 #  Usage:  bash scripts/fetch-offsite.sh --dest DIR [--timestamp TS] [--tier T] [--pitr] [--dry-run]
-#            [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
+#            [--components mongodb-audit,mysql,mysql-core,checkpoints,risk]
 #          BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 #          RCLONE_S3_ENDPOINT / RCLONE_S3_PROVIDER for a non-AWS store
 #
@@ -14,7 +14,7 @@ DEST=""
 TIMESTAMP=""
 DRY_RUN=false
 PITR=false
-COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
+COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
 TIER=""
 
 usage() {
@@ -52,7 +52,6 @@ component_files() {
       ;;
     mysql-core) echo "mysql-core/financial_scraper_$2.sql.gz.age" ;;
     checkpoints|risk) echo "$1/$1_$2.tar.gz.age" ;;
-    spire) echo "spire/data_$2.tar.age" ;;
   esac
 }
 
@@ -84,7 +83,7 @@ pitr_archives() {
 
 # Timestamps of the runs present in the listing on stdin, oldest first.
 run_timestamps() {
-  grep -oE "^(mongodb/${TS_PATTERN}/|mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|spire/data_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
+  grep -oE "^(mongodb/${TS_PATTERN}/|mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
     grep -oE "$TS_PATTERN" | sort -u
 }
 

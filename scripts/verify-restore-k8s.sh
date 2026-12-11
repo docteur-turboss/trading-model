@@ -93,27 +93,6 @@ check_candles() {
   fi
 }
 
-# The datastore is SQLite on the server volume (ADR-0065): read it through
-# the server, not MySQL.
-check_spire_entries() {
-  local count
-  count="$(spire_server entry count 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)"
-  if [ -n "$count" ] && [ "$count" -gt 0 ]; then
-    ok "SPIRE datastore: ${count} registration entries"
-  else
-    fail "SPIRE datastore: no registration entry readable from spire-server"
-  fi
-}
-
-check_trust_bundle() {
-  local bundle
-  if bundle="$(spire_server bundle show 2>/dev/null)" && echo "$bundle" | grep -q 'BEGIN CERTIFICATE'; then
-    ok "SPIRE trust bundle: readable (sha256 $(echo "$bundle" | sha256sum | cut -d' ' -f1 | cut -c1-16))"
-  else
-    fail "SPIRE trust bundle: not retrievable from spire-server"
-  fi
-}
-
 check_manifest() {
   local manifest content
   if [ -z "$BACKUP_DIR" ] || [ ! -d "${BACKUP_DIR}/manifests" ]; then
@@ -151,8 +130,6 @@ check_manifest() {
 log "Post-restore verification (namespace ${K8S_NAMESPACE}, read-only)"
 check_audit
 check_candles
-check_spire_entries
-check_trust_bundle
 check_manifest
 
 if [ "$FAILURES" -gt 0 ]; then

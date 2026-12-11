@@ -9,9 +9,9 @@ image:
   tag: latest
   pullPolicy: Always
 digests: {}
-spiffeHelper:
-  image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
 
+# Lifetime of the pods' SPIFFE certificates, renewed 20 min before the end (ADR-0011).
+spiffeDuration: 1h
 # DEPLOY_TIMEOUT_FACTOR of deploy.yml: multiplies the migration Job deadlines.
 timeoutFactor: 1
 # HPAs and VPAs (off where no metrics-server nor VPA CRD runs).
@@ -31,9 +31,9 @@ config:
   NODE_ENV: production
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
   PORT: "3000"
-  TLS_KEY_PATH: /run/spire/svid/svid_key.pem
-  TLS_CERT_PATH: /run/spire/svid/svid.pem
-  TLS_CA_PATH: /run/spire/svid/bundle.pem
+  TLS_KEY_PATH: /var/run/secrets/spiffe.io/tls.key
+  TLS_CERT_PATH: /var/run/secrets/spiffe.io/tls.crt
+  TLS_CA_PATH: /var/run/secrets/spiffe.io/ca.crt
   LOG_LEVEL: info
 
 # Environment of the bus clients (`bus: true`, ADR-0073): TLS only (ADR-0047).
@@ -218,10 +218,9 @@ services:
     livenessTimeoutSeconds: 5
     readinessDelaySeconds: 5
     readinessTimeoutSeconds: 3
-    # nginx reads proxy_ssl_trusted_certificate (the SPIRE bundle) once, at
-    # start: after a CA change (ADR-0065) it would reject the gateway until
-    # restarted. Reload when the bundle changes (the SVID itself is read per
-    # handshake, see default.conf).
+    # nginx reads proxy_ssl_trusted_certificate (ca.crt) once, at start: after
+    # a CA change it would reject the gateway until restarted. Reload when the
+    # CA changes (the certificate itself is read per handshake, see default.conf).
     command:
       - /bin/sh
       - -c
@@ -229,10 +228,10 @@ services:
         nginx -g 'daemon off;' &
         n=$!
         trap 'kill -QUIT $n; wait $n; exit' TERM INT
-        last=$(cksum /run/spire/svid/bundle.pem)
+        last=$(cksum /var/run/secrets/spiffe.io/ca.crt)
         while kill -0 $n 2>/dev/null; do
           sleep 10 & wait $!
-          cur=$(cksum /run/spire/svid/bundle.pem)
+          cur=$(cksum /var/run/secrets/spiffe.io/ca.crt)
           [ "$cur" = "$last" ] || { nginx -s reload && last=$cur; }
         done
     volumes:
@@ -246,7 +245,7 @@ services:
       - {name: nginx-run, mountPath: /var/run}
       - {name: tmp, mountPath: /tmp}
       - {name: nginx-conf, mountPath: /etc/nginx/conf.d, readOnly: true}
-      - {name: svid, mountPath: /run/spire/svid, readOnly: true}
+      - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}
     resources:
       requests: {cpu: 50m, memory: 64Mi}
       limits: {cpu: 250m, memory: 128Mi}
@@ -300,13 +299,14 @@ services:
       minAllowed: {cpu: 50m, memory: 128Mi}
       maxAllowed: {cpu: "1", memory: 1Gi}
 
-  # Scrape-cron instance: same image and config. Its own ServiceAccount, mapped by
-  # SPIRE to the SPIFFE ID of financial-scraper, and a Service exposing /metrics only.
+  # Scrape-cron instance: same image, config and SPIFFE ID (ACLs see no new identity).
+  # Its own ServiceAccount (holds the Lease right, issue #714) and a Service exposing /metrics only.
   # During a rollout the new pod starts next to the old one; only the Lease holder
   # runs the crons (ADR-0057), the old one hands it over on SIGTERM.
   financial-scraper-collector:
     image: financial-scraper
     configFrom: financial-scraper
+    identity: financial-scraper
     singleton: true
     lease: true
     # On stop the collector waits for the running scrape cycle, then hands the lease over (ADR-0057).

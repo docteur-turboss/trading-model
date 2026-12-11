@@ -59,7 +59,7 @@ Other stops never close positions: a forced close in a fast or illiquid market c
 | Who | How |
 |---|---|
 | Operator (§2) | Authenticated admin route of the Risk/Execution service (not exposed by the api-gateway, ADR-0064 §1); actor and reason recorded in the audit trail |
-| Same, when the service is unreachable | Revoke the broker API key at the exchange, or delete the SPIRE entry of the service so it loses its identity (ADR-0064 §5) |
+| Same, when the service is unreachable | Revoke the broker API key at the exchange, or scale the service to zero (ADR-0064 §5) |
 
 ### 4.3 Automatic triggers
 

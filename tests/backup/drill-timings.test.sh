@@ -53,7 +53,7 @@ cat >"$WORK/restore.log" <<'LOG'
 [10:00:05] ✓ MongoDB restore complete
 [10:00:05] restore-timing component=mongodb seconds=5
 [10:01:05] restore-timing component=mysql seconds=60
-[10:01:06] restore-timing component=spire seconds=1
+[10:01:06] restore-timing component=risk seconds=1
 [10:01:06] restore-timing component=total seconds=66
 LOG
 components() {
@@ -62,7 +62,7 @@ components() {
 		export DRILL_TIMINGS_FILE="$WORK/components.json"
 		drill_begin test
 		drill_record_components "$WORK/restore.log"
-		[ "${DRILL_STEP_NAMES[*]}" = "restore_mongodb restore_mysql restore_spire restore_total" ] &&
+		[ "${DRILL_STEP_NAMES[*]}" = "restore_mongodb restore_mysql restore_risk restore_total" ] &&
 			[ "${DRILL_STEP_SECONDS[*]}" = "5 60 1 66" ]
 	)
 }

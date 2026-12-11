@@ -2,7 +2,7 @@
 
 How to change one service and see it run. Supported method: **rebuild that service's container in the Compose stack**. Running a service outside a container (`bun run dev`) is **not supported**, for any service (listed in [services/README.md](../services/README.md)): they all share the same `dev` script and the same TLS requirement.
 
-A service needs the SPIRE SVID files of `/run/spire/svid` (ADR-0011), which only its `spiffe-helper-<x>` sidecar writes; nothing issues local SVIDs.
+A service needs its SVID files in `/var/run/secrets/spiffe.io` (ADR-0011), which only the compose `certs` job writes.
 
 ## The loop: edit, rebuild, read logs
 
@@ -10,7 +10,7 @@ Prerequisites: Docker, `.env` from `.env.example` (see [Quick Start](quickstart.
 
 ```bash
 # 1. First time: start the service. Compose starts its depends_on chain
-#    (SPIRE, spiffe-helper-<x>, redis, ...) by itself.
+#    (certs, redis, ...) by itself.
 docker compose -p tm -f docker-compose.yml -f docker-compose.build.yml up -d --build <service>
 
 # 2. Edit code, then rebuild and restart only that service

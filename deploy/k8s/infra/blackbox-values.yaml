@@ -11,7 +11,6 @@ image:
   repository: prom/blackbox-exporter
   tag: v0.30.0
   digest: sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
-# One uid for the exporter and spiffe-helper: the SVID key is readable by its writer only.
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 65534
@@ -32,9 +31,9 @@ config:
         valid_status_codes: [200]
         fail_if_not_ssl: true
         tls_config:
-          ca_file: /run/spire/svid/bundle.pem
-          cert_file: /run/spire/svid/svid.pem
-          key_file: /run/spire/svid/svid_key.pem
+          ca_file: /var/run/secrets/spiffe.io/ca.crt
+          cert_file: /var/run/secrets/spiffe.io/tls.crt
+          key_file: /var/run/secrets/spiffe.io/tls.key
     http_2xx_no_tls:
       prober: http
       timeout: 5s
@@ -47,27 +46,19 @@ config:
       tcp:
         tls: true
         tls_config: {insecure_skip_verify: true}
-# Native sidecar: the exporter starts once the SVID exists (as monitoring-values.yaml).
-extraInitContainers:
-  - name: spiffe-helper
-    image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-    restartPolicy: Always
-    startupProbe:
-      httpGet: {path: /ready, port: 8081}
-      periodSeconds: 1
-      failureThreshold: 120
-    args: [-config, /etc/spiffe-helper/helper.conf]
-    volumeMounts:
-      - {name: spiffe-helper-config, mountPath: /etc/spiffe-helper, readOnly: true}
-      - {name: spire-agent-socket, mountPath: /run/spire/agent-sockets}
-      - {name: svid, mountPath: /run/spire/svid}
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities: {drop: [ALL]}
+# SPIFFE certificate (ADR-0011), same attributes as the chart's tm.spiffe.
 extraVolumes:
-  - {name: spiffe-helper-config, configMap: {name: spiffe-helper}}
-  - {name: spire-agent-socket, csi: {driver: csi.spiffe.io, readOnly: true}}
-  - {name: svid, emptyDir: {}}
+  - name: spiffe
+    csi:
+      driver: csi.cert-manager.io
+      readOnly: true
+      volumeAttributes:
+        csi.cert-manager.io/issuer-name: spiffe-ca
+        csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/blackbox-exporter
+        csi.cert-manager.io/dns-names: blackbox-exporter
+        csi.cert-manager.io/key-algorithm: ECDSA
+        csi.cert-manager.io/duration: 1h
+        csi.cert-manager.io/renew-before: 20m
+        csi.cert-manager.io/fs-group: "65534"
 extraVolumeMounts:
-  - {name: svid, mountPath: /run/spire/svid, readOnly: true}
+  - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}

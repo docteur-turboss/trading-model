@@ -7,20 +7,11 @@ services:
   redis: *isolated
   mysql: *isolated
   migrate: *isolated
-  spire-server: *isolated
-  spire-bootstrap: *isolated
-  spire-agent: *isolated
+  certs: *isolated
   financial-scraper: *isolated
   trader-trainer: *isolated
   api-gateway: *isolated
   audit-logger: *isolated
-  spiffe-helper-scraper: *isolated
-  spiffe-helper-trainer: *isolated
-  spiffe-helper-gateway: *isolated
-  spiffe-helper-audit: *isolated
-  spiffe-helper-edge: *isolated
-  spiffe-helper-prometheus: *isolated
-  spiffe-helper-blackbox: *isolated
   prometheus: *isolated
   alertmanager: *isolated
   grafana: *isolated
@@ -38,11 +29,8 @@ services:
   mongo-users: *isolated
   model-evaluator: *isolated
   risk-execution: *isolated
-  spiffe-helper-evaluator: *isolated
-  spiffe-helper-risk: *isolated
   index-build: *isolated
   decision-consumer: *isolated
-  spiffe-helper-decision: *isolated
   edge-proxy:
     container_name: !reset null
     ports: !override ['127.0.0.1:18449:8080']

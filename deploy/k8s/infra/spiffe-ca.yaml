@@ -1,0 +1,35 @@
+# SPIFFE CA of the namespace (ADR-0011): the cert-manager CSI driver asks the
+# Issuer spiffe-ca for the certificate of each pod (URI SAN
+# spiffe://trading-model.local/ns/<namespace>/sa/<service>, DNS SAN <service>),
+# and writes ca.crt from it. cert-manager renews the CA 90 days before its end.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: spiffe-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: spiffe-ca
+spec:
+  isCA: true
+  commonName: trading-model.local
+  secretName: spiffe-ca
+  duration: 43800h
+  renewBefore: 2160h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: spiffe-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: spiffe-ca
+spec:
+  ca:
+    secretName: spiffe-ca

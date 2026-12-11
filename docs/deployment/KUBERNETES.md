@@ -6,9 +6,11 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 - Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
 - Ingress controller (nginx-ingress recommended)
-- cert-manager for TLS certificate management
+- cert-manager for TLS certificate management; its CSI driver for the pods' SPIFFE certificates
+  is applied by `bash scripts/deploy-identity.sh cluster` (chart `cert-manager-csi-driver`,
+  `deploy/k8s/csi-driver/values.yaml`; rerun it when the chart version changes)
 - Default StorageClass for the ReadWriteOnce PVCs (MySQL, MongoDB, Redis,
-  Prometheus, Grafana, Loki, SPIRE)
+  Prometheus, Grafana, Loki)
 - A ReadWriteMany StorageClass named `rwx-csi` (NFS, EFS, Azure Files...) for
   the trainer checkpoints PVC (`trainer-checkpoints-pvc`)
 - CRDs, installed before the first deploy (operators are not installed by the manifests):
@@ -20,9 +22,9 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
   refuses, listing what is missing, before the first apply
 - A CNI that enforces NetworkPolicies
-- Production with 2 nodes or more: reopen [ADR-0085](../adr/0085-single-mysql-and-spire-server-pods-accepted.md)
-  (option B: `minAvailable: 1` on `spire-server-pdb` in the production overlay; `mysql-pdb` already blocks drains, ADR-0092)
-- One environment per cluster: the node agents (SPIRE agent, promtail) serve a
+- Production with 2 nodes or more: reopen [ADR-0085](../adr/0085-single-mysql-pod-accepted.md)
+  (`mysql-pdb` already blocks drains, ADR-0092)
+- One environment per cluster: the node agents (promtail) serve a
   single application namespace
 - Self-hosted nodes: data disk encrypted with LUKS2 + Clevis/Tang
   ([Encryption at Rest](ENCRYPTION_AT_REST.md)); nothing in the cluster checks it:
@@ -32,15 +34,15 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 ## Quick Start
 
-### 1. mTLS via SPIRE (default)
+### 1. Deploy (mTLS by default)
 
-mTLS identities come from SPIRE ([Workload Identity](#workload-identity-spire)):
+mTLS identities come from cert-manager ([Workload Identity](#workload-identity)):
 no certificate or TLS secret to create for services.
 
 ```bash
-# 1. Node agents (SPIRE agent, SPIFFE CSI driver, promtail), once per cluster
+# 1. Node agents (promtail, node-exporter), once per cluster
 kubectl kustomize deploy/k8s/overlays/staging/node-agents | kubectl apply -f -
-# 2. Databases, observability, SPIRE (jobs/ packages a script from outside its directory)
+# 2. Databases, observability, the SPIFFE CA Issuer (jobs/ packages a script from outside its directory)
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/staging | kubectl apply -f -
 # 3. Services (Helm chart; its hooks run the migrations once MySQL is up)
 bash deploy/k8s/scripts/release.sh app trading-model-staging ghcr.io/trading-model <digests-file> staging
@@ -105,8 +107,7 @@ HPAs (min, max, CPU target) are `services.<name>.hpa` in `deploy/helm/trading-mo
 ## Capacity and cost
 
 Computed from the production overlay and chart, commit `c73cc1e91`. Per-pod figures sum every container that declares
-resources; `spiffe-helper` declares none (it gets the LimitRange defaults, 10m / 32Mi
-requests), so it is not counted.
+resources.
 Init containers, CronJobs, Jobs and the `trading-model-node` agents are not counted.
 
 The ResourceQuota `compute-and-storage` (`deploy/k8s/base/resource-quota.yaml`) caps the
@@ -131,7 +132,7 @@ Recompute (per container; multiply by replicas, or the HPA min/max above, and su
       | [$n,$r,.name,.resources.requests.cpu,.resources.requests.memory,.resources.limits.cpu,.resources.limits.memory] | @tsv'
 ```
 
-Persistent volumes: **311 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
+Persistent volumes: **310 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
 
 | Component             | Volumes          | GiB |
 | --------------------- | ---------------- | --- |
@@ -141,7 +142,7 @@ Persistent volumes: **311 GiB**, in the same rendering (`volumeClaimTemplates` �
 | MongoDB audit, Redis  | 3 × 10 each      | 60  |
 | MySQL                 | 1 × 20           | 20  |
 | Grafana, Loki         | 10 each          | 20  |
-| Jaeger, Alertmanager (2 × 1), SPIRE | 5 + 2 + 1 | 8 |
+| Jaeger, Alertmanager (2 × 1) | 5 + 2 | 7 |
 
 Trainer checkpoints: about 28 KB per model (staging, 2026-11-23); 100 symbols × 20 models stay under 60 MB, so production requests 1Gi. Staging keeps its 50Gi: a bound PVC cannot shrink (issue #2393).
 
@@ -201,13 +202,12 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 - **Alertmanager** reads credentials from files of the Secret
   `alertmanager-credentials`, written by `deploy.yml` ([Alerting](../operations/ALERTING.md))
 
-### Workload Identity (SPIRE)
+### Workload Identity
 
-[ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) and
-[ADR-0065](../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md). The
-`spire-entries` sidecar reconciles one entry per service account
-(`spiffe://trading-model.local/ns/<namespace>/sa/<sa>`) every 10 minutes; the
-`prometheus` identity may only `GET /metrics` on the services.
+[ADR-0011](../adr/0011-spiffe-workload-identity.md). Each pod mounts a
+`csi.cert-manager.io` volume: certificate `spiffe://trading-model.local/ns/<namespace>/sa/<service>`
+(DNS SAN `<service>`) from the CA Issuer `spiffe-ca` of the namespace, 1 h, renewed
+20 min before expiry. The `prometheus` identity may only `GET /metrics` on the services.
 
 ## Security
 

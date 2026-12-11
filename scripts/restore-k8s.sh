@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #  Trading Model — Database Restore Script (Kubernetes)
-#  Usage:  bash scripts/restore-k8s.sh [--dry-run] [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
+#  Usage:  bash scripts/restore-k8s.sh [--dry-run] [--components mongodb-audit,mysql,mysql-core,checkpoints,risk]
 #          [--timestamp 2025-01-01_120000 | --until 2025-01-01T13:45:00Z]
 #          [--no-retention]
 #          [--allow-mixed-runs] [--ns <db.coll|db.*>]... [--into-scratch]
@@ -17,10 +17,9 @@ set -euo pipefail
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
-COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
+COMPONENTS="mongodb-audit,mysql,checkpoints,risk"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
-# Helper pod writing the SPIRE and risk volumes (the spire-server image has
-# neither a shell nor tar); default: resolve_helper_image (issue #323).
+# Helper pod writing the risk volume; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
 ALLOW_MIXED_RUNS="${ALLOW_MIXED_RUNS:-false}"
@@ -499,32 +498,6 @@ EOF
   }
 }
 
-# The datastore and CA keys of the run (data_<TS>.tar). The WAL files of the
-# replaced datastore are removed: replayed onto the restored file they would
-# corrupt it.
-restore_spire() {
-  log "Starting SPIRE server restore..."
-  resolve_and_verify spire || return 0
-  local file="$RESOLVED_FILE"
-  case "$file" in
-    */keys_*)
-      fail "SPIRE: ${file} was taken before ADR-0065 (datastore in MySQL): its CA keys do not match the SQLite datastore; restore a newer run, or let the server start a new CA (agents bootstrap again)"
-      return
-      ;;
-  esac
-  restore_into_volume spire-server spire-data "$file" 'rm -rf /data/restore.tmp; mkdir /data/restore.tmp
-    tar -xf - -C /data/restore.tmp datastore.sqlite3 keys-sqlite.json
-    rm -f /data/datastore.sqlite3-wal /data/datastore.sqlite3-shm
-    mv /data/restore.tmp/datastore.sqlite3 /data/datastore.sqlite3
-    mv /data/restore.tmp/keys-sqlite.json /data/keys-sqlite.json
-    rmdir /data/restore.tmp' || return 0
-  if spire_server healthcheck >/dev/null; then
-    ok "SPIRE server restore complete"
-  else
-    fail "SPIRE server is not healthy after the restore"
-  fi
-}
-
 # state.json and paper-ledger.json together (ADR-0064): the files on the
 # volume are replaced only once the whole tar is extracted.
 restore_risk() {
@@ -559,7 +532,7 @@ if ! select_common_run "${PARTS[@]}"; then
   exit 1
 fi
 
-if [[ ",${COMPONENTS}," == *,spire,* || ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
+if [[ ",${COMPONENTS}," == *,risk,* ]]; then resolve_helper_image; fi
 
 banner "Trading Model — Database Restore (K8s)" "Backup Dir: ${BACKUP_DIR}" \
   "Timestamp: ${RESTORE_TIMESTAMP}" ${RESTORE_UNTIL:+"Until: ${UNTIL_SQL} UTC (point-in-time, excluded)"} \
@@ -577,7 +550,6 @@ run_components() {
       mysql)       restore_mysql ;;
       mysql-core)  restore_mysql mysql-core ;;
       checkpoints) restore_checkpoints ;;
-      spire)       restore_spire ;;
       risk)        restore_risk ;;
     esac
     $DRY_RUN || log "restore-timing component=${part} seconds=$((SECONDS - started))"

@@ -74,11 +74,6 @@ tests:
       - series: 'otelcol_exporter_send_failed_spans_total{job="otel-collector",instance="o"}'
         values: '0+1x20'
 
-      - series: 'spire_server_rpc_svid_v1_svid_batch_new_x509svid{job="spire-server",status="OK"}'
-        values: '0+1x60'
-      - series: 'spire_server_server_ca_sign_x509_svid{job="spire-server"}'
-        values: '0+5x20 100x40'
-
       - &tt-training-sessions-total
         series: &sessions-fail 'tt_training_sessions_total{job="trader-trainer",instance="t",result="fail"}'
         values: '0+1x120'
@@ -119,9 +114,9 @@ tests:
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
         values: '0x3100'
 
-      - series: 'kube_deployment_spec_replicas{job="kube-state-metrics",namespace="trading-model",deployment="spire-server"}'
+      - series: 'kube_deployment_spec_replicas{job="kube-state-metrics",namespace="trading-model",deployment="mysql-router"}'
         values: '1x10'
-      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="trading-model",deployment="spire-server"}'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="trading-model",deployment="mysql-router"}'
         values: '1 0x9'
       - series: 'kube_deployment_spec_replicas{job="kube-state-metrics",namespace="trading-model",deployment="model-evaluator"}'
         values: '0x10'
@@ -317,17 +312,6 @@ tests:
               summary: 'The OTel collector fails to export spans'
               description: 'The collector dropped 10 span(s) in 10 minutes: traces are lost between the collector and Jaeger. Check the jaeger Service and the collector logs.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/ALERTING.md#otelspanexportfailing'
-      - eval_time: 30m
-        alertname: SpireSvidSigningFailing
-        exp_alerts: []
-      - eval_time: 50m
-        alertname: SpireSvidSigningFailing
-        exp_alerts:
-          - exp_labels: {severity: critical}
-            exp_annotations:
-              summary: 'SPIRE server signs no requested SVID'
-              description: 'SVIDs are requested from the SPIRE server but none has been signed for 10 minutes: they are not renewed and mTLS calls fail when they expire.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
         exp_alerts:
@@ -388,10 +372,10 @@ tests:
       - eval_time: 6m
         alertname: KubeWorkloadUnavailable
         exp_alerts:
-          - exp_labels: {severity: critical, namespace: trading-model, deployment: spire-server}
+          - exp_labels: {severity: critical, namespace: trading-model, deployment: mysql-router}
             exp_annotations:
-              summary: 'spire-server has no ready replica'
-              description: 'spire-server wants 1 replica(s) and has had none available or ready for 5 minutes (pods Pending on a lost node, crash looping or not ready).'
+              summary: 'mysql-router has no ready replica'
+              description: 'mysql-router wants 1 replica(s) and has had none available or ready for 5 minutes (pods Pending on a lost node, crash looping or not ready).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubeworkloadunavailable'
       - eval_time: 25m
         alertname: KubeContainerOOMKilled
@@ -936,8 +920,6 @@ tests:
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mongodb-audit"}'
         values: '0+600x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="mysql"}'
-        values: '0+600x200'
-      - series: 'backup_last_success_timestamp{job="backup-metrics",component="spire"}'
         values: '0+600x200'
       - series: 'backup_last_success_timestamp{job="backup-metrics",component="checkpoints"}'
         values: '0+600x200'

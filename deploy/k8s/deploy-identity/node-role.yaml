@@ -1,6 +1,5 @@
 # Role of the cluster-scope deploy identity in the node-agents namespace
-# (trading-model-node): SPIRE agent, SPIFFE CSI driver, promtail
-# and node-exporter (deploy/k8s/node-agents). Bound by scripts/deploy-identity.sh.
+# (trading-model-node): promtail and node-exporter (deploy/k8s/node-agents). Bound by scripts/deploy-identity.sh.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -11,13 +10,13 @@ rules:
     verbs: [get, list, watch, create, update, patch, delete]
   # No create/delete: a DaemonSet in this privileged namespace is root on the
   # nodes. An admin creates them (deploy-identity.sh cluster); this identity
-  # only updates the four that exist.
+  # only updates the two that exist.
   - apiGroups: [apps]
     resources: [daemonsets]
     verbs: [list, watch]
   - apiGroups: [apps]
     resources: [daemonsets]
-    resourceNames: [spire-agent, spiffe-csi-driver, promtail, node-exporter]
+    resourceNames: [promtail, node-exporter]
     verbs: [get, update, patch]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles, rolebindings]

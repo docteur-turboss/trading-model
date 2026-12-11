@@ -86,7 +86,7 @@ escalation_right=$(rbac_escalation "$ROOT/deploy/k8s/deploy-identity/cluster-rol
 printf 'rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
-    resourceNames: [spire-agent]
+    resourceNames: [promtail]
     verbs: [bind]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterrolebindings]

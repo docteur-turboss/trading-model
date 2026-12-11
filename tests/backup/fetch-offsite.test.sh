@@ -69,7 +69,7 @@ backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$WORK/local/$ts"
 	new_run "$ts"
-	mkdir -p "$BACKUP_DIR"/{mongodb/"$ts",mysql,mysql-core,checkpoints,risk,spire}
+	mkdir -p "$BACKUP_DIR"/{mongodb/"$ts",mysql,mysql-core,checkpoints,risk}
 	IFS=',' read -ra parts <<<"$2"
 	for part in "${parts[@]}"; do
 		case "$part" in
@@ -79,7 +79,6 @@ backup_run() {
 			write_dump mysql-core "$BACKUP_DIR/mysql-core/financial_scraper_$ts.sql.gz.age" plain "mysql-core $ts"
 			;;
 		checkpoints | risk) write_dump "$part" "$BACKUP_DIR/$part/${part}_$ts.tar.gz.age" plain "$part $ts" ;;
-		spire) write_dump spire "$BACKUP_DIR/spire/data_$ts.tar.age" plain "spire tar $ts" ;;
 		pitr)
 			# PITR starting points (backup-k8s.sh, ADR-0031).
 			sealed_output "mongodb/$ts/mongodb-audit.pitr.age" "oplog_ts=1.1"
@@ -103,10 +102,10 @@ GOOD=2026-10-31_020000
 BROKEN=2026-11-01_020000
 # Every dump, but no run manifest: restore-k8s.sh could not check it.
 NOMANIFEST=2026-11-02_020000
-backup_run "$OLD" mongodb-audit,mysql,checkpoints,spire,risk nomanifest
-backup_run "$GOOD" mongodb-audit,mysql,checkpoints,spire,risk,pitr
-backup_run "$BROKEN" mysql,checkpoints,spire
-backup_run "$NOMANIFEST" mongodb-audit,mysql,checkpoints,spire,risk nomanifest
+backup_run "$OLD" mongodb-audit,mysql,checkpoints,risk nomanifest
+backup_run "$GOOD" mongodb-audit,mysql,checkpoints,risk,pitr
+backup_run "$BROKEN" mysql,checkpoints
+backup_run "$NOMANIFEST" mongodb-audit,mysql,checkpoints,risk nomanifest
 # Binlog and oplog archives (backup-incremental-k8s.sh): one before GOOD
 # (never needed by it), two after.
 GOOD_EPOCH="$(stamp_epoch "$GOOD")"
@@ -150,8 +149,7 @@ expected="checkpoints/checkpoints_${GOOD}.tar.gz.age
 manifests/manifest_${GOOD}.json.age
 mongodb/${GOOD}/mongodb-audit.archive.gz.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
-risk/risk_${GOOD}.tar.gz.age
-spire/data_${GOOD}.tar.age"
+risk/risk_${GOOD}.tar.gz.age"
 check "the newest complete run (${GOOD}) and its manifest are fetched, not ${BROKEN} (a dump missing) nor ${NOMANIFEST} (no manifest)" \
 	test "$(files "$DEST")" = "$expected"
 same=true
@@ -170,7 +168,7 @@ restore_lookup() {
 	)
 }
 layout=true
-for key in mongodb-audit mysql checkpoints spire risk; do
+for key in mongodb-audit mysql checkpoints risk; do
 	for ts in latest "$GOOD"; do
 		resolved="$(restore_lookup "$DEST" "$ts" "$key")" || resolved=""
 		case "$resolved" in
@@ -196,10 +194,10 @@ check "exit 1 on a run absent from the bucket" \
 check "exit 1 on a malformed timestamp" not fetch --dest "$WORK/fetched-bad" --timestamp latest
 
 echo "--components"
-check "a run complete for the requested components is enough (${BROKEN} for mysql,spire)" \
-	fetched "$WORK/fetched-mysql" "manifests/manifest_${BROKEN}.json.age
-mysql/financial_scraper_${BROKEN}.sql.gz.age
-spire/data_${BROKEN}.tar.age" --components mysql,spire
+check "a run complete for the requested components is enough (${BROKEN} for mysql,checkpoints)" \
+	fetched "$WORK/fetched-mysql" "checkpoints/checkpoints_${BROKEN}.tar.gz.age
+manifests/manifest_${BROKEN}.json.age
+mysql/financial_scraper_${BROKEN}.sql.gz.age" --components mysql,checkpoints
 check "exit 1 on an unknown component" not fetch --dest "$WORK/fetched-unknown" --components mysql,postgres
 
 echo "--pitr"
@@ -209,7 +207,7 @@ expected="$(printf '%s\n' "checkpoints/checkpoints_${GOOD}.tar.gz.age" \
 	"mongodb/${GOOD}/mongodb-audit.archive.gz.age" "mongodb/${GOOD}/mongodb-audit.pitr.age" \
 	"manifests/manifest_${GOOD}.json.age" \
 	"mysql/financial_scraper_${GOOD}.pitr.age" "mysql/financial_scraper_${GOOD}.sql.gz.age" \
-	"risk/risk_${GOOD}.tar.gz.age" "spire/data_${GOOD}.tar.age"; echo "$ARCHIVES_AFTER")"
+	"risk/risk_${GOOD}.tar.gz.age"; echo "$ARCHIVES_AFTER")"
 expected="$(sort <<<"$expected" | grep .)"
 pitr_fetched() {
 	fetched "$WORK/fetched-pitr" "$expected" --pitr &&
@@ -226,15 +224,15 @@ echo "--dry-run"
 dry_run() {
 	fetch --dest "$WORK/fetched-dry" --dry-run &&
 		[ ! -e "$WORK/fetched-dry" ] &&
-		[ "$(grep -c "Would fetch" "$WORK/out")" = 6 ] &&
+		[ "$(grep -c "Would fetch" "$WORK/out")" = 5 ] &&
 		said "$GOOD"
 }
-check "lists the 6 files of ${GOOD} (manifest included) and copies nothing" dry_run
+check "lists the 5 files of ${GOOD} (manifest included) and copies nothing" dry_run
 
 echo "--tier (BACKUP_OFFSITE_LAYOUT=tiered)"
 TIERED=2026-11-02_030000
 TIERED_EPOCH="$(stamp_epoch "$TIERED")"
-BACKUP_S3_BUCKET=s3://backups/tiered BACKUP_OFFSITE_LAYOUT=tiered backup_run "$TIERED" mongodb-audit,mysql,checkpoints,spire,risk,pitr
+BACKUP_S3_BUCKET=s3://backups/tiered BACKUP_OFFSITE_LAYOUT=tiered backup_run "$TIERED" mongodb-audit,mysql,checkpoints,risk,pitr
 # The incremental job (backup-incremental-cronjob.yaml) uploads tiered too:
 # its archives go under daily/ only, next to the dumps and .pitr files.
 BACKUP_DIR="$WORK/local/tiered-archives"
@@ -255,7 +253,7 @@ check "weekly/ and monthly/ hold the audit dump, the mysql-core dump and the man
 export BACKUP_S3_BUCKET=s3://backups/tiered
 daily_default() {
 	fetch --dest "$WORK/fetched-tiered" &&
-		[ "$(find "$WORK/fetched-tiered" -type f | grep -c "$TIERED")" = 6 ] &&
+		[ "$(find "$WORK/fetched-tiered" -type f | grep -c "$TIERED")" = 5 ] &&
 		[ -f "$WORK/fetched-tiered/mysql/financial_scraper_${TIERED}.sql.gz.age" ]
 }
 check "a tiered bucket is read from daily/ by default, in the layout restore-k8s.sh reads" daily_default
@@ -377,7 +375,7 @@ verify() { bash "$ROOT/scripts/verify-backup-key.sh" --identity "$WORK/$1.txt" -
 key_passes() {
 	verify key &&
 		said "Run: ${GOOD}" &&
-		said "Result: PASS (5 component(s) decrypted)"
+		said "Result: PASS (4 component(s) decrypted)"
 }
 check "the backup key decrypts every component of ${GOOD}, fetched from the bucket" key_passes
 age_keys foreign

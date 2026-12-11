@@ -29,7 +29,7 @@ Authentication (ADR-0067): a `keyFile` per replica set, and one user per client,
 
 mongod enforces authentication and `requireTLS`; `packages/persistence/tests/db/mongo-users.db.spec.ts` proves each user gets `Unauthorized` outside its scope.
 
-TLS: [MySQL](../deployment/MYSQL_TLS.md), [Redis](../deployment/REDIS_TLS.md). SPIRE keeps its datastore in SQLite, not in MySQL ([ADR-0065](../adr/0065-spire-datastore-sqlite-and-4h-svid-ttl.md)).
+TLS: [MySQL](../deployment/MYSQL_TLS.md), [Redis](../deployment/REDIS_TLS.md).
 
 ## Redis — who uses it, with which keys
 

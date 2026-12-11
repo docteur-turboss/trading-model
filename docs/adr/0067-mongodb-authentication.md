@@ -39,7 +39,7 @@
 | Alternative | Reason for Rejection |
 | --- | --- |
 | No authentication, NetworkPolicies only | A compromised pod allowed to reach Mongo can rewrite the audit trail |
-| x.509 client authentication from the SPIRE SVIDs | MongoDB maps a certificate subject to a user, not a SPIFFE ID, and the SVIDs rotate hourly: more work, a possible later step |
+| x.509 client authentication from the SPIFFE SVIDs | MongoDB maps a certificate subject to a user, not a SPIFFE ID, and the SVIDs rotate hourly: more work, a possible later step |
 | Enforce authentication in one release | A rolling restart mixes members with and without `keyFile` (the set breaks), and the services restart before their users exist |
 | Credentials in the connection string | The URI is logged at start and stored in a ConfigMap |
 

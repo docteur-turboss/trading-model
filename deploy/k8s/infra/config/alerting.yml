@@ -81,13 +81,13 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#edge-proxy-probe-failing'
 
       - alert: CertificateExpiry
-        expr: probe_ssl_earliest_cert_expiry{job="blackbox-exporter"} - time() < 5400
-        for: 5m
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-exporter"} - time() < 900
+        for: 2m
         labels:
           severity: critical
         annotations:
           summary: 'SVID close to expiry on {{ $labels.service }}'
-          description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
+          description: 'The served X.509-SVID expires in less than 15 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
 
       - alert: MongoServerCertificateExpiring
@@ -101,17 +101,6 @@ groups:
           summary: 'mongo-audit certificate close to expiry on {{ $labels.instance }}'
           description: 'The server certificate served by {{ $labels.instance }} expires in less than 7 days: cert-manager has not renewed it or the tls-reload sidecar has not reloaded mongod; audit-logger and the exporter are refused when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#mongoservercertificateexpiring'
-
-      - alert: SpireSvidSigningFailing
-        # A server that is ready but no longer issues: seen well before CertificateExpiry.
-        expr: sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid[15m])) > 0 unless sum(rate(spire_server_server_ca_sign_x509_svid[15m])) > 0
-        for: 10m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'SPIRE server signs no requested SVID'
-          description: 'SVIDs are requested from the SPIRE server but none has been signed for 10 minutes: they are not renewed and mTLS calls fail when they expire.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
 
       - alert: HttpCircuitBreakerRejecting
         expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
@@ -221,7 +210,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mongodb-audit"}) or absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="spire"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mongodb-audit"}) or absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
         for: 26h
         labels:
           severity: warning
@@ -930,8 +919,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubecontaineroomkilled'
 
       # Compared with the wanted replicas: a workload scaled to 0 stays silent.
-      # Covers spire-server (one replica, SVIDs expire about 2 h after it
-      # stops), the databases and a lost node (ADR-0056: no Node objects).
+      # Covers the databases and a lost node (ADR-0056: no Node objects).
       - alert: KubeWorkloadUnavailable
         expr: |
           (max by (namespace, deployment) (kube_deployment_spec_replicas) > 0 and max by (namespace, deployment) (kube_deployment_status_replicas_available) == 0)

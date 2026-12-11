@@ -42,7 +42,9 @@ CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01
 API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+risk:admin:<secret> injected by ci-render.mjs
 SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vxE 'edge-proxy|financial-scraper-collector' | tr '\n' ' ')" # nginx; an instance of financial-scraper
 # First-party images: the IMAGES of deploy.yml.
-IMAGES="$SERVICES spire-tools backup-tools db-migrate"
+IMAGES="$SERVICES backup-tools db-migrate"
+# shortcut: release N-1 still runs SPIRE (spire-tools image); drop once N-1 has no SPIRE.
+PREVIOUS_IMAGES="$IMAGES spire-tools"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
 # Release N-1 checkout, image digests: kept between the
 # steps of the CI job, removed by `delete`.
@@ -98,11 +100,6 @@ restart() {
 	$KN rollout restart "$1" && rollout "$@"
 }
 
-# spire-server CLI command `$@` on its API socket.
-spire_server() {
-	$KN exec deployment/spire-server -c spire-server -- /opt/spire/bin/spire-server "$@" -socketPath /run/spire/server-sockets/api.sock
-}
-
 # Polls `$2` (a shell command) every 5s until it succeeds or `$1` seconds pass.
 wait_for() {
 	local timeout="$1" check="$2" waited=0
@@ -127,16 +124,18 @@ retry() {
 
 # Builds the 10 images of the checkout `$1` as ghcr.io/trading-model/<image>:$2 (compose `image:` names them).
 build_images() {
-	local root="$1" svc have="" missing=""
+	local root="$1" svc have="" missing="" spire=""
 	# N-1 may predate a service: its image is a stand-in built from this checkout.
 	# list first: `| grep -q` exits early and SIGPIPEs compose under pipefail
 	local listed; listed=$(docker compose -f "$root/docker-compose.yml" config --services)
 	for svc in $SERVICES; do
 		if grep -qx "$svc" <<<"$listed"; then have="$have $svc"; else missing="$missing $svc"; fi
 	done
+	# shortcut: N-1 still builds spire-tools (spire-bootstrap); drop once N-1 has no SPIRE.
+	grep -qx spire-bootstrap <<<"$listed" && spire=spire-bootstrap
 	export IMAGE_TAG="$2"
 	# shellcheck disable=SC2086
-	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have spire-bootstrap migrate
+	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have $spire migrate
 	# shellcheck disable=SC2086
 	[ -z "$missing" ] || retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
 	retry 3 docker build -q -t "ghcr.io/trading-model/backup-tools:$2" "$root/deploy/backup"
@@ -155,8 +154,9 @@ previous_checkout() {
 # resolves them in the registry. `kind load` imports images under their tag
 # only: a reference by digest is added, so pods pinned by digest find them.
 node_digests() {
-	local node="${CLUSTER}-control-plane" img ref digest n
-	for img in $IMAGES; do
+	local node="${CLUSTER}-control-plane" img ref digest n images="$IMAGES"
+	[ "$1" != previous ] || images="$PREVIOUS_IMAGES"
+	for img in $images; do
 		ref="ghcr.io/trading-model/$img"
 		digest="$(docker exec "$node" ctr -n k8s.io images ls "name==$ref:$1" | awk 'NR == 2 {print $3}')"
 		[ -n "$digest" ] || fail "$ref:$1 is not in the kind node" || return
@@ -180,7 +180,7 @@ pull_previous_images() {
 		released="$(bash "$PREVIOUS/deploy/k8s/scripts/release.sh" deployments)"
 	fi
 	released=" $(echo $released) spire-tools backup-tools db-migrate "
-	for img in $IMAGES; do
+	for img in $PREVIOUS_IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
 			continue
@@ -202,7 +202,8 @@ pull_previous_images() {
 
 release_images() {
 	local img
-	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:latest ghcr.io/trading-model/$img:previous"; done
+	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:latest"; done
+	for img in $PREVIOUS_IMAGES; do echo "ghcr.io/trading-model/$img:previous"; done
 }
 
 images() {
@@ -216,7 +217,7 @@ images() {
 		build_images "$PREVIOUS" previous
 	fi
 	# Same sources build the same image: a label keeps N-1 digests apart from N.
-	for img in $IMAGES; do
+	for img in $PREVIOUS_IMAGES; do
 		echo "FROM ghcr.io/trading-model/$img:previous" |
 			docker build -q --label trading-model.kind-release=previous -t "ghcr.io/trading-model/$img:previous" - >/dev/null
 	done
@@ -285,7 +286,7 @@ identities() {
 		bash scripts/deploy-identity.sh app --namespace "$NS" >"$WORK/app.kubeconfig" &&
 		bash scripts/deploy-identity.sh cluster --namespace "$NS" --environment staging >"$WORK/cluster.kubeconfig") || return 1
 	local as_cluster="kubectl --kubeconfig $WORK/cluster.kubeconfig" as_app="kubectl --kubeconfig $WORK/app.kubeconfig"
-	forbidden "deploy-cluster could bind itself to spire-agent" $as_cluster create clusterrolebinding x --clusterrole=spire-agent --serviceaccount="$NS:deploy-cluster" || return
+	forbidden "deploy-cluster could bind itself to promtail" $as_cluster create clusterrolebinding x --clusterrole=promtail --serviceaccount="$NS:deploy-cluster" || return
 	# stderr dropped: kubectl warns that nodes/proxy is not namespace scoped, which is not the answer
 	[ "$($as_cluster auth can-i get nodes/proxy 2>/dev/null || true)" = no ] || fail "deploy-cluster can get nodes/proxy" || return
 	[ "$($as_app auth can-i get secrets -n kube-system 2>/dev/null || true)" = no ] || fail "deploy-app can read Secrets of kube-system" || return
@@ -360,7 +361,7 @@ apply_release() {
 	# As deploy.yml: cluster-scope documents with deploy-cluster, the rest with deploy-app.
 	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" cluster |
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
-	# "Apply SPIFFE node components": the node agents of this checkout
+	# "Apply node agents": the node agents of this checkout
 	# (node-exporter is new in it, ADR-0056), with deploy-cluster.
 	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" |
 		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
@@ -378,6 +379,7 @@ wait_node_agents() {
 
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
+	# shortcut: N-1 still runs SPIRE (agent, SPIFFE CSI driver); drop once N-1 has no SPIRE.
 	log "release N-1: node agents (SPIRE agent, SPIFFE CSI driver, promtail)"
 	$K kustomize "$PREVIOUS/deploy/k8s/overlays/staging/node-agents" | $K apply -f -
 	# The overlay mounts the SPIFFE CSI socket: the driver must be registered first, or
@@ -590,6 +592,8 @@ upgrade() {
 		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
 		# as the first Helm deploy of deploy.yml), on the images of N-1. Remove after the first Helm release.
 		log "the chart adopts the services of N-1 (helm --take-ownership, images of N-1)"
+		# The chart's pods mount certificates of the Issuer spiffe-ca, which the overlay of N brings later.
+		$KN apply -f "$ROOT/deploy/k8s/infra/spiffe-ca.yaml" || return 1
 		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || fail "the chart did not adopt the services of N-1" || return
 		before_templates="$(templates)"
 	fi
@@ -860,45 +864,29 @@ verify_observability() {
 	wait_for 180 prometheus_targets_down
 	# A failed probe turns the restart of a pod into SLOAvailabilityFastBurn (issue #3849).
 	wait_for 180 '[ "$(prometheus_value "min(probe_success{job=\"blackbox-exporter\"})")" = 1 ]'
-	# The names read by SpireSvidSigningFailing, on the real server. The batch RPC
-	# series needs an agent call: a restarted agent renews its SVIDs at once.
-	$KNODE rollout restart daemonset/spire-agent
-	$KNODE rollout status daemonset/spire-agent --timeout=300s
-	wait_for 180 '[ -n "$(prometheus_value spire_server_server_ca_sign_x509_svid)" ]'
-	wait_for 180 '[ -n "$(prometheus_value spire_server_rpc_svid_v1_svid_batch_new_x509svid)" ]'
 
 	log "Loki receives the pod logs (promtail)"
 	wait_for 180 "$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/label/component/values | grep -q audit-logger"
 
-	verify_spire_server_outage
 	verify_alerts
 	verify_release
+	verify_svid_rotation
 }
 
-wait_spire_server_healthy() {
-	wait_for 60 "spire_server healthcheck"
+# Rotation (ADR-0011): the CSI driver replaces the certificate of a running pod
+# (CI: 30 min, renewed every 10) and the services keep scraping over mTLS with it.
+svid_serial() {
+	$KN exec "$1" -c audit-logger -- node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/var/run/secrets/spiffe.io/tls.crt")).serialNumber)'
 }
 
-# Issue #3599 (ADR-0085: one spire-server pod): during a short outage the
-# services stay ready and mTLS works on the cached SVIDs (4 h TTL: expiry is not covered).
-verify_spire_server_outage() {
-	log "spire-server stopped for 2 min: services ready, mTLS scrapes up"
-	$KN scale deployment/spire-server --replicas=0
-	$KN wait --for=delete pod -l app.kubernetes.io/component=spire-server --timeout=120s
-	sleep 120
-	local deployment deployments
-	deployments="$($KN get deployment -o name)"
-	for deployment in $deployments; do
-		rollout "$deployment" 10
-	done
-	wait_for 60 'prometheus_targets_down spire-server'
-	$KN scale deployment/spire-server --replicas=1
-	rollout deployment/spire-server
-	wait_spire_server_healthy
-	wait_for 60 prometheus_targets_down
-	# The stop itself fires ServiceDown{job=spire-server}: verify_release must not judge it.
-	wait_for 180 '! release_check firing-critical | grep -qF "\"job\":\"spire-server\""'
-	log "  spire-server back and healthy"
+verify_svid_rotation() {
+	local pod first
+	pod="$($KN get pod -l app.kubernetes.io/component=audit-logger -o name | head -1)"
+	first="$(svid_serial "$pod")"
+	log "SVID rotation: waiting for a new certificate in $pod (serial $first)"
+	wait_for 720 '[ "$(svid_serial "$pod")" != "$first" ]'
+	wait_for 120 prometheus_targets_down
+	log "  renewed in place (serial $(svid_serial "$pod")), every target still up over mTLS"
 }
 
 # Restore drill (skipped on PRs that touch no backup code, SKIP_BACKUP_DRILL=true),
@@ -909,37 +897,6 @@ verify_backup_group() {
 	else
 		verify_backup
 	fi
-	verify_identity_without_mysql
-}
-
-# Issue #802 (ADR-0065): with every MySQL pod gone (mysql-0 included), the
-# SPIRE server restarts on its SQLite datastore and a restarted application
-# pod still gets an SVID. MySQL is brought back afterwards.
-verify_identity_without_mysql() {
-	local mysql_replicas
-	mysql_replicas="$($KN get statefulset mysql -o jsonpath='{.spec.replicas}')"
-	log "SVIDs without MySQL: statefulset mysql scaled to 0 (was $mysql_replicas)"
-	$KN scale statefulset mysql --replicas=0
-	$KN wait --for=delete pod mysql-0 --timeout=300s
-	restart deployment/spire-server
-	wait_spire_server_healthy
-	# A datastore read: the entries are served from SQLite, not MySQL.
-	wait_for 60 "spire_server entry count | grep -Eq '[1-9]'"
-	log "  SPIRE server healthy without MySQL"
-	restart deployment/audit-logger
-	local pod pods
-	# Pods of the old ReplicaSet may still be terminating: skipped. Captured
-	# first so a kubectl failure stops the step (set -e) instead of an empty loop.
-	pods="$($KN get pod -l app.kubernetes.io/component=audit-logger -o go-template --template '{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}')"
-	[ -n "$pods" ] || fail "no audit-logger pod found" || return
-	for pod in $pods; do
-		$KN exec "$pod" -c audit-logger -- test -s /run/spire/svid/svid.pem || fail "$pod restarted without MySQL has no SVID" || return
-		log "  $pod has its SVID"
-	done
-	log "  restarted audit-logger pods got their SVID"
-	$KN scale statefulset mysql --replicas="$mysql_replicas"
-	rollout statefulset/mysql 600
-	log "  MySQL back ($mysql_replicas replicas)"
 }
 
 # Issue #599 (telemetry started after Express recorded nothing). Jaeger is read through a
@@ -1208,11 +1165,6 @@ symbol_ts_indexes() {
 	mysql_root "SELECT CONCAT(COUNT(DISTINCT CASE WHEN index_name IN ('idx_candles_symbol_ts','idx_tickers_symbol_ts') THEN index_name END), ' ', COUNT(DISTINCT CASE WHEN index_name IN ('idx_candles_symbol','idx_tickers_symbol') THEN index_name END)) FROM information_schema.statistics WHERE table_schema = 'financial_scraper'" | tr -d '\r'
 }
 
-# sha256 of the SPIRE trust bundle: unchanged as long as the CA keys are.
-spire_bundle() {
-	spire_server bundle show | sha256sum | cut -d' ' -f1
-}
-
 runner() {
 	$KN exec restore-runner -- sh -c "$1"
 }
@@ -1225,7 +1177,7 @@ inspector() {
 # `kill-switch[/rearm]` with body `$2` through edge-proxy and the risk:admin + risk:rearm key, actor = key name (ADR-0059).
 risk_admin() {
 	if [ "$1" = status ]; then
-		$KN exec deployment/risk-execution -c risk-execution -- node -e 'const f=require("fs"),d="/run/spire/svid/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
+		$KN exec deployment/risk-execution -c risk-execution -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u]=process.argv.slice(1);const q=require("https").request(u,{method:m,headers:{"content-type":"application/json"},cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>r.pipe(process.stdout));q.on("error",()=>process.exit(1));q.end()' GET https://localhost:3000/admin/status
 		return
 	fi
 	$KN port-forward svc/edge-proxy 18452:8080 >/dev/null 2>&1 &
@@ -1270,15 +1222,14 @@ json_field() {
 audit_metric() {
 	local pod
 	for pod in $($KN get pods -l app.kubernetes.io/component=audit-logger -o jsonpath='{.items[*].metadata.name}'); do
-		$KN exec "$pod" -c audit-logger -- node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' https://localhost:3000/metrics 2>/dev/null |
+		$KN exec "$pod" -c audit-logger -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' https://localhost:3000/metrics 2>/dev/null |
 			awk -v name="$1" '$1 == name {print int($2)}'
 	done
 }
 
 # The services writing to the databases, stopped during a restore
 # (BACKUP_DR.md): a write between the dump restore and the binlog / oplog
-# replay would make the replay fail. The SPIRE server (SQLite on its own
-# volume, ADR-0065) is stopped and restarted by restore-k8s.sh itself.
+# replay would make the replay fail.
 MONGO_WRITERS="audit-logger"
 MYSQL_WRITERS="financial-scraper financial-scraper-collector"
 
@@ -1320,8 +1271,6 @@ verify_backup() {
 	mysql_root "CREATE DATABASE restore_drill; CREATE TABLE restore_drill.markers (id INT PRIMARY KEY); INSERT INTO restore_drill.markers VALUES (1), (2), (3);"
 	# Past retention (1827 days) and in the dump: restore-k8s.sh must purge it (issue #743).
 	mysql_root "INSERT INTO financial_scraper.market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ('DRILLEXP', 'spot', 'drill', 1, 1, 1, 1, 1, NOW() - INTERVAL 2000 DAY, NOW() - INTERVAL 2000 DAY);"
-	local bundle_before
-	bundle_before="$(spire_bundle)"
 	# Engaged before the backup, re-armed after it: the restore must bring it back (issue #1933).
 	risk_admin kill-switch '{"scope":"symbol","symbol":"BTCUSDT","reason":"restore_drill"}' >/dev/null
 
@@ -1362,9 +1311,9 @@ verify_backup() {
 	inspector "grep -qx 'backup_last_status{component=\"offsite\"} 1' /backups/metrics/backup.prom"
 	local offsite
 	offsite="$($KN exec deployment/backup-s3 -- sh -c "find /data/backups/staging -name '*.age' | wc -l")"
-	# 5 dumps + 2 PITR starting points (mysql, mongodb-audit) + the
+	# 4 dumps + 2 PITR starting points (mysql, mongodb-audit) + the
 	# run manifest (backup-lib.sh, write_manifest).
-	[ "$offsite" -ge 8 ] || fail "only $offsite encrypted file(s) copied off-site (expected 8)" || return
+	[ "$offsite" -ge 7 ] || fail "only $offsite encrypted file(s) copied off-site (expected 7)" || return
 	local listed
 	listed="$(inspector "find /backups/manifests -name 'manifest_*.json.age' | wc -l")"
 	[ "$listed" -ge 1 ] || fail "the backup run wrote no manifest: restore-k8s.sh would find nothing to restore" || return
@@ -1432,7 +1381,7 @@ verify_backup() {
 
 	drill_disaster
 	step_started=$SECONDS
-	log "restore drill: disaster (audit database, markers, MySQL volume deleted, SPIRE volume deleted)"
+	log "restore drill: disaster (audit database, markers, MySQL volume deleted)"
 	mongo_eval mongodb-audit "db.getSiblingDB('restore_drill').dropDatabase()" >/dev/null
 	mongo_eval mongodb-audit "db.getSiblingDB('audit').dropDatabase()" >/dev/null
 	[ "$(audit_chain | json_field count)" = "0" ] || fail "the audit database survived its drop: the drill tests nothing" || return
@@ -1443,20 +1392,6 @@ verify_backup() {
 	$KN scale statefulset/mysql --replicas=1
 	rollout statefulset/mysql
 	chart mysql-users "$ROOT" "$WORK/digests-current" || return 1
-	local claim
-	claim="$($KN get pvc spire-server-data -o json |
-		node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));
-			console.log(JSON.stringify({apiVersion:"v1",kind:"PersistentVolumeClaim",
-				metadata:{name:p.metadata.name,labels:p.metadata.labels},
-				spec:{accessModes:p.spec.accessModes,resources:p.spec.resources}}))')"
-	$KN scale deployment/spire-server --replicas=0
-	$KN wait --for=delete pod -l app.kubernetes.io/component=spire-server --timeout=120s || true
-	$KN delete pvc spire-server-data --wait=true
-	echo "$claim" | $KN apply -f -
-	$KN scale deployment/spire-server --replicas=1
-	rollout deployment/spire-server
-	wait_spire_server_healthy
-	[ "$(spire_bundle)" != "$bundle_before" ] || fail "the SPIRE server kept its CA after losing its volume: the drill tests nothing" || return
 	drill_record disaster $((SECONDS - step_started))
 
 	log "restore drill: total loss, backup-data unused: scripts/fetch-offsite.sh --pitr from the off-site bucket"
@@ -1468,11 +1403,11 @@ verify_backup() {
 	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The run: 5 dumps + 2 PITR starting points + the run manifest, which
+	# The run: 4 dumps + 2 PITR starting points + the run manifest, which
 	# restore-k8s.sh selects and verifies with; then the archives replayed.
-	fetched="$(runner "find /restore -type f \( -name '*.archive.gz.age' -o -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name 'data_*.tar.age' -o -name 'keys_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 8 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (5 dumps, 2 PITR starting points, run manifest)"
+	fetched="$(runner "find /restore -type f \( -name '*.archive.gz.age' -o -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
+	[ "$fetched" -eq 7 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (4 dumps, 2 PITR starting points, run manifest)"
 		return 1
 	}
 	for dir in mysql/binlog mongodb/oplog/mongodb-audit; do
@@ -1496,7 +1431,7 @@ verify_backup() {
 	# Output kept: restore-k8s.sh logs the duration of each component.
 	local restore_log
 	restore_log="$(mktemp)"
-	with_identity "$restore --components mongodb-audit,mysql,checkpoints,spire,risk --until $until" | tee "$restore_log"
+	with_identity "$restore --components mongodb-audit,mysql,checkpoints,risk --until $until" | tee "$restore_log"
 	restore_seconds=$((SECONDS - started))
 	drill_record_components "$restore_log"
 	rm -f "$restore_log"
@@ -1527,7 +1462,6 @@ verify_backup() {
 		log "MySQL: the row past its retention came back with the restore (post-restore purge missing)"
 		return 1
 	}
-	[ "$(spire_bundle)" = "$bundle_before" ] || fail "the SPIRE trust bundle differs: the CA keys were not restored" || return
 	risk_admin status | grep -q '"BTCUSDT":"restore_drill"' || fail "risk-execution: the kill switch engaged before the backup is off after the restore" || return
 	# Up to the instant: every audit event written after the dump too, with
 	# the same hashes, and every dead letter.
@@ -1588,18 +1522,7 @@ verify_backup() {
 	[ "$ttl_audit" = 1 ] || fail "TTL index missing after restore (audit: $ttl_audit)" || return
 	log "  TTL index of audit_events restored"
 
-	# The SPIRE server came back with the restored CA: the agents still hold
-	# SVIDs from the CA of the wiped volume until they bootstrap again
-	# (rebootstrap_mode, 1 min, ADR-0065). Restart them now and wait for the
-	# CSI driver, or the writers cannot mount the Workload API socket and never
-	# become ready.
 	drill_record verify_data $((SECONDS - step_started))
-	step_started=$SECONDS
-	log "restore drill: SPIRE agents re-attested against the restored CA"
-	$KNODE rollout restart daemonset/spire-agent
-	wait_node_agents
-
-	drill_record spire_agents_reattest $((SECONDS - step_started))
 	step_started=$SECONDS
 	log "restore drill: writers restarted"
 	for writer in $MONGO_WRITERS $MYSQL_WRITERS; do
@@ -1624,7 +1547,7 @@ verify_backup() {
 		return 1
 	}
 	log "  audit-logger verified the restored chain up to $(audit_metric audit_chain_verified_sequence | sort -n | tail -1)"
-	log "  MongoDB (audit), MySQL and the SPIRE CA restored"
+	log "  MongoDB (audit) and MySQL restored"
 	log "  workloads still get trusted SVIDs: Prometheus scrapes every target over mTLS"
 	wait_for 300 prometheus_targets_down
 	drill_record verify_services $((SECONDS - step_started))
@@ -1670,9 +1593,6 @@ dump() {
 	$KN logs loki-0 -c loki --previous --tail=100 2>&1 | cut -c1-300 || true
 	$KNODE logs ds/promtail --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
-	echo "===== spire-server (spire-entries)"
-	$KN logs deploy/spire-server -c spire-entries --tail=40 2>&1 || true
-	$KNODE logs daemonset/spire-agent --tail=40 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
 	for workload in binance-stub financial-scraper-collector financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
 		echo "===== deployment/$workload"
@@ -1735,7 +1655,7 @@ verify_group)
 	esac
 	;;
 *)
-	steps="images load cluster deploy upgrade smoke verify verify_egress verify_mongo_ingress verify_db_ingress verify_mysql_tls verify_redis_tls verify_identity_without_mysql verify_release verify_alerts verify_backup verify_traces dump delete"
+	steps="images load cluster deploy upgrade smoke verify verify_egress verify_mongo_ingress verify_db_ingress verify_mysql_tls verify_redis_tls verify_release verify_alerts verify_backup verify_traces dump delete"
 	[[ " $steps " == *" $1 "* ]] || {
 		echo "usage: $0 [all|verify_group <network|observability|backup>|${steps// /|}]" >&2
 		exit 64

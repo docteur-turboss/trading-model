@@ -308,6 +308,7 @@ jobs:
           up -d --wait --wait-timeout 600
           financial-scraper trader-trainer
           api-gateway audit-logger model-evaluator risk-execution decision-consumer edge-proxy
+          docker-socket-proxy
       # Issue #844: no container of the started stack may publish on every interface.
       - name: "No port published on 0.0.0.0 or ::"
         run: |
@@ -362,7 +363,7 @@ jobs:
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml -f tests/e2e/docker-compose.e2e.yml down -v
 
   # Deploy the staging overlay and the chart on kind as deploy.yml does, run its
-  # smoke test and release gate, and check SPIRE identities, the data flow, the
+  # smoke test and release gate, and check SPIFFE identities, the data flow, the
   # external path and observability.
   # Images of release N-1 (pulled) and N (built), saved once for the three k8s groups (run-kind.sh images).
   k8s-images:
@@ -545,7 +546,7 @@ jobs:
         run: bash tests/k8s/run-kind.sh upgrade
       - name: Smoke test (deploy.yml gate)
         run: bash tests/k8s/run-kind.sh smoke
-      # Restore drill (~6 min): kept on tags, pushes and PRs touching backups, jobs, migrations, SPIRE, the databases or their services (issues #870, #1049).
+      # Restore drill (~6 min): kept on tags, pushes and PRs touching backups, jobs, migrations, the databases or their services (issues #870, #1049).
       - name: Decide the restore drill
         if: ${{ matrix.group != 'staging-local' }}
         id: drill
@@ -553,7 +554,7 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # A failing git diff must run the drill, never skip it.
             changed=$(git diff --name-only HEAD^1 HEAD) || changed='?'
-            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|mongo|spire|compose/spire|k8s/jobs|k8s/spire|k8s/scripts|migrate)/|deploy/k8s/infra/(mongo|mysql)|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
+            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|mongo|k8s/jobs|k8s/scripts|migrate)/|deploy/k8s/infra/(mongo|mysql)|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi

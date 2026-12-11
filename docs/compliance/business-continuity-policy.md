@@ -17,7 +17,7 @@ This policy defines the Business Continuity (BC) and Disaster Recovery (DR) fram
 
 | Tier | Definition | Services | Maximum Tolerable Downtime (MTD) |
 |---|---|---|---|
-| **T1 — Critical** | Core platform function; loss immediately impacts compliance or security | spire-server | 15 minutes |
+| **T1 — Critical** | Core platform function; loss immediately impacts compliance or security | cert-manager and its CSI driver (SVID issuance) | 15 minutes |
 | **T2 — High** | Core business function; loss significantly impacts platform capability | audit-logger, trader-trainer | 1 hour |
 | **T3 — Medium** | Supporting function; loss impacts operations but not compliance | financial-scraper, api-gateway | 4 hours |
 | **T4 — Low** | Non-critical; loss has minimal operational impact | monitoring stack | 24 hours |
@@ -26,14 +26,14 @@ This policy defines the Business Continuity (BC) and Disaster Recovery (DR) fram
 
 | Service Tier | Recovery Time Objective (RTO) | Recovery Point Objective (RPO) |
 |---|---|---|
-| **T1 — Critical** | ≤ 15 minutes | ≤ 24 hours (SPIRE, daily backup) |
+| **T1 — Critical** | ≤ 15 minutes | none (no data: a lost CA is recreated) |
 | **T2 — High** | ≤ 1 hour | ≤ 5 minutes |
 | **T3 — Medium** | ≤ 4 hours | ≤ 1 hour |
 | **T4 — Low** | ≤ 24 hours | ≤ 24 hours |
 
 **Two RTOs, two meanings.** The service-tier RTO above is the time to get the
 *service* running again when its data store is intact (restart, reschedule,
-failover to a replica, SVID re-issue): T1 spire-server
+failover to a replica, SVID re-issue): T1 cert-manager
 15 minutes, T2 audit-logger and trader-trainer 1 hour. The
 **data-store RTO** of [BACKUP_DR.md](../deployment/BACKUP_DR.md) (4 hours;
 1 hour for trained agents) is the time to
@@ -46,8 +46,7 @@ whose data is lost is back within the data-store RTO, not the tier RTO.
 **1 hour** of an incident: MongoDB `mongo-audit`, MySQL
 `financial_scraper` (hourly binlog / oplog archives,
 point-in-time restore over the last 72 hours, daily backups for 30 days before
-that). The SPIRE datastore and CA keys (SQLite on the server volume, ADR-0065)
-are backed up daily (24 h). This is the
+that). This is the
 RPO of the data behind every tier: the ≤ 5 minutes of T2 (audit-logger) is not
 met for its data, which is recovered to within 1 hour.
 
@@ -60,7 +59,7 @@ met for its data, which is recovered to within 1 hour.
 | **Single service crash** | High | Isolated | L4 — Low |
 | **Database node failure** | Medium | High (data unavailable) | L2 — High |
 | **Redis cluster failure** | Medium | Critical (message routing) | L1 — Critical |
-| **SPIRE server outage** | Low | Critical (no new SVIDs) | L1 — Critical |
+| **SVID issuance outage** (cert-manager or its CSI driver) | Low | Critical (no new SVIDs) | L1 — Critical |
 | **Full region failure** | Low | Critical (full platform) | L1 — Critical |
 | **CI/CD pipeline compromise** | Low | High (supply chain risk) | L2 — High |
 | **Cryptographic key compromise** | Low | Critical (full rebuild) | L1 — Critical |
@@ -82,22 +81,18 @@ met for its data, which is recovered to within 1 hour.
 4. **Backup:** daily dump plus hourly oplog archives, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031).
 5. **Verification:** Replica set status: `rs.status().ok === 1`
 
-#### 3.2.3 SPIRE Server Outage
+#### 3.2.3 SVID Issuance Outage
 
-1. **Detection:** SVID renewal failure alerts from all services
-2. **Impact:** No new SVIDs, no renewal. Existing SVIDs valid for up to the configured TTL.
-3. **Response:**
-   - Diagnose SPIRE server (spire-server) and agent health
-   - Reconcile workload entries (`spire-entries` sidecar in K8s, `spire-bootstrap` in compose)
-   - Restart `spiffe-helper` sidecars to re-fetch SVIDs
-4. **Escalation:** If unrecoverable within 2 hours (SVIDs live 4 hours and are renewed at half-life, ADR-0065), restore the SPIRE datastore and CA keys (one tar) from the daily backup: `restore-k8s.sh --components spire`
-5. **Recovery:** With both restored the trust bundle is unchanged and workloads keep their SVIDs; re-bootstrap with re-enrolment of all workloads only if no backup is usable
+1. **Detection:** `CertificateExpiry` (under 15 minutes left), pods stuck on a CSI mount error
+2. **Impact:** No new SVIDs, no renewal. Existing SVIDs stay valid about 20 minutes after a missed renewal (1 h lifetime).
+3. **Response:** [runbook-certificate-expiry](../operations/runbooks/runbook-certificate-expiry.md): cert-manager, the CSI driver, the CA Issuer `spiffe-ca`
+4. **Recovery:** The CA is not backed up: if its Secret is lost, cert-manager creates a new one; restart every Deployment so that every pod trusts it
 
 #### 3.2.4 Full Platform Outage
 
 1. **Detection:** Complete loss of platform monitoring
 2. **Response:** Maintainer notified via out-of-band communication
-3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), SPIRE, the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
+3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
 
 ## 4. Backup Strategy
 
@@ -106,7 +101,7 @@ Backup schedule, retention, encryption, verification and restore drills: see [BA
 ## 5. Dependency Order for Recovery
 
 ```
-SPIRE Server ────────────────────┐
+cert-manager ────────────────────┐
                                 │
                                 ├──► All Other Services
 Database (MongoDB/MySQL/Redis)──┤
@@ -117,7 +112,7 @@ Monitoring Stack ───────────────┘
 **Ordered recovery sequence:**
 
 1. **Databases** — MongoDB, MySQL, Redis (restore from backup if needed)
-2. **SPIRE Server** — restore SPIRE datastore, reconcile entries, re-issue SVIDs
+2. **cert-manager and its CSI driver** — issue the SVIDs (a new CA if it was lost)
 3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside each service (ADR-0073)
 4. **Monitoring Stack** — Prometheus, Grafana, Loki, Jaeger
 
@@ -132,7 +127,7 @@ Monitoring Stack ───────────────┘
 
 | Activity | Frequency | Success Criteria |
 |---|---|---|
-| **Backup restoration test** | Every CI run (K8s) | Restored data and SPIRE trust bundle identical to the backed-up state |
+| **Backup restoration test** | Every CI run (K8s) | Restored data identical to the backed-up state |
 | **Certificate expiry simulation** | Quarterly | Auto-renewal completes without manual intervention |
 | **Tabletop exercise** | Annual | Maintainer executes the response within RTO |
 | **Full recovery drill** | Annual | Complete platform recovery within 4 hours |

@@ -83,7 +83,7 @@ alertmanager:
           resources: {requests: {storage: 1Gi}}
 
 prometheus:
-  # Its SPIFFE ID (deploy/spire/k8s-entries.sh); created in monitoring.yaml.
+  # Created in monitoring.yaml.
   serviceAccount: {create: false, name: prometheus}
   # Service `prometheus` of deploy/k8s/infra/monitoring.yaml (the Grafana datasource, shared with compose).
   service: {enabled: false}
@@ -108,33 +108,25 @@ prometheus:
         spec:
           accessModes: [ReadWriteOnce]
           resources: {requests: {storage: 50Gi}}
-    # SPIFFE mTLS to the services (ADR-0011): spiffe-helper writes the SVID into `svid`.
-    # Native sidecar: Prometheus starts once the SVID exists, since a scrape pool
-    # whose tls_config file is missing at startup is never created again (issue #425).
-    initContainers:
-      - name: spiffe-helper
-        image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-        restartPolicy: Always
-        startupProbe:
-          httpGet: {path: /ready, port: 8081}
-          periodSeconds: 1
-          failureThreshold: 120
-        args: [-config, /etc/spiffe-helper/helper.conf]
-        volumeMounts: &spiffe-mounts
-          - {name: spiffe-helper-config, mountPath: /etc/spiffe-helper, readOnly: true}
-          - {name: spire-agent-socket, mountPath: /run/spire/agent-sockets}
-          - {name: svid, mountPath: /run/spire/svid}
-        securityContext: &restricted
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities: {drop: [ALL]}
-    volumes: &spiffe-volumes
-      # ConfigMap of the services' chart (deploy/helm/trading-model).
-      - {name: spiffe-helper-config, configMap: {name: spiffe-helper}}
-      - {name: spire-agent-socket, csi: {driver: csi.spiffe.io, readOnly: true}}
-      - {name: svid, emptyDir: {}}
+    # SPIFFE mTLS to the services (ADR-0011): the cert-manager CSI driver writes the
+    # certificate before the pod starts (a scrape pool whose tls_config file is missing
+    # at startup is never created again, issue #425). Same attributes as the chart's tm.spiffe.
+    volumes:
+      - name: spiffe
+        csi:
+          driver: csi.cert-manager.io
+          readOnly: true
+          volumeAttributes:
+            csi.cert-manager.io/issuer-name: spiffe-ca
+            csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/prometheus
+            csi.cert-manager.io/dns-names: prometheus
+            csi.cert-manager.io/key-algorithm: ECDSA
+            csi.cert-manager.io/duration: 1h
+            csi.cert-manager.io/renew-before: 20m
+            # fsGroup of the Prometheus pods (operator default).
+            csi.cert-manager.io/fs-group: "2000"
     volumeMounts:
-      - {name: svid, mountPath: /run/spire/svid, readOnly: true}
+      - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}
     # Every job: the chart selects no ServiceMonitor. One per service over mTLS (its
     # server name is its ServiceAccount, the collector's is financial-scraper), the
     # exporters, blackbox probes, the kubelets (kubeletTLS below).
@@ -143,9 +135,9 @@ prometheus:
       - job_name: '{{ . }}'
         scheme: https
         tls_config:
-          ca_file: /run/spire/svid/bundle.pem
-          cert_file: /run/spire/svid/svid.pem
-          key_file: /run/spire/svid/svid_key.pem
+          ca_file: /var/run/secrets/spiffe.io/ca.crt
+          cert_file: /var/run/secrets/spiffe.io/tls.crt
+          key_file: /var/run/secrets/spiffe.io/tls.key
           server_name: {{ trimSuffix "-collector" . }}
         kubernetes_sd_configs:
           - role: pod
@@ -173,8 +165,6 @@ prometheus:
           - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: {{ index $p 1 }}, action: keep}
           - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
       {{- end }}
-      - job_name: 'spire-server'
-        static_configs: [{targets: ['spire-server:9988']}]
       - job_name: 'loki'
         static_configs: [{targets: ['loki:3100']}]
       - job_name: 'otel-collector'

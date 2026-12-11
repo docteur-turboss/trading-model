@@ -55,7 +55,7 @@ permissions:
 env:
   IMAGES: >-
     financial-scraper trader-trainer
-    api-gateway audit-logger model-evaluator risk-execution decision-consumer spire-tools backup-tools db-migrate
+    api-gateway audit-logger model-evaluator risk-execution decision-consumer backup-tools db-migrate
 
 concurrency:
   group: deploy-${{ inputs.environment }}
@@ -645,8 +645,8 @@ jobs:
           fi
           echo "VERIFY_BASELINE_FILE=$f" >>"$GITHUB_ENV"
 
-      # Namespace and the other cluster-scope objects of the overlay (the
-      # ClusterRoles of the SPIRE server): the cluster identity applies them,
+      # Namespace and the other cluster-scope objects of the overlay: the
+      # cluster identity applies them,
       # the application identity applies the rest ("Apply overlay").
       - name: Apply cluster-scope objects
         if: ${{ !inputs.preflight_only }}
@@ -946,9 +946,9 @@ jobs:
             Server-side dry-run of the apply=${{ steps.dry_run.outcome }}
         run: bash scripts/preflight-summary.sh "$ENV" "$TAG"
 
-      # SPIRE agent + SPIFFE CSI driver, in the privileged trading-model-node
+      # promtail + node-exporter, in the privileged trading-model-node
       # namespace: the application namespace (restricted) cannot host them.
-      - name: Apply SPIFFE node components
+      - name: Apply node agents
         if: ${{ !inputs.preflight_only }}
         id: node_agents
         shell: bash
@@ -976,7 +976,7 @@ jobs:
         run: |
           bash deploy/k8s/scripts/release.sh record-redis "$NAMESPACE" >"$RUNNER_TEMP/redis-revisions"
 
-      # Databases, observability and SPIRE (kustomize overlay); the services are the chart ("Deploy the services").
+      # Databases and observability (kustomize overlay); the services are the chart ("Deploy the services").
       - name: Apply overlay
         if: ${{ !inputs.preflight_only }}
         id: apply
@@ -1161,7 +1161,7 @@ jobs:
             echo "Overlay and chart not applied (still on the previous release): nothing to roll back."
             echo "Already changed by earlier steps, never undone automatically:"
             echo "- cluster-scope objects: $CLUSTER_SCOPE"
-            echo "- SPIFFE node components (trading-model-node): $NODE_AGENTS"
+            echo "- node agents (trading-model-node): $NODE_AGENTS"
             echo "- application secrets (trading-model-secrets): $SECRETS"
           } >> "$GITHUB_STEP_SUMMARY"
 
