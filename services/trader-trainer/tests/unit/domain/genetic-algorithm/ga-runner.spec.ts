@@ -74,14 +74,15 @@ describe("GeneticAlgorithmRunner", () => {
 	});
 
 	it("should evaluate one genome only when the time budget is already spent mid-generation", async () => {
-		const countCalls = async (startTime?: number) => {
+		const countCalls = async (startTime?: number, signal?: AbortSignal) => {
 			const factory = jest.fn((..._a: any[]) => stubBackend());
-			const runner = initRunner(4, { backendFactory: factory });
+			const runner = initRunner(4, { backendFactory: factory, signal });
 			await runner.processor.runGeneration(startTime);
 			return factory.mock.calls.length;
 		};
 		const full = await countCalls();
 		expect(await countCalls(0)).toBe(full / 4);
+		expect(await countCalls(undefined, AbortSignal.abort())).toBe(full / 4);
 	});
 });
 

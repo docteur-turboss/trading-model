@@ -21,6 +21,7 @@ export class GeneticAlgorithmRunner {
 				...ctx,
 				ctrl: ctx.gaControl,
 			});
+			// The signal is also read between genomes (GenerationProcessor shouldStop).
 			if (this._cfg.signal?.aborted || shouldStop) {
 				break;
 			}
