@@ -4,15 +4,15 @@ Pure domain primitives shared by every other package and service: branded types,
 
 ## Dependency rule
 
-**Zero dependencies**, internal or external. `primitives` never imports `@trading-model/contracts` or any higher package, and its `package.json` has no `dependencies`. `bun run deps:check` enforces it ([ADR-0016](../adr/0016-shared-contracts-ownership.md)).
+**Zero dependencies**, internal or external. `primitives` never imports `@trading-model/contracts` or any higher package, and its `package.json` has no `dependencies`. `bun run arch:check` and `bun run deps:check` enforce it ([ADR-0016](../adr/0016-shared-contracts-ownership.md)).
 
 ## Main exports
 
-Imports use the subpaths listed in `package.json#exports`. The 5 most used by services:
+Imports use the subpaths listed in `package.json#exports`. The most used by services:
 
 | Import path | Exports | Purpose |
 |-------------|---------|---------|
-| `@trading-model/primitives/primitives` | `Subject`, `Role`, `ClientIdentity`, … (`X.of(value)` brands) | Branded string/number types so ids cannot be mixed |
+| `@trading-model/primitives/primitives` | `ClientIdentity`, `ServiceId`, `InstanceId`, … (`X.of(value)` brands) | Branded string/number types so ids cannot be mixed |
 | `@trading-model/primitives/service-identity` | `ServiceIdentity`, `HostPort` | Who a service is and where it listens |
 | `@trading-model/primitives/service-instance-name` | `ServiceInstanceName`, `parseServiceName` | Canonical list of service names |
 | `@trading-model/primitives/numeric-range` | `NumericRange` | Min/max bounds (GA genes, parameters) |

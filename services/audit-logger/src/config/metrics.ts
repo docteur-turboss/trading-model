@@ -9,15 +9,8 @@ export const EVENTS_INGESTED_TOTAL = new promClient.Counter({
 
 export const EVENTS_STORED_TOTAL = new promClient.Counter({
 	name: "audit_events_stored_total",
-	help: "Total audit events persisted to MongoDB",
+	help: "Total audit events persisted to MySQL",
 	labelNames: ["status"] as const,
-});
-
-/** Another replica took the chain sequence first (ADR-0027). `outcome`: retried | exhausted. */
-export const CHAIN_COLLISIONS_TOTAL = new promClient.Counter({
-	name: "audit_chain_sequence_collisions_total",
-	help: "Chain sequence collisions between writers, by outcome (retried, exhausted)",
-	labelNames: ["outcome"] as const,
 });
 
 export const CHAIN_BROKEN = new promClient.Gauge({

@@ -6,6 +6,12 @@ import type {
 	Volume,
 } from "@trading-model/primitives/primitives";
 
+/** The members of a string enum, without the `values` merged into it. */
+const stringValues = <TEnum>(members: object) =>
+	Object.values(members).filter(
+		(value): value is TEnum => typeof value === "string"
+	);
+
 export enum MarketType {
 	Crypto = "crypto",
 	Equity = "equity",
@@ -16,10 +22,7 @@ export enum MarketType {
 }
 
 export namespace MarketType {
-	export const values = (): MarketType[] =>
-		Object.values(MarketType).filter(
-			(value): value is MarketType => typeof value === "string"
-		);
+	export const values = () => stringValues<MarketType>(MarketType);
 }
 
 export enum SourceType {
@@ -29,10 +32,7 @@ export enum SourceType {
 }
 
 export namespace SourceType {
-	export const values = (): SourceType[] =>
-		Object.values(SourceType).filter(
-			(value): value is SourceType => typeof value === "string"
-		);
+	export const values = () => stringValues<SourceType>(SourceType);
 }
 
 export enum CandleInterval {
@@ -55,10 +55,7 @@ export enum CandleInterval {
 }
 
 export namespace CandleInterval {
-	export const values = (): CandleInterval[] =>
-		Object.values(CandleInterval).filter(
-			(value): value is CandleInterval => typeof value === "string"
-		);
+	export const values = () => stringValues<CandleInterval>(CandleInterval);
 
 	const UNIT_MS = {
 		s: 1000,

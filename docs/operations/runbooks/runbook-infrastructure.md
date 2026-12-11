@@ -4,36 +4,34 @@
 
 Sources ([ADR-0056](../../adr/0056-infrastructure-metrics-exporters.md)):
 kube-state-metrics, kubelet/cAdvisor, node-exporter and one exporter sidecar per
-database pod. In compose, the rules on `kube_*`, `kubelet_*` and Sentinel have
-no data.
+database pod. In compose, the rules on `kube_*` and `kubelet_*` have no data.
 
-An exporter that cannot log in reports its database down: `MySQLDown`,
-`RedisDown` and `MongoDBDown` also fire when the `exporter` user is missing or has another
+An exporter that cannot log in reports its database down: `MySQLDown` and
+`RedisDown` also fire when the `exporter` user is missing or has another
 password. Look at the exporter logs first:
 
 ```bash
 NS=trading-model
 kubectl -n $NS logs mysql-0 -c mysqld-exporter --tail=20     # "Access denied" = user
 kubectl -n $NS logs redis-0 -c redis-exporter --tail=20      # "WRONGPASS" = user
-kubectl -n $NS logs mongo-audit-0 -c mongodb-exporter --tail=20
 ```
 
 The users come from the keys `MYSQL_EXPORTER_PASSWORD` and
 `REDIS_EXPORTER_PASSWORD` of `trading-model-secrets`
-([sealed-secrets.md](../../deployment/sealed-secrets.md#adding-one-key-to-an-existing-sealedsecret)):
+([secrets.md](../../deployment/secrets.md)):
 MySQL user created by Job `db-migrate-user` (runs at every deploy), Redis user
-by `redis-ha.sh` when the pod starts (`kubectl -n $NS rollout restart
-statefulset/redis statefulset/redis-sentinel` after adding the key).
+by `redis.sh` when the pod starts (`kubectl -n $NS rollout restart
+statefulset/redis` after adding the key).
 
 ### Kubelet TLS (issue #851)
 
 Production verifies the kubelet serving certificate against the cluster CA
-(`ca_file` of the ServiceAccount, key `kubelet-scrape.yml` of ConfigMap
-`prometheus-config`). Each node needs `serverTLSBootstrap: true` in its
+(`ca_file` of the ServiceAccount, `kubeletTLS` of
+`deploy/k8s/infra/monitoring-values.yaml`). Each node needs `serverTLSBootstrap: true` in its
 kubelet config, and the `kubernetes.io/kubelet-serving` CSRs approved
 (`kubectl get csr`, `kubectl certificate approve <name>`). Without it the
 `kubelet` and `cadvisor` targets are down (`x509: certificate signed by unknown
-authority`). The staging overlays replace that key and keep
+authority`). The staging overlays replace it with
 `insecure_skip_verify: true` (kind signs the certificates itself).
 
 
@@ -55,8 +53,6 @@ kubectl -n $NS logs <pod> -c <container> --previous --tail=100
 
 ## KubeWorkloadUnavailable
 
-For `spire-server`, every SVID expires about 2 hours after it stopped
-([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
 A lost node shows up here and as `KubePodPending`.
 
 ```bash
@@ -110,9 +106,9 @@ kubectl -n $NS exec <pod> -- df -h <mount path>
 - `mysql-data-*`: market data grows; check that `db-retention` runs
   ([BACKUP_DR](../../deployment/BACKUP_DR.md#retention-job)), then grow the
   volume.
-- `mongo-*-data-*`, `redis-data-*`: grow the volume; for Redis also check the
+- `redis-data-*`: grow the volume; for Redis also check the
   journal backlog ([runbook-message-bus-outage](runbook-message-bus-outage.md#3-backlog-of-a-subscriber)).
-- `prometheus-data-*`, `loki-*`: retention (Prometheus 30 days) or volume size.
+- `prometheus-data-*`, `data-loki-*`: retention (Prometheus 30 days) or volume size.
 - `backup-data`: `BackupVolumeFilling` covers it ([BACKUP_DR](../../deployment/BACKUP_DR.md#monitoring)).
 
 Grow a volume when its StorageClass allows it (`allowVolumeExpansion: true`):
@@ -122,8 +118,7 @@ then raise the `volumeClaimTemplates` size in the manifest for new pods.
 ## NodeFilesystemAlmostFull
 
 Past the kubelet eviction threshold, pods are evicted. On a Docker Desktop
-compose host the Windows drives show up as 9p devices (`C:\`): the Docker disk
-image lives on C: and never shrinks.
+compose host the Windows drives show up as 9p devices (`C:\`) and the Docker disk never shrinks ([AGENTS.md](../../../AGENTS.md)).
 
 ```bash
 kubectl get nodes
@@ -152,13 +147,13 @@ set it OFF by hand or `mysql.cnf` was not applied. Redeploy with `deploy.yml`:
 ## RedisDown
 
 1. Exporter login (see above): `WRONGPASS` or `NOPERM` means the `exporter`
-   ACL user (`redis-ha.sh`), not Redis.
+   ACL user (`redis.sh`), not Redis.
 2. Otherwise:
-   [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
+   [runbook-database-failover#redis-outage](runbook-database-failover.md#redis-outage).
 
 ## RedisMemoryHigh
 
-A Redis node uses over 80 % of its `maxmemory` (384 MiB, 75 % of the container
+Redis uses over 80 % of its `maxmemory` (384 MiB, 75 % of the container
 limit) for 10 minutes. Redis runs with `noeviction` and the journal streams are
 trimmed by age only (`MINID` 24 h, ADR-0073): nothing unread is dropped, so at
 100 % Redis refuses writes and publishes fail with `OOM command not allowed`.
@@ -170,52 +165,13 @@ kubectl -n $NS top pod -l app.kubernetes.io/component=redis
 A subscriber group stopped during a burst: restart it so it reads and acks.
 Otherwise raise the `redis` container memory limit and `--maxmemory` (75 % of it) in `redis.yaml`.
 
-## RedisReplicasMissing
-
-The master has fewer connected replicas than the `redis` StatefulSet minus
-one, for 5 minutes. Redis still serves, but a failover has fewer candidates
-and the message journal (ADR-0073) fewer copies.
-
-```bash
-kubectl -n $NS get pods -l app.kubernetes.io/component=redis
-kubectl -n $NS exec redis-0 -c redis -- sh /scripts/redis-ha.sh probe server && echo ok
-kubectl -n $NS logs redis-1 -c redis --tail=50       # a replica that cannot sync
-```
-
-A replica pod not running: see `KubePodCrashLooping` / `KubePersistentVolumeFillingUp`.
-A replica running but not connected: its log shows the sync error (master
-unreachable, `masterauth`, disk full); `kubectl -n $NS delete pod <pod>` lets
-`redis-ha.sh` find the master again.
-
-## RedisSentinelQuorumLost
-
-No sentinel can reach the quorum (`SENTINEL CKQUORUM`) for 5 minutes: the next
-master failure is not failed over. Environments with fewer than 2 sentinels
-(staging) never fire.
-
-```bash
-kubectl -n $NS get pods -l app.kubernetes.io/component=redis-sentinel
-kubectl -n $NS logs redis-sentinel-0 -c sentinel --tail=50
-```
-
-Bring the missing sentinels back (pods, node, NetworkPolicy on 26379). Ghost
-sentinels left by IP changes count as voters: `redis-ha.sh` gives each pod a
-stable id, a restart of the StatefulSet clears them
-([runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover)).
-
-## MongoDBDown
-
-The exporter sidecar cannot reach or log in to `mongod` on `127.0.0.1:27017` of its pod:
-check the exporter logs ([above](#where-the-metrics-come-from)), then
-[runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
-
 ## EventLoopLagHigh
 
 A blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
 service in the alert's `job` label, then its CPU throttling, GC and logs.
 
 ```bash
-kubectl -n $NS top pod -l app.kubernetes.io/name=<job>
+kubectl -n $NS top pod -l app.kubernetes.io/component=<job>
 ```
 
 Causes: CPU limit, JSON parsing, GC, memory pressure. Trainer: see
@@ -239,8 +195,8 @@ failed Job and rerun `bun scripts/migrate.mjs index-build` through
 `status.currentRevision` differs from `status.updateRevision` for 24 hours: the
 pods run an older pod template than the one applied. On `staging-local` this is
 the `partition: 1` of issue #700 (a deploy never restarts the data pods), so
-new sidecars such as the exporters do not run and `MySQLDown`, `RedisDown` and
-`MongoDBDown` stay silent.
+new sidecars such as the exporters do not run and `MySQLDown` and `RedisDown`
+stay silent.
 
 ```bash
 kubectl -n $NS get sts -o custom-columns=NAME:.metadata.name,CUR:.status.currentRevision,UPD:.status.updateRevision
@@ -249,27 +205,3 @@ kubectl -n $NS get sts -o custom-columns=NAME:.metadata.name,CUR:.status.current
 Do the planned restart of the section "Database pods across releases" of
 [STAGING_LOCAL](../../deployment/STAGING_LOCAL.md#database-pods-across-releases).
 Elsewhere (no partition), the rollout is blocked: look at the pod events.
-
-## MongoDBReplicaSetMemberUnhealthy
-
-A member of `mongo-audit` (label `member_idx`) is unreachable or
-neither primary nor secondary (`RECOVERING`, `STARTUP2`, `DOWN`...) for 5
-minutes. The set still has a majority, one more failure takes it away.
-
-`mongo_tool` setup: [MongoDB (audit trail)](runbook-database-failover.md#mongodb-audit-trail).
-
-```bash
-mongo_tool root mongo-audit-0 mongosh --quiet --eval \
-  'rs.status().members.map((m) => [m.name, m.stateStr, m.health, m.lastHeartbeatMessage])'
-```
-
-A member far behind (`RECOVERING`, oplog too short) must resync: follow
-[runbook-database-failover#mongodb-audit-trail](runbook-database-failover.md#mongodb-audit-trail).
-
-## MongoDBReplicaSetNoPrimary
-
-No member of the replica set reports `PRIMARY` for 2 minutes: writes fail
-(audit events). Follow
-[runbook-database-failover#no-primary-elected](runbook-database-failover.md#no-primary-elected).
-For `mongo-audit`, check the audit chain afterwards
-([runbook-audit-chain-broken](runbook-audit-chain-broken.md)).

@@ -6,7 +6,7 @@ protected at two levels:
 
 | Layer | Covers | Tooling |
 | --- | --- | --- |
-| **Data disk** (LUKS2 + Clevis/Tang) | Everything a host stores: MySQL, MongoDB, Redis, Loki, Prometheus, SPIRE keys and datastore, K8s Secrets (k3s datastore), the in-cluster backup volume | `deploy/host/` |
+| **Data disk** (LUKS2 + Clevis/Tang) | Everything a host stores: MySQL, Redis, Loki, Prometheus, K8s Secrets (SPIFFE CA key included) (k3s datastore), the in-cluster backup volume | `deploy/host/` |
 | **Backups** (age) | Every dump, from the moment it is written: in the cluster and off-site | `scripts/backup-lib.sh`, image `backup-tools` |
 
 ## Threat model
@@ -171,7 +171,7 @@ not decrypt fails the run; the report is in the run summary. Any repository
 admin or merged workflow change can read this secret: keep branch protection
 and review on `.github/workflows/`, and treat a suspected exposure as an
 exposed key (rotation below). The weekly and monthly tiers are checked on demand
-with `tier` = `weekly` or `monthly` and `components` = `mongodb-audit,mysql-core`.
+with `tier` = `weekly` or `monthly` and `components` = `mysql-core`.
 
 **Manual check of the operator key (quarterly, and after every key change).**
 The operator runs, on a trusted workstation, with the key copied to a tmpfs
@@ -180,7 +180,7 @@ or an encrypted volume (mode 600) and deleted afterwards:
 ```bash
 BACKUP_S3_BUCKET=s3://... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   bash scripts/verify-backup-key.sh --identity /dev/shm/operator-key.txt --offsite
 # a run already fetched with fetch-offsite.sh: --dir ./restore [--timestamp TS]
-# long tiers (ADR-0032): --tier monthly --components mongodb-audit,mysql-core
+# long tiers (ADR-0032): --tier monthly --components mysql-core
 ```
 
 It exits 1 when one component of the newest complete off-site run is missing,
@@ -188,10 +188,8 @@ does not decrypt or differs from the run manifest; no plaintext reaches a
 disk.
 
 At the same check, make sure the scheduled workflows still run
-([Known limits](BACKUP_DR.md#known-limits)): `gh workflow list --all` shows `backup-key-check.yml` and
-`sealed-secrets-key-backup.yml` as active, and the newest
-`sealed-secrets-key_<TIMESTAMP>.yaml.age` of `<bucket>/sealed-secrets-key/`
-is less than two days old (`rclone lsf`, or the summary of the last run).
+([Known limits](BACKUP_DR.md#known-limits)): `gh workflow list --all` shows `backup-key-check.yml`
+as active.
 
 **Trace.** Escrow key: the history of the `Backup Key Check` workflow (run
 summaries, kept as long as the Actions logs, 90 days by default); a failed
@@ -236,5 +234,4 @@ kubectl -n trading-model create secret generic trading-model-backup-s3 \
 ## Why not database-native encryption
 
 MySQL's `component_keyring_file` protects nothing unless the keyring sits on
-another volume than the data, and MongoDB Community has no encryption at rest
-(Percona Server for MongoDB adds it, if compliance asks).
+another volume than the data.

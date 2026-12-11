@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-10
 **Related:** [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) (reachability analysis whose limitation this ADR addresses, and which removed the matching discovery WebSocket **server**), [ADR-0010](./0010-clean-architecture-migration.md) (layering conventions relied on by the removal)
-**Verified by:** `bun run reach:check`, `bun run config:check`
+**Verified by:** `bun run arch:check`, `bun run config:check`
 
 ## Context
 

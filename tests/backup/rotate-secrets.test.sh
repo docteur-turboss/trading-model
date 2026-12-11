@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/rotate-secrets.sh against stub kubectl, kubeseal and openssl: --component
-# parsing, unknown / database components refused, DRY_RUN touches nothing, the
-# consumers restarted per component, the new key merged into the SealedSecret file
-# without losing the others, no value printed.
+# scripts/rotate-secrets.sh against stub kubectl, sops and openssl.
 #   bash tests/backup/rotate-secrets.test.sh
 set -euo pipefail
 
@@ -11,62 +8,50 @@ source "$(dirname "$0")/test-lib.sh"
 SCRIPT="$ROOT/scripts/rotate-secrets.sh"
 
 mkdir -p "$WORK/state"
-# kubectl create secret prints a Secret YAML (data: base64); kubeseal merges its key into the file as
-# "    KEY: VALUE" (replacing the line); apply copies the file's lines to the live
-# Secret (state/live_<KEY>, base64 like the API) when STUB_DECRYPT != 0.
+# The SOPS file is plain "  KEY: VALUE" lines here: decrypt prints it, set replaces one line;
+# apply copies the Secret on stdin to the live Secret (state/live_<KEY>).
 stub kubectl <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >>"$STUB_STATE/calls"
 case " $* " in
-*" create secret "*)
-	echo "apiVersion: v1"; echo "kind: Secret"; echo "data:"
-	for a in "$@"; do case "$a" in --from-file=*) kv="${a#--from-file=}"; echo "  ${kv%%=*}: $(base64 <"${kv#*=}" | tr -d '\n')" ;; esac; done ;;
 *" apply "*)
-	[ "${STUB_DECRYPT:-1}" = 1 ] || exit 0
-	f="${*: -1}"
 	while IFS=': ' read -r k v; do
 		case "$k" in [A-Z]*) printf '%s' "$v" >"$STUB_STATE/live_$k" ;; esac
-	done <"$f"
+	done
 	;;
-*" get secret "*"go-template"*) for f in "$STUB_STATE"/live_*; do [ -f "$f" ] && printf '%s ' "${f##*/live_}"; done; true ;;
-*" get secret "*) f="$STUB_STATE/live_$(sed -E 's/.*\{\.data\.([A-Z_]+)\}.*/\1/' <<<"$*")"; [ -f "$f" ] && cat "$f" || true ;;
 *" get service "*) echo mysql-0 ;;
 *" exec -i "*) cat >/dev/null ;;
 *" exec "*) echo "${STUB_SECONDARY-0}" ;;
 *" rollout status "*) [ "${STUB_ROLLOUT_FAIL:-0}" = 0 ] ;;
 esac
 STUB
-stub kubeseal <<'STUB'
+stub sops <<'STUB'
 #!/usr/bin/env bash
-echo "kubeseal $*" >>"$STUB_STATE/calls"
-file=""
-format=json # kubeseal default: --merge-into would rewrite the YAML file as JSON
-while [ $# -gt 0 ]; do [ "$1" = --merge-into ] && file="$2"; [ "$1" = --format ] && format="$2"; shift; done
-[ "$format" = yaml ] || exit 1
-[ "${STUB_KUBESEAL_FAIL:-0}" = 0 ] || exit 1
-line=$(grep -E '^  [A-Z_]+: ' | tail -1)
-k=$(sed -E 's/^  ([A-Z_]+): .*/\1/' <<<"$line"); v=${line#*: }
-grep -v "^    $k: " "$file" >"$file.new" || true
-echo "    $k: $v" >>"$file.new"
-mv "$file.new" "$file"
+echo "sops $*" >>"$STUB_STATE/calls"
+file="${*: -1}"
+case "$1 $2" in
+"decrypt --extract") sed -n "s/^  $(sed -E 's/.*\["([A-Z_]+)"\]$/\1/' <<<"$3"): //p" "$file" ;;
+"decrypt "*) [ "${STUB_UNDECRYPTABLE:-0}" = 0 ] && cat "$file" ;;
+"set --value-stdin")
+	[ "${STUB_SOPS_FAIL:-0}" = 0 ] || exit 1
+	file="$3"; k=$(sed -E 's/.*\["([A-Z_]+)"\]$/\1/' <<<"$4"); v=$(cat); v=${v#\"}; v=${v%\"}
+	{ grep -v "^  $k: " "$file" || true; echo "  $k: $v"; } >"$file.new" && mv "$file.new" "$file"
+	;;
+esac
 STUB
 stub openssl <<'STUB'
 #!/usr/bin/env bash
 echo "SECRETVALUE$3"
 STUB
-sleep() { :; }
-export -f sleep
-export PATH="$WORK/bin:$PATH" STUB_STATE="$WORK/state" WAIT_TRIES=2
+export PATH="$WORK/bin:$PATH" STUB_STATE="$WORK/state"
 
-run() { # <args...>: fresh state and sealed file; sets OUT and RC
+run() { # <args...>: fresh state and secrets file; sets OUT and RC
 	rm -rf "$WORK/state" && mkdir "$WORK/state"
-	[ -z "${SEED_TOKENS:-}" ] || printf '%s' "$SEED_TOKENS" | base64 | tr -d '
-' >"$WORK/state/live_AUTH_TOKENS"
-	printf 'spec:\n  encryptedData:\n    MYSQL_ROOT_PASSWORD: b2xk\n    AUTH_TOKENS: b2xk\n' >"$WORK/sealed.yaml"
+	printf 'stringData:\n  MYSQL_ROOT_PASSWORD: old\n  AUTH_TOKENS: %s\n' "${SEED_TOKENS:-old}" >"$WORK/secrets.yaml"
 	again "$@"
 }
-# Same state and sealed file as they are.
-again() { SEALED_SECRETS_FILE="${SEALED_FILE:-$WORK/sealed.yaml}" capture bash "$SCRIPT" "$@"; }
+# Same state and secrets file as they are.
+again() { SECRETS_FILE="${FILE:-$WORK/secrets.yaml}" capture bash "$SCRIPT" "$@"; }
 calls() { cat "$WORK/state/calls" 2>/dev/null || true; }
 restarts() { calls | sed -n 's|.*rollout restart deployment/\([a-z-]*\).*|\1|p' | sort | paste -sd ' ' -; }
 
@@ -75,22 +60,22 @@ run --component hmac
 run hmac
 [ "$RC" = 1 ] && pass "positional form refused" || failed "positional: rc=$RC"
 run --component MYSQL_MIGRATE_PASSWORD
-[ "$RC" = 1 ] && grep -q sealed-secrets.md <<<"$OUT" && [ -z "$(calls)" ] && pass "database password refused with doc pointer" || failed "database component: rc=$RC"
+[ "$RC" = 1 ] && grep -q secrets.md <<<"$OUT" && [ -z "$(calls)" ] && pass "database password refused with doc pointer" || failed "database component: rc=$RC"
 
 DRY_RUN=true run --component all
 [ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "DRY_RUN calls nothing" || failed "DRY_RUN: rc=$RC calls=$(calls)"
 
 run --component tokens
-grep -q "MYSQL_ROOT_PASSWORD: b2xk" "$WORK/sealed.yaml" && ! grep -q "AUTH_TOKENS: b2xk" "$WORK/sealed.yaml" && pass "merge keeps other keys, replaces the rotated one" || failed "merge result: $(cat "$WORK/sealed.yaml")"
+grep -q "MYSQL_ROOT_PASSWORD: old" "$WORK/secrets.yaml" && ! grep -q "AUTH_TOKENS: old$" "$WORK/secrets.yaml" && [ -f "$WORK/state/live_MYSQL_ROOT_PASSWORD" ] && pass "set keeps other keys, replaces the rotated one, applies" || failed "set result: $(cat "$WORK/secrets.yaml")"
 ! grep -q SECRETVALUE <<<"$OUT" && pass "no value printed" || failed "value printed"
 
 SEED_TOKENS='ops:read:old1,team:read:keep2' run --component tokens
-tok=$(base64 -d <<<"$(sed -n 's/^    AUTH_TOKENS: //p' "$WORK/sealed.yaml")")
+tok=$(sed -n 's/^  AUTH_TOKENS: //p' "$WORK/secrets.yaml")
 [ "$(restarts)" = "api-gateway" ] && [ "$tok" = "team:read:keep2,ops:read:SECRETVALUE24" ] && pass "tokens: other key kept, ops replaced, api-gateway restarted" || failed "tokens: restarts=$(restarts) value=$tok"
 vf=$(sed -n 's/.*written to \(.*\) (0600).*/\1/p' <<<"$OUT")
 [ -f "$vf" ] && grep -q '^ops:read:SECRETVALUE24$' "$vf" && pass "new API key delivered in a 0600 file" || failed "key file: '$vf'"
 rm -f "$vf"
-! grep -rq SECRETVALUE "$WORK/state/calls" && pass "no value in kubectl/kubeseal argv" || failed "value in argv"
+! grep -rq SECRETVALUE "$WORK/state/calls" && pass "no value in kubectl/sops argv" || failed "value in argv"
 
 run
 [ "$(restarts)" = "api-gateway" ] && pass "default rotates all" || failed "all: restarts=$(restarts)"
@@ -117,28 +102,20 @@ STUB_SECONDARY= run --component migrator
 run --component redis
 [ "$RC" = 1 ] && [ -z "$(calls)" ] && pass "redis refused with doc pointer" || failed "redis: rc=$RC"
 
-STUB_DECRYPT=0 run --component tokens
-[ "$RC" = 1 ] && [ -z "$(restarts)" ] && pass "no restart when the controller did not decrypt" || failed "undecrypted: rc=$RC restarts=$(restarts)"
-
 run --component tokens
 rm -f "$WORK/state/calls"
-printf 'spec:
-  encryptedData:
-    A: AgCHANGE_ME_RUN_KUBESEAL_Ag==
-' >"$WORK/sealed.yaml"
+printf 'stringData:\n  A: CHANGE_ME\n' >"$WORK/secrets.yaml"
 again --component tokens
-[ "$RC" = 1 ] && grep -q SEALED_SECRETS_FILE <<<"$OUT" && [ -z "$(calls)" ] && pass "placeholder file refused before kubeseal/apply" || failed "placeholders: rc=$RC calls=$(calls)"
+[ "$RC" = 1 ] && grep -q CHANGE_ME <<<"$OUT" && ! calls | grep -q "sops set\|kubectl" && pass "placeholder file refused before set/apply" || failed "placeholders: rc=$RC calls=$(calls)"
 
-STUB_KUBESEAL_FAIL=1 run --component tokens
-[ "$RC" = 1 ] && ! calls | grep -q "kubectl apply" && pass "kubeseal failure stops before apply" || failed "kubeseal failure: rc=$RC"
+STUB_UNDECRYPTABLE=1 run --component tokens
+[ "$RC" = 1 ] && ! calls | grep -q "sops set\|kubectl" && pass "undecryptable file refused before set/apply" || failed "undecryptable: rc=$RC"
+
+STUB_SOPS_FAIL=1 run --component tokens
+[ "$RC" = 1 ] && ! calls | grep -q "kubectl apply" && pass "sops set failure stops before apply" || failed "sops failure: rc=$RC"
 
 run --component tokens
-rm -f "$WORK/state/calls"; printf 'x' >"$WORK/state/live_MYSQL_MIGRATE_PASSWORD"
-again --component tokens
-[ "$RC" = 1 ] && grep -q "MYSQL_MIGRATE_PASSWORD" <<<"$OUT" && ! calls | grep -q "kubectl apply" && pass "live key absent from file refused before apply" || failed "live key guard: rc=$RC"
-
-run --component tokens
-SEALED_FILE="$WORK/missing.yaml" again --component tokens
-[ "$RC" = 1 ] && pass "missing sealed file refused" || failed "missing file: rc=$RC"
+FILE="$WORK/missing.yaml" again --component tokens
+[ "$RC" = 1 ] && pass "missing secrets file refused" || failed "missing file: rc=$RC"
 
 exit "$FAILED"

@@ -1,0 +1,57 @@
+# Values of the prometheus-blackbox-exporter chart, rendered by `release.sh render`.
+# Probes /ping of the services with its own SVID (ServiceAccount blackbox-exporter:
+# its SPIFFE ID); the probe jobs are in monitoring-values.yaml.
+# Not named blackbox-exporter: the Deployment of the releases before the chart had another selector.
+fullnameOverride: blackbox
+serviceAccount: {name: blackbox-exporter}
+pod:
+  labels: {app.kubernetes.io/component: blackbox-exporter}
+image:
+  registry: docker.io
+  repository: prom/blackbox-exporter
+  tag: v0.30.0
+  digest: sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  runAsUser: 65534
+  runAsGroup: 65534
+resources:
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 100m, memory: 64Mi}
+config:
+  modules:
+    http_2xx:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        fail_if_not_ssl: true
+        tls_config:
+          ca_file: /var/run/secrets/spiffe.io/ca.crt
+          cert_file: /var/run/secrets/spiffe.io/tls.crt
+          key_file: /var/run/secrets/spiffe.io/tls.key
+    http_2xx_no_tls:
+      prober: http
+      timeout: 5s
+      http:
+        valid_status_codes: [200]
+# SPIFFE certificate (ADR-0011), same attributes as the chart's tm.spiffe.
+extraVolumes:
+  - name: spiffe
+    csi:
+      driver: csi.cert-manager.io
+      readOnly: true
+      volumeAttributes:
+        csi.cert-manager.io/issuer-name: spiffe-ca
+        csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/blackbox-exporter
+        csi.cert-manager.io/dns-names: blackbox-exporter
+        csi.cert-manager.io/key-algorithm: ECDSA
+        csi.cert-manager.io/duration: 1h
+        csi.cert-manager.io/renew-before: 20m
+        csi.cert-manager.io/fs-group: "65534"
+extraVolumeMounts:
+  - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}

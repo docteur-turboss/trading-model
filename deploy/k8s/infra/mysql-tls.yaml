@@ -19,7 +19,6 @@ metadata:
   name: mysql-selfsigned
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   selfSigned: {}
 ---
@@ -29,7 +28,6 @@ metadata:
   name: mysql-ca
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   isCA: true
   commonName: trading-model-mysql-ca
@@ -49,7 +47,6 @@ metadata:
   name: mysql-ca
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   ca:
     secretName: mysql-ca
@@ -60,7 +57,6 @@ metadata:
   name: mysql-tls
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mysql-tls
   duration: 2160h
@@ -99,7 +95,6 @@ metadata:
   name: mysql-client-tls
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 data:
   my.cnf: |
     [client]
@@ -121,7 +116,6 @@ metadata:
   name: mysql-client-root
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mysql-client-root
   commonName: root
@@ -144,7 +138,6 @@ metadata:
   name: mysql-client-scraper
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mysql-client-scraper
   commonName: scraper
@@ -167,7 +160,6 @@ metadata:
   name: mysql-client-migrator
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mysql-client-migrator
   commonName: migrator
@@ -190,7 +182,6 @@ metadata:
   name: mysql-client-retention
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mysql-client-retention
   commonName: retention
@@ -213,10 +204,31 @@ metadata:
   name: mysql-client-exporter
   labels:
     app.kubernetes.io/component: mysql
-    app.kubernetes.io/part-of: trading-model
 spec:
   secretName: mysql-client-exporter
   commonName: exporter
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - client auth
+    - digital signature
+  issuerRef:
+    name: mysql-ca
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mysql-client-audit-logger
+  labels:
+    app.kubernetes.io/component: mysql
+spec:
+  secretName: mysql-client-audit-logger
+  commonName: audit-logger
   duration: 2160h
   renewBefore: 720h
   privateKey:

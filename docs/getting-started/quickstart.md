@@ -40,29 +40,29 @@ git ls-files --eol | grep "w/crlf" | grep "eol=lf"   # must print nothing
 cp .env.example .env
 ```
 
-Edit `.env` and replace every `change-me` value of `.env.example`, and fill the empty `MYSQL_ROOT_PASSWORD` and `GRAFANA_PASSWORD` (compose refuses to run while one is empty), with your own secrets (`openssl rand -hex 32`); `.env.example` lists every required variable. The `GATEWAY_AUTH_TOKENS` key is used in Step 3. A Mongo volume created before authentication needs `docker compose down -v`.
+Edit `.env` and replace every `change-me` value of `.env.example`, and fill the empty `MYSQL_ROOT_PASSWORD` and `GRAFANA_PASSWORD` (compose refuses to run while one is empty), with your own secrets (`openssl rand -hex 32`); `.env.example` lists every required variable. The `GATEWAY_AUTH_TOKENS` key is used in Step 3.
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it.
 
-`docker-compose.yml` names the first-party images `ghcr.io/trading-model/*:${IMAGE_TAG:-latest}`, but releases are published under `ghcr.io/<owner>` and `spire-agent` is never pulled. Build the images of this guide from the sources:
+`docker-compose.yml` names the first-party images `ghcr.io/trading-model/*:${IMAGE_TAG:-latest}`, but releases are published under `ghcr.io/<owner>`. Build the images of this guide from the sources:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate spire-bootstrap spire-agent api-gateway audit-logger financial-scraper
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate api-gateway audit-logger financial-scraper
 ```
 
 ## Step 1: Start Core Infrastructure
 
 ```bash
 # Start the databases
-docker compose up -d redis mysql mongo
+docker compose up -d redis mysql
 
 # Verify they're healthy (STATUS shows "healthy")
-docker compose ps redis mysql mongo
+docker compose ps redis mysql
 ```
 
 ## Step 2: Start the API Gateway and the Audit Logger
 
-The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIRE identity, so the host reaches it through the `edge-proxy` (plain HTTP on port 8449, `/v1` and `/v2` forwarded to the gateway):
+The gateway is the single entry point for all external requests. It only accepts mTLS clients with a SPIFFE identity, so the host reaches it through the `edge-proxy` (plain HTTP on port 8449, `/v1` and `/v2` forwarded to the gateway):
 
 ```bash
 docker compose up -d api-gateway edge-proxy audit-logger

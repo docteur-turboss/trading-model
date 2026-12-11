@@ -17,7 +17,7 @@ Schemas: [openapi/internal/risk-execution.yaml](./openapi/internal/risk-executio
 
 ## Events and metrics
 
-Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*`: `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`. `risk_intent_duration_seconds` is not on that dashboard.
+Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*`: `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`. `risk_intent_duration_seconds` is not on that dashboard. Audit events wait in the outbox `risk-event-outbox.json` until published (`risk_outbox_pending`); a dropped one (`risk_outbox_dropped_total`) engages the global kill switch ([runbook](../operations/runbooks/runbook-risk-execution.md)).
 
 ## State
 

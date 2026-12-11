@@ -1,0 +1,287 @@
+# Values of the kube-prometheus-stack chart (Prometheus Operator, Prometheus,
+# Alertmanager, Grafana, kube-state-metrics), rendered by `release.sh render`
+# into the overlay, then values deploy/k8s/overlays/<env>/monitoring-values.yaml.
+# The CRDs come first, from deploy-identity.sh cluster (docs/deployment/KUBERNETES.md).
+# Same names as before the chart where something depends on them: the
+# ServiceAccounts prometheus (SPIFFE ID, the services' /metrics ACL) and the
+# pod label app.kubernetes.io/component (NetworkPolicies, scrape jobs).
+fullnameOverride: monitoring
+cleanPrometheusOperatorObjectNames: true
+
+# No cluster-scope object: the Roles of deploy/k8s/infra/monitoring.yaml,
+# the CRDs from the admin step.
+global:
+  rbac:
+    create: false
+crds:
+  enabled: false
+
+# No rule of the chart: they assume its own scrape jobs and namespaces, and the
+# workload rules fire within 15 min on the partitioned StatefulSets of staging-local.
+# The rules are deploy/k8s/infra/config/alerting.yml (PrometheusRule trading-model).
+defaultRules: {create: false}
+
+# Control plane and nodes: not scraped through the chart (kubelet and node-exporter are
+# jobs of additionalScrapeConfigs; node-exporter is deploy/k8s/node-agents).
+kubeApiServer: {enabled: false}
+kubelet: {enabled: false}
+kubeControllerManager: {enabled: false}
+coreDns: {enabled: false}
+kubeDns: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeProxy: {enabled: false}
+nodeExporter: {enabled: false}
+windowsMonitoring: {enabled: false}
+
+prometheusOperator:
+  # Watches this namespace only: bound to its ClusterRole in this namespace (monitoring.yaml).
+  namespaces:
+    releaseNamespace: true
+  kubeletService: {enabled: false}
+  admissionWebhooks: {enabled: false}
+  tls: {enabled: false}
+  serviceMonitor: {selfMonitor: false}
+  image:
+    tag: v0.95.2
+    sha: 7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29
+  prometheusConfigReloader:
+    image:
+      tag: v0.95.2
+      sha: cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {cpu: 200m, memory: 256Mi}
+
+alertmanager:
+  serviceMonitor: {selfMonitor: false}
+  alertmanagerSpec:
+    image:
+      registry: docker.io
+      repository: prom/alertmanager
+      tag: v0.35.1
+      sha: 4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    podMetadata:
+      labels: {app.kubernetes.io/component: alertmanager}
+    # deploy/k8s/infra/config/alertmanager.yml (shared with compose), Secret alertmanager-config of release.sh render.
+    useExistingSecret: true
+    configSecret: alertmanager-config
+    # Receiver credentials, one file per key (alertmanager.yml), written by deploy.yml.
+    # Optional: Alertmanager starts without them, notifications then fail.
+    volumes:
+      - name: credentials
+        secret: {secretName: alertmanager-credentials, optional: true}
+    volumeMounts:
+      - {name: credentials, mountPath: /etc/alertmanager-credentials, readOnly: true}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 200m, memory: 256Mi}
+    storage:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 1Gi}}
+
+prometheus:
+  # Created in monitoring.yaml.
+  serviceAccount: {create: false, name: prometheus}
+  # Service `prometheus` of deploy/k8s/infra/monitoring.yaml (the Grafana datasource, shared with compose).
+  service: {enabled: false}
+  serviceMonitor: {selfMonitor: false}
+  prometheusSpec:
+    image:
+      registry: docker.io
+      repository: prom/prometheus
+      tag: v3.16.0
+      sha: e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    podMetadata:
+      labels: {app.kubernetes.io/component: prometheus}
+    ruleSelectorNilUsesHelmValues: false
+    retention: 30d
+    retentionSize: 40GB
+    enableFeatures: [exemplar-storage]
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {cpu: "1", memory: 2Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 50Gi}}
+    # SPIFFE mTLS to the services (ADR-0011): the cert-manager CSI driver writes the
+    # certificate before the pod starts (a scrape pool whose tls_config file is missing
+    # at startup is never created again, issue #425). Same attributes as the chart's tm.spiffe.
+    volumes:
+      - name: spiffe
+        csi:
+          driver: csi.cert-manager.io
+          readOnly: true
+          volumeAttributes:
+            csi.cert-manager.io/issuer-name: spiffe-ca
+            csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/prometheus
+            csi.cert-manager.io/dns-names: prometheus
+            csi.cert-manager.io/key-algorithm: ECDSA
+            csi.cert-manager.io/duration: 1h
+            csi.cert-manager.io/renew-before: 20m
+            # fsGroup of the Prometheus pods (operator default).
+            csi.cert-manager.io/fs-group: "2000"
+    volumeMounts:
+      - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}
+    # Every job: the chart selects no ServiceMonitor. One per service over mTLS (its
+    # server name is its ServiceAccount, the collector's is financial-scraper), the
+    # exporters, blackbox probes, the kubelets (kubeletTLS below).
+    additionalScrapeConfigs: |
+      {{- range list "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer" "financial-scraper" "financial-scraper-collector" "trader-trainer" }}
+      - job_name: '{{ . }}'
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/spiffe.io/ca.crt
+          cert_file: /var/run/secrets/spiffe.io/tls.crt
+          key_file: /var/run/secrets/spiffe.io/tls.key
+          server_name: {{ trimSuffix "-collector" . }}
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {own_namespace: true}
+            selectors: [{role: pod, label: app.kubernetes.io/component={{ . }}}]
+        relabel_configs:
+          - {source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep}
+          - {source_labels: [__meta_kubernetes_pod_container_port_number], regex: '3000', action: keep}
+          - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
+      {{- end }}
+      # Pods of a component, exporter port (a sidecar in each database pod): Running,
+      # or ready for Alertmanager (a starting or draining pod is no failed target, ADR-0062).
+      {{- range $job, $p := dict "mysql" (list "mysql" "metrics") "redis" (list "redis" "metrics") "kube-state-metrics" (list "metrics" "http") "alertmanager" (list "alertmanager" "http-web") }}
+      - job_name: '{{ $job }}'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {own_namespace: true}
+            selectors: [{role: pod, label: app.kubernetes.io/component={{ index $p 0 }}}]
+        relabel_configs:
+          {{- if eq $job "alertmanager" }}
+          - {source_labels: [__meta_kubernetes_pod_ready], regex: 'true', action: keep}
+          {{- else }}
+          - {source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep}
+          {{- end }}
+          - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: {{ index $p 1 }}, action: keep}
+          - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
+      {{- end }}
+      - job_name: 'loki'
+        static_configs: [{targets: ['loki:3100']}]
+      - job_name: 'otel-collector'
+        static_configs: [{targets: ['otel-collector:8888']}]
+      - job_name: 'backup-metrics'
+        # busybox httpd types by extension: Prometheus 3 refuses its octet-stream /metrics.
+        metrics_path: /metrics.txt
+        scrape_interval: 60s
+        static_configs: [{targets: ['backup-metrics-exporter:9118']}]
+      - job_name: 'prometheus'
+        static_configs: [{targets: ['localhost:9090']}]
+      # /ping of every service with the blackbox SVID (CertificateExpiry); edge-proxy is
+      # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing).
+      {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/ping" "edge-proxy") }}
+      - job_name: '{{ $job }}'
+        metrics_path: /probe
+        params: {module: [{{ index $p 0 }}]}
+        static_configs:
+          {{- range slice $p 2 }}
+          - targets: ['{{ printf (index $p 1) . }}']
+            labels: {service: {{ . }}}
+          {{- end }}
+        relabel_configs:
+          - {source_labels: [__address__], target_label: __param_target}
+          - {source_labels: [__param_target], target_label: instance}
+          - {target_label: __address__, replacement: 'blackbox:9115'}
+      {{- end }}
+      # node-exporter (trading-model-node, host network) and the kubelets: node list and
+      # nodes/metrics of ClusterRole prometheus-nodes; only the series alerts and dashboards read.
+      - job_name: 'node-exporter'
+        kubernetes_sd_configs: [{role: node}]
+        relabel_configs:
+          - {source_labels: [__meta_kubernetes_node_address_InternalIP], target_label: __address__, replacement: '$1:9100'}
+          - {source_labels: [__meta_kubernetes_node_name], target_label: node}
+      {{- range $job, $keep := dict "kubelet" "kubelet_volume_stats_(used|capacity|available)_bytes" "cadvisor" "container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|spec_memory_limit_bytes|oom_events_total)" }}
+      - job_name: '{{ $job }}'
+        scheme: https
+        {{- if eq $job "cadvisor" }}
+        metrics_path: /metrics/cadvisor
+        {{- end }}
+        authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+        tls_config: {{ toJson $.Values.kubeletTLS }}
+        kubernetes_sd_configs: [{role: node}]
+        relabel_configs: [{source_labels: [__meta_kubernetes_node_name], target_label: node}]
+        metric_relabel_configs: [{source_labels: [__name__], regex: '{{ $keep }}', action: keep}]
+      {{- end }}
+
+# Verification of the kubelet serving certificates by the cluster CA: the nodes need
+# serverTLSBootstrap and approved CSRs (docs/deployment/KUBERNETES.md). The staging
+# overlays skip it (kind signs them itself, issue #851).
+kubeletTLS:
+  ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+
+grafana:
+  fullnameOverride: grafana
+  defaultDashboardsEnabled: false
+  serviceMonitor: {enabled: false}
+  rbac: {create: false}
+  serviceAccount: {automountServiceAccountToken: false}
+  automountServiceAccountToken: false
+  podLabels: {app.kubernetes.io/component: grafana}
+  image:
+    registry: docker.io
+    repository: grafana/grafana
+    tag: 13.3.2
+    sha: 81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+  service: {port: 3000}
+  # Datasources and dashboards: ConfigMaps of release.sh render from the files compose mounts.
+  sidecar:
+    datasources: {enabled: false}
+    dashboards: {enabled: false}
+  extraConfigmapMounts:
+    - {name: datasources, configMap: grafana-datasources, mountPath: /etc/grafana/provisioning/datasources, readOnly: true}
+    - {name: dashboard-provider, configMap: grafana-dashboards, mountPath: /etc/grafana/provisioning/dashboards, readOnly: true}
+    - {name: dashboards, configMap: grafana-dashboards, mountPath: /etc/grafana/dashboards, readOnly: true}
+  persistence: {enabled: true, size: 10Gi}
+  initChownData: {enabled: false}
+  deploymentStrategy: {type: Recreate}
+  testFramework: {enabled: false}
+  env: {GF_SECURITY_ADMIN_USER: admin}
+  admin:
+    existingSecret: trading-model-secrets
+    passwordKey: GRAFANA_PASSWORD
+  # Per-person access (ADR-0063): no anonymous access, no local sign-up, Viewer by default.
+  # OIDC is on only when the optional Secret key GRAFANA_OIDC_ENABLED is "true"; the same key
+  # hides the password form, and GRAFANA_BASIC_AUTH_ENABLED=false closes admin:password on the API.
+  grafana.ini:
+    auth.anonymous: {enabled: false}
+    users: {allow_sign_up: false, auto_assign_org_role: Viewer}
+    auth.generic_oauth: {name: OIDC, scopes: openid email profile, use_pkce: true, allow_sign_up: true}
+    log: {filters: "context:info"}
+  envValueFrom:
+    GF_AUTH_GENERIC_OAUTH_ENABLED: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ENABLED, optional: true}}
+    GF_AUTH_DISABLE_LOGIN_FORM: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ENABLED, optional: true}}
+    GF_AUTH_BASIC_ENABLED: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_BASIC_AUTH_ENABLED, optional: true}}
+    GF_AUTH_GENERIC_OAUTH_CLIENT_ID: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_CLIENT_ID, optional: true}}
+    GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_CLIENT_SECRET, optional: true}}
+    GF_AUTH_GENERIC_OAUTH_AUTH_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_AUTH_URL, optional: true}}
+    GF_AUTH_GENERIC_OAUTH_TOKEN_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_TOKEN_URL, optional: true}}
+    GF_AUTH_GENERIC_OAUTH_API_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_API_URL, optional: true}}
+    GF_AUTH_GENERIC_OAUTH_ALLOWED_DOMAINS: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_OIDC_ALLOWED_DOMAINS, optional: true}}
+    GF_SERVER_ROOT_URL: {secretKeyRef: {name: trading-model-secrets, key: GRAFANA_ROOT_URL, optional: true}}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
+
+kube-state-metrics:
+  # Own namespace only (`namespaces`, set by release.sh render), through a Role:
+  # no node, no other namespace (ADR-0056).
+  rbac: {useClusterRole: false}
+  collectors: [deployments, jobs, persistentvolumeclaims, pods, statefulsets]
+  prometheus: {monitor: {enabled: false}}
+  image:
+    registry: registry.k8s.io
+    repository: kube-state-metrics/kube-state-metrics
+    tag: v2.20.0
+    sha: 42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {cpu: 200m, memory: 256Mi}

@@ -38,30 +38,19 @@ export interface RedisMessageJournalDeps {
 	 * holds its connection, so one per group); absent: reads never block.
 	 */
 	openBlockingRedis?: () => BlockingBusRedis;
-	/**
-	 * Opens the connection of `XADD` + `WAIT` (opened once): `WAIT` holds its
-	 * connection up to 2 s and would delay `XACK`/`XCLAIM` queued behind it;
-	 * absent: writes share `redis`.
-	 */
+	/** Opens the connection of `XADD` (opened once); absent: writes share `redis`. */
 	openWriteRedis?: () => BlockingBusRedis | Promise<BlockingBusRedis>;
 	keyPrefix: string;
-	/**
-	 * Replicas that must hold a write before it is accepted (`WAIT`): Sentinel
-	 * replication is asynchronous, a failover could otherwise drop accepted
-	 * messages. 0 for a single node.
-	 */
-	minReplicas?: number;
 	now?: () => number;
 }
 
-const WAIT_REPLICAS_TIMEOUT_MS = 2000;
 /**
- * Options of the `XADD` + `WAIT` connection. `commandTimeout` is above the 2 s of `WAIT`.
+ * Options of the `XADD` connection.
  * No offline queue: an `XADD` queued offline could land after the 503 and the publisher's retry would duplicate it.
  * Offline, a write fails at once. `lazyConnect` off: a lazy client has no stream yet and would reject the first write.
  */
 export const JOURNAL_WRITE_OPTIONS = {
-	commandTimeout: WAIT_REPLICAS_TIMEOUT_MS + 2000,
+	commandTimeout: 2000,
 	enableOfflineQueue: false,
 	lazyConnect: false,
 };
@@ -73,7 +62,7 @@ interface DuplicableRedis {
 }
 
 /**
- * Opens the `XADD` + `WAIT` connection and waits for `ready`: with no offline queue, a write sent
+ * Opens the `XADD` connection and waits for `ready`: with no offline queue, a write sent
  * while the client is still `connecting` would be rejected. Rejects after `commandTimeout`.
  */
 export function openJournalWriter(
@@ -105,7 +94,6 @@ function toRecord(flat: unknown[]): Record<string, unknown> {
 
 type StreamReply = [id: string, fields: string[] | null][] | null;
 
-/** True when `err` is a Redis error whose message contains `code` (e.g. "NOGROUP"). */
 export function isRedisError(err: unknown, code: string): boolean {
 	return err instanceof Error && err.message.includes(code);
 }
@@ -124,7 +112,6 @@ export class RedisMessageJournal {
 	>();
 	private readonly _readers = new Map<string, BlockingBusRedis>();
 	private _writer: Promise<BlockingBusRedis> | undefined;
-	private _batch: Promise<number> | undefined;
 
 	constructor(private readonly _deps: RedisMessageJournalDeps) {
 		this._now = _deps.now ?? Date.now;
@@ -171,25 +158,22 @@ export class RedisMessageJournal {
 	/**
 	 * Writes the message; resolves once it is durable. Creates the groups of `services` first so
 	 * that none of them can miss it. `onlyFor`: replay of a dead letter, only this service's group
-	 * delivers the entry (ADR-0043). `keepOnRefusal`: the caller resends the same `messageId` after
-	 * a refusal, so the entry stays (consumers deduplicate); otherwise it is removed.
+	 * delivers the entry (ADR-0043).
 	 */
 	async append(
 		message: Message,
 		services: readonly string[],
-		onlyFor?: string,
-		keepOnRefusal = false
+		onlyFor?: string
 	): Promise<void> {
 		const { topic } = message.metadata;
 		// Re-register on every append: a replica may have retired a group since, and a stream Redis lost
 		// (restart without AOF) has no groups left; a group created after XADD would miss this message.
 		const now = this._now();
-		// On the connection of the WAIT, so the replicas confirm the groups with the entry.
 		const writer = await this._writeRedis();
 		await Promise.all(
 			services.map((service) => this.register({ topic, service }, writer))
 		);
-		const entryId = (await writer.call(
+		await writer.call(
 			"XADD",
 			this.stream(topic),
 			"MINID",
@@ -199,41 +183,7 @@ export class RedisMessageJournal {
 			FIELD,
 			JSON.stringify(message),
 			...(onlyFor ? [ONLY_FIELD, onlyFor] : [])
-		)) as string;
-		const required = this._deps.minReplicas ?? 0;
-		if (required > 0) {
-			const replicated = await this._waitBatch(writer, required);
-			if (replicated < required) {
-				if (!keepOnRefusal) {
-					// The publisher sends again under a new messageId: drop this entry so it is not delivered twice.
-					await writer.call("XDEL", this.stream(topic), entryId);
-				}
-				throw Object.assign(
-					messageManagerError(
-						`Message not accepted: journal write held by ${replicated} of ${required} replicas`
-					),
-					{ waitRefused: true }
-				);
-			}
-		}
-	}
-
-	/**
-	 * One `WAIT` for every `XADD` answered in the same tick: it covers all the entries written before it
-	 * on this connection. The batch closes when the `WAIT` is sent, so a later `XADD` opens the next one.
-	 * A refused or failed `WAIT` reaches every caller of the batch.
-	 */
-	private _waitBatch(
-		writer: Pick<BlockingBusRedis, "call">,
-		required: number
-	): Promise<number> {
-		this._batch ??= Promise.resolve().then(() => {
-			this._batch = undefined;
-			return writer
-				.call("WAIT", String(required), String(WAIT_REPLICAS_TIMEOUT_MS))
-				.then(Number);
-		});
-		return this._batch;
+		);
 	}
 
 	/** True when a consumer group reads the topic (cached 1 s): without one a message would reach nobody. */

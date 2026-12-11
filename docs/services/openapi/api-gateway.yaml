@@ -12,8 +12,7 @@ info:
 
     Paths and methods are read from the code. Routes mounted from a
     registry entry (ADR-0021) also describe their parameters, request body
-    and responses from the service's Zod schemas; the others do not yet
-    (scripts/api-contract-known-gaps.json, `schemas`).
+    and responses from the service's Zod schemas; the gateway's own routes do not.
 
     Privacy: the truncated caller IP is logged for 31 days, see the Art. 13
     notice, https://github.com/docteur-turboss/trading-model/blob/main/docs/compliance/privacy-notice.md
@@ -414,6 +413,11 @@ components:
             - "assetClass"
             - "replication"
           additionalProperties: false
+        entityNames:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 2
         aliases:
           type: "object"
           additionalProperties:
@@ -1226,6 +1230,22 @@ paths:
                               - "hiddenLayers"
                               - "normalization"
                             additionalProperties: {}
+                          analyst:
+                            type: "object"
+                            properties:
+                              classes:
+                                type: "integer"
+                              horizon:
+                                type: "integer"
+                              bounds:
+                                type: "array"
+                                items:
+                                  type: "number"
+                            required:
+                              - "classes"
+                              - "horizon"
+                              - "bounds"
+                            additionalProperties: false
                           rl:
                             type: "object"
                             properties:
@@ -1348,6 +1368,8 @@ paths:
                                 type: "number"
                               minCalmar:
                                 type: "number"
+                              maxDrawdown:
+                                type: "number"
                             required:
                               - "minSharpe"
                               - "minSortino"
@@ -1363,6 +1385,7 @@ paths:
                         type: "string"
                         enum:
                           - "asset"
+                          - "analyst"
                           - "sector"
                           - "allocator"
                       components:

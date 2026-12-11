@@ -1,7 +1,10 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
+import { runAllocatorSession } from "../domain/genetic-algorithm/allocator";
+import { runAnalystSession } from "../domain/genetic-algorithm/analyst";
 import { evalPhase } from "../domain/genetic-algorithm/evaluation-phase";
 import { computeAllResults } from "../domain/genetic-algorithm/evaluation-utils";
 import { createDefaultGenome } from "../domain/genetic-algorithm/factory";
@@ -20,6 +23,7 @@ import {
 	type BackendFactory,
 	makeSeededBackendFactory,
 } from "../domain/genetic-algorithm/rl-backend";
+import { runManagerSession } from "../domain/genetic-algorithm/sector-manager";
 import { weightsOf } from "../domain/genetic-algorithm/shared-trunk";
 import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
 import type { TrainingSettings } from "../domain/training-settings";
@@ -55,7 +59,30 @@ export const runInProcess: TrainingRunner = (
 	settings,
 	telemetry,
 	signal
-) => new TrainingSession(windowSets, settings, telemetry, signal).run();
+) =>
+	settings.allocatorSectors
+		? runAllocatorSession(
+				settings.allocatorSectors.map((sector, idx, all) => {
+					const from = all
+						.slice(0, idx)
+						.reduce((sum, item) => sum + item.analysts.length, 0);
+					return {
+						...sector,
+						windowSets: windowSets.slice(from, from + sector.analysts.length),
+					};
+				}),
+				{
+					maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
+					maxConcentration: 1,
+				},
+				settings,
+				signal
+			)
+		: settings.sectorAnalysts
+			? runManagerSession(windowSets, settings.sectorAnalysts, settings, signal)
+			: settings.analyst
+				? runAnalystSession(windowSets, settings, signal)
+				: new TrainingSession(windowSets, settings, telemetry, signal).run();
 
 class TrainingSession {
 	constructor(

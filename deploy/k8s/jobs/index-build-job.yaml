@@ -1,11 +1,9 @@
-# =============================================================================
-#  index-build-job.yaml — long online index builds, outside the db-migrate Job
+#  Long online index builds, outside the db-migrate Job
 #  Builds the (symbol, timestamp, id) indexes of the market tables (ADR-0088):
 #  ~10 M rows take longer than the 720 s of db-migrate (issue #1473). Same
-#  image, user and ServiceAccount as db-migrate; run-migrations.sh applies it
+#  image, user and ServiceAccount as db-migrate; deploy/k8s/scripts/release.sh index-build applies it
 #  without waiting. Idempotent: a failed or killed build is retried from the
 #  table it was on (backoffLimit), and a rerun skips what exists.
-# =============================================================================
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -34,7 +32,7 @@ spec:
       containers:
         - name: index-build
           image: ghcr.io/trading-model/db-migrate:latest
-          # run-migrations.sh pins the digest; IfNotPresent also lets kind use the loaded image.
+          # release.sh pins the digest; IfNotPresent also lets kind use the loaded image.
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: true

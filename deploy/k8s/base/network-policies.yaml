@@ -125,6 +125,97 @@ spec:
         - port: 3100
           protocol: TCP
 ---
+# Alertmanager: alerts from Prometheus, gossip between the production replicas.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager-network-policy
+  labels:
+    app.kubernetes.io/component: alertmanager
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: alertmanager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 9093
+          protocol: TCP
+        - port: 9094
+          protocol: TCP
+        - port: 9094
+          protocol: UDP
+---
+# Grafana: any namespace (the ingress controller's depends on the cluster);
+# it authenticates through OIDC.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-network-policy
+  labels:
+    app.kubernetes.io/component: grafana
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: grafana
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - port: 3000
+          protocol: TCP
+---
+# kube-state-metrics (component `metrics`, set by its chart): scraped by Prometheus only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kube-state-metrics-network-policy
+  labels:
+    app.kubernetes.io/component: kube-state-metrics
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: metrics
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: prometheus
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+# blackbox-exporter: probe requests from the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: blackbox-exporter-network-policy
+  labels:
+    app.kubernetes.io/component: blackbox-exporter
+    app.kubernetes.io/part-of: trading-model
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: blackbox-exporter
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 9115
+          protocol: TCP
+---
 # Grafana: its datasources and the OIDC identity provider (HTTPS, public).
 # Alertmanager: gossip peers, the CI webhook sink (8080) and the receivers
 # (HTTPS, public). Public ranges only, dropped by ci-render.mjs in CI.
@@ -169,62 +260,6 @@ spec:
         - port: 443
           protocol: TCP
 ---
-# Redis and Sentinel peers (replication, failover, TLS listeners).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: redis-egress
-  labels:
-    app.kubernetes.io/component: redis
-    app.kubernetes.io/part-of: trading-model
-spec:
-  podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/component
-        operator: In
-        values: ["redis", "redis-sentinel"]
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/component
-                operator: In
-                values: ["redis", "redis-sentinel"]
-      ports:
-        - port: 6379
-          protocol: TCP
-        - port: 6380
-          protocol: TCP
-        - port: 26379
-          protocol: TCP
-        - port: 26380
-          protocol: TCP
----
-# MongoDB (dlq) replica set peers, as mongo-audit-network-policy does.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: mongodb-egress
-  labels:
-    app.kubernetes.io/component: mongodb
-    app.kubernetes.io/part-of: trading-model
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: mongodb
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: mongodb
-      ports:
-        - port: 27017
-          protocol: TCP
----
 # otel-collector exports to Jaeger (4317); blackbox-exporter probes the
 # services' /ping (3000) and the edge-proxy's (8080).
 apiVersion: networking.k8s.io/v1
@@ -252,7 +287,7 @@ spec:
         - port: 8080
           protocol: TCP
 ---
-# kube-state-metrics lists objects on the API server. The backup CronJobs
+# kube-state-metrics (component `metrics`) and the Prometheus Operator use the API server. The backup CronJobs
 # reach it for `kubectl exec` (private ranges), then copy off-site: public
 # 443, or the S3 of the CI inside the namespace (9000).
 apiVersion: networking.k8s.io/v1
@@ -266,7 +301,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: ["kube-state-metrics", "backup"]
+        values: ["metrics", "prometheus-operator", "backup"]
   policyTypes:
     - Egress
   egress:
@@ -316,8 +351,6 @@ spec:
           - db-migrate-user
           - db-index-build
           - retention
-          - mongodb-init
-          - mongodb-audit-init
   policyTypes:
     - Egress
   egress:
@@ -325,8 +358,6 @@ spec:
         - podSelector: {}
       ports:
         - port: 3306
-          protocol: TCP
-        - port: 27017
           protocol: TCP
 ---
 # backup-metrics-exporter: read by Prometheus only.

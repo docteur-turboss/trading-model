@@ -76,6 +76,12 @@ export function createTraderTrainerContainer(
 	const bars = new SignalBarHistory(signalHistory, assets, (symbol, issue) =>
 		DAILY_BAR_ISSUES_TOTAL.inc({ symbol, issue })
 	);
+	const symbolAssets = new Map(
+		parseCommaSeparated(settings.TRAINER_SYMBOL_ASSETS).map((pair) => {
+			const [symbol, asset] = pair.split(":");
+			return [TradingSymbol.of(symbol), AssetId.parse(asset)];
+		})
+	);
 	const signalKeys = settings.FEATURE_SIGNAL_INPUTS
 		? parseCommaSeparated(settings.TRAINER_SIGNAL_FEATURES)
 		: [];
@@ -115,6 +121,8 @@ export function createTraderTrainerContainer(
 			? inputGroupNames(signalKeys)
 			: undefined,
 		protectCandleGroup: settings.TRAINER_INPUT_MASK_PROTECT_CANDLE,
+		sectorManager: settings.FEATURE_SECTOR_MANAGER,
+		allocator: settings.FEATURE_ALLOCATOR,
 		symbolsPerGeneration: settings.FEATURE_SHARED_TRUNK
 			? symbolsPerGeneration(
 					settings.TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION,
@@ -153,6 +161,21 @@ export function createTraderTrainerContainer(
 		instanceId,
 		// Training is CPU-bound: off the thread that serves the API (issue #508).
 		runner: runInWorker,
+		sectorOf: async (symbol) => {
+			const id = symbolAssets.get(symbol) ?? symbol;
+			const asset = (await signalHistory.assets()).find(
+				(item) => item.id === id
+			);
+			if (!asset) {
+				getLogger().warn(
+					"No sector in the scraper registry: no sector manager",
+					{
+						context: { symbol, assetId: id },
+					}
+				);
+			}
+			return asset && `${asset.assetType}.${asset.sector}`;
+		},
 	});
 	const trainingLoop = new TrainingLoop(
 		trainer,
@@ -164,12 +187,7 @@ export function createTraderTrainerContainer(
 		training,
 		{
 			history: signalHistory,
-			assets: new Map(
-				parseCommaSeparated(settings.TRAINER_SYMBOL_ASSETS).map((pair) => {
-					const [symbol, asset] = pair.split(":");
-					return [TradingSymbol.of(symbol), AssetId.parse(asset)];
-				})
-			),
+			assets: symbolAssets,
 			windowMs: SIGNAL_WINDOW_MS,
 		},
 		new Set(dailyCosts.keys()),

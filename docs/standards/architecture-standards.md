@@ -13,37 +13,25 @@ The project is a monorepo with **bun workspaces**: shared libraries in `packages
 | Runtime      | Bun 1.x (install, build); Node.js 26 (service images) |
 | Language     | TypeScript (ES2020; module: node16 or commonjs)      |
 | API          | Express.js                                           |
-| Database     | MongoDB (audit-logger), MySQL (financial-scraper), SQLite (SPIRE datastore, ADR-0065), Redis (message bus journal and dead streams) |
+| Database     | MySQL (financial-scraper, audit-logger), Redis (message bus journal and dead streams) |
 | Validation   | Zod                                                  |
 | Scheduling   | node-cron                                            |
 | Formatting, linting | Biome                                    |
 
-Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`, except `index.ts`, `server.ts`, `telemetry.ts`; `domain/` imports neither `adapters/`, `infrastructure/`, `application/`, `config/` nor `express`, `ioredis`, `mongodb`, `mysql2`, `prom-client`: metrics reach `domain/` through an injected port, while a direct `config/metrics` import stays tolerated in `application/`) and the absence of runtime import cycles are enforced by `bun run arch:check`, ratcheted on `scripts/architecture-baseline.json` ([ADR-0015](../adr/0015-hexagonal-layering-completion.md)).
+Layer boundaries (`application/` never imports `adapters/` or `infrastructure/`, except `index.ts`, `server.ts`, `telemetry.ts`; `domain/` imports neither `adapters/`, `infrastructure/`, `application/`, `config/` nor `express`, `ioredis`, `mysql2`, `prom-client`: metrics reach `domain/` through an injected port, while a direct `config/metrics` import stays tolerated in `application/`) and the absence of runtime import cycles are enforced by `bun run arch:check` ([ADR-0015](../adr/0015-hexagonal-layering-completion.md)).
 
 ## Dependency Graph
 
-The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` verifies that `@trading-model/*` imports match the manifests (ADR-0016), `bun run arch:check` rejects runtime import cycles and layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
+The graph is not kept by hand: each `package.json` is the source. `bun run deps:check` (knip) verifies that imports match the manifests (ADR-0016), `bun run arch:check` (dependency-cruiser) rejects runtime import cycles, layer violations (an `adapters/` file importing `config/`, `config/metrics` excepted, is one), unreachable `src` files and a package importing one later in the build order, and the build order is in [AGENTS.md](../../AGENTS.md#build-order-dependency-chain).
 
 > **Dependency direction:** `primitives` and `contracts` never import `runtime-http` or a higher package. The concrete logger lives in `runtime-http`, which fills the `LoggerPort` registry of `@trading-model/contracts/logger-registry` at import time.
 
-Services and their `@trading-model/*` dependencies (the `dependencies` of each `package.json`, checked by `bun run deps:check`; the trader-trainer directory is the package `trader-trainer`):
-
-| Service | Dependencies |
-| --- | --- |
-| api-gateway | contracts, runtime-http, primitives |
-| audit-logger | messaging-client, contracts, runtime-http, persistence, primitives |
-| model-evaluator | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-| risk-execution | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-| decision-consumer | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-| financial-scraper | contracts, runtime-http, primitives |
-| trader-trainer | messaging-client, contracts, runtime-http, model-runtime, persistence, primitives |
-
 ## Workload Identity & Security Model
 
-- All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, MongoDB `requireTLS` ADR-0060 / ADR-0067, Redis ADR-0047: `REDIS_TLS_MODE=required`).
-- Workload identity is provided by **SPIFFE/SPIRE** (ADR-0011): each workload is
-  attested and issued short-lived X.509-SVIDs (with a `spiffe://` URI SAN),
-  consumed via `spiffe-helper` sidecars.
+- All service-to-service HTTP communication uses **HTTPS with mutual TLS** (mTLS); database clients use TLS and verify the server name (MySQL issue #767, Redis ADR-0047: TLS only).
+- Workload identity is provided by **SPIFFE** (ADR-0011): each workload is
+  issued short-lived X.509-SVIDs (`spiffe://` URI SAN) by cert-manager's CSI
+  driver, read as files.
 - No service trusts another without explicit certificate/bundle validation.
 
 ## Service Conventions
@@ -54,7 +42,7 @@ Each service exposes an HTTPS server with mTLS enabled. The internal container p
 
 ### Service Structure
 
-Services follow a hexagonal architecture (ADR-0010): business logic is isolated in `domain/` + `application/`, driven by `adapters/` (controllers, routes) and backed by `infrastructure/` (Redis, Mongo, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
+Services follow a hexagonal architecture (ADR-0010): business logic is isolated in `domain/` + `application/`, driven by `adapters/` (controllers, routes) and backed by `infrastructure/` (Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
 
 ```
 services/<name>/
@@ -63,8 +51,8 @@ services/<name>/
 │   ├── domain/             # Entities, domain services, ports (interfaces)
 │   ├── adapters/           # Driven/driving adapters (HTTP controllers, routes, clients)
 │   │   ├── inbound/        # Express controllers, route definitions
-│   │   └── outbound/       # HTTP/WS clients to other services
-│   ├── infrastructure/     # External integrations (Redis, MongoDB, HTTP), config/env.ts
+│   │   └── outbound/       # HTTP clients to other services
+│   ├── infrastructure/     # External integrations (Redis, MySQL, HTTP), config/env.ts (Zod env)
 │   ├── config/             # container.ts (composition root), metrics, service clients
 │   └── shared/             # Shared types, constants, utils
 ├── tests/

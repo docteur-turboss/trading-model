@@ -1,6 +1,6 @@
 # System Overview (C4)
 
-Four views of the system, each node checkable in `docker-compose.yml`, `deploy/k8s/` or the code. Related: [ADR-0011](../adr/0011-spiffe-spire-workload-identity.md) (SPIRE), [ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md) (bus), [ADR-0072](../adr/0072-dns-routing-and-majors-served-by-services.md) (DNS routing), [Databases](databases.md), [Bounded Contexts](bounded-contexts.md).
+Four views of the system, each node checkable in `docker-compose.yml`, `deploy/k8s/` or the code. Related: [ADR-0011](../adr/0011-spiffe-workload-identity.md) (SPIFFE identity), [ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md) (bus), [ADR-0072](../adr/0072-dns-routing-and-majors-served-by-services.md) (DNS routing), [Databases](databases.md), [Bounded Contexts](bounded-contexts.md).
 
 > **Paper only.** `risk-execution` owns every order, with a simulated broker.
 
@@ -13,7 +13,7 @@ flowchart LR
   sig["Public signal sources<br/>(signal-registry.json: ADR-0036/0075/0080)"]
   s3["S3 buckets, Object Lock<br/>(backups, audit anchors)"]
   ops["Operator<br/>(Grafana, Alertmanager receivers)"]
-  system["trading-model<br/>services + data stores + SPIRE + observability"]
+  system["trading-model<br/>services + data stores + SPIFFE CA + observability"]
   client -->|HTTPS /v1| system
   system -->|scrape candles| binance
   system -->|"collect signals"| sig
@@ -56,15 +56,13 @@ flowchart TB
 
   binance["Binance"] --> fs
   sig["Public signal sources<br/>(signal-registry.json)"] --> fs
-  fs --> mysql[("MySQL<br/>market data")]
-  al --> mongoA[("MongoDB audit<br/>mongo-audit in K8s")]
-  al --> redis[("Redis HA<br/>sentinels in K8s")]
+  fs --> mysql[("MySQL<br/>market data, audit trail")]
+  al --> mysql
+  al --> redis[("Redis<br/>bus journal")]
   tt --> ckpt[("checkpoints volume")]
 
-  subgraph spire["SPIRE (ADR-0011)"]
-    ss["spire-server"] --> spiredb[("SQLite datastore<br/>own volume (ADR-0065)")]
-    sa["spire-agent"] --> ss
-    sh["spiffe-helper sidecars (compose)<br/>CSI driver (K8s)"] --> sa
+  subgraph spiffe["SPIFFE identity (ADR-0011)"]
+    ca["SPIFFE CA<br/>Issuer spiffe-ca (K8s), certs job (compose)"]
   end
 
   subgraph obs["Observability"]
@@ -76,7 +74,7 @@ flowchart TB
   prom -.->|"scrape /metrics"| services
 ```
 
-The bus is a library in each service, over Redis Streams (ADR-0073). MongoDB belongs to audit-logger: compose runs one `mongo` container (database `audit-logger`); K8s runs one StatefulSet, `mongo-audit`.
+The bus is a library in each service, over Redis Streams (ADR-0073). MySQL holds the market data and the audit trail of audit-logger.
 
 ## 3. Kubernetes deployment
 
@@ -95,23 +93,20 @@ flowchart TB
       dc -->|"candles"| svc
     end
     svc --> mysql["StatefulSet mysql"]
-    svc --> mA["StatefulSet mongo-audit"]
-    svc --> rd["StatefulSet redis (master + 2 replicas)"]
-    svc --> rs["StatefulSet redis-sentinel (3)"]
+    svc --> rd["StatefulSet redis (1 pod)"]
     tt & re & dc --> rd
-    tt & re & dc --> rs
-    ss["Deployment spire-server"] --> sspvc["PVC spire-server-data (SQLite)"]
-    obs["StatefulSets prometheus, alertmanager, grafana, loki<br/>Deployments jaeger, otel-collector, blackbox-exporter"]
+    ca["Issuer spiffe-ca (cert-manager)"]
+    obs["Prometheus, Alertmanager, Grafana (charts, Prometheus Operator)<br/>StatefulSet loki; Deployments jaeger, otel-collector, blackbox-exporter"]
     jobs["CronJobs db-backup, db-backup-incremental; Job migrate"]
   end
   subgraph node["namespace trading-model-node (privileged)"]
-    agent["DaemonSet spire-agent"]
-    csi["DaemonSet spiffe-csi-driver"]
     pt["DaemonSet promtail"]
   end
-  csi -->|"csi.spiffe.io volume (agent socket)"| apps
-  agent --> ss
-  csi --- agent
+  subgraph cm["namespace cert-manager"]
+    csi["DaemonSet cert-manager-csi-driver"]
+  end
+  csi -->|"csi.cert-manager.io volume (SVID)"| apps
+  csi --> ca
   pt --> loki["Loki"]
 ```
 

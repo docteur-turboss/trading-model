@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — MySQL retention job (ADR-0051, issue #534): batched DELETE
 #  of rows past their retention, idempotent. Run daily by the db-retention
 #  CronJob: docs/deployment/BACKUP_DR.md#retention-job. Variables:
 #  docs/deployment/ENV.md#mysql-retention-job-adr-0051. Exits 1 when any table
 #  fails; the others are still purged.
-# =============================================================================
 set -euo pipefail
 
 MYSQL_HOST="${MYSQL_HOST:-mysql-primary}"
@@ -39,6 +37,7 @@ TARGETS=(
   "market_order_books timestamp ${RETENTION_ORDER_BOOKS_DAYS}"
   "signals observed_at ${RETENTION_SIGNALS_DAYS}"
   "signal_documents first_seen_at 90" # ADR-0084: no body, derived signals keep the numbers
+  "audit_events expires_at 0" # expiry set by audit-logger from AUDIT_RETENTION_DAYS
 )
 
 # Prints the rows deleted by one batch.

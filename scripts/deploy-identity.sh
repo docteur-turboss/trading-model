@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Least-privilege identities of deploy.yml (ADR-0041)
 #  Usage:  bash scripts/deploy-identity.sh app|cluster [--namespace NS] [--environment ENV] [--server URL] [--duration 168h] [--revoke] > kubeconfig
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_APP --env production     (app)
 #          ... | base64 -w0 | gh secret set KUBECONFIG_PRODUCTION_CLUSTER --env production (cluster)
 #
 #  app: namespace-only identity; cluster: the cluster-scope steps of deploy.yml,
-#  and applies as admin the cluster-scope objects of --environment (renewal,
-#  release changes: docs/deployment/DEPLOY.md, "Deploy identities").
+#  and applies as admin the cluster-scope objects of --environment, the
+#  Prometheus Operator CRDs and the cert-manager CSI driver (renewal, release changes: docs/deployment/DEPLOY.md,
+#  "Deploy identities"). Needs helm.
 #  stdout carries the kubeconfig only, nothing is written to disk.
 #
 #  --namespace NS        application namespace (default trading-model)
 #  --node-namespace NS   node-agents namespace (default trading-model-node)
-#  --sealed-namespace NS Sealed Secrets controller namespace (default sealed-secrets)
 #  --environment ENV     overlay whose ClusterRoles and bindings are applied, cluster mode
 #                        (deploy/k8s/overlays/ENV and ENV/node-agents; default production)
 #  --server URL          API server reachable from the runner (default: current context)
@@ -20,7 +19,6 @@
 #  --revoke              delete the ServiceAccount first (suspected leak)
 #  Run with an admin kubeconfig. Idempotent. Exit 1 on a bad argument, kubectl
 #  failure, or a context without embedded CA.
-# =============================================================================
 
 set -euo pipefail
 
@@ -30,14 +28,13 @@ MODE="${1:-}"
 [ $# -gt 0 ] && shift
 NAMESPACE=trading-model
 NODE_NAMESPACE=trading-model-node
-SEALED_NAMESPACE=sealed-secrets
 INGRESS_NAMESPACE=ingress-nginx
 ENVIRONMENT=production
 SERVER=""
 DURATION=168h
 REVOKE=false
 
-usage() { sed -n 4,5p "$0" | sed 's/^#  //'; }
+usage() { sed -n 3,4p "$0" | sed 's/^#  //'; }
 # shellcheck source=lib/identity-kubeconfig.sh
 source "$(dirname "$0")/lib/identity-kubeconfig.sh"
 
@@ -45,7 +42,6 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--namespace) NAMESPACE="${2:-}"; shift 2 ;;
 	--node-namespace) NODE_NAMESPACE="${2:-}"; shift 2 ;;
-	--sealed-namespace) SEALED_NAMESPACE="${2:-}"; shift 2 ;;
 	--environment) ENVIRONMENT="${2:-}"; shift 2 ;;
 	--server) SERVER="${2:-}"; shift 2 ;;
 	--duration) DURATION="${2:-}"; shift 2 ;;
@@ -111,6 +107,16 @@ if [ "$MODE" = app ]; then
 else
 	kubectl apply -f "$RBAC/cluster-role.yaml" >&2
 	bind ClusterRole deploy-cluster
+	# CRDs of the Prometheus Operator (deploy/k8s/infra/monitoring-values.yaml): Helm never upgrades
+	# CRDs, so this step does, at the operator version of the chart. Server-side: too big for apply.
+	log "CRDs of the Prometheus Operator"
+	helm template prometheus-operator-crds prometheus-operator-crds --version 33.0.2 \
+		--repo https://prometheus-community.github.io/helm-charts | kubectl apply --server-side --force-conflicts -f - >&2
+	# SPIFFE certificates of the pods (ADR-0011): the CSI driver, its ClusterRole and the
+	# privileged node DaemonSet are cluster scope, so an admin applies them here, pinned.
+	log "cert-manager CSI driver (cert-manager namespace)"
+	helm template cert-manager-csi-driver cert-manager-csi-driver --version v0.16.1 --repo https://charts.jetstack.io \
+		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f - >&2
 	log "ClusterRoles, bindings, Namespaces and node-agent DaemonSets of the ${ENVIRONMENT} overlays (deploy-cluster may not create or relabel them)"
 	{
 		kubectl kustomize --load-restrictor LoadRestrictionsNone "$ROOT/deploy/k8s/overlays/$ENVIRONMENT"
@@ -131,12 +137,6 @@ else
 		bind Role deploy-check-ingress "$INGRESS_NAMESPACE"
 	else
 		log "Namespace ${INGRESS_NAMESPACE} absent: no access log check right (run this script again after installing the ingress controller)"
-	fi
-	if kubectl get namespace "$SEALED_NAMESPACE" >/dev/null 2>&1; then
-		kubectl -n "$SEALED_NAMESPACE" apply -f "$RBAC/sealed-secrets-role.yaml" >&2
-		bind Role deploy-check-controller "$SEALED_NAMESPACE"
-	else
-		log "Namespace ${SEALED_NAMESPACE} absent: no controller check right (production refuses to deploy without the controller; run this script again after installing it)"
 	fi
 fi
 

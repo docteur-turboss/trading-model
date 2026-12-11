@@ -53,20 +53,13 @@ git checkout -b feature/my-feature
 
 ### 3. Local development
 
-```bash
-bun install --frozen-lockfile            # clean install from lockfile
-bun run build     # compile shared packages
-```
+Commands: [AGENTS.md](../../AGENTS.md#quick-commands).
 
 Refer to code standards in [`docs/standards/`](../standards/README.md).
 
 ### 4. Local validation
 
-```bash
-bun run lint       # Biome
-bun run build      # TypeScript
-bun run test           # Jest — minimum 80% coverage
-```
+Run the steps of [`.husky/pre-push`](../../.husky/pre-push) (the hook runs them on push).
 
 ### 5. Commit
 
@@ -102,16 +95,13 @@ See [`docs/standards/pr-standards.md`](../standards/pr-standards.md) for the tem
 
 ### 10. Release
 
-1. On `development`, run `bun run release:publish`: it bumps versions, prints the release notes and pushes the branch `release/vX.Y.Z`.
-2. Merge that branch into `main` via a pull request and into `development` (merge commit), then run `bun run release:tag` on `main`: it tags `vX.Y.Z` and pushes the tag. The tag triggers the **Release** workflow (full CI, then the images).
-
-Details, flags and workflow jobs: [release.md](release.md).
+Steps, flags and workflow jobs: [release.md](release.md).
 
 ### 11. Deploy (Production)
 
 Production runs on Kubernetes only. Docker Compose is for development hosts, with no real data.
 
-Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag: first `staging`, then `production`. Enable `canary` for a smoke test on live traffic with automatic rollback.
+Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag: first `staging`, then `production`.
 
 Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 
@@ -122,11 +112,7 @@ Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 ### New contributor
 
 1. Read [CONTRIBUTING.md](../../CONTRIBUTING.md) for a quick overview
-2. Set up the machine (see [SETUP.md](../deployment/SETUP.md))
+2. Set up the machine (see the [quickstart](../getting-started/quickstart.md))
 3. Create an Issue or pick an existing one
 4. Create a branch and submit your first PR
 5. Request a review from a maintainer
-
-## Compose port publication gate
-
-`bun run compose-ports:check` (CI `lint` job, `pre-push`) fails when a `docker-compose*.yml` publishes a `ports:` entry without host `127.0.0.1` (short `"9090:9090"` or long form without `host_ip: 127.0.0.1`). `expose:` and `ports: !reset []` are ignored. A real exception goes in `EXCEPTIONS` of `scripts/compose-ports-check.mjs` (empty on purpose). The E2E job then checks `docker ps` after `compose up`: no `0.0.0.0:` or `[::]:` publication may remain.

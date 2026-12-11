@@ -20,7 +20,6 @@ export function softmax(values: readonly number[]): number[] {
 /** Parameters of one head: Wq, Wk, Wv, each `dim × dim`, row-major, back to back. */
 const headSize = (dim: number): number => 3 * dim * dim;
 
-/** Number of weights of `heads` heads over tokens of `dim` fields. */
 export const attentionParamCount = (heads: number, dim: number): number =>
 	heads * headSize(dim);
 

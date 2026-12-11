@@ -18,12 +18,12 @@ NS=trading-model
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 
 # 2. Sessions by result, and their duration
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=sum by (result) (increase(tt_training_sessions_total[1h]))'
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (le) (rate(tt_training_duration_seconds_bucket[1h])))'
 # Genome evaluation time (runs in a worker thread, not an event loop signal)
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=histogram_quantile(0.99,sum by (le) (rate(tt_genome_evaluation_seconds_bucket[1h])))'
 
 # 3. Memory and restarts
@@ -32,7 +32,7 @@ kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
 
 # 4. Current status (mTLS only: use its SVID)
 kubectl exec -n $NS deployment/trader-trainer -c trader-trainer -- \
-  node -e "$SVID_GET" https://localhost:3000/training-status
+  node -e "$SVID_GET" https://localhost:3000/v1/training-status
 ```
 
 Common causes:
@@ -41,13 +41,13 @@ Common causes:
    candles after a restore; the error names the symbol. Check the source with
    [runbook-market-data-stale](runbook-market-data-stale.md).
 2. **Bad configuration after a change** of `TRAINER_*`
-   (`deploy/k8s/config/trader-trainer.properties`): `TRAINER_FITNESS_TYPE`,
-   `TRAINER_WALK_FORWARD_FOLDS` too high for `TRAINER_DATA_WINDOW`, population
-   or generations out of range. Compare the hashed ConfigMaps of two revisions:
+   (`services.trader-trainer.config` of `deploy/helm/trading-model/values.yaml`):
+   `TRAINER_FITNESS_TYPE`, `TRAINER_WALK_FORWARD_FOLDS` too high for
+   `TRAINER_DATA_WINDOW`, population or generations out of range. Compare two
+   chart revisions:
    ```bash
-   kubectl -n $NS rollout history deploy/trader-trainer
-   kubectl -n $NS rollout history deploy/trader-trainer --revision=<n> | grep trader-trainer-config
-   kubectl -n $NS get configmap <trader-trainer-config-hash> -o yaml
+   HELM_DRIVER=configmap helm history trading-model -n $NS
+   HELM_DRIVER=configmap helm get values trading-model -n $NS --revision <n> --all
    ```
 3. **Memory pressure**: `HighMemoryUsage` on `trader-trainer`, or pods
    `OOMKilled` ([runbook-service-down](runbook-service-down.md#1-oomkilled-out-of-memory)).
@@ -55,9 +55,9 @@ Common causes:
 
 ### Remediation
 
-- Bad configuration: `kubectl -n $NS rollout undo deploy/trader-trainer`
-  then fix `deploy/k8s/config/trader-trainer.properties` in Git and run
-  `Deploy`. Never edit a `trader-trainer-config-*` ConfigMap in place.
+- Bad configuration: `HELM_DRIVER=configmap helm rollback trading-model <n> -n $NS`,
+  then fix the chart values in Git and run `Deploy`. Never edit the
+  `trader-trainer-config` ConfigMap in place.
 - Regression: roll back ([runbook-deployment-failure](runbook-deployment-failure.md)).
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
@@ -70,7 +70,7 @@ loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
 NS=trading-model
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'
 ```
 
@@ -83,21 +83,10 @@ No trainer pod holds the Lease `trader-trainer`, so none trains (ADR-0058);
 the read routes still answer from the stored models.
 `TrainerNoLeaderProlonged` (30 min, far beyond a rollout handover): same steps.
 
-```bash
-NS=trading-model
-# Holder, last renewal, transitions. A holder that is no running pod: the
-# Lease expires 15 s after its last renewal and a running trainer takes it.
-kubectl -n $NS get lease trader-trainer -o yaml
-kubectl -n $NS get pods -l app.kubernetes.io/component=trader-trainer
-# Election logs: "Trainer lease acquired", "Trainer lease unreachable",
-# "Trainer stops training" (with the reason)
-kubectl -n $NS logs deploy/trader-trainer -c trader-trainer --tail=200 | grep -i lease
-```
-
-Then follow
-[Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting),
-with `<component>` = `trader-trainer`, Role `trader-trainer-lease`, variable
-`TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
+Diagnosis as in [CollectorNoLeader](runbook-market-data-stale.md#collectornoleader),
+with `trader-trainer` in place of the Lease, pod label and `deploy/` target
+(`-c trader-trainer`), then [Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting)
+with Role `trader-trainer-lease`, variable `TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
 
 **Resolution check:** `max(tt_training_leader)` is 1 again and
 `tt_training_sessions_total` grows.
@@ -169,7 +158,7 @@ Compose: `docker logs trading-trainer 2>&1 | grep ...` and
 
 | Seen | Cause and fix |
 | --- | --- |
-| `Training failed` on every session | Code or data error: read the error, then [TrainingCompletionRateLow](#trainingcompletionratelow). A fix merged in the repository only acts once the environment runs an image built after it: redeploy a release that contains it (Kubernetes: `deploy.yml`; Compose: [`deploy-compose.yml`](../../deployment/DEPLOY.md#local-deployment-development), never `docker compose up` on the host, ADR-0086) and check `build_info` |
+| `Training failed` on every session | Code or data error: read the error, then [TrainingCompletionRateLow](#trainingcompletionratelow). A fix merged in the repository only acts once the environment runs an image built after it: redeploy a release that contains it (Kubernetes: `deploy.yml`; Compose, a development stack: rebuild it from the sources with `docker-compose.build.yml`) and check `build_info` |
 | `Failed to store model artifact` | Volume: see [ModelArtifactWriteFailing](#modelartifactwritefailing) |
 | `Model not stored: the best genome has no trained weights` | Every session ends without trained weights (`result="skipped"`): a training regression, check the release notes of the running version |
 | `Market data is stale: training paused`, no session at all | No fresh candles: `TrainerMarketDataStale` fires too, follow [runbook-market-data-stale](runbook-market-data-stale.md) |

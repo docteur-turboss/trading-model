@@ -13,7 +13,7 @@ overlay `production`.
 | Local secrets | `~/.trading-staging/env` (keys `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` required; `MINIO_IP`, `RUNNER_TOKEN` optional) and `~/.trading-staging/backup-age-identity.txt` (private age key of the staging backups): never committed |
 
 The Ingress answers on `https://localhost:9443` (self-signed certificate).
-The compose stack keeps `http://localhost:8449` (edge-proxy). It is deployed by the `deploy-compose.yml` workflow from a release tag (ADR-0086), which waits for a running `deploy.yml` of staging.
+The compose stack keeps `http://localhost:8449` (edge-proxy).
 
 ## Selection in deploy.yml
 
@@ -37,13 +37,12 @@ Docker's data sit on a hard disk; the owner limits its wear (2026-12-02). The cl
 
 | Where | Setting | Lost on a crash of the Docker VM |
 |-------|---------|----------------------------------|
-| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s | etcd may be corrupt: rebuild the cluster |
+| `kind.yaml` | etcd `--unsafe-no-fsync`, no leader election (controller-manager, scheduler), node lease 240 s with controller-manager `--node-monitor-grace-period=300s` (below that, the node goes NotReady every minute) | etcd may be corrupt: rebuild the cluster |
 | `bootstrap.sh prereqs` | cert-manager `--leader-elect=false`, ingress-nginx `--election-ttl=120s` | nothing |
 | Overlay, `mysql` | `--innodb-flush-log-at-trx-commit=2`, `--sync-binlog=0` | about 1 s of commits |
-| Overlay, `mongo-audit` | `--journalCommitInterval 500` | up to 500 ms of writes |
 | Overlay, `redis` | `--appendfsync no` | about 30 s of bus journal entries |
 
-The cluster settings apply to a new cluster only; the overlay ones reach `mysql`, `mongo-audit` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
+The cluster settings apply to a new cluster only; the overlay ones reach `mysql` and `redis` when their pod takes the new template (partition, [below](#database-pods-across-releases)). Production keeps every fsync.
 
 Disk space (#3123): this overlay shortens Prometheus retention and keeps Jaeger traces in `/tmp`. Deploys never prune: on an existing cluster, delete the old PVC once the new Jaeger pod runs (`kubectl -n trading-model delete pvc jaeger-data`).
 
@@ -53,8 +52,7 @@ Disk space (#3123): this overlay shortens Prometheus retention and keeps Jaeger 
 kind create cluster --config deploy/staging-local/kind.yaml
 docker update --memory 12g --memory-swap 12g --cpus 12 trading-staging-control-plane   # kind has no limit setting (issue #2160)
 docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml --env-file ~/.trading-staging/env up -d minio
-bash deploy/staging-local/bootstrap.sh prereqs      # ingress-nginx, cert-manager, VPA CRD, Sealed Secrets, metrics-server, rwx-csi
-OVERLAY=staging-local bash scripts/init-sealed-secrets.sh   # then commit the overlay's sealed-secrets.yaml
+bash deploy/staging-local/bootstrap.sh prereqs      # ingress-nginx, cert-manager, VPA CRD, metrics-server, rwx-csi
 bash deploy/staging-local/bootstrap.sh identities   # KUBECONFIG_STAGING_APP / _CLUSTER of the environment staging
 ```
 
@@ -71,8 +69,8 @@ change it, in this order:
 
 1. Restart MinIO: `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml --env-file ~/.trading-staging/env up -d minio`
 2. Check: `aws --endpoint-url http://127.0.0.1:9000 s3api get-bucket-location --bucket trading-staging-backup` returns `eu-west-3`.
-3. Set `BACKUP_S3_REGION` and `AUDIT_ANCHOR_REGION` to `eu-west-3` in the GitHub environment `staging`, and `BACKUP_S3_REGION` in `backup-key-check` and `sealed-secrets-key-backup`.
-4. Redeploy staging. MinIO rejects signatures from another region, so the pods, `backup-key-check.yml` and `sealed-secrets-key-backup.yml` need the new value at the same time (until then `BackupOffsiteCopyFailed` fires and the audit anchors fail).
+3. Set `BACKUP_S3_REGION` and `AUDIT_ANCHOR_REGION` to `eu-west-3` in the GitHub environment `staging`, and `BACKUP_S3_REGION` in `backup-key-check`.
+4. Redeploy staging. MinIO rejects signatures from another region, so the pods and `backup-key-check.yml` need the new value at the same time (until then `BackupOffsiteCopyFailed` fires and the audit anchors fail).
 
 The pre-migration backup of `deploy.yml` runs the `db-backup` template of the release in place, which may not sign for this region: outside production it is not copied off-site and stays on `backup-data` (issue #2724).
 
@@ -101,7 +99,7 @@ staging deploy (issue #842).
 
 - Keep **Settings → Actions → General → "Require approval for all external
   contributors"**, and read the workflow changes of a fork run before approving it.
-- `deploy.yml`, `sealed-secrets-key-backup.yml` and `backup-key-check.yml` check
+- `deploy.yml` and `backup-key-check.yml` check
   it (`scripts/check-environment-protection.mjs --fork-approval`, needs
   `ENVIRONMENT_READ_TOKEN`) in their GitHub-hosted `check-environment` job when
   they target this runner. A wrong or unreadable value fails it, so the runner
@@ -118,37 +116,21 @@ staging deploy (issue #842).
 
 **Accepted risk (project owner, 2026-11-23, issue #2182).** The runner stays
 persistent. Once compromised it
-can steal the secrets of the next job: `KUBECONFIG_STAGING_*`, the SealedSecrets
-backup kubeconfig and, while `BACKUP_KEY_CHECK_RUNNER` names it, the escrow age
+can steal the secrets of the next job: `KUBECONFIG_STAGING_*`, `SOPS_AGE_KEY` of
+`staging` and, while `BACKUP_KEY_CHECK_RUNNER` names it, the escrow age
 identity (ADR-0034). When a real off-site bucket exists, delete
-`BACKUP_KEY_CHECK_RUNNER` and, once a production cluster exists,
-`SEALED_SECRETS_BACKUP_RUNNER`. Never point `BACKUP_KEY_CHECK_RUNNER` at this
+`BACKUP_KEY_CHECK_RUNNER`. Never point `BACKUP_KEY_CHECK_RUNNER` at this
 runner for any other bucket.
-
-## SealedSecrets key backup
-
-Until a production cluster exists, `sealed-secrets-key-backup.yml` (ADR-0035)
-backs up the controller keys of this cluster, on the same runner (repository
-variable `SEALED_SECRETS_BACKUP_RUNNER=trading-staging`; kubectl, age and
-rclone are installed on it, no Docker). Environment `sealed-secrets-key-backup`:
-`SEALED_SECRETS_BACKUP_KUBECONFIG` from
-`bash scripts/sealed-secrets-backup-identity.sh --server https://trading-staging-control-plane:6443`
-(stored by `bootstrap.sh identities`, hence also by `rebuild`, while the
-variable is `trading-staging`),
-the `staging-backup` MinIO user and the `BACKUP_*` variables of `staging`,
-`BACKUP_MIN_RECIPIENTS=1` (one age key here). The copy lands in the local
-MinIO, on the same machine: it survives the loss of the cluster, not of the
-laptop. For production, delete `SEALED_SECRETS_BACKUP_RUNNER` and
-`BACKUP_MIN_RECIPIENTS`, then fill the environment with the production values.
 
 ## Database pods across releases
 
 The staging overlay runs one pod per StatefulSet, so a rolling update would cut
 the database for the stop, image pull and start. The `staging-local` overlay holds
-`mysql`, `redis`, `redis-sentinel`, `mongo-audit`, `grafana` and `loki` with
-`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709, enforced by
-`tests/k8s/check-overlays.mjs`). `prometheus` and `alertmanager` keep partition 0,
-so their rules and scrape jobs follow the release (issue #2323).
+`mysql` and `loki` with
+`updateStrategy.rollingUpdate.partition: 1` (issues #700, #709). Prometheus and Alertmanager (operator)
+reload their rules and scrape jobs in place (issue #2323). `redis` keeps partition 0: it must
+load the ACL users of each release (issue #2882): a deploy that changes its template restarts it
+(the bus pauses, the journal is reloaded from the AOF).
 
 - a deploy never restarts the held pods;
 - a pod deleted, evicted or restarted comes back with the template of its
@@ -156,27 +138,17 @@ so their rules and scrape jobs follow the release (issue #2323).
   them);
 - a new cluster (or a deleted StatefulSet) gets the current template;
 - until restarted, they lack what the new template adds (for example exporters:
-  `MySQLDown`, `RedisDown`, `MongoDBDown` then stay silent);
-- except `redis`: `deploy-release.sh redis-last` updates `redis-0` through a
-  temporary `redis-1` and two Sentinel failovers at each deploy (issue #2882,
-  ADR-0090). From a `redis-0` older than ADR-0090, writes of one second can be
-  lost once. The PVC `redis-data-redis-1` stays: delete it to free the disk.
-  A deploy to an older Redis (rollback) restarts `redis-0` and the sentinels
-  instead: Redis is down meanwhile (issue #3783).
+  `MySQLDown` then stays silent).
 
 To take a new template, plan the restart (database down meanwhile) outside a
-deploy. `redis` alone needs none. Release `redis-sentinel` together with `redis`:
-a node restarted alone waits for the master its sentinel still names (PR #579).
+deploy.
 
 ```bash
 NS=trading-model-staging
-for sts in redis redis-sentinel; do   # or: mysql, mongo-audit, grafana, loki (one at a time)
-  kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
-done
-for sts in redis redis-sentinel; do kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s; done
-for sts in redis redis-sentinel; do
-  kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
-done
+sts=mysql   # or: loki (one at a time)
+kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+kubectl -n "$NS" rollout status "sts/$sts" --timeout=1800s
+kubectl -n "$NS" patch sts "$sts" -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":1}}}}'
 ```
 
 Check the pod, not the StatefulSet status (a partition hides an old template):
@@ -184,20 +156,12 @@ Check the pod, not the StatefulSet status (a partition hides an old template):
 must print `kubectl -n "$NS" get sts <x> -o jsonpath='{.status.updateRevision}'`.
 
 If the restarted pod never turns ready, fix the template and delete the pod
-(`OrderedReady`). If `redis-0` waits for a master, also
-`kubectl -n "$NS" rollout restart sts/redis-sentinel`.
-
-A failed deploy rolls `redis` back to the revision its pod ran, possibly older
-than the last release: check the image of `sts/redis` before a planned restart,
-and restore it with `kubectl -n "$NS" rollout undo sts/redis --to-revision=<n>`
-(`kubectl -n "$NS" get controllerrevision | grep ^redis-`).
+(`OrderedReady`).
 
 ## Recreate pause (risk-execution, model-evaluator)
 
 Both run one pod with `strategy: Recreate` (ADR-0064, ADR-0049), so their API and
-bus consumption pause during a rollout. `deploy-release.sh prepull` pulls image N
-onto the node first, through a throwaway pod `prepull-<deployment>`, to keep the
-pull out of the pause; a failed pre-pull only warns.
+bus consumption pause during a rollout, image pull included.
 
 ## Between deploys
 
@@ -217,15 +181,14 @@ kubectl --context kind-trading-staging get pods -A    # wait until every pod is 
 docker start trading-staging-runner
 ```
 
-Then run the smoke test: `bash deploy/k8s/scripts/deploy-k8s.sh -n trading-model-staging smoke-test`.
+Then run the smoke test: `bash deploy/k8s/scripts/release.sh smoke-test trading-model-staging`.
 
 While it is down:
 
-- backups, retention and audit-chain verification do not run; the SealedSecrets
-  key backup and `backup-key-check.yml` jobs that target this runner stay queued
-  or fail;
+- backups, retention and audit-chain verification do not run; the
+  `backup-key-check.yml` jobs that target this runner stay queued or fail;
 - no PITR gap for a short stop; `BackupPitrGap` fires only if the stop outlasts
-  the MySQL binlog retention or the MongoDB oplog window
+  the MySQL binlog retention
   ([Point-in-time archives](BACKUP_DR.md#point-in-time-archives-adr-0031));
 - after the start, the `*Stale` backup, retention and audit-chain alerts may
   fire until the next run;
@@ -236,7 +199,7 @@ start it before a deploy: `deploy.yml` fails otherwise.
 
 ## Rebuild from scratch
 
-`bash deploy/staging-local/bootstrap.sh rebuild <tag>`, run by the owner: asks for the cluster name, backs up the SealedSecrets key off-site, deletes and recreates the cluster, runs `prereqs` and `identities`, restores the key, runs `deploy.yml` for `<tag>`, then restores the newest MySQL/MongoDB backup of MinIO. Needs the variables of `backup-sealed-secrets-key.sh` and `~/.trading-staging/backup-age-identity.txt`. No fresh data backup is taken first: up to 24 h of MySQL/MongoDB data after the last scheduled backup is lost. Check with `deploy.yml` `preflight_only=true`.
+`bash deploy/staging-local/bootstrap.sh rebuild <tag>`, run by the owner: asks for the cluster name, deletes and recreates the cluster, runs `prereqs` and `identities`, runs `deploy.yml` for `<tag>` (secrets from the SOPS file), then restores the newest MySQL backup of MinIO. Needs the variables of `fetch-offsite.sh` and `~/.trading-staging/backup-age-identity.txt`. No fresh data backup is taken first: up to 24 h of MySQL data after the last scheduled backup is lost. Check with `deploy.yml` `preflight_only=true`.
 
 ## Renewal and teardown
 
@@ -245,15 +208,11 @@ start it before a deploy: `deploy.yml` fails otherwise.
 - A release that adds or changes a ClusterRole or ClusterRoleBinding needs
   `bootstrap.sh identities` again, from a checkout of that release, before its
   deploy (ADR-0041); "Check overlay ClusterRoles" stops the deploy otherwise.
-- A new kind cluster has a new Sealed Secrets key: seal again
-  (`init-sealed-secrets.sh`) and commit.
-- A release that adds a key to `trading-model-secrets` must add it here too
-  (`MONGO_AUDIT_KEYFILE` is `openssl rand -hex 64`). Seal only the new keys into
-  the existing file, never `init-sealed-secrets.sh` (new values would no longer
-  match the initialized databases):
-  `kubectl create secret generic trading-model-secrets -n trading-model-staging --from-literal=<KEY>="$(openssl rand -hex 24)" --dry-run=client -o yaml | kubeseal --controller-namespace sealed-secrets --merge-into deploy/k8s/overlays/staging-local/sealed-secrets.yaml`.
-  kubeseal 0.27 rewrites the file as JSON: keep the YAML, add only the new lines.
-- Teardown (Docker Desktop's disk image lives on C: and never shrinks):
-  `kind delete cluster --name trading-staging` and
-  `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml down`
-  (add `-v` to drop MinIO's data).
+- A release that adds a key to `trading-model-secrets` must add it to
+  `deploy/k8s/overlays/staging-local/secrets.enc.yaml` too (`sops edit`,
+  [secrets.md](secrets.md)); never draw new values for existing keys: they
+  would no longer match the initialized databases.
+- The first deploy of v3.7.0 (SPIRE to `spiffe-ca`) drops a few requests for a
+  few seconds ([DEPLOY.md](DEPLOY.md)).
+- Teardown (why: [AGENTS.md](../../AGENTS.md)): `kind delete cluster --name trading-staging` and
+  `docker compose -p trading-staging -f deploy/staging-local/docker-compose.yml down` (`-v` drops MinIO's data).

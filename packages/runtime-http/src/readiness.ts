@@ -17,8 +17,8 @@ export interface ReadinessCheck {
 /**
  * Local readiness check: the SVID (key, certificate, trust bundle) is readable
  * and the certificate has not expired, so the pod can make mTLS calls. Depends
- * on no other service. A certificate that does not parse (spiffe-helper rewrites
- * it on rotation) falls back to the readability test.
+ * on no other service. A certificate that does not parse (caught while it is
+ * rewritten on renewal) falls back to the readability test.
  */
 export function svidReadinessCheck(env: TlsEnvVars): ReadinessCheck {
 	return {

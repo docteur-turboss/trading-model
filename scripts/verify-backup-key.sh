@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Prove that an age private key decrypts the real backups
 #  Usage:  bash scripts/verify-backup-key.sh --identity KEY_FILE [--dir DIR | --offsite]
-#            [--timestamp TS] [--tier T] [--components mongodb-audit,mysql,mysql-core,checkpoints,spire,risk]
+#            [--timestamp TS] [--tier T] [--components mysql,mysql-core,checkpoints,risk]
 #          --offsite: BACKUP_S3_BUCKET + AWS_* (+ RCLONE_S3_*), as scripts/fetch-offsite.sh
 #
 #  Only decrypting proves that a key still opens the backups (issue #327,
@@ -11,7 +10,6 @@
 #  compared with the run manifest. Exit 0 only when all of them pass.
 #  KEY_FILE is a path, never the key itself (it would show in `ps`).
 #  Needs age (and rclone for --offsite).
-# =============================================================================
 
 set -euo pipefail
 
@@ -20,12 +18,13 @@ DIR=""
 OFFSITE=false
 TIMESTAMP=""
 TIER=""
-COMPONENTS="mongodb-audit,mysql,checkpoints,spire,risk"
+COMPONENTS="mysql,checkpoints,risk"
 
 usage() {
-	sed -n 4,6p "$0" | sed 's/^#  //'
+	sed -n 3,5p "$0" | sed 's/^#  //'
 }
 
+# shellcheck disable=SC2034 # COMPONENTS is read by parse_components (backup-lib.sh)
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--identity) IDENTITY="${2:-}"; shift 2 ;;
@@ -41,36 +40,15 @@ done
 
 # shellcheck source=backup-lib.sh
 source "$(dirname "$0")/backup-lib.sh"
-COMPONENTS="$(normalize_components "$COMPONENTS")"
-die() { fail "$*"; exit 1; }
 
-if [ -z "$IDENTITY" ]; then
-	die "--identity is required: the age private key file to verify"
-fi
-if [ ! -f "$IDENTITY" ] || [ ! -r "$IDENTITY" ]; then
-	die "--identity ${IDENTITY} is not a readable file"
-fi
+need_identity "the age private key file to verify"
 if [ -n "$DIR" ] && $OFFSITE; then
 	die "--dir and --offsite are exclusive"
 fi
 [ -n "$DIR" ] || OFFSITE=true
-if ! command -v age >/dev/null || ! command -v age-keygen >/dev/null; then
-	die "age is not installed"
-fi
-if [ -n "$TIMESTAMP" ] && ! [[ "$TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; then
-	die "--timestamp ${TIMESTAMP} is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
-fi
-PARTS=()
-IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
-for part in "${REQUESTED[@]}"; do
-	case "$part" in
-	mongodb-audit | mysql | mysql-core | checkpoints | spire | risk) PARTS+=("$part") ;;
-	*) die "Unknown component: ${part}" ;;
-	esac
-done
-if [ "${#PARTS[@]}" -eq 0 ]; then
-	die "No component to verify"
-fi
+need age age-keygen
+check_timestamp "$TIMESTAMP"
+parse_parts verify
 
 # Group or others able to read the private key: the check still runs.
 mode="$(stat -c %a "$IDENTITY" 2>/dev/null || true)"
@@ -125,12 +103,7 @@ bad() {
 
 # The manifest is sealed for the same recipients as the dumps: a key that
 # cannot open it cannot open them either.
-case "$MANIFEST" in
-*.age) ;;
-*)
-	die "Run ${RUN} is not encrypted (${MANIFEST}): there is no key to verify"
-	;;
-esac
+[[ "$MANIFEST" == *.age ]] || die "Run ${RUN} is not encrypted (${MANIFEST}): there is no key to verify"
 if ! open_backup "$MANIFEST" </dev/null >/dev/null 2>&1; then
 	die "The run manifest $(basename "$MANIFEST") does not decrypt with ${PUBLIC_KEY}"
 fi
@@ -152,13 +125,10 @@ for part in "${PARTS[@]}"; do
 		bad "${part}: ${path} is missing" "${part}: ${path} missing"
 		continue
 	fi
-	case "$file" in
-	*.age) ;;
-	*)
+	if [[ "$file" != *.age ]]; then
 		bad "${part}: ${path} is not encrypted" "${part}: ${path} not encrypted"
 		continue
-		;;
-	esac
+	fi
 	# Whole file into sha256sum (pipefail: age's own status counts).
 	if ! actual="$(age -d -i "$IDENTITY" "$file" | sha256sum | cut -d' ' -f1)"; then
 		bad "${part}: ${path} does not decrypt with ${PUBLIC_KEY}" "${part}: ${path} does not decrypt with this key"

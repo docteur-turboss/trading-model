@@ -32,8 +32,9 @@ jest.mock("@aws-sdk/client-s3", () => {
 jest.mock("../../../src/config/broker-setup", () => ({}));
 jest.mock("../../../src/application/server", () => ({}));
 
-import type { Db } from "mongodb";
+import type { Pool } from "mysql2/promise";
 import promClient from "prom-client";
+import { rowOf } from "../../../src/adapters/outbound/persistence/audit-chain-reader";
 import {
 	type ChainAuditSettings,
 	chainAuditSettingsFromEnv,
@@ -41,7 +42,7 @@ import {
 } from "../../../src/config/container";
 import { chainOf } from "../../fixtures/audit-chain";
 
-const DB = { collection: jest.fn((..._args: any[]) => ({})) } as unknown as Db;
+const DB = { query: jest.fn((..._args: any[]) => [[]]) } as unknown as Pool;
 const SETTINGS: ChainAuditSettings = {
 	retentionDays: 1827,
 	anchorPrefix: "audit-chain/",
@@ -97,30 +98,30 @@ describe("createChainAudit", () => {
 
 	it("publishes the verification and anchoring metrics", async () => {
 		const [event] = chainOf(1);
-		const reader = {
-			async *eventsAfter() {
-				yield event;
-			},
-			head: async () => ({ chainSequence: 1, dataHash: event.dataHash }),
-		};
-		const collection = {
-			findOne: async () => null,
-			replaceOne: async () => ({}),
-		};
+		const values = rowOf({ ...event, ttl: new Date() } as never);
+		const columns = [
+			"chain_sequence",
+			"received_at",
+			"expires_at",
+			"data_hash",
+			"previous_hash",
+			"topic",
+			"event_type",
+			"publisher",
+			"instance_id",
+			"message_id",
+			"correlation_id",
+			"payload",
+		];
+		const row = Object.fromEntries(columns.map((c, i) => [c, values[i]]));
 		const db = {
-			collection: (name: string) =>
-				name === "audit_events"
-					? {
-							find: () => ({
-								sort: () => ({ batchSize: () => reader.eventsAfter() }),
-							}),
-							findOne: async () => ({
-								chainSequence: 1,
-								dataHash: event.dataHash,
-							}),
-						}
-					: collection,
-		} as unknown as Db;
+			query: async (sql: string) =>
+				sql.includes("chain_sequence > ?")
+					? [[row]]
+					: sql.includes("DESC LIMIT 1")
+						? [[row]]
+						: [[]],
+		} as unknown as Pool;
 
 		await createChainAudit(db, SETTINGS).runCycle();
 

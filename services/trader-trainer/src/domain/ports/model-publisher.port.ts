@@ -9,6 +9,8 @@ export interface StoredModelRef {
 	admissible: boolean;
 	/** Effective Sharpe threshold of the verdict, attempt penalty included. */
 	minSharpe?: number;
+	/** `analyst`: a class-predicting analyst `analyst.<symbol>`; `sector`: its manager `sector.<assetType>.<sector>` (ADR-0076 §7); absent: an asset model. */
+	role?: "analyst" | "sector" | "allocator";
 }
 
 /** Publishes the best trained model (implemented over the message bus). */

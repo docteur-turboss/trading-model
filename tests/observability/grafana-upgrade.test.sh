@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SRC=deploy/k8s/infra/config/datasources.yml
-IMAGE=$(grep -oE 'grafana/grafana:[^ ]+' deploy/k8s/infra/grafana.yaml | head -1)
+IMAGE=$(grep -oE 'grafana/grafana:[^ ]+' docker-compose.yml | head -1)
 T=$(mktemp -d); N=gf-upgrade-$$
 trap 'docker rm -f $N >/dev/null 2>&1 || true; docker volume rm -f $N >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
 sed '/^deleteDatasources:/,/^datasources:/{/^datasources:/!d}' "$SRC" > "$T/nodelete.yml"

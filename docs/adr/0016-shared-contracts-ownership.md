@@ -28,7 +28,7 @@ The package splits of ADR-0007/0010 left shared contracts in `validation`, forci
 3. **Test helpers live with their consumer.** `mock-common.ts` was inlined into `message-manager/tests/helpers/broker.helper.ts`; a package never exposes its `tests/` to another workspace.
 
 4. **Manifests are the single source of truth for internal dependencies**, enforced by:
-   - `scripts/check-deps.mjs` (`bun run deps:check`, run in the CI `lint` job and the `pre-push` hook): src imports must be in `dependencies`, test imports in `dependencies` or `devDependencies`, no self-import by package name in src, no declared-but-unused internal dependency, no cycle in the `dependencies` graph.
+   - `bun run deps:check` (knip, CI `lint` job and `pre-push`): every import is declared, src imports in `dependencies` (`knip --strict`), no declared-but-unused dependency. `bun run arch:check` (dependency-cruiser): no self-import by package name, and a package never imports one later in the build order of `AGENTS.md`, so the package graph has no cycle.
    - `scripts/jest-workspace-mapper.cjs`: every Jest config builds its `@trading-model/*` mapping from its own manifest (own package + declared deps + their transitive runtime deps), so an undeclared package no longer resolves in tests.
 
    Unused declarations removed: `validation` from `address-manager`, `broker-message` and `crypto`; `contracts` from `server-utils`; `crypto` from `message-manager`; `common` from `admin-interface` (and `http` moved to its `devDependencies`).
@@ -39,4 +39,4 @@ The package splits of ADR-0007/0010 left shared contracts in `validation`, forci
 
 ### Amendment (issue #1210): explicit public entry points
 
-A package's `exports` lists each public subpath (`"./logger": "./dist/logger.js"`), never `"./*"`. Importing `@trading-model/<pkg>/(adapters|application|infrastructure|domain)/...` is an `arch:check` finding (ratcheted baseline). A type that a consumer's declaration emit needs must have its module listed too (TS2883). Its `tests/` is never exported. `knip.json` ignores `exports`/`types` on `packages/*/src/**` (knip does not follow inter-workspace imports to `src`), so an unused public entry is not caught by `deps:third-party`.
+A package's `exports` lists each public subpath (`"./logger": "./dist/logger.js"`), never `"./*"`. Importing `@trading-model/<pkg>/(adapters|application|infrastructure|domain)/...` is an `arch:check` finding. A type that a consumer's declaration emit needs must have its module listed too (TS2883). Its `tests/` is never exported. `knip.json` ignores `exports`/`types` on `packages/*/src/**` (knip does not follow inter-workspace imports to `src`), so an unused public entry is caught only by `arch:check` (a `src` file no service `main`/`bin` reaches).

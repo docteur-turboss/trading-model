@@ -2,9 +2,8 @@
 # Two age recipients in production and proof that a key decrypts the backups
 # (issue #327): BACKUP_MIN_RECIPIENTS in init_encryption (scripts/backup-lib.sh),
 # the deploy.yml check (scripts/backup-recipients-check.sh), and
-# scripts/verify-backup-key.sh on a run written by write_dump / write_manifest
-# for two keys: each key passes, a third key fails, a component sealed for
-# another key or missing from the run fails. Needs bash and age.
+# scripts/verify-backup-key.sh on runs written by write_dump / write_manifest
+# for two keys. Needs bash and age.
 #   bash tests/backup/backup-key-verify.test.sh
 set -euo pipefail
 
@@ -81,24 +80,19 @@ echo "verify-backup-key.sh"
 AGE_ARGS=() AGE_SUFFIX=""
 BACKUP_MIN_RECIPIENTS=2 BACKUP_AGE_RECIPIENTS="$OPERATOR $ESCROW" init_encryption 2>/dev/null
 METRICS_FILE=""
-plain() { printf '%s\n' "$1"; }
 
 # Writes run `$1` into directory `$2`, the way backup-k8s.sh lays it out,
 # with the components `$3` (comma separated, default all).
 backup_run() {
 	local ts="$1" part
 	BACKUP_DIR="$2"
-	TIMESTAMP="$ts"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
-	mkdir -p "$BACKUP_DIR/mongodb/$ts" "$BACKUP_DIR/mysql" "$BACKUP_DIR/checkpoints" "$BACKUP_DIR/spire" "$BACKUP_DIR/risk"
-	IFS=',' read -ra parts <<<"${3:-mongodb-audit,mysql,checkpoints,spire,risk}"
+	new_run "$ts"
+	mkdir -p "$BACKUP_DIR/mysql" "$BACKUP_DIR/checkpoints" "$BACKUP_DIR/risk"
+	IFS=',' read -ra parts <<<"${3:-mysql,checkpoints,risk}"
 	for part in "${parts[@]}"; do
 		case "$part" in
-		mongodb-audit) write_dump "$part" "$BACKUP_DIR/mongodb/$ts/$part.archive.gz.age" plain "$part $ts" ;;
 		mysql) write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_$ts.sql.gz.age" plain "mysql $ts" ;;
 		checkpoints) write_dump checkpoints "$BACKUP_DIR/checkpoints/checkpoints_$ts.tar.gz.age" plain "checkpoints $ts" ;;
-		spire) write_dump spire "$BACKUP_DIR/spire/keys_$ts.json.age" plain "{\"spire\":\"$ts\"}" ;;
 		risk) write_dump risk "$BACKUP_DIR/risk/risk_$ts.tar.gz.age" plain "risk $ts" ;;
 		esac
 	done
@@ -125,7 +119,7 @@ verify() {
 	indent "$OUT"
 }
 verify "operator key decrypts the newest run" 0 "Run: 2026-11-02_020000 (2026-11-02 02:00:00 UTC)" --identity "$WORK/operator.txt" --dir "$RUNS"
-verify "escrow key decrypts the newest run" 0 "Result: PASS (5 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$RUNS"
+verify "escrow key decrypts the newest run" 0 "Result: PASS (3 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$RUNS"
 verify "the report names the key" 0 "Key: ${ESCROW}" --identity "$WORK/escrow.txt" --dir "$RUNS"
 verify "a foreign key fails" 1 "does not decrypt with ${FOREIGN}" --identity "$WORK/foreign.txt" --dir "$RUNS"
 verify "--timestamp verifies an older run" 0 "Run: 2026-11-01_020000" --identity "$WORK/escrow.txt" --dir "$RUNS" --timestamp 2026-11-01_020000
@@ -140,19 +134,19 @@ backup_run 2026-11-03_020000 "$ONE"
 mysql_file="$ONE/mysql/financial_scraper_2026-11-03_020000.sql.gz.age"
 plain "mysql 2026-11-03_020000" | age -r "$FOREIGN" >"$mysql_file"
 verify "one component the key cannot decrypt fails the run" 1 "FAIL mysql: mysql/financial_scraper_2026-11-03_020000.sql.gz.age does not decrypt with this key" --identity "$WORK/escrow.txt" --dir "$ONE"
-verify "the other components are still reported" 1 "OK   spire" --identity "$WORK/escrow.txt" --dir "$ONE"
+verify "the other components are still reported" 1 "OK   checkpoints" --identity "$WORK/escrow.txt" --dir "$ONE"
 
 # A component whose dump failed (absent from the manifest).
 PARTIAL="$WORK/partial"
-backup_run 2026-11-04_020000 "$PARTIAL" mongodb,mongodb-audit,mysql,checkpoints,spire
+backup_run 2026-11-04_020000 "$PARTIAL" mysql,checkpoints
 verify "a component absent from the run fails" 1 "FAIL risk: absent from the run manifest" --identity "$WORK/escrow.txt" --dir "$PARTIAL"
-verify "--components limits the check" 0 "Result: PASS (2 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$PARTIAL" --components mongodb-audit,mysql
+verify "--components limits the check" 0 "Result: PASS (2 component(s) decrypted)" --identity "$WORK/escrow.txt" --dir "$PARTIAL" --components mysql,checkpoints
 
 # A decrypted file that differs from the manifest (replaced after the run).
 TAMPERED="$WORK/tampered"
 backup_run 2026-11-05_020000 "$TAMPERED"
-plain "spire other" | seal >"$TAMPERED/spire/keys_2026-11-05_020000.json.age"
-verify "a file that differs from the manifest fails" 1 "FAIL spire: spire/keys_2026-11-05_020000.json.age differs from the run manifest" --identity "$WORK/escrow.txt" --dir "$TAMPERED"
+plain "checkpoints other" | seal >"$TAMPERED/checkpoints/checkpoints_2026-11-05_020000.tar.gz.age"
+verify "a file that differs from the manifest fails" 1 "FAIL checkpoints: checkpoints/checkpoints_2026-11-05_020000.tar.gz.age differs from the run manifest" --identity "$WORK/escrow.txt" --dir "$TAMPERED"
 
 # No plaintext written: the run directories still hold only sealed files.
 plaintext="$(find "$RUNS" "$ONE" "$PARTIAL" "$TAMPERED" -type f ! -name '*.age')"

@@ -58,6 +58,7 @@
 				"macro"
 			],
 			"sector": "technology",
+			"entityNames": ["Apple Inc.","Apple","AAPL"],
 			"aliases": {
 				"twelvedata": "AAPL",
 				"cik": "0000320193",
@@ -82,6 +83,7 @@
 				"macro"
 			],
 			"sector": "technology",
+			"entityNames": ["Microsoft Corporation","Microsoft","MSFT"],
 			"aliases": {
 				"twelvedata": "MSFT",
 				"cik": "0000789019",
@@ -106,6 +108,7 @@
 				"macro"
 			],
 			"sector": "financials",
+			"entityNames": ["JPMorgan Chase","JPMorgan","JPM"],
 			"aliases": {
 				"twelvedata": "JPM",
 				"cik": "0000019617",
@@ -130,6 +133,7 @@
 				"macro"
 			],
 			"sector": "energy",
+			"entityNames": ["Exxon Mobil","ExxonMobil","XOM"],
 			"aliases": {
 				"twelvedata": "XOM",
 				"cik": "0000034088",
@@ -154,6 +158,7 @@
 				"macro"
 			],
 			"sector": "healthcare",
+			"entityNames": ["Johnson & Johnson","JNJ"],
 			"aliases": {
 				"twelvedata": "JNJ",
 				"cik": "0000200406",
@@ -257,7 +262,8 @@
 			},
 			"applicableDimensions": [
 				"market",
-				"macro"
+				"macro",
+				"legal"
 			],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
@@ -267,7 +273,7 @@
 			"name": "Euro area AAA government bonds, 2-year",
 			"assetType": "bond",
 			"identifier": { "scheme": "series", "provider": "ECB", "key": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y" },
-			"applicableDimensions": ["market", "macro"],
+			"applicableDimensions": ["market", "macro", "legal"],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
 		},
@@ -276,7 +282,7 @@
 			"name": "Euro area AAA government bonds, 30-year",
 			"assetType": "bond",
 			"identifier": { "scheme": "series", "provider": "ECB", "key": "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_30Y" },
-			"applicableDimensions": ["market", "macro"],
+			"applicableDimensions": ["market", "macro", "legal"],
 			"sector": "sovereign_debt",
 			"areas": ["EA"]
 		},
@@ -1096,10 +1102,10 @@
 						"area": "EA"
 					},
 					"dimension": "macro",
-					"url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/une_rt_m?freq=M&s_adj=SA&age=TOTAL&unit=PC_ACT&sex=T&geo=EA&lastTimePeriod=12&format=JSON",
+					"url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/une_rt_m?freq=M&s_adj=SA&age=TOTAL&unit=PC_ACT&sex=T&geo=EA21&lastTimePeriod=12&format=JSON",
 					"params": {
 						"metric": "unemployment_rate",
-						"area": "EA"
+						"area": "EA21"
 					}
 				},
 				{
@@ -1231,6 +1237,110 @@
 					"subject": { "area": "US" },
 					"dimension": "macro",
 					"url": "https://www.federalreserve.gov/feeds/press_all.xml"
+				}
+			]
+		},
+		{
+			"id": "sec-litigation-releases",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "37 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://www.sec.gov/about/privacy-information#intellectualproperty",
+				"attribution": "Source: U.S. Securities and Exchange Commission",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://www.sec.gov/enforcement-litigation/litigation-releases/rss"
+				}
+			]
+		},
+		{
+			"id": "courtlistener-dockets",
+			"protocol": "rest_api",
+			"adapter": "courtlistener-dockets",
+			"schedule": "41 */6 * * *",
+			"reliabilityScore": 0.9,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://wiki.free.law/c/terms/courtlistener/courtlistenercom-terms-of-service-and-policies",
+				"attribution": "Source: CourtListener, Free Law Project",
+				"auth": { "type": "api_key", "env": "SIGNAL_KEY_COURTLISTENER", "in": "header", "name": "Authorization" },
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://www.courtlistener.com/api/rest/v4/dockets/?fields=id,court_id,date_filed,nature_of_suit&nature_of_suit=850&order_by=-date_filed"
+				}
+			]
+		},
+		{
+			"id": "gdelt-legal-news",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "43 */6 * * *",
+			"reliabilityScore": 0.6,
+			"covers": [
+				{ "assetType": "equity", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "attribution",
+				"termsUrl": "https://www.gdeltproject.org/about.html#termsofuse",
+				"attribution": "Source: The GDELT Project",
+				"auth": "none",
+				"maxRequestsPerMinute": 1
+			},
+			"requests": [
+				{
+					"subject": { "area": "US" },
+					"dimension": "legal",
+					"url": "https://api.gdeltproject.org/api/v2/doc/doc?query=(lawsuit%20OR%20indictment%20OR%20%22class%20action%22)%20sourcecountry:US%20sourcelang:english&mode=artlist&maxrecords=75&timespan=1d&sort=datedesc&format=rss"
+				}
+			]
+		},
+		{
+			"id": "eur-lex",
+			"protocol": "rest_api",
+			"format": "text",
+			"adapter": "rss",
+			"schedule": "47 */6 * * *",
+			"reliabilityScore": 0.95,
+			"covers": [
+				{ "assetType": "bond", "dimension": "legal" }
+			],
+			"accessPolicy": {
+				"terms": "public-domain",
+				"termsUrl": "https://eur-lex.europa.eu/content/legal-notice/legal-notice.html",
+				"attribution": "Source: EUR-Lex, © European Union",
+				"auth": "none",
+				"maxRequestsPerMinute": 10
+			},
+			"requests": [
+				{
+					"subject": { "area": "EA" },
+					"dimension": "legal",
+					"url": "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=162"
+				},
+				{
+					"subject": { "area": "EA" },
+					"dimension": "legal",
+					"url": "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=165"
 				}
 			]
 		}

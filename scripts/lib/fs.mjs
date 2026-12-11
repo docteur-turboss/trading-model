@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 export const ROOT = join(import.meta.dirname, '..', '..');
+
+export const rel = (file, root = ROOT) => relative(root, file).replaceAll('\\', '/');
 
 /** Every `packages/*` and `services/*` directory of `root`, where every gate scans `src` (a missing group gives none). */
 export const workspaceDirs = (root = ROOT) =>
@@ -23,4 +25,12 @@ export function walk(path, accept, files = []) {
     if (!SKIP_DIRS.has(entry)) walk(join(path, entry), accept, files);
   }
   return files;
+}
+
+/** Exits 1 after printing `title (n):` and one `  ✗ error` line per error to stderr; returns when there is none. */
+export function exitOnErrors(title, errors) {
+  if (errors.length === 0) return;
+  console.error(`${title} (${errors.length}):`);
+  for (const error of errors) console.error(`  ✗ ${error}`);
+  process.exit(1);
 }

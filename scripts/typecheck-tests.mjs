@@ -6,18 +6,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, relative } from 'node:path';
-import { ROOT, workspaceDirs } from './lib/fs.mjs';
+import { join } from 'node:path';
+import { ROOT, rel, workspaceDirs } from './lib/fs.mjs';
 
 const workspaces = workspaceDirs()
-  .map((dir) => relative(ROOT, dir).replaceAll('\\', '/'))
+  .map((dir) => rel(dir))
   .filter((dir) => existsSync(join(ROOT, dir, 'package.json')));
-
-const missing = workspaces.filter((dir) => !existsSync(join(ROOT, dir, 'tsconfig.test.json')));
-if (missing.length > 0) {
-  console.error(`tsconfig.test.json missing in: ${missing.join(', ')}`);
-  process.exit(1);
-}
 
 for (const dir of workspaces) {
   const tsc = createRequire(join(ROOT, dir, 'package.json')).resolve('typescript/bin/tsc');

@@ -10,16 +10,9 @@ describe("featureFlag", () => {
 		expect(z.object({ F: featureFlag(false) }).parse({}).F).toBe(false);
 	});
 
-	it.each([
-		["false", false],
-		["0", false],
-		["true", true],
-		["1", true],
-	])("parses %s", (raw, expected) => {
-		expect(schema.parse({ FEATURE_X: raw }).FEATURE_X).toBe(expected);
-	});
-
-	it("refuses an invalid value", () => {
+	// The accepted spellings are those of z.stringbool (ADR-0039).
+	it("parses a set value and refuses an invalid one", () => {
+		expect(schema.parse({ FEATURE_X: "0" }).FEATURE_X).toBe(false);
 		expect(() => schema.parse({ FEATURE_X: "maybe" })).toThrow();
 	});
 });

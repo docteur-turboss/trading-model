@@ -8,7 +8,7 @@ The bus is a library in each service over the shared Redis ([ADR-0073](../../adr
 
 ## Initial Triage
 
-1. Redis master and sentinels: [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
+1. Redis: [runbook-database-failover#redis-outage](runbook-database-failover.md#redis-outage).
 2. Logs of the publisher or subscriber (`kubectl logs -n trading-model deployment/<service>`).
 
 ## Common Causes
@@ -16,7 +16,7 @@ The bus is a library in each service over the shared Redis ([ADR-0073](../../adr
 ### 1. Redis down
 
 **Symptoms:** publishers and subscribers log Redis errors, readiness fails on `redis`.  
-**Fix:** [runbook-database-failover#redis-failover](runbook-database-failover.md#redis-failover).
+**Fix:** [runbook-database-failover#redis-outage](runbook-database-failover.md#redis-outage).
 
 Consumers reconnect on their own; publishes refused meanwhile are logged by the publisher.
 
@@ -30,10 +30,10 @@ Consumers reconnect on their own; publishes refused meanwhile are logged by the 
 **Symptoms:** `XPENDING <journal key> <service>` shows old entries; the subscriber is down or its handler throws.  
 **Fix:** bring the service back; the backlog drains by itself. Past 24 h: see 5.
 
-**Retired topic or a service that dropped a topic (issue #2479):** its consumer group never drains. Remove it by hand once the code without the topic runs everywhere (no N-1 left), on the Redis master (`$REDIS_MASTER`, see [Redis Failover](runbook-database-failover.md#redis-failover)) as the ACL user `operator` (only `XGROUP` and `SREM` under the bus prefix), once per group of the topic:
+**Retired topic or a service that dropped a topic (issue #2479):** its consumer group never drains. Remove it by hand once the code without the topic runs everywhere (no N-1 left), on `redis-0` as the ACL user `operator` (only `XGROUP` and `SREM` under the bus prefix), once per group of the topic:
 
 ```sh
-kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- sh -c '
+kubectl exec -n trading-model redis-0 -c redis -- sh -c '
 P=trading-model:message-manager
 export REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD"
 redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user operator XGROUP DESTROY "$P:journal:<topic>" <service>

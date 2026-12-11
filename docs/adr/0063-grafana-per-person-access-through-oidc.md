@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0056](./0056-infrastructure-metrics-exporters.md) (observability stack)
-**Verified by:** `tests/k8s/check-overlays.mjs` (Viewer default role, sign-up closed, anonymous off, every OIDC key an optional Secret key), `tests/k8s/check-grafana-oidc.test.sh` (CI), `bun run config:check`
+**Verified by:** `deploy/k8s/infra/monitoring-values.yaml` (Viewer default role, sign-up closed, anonymous off, every OIDC key an optional Secret key), `tests/k8s/check-grafana-oidc.test.sh` (CI), `bun run config:check`
 
 ## Context
 
@@ -27,4 +27,4 @@ One shared Grafana `admin` account: log reads were attributable to nobody (issue
 
 ## Consequences
 
-The IdP is reached through the public HTTPS egress rule of the NetworkPolicy `grafana-alertmanager-egress`. Secret values are sealed: the gate checks key presence, not that `ENABLED` is `true`. The OIDC flow is not run in CI (no Internet egress): only the rendered settings are checked.
+The IdP is reached through the public HTTPS egress rule of the NetworkPolicy `grafana-alertmanager-egress`. Secret values are encrypted: the gate checks key presence, not that `ENABLED` is `true`. The OIDC flow is not run in CI (no Internet egress): only the rendered settings are checked.

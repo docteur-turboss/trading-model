@@ -1,0 +1,13 @@
+edgeProxy:
+  # PLACEHOLDER: the pod CIDR of the production cluster (kubeadm podSubnet / cloud
+  # pod range); deploy.yml refuses production while this line says PLACEHOLDER.
+  podCidr: 10.0.0.0/8
+
+services:
+  audit-logger:
+    config:
+      # The audit chain must be anchored (ADR-0027): audit-logger refuses to start without it.
+      AUDIT_ANCHOR_REQUIRED: "true"
+  risk-execution:
+    config:
+      DEPLOYMENT_ENV: production

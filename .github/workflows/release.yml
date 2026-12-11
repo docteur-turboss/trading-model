@@ -1,7 +1,7 @@
 # =============================================================================
 #  release.yml — Build & push Docker images on version tag
 #  Triggers on push of tags vX.Y.Z (e.g. v2.0.3, or v2.1.0-rc.1).
-#  Builds nothing: the images (services + spire-tools, backup-tools, db-migrate)
+#  Builds nothing: the images (services + backup-tools, db-migrate)
 #  were built and scanned by release-candidate.yml on the release PR. This
 #  workflow takes the digests recorded by the newest run of the tagged tree,
 #  waits for the approval, retags each of them as :X.Y.Z (no leading v) and
@@ -221,8 +221,9 @@ jobs:
             exit 1
           fi
           missing=""
+          retry3() { for _ in 1 2; do "$@" && return; sleep 10; done; "$@"; }
           for img in $IMAGES; do
-            if ! digest=$(docker buildx imagetools inspect "$REGISTRY/$img:$TAG" --format '{{.Manifest.Digest}}'); then
+            if ! digest=$(retry3 docker buildx imagetools inspect "$REGISTRY/$img:$TAG" --format '{{.Manifest.Digest}}'); then
               missing="$missing $img"
               continue
             fi

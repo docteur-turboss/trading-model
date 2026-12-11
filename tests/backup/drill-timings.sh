@@ -25,12 +25,11 @@
 #   RESTORE_DRILL_BUDGET_MODE      fail (default: exit 1 when exceeded) or
 #                                  warn (::warning:: and exit 0)
 #
-# Default budgets come from the first CI run of the drills (run 41643357917,
-# docs/compliance/dr-exercise-log.md): recovery window 252 s on kind, 20 s on
-# Docker. Rule: about 5 times the measured window, rounded, so that a step
-# that doubles or hangs is caught while the writers' drain wait (kind, up to
-# 7 minutes) and image pulls (Docker) do not fail a healthy run: kind 1200 s,
-# Docker 300 s. Kind on a shared runner is not sized like production: the
+# The kind budget comes from the first CI run of the drill (run 41643357917,
+# docs/compliance/dr-exercise-log.md): recovery window 252 s. Rule: about 5
+# times the measured window, rounded, so that a step that doubles or hangs is
+# caught while the writers' drain wait (up to 7 minutes) does not fail a
+# healthy run: 1200 s. Kind on a shared runner is not sized like production: the
 # budget guards against a blow-up (an unbounded dump, a hung step), it is not
 # the RTO. Review the values when the log shows a new baseline.
 # The trend is in restore-drill-timings.json (artifact).
@@ -78,12 +77,10 @@ drill_time() {
 # Records the `restore-timing component=<c> seconds=<n>` lines that
 # scripts/restore-k8s.sh logs, read from the file $1 (its captured output).
 drill_record_components() {
-	local line component seconds
+	local line re="restore-timing component=([a-z-]*) seconds=([0-9]*)"
 	while IFS= read -r line; do
-		component="$(echo "$line" | sed -n 's/.*restore-timing component=\([a-z-]*\) seconds=\([0-9]*\).*/\1/p')"
-		seconds="$(echo "$line" | sed -n 's/.*restore-timing component=\([a-z-]*\) seconds=\([0-9]*\).*/\2/p')"
-		[ -n "$component" ] || continue
-		drill_record "restore_${component}" "$seconds"
+		[[ "$line" =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ] || continue
+		drill_record "restore_${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 	done <"$1"
 }
 

@@ -7,7 +7,6 @@ Welcome to the **trading-model** documentation.
 | Guide | Description |
 | ----- | ----------- |
 | [Quick Start](getting-started/quickstart.md) | 10-minute hands-on tutorial |
-| [Setup Guide](deployment/SETUP.md) | Full machine setup and prerequisites |
 
 ## Architecture
 
@@ -16,7 +15,7 @@ Welcome to the **trading-model** documentation.
 | [System Overview](architecture/system-overview.md) | C4 diagrams: context, containers, Kubernetes, data flow |
 | [Architecture Standards](standards/architecture-standards.md) | Monorepo structure, tech stack, service conventions, dependency graph |
 | [Bounded Contexts](architecture/bounded-contexts.md) | DDD context map |
-| [Databases](architecture/databases.md) | MySQL schemas, MongoDB collections, entity definitions |
+| [Databases](architecture/databases.md) | MySQL schemas, Redis keys, entity definitions |
 | [ADR Index](adr/README.md) | Architecture decision records |
 
 ## Services & Packages
@@ -46,7 +45,6 @@ There is no frontend for now: the admin SPA was removed until a new one is speci
 | [Security](security/README.md) | mTLS, token auth, vulnerability reporting |
 | [Compliance](compliance/README.md) | GDPR, MiFID II, MAR, DORA documentation |
 | [Contributing](contributing/README.md) | Contribution workflow, [release](contributing/release.md), adding services, documentation standards |
-| [Examples](../examples/) | Executable API workflow scripts |
 
 ## Code Documentation
 

@@ -7,7 +7,6 @@ import type {
 	ServiceId,
 	Topic,
 } from "@trading-model/primitives/primitives";
-import type { Filter } from "mongodb";
 
 export interface AuditEventDocument {
 	receivedAt: Date;
@@ -26,13 +25,6 @@ export interface AuditEventDocument {
 	payload: unknown;
 }
 
-export const METADATA_FIELDS = {
-	topic: "metadata.topic",
-	publisher: "metadata.publisher",
-	correlationId: "metadata.correlationId",
-	messageId: "metadata.messageId",
-} as const;
-
 export interface AuditEventQuery
 	extends Pick<QueryEnvelope, "limit" | "dateRange"> {
 	/** Filters of `GET /events`; an absent field does not filter. */
@@ -45,23 +37,39 @@ export interface AuditEventQuery
 	withTotal?: boolean;
 }
 
-export function buildAuditEventFilter(
-	query: AuditEventQuery
-): Filter<AuditEventDocument> {
-	const filter: Filter<AuditEventDocument> = {};
+/** SQL conditions (joined by AND) and their values. */
+export interface SqlFilter {
+	conditions: string[];
+	values: unknown[];
+}
 
+const COLUMNS = {
+	topic: "topic",
+	publisher: "publisher",
+	correlationId: "correlation_id",
+} as const;
+
+export function buildAuditEventFilter(query: AuditEventQuery): SqlFilter {
+	const filter: SqlFilter = { conditions: [], values: [] };
+	const add = (condition: string, value: unknown) => {
+		filter.conditions.push(condition);
+		filter.values.push(value);
+	};
 	for (const field of ["topic", "publisher", "correlationId"] as const) {
 		if (query[field]) {
-			filter[METADATA_FIELDS[field]] = query[field];
+			add(`${COLUMNS[field]} = ?`, query[field]);
 		}
 	}
-	if (query.dateRange) {
-		const { start, end } = query.dateRange;
-		filter.receivedAt = {
-			...(start ? { $gte: start } : {}),
-			...(end ? { $lte: end } : {}),
-		};
+	if (query.dateRange?.start) {
+		add("received_at >= ?", query.dateRange.start);
 	}
-
+	if (query.dateRange?.end) {
+		add("received_at <= ?", query.dateRange.end);
+	}
 	return filter;
+}
+
+/** ` WHERE ...` of a filter, empty when it has no condition. */
+export function whereOf({ conditions }: SqlFilter): string {
+	return conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
 }

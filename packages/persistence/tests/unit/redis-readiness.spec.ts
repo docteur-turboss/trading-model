@@ -34,25 +34,13 @@ describe("redisReadinessCheck", () => {
 		expect(MOCK_CREATE_REDIS_CLIENT).not.toHaveBeenCalled();
 	});
 
-	it("should ping the master the sentinels designate", async () => {
-		const env = {
-			REDIS_SENTINELS:
-				"redis-sentinel-0.redis-sentinel-headless:26379,10.0.0.7:26379",
-		};
+	it("should ping REDIS_URL as the service's ACL user", async () => {
+		const env = { REDIS_URL, REDIS_USERNAME: "audit-logger" };
 
 		await expect(redisReadinessCheck(env).check()).resolves.toBe(true);
 
 		expect(MOCK_CREATE_REDIS_CLIENT).toHaveBeenCalledWith(
-			{
-				mode: "sentinel",
-				config: expect.objectContaining({
-					name: "mymaster",
-					sentinels: [
-						{ host: "redis-sentinel-0.redis-sentinel-headless", port: 26379 },
-						{ host: "10.0.0.7", port: 26379 },
-					],
-				}),
-			},
+			expect.objectContaining({ url: REDIS_URL, username: "audit-logger" }),
 			expect.objectContaining({ maxRetriesPerRequest: 1 })
 		);
 		expect(MOCK_REDIS.disconnect).toHaveBeenCalled();

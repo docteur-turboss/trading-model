@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Related:** [ADR-0001](./0001-ga-dqn-training.md) (GA + DQN training), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (route registries), [ADR-0011](./0011-spiffe-spire-workload-identity.md) (mTLS identities)
+**Related:** [ADR-0001](./0001-ga-dqn-training.md) (GA + DQN training), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (route registries), [ADR-0011](./0011-spiffe-workload-identity.md) (mTLS identities)
 **Verified by:** `services/trader-trainer/tests/unit/adapters/outbound/file-model-artifact-store.spec.ts`, `services/trader-trainer/tests/unit/adapters/inbound/http/model-routes.spec.ts`, `services/trader-trainer/tests/unit/adapters/outbound/model-metrics.spec.ts`, `services/trader-trainer/tests/unit/application/trainer.spec.ts`, `services/trader-trainer/tests/integration/server.integration.spec.ts`, `bun run api:check`
 
 ## Context
@@ -26,7 +26,7 @@ Stored under `TRAINER_MODEL_DIR` (`/data/checkpoints/models` in K8s and compose)
 - **Version** `<UTC yyyymmddThhmmssZ>-<first 12 hex of the weights sha256>`: sortable by time, unique across the two replicas writing to the shared volume without coordination. Two identical writes produce the same version and the same content.
 - **Atomic**: files are written to a temporary directory next to the target, then renamed. A reader never sees a half-written artifact; an existing version is never overwritten.
 - **Manifest** (`formatVersion: 1`): symbol, version, creation time, producing instance; the weights file (dtype, length, sha256); the genome without weights (network topology, RL and GA genes); the feature layout (`dim` and the ordered field names of the feature codec); the normalization statistics of the symbol at the end of training; the metrics of the best agent (generation, fitness, Sharpe, average PnL, max drawdown).
-- **Retention**: the `TRAINER_MODEL_RETENTION` newest versions per symbol are kept (default 20), older ones are removed after each write.
+- **Retention**: the `TRAINER_MODEL_RETENTION` newest versions per symbol are kept (default 20), older ones are removed after each write, except an analyst version named in the `components` of a stored sector manager (ADR-0076 §4).
 - A failed write does not fail the training: it is logged (error) and counted (`tt_model_artifacts_total{result="error"}`).
 
 ### API (TRAINER_API, ADR-0021)

@@ -14,13 +14,19 @@ regexes = [
   '''"scheme": "series", "provider": "[^"]+", "key": "[^"]+" \},?$''', # signal-registry.json: public ECB / Treasury series keys
 ]
 
-# SealedSecret ciphertext, decryptable only by the cluster controller: only in the SealedSecret manifests (regex AND path)
+# Ciphertext of the encrypted Secret manifests of past commits, decryptable only by the
+# cluster that held the key: only in those manifests (regex AND path)
 [[allowlists]]
-description = "SealedSecret ciphertext"
+description = "Cluster-encrypted Secret ciphertext in past commits"
 condition = "AND"
 regexTarget = "line"
 regexes = ['''^\s+[A-Z0-9_]+: Ag[A-Za-z0-9+/]{300,}={0,2}$''']
-paths = ['''^deploy/k8s/.*sealed-secrets\.yaml$''']
+paths = ['''^deploy/k8s/(secrets|overlays/[^/]+)/[^/]+\.yaml$''']
+
+# The age key of the kind CI, public on purpose: it only ever encrypts test values
+[[allowlists]]
+description = "Test-only SOPS age key"
+paths = ['''^tests/k8s/sops-test-key\.txt$''']
 
 # Historical fake keys/tokens in four old commits, limited to the spec files that held them (commit AND path)
 [[allowlists]]

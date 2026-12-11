@@ -4,7 +4,7 @@
 # then runs scripts/restore-k8s.sh on it, the way an operator's restore Job
 # would on a new cluster: backup-tools image, the scripts from the
 # backup-scripts ConfigMap, namespace admin rights (exec into the databases,
-# stop and start the SPIRE server). backup-inspector only reads backup-data to
+# stop and start the deployments whose volume it writes). backup-inspector only reads backup-data to
 # check what the CronJob wrote (encryption, metrics). CI only.
 apiVersion: v1
 kind: ServiceAccount
@@ -53,37 +53,15 @@ spec:
           readOnly: true
         - name: fetched
           mountPath: /restore
+      # The bucket and AWS_* keys as named in the Secret; rclone reads its own names.
+      envFrom:
+        - secretRef:
+            name: trading-model-backup-s3
       env:
-        - name: BACKUP_S3_BUCKET
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: BACKUP_S3_BUCKET
-        - name: AWS_ACCESS_KEY_ID
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: AWS_ACCESS_KEY_ID
-        - name: AWS_SECRET_ACCESS_KEY
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: AWS_SECRET_ACCESS_KEY
-        - name: AWS_REGION
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: AWS_REGION
         - name: RCLONE_S3_ENDPOINT
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: S3_ENDPOINT
+          value: $(S3_ENDPOINT)
         - name: RCLONE_S3_PROVIDER
-          valueFrom:
-            secretKeyRef:
-              name: trading-model-backup-s3
-              key: S3_PROVIDER
+          value: $(S3_PROVIDER)
       resources:
         requests:
           cpu: 10m

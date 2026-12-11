@@ -1,6 +1,6 @@
 {
   "name": "financial-scraper",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Fetches real-time prices of various financial assets",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -32,11 +32,12 @@
   "dependencies": {
     "@trading-model/primitives": "*",
     "@trading-model/contracts": "*",
+    "@trading-model/persistence": "*",
     "@trading-model/runtime-http": "*",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "express": "^5.3.0",
     "fast-xml-parser": "^5.12.1",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.26.1",
     "node-cron": "^4.6.0",
     "p-limit": "^7.3.3",
     "prom-client": "^15.1.3",

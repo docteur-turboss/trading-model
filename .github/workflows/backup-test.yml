@@ -15,14 +15,11 @@ on:
       - 'scripts/verify-backup-key.sh'
       - 'scripts/**identity*.sh'
       - 'scripts/rotate-secrets.sh'
-      - 'scripts/compose-secrets.sh'
       - 'deploy/backup/**'
       - 'tests/backup/**'
-      - 'tests/k8s/sealed-secrets-key-drill.sh'
       - 'services/audit-logger/src/adapters/outbound/persistence/**'
       - '.github/workflows/backup-test.yml'
       - '.github/workflows/backup-key-check.yml'
-      - '.github/workflows/sealed-secrets-key-backup.yml'
 
 permissions:
   contents: read
@@ -52,17 +49,9 @@ jobs:
       - name: Test the restore helper image
         run: bash tests/backup/restore-helper-image.test.sh
 
-      # Selective MongoDB restore: --ns, --into-scratch, refusals (issue #335).
-      - name: Test the selective MongoDB restore
-        run: bash tests/backup/restore-mongo-ns.test.sh
-
       # Retention purge after a MySQL restore: a failed Job ends the wait at once (issue #743).
       - name: Test the post-restore retention purge
         run: bash tests/backup/restore-retention-purge.test.sh
-
-      # Same options against the real mongorestore of the compose image.
-      - name: Test the selective MongoDB restore against a real mongorestore
-        run: bash tests/backup/restore-mongo-ns-real.test.sh
 
       # Step timings and budget of the restore drills (issue #329).
       - name: Test the restore drill timings
@@ -79,14 +68,14 @@ jobs:
       - name: Test the backup configuration check
         run: bash tests/backup/backup-config-check.test.sh
 
-      # Point-in-time recovery chains (ADR-0031): which binlog / oplog
+      # Point-in-time recovery chains (ADR-0031): which binlog
       # archives restore-k8s.sh --until replays, gaps refused, no partial file.
       - name: Test the point-in-time recovery chains
         run: bash tests/backup/pitr-chain.test.sh
 
       # A failed dump leaves no file, run manifests, `latest` = last complete
       # run, checksum and `-- Dump completed` refusals (issue #288); one run for
-      # all components, MySQL failed on day J => J-1 for MySQL and SPIRE, and
+      # all components, MySQL failed on day J => J-1 for MySQL and risk, and
       # --allow-mixed-runs (issue #330).
       - name: Test failed dumps and run manifests
         run: bash tests/backup/backup-partial.test.sh
@@ -121,47 +110,5 @@ jobs:
       - name: Validate the K8s CronJob manifest
         run: kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/jobs > /dev/null && echo "  ✓ deploy/k8s/jobs renders"
 
-  # The SealedSecrets controller keys (issue #328): without them no
-  # SealedSecret of deploy/k8s/secrets/ decrypts in a new cluster. Script
-  # tests with stubs, then the real loop on kind: seal in cluster A, back up
-  # the keys to S3, delete A, restore them in a new cluster B, decrypt there.
-  sealed-secrets-key:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      KIND_VERSION: v0.27.0
-      KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
-      KIND: ./kind
-      # Release installed by docs/deployment/sealed-secrets.md.
-      KUBESEAL_VERSION: 0.27.1
-      KUBESEAL_SHA256: 01069a5e79ed7702ba10bed42cd8132d94746ca288add06836d082b4202c2789
-      KUBESEAL: ./kubeseal
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install age, kind and kubeseal
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q age
-          curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  kind" | sha256sum -c -
-          chmod +x kind
-          curl -fsSLo kubeseal.tar.gz "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-          echo "${KUBESEAL_SHA256}  kubeseal.tar.gz" | sha256sum -c -
-          tar -xzf kubeseal.tar.gz kubeseal
-
-      - name: Test the key backup and restore scripts
-        run: bash tests/backup/sealed-secrets-key.test.sh
-
       - name: Test rotate-secrets.sh
         run: bash tests/backup/rotate-secrets.test.sh
-
-      - name: Test compose-secrets.sh
-        run: bash tests/backup/compose-secrets.test.sh
-
-      - name: Build backup-tools
-        run: docker build -q -t backup-tools deploy/backup
-
-      - name: SealedSecrets key drill (kind)
-        run: bash tests/k8s/sealed-secrets-key-drill.sh

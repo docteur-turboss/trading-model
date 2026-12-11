@@ -2,12 +2,6 @@
 # Trivy stops applying an entry after its expired_at date, so the release fails then.
 # statement = reason and owner (docteur-turboss): fixed upstream, not yet in the pinned base / binary.
 vulnerabilities:
-  - id: CVE-2026-78661
-    expired_at: 2026-12-11
-    statement: "spire-tools: spire-server 1.16.0 binary (x/net 0.61.0, Go stdlib 1.27.3); owner docteur-turboss"
-  - id: CVE-2026-97054
-    expired_at: 2026-12-11
-    statement: "spire-tools: spire-server 1.16.0 binary (x/net 0.61.0, Go stdlib 1.27.3); owner docteur-turboss"
   - id: CVE-2026-78669
     expired_at: 2026-12-11
     statement: "backup-tools: kubectl binary (x/net, x/text); owner docteur-turboss"

@@ -5,29 +5,18 @@ resources:
   - redis-tls.yaml
   - redis.yaml
   - mysql-tls.yaml
-  - mongo-tls.yaml
   - mysql.yaml
-  - mongo-audit.yaml
-  - spire
+  - spiffe-ca.yaml
   - otel-collector.yaml
   - jaeger.yaml
-  - prometheus.yaml
-  - kube-state-metrics.yaml
-  - alertmanager.yaml
-  - blackbox-exporter.yaml
-  - grafana.yaml
-  - dashboards
+  - monitoring.yaml
   - loki.yaml
 
-# Start script of the Redis HA StatefulSets (redis.yaml).
+# Start script of the Redis StatefulSet (redis.yaml).
 configMapGenerator:
-  - name: redis-ha-scripts
+  - name: redis-scripts
     files:
-      - redis-ha.sh
-  # Users of both MongoDB replica sets, run by Jobs mongo-*-users (ADR-0067).
-  - name: mongo-users-script
-    files:
-      - users.js=../../mongo/users.js
+      - redis.sh
   # mysqld config of mysql.yaml, hashed: a partitioned or restarted pod keeps the
   # config of its own revision, never a newer release's (issue #1456).
   - name: mysql-config
@@ -36,7 +25,6 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: mysql
-        app.kubernetes.io/part-of: trading-model
   # Hashed so a config change recreates the pod: subPath mounts never refresh.
   - name: otel-collector-config
     files:
@@ -44,47 +32,12 @@ configMapGenerator:
     options:
       labels:
         app.kubernetes.io/component: otel-collector
-        app.kubernetes.io/part-of: trading-model
-  # Configs of the partitioned observability StatefulSets, hashed for the same
-  # reason (issue #1460).
-  - name: prometheus-config
-    files:
-      - config/prometheus.yml
-      - config/kubelet-scrape.yml
-      - config/alerting.yml
-    options:
-      labels:
-        app.kubernetes.io/component: prometheus
-        app.kubernetes.io/part-of: trading-model
-  - name: alertmanager-config
-    files:
-      - config/alertmanager.yml
-    options:
-      labels:
-        app.kubernetes.io/component: alertmanager
-        app.kubernetes.io/part-of: trading-model
-  - name: blackbox-exporter-config
-    files:
-      - config.yml=config/blackbox.yml
-    options:
-      labels:
-        app.kubernetes.io/component: blackbox-exporter
-        app.kubernetes.io/part-of: trading-model
   - name: loki-config
     files:
       - config/local-config.yaml
     options:
       labels:
         app.kubernetes.io/component: loki
-        app.kubernetes.io/part-of: trading-model
-  - name: grafana-datasources
-    files:
-      - config/datasources.yml
-    options:
-      labels:
-        app.kubernetes.io/component: grafana
-        app.kubernetes.io/part-of: trading-model
 
-# Alertmanager notification credentials: Secret alertmanager-credentials,
-# written by deploy.yml from the GitHub environment, not generated here (a
-# generated placeholder silently sent every alert to CHANGE_ME).
+components:
+  - ../part-of

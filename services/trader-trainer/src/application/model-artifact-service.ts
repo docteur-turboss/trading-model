@@ -1,5 +1,6 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
+import { AGENT_STATE_DIM } from "@trading-model/model-runtime/agent/agent-state";
 import { isEventDriven } from "@trading-model/model-runtime/agent/decision-events";
 import {
 	MODEL_ADMISSION_TOTAL,
@@ -138,7 +139,9 @@ export class ModelArtifactService {
 		result: TrainingSuccess,
 		windowSets: WindowSet[],
 		summary: BestAgentSummary | null,
-		components?: ModelComponent[]
+		components?: ModelComponent[],
+		/** Stored as `analyst.<symbol>` or `sector.<assetType>.<sector>` (ADR-0076 §7): no admission verdict, market inputs only; the window stays `result.symbol`'s. */
+		as?: { role: "analyst" | "sector" | "allocator"; symbol: string }
 	): Promise<{ ref: StoredModelRef; lastModel: LastModel } | undefined> {
 		const models = this._deps.models;
 		const weights = result.bestGenome.trainedWeights;
@@ -154,34 +157,45 @@ export class ModelArtifactService {
 		}
 		const normalization = this._dataBuffer.snapshotNormalization(result.symbol);
 		const last = windowSets[windowSets.length - 1];
+		const { role, symbol = result.symbol } = as ?? {};
 		try {
-			const attempt = await nextAttempt(models, result.symbol);
-			const admission = assessAdmission(
-				result.bestFitnessMeta,
-				last?.test ?? [],
-				attempt
-			);
+			const admission = role
+				? undefined
+				: assessAdmission(
+						result.bestFitnessMeta,
+						last?.test ?? [],
+						await nextAttempt(models, symbol)
+					);
+			const layout = isEventDriven(result.bestGenome.rl.horizon)
+				? eventInputLayout(this._dataBuffer.signalKeys)
+				: networkInputLayout(this._dataBuffer.signalKeys);
 			const stored = await models.save({
-				symbol: result.symbol,
+				symbol,
 				instanceId: this._deps.instanceId,
 				bestGenome: result.bestGenome,
 				weights: new Float32Array(weights),
-				features: isEventDriven(result.bestGenome.rl.horizon)
-					? eventInputLayout(this._dataBuffer.signalKeys)
-					: networkInputLayout(this._dataBuffer.signalKeys),
+				features: role
+					? {
+							dim: layout.dim - AGENT_STATE_DIM,
+							fields: layout.fields.slice(0, -AGENT_STATE_DIM),
+						}
+					: layout,
 				normalization,
 				summary,
 				admission,
 				window: this._replayWindow(result.symbol, last),
 				components,
+				role,
 			});
 			MODEL_ARTIFACTS_TOTAL.inc({ result: "stored" });
 			const admissible = admission?.admissible ?? false;
-			MODEL_ADMISSION_TOTAL.inc({
-				result: admissible ? "admissible" : "rejected",
-			});
+			if (!role) {
+				MODEL_ADMISSION_TOTAL.inc({
+					result: admissible ? "admissible" : "rejected",
+				});
+			}
 			getLogger().info("Model stored", {
-				context: { symbol: result.symbol, version: stored.version, admissible },
+				context: { symbol, version: stored.version, admissible },
 			});
 			return {
 				ref: {
@@ -189,6 +203,7 @@ export class ModelArtifactService {
 					sha256: stored.sha256,
 					admissible,
 					minSharpe: admission?.thresholds.minSharpe,
+					role,
 				},
 				lastModel: { createdAt: Date.parse(stored.createdAt), normalization },
 			};

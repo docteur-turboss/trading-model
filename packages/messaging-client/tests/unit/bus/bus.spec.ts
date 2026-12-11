@@ -114,42 +114,6 @@ describe("publishToBus", () => {
 		expect(redis.streams.size).toBe(0);
 	});
 
-	it("should deliver a write refused by WAIT once: the resend keeps the messageId", async () => {
-		const { journal, redis } = bus();
-		const refusing = new RedisMessageJournal({
-			redis,
-			keyPrefix: "p",
-			minReplicas: 1,
-		});
-		await journal.register(GROUP);
-		redis.waitRefusals = 1;
-		const failures = jest.spyOn(PUBLISH_FAILURES_TOTAL, "inc");
-		const handled = new Set<string>();
-		let calls = 0;
-		const c = new BusConsumer({
-			journal,
-			deadStreams: new DeadStreams(journal),
-			service: GROUP.service,
-			handle: async (m) => {
-				calls++;
-				handled.add(m.metadata.messageId as string);
-			},
-			onDeadLetter: jest.fn(),
-		});
-		await c.start([TOPIC]);
-
-		await publishToBus(refusing, "p", METADATA);
-		await until(() => calls === 2 && pendingOf(redis) === 0);
-		await c.stop();
-
-		// Two deliveries of one messageId: the consumer's dedup (deliverToListeners) emits it once.
-		expect(written(redis)).toHaveLength(2);
-		expect(calls).toBe(2);
-		expect(handled.size).toBe(1);
-		expect(failures).not.toHaveBeenCalled();
-		failures.mockRestore();
-	});
-
 	it.each(["OOM command not allowed", "READONLY"])(
 		"should reject, count and not resend a write Redis refuses: %s",
 		async (refusal) => {
@@ -326,13 +290,9 @@ describe("BusConsumer", () => {
 	});
 
 	it.each([
-		[
-			"holds the slot for the whole grace while the handler runs on",
-			false,
-			450,
-		],
-		["frees the slot as soon as the aborted handler returns", true, 0],
-	])("should %s", async (_name, returnsOnAbort, minStopMs) => {
+		["holds the slot for the whole grace while the handler runs on", false],
+		["frees the slot as soon as the aborted handler returns", true],
+	])("should %s", async (_name, returnsOnAbort) => {
 		jest.replaceProperty(backoff, "HANDLER_TIMEOUT_MS", DurationMs.of(50));
 		jest.replaceProperty(backoff, "ABORT_GRACE_MS", DurationMs.of(500));
 		let signal: AbortSignal | undefined;
@@ -359,7 +319,7 @@ describe("BusConsumer", () => {
 		if (returnsOnAbort) {
 			expect(waited).toBeLessThan(300);
 		} else {
-			expect(waited).toBeGreaterThanOrEqual(minStopMs - 50);
+			expect(waited).toBeGreaterThanOrEqual(400);
 		}
 		// Abandoned: counted as failed and left pending for its retry.
 		expect(pendingOf(redis)).toBe(1);
@@ -552,6 +512,7 @@ describe("DeadStreams", () => {
 		const { streams, journal } = await dead();
 		const [letter] = await streams.list(TOPIC);
 
+		expect(await streams.replay(TOPIC, "0-1")).toBe(false);
 		expect(await streams.replay(TOPIC, letter?.id as string)).toBe(true);
 
 		expect(await streams.length(TOPIC)).toBe(0);
@@ -561,7 +522,7 @@ describe("DeadStreams", () => {
 		expect(await journal.readNew(GROUP, "c", 10)).toHaveLength(1);
 	});
 
-	it("should page the list with an exclusive cursor", async () => {
+	it("should page the list with an exclusive cursor, and delete an entry", async () => {
 		const { streams } = bus();
 		for (let i = 1; i <= 150; i++) {
 			await streams.deadLetter(GROUP, `${i}-0`, createMockMessage("x"), "R", 1);
@@ -573,15 +534,8 @@ describe("DeadStreams", () => {
 		expect(first).toHaveLength(100);
 		expect(second).toHaveLength(50);
 		expect(new Set([...first, ...second].map((l) => l.id)).size).toBe(150);
-	});
-
-	it("should delete an entry, and say when it does not exist", async () => {
-		const { streams } = await dead();
-		const [letter] = await streams.list(TOPIC);
-
-		expect(await streams.delete(TOPIC, letter?.id as string)).toBe(true);
+		expect(await streams.delete(TOPIC, first[0]?.id as string)).toBe(true);
 		expect(await streams.delete(TOPIC, "0-1")).toBe(false);
-		expect(await streams.replay(TOPIC, "0-1")).toBe(false);
 	});
 
 	it("should trim entries older than 7 days on each dead letter", async () => {
@@ -595,17 +549,14 @@ describe("DeadStreams", () => {
 			jest.restoreAllMocks();
 		}
 
-		expect(call.mock.calls[0]?.slice(0, 5)).toEqual([
-			"XADD",
-			`p:dead:${TOPIC}`,
-			"MINID",
-			"~",
-			String(1_000_000_000_000 - 7 * 24 * 60 * 60 * 1000),
-		]);
+		const minId = String(1_000_000_000_000 - 7 * 24 * 60 * 60 * 1000);
+		const [, key, ...trim] = call.mock.calls[0] ?? [];
+		expect(key).toBe(`p:dead:${TOPIC}`);
+		expect(trim.slice(0, 3)).toEqual(["MINID", "~", minId]);
 	});
 
 	it("should throw when the transaction fails, so the entry stays pending", async () => {
-		const { streams, redis } = await dead();
+		const { streams, redis } = bus();
 		redis.failures.set("XACK", new Error("READONLY"));
 
 		await expect(

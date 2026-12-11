@@ -121,18 +121,6 @@ export function policyAgentConfig(
 	};
 }
 
-function emptyLayer(fanIn: number, fanOut: number): LayerMemory {
-	return {
-		fanIn: PositiveInt.of(fanIn),
-		fanOut: PositiveInt.of(fanOut),
-		weights: new Float32Array(fanIn * fanOut),
-		bias: new Float32Array(fanOut),
-		// Inference only: no backprop reads the gradients.
-		gradW: new Float32Array(0),
-		gradB: new Float32Array(0),
-	};
-}
-
 /** Inference engine on the published weights; throws when they do not fit the network. */
 export function inferenceEngine(
 	network: PolicyGenome["network"],
@@ -140,9 +128,17 @@ export function inferenceEngine(
 ): FeedForwardEngine {
 	const config = mergeConfig(policyNetworkConfig(network));
 	const sizes = config.neuronsByLayer;
-	const layers = sizes
-		.slice(1)
-		.map((fanOut, idx) => emptyLayer(sizes[idx], fanOut));
+	const layers = sizes.slice(1).map(
+		(fanOut, idx): LayerMemory => ({
+			fanIn: sizes[idx],
+			fanOut,
+			weights: new Float32Array(sizes[idx] * fanOut),
+			bias: new Float32Array(fanOut),
+			// Inference only: no backprop reads the gradients.
+			gradW: new Float32Array(0),
+			gradB: new Float32Array(0),
+		})
+	);
 	setWeights(layers, weights);
 	return new FeedForwardEngine(config, layers);
 }

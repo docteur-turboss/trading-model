@@ -25,20 +25,16 @@ test('staging: no branch limit', () => assert.match(checkEnvironment(env([], fal
 test('staging: missing main', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'release/*'), ...tag], RULES.staging), ['no deployment branch rule "main"']));
 test('staging: missing release/*', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main'), ...tag], RULES.staging), ['no deployment branch rule "release/*"']));
 test('staging: extra branch', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main', 'release/*', 'x*'), ...tag], RULES.staging), ['unexpected deployment branch rule "x*"']));
-test('compose: staging rule without release/*', () => assert.deepEqual(RULES.compose.policies, RULES.staging.policies.filter((p) => p.name !== 'release/*')));
 test('release: reviewer without self-review rule is enough', () => assert.deepEqual(checkEnvironment(env([rule({ prevent_self_review: false })]), tag, RULES.release), []));
 test('release: no reviewer', () => assert.deepEqual(checkEnvironment(env([]), tag, RULES.release), ['no required reviewer']));
-const key = RULES['backup-key-check'];
-test('backup-key-check: main, no reviewer', () => assert.deepEqual(checkEnvironment(env([]), br('main'), key), []));
-test('backup-key-check: main + reviewer', () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), br('main'), key)[0], /required reviewer/));
-test('backup-key-check: any branch', () => assert.match(checkEnvironment(env([], false), [], key)[0], /not limited/));
-test('backup-key-check: main plus a wildcard', () => assert.deepEqual(checkEnvironment(env([]), br('main', '*'), key), ['unexpected deployment branch rule "*"']));
-test('backup-key-check: tag instead of main', () => assert.equal(checkEnvironment(env([]), [{ type: 'tag', name: 'main' }], key).length, 2));
-
-const keyBackup = RULES['sealed-secrets-key-backup'];
-test('sealed-secrets-key-backup: main, no reviewer', () => assert.deepEqual(checkEnvironment(env([]), br('main'), keyBackup), []));
-test('sealed-secrets-key-backup: main + reviewer', () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), br('main'), keyBackup)[0], /required reviewer/));
-test('sealed-secrets-key-backup: main plus a wildcard', () => assert.deepEqual(checkEnvironment(env([]), br('main', '*'), keyBackup), ['unexpected deployment branch rule "*"']));
+for (const name of ['backup-key-check']) {
+  const key = RULES[name];
+  test(`${name}: main, no reviewer`, () => assert.deepEqual(checkEnvironment(env([]), br('main'), key), []));
+  test(`${name}: main + reviewer`, () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), br('main'), key)[0], /required reviewer/));
+  test(`${name}: any branch`, () => assert.match(checkEnvironment(env([], false), [], key)[0], /not limited/));
+  test(`${name}: main plus a wildcard`, () => assert.deepEqual(checkEnvironment(env([]), br('main', '*'), key), ['unexpected deployment branch rule "*"']));
+  test(`${name}: tag instead of main`, () => assert.equal(checkEnvironment(env([]), [{ type: 'tag', name: 'main' }], key).length, 2));
+}
 test('fork approval: all external contributors', () => assert.deepEqual(checkForkApproval({ approval_policy: 'all_external_contributors' }), []));
 test('fork approval: first-time contributors only', () => assert.match(checkForkApproval({ approval_policy: 'first_time_contributors' })[0], /"first_time_contributors"/));
 test('fork approval: unreadable', () => assert.match(checkForkApproval(null)[0], /"unknown"/));
@@ -61,15 +57,16 @@ const run = (name, routes, extra = {}) => {
   });
   return { code: r.status, out: r.stdout + r.stderr };
 };
+const cli = { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' };
 const base = 'repos/o/r/environments/';
 const ok = { [`${base}production`]: { status: 200, body: env([rule()]) }, [`${base}production/deployment-branch-policies?per_page=100`]: { status: 200, body: { branch_policies: tag } } };
 
-test('cli: 404 -> ::error:: + DEPLOY.md, exit 1 in production', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: 404 -> ::error:: + DEPLOY.md, exit 1 in production', cli, () => {
   const r = run('production', {});
   assert.equal(r.code, 1);
   assert.match(r.out, /::error::.*does not exist.*DEPLOY\.md/);
 });
-test('cli: 404 on staging -> ::error::, exit 1; unknown environment -> ::warning::, exit 0', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: 404 on staging -> ::error::, exit 1; unknown environment -> ::warning::, exit 0', cli, () => {
   const r = run('staging', {});
   assert.equal(r.code, 1);
   assert.match(r.out, /::error::.*DEPLOY\.md/);
@@ -77,17 +74,17 @@ test('cli: 404 on staging -> ::error::, exit 1; unknown environment -> ::warning
   assert.equal(w.code, 0);
   assert.match(w.out, /::warning::/);
 });
-test('cli: 403 fails closed, never compliant', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: 403 fails closed, never compliant', cli, () => {
   const r = run('production', { [`${base}production`]: { status: 403 } });
   assert.notEqual(r.code, 0);
   assert.doesNotMatch(r.out, /::warning::/);
 });
-test('cli: compliant -> exit 0, no output', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: compliant -> exit 0, no output', cli, () => {
   const r = run('production', ok);
   assert.equal(r.code, 0, r.out);
   assert.equal(r.out.trim(), '');
 });
-test('cli: exists output for the deploy preflight', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: exists output for the deploy preflight', cli, () => {
   const out = join(dir, 'github-output');
   writeFileSync(out, '');
   run('production', {}, { GITHUB_OUTPUT: out });
@@ -97,18 +94,18 @@ test('cli: exists output for the deploy preflight', { skip: process.platform ===
   assert.equal(readFileSync(out, 'utf8').trim(), 'exists=true');
 });
 const fork = 'repos/o/r/actions/permissions/fork-pr-contributor-approval';
-test('cli: fork approval compliant -> exit 0, no output', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: fork approval compliant -> exit 0, no output', cli, () => {
   const r = run('--fork-approval', { [fork]: { status: 200, body: { approval_policy: 'all_external_contributors' } } });
   assert.equal(r.code, 0, r.out);
   assert.equal(r.out.trim(), '');
 });
-test('cli: fork approval not compliant -> ::error::, exit 1', { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+test('cli: fork approval not compliant -> ::error::, exit 1', cli, () => {
   const r = run('--fork-approval', { [fork]: { status: 200, body: { approval_policy: 'first_time_contributors_new_to_github' } } });
   assert.equal(r.code, 1);
   assert.match(r.out, /::error::.*first_time_contributors_new_to_github.*STAGING_LOCAL\.md/);
 });
 for (const status of [403, 404, 500]) {
-  test(`cli: fork approval HTTP ${status} fails closed`, { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' }, () => {
+  test(`cli: fork approval HTTP ${status} fails closed`, cli, () => {
     const r = run('--fork-approval', status === 404 ? {} : { [fork]: { status } });
     assert.notEqual(r.code, 0);
     assert.doesNotMatch(r.out, /::warning::/);
