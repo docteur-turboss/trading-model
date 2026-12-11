@@ -9,6 +9,12 @@ export type KillTarget =
 	| { scope: "global" }
 	| { scope: "symbol"; symbol: string };
 
+/** `modelVersion` of the orders no promoted model placed: they move the position, never the model's tracking. */
+export const NON_MODEL_VERSIONS: readonly string[] = [
+	"kill-switch",
+	"operator",
+];
+
 /** Books the delta of the broker's cumulative fills (cash, position, day flow, order totals). Returns the filled delta. */
 export function applyFill(
 	state: RiskState,
@@ -33,12 +39,18 @@ export function applyFill(
 	if (order.modelVersion) {
 		state.models ??= {};
 		let model = state.models[order.symbol];
-		if (model?.version !== order.modelVersion) {
+		// An exit or operator fill keeps the tracked model (its P&L stays consistent with its position).
+		if (
+			model?.version !== order.modelVersion &&
+			!NON_MODEL_VERSIONS.includes(order.modelVersion)
+		) {
 			model = { version: order.modelVersion, flow: 0, qty: 0, peak: 0 };
 			state.models[order.symbol] = model;
 		}
-		model.flow += -sign * dQuote - dFee;
-		model.qty += sign * dQty;
+		if (model) {
+			model.flow += -sign * dQuote - dFee;
+			model.qty += sign * dQty;
+		}
 	}
 	state.positions[order.symbol] =
 		(state.positions[order.symbol] ?? 0) + sign * dQty;

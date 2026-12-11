@@ -69,6 +69,28 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		});
 	});
 
+	it("keeps the promoted model through operator and kill-switch fills", () => {
+		const s = newState(CAPITAL, T0);
+		mark(s, "BTCUSDT", 60_000);
+		applyFill(s, order({ modelVersion: "v1" }), fill(0.1, 6_000, 6));
+		mark(s, "BTCUSDT", 62_000);
+		modelPerformance(s);
+		for (const [id, modelVersion] of [
+			["o2", "operator"],
+			["o3", "kill-switch"],
+		]) {
+			applyFill(
+				s,
+				order({ clientOrderId: id, side: "sell", modelVersion }),
+				fill(0.03, 1_860, 0)
+			);
+		}
+		const [perf] = modelPerformance(s);
+		expect(perf.version).toBe("v1");
+		expect(perf.pnl).toBeCloseTo(194, 9);
+		expect(s.models?.BTCUSDT.peak).toBeCloseTo(194, 9);
+	});
+
 	it("opens a day entry at the value of a position held before the fill", () => {
 		const s = newState(CAPITAL, T0);
 		s.positions.ETHUSDT = 1;
