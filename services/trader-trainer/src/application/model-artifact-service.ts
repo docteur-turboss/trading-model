@@ -46,7 +46,8 @@ export interface RehydratedModel {
 /**
  * Rank of the next admission verdict of a symbol (ADR-0069): above the
  * newest recorded rank and the versions still held, so retention pruning
- * never lowers it. A read failure only drops the optional field.
+ * never lowers it. `undefined` on a read failure: the model is then not
+ * stored, so no asset manifest lacks its rank.
  */
 export async function nextAttempt(
 	models: ModelArtifactStorePort,
@@ -57,9 +58,10 @@ export async function nextAttempt(
 			models.latest(symbol),
 			models.list(symbol),
 		]);
-		return Math.max(latest?.admission?.attempt ?? 0, versions.length) + 1;
+		const recorded = latest?.attempt ?? latest?.admission?.attempt ?? 0;
+		return Math.max(recorded, versions.length) + 1;
 	} catch (err) {
-		getLogger().warn("Admission attempt rank unavailable", {
+		getLogger().warn("Admission attempt rank unavailable, model not stored", {
 			context: { symbol, err: normalizeError(err).message },
 		});
 	}
@@ -159,13 +161,14 @@ export class ModelArtifactService {
 		const last = windowSets[windowSets.length - 1];
 		const { role, symbol = result.symbol } = as ?? {};
 		try {
+			const attempt = role ? undefined : await nextAttempt(models, symbol);
+			if (!role && attempt === undefined) {
+				MODEL_ARTIFACTS_TOTAL.inc({ result: "skipped" });
+				return;
+			}
 			const admission = role
 				? undefined
-				: assessAdmission(
-						result.bestFitnessMeta,
-						last?.test ?? [],
-						await nextAttempt(models, symbol)
-					);
+				: assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt);
 			const layout = isEventDriven(result.bestGenome.rl.horizon)
 				? eventInputLayout(this._dataBuffer.signalKeys)
 				: networkInputLayout(this._dataBuffer.signalKeys);
@@ -183,6 +186,7 @@ export class ModelArtifactService {
 				normalization,
 				summary,
 				admission,
+				attempt,
 				window: this._replayWindow(result.symbol, last),
 				components,
 				role,

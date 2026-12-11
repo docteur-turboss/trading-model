@@ -64,13 +64,14 @@ export interface ModelAdmission {
  * undefined under `MIN_ADMISSION_TEST_BARS` test bars (or `barsPerYear` if fewer)
  * and under `MIN_ADMISSION_TEST_DAYS` days of bars. Without bar
  * timestamps (`barsPerYear` unknown) the ratios stay per bar. The Sharpe bar rises with `attempt`
- * (`attemptSharpePenalty`). A model that
+ * (`attemptSharpePenalty`): an unknown rank (`undefined`, store unreadable) is
+ * never admissible, rather than a zero penalty. A model that
  * never traded (`trades` 0) is never admissible.
  */
 export function assessAdmission(
 	meta: GenomeFitnessMeta | undefined,
 	test: readonly MarketStep[],
-	attempt?: number
+	attempt: number | undefined
 ): ModelAdmission | undefined {
 	const curve = meta?.pnlCurve;
 	if (
@@ -94,6 +95,7 @@ export function assessAdmission(
 		attemptSharpePenalty(attempt ?? 1, test.length, barsPerYear);
 	return {
 		admissible:
+			attempt !== undefined &&
 			meta.trades !== 0 &&
 			meetsThresholds(
 				criteria,

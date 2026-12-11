@@ -184,6 +184,21 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		migrate("up");
 		await expectSchema(MIGRATION_IDS, ALL_TABLES);
 	});
+
+	it("should drop the purge EVENT left by the first version of 003 on up (issue #3982)", async () => {
+		migrate("down", "1");
+		await query(
+			"CREATE EVENT purge_old_market_data ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM market_candles WHERE 1 = 0"
+		);
+
+		migrate("up");
+		await expect(
+			query(
+				"SELECT event_name FROM information_schema.events WHERE event_schema = DATABASE()"
+			)
+		).resolves.toEqual([]);
+		await expectSchema(MIGRATION_IDS, ALL_TABLES);
+	});
 });
 
 describe("market_candles — real MySQL", () => {
