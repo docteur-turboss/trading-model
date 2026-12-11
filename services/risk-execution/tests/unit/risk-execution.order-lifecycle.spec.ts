@@ -267,7 +267,8 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		expect(r.status).toBe("acknowledged");
 		world.clock += LIMITS.orderTtlMs + 1;
 		await ctx.svc.tick();
-		expect(ctx.state().orders[r.clientOrderId]).toBeUndefined(); // expired, then purged
+		expect(ctx.state().orders[r.clientOrderId]).toBeUndefined(); // final, then purged
+		expect(ctx.events).toContain("order.transition:cancelled"); // the broker cancelled it, no fill
 		expect((await ctx.broker.account()).openOrders).toEqual([]);
 	});
 });
