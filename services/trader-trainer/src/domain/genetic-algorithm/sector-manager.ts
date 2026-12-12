@@ -81,6 +81,7 @@ export function sectorBars(
 		});
 }
 
+/** Sum of each weight times the return at the same index. */
 export const weightedReturn = (
 	weights: readonly number[],
 	returns: readonly number[]
