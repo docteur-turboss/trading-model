@@ -160,7 +160,6 @@ services:
     # `symbol:bar` (ADR-0087 §5) and risk-execution rejects the second intent (ADR-0064 §2).
     singleton: true
     livenessTimeoutSeconds: 5
-    readinessTimeoutSeconds: 3
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128

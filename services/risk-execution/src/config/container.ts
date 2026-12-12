@@ -3,6 +3,7 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
 import { JsonFile } from "../adapters/outbound/json-file";
@@ -89,7 +90,11 @@ export async function createRiskExecutionApp() {
 		env: ENV,
 		serviceId: ServiceId.of("risk-execution"),
 		routes: (app) => mountRiskRoutes(app, handlers),
-		readiness: [{ name: "reconciliation", check: () => risk.isReady() }],
+		// No `redis`: the kill switch stays reachable during a bus outage.
+		readiness: [
+			svidReadinessCheck(ENV),
+			{ name: "reconciliation", check: () => risk.isReady() },
+		],
 	});
 	return { server, stop };
 }

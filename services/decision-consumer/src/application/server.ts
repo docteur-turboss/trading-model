@@ -1,3 +1,4 @@
+import { redisReadinessCheck } from "@trading-model/persistence/redis-readiness";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
@@ -13,6 +14,6 @@ export function createServer() {
 		routes: (app: Application) => {
 			app.get("/metrics", metricsHandler);
 		},
-		readiness: [svidReadinessCheck(ENV)],
+		readiness: [svidReadinessCheck(ENV), redisReadinessCheck(ENV)],
 	});
 }
