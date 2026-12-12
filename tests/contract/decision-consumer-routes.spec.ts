@@ -85,7 +85,7 @@ const INTENT = {
 	model: { symbol: "BTCUSDT", version: "v1" },
 };
 
-const WEIGHTS = new Uint8Array(8);
+const WEIGHTS = Buffer.alloc(8);
 const MANIFEST = {
 	...INTENT.model,
 	weights: {
@@ -165,7 +165,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		app.use(router);
 		app.use(ResponseProtocol);
 		await new Promise<void>((resolve) => {
-			server = app.listen(0, "127.0.0.1", resolve);
+			server = app.listen(0, "127.0.0.1", () => resolve());
 		});
 		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	});
