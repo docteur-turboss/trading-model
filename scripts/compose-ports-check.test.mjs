@@ -13,6 +13,7 @@ const svc = (body) => `services:\n  a:\n    image: x\n${body}`;
 test('short form: public bind fails, loopback with variable passes', () => {
   assert.equal(wideBindings(svc('    ports:\n      - "9090:9090"\n')).length, 1);
   assert.equal(wideBindings(svc('    ports:\n      - 3000\n')).length, 1);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the compose syntax under test is a literal ${X:-...} default
   assert.equal(wideBindings(svc("    ports:\n      - '127.0.0.1:${X:-9090}:9090'\n")).length, 0);
 });
 
