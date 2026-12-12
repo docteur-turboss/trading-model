@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import type { NextFunction, Request, Response } from "express";
 import { MTLSAuthorizationMiddleware } from "../../../../src/mtls-authorization";
-import { mtlsDenialsTotal } from "../../../../src/outbound-metrics";
+import { mtlsDenialsTotal } from "../../../../src/mtls-metrics";
 
 const spiffe = (name: string) =>
 	`spiffe://trading-model.local/ns/trading-model/sa/${name}`;

@@ -19,7 +19,7 @@ Fires when `sum by (job) (rate(gw_auth_failures_total[5m]))` stays above
 
 Fires on any increase of `http_mtls_denials_total`; the `job` label is the service that refused.
 Label `reason`: `non_tls`, `unauthorized_handshake`, `no_client_certificate`, `identity_unresolved`, `unauthenticated`, `caller_unresolved`, `caller_not_allowed`, `no_policy`
-(`packages/runtime-http/src/outbound-metrics.ts`).
+(`packages/runtime-http/src/mtls-metrics.ts`).
 
 1. Read the denial in Prometheus:
    `sum by (job, reason) (increase(http_mtls_denials_total[15m])) > 0`.
