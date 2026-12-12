@@ -135,7 +135,7 @@ HELM_DRIVER=configmap helm history trading-model -n trading-model-staging
 HELM_DRIVER=configmap helm rollback trading-model <revision> -n trading-model-staging --wait
 ```
 
-`release.sh migrate-down <ns> [N|all]` rolls the schema back; pass `MIGRATE_IMAGE` of the release being rolled back.
+`release.sh migrate-down <ns> [N|all]` rolls the schema back: see [Database rollback](#database-rollback).
 
 ### Release verification
 
@@ -158,5 +158,22 @@ firing-critical`, `VERIFY_BASELINE_FILE`) and only reported (same `alertname` +
 
 Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` runs the same command.
 
-Schema: `release.sh migrate-down <ns> [N|all]`, see the runbook
-[Database Rollback](../operations/runbooks/runbook-deployment-failure.md#database-rollback).
+### Database rollback
+
+The automatic rollback never touches the schema. Roll it back only if the N+1 migrations broke N, once the services run N again, with a recent backup, and with `MIGRATE_IMAGE` pinned to the digest of the release that **applied** the migrations (an older image lacks the `.down.sql` of newer ones):
+
+```bash
+# Applied migrations
+kubectl exec -n trading-model mysql-0 -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations ORDER BY id"'
+# Roll back the last N migrations (default 1), or all
+MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1> bash deploy/k8s/scripts/release.sh migrate-down trading-model [N|all]
+```
+
+`<registry>` is `${IMAGE_REGISTRY:-ghcr.io/<owner>}`, not the logical name `ghcr.io/trading-model/`. Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n trading-model job/db-migrate-down`, run the smoke test.
+
+- Destructive migrations do not return data: `004_fix_market_data_primary_keys` down re-adds `id` to the primary keys, not what the up step discarded. Restore instead (`restore-k8s.sh --until <instant>`, [BACKUP_DR.md](BACKUP_DR.md#point-in-time-restore---until-adr-0031)).
+- A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
+- `Lock schema_migrations not obtained within 120s`: `SELECT IS_USED_LOCK('schema_migrations')` gives the holder's connection id; wait for it, or `KILL <id>` if that run is dead.
+- `Applied migrations changed since they ran`: never edit an applied migration; restore the file and put the change in a new one ([ADR-0040](../adr/0040-locked-resumable-migrations-and-expand-contract.md)).
+
+After any rollback: health endpoints return 200, the smoke test passes (`bash deploy/k8s/scripts/release.sh smoke-test trading-model`), alerts resolve, post-mortem written. Redeploy only once the cause is fixed and CI is green. To see what changed: `helm history` above, and `kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<env> | kubectl diff -n trading-model -f -` for the overlay.

@@ -5,7 +5,6 @@
 | [System Overview](system-overview.md) | C4 context and containers, Kubernetes deployment, market data sequence |
 | [Bounded Contexts](bounded-contexts.md) | DDD context map |
 | [Databases](databases.md) | Database engines, entity relationships, storage strategy |
-| [Table Schemas](../reference/table-schemas.md) | MySQL columns, keys, indexes |
 | Code Documentation | TypeDoc HTML, not versioned (ADR-0037): build locally with `bun run docs:generate` into `code/` (git-ignored) |
 
 ## Service Architecture

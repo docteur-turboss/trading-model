@@ -1,5 +1,5 @@
 /**
- * Finds configuration no deployment can turn on (ADR-0013: a client behind `WS_URL`, set nowhere, never started).
+ * Finds configuration no deployment can turn on (ADR-0029: a client behind `WS_URL`, set nowhere, never started).
  * Each variable src reads (Zod env schema keys, `process.env.X`) is looked up in the deployment profiles:
  *   - required: no default; set nowhere = a service that cannot start
  *   - default:  has a default, so its code path runs either way

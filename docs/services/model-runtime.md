@@ -48,4 +48,4 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 | `signals/scraper-signal-history` | stored signals of an asset | [0036](../adr/0036-multi-dimension-signals-mvp.md) |
 | `signals/signal-bar-history` | daily bars rebuilt from signals | [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
 
-See also [neural-network.md](../reference/neural-network.md), [genetic-algorithm.md](../reference/genetic-algorithm.md), [training-process.md](../reference/training-process.md), [ADR-0074](../adr/0074-merge-shared-packages-into-six.md).
+See also [trader-trainer.md](trader-trainer.md#training-pipeline) and [ARCHITECTURE.md](../../services/trader-trainer/ARCHITECTURE.md) of trader-trainer.

@@ -21,4 +21,4 @@ Also present: `date-range`, `pagination`, `db-connection-config`, `backoff-confi
 
 ## See also
 
-Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain), [ADR-0007](../adr/0007-common-package-split.md), ADR-0016.
+Package map: [AGENTS.md](../../AGENTS.md#build-order-dependency-chain), ADR-0016.

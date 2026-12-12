@@ -58,7 +58,7 @@ Common causes:
 - Bad configuration: `HELM_DRIVER=configmap helm rollback trading-model <n> -n $NS`,
   then fix the chart values in Git and run `Deploy`. Never edit the
   `trader-trainer-config` ConfigMap in place.
-- Regression: roll back ([runbook-deployment-failure](runbook-deployment-failure.md)).
+- Regression: roll back ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
 - Bad data: fix the source; the buffer refills from new candles.
@@ -242,5 +242,5 @@ deliveries go back through the bus journal: nothing to replay by hand.
 ## Escalation
 
 Warnings: handle within business hours. `TrainerNoModelStored` pages: handle it
-at once. Open an incident ([incident-response.md](../incident-response.md)) if
+at once. Open an incident ([on-call.md](../on-call.md)) if
 no model has been stored for 24 hours (`increase(tt_model_artifacts_total{result="stored"}[24h]) == 0`).

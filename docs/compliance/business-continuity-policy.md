@@ -119,7 +119,7 @@ Monitoring Stack ───────────────┘
 
 | Stakeholder | Method | Frequency |
 |---|---|---|
-| **Maintainer (single role)** | Pushover and the channels of [incident-response.md](../operations/incident-response.md#communication-channels) | Best effort, immediate for L1 |
+| **Maintainer (single role)** | Pushover and the channels of [on-call.md](../operations/on-call.md#escalation-and-channels) | Best effort, immediate for L1 |
 | **Regulatory authorities** | Formal notification (by the maintainer) | Within regulatory notification timeline |
 
 ## 7. Plan Maintenance & Testing

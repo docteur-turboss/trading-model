@@ -1,16 +1,26 @@
 # On-Call Procedures
 
-## Rotation
-
-Single maintainer, best effort: see [incident-response.md](incident-response.md#escalation-matrix).
+Severity levels (L1 to L4), the incident lifecycle, the post-mortem and the regulatory notifications (GDPR 72 h, MiFID II) are defined once, in the [Incident Response Policy](../compliance/incident-response-policy.md): assess the level with its §2, follow its §4 when personal or regulated data is involved (every personal data breach goes in the [breach register](../compliance/breach-register.md)).
 
 ## Responsibilities
 
+Single maintainer, best effort: no second person or on-call tool exists.
+
 1. Respond to alerts as fast as possible (target 15 min L1, 1 hour L2, no guarantee outside working hours: see [slo.md](slo.md#outside-working-hours))
 2. Acknowledge `critical` alerts in Pushover
-3. Triage following the matching runbook, keep the incident timeline for the post-mortem
+3. Triage following the matching runbook (a recent deploy: roll back first, [DEPLOY.md](../deployment/DEPLOY.md#rollback)), keep the incident timeline for the post-mortem
 
 Daily: open incidents, dashboard anomalies, `Watchdog` reaches the dead man's switch.
+
+## Escalation and channels
+
+| Channel | Role |
+| ------- | ---- |
+| Pushover, every `critical` alert (`deploy/k8s/infra/config/alertmanager.yml`) | Best effort; no automatic escalation if unacknowledged |
+| Dead man's switch (`Watchdog`, `DEADMAN_URL`) | Notifies when alerting itself is down |
+| Security incident: private reporting in [SECURITY.md](../../SECURITY.md) | Acknowledgement within 72 hours |
+
+Slack, Pushover and the dead man's switch only ([ALERTING.md](ALERTING.md)); the owner picks a coordination channel per incident and records it in the post-mortem. Contact details are never committed. Before closing an incident: runbook and monitoring gaps fixed, regulatory notification assessed (policy §4).
 
 ## Quick Reference
 

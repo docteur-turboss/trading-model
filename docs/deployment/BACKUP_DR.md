@@ -4,8 +4,7 @@
 
 CI restores the backups for real: the `k8s` job drill
 ([Backup Verification](#backup-verification-cicd)). Compose has no backup:
-disposable stack, no reference data
-([ADR-0086](../adr/0086-compose-stack-deployed-by-ci-from-released-images.md)).
+disposable stack, no reference data.
 
 ## Data Classification
 

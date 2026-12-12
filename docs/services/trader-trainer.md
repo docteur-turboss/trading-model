@@ -79,17 +79,46 @@ Candles are kept strictly increasing in time per symbol: a candle with the times
 
 Until 2027-02-28 the trainer is measured against an equal-weight buy and hold reference ([ADR-0097](../adr/0097-trainer-measurement-gate-until-2027-02-28.md)); no flag.
 
-See [Training Process — Reference](../reference/training-process.md) for the full pipeline description.
+## Training Pipeline
 
-## GA & Neural Network Architecture
+Self-adaptive multi-objective GA over feedforward deep Q-learning networks. Module layout, GA operators and network internals: [ARCHITECTURE.md](../../services/trader-trainer/ARCHITECTURE.md).
 
-Self-adaptive multi-objective GA over feedforward Deep Q-Learning networks:
+**Data** (`MarketDataBuffer.getAllWindows()`). `buildMarketSteps()` turns candles into steps (`price`, `features`, `timestamp`). Point in time (ADR-0030): a candle's features read only the candles closed by then and normalisation statistics of those candles; later data never changes an earlier step, and only candles feed the features (ADR-0078), so a new pod and an old one build the same steps. The newest steps are cut off as the test segment (`TRAINER_TEST_SPLIT`, ADR-0068); the rest is split into train and validation (`TRAINER_VALIDATION_SPLIT`), or into folds with `TRAINER_WALK_FORWARD_FOLDS` ≥ 2. With `FEATURE_SIGNAL_INPUTS`, each signal of `TRAINER_SIGNAL_FEATURES` adds a value, an age and a confidence input (ADR-0081).
 
-| Doc | Content |
-| --- | ------- |
-| [Service Architecture](../../services/trader-trainer/ARCHITECTURE.md) | Module layout, design decisions |
-| [GA Reference](../reference/genetic-algorithm.md) | Genome structure, genetic operators, NSGA-II, adaptive control |
-| [NN Reference](../reference/neural-network.md) | Network architecture, activation functions, optimizers, loss functions |
+**Features** (`FEATURE_DIM` = 18): normalized close and volume, price change %, close position within the candle, high-low range / close, normalized open, high and low, volume ratio, the last 8 closes, a bias of 1.0. The network input is `[features..., exposure]`.
+
+**Decisions.** Off `FEATURE_EVENT_DRIVEN_DECISIONS`, the agent decides on the bars whose number (open time / interval) is a multiple of `frameSkip`, so training, replay and live decisions use the same bars (ADR-0076 §5). On, it decides only on bars where a price-move or volume-spike detector fires, at least `minGap` bars apart (thresholds and `minGap` are genes); the network sees the bars since its last decision and returns are discounted by the bars elapsed.
+
+**Evaluation of a genome.** A training pass plays the training data once: each decision is stored with the reward it earned until the next decision and a minibatch is replayed after each store. The trained weights are frozen into the genome (Lamarckian), then a fresh network with those weights plays the validation data at a fixed epsilon of 0.05. Between episodes the wallet resets, the experience pool clears and epsilon resets.
+
+**Wallet.** Each evaluation trades a simulated wallet (`createWallet`, `SIMULATOR_PARAMS`, costs of the asset class for daily assets, ADR-0083): a decision fills at the open of the next bar, the last bar at its close, and pays the fee and the execution cost (ADR-0066).
+
+**Reward** = PnL at the next decision's price − PnL just before the trade: the trading cost plus the price move on the position held. It is known only at the next step, so the last decision of the training window is never stored; the window end is a truncation and stored transitions keep their bootstrap. Shaping genes (`scale`, `clip`, `normalize` z-score on the fly, `sparse` = episode total on the last step) change what the agent learns, never the fitness (ADR-0025).
+
+**Fitness** (`evaluation-utils.ts`, ADR-0025) reads the wallet PnL of the validation pass, never the shaped reward. The type is `TRAINER_FITNESS_TYPE` (default `total_pnl`), copied into `gaControl.fitnessType` and never mutated:
+
+| Type | Formula |
+| --- | --- |
+| `total_pnl` | mean of the episode PnLs |
+| `sharpe` | mean / std of the bar-by-bar PnL curve |
+| `sortino` | mean / downside deviation (curve) |
+| `calmar` | mean / max drawdown (curve) |
+| `composite` | 0.4·mean + 0.3·sharpe + 0.3·sortino, each term squashed by `tanh` so PnL units and ratios weigh alike |
+
+Ratios are `mean / max(denominator, 0.1 × |mean|)` (0 when the mean is 0): continuous, and a constant, loss-free or drawdown-free series scores 10, the order of a good realistic ratio; the floor is relative, so realistic series of any scale keep `mean / denominator` (issue #536). A complexity penalty follows: `fitness − |fitness| × 0.15 × complexity_penalty`. A failed evaluation scores −1e9. The scalar fitness drives parent selection, stagnation and the published genome, the Pareto-archive member with the highest fitness (`ParetoArchive.best()`); NSGA-II ranks on `avgPnl`, `sharpe` and `negFlops`.
+
+**Reproducibility.** Seeded PRNG (mulberry32, `makePRNG`): `networkSeed` for the initial population, `mutationSeed` for the mutation stream (offset by generation), separate instances for mutation and crossover per generation.
+
+**Walk-forward validation on real candles (MT4).**
+
+```bash
+cd services/trader-trainer
+bun scripts/fetch-klines.ts BTCUSDT 1h 2100 /tmp/btc-1h.json
+bun scripts/mt4-walk-forward.ts --data /tmp/btc-1h.json,/tmp/eth-1h.json --out /tmp/results.json   --segments 15 --seeds 3 --fitness total_pnl,sharpe,composite [--variants shown,hidden]
+bun scripts/mt4-walk-forward.ts --merge /tmp/a.json,/tmp/b.json   # summary of parallel runs (--seed-base)
+```
+
+For each segment the real GA trains on `--window` candles (500), then the genome it would publish is evaluated on the next `--test` candles (100), which training never saw. The chained test segments of a symbol are its out-of-sample record: the summary gives per symbol and seed the annualised metrics next to buy and hold, then PASS / FAIL against each criterion of ADR-0030 (`CRITERIA` in the script: the per-segment thresholds `ADMISSION_THRESHOLDS` of `src/domain/model-admission.ts`, whose Calmar and drawdown are those of ADR-0097, plus protocol, significance, stability and beating buy and hold), then PASS / FAIL of the ADR-0097 equal-weight buy-and-hold reference on Calmar and drawdown. `--seed-base` lets several processes share the seeds. Results: ADR-0025 (first run), ADR-0030.
 
 ## Environment Variables (TRAINER\_\*)
 
