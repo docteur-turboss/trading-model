@@ -144,7 +144,7 @@ describe("API Gateway — Routes Integration", () => {
 		["GET", "/v1/financial-scraper/candles/symbols/BTCUSDT"],
 		["GET", "/v1/financial-scraper/metrics"],
 		["GET", "/v1/nonexistent-service/ping"],
-		// URL normalization would forward these to POST /register.
+		// URL normalization would rewrite these to GET /v1/audit-logger/events, a public route.
 		["GET", "/v1/audit-logger/x/../events"],
 		["GET", "/v1/audit-logger/x/%2e%2e/events"],
 		["GET", "/v1/audit-logger/x\\..\\events"],
