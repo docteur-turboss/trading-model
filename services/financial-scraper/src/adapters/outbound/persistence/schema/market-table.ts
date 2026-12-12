@@ -15,9 +15,9 @@ export function defineUpsert<Item>(spec: {
 	const sql = `
 	INSERT INTO ${spec.table}
 		(${spec.columns.join(", ")})
-	VALUES ?
+	VALUES ? AS new
 	ON DUPLICATE KEY UPDATE
-		${spec.update.map((col) => `${col} = VALUES(${col})`).join(",\n\t\t")}
+		${spec.update.map((col) => `${col} = new.${col}`).join(",\n\t\t")}
 `;
 	return async (db, data) => {
 		if (!data.length) {
