@@ -3,6 +3,7 @@
  * their transitive runtime deps (AGENTS.md "Testing conventions"): an undeclared package does not resolve.
  */
 const { existsSync, readFileSync } = require('node:fs');
+const Module = require('node:module');
 const { join } = require('node:path');
 
 const SCOPE = '@trading-model/';
@@ -48,4 +49,19 @@ function workspaceModuleNameMapper(workspaceDir) {
   return mapper;
 }
 
-module.exports = { workspaceModuleNameMapper };
+/**
+ * Applies the same mapping to `require` in a worker thread, where Jest's moduleNameMapper does not
+ * apply, so no build is needed.
+ */
+function installWorkspaceResolver(workspaceDir) {
+  const rules = Object.entries(workspaceModuleNameMapper(workspaceDir)).map(
+    ([pattern, target]) => [new RegExp(pattern), target],
+  );
+  const resolveFilename = Module._resolveFilename;
+  Module._resolveFilename = function (request, ...rest) {
+    const rule = rules.find(([re]) => re.test(request));
+    return resolveFilename.call(this, rule ? request.replace(...rule) : request, ...rest);
+  };
+}
+
+module.exports = { workspaceModuleNameMapper, installWorkspaceResolver };

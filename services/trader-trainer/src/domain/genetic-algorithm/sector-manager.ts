@@ -12,7 +12,13 @@ import {
 	Reward,
 } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
-import { evolve, network, networkConfig } from "./analyst";
+import {
+	evolve,
+	network,
+	networkConfig,
+	type SessionResult,
+	type SessionSettings,
+} from "./analyst";
 import { mutateWeights } from "./evolution-engine";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
@@ -75,6 +81,12 @@ export function sectorBars(
 		});
 }
 
+export const weightedReturn = (
+	weights: readonly number[],
+	returns: readonly number[]
+): number =>
+	weights.reduce((sum, weight, idx) => sum + weight * returns[idx], 0);
+
 /** Compounded return of the sector: exposure times the weighted next-bar returns, bar after bar. */
 export function managerFitness(
 	genome: LamarckGenome,
@@ -86,11 +98,7 @@ export function managerFitness(
 			const { weights, exposure } = sectorDecision(
 				bar.inputs.map((input) => nn.forward(input).output)
 			);
-			const ret = weights.reduce(
-				(sum, weight, idx) => sum + weight * bar.returns[idx],
-				0
-			);
-			return equity * (1 + exposure * ret);
+			return equity * (1 + exposure * weightedReturn(weights, bar.returns));
 		}, 1) - 1
 	);
 }
@@ -159,18 +167,9 @@ export const mutatedChild =
 export async function runManagerSession(
 	windowSets: WindowSet[],
 	analysts: readonly DeepReadonly<LamarckGenome>[],
-	settings: {
-		generations: number;
-		populationSize: number;
-		timeBudgetMs: number;
-		seedOffset?: number;
-	},
+	settings: SessionSettings,
 	signal?: AbortSignal
-): Promise<{
-	bestGenome: LamarckGenome;
-	bestFitness: number;
-	generation: number;
-}> {
+): Promise<SessionResult<LamarckGenome>> {
 	const rng = makePRNG(11 + (settings.seedOffset ?? 0));
 	const [train, validation, test] = (
 		["train", "validation", "test"] as const
