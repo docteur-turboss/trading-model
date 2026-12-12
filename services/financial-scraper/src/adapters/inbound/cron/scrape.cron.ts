@@ -1,17 +1,11 @@
 import { CandleInterval } from "@trading-model/contracts/market-data.types";
-import {
-	PositiveInt,
-	type TradingSymbol,
-} from "@trading-model/primitives/primitives";
+import type { TradingSymbol } from "@trading-model/primitives/primitives";
 import { logger } from "@trading-model/runtime-http/logger";
 import {
 	WorkerOrchestrator,
 	type WorkerOrchestratorDeps,
 } from "../../../application/worker-orchestrator";
-import {
-	SCRAPE_CYCLES_TOTAL,
-	SCRAPE_DURATION_SECONDS,
-} from "../../../config/metrics";
+import { SCRAPE_CYCLES_TOTAL } from "../../../config/metrics";
 import { type NoOverlapTask, scheduleNoOverlap } from "./no-overlap";
 
 export interface CronConfig {
@@ -19,9 +13,6 @@ export interface CronConfig {
 	symbols: TradingSymbol[];
 	deps: WorkerOrchestratorDeps;
 }
-
-/** Host-independent cap: os.cpus() reports the node cores, not the pod CPU limit. */
-const DEFAULT_MAX_CONCURRENCY = 8;
 
 export class ScrapeCronOrchestrator {
 	private _workerOrchestrator: WorkerOrchestrator;
@@ -48,9 +39,6 @@ export class ScrapeCronOrchestrator {
 
 	private _createWorker(): WorkerOrchestrator {
 		return new WorkerOrchestrator(
-			PositiveInt.of(
-				Math.min(DEFAULT_MAX_CONCURRENCY, this._config.symbols.length)
-			),
 			this._config.symbols,
 			CandleInterval.Min1,
 			this._config.deps
@@ -58,15 +46,12 @@ export class ScrapeCronOrchestrator {
 	}
 
 	private async _runCycle(signal: AbortSignal): Promise<void> {
-		const start = performance.now();
 		try {
 			await this._workerOrchestrator.executeAll(signal);
 			SCRAPE_CYCLES_TOTAL.inc({ result: "success" });
 		} catch (err) {
 			logger.error("Batch execution failed", { error: err });
 			SCRAPE_CYCLES_TOTAL.inc({ result: "error" });
-		} finally {
-			SCRAPE_DURATION_SECONDS.observe((performance.now() - start) / 1000);
 		}
 	}
 }

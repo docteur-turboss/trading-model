@@ -16,7 +16,7 @@ export function createServer() {
 		env: ENV,
 		serviceId: ServiceId.of("financial-scraper"),
 		routes: (app) => {
-			app.use("/", FINANCIAL_ROUTES(db, SIGNAL_REGISTRY));
+			app.use("/", FINANCIAL_ROUTES(db.DATABASE, SIGNAL_REGISTRY));
 			app.get("/metrics", metricsHandler);
 		},
 		readiness: [

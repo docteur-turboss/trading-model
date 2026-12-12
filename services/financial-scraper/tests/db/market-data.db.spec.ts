@@ -35,11 +35,7 @@ import {
 	selectTickerBy,
 } from "../../src/adapters/outbound/persistence/schema/ticker24h.schema";
 import { createMySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
-import {
-	closeDatabase,
-	createDBConnection,
-	DATABASE,
-} from "../../src/config/db";
+import { closeDatabase, DATABASE } from "../../src/config/db";
 import type {
 	CandleData,
 	OrderBookData,
@@ -77,8 +73,7 @@ async function expectSchema(ids: string[], names: string[]): Promise<void> {
 	await expect(tables()).resolves.toEqual(names);
 }
 
-const btcCandles = () =>
-	selectCandlesBy.symbol(createDBConnection, SYMBOL, PAGE);
+const btcCandles = () => selectCandlesBy.symbol(DATABASE, SYMBOL, PAGE);
 
 const SERIES_KEY = {
 	symbol: SYMBOL,
@@ -239,6 +234,30 @@ describe("market_candles — real MySQL", () => {
 		const [row] = await btcCandles();
 		expect(row).toMatchObject({ close: 107, volume: 20 });
 	});
+
+	it("should page by (timestamp, id) within the window, resuming after the cursor", async () => {
+		const at = (ms: number) => UnixTimestamp.of(T0 + ms);
+		await insertCandles(
+			DATABASE,
+			[0, 60_000, 120_000, 180_000].map((ms) => candle({ timestamp: at(ms) }))
+		);
+		const window = { from: at(60_000), to: at(180_000) };
+
+		const first = await selectCandlesBy.symbol(DATABASE, SYMBOL, {
+			...window,
+			limit: 1,
+		});
+		const rest = await selectCandlesBy.symbol(DATABASE, SYMBOL, {
+			...window,
+			limit: 10,
+			after: { timestamp: first[0].timestamp.getTime(), id: first[0].id },
+		});
+
+		expect([...first, ...rest].map((row) => row.timestamp.getTime())).toEqual([
+			at(60_000),
+			at(120_000),
+		]);
+	});
 });
 
 describe("market_tickers — real MySQL", () => {
@@ -255,7 +274,7 @@ describe("market_tickers — real MySQL", () => {
 			ticker({ timestamp: at(-1000), last: Price.of(108) }),
 		]);
 
-		const rows = await selectTickerBy.at(createDBConnection, T0, PAGE);
+		const rows = await selectTickerBy.at(DATABASE, T0, PAGE);
 
 		await expect(count("market_tickers")).resolves.toBe(4);
 		expect(rows.map((r) => [r.symbol, r.timestamp.getTime()])).toEqual([
