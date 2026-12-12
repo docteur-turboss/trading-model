@@ -284,16 +284,23 @@ export class RedisMessageJournal {
 			await this._recoverNoGroup(err, group);
 			return [];
 		}
+		// Drawn once per delivery count: a second jitter draw above the idle time would refuse the XCLAIM.
+		const drawn = new Map<number, number>();
+		const dueAfterMs = (deliveries: number): number => {
+			const ms = drawn.get(deliveries) ?? retry.dueAfterMs(deliveries);
+			drawn.set(deliveries, ms);
+			return ms;
+		};
 		const due = pending
 			.filter(
 				([id, , idleMs, deliveries]) =>
-					!skip.has(id) && idleMs >= retry.dueAfterMs(deliveries)
+					!skip.has(id) && idleMs >= dueAfterMs(deliveries)
 			)
 			.slice(0, count);
 		// One XCLAIM per min-idle value. MIN-IDLE makes each claim atomic: of two replicas, one wins.
 		const idsByMinIdle = new Map<number, string[]>();
 		for (const [id, , , deliveries] of due) {
-			const minIdle = retry.dueAfterMs(deliveries);
+			const minIdle = dueAfterMs(deliveries);
 			const ids = idsByMinIdle.get(minIdle) ?? [];
 			ids.push(id);
 			idsByMinIdle.set(minIdle, ids);
@@ -434,12 +441,12 @@ export class RedisMessageJournal {
 		);
 	}
 
-	async ack(group: JournalGroup, id: string): Promise<void> {
+	async ack(group: JournalGroup, ...ids: string[]): Promise<void> {
 		await this._deps.redis.call(
 			"XACK",
 			this.stream(group.topic),
 			group.service,
-			id
+			...ids
 		);
 	}
 
@@ -449,6 +456,8 @@ export class RedisMessageJournal {
 		reply: StreamReply
 	): Promise<JournalEntry[]> {
 		const entries: JournalEntry[] = [];
+		// Entries never handed to the caller: acked together.
+		const settled: string[] = [];
 		const labels = { topic: group.topic, service: group.service };
 		for (const [id, fields] of reply ?? []) {
 			const at = fields?.indexOf(FIELD) ?? -1;
@@ -457,7 +466,7 @@ export class RedisMessageJournal {
 			const forOthers =
 				fields && only >= 0 && fields[only + 1] !== group.service;
 			if (fields && at >= 0 && forOthers) {
-				await this.ack(group, id);
+				settled.push(id);
 			} else if (fields && at >= 0) {
 				let message: Message;
 				try {
@@ -470,7 +479,7 @@ export class RedisMessageJournal {
 						entryId: id,
 						error: normalizeError(err),
 					});
-					await this.ack(group, id);
+					settled.push(id);
 					continue;
 				}
 				entries.push({ id, message, deliveries: 1 });
@@ -481,8 +490,11 @@ export class RedisMessageJournal {
 					...labels,
 					entryId: id,
 				});
-				await this.ack(group, id);
+				settled.push(id);
 			}
+		}
+		if (settled.length > 0) {
+			await this.ack(group, ...settled);
 		}
 		return entries;
 	}
