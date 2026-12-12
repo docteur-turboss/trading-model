@@ -81,6 +81,16 @@ const MIN_GAP_FRACTION = 0.0001;
 // The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
 const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
+function holdReason(gap: number, minQuantity: number): string {
+	if (gap === 0) {
+		return "";
+	}
+	// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
+	return Math.abs(gap) < Math.max(minQuantity, 1e-8)
+		? "below-min-gap"
+		: "no-room";
+}
+
 /**
  * One pass over the promoted models (ADR-0087). Per model: load it once (manifest
  * `admissible`, sha256 checks), audit its promotion (fail closed: no decision
@@ -168,6 +178,65 @@ export function createDecisionTick(deps: {
 		return value;
 	}
 
+	async function sendSlices(
+		model: PromotedModel,
+		bar: number,
+		side: Intent["side"],
+		quantity: number,
+		price: number
+	): Promise<void> {
+		// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
+		const { orderNotionalPct, priceBandPct, maxQuantity } = deps.orderLimits;
+		const slice = floor8(
+			Math.min(
+				(orderNotionalPct * deps.allocatedCapital) /
+					(price * worstPriceFactor(priceBandPct)),
+				maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
+			)
+		);
+		// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
+		let remaining = slice > 0 ? quantity : 0;
+		let rank = 0;
+		while (remaining > 0) {
+			const part = Math.min(remaining, slice);
+			const sent = await deps.risk.send({
+				decisionId: decisionId(model.symbol, bar, rank++),
+				symbol: model.symbol,
+				side,
+				quantity: part,
+				referencePrice: price,
+				// Decision time, not the bar close: a daily bar lands ~1 h 30 after its close (ADR-0087 §5).
+				referenceAt: now(),
+				// Equal slices would be duplicates for risk-execution.
+				allowRepeat: rank > 1 ? true : undefined,
+				model,
+			});
+			// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
+			// success, unless it says that first order was rejected.
+			let result = sent;
+			if (sent.reason === "duplicate_client_order_id") {
+				const { original } = sent;
+				result =
+					original && REJECTIONS.has(original.status)
+						? { ...sent, status: original.status, reason: original.reason }
+						: { ...sent, status: "received", reason: undefined };
+			}
+			DECISION_INTENTS_TOTAL.inc({
+				outcome: result.status,
+				reason: result.reason ?? "",
+			});
+			if (REJECTIONS.has(result.status)) {
+				getLogger().warn("Intent rejected by risk-execution", {
+					...model,
+					decisionId: result.clientOrderId,
+					reason: result.reason,
+				});
+				break;
+			}
+			remaining = floor8(remaining - part);
+		}
+	}
+
 	async function decide(model: PromotedModel, current: Loaded): Promise<void> {
 		const { manifest, intervalMs } = current;
 		const bar = Math.floor(now() / intervalMs) * intervalMs - intervalMs;
@@ -220,66 +289,12 @@ export function createDecisionTick(deps: {
 				: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
 		if (quantity > 0 && quantity >= minQuantity) {
 			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
-			// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
-			const { orderNotionalPct, priceBandPct, maxQuantity } = deps.orderLimits;
-			const slice = floor8(
-				Math.min(
-					(orderNotionalPct * deps.allocatedCapital) /
-						(decision.price * worstPriceFactor(priceBandPct)),
-					maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
-				)
-			);
-			// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
-			let remaining = slice > 0 ? quantity : 0;
-			let rank = 0;
-			while (remaining > 0) {
-				const part = Math.min(remaining, slice);
-				const sent = await deps.risk.send({
-					decisionId: decisionId(model.symbol, bar, rank++),
-					symbol: model.symbol,
-					side,
-					quantity: part,
-					referencePrice: decision.price,
-					// Decision time, not the bar close: a daily bar lands ~1 h 30 after its close (ADR-0087 §5).
-					referenceAt: now(),
-					// Equal slices would be duplicates for risk-execution.
-					allowRepeat: rank > 1 ? true : undefined,
-					model,
-				});
-				// A duplicate id means risk-execution already took the intent (an answer lost to our timeout):
-				// success, unless it says that first order was rejected.
-				let result = sent;
-				if (sent.reason === "duplicate_client_order_id") {
-					const { original } = sent;
-					result =
-						original && REJECTIONS.has(original.status)
-							? { ...sent, status: original.status, reason: original.reason }
-							: { ...sent, status: "received", reason: undefined };
-				}
-				DECISION_INTENTS_TOTAL.inc({
-					outcome: result.status,
-					reason: result.reason ?? "",
-				});
-				if (REJECTIONS.has(result.status)) {
-					getLogger().warn("Intent rejected by risk-execution", {
-						...model,
-						decisionId: result.clientOrderId,
-						reason: result.reason,
-					});
-					break;
-				}
-				remaining = floor8(remaining - part);
-			}
+			await sendSlices(model, bar, side, quantity, decision.price);
 		} else {
-			let reason = "";
-			if (gap !== 0) {
-				// 1e-8: the order precision, the only floor of a close (float residue of the ledger).
-				reason =
-					Math.abs(gap) < Math.max(minQuantity, 1e-8)
-						? "below-min-gap"
-						: "no-room";
-			}
-			DECISION_INTENTS_TOTAL.inc({ outcome: "hold", reason });
+			DECISION_INTENTS_TOTAL.inc({
+				outcome: "hold",
+				reason: holdReason(gap, minQuantity),
+			});
 		}
 		decided.set(model.symbol, bar);
 		skipped.delete(model.symbol);
