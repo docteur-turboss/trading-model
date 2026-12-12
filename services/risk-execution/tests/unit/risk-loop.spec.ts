@@ -22,12 +22,13 @@ import {
 	RISK_TICK_FAILURES,
 } from "../../src/config/metrics";
 
-const values = async (metric: {
-	get(): Promise<{ values: { value: number }[] }>;
-}) => (await metric.get()).values.map(({ value }) => value);
+const series = async (metric: { get(): Promise<{ values: unknown[] }> }) =>
+	(await metric.get()).values;
+const values = async (metric: Parameters<typeof series>[0]) =>
+	((await series(metric)) as { value: number }[]).map(({ value }) => value);
 
 describe("startRiskLoop", () => {
-	let snapshot = {
+	const initial = {
 		killSwitch: { global: true, symbols: { BTCUSDT: {} } },
 		mismatch: true,
 		exposureRatio: 0.2,
@@ -40,6 +41,7 @@ describe("startRiskLoop", () => {
 		],
 		oldestPriceAgeSeconds: 6,
 	};
+	let snapshot = initial;
 	const status = jest.fn<(...args: any[]) => any>(() => snapshot);
 	const tick = jest.fn<() => Promise<void>>();
 	const replay = jest.fn();
@@ -50,6 +52,7 @@ describe("startRiskLoop", () => {
 	beforeEach(() => {
 		jest.useFakeTimers();
 		jest.clearAllMocks();
+		snapshot = initial;
 		RISK_TICK_FAILURES.reset();
 		stop = startRiskLoop({
 			risk: { status, tick, idle },
@@ -64,57 +67,43 @@ describe("startRiskLoop", () => {
 		jest.useRealTimers();
 	});
 
-	it("publishes each gauge under its labels, without the models gone", async () => {
-		const series = async (metric: { get(): Promise<{ values: unknown[] }> }) =>
-			(await metric.get()).values;
+	it("publishes the gauges under their labels at start", async () => {
 		const mode = "paper";
-		for (const [metric, value] of [
+		expect(await series(RISK_KILL_SWITCH)).toMatchObject([
+			{ labels: { mode, scope: "global" }, value: 1 },
+			{ labels: { mode, scope: "symbol" }, value: 1 },
+		]);
+		const model = { mode, symbol: "BTCUSDT", model_version: "v1" };
+		for (const [metric, value, labels] of [
 			[RISK_RECONCILIATION_MISMATCH, 1],
 			[RISK_EXPOSURE_RATIO, 0.2],
 			[RISK_DAILY_LOSS, 30],
 			[RISK_EQUITY, 1000],
 			[RISK_DRAWDOWN_RATIO, 0.4],
+			[RISK_MODEL_PNL, -5, model],
+			[RISK_MODEL_DRAWDOWN_RATIO, 0.01, model],
 			[RISK_OPEN_ORDERS, 5],
 			[RISK_MARKET_DATA_AGE_SECONDS, 6],
+			[RISK_TICK_FAILURES, 0],
 		] as const) {
-			expect(await series(metric)).toMatchObject([{ labels: { mode }, value }]);
+			expect(await series(metric)).toMatchObject([
+				{ labels: labels ?? { mode }, value },
+			]);
 		}
-		const model = { mode, symbol: "BTCUSDT", model_version: "v1" };
-		expect(await series(RISK_MODEL_PNL)).toMatchObject([{ labels: model }]);
-		expect(await series(RISK_MODEL_DRAWDOWN_RATIO)).toMatchObject([
-			{ labels: model },
-		]);
+		expect(tick).not.toHaveBeenCalled();
+	});
 
-		const before = snapshot;
+	it("clears the symbol switch and the models that are gone", async () => {
 		snapshot = {
-			...snapshot,
+			...initial,
 			killSwitch: { global: false, symbols: {} as never },
 			models: [],
 		};
 		await jest.advanceTimersByTimeAsync(1000);
 
-		expect(await series(RISK_KILL_SWITCH)).toMatchObject([
-			{ labels: { mode, scope: "global" }, value: 0 },
-			{ labels: { mode, scope: "symbol" }, value: 0 },
-		]);
-		expect(await series(RISK_MODEL_PNL)).toEqual([]);
-		expect(await series(RISK_MODEL_DRAWDOWN_RATIO)).toEqual([]);
-		snapshot = before;
-	});
-
-	it("publishes the gauges at start", async () => {
-		expect(await values(RISK_KILL_SWITCH)).toEqual([1, 1]);
-		expect(await values(RISK_RECONCILIATION_MISMATCH)).toEqual([1]);
-		expect(await values(RISK_EXPOSURE_RATIO)).toEqual([0.2]);
-		expect(await values(RISK_DAILY_LOSS)).toEqual([30]);
-		expect(await values(RISK_EQUITY)).toEqual([1000]);
-		expect(await values(RISK_DRAWDOWN_RATIO)).toEqual([0.4]);
-		expect(await values(RISK_MODEL_PNL)).toEqual([-5]);
-		expect(await values(RISK_MODEL_DRAWDOWN_RATIO)).toEqual([0.01]);
-		expect(await values(RISK_OPEN_ORDERS)).toEqual([5]);
-		expect(await values(RISK_MARKET_DATA_AGE_SECONDS)).toEqual([6]);
-		expect(await values(RISK_TICK_FAILURES)).toEqual([0]);
-		expect(tick).not.toHaveBeenCalled();
+		expect(await values(RISK_KILL_SWITCH)).toEqual([0, 0]);
+		expect(await values(RISK_MODEL_PNL)).toEqual([]);
+		expect(await values(RISK_MODEL_DRAWDOWN_RATIO)).toEqual([]);
 	});
 
 	it("replays the outbox then ticks at each interval", async () => {
