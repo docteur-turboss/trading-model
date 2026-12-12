@@ -42,7 +42,7 @@ Each service exposes an HTTPS server with mTLS enabled. The internal container p
 
 ### Service Structure
 
-Services follow a hexagonal architecture: business logic is isolated in `domain/` + `application/`, driven by and backed by `adapters/` (controllers, routes, Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
+Services follow a hexagonal architecture: business logic is isolated in `domain/` + `application/`, driven and backed by `adapters/` (controllers, routes, Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
 
 ```
 services/<name>/
