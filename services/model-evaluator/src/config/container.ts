@@ -27,6 +27,8 @@ export async function createModelEvaluatorApp() {
 		journal: busJournalFromEnv(ENV),
 		instanceId: InstanceId.of(ENV.INSTANCE_ID),
 		serviceName: ServiceInstanceName.ModelEvaluatorService,
+		// A replay is synchronous and memory-hungry: one model at a time.
+		concurrency: 1,
 	});
 	await brokerMessage.subscribe(
 		[...(EVENT_SUBSCRIBERS[ServiceInstanceName.ModelEvaluatorService] ?? [])],

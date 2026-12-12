@@ -248,6 +248,35 @@ describe("BusConsumer", () => {
 		expect(pendingOf(redis)).toBe(0);
 	});
 
+	it("should not start a second handler while the first runs, with concurrency 1", async () => {
+		const started: unknown[] = [];
+		let release = () => {};
+		const first = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const { journal, streams } = bus();
+		const c = new BusConsumer({
+			journal,
+			deadStreams: streams,
+			service: GROUP.service,
+			concurrency: 1,
+			handle: async (m) => {
+				started.push(m.payload);
+				await first;
+			},
+		});
+		await c.start([TOPIC]);
+		await publishToBus(journal, "a", METADATA);
+		await publishToBus(journal, "b", METADATA);
+		await until(() => started.length > 1);
+		expect(started).toEqual(["a"]);
+		release();
+		await until(() => started.length === 2);
+		await c.stop();
+
+		expect(started).toEqual(["a", "b"]);
+	});
+
 	it("should leave a failed message pending for its retry, its span in error and timed", async () => {
 		const span = {
 			recordException: jest.fn(),
