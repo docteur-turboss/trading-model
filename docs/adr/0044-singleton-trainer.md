@@ -11,7 +11,7 @@ The training state, data buffer and loop live in the pod's memory. Under an HPA 
 
 ## Decision
 
-1. `trader-trainer` and `financial-scraper` each run exactly one pod: `singleton`, no HorizontalPodAutoscaler, strategy `Recreate`, so a rollout never runs the old and the new pod side by side. The scraper pod serves the API and runs the crons. On SIGTERM the trainer ends its session after the current generation, then stores and publishes its model.
+1. `trader-trainer` and `financial-scraper` each run exactly one pod: `singleton`, no HorizontalPodAutoscaler, strategy `Recreate`, so a rollout never runs the old and the new pod side by side. The scraper pod serves the API and runs the crons. On SIGTERM the trainer ends its session after the current generation, then stores and publishes its model. The two pods restart in the same rollout: a training cycle that cannot read the stored candles runs again 60 s later, not at the next interval.
 2. The ban deadlines of the scraper's sources (Binance, signal sources) are kept in the MySQL table `source_quarantine` (migration 019) and read back before the first cycle, so a restart never calls a banned source.
 3. Sizing stays vertical: the VPA `trader-trainer-vpa` (`updateMode: "Off"`) keeps recommending requests; raising them is a manifest change.
 4. Several trainers or collectors need a new ADR first: partition by symbol (StatefulSet ordinal or a lease per symbol) and read the training state from a shared store.

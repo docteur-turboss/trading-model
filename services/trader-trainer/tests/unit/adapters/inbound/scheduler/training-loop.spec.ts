@@ -282,6 +282,24 @@ describe("TrainingLoop", () => {
 		expect(MOCK_LOGGER.error).toHaveBeenCalled();
 	});
 
+	it("should read the stored candles again a minute after a failed read, not at the next interval", async () => {
+		jest.useFakeTimers({ now: NOW });
+		try {
+			fresh(BTC);
+			history.loadWindow.mockRejectedValueOnce(new Error("scraper down"));
+			loop.start({ ...config(), intervalMs: 240 * MINUTE });
+			await jest.advanceTimersByTimeAsync(0);
+			expect(train).not.toHaveBeenCalled();
+
+			await jest.advanceTimersByTimeAsync(MINUTE);
+
+			expect(train).toHaveBeenCalledTimes(1);
+			await loop.stop();
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
 	it("should not train while a session is already running", async () => {
 		fresh(BTC);
 		const republishPending = jest.fn(async () => undefined);
