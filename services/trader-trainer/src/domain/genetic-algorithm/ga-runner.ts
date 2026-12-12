@@ -17,16 +17,19 @@ export class GeneticAlgorithmRunner {
 
 		while (true) {
 			const ctx = await this.processor.runGeneration(startTime);
-			const { shouldStop } = checkTerminationConditions({
+			const stop = checkTerminationConditions({
 				...ctx,
 				ctrl: ctx.gaControl,
 			});
-			if (this._cfg.signal?.aborted || shouldStop) {
+			if (stop.shouldStop && stop.reason === "Time budget exceeded") {
+				this._cfg.telemetry?.timeBudgetExceeded();
+			}
+			if (this._cfg.signal?.aborted || stop.shouldStop) {
 				break;
 			}
 		}
 
-		await this.processor.selectOnAllSymbols();
+		await this.processor.selectOnAllSymbols(startTime);
 		return this.processor.lastBestGenome ?? this.processor.population[0];
 	}
 }

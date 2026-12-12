@@ -647,6 +647,17 @@ groups:
           description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernomodelstored'
 
+      # A run cut by TRAINER_TIME_BUDGET_MS is counted as a success: only this
+      # counter tells it apart (6h covers one 4h session interval).
+      - alert: TrainerTimeBudgetExceeded
+        expr: sum by (job) (increase(tt_time_budget_stops_total[6h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'trader-trainer stopped a training on its time budget'
+          description: '{{ $value | humanize }} GA run(s) cut by TRAINER_TIME_BUDGET_MS in 6 hours: fewer generations than configured. Check tt_genome_evaluation_seconds and the CPU given to the pod.'
+
       # A trained model could not be stored (ADR-0022): the best agent then
       # only lives in the trainer memory, lost at the next restart. The series
       # exist at 0 from startup, so the first failure is an increase.

@@ -10,6 +10,8 @@ export interface GaTelemetry {
 	evaluationFailed(reason: string): void;
 	/** One genome evaluated on every window: duration of that evaluation in ms. */
 	genomeEvaluated(durationMs: number): void;
+	/** A run ended because its time budget was spent. */
+	timeBudgetExceeded(): void;
 }
 
 const noop = () => {
@@ -21,4 +23,5 @@ export const NoopGaTelemetry: GaTelemetry = {
 	stagnationUpdated: noop,
 	evaluationFailed: noop,
 	genomeEvaluated: noop,
+	timeBudgetExceeded: noop,
 };

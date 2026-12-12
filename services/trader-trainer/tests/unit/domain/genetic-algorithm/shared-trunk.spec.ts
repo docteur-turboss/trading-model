@@ -221,8 +221,12 @@ describe("selectOnAllSymbols", () => {
 				});
 			}) as any);
 		await processor.selectOnAllSymbols();
-		spy.mockRestore();
 		expect(processor.archiveBest?.genome).toBe(robust);
 		expect(processor.archiveBest?.fitness).toBe(5);
+		// Budget spent: one member is scored, no more.
+		spy.mockClear();
+		await processor.selectOnAllSymbols(0);
+		expect(spy).toHaveBeenCalledTimes(1);
+		spy.mockRestore();
 	});
 });

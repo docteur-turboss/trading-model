@@ -108,8 +108,8 @@ beyond it fails with `exceeded quota`; raise it with any change to the figures b
 
 | Scenario    | CPU requests | Memory requests | CPU limits | Memory limits |
 | ----------- | ------------ | --------------- | ---------- | ------------- |
-| HPA minimum | 3.5 vCPU     | 8.8 GiB         | 20.1 vCPU  | 27.8 GiB      |
-| HPA maximum | 4.6 vCPU     | 10.8 GiB        | 25.9 vCPU  | 31.7 GiB      |
+| HPA minimum | 4.4 vCPU     | 8.8 GiB         | 20.1 vCPU  | 27.8 GiB      |
+| HPA maximum | 5.5 vCPU     | 10.8 GiB        | 25.9 vCPU  | 31.7 GiB      |
 
 Limits are rarely all reached; size nodes on the requests.
 

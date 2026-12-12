@@ -36,6 +36,12 @@ export const TRAINING_SESSIONS_TOTAL = new promClient.Counter({
 	labelNames: ["result"] as const,
 });
 
+// A counter without labels exists at 0 from startup (alert TrainerTimeBudgetExceeded).
+export const TIME_BUDGET_STOPS_TOTAL = new promClient.Counter({
+	name: "tt_time_budget_stops_total",
+	help: "GA runs stopped by their time budget",
+});
+
 export const TRAINING_DURATION_SECONDS = new promClient.Histogram({
 	name: "tt_training_duration_seconds",
 	help: "Duration of a training session in seconds",
