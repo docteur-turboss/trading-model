@@ -632,6 +632,17 @@ groups:
           description: 'At its last session the newest stored candle of every symbol was over 15 minutes old: the scraper no longer feeds MySQL or the trainer cannot read it.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
 
+      # A failed replay is a delivered message: only this counter shows it. The excluded
+      # outcomes are expected (ADR-0076 §7, ADR-0081 §5).
+      - alert: ModelReplayFailing
+        expr: sum by (job) (increase(model_evaluations_total{outcome!~"done|analyst-alone|signals-unsupported"}[12h])) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: 'model-evaluator replays keep failing'
+          description: 'More than 2 published models failed their replay in 12h: published models are not checked independently (ADR-0079). The reason is in the outcome label of model_evaluations_total.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#model-evaluator'
+
       # The useful output of the trainer is a stored model, whatever stops it
       # (training failing, nothing to train, write failing). A session lasts at
       # most TRAINER_TIME_BUDGET_MS (15 min) and the loop starts one every

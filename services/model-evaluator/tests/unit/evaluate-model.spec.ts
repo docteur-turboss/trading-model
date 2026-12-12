@@ -9,7 +9,10 @@ import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { replayModel } from "@trading-model/model-runtime/replay";
 import { createMessageHandler } from "../../src/adapters/inbound/evaluation-subscriber";
 import { createEvaluateModel } from "../../src/application/evaluate-model";
-import { MODEL_REPLAY_SHARPE_GAP } from "../../src/config/metrics";
+import {
+	MODEL_EVALUATIONS_TOTAL,
+	MODEL_REPLAY_SHARPE_GAP,
+} from "../../src/config/metrics";
 import type { PublishedModel } from "../../src/domain/model-evaluation";
 
 const WEIGHTS = new Float32Array([0.5, -1, 2]);
@@ -379,6 +382,16 @@ describe("evaluate a published model", () => {
 				replay: "failed",
 				reason: "unsupported-interval: 3600000 ms",
 			});
+		});
+
+		it("counts each evaluation once, by outcome without its free text", async () => {
+			MODEL_EVALUATIONS_TOTAL.reset();
+			await record(twoBars);
+			await record(twoBars, { ...WINDOW, intervalMs: 3_600_000 });
+			expect((await MODEL_EVALUATIONS_TOTAL.get()).values).toEqual([
+				{ labels: { outcome: "done" }, value: 1 },
+				{ labels: { outcome: "unsupported-interval" }, value: 1 },
+			]);
 		});
 
 		it("fails on a read error, then `done` on the redelivery", async () => {
