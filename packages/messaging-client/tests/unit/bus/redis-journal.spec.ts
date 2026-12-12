@@ -242,10 +242,11 @@ describe("RedisMessageJournal", () => {
 				: [["2-0", stored(message)]];
 		});
 
+		const dueAfterMs = jest.fn((deliveries: number) => deliveries);
 		const claimed = await journal.claimDue(
 			GROUP,
 			"c",
-			{ floorMs: 0, dueAfterMs: (deliveries) => deliveries },
+			{ floorMs: 0, dueAfterMs },
 			10
 		);
 
@@ -254,6 +255,8 @@ describe("RedisMessageJournal", () => {
 			["2-0", 4],
 			["3-0", 2],
 		]);
+		// One jitter draw per delivery count, shared by the filter and the XCLAIM.
+		expect(dueAfterMs.mock.calls).toEqual([[1], [3]]);
 		expect(redis.call).toHaveBeenCalledTimes(3);
 		expect(redis.call).toHaveBeenCalledWith(
 			"XCLAIM",
@@ -270,7 +273,15 @@ describe("RedisMessageJournal", () => {
 	it("should skip, acknowledge, count and log as error an entry trimmed while still pending", async () => {
 		JOURNAL_TRIMMED_PENDING_TOTAL.reset();
 		const { journal, redis } = setup(async (command) =>
-			command === "XPENDING" ? [["1-0", "c", 20_000, 1]] : [["1-0", null]]
+			command === "XPENDING"
+				? [
+						["1-0", "c", 20_000, 1],
+						["2-0", "c", 20_000, 1],
+					]
+				: [
+						["1-0", null],
+						["2-0", null],
+					]
 		);
 		const error = jest.spyOn(logger, "error").mockImplementation(() => logger);
 
@@ -281,14 +292,15 @@ describe("RedisMessageJournal", () => {
 			"XACK",
 			"p:journal:test.topic",
 			"trader-trainer",
-			"1-0"
+			"1-0",
+			"2-0"
 		);
 
 		expect(
 			(await JOURNAL_TRIMMED_PENDING_TOTAL.get()).values.find(
 				(v) => v.labels.topic === "test.topic"
 			)?.value
-		).toBe(1);
+		).toBe(2);
 		expect(error).toHaveBeenCalledWith(
 			expect.stringContaining("trimmed"),
 			expect.objectContaining({ entryId: "1-0", topic: "test.topic" })

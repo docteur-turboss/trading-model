@@ -467,22 +467,18 @@ describe("BusConsumer", () => {
 		expect(pendingOf(parts.redis)).toBe(0);
 	});
 
-	it("should keep delivering when pruning consumers fails", async () => {
-		const handled: unknown[] = [];
-		const { consumer: c, journal } = consumer(async (m) => {
-			handled.push(m.payload);
-		});
-		await journal.register(GROUP);
-		jest
+	it("should only log a failed consumer prune", async () => {
+		const { consumer: c, journal } = consumer(async () => undefined);
+		const prune = jest
 			.spyOn(journal, "pruneConsumers")
 			.mockRejectedValueOnce(new Error("NOPERM"));
-		await publishToBus(journal, "a", METADATA);
 
-		await c.start([TOPIC]);
-		await until(() => handled.length === 1);
-		await c.stop();
-
-		expect(handled).toEqual(["a"]);
+		await expect(
+			(
+				c as unknown as { _pruneConsumers(g: unknown[]): Promise<void> }
+			)._pruneConsumers([GROUP, GROUP])
+		).resolves.toBeUndefined();
+		expect(prune).toHaveBeenCalledTimes(2);
 	});
 
 	it("should leave the entry pending when the dead stream write fails", async () => {

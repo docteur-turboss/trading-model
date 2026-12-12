@@ -41,7 +41,7 @@ const BLOCK_MS = 1000;
 const CLAIM_EVERY_MS = 2000;
 /** A consumer with nothing pending and silent this long is a dead replica: removed from the group. */
 const CONSUMER_IDLE_MS = 10 * 60_000;
-/** Between two reads of the backlog: a few Redis calls per topic, never per message. */
+/** Between two reads of the backlog and prunes of dead consumers: a few Redis calls per topic, never per message. */
 const LAG_EVERY_MS = 15_000;
 
 export interface BusConsumerOptions {
@@ -90,10 +90,10 @@ export class BusConsumer {
 			groups.map((group) => this._options.journal.register(group))
 		);
 		this._loops.push(...groups.map((group) => this._loop(group)));
-		this._lagTimer = setInterval(
-			() => void this._publishLag(topics),
-			LAG_EVERY_MS
-		);
+		this._lagTimer = setInterval(() => {
+			void this._publishLag(topics);
+			void this._pruneConsumers(groups);
+		}, LAG_EVERY_MS);
 		this._lagTimer.unref();
 	}
 
@@ -136,6 +136,26 @@ export class BusConsumer {
 		}
 	}
 
+	/** Housekeeping, apart from the delivery loops: a failure (e.g. NOPERM before the ACL ships) is only logged. */
+	private async _pruneConsumers(
+		groups: readonly JournalGroup[]
+	): Promise<void> {
+		for (const group of groups) {
+			try {
+				await this._options.journal.pruneConsumers(
+					group,
+					this._consumer,
+					CONSUMER_IDLE_MS
+				);
+			} catch (err) {
+				getLogger().warn("Bus consumer prune failed", {
+					context: { topic: group.topic, service: group.service },
+					error: normalizeError(err),
+				});
+			}
+		}
+	}
+
 	private async _loop(group: JournalGroup): Promise<void> {
 		const { journal, concurrency = DEFAULT_CONCURRENCY } = this._options;
 		const retry = {
@@ -157,19 +177,6 @@ export class BusConsumer {
 					const claim = Date.now() - lastClaim >= CLAIM_EVERY_MS;
 					if (claim) {
 						lastClaim = Date.now();
-						// Housekeeping must not stop delivery (e.g. NOPERM before the ACL ships).
-						try {
-							await journal.pruneConsumers(
-								group,
-								this._consumer,
-								CONSUMER_IDLE_MS
-							);
-						} catch (err) {
-							getLogger().warn("Bus consumer prune failed", {
-								context: { topic: group.topic, service: group.service },
-								error: normalizeError(err),
-							});
-						}
 					}
 					const entries = claim
 						? await journal.claimDue(
