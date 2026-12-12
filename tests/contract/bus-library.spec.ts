@@ -6,14 +6,14 @@ import { RedisMessageJournal } from "../../packages/messaging-client/src/bus/red
 import { StreamRedis } from "../../packages/messaging-client/tests/fixtures/stream-redis";
 
 /**
- * Publish → consume through the library alone (ADR-0073): the publisher's
- * XADD reaches the subscriber's handler with the envelope intact, with no
- * HTTP and no message-manager in between.
+ * Transport only, not the payload contract: the publisher's XADD reaches the
+ * subscriber's handler through the library alone (ADR-0073), envelope intact,
+ * payload not schema-checked.
  */
 
 const TOPIC = "training.model.published";
 
-describe("bus contract: publisher → subscriber, no HTTP", () => {
+describe("bus transport: publisher → subscriber, no HTTP", () => {
 	it("hands the subscriber the payload and the metadata the publisher wrote, once per service", async () => {
 		const redis = new StreamRedis();
 		const received: Record<string, unknown[]> = { a: [], b: [] };
