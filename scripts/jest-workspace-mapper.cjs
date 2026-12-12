@@ -50,8 +50,8 @@ function workspaceModuleNameMapper(workspaceDir) {
 }
 
 /**
- * Applies the same mapping to `require` in a worker thread, where Jest's moduleNameMapper does not
- * apply, so no build is needed.
+ * Applies the same mapping to `require` in a worker thread (preload it with `-r`), where Jest's
+ * moduleNameMapper does not apply, so no build is needed.
  */
 function installWorkspaceResolver(workspaceDir) {
   const rules = Object.entries(workspaceModuleNameMapper(workspaceDir)).map(
