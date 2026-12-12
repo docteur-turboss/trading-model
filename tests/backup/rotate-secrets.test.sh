@@ -83,7 +83,7 @@ run
 # Database passwords: add new (old stays valid) -> apply Secret -> restart -> drop old.
 steps() { calls | sed -n -e 's/.*\(RETAIN CURRENT\|DISCARD OLD\|resetpass\|ACL SETUSER\).*/\1/p' -e 's/^kubectl apply.*/apply/p' -e 's/^kubectl rollout restart.*/restart/p' | paste -sd ' ' -; }
 run --component mysql
-[ "$RC" = 0 ] && [ "$(steps)" = "RETAIN CURRENT apply restart restart DISCARD OLD" ] && pass "mysql: RETAIN -> apply -> restart -> DISCARD" || failed "mysql order: rc=$RC steps=$(steps)"
+[ "$RC" = 0 ] && [ "$(steps)" = "RETAIN CURRENT apply restart DISCARD OLD" ] && pass "mysql: RETAIN -> apply -> restart -> DISCARD" || failed "mysql order: rc=$RC steps=$(steps)"
 STUB_ROLLOUT_FAIL=1 run --component mysql
 [ "$RC" != 0 ] && ! calls | grep -q "DISCARD OLD" && pass "mysql: failed rollout keeps the old password" || failed "mysql rollout failure: rc=$RC"
 STUB_SECONDARY=1 run --component mysql

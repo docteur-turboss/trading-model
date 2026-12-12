@@ -151,7 +151,13 @@ app() {
 	# without --atomic: a failed install would uninstall what it adopted. Remove after the first Helm release.
 	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
 	[ ${#first[@]} -gt 0 ] || first=(--atomic)
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}"
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}" || return 1
+	# shortcut: the releases up to 3.6.0 ran a collector Deployment and Leases the chart
+	# no longer renders, and the scraper HPA and PDB; remove once no environment runs such a release.
+	kubectl delete -n "$ns" --ignore-not-found deployment/financial-scraper-collector service/financial-scraper-collector \
+		serviceaccount/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer \
+		role/financial-scraper-collector-lease rolebinding/financial-scraper-collector-lease role/trader-trainer-lease \
+		rolebinding/trader-trainer-lease hpa/financial-scraper-hpa pdb/financial-scraper-pdb
 }
 
 template() {
@@ -517,8 +523,8 @@ cmd_smoke_test() {
   fi
 }
 
-# ADR-0057: the collector Lease passes from the old pod to the new one during
-# the rollout (a gap of seconds); this checks the result. Success is the new
+# A rollout stops the scraper pod before starting the new one (Recreate, a gap of
+# about a minute); this checks the result. Success is the new
 # pod persisting candles again (fs_candles_persisted_total > 0: the
 # counter starts at 0 in a new pod, and MarketDataStale watches its increase).
 # MARKET_DATA_RECOVERY_TIMEOUT seconds (default 600); on timeout exit 1, or only
@@ -526,9 +532,9 @@ cmd_smoke_test() {
 cmd_verify_market_data() {
   local timeout="${MARKET_DATA_RECOVERY_TIMEOUT:-600}" mode="${MARKET_DATA_RECOVERY_MODE:-fail}"
   local deadline=$((SECONDS + timeout)) persisted="" metrics="" last_err="no attempt made"
-  log "Waiting up to ${timeout}s for the collector to persist candles..."
+  log "Waiting up to ${timeout}s for financial-scraper to persist candles..."
   while [[ "$SECONDS" -lt "$deadline" ]]; do
-    if metrics="$(svid_get deployment/financial-scraper-collector financial-scraper-collector https://localhost:3000/metrics 2>&1)"; then
+    if metrics="$(svid_get deployment/financial-scraper financial-scraper https://localhost:3000/metrics 2>&1)"; then
       persisted="$(printf '%s\n' "$metrics" | awk '/^fs_candles_persisted_total/ {s += $NF} END {print s + 0}')"
       last_err="no fs_candles_persisted_total candle yet (0 persisted)"
     else
@@ -536,16 +542,16 @@ cmd_verify_market_data() {
       last_err="/metrics unreadable: ${metrics}"
     fi
     if [[ "${persisted:-0}" -gt 0 ]]; then
-      log "Collector persisted ${persisted} candle(s): market data is flowing again."
+      log "financial-scraper persisted ${persisted} candle(s): market data is flowing again."
       return 0
     fi
     sleep 10
   done
   if [[ "$mode" == "warn" ]]; then
-    echo "::warning::Collector persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)"
+    echo "::warning::financial-scraper persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)"
     return 0
   fi
-  err "Collector persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)."
+  err "financial-scraper persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)."
   exit 1
 }
 

@@ -19,7 +19,6 @@ export const PUBLIC_ROUTES = [
 	"POST /v1/risk-execution/admin/kill-switch/rearm",
 	"POST /v1/risk-execution/admin/reduce",
 	"GET /v2/financial-scraper/candles/symbols/:symbol",
-	"GET /v2/financial-scraper/candles/timestamp/:timestamp",
 	"GET /v2/financial-scraper/signals/assets",
 	"GET /v2/financial-scraper/signals/assets/:assetId",
 	"GET /v2/financial-scraper/signals/sources",

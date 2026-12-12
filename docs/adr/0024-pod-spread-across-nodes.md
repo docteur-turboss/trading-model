@@ -42,7 +42,7 @@ topologySpreadConstraints:
 - **`nodeTaintsPolicy: Honor`**: tainted or cordoned nodes (control plane, drained node) do not count as empty domains, which would otherwise cap one pod per remaining node.
 - **`matchLabelKeys: pod-template-hash`**: the skew is computed per ReplicaSet, so a rollout spreads the new pods without being blocked by the old ones.
 
-The required anti-affinity of `trader-trainer` and the preferred one of `otel-collector` are replaced by the same constraints. Single-replica Deployments (`financial-scraper-collector`) and StatefulSets (databases, Redis, keep their own anti-affinity) are out of scope.
+The required anti-affinity of `trader-trainer` and the preferred one of `otel-collector` are replaced by the same constraints. Single-replica Deployments (`singleton`: financial-scraper, trader-trainer, decision-consumer, risk-execution) and StatefulSets (databases, Redis, keep their own anti-affinity) are out of scope.
 
 The chart template `deploy/helm/trading-model/templates/services.yaml` gives the node constraint to every Deployment that is not a singleton: no service manifest can leave it out.
 

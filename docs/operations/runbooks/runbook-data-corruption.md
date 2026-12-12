@@ -15,7 +15,7 @@ Stop every writer of the database you will restore. Note the replica counts firs
 ```bash
 kubectl get deployment -n trading-model -o wide   # note the replica counts
 # MySQL: market data and audit trail
-kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector audit-logger --replicas=0
+kubectl scale deployment -n trading-model financial-scraper audit-logger --replicas=0
 ```
 
 Scale `trader-trainer` to 0 as well while market data is suspect.

@@ -25,7 +25,6 @@ jest.mock("../../../src/config/env", () => ({
 		INSTANCE_ID: "instance-1",
 		SYMBOLS_TO_TRACK: [],
 		SCRAPE_INTERVAL: "*/1 * * * *",
-		SCRAPE_SCHEDULER_ENABLED: true,
 	},
 }));
 

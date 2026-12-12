@@ -144,7 +144,7 @@ Decision of the project owner, 2026-11-26, issue #2879. `risk-execution` keeps t
 - **Accepted** as an exception to the "no interruption during a release" objective: a single writer of financial state ranks above availability during a release, and a model with a standby pod adds a writer lease, shared storage and fencing of the old writer, i.e. new failure modes on the most sensitive state.
 - **No timing gate.** The duration is an order of magnitude, not a threshold: a check timed on the resource-limited CI kind cluster would fail on noise and block unrelated releases. The CI log of the pause stays informational.
 - **Static guard.** The chart values give `risk-execution` `singleton: true` (one replica, no HPA) and `strategy: Recreate`: a fix that removes the pause by a rolling update would run two writers of the volume.
-- **Reopening condition.** Before the "live" milestone of section 9, or before the decision consumer needs orders during a rollout, a new ADR must move this state out of the pod volume (database), add a writer lease (as ADR-0057 and ADR-0058) and fence the old writer, then remove the pause. Until then, an audit must not report this pause as an anomaly.
+- **Reopening condition.** Before the "live" milestone of section 9, or before the decision consumer needs orders during a rollout, a new ADR must move this state out of the pod volume (database), add a writer lease and fence the old writer, then remove the pause. Until then, an audit must not report this pause as an anomaly.
 
 ## Consequences
 

@@ -51,7 +51,6 @@ describe("env", () => {
 			BINANCE_BASE_URL: "https://api.binance.com",
 			SYMBOLS_TO_TRACK: [],
 			SCRAPE_INTERVAL: "*/1 * * * *",
-			SCRAPE_SCHEDULER_ENABLED: true,
 			SIGNAL_COLLECTION_ENABLED: true,
 			SIGNAL_CONTACT_EMAIL: "",
 		});
@@ -59,22 +58,18 @@ describe("env", () => {
 		expect(env).not.toHaveProperty("BINANCE_API_SECRET");
 	});
 
-	it.each([
-		["a JSON array", '["BTCUSDT","ETHUSDT"]', ["BTCUSDT", "ETHUSDT"]],
-		["a CSV list", "BTCUSDT, ETHUSDT,BTCUSDT", ["BTCUSDT", "ETHUSDT"]],
-	])("should parse SYMBOLS_TO_TRACK with %s", (_label, value, expected) => {
-		expect(load({ SYMBOLS_TO_TRACK: value }).SYMBOLS_TO_TRACK).toEqual(
-			expected
-		);
+	it("should parse SYMBOLS_TO_TRACK as a CSV list without duplicates", () => {
+		expect(
+			load({ SYMBOLS_TO_TRACK: "BTCUSDT, ETHUSDT,BTCUSDT" }).SYMBOLS_TO_TRACK
+		).toEqual(["BTCUSDT", "ETHUSDT"]);
 	});
 
 	it.each([
 		["INSTANCE_ID", undefined],
 		["SCRAPE_INTERVAL", "bad"],
 		["BINANCE_BASE_URL", "not-a-url"],
-		["SYMBOLS_TO_TRACK", '["BTCUSDT"'],
-		["SYMBOLS_TO_TRACK", '["BTCUSDT",42]'],
-		["SYMBOLS_TO_TRACK", "BTCUSDT,,ETHUSDT"],
+		["SYMBOLS_TO_TRACK", '["BTCUSDT","ETHUSDT"]'],
+		["SYMBOLS_TO_TRACK", "BTCUSDT,eth-usdt"],
 	])("should throw naming %s when it is %j", (name, value) => {
 		expect(() => load({ [name]: value })).toThrow();
 		expect(consoleSpy.mock.calls.flat().join(" ")).toContain(name);

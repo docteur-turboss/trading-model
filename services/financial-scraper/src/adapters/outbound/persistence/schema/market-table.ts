@@ -1,22 +1,5 @@
-import type { Pool } from "mysql2";
-import type { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
-import type {
-	BooleanValueSource,
-	DateTimeValueSource,
-	NumberValueSource,
-} from "ts-sql-query/expressions/values";
-
-import type { Table } from "ts-sql-query/Table";
-import type { tableOrViewRef } from "ts-sql-query/utils/symbols";
-
+import type { Pool, RowDataPacket } from "mysql2";
 import type { MarketDataPage } from "../../../../domain/market-data.types";
-
-export type DBConnection = MySqlConnection<"DBConnection">;
-
-export interface MarketDb {
-	DATABASE: Pool;
-	createDBConnection(): DBConnection;
-}
 
 /**
  * Build the batch upsert of a market table: one multi-row
@@ -44,58 +27,44 @@ export function defineUpsert<Item>(spec: {
 	};
 }
 
-type Ref = Table<DBConnection, string>[typeof tableOrViewRef];
-type PagedTable = Table<DBConnection, string> & {
-	timestamp: DateTimeValueSource<Ref, "required">;
-	id: NumberValueSource<Ref, "required">;
-};
-
-function toDate(epochMs: number | undefined): Date | undefined {
-	return epochMs === undefined ? undefined : new Date(epochMs);
+/** Row of a paged read: `id` breaks ties of `timestamp` (ADR-0054). */
+export interface PageRow extends RowDataPacket {
+	id: number;
+	timestamp: Date;
 }
 
-function pagedQuery<Tbl extends PagedTable>(
-	connect: () => DBConnection,
-	table: Tbl,
-	filter: BooleanValueSource<Tbl[typeof tableOrViewRef], "required">,
+/**
+ * Page of `table` rows (`columns`, a SQL select list) matching `filter` (SQL,
+ * `?` bound to `params`), in (timestamp, id) order, `page.limit` rows at most.
+ */
+export async function pagedSelect<Row extends PageRow>(
+	db: Pool,
+	table: string,
+	columns: string,
+	filter: string,
+	params: unknown[],
 	page: MarketDataPage
-) {
-	const after = new Date(page.after?.timestamp ?? 0);
-	return connect()
-		.selectFrom(table)
-		.where(filter)
-		.and(table.timestamp.largeAsIfValue(toDate(page.from)))
-		.and(table.timestamp.lessThanIfValue(toDate(page.to)))
-		.and(
-			table.timestamp
-				.greaterThan(after)
-				.or(
-					table.timestamp
-						.equals(after)
-						.and(table.id.greaterThan(page.after?.id ?? 0))
-				)
-				.onlyWhen(page.after !== undefined)
+): Promise<Row[]> {
+	const where = [filter];
+	const values = [...params];
+	if (page.from !== undefined) {
+		where.push("timestamp >= ?");
+		values.push(new Date(page.from));
+	}
+	if (page.to !== undefined) {
+		where.push("timestamp < ?");
+		values.push(new Date(page.to));
+	}
+	if (page.after) {
+		const at = new Date(page.after.timestamp);
+		where.push("(timestamp > ? OR (timestamp = ? AND id > ?))");
+		values.push(at, at, page.after.id);
+	}
+	const [rows] = await db
+		.promise()
+		.query<Row[]>(
+			`SELECT ${columns} FROM ${table} WHERE ${where.join(" AND ")} ORDER BY timestamp, id LIMIT ?`,
+			[...values, page.limit]
 		);
-}
-
-/** Page of `table` rows (`columns`) matching `filter`, in (timestamp, id) order, `page.limit` rows at most. */
-export function pagedSelect<
-	Tbl extends PagedTable,
-	Cols extends Parameters<ReturnType<typeof pagedQuery<Tbl>>["select"]>[0],
->(
-	connect: () => DBConnection,
-	table: Tbl,
-	columns: Cols,
-	filter: BooleanValueSource<Tbl[typeof tableOrViewRef], "required">,
-	page: MarketDataPage
-) {
-	return (
-		pagedQuery(connect, table, filter, page)
-			.select(columns)
-			// `as never`: the generic `Cols` cannot prove the two names are selected; they are in every SELECT
-			.orderBy("timestamp" as never)
-			.orderBy("id" as never)
-			.limit(page.limit)
-			.executeSelectMany()
-	);
+	return rows;
 }

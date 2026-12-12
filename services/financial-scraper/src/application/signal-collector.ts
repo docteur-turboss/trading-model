@@ -154,7 +154,7 @@ export interface SignalCollectorDeps {
 	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
-	/** Keeps the quarantines across restarts and leader changes. */
+	/** Keeps the quarantines across restarts. */
 	quarantineStore?: QuarantineStore;
 }
 
@@ -376,7 +376,7 @@ export class SignalCollector {
 			});
 		} catch (err) {
 			if (signal?.aborted) {
-				// Lease lost: not a source failure, no log, no metric.
+				// Stopping: not a source failure, no log, no metric.
 				cut = true;
 				return undefined;
 			}

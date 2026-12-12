@@ -56,7 +56,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | `@trading-model/contracts` | Shared contracts: events and their payload schemas, message types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, `withTimeout` |
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
 | `@trading-model/persistence` | Redis client and readiness check, MySQL settings from the environment |
-| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
+| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
 | `@trading-model/messaging-client` | Typed event messaging over the Redis Streams bus |
 
 ### Workload identity

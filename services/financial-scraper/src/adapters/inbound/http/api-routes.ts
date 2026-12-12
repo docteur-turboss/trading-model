@@ -47,7 +47,7 @@ const AT_DATE = z.object({
 });
 
 /** Rows of a market data page by default and at most (ADR-0054). */
-export const DEFAULT_PAGE_LIMIT = 500;
+const DEFAULT_PAGE_LIMIT = 500;
 export const MAX_PAGE_LIMIT = 5000;
 
 const LIMIT = z.coerce
@@ -56,9 +56,6 @@ const LIMIT = z.coerce
 	.min(1)
 	.max(MAX_PAGE_LIMIT)
 	.default(DEFAULT_PAGE_LIMIT);
-
-/** Widest window `candlesSince` reads: the `(timestamp, id)` order has no index, so the range must stay small. */
-export const MAX_SINCE_WINDOW_MS = 7 * 24 * 3600 * 1000;
 
 export type PageKey = NonNullable<MarketDataPage["after"]>;
 
@@ -207,12 +204,6 @@ export const SCRAPER_API = {
 			400: ErrorResponse,
 		},
 	}),
-	candlesSince: query(
-		"/v2/candles/timestamp/:timestamp",
-		"Candles opened after a date; `to` is required, after the date and at most 7 days after it (400 otherwise)",
-		AT_DATE,
-		Candle
-	),
 	assetSignals: defineRoute({
 		method: "GET",
 		path: "/v2/signals/assets/:assetId",

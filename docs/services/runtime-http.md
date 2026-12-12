@@ -4,7 +4,7 @@ Express middleware (mTLS identity and authorization, correlation id, ACL), respo
 
 ## Dependency rule
 
-Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`, `helmet`, OpenTelemetry API and SDK). `model-runtime` and the services depend on it, so it must not import them.
+Depends on `primitives`, `contracts` (+ `express`, `zod`, `prom-client`, `helmet`, OpenTelemetry API and SDK). `model-runtime` and the services depend on it, so it must not import them.
 
 ## Main exports
 
@@ -20,8 +20,6 @@ Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`
 | `@trading-model/runtime-http/metrics-handler` | `metricsHandler` | Prometheus endpoint |
 | `@trading-model/runtime-http/telemetry` | `startTelemetry`, `shutdownTelemetry` | Tracing |
 | `@trading-model/runtime-http/readiness` | `createReadinessHandler`, `svidReadinessCheck` | Readiness probe |
-| `@trading-model/runtime-http/leadership` | `Leadership`, `SOLE_INSTANCE_LEASE` | Runs a job only while this pod holds the lease ([ADR-0057](../adr/0057-collector-handover-through-a-lease.md), [ADR-0058](../adr/0058-trainer-handover-through-a-lease.md)) |
-| `@trading-model/runtime-http/kubernetes-lease` | `KubernetesLease`, `kubernetesLeaseApi` | Lease on a Kubernetes `Lease` |
 | `@trading-model/runtime-http/spiffe` | `extractCanonicalServiceName`, `parseSpiffeId` | SPIFFE IDs of the platform ([ADR-0011](../adr/0011-spiffe-workload-identity.md)) |
 | `@trading-model/runtime-http/config/tls-paths` | `TlsPaths`, `TlsEnvVarsSchema`, `buildTlsFromEnv` | SVID file paths |
 

@@ -159,11 +159,12 @@ the chart values: a change rolls the pods (`checksum/config` annotation). The He
 `trading-model` is stored in ConfigMaps (`HELM_DRIVER=configmap`). The release version and
 git SHA are Deployment annotations (`trading-model.dev/release-version`, `trading-model.dev/git-sha`).
 
-**Ingestion during a release.** The collector surges a second pod and hands over a
-Lease (ADR-0057): the gap is seconds. `Verify market data resumed` waits up to
+**Ingestion during a release.** financial-scraper and trader-trainer run one pod with
+strategy `Recreate`: the old pod stops before the new one starts, so their API and
+collection pause about a minute (candles are backfilled, order books of the gap are lost).
+`Verify market data resumed` waits up to
 10 min for `fs_candles_persisted_total` > 0 on the new pod (production: rollback;
 staging: warning; `MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).
-`CollectorNoLeader` fires if no pod holds the Lease for 2 min.
 
 Rollback on failure is automatic ([Rollback](#rollback)).
 
@@ -215,7 +216,7 @@ Not checked by the preflight: the register or a real rollout.
 
 ## Replicas and the HPA
 
-The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`, `financial-scraper`). `trader-trainer` (ADR-0044, ADR-0058) and `financial-scraper-collector` (ADR-0057) have no HPA, keep `replicas: 1` and surge one pod that works only once it holds its Lease.
+The chart sets no `spec.replicas` on a Deployment driven by an HPA (`api-gateway`, `edge-proxy`). `financial-scraper`, `trader-trainer` (ADR-0044) and `risk-execution` run one pod (`singleton`) with strategy `Recreate`.
 
 ## Rollback
 
@@ -226,7 +227,7 @@ Rollback is automatic in the `Deploy` workflow:
 - the first Helm deploy of an environment adopts the objects of the last kustomize release (`--take-ownership`) without `--atomic`: it has no revision to return to. If it fails, the services and Redis stay on N (no `rollback-redis`: the N-1 Redis needs the Sentinel objects N deleted); fix forward, or redeploy the previous release with the `deploy.yml` of its own tag, which first needs the Sealed Secrets controller back and `trading-model-secrets` annotated `sealedsecrets.bitnami.com/managed=true`.
 - the first Helm deploy (v3.7.0) switches the pods from SPIRE to `spiffe-ca` certificates, and the two sides do not trust each other: expect a few `502` through `edge-proxy` while it rolls (CI kind: 1-2 of 40-52 probe requests, within about 3 s, issue #3971). One-time outage; later deploys share one CA.
 
-The chart rollback restores the images, configuration, NetworkPolicies, PDBs, HPAs and Leases of the services. It does not restore the overlay (databases, observability, SPIFFE CA Issuer, CronJobs), the node agents, the CSI driver or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
+The chart rollback restores the images, configuration, NetworkPolicies, PDBs and HPAs of the services. It does not restore the overlay (databases, observability, SPIFFE CA Issuer, CronJobs), the node agents, the CSI driver or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
 
 For a complete return to N-1, run `Deploy` again with `rollback: true` and the N-1 tag: it applies the overlay of N-1, deletes the NetworkPolicies only N has outside the chart (`release.sh prune-network-policies`: N's `default-deny-all` would cut N-1 pods off DNS), then `helm upgrade --no-hooks` with the chart of N-1 (no migration), smoke and verify-release as for an upgrade (`tests/k8s/run-kind.sh upgrade` runs it). Objects that exist only in N's overlay are not deleted. It is refused when the live schema has migrations N-1 lacks: `migrate-down` first (below). Dispatch it from the tag of release N: it runs the schema, NetworkPolicy and Redis steps with N's `release.sh` (N-1's does not know N's Redis downgrade, issue #3870). A tag older than the chart cannot be redeployed this way: run the `deploy.yml` of that tag.
 

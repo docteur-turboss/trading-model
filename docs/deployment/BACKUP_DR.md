@@ -342,8 +342,8 @@ Without `--timestamp`, one run is restored for every requested component
 ([Selection rule](#run-manifest)).
 
 Both restore scripts exit 1 if any step fails. Stop the writers first
-(`kubectl scale deployment --replicas=0` for financial-scraper,
-financial-scraper-collector, audit-logger) when
+(`kubectl scale deployment --replicas=0` for financial-scraper and
+audit-logger) when
 restoring after data corruption: a restore running next to live writers can
 collide with their inserts.
 
@@ -443,7 +443,7 @@ instant (pick an earlier one, or run `db-backup-incremental` by hand first).
 Without `--components`, the checkpoints and `risk` are also restored, from the newest daily run before the instant.
 
 **Stop every writer first** (financial-scraper,
-financial-scraper-collector, audit-logger): a row written between the dump restore and the
+audit-logger): a row written between the dump restore and the
 replay makes it fail on a duplicate key (restore again once stopped). Leave
 risk-execution running: `restore-k8s.sh` stops it itself.
 
@@ -579,8 +579,8 @@ credentials of the cloud account (not the ones stored in the cluster);
 5. **Deploy the platform.** Actions → **Deploy** → environment and
    `image_tag` (the last released tag, resolved to digests); see
    [DEPLOY.md](DEPLOY.md). The databases come up empty. Before restoring,
-   stop the writers (namespace `trading-model`, or `trading-model-staging`; audit-logger, financial-scraper,
-   financial-scraper-collector) with `kubectl -n <namespace> scale
+   stop the writers (namespace `trading-model`, or `trading-model-staging`; audit-logger, financial-scraper)
+   with `kubectl -n <namespace> scale
    deployment/<name> --replicas=0`, and scale them back after step 7.
 
 6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the

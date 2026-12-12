@@ -19,8 +19,6 @@
     "./http-client-errors": "./dist/http-client-errors.js",
     "./http-tls-loader": "./dist/http-tls-loader.js",
     "./json-wire": "./dist/json-wire.js",
-    "./kubernetes-lease": "./dist/kubernetes-lease.js",
-    "./leadership": "./dist/leadership.js",
     "./log-types": "./dist/log-types.js",
     "./logger": "./dist/logger.js",
     "./metrics-handler": "./dist/metrics-handler.js",
@@ -47,8 +45,7 @@
     "@opentelemetry/resources": "^3.0.0",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
-    "helmet": "^8.3.0",
-    "axios": "^1.22.0"
+    "helmet": "^8.3.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",

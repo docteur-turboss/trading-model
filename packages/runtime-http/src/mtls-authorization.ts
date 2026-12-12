@@ -14,7 +14,7 @@ const METRICS_PATH = "/metrics";
  * Prometheus scrapes `GET /metrics` on every service with its own SVID: it is
  * not a caller of their APIs, so it gets this route only, not an ACL entry.
  * A service also reads its own metrics (verify-market-data of release.sh
- * reads them from inside the collector pod, with the pod's SVID).
+ * reads them from inside the scraper pod, with the pod's SVID).
  */
 function isMetricsScrape(
 	req: Request,

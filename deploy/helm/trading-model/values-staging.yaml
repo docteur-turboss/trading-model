@@ -13,9 +13,6 @@ services:
   edge-proxy:
     hpa: {minReplicas: 1, maxReplicas: 1}
     pdb: {minAvailable: null, maxUnavailable: 1}
-  financial-scraper:
-    hpa: {minReplicas: 1, maxReplicas: 1}
-    pdb: {minAvailable: null, maxUnavailable: 1}
   risk-execution:
     pdb: {maxUnavailable: 1}
 

@@ -1,16 +1,11 @@
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { sleep } from "@trading-model/primitives/sleep";
-import type { LeaseApi } from "@trading-model/runtime-http/kubernetes-lease";
-import {
-	type LeaderJob,
-	Leadership,
-	SOLE_INSTANCE_LEASE,
-} from "@trading-model/runtime-http/leadership";
 import { logger } from "@trading-model/runtime-http/logger";
 import { ScrapeCronOrchestrator } from "../adapters/inbound/cron/scrape.cron";
 import { SignalCronScheduler } from "../adapters/inbound/cron/signal.cron";
 import { createBinanceClient } from "../adapters/outbound/binance/binance.client";
 import { BinanceMarketDataSource } from "../adapters/outbound/binance/binance-market-data-source";
+import { createMySqlQuarantineStore } from "../adapters/outbound/persistence/quarantine-store";
 import {
 	insertCandles,
 	lastCandle,
@@ -32,21 +27,13 @@ import {
 	zeroCollectionFailures,
 } from "../application/signal-collector";
 import {
-	jsonQuarantineStore,
+	type Job,
 	type QuarantineStore,
 	startAfterRestore,
 } from "../application/source-quarantine";
 import { DATABASE } from "./db";
 import { httpClients } from "./http";
-import { COLLECTOR_LEADER } from "./metrics";
 import { SIGNAL_REGISTRY } from "./signal-registry";
-
-/**
- * Annotations of the collector Lease holding the ban deadlines. One per
- * quarantine table: each `save` rewrites its whole value.
- */
-const QUARANTINE_ANNOTATION = "trading-model/source-quarantine";
-const SIGNAL_QUARANTINE_ANNOTATION = "trading-model/signal-quarantine";
 
 export interface ScrapeSchedulerSettings {
 	SCRAPE_INTERVAL: string;
@@ -56,7 +43,7 @@ export interface ScrapeSchedulerSettings {
 export function createScrapeScheduler(
 	settings: ScrapeSchedulerSettings,
 	store?: QuarantineStore
-): LeaderJob | null {
+): Job | null {
 	const symbols = settings.SYMBOLS_TO_TRACK.map(TradingSymbol.of);
 	if (symbols.length === 0) {
 		logger.warn(
@@ -102,7 +89,7 @@ export interface SignalSchedulerSettings {
 export function createSignalScheduler(
 	settings: SignalSchedulerSettings,
 	quarantineStore?: QuarantineStore
-): LeaderJob | null {
+): Job | null {
 	if (!settings.SIGNAL_COLLECTION_ENABLED) {
 		logger.info("Signal collection disabled (SIGNAL_COLLECTION_ENABLED=false)");
 		return null;
@@ -146,44 +133,29 @@ export function createSignalScheduler(
 		: cron;
 }
 
-export interface CollectorSettings
-	extends ScrapeSchedulerSettings,
-		SignalSchedulerSettings {
-	SCRAPE_SCHEDULER_ENABLED: boolean;
-	COLLECTOR_LEASE_NAME: string;
-	INSTANCE_ID: string;
-}
+export type CollectorSettings = ScrapeSchedulerSettings &
+	SignalSchedulerSettings;
 
 /**
- * The scrape and signal crons behind the collector leadership (ADR-0057):
- * they run only while this instance holds the Lease COLLECTOR_LEASE_NAME, or
- * always without one. Null when this instance collects nothing.
+ * The scrape and signal crons, each started once its ban deadlines are read
+ * back from MySQL. One pod runs them (Deployment strategy Recreate). Null when
+ * this instance collects nothing.
  */
-export async function createCollector(
-	settings: CollectorSettings
-): Promise<Leadership | null> {
-	if (!settings.SCRAPE_SCHEDULER_ENABLED) {
-		return null; // no lease is read on an HTTP-only replica
-	}
-	const leaseModule = settings.COLLECTOR_LEASE_NAME
-		? await import("@trading-model/runtime-http/kubernetes-lease")
-		: undefined;
-	const leaseApi = leaseModule?.kubernetesLeaseApi(
-		settings.COLLECTOR_LEASE_NAME
-	);
-	const storeIn = (annotation: string) =>
-		leaseModule &&
-		jsonQuarantineStore(
-			leaseModule.leaseAnnotation(leaseApi as LeaseApi, annotation)
-		);
+export function createCollector(settings: CollectorSettings): Job | null {
 	const schedulers = [
-		createScrapeScheduler(settings, storeIn(QUARANTINE_ANNOTATION)),
-		createSignalScheduler(settings, storeIn(SIGNAL_QUARANTINE_ANNOTATION)),
+		createScrapeScheduler(
+			settings,
+			createMySqlQuarantineStore(DATABASE, "binance")
+		),
+		createSignalScheduler(
+			settings,
+			createMySqlQuarantineStore(DATABASE, "signals")
+		),
 	].filter((scheduler) => scheduler !== null);
 	if (schedulers.length === 0) {
 		return null;
 	}
-	const collection = {
+	return {
 		start: () => {
 			for (const scheduler of schedulers) {
 				scheduler.start();
@@ -193,21 +165,4 @@ export async function createCollector(
 			await Promise.all(schedulers.map((scheduler) => scheduler.stop()));
 		},
 	};
-	if (leaseModule) {
-		logger.info("Collector leader election enabled", {
-			lease: settings.COLLECTOR_LEASE_NAME,
-			identity: settings.INSTANCE_ID,
-		});
-	}
-	return new Leadership(
-		leaseModule
-			? new leaseModule.KubernetesLease(
-					settings.INSTANCE_ID,
-					leaseApi as LeaseApi
-				)
-			: SOLE_INSTANCE_LEASE,
-		collection,
-		(leader) => COLLECTOR_LEADER.set(leader),
-		"Collector"
-	);
 }

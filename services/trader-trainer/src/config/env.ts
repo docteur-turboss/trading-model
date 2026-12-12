@@ -102,11 +102,6 @@ const TRAINER_ENV_SHAPE = {
 	TRAINER_OBSERVE_POSITION: z.stringbool().default(true),
 	/** Added to the default PRNG seeds: same value + same data = same run (A/B measures, ADR-0030). */
 	TRAINER_SEED_OFFSET: z.coerce.number().int().default(0),
-	/**
-	 * Kubernetes Lease the trainer pods compete for (ADR-0058): only its holder
-	 * trains. Empty: no election, this instance trains (compose, dev).
-	 */
-	TRAINER_LEASE_NAME: z.string().trim().default(""),
 } satisfies Record<string, z.ZodTypeAny>;
 
 export const TRADER_TRAINER_ENV_SCHEMA = BaseEnvSchema.merge(BusEnvSchema)

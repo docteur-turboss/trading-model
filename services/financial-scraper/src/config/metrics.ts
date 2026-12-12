@@ -1,26 +1,9 @@
 import promClient from "prom-client";
 
-export const COLLECTOR_LEADER = new promClient.Gauge({
-	name: "fs_collector_leader",
-	help: "1 while this instance holds the collector lease and collects, 0 otherwise (ADR-0057; alert CollectorNoLeader)",
-});
-
 export const SCRAPE_CYCLES_TOTAL = new promClient.Counter({
 	name: "fs_scrape_cycles_total",
 	help: "Total scrape cron cycles",
 	labelNames: ["result"] as const,
-});
-
-export const SCRAPE_DURATION_SECONDS = new promClient.Histogram({
-	name: "fs_scrape_duration_seconds",
-	help: "Duration of a full scrape cycle in seconds",
-	buckets: [1, 5, 10, 30, 60, 120, 300],
-});
-
-export const SYMBOLS_SCRAPED_TOTAL = new promClient.Counter({
-	name: "fs_symbols_scraped_total",
-	help: "Symbol scrapes that succeeded, per symbol (series born at 0 for every tracked symbol)",
-	labelNames: ["symbol"] as const,
 });
 
 export const SYMBOLS_FAILED_TOTAL = new promClient.Counter({

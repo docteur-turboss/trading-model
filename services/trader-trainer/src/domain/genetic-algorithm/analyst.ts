@@ -278,7 +278,7 @@ export async function evolve<TGenome>(
 				? parent
 				: ops.child(parent, `${generation}-${idx}`);
 		});
-		// The worker reads its stop message between generations (ADR-0058).
+		// The worker reads its stop message between generations (ADR-0044).
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 	if (!scored[0]) {

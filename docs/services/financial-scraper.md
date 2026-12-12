@@ -50,8 +50,8 @@ A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol
 2. **Order Book Snapshot** (order book depth)
 3. **24hr Ticker Stats** (24h statistics)
 
-- Concurrency control via `p-limit`; the Binance source fetches the 3 data types in parallel
-- Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}` and `fs_symbols_scraped_total{symbol}`, born at 0 for every tracked symbol), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. So does a payload that cannot be normalized. The symbol fails only when all 3 endpoints fail, so it can count as scraped with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0) and names a symbol with no candle persisted for 15 min, whatever the cause
+- Every symbol is scraped in parallel each cycle; the Binance source fetches the 3 data types in parallel
+- Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}`, born at 0 for every tracked symbol; one error log per failed scrape), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. So does a payload that cannot be normalized. The symbol fails only when all 3 endpoints fail, so it can succeed with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0) and names a symbol with no candle persisted for 15 min, whatever the cause
 - Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: the symbol fails, nothing is persisted for it, read again next cycle), so a stop of any length is caught up 100 candles per cycle; the candle read again is absorbed by the upserts and the trainer
 
 ### Rate Limiting
@@ -139,8 +139,8 @@ payload format also needs an adapter in `src/adapters/outbound/signal-sources/`
 (a Zod schema of the payload and a `normalize` function returning
 observations) and its line in `SOURCE_ADAPTERS`. Nothing else changes.
 
-**Collection** runs on the collector instance only (`SCRAPE_SCHEDULER_ENABLED`)
-and when `SIGNAL_COLLECTION_ENABLED` is not `false` (CI turns it off): one cron
+**Collection** runs in the single financial-scraper pod (Deployment strategy
+`Recreate`) when `SIGNAL_COLLECTION_ENABLED` is not `false` (CI turns it off): one cron
 task per source, requests one after the other, an overlapping tick skipped.
 Each request is fetched (GET; JSON, CSV or text as the source declares; 30 s timeout,
 3 attempts on a timeout only: otherwise the next tick is the retry). A source is

@@ -43,7 +43,7 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 		)
 	) {}
 
-	/** Reads back a ban recorded before a restart or by the previous leader. */
+	/** Reads back a ban recorded before a restart. */
 	restore(): Promise<void> {
 		return this._quarantine.restore();
 	}
