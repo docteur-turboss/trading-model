@@ -23,7 +23,7 @@ export const createMySqlQuarantineStore = (
 			await db
 				.promise()
 				.query(
-					"INSERT INTO source_quarantine (scope, deadlines) VALUES (?, ?) ON DUPLICATE KEY UPDATE deadlines = VALUES(deadlines)",
+					"INSERT INTO source_quarantine (scope, deadlines) VALUES (?, ?) AS new ON DUPLICATE KEY UPDATE deadlines = new.deadlines",
 					[scope, deadlines]
 				);
 		},
