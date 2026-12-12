@@ -48,7 +48,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0038](./0038-release-images-scanned-attested-signed-and-verified.md) | Release Images Are Scanned, Carry SBOM and Provenance, Are Signed Keyless, and Are Verified at Deploy | Accepted | 2026-11 |
 | [ADR-0039](./0039-configuration-feature-flags.md) | Configuration Feature Flags (env booleans, fallback switches) | Accepted | 2026-11 |
 | [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) | Locked, Resumable Schema Migrations and the Expand/Contract Rule | Accepted | 2026-11 |
-| [ADR-0041](./0041-least-privilege-deploy-identities.md) | Least-Privilege Deploy Identities — Application and Cluster-Scope, Bounded Tokens | Accepted | 2026-11 |
+| ADR-0041 | Least-Privilege Deploy Identities — Application and Cluster-Scope, Bounded Tokens | Deleted (one staging kubeconfig, no production: ADR-0098) | 2026-11 |
 | ADR-0042 | Singleton Collector Kept, Recovery Verified After Each Deploy | Deleted (superseded by ADR-0057) | 2026-11 |
 | ADR-0043 | Message Delivery Once per Subscribed Service (Consumer Group) | Deleted (superseded by ADR-0073) | 2026-11 |
 | [ADR-0044](./0044-singleton-trainer.md) | trader-trainer and financial-scraper Run as Singletons | Accepted | 2026-11 |
@@ -69,7 +69,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0059](./0059-scoped-api-keys-and-dlq-actor.md) | Scoped API Keys, and the Key Name as Actor of DLQ Audit Events | Accepted | 2026-11 |
 | [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
 | [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) | N-1 Compatibility of the Public API and the Bus Messages | Accepted | 2026-11 |
-| [ADR-0062](./0062-alerting-path-in-two-replicas-in-production.md) | Alerting Path in Two Replicas in Production | Accepted | 2026-11 |
+| ADR-0062 | Alerting Path in Two Replicas in Production | Deleted (no production overlay: ADR-0098) | 2026-11 |
 | [ADR-0063](./0063-grafana-per-person-access-through-oidc.md) | Grafana Per-Person Access Through OIDC | Accepted | 2026-11 |
 | [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md) | Risk and Execution Context, Independent of the Model, Required Before Any Order Flow | Accepted | 2026-11 |
 | ADR-0065 | SPIRE Server Datastore in SQLite on Its Own Volume, SVID TTL 4 Hours | Deleted (no SPIRE, ADR-0011) | 2026-11 |

@@ -36,8 +36,6 @@ A green run therefore means `deploy.yml` can resolve **and** verify every image 
 
 Deployment is separate: the manual `deploy.yml` (`workflow_dispatch`) takes an image tag (`1.2.3` or `v1.2.3`), resolves it to digests and applies by digest. See [DEPLOY.md](../deployment/DEPLOY.md). The cluster must be able to pull the images: GHCR packages public, or pull credentials on the nodes ([CI/CD](../ci-cd/README.md#docker-image-tags)); a package exists only after the first push of its image.
 
-A release that adds or changes a ClusterRole, a ClusterRoleBinding or the Role `deploy-app` needs an admin step before its deployment, in each environment (the deploy identities may only read them, ADR-0041): from a checkout of the release, run `bash scripts/deploy-identity.sh cluster --namespace <namespace> --environment <overlay>` and `bash scripts/deploy-identity.sh app --namespace <namespace> | base64 -w0 | gh secret set KUBECONFIG_<ENV>_APP --env <env>` (staging-local: `bash deploy/staging-local/bootstrap.sh identities` does both). Otherwise `check-app-rbac.sh` or `check-cluster-rbac.sh` stops the deployment before any apply.
-
 ## Compatibility with the previous release (ADR-0061)
 
 CI fails a PR that breaks a bus message schema against the last stable tag (locally: `bun run contracts:write`, then `bun run contracts:compat`). Allowed: optional fields, routes and public enum values added. A forbidden change is split over two releases (a bus enum value: N accepts it, N+1 emits it); an intentional break is declared in `docs/services/events/breaking-exceptions.json` (the exact line printed), reviewed in the PR. The public API follows the same rule by review.

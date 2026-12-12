@@ -1,117 +1,13 @@
 # Encryption at Rest
 
-The platform runs on self-hosted machines (VPS, home PCs) with community
-editions only. Data at rest is
-protected at two levels:
+Community editions only: no database-level encryption. Backups are encrypted
+with age (`scripts/backup-lib.sh`, image `backup-tools`), from the moment a dump
+is written, in the cluster and off-site: a leaked bucket or a compromised
+provider reads nothing without the private key, kept off the cluster. Host disk
+encryption (LUKS2) belongs to the production host, recreated with it once
+ADR-0098 is decided; the local staging disks are not encrypted by the repository.
 
-| Layer | Covers | Tooling |
-| --- | --- | --- |
-| **Data disk** (LUKS2 + Clevis/Tang) | Everything a host stores: MySQL, Redis, Loki, Prometheus, K8s Secrets (SPIFFE CA key included) (k3s datastore), the in-cluster backup volume | `deploy/host/` |
-| **Backups** (age) | Every dump, from the moment it is written: in the cluster and off-site | `scripts/backup-lib.sh`, image `backup-tools` |
-
-## Threat model
-
-| Threat | Protected |
-| --- | --- |
-| Disk or machine stolen, disk resold or recycled | Yes |
-| Hosting provider reading a disk image or a snapshot | Yes (the key is never on the disk) |
-| Backup bucket leaked or provider compromised | Yes (age: only the private key, kept off the cluster, decrypts) |
-| Attacker with root on a running host | **No**: the volume is open, as with any at-rest encryption |
-| Memory dump of a running VPS by the provider | **No**: a provider controlling the hypervisor can read RAM |
-
-## 1. Data disks: LUKS2 + Clevis/Tang
-
-Each data host keeps the stack's data on a dedicated LUKS2 disk (AES-XTS 512,
-argon2id). **Clevis** unlocks it at boot, with no passphrase typed, from a
-**Tang** server (stateless HTTP service, no client secret: a disk taken out of
-the network stays sealed) and/or the host's **TPM2** chip (the disk unlocks
-only in that machine). Tang runs on another machine: the cheapest VPS, a
-Raspberry Pi or a home PC.
-
-Rules:
-
-- **Never put Tang on the host it unlocks**: whoever takes that disk would also
-  hold the key.
-- Two Tang servers on two different machines (`--tang` twice, threshold 1)
-  avoid losing every reboot to one Tang outage.
-- With `--tpm2 --tang URL --threshold 2`, a home PC unlocks only when it is
-  both the same machine and on the expected network.
-- Expose Tang only to the data hosts (firewall or WireGuard).
-
-### Install a Tang server
-
-On the Tang machine (Debian, Ubuntu, Raspberry Pi OS):
-
-```bash
-sudo deploy/host/tang-server.sh --port 7500
-# Tang listens on :7500
-# thumbprint: QVXB2tF7DqHC4DgeQG1Cwd9O8fcD5OtU9JhGzQ3SJKo
-```
-
-Note the thumbprint: data hosts pin it.
-
-### Encrypt a data host's disk
-
-On each data host, with a **dedicated empty disk** (an extra VPS block volume,
-a second SSD). `--device` is erased:
-
-```bash
-sudo apt-get install cryptsetup clevis clevis-luks clevis-systemd clevis-tpm2 curl jose rsync lsof
-
-# k3s: PVs (local-path), the datastore with the Secrets, images
-sudo deploy/host/encrypt-data-disk.sh --device /dev/sdb --mount /var/lib/rancher \
-  --tang 'http://10.8.0.1:7500#QVXB2tF7DqHC4DgeQG1Cwd9O8fcD5OtU9JhGzQ3SJKo' \
-  --tang 'http://10.8.0.2:7500#<thumbprint 2>' \
-  --service k3s --migrate --wipe
-
-# compose: named volumes
-sudo deploy/host/encrypt-data-disk.sh --device /dev/sdb --mount /var/lib/docker \
-  --tang 'http://10.8.0.1:7500#<thumbprint>' --service docker --migrate --wipe
-```
-
-The script writes a random **recovery passphrase** to
-`/root/luks-recovery-tmdata.key` (`fstab` `nofail`: a failed unlock keeps SSH
-reachable). `--migrate` (take a fresh backup first) copies the data and keeps
-the original as `<mount>.pre-encryption-<date>`.
-
-Afterwards:
-
-- **Move the recovery passphrase off the machine** (password manager, paper)
-  and delete it from `/root`. It is the only way in if every Tang server is
-  lost.
-- Delete `<mount>.pre-encryption-<date>` once the services run: that copy is
-  **in clear**. On an SSD, the blocks it freed may survive deletion: when the
-  previous data was sensitive, prefer a fresh install with the encrypted disk
-  from the start.
-- Disable swap, or put it on the encrypted disk (`swapoff -a`, remove it from
-  `/etc/fstab`): k3s/kubelet expects no swap anyway.
-- For k3s, also enable Secrets encryption in its datastore:
-  `--secrets-encryption` at install.
-
-### Check
-
-```bash
-sudo deploy/host/check-encryption.sh            # /var/lib/rancher, /var/lib/docker
-OK        /var/lib/rancher on /dev/mapper/tmdata
-          clevis 1: sss '{"t":1,"pins":{"tang":[{"url":"http://10.8.0.1:7500"}]}}'
-```
-
-Exit status 1 when a data directory or the swap is in clear: usable as a
-periodic check.
-
-### Operations
-
-| Task | Command |
-| --- | --- |
-| Rotate Tang keys (yearly) | on Tang: `/usr/libexec/tangd-rotate-keys -d /var/lib/tang`; on each host: `clevis luks regen -d /dev/sdb -s 1`; then remove the old keys (renamed `.*.jwk`) from Tang |
-| Add a Tang server | `clevis luks bind -d /dev/sdb sss '<new policy>'`, then `clevis luks unbind -d /dev/sdb -s <old slot>` |
-| Unlock by hand (every Tang down) | `cryptsetup open /dev/sdb tmdata` with the recovery passphrase, `mount /var/lib/rancher`, start the services |
-| Inspect bindings | `clevis luks list -d /dev/sdb` |
-
-Reboot once after the setup and check that the services start: the boot
-integration is the only part not tested on a loop device.
-
-## 2. Backups: age
+## Backups: age
 
 Every backup file is piped through [age](https://age-encryption.org) while it
 is written (`scripts/backup-lib.sh`): no plaintext dump reaches a disk, in the

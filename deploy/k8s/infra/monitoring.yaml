@@ -39,8 +39,6 @@ subjects:
 # Kubelet metrics (cAdvisor containers, PVC usage) and the node list of the
 # node-exporter and kubelet jobs (issue #601, ADR-0056). `nodes/metrics` lets
 # the kubelet serve /metrics only, unlike `nodes/proxy` (exec in any pod).
-# Cluster-scope RBAC: applied by an admin with scripts/deploy-identity.sh
-# cluster (ADR-0041), never by the deploy identities.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -73,8 +71,7 @@ subjects:
     namespace: default
 ---
 # Prometheus Operator: the objects it manages, bound in this namespace only (it runs
-# with --namespaces). A ClusterRole so that deploy-app can bind it without holding
-# its rights (deploy/k8s/deploy-identity/app-role.yaml, `bind`); applied by the admin.
+# with --namespaces).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

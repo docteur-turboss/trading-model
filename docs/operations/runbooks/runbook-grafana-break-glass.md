@@ -18,5 +18,3 @@
 2. Restore the allow-list, never remove the annotation (it is Grafana's only address restriction): `kubectl -n <ns> annotate ingress grafana-ingress nginx.ingress.kubernetes.io/whitelist-source-range=<GRAFANA_ALLOWED_CIDRS> --overwrite`
    (value: GitHub environment variable `GRAFANA_ALLOWED_CIDRS`, [DEPLOY.md](../../deployment/DEPLOY.md); staging: the overlay value), or redeploy the release.
 3. Rotate `GRAFANA_PASSWORD`.
-
-In production, `GRAFANA_BASIC_AUTH_ENABLED` absent from the Secret is an error: `scripts/check-grafana-oidc.sh` fails the deploy.

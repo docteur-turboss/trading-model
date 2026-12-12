@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -11,13 +11,15 @@ const rule = (o = {}) => ({ type: 'required_reviewers', prevent_self_review: tru
 const env = (rules, custom = true) => ({ protection_rules: rules, deployment_branch_policy: custom ? { protected_branches: false, custom_branch_policies: true } : null });
 const tag = [{ type: 'tag', name: 'v*' }];
 
-test('absent environment', () => assert.match(checkEnvironment(null, [])[0], /does not exist/));
-test('no reviewer rule', () => assert.deepEqual(checkEnvironment(env([]), tag), ['no required reviewer']));
-test('empty reviewers', () => assert.deepEqual(checkEnvironment(env([rule({ reviewers: [] })]), tag), ['no required reviewer']));
-test('self-review allowed', () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), tag)[0], /self-review/));
-test('no branch limit', () => assert.match(checkEnvironment(env([rule()], false), tag)[0], /not limited/));
-test('no v* tag rule', () => assert.deepEqual(checkEnvironment(env([rule()]), [{ type: 'branch', name: 'v*' }]), ['no deployment tag rule "v*"']));
-test('compliant', () => assert.deepEqual(checkEnvironment(env([rule()]), tag), []));
+// Reviewer with "Prevent self-review" and a v* tag rule.
+const check = (e, p) => checkEnvironment(e, p, { reviewer: 'strict', policies: tag });
+test('absent environment', () => assert.match(check(null, [])[0], /does not exist/));
+test('no reviewer rule', () => assert.deepEqual(check(env([]), tag), ['no required reviewer']));
+test('empty reviewers', () => assert.deepEqual(check(env([rule({ reviewers: [] })]), tag), ['no required reviewer']));
+test('self-review allowed', () => assert.match(check(env([rule({ prevent_self_review: false })]), tag)[0], /self-review/));
+test('no branch limit', () => assert.match(check(env([rule()], false), tag)[0], /not limited/));
+test('no v* tag rule', () => assert.deepEqual(check(env([rule()]), [{ type: 'branch', name: 'v*' }]), ['no deployment tag rule "v*"']));
+test('compliant', () => assert.deepEqual(check(env([rule()]), tag), []));
 const br = (...n) => n.map((name) => ({ type: 'branch', name }));
 test('staging: development + main + release/* + v* tags, no reviewer needed', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main', 'release/*'), ...tag], RULES.staging), []));
 test('staging: no v* tag rule', () => assert.deepEqual(checkEnvironment(env([]), br('development', 'main', 'release/*'), RULES.staging), ['no deployment tag rule "v*"']));
@@ -59,10 +61,10 @@ const run = (name, routes, extra = {}) => {
 };
 const cli = { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' };
 const base = 'repos/o/r/environments/';
-const ok = { [`${base}production`]: { status: 200, body: env([rule()]) }, [`${base}production/deployment-branch-policies?per_page=100`]: { status: 200, body: { branch_policies: tag } } };
+const ok = { [`${base}release`]: { status: 200, body: env([rule()]) }, [`${base}release/deployment-branch-policies?per_page=100`]: { status: 200, body: { branch_policies: tag } } };
 
-test('cli: 404 -> ::error:: + DEPLOY.md, exit 1 in production', cli, () => {
-  const r = run('production', {});
+test('cli: 404 -> ::error:: + DEPLOY.md, exit 1 for release', cli, () => {
+  const r = run('release', {});
   assert.equal(r.code, 1);
   assert.match(r.out, /::error::.*does not exist.*DEPLOY\.md/);
 });
@@ -75,23 +77,14 @@ test('cli: 404 on staging -> ::error::, exit 1; unknown environment -> ::warning
   assert.match(w.out, /::warning::/);
 });
 test('cli: 403 fails closed, never compliant', cli, () => {
-  const r = run('production', { [`${base}production`]: { status: 403 } });
+  const r = run('release', { [`${base}release`]: { status: 403 } });
   assert.notEqual(r.code, 0);
   assert.doesNotMatch(r.out, /::warning::/);
 });
 test('cli: compliant -> exit 0, no output', cli, () => {
-  const r = run('production', ok);
+  const r = run('release', ok);
   assert.equal(r.code, 0, r.out);
   assert.equal(r.out.trim(), '');
-});
-test('cli: exists output for the deploy preflight', cli, () => {
-  const out = join(dir, 'github-output');
-  writeFileSync(out, '');
-  run('production', {}, { GITHUB_OUTPUT: out });
-  assert.equal(readFileSync(out, 'utf8').trim(), 'exists=false');
-  writeFileSync(out, '');
-  run('production', ok, { GITHUB_OUTPUT: out });
-  assert.equal(readFileSync(out, 'utf8').trim(), 'exists=true');
 });
 const fork = 'repos/o/r/actions/permissions/fork-pr-contributor-approval';
 test('cli: fork approval compliant -> exit 0, no output', cli, () => {

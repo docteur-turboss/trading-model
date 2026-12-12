@@ -32,10 +32,6 @@ check to notify someone directly (email, SMS), not through this Alertmanager.
 
 Configure the heartbeat service with a 1 min period and a grace period of at least 10 min, or one failed send pages as a false positive.
 
-## High availability (production)
-
-Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl -n trading-model exec alertmanager-monitoring-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
-
 ## Loki and the trace pipeline
 
 Loki deletes logs older than 744 h (31 days), Jaeger keeps traces 72 h.

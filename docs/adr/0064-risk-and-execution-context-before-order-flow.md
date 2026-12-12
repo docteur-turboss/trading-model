@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Verified by:** `services/risk-execution/tests/unit/risk-execution.pre-trade.spec.ts`, `services/risk-execution/tests/unit/risk-execution.order-lifecycle.spec.ts`, `services/risk-execution/tests/unit/risk-execution.kill-switch.spec.ts`, `services/risk-execution/tests/unit/risk-execution.accounting.spec.ts`, `services/risk-execution/tests/unit/risk-execution.safeguards.spec.ts` (reconciliation, stale data, paper/live lock), `services/risk-execution/tests/drill/kill-switch-drill.spec.ts` (policy §7 drill, logged in docs/compliance/risk-drill-log.md), `deploy/helm/trading-model/values-production.yaml` (only production sets `DEPLOYMENT_ENV=production`; risk-execution stays one pod in Recreate, §10), `tests/alerts/alerting.test.yml`, `bun run api:check` (routes stay out of PUBLIC_ROUTES), `bun run deps:check`, `tests/contract/decision-consumer-routes.spec.ts` (the intent of the decision consumer reaches the intents route, ADR-0087)
+**Verified by:** `services/risk-execution/tests/unit/risk-execution.pre-trade.spec.ts`, `services/risk-execution/tests/unit/risk-execution.order-lifecycle.spec.ts`, `services/risk-execution/tests/unit/risk-execution.kill-switch.spec.ts`, `services/risk-execution/tests/unit/risk-execution.accounting.spec.ts`, `services/risk-execution/tests/unit/risk-execution.safeguards.spec.ts` (reconciliation, stale data, paper/live lock), `services/risk-execution/tests/drill/kill-switch-drill.spec.ts` (policy §7 drill, logged in docs/compliance/risk-drill-log.md), `deploy/helm/trading-model/values.yaml` (risk-execution stays one pod in Recreate, §10; no values set `DEPLOYMENT_ENV=production` while there is no production target, ADR-0098), `tests/alerts/alerting.test.yml`, `bun run api:check` (routes stay out of PUBLIC_ROUTES), `bun run deps:check`, `tests/contract/decision-consumer-routes.spec.ts` (the intent of the decision consumer reaches the intents route, ADR-0087)
 **Amended (issue #2689):** an intent carries its decision time, no longer the time of its price (§1, §7); the maximum age of 1 min applies to the decision, price freshness stays with `stale_price` and `price_gap`.
 **Amended (issue #3589):** the checks (`price_gap`, band, marketable limit) and the paper fill of a daily model use the freshest mark known to the service (the tick's), not the last daily close, which stays the decision price (§7).
 **Amended (issue #3354):** an `unknown` or `cancel_requested` order absent from the paper ledger is `expired`; `acknowledged` may become `broker_rejected` (§3).
@@ -93,7 +93,7 @@ Every limit has a hard ceiling in code that configuration cannot raise, and a co
 | Location | An execution mode read at startup (`paper` by default). `live` is accepted only when the deployment environment is production; the service refuses to start in any other combination: `live` outside production, `live` without live keys, `paper` with live keys present. |
 | Keys | Live broker keys exist only in the production Secret (SOPS file), never in compose, staging, CI or `.env.example`. Paper mode uses no broker key. |
 | Trace | Every order, event, metric and log line carries the mode. |
-| Proof | Specs on the startup check (each forbidden combination refuses to start). Only `values-production.yaml` of the chart sets `DEPLOYMENT_ENV=production`. |
+| Proof | Specs on the startup check (each forbidden combination refuses to start). No chart values set `DEPLOYMENT_ENV=production` while there is no production target (ADR-0098). |
 
 ### 7. Stale market data and abnormal markets
 

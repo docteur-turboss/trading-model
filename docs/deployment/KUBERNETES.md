@@ -6,9 +6,7 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 - Kubernetes cluster 1.28+ (tested with AKS, EKS, GKE, k3s)
 - Ingress controller (nginx-ingress recommended)
-- cert-manager for TLS certificate management; its CSI driver for the pods' SPIFFE certificates
-  is applied by `bash scripts/deploy-identity.sh cluster` (chart `cert-manager-csi-driver`,
-  `deploy/k8s/csi-driver/values.yaml`; rerun it when the chart version changes)
+- cert-manager for TLS certificate management
 - Default StorageClass for the ReadWriteOnce PVCs (MySQL, Redis,
   Prometheus, Grafana, Loki)
 - A ReadWriteMany StorageClass named `rwx-csi` (NFS, EFS, Azure Files...) for
@@ -17,19 +15,17 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
   `verticalpodautoscalers.autoscaling.k8s.io` (VPA, recommendations only: `updateMode: "Off"`,
   the HPAs own scaling, on CPU), cert-manager
   (`ClusterIssuer` `letsencrypt-prod`) and an `IngressClass` named `nginx`
-- Prometheus Operator CRDs: `bash scripts/deploy-identity.sh cluster` applies them at the chart's operator version (Helm never upgrades CRDs); rerun it when `deploy/k8s/scripts/release.sh` changes the kube-prometheus-stack version
-- CSIDriver `csi.cert-manager.io` (SPIFFE volumes of every pod, ADR-0011): `bash scripts/deploy-identity.sh cluster` installs it
+- Prometheus Operator CRDs (Helm never upgrades CRDs) and the cert-manager CSI driver
+  `csi.cert-manager.io` (SPIFFE volumes of every pod, ADR-0011; chart `cert-manager-csi-driver`,
+  `deploy/k8s/csi-driver/values.yaml`): `deploy.yml` applies both, pinned, with `release.sh cluster-prereqs`
 - metrics-server (APIService `v1beta1.metrics.k8s.io` `Available`), which the CPU HPAs read; checked when the render has an HPA
 - `deploy.yml` derives these from the rendered overlay (`deploy/k8s/scripts/check-prereqs.sh`) and
   refuses, listing what is missing, before the first apply
 - A CNI that enforces NetworkPolicies
-- Production with 2 nodes or more: reopen [ADR-0085](../adr/0085-single-mysql-pod-accepted.md)
+- One node ([ADR-0085](../adr/0085-single-mysql-pod-accepted.md)); 2 nodes or more: reopen it
   (`mysql-pdb` already blocks drains, ADR-0092)
 - One environment per cluster: the node agents (promtail) serve a
   single application namespace
-- Self-hosted nodes: data disk encrypted with LUKS2 + Clevis/Tang
-  ([Encryption at Rest](ENCRYPTION_AT_REST.md)); nothing in the cluster checks it:
-  run `deploy/host/check-encryption.sh` on each node
 - An age public key in the GitHub environment variable `BACKUP_AGE_RECIPIENTS`:
   the `db-backup` CronJob refuses to write unencrypted backups
 
@@ -63,15 +59,14 @@ The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-
 >
 > **Controller prerequisites (personal data, register activity 6):** in
 > ConfigMap `ingress-nginx-controller` set `disable-access-log: "true"` (full caller IP, User-Agent
-> and Referer otherwise; `deploy/staging-local/bootstrap.sh prereqs` does it; `check-prereqs.sh` fails a production deploy otherwise) and leave `use-forwarded-headers` unset, so the controller
+> and Referer otherwise; `deploy/staging-local/bootstrap.sh prereqs` does it; `check-prereqs.sh` warns otherwise) and leave `use-forwarded-headers` unset, so the controller
 > overwrites any `X-Forwarded-For` sent by the caller. The edge-proxy trusts that
 > header only from the pod CIDR of each environment (`edgeProxy.podCidr` of
-> `deploy/helm/trading-model/values-<env>.yaml`; set the production one to the
-> cluster's real pod CIDR before the first deploy) and logs the caller IP truncated (31 days in Loki). The
+> `deploy/helm/trading-model/values-<env>.yaml`, the cluster's real pod CIDR) and logs the caller IP truncated (31 days in Loki). The
 > controller's `error_log` keeps no request line but may show the peer IP: keep
 > node log rotation at 7 days or less.
 >
-> **The controller must see the caller's address.** In production expose it with
+> **The controller must see the caller's address.** On a real host expose it with
 > `externalTrafficPolicy: Local` or a load balancer that keeps the source (PROXY
 > protocol needs `use-proxy-protocol`), else the source is rewritten (SNAT), and
 > check once with a `curl` from a known address.
@@ -90,16 +85,12 @@ Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it
 
 Each overlay sets its public host names once, in
 `deploy/k8s/overlays/<env>/ingress-hosts.yaml` (keys `api` and `grafana`).
-`deploy.yml` refuses production while `example.com` is left (staging: warning).
+`deploy.yml` warns while `example.com` is left.
 DNS records, cert-manager and the ingress controller stay outside this repo.
-The production ingress is not reachable from the Internet (home network):
-the `letsencrypt-prod` ClusterIssuer must use a DNS-01 solver (zone on
-Cloudflare, API token limited to DNS Edit + Zone Read on that zone), HTTP-01
-cannot complete.
 
 ### 4. Deploy
 
-Staging and production deploy only through the `deploy.yml` workflow (digests, overlay, chart, pre-checks: see [DEPLOY.md](DEPLOY.md)).
+Staging deploys only through the `deploy.yml` workflow (digests, overlay, chart, pre-checks: see [DEPLOY.md](DEPLOY.md)).
 
 ## Scaling
 
@@ -107,7 +98,7 @@ HPAs (min, max, CPU target) are `services.<name>.hpa` in `deploy/helm/trading-mo
 
 ## Capacity and cost
 
-Computed from the production overlay and chart, commit `c73cc1e91`. Per-pod figures sum every container that declares
+Computed from the former production overlay and chart (commit `c73cc1e91`, removed until ADR-0098 is decided); recompute on the staging render below. Per-pod figures sum every container that declares
 resources.
 Init containers, CronJobs, Jobs and the `trading-model-node` agents are not counted.
 
@@ -125,8 +116,8 @@ Limits are rarely all reached; size nodes on the requests.
 Recompute (per container; multiply by replicas, or the HPA min/max above, and sum):
 
 ```bash
-{ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/production; echo ---
-  helm template t deploy/helm/trading-model -f deploy/helm/trading-model/values-production.yaml --set signalRegistry=x; } \
+{ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/staging; echo ---
+  helm template t deploy/helm/trading-model -f deploy/helm/trading-model/values-staging.yaml --set signalRegistry=x; } \
   | kubectl create --dry-run=client --validate=false -o json -f - \
   | jq -r 'select(.kind|IN("Deployment","StatefulSet")) | .metadata.name as $n | .spec.replicas as $r
       | .spec.template.spec.containers[]
@@ -196,10 +187,8 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 - Charts kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
   kube-state-metrics) and prometheus-blackbox-exporter, pinned in `release.sh render`;
   Loki, Jaeger, the OTel collector, node-exporter and promtail stay plain manifests
-- **Prometheus** `kubelet` / `cadvisor` jobs: production verifies the kubelet
-  certificate with the cluster CA, so nodes need `serverTLSBootstrap: true` and
-  approved `kubelet-serving` CSRs; staging overlays skip the check
-  ([runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))
+- **Prometheus** `kubelet` / `cadvisor` jobs: the staging overlays skip the kubelet
+  certificate check ([runbook-infrastructure](../operations/runbooks/runbook-infrastructure.md))
 - **Alertmanager** reads credentials from files of the Secret
   `alertmanager-credentials`, written by `deploy.yml` ([Alerting](../operations/ALERTING.md))
 
