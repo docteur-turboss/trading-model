@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Symptom to runbook index. For an `AppError` code seen in a response or log, see the [error code catalog](../reference/error-codes.md). For a firing alert, follow its `runbook_url` ([alert table](../operations/ALERTING.md)).
+Symptom to runbook index. For an `AppError` code seen in a response or log, see the [error code catalog](../reference/error-codes.md). For a firing alert, follow its `runbook_url` ([alerting.yml](../../deploy/k8s/infra/config/alerting.yml)).
 
 ---
 
