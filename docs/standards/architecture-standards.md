@@ -42,7 +42,7 @@ Each service exposes an HTTPS server with mTLS enabled. The internal container p
 
 ### Service Structure
 
-Services follow a hexagonal architecture: business logic is isolated in `domain/` + `application/`, driven by `adapters/` (controllers, routes) and backed by `infrastructure/` (Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
+Services follow a hexagonal architecture: business logic is isolated in `domain/` + `application/`, driven by and backed by `adapters/` (controllers, routes, Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
 
 ```
 services/<name>/
@@ -52,9 +52,7 @@ services/<name>/
 │   ├── adapters/           # Driven/driving adapters (HTTP controllers, routes, clients)
 │   │   ├── inbound/        # Express controllers, route definitions
 │   │   └── outbound/       # HTTP clients to other services
-│   ├── infrastructure/     # External integrations (Redis, MySQL, HTTP), config/env.ts (Zod env)
-│   ├── config/             # container.ts (composition root), metrics, service clients
-│   └── shared/             # Shared types, constants, utils
+│   └── config/             # env.ts (Zod env), container.ts (composition root), metrics, service clients
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -102,5 +100,4 @@ See [How to Add a New Service](../contributing/adding-a-service.md) for a step-b
 
 ## Known Technical Debt
 
-1. **Legacy path alias**: the `api-gateway` and `financial-scraper` tsconfigs still define a `config/*` `paths` alias that should be replaced with `node16` resolution.
-2. **Transitional re-export shims**: some barrel files (`export * from`) still preserve old import paths. A module move is a hard migration: every importer is rewritten, no re-export shim is added.
+1. **Transitional re-export shims**: some barrel files (`export * from`) still preserve old import paths. A module move is a hard migration: every importer is rewritten, no re-export shim is added.
