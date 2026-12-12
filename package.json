@@ -26,7 +26,6 @@
     "arch:check": "bun --bun depcruise packages/*/src services/*/src --config",
     "config:check": "node scripts/config-flags-check.mjs",
     "env-protection:test": "node --test scripts/check-environment-protection.test.mjs",
-    "preflight:test": "node --test scripts/preflight-summary.test.mjs",
     "compose-ports:check": "node scripts/compose-ports-check.mjs && node --test scripts/compose-ports-check.test.mjs",
     "test": "bun run --filter '*' test",
     "test:coverage": "bun run --filter '*' test --coverage",

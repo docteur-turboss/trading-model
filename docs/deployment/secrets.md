@@ -1,18 +1,16 @@
 # Application secrets (SOPS + age)
 
 Secret `trading-model-secrets` of each environment is committed encrypted in
-`deploy/k8s/overlays/<env>/secrets.enc.yaml` (`staging`, `staging-local`,
-`production`): a Kubernetes Secret manifest (`stringData`, no namespace) whose
+`deploy/k8s/overlays/<env>/secrets.enc.yaml` (`staging`, `staging-local`):
+a Kubernetes Secret manifest (`stringData`, no namespace) whose
 values SOPS encrypts with age. Key names stay readable. `.sops.yaml` gives one
-age recipient per GitHub environment: `staging` for the staging and
-staging-local files, `production` for production.
+age recipient per GitHub environment: `staging` for both files.
 
 `deploy.yml` decrypts with the private key held in the environment secret
 `SOPS_AGE_KEY` (sops reads it from the environment, never from a file):
 
 - **Check secrets**, before any change: required keys present, the file
-  decrypts, no `CHANGE_ME` value left, the Grafana OIDC keys in production
-  (`scripts/check-grafana-oidc.sh`, ADR-0063).
+  decrypts, no `CHANGE_ME` value left.
 - **Apply application secrets**, before the overlay and the chart:
   `sops decrypt <file> | release.sh apply-secrets <ns>`, so that the migration
   hooks and the restarted pods see the keys a release adds (issue #698). A rollback keeps the live Secret.
@@ -32,7 +30,7 @@ separated, ADR-0059), `GRAFANA_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
 `REDIS_TRADER_TRAINER_PASSWORD`, `REDIS_EXPORTER_PASSWORD`,
 `MYSQL_AUDIT_PASSWORD`.
 
-Required in production, optional elsewhere (ADR-0063): `GRAFANA_OIDC_ENABLED`,
+Optional (Grafana OIDC, ADR-0063): `GRAFANA_OIDC_ENABLED`,
 `GRAFANA_OIDC_CLIENT_ID`, `GRAFANA_OIDC_CLIENT_SECRET`, `GRAFANA_OIDC_AUTH_URL`,
 `GRAFANA_OIDC_TOKEN_URL`, `GRAFANA_OIDC_API_URL`,
 `GRAFANA_OIDC_ALLOWED_DOMAINS`, `GRAFANA_ROOT_URL`, `GRAFANA_BASIC_AUTH_ENABLED`.
@@ -70,7 +68,7 @@ mounts (ADR-0040).
 
 A quarterly reminder issue (workflow `Secret Rotation Reminder`) points here.
 `scripts/rotate-secrets.sh` sets the new value in `SECRETS_FILE` (default the
-production file), applies the Secret, restarts the consumers; commit the file
+staging-local file, `NAMESPACE` default `trading-model-staging`), applies the Secret, restarts the consumers; commit the file
 afterwards. It needs the environment's age key (`SOPS_AGE_KEY_FILE`).
 
 ```bash

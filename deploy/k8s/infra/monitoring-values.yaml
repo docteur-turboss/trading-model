@@ -1,7 +1,7 @@
 # Values of the kube-prometheus-stack chart (Prometheus Operator, Prometheus,
 # Alertmanager, Grafana, kube-state-metrics), rendered by `release.sh render`
 # into the overlay, then values deploy/k8s/overlays/<env>/monitoring-values.yaml.
-# The CRDs come first, from deploy-identity.sh cluster (docs/deployment/KUBERNETES.md).
+# The CRDs come first, from release.sh cluster-prereqs (docs/deployment/KUBERNETES.md).
 # Same names as before the chart where something depends on them: the
 # ServiceAccounts prometheus (SPIFFE ID, the services' /metrics ACL) and the
 # pod label app.kubernetes.io/component (NetworkPolicies, scrape jobs).
@@ -149,7 +149,7 @@ prometheus:
           - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
       {{- end }}
       # Pods of a component, exporter port (a sidecar in each database pod): Running,
-      # or ready for Alertmanager (a starting or draining pod is no failed target, ADR-0062).
+      # or ready for Alertmanager (a starting or draining pod is no failed target).
       {{- range $job, $p := dict "mysql" (list "mysql" "metrics") "redis" (list "redis" "metrics") "kube-state-metrics" (list "metrics" "http") "alertmanager" (list "alertmanager" "http-web") }}
       - job_name: '{{ $job }}'
         kubernetes_sd_configs:

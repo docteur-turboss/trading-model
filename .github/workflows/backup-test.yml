@@ -13,7 +13,6 @@ on:
       - 'scripts/restore*.sh'
       - 'scripts/fetch-offsite.sh'
       - 'scripts/verify-backup-key.sh'
-      - 'scripts/**identity*.sh'
       - 'scripts/rotate-secrets.sh'
       - 'deploy/backup/**'
       - 'tests/backup/**'

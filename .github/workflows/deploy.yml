@@ -4,12 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target environment'
+        description: 'Target environment (no production until ADR-0098 is decided)'
         required: true
         type: choice
         options:
           - staging
-          - production
       image_tag:
         description: 'Image tag to deploy (e.g. latest, v1.2.3)'
         required: true
@@ -29,21 +28,6 @@ on:
         required: false
         type: string
         default: 'trading-model-staging'
-      production_namespace:
-        description: 'Kubernetes namespace for production'
-        required: false
-        type: string
-        default: 'trading-model'
-      preflight_only:
-        description: 'Preflight: run every guard and a server-side dry-run, change nothing (docs/deployment/DEPLOY.md)'
-        required: false
-        type: boolean
-        default: false
-      allow_firing_alerts:
-        description: 'Production: deploy even if critical alerts fire before it (hotfix); they stop failing verify-release'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -70,62 +54,29 @@ jobs:
   check-environment:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      # Reads the production-ready objective issue (label objectif).
-      issues: read
-    outputs:
-      # Read by the preflight summary of the deploy job; a staging failure never blocks.
-      protection: ${{ (inputs.environment != 'production' && steps.protection.outcome == 'failure') && 'warning' || steps.protection.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A failing check only warns: it must not stop a staging deploy.
       - name: Check the environment protection
-        id: protection
-        # Only production blocks: staging gets warnings (a failing check there must not stop the deploy).
-        # Preflight goes on to list every other missing prerequisite.
-        continue-on-error: ${{ inputs.environment != 'production' || inputs.preflight_only }}
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.ENVIRONMENT_READ_TOKEN }}
           TARGET: ${{ inputs.environment }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            if [ "$TARGET" = production ]; then
-              echo "::error::Secret ENVIRONMENT_READ_TOKEN is not set: the production protection cannot be checked. See docs/deployment/DEPLOY.md (Protect the production environment)."
-              exit 1
-            fi
-            echo "::warning::Secret ENVIRONMENT_READ_TOKEN is not set: the '$TARGET' protection is not checked. See docs/deployment/DEPLOY.md (Protect the production environment)."
+            echo "::warning::Secret ENVIRONMENT_READ_TOKEN is not set: the '$TARGET' protection is not checked. See docs/deployment/DEPLOY.md (Protect the environments)."
             exit 0
           fi
           node scripts/check-environment-protection.mjs "$TARGET" "$GITHUB_REPOSITORY"
 
-      # Version stability and production readiness are separate: a stable
-      # vX.Y.Z ships after staging, but production waits until every audit of
-      # the production-ready objective is ready. The orchestrator keeps the
-      # count in the title of the issue labelled `objectif` ("n/m audits").
-      # No issue or an unreadable title = refused.
-      - name: Check the production-ready objective
-        if: ${{ inputs.environment == 'production' }}
-        continue-on-error: ${{ inputs.preflight_only }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title=$(gh issue list --repo "$GITHUB_REPOSITORY" --label objectif --state all --limit 1 --json title --jq '.[0].title // ""')
-          if [[ "$title" =~ ([0-9]+)/([0-9]+) ]] && [ "${BASH_REMATCH[2]}" -gt 0 ] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then
-            echo "Production-ready objective met: $title"
-            exit 0
-          fi
-          echo "::error::production waits for the production-ready objective (issue labelled objectif) to read n/n audits; found '${title:-no issue}'. See docs/deployment/DEPLOY.md (Before the first production deploy)."
-          exit 1
-
       # The self-hosted runner is persistent and the repository public: a fork
-      # pull request could add a job on it (issue #842). No continue-on-error,
-      # not even in preflight: a failure skips the deploy job, so the runner
-      # never starts and never receives KUBECONFIG_STAGING_*. Unreadable = refused.
+      # pull request could add a job on it (issue #842). A failure skips the
+      # deploy job, so the runner never starts and never receives
+      # KUBECONFIG_STAGING. Unreadable = refused.
       - name: Check fork pull request approval (self-hosted runner)
-        id: fork_approval
-        if: ${{ inputs.environment == 'staging' && vars.STAGING_RUNNER != '' }}
+        if: ${{ vars.STAGING_RUNNER != '' }}
         env:
           GH_TOKEN: ${{ secrets.ENVIRONMENT_READ_TOKEN }}
         run: |
@@ -135,27 +86,12 @@ jobs:
           fi
           node scripts/check-environment-protection.mjs --fork-approval "$GITHUB_REPOSITORY"
 
-      # Preflight stops here when the environment is missing (or unknown in
-      # production): the deploy job names it, and GitHub would create it
-      # unprotected. None of its secrets can exist yet anyway.
-      - name: Preflight without the environment
-        if: ${{ inputs.preflight_only && (steps.protection.outputs.exists == 'false' || (inputs.environment == 'production' && steps.protection.outputs.exists != 'true')) }}
-        env:
-          TARGET: ${{ inputs.environment }}
-        run: |
-          msg="GitHub environment '$TARGET' does not exist or could not be read (ENVIRONMENT_READ_TOKEN): create and protect it, then add its secrets (docs/deployment/DEPLOY.md, \"Before the first production deploy\"). No other prerequisite was checked."
-          echo "::error::$msg"
-          printf '### Deploy preflight: %s\n\n%s\n' "$TARGET" "$msg" >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
   deploy:
     needs: check-environment
-    # Not skipped-aware `success()`: a failed staging check is tolerated (continue-on-error), a failed production one blocks.
-    if: ${{ !failure() && !cancelled() }}
     # STAGING_RUNNER (repository variable): label of the self-hosted runner next
     # to a cluster GitHub cannot reach, e.g. the local kind staging
-    # (docs/deployment/STAGING_LOCAL.md). Production always runs on GitHub.
-    runs-on: ${{ (inputs.environment == 'staging' && vars.STAGING_RUNNER) || 'ubuntu-24.04' }}
+    # (docs/deployment/STAGING_LOCAL.md).
+    runs-on: ${{ vars.STAGING_RUNNER || 'ubuntu-24.04' }}
     environment: ${{ inputs.environment }}
     # Budget = 85 + 60 * DEPLOY_TIMEOUT_FACTOR min (145 at 1, 325 at 4), sum of the step caps:
     # fixed 85 = checks 10 + pre-migrate backup 30 + smoke 5 + market data 10 + verify 10 + rollback 10 + margin 10;
@@ -170,30 +106,21 @@ jobs:
       DEPLOY_TIMEOUT_FACTOR: ${{ vars.DEPLOY_TIMEOUT_FACTOR || '1' }}
       # Free-text inputs reach scripts through env only, never ${{ }} in run:.
       DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
-      ALLOW_FIRING_ALERTS: ${{ inputs.allow_firing_alerts }}
       GRAFANA_ALLOWED_CIDRS: ${{ vars.GRAFANA_ALLOWED_CIDRS }}
     steps:
-      # Manifests, node agents and migrations come from the released tag, not
-      # from the branch picked at dispatch: production only deploys a vX.Y.Z
-      # or vX.Y.Z-rc.N release (refused here, before the cluster is reached),
-      # the same tag forms release.yml publishes. A tag older
-      # than a script this workflow calls fails the deploy, on purpose.
+      # Manifests, node agents and migrations come from the released tag (the
+      # tag forms release.yml publishes), not from the branch picked at dispatch.
+      # A tag older than a script this workflow calls fails the deploy, on purpose.
       - name: Resolve release ref
-        continue-on-error: ${{ inputs.preflight_only }}
         id: ref
         shell: bash
         env:
-          ENV: ${{ inputs.environment }}
           TAG: ${{ inputs.image_tag }}
         run: |
           if [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "ref=refs/tags/v${TAG#v}" >> "$GITHUB_OUTPUT"
             echo "Checking out refs/tags/v${TAG#v}"
             exit 0
-          fi
-          if [ "$ENV" = "production" ]; then
-            echo "::error::production deploys a release only: image_tag must be vX.Y.Z[-prerelease] or X.Y.Z[-prerelease], got '$TAG'"
-            exit 1
           fi
           echo "::warning::image_tag '$TAG' is not a release: manifests and migrations come from the dispatch ref $GITHUB_REF, not from the image's release"
 
@@ -224,21 +151,12 @@ jobs:
           echo "Manifests and migrations from $sha"
 
       - name: Resolve namespace
-        continue-on-error: ${{ inputs.preflight_only }}
-        id: ns
         shell: bash
         env:
-          STAGING_NAMESPACE: ${{ inputs.staging_namespace }}
-          PRODUCTION_NAMESPACE: ${{ inputs.production_namespace }}
+          NS: ${{ inputs.staging_namespace }}
           K8S_OVERLAY: ${{ vars.K8S_OVERLAY }}
         run: |
-          if [ "$DEPLOY_ENVIRONMENT" = "staging" ]; then
-            NS="$STAGING_NAMESPACE"
-          else
-            NS="$PRODUCTION_NAMESPACE"
-          fi
           [[ "$NS" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ && ${#NS} -le 63 ]] || { echo "::error::Namespace is not a DNS-1123 label"; exit 1; }
-          echo "namespace=$NS" >> "$GITHUB_OUTPUT"
           echo "NAMESPACE=$NS" >> "$GITHUB_ENV"
           echo "Target namespace: $NS"
           # K8S_OVERLAY (variable of the GitHub environment): overlay directory
@@ -255,12 +173,9 @@ jobs:
           echo "Overlay: $OVERLAY, chart values: $VALUES"
           [[ $DEPLOY_TIMEOUT_FACTOR =~ ^[1-9][0-9]*$ ]] || { echo "::error::DEPLOY_TIMEOUT_FACTOR must be a positive integer"; exit 1; }
 
-      # An alert nobody receives is no alert: every environment (staging proves
-      # the chain before production) needs Slack, dead man's switch and Pushover
+      # An alert nobody receives is no alert: the environment needs Slack, dead man's switch and Pushover
       # secrets before anything is deployed (issue #815).
       - name: Check alert notification secrets
-        id: alert_secrets
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
@@ -285,55 +200,19 @@ jobs:
           # (kind v0.27.0); keep within one minor of the target clusters.
           version: 'v1.32.2'
 
-      # Two identities (ADR-0041, scripts/deploy-identity.sh): `app` (default
-      # kubeconfig) is limited to the application namespace; `cluster`
-      # (CLUSTER_KUBECONFIG) is used by the cluster-scope steps only. Both are
-      # base64 kubeconfigs with a bounded token.
-      - name: Configure kubeconfigs
-        id: kube
-        continue-on-error: ${{ inputs.preflight_only }}
+      # One base64 kubeconfig, admin of the local kind cluster (deploy/staging-local/bootstrap.sh kubeconfig):
+      # the steps below also apply cluster-scope objects (CRDs, ClusterRoles, node agents).
+      - name: Configure kubeconfig
         shell: bash
         env:
-          ENV: ${{ inputs.environment }}
-          NS: ${{ steps.ns.outputs.namespace }}
-          APP_KUBECONFIG: ${{ secrets[format('KUBECONFIG_{0}_APP', inputs.environment == 'production' && 'PRODUCTION' || 'STAGING')] }}
-          CLUSTER_KUBECONFIG_CONTENT: ${{ secrets[format('KUBECONFIG_{0}_CLUSTER', inputs.environment == 'production' && 'PRODUCTION' || 'STAGING')] }}
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_STAGING }}
         run: |
-          upper="${ENV^^}" missing=""
-          for v in APP CLUSTER; do
-            content="APP_KUBECONFIG"; [ "$v" = CLUSTER ] && content="CLUSTER_KUBECONFIG_CONTENT"
-            if [ -z "${!content}" ]; then
-              echo "::error::Missing secret KUBECONFIG_${upper}_$v (bash scripts/deploy-identity.sh ${v,,}, docs/deployment/DEPLOY.md)"
-              missing=1
-            fi
-          done
-          [ -z "$missing" ] || exit 1
+          [ -n "$KUBECONFIG_CONTENT" ] || { echo "::error::Missing secret KUBECONFIG_STAGING (docs/deployment/STAGING_LOCAL.md)"; exit 1; }
           umask 077
           mkdir -p "$RUNNER_TEMP/kube"
-          echo "$APP_KUBECONFIG" | base64 -d > "$RUNNER_TEMP/kube/config"
-          echo "$CLUSTER_KUBECONFIG_CONTENT" | base64 -d > "$RUNNER_TEMP/kube/cluster"
+          echo "$KUBECONFIG_CONTENT" | base64 -d > "$RUNNER_TEMP/kube/config"
           echo "KUBECONFIG=$RUNNER_TEMP/kube/config" >> "$GITHUB_ENV"
-          echo "CLUSTER_KUBECONFIG=$RUNNER_TEMP/kube/cluster" >> "$GITHUB_ENV"
-          # Token expiry (deploy-identity.sh: 168 h): fail with the date before any network call.
-          # token-expiry:begin
-          for v in APP CLUSTER; do
-            f=config; [ "$v" = CLUSTER ] && f=cluster
-            p="$(KUBECONFIG="$RUNNER_TEMP/kube/$f" kubectl config view --raw -o jsonpath='{.users[0].user.token}' | cut -d. -f2 | tr '_-' '/+')"
-            exp="$(printf '%s%s' "$p" "$(printf '%*s' $(((4 - ${#p} % 4) % 4)) '' | tr ' ' =)" | base64 -d 2>/dev/null | jq -r '.exp // empty' 2>/dev/null || true)"
-            [[ "$exp" =~ ^[0-9]+$ ]] || continue
-            at="$(date -u -d "@$exp" '+%Y-%m-%d %H:%M UTC')"
-            if [ "$exp" -le "$(date +%s)" ]; then
-              echo "::error::KUBECONFIG_${upper}_$v token expired on $at: regenerate with bash scripts/deploy-identity.sh ${v,,} (docs/deployment/DEPLOY.md)"
-              exit 1
-            elif [ "$exp" -le "$(( $(date +%s) + 86400 ))" ]; then
-              echo "::warning::KUBECONFIG_${upper}_$v token expires on $at: regenerate with bash scripts/deploy-identity.sh ${v,,}"
-            fi
-          done
-          # token-expiry:end
-          export KUBECONFIG="$RUNNER_TEMP/kube/config"
-          # cluster-info reads kube-system, which neither identity may.
-          kubectl auth can-i get deployments -n "$NS"
-          KUBECONFIG="$RUNNER_TEMP/kube/cluster" kubectl auth can-i get namespaces
+          KUBECONFIG="$RUNNER_TEMP/kube/config" kubectl auth can-i get deployments -n "$NAMESPACE"
 
       # release.yml pushes v1.2.3 as :1.2.3; the git tag form is accepted too.
       - name: Resolve image tag
@@ -369,7 +248,7 @@ jobs:
       # Deploy events in the alert channel (issue #435). The webhook stays in env:
       # never in the command line or the log; curl output is discarded.
       - name: Notify deployment start
-        if: ${{ always() && steps.tag.outcome == 'success' && !inputs.preflight_only }}
+        if: ${{ always() && steps.tag.outcome == 'success' }}
         shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
@@ -391,8 +270,6 @@ jobs:
       # the deploy before anything changes, and `rollout undo` goes back to the
       # previous image even when both deploys were :latest.
       - name: Resolve image digests
-        continue-on-error: ${{ inputs.preflight_only }}
-        id: digests
         shell: bash
         run: |
           REGISTRY="${{ steps.tag.outputs.registry }}"
@@ -419,8 +296,6 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Verify image signatures
-        id: signatures
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           REGISTRY: ${{ steps.tag.outputs.registry }}
@@ -466,9 +341,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
 
       - name: Check secrets
-        id: secrets
         if: ${{ !inputs.rollback }}
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
@@ -494,34 +367,23 @@ jobs:
             echo "::error::$file still holds CHANGE_ME placeholder values (docs/deployment/secrets.md)"
             exit 1
           fi
-          # Grafana OIDC (ADR-0063): production refuses a shared admin as the only access.
-          bash scripts/check-grafana-oidc.sh "$ENV" <"$file"
 
       # Grafana is reachable only from the operator's CIDRs (issue #1630; docs/deployment/DEPLOY.md).
       - name: Check Grafana allowed CIDRs
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           GRAFANA_ALLOWED_CIDRS: ${{ vars.GRAFANA_ALLOWED_CIDRS }}
         run: |
-          ENV="$DEPLOY_ENVIRONMENT"
           cidr='[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}|[0-9A-Fa-f:]+:[0-9A-Fa-f:]*/[0-9]{1,3}'
           if [ -z "$GRAFANA_ALLOWED_CIDRS" ]; then
-            msg="GRAFANA_ALLOWED_CIDRS is not set: the Grafana Ingress is open to the Internet (docs/deployment/DEPLOY.md)"
-            [ "$ENV" = "production" ] && { echo "::error::$msg"; exit 1; }
-            echo "::warning::$msg"
+            echo "::warning::GRAFANA_ALLOWED_CIDRS is not set: the Grafana Ingress is open to the Internet (docs/deployment/DEPLOY.md)"
           elif ! grep -qE "^($cidr)(,($cidr))*$" <<<"$GRAFANA_ALLOWED_CIDRS"; then
             echo "::error::GRAFANA_ALLOWED_CIDRS must be comma-separated CIDRs without spaces, got: $GRAFANA_ALLOWED_CIDRS"
             exit 1
           fi
 
-      # The Ingress hosts ship as example.com placeholders (issue #415): in
-      # production they would leave the API unreachable from outside while
-      # cert-manager keeps failing Let's Encrypt orders (rate limits). Checked
-      # before anything is applied; staging only warns.
+      # The Ingress hosts ship as example.com placeholders (issue #415): a warning only.
       - name: Check ingress hosts
-        id: ingress
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         run: |
           ENV="$DEPLOY_ENVIRONMENT"
@@ -529,58 +391,21 @@ jobs:
           hosts=$(grep -oE '[A-Za-z0-9.-]*example\.com' <<<"$rendered" | sort -u | tr '\n' ' ' || true)
           if [ -z "$hosts" ]; then
             echo "$ENV Ingress hosts are set"
-          elif [ "$ENV" = "production" ]; then
-            echo "::error::production Ingress hosts are still placeholders ($hosts): set the real names in deploy/k8s/overlays/production/ingress-hosts.yaml (docs/deployment/KUBERNETES.md, \"Set the Ingress hosts\")"
-            exit 1
           else
             echo "::warning::$ENV Ingress hosts are still placeholders ($hosts): set the real names in deploy/k8s/overlays/$OVERLAY/ingress-hosts.yaml"
           fi
           # edge-proxy trusts X-Forwarded-For only from this range: a wrong pod CIDR makes the edge rate limit global
           for v in $HELM_VALUES; do
             grep -q 'PLACEHOLDER' "deploy/helm/trading-model/values-$v.yaml" || continue
-            if [ "$ENV" = "production" ]; then
-              echo "::error::production edge-proxy still trusts the placeholder pod CIDR: set edgeProxy.podCidr in deploy/helm/trading-model/values-$v.yaml"
-              exit 1
-            fi
             echo "::warning::$ENV edge-proxy still trusts the placeholder pod CIDR: set edgeProxy.podCidr in deploy/helm/trading-model/values-$v.yaml"
           done
-
-      # The cluster identity may only read ClusterRoles, bindings, Namespaces and node-agent DaemonSets: an
-      # admin applies them (deploy-identity.sh cluster). A release that adds or
-      # changes one (3.1.0: prometheus-nodes) would make the next steps fail
-      # Forbidden half way: stop here with the admin command (issue #701).
-      - name: Check overlay ClusterRoles
-        id: cluster_rbac
-        continue-on-error: ${{ inputs.preflight_only }}
-        shell: bash
-        run: |
-          {
-            kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$OVERLAY"
-            echo ---
-            kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents"
-          } | KUBECONFIG="$CLUSTER_KUBECONFIG" bash deploy/k8s/scripts/check-cluster-rbac.sh \
-              --namespace "$NAMESPACE" --environment "$OVERLAY"
-
-      # The app identity cannot grant itself rights: a Role deploy-app created
-      # by an older deploy-identity.sh app lacks what the release needs (3.1.0:
-      # leases). Compared with app-role.yaml before any apply (issue #717).
-      - name: Check deploy-app Role
-        id: app_rbac
-        continue-on-error: ${{ inputs.preflight_only }}
-        shell: bash
-        run: |
-          bash deploy/k8s/scripts/check-app-rbac.sh \
-            --namespace "$NAMESPACE" --environment "$OVERLAY"
 
       # Anchor store of the audit chain (ADR-0027): an S3 bucket with Object
       # Lock (compliance mode), its own write-only credentials, not the backup
       # ones. Bucket, region and endpoint are variables of the GitHub
-      # environment, the credentials secrets. Production refuses to start
-      # audit-logger without it (AUDIT_ANCHOR_REQUIRED): checked here, before
-      # anything is applied. Unset elsewhere: the chain is verified only.
+      # environment, the credentials secrets. Checked here, before anything is
+      # applied. Unset: the chain is verified only.
       - name: Check audit chain anchor store
-        id: anchor
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           AUDIT_ANCHOR_BUCKET: ${{ vars.AUDIT_ANCHOR_BUCKET }}
@@ -595,9 +420,6 @@ jobs:
               # Existing Secret kept: its region goes through the same check below.
               AUDIT_ANCHOR_REGION="$(kubectl -n "$NS" get secret audit-anchor-s3 -o jsonpath='{.data.AUDIT_ANCHOR_REGION}' | base64 -d)"
               existing=1
-            elif [ "$DEPLOY_ENVIRONMENT" = "production" ]; then
-              echo "::error::AUDIT_ANCHOR_BUCKET is not set for production: audit-logger refuses to start without an anchor store (ADR-0027)"
-              exit 1
             else
               echo "::warning::AUDIT_ANCHOR_BUCKET is not set for $DEPLOY_ENVIRONMENT: the audit chain is verified but not anchored"
               exit 0
@@ -613,20 +435,12 @@ jobs:
           case " $allowed " in
             *" $AUDIT_ANCHOR_REGION "*) [ -n "$AUDIT_ANCHOR_REGION" ] && exit 0 ;;
           esac
-          msg="AUDIT_ANCHOR_REGION '${AUDIT_ANCHOR_REGION}' is empty or not in the allowed EU regions (${allowed}): anchors must stay in the EU (docs/compliance/third-party-dpas.md)"
-          if [ "$DEPLOY_ENVIRONMENT" = "production" ]; then
-            echo "::error::$msg"
-            exit 1
-          fi
-          echo "::warning::$msg"
+          echo "::warning::AUDIT_ANCHOR_REGION '${AUDIT_ANCHOR_REGION}' is empty or not in the allowed EU regions (${allowed}): anchors must stay in the EU (docs/compliance/third-party-dpas.md)"
 
-      # Critical alerts firing before the release changes anything. Staging:
-      # verify-release reports them but fails only on the alerts this release
-      # raises (some wait for a production-only fix). Production: a deploy never
-      # starts over a firing critical alert, unless allow_firing_alerts (hotfix,
-      # logged with the actor). Prometheus unreachable = empty baseline.
+      # Critical alerts firing before the release changes anything: verify-release
+      # reports them but fails only on the alerts this release raises.
+      # Prometheus unreachable = empty baseline.
       - name: Record critical alerts firing before the deploy
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
           f="$RUNNER_TEMP/alerts-before-deploy"
@@ -634,44 +448,26 @@ jobs:
             { echo "::warning::Prometheus unreachable: no baseline, every critical alert fails verify-release"; : >"$f"; }
           if [ -s "$f" ]; then
             names="$(jq -rs 'map(.alertname) | unique | join(",")' "$f")"
-            if [ "$DEPLOY_ENVIRONMENT" = production ]; then
-              if [ "$ALLOW_FIRING_ALERTS" != true ]; then
-                echo "::error::Critical alerts firing before the deploy: ${names}. Resolve them first, or rerun with allow_firing_alerts for a hotfix; nothing was changed."
-                exit 1
-              fi
-              echo "::warning::allow_firing_alerts set by ${GITHUB_ACTOR}: production deploy over firing critical alerts ${names}"
-            fi
             echo "::warning::Critical alerts firing before the deploy (not blocking): ${names}"
           fi
           echo "VERIFY_BASELINE_FILE=$f" >>"$GITHUB_ENV"
 
-      # Namespace and the other cluster-scope objects of the overlay: the
-      # cluster identity applies them,
-      # the application identity applies the rest ("Apply overlay").
-      - name: Apply cluster-scope objects
-        if: ${{ !inputs.preflight_only }}
-        id: cluster_scope
-        shell: bash
-        run: |
-          export KUBECONFIG="$CLUSTER_KUBECONFIG"
-          kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$OVERLAY" |
-            bash scripts/split-cluster-scope.sh cluster | kubectl apply -f -
-
       # Before the migrations: db-migrate-user and the pods the overlay restarts read the keys a
       # release adds (issue #698). A rollback keeps the live Secret.
+      # First deploy: the namespace before its Secret (the overlay labels it later).
       - name: Apply application secrets
-        if: ${{ !inputs.preflight_only && !inputs.rollback }}
+        if: ${{ !inputs.rollback }}
         id: apply_secrets
         shell: bash
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
+          kubectl get namespace "$NAMESPACE" >/dev/null 2>&1 || kubectl create namespace "$NAMESPACE"
           sops decrypt "deploy/k8s/overlays/$OVERLAY/secrets.enc.yaml" |
             bash deploy/k8s/scripts/release.sh apply-secrets "$NAMESPACE"
 
       # Writes the anchor store checked above ("Check audit chain anchor store").
       - name: Configure audit chain anchor store
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           AUDIT_ANCHOR_BUCKET: ${{ vars.AUDIT_ANCHOR_BUCKET }}
@@ -696,10 +492,9 @@ jobs:
             --from-env-file="$envfile" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # The release checks read their API key here, not in trading-model-secrets (ADR-0041, issue #2791).
+      # The release checks read their API key here, not in trading-model-secrets (issue #2791).
       # The value is the secret part of an AUTH_TOKENS entry with scope read.
       - name: Configure gateway API check key
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           GATEWAY_CANARY_KEY: ${{ secrets.GATEWAY_CANARY_KEY }}
@@ -720,8 +515,6 @@ jobs:
       # The bucket's region must also be in BACKUP_S3_ALLOWED_REGIONS (EU by
       # default, GDPR art. 44).
       - name: Check off-site backup bucket immutability
-        id: bucket
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
@@ -797,8 +590,6 @@ jobs:
       # change; unset variable: the existing backup-encryption ConfigMap is
       # checked instead (it is left as it is by "Configure backup encryption").
       - name: Check backup encryption recipients
-        id: recipients
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
@@ -821,8 +612,6 @@ jobs:
       # backup-encryption, Secret trading-model-backup-s3). Other environments
       # warn. Checked before any change.
       - name: Check backup configuration is present
-        id: backup_config
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         env:
           BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
@@ -836,7 +625,6 @@ jobs:
       # Notification credentials, mounted as files by Alertmanager and read at
       # send time (no restart needed). Keys left unset are left out.
       - name: Configure alert notifications
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
@@ -868,7 +656,6 @@ jobs:
       # the repository and its run logs are public. Before the overlay, so
       # financial-scraper starts with it. Unset: the ConfigMap is left as it is.
       - name: Configure signal sources contact
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           SIGNAL_CONTACT_EMAIL: ${{ secrets.SIGNAL_CONTACT_EMAIL }}
@@ -882,17 +669,20 @@ jobs:
             --from-literal=SIGNAL_CONTACT_EMAIL="$SIGNAL_CONTACT_EMAIL" \
             --dry-run=client -o yaml | kubectl apply -f -
 
+      # Prometheus Operator CRDs and the cert-manager CSI driver, at the versions of this release.
+      # A rollback keeps those of the release it leaves.
+      - name: Install cluster prerequisites
+        if: ${{ !inputs.rollback }}
+        shell: bash
+        run: bash deploy/k8s/scripts/release.sh cluster-prereqs
+
       # CRDs of non-native kinds (VPA, cert-manager...), StorageClasses,
       # IngressClasses and the cert-manager ClusterIssuer come from the render
       # itself. Missing ones stop the deploy here, not half way through the
       # apply (issue #419).
-      # Reads CRDs, StorageClasses, IngressClasses, ClusterIssuers, CSIDrivers: cluster identity (ADR-0041).
       - name: Check cluster prerequisites
-        id: prereqs
-        continue-on-error: ${{ inputs.preflight_only }}
         shell: bash
         run: |
-          ENV="$DEPLOY_ENVIRONMENT"
           {
             bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG"
             echo ---
@@ -900,70 +690,24 @@ jobs:
             echo ---
             # shellcheck disable=SC2086 # HELM_VALUES is a space-separated list
             bash deploy/k8s/scripts/release.sh template "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" $HELM_VALUES
-          } | KUBECONFIG="$CLUSTER_KUBECONFIG" bash deploy/k8s/scripts/check-prereqs.sh
-
-      # Preflight (issue #805): what the three apply steps would send, through
-      # the API server with --dry-run=server and both identities (ADR-0041).
-      # Nothing is persisted; the steps that write are all skipped.
-      - name: Dry-run the release (preflight)
-        id: dry_run
-        if: ${{ inputs.preflight_only }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          {
-            bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG"
-            echo ---
-            # shellcheck disable=SC2086 # HELM_VALUES is a space-separated list
-            bash deploy/k8s/scripts/release.sh template "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" $HELM_VALUES
-          } | bash deploy/k8s/scripts/release.sh dry-run "$NAMESPACE" "deploy/k8s/overlays/$OVERLAY/node-agents"
-
-      # Every guard above ran (continue-on-error in preflight): one table, and
-      # the job fails if any of them would have stopped a real deploy.
-      - name: Preflight summary
-        if: ${{ success() && inputs.preflight_only }}
-        shell: bash
-        env:
-          ENV: ${{ inputs.environment }}
-          TAG: ${{ inputs.image_tag }}
-          CHECKS: |
-            GitHub environment protection=${{ needs.check-environment.outputs.protection }}
-            Release tag=${{ steps.ref.outcome }}
-            Namespace and overlay=${{ steps.ns.outcome }}
-            Alert notification secrets=${{ steps.alert_secrets.outcome }}
-            Kubeconfigs KUBECONFIG_<ENV>_APP / _CLUSTER=${{ steps.kube.outcome }}
-            Image digests of the tag=${{ steps.digests.outcome }}
-            Image signatures=${{ startsWith(inputs.image_tag, 'tree-') && steps.signatures.outcome == 'failure' && 'warning' || steps.signatures.outcome }}
-            Secrets (SOPS file decrypts, no placeholder, keys)=${{ steps.secrets.outcome }}
-            Ingress hosts=${{ steps.ingress.outcome }}
-            Overlay ClusterRoles (deploy-identity.sh cluster)=${{ steps.cluster_rbac.outcome }}
-            deploy-app Role (deploy-identity.sh app)=${{ steps.app_rbac.outcome }}
-            Audit chain anchor store (AUDIT_ANCHOR_*)=${{ steps.anchor.outcome }}
-            Off-site backup bucket Object Lock=${{ steps.bucket.outcome }}
-            Backup encryption recipients=${{ steps.recipients.outcome }}
-            Backup configuration present=${{ steps.backup_config.outcome }}
-            Cluster prerequisites (CRDs, classes, issuers)=${{ steps.prereqs.outcome }}
-            Server-side dry-run of the apply=${{ steps.dry_run.outcome }}
-        run: bash scripts/preflight-summary.sh "$ENV" "$TAG"
+          } | bash deploy/k8s/scripts/check-prereqs.sh
 
       # promtail + node-exporter, in the privileged trading-model-node
       # namespace: the application namespace (restricted) cannot host them.
       - name: Apply node agents
-        if: ${{ !inputs.preflight_only }}
         id: node_agents
         shell: bash
         run: |
-          kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents" |
-            KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply -f -
+          kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents" | kubectl apply -f -
 
       # MySQL dump from the db-backup CronJob: the restore point of a destructive migration.
       - name: Check the live schema is known to the rollback target
-        if: ${{ inputs.rollback && !inputs.preflight_only }}
+        if: ${{ inputs.rollback }}
         shell: bash
         run: bash workflow-src/deploy/k8s/scripts/release.sh schema-check "$NAMESPACE" scripts/migrations
 
       - name: Back up MySQL before migrations
-        if: ${{ !inputs.preflight_only && !inputs.rollback }}
+        if: ${{ !inputs.rollback }}
         shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh pre-migrate-backup "$NAMESPACE" \
@@ -971,19 +715,16 @@ jobs:
 
       # Revision of the Redis StatefulSet before the release: "Rollback on failure" returns to it.
       - name: Record Redis revisions
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh record-redis "$NAMESPACE" >"$RUNNER_TEMP/redis-revisions"
 
       # Databases and observability (kustomize overlay); the services are the chart ("Deploy the services").
       - name: Apply overlay
-        if: ${{ !inputs.preflight_only }}
         id: apply
         shell: bash
         run: |
-          bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG" |
-            bash scripts/split-cluster-scope.sh app >"$RUNNER_TEMP/app.yaml"
+          bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG" >"$RUNNER_TEMP/app.yaml"
           # Redis last ("Roll Redis"), except on a first deploy.
           bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/release.sh" apply "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
           # Full rollback: NetworkPolicies only N has (default-deny-all) would cut N-1 pods off DNS.
@@ -994,12 +735,10 @@ jobs:
 
       # Public age key(s) the db-backup CronJob encrypts every dump for (the
       # private keys never enter the cluster). Environment variable of the
-      # GitHub environment; without it the backup job refuses to run (production
-      # refuses to deploy: "Check backup configuration is present"). Its
+      # GitHub environment; without it the backup job refuses to run. Its
       # recipients were checked before the overlay ("Check backup encryption
-      # recipients": at least 2 distinct keys in production).
+      # recipients").
       - name: Configure backup encryption
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
@@ -1020,7 +759,6 @@ jobs:
       # Secret is left as it is. Its Object Lock was
       # checked before the overlay ("Check off-site backup bucket immutability").
       - name: Configure off-site backup copy
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
@@ -1069,7 +807,6 @@ jobs:
       # as user migrator, ADR-0040) before the Deployments roll; a failure returns the chart to its
       # previous revision. A full rollback skips the migrations (--no-hooks).
       - name: Deploy the services
-        if: ${{ !inputs.preflight_only }}
         id: app
         shell: bash
         run: |
@@ -1082,7 +819,6 @@ jobs:
             bash deploy/k8s/scripts/release.sh index-build "$NAMESPACE" "${{ steps.tag.outputs.registry }}/db-migrate@$(awk '$1 == "db-migrate" { print $2 }' "$RUNNER_TEMP/image-digests")"
 
       - name: Roll Redis
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
           # A rollback target may predate the restart to an older Redis (issue #3783): the workflow's own script.
@@ -1090,34 +826,29 @@ jobs:
 
       # Runs on the new version, after the rollout; a failure triggers the rollback below.
       - name: Smoke test
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh smoke-test "$NAMESPACE"
 
       # financial-scraper rolls with Recreate: collection pauses about a minute.
-      # Production fails (and rolls back) when candles do not come back in time;
-      # staging only warns.
+      # Candles not back in time only warn.
       - name: Verify market data resumed
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         run: |
-          export MARKET_DATA_RECOVERY_TIMEOUT=600
-          [ "$DEPLOY_ENVIRONMENT" = production ] || export MARKET_DATA_RECOVERY_MODE=warn
+          export MARKET_DATA_RECOVERY_TIMEOUT=600 MARKET_DATA_RECOVERY_MODE=warn
           bash deploy/k8s/scripts/release.sh verify-market-data "$NAMESPACE"
 
       # Functional gate over an observation window: API call through edge-proxy
       # (the key is read from the cluster Secret and never printed), fresh market
       # data, no critical alert. A failure triggers the rollback below.
       - name: Verify release
-        if: ${{ !inputs.preflight_only }}
         shell: bash
         env:
           VERIFY_WINDOW_SECONDS: ${{ vars.VERIFY_WINDOW_SECONDS || '600' }}
           VERIFY_INTERVAL_SECONDS: ${{ vars.VERIFY_INTERVAL_SECONDS || '60' }}
           VERIFY_EXTERNAL_URL: ${{ vars.VERIFY_EXTERNAL_URL }}
-          # Missing market data only warns in staging (verify-market-data above).
-          VERIFY_REQUIRE_FRESH_DATA: ${{ inputs.environment == 'production' && 'true' || 'false' }}
+          # Missing market data only warns (verify-market-data above).
+          VERIFY_REQUIRE_FRESH_DATA: 'false'
         run: |
           bash deploy/k8s/scripts/release.sh verify-release "$NAMESPACE"
 
@@ -1127,7 +858,7 @@ jobs:
       # goes back to its previous revision. Redis goes back to its recorded revision.
       - name: Rollback on failure
         id: rollback
-        if: ${{ (failure() || cancelled()) && steps.apply.outcome != 'skipped' && !inputs.preflight_only }}
+        if: ${{ (failure() || cancelled()) && steps.apply.outcome != 'skipped' }}
         shell: bash
         run: |
           failed=0
@@ -1149,10 +880,9 @@ jobs:
       # what the earlier steps already changed (none of it is undone automatically).
       - name: Report state left before the overlay
         id: prestate
-        if: ${{ (failure() || cancelled()) && steps.apply.outcome == 'skipped' && !inputs.preflight_only }}
+        if: ${{ (failure() || cancelled()) && steps.apply.outcome == 'skipped' }}
         shell: bash
         env:
-          CLUSTER_SCOPE: ${{ steps.cluster_scope.outcome }}
           NODE_AGENTS: ${{ steps.node_agents.outcome }}
           SECRETS: ${{ steps.apply_secrets.outcome }}
         run: |
@@ -1160,7 +890,6 @@ jobs:
             echo "### Deploy stopped before \"Apply overlay\""
             echo "Overlay and chart not applied (still on the previous release): nothing to roll back."
             echo "Already changed by earlier steps, never undone automatically:"
-            echo "- cluster-scope objects: $CLUSTER_SCOPE"
             echo "- node agents (trading-model-node): $NODE_AGENTS"
             echo "- application secrets (trading-model-secrets): $SECRETS"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -1168,7 +897,7 @@ jobs:
       # Deploy events in the alert channel (issue #435). The webhook stays in env:
       # never in the command line or the log; curl output is discarded.
       - name: Notify deployment result
-        if: ${{ always() && steps.tag.outcome != 'skipped' && !inputs.preflight_only }}
+        if: ${{ always() && steps.tag.outcome != 'skipped' }}
         shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
@@ -1179,7 +908,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash deploy/k8s/scripts/notify-slack.sh
 
-      - name: Remove the kubeconfigs
+      - name: Remove the kubeconfig
         if: ${{ always() }}
         shell: bash
         run: rm -rf "$RUNNER_TEMP/kube"

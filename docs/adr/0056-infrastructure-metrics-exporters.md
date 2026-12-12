@@ -2,18 +2,18 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Related:** [ADR-0011](./0011-spiffe-workload-identity.md) (exporters speak plain HTTP, no SVID), [ADR-0041](./0041-least-privilege-deploy-identities.md) (new ClusterRole applied by the admin, new DaemonSet in the node-agents identity), [ADR-0047](./0047-redis-isolation-per-service.md) (new ACL user `exporter`), [ADR-0051](./0051-mysql-retention-cronjob.md) (same model for the MySQL user), ADR-0048 (deleted)
+**Related:** [ADR-0011](./0011-spiffe-workload-identity.md) (exporters speak plain HTTP, no SVID), [ADR-0047](./0047-redis-isolation-per-service.md) (new ACL user `exporter`), [ADR-0051](./0051-mysql-retention-cronjob.md) (same model for the MySQL user), ADR-0048 (deleted)
 **Verified by:** `tests/alerts/alerting.test.yml`, `scripts/observability-gate.mjs`, `packages/persistence/tests/db/redis.db.spec.ts`, `tests/k8s/run-kind.sh`
 
 ## Context
 
-Prometheus saw no infrastructure: full disks, broken replication or quorum, OOMKills went unnoticed (issue #601, owner chose option 1). Constraints: no Helm, `restricted` application namespace, no cluster-scope RBAC write for deploy identities (ADR-0041).
+Prometheus saw no infrastructure: full disks, broken replication or quorum, OOMKills went unnoticed (issue #601, owner chose option 1). Constraints: no Helm, `restricted` application namespace.
 
 ## Decision
 
 1. **Pods and workloads: kube-state-metrics** (Deployment of the kube-prometheus-stack chart since issue #3905, application namespace, `restricted`), limited by a **Role** to `list/watch` pods, PVCs, Deployments and StatefulSets of its own namespace (`--namespaces`, `--resources`). No ClusterRole: it sees neither nodes nor other namespaces.
 2. **Nodes: node-exporter** DaemonSet in the privileged node namespace `trading-model-node` (host network and PID, `/proc`, `/sys`, `/` read-only), listening on the node address, tolerating every taint. Never in the application namespace.
-3. **Containers and PVC usage: the kubelet.** Prometheus scrapes `/metrics` (`kubelet_volume_stats_*`) and `/metrics/cadvisor` (`container_*`) on port 10250 of each node with its ServiceAccount token. ClusterRole **`prometheus-nodes`**: `nodes` get/list/watch, **`nodes/metrics` get**: never `nodes/proxy` (exec in any pod). Cluster-scope RBAC, so applied by an admin with `scripts/deploy-identity.sh cluster` like the promtail one; `deploy-cluster` can only read it. The kubelet serving certificate is self-signed on most clusters, so it is not verified (the token still authenticates Prometheus). Only the series the rules use are kept (`metric_relabel_configs`).
+3. **Containers and PVC usage: the kubelet.** Prometheus scrapes `/metrics` (`kubelet_volume_stats_*`) and `/metrics/cadvisor` (`container_*`) on port 10250 of each node with its ServiceAccount token. ClusterRole **`prometheus-nodes`**: `nodes` get/list/watch, **`nodes/metrics` get**: never `nodes/proxy` (exec in any pod). Cluster-scope RBAC, in the overlay like the promtail one. The kubelet serving certificate is self-signed on most clusters, so it is not verified (the token still authenticates Prometheus). Only the series the rules use are kept (`metric_relabel_configs`).
 4. **Databases: one exporter sidecar per database pod**, so each member is seen (master and replicas), reached on `127.0.0.1`, port `metrics` open to the Prometheus pod only (NetworkPolicy), plain HTTP like otel-collector and backup-metrics (no SVID: ADR-0011 covers the services). Images pinned by digest. Adding them rolls the database StatefulSets once.
    - `mysqld-exporter`, MySQL user **`exporter`**: `PROCESS, REPLICATION CLIENT` on `*.*`, `SELECT` on `performance_schema.*`, 3 connections at most; created by Job `db-migrate-user`, password `MYSQL_EXPORTER_PASSWORD` (same model as `retention`, ADR-0051).
    - `redis_exporter` in the Redis pod, ACL user **`exporter`** (`redis.sh`): `PING INFO CLIENT SETNAME SLOWLOG GET/LEN LATENCY LATEST/HISTOGRAM`, no key, never `CONFIG GET`. Password `REDIS_EXPORTER_PASSWORD`.
@@ -23,7 +23,7 @@ Prometheus saw no infrastructure: full disks, broken replication or quorum, OOMK
 
 ## Consequences
 
-- Before the first deploy that contains it: an admin runs `scripts/deploy-identity.sh cluster` (ClusterRole `prometheus-nodes`), and both password keys are added to `trading-model-secrets` (`docs/deployment/secrets.md`). Compose hosts add `MYSQL_EXPORTER_PASSWORD` to `.env`.
+- Before the first deploy that contains it: both password keys are added to `trading-model-secrets` (`docs/deployment/secrets.md`). Compose hosts add `MYSQL_EXPORTER_PASSWORD` to `.env`.
 - The first deploy restarts the MySQL and Redis StatefulSets one pod at a time (new sidecar). `deploy.yml` applies the Secret before the migrations (issue #698): `db-migrate-user` then creates the MySQL `exporter` user and the restarted Redis pods read `REDIS_EXPORTER_PASSWORD`. The kind CI job upgrades an N-1 without the keys and checks `min(mysql_up)` and `min(redis_up)`.
 - An exporter that cannot log in reports its database down (`MySQLDown`, `RedisDown`): the runbook starts with the exporter logs.
 - PVC usage needs a volume driver that reports statistics (`local-path` on kind does not: no series, no alert).

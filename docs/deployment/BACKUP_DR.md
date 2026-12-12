@@ -82,7 +82,7 @@ kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-ma
 
 The `mysql` system schema is not dumped; users come from the deployment.
 Every dump is streamed through `age` before it touches a disk (`.age` files):
-[Encryption at Rest](ENCRYPTION_AT_REST.md#2-backups-age).
+[Encryption at Rest](ENCRYPTION_AT_REST.md#backups-age).
 
 ### Run manifest
 
@@ -275,7 +275,7 @@ ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`)
 
 **Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
 
-- **Before the first production deploy (manual):** `MYSQL_RETENTION_PASSWORD` in the production SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
+- **Before the first deploy of an environment (manual):** `MYSQL_RETENTION_PASSWORD` in its SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
 - Run now: `kubectl -n trading-model create job retention-manual --from=cronjob/db-retention`, then `kubectl -n trading-model logs job/retention-manual`.
 - Suspend: `kubectl -n trading-model patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
@@ -561,20 +561,18 @@ credentials of the cloud account (not the ones stored in the cluster);
    - check that the new region's egress, and any IP or VPC condition of the
      bucket policy, allow the access.
 
-4. **GitHub environment.** In the environment (`production` or `staging`)
-   update:
+4. **GitHub environment.** In the environment `staging` update:
 
    | Kind | Name | Change |
    | ---- | ---- | ------ |
-   | secret | `KUBECONFIG_<ENV>_APP` and `KUBECONFIG_<ENV>_CLUSTER` | base64 kubeconfigs of the new cluster (`scripts/deploy-identity.sh`, DEPLOY.md "Deploy identities") |
+   | secret | `KUBECONFIG_STAGING` | base64 kubeconfig of the new cluster (`bash deploy/staging-local/bootstrap.sh kubeconfig`) |
    | variables | `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` | only if the bucket changed |
    | secrets | `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | only if the credentials changed |
    | variable | `BACKUP_AGE_RECIPIENTS` | unchanged (two distinct recipients in production, `BACKUP_MIN_RECIPIENTS=2`) |
    | variables | `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_ENDPOINT` | only if the bucket changed |
    | secrets | `AUDIT_ANCHOR_ACCESS_KEY_ID`, `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | only if the credentials changed |
 
-   `deploy.yml` stops before any change when the production anchor bucket or
-   the backup recipients are missing.
+   `deploy.yml` checks the anchor bucket and the backup recipients before any change.
 
 5. **Deploy the platform.** Actions → **Deploy** → environment and
    `image_tag` (the last released tag, resolved to digests); see

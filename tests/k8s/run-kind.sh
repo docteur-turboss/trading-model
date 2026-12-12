@@ -159,9 +159,7 @@ node_digests() {
 		ref="ghcr.io/trading-model/$img"
 		digest="$(docker exec "$node" ctr -n k8s.io images ls "name==$ref:$1" | awk 'NR == 2 {print $3}')"
 		[ -n "$digest" ] || fail "$ref:$1 is not in the kind node" || return
-		for n in $("$KIND" get nodes --name "$CLUSTER"); do # every node: a pod may land on a worker (KIND_NODES=3)
-			docker exec "$n" ctr -n k8s.io images tag --force "$ref:$1" "$ref@$digest" >/dev/null
-		done
+		docker exec "$node" ctr -n k8s.io images tag --force "$ref:$1" "$ref@$digest" >/dev/null
 		echo "$img $digest"
 	done
 }
@@ -247,10 +245,7 @@ cluster() {
 		log "cluster $CLUSTER already exists"
 	else
 		# A failed create (kindest/node pull) leaves a half-made cluster: drop it between attempts.
-		# KIND_NODES=3: the group that proves the production topology (tests/k8s/kind-three-nodes.yaml, #2657).
-		local config=()
-		[ "${KIND_NODES:-1}" != 3 ] || { config=(--config "$ROOT/tests/k8s/kind-three-nodes.yaml"); mkdir -p /tmp/kind-rwx; }
-		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s "${@:2}"' "$KIND" "$CLUSTER" "${config[@]}"
+		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s' "$KIND" "$CLUSTER"
 	fi
 	# Prerequisite of mysql-tls.yaml (ADR-0060), as on a real cluster (deploy/staging-local/bootstrap.sh).
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
@@ -258,46 +253,10 @@ cluster() {
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
 }
 
-# Selects the credentials of the current (sub)shell. Once `identities` has run,
-# every deploy step uses deploy-app (KUBECONFIG) and deploy-cluster
-# (CLUSTER_KUBECONFIG) as deploy.yml does (ADR-0041); before, the kind admin.
-use_kube() {
-	if [ -f "$WORK/app.kubeconfig" ]; then
-		export KUBECONFIG="$WORK/app.kubeconfig" CLUSTER_KUBECONFIG="$WORK/cluster.kubeconfig"
-	else
-		kubectl config use-context "kind-${CLUSTER}" >/dev/null
-	fi
-}
-
-# Fails with `$1` unless command `${@:2}` is refused as Forbidden.
-forbidden() {
-	local out
-	if out="$("${@:2}" 2>&1)" || ! grep -qi forbidden <<<"$out"; then
-		fail "$1 (or failed other than Forbidden): $out"
-	fi
-}
-
-# The two deploy identities, created as admin after the N-1 deploy (as in production),
-# then the rights ADR-0041 promises are checked for real.
-identities() {
-	log "creating the deploy-app and deploy-cluster identities (admin)"
-	(cd "$ROOT" && kubectl config use-context "kind-${CLUSTER}" >/dev/null &&
-		bash scripts/deploy-identity.sh app --namespace "$NS" >"$WORK/app.kubeconfig" &&
-		bash scripts/deploy-identity.sh cluster --namespace "$NS" --environment staging >"$WORK/cluster.kubeconfig") || return 1
-	local as_cluster="kubectl --kubeconfig $WORK/cluster.kubeconfig" as_app="kubectl --kubeconfig $WORK/app.kubeconfig"
-	forbidden "deploy-cluster could bind itself to promtail" $as_cluster create clusterrolebinding x --clusterrole=promtail --serviceaccount="$NS:deploy-cluster" || return
-	# stderr dropped: kubectl warns that nodes/proxy is not namespace scoped, which is not the answer
-	[ "$($as_cluster auth can-i get nodes/proxy 2>/dev/null || true)" = no ] || fail "deploy-cluster can get nodes/proxy" || return
-	[ "$($as_app auth can-i get secrets -n kube-system 2>/dev/null || true)" = no ] || fail "deploy-app can read Secrets of kube-system" || return
-	forbidden "deploy-cluster could relabel the application namespace" $as_cluster label namespace "$NS" pod-security.kubernetes.io/enforce=privileged --overwrite || return
-	forbidden "deploy-cluster could create a DaemonSet in trading-model-node" $as_cluster -n trading-model-node create -f - <<<'{"apiVersion":"apps/v1","kind":"DaemonSet","metadata":{"name":"rogue"},"spec":{"selector":{"matchLabels":{"a":"b"}},"template":{"metadata":{"labels":{"a":"b"}},"spec":{"containers":[{"name":"c","image":"busybox"}]}}}}' || return
-	log "  deploy-cluster: self-bind, namespace relabel and DaemonSet create Forbidden, no nodes/proxy; deploy-app: no Secret in kube-system"
-}
-
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
 # shortcut: a release before the chart has deploy-release.sh instead; remove after the first Helm release.
 release_script() {
-	(cd "${RELEASE_DIR:-$ROOT}" && use_kube && if [ -f deploy/k8s/scripts/release.sh ]; then
+	(cd "${RELEASE_DIR:-$ROOT}" && kubectl config use-context "kind-${CLUSTER}" >/dev/null && if [ -f deploy/k8s/scripts/release.sh ]; then
 		bash deploy/k8s/scripts/release.sh "$@"
 	else
 		bash deploy/k8s/scripts/deploy-release.sh "$@"
@@ -316,7 +275,7 @@ chart() {
 
 # The checks of deploy.yml (release.sh smoke-test, verify-release...) of checkout RELEASE_DIR.
 release_check() {
-	# As the "Configure gateway API check key" step of deploy.yml: written by the admin, read by deploy-app (issue #2791).
+	# As the "Configure gateway API check key" step of deploy.yml (issue #2791).
 	$KN create secret generic gateway-canary-key --from-literal=GATEWAY_CANARY_KEY="$API_KEY" --dry-run=client -o yaml | $K apply -f - >/dev/null
 	release_script "$1" "$NS" "${@:2}"
 }
@@ -353,20 +312,16 @@ apply_release() {
 	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
 	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] ||
 		rendered="$(sed -E 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
-	if [ ! -f "$WORK/app.kubeconfig" ]; then
+	# First deploy of N-1 (`$3` = first): applied as is.
+	if [ "${3:-}" = first ]; then
 		echo "$rendered" | $K apply -f -
 		return
 	fi
-	# As deploy.yml: cluster-scope documents with deploy-cluster, the rest with deploy-app.
-	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" cluster |
-		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
-	# "Apply node agents": the node agents of this checkout
-	# (node-exporter is new in it, ADR-0056), with deploy-cluster.
-	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" |
-		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
-	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
+	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
+	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
+	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
-	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/release.sh" apply "$NS" <"$WORK/app.yaml"
+	release_script apply "$NS" <"$WORK/app.yaml"
 }
 
 wait_node_agents() {
@@ -397,7 +352,7 @@ deploy() {
 		if [ "${KIND_OVERLAY:-staging}" = staging-local ]; then cat; else sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d'; fi | $KN apply -f -
 
 	log "release N-1: staging overlay, images pinned by digest"
-	apply_release "$PREVIOUS" "$WORK/digests-previous"
+	apply_release "$PREVIOUS" "$WORK/digests-previous" first
 	# The TLS consumers (redis, mysql) need their CA secrets: cert-manager
 	# never created them in run 43331271388. Bounded: a missing CA fails here, not 10 min later.
 	# Ingress certificates (letsencrypt-prod, ACME) cannot be issued without internet: left out.
@@ -598,21 +553,13 @@ upgrade() {
 		YAML
 		previous_registry+=(-f "$WORK/audit-previous.yaml")
 	fi
-	# Admin step: ClusterRoles and bindings come from the admin; the identities only deploy.
-	identities || return 1
+	# As deploy.yml "Install cluster prerequisites": CRDs and CSI driver of N, before the chart.
+	release_script cluster-prereqs || return 1
 	before_templates="$(templates)"
 	before_migrations="$(applied_migrations)"
 	[ -n "$before_migrations" ] || fail "release N-1 applied no migration" || return
 	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
 	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
-
-	# deploy.yml preflight (issue #805): server-side dry-run of release N with
-	# deploy-app / deploy-cluster; it must pass and leave every pod template as it was.
-	log "preflight: dry-run of release N with the deploy identities (release.sh dry-run)"
-	render_kind "$ROOT" "$WORK/digests-current" "$WORK/preflight.yaml" || return 1
-	{ echo ---; chart template "$ROOT" "$WORK/digests-current"; } >>"$WORK/preflight.yaml" || return 1
-	release_script dry-run "$NS" "$ROOT/deploy/k8s/overlays/staging/node-agents" <"$WORK/preflight.yaml" || fail "the preflight dry-run of release N failed" || return
-	[ "$(templates)" = "$before_templates" ] || fail "the preflight dry-run changed a Deployment" || return
 
 	if [ -f "$PREVIOUS/deploy/k8s/scripts/deploy-release.sh" ]; then
 		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
@@ -858,7 +805,6 @@ verify_network() {
 	verify_mysql_tls
 	verify_redis_tls
 	verify_bus
-	[ "${KIND_NODES:-1}" != 3 ] || verify_ha
 
 	log "external path: edge-proxy → api-gateway → trader-trainer"
 	$KN port-forward svc/edge-proxy 18449:8080 >/dev/null 2>&1 &
@@ -869,24 +815,6 @@ verify_network() {
 	[ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = "401" ] || fail "a request without API key was not rejected" || return
 	wait_for 120 "curl -sf -o /dev/null -H 'x-api-key: $API_KEY' $url"
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
-}
-
-# Production topology on 3 nodes (KIND_NODES=3): a rolling restart of a 3-replica Deployment
-# spread over the nodes (DoNotSchedule) never drops below 2 ready.
-verify_ha() {
-	# api-gateway: HPA in production (no HPA in CI, so back to 1 replica after), spread DoNotSchedule on 3 nodes.
-	log "rolling restart of api-gateway (3 replicas): at least 2 ready throughout"
-	$KN scale deployment/api-gateway --replicas=3
-	rollout deployment/api-gateway
-	$KN rollout restart deployment/api-gateway
-	local low=3 ready
-	until rollout deployment/api-gateway 5 >/dev/null 2>&1; do
-		ready="$($KN get deployment api-gateway -o jsonpath='{.status.readyReplicas}')"
-		[ "${ready:-0}" -ge "$low" ] || low="${ready:-0}"
-	done
-	[ "$low" -ge 2 ] || { log "api-gateway fell to $low ready pods during the rolling restart"; return 1; }
-	log "  never below $low ready pods"
-	$KN scale deployment/api-gateway --replicas=1
 }
 
 verify_observability() {

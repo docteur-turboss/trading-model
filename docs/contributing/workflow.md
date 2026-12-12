@@ -97,11 +97,11 @@ See [`docs/standards/pr-standards.md`](../standards/pr-standards.md) for the tem
 
 Steps, flags and workflow jobs: [release.md](release.md).
 
-### 11. Deploy (Production)
+### 11. Deploy
 
-Production runs on Kubernetes only. Docker Compose is for development hosts, with no real data.
+Deploys run on Kubernetes only. Docker Compose is for development hosts, with no real data.
 
-Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag: first `staging`, then `production`.
+Run the **Deploy** workflow (`deploy.yml`, manual `workflow_dispatch`) with the released tag, on `staging` (no production target until ADR-0098 is decided).
 
 Inputs, secrets and phases: [DEPLOY.md](../deployment/DEPLOY.md).
 

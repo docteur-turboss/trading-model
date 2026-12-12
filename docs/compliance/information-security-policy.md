@@ -92,7 +92,7 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes
 Production runs on a home host: physical security is the operator's. A stolen disk stays unreadable (LUKS2 + Tang, which never runs on the host it unlocks). The platform ensures:
 
 - No sensitive data written to persistent host volumes
-- Database data encrypted at rest: LUKS2 data disks (`deploy/host/`), age-encrypted backups ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
+- Database data encrypted at rest: LUKS2 data disks on the production host (ADR-0098), age-encrypted backups ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
 - Secrets stored in git only encrypted with SOPS (age); the deploy workflow decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security

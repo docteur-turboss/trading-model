@@ -5,9 +5,6 @@ creation_rules:
   - path_regex: deploy[/\\]k8s[/\\]overlays[/\\]staging(-local)?[/\\]secrets\.enc\.yaml$
     encrypted_regex: ^(data|stringData)$
     age: age1mskgkygqffsdqmn4pt5tm2vd9k7vqqc6yulq9nl3q5tlkzjqryxsa40kej
-  - path_regex: deploy[/\\]k8s[/\\]overlays[/\\]production[/\\]secrets\.enc\.yaml$
-    encrypted_regex: ^(data|stringData)$
-    age: age1gxcnr9h4z2h2wzfmew8xuj7z9er05ljp8gfjfjqtj5ncn8et8fpsdmc8l2
   # The kind CI (tests/k8s/run-kind.sh): test values only, key public in tests/k8s/sops-test-key.txt.
   - path_regex: tests[/\\]k8s[/\\]secrets\.enc\.yaml$
     encrypted_regex: ^(data|stringData)$

@@ -18,7 +18,7 @@ Production is planned on a home server to buy (4 000 €) with a high-availabili
 ## Consequences
 
 - The cost table of `KUBERNETES.md` receives the break-even capital and the measured return.
-- The production prerequisites (production secrets, `production` environment) stay pending.
+- The production deploy target is removed until this ADR is decided (issue #3905): `deploy.yml` deploys staging only, with one kubeconfig; no production overlay, chart values, SOPS file or deploy gate. It is recreated, with its prerequisites, when the server is bought.
 - The 30 days depend on the availability of the staging workstation and may be interrupted.
 - Abandon criterion: if at 2027-06-30 paper trading does not show a net annualised return of at least 10 % with a drawdown of at most 5 %, the purchase is dropped and the production topology leaves the roadmap.
 

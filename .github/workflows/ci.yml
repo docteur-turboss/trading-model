@@ -46,13 +46,13 @@ jobs:
           k8s=true
           # A PR only runs kind when it changes what kind deploys or runs; the merge push to development
           # (k8s-images/k8s below) proves the rest, a red commit status there means revert.
-          # deploy/: manifests, tool images, migrate; tests/k8s/: the kind runner; scripts/: the deploy, migration,
+          # deploy/: manifests, tool images, migrate; tests/k8s/: the kind runner; scripts/: the migration,
           # backup/restore (incl. verify-restore-k8s.sh) scripts the jobs call; tests/backup/:
           # drill-timings.sh of the restore drill (same filter as the drill step); tests/e2e/binance-stub/: the stub run-kind.sh
           # loads in the cluster; Dockerfile: the images kind builds;
           # ci.yml: this job definition. services/*/src and packages/*/src alone: unit/e2e jobs cover them.
           if [ "$EVENT" = pull_request ] && ! git diff --name-only "$BASE...$GITHUB_SHA" |
-            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(deploy-|backup|restore|migrat|fetch-offsite|retention|split-cluster)|tests/(backup|e2e/binance-stub)/|Dockerfile$|\.sops\.yaml$|.github/workflows/ci.yml$)'; then
+            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(backup|restore|migrat|fetch-offsite|retention)|tests/(backup|e2e/binance-stub)/|Dockerfile$|\.sops\.yaml$|.github/workflows/ci.yml$)'; then
             k8s=false
           fi
           echo "k8s=$k8s" >> "$GITHUB_OUTPUT"
@@ -74,7 +74,6 @@ jobs:
       - run: bun run config:check
       - run: bun run compose-ports:check
       - run: bun run env-protection:test
-      - run: bun run preflight:test
       - name: Workflows valid (actionlint + shellcheck)
         run: |
           v=1.7.12
@@ -186,7 +185,6 @@ jobs:
       - name: Grafana upgrade on an existing database
         run: bash tests/observability/grafana-upgrade.test.sh
 
-  # The k8s job only deploys staging: production is checked by rendering.
   k8s-overlays:
     needs: gate
     # Also on the merge push to development (gate skipped, see its if), like test: a green PR can break it once merged.
@@ -208,26 +206,20 @@ jobs:
       - name: Render the overlays and the chart of every environment
         run: |
           echo "api-gateway sha256:0" >"$RUNNER_TEMP/digests"
-          for env in staging staging-local production; do
+          for env in staging staging-local; do
             bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$env" ghcr.io/x "$RUNNER_TEMP/digests" >/dev/null
             values=(-f "deploy/helm/trading-model/values-$env.yaml")
             [ "$env" != staging-local ] || values=(-f deploy/helm/trading-model/values-staging.yaml "${values[@]}")
             helm lint --strict deploy/helm/trading-model "${values[@]}" --set signalRegistry=x
           done
-      - name: Deploy identities (stub kubectl)
-        run: bash tests/k8s/deploy-identity.test.sh
       - name: Test the release N-1 resolution (stub git and docker)
         run: bash tests/k8s/resolve-previous-release.test.sh
       - name: Test the release verification
         run: bash tests/k8s/verify-release.test.sh
-      - name: Test the Grafana OIDC deploy gate
-        run: bash tests/k8s/check-grafana-oidc.test.sh
       - name: Test the cluster prerequisites check
         run: bash tests/k8s/check-prereqs.test.sh
       - name: Edge-proxy real client IP (X-Forwarded-For trust, per overlay)
         run: bash tests/k8s/realip.test.sh
-      - name: Test the overlay ClusterRoles check
-        run: bash tests/k8s/check-cluster-rbac.test.sh
       - name: Test the Job wait helper
         run: bash tests/k8s/wait-job.test.sh
       - name: Test the availability probe (stub kubectl)
@@ -416,8 +408,6 @@ jobs:
       # Same release as deploy.yml: run-kind.sh encrypts and decrypts the test Secret.
       SOPS_VERSION: v3.13.3
       SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
-      # The network group runs on 3 nodes for the production spread (#2657, run-kind.sh verify_ha).
-      KIND_NODES: ${{ matrix.group == 'network' && '3' || '1' }}
       # Full rollback N → N-1 and back (deploy.yml rollback=true, ~4 min): the two groups with 60 min (#3070).
       KIND_FULL_ROLLBACK: ${{ (matrix.group == 'backup' || matrix.group == 'staging-local') && '1' || '0' }}
       # Restore drill timings (tests/backup/drill-timings.sh): JSON uploaded
@@ -520,8 +510,7 @@ jobs:
         run: bash tests/k8s/run-kind.sh load
       - name: Deploy release N-1 (staging overlay)
         run: bash tests/k8s/run-kind.sh deploy
-      # deploy.yml's steps with the restricted deploy identities (ADR-0041): a failed
-      # upgrade rolled back to N-1, migrate-down 1 then up, the upgrade to N.
+      # deploy.yml's steps: a failed upgrade rolled back to N-1, migrate-down 1 then up, the upgrade to N.
       - name: Upgrade N-1 to N, forced failure and rollback
         run: bash tests/k8s/run-kind.sh upgrade
       - name: Smoke test (deploy.yml gate)

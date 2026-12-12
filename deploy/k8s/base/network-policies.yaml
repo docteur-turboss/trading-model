@@ -125,7 +125,7 @@ spec:
         - port: 3100
           protocol: TCP
 ---
-# Alertmanager: alerts from Prometheus, gossip between the production replicas.
+# Alertmanager: alerts from Prometheus, gossip between replicas.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

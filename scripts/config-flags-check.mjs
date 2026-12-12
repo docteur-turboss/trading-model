@@ -22,6 +22,7 @@ const LIST = process.argv.includes('--list');
 const ALLOWED_UNSET = {
   BROKER_API_KEY: "live keys exist in the production Secret only and no live adapter ships yet (ADR-0064 §6): the code refuses to start paper mode when they are present",
   BROKER_API_SECRET: "same as BROKER_API_KEY",
+  AUDIT_ANCHOR_REQUIRED: "set true by the production target, removed until ADR-0098 is decided: there audit-logger must refuse to start without an anchor bucket",
 };
 
 /** Profiles: what a real deployment can set. Tests and docs are not profiles. */

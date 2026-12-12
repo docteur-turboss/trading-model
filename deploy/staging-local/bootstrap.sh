@@ -2,7 +2,7 @@
 # =============================================================================
 #  Trading Model — Admin bootstrap of the local staging cluster (kind)
 #  Usage:  bash deploy/staging-local/bootstrap.sh prereqs     # once per cluster
-#          bash deploy/staging-local/bootstrap.sh identities  # once, then before the tokens expire (168 h)
+#          bash deploy/staging-local/bootstrap.sh kubeconfig  # once, then after a cluster rebuild
 #
 #  prereqs     installs what deploy.yml's "Check cluster prerequisites" asks of
 #              the staging-local overlay and kind lacks: ingress-nginx (kind
@@ -10,9 +10,9 @@
 #              `selfsigned-local`, the VPA CRD, metrics-server (read by
 #              the HPAs), the `rwx-csi` StorageClass and the volume of
 #              tests/k8s/kind-fixtures.yaml.
-#  identities  creates deploy-app / deploy-cluster (ADR-0041) with the API
-#              server address the runner container sees on the `kind` network,
-#              and stores both kubeconfigs in the GitHub environment `staging`.
+#  kubeconfig  stores the kind admin kubeconfig, with the API server address the
+#              runner container sees on the `kind` network, as secret
+#              KUBECONFIG_STAGING of the GitHub environment `staging`.
 #  rebuild <tag>  deletes and recreates the cluster from scratch, then deploys <tag>
 #              (secrets from its SOPS file) and restores the newest MySQL
 #              backup of the local MinIO. Run by the owner (cluster admin). Needs
@@ -27,9 +27,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CONTEXT="kind-trading-staging"
-NS="trading-model-staging"
-# Address of the API server inside the `kind` Docker network (runner container).
-SERVER="https://trading-staging-control-plane:6443"
 INGRESS_NGINX="controller-v1.15.1"
 CERT_MANAGER="v1.21.3"
 VPA="vertical-pod-autoscaler-1.8.1"
@@ -87,16 +84,14 @@ volumeBindingMode: WaitForFirstConsumer
 EOF
 }
 
-identities() {
+kubeconfig() {
 	command -v gh >/dev/null || { echo "gh CLI required" >&2; exit 1; }
-	kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS"
-	# Into variables first: a failed script must not store an empty secret.
-	local app cluster
-	app="$(cd "$ROOT" && bash scripts/deploy-identity.sh app --namespace "$NS" --server "$SERVER")"
-	cluster="$(cd "$ROOT" && bash scripts/deploy-identity.sh cluster --namespace "$NS" --environment staging-local --server "$SERVER")"
-	base64 -w0 <<<"$app" | gh secret set KUBECONFIG_STAGING_APP --env staging
-	base64 -w0 <<<"$cluster" | gh secret set KUBECONFIG_STAGING_CLUSTER --env staging
-	echo "KUBECONFIG_STAGING_APP / KUBECONFIG_STAGING_CLUSTER stored (token 168 h: run again before expiry)"
+	# Into a variable first: a failed kind call must not store an empty secret.
+	# --internal: the API server address inside the `kind` Docker network (runner container).
+	local config
+	config="$(kind get kubeconfig --internal --name "${CONTEXT#kind-}")"
+	base64 -w0 <<<"$config" | gh secret set KUBECONFIG_STAGING --env staging
+	echo "KUBECONFIG_STAGING stored"
 }
 
 rebuild() {
@@ -110,7 +105,7 @@ rebuild() {
 	docker update --memory 12g --memory-swap 12g --cpus 12 "${cluster}-control-plane" >/dev/null
 	kubectl config use-context "$CONTEXT" >/dev/null
 	prereqs
-	identities
+	kubeconfig
 	# Same workflow, same manifests as every staging release.
 	list_runs() { gh run list --workflow deploy.yml --event workflow_dispatch --branch "$tag" --limit 1 --json databaseId -q '.[0].databaseId // 0'; }
 	before="$(list_runs)"
@@ -129,14 +124,13 @@ rebuild() {
 	trap 'rm -rf "$DEST"' EXIT
 	bash "$ROOT/scripts/fetch-offsite.sh" --dest "$DEST"
 	BACKUP_DIR="$DEST" BACKUP_AGE_IDENTITY="$identity" bash "$ROOT/scripts/restore-k8s.sh" --components mysql
-	echo "Left to do on GitHub: check the environment 'staging' secrets (kubeconfigs are stored by identities), then run deploy.yml with preflight_only=true."
 }
 
 case "${1:-}" in
-prereqs | identities) "$1" ;;
+prereqs | kubeconfig) "$1" ;;
 rebuild) shift; rebuild "$@" ;;
 *)
-	echo "usage: $0 prereqs|identities|rebuild <tag>" >&2
+	echo "usage: $0 prereqs|kubeconfig|rebuild <tag>" >&2
 	exit 1
 	;;
 esac

@@ -1,14 +1,12 @@
 // Refuses a deploy / escrow-key check when the GitHub environment is not protected as RULES
-// expects (docs/deployment/DEPLOY.md "Protect the production environment").
+// expects (docs/deployment/DEPLOY.md "Protect the environments").
 // Usage: node scripts/check-environment-protection.mjs <environment> [owner/repo]
 // Needs `gh` and GH_TOKEN. An environment of RULES: errors, exit 1. Any other: warnings only.
-// Writes exists=true|false to $GITHUB_OUTPUT when set (nothing when the API call fails).
 //   node scripts/check-environment-protection.mjs --fork-approval [owner/repo]
 // Refuses (error, exit 1, any environment) a deploy on the self-hosted runner unless fork pull
 // request workflows need approval for every external contributor (issue #842,
 // docs/deployment/STAGING_LOCAL.md "Runner isolation"). Unreadable setting: error too.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const DOC = 'docs/deployment/DEPLOY.md';
@@ -17,12 +15,11 @@ const branch = (name) => ({ type: 'branch', name });
 /**
  * Expected protection per environment. `reviewer`: 'strict' = reviewer + "Prevent self-review",
  * 'any' = at least one reviewer, absent = not required. `exact`: no deployment rule beyond `policies`.
- * Any other environment: production's reviewer rule, reported as warnings only.
+ * Any other environment: FALLBACK, reported as warnings only.
  */
 export const RULES = {
-  production: { reviewer: 'strict', policies: [{ type: 'tag', name: 'v*' }] },
   // Tags `v*`: the release deploys its tag (deploy.yml dispatched with --ref vX.Y.Z).
-  // `release/*`: the orchestrator runs deploy.yml preflight_only from the release branch before its merge.
+  // `release/*`: the orchestrator may deploy from the release branch before its merge.
   staging: { policies: [branch('development'), branch('main'), branch('release/*'), { type: 'tag', name: 'v*' }], exact: true },
   // The single approval before any image is published or signed (ADR-0038). No "Prevent self-review": the owner pushes the tags.
   release: { reviewer: 'any', policies: [{ type: 'tag', name: 'v*' }] },
@@ -37,7 +34,7 @@ const FALLBACK = { reviewer: 'strict', policies: [] };
  * @param {{reviewer?: 'strict'|'any', noReviewer?: boolean, policies: object[], exact?: boolean}} [rule] expected rule
  * @returns {string[]} problems, empty when compliant
  */
-export function checkEnvironment(env, policies, rule = RULES.production) {
+export function checkEnvironment(env, policies, rule = FALLBACK) {
   if (!env) return ["the environment does not exist (GitHub would create it unprotected on first use)"];
   const problems = [];
   if (rule.reviewer) {
@@ -93,12 +90,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const base = `repos/${repo}/environments/${name}`;
   const env = api(base);
-  // deploy.yml preflight: a job naming a missing environment would create it unprotected.
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `exists=${env !== null}\n`);
   const policies = env ? (api(`${base}/deployment-branch-policies?per_page=100`)?.branch_policies ?? []) : [];
   const known = name in RULES;
   const problems = checkEnvironment(env, policies, RULES[name] ?? FALLBACK);
   const level = known ? 'error' : 'warning';
-  for (const p of problems) console.log(`::${level}::GitHub environment '${name}': ${p}. See ${DOC} (Protect the production environment).`);
+  for (const p of problems) console.log(`::${level}::GitHub environment '${name}': ${p}. See ${DOC} (Protect the environments).`);
   process.exit(problems.length && known ? 1 : 0);
 }

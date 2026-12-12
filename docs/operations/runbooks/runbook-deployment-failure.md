@@ -51,7 +51,7 @@ Limits:
 ### 1. Check what changed
 
 ```bash
-# <env> = staging | production. Kustomize first: raw manifests are not what deploy.yml applies.
+# <env> = staging | staging-local. Kustomize first: raw manifests are not what deploy.yml applies.
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<env> \
   | kubectl diff -n trading-model -f -
 
@@ -67,5 +67,4 @@ As in [runbook-service-down, Initial Triage](runbook-service-down.md#initial-tri
 
 After the rollback: health endpoints return 200, the smoke test passes
 (`bash deploy/k8s/scripts/release.sh smoke-test trading-model`), alerts resolve, post-mortem
-written. Redeploy only once the cause is fixed and CI is green: staging first
-(watch it 30 minutes), then production.
+written. Redeploy only once the cause is fixed and CI is green.

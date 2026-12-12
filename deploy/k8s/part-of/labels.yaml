@@ -1,7 +1,6 @@
 # part-of label of every resource and pod template of the directories using
 # this component. Not `labels` with includeTemplates, which also labels the
-# immutable StatefulSet volumeClaimTemplates; not base/ nor node-agents/, whose
-# Namespace deploy-cluster may not patch.
+# immutable StatefulSet volumeClaimTemplates; not base/ nor node-agents/.
 apiVersion: builtin
 kind: LabelTransformer
 metadata:

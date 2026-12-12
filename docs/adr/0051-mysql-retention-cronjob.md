@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Related:** [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (the deletes go through the binlogs), [ADR-0032](./0032-gfs-backup-retention.md) (5-year dumps), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (never filter signals at ingestion), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (no edit of an applied migration), [ADR-0041](./0041-least-privilege-deploy-identities.md), [ADR-0047](./0047-redis-isolation-per-service.md) (one least-privilege user per consumer)
+**Related:** [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (the deletes go through the binlogs), [ADR-0032](./0032-gfs-backup-retention.md) (5-year dumps), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (never filter signals at ingestion), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (no edit of an applied migration), [ADR-0047](./0047-redis-isolation-per-service.md) (one least-privilege user per consumer)
 **Verified by:** `services/financial-scraper/tests/db/retention.db.spec.ts`, `bun run config:check`, `scripts/observability-gate.mjs`
 
 ## Context
