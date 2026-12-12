@@ -710,6 +710,8 @@ tests:
         values: '1x10'
       - series: 'up{job="decision-consumer",instance="i"}'
         values: '1x10'
+      - series: 'up{job="promtail",instance="i"}'
+        values: '1x10'
 
       # Models stored regularly: TrainerNoModelStored stays quiet.
       - series: *stored-t1
@@ -746,6 +748,11 @@ tests:
             exp_annotations:
               summary: 'decision-consumer has no scrape target'
               description: 'Prometheus has had no up series for decision-consumer for 5 minutes: no pod or container is registered (0 replicas, Pending pods, broken scrape config). ServiceDown cannot fire without a series.'
+              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#no-scrape-target'
+          - exp_labels: {severity: critical, job: promtail}
+            exp_annotations:
+              summary: 'promtail has no scrape target'
+              description: 'Prometheus has had no up series for promtail for 5 minutes: no pod or container is registered (0 replicas, Pending pods, broken scrape config). ServiceDown cannot fire without a series.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#no-scrape-target'
 
   - name: scenarios on disjoint metrics (7)
