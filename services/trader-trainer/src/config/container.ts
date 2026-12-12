@@ -4,15 +4,6 @@ import { inputGroupNames } from "@trading-model/model-runtime/agent/input-mask";
 import { SignalBarHistory } from "@trading-model/model-runtime/signals/signal-bar-history";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
-import {
-	KubernetesLease,
-	kubernetesLeaseApi,
-} from "@trading-model/runtime-http/kubernetes-lease";
-import {
-	type LeaderJob,
-	Leadership,
-	SOLE_INSTANCE_LEASE,
-} from "@trading-model/runtime-http/leadership";
 import { TrainingLoop } from "../adapters/inbound/scheduler/training-loop";
 import { FileModelArtifactStore } from "../adapters/outbound/file-model-artifact-store";
 import { ModelPublisher } from "../adapters/outbound/model-publisher";
@@ -40,7 +31,6 @@ import {
 	MARKET_DATA_SYMBOLS,
 	QLEARNING_TRAIN_ERRORS,
 	STAGNATION_GENERATIONS,
-	TRAINING_LEADER,
 } from "./metrics";
 
 const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
@@ -192,41 +182,4 @@ export function createTraderTrainerContainer(
 		settings.FEATURE_SHARED_TRUNK ? symbols : undefined
 	);
 	return { symbols, dataBuffer, trainer, models, trainingLoop };
-}
-
-interface TrainingLeadershipSettings {
-	/** Empty: no election, this instance trains. */
-	TRAINER_LEASE_NAME: string;
-	/** Holder identity in the Lease (the pod name in Kubernetes). */
-	INSTANCE_ID: string;
-}
-
-/**
- * The training loop behind the trainer leadership (ADR-0058): it runs only
- * while this instance holds the Lease TRAINER_LEASE_NAME, or always without
- * one. Every instance serves the read routes either way.
- */
-export function createTrainingLeadership(
-	settings: TrainingLeadershipSettings,
-	training: LeaderJob
-): Leadership {
-	let lease: ConstructorParameters<typeof Leadership>[0] = SOLE_INSTANCE_LEASE;
-	if (settings.TRAINER_LEASE_NAME) {
-		getLogger().info("Trainer leader election enabled", {
-			context: {
-				lease: settings.TRAINER_LEASE_NAME,
-				identity: settings.INSTANCE_ID,
-			},
-		});
-		lease = new KubernetesLease(
-			settings.INSTANCE_ID,
-			kubernetesLeaseApi(settings.TRAINER_LEASE_NAME)
-		);
-	}
-	return new Leadership(
-		lease,
-		training,
-		(leader) => TRAINING_LEADER.set(leader),
-		"Trainer"
-	);
 }

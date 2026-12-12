@@ -65,10 +65,10 @@ rules:
   - apiGroups: [autoscaling.k8s.io]
     resources: [verticalpodautoscalers]
     verbs: [get, list, watch, create, update, patch, delete]
-  # The collector Lease (ADR-0057); also needed to grant its Role.
+  # shortcut: deletes the Leases of the releases up to 3.6.0 (release.sh app); remove with that step.
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
-    verbs: [get, list, watch, create, update, patch, delete]
+    verbs: [get, delete]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles, rolebindings]
     verbs: [get, list, watch, create, update, patch, delete]

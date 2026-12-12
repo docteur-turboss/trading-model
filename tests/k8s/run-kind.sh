@@ -39,7 +39,7 @@ REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
 API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+risk:admin:<secret> injected by ci-render.mjs
-SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vxE 'edge-proxy|financial-scraper-collector' | tr '\n' ' ')" # nginx; an instance of financial-scraper
+SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vx edge-proxy | tr '\n' ' ')" # nginx
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES backup-tools db-migrate"
 # shortcut: release N-1 still runs SPIRE (spire-tools image); drop once N-1 has no SPIRE.
@@ -411,7 +411,7 @@ deploy() {
 
 	log "waiting for MySQL, then the services and migrations of release N-1"
 	# 600 s/300 s: run 42498902230, cold deploy of N-1 took 4 m 25 s in all, slowest Deployment
-	# (collector) ~65 s, api-gateway ~77 s; DaemonSets ready within 3 s. Verify rollouts (3 replicas,
+	# (scraper collector) ~65 s, api-gateway ~77 s; DaemonSets ready within 3 s. Verify rollouts (3 replicas,
 	# rolling restart). Margins kept for slower runners.
 	rollout statefulset/mysql 600
 	if [ -f "$PREVIOUS/deploy/k8s/scripts/run-migrations.sh" ]; then
@@ -490,7 +490,7 @@ _release_under_probe() {
 	probe_wait_ready || return 1
 	# After the wait: the candle window below must not include it.
 	began=$SECONDS
-	for svc in api-gateway financial-scraper; do
+	for svc in api-gateway audit-logger; do
 		for pod in $($KN get pods -l "app.kubernetes.io/component=$svc" -o name); do
 			$KN logs -f "$pod" --all-containers --prefix >"$WORK/probe-logs/${pod#pod/}.log" 2>&1 &
 		done
@@ -531,10 +531,10 @@ _release_under_probe() {
 		return 1
 	}
 	# Candles in the window and their largest gap (the last one before included).
-	# shortcut: open times only and the collector backfills, so a missed scrape that
+	# shortcut: open times only and the scraper backfills, so a missed scrape that
 	# heals is not seen; measure the write delay (created_at) if that ever matters.
 	# One candle per minute: expect floor(window / 60) - 1, at least 1. A
-	# collector pod replaced by the rollout can miss the :00 scrape (CI run
+	# scraper pod replaced by the rollout can miss the :00 scrape (CI run
 	# 42528580742: 0 candles in a 72 s window), so wait up to 90 s after the
 	# window for it to write (it backfills) before judging.
 	need=$(((SECONDS - began) / 60 - 1))
@@ -624,7 +624,7 @@ upgrade() {
 		# (CI: 1-2 of 40-52 requests answered 502, DEPLOY.md).
 		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
 		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
-			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 30 s or more" || return
+			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 120 s or more" || return
 		before_templates="$(templates)"
 	fi
 
@@ -682,7 +682,14 @@ upgrade() {
 	local journal_before journal_after
 	journal_before="$(journal_len)" || return 1
 	log "upgrade N-1 → N, availability probed through edge-proxy"
-	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 30 s or more" || return
+	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 120 s or more" || return
+	# One pod each (Recreate, no Lease); the collector and Leases of N-1 are gone (release.sh app).
+	local one
+	for one in financial-scraper trader-trainer; do
+		wait_for 120 "[ \"\$(\$KN get pods -l app.kubernetes.io/component=$one -o name | wc -l)\" -eq 1 ]" || fail "not one $one pod after the upgrade: $($KN get pods -l app.kubernetes.io/component=$one -o name | tr '\n' ' ')" || return
+	done
+	[ -z "$($KN get deployment/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer --ignore-not-found -o name)" ] || fail "the collector or a Lease of N-1 is still there" || return
+	log "  one financial-scraper pod, one trader-trainer pod, no collector Deployment nor Lease"
 	[ "$($KN get pod redis-0 -o jsonpath='{.metadata.labels.controller-revision-hash}')" = \
 		"$($KN get statefulset redis -o jsonpath='{.status.updateRevision}')" ] &&
 		journal_after="$(journal_len)" && [ "$journal_after" -ge "$journal_before" ] &&
@@ -699,8 +706,8 @@ upgrade() {
 		log "db-index-build left '$(symbol_ts_indexes)' (built, old) instead of '2 0'"
 		return 1
 	}
-	log "collector handover on release N: rolling restart, the Lease goes to the new pod (ADR-0057)"
-	verify_collection_gap "restart N → N" restart deployment/financial-scraper-collector || return 1
+	log "restart of financial-scraper on release N (Recreate): the new pod collects again"
+	verify_collection_gap "restart N → N" restart deployment/financial-scraper || return 1
 	# Every exporter reaches its database, so neither MySQLDown nor RedisDown
 	# (critical, verify-release rolls back on them) fires (issue #698).
 	log "exporters up after the upgrade: min(mysql_up) = min(redis_up) = 1, no MySQLDown / RedisDown"
@@ -761,22 +768,22 @@ mysql_now() {
 }
 
 # Longest interval in seconds between two consecutive BTCUSDT order books (one per
-# scrape cycle) since `$1`; empty while fewer than two (collector handover, ADR-0057).
+# scrape cycle) since `$1`; empty while fewer than two.
 collection_gap() {
 	mysql_root "SELECT MAX(TIMESTAMPDIFF(MICROSECOND, prev, ts)) / 1000000 FROM (SELECT timestamp AS ts, LAG(timestamp) OVER (ORDER BY timestamp) AS prev FROM financial_scraper.market_order_books WHERE symbol = 'BTCUSDT' AND timestamp >= '$1') AS cycles"
 }
 
-# Runs the rollout command `$2...` of the collector and fails when the market
-# data gap across it reaches 30 s (issue #702: the scrape runs every 10 s in
-# CI, see ci-render.mjs). `$1` names the rollout in the log.
+# Runs the rollout command `$2...` of financial-scraper and fails when the market
+# data gap across it reaches 120 s (the scrape runs every 10 s in CI, values-ci.yaml;
+# Recreate stops the old pod before the new one starts). `$1` names the rollout in the log.
 verify_collection_gap() {
 	local label="$1" since rolled gap
 	shift
 	since="$(mysql_now)"
 	"$@" || return 1
-	# The old pod gone, it drained and released the Lease: from now on only the new one collects.
-	wait_for 120 '[ "$($KN get pods -l app.kubernetes.io/component=financial-scraper-collector -o name | wc -l)" -eq 1 ]' || {
-		log "  $label: the old collector pod is still there"
+	# The old pod gone: from now on only the new one collects.
+	wait_for 120 '[ "$($KN get pods -l app.kubernetes.io/component=financial-scraper -o name | wc -l)" -eq 1 ]' || {
+		log "  $label: not one financial-scraper pod"
 		return 1
 	}
 	rolled="$(mysql_now)"
@@ -786,9 +793,9 @@ verify_collection_gap() {
 		return 1
 	}
 	gap="$(collection_gap "$since")"
-	log "  $label: longest market data gap ${gap} s (limit 30 s)"
-	summary "Collector handover ($label): longest market data gap ${gap} s"
-	awk -v g="${gap:-999}" 'BEGIN { exit !(g < 30) }'
+	log "  $label: longest market data gap ${gap} s (limit 120 s)"
+	summary "financial-scraper rollout ($label): longest market data gap ${gap} s"
+	awk -v g="${gap:-999}" 'BEGIN { exit !(g < 120) }'
 }
 
 mysql_count() {
@@ -973,12 +980,12 @@ verify_traces() {
 # Control: a pod of a namespace without policy reaches the same URL.
 verify_egress() {
 	local url="https://example.com"
-	log "internet egress: refused to the collector, allowed without policy"
+	log "internet egress: refused to financial-scraper, allowed without policy"
 	retry 3 $K run egress-control -n default --rm -i --restart=Never --quiet \
 		--image="$CURL_IMAGE" -- curl -s -o /dev/null -m 10 "$url" || fail "  the control pod has no internet: the check proves nothing" || return
-	if $KN exec deploy/financial-scraper-collector -c financial-scraper-collector -- \
+	if $KN exec deploy/financial-scraper -c financial-scraper -- \
 		node -e "fetch('$url',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))"; then
-		log "  the collector reached $url: NetworkPolicy not enforced"
+		log "  financial-scraper reached $url: NetworkPolicy not enforced"
 		return 1
 	fi
 }
@@ -1193,7 +1200,7 @@ audit_metric() {
 
 # The services writing to MySQL, stopped during a restore (BACKUP_DR.md): a
 # write between the dump restore and the binlog replay would make it fail.
-WRITERS="audit-logger financial-scraper financial-scraper-collector"
+WRITERS="audit-logger financial-scraper"
 
 # Creates job `$1` from CronJob `$2` (a leftover one deleted first) and waits for it.
 run_cronjob() {
@@ -1292,7 +1299,7 @@ verify_backup() {
 		replicas[$writer]="$($KN get deployment "$writer" -o jsonpath='{.spec.replicas}')"
 		$KN scale deployment "$writer" --replicas=0
 	done
-	# financial-scraper-collector drains its candle backlog on shutdown
+	# financial-scraper drains its candle backlog on shutdown
 	# (terminationGracePeriodSeconds: 360): a writer still running would write
 	# after the instant, or during the restore.
 	for writer in $WRITERS; do
@@ -1523,7 +1530,7 @@ dump() {
 	$KNODE logs ds/promtail --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
-	for workload in binance-stub financial-scraper-collector financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
+	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
 		echo "===== deployment/$workload"
 		$KN logs "deployment/$workload" --all-containers --tail=80 2>&1 | grep -v 'x509 context' || true
 	done

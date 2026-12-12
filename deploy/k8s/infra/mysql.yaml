@@ -304,8 +304,7 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Clients of 3306 (issue #747): the market-data service and its
-    # collector, audit-logger, the migration and retention Jobs. Backups and restores go
+    # Clients of 3306 (issue #747): the market-data service, audit-logger, the migration and retention Jobs. Backups and restores go
     # through `kubectl exec`, not the network. A new client must be added here.
     - from:
         - podSelector:
@@ -314,7 +313,6 @@ spec:
                 operator: In
                 values:
                   - financial-scraper
-                  - financial-scraper-collector
                   - audit-logger
                   - db-migrate
                   - db-migrate-down

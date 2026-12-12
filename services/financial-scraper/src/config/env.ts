@@ -34,17 +34,12 @@ const FINANCIAL_SCRAPER_ENV_SCHEMA = BaseEnvSchema.extend({
 			(value) => cron.validate(value),
 			"SCRAPE_INTERVAL is not a valid cron expression"
 		),
-	SCRAPE_SCHEDULER_ENABLED: z
-		.string()
-		.default("true")
-		.transform((value) => value === "true" || value === "1"),
 	SIGNAL_COLLECTION_ENABLED: z
 		.string()
 		.default("true")
 		.transform((value) => value === "true" || value === "1"),
 	SIGNAL_CONTACT_EMAIL: z.string().trim().default(""),
 	SIGNAL_NON_COMMERCIAL_ACCEPTED: z.string().trim().default(""),
-	COLLECTOR_LEASE_NAME: z.string().trim().default(""),
 }).superRefine((env, ctx) => {
 	if (
 		env.NODE_ENV === "production" &&

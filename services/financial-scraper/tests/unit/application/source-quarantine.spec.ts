@@ -45,7 +45,7 @@ describe("startAfterRestore", () => {
 	const cron = { start: jest.fn(), stop: jest.fn(async () => undefined) };
 
 	beforeEach(() => {
-		restore.mockReset().mockRejectedValueOnce(new Error("lease get failed"));
+		restore.mockReset().mockRejectedValueOnce(new Error("read failed"));
 		cron.start.mockClear();
 		jest.useFakeTimers();
 	});

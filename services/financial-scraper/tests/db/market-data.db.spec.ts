@@ -21,6 +21,7 @@ import {
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
+import { createMySqlQuarantineStore } from "../../src/adapters/outbound/persistence/quarantine-store";
 import {
 	insertCandles,
 	selectCandlesBy,
@@ -35,6 +36,7 @@ import {
 	selectTickerBy,
 } from "../../src/adapters/outbound/persistence/schema/ticker24h.schema";
 import { createMySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
+import { SourceQuarantine } from "../../src/application/source-quarantine";
 import { closeDatabase, DATABASE } from "../../src/config/db";
 import type {
 	CandleData,
@@ -145,6 +147,7 @@ beforeEach(async () => {
 		"market_tickers",
 		"market_order_books",
 		"signals",
+		"source_quarantine",
 	]) {
 		await query(`DELETE FROM ${table}`);
 	}
@@ -166,6 +169,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		"market_tickers",
 		"signal_documents",
 		"signals",
+		"source_quarantine",
 	];
 
 	it("should roll back every migration, newest first, and re-apply them", async () => {
@@ -181,7 +185,11 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 	});
 
 	it("should drop the purge EVENT left by the first version of 003 on up (issue #3982)", async () => {
-		migrate("down", "1");
+		// Down to before 018, which drops the EVENT.
+		const after018 =
+			MIGRATION_IDS.length -
+			MIGRATION_IDS.indexOf("018_drop_legacy_market_data_purge_event");
+		migrate("down", String(after018));
 		await query(
 			"CREATE EVENT purge_old_market_data ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM market_candles WHERE 1 = 0"
 		);
@@ -193,6 +201,29 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 			)
 		).resolves.toEqual([]);
 		await expectSchema(MIGRATION_IDS, ALL_TABLES);
+	});
+});
+
+describe("source_quarantine — real MySQL", () => {
+	it("keeps a ban deadline across a restart, apart for each scope", async () => {
+		let now = 1_000;
+		const store = createMySqlQuarantineStore(DATABASE, "binance");
+		const before = new SourceQuarantine(5_000, 1, () => now, store);
+		before.fail("binance", 60_000);
+		// The save runs in the background.
+		for (let i = 0; i < 50 && !(await store.load()).binance; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		await expect(store.load()).resolves.toEqual({ binance: 61_000 });
+
+		const restarted = new SourceQuarantine(5_000, 1, () => now, store);
+		await restarted.restore();
+		expect(restarted.isOpen("binance")).toBe(true);
+		now = 61_000;
+		expect(restarted.isOpen("binance")).toBe(false);
+		await expect(
+			createMySqlQuarantineStore(DATABASE, "signals").load()
+		).resolves.toEqual({});
 	});
 });
 

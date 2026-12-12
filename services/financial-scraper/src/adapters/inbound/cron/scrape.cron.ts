@@ -23,7 +23,7 @@ export class ScrapeCronOrchestrator {
 	}
 
 	public start(): void {
-		// Fresh cursors: after a lost lease, another collector moved them (ADR-0057).
+		// Fresh cursors, read again from MySQL.
 		this._workerOrchestrator = this._createWorker();
 		this._task = scheduleNoOverlap(
 			"financial-scraper.scrape",

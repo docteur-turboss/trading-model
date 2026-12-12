@@ -51,7 +51,6 @@ describe("env", () => {
 			BINANCE_BASE_URL: "https://api.binance.com",
 			SYMBOLS_TO_TRACK: [],
 			SCRAPE_INTERVAL: "*/1 * * * *",
-			SCRAPE_SCHEDULER_ENABLED: true,
 			SIGNAL_COLLECTION_ENABLED: true,
 			SIGNAL_CONTACT_EMAIL: "",
 		});

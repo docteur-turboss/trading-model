@@ -98,7 +98,7 @@ describe("full GA loop", () => {
 		expect(typeof result.id).toBe("string");
 	});
 
-	it("should end after the current generation once its signal is aborted (ADR-0058)", async () => {
+	it("should end after the current generation once its signal is aborted (ADR-0044)", async () => {
 		const stop = new AbortController();
 		const runner = makeRunner({
 			initialControl: {

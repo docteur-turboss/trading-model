@@ -182,7 +182,7 @@ services:
   #  Financial Scraper — Real-time market data ingestion
   # ---------------------------------------------------------------------------
   financial-scraper:
-    # Waits for the running scrape cycle, then hands the collector lease over (ADR-0057).
+    # Waits for the running scrape cycle.
     stop_grace_period: 1m
     logging: *default-logging
     <<: *hardening

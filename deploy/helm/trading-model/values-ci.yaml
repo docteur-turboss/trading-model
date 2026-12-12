@@ -16,12 +16,11 @@ services:
   financial-scraper:
     resources: {requests: {cpu: 25m}}
     config:
-      # The in-cluster Binance stub, a cycle every 10 s (collector handover gap, ADR-0057),
+      # The in-cluster Binance stub, a cycle every 10 s (gap of a rollout),
       # and no signal source: real public APIs, never called from CI (ADR-0036).
       BINANCE_BASE_URL: http://binance-stub:3000
       SCRAPE_INTERVAL: "*/10 * * * * *"
       SIGNAL_COLLECTION_ENABLED: "false"
-  financial-scraper-collector: {resources: {requests: {cpu: 25m}}}
   model-evaluator: {resources: {requests: {cpu: 13m}}}
   risk-execution: {resources: {requests: {cpu: 13m}}}
   trader-trainer: {resources: {requests: {cpu: 25m}}}

@@ -523,7 +523,7 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(models.save.mock.calls[0][0].window.to).toBe(before.closeTimestamp);
 	});
 
-	it("stopTraining ends the session in flight, then stores and publishes its model (ADR-0058)", async () => {
+	it("stopTraining ends the session in flight, then stores and publishes its model (ADR-0044)", async () => {
 		const genome = await trainedGenome();
 		let signal: AbortSignal | undefined;
 		const runner: TrainerDeps["runner"] = (_w, _s, _t, received) =>

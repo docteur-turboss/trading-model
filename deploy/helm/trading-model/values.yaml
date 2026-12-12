@@ -55,37 +55,11 @@ x-env:
     valueFrom:
       fieldRef:
         fieldPath: metadata.name
-  mysqlPassword: &mysqlPassword
-    - *instanceId
-    - name: DB_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: trading-model-secrets
-          key: MYSQL_PASSWORD
-    - name: MYSQL_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: trading-model-secrets
-          key: MYSQL_PASSWORD
-  scraperVolumes: &scraperVolumes
-    - name: signal-registry
-      configMap:
-        name: financial-scraper-signal-registry
-    - name: mysql-tls
-      secret:
-        secretName: mysql-client-scraper
   # Client certificate of the pod's MySQL user (mysql-client-<user>).
-  scraperMounts: &scraperMounts
-    - &mysqlTlsMount
-      name: mysql-tls
-      mountPath: /etc/mysql-tls
-      readOnly: true
-    - name: signal-registry
-      mountPath: /etc/signal-registry
-      readOnly: true
-  scraperResources: &scraperResources
-    requests: {cpu: 100m, memory: 256Mi}
-    limits: {cpu: 500m, memory: 512Mi}
+  mysqlTlsMount: &mysqlTlsMount
+    name: mysql-tls
+    mountPath: /etc/mysql-tls
+    readOnly: true
   checkpointsVolume: &checkpointsVolume
     name: trainer-models
     persistentVolumeClaim:
@@ -97,8 +71,8 @@ x-env:
     mountPath: /data/checkpoints
     readOnly: true
 
-# Workloads (templates/services.yaml). Keys: image (default: the name), configFrom,
-# config, bus, singleton (one pod, no spread), replicas, strategy, lease, env,
+# Workloads (templates/services.yaml). Keys: image (edge-proxy), config, bus,
+# singleton (one pod, no spread), replicas, strategy, env,
 # envFrom, volumes, volumeMounts, resources, hpa, pdb, vpa, probe and stop timings.
 services:
   api-gateway:
@@ -259,62 +233,13 @@ services:
     pdb: {minAvailable: 1}
 
   financial-scraper:
-    env: *mysqlPassword
-    volumes: *scraperVolumes
-    volumeMounts: *scraperMounts
-    resources: *scraperResources
-    config:
-      SERVICE_NAME: financial-scraper
-      DB_USER: scraper
-      DB_NAME: financial_scraper
-      DB_HOST: mysql-primary
-      DB_PORT: "3306"
-      # MySQL over TLS with host name check, as user `scraper` with its client certificate (ADR-0060).
-      DB_SSL_CA: /etc/mysql-tls/ca.crt
-      DB_SSL_CERT: /etc/mysql-tls/tls.crt
-      DB_SSL_KEY: /etc/mysql-tls/tls.key
-      # Same symbols as TRAINER_SYMBOLS: the trainer reads the candles through the scraper API.
-      SYMBOLS_TO_TRACK: BTCUSDT,ETHUSDT
-      SCRAPE_INTERVAL: "*/1 * * * *"
-      BINANCE_BASE_URL: https://api.binance.com
-      # HPA-scaled HTTP replicas never scrape: the collector pod overrides this, so each symbol is scraped once.
-      SCRAPE_SCHEDULER_ENABLED: "false"
-      # Signal registry sources (ADR-0036), collected by the collector pod only (off in CI).
-      # The contact e-mail of the User-Agent comes from ConfigMap signal-contact (deploy.yml).
-      SIGNAL_COLLECTION_ENABLED: "true"
-      SIGNAL_REGISTRY_FILE: /etc/signal-registry/signal-registry.json
-      # Non-commercial sources accepted (ADR-0075): empty, so production refuses to
-      # start while SIGNAL_KEY_TWELVEDATA is set; list the ids once the terms fit.
-      SIGNAL_NON_COMMERCIAL_ACCEPTED: ""
-    hpa:
-      minReplicas: 2
-      maxReplicas: 6
-      metrics: *cpu70
-      behavior:
-        scaleDown: {stabilizationWindowSeconds: 120}
-        scaleUp: {stabilizationWindowSeconds: 30}
-    pdb: {minAvailable: 1}
-    vpa:
-      minAllowed: {cpu: 50m, memory: 128Mi}
-      maxAllowed: {cpu: "1", memory: 1Gi}
-
-  # Scrape-cron instance: same image, config and SPIFFE ID (ACLs see no new identity).
-  # Its own ServiceAccount (holds the Lease right, issue #714) and a Service exposing /metrics only.
-  # During a rollout the new pod starts next to the old one; only the Lease holder
-  # runs the crons (ADR-0057), the old one hands it over on SIGTERM.
-  financial-scraper-collector:
-    image: financial-scraper
-    configFrom: financial-scraper
-    identity: financial-scraper
+    # One pod, which serves the API and runs the scrape and signal crons; a rollout stops
+    # the old pod first, so no symbol is scraped twice (about a minute without the API).
     singleton: true
-    lease: true
-    # On stop the collector waits for the running scrape cycle, then hands the lease over (ADR-0057).
+    strategy: {type: Recreate}
+    # On stop the pod waits for the running scrape cycle.
     terminationGracePeriodSeconds: 60
     env:
-      - name: SCRAPE_SCHEDULER_ENABLED
-        value: "true"
-      - name: COLLECTOR_LEASE_NAME
-        value: financial-scraper-collector
       - *instanceId
       - name: DB_PASSWORD
         valueFrom:
@@ -347,9 +272,45 @@ services:
       - name: SIGNAL_KEY_TWELVEDATA
         valueFrom:
           secretKeyRef: {name: trading-model-secrets, key: SIGNAL_KEY_TWELVEDATA, optional: true}
-    volumes: *scraperVolumes
-    volumeMounts: *scraperMounts
-    resources: *scraperResources
+    volumes:
+      - name: signal-registry
+        configMap:
+          name: financial-scraper-signal-registry
+      - name: mysql-tls
+        secret:
+          secretName: mysql-client-scraper
+    volumeMounts:
+      - *mysqlTlsMount
+      - name: signal-registry
+        mountPath: /etc/signal-registry
+        readOnly: true
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    config:
+      SERVICE_NAME: financial-scraper
+      DB_USER: scraper
+      DB_NAME: financial_scraper
+      DB_HOST: mysql-primary
+      DB_PORT: "3306"
+      # MySQL over TLS with host name check, as user `scraper` with its client certificate (ADR-0060).
+      DB_SSL_CA: /etc/mysql-tls/ca.crt
+      DB_SSL_CERT: /etc/mysql-tls/tls.crt
+      DB_SSL_KEY: /etc/mysql-tls/tls.key
+      # Same symbols as TRAINER_SYMBOLS: the trainer reads the candles through the scraper API.
+      SYMBOLS_TO_TRACK: BTCUSDT,ETHUSDT
+      SCRAPE_INTERVAL: "*/1 * * * *"
+      BINANCE_BASE_URL: https://api.binance.com
+      # Signal registry sources (ADR-0036), off in CI.
+      # The contact e-mail of the User-Agent comes from ConfigMap signal-contact (deploy.yml).
+      SIGNAL_COLLECTION_ENABLED: "true"
+      SIGNAL_REGISTRY_FILE: /etc/signal-registry/signal-registry.json
+      # Non-commercial sources accepted (ADR-0075): empty, so production refuses to
+      # start while SIGNAL_KEY_TWELVEDATA is set; list the ids once the terms fit.
+      SIGNAL_NON_COMMERCIAL_ACCEPTED: ""
+    vpa:
+      minAllowed: {cpu: 50m, memory: 128Mi}
+      maxAllowed: {cpu: "1", memory: 1Gi}
 
   model-evaluator:
     # A rollout waits at most this long for a running evaluation.
@@ -405,17 +366,14 @@ services:
     pdb: {maxUnavailable: 0}
 
   trader-trainer:
-    # One trainer, no HPA (ADR-0044). During a rollout the new pod starts next to
-    # the old one and serves the read routes; only the Lease holder trains
-    # (ADR-0058). On SIGTERM the old pod ends its generation, stores and
-    # publishes its model, then releases the Lease.
-    replicas: 1
-    lease: true
+    # One trainer, no HPA (ADR-0044). A rollout stops the old pod first, so two pods never
+    # train or write the checkpoint volume together: on SIGTERM it ends its generation,
+    # stores and publishes its model, then the new pod starts.
+    singleton: true
+    strategy: {type: Recreate}
     revisionHistoryLimit: 3
     terminationGracePeriodSeconds: 120
     env:
-      - name: TRAINER_LEASE_NAME
-        value: trader-trainer
       - name: NODE_OPTIONS
         value: --max-old-space-size=1536
       - *instanceId
@@ -484,10 +442,6 @@ persistentVolumeClaims:
 
 # Callers of :3000 are in the namespace of the policy, whatever the environment;
 # the namespace policies (default deny, DNS, telemetry) are in deploy/k8s/base.
-x-private: &private
-  - ipBlock: {cidr: 10.0.0.0/8}
-  - ipBlock: {cidr: 172.16.0.0/12}
-  - ipBlock: {cidr: 192.168.0.0/16}
 x-internet-https: &internetHttps
   # Public addresses on 443: the exchanges and signal sources, the S3 anchor store.
   ports: [{port: 443, protocol: TCP}]
@@ -551,11 +505,7 @@ networkPolicies:
       - ports: [{port: 3000, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}]
   financial-scraper-network-policy:
-    podSelector:
-      matchExpressions:
-        - key: app.kubernetes.io/component
-          operator: In
-          values: [financial-scraper, financial-scraper-collector]
+    podSelector: {matchLabels: {app.kubernetes.io/component: financial-scraper}}
     policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress:
@@ -564,16 +514,6 @@ networkPolicies:
           - {port: 3000, protocol: TCP}
         to: [podSelector: {}]
       - *internetHttps
-  # The collector and the trainer read and renew their Lease on the Kubernetes API
-  # (ADR-0057, ADR-0058); private ranges only, kept in CI where the API server is the kind node.
-  financial-scraper-collector-apiserver:
-    podSelector: {matchLabels: {app.kubernetes.io/component: financial-scraper-collector}}
-    policyTypes: [Egress]
-    egress:
-      - ports: &apiserverPorts
-          - {port: 443, protocol: TCP}
-          - {port: 6443, protocol: TCP}
-        to: *private
   model-evaluator-network-policy:
     podSelector: {matchLabels: {app.kubernetes.io/component: model-evaluator}}
     policyTypes: [Ingress, Egress]
@@ -584,12 +524,6 @@ networkPolicies:
     policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress: [*busEgress]
-  trader-trainer-apiserver:
-    podSelector: {matchLabels: {app.kubernetes.io/component: trader-trainer}}
-    policyTypes: [Egress]
-    egress:
-      - ports: *apiserverPorts
-        to: *private
   trader-trainer-network-policy:
     podSelector: {matchLabels: {app.kubernetes.io/component: trader-trainer}}
     policyTypes: [Ingress, Egress]

@@ -26,7 +26,7 @@ connectivity errors, `MarketDataStale`, `AuditChainBroken` after a restore
 **Severity:** L1
 
 One pod is accepted by ADR-0085, with the RTO 4 h of `BACKUP_DR.md`. Losing
-`mysql-0` stops market data ingestion (financial-scraper, financial-scraper-collector)
+`mysql-0` stops market data ingestion (financial-scraper)
 and the audit trail (audit-logger: the bus keeps the events until it is back).
 A cluster created before issue #814 may still have the empty PVCs
 `mysql-data-mysql-1` / `mysql-data-mysql-2`: once `mysql-0` is healthy, mount
@@ -73,7 +73,7 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
 
 1. Stop the MySQL writers:
    ```bash
-   kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector audit-logger --replicas=0
+   kubectl scale deployment -n trading-model financial-scraper audit-logger --replicas=0
    ```
 2. If the volume is gone, let `mysql-0` start on a new empty PVC (delete the
    broken PVC `mysql-data-mysql-0` and the pod) and wait for it to be ready.
@@ -87,7 +87,7 @@ pod): this stops ingestion and trading, so re-arm the kill switch afterwards
    ```
 4. Scale the writers back to the replica counts of the overlay:
    ```bash
-   kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector audit-logger --replicas=<overlay replicas>
+   kubectl scale deployment -n trading-model financial-scraper audit-logger --replicas=<overlay replicas>
    ```
    Never edit `audit_events` or `audit_chain_state` by hand. `AuditChainBroken`
    fires when anchors were written after the restored point: those events are

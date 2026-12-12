@@ -51,7 +51,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0041](./0041-least-privilege-deploy-identities.md) | Least-Privilege Deploy Identities — Application and Cluster-Scope, Bounded Tokens | Accepted | 2026-11 |
 | ADR-0042 | Singleton Collector Kept, Recovery Verified After Each Deploy | Deleted (superseded by ADR-0057) | 2026-11 |
 | ADR-0043 | Message Delivery Once per Subscribed Service (Consumer Group) | Deleted (superseded by ADR-0073) | 2026-11 |
-| [ADR-0044](./0044-singleton-trainer.md) | trader-trainer Runs as a Singleton | Accepted | 2026-11 |
+| [ADR-0044](./0044-singleton-trainer.md) | trader-trainer and financial-scraper Run as Singletons | Accepted | 2026-11 |
 | ADR-0045 | One Service Resolution Strategy: Registry Says Alive, Platform Says Where | Deleted (superseded by ADR-0072) | 2026-11 |
 | [ADR-0046](./0046-simplification-trajectory.md) | Simplification Trajectory for the Services, Broker, Discovery and DLQ | Accepted | 2026-11 |
 | [ADR-0047](./0047-redis-isolation-per-service.md) | Redis Isolated Per Service — ACL Users, In-Process Address Cache, In-Memory DLQ Rate Limiter | Accepted | 2026-11 |
@@ -64,8 +64,8 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0054](./0054-public-read-pagination-and-proxy-response-cap.md) | Keyset Pagination of the Public Market Data Reads, Capped Proxied Answers | Accepted | 2026-11 |
 | [ADR-0055](./0055-observability-storage-retention.md) | Observability Storage on K8s: Jaeger Badger on a PVC, Bounded Loki Retention | Accepted | 2026-11 |
 | [ADR-0056](./0056-infrastructure-metrics-exporters.md) | Infrastructure Metrics: kube-state-metrics, node-exporter, Kubelet and Database Exporter Sidecars | Accepted | 2026-11 |
-| [ADR-0057](./0057-collector-handover-through-a-lease.md) | Collector Handed Over Through a Kubernetes Lease | Accepted | 2026-11 |
-| [ADR-0058](./0058-trainer-handover-through-a-lease.md) | trader-trainer Handed Over Through a Kubernetes Lease | Accepted | 2026-11 |
+| ADR-0057 | Collector Handed Over Through a Kubernetes Lease | Deleted (replaced by ADR-0044) | 2026-11 |
+| ADR-0058 | trader-trainer Handed Over Through a Kubernetes Lease | Deleted (replaced by ADR-0044) | 2026-11 |
 | [ADR-0059](./0059-scoped-api-keys-and-dlq-actor.md) | Scoped API Keys, and the Key Name as Actor of DLQ Audit Events | Accepted | 2026-11 |
 | [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
 | [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) | N-1 Compatibility of the Public API and the Bus Messages | Accepted | 2026-11 |

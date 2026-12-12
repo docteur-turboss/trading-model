@@ -246,7 +246,7 @@ describe("TrainingLoop", () => {
 		});
 	});
 
-	it("should end the session in flight and stop scheduling on stop (ADR-0058)", async () => {
+	it("should end the session in flight and stop scheduling on stop (ADR-0044)", async () => {
 		jest.useFakeTimers({ now: NOW });
 		try {
 			fresh(BTC);

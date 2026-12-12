@@ -865,8 +865,8 @@ jobs:
 
       # Contact e-mail sent in the User-Agent of the signal sources (ADR-0036;
       # SEC EDGAR answers 403 without one). A secret of the GitHub environment:
-      # the repository and its run logs are public. Before the overlay, so the
-      # collector starts with it. Unset: the ConfigMap is left as it is.
+      # the repository and its run logs are public. Before the overlay, so
+      # financial-scraper starts with it. Unset: the ConfigMap is left as it is.
       - name: Configure signal sources contact
         if: ${{ !inputs.preflight_only }}
         shell: bash
@@ -1095,7 +1095,7 @@ jobs:
         run: |
           bash deploy/k8s/scripts/release.sh smoke-test "$NAMESPACE"
 
-      # ADR-0057: the collector Lease passes to the new pod during the rollout.
+      # financial-scraper rolls with Recreate: collection pauses about a minute.
       # Production fails (and rolls back) when candles do not come back in time;
       # staging only warns.
       - name: Verify market data resumed

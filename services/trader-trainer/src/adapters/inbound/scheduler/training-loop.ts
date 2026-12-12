@@ -335,7 +335,7 @@ export class TrainingLoop {
 
 	/**
 	 * Stops scheduling, then ends the session in flight early and waits until
-	 * its model is stored and published (ADR-0058).
+	 * its model is stored and published (ADR-0044).
 	 */
 	async stop(): Promise<void> {
 		this._run.abort();
