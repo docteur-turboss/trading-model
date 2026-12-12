@@ -3,7 +3,7 @@ import {
 	HTTP_STATUS,
 	type HttpStatusCode,
 } from "@trading-model/contracts/http-status";
-import type { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
+import type { ClientIdentity } from "@trading-model/primitives/primitives";
 import { catchSync } from "./catch-error";
 import { mtlsDenialsTotal } from "./mtls-metrics";
 import { sendResponse } from "./response-exception";

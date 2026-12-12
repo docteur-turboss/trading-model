@@ -18,7 +18,7 @@ jest.mock("node:fs", () => ({
 }));
 
 import fs from "node:fs";
-import type { FilePath } from "@trading-model/primitives/primitives/file-path";
+import type { FilePath } from "@trading-model/primitives/primitives";
 import {
 	buildHttpsAgentOptions,
 	loadTlsPemBundleSync,
