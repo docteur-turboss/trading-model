@@ -126,5 +126,5 @@ The `e2e` job of `ci.yml` runs the smoke after the E2E suites (image pinned by t
 ## Not covered
 
 - **Message bus throughput** (`/message` is service-to-service, mTLS SPIFFE): manual only, from inside the stack with `docker exec` and an SVID, like the mesh helpers of `tests/e2e/helpers.ts`. No k6 script today.
-- Capacity ceilings (audit performances C1, M3, M6) are not measured yet: follow "Capacity campaign" on a production-sized host and record the results in the table.
+- HTTP capacity ceiling: not reached by any run in the table. Follow "Capacity campaign" on a production-sized host and record the results in the table.
 - K8s cluster load tests.

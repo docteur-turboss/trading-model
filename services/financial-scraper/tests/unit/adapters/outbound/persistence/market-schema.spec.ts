@@ -43,19 +43,19 @@ describe("market table upserts", () => {
 		[
 			"candles",
 			insertCandles,
-			"INSERT INTO market_candles (symbol, market, source, interval_value, open, high, low, close, volume, trades, timestamp, close_timestamp) VALUES ? ON DUPLICATE KEY UPDATE open = VALUES(open), high = VALUES(high), low = VALUES(low), close = VALUES(close), volume = VALUES(volume), trades = VALUES(trades), close_timestamp = VALUES(close_timestamp)",
+			"INSERT INTO market_candles (symbol, market, source, interval_value, open, high, low, close, volume, trades, timestamp, close_timestamp) VALUES ? AS new ON DUPLICATE KEY UPDATE open = new.open, high = new.high, low = new.low, close = new.close, volume = new.volume, trades = new.trades, close_timestamp = new.close_timestamp",
 			12,
 		],
 		[
 			"ticker",
 			insertTicker,
-			"INSERT INTO market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ? ON DUPLICATE KEY UPDATE open = VALUES(open), high = VALUES(high), low = VALUES(low), last = VALUES(last), volume = VALUES(volume), close_time = VALUES(close_time)",
+			"INSERT INTO market_tickers (symbol, market, source, open, high, low, last, volume, timestamp, close_time) VALUES ? AS new ON DUPLICATE KEY UPDATE open = new.open, high = new.high, low = new.low, last = new.last, volume = new.volume, close_time = new.close_time",
 			10,
 		],
 		[
 			"orderBook",
 			insertOrderBook,
-			"INSERT INTO market_order_books (symbol, market, source, timestamp, bids, asks) VALUES ? ON DUPLICATE KEY UPDATE bids = VALUES(bids), asks = VALUES(asks)",
+			"INSERT INTO market_order_books (symbol, market, source, timestamp, bids, asks) VALUES ? AS new ON DUPLICATE KEY UPDATE bids = new.bids, asks = new.asks",
 			6,
 		],
 	] as const)("%s emits the unchanged SQL", async (_n, insert, sql, width) => {
