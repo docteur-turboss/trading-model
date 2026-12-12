@@ -325,15 +325,14 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 			orderBook({ source: SourceType.Nyse, asks: new Set() }),
 		]);
 
-		const books = await selectOrderBooks(
-			DATABASE,
-			SYMBOL,
-			MarketType.Crypto,
-			SourceType.Binance,
-			T0,
-			T0 + 60_000,
-			10
-		);
+		const books = await selectOrderBooks(DATABASE, {
+			symbol: SYMBOL,
+			market: MarketType.Crypto,
+			source: SourceType.Binance,
+			from: T0,
+			to: T0 + 60_000,
+			limit: 10,
+		});
 
 		expect(books).toEqual([
 			{

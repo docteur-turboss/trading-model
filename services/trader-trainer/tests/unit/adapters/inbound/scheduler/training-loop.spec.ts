@@ -62,15 +62,15 @@ describe("TrainingLoop", () => {
 		daily = undefined as Set<TradingSymbol> | undefined,
 		group = undefined as TradingSymbol[] | undefined,
 	} = {}) {
-		loop = new TrainingLoop(
-			{
+		loop = new TrainingLoop({
+			trainer: {
 				train,
 				isTraining: () => false,
 				republishPending: async () => undefined,
 				stopTraining,
 				...trainer,
 			} as never,
-			{
+			dataBuffer: {
 				getMaxSize: () => 1000,
 				replaceCandles,
 				getSymbolState: () => ({ candles: series(candleCount, gapAt) }),
@@ -78,12 +78,12 @@ describe("TrainingLoop", () => {
 					lastClose.get(symbol),
 				...buffer,
 			} as never,
-			history as never,
+			history: history as never,
 			windowing,
-			signals as never,
+			signals: signals as never,
 			daily,
-			group
-		);
+			sharedTrunk: group,
+		});
 	}
 
 	const config = (symbols = [BTC]) => ({

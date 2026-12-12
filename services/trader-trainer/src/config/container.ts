@@ -169,21 +169,21 @@ export function createTraderTrainerContainer(
 			return asset && `${asset.assetType}.${asset.sector}`;
 		},
 	});
-	const trainingLoop = new TrainingLoop(
+	const trainingLoop = new TrainingLoop({
 		trainer,
 		dataBuffer,
-		{
+		history: {
 			loadWindow: (symbol, at, size) =>
 				(dailyCosts.has(symbol) ? bars : history).loadWindow(symbol, at, size),
 		},
-		training,
-		{
+		windowing: training,
+		signals: {
 			history: signalHistory,
 			assets: symbolAssets,
 			windowMs: SIGNAL_WINDOW_MS,
 		},
-		new Set(dailyCosts.keys()),
-		settings.FEATURE_SHARED_TRUNK ? symbols : undefined
-	);
+		daily: new Set(dailyCosts.keys()),
+		sharedTrunk: settings.FEATURE_SHARED_TRUNK ? symbols : undefined,
+	});
 	return { symbols, dataBuffer, trainer, models, trainingLoop };
 }
