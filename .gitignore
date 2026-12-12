@@ -170,3 +170,6 @@ docs/architecture/code/
 
 # Digest-pinning wrapper written by deploy/k8s/scripts/release.sh render
 deploy/k8s/overlays/.deploy-*/
+
+# OpenAPI generated on demand (bun run api:write, ADR-0021)
+docs/services/openapi/

@@ -21,7 +21,7 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 
 **`GET /v1/events`**
 
-List and filter audit events, newest first. Parameters and responses: `AUDIT_API` in `src/adapters/inbound/http/api-routes.ts` (ADR-0021), published in the [OpenAPI](openapi/api-gateway.yaml). Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`.
+List and filter audit events, newest first. Parameters and responses: `AUDIT_API` in `src/adapters/inbound/http/api-routes.ts` (ADR-0021), in the OpenAPI of `bun run api:write`. Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`.
 
 **Query Parameters:**
 

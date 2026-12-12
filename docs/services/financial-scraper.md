@@ -17,9 +17,8 @@ All market data endpoints are **GET**, return one bounded **page** (ADR-0054), a
 400 with `{ "error": "Validation failed", "details": [...] }` on an invalid
 parameter. Their parameters and responses are declared in
 `src/adapters/inbound/http/api-routes.ts` (`SCRAPER_API`, ADR-0021) and
-published in the [OpenAPI](openapi/api-gateway.yaml), under the service prefix
-`financial-scraper` of the gateway API (v2); the service-to-service route is in the
-[internal OpenAPI](openapi/internal/financial-scraper.yaml).
+in the OpenAPI of `bun run api:write`, under the service prefix
+`financial-scraper` of the gateway API (v2).
 
 Every answer is bounded (ADR-0054). Query parameters:
 
