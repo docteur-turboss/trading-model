@@ -9,7 +9,7 @@
 
 ## Runbooks
 
-Every alert links its runbook (`runbook_url`): see the table in [ALERTING.md](ALERTING.md#alert--runbook).
+Every alert links its runbook (`runbook_url`): see [alerting.yml](../../deploy/k8s/infra/config/alerting.yml).
 Procedures that no alert triggers:
 
 | Document                               | Purpose                                                    |
