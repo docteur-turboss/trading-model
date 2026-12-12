@@ -16,7 +16,11 @@ probe_get() {
 	if [ -z "${PROBE_FORWARD:-}" ] || ! kill -0 "$PROBE_FORWARD" 2>/dev/null; then
 		$K -n "$NS" port-forward svc/edge-proxy "${PROBE_PORT:-18452}:8080" >/dev/null 2>&1 &
 		PROBE_FORWARD=$!
-		sleep 1
+		# Wait until the tunnel answers (any HTTP code), at most ~5 s: a fixed 1 s raced a slow start.
+		for _ in 1 2 3 4 5 6 7 8 9 10; do
+			curl -s -o /dev/null --max-time 1 "http://localhost:${PROBE_PORT:-18452}/" && break
+			sleep 0.5
+		done
 	fi
 	: >"$2"
 	PROBE_CODE="$(printf 'header = "x-api-key: %s"\n' "$API_KEY" |
