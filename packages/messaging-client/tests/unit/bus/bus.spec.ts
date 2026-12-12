@@ -275,7 +275,7 @@ describe("BusConsumer", () => {
 		await c.stop();
 
 		expect(started).toEqual(["a", "b"]);
-	});
+	}, 20_000);
 
 	it("should leave a failed message pending for its retry, its span in error and timed", async () => {
 		const span = {

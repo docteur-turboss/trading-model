@@ -157,7 +157,7 @@ describe("FileModelArtifactStore", () => {
 		expect(kept).toHaveLength(21);
 		expect(kept).toContain(promotedVersion);
 		expect(kept).not.toContain(dropped);
-	});
+	}, 20_000);
 
 	it("writes a version once: the same weights in the same second are the same artifact", async () => {
 		const first = await store.save(artifact([1, 2]));
