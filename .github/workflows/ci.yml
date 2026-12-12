@@ -161,6 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dockerhub-mirror
       - uses: ./.github/actions/setup-bun
       - run: bun run build
       - name: Run specs against real databases (Testcontainers)
@@ -174,6 +175,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dockerhub-mirror
       - uses: ./.github/actions/setup-bun
       - name: Observability gate
         run: bun scripts/observability-gate.mjs
@@ -195,6 +197,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dockerhub-mirror
       - name: Install helm
         env:
           HELM_VERSION: v3.19.0
