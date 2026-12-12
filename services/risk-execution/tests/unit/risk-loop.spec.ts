@@ -64,6 +64,44 @@ describe("startRiskLoop", () => {
 		jest.useRealTimers();
 	});
 
+	it("publishes each gauge under its labels, without the models gone", async () => {
+		const series = async (metric: { get(): Promise<{ values: unknown[] }> }) =>
+			(await metric.get()).values;
+		const mode = "paper";
+		for (const [metric, value] of [
+			[RISK_RECONCILIATION_MISMATCH, 1],
+			[RISK_EXPOSURE_RATIO, 0.2],
+			[RISK_DAILY_LOSS, 30],
+			[RISK_EQUITY, 1000],
+			[RISK_DRAWDOWN_RATIO, 0.4],
+			[RISK_OPEN_ORDERS, 5],
+			[RISK_MARKET_DATA_AGE_SECONDS, 6],
+		] as const) {
+			expect(await series(metric)).toMatchObject([{ labels: { mode }, value }]);
+		}
+		const model = { mode, symbol: "BTCUSDT", model_version: "v1" };
+		expect(await series(RISK_MODEL_PNL)).toMatchObject([{ labels: model }]);
+		expect(await series(RISK_MODEL_DRAWDOWN_RATIO)).toMatchObject([
+			{ labels: model },
+		]);
+
+		const before = snapshot;
+		snapshot = {
+			...snapshot,
+			killSwitch: { global: false, symbols: {} as never },
+			models: [],
+		};
+		await jest.advanceTimersByTimeAsync(1000);
+
+		expect(await series(RISK_KILL_SWITCH)).toMatchObject([
+			{ labels: { mode, scope: "global" }, value: 0 },
+			{ labels: { mode, scope: "symbol" }, value: 0 },
+		]);
+		expect(await series(RISK_MODEL_PNL)).toEqual([]);
+		expect(await series(RISK_MODEL_DRAWDOWN_RATIO)).toEqual([]);
+		snapshot = before;
+	});
+
 	it("publishes the gauges at start", async () => {
 		expect(await values(RISK_KILL_SWITCH)).toEqual([1, 1]);
 		expect(await values(RISK_RECONCILIATION_MISMATCH)).toEqual([1]);

@@ -18,6 +18,18 @@ import {
 } from "../risk-fixture";
 
 describe("preTradeReject on crafted states", () => {
+	it("rejects the order when the admission read fails (fail closed)", async () => {
+		const ctx = await started({
+			admission: {
+				admission: async () => {
+					throw new Error("volume gone");
+				},
+			},
+		});
+		expect((await ctx.submit()).status).toBe("rejected");
+		expect(ctx.events).toContain("admission.error:");
+	});
+
 	it.each<[string, (s: RiskState) => unknown, string]>([
 		["leverage", (s) => Object.assign(s, { cash: 1_000 }), "leverage"],
 		[
