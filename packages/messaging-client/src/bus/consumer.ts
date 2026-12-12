@@ -318,7 +318,7 @@ export class BusConsumer {
 					abort.abort(err);
 					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded.
 					await Promise.race([
-						// The late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return.
+						// biome-ignore lint/plugin: the late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return
 						running?.catch(() => undefined),
 						sleep(ABORT_GRACE_MS),
 					]);
