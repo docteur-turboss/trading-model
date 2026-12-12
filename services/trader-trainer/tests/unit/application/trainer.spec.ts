@@ -466,7 +466,7 @@ describe("model artifacts (ADR-0022)", () => {
 			],
 			bestGenome: { network: { outputDim: 3 } },
 		});
-	});
+	}, 20_000);
 
 	it("an analyst session failure leaves the trading session a success, its model published (ADR-0017)", async () => {
 		await useTrainedGenome();

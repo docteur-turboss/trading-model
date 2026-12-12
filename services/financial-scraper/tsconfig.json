@@ -7,9 +7,6 @@
     "rootDir": "./src",
     "moduleResolution": "node16",
     "types": ["node"],
-    "paths": {
-      "config/*": ["./src/config/*"]
-    },
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "resolveJsonModule": true,
