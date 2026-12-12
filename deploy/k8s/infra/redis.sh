@@ -32,10 +32,10 @@ acl_args() {
 	# Bus users (ADR-0073, #1620): write only the journal of the topics published, consume only the topics subscribed.
 	# Topic lists = EVENT_PUBLISHERS / EVENT_SUBSCRIBERS of @trading-model/contracts/event-routes (checked by bus-acl.spec.ts).
 	# audit.heartbeat / audit.gap.detected left the contracts after v3.4.2 (#3259): audit-logger N-1 still reads them on rollback. Remove them here one release later.
-	bus_user audit-logger "${REDIS_AUDIT_LOGGER_PASSWORD:-}" "audit.heartbeat audit.gap.detected dlq.entry.added dlq.replay.completed dlq.entries.deleted" "audit.heartbeat audit.gap.detected training.model.published dlq.entry.added dlq.replay.completed dlq.entries.deleted risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed risk.promotion.loaded"
+	bus_user audit-logger "${REDIS_AUDIT_LOGGER_PASSWORD:-}" "audit.heartbeat audit.gap.detected dlq.entry.added dlq.replay.completed dlq.entries.deleted" "audit.heartbeat audit.gap.detected training.model.published dlq.entry.added dlq.replay.completed dlq.entries.deleted risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed risk.promotion.loaded decision.promotion.loaded"
 	bus_user trader-trainer "${REDIS_TRADER_TRAINER_PASSWORD:-}" "training.model.published" ""
 	bus_user risk-execution "${REDIS_RISK_EXECUTION_PASSWORD:-}" "risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed" ""
-	bus_user decision-consumer "${REDIS_DECISION_CONSUMER_PASSWORD:-}" "risk.promotion.loaded" ""
+	bus_user decision-consumer "${REDIS_DECISION_CONSUMER_PASSWORD:-}" "decision.promotion.loaded risk.promotion.loaded" ""
 	bus_user model-evaluator "${REDIS_MODEL_EVALUATOR_PASSWORD:-}" "dlq.entry.added" "training.model.published"
 	# The redis_exporter sidecar (issue #601): INFO, latency and slowlog, no key, no CONFIG GET.
 	[ -z "${REDIS_EXPORTER_PASSWORD:-}" ] ||

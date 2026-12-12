@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
-import { isExpectedPublisher } from "../../src/event-routes";
+import { DecisionEvent } from "../../src/decision-events";
+import { EVENT_SUBSCRIBERS, isExpectedPublisher } from "../../src/event-routes";
 import { RiskEvent } from "../../src/risk-events";
 import { TrainingEvent } from "../../src/training-events";
 
@@ -17,4 +18,10 @@ describe("isExpectedPublisher", () => {
 	])("%s from %s: %p", (topic, publisher, expected) => {
 		expect(isExpectedPublisher(topic, publisher)).toBe(expected);
 	});
+});
+
+it("audit-logger chains the promotion from N and from N-1", () => {
+	expect(EVENT_SUBSCRIBERS[ServiceInstanceName.AuditLoggerService]).toEqual(
+		expect.arrayContaining(Object.values(DecisionEvent))
+	);
 });

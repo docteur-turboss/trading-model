@@ -58,11 +58,11 @@ describe("RiskClient", () => {
 	});
 });
 
-it("PromotionAudit posts risk.promotion.loaded on the bus", async () => {
+it("PromotionAudit posts decision.promotion.loaded on the bus", async () => {
 	const publish = jest.fn<(...args: any[]) => any>();
 	const fields = { symbol: "BTCUSDT", version: "v1", sha256: "a".repeat(64) };
 	await new PromotionAudit({ publish } as never).promotionLoaded(fields);
-	expect(publish).toHaveBeenCalledWith("risk.promotion.loaded", fields, {
+	expect(publish).toHaveBeenCalledWith("decision.promotion.loaded", fields, {
 		requireSubscriber: true,
 	});
 });
