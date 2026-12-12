@@ -43,7 +43,7 @@ export class NeuralNetwork {
 		return this._scratch[slot];
 	}
 
-	/** `train` on a forward pass already made with the current weights. */
+	/** `trainFrom` on a forward pass already made with the current weights. */
 	public trainFrom(context: ForwardContext, targets: Float32Array): void {
 		const sizes = this._config.neuronsByLayer;
 		_validateSize("target", targets.length, sizes[sizes.length - 1]);
