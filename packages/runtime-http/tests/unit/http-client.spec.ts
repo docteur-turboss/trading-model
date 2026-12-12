@@ -16,7 +16,6 @@ import {
 } from "@trading-model/primitives/primitives";
 import { z } from "zod";
 import * as tlsLoader from "../../src/http-tls-loader";
-import { outboundRequestsTotal } from "../../src/outbound-metrics";
 
 jest.mock("https");
 jest.mock("fs", () => ({
@@ -192,14 +191,9 @@ describe("HttpClient", () => {
 	);
 
 	describe("get", () => {
-		it("should send a failing request once with retryCount 0 and count it", async () => {
-			const inc = jest.spyOn(outboundRequestsTotal, "inc");
-
+		it("should send a failing request once with retryCount 0", async () => {
 			await failCalls(API, 1, {}, "read ECONNRESET");
 
-			expect(inc).toHaveBeenCalledWith(
-				expect.objectContaining({ status: "error" })
-			);
 			expect(requestMock).toHaveBeenCalledTimes(1);
 		});
 

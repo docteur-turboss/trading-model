@@ -19,11 +19,6 @@ import { loadTlsPemBundleSync } from "./http-tls-loader";
 import type { HttpMethod, HttpRequestOptions } from "./http-types";
 import { buildRequestOptions } from "./http-utils";
 import { toJsonWire } from "./json-wire";
-import {
-	outboundRequestDurationSeconds,
-	outboundRequestsInFlight,
-	outboundRequestsTotal,
-} from "./outbound-metrics";
 
 const DEFAULT_TIMEOUT_MS = 10_000 as DurationMs;
 
@@ -130,33 +125,17 @@ export class HttpClient {
 			}),
 			signal: context.options?.signal,
 		};
-		const service = (requestOptions.hostname ?? "unknown").replace(
-			/\.\w+$/,
-			""
-		);
-		const method = context.method;
-
-		outboundRequestsInFlight.inc({ service });
-		const end = outboundRequestDurationSeconds.startTimer({ service, method });
-		const done = (status: string) => {
-			end();
-			outboundRequestsTotal.inc({ service, method, status });
-			outboundRequestsInFlight.dec({ service });
-		};
-
 		return new Promise<TResponse | undefined>((resolve, reject) => {
 			const req = https.request(requestOptions, (res) => {
-				done(String(res.statusCode ?? 0));
 				collectResponseBody({
 					res,
-					method,
+					method: context.method,
 					urlStr: context.urlStr,
 					schema: context.schema,
 				}).then(resolve, reject);
 			});
 
 			req.on("error", (err) => {
-				done("error");
 				reject(err);
 			});
 			// Total deadline, not the socket idle timeout: a slow trickle must not defeat it.

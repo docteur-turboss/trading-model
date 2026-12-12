@@ -3,7 +3,6 @@ import express from "express";
 import promClient from "prom-client";
 import { httpMetricsMiddleware, UNMATCHED_ROUTE } from "../../src/http-metrics";
 import { metricsHandler } from "../../src/metrics-handler";
-import { outboundRequestDurationSeconds } from "../../src/outbound-metrics";
 import { get } from "./support/get";
 
 type Value = promClient.MetricValue<string> & { metricName?: string };
@@ -162,16 +161,5 @@ describe("metrics handlers", () => {
 
 		expect(res.status).toBe(500);
 		expect(res.body).toBe("collect failed");
-	});
-});
-
-describe("outboundRequestDurationSeconds", () => {
-	it("has finite buckets up to the longest outbound timeout (10 s)", () => {
-		const { upperBounds } = outboundRequestDurationSeconds as unknown as {
-			upperBounds: number[];
-		};
-		expect(
-			Math.max(...upperBounds.filter(Number.isFinite))
-		).toBeGreaterThanOrEqual(10);
 	});
 });

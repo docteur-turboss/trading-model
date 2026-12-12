@@ -5,7 +5,7 @@ import {
 } from "@trading-model/contracts/http-status";
 import type { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
 import { catchSync } from "./catch-error";
-import { mtlsDenialsTotal } from "./outbound-metrics";
+import { mtlsDenialsTotal } from "./mtls-metrics";
 import { sendResponse } from "./response-exception";
 import { extractCanonicalServiceName, parseSpiffeId } from "./spiffe";
 
