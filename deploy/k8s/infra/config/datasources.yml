@@ -23,7 +23,7 @@ datasources:
       tracesToLogsV2:
         datasourceUid: loki
         customQuery: true
-        query: '{job=~".+"} |= "${__trace.traceId}"'
+        query: '{job="${__span.tags["service.name"]}"} |= "${__trace.traceId}"'
   - name: Loki
     type: loki
     access: proxy
