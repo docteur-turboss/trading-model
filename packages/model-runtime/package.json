@@ -32,7 +32,6 @@
     "./replay-metrics": "./dist/replay-metrics.js",
     "./sector-replay": "./dist/sector-replay.js",
     "./model-api/scraper-client": "./dist/model-api/scraper-client.js",
-    "./model-api/trainer-client": "./dist/model-api/trainer-client.js",
     "./signals/scraper-signal-history": "./dist/signals/scraper-signal-history.js",
     "./signals/signal-bar-history": "./dist/signals/signal-bar-history.js"
   },

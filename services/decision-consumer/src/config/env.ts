@@ -1,4 +1,4 @@
-import { BusEnvSchema } from "@trading-model/messaging-client/create-message-manager";
+import { BusEnvSchema } from "@trading-model/messaging-client/create-bus-client";
 import { MIN_DECISION_BARS } from "@trading-model/model-runtime/replay";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";

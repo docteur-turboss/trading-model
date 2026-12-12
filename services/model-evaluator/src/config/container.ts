@@ -1,8 +1,8 @@
 import { EVENT_SUBSCRIBERS } from "@trading-model/contracts/event-routes";
 import BusClient from "@trading-model/messaging-client";
-import { busJournalFromEnv } from "@trading-model/messaging-client/create-message-manager";
+import { busJournalFromEnv } from "@trading-model/messaging-client/create-bus-client";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
+import { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { InstanceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
@@ -19,7 +19,7 @@ export type ModelEvaluatorApp = Awaited<
 export async function createModelEvaluatorApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const evaluate = createEvaluateModel({
-		trainer: new TrainerClient(ModelManifest, ENV.TRAINER_MODEL_DIR),
+		trainer: new ModelArtifactReader(ModelManifest, ENV.TRAINER_MODEL_DIR),
 		scraper: new ScraperClient(tls),
 	});
 	const server = await createServer();

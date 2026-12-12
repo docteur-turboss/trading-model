@@ -8,7 +8,7 @@
     ".": "./dist/index.js",
     "./bus/dead-streams": "./dist/bus/dead-streams.js",
     "./bus/publisher": "./dist/bus/publisher.js",
-    "./create-message-manager": "./dist/create-message-manager.js",
+    "./create-bus-client": "./dist/create-bus-client.js",
     "./messages.controller": "./dist/messages.controller.js",
     "./shared/errors": "./dist/shared/errors.js"
   },

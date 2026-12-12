@@ -1,6 +1,6 @@
-import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
+import { createServiceBusClient } from "@trading-model/messaging-client/create-bus-client";
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
+import { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
@@ -16,7 +16,7 @@ export async function createDecisionConsumerApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const tick = createDecisionTick({
 		promoted: parsePromoted(ENV.PROMOTED_MODELS),
-		trainer: new TrainerClient(ModelManifest, ENV.TRAINER_MODEL_DIR),
+		trainer: new ModelArtifactReader(ModelManifest, ENV.TRAINER_MODEL_DIR),
 		scraper: new ScraperClient(tls),
 		risk: new RiskClient(tls),
 		audit: new PromotionAudit(createServiceBusClient(ENV)),

@@ -11,7 +11,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 // The container's message bus client reads the environment at import.
-jest.mock("../../../src/config/message-manager", () => ({
+jest.mock("../../../src/config/bus-client", () => ({
 	busClient: {},
 }));
 

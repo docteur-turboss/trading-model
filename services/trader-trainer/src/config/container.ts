@@ -21,8 +21,8 @@ import {
 	symbolsPerGeneration,
 	type TrainingSettings,
 } from "../domain/training-settings";
+import { busClient } from "./bus-client";
 import type { ENV } from "./env";
-import { busClient } from "./message-manager";
 import {
 	CURRENT_GENERATION,
 	DAILY_BAR_ISSUES_TOTAL,

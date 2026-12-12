@@ -1,5 +1,5 @@
 import { AssetType } from "@trading-model/contracts/wire/signals";
-import { BusEnvSchema } from "@trading-model/messaging-client/create-message-manager";
+import { BusEnvSchema } from "@trading-model/messaging-client/create-bus-client";
 import { SIGNAL_KEY_PATTERN } from "@trading-model/model-runtime/features/signal-features";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";

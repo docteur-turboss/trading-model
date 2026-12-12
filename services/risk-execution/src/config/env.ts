@@ -1,4 +1,4 @@
-import { BusEnvSchema } from "@trading-model/messaging-client/create-message-manager";
+import { BusEnvSchema } from "@trading-model/messaging-client/create-bus-client";
 import { RedisEnvSchema } from "@trading-model/persistence/redis-env";
 import { BaseEnvSchema } from "@trading-model/runtime-http/config/env";
 import { validateEnv } from "@trading-model/runtime-http/config/validate-env";

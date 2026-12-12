@@ -8,7 +8,7 @@ Topic-based publish/consume over the Redis Streams journal (one stream per topic
 
 ## Bus library (`src/bus/`)
 
-`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` and the other `REDIS_*`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
+`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-bus-client`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` and the other `REDIS_*`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
 
 | Module (`src/bus/`) | Role |
 | ---------------------------------------------- | ---- |
@@ -30,7 +30,7 @@ import BusClient from '@trading-model/messaging-client';
 
 `new BusClient({ journal, instanceId, serviceName })`, with `journal` from `busJournalFromEnv(env)`.
 
-> Prefer `createServiceBusClient(env)` (`@trading-model/messaging-client/create-message-manager`), which reads `INSTANCE_ID`, `SERVICE_NAME` (`BusEnvSchema`) and the Redis settings from the service env.
+> Prefer `createServiceBusClient(env)` (`@trading-model/messaging-client/create-bus-client`), which reads `INSTANCE_ID`, `SERVICE_NAME` (`BusEnvSchema`) and the Redis settings from the service env.
 
 ### Public Methods
 

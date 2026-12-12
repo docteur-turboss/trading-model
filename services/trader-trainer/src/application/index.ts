@@ -6,9 +6,9 @@ import { createBootstrap } from "@trading-model/runtime-http/bootstrap";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
 import { shutdownTelemetry } from "@trading-model/runtime-http/telemetry";
 import { ScraperCandleHistory } from "../adapters/outbound/scraper-candle-history";
+import { busClient } from "../config/bus-client";
 import { createTraderTrainerContainer } from "../config/container";
 import { ENV } from "../config/env";
-import { busClient } from "../config/message-manager";
 import { createServer } from "./server";
 
 const { trainer, trainingLoop, symbols, models } = createTraderTrainerContainer(

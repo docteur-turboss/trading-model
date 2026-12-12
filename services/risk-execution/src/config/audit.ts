@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { RiskEvent } from "@trading-model/contracts/risk-events";
 import type BusClient from "@trading-model/messaging-client";
-import { createServiceBusClient } from "@trading-model/messaging-client/create-message-manager";
+import { createServiceBusClient } from "@trading-model/messaging-client/create-bus-client";
 import { type PendingRiskEvent, RiskOutbox } from "../application/risk-outbox";
 import type { StatePort } from "../domain/ports";
 import { ENV } from "./env";

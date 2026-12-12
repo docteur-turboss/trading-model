@@ -32,7 +32,7 @@ Schema: `BaseEnvSchema` in `@trading-model/runtime-http` (`config/env`).
 
 ## Service identity
 
-Schema: `BusEnvSchema` in `@trading-model/messaging-client/create-message-manager`. FS and AL validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
+Schema: `BusEnvSchema` in `@trading-model/messaging-client/create-bus-client`. FS and AL validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |

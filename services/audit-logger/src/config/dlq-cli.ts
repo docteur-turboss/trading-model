@@ -4,7 +4,7 @@ import type {
 } from "@trading-model/contracts/dlq-events";
 import BusClient from "@trading-model/messaging-client";
 import { DeadStreams } from "@trading-model/messaging-client/bus/dead-streams";
-import { busJournalFromEnv } from "@trading-model/messaging-client/create-message-manager";
+import { busJournalFromEnv } from "@trading-model/messaging-client/create-bus-client";
 import { InstanceId } from "@trading-model/primitives/primitives";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { ENV } from "./env";
