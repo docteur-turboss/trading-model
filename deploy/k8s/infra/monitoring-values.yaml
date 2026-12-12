@@ -165,6 +165,9 @@ prometheus:
           - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: {{ index $p 1 }}, action: keep}
           - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
       {{- end }}
+      # Headless Service of trading-model-node (deploy/k8s/node-agents/promtail.yaml).
+      - job_name: 'promtail'
+        dns_sd_configs: [{names: ['promtail.trading-model-node.svc.cluster.local'], type: A, port: 9080}]
       - job_name: 'loki'
         static_configs: [{targets: ['loki:3100']}]
       - job_name: 'otel-collector'

@@ -66,7 +66,7 @@ kubectl get deploy,pods -n trading-model -l app.kubernetes.io/component=<job>   
 kubectl describe pod -n trading-model -l app.kubernetes.io/component=<job>      # scheduling events
 ```
 
-Compose: `docker compose ps <job>`. Also check the scrape config and `/targets` in Prometheus for the job.
+`promtail` (no logs reach Loki while it is down): `kubectl get ds,pods -n trading-model-node`. Compose: `docker compose ps <job>`. Also check the scrape config and `/targets` in Prometheus for the job.
 
 ## Edge-proxy probe failing
 

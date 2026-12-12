@@ -80,6 +80,16 @@ spec:
     - to:
         - podSelector: {}
     - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: trading-model-node
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: promtail
+      ports:
+        - port: 9080
+          protocol: TCP
+    - to:
         - ipBlock:
             cidr: 10.0.0.0/8
         - ipBlock:
