@@ -15,6 +15,7 @@ export function createServer(auditRepo: AuditRepository, pool: Pool) {
 		routes: (app) => {
 			_registerRoutes(app, auditRepo);
 		},
+		// No `redis`: a bus outage must not take down the MySQL read API.
 		readiness: [
 			svidReadinessCheck(ENV),
 			{
