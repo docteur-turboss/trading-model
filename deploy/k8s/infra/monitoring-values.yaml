@@ -128,17 +128,17 @@ prometheus:
     volumeMounts:
       - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}
     # Every job: the chart selects no ServiceMonitor. One per service over mTLS (its
-    # server name is its ServiceAccount, the collector's is financial-scraper), the
+    # server name is its ServiceAccount), the
     # exporters, blackbox probes, the kubelets (kubeletTLS below).
     additionalScrapeConfigs: |
-      {{- range list "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer" "financial-scraper" "financial-scraper-collector" "trader-trainer" }}
+      {{- range list "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer" "financial-scraper" "trader-trainer" }}
       - job_name: '{{ . }}'
         scheme: https
         tls_config:
           ca_file: /var/run/secrets/spiffe.io/ca.crt
           cert_file: /var/run/secrets/spiffe.io/tls.crt
           key_file: /var/run/secrets/spiffe.io/tls.key
-          server_name: {{ trimSuffix "-collector" . }}
+          server_name: {{ . }}
         kubernetes_sd_configs:
           - role: pod
             namespaces: {own_namespace: true}

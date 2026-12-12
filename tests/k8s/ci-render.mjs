@@ -29,7 +29,7 @@ metadata:
     app.kubernetes.io/part-of: trading-model
 type: Opaque
 stringData:
-  AUTH_TOKENS: dev:read+risk:admin+risk:rearm:dev-token-0123456789abcdef0123456789abcdef
+  AUTH_TOKENS: dev:read+audit:read+risk:admin+risk:rearm:dev-token-0123456789abcdef0123456789abcdef
   MYSQL_ROOT_PASSWORD: dev-mysql-root
   MYSQL_PASSWORD: dev-mysql
   MYSQL_MIGRATE_PASSWORD: dev-mysql-migrate

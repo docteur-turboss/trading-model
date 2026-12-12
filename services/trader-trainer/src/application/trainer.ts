@@ -84,7 +84,7 @@ export class Trainer {
 		TradingSymbol,
 		{ createdAt: number; normalization: Record<string, unknown> }
 	>();
-	/** Stored models whose publication failed or is unknown (rehydrated): the leader retries them (issue #1739). */
+	/** Stored models whose publication failed or is unknown (rehydrated): retried every cycle (issue #1739). */
 	private readonly _unpublished = new Map<
 		TradingSymbol,
 		{ summary: BestAgentSummary; ref: StoredModelRef }
@@ -112,7 +112,7 @@ export class Trainer {
 			members: { genome: DeepReadonly<LamarckGenome>; windowSet: WindowSet }[];
 		}
 	>();
-	/** The session in flight, and how to end it early (ADR-0058). */
+	/** The session in flight, and how to end it early (ADR-0044). */
 	private _session?: { abort: AbortController; done: Promise<TrainingResult> };
 	/** Symbol of the session in flight (`_lastInfo` only changes when it ends). */
 	private _trainingSymbol?: TradingSymbol;
@@ -269,8 +269,8 @@ export class Trainer {
 
 	/**
 	 * Ends the session in flight after its current generation; resolves once
-	 * its best agent is stored and published (at once when idle). ADR-0058:
-	 * the trainer that hands over its Lease keeps the work done so far.
+	 * its best agent is stored and published (at once when idle): a stopped
+	 * pod keeps the work done so far.
 	 */
 	async stopTraining(): Promise<void> {
 		const session = this._session;
@@ -579,7 +579,7 @@ export class Trainer {
 		}
 	}
 
-	/** Leader only: publishes again each model whose publication has not succeeded (same version and hash). */
+	/** Publishes again each model whose publication has not succeeded (same version and hash). */
 	async republishPending(): Promise<void> {
 		for (const [symbol, { summary, ref }] of [...this._unpublished]) {
 			await this._publishModel(symbol, summary, ref);

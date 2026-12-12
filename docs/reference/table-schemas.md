@@ -56,6 +56,10 @@ Columns (`014_add_signal_documents.up.sql`): `id` (sha256 of source and feed ite
 
 **Index:** `idx_signal_documents_first_seen` (`first_seen_at`).
 
+### `source_quarantine` — ban deadlines of the external sources
+
+Columns (`019_add_source_quarantine.up.sql`): `scope` (primary key: `binance` or `signals`), `deadlines` (JSON object, source to epoch ms). Rewritten whole at each quarantine change, read at start.
+
 ## Index Conventions
 
 - The `market_*` tables have a visible index on `timestamp` (`INVISIBLE` until migration `007_make_timestamp_indexes_visible`), so `timestamp` range queries use it

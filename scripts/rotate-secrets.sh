@@ -112,7 +112,7 @@ mysql_rotate() { # $1 MySQL user, $2 Secret key, rest: workloads restarted
 rotate_component() {
   case "$1" in
     tokens) rotate_secret AUTH_TOKENS 24 "${API_KEY_NAME}:${API_KEY_SCOPES}:" deployment/api-gateway ;;
-    mysql) mysql_rotate scraper MYSQL_PASSWORD deployment/financial-scraper deployment/financial-scraper-collector ;;
+    mysql) mysql_rotate scraper MYSQL_PASSWORD deployment/financial-scraper ;;
     migrator) mysql_rotate migrator MYSQL_MIGRATE_PASSWORD ;;
     retention) mysql_rotate retention MYSQL_RETENTION_PASSWORD ;;
     *) die "unknown component '$1'" ;;

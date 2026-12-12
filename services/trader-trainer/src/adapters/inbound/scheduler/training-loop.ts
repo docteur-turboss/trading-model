@@ -25,6 +25,9 @@ import type { CandleHistoryPort } from "../../../domain/ports/candle-history.por
 import type { SignalHistoryPort } from "../../../domain/ports/signal-history.port";
 import type { TrainingResult } from "../../../domain/training-types";
 
+/** Delay before a cycle that could not read the stored candles runs again (the scraper restarts with this pod). */
+const UNREADABLE_RETRY_MS = DurationMs.of(60_000);
+
 interface TrainingLoopConfig {
 	symbols: TradingSymbol[];
 	intervalMs: number;
@@ -37,6 +40,7 @@ interface TrainingLoopConfig {
 
 export class TrainingLoop {
 	private readonly _trainingInterval = new TimerHandle();
+	private readonly _unreadableRetry = new TimerHandle();
 	private readonly _staleSymbols = new Set<TradingSymbol>();
 	private readonly _shortSymbols = new Set<TradingSymbol>();
 	/** Last refusal logged per symbol, until a session of it succeeds. */
@@ -78,7 +82,19 @@ export class TrainingLoop {
 			// biome-ignore lint/plugin: logged by onError, inside the job context
 			runJob(
 				"trader-trainer.training-cycle",
-				() => this._runTrainingForSymbols(symbols, maxDataAgeMs, signal),
+				async () => {
+					const unreadable = await this._runTrainingForSymbols(
+						symbols,
+						maxDataAgeMs,
+						signal
+					);
+					if (unreadable && !signal.aborted) {
+						this._unreadableRetry.startTimeout(
+							runTraining,
+							UNREADABLE_RETRY_MS
+						);
+					}
+				},
 				(err) =>
 					getLogger().error("Training cycle failed", {
 						error: normalizeError(err).message,
@@ -229,32 +245,36 @@ export class TrainingLoop {
 	/**
 	 * Trains one eligible symbol per cycle, round-robin: the scan starts after
 	 * the last symbol trained, so every eligible symbol gets its turn and one
-	 * that keeps failing cannot hold the loop.
+	 * that keeps failing cannot hold the loop. True when no session started
+	 * and the stored candles of a symbol could not be read.
 	 */
 	private async _runTrainingForSymbols(
 		symbols: TradingSymbol[],
 		maxDataAgeMs: number,
 		stopped: AbortSignal
-	): Promise<void> {
+	): Promise<boolean> {
 		// Not awaited: a slow bus must not delay the cycle; republishPending never rejects.
 		void this._trainer.republishPending();
 		if (this._trainer.isTraining()) {
-			return;
+			return false;
 		}
+		let unreadable = false;
 		for (let offset = 0; offset < symbols.length; offset++) {
 			const index = (this._nextIndex + offset) % symbols.length;
 			const symbol = symbols[index];
 			const loaded = await this._loadStoredCandles(symbol);
 			if (stopped.aborted) {
-				return;
+				return false;
 			}
+			unreadable ||= !loaded;
 			if (loaded && this._isReady(symbol, maxDataAgeMs)) {
 				// Advance before training: a rejected train() still passes the turn.
 				this._nextIndex = (index + 1) % symbols.length;
 				await this._trainReady(symbol, maxDataAgeMs, stopped);
-				return;
+				return false;
 			}
 		}
+		return unreadable;
 	}
 
 	/** Trains `symbol`, with the eligible symbols of its group under FEATURE_SHARED_TRUNK. */
@@ -335,11 +355,12 @@ export class TrainingLoop {
 
 	/**
 	 * Stops scheduling, then ends the session in flight early and waits until
-	 * its model is stored and published (ADR-0058).
+	 * its model is stored and published (ADR-0044).
 	 */
 	async stop(): Promise<void> {
 		this._run.abort();
 		this._trainingInterval.stop();
+		this._unreadableRetry.stop();
 		await this._trainer.stopTraining();
 	}
 }

@@ -62,7 +62,7 @@ export class WorkerOrchestrator {
 	}
 
 	/**
-	 * Once `signal` fires (lease lost), no symbol starts another step: at most
+	 * Once `signal` fires (stop), no symbol starts another step: at most
 	 * the requests already in flight finish.
 	 */
 	async executeAll(signal?: AbortSignal): Promise<void> {

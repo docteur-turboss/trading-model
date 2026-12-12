@@ -123,7 +123,6 @@
         "@opentelemetry/semantic-conventions": "^1.45.0",
         "@trading-model/contracts": "*",
         "@trading-model/primitives": "*",
-        "axios": "^1.22.0",
         "express": "^5.3.0",
         "helmet": "^8.3.0",
         "prom-client": "^15.1.3",

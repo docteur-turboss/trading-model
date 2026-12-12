@@ -16,8 +16,8 @@ realip.inc: |
 {{- if eq .name "edge-proxy" }}
 {{ include "tm.edgeProxyFiles" .root }}
 {{- else }}
-{{ include "tm.config" (dict "root" .root "name" (default .name .s.configFrom)) }}
-{{- if eq (default .name .s.configFrom) "financial-scraper" }}
+{{ include "tm.config" (dict "root" .root "name" .name) }}
+{{- if eq .name "financial-scraper" }}
 {{ .root.Values.signalRegistry }}
 {{- end }}
 {{- end }}
@@ -31,8 +31,8 @@ metadata:
   labels: {{- include "tm.labels" "edge-proxy" | nindent 4 }}
 data: {{- include "tm.edgeProxyFiles" . | nindent 2 }}
 ---
-# Signal registry (ADR-0036, issue #1308), mounted by both financial-scraper
-# Deployments: a new asset needs no image release. deploy.yml passes the
+# Signal registry (ADR-0036, issue #1308), mounted by the financial-scraper
+# Deployment: a new asset needs no image release. deploy.yml passes the
 # repository file with --set-file signalRegistry=services/financial-scraper/src/config/signal-registry.json.
 apiVersion: v1
 kind: ConfigMap
@@ -59,7 +59,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ $name }}
-  labels: {{- include "tm.labels" ($name | trimSuffix "-network-policy" | trimSuffix "-apiserver") | nindent 4 }}
+  labels: {{- include "tm.labels" ($name | trimSuffix "-network-policy") | nindent 4 }}
 spec:
   {{- toYaml (omit $spec "egress" "extraEgress") | nindent 2 }}
   {{- if $spec.egress }}

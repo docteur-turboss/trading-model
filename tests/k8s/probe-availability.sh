@@ -2,9 +2,10 @@
 # Sourced by run-kind.sh and tests/k8s/probe-availability.test.sh.
 # Needs $K, $NS and $API_KEY.
 
-# Public routes probed, one per service whose rollout must not cut its reads:
-# trader-trainer (Lease handover, ADR-0058) and financial-scraper. PROBE_ROUTES (space-separated paths) overrides them.
-PROBE_ROUTES="${PROBE_ROUTES:-/v1/trader-trainer/training-status /v2/financial-scraper/candles/symbols/BTCUSDT?limit=1}"
+# Public route probed: a rollout of edge-proxy, api-gateway or audit-logger must not cut it
+# (financial-scraper and trader-trainer roll with Recreate: their routes pause). PROBE_ROUTES
+# (space-separated paths) overrides it.
+PROBE_ROUTES="${PROBE_ROUTES:-/v1/audit-logger/events?limit=1}"
 
 # One request to route `$1` through edge-proxy with the gateway key, body into
 # file `$2`, status in PROBE_CODE (000: no answer). `kubectl port-forward`

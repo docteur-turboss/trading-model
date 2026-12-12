@@ -77,20 +77,6 @@ kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
 Causes: DQN step, GC, JSON parsing, memory pressure, CPU limit throttling the
 pod. Remediation: raise the CPU limit, lower `TRAINER_POPULATION_SIZE`.
 
-## TrainerNoLeader
-
-No trainer pod holds the Lease `trader-trainer`, so none trains (ADR-0058);
-the read routes still answer from the stored models.
-`TrainerNoLeaderProlonged` (30 min, far beyond a rollout handover): same steps.
-
-Diagnosis as in [CollectorNoLeader](runbook-market-data-stale.md#collectornoleader),
-with `trader-trainer` in place of the Lease, pod label and `deploy/` target
-(`-c trader-trainer`), then [Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting)
-with Role `trader-trainer-lease`, variable `TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
-
-**Resolution check:** `max(tt_training_leader)` is 1 again and
-`tt_training_sessions_total` grows.
-
 ## ModelArtifactWriteFailing
 
 A best agent could not be written to `TRAINER_MODEL_DIR` (ADR-0022): it only
@@ -134,7 +120,7 @@ the alert: the in-memory agent would be lost too.
 
 ## TrainerNoModelStored
 
-**Critical (pages).** A trainer holds the Lease but stores no model, whatever
+**Critical (pages).** The trainer runs but stores no model, whatever
 the cause (a healthy one stores one every 4 hours). It inhibits the `warning`
 alerts of the same job: look at them in Prometheus.
 
@@ -162,7 +148,7 @@ Compose: `docker logs trading-trainer 2>&1 | grep ...` and
 | `Failed to store model artifact` | Volume: see [ModelArtifactWriteFailing](#modelartifactwritefailing) |
 | `Model not stored: the best genome has no trained weights` | Every session ends without trained weights (`result="skipped"`): a training regression, check the release notes of the running version |
 | `Market data is stale: training paused`, no session at all | No fresh candles: `TrainerMarketDataStale` fires too, follow [runbook-market-data-stale](runbook-market-data-stale.md) |
-| No line at all | The loop does not run on the leader: the holder of the Lease is stuck (event loop, see [EventLoopLagHigh (trainer)](#eventlooplaghigh-trainer)); delete that pod to hand the Lease over |
+| No line at all | The loop does not run: the pod is stuck (event loop, see [EventLoopLagHigh (trainer)](#eventlooplaghigh-trainer)); delete that pod |
 
 **Resolution check:** `sum(increase(tt_model_artifacts_total{result="stored"}[9h]))`
 is above 0 again; the alert resolves at the next evaluation.
@@ -171,8 +157,7 @@ is above 0 again; the alert resolves at the next evaluation.
 
 The last 3 stored models of a symbol have an out-of-sample Sharpe below buy and
 hold on the same bars. The streak
-(`tt_model_below_buy_and_hold_streak`) restarts with the trainer or on a Lease
-handover.
+(`tt_model_below_buy_and_hold_streak`) restarts with the trainer.
 
 ### Diagnosis
 

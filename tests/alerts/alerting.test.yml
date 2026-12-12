@@ -80,9 +80,9 @@ tests:
       - series: &sessions-success 'tt_training_sessions_total{job="trader-trainer",instance="t",result="success"}'
         values: '0+1x120'
 
-      - series: 'fs_scrape_cycles_total{job="financial-scraper-collector",instance="c",result="error"}'
+      - series: 'fs_scrape_cycles_total{job="financial-scraper",instance="c",result="error"}'
         values: '0+2x60'
-      - series: 'fs_scrape_cycles_total{job="financial-scraper-collector",instance="c",result="success"}'
+      - series: 'fs_scrape_cycles_total{job="financial-scraper",instance="c",result="success"}'
         values: '0+1x60'
 
       # Every message goes to the DLQ: no successful delivery series at all.
@@ -484,7 +484,7 @@ tests:
       # (or its klines endpoint fails) every cycle, so only that part is dropped
       # and BTCUSDT still counts "scraped"; ETHUSDT flows. Cycles stay "success"
       # and the global candle sum grows. Series start at 0.
-      - series: 'fs_scrape_cycles_total{job="financial-scraper-collector",instance="c",result="success"}'
+      - series: 'fs_scrape_cycles_total{job="financial-scraper",instance="c",result="success"}'
         values: '0+1x40'
 
       - series: 'mm_messages_delivered_total{job="audit-logger",instance="m",topic="market-data",status="success"}'
@@ -583,15 +583,9 @@ tests:
       - series: *sessions-fail
         values: '0+0x120'
 
-      # Issue #804: every session failing for hours paged nobody. Two trainer pods,
-      # one leader. Cold start (series born at 0): nothing stored for 4 h pages.
+      # Issue #804: every session failing for hours paged nobody.
+      # Cold start (series born at 0): nothing stored for 4 h pages.
       - series: &stored-t1 'tt_model_artifacts_total{job="trader-trainer",instance="t1",result="stored"}'
-        values: '0x300'
-      - series: 'tt_model_artifacts_total{job="trader-trainer",instance="t2",result="stored"}'
-        values: '0x300'
-      - series: &leader-t1 'tt_training_leader{job="trader-trainer",instance="t1"}'
-        values: '1x300'
-      - series: 'tt_training_leader{job="trader-trainer",instance="t2"}'
         values: '0x300'
     alert_rule_test:
       - eval_time: 419m
@@ -620,7 +614,7 @@ tests:
           - exp_labels: {severity: critical, job: trader-trainer}
             exp_annotations:
               summary: 'trader-trainer has stored no model for hours'
-              description: 'No model artifact stored for at least 13 hours (4 hours after a start) while a trainer holds the Lease: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
+              description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernomodelstored'
 
   - name: scenarios on disjoint metrics (4)
@@ -662,8 +656,6 @@ tests:
       # trainer then stores nothing more and pages 13 h after that model (801m).
       - series: *stored-t1
         values: '0x20 1x840'
-      - series: *leader-t1
-        values: '1x860'
 
       # The October 2026 incident: the scraper is up and healthy, nothing is
       # persisted (SYMBOLS_TO_TRACK unset), and so the trainer gets nothing.
@@ -719,16 +711,9 @@ tests:
       - series: 'up{job="decision-consumer",instance="i"}'
         values: '1x10'
 
-      # Models stored regularly, or no leader at all (TrainerNoLeader's case):
-      # TrainerNoModelStored stays quiet.
+      # Models stored regularly: TrainerNoModelStored stays quiet.
       - series: *stored-t1
         values: '0+1x250'
-      - series: *leader-t1
-        values: '1x250'
-      - series: 'tt_model_artifacts_total{job="trader-trainer-idle",instance="t2",result="stored"}'
-        values: '0x250'
-      - series: 'tt_training_leader{job="trader-trainer-idle",instance="t2"}'
-        values: '0x250'
     alert_rule_test:
       - eval_time: 10m
         alertname: ServiceTargetsMissing
@@ -753,16 +738,6 @@ tests:
       - series: 'up{job="risk-execution",instance="i"}'
         values: '1x10'
 
-      # Three stored models in a row below buy and hold on the leader warn; the
-      # same streak on a replica that handed the Lease over stays quiet.
-      - series: 'tt_model_below_buy_and_hold_streak{job="trader-trainer",instance="t1",symbol="BTCUSDT"}'
-        values: '1x10 2x10 3x10'
-      - series: *leader-t1
-        values: '1x30'
-      - series: 'tt_model_below_buy_and_hold_streak{job="trader-trainer",instance="t2",symbol="ETHUSDT"}'
-        values: '5x30'
-      - series: 'tt_training_leader{job="trader-trainer",instance="t2"}'
-        values: '0x30'
     alert_rule_test:
       - eval_time: 10m
         alertname: ServiceTargetsMissing
@@ -772,30 +747,19 @@ tests:
               summary: 'decision-consumer has no scrape target'
               description: 'Prometheus has had no up series for decision-consumer for 5 minutes: no pod or container is registered (0 replicas, Pending pods, broken scrape config). ServiceDown cannot fire without a series.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#no-scrape-target'
-      - eval_time: 15m
-        alertname: ModelBelowBuyAndHold
-        exp_alerts: []
-      - eval_time: 25m
-        alertname: ModelBelowBuyAndHold
-        exp_alerts:
-          - exp_labels: {severity: warning, job: trader-trainer, symbol: BTCUSDT}
-            exp_annotations:
-              summary: 'The models of BTCUSDT do worse than buy and hold'
-              description: 'The last 3 stored models of BTCUSDT have a lower out-of-sample Sharpe than buy and hold on the same bars (tt_model_sharpe vs tt_model_buy_and_hold_sharpe): the trainer adds nothing over holding. No capital is at stake.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelbelowbuyandhold'
 
   - name: scenarios on disjoint metrics (7)
     interval: 1h
     input_series:
       # A silent source alerts past its own threshold: hourly (max age 3 h) stops
       # at 1 h, quarterly (max age 120 days) last ran 90 days ago and stays quiet.
-      - series: 'fs_signal_last_success_timestamp_seconds{job="financial-scraper-collector",instance="c",source="nws"}'
+      - series: 'fs_signal_last_success_timestamp_seconds{job="financial-scraper",instance="c",source="nws"}'
         values: '0x10'
-      - series: 'fs_signal_source_max_age_seconds{job="financial-scraper-collector",instance="c",source="nws"}'
+      - series: 'fs_signal_source_max_age_seconds{job="financial-scraper",instance="c",source="nws"}'
         values: '10800x10'
-      - series: 'fs_signal_last_success_timestamp_seconds{job="financial-scraper-collector",instance="c",source="sec-quarterly"}'
+      - series: 'fs_signal_last_success_timestamp_seconds{job="financial-scraper",instance="c",source="sec-quarterly"}'
         values: '-7776000x10'
-      - series: 'fs_signal_source_max_age_seconds{job="financial-scraper-collector",instance="c",source="sec-quarterly"}'
+      - series: 'fs_signal_source_max_age_seconds{job="financial-scraper",instance="c",source="sec-quarterly"}'
         values: '10368000x10'
     alert_rule_test:
       - eval_time: 2h
@@ -807,7 +771,7 @@ tests:
           - exp_labels: {severity: warning, source: nws}
             exp_annotations:
               summary: 'A signal source stopped producing'
-              description: 'nws has had no successful collection for 4h 0m 0s, beyond its freshness threshold (no failure counted: cron stopped or lease lost).'
+              description: 'nws has had no successful collection for 4h 0m 0s, beyond its freshness threshold (no failure counted: cron stopped).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#signalsourcestale'
 
   - name: scenarios on disjoint metrics (9)
@@ -821,25 +785,6 @@ tests:
       - series: 'up{job="api-gateway",instance="a"}'
         values: '1x60 0x240'
 
-      - series: 'tt_feature_drift_score{job="trader-trainer",instance="t1",symbol="BTCUSDT"}'
-        values: '0.5x10 4x20 0.5x10 4x80'
-      - series: *leader-t1
-        values: '1x120'
-    alert_rule_test:
-      - eval_time: 30m
-        alertname: TrainerFeatureDrift
-        exp_alerts: []
-      - eval_time: 100m
-        alertname: TrainerFeatureDrift
-        exp_alerts: []
-      - eval_time: 110m
-        alertname: TrainerFeatureDrift
-        exp_alerts:
-          - exp_labels: {severity: warning, job: trader-trainer, symbol: BTCUSDT}
-            exp_annotations:
-              summary: 'The live data of BTCUSDT drifts from its model statistics'
-              description: 'A normalized field of BTCUSDT received since the newest stored model has a mean 4 standard deviations away from the statistics stored with that model (tt_feature_drift_score), for 1 hour: the model sees a market it was not trained on.'
-              runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainerfeaturedrift'
     promql_expr_test:
       - expr: round(slo:sli_error:ratio_rate1h)
         eval_time: 30m
