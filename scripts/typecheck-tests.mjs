@@ -1,5 +1,5 @@
 /**
- * `tsc -p tsconfig.test.json` (no emit) in every workspace: ts-jest runs with `diagnostics: false`, so this is
+ * `tsc -p tsconfig.test.json` (no emit) in every package and service, plus `tests/e2e`: ts-jest runs with `diagnostics: false`, so this is
  * the only place a spec calling `src` with a stale signature fails (AGENTS.md "Type-checked specs").
  * Stops at the first workspace with errors. Needs `bun run build`: `@trading-model/*` resolve to their `dist`.
  */
@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { ROOT, rel, workspaceDirs } from './lib/fs.mjs';
 
-const workspaces = workspaceDirs()
+const workspaces = [...workspaceDirs(), join(ROOT, 'tests', 'e2e')]
   .map((dir) => rel(dir))
   .filter((dir) => existsSync(join(ROOT, dir, 'package.json')));
 
