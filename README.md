@@ -73,7 +73,7 @@ bun run lint                 # Biome check across the monorepo
 bun run test        # All workspace tests
 bun run test:coverage        # All tests with coverage
 bun run test:contract        # Cross-service contracts (real producer/client code → real consumer/server code)
-bun run api:check            # OpenAPI and documented routes vs the real routes
+bun run api:check            # Documented routes vs the real routes
 bun run test:e2e             # E2E tests (requires Docker Compose up)
 bun run docs:generate        # TypeDoc HTML
 # Release: see docs/contributing/release.md (bun run release, tag vX.Y.Z → "Release" workflow)
@@ -99,7 +99,7 @@ The pre-push git hook is `.husky/pre-push`.
 - [Documentation Index](docs/README.md) — central entry point to all docs
 - [System Overview](docs/architecture/system-overview.md) — C4 context and containers, K8s deployment, market data flow
 - [Architecture Standards](docs/standards/architecture-standards.md) — dependency graph, service conventions
-- [OpenAPI 3.0](docs/services/openapi/api-gateway.yaml) — generated from the services' routes (`bun run api:write`, checked by `bun run api:check`)
+- OpenAPI 3.0 — generated on demand from the services' routes (`bun run api:write`, into the git-ignored `docs/services/openapi/`)
 - [ADR Index](docs/adr/README.md) — architecture decision records
 - [Compliance](docs/compliance/) — GDPR register, DPIA, retention policy, breach notification
 - [Operations](docs/operations/) — runbooks, SLOs, incident response, diagnostic guide

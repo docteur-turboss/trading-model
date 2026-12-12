@@ -21,7 +21,7 @@ Single external entry point for the system. Routes, authenticates, rate-limits, 
 
 **`/v{version}/{serviceName}/{path}`**
 
-Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/shared/public-routes.ts`, published as `docs/services/openapi/api-gateway.yaml`) to the target internal service, reached at its DNS name (ADR-0072). `PUBLIC_ROUTES` lists each route per major (`/v2/financial-scraper/candles/symbols/:symbol`): a major a service does not serve answers `404`. Any other route answers `404` before resolution: the gateway calls with its own SVID, which must not be lent to API clients. A path that URL normalization would change (`..`, `%2e`, `\`) is refused too.
+Proxies the public routes listed in `PUBLIC_ROUTES` (`services/api-gateway/src/shared/public-routes.ts`, in the OpenAPI of `bun run api:write`) to the target internal service, reached at its DNS name (ADR-0072). `PUBLIC_ROUTES` lists each route per major (`/v2/financial-scraper/candles/symbols/:symbol`): a major a service does not serve answers `404`. Any other route answers `404` before resolution: the gateway calls with its own SVID, which must not be lent to API clients. A path that URL normalization would change (`..`, `%2e`, `\`) is refused too.
 
 **Authentication:** all routes except `/ping` require authentication via `x-api-key: <token>` or `Authorization: Bearer <token>` (the `Bearer ` prefix is case-insensitive and also stripped from `x-api-key`). Validated against `AUTH_TOKENS` (compose sets it from `GATEWAY_AUTH_TOKENS` of `.env`) by SHA-256 digests compared with `timingSafeEqual`; the rate-limit identity is `client:` + 32 hex chars of that digest (one quota per token, no token material in logs).
 

@@ -40,4 +40,4 @@ A release that adds or changes a ClusterRole, a ClusterRoleBinding or the Role `
 
 ## Compatibility with the previous release (ADR-0061)
 
-CI fails a PR that breaks the public OpenAPI (`oasdiff breaking`) or a bus message schema against the last stable tag (locally: `bun run contracts:write`, then `bun run contracts:compat`). Allowed: optional fields, routes and public enum values added. A forbidden change is split over two releases (a bus enum value: N accepts it, N+1 emits it); an intentional break is declared in `docs/services/events/breaking-exceptions.json` (messages, the exact line printed) or `docs/services/openapi/oasdiff-ignore.txt` (OpenAPI), reviewed in the PR.
+CI fails a PR that breaks a bus message schema against the last stable tag (locally: `bun run contracts:write`, then `bun run contracts:compat`). Allowed: optional fields, routes and public enum values added. A forbidden change is split over two releases (a bus enum value: N accepts it, N+1 emits it); an intentional break is declared in `docs/services/events/breaking-exceptions.json` (the exact line printed), reviewed in the PR. The public API follows the same rule by review.

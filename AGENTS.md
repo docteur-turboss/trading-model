@@ -11,8 +11,8 @@ bun run --filter <name> test    # Run a single workspace's tests
 bun run lint                    # Biome check across the whole monorepo
 bun run typecheck:tests         # tsc --noEmit of src + tests of every workspace (tsconfig.test.json; needs bun run build first); stops at the first failing workspace
 bun run deps:check              # knip (knip.json): every import declared, src imports in `dependencies` (`--strict`), no unused dependency, export or type (ADR-0016; ignored: `ts-node` via ts-jest, `k6` load-test runtime, `@types/express-serve-static-core` module augmentation)
-bun run api:check               # OpenAPI up to date + documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
-bun run api:write               # Regenerate docs/services/openapi/api-gateway.yaml from the routes
+bun run api:check               # Documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
+bun run api:write               # Generate the OpenAPI into docs/services/openapi/ (git-ignored, ADR-0021)
 bun run contracts:check          # Bus message JSON Schema snapshot (docs/services/events/schemas.json) up to date; contracts:write regenerates, contracts:compat compares with the last release tag (ADR-0061)
 bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
 bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
