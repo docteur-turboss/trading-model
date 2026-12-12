@@ -39,6 +39,8 @@ export default class BusClient {
 			journal: RedisMessageJournal;
 			instanceId: InstanceId;
 			serviceName: ServiceInstanceName;
+			/** Handlers running at once per topic (default 100). */
+			concurrency?: number;
 		}
 	) {}
 
@@ -47,12 +49,13 @@ export default class BusClient {
 		topics: readonly EventEnumMap[],
 		handle: (message: DeliveredMessage, signal?: AbortSignal) => Promise<void>
 	): Promise<void> {
-		const { journal, serviceName } = this._deps;
+		const { journal, serviceName, concurrency } = this._deps;
 		await this._consumer?.stop();
 		this._consumer = new BusConsumer({
 			journal,
 			deadStreams: new DeadStreams(journal),
 			service: serviceName,
+			concurrency,
 			handle: async ({ metadata, payload }, signal) => {
 				if (!(await deliverToHandler({ metadata, payload }, handle, signal))) {
 					throw deadLetterError("Invalid payload format", {
