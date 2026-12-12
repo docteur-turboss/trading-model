@@ -8,7 +8,7 @@ Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`
 | Alert | Fires when |
 | --- | --- |
 | `SLOLatencyFastBurn` | P95 of a job above 5 s over 5 min, for 2 min, with more than 0.1 request/s |
-| `SLOLatencySlowBurn` | P95 above 3 s over 1 h, for 10 min |
+| `SLOLatencySlowBurn` | P95 above 3 s over 1 h, for 10 min, with more than 0.01 request/s |
 | `SLOAvailabilityFastBurn` | 5xx ratio above 14.4% over 1 h **and** 5 min, for 2 min |
 | `SLOAvailabilitySlowBurn` | 5xx ratio above 6% over 6 h **and** 30 min, for 15 min |
 

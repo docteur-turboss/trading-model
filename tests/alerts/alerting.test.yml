@@ -886,6 +886,17 @@ tests:
         values: '0+500x400'
       - series: 'http_request_duration_seconds_bucket{job="api-gateway",instance="a",path="/v1/x",le="+Inf"}'
         values: '0+500x400'
+      - series: 'http_requests_total{job="api-gateway",instance="a",path="/v1/x",status="200"}'
+        values: '0+500x400'
+      # One slow request per 5 min (0.0033 request/s), below the 0.01 guard: no alert.
+      - series: 'http_request_duration_seconds_bucket{job="audit-logger",instance="c",path="/v1/y",le="1"}'
+        values: '0x400'
+      - series: 'http_request_duration_seconds_bucket{job="audit-logger",instance="c",path="/v1/y",le="5"}'
+        values: '0+1x400'
+      - series: 'http_request_duration_seconds_bucket{job="audit-logger",instance="c",path="/v1/y",le="+Inf"}'
+        values: '0+1x400'
+      - series: 'http_requests_total{job="audit-logger",instance="c",path="/v1/y",status="200"}'
+        values: '0+1x400'
       - series: 'backup_encrypted'
         values: '0x400'
 
@@ -900,7 +911,7 @@ tests:
           - exp_labels: {severity: warning, slo: latency, job: api-gateway}
             exp_annotations:
               summary: 'Latency SLO: p95 latency above 3 s'
-              description: 'P95 latency > 3s over 1h — approaching 2s SLO target breach.'
+              description: 'P95 latency > 3s over 1h — approaching 2s SLO target breach. Only above 0.01 request/s (probes not counted).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#which-alert-tells-what'
       - eval_time: 10m
         alertname: BackupUnencrypted
