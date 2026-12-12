@@ -27,7 +27,7 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
 | `too recent to have expired` | old events removed before their retention ended | incident |
 
 1. Take a forensic dump of the audit database and keep `chain-report.json`
-   ([runbook-data-corruption](runbook-data-corruption.md), step 2).
+   ([Data corruption](runbook-database-failover.md#data-corruption), step 2).
 2. Do not edit `audit_events` or `audit_chain_state` to make the alert go away.
 3. Escalate to compliance: a broken audit trail may have to be reported.
 

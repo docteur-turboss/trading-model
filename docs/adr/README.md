@@ -16,13 +16,13 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0004 | MySQL with Group Replication for Market Data | Deleted (superseded by ADR-0020) | 2026-06 |
 | ADR-0005 | Mutual TLS for All Inter-Service Communication | Deleted (superseded by ADR-0011) | 2026-06 |
 | [ADR-0006](./0006-monorepo-bun-workspaces.md) | Monorepo Structure with bun Workspaces                 | Accepted | 2026-06 |
-| [ADR-0007](./0007-common-package-split.md)   | Common Package Split                                   | Implemented | 2026-06 |
+| ADR-0007 | Common Package Split | Deleted (done; package map in AGENTS.md, ADR-0016) | 2026-06 |
 | ADR-0008 | Message Broker Choice | Deleted (superseded by ADR-0019) | 2026-06 |
 | ADR-0009 | Certificate Utils Structure | Deleted (superseded by ADR-0011) | 2026-06 |
-| [ADR-0010](./0010-clean-architecture-migration.md) | Clean Architecture Migration                    | Implemented | 2026-06 |
+| ADR-0010 | Clean Architecture Migration | Deleted (done; layering in ADR-0015) | 2026-06 |
 | [ADR-0011](./0011-spiffe-workload-identity.md) | SPIFFE Workload Identity Issued by the cert-manager CSI Driver | Accepted | 2026-09 |
-| [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) | Dead Code Removal via Reachability Analysis and Runtime Entrypoint Fix | Accepted | 2026-10 |
-| [ADR-0013](./0013-config-gated-dead-code-removal.md) | Removal of Configuration-Gated Dead Code Missed by Import Reachability (address-manager Discovery WebSocket Client) | Accepted | 2026-10 |
+| ADR-0012 | Dead Code Removal via Reachability Analysis and Runtime Entrypoint Fix | Deleted (done; gate in ADR-0029) | 2026-10 |
+| ADR-0013 | Removal of Configuration-Gated Dead Code (address-manager Discovery WebSocket Client) | Deleted (done; gate in ADR-0029) | 2026-10 |
 | [ADR-0015](./0015-hexagonal-layering-completion.md) | Hexagonal Layering Completion Across Services | Accepted | 2026-10 |
 | [ADR-0016](./0016-shared-contracts-ownership.md) | Shared Contracts Owned by `@trading-model/contracts` and Manifest-Checked Dependencies | Accepted | 2026-10 |
 | [ADR-0017](./0017-no-swallowed-errors.md) | No Swallowed Errors — Lint Rule, GritQL Plugin and Review Criterion | Accepted | 2026-10 |
@@ -36,7 +36,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md) | GA Fitness Computed on Wallet PnL and Selected by `fitnessType`; DQN Learning From Its Own Experience | Accepted | 2026-10 |
 | [ADR-0026](./0026-binance-public-market-data-kept.md) | Binance Kept as the Market Data Source While Its Public API Answers From the EU | Accepted | 2026-10 |
 | [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) | Audit Trail Verified by audit-logger and Anchored Outside the Database | Accepted | 2026-10 |
-| [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md) | Orphan Subsystems Retired (audit-logger Job Scheduler, `@trading-model/jobs`) and Reachability Made a Gate | Accepted | 2026-10 |
+| [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md) | Dead Code Is a Gate — Reachability, Configuration and Callers | Accepted | 2026-10 |
 | [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) | Point-in-Time Features and Explicit Success Criteria for the MT4 Walk-Forward Validation | Accepted | 2026-10 |
 | [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) | Point-in-Time Recovery From Hourly Binlog Archives (RPO 1 h, 72 h Window) | Accepted | 2026-11 |
 | [ADR-0032](./0032-gfs-backup-retention.md) | Grandfather-Father-Son Backup Retention, Long Tiers Off-site for the Audit Trail and MySQL | Accepted | 2026-11 |
@@ -53,7 +53,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0043 | Message Delivery Once per Subscribed Service (Consumer Group) | Deleted (superseded by ADR-0073) | 2026-11 |
 | [ADR-0044](./0044-singleton-trainer.md) | trader-trainer and financial-scraper Run as Singletons | Accepted | 2026-11 |
 | ADR-0045 | One Service Resolution Strategy: Registry Says Alive, Platform Says Where | Deleted (superseded by ADR-0072) | 2026-11 |
-| [ADR-0046](./0046-simplification-trajectory.md) | Simplification Trajectory for the Services, Broker, Discovery and DLQ | Accepted | 2026-11 |
+| ADR-0046 | Simplification Trajectory for the Services, Broker, Discovery and DLQ | Deleted (done: ADR-0047, ADR-0072, ADR-0073) | 2026-11 |
 | [ADR-0047](./0047-redis-isolation-per-service.md) | Redis Isolated Per Service — ACL Users, In-Process Address Cache, In-Memory DLQ Rate Limiter | Accepted | 2026-11 |
 | ADR-0048 | Durable Message Journal in Redis Streams — Accept First, Deliver Afterwards | Deleted (superseded by ADR-0073) | 2026-11 |
 | [ADR-0049](./0049-downstream-context-for-models-and-signals.md) | Downstream Context and Contract for Trained Models and Collected Signals | Accepted | 2026-11 |
@@ -81,7 +81,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0071 | An Empty Registry Answer Serves the Last Known Target for 60 Seconds | Deleted (superseded by ADR-0072) | 2026-11 |
 | [ADR-0072](./0072-dns-routing-and-majors-served-by-services.md) | Route on Service DNS Names, Majors Served by the Services, Retire discovery-server | Accepted | 2026-11 |
 | [ADR-0073](./0073-message-bus-as-a-redis-streams-library.md) | The Message Bus as a Redis Streams Library, Dead Letters in Dead Streams | Accepted | 2026-11 |
-| [ADR-0074](./0074-merge-shared-packages-into-six.md) | Merge the Twelve Shared Packages into Six, One Merge per PR | Accepted | 2026-11 |
+| ADR-0074 | Merge the Twelve Shared Packages into Six | Deleted (done; package map in AGENTS.md) | 2026-11 |
 | [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md) | Free Personal-Use Signal Sources Are Admitted, Tagged by Their Terms | Accepted | 2026-11 |
 | [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) | Multi-Asset Trainer: Shared Encoders, a Three-Level Agent Hierarchy and a Migration Path in Flagged Steps | Accepted | 2026-11 |
 | [ADR-0077](./0077-rank-the-market-data-source-terms.md) | Rank the Market Data Source Terms Against the Licence Order, Add Bitstamp as Second Source | Proposed | 2026-11 |
@@ -93,7 +93,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0083](./0083-daily-bars-from-signals-for-registry-assets.md) | Registry Assets Train on Daily Bars Rebuilt from Market Signals | Accepted | 2026-11 |
 | [ADR-0084](./0084-text-signals-stored-as-documents-enriched-to-numbers.md) | Text Signals Are Stored as Documents and Enriched Into v1 Numeric Signals | Accepted | 2026-11 |
 | [ADR-0085](./0085-single-mysql-pod-accepted.md) | One MySQL Pod Is Accepted Until the Production Topology Is Known | Accepted | 2026-11 |
-| [ADR-0086](./0086-compose-stack-deployed-by-ci-from-released-images.md) | The Compose Stack Is Deployed by the CI From Released Images | Deprecated | 2026-11 |
+| ADR-0086 | The Compose Stack Is Deployed by the CI From Released Images | Deleted (retired, issue #3535: Compose is a local stack) | 2026-11 |
 | [ADR-0087](./0087-paper-decision-consumer.md) | Paper Decision Consumer (ADR-0049 Option C) | Accepted | 2026-11 |
 | [ADR-0088](./0088-paged-read-indexes-built-outside-the-migration-job.md) | Paged Market Read Indexes Are Built Outside the Migration Job | Accepted | 2026-11 |
 | [ADR-0089](./0089-model-readers-mount-the-artifact-volume-read-only.md) | Model Readers Mount the Artifact Volume Read-Only | Accepted | 2026-11 |
@@ -103,7 +103,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0093](./0093-split-rewrites-the-stored-price-history.md) | A Split Rewrites the Whole Stored Price History of the Asset | Accepted | 2026-12 |
 | [ADR-0094](./0094-backup-runner-exec-limited-to-database-pods.md) | The Backup Job Execs Into the Database Pods Only | Accepted | 2026-12 |
 | [ADR-0095](./0095-portfolio-loss-limit-five-percent.md) | Portfolio Loss Limit of 5 % a Year, Automatic Exit Before Real Capital | Accepted | 2026-12 |
-| [ADR-0096](./0096-bracket-exits-in-the-simulator-first.md) | Stop and 1:2 Target Sized on Risk, Simulator First | Deprecated | 2026-12 |
+| ADR-0096 | Stop and 1:2 Target Sized on Risk, Simulator First | Deleted (criterion not met, result in ADR-0030) | 2026-12 |
 | [ADR-0097](./0097-trainer-measurement-gate-until-2027-02-28.md) | Trainer Measured Until 2027-02-28, Then Frozen Without an Admissible Model | Accepted | 2026-12 |
 | [ADR-0098](./0098-production-server-purchase-waits-for-measured-return.md) | The Production Server Purchase Waits for a Measured Net Return | Accepted | 2026-12 |
 

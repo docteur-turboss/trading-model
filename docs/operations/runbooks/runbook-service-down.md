@@ -55,7 +55,7 @@ kubectl exec -n trading-model deployment/<service-name> -c <service-name> -- \
 # 5. E2E smoke tests pass
 ```
 
-Not recovered within 15 minutes: open an [incident](../incident-response.md).
+Not recovered within 15 minutes: open an [incident](../on-call.md).
 
 ## No scrape target
 

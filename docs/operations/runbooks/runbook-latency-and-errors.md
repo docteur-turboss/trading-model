@@ -58,7 +58,7 @@ Common causes:
 - Saturation: scale out (`kubectl -n $NS scale deploy/$JOB --replicas=<n>`, or
   raise the HPA maximum) or raise the CPU / memory limits.
 - Recent deploy: roll back
-  ([runbook-deployment-failure](runbook-deployment-failure.md)).
+  ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
 
 The alert resolves once the 5 min P95 stays under 5 s.
 
@@ -83,7 +83,7 @@ kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error
 ### Remediation
 
 Fix the dependency, roll back a bad deploy
-([runbook-deployment-failure](runbook-deployment-failure.md)) or restart a
+([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)) or restart a
 stuck pod (`kubectl -n $NS rollout restart deploy/$JOB`). A burn-rate alert
 consumes error budget: apply the [error budget policy](../slo.md#error-budget-policy).
 
@@ -110,5 +110,5 @@ Apply the [error budget policy](../slo.md#error-budget-policy). Find the cause w
 the [HighErrorRate](#higherrorrate) diagnosis; the budget recovers only as old
 errors leave the 30-day window.
 
-Open an [incident](../incident-response.md) if a critical burn-rate alert is not
+Open an [incident](../on-call.md) if a critical burn-rate alert is not
 resolved in 15 minutes. Slow burn: business hours, report it at the SLO review.

@@ -34,7 +34,7 @@ Token handling: [api-gateway.md](../services/api-gateway.md#proxy-routes); key f
 
 ## Dependencies
 
-[Quality Gates](../standards/quality-gates.md#dependencies).
+`bun audit --audit-level=high` runs in the CI `security` job; Dependabot opens update PRs, reviewed first. No dependency with a known vulnerability ships. Updates use the commit scope `deps`.
 
 ## Reporting a Vulnerability
 

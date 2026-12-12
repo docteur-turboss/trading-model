@@ -30,13 +30,13 @@ There is no frontend for now: the admin SPA was removed until a new one is speci
 | ------- | ----------- |
 | [Deployment](deployment/README.md) | Docker, K8s, CI/CD, backup |
 | [Operations](operations/README.md) | Runbooks, SLOs, incident response, on-call |
-| [Standards](standards/README.md) | Code style, commit conventions, testing, PRs, architecture |
+| Standards | [Architecture and code conventions](standards/architecture-standards.md), [error handling](standards/error-handling.md), [testing](standards/testing-standards.md); commits and PRs in [workflow](contributing/workflow.md) |
 | [Troubleshooting](troubleshooting/README.md) | Common issues, diagnostics, recovery |
 | [CI/CD](ci-cd/README.md) | Pipeline standards and workflows |
 
 ## Reference
 
-[Implementation reference](reference/README.md): GA, neural network, training pipeline, table schemas, error codes.
+[Error code catalog](reference/error-codes.md). Training pipeline: [trader-trainer](services/trader-trainer.md#training-pipeline); tables: [databases](architecture/databases.md).
 
 ## Cross-Cutting Concerns
 

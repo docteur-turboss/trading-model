@@ -48,7 +48,7 @@ kubectl -n $NS logs <pod> -c <container> --previous --tail=100
 - Dependency down at startup (MySQL, Redis): fix it first,
   the pod recovers by itself.
 - Bad release: roll back
-  ([runbook-deployment-failure](runbook-deployment-failure.md)).
+  ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
 - Service pods: also [runbook-service-down](runbook-service-down.md).
 
 ## KubeWorkloadUnavailable

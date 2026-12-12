@@ -42,7 +42,7 @@ Each service exposes an HTTPS server with mTLS enabled. The internal container p
 
 ### Service Structure
 
-Services follow a hexagonal architecture (ADR-0010): business logic is isolated in `domain/` + `application/`, driven by `adapters/` (controllers, routes) and backed by `infrastructure/` (Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
+Services follow a hexagonal architecture: business logic is isolated in `domain/` + `application/`, driven by `adapters/` (controllers, routes) and backed by `infrastructure/` (Redis, MySQL, HTTP clients). All services use this layout; no legacy module layout (`core/`, `messaging/`, `persistence/`, `controllers/` …) remains (ADR-0015).
 
 ```
 services/<name>/
@@ -80,8 +80,17 @@ Rules:
 - Every other file of `application/` depends on ports only.
 - **Ports**: type `XxxPort` (never an `I` prefix), file `xxx.port.ts` (never `-port.ts` / `.ports.ts`), located in `domain/ports/` (several ports of one concern may share a file; a small service may use a single `domain/ports.ts`). MySQL schemas: `xxx.schema.ts`.
 - Containers take environment values **as parameters** (`createCollector(ENV)`, `createScrapeScheduler(settings, store)`) rather than importing `ENV`, so they can be imported by tests without environment validation.
+- Collaborators come through the constructor (no module-level singletons); environment variables are validated with Zod, never `process.env.X || default`.
 
 Real examples: [`index.ts`](../../services/decision-consumer/src/application/index.ts), [`server.ts`](../../services/decision-consumer/src/application/server.ts), [`container.ts`](../../services/decision-consumer/src/config/container.ts).
+
+## Code Conventions
+
+Biome (`biome.json`) enforces formatting, import order and the casing of identifiers (`useNamingConvention`). Not checked by a tool:
+
+- Files and directories in `kebab-case`, global constants in `SCREAMING_SNAKE_CASE`, tests in `*.spec.ts`.
+- JSDoc says why and what, never the types: one line when it fits, third person present (`Returns`, `Parses`), `@param name - Description`, `@throws` only when the types do not show it, no `@typedef` / `@type`. Document exported functions, non-obvious algorithms, side effects and magic numbers; skip trivial getters and obvious parameters.
+- Errors: [Error Handling](./error-handling.md). Tests: [Testing Standards](./testing-standards.md).
 
 ## Package Conventions
 
@@ -94,4 +103,4 @@ See [How to Add a New Service](../contributing/adding-a-service.md) for a step-b
 ## Known Technical Debt
 
 1. **Legacy path alias**: the `api-gateway` and `financial-scraper` tsconfigs still define a `config/*` `paths` alias that should be replaced with `node16` resolution.
-2. **Transitional re-export shims**: Some refactor-introduced barrel files (`export * from`) preserve old import paths while modules move to the new architectural layers. The `common` split (ADR-0007) and its removal (ADR-0074) used **hard migration**: no re-export shims.
+2. **Transitional re-export shims**: some barrel files (`export * from`) still preserve old import paths. A module move is a hard migration: every importer is rewritten, no re-export shim is added.

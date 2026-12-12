@@ -6,7 +6,13 @@ The project uses two database engines (MySQL, Redis) managed by different servic
 
 Used by `financial-scraper` to persist market data. All tables live in the `financial_scraper` database. Queries are raw SQL over the `mysql2` pool.
 
-Column specs: [Table Schemas Reference](../reference/table-schemas.md).
+Columns and types: the DDL in `scripts/migrations/`; entity types: `packages/contracts/src/market-data.types.ts`. What the DDL does not say:
+
+- `market_candles` (primary key `symbol, market, interval_value, timestamp, source`) and `market_tickers` (`symbol, market, timestamp, source`): the business key the upserts (`INSERT ... ON DUPLICATE KEY UPDATE`) rely on; `id` keeps its own index. `timestamp` is the open time of a candle, the snapshot time of a ticker. `(symbol, timestamp, id)` (`idx_*_symbol_ts`) serves the paged symbol reads and is built outside the migration job by `migrate.mjs index-build` (ADR-0088).
+- `market_order_books` (ADR-0053): one row per depth snapshot (100 bids + 100 asks, `[price, quantity]` JSON pairs, best first, once a minute), kept for replay; no route reads it, the trainer does not use it (ADR-0078). A replayed snapshot overwrites its row. Purged after `RETENTION_ORDER_BOOKS_DAYS`.
+- `signals` (ADR-0036): the signal envelope in columns, the canonical payload of its dimension in `payload` (`PAYLOADS`: `metric`, `value`, `unit`, optional `details`, plus the fields of the dimension). `id` is the sha256 of source, subject, metric and observation key: a replayed collection inserts nothing (`ON DUPLICATE KEY UPDATE id = id`). Exactly one subject among `asset_id`, `sector` and `area` (`chk_signals_one_subject`). `observed_at` is never earlier than the value was public (point in time): the source's time when safe, else the first collection that saw it; `ingested_at` is the fetch time; `confidence_score` the source reliability (0–1). The three `(subject, observed_at)` indexes serve `GET /signals/assets/:assetId`, `(observed_at)` the retention purge, `(source_id, ingested_at, observed_at)` the freshness read at collector start.
+- `signal_documents` (ADR-0084): one row per feed document, no body and no party or author name; purged 90 days after `first_seen_at`.
+- `source_quarantine`: ban deadlines of the external sources, `scope` (`binance` or `signals`) to a JSON object of source to epoch ms, rewritten whole at each change and read at start.
 
 ## MySQL — Audit Logger
 

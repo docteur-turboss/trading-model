@@ -17,7 +17,7 @@ bun run contracts:check          # Bus message JSON Schema snapshot (docs/servic
 bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
 bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
 bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
-bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0013)
+bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0029)
 bun run test:coverage           # All tests with coverage
 bun run test:db                 # Specs against real Redis/MySQL (Testcontainers, needs Docker)
 bun run docs:generate           # TypeDoc HTML into docs/architecture/code/ (git-ignored, local only: ADR-0037)
@@ -42,7 +42,7 @@ Packages must be built in this order before services:
 2. `@trading-model/contracts` (depends on primitives; owner of every shared contract — events and their payload schemas, message envelope, DLQ, order intent — plus http-status/headers, logger-registry; see ADR-0016)
 3. `@trading-model/runtime-http` (depends on primitives + contracts; middleware, http client, logging, TLS paths, SPIFFE identity; no domain client)
 4. `@trading-model/persistence` (depends on primitives + contracts; Redis stores, MySQL env config `mysql-env`)
-5. `@trading-model/model-runtime` (depends on primitives + contracts + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016, ADR-0074)
+5. `@trading-model/model-runtime` (depends on primitives + contracts + runtime-http; forward pass, feature codec, portfolio simulator ADR-0066, seeded `makePRNG`, scraper/trainer clients and signal history `model-api/` + `signals/`, used by trader-trainer, model-evaluator, decision-consumer, risk-execution, ADR-0016)
 6. `@trading-model/messaging-client` (depends on primitives + contracts + runtime-http + persistence; message bus over Redis Streams, ADR-0073)
 Services can then be built in any order. The root `bun run build` builds the packages above. Use `bun run build:ts` for a full build of everything.
 
@@ -50,7 +50,6 @@ Services can then be built in any order. The root `bun run build` builds the pac
 
 - All tests use `**/?(*.)+(spec).ts` pattern
 - Jest configs use `ts-jest` preset; their `@trading-model/*` `moduleNameMapper` is generated from the workspace manifest by `scripts/jest-workspace-mapper.cjs` (declared deps + transitive runtime deps → package `src`) — packages don't need to be pre-built, and undeclared internal packages don't resolve
-- **Serial tests:** none currently require `maxWorkers: 1` (previously `certificate-utils` and `certificate-authority`, decommissioned per ADR-0011)
 - **Type-checked specs:** ts-jest runs with `diagnostics: false`, so `bun run typecheck:tests` (CI `typecheck` job, pre-push) is what fails a spec that calls `src` with a stale signature. Each workspace has a `tsconfig.test.json` (extends `tsconfig.json`, `noEmit`, `include` `src` + `tests`, `types` `node` + `jest`). Type mocks with `jest.fn<(...args: any[]) => any>()` or `jest.Mocked<Port>`, never a bare `jest.fn()` imported from `@jest/globals` (its parameters are `never`)
 - **Coverage thresholds:** 80% (statements/functions/lines/branches) for all workspaces; branch-only exceptions: `messaging-client` 75%
 - E2E tests: `testTimeout: 30000`, `forceExit: true`, `detectOpenHandles: true`. Run them against the compose stack with the overlay `tests/e2e/docker-compose.e2e.yml` (Binance stub, 10s scrape): `market-data-flow.e2e.spec.ts` asserts data reaches MySQL and the trainer. Services only accept SPIFFE mTLS clients, so assertions run inside the stack (`docker exec`); external calls go through the `edge-proxy` (host port 8449, `externalRequest`)
@@ -65,15 +64,11 @@ Services can then be built in any order. The root `bun run build` builds the pac
 ## Git hooks (Husky) & commit format
 
 - **`pre-push`** runs the steps listed in `.husky/pre-push` (must all pass to push)
-- **`commit-msg`** enforces gitmoji format via commitlint: `:emoji:(scope): subject`
-- Scopes are lowercased and must be from the allowed enum in `commitlint.config.mjs`
+- **`commit-msg`** enforces gitmoji format via commitlint: `:emoji:(scope): subject`, scope from `scripts/gitmoji-scopes.mjs` (`docs/contributing/workflow.md#5-commit`)
 
 ## Linting (Biome)
 
-- ESLint fully removed — Biome handles lint, format, and organizeImports
-- `organizeImports` replaces `eslint-plugin-import-x` for import sorting
-- Advanced TypeScript rules (PascalCase interfaces, naming convention) are configured in `biome.json`
-- Test files get relaxed rules via `overrides` in biome.json
+- Biome (`biome.json`) handles lint, format, import order and naming convention; test files get relaxed rules via `overrides`. Conventions no tool checks: `docs/standards/architecture-standards.md#code-conventions`
 
 ## TypeScript
 

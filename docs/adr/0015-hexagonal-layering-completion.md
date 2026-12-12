@@ -2,12 +2,12 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Related:** [ADR-0010](./0010-clean-architecture-migration.md) (target layout, now Implemented), [ADR-0007](./0007-common-package-split.md) (common split, now Implemented), [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md) (hard-migration convention)
+**Related:** ADR-0010 (deleted) (target layout, now Implemented), ADR-0007 (deleted) (common split, now Implemented), ADR-0012 (deleted) (hard-migration convention)
 **Verified by:** `bun run arch:check`
 
 ## Context
 
-After [ADR-0010](./0010-clean-architecture-migration.md), the domain layer was still missing or impure in most backend services.
+After ADR-0010 (deleted), the domain layer was still missing or impure in most backend services.
 
 ## Decision
 

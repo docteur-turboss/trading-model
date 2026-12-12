@@ -7,7 +7,7 @@ MySQL stores the market data of **Financial Scraper** and the audit trail of **A
 ## MySQL — Financial Scraper
 
 Database `financial_scraper` (`DB_NAME`).
-Tables, columns and keys: [databases.md](../architecture/databases.md#mysql--financial-scraper), [audit trail](../architecture/databases.md#mysql--audit-logger) and [table-schemas.md](../reference/table-schemas.md).
+Tables, columns and keys: [databases.md](../architecture/databases.md#mysql--financial-scraper), [audit trail](../architecture/databases.md#mysql--audit-logger).
 
 Connection variables (`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_HOST`, `DB_PORT`): [ENV.md](ENV.md); compose fills them from `.env` (`MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`).
 

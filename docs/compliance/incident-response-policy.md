@@ -101,7 +101,7 @@ For incidents requiring regulatory notification, the following information must 
 
 | Stakeholder | Communication Method | Timing |
 |---|---|---|
-| **Maintainer** | Pushover and the channels of [incident-response.md](../operations/incident-response.md#communication-channels) | Within response time |
+| **Maintainer** | Pushover and the channels of [on-call.md](../operations/on-call.md#escalation-and-channels) | Within response time |
 | **Regulatory authorities** | Formal notification | Per regulatory timeline |
 | **Users (if any)** | None defined: no user-facing channel exists | After containment |
 

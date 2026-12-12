@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Related:** [ADR-0011](./0011-spiffe-workload-identity.md), [ADR-0012](./0012-dead-code-removal-and-entrypoint-fix.md)
+**Related:** [ADR-0011](./0011-spiffe-workload-identity.md), ADR-0012 (deleted)
 **Verified by:** `bun run api:check`
 
 ## Context
