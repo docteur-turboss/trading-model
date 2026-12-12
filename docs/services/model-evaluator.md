@@ -36,6 +36,7 @@ Routes: [event-routes.ts](../../packages/contracts/src/event-routes.ts).
 | Metric | Content | Alert and runbook |
 | --- | --- | --- |
 | `model_replay_sharpe_gap{symbol}` | replayed minus published (`admission.criteria.sharpe`) test Sharpe, newest replayed model | no alert, [dashboard](../../deploy/k8s/infra/dashboards/bus-databases.json) |
+| `model_evaluations_total{outcome}` | recorded evaluations: `done` or the failure reason | [`ModelReplayFailing`](../operations/runbooks/runbook-trainer.md#model-evaluator) |
 | `mm_messages_delivered_total{topic,status}`, `mm_messages_dlq_total{topic,reason}` | bus deliveries and dead letters | [`MessageDeliveryLowSuccessRate`](../operations/runbooks/runbook-message-bus-outage.md) |
 | `mm_handler_duration_seconds{topic,service}`, `mm_publish_failures_total{topic}` | handler durations and publications refused by the journal | no alert |
 | `mm_journal_pending_entries{topic,service}`, `mm_journal_oldest_pending_age_seconds{topic,service}` | backlog of the subscription | [`JournalBacklogOld`](../operations/runbooks/runbook-message-bus-outage.md#3-backlog-of-a-subscriber) |

@@ -217,7 +217,8 @@ Signal windows could not be read (`tt_signal_read_errors_total`, by `symbol`): t
 
 ## model-evaluator
 
-[model-evaluator](../../services/model-evaluator.md) has no alert of its own.
+[model-evaluator](../../services/model-evaluator.md) alerts `ModelReplayFailing` when replays keep failing: `sum by (outcome) (increase(model_evaluations_total[12h]))` gives the reason, the `Model evaluated` log line the model and the full text.
+
 Symptom: `ServiceTargetsMissing`, or no
 `mm_messages_delivered_total{job="model-evaluator",topic="training.model.published",status="success"}`
 increase after a `training.model.published`.

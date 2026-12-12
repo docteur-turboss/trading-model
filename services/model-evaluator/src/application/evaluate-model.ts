@@ -5,7 +5,10 @@ import {
 	type ModelManifest,
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
-import { MODEL_REPLAY_SHARPE_GAP } from "../config/metrics";
+import {
+	MODEL_EVALUATIONS_TOTAL,
+	MODEL_REPLAY_SHARPE_GAP,
+} from "../config/metrics";
 import {
 	compositionOutcome,
 	type EvaluationRecord,
@@ -170,6 +173,10 @@ export function createEvaluateModel(deps: Deps) {
 			);
 		}
 		signal.throwIfAborted();
+		MODEL_EVALUATIONS_TOTAL.inc({
+			outcome:
+				outcome.replay === "done" ? "done" : outcome.reason.split(":")[0],
+		});
 		return toRecord(manifest, now(), outcome);
 	};
 }

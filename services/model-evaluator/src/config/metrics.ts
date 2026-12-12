@@ -8,4 +8,24 @@ export const MODEL_REPLAY_SHARPE_GAP = new promClient.Gauge({
 	labelNames: ["symbol"] as const,
 });
 
+/** One per recorded evaluation: `done`, or the failure reason up to its `:`. */
+export const MODEL_EVALUATIONS_TOTAL = new promClient.Counter({
+	name: "model_evaluations_total",
+	help: "Evaluations of published models by outcome",
+	labelNames: ["outcome"] as const,
+});
+// Series exist at 0 from start, so increase() sees the first failure after a pod start (ModelReplayFailing).
+for (const outcome of [
+	"done",
+	"no-window",
+	"analyst-alone",
+	"unsupported-interval",
+	"no-components",
+	"signals-unsupported",
+	"missing-candles",
+	"replay-error",
+]) {
+	MODEL_EVALUATIONS_TOTAL.inc({ outcome }, 0);
+}
+
 export { metricsHandler };
