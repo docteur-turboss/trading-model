@@ -11,6 +11,13 @@ processors:
     check_interval: 1s
     limit_mib: 400
     spike_limit_mib: 100
+  # Jaeger keeps service.name as the process name, not as a tag: copy it to
+  # `job` so Grafana can read it as __span.tags.job (trace -> logs link).
+  resource:
+    attributes:
+      - key: job
+        from_attribute: service.name
+        action: insert
   # Jaeger's Badger store grows with the span count (#1773): keep every trace
   # with an error span or longer than 2 s (SLO P95), 20 % of the others.
   # Buffered traces (num_traces x spans) stay well under limit_mib.
@@ -66,5 +73,5 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, tail_sampling, batch]
+      processors: [memory_limiter, resource, tail_sampling, batch]
       exporters: [otlp]
