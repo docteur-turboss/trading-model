@@ -37,7 +37,7 @@ run() { # $1 = status code, $2 = seconds
 	read -r requests failures <"$WORK/count"
 }
 
-run 200 3
+run 200 5
 [ "$requests" -ge 1 ] && [ "$failures" = 0 ] && ok "200: $requests requests, 0 failed" || ko "200: $requests requests, $failures failed"
 
 for route in "/v1/audit-logger/events?limit=1" "/v2/financial-scraper/candles/symbols/BTCUSDT?limit=1"; do
