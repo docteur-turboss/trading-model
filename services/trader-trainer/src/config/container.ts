@@ -31,6 +31,7 @@ import {
 	MARKET_DATA_SYMBOLS,
 	QLEARNING_TRAIN_ERRORS,
 	STAGNATION_GENERATIONS,
+	TIME_BUDGET_STOPS_TOTAL,
 } from "./metrics";
 
 const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
@@ -45,6 +46,9 @@ const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 	},
 	genomeEvaluated(durationMs) {
 		GENOME_EVALUATION_SECONDS.observe(durationMs / 1000);
+	},
+	timeBudgetExceeded() {
+		TIME_BUDGET_STOPS_TOTAL.inc();
 	},
 };
 

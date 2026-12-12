@@ -27,6 +27,7 @@ const telemetry: GaTelemetry = {
 	stagnationUpdated: forward("stagnationUpdated"),
 	evaluationFailed: forward("evaluationFailed"),
 	genomeEvaluated: forward("genomeEvaluated"),
+	timeBudgetExceeded: forward("timeBudgetExceeded"),
 };
 
 const { windowSets, settings } = workerData as {

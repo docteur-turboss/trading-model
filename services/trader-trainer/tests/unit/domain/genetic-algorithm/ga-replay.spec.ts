@@ -54,6 +54,7 @@ async function runGA(
 		stagnationUpdated: () => {},
 		evaluationFailed: (reason) => failures.push(reason),
 		genomeEvaluated: () => {},
+		timeBudgetExceeded: () => {},
 	};
 	const defaults = createGAControlGenome();
 	const runner = new GeneticAlgorithmRunner({

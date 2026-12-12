@@ -7,6 +7,7 @@ import type {
 } from "@trading-model/primitives/primitives";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GeneticAlgorithmRunner } from "../../../../src/domain/genetic-algorithm/ga-runner";
+import { NoopGaTelemetry } from "../../../../src/domain/genetic-algorithm/ga-telemetry";
 import { makeTradingAgentBackend } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import { marketStep, stubBackend } from "../../../support/ga-fixtures";
 
@@ -96,6 +97,25 @@ describe("full GA loop", () => {
 		const result = await runner.run();
 		expect(result).toBe(runner.processor.lastBestGenome);
 		expect(typeof result.id).toBe("string");
+	});
+
+	it("reports a stop on the time budget, and no other stop", async () => {
+		const stops = async (timeBudgetMs: number) => {
+			const timeBudgetExceeded = jest.fn();
+			await makeRunner({
+				initialControl: {
+					termination: {
+						stagnationPatience: 1000,
+						maxGenerations: 2,
+						timeBudgetMs,
+					},
+				} as any,
+				telemetry: { ...NoopGaTelemetry, timeBudgetExceeded },
+			}).run();
+			return timeBudgetExceeded.mock.calls.length;
+		};
+		expect(await stops(0)).toBe(1);
+		expect(await stops(3_600_000)).toBe(0);
 	});
 
 	it("should end after the current generation once its signal is aborted (ADR-0044)", async () => {
