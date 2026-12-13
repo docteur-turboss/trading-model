@@ -1,7 +1,10 @@
 # Runbook: Authentication Failures and ACL Denials
 
 **Severity:** L3 (warning)
-Commands below use `NS=trading-model-staging`.
+
+```bash
+NS=trading-model-staging
+```
 
 ## ApiAuthFailuresHigh
 

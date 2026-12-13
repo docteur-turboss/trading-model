@@ -6,6 +6,10 @@
 Symptoms: mTLS handshake failures, "certificate has expired" in the logs, a pod
 stuck in `ContainerCreating` on a CSI mount error.
 
+```bash
+NS=trading-model-staging
+```
+
 ## Automated Renewal
 
 Each pod's SVID comes from the cert-manager CSI driver (volume
@@ -17,7 +21,6 @@ left: the driver has not renewed it. Services re-read `tls.crt`, `tls.key` and
 ## Diagnosis
 
 ```bash
-NS=trading-model-staging
 # 1. The certificate a workload presents (no openssl CLI in service images)
 kubectl exec -n "$NS" deployment/audit-logger -c audit-logger -- \
   node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/var/run/secrets/spiffe.io/tls.crt")).validTo)'

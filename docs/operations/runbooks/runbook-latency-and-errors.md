@@ -3,6 +3,10 @@
 Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`) and `http_requests_total` (labels
 `method`, `path`, `status`), by `job`. Targets: [slo.md](../slo.md).
 
+```bash
+NS=trading-model-staging
+```
+
 ## Which alert tells what
 
 | Alert | Fires when |
@@ -19,7 +23,6 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 ### Diagnosis
 
 ```bash
-NS=trading-model-staging
 JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \

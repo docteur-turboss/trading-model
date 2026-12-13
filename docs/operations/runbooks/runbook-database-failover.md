@@ -9,7 +9,9 @@ database host.
 | MySQL (market data, audit trail) | StatefulSet `mysql`, Service `mysql-primary` pinned to pod `mysql-0` | **none** |
 | Redis (bus journal) | StatefulSet `redis`, 1 pod | **none** |
 
-Commands below use `NS=trading-model-staging`.
+```bash
+NS=trading-model-staging
+```
 
 ## Before any restore
 

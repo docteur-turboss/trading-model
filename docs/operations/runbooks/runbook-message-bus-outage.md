@@ -2,11 +2,13 @@
 
 **Severity:** L1 (`MessageDeliveryLowSuccessRate` and the alerts of the sections below)
 
+```bash
+NS=trading-model-staging
+```
+
 ## Architecture Context
 
 The bus is a library in each service over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
-
-Commands below use `NS=trading-model-staging`.
 
 ## Initial Triage
 

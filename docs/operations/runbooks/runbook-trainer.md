@@ -3,6 +3,10 @@
 No fresh market data is `TrainerMarketDataStale`
 ([runbook-market-data-stale](runbook-market-data-stale.md)): no session is counted.
 
+```bash
+NS=trading-model-staging
+```
+
 ## TrainingCompletionRateLow
 
 `TrainingCompletionRateCritical` (critical, pages) is the same ratio under 50%; it inhibits the warning of the same job.
@@ -13,7 +17,6 @@ with the symbol and the error); the previous models stay valid.
 ### Diagnosis
 
 ```bash
-NS=trading-model-staging
 # 1. Failures and their error message
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 

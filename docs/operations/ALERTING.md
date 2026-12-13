@@ -7,7 +7,9 @@ Alertmanager ──────┤                                              
 Prometheus itself ─┘                                                                     └─► dead man's switch (Watchdog, every minute)
 ```
 
-Commands below use `NS=trading-model-staging`.
+```bash
+NS=trading-model-staging
+```
 
 ## Configuration
 

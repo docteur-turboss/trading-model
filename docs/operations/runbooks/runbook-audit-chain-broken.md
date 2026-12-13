@@ -6,10 +6,13 @@
 A broken chain is a possible tampering or data loss: **preserve the evidence
 before changing anything**.
 
+```bash
+NS=trading-model-staging
+```
+
 ## Get the report
 
 ```bash
-NS=trading-model-staging
 POD=$(kubectl get pods -n "$NS" -l app.kubernetes.io/component=audit-logger -o jsonpath='{.items[0].metadata.name}')
 kubectl exec -n "$NS" "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js report > chain-report.json

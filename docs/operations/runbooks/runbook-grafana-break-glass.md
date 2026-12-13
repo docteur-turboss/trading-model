@@ -2,7 +2,9 @@
 
 **When:** OIDC is on (`GRAFANA_OIDC_ENABLED=true`) and nobody can log in. With OIDC on, the local login form and basic auth are off, even through a port-forward. ADR-0063, `access-control-policy.md` 5.3.
 
-Commands below use `NS=trading-model-staging`.
+```bash
+NS=trading-model-staging
+```
 
 ## Steps
 

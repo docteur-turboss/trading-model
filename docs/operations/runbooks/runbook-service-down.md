@@ -4,10 +4,13 @@
 **Alert:** `ServiceDown`  
 **Affected:** Any trading-model service
 
+```bash
+NS=trading-model-staging
+```
+
 ## Initial Triage
 
 ```bash
-NS=trading-model-staging
 # 1. Confirm the service is actually down
 kubectl get pods -n "$NS" -l app.kubernetes.io/component=<service-name>
 
@@ -64,7 +67,7 @@ kubectl get deploy,pods -n "$NS" -l app.kubernetes.io/component=<job>   # replic
 kubectl describe pod -n "$NS" -l app.kubernetes.io/component=<job>      # scheduling events
 ```
 
-`promtail` (no logs reach Loki while it is down): `kubectl get ds,pods -n "$NS"-node`. Compose: `docker compose ps <job>`. Also check the scrape config and `/targets` in Prometheus for the job.
+`promtail` (no logs reach Loki while it is down): `kubectl get ds,pods -n trading-model-node`. Compose: `docker compose ps <job>`. Also check the scrape config and `/targets` in Prometheus for the job.
 
 ## Edge-proxy probe failing
 

@@ -2,6 +2,10 @@
 
 Severity levels (L1 to L4), the incident lifecycle, the post-mortem and the regulatory notifications (GDPR 72 h, MiFID II) are defined once, in the [Incident Response Policy](../compliance/incident-response-policy.md): assess the level with its §2, follow its §4 when personal or regulated data is involved (every personal data breach goes in the [breach register](../compliance/breach-register.md)).
 
+```bash
+NS=trading-model-staging
+```
+
 ## Responsibilities
 
 Single maintainer, best effort: no second person or on-call tool exists.
@@ -42,7 +46,6 @@ Probe each service from inside its own container, on the plain-HTTP port 3001
 Service images have no `curl`. Port 3000 only accepts mTLS clients: for its routes, define `SVID_GET` once in your shell (arguments after the URL: method, headers as JSON, body; exit 1 on a status ≥ 300).
 
 ```bash
-NS=trading-model-staging
 SVID_GET='const f=require("fs"),d="/var/run/secrets/spiffe.io/",[u,m,h,b]=process.argv.slice(1);const q=require("https").request(u,{method:m||"GET",headers:JSON.parse(h||"{}"),cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1});q.on("error",e=>{console.error(e.message);process.exit(1)});q.end(b)'
 
 # Health, Kubernetes (<service> and <route> from the table)
