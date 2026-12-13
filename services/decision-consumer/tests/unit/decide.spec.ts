@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
 
 const decideOnLastBar = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/model-runtime/replay", () => ({ decideOnLastBar }));
@@ -20,9 +21,6 @@ import {
 } from "../../src/config/metrics";
 import { orderLimitsFromEnv, parsePromoted } from "../../src/domain/decision";
 
-const { MARKET_GROUP_FIELDS } = jest.requireActual<
-	typeof import("@trading-model/model-runtime/features/market-groups")
->("@trading-model/model-runtime/features/market-groups");
 const HOUR = 3_600_000;
 const NOW = 100 * HOUR + 5 * 60_000;
 const BAR = NOW - 60_000;
