@@ -67,7 +67,7 @@ No open action.
 
 **The trading-model platform does not require prior consultation with a supervisory authority under Art. 36 GDPR**, because:
 
-1. The personal data is minimal (screening above): no large-scale processing, no profiling, no special categories
+1. The personal data is minimal (screening above): no large-scale processing, no profiling, no special categories. Offence data (Art. 10): litigation and legal-news headlines may name prosecuted persons, so `sec-litigation-releases` and `gdelt-legal-news` store no title and no URL path
 2. The residual risks (secret exposure, data transfer) are mitigated by encryption, rotation, and procedural safeguards
 
 **Overall DPIA status:** Compliant.

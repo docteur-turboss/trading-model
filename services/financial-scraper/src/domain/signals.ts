@@ -149,6 +149,8 @@ export const Source = z.strictObject({
 	reliabilityScore: z.number().min(0).max(1),
 	/** The source restates past values (split-adjusted prices): a replayed key overwrites the stored value instead of keeping the first. */
 	restated: z.boolean().optional(),
+	/** Titles and article paths may name prosecuted persons (art. 10 GDPR): a document is stored with an empty title and the origin of its URL. */
+	namesPersons: z.boolean().optional(),
 	/** §1.3: the (asset type, dimension) pairs the source can feed. */
 	covers: z
 		.array(z.strictObject({ assetType: AssetType, dimension: Dimension }))
