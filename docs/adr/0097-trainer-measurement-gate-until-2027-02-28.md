@@ -19,6 +19,7 @@ After three measurement campaigns no model is admissible (0 of 30 on bench #2423
 ## Consequences
 
 - New trainer feature issues are suspended until the deadline. The hierarchy steps of ADR-0076 are an owner exception (issue #3779, option A: built now).
+- Owner exception of 2026-12-13 (issue #4179): the gaps between the trainer and the target multi-asset architecture may be built now, without the move to 16 000 assets. Issues: #4179, #4180, #4181, #4182, #4183, #4184, #4185, #4186, #4187, #4188, #4189. Decisions 2 and 3 are unchanged.
 - ADR-0030 receives the new results. The decision is reviewed each month in the profit-risk report.
 - Risk: three months of walk-forward cover few market regimes.
 

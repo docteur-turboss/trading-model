@@ -15,6 +15,6 @@
 
 ## Consequences
 
-- The order book, book ticker, trades and ticker groups of the issue do not exist as network inputs (ADR-0078): they are not groups.
+- The order book, book ticker, trades and ticker groups of the issue do not exist as network inputs today: they are not groups ([ADR-0099](./0099-trainer-inputs-from-order-book-trades-and-higher-candles.md) admits order book and trades groups).
 - `TRAINER_INPUT_MASK_PROTECT_CANDLE=true` keeps the candle group active in every offspring mask (default false).
 - `model-evaluator` does not run the network: it keeps the manifest as sent.
