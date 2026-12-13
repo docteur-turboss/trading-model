@@ -74,8 +74,14 @@ describe("createReadinessHandler", () => {
 	});
 
 	it("svid check passes on readable files and rejects a missing one", async () => {
+		const warn = jest.spyOn(logger, "warn");
+		// Readable but not a certificate: ready, and logged.
 		const env = svidEnv(__filename);
 		await expect(svidReadinessCheck(env).check()).resolves.toBe(true);
+		expect(warn).toHaveBeenCalledWith(
+			"SVID certificate unreadable or unparsable",
+			{ error: expect.any(String) }
+		);
 		await expect(
 			svidReadinessCheck({ ...env, TLS_CA_PATH: "/missing/ca.pem" }).check()
 		).rejects.toThrow();
