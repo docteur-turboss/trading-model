@@ -46,7 +46,7 @@
     "@opentelemetry/resources": "^3.0.0",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
-    "helmet": "^8.3.0"
+    "helmet": "^9.0.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
