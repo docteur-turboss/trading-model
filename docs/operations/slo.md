@@ -54,8 +54,8 @@ escalation; the losses below are accepted.
 - **Covered hours:** Monday to Friday, 09:00-19:00 Europe/Paris, public
   holidays excluded. Inside them, the targets of
   [on-call.md](on-call.md#responsibilities) apply (15 min L1, 1 hour L2).
-- **Outside them:** best effort. Pushover still repeats a `critical` alert
-  until it is acknowledged, but nobody is expected to answer. Target: reaction
+- **Outside them:** best effort. Pushover repeats a `critical` alert
+  until it is acknowledged (at most 3 h per page), but nobody is expected to answer. Target: reaction
   at the start of the next covered period (Monday 09:00 for a Friday-night
   incident), so an incident can last up to about 62 hours (Friday 19:00 to
   Monday 09:00).

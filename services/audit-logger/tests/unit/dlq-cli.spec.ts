@@ -56,6 +56,15 @@ describe("dlq-cli", () => {
 				actor: "alice",
 			})
 		);
+		const [[, asked], [, done]] = publish.mock.calls;
+		expect(asked).toEqual({
+			batchId: done.batchId,
+			topic: "t",
+			ids: ["1-0", "2-0"],
+			replayed: 0,
+			failed: 0,
+			actor: "alice",
+		});
 	});
 
 	it("publishes the audit event for the entries done before an error, then rethrows", async () => {
@@ -80,15 +89,18 @@ describe("dlq-cli", () => {
 		expect(err).toEqual(["not deleted: 1-0"]);
 	});
 
-	it("deletes nothing when the audit event is not published", async () => {
-		const { run, publish, streams } = cli();
-		publish.mockRejectedValueOnce(new Error("bus down"));
+	it.each(["delete", "replay"] as const)(
+		"does no %s when the audit event is not published",
+		async (command) => {
+			const { run, publish, streams } = cli();
+			publish.mockRejectedValueOnce(new Error("bus down"));
 
-		await expect(run(["alice", "delete", "t", "1-0"])).rejects.toThrow(
-			"bus down"
-		);
-		expect(streams.delete).not.toHaveBeenCalled();
-	});
+			await expect(run(["alice", command, "t", "1-0"])).rejects.toThrow(
+				"bus down"
+			);
+			expect(streams[command]).not.toHaveBeenCalled();
+		}
+	);
 
 	it("deletes entries and records dlq.entries.deleted", async () => {
 		const { run, publish, streams } = cli();
