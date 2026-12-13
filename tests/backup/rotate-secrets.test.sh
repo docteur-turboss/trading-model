@@ -83,15 +83,16 @@ run
 # Database passwords: add new (old stays valid) -> apply Secret -> restart -> drop old.
 steps() { calls | sed -n -e 's/.*\(RETAIN CURRENT\|DISCARD OLD\|resetpass\|ACL SETUSER\).*/\1/p' -e 's/^kubectl apply.*/apply/p' -e 's/^kubectl rollout restart.*/restart/p' | paste -sd ' ' -; }
 run --component mysql
-[ "$RC" = 0 ] && [ "$(steps)" = "RETAIN CURRENT apply restart restart DISCARD OLD" ] && pass "mysql: RETAIN -> apply -> restart -> DISCARD" || failed "mysql order: rc=$RC steps=$(steps)"
+[ "$RC" = 0 ] && [ "$(steps)" = "RETAIN CURRENT apply restart DISCARD OLD" ] && pass "mysql: RETAIN -> apply -> restart -> DISCARD" || failed "mysql order: rc=$RC steps=$(steps)"
 STUB_ROLLOUT_FAIL=1 run --component mysql
 [ "$RC" != 0 ] && ! calls | grep -q "DISCARD OLD" && pass "mysql: failed rollout keeps the old password" || failed "mysql rollout failure: rc=$RC"
 STUB_SECONDARY=1 run --component mysql
 [ "$RC" != 0 ] && ! calls | grep -q "RETAIN CURRENT" && [ -z "$(restarts)" ] && pass "mysql: existing secondary password refused before RETAIN" || failed "mysql guard: rc=$RC"
-for c in migrator retention; do
+for c in migrator retention audit; do
 	run --component "$c"
-	want="RETAIN CURRENT apply DISCARD OLD"
-	[ "$RC" = 0 ] && [ "$(steps)" = "$want" ] && calls | grep -q "ALTER USER '$c'" && pass "$c: RETAIN -> apply -> DISCARD" || failed "$c order: rc=$RC steps=$(steps)"
+	user=$c dep= want="RETAIN CURRENT apply DISCARD OLD"
+	[ "$c" != audit ] || user=audit-logger dep=audit-logger want="RETAIN CURRENT apply restart DISCARD OLD"
+	[ "$RC" = 0 ] && [ "$(steps)" = "$want" ] && [ "$(restarts)" = "$dep" ] && calls | grep -q "ALTER USER '$user'" && pass "$c: $want" || failed "$c order: rc=$RC steps=$(steps)"
 	DRY_RUN=true run --component "$c"
 	[ "$RC" = 0 ] && [ -z "$(calls)" ] && pass "$c: DRY_RUN calls nothing" || failed "$c DRY_RUN: rc=$RC"
 done

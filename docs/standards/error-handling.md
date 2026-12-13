@@ -50,7 +50,7 @@ Accepted reasons: readiness/health probes, validation predicates (`isValidX`), p
 | --- | --- |
 | `suspicious/noEmptyBlockStatements` (`biome.json`, off in `tests/**`) | `catch {}`, `.catch(() => {})`, any empty function body. Intentional no-op stubs carry a `// Intentional no-op.` comment |
 | `biome-plugins/no-swallowed-errors.grit` (`**/src/**`) | Any `catch`/`.catch`/`.then(_, h)` handler that neither throws nor calls anything: `return null`, `() => undefined`, an assignment… |
-| Code review ([PR Standards](./pr-standards.md#review)) | What a linter cannot judge: a handler that calls something unrelated, a misleading success log, a fallback value that hides an outage |
+| Code review ([workflow](../contributing/workflow.md#8-review)) | What a linter cannot judge: a handler that calls something unrelated, a misleading success log, a fallback value that hides an outage |
 
 The plugin is a heuristic. A handler that calls *any* function passes, so the review criterion is not optional.
 

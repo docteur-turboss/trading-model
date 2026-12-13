@@ -4,7 +4,7 @@ const MOCK_CREATE_SERVER = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 	createServiceServer: MOCK_CREATE_SERVER,
 }));
-jest.mock("../../src/infrastructure/config/env", () => ({
+jest.mock("../../src/config/env", () => ({
 	ENV: { REDIS_URL: "redis://redis:6379" },
 }));
 

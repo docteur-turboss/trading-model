@@ -31,7 +31,7 @@ RUN bun run build
 # Node runtime: Bun exposes neither the peer certificate on HTTPS request
 # sockets nor server.setSecureContext, which SPIFFE mTLS (ADR-0011) relies on
 # for caller identity and SVID rotation.
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runtime
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS runtime
 ARG SERVICE
 WORKDIR /app
 # npm/npx are unused at runtime; their bundled deps (undici, brace-expansion) trip the release scan (ADR-0038).
@@ -50,7 +50,7 @@ COPY --chown=appuser:appgroup deploy/probe.js ./probe.js
 RUN chown appuser:appgroup /app
 # A named volume copies the owner of its mount point: without this, compose mounts the data dir root-owned (EACCES on mkdir).
 # trader-trainer checkpoints (ADR-0022), model-evaluator, risk-execution.
-RUN mkdir -p /data/checkpoints /data/evaluations /data/risk-execution && chown appuser:appgroup /data/checkpoints /data/evaluations /data/risk-execution
+RUN mkdir -p /data/checkpoints /data/risk-execution && chown appuser:appgroup /data/checkpoints /data/risk-execution
 ARG BUILD_VERSION=dev
 ARG GIT_SHA=unknown
 ENV BUILD_VERSION=$BUILD_VERSION GIT_SHA=$GIT_SHA SERVICE=$SERVICE

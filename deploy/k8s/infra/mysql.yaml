@@ -79,7 +79,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mysql
-          image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+          image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
           # Unique per pod.
           args:
             - "--server-id=10$(POD_INDEX)"
@@ -168,7 +168,7 @@ spec:
         # tests/k8s/run-kind.sh verify_mysql_tls); a failed
         # reload is logged and retried on the next tick.
         - name: tls-reload
-          image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+          image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
           command:
             - sh
             - -c
@@ -304,11 +304,8 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Clients of 3306 (issue #747): the market-data service and its
-    # collector, the migration and retention Jobs. spire-server only for a rollback to a release before ADR-0065
-    # (its datastore was the `spire` database): removed in a later release
-    # (ADR-0040). Backups and restores go through `kubectl exec`, not the
-    # network. A new client must be added here.
+    # Clients of 3306 (issue #747): the market-data service, audit-logger, the migration and retention Jobs. Backups and restores go
+    # through `kubectl exec`, not the network. A new client must be added here.
     - from:
         - podSelector:
             matchExpressions:
@@ -316,8 +313,7 @@ spec:
                 operator: In
                 values:
                   - financial-scraper
-                  - financial-scraper-collector
-                  - spire-server
+                  - audit-logger
                   - db-migrate
                   - db-migrate-down
                   - db-migrate-user

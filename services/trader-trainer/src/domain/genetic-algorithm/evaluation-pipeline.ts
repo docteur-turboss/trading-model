@@ -132,7 +132,7 @@ export async function sequentialEval<TItem, TResult>(
 			break;
 		}
 		results.push(await fn(item));
-		// Macrotask yield: the worker reads its `stop` message (ADR-0058) between genomes.
+		// Macrotask yield: the worker reads its `stop` message (ADR-0044) between genomes.
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 	return results;

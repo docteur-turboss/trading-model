@@ -157,8 +157,4 @@ export class BackpropEngine {
 			applyLayerGradients(layer, allDeltas[layerIdx], layerInput, this._deps);
 		});
 	}
-
-	computeLoss(output: Float32Array, target: Float32Array): number {
-		return mseLoss(output, target);
-	}
 }

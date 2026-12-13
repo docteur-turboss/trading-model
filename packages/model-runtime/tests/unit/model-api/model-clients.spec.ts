@@ -3,27 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { z } from "zod";
-import { daySignals } from "../../fixtures";
+import { daySignals } from "../fixtures";
 
 const manifestGet = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/runtime-http/http-client", () => ({
+	serviceUrl: (name: string, path: string) => `https://${name}:3000${path}`,
 	HttpClient: { createWithTls: () => ({ get: manifestGet }) },
-}));
-const FIND = async () => ({ host: "trainer", port: 3000 }) as never;
-jest.mock("@trading-model/primitives/service-identity", () => ({
-	HostPort: {
-		toAddress: (t: { host: string; port: number }) => `${t.host}:${t.port}`,
-	},
 }));
 
 import { ScraperClient } from "../../../src/model-api/scraper-client";
-import { TrainerClient } from "../../../src/model-api/trainer-client";
+import { ModelArtifactReader } from "../../../src/model-artifact-reader";
 
 const TLS = { keyPath: "k", certPath: "c", caPath: "ca" } as never;
 
 const VERSION = "20261101T000000Z-aaaaaaaaaaaa";
 
-describe("TrainerClient", () => {
+describe("ModelArtifactReader", () => {
 	it("reads manifest and weights from the store, and fails on an absent model", async () => {
 		const root = mkdtempSync(join(tmpdir(), "models-"));
 		const dir = join(root, "BTCUSDT", VERSION);
@@ -37,7 +32,7 @@ describe("TrainerClient", () => {
 			join(dir, "manifest.json")
 		);
 
-		const client = new TrainerClient(z.object({}).loose(), root);
+		const client = new ModelArtifactReader(z.object({}).loose(), root);
 		const { bytes } = await client.weights("BTCUSDT", VERSION);
 		expect([...bytes]).toEqual([1, 2, 3, 4]);
 		await client.manifest("BTCUSDT", VERSION);
@@ -67,7 +62,7 @@ describe("ScraperClient", () => {
 		manifestGet.mockReset();
 	});
 	const candles = (symbol = "BTCUSDT", from = 0, to = 119_999, ms = 60_000) =>
-		new ScraperClient(TLS, FIND).candles(symbol, from, to, ms);
+		new ScraperClient(TLS).candles(symbol, from, to, ms);
 
 	it("reads the window up to `to` exclusive, page after page, one-minute candles once", async () => {
 		manifestGet
@@ -80,7 +75,7 @@ describe("ScraperClient", () => {
 
 		expect(read.map((c) => c.timestamp)).toEqual([0, 60_000]);
 		expect(String(manifestGet.mock.calls[0][0])).toBe(
-			"https://trainer:3000/v2/candles/symbols/BTCUSDT?from=1970-01-01T00:00:00.000Z&to=1970-01-01T00:01:59.999Z&limit=5000"
+			"https://financial-scraper:3000/v2/candles/symbols/BTCUSDT?from=1970-01-01T00:00:00.000Z&to=1970-01-01T00:01:59.999Z&limit=5000"
 		);
 		expect(String(manifestGet.mock.calls[1][0])).toMatch(/&after=c1$/);
 	});

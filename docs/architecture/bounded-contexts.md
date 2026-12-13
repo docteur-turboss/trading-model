@@ -16,7 +16,7 @@ graph TD
         DS2["dead streams + dlq-cli"]
     end
     subgraph "Security Context"
-        SP["spire-server / spiffe-helper"]
+        SP["cert-manager + CSI driver / certs job"]
     end
     subgraph "Observability Context"
         AL["audit-logger"]
@@ -45,7 +45,7 @@ graph TD
     DC -.->|"artifact volume (RO, ADR-0089)"| TT
     DC -->|"candles"| FS
     DC -->|"POST /intents"| RE
-    DC -->|"risk.promotion.loaded"| BUS
+    DC -->|"decision.promotion.loaded"| BUS
 ```
 
 ## Contexts Defined
@@ -76,9 +76,9 @@ graph TD
 
 ### 4. Security Context
 
-- **Owner:** SPIFFE/SPIRE (ADR-0011) — `spire-server`, `spire-agent`, `spiffe-helper` sidecars
-- **Core entities:** SVID, Registration Entry, Trust Bundle
-- **Responsibilities:** Workload attestation, X.509 SVID issuance/rotation, SPIFFE identity
+- **Owner:** SPIFFE (ADR-0011) — cert-manager and its CSI driver (K8s), `certs` job (compose)
+- **Core entities:** SVID, SPIFFE CA
+- **Responsibilities:** X.509 SVID issuance/rotation, SPIFFE identity
 
 ### 5. Observability Context
 

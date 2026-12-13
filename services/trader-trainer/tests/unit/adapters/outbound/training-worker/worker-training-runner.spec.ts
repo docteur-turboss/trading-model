@@ -114,7 +114,7 @@ describe("worker training runner", () => {
 		expect(worst).toBeLessThan(1000);
 	}, 120_000);
 
-	it("ends the session after the current generation once aborted (ADR-0058)", async () => {
+	it("ends the session after the current generation once aborted (ADR-0044)", async () => {
 		const settings = { ...SETTINGS, generations: 1000 };
 		const validation = validateTrainingPrerequisites(
 			makeBuffer(),

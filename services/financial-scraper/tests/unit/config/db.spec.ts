@@ -32,27 +32,9 @@ jest.mock("mysql2", () => ({
 	createPool: MOCK_CREATE_POOL,
 }));
 
-jest.mock("ts-sql-query/connections/MySqlConnection", () => ({
-	MySqlConnection: class {},
-}));
-
-jest.mock("ts-sql-query/queryRunners/MySql2PoolQueryRunner", () => ({
-	MySql2PoolQueryRunner: jest.fn<(...args: any[]) => any>(),
-}));
-
-import { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
-import {
-	closeDatabase,
-	createDBConnection,
-	DATABASE,
-	pingDatabase,
-} from "../../../src/config/db";
+import { closeDatabase, DATABASE, pingDatabase } from "../../../src/config/db";
 
 describe("config/db", () => {
-	it("should create a MySqlConnection", () => {
-		expect(createDBConnection()).toBeInstanceOf(MySqlConnection);
-	});
-
 	it("should bound the connect, the SELECTs and the wait for a connection", () => {
 		expect(MOCK_CREATE_POOL).toHaveBeenCalledWith(
 			expect.objectContaining({ connectionLimit: 10, connectTimeout: 10_000 })

@@ -248,6 +248,35 @@ describe("BusConsumer", () => {
 		expect(pendingOf(redis)).toBe(0);
 	});
 
+	it("should not start a second handler while the first runs, with concurrency 1", async () => {
+		const started: unknown[] = [];
+		let release = () => {};
+		const first = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const { journal, streams } = bus();
+		const c = new BusConsumer({
+			journal,
+			deadStreams: streams,
+			service: GROUP.service,
+			concurrency: 1,
+			handle: async (m) => {
+				started.push(m.payload);
+				await first;
+			},
+		});
+		await c.start([TOPIC]);
+		await publishToBus(journal, "a", METADATA);
+		await publishToBus(journal, "b", METADATA);
+		await until(() => started.length > 1);
+		expect(started).toEqual(["a"]);
+		release();
+		await until(() => started.length === 2);
+		await c.stop();
+
+		expect(started).toEqual(["a", "b"]);
+	}, 20_000);
+
 	it("should leave a failed message pending for its retry, its span in error and timed", async () => {
 		const span = {
 			recordException: jest.fn(),
@@ -438,22 +467,18 @@ describe("BusConsumer", () => {
 		expect(pendingOf(parts.redis)).toBe(0);
 	});
 
-	it("should keep delivering when pruning consumers fails", async () => {
-		const handled: unknown[] = [];
-		const { consumer: c, journal } = consumer(async (m) => {
-			handled.push(m.payload);
-		});
-		await journal.register(GROUP);
-		jest
+	it("should only log a failed consumer prune", async () => {
+		const { consumer: c, journal } = consumer(async () => undefined);
+		const prune = jest
 			.spyOn(journal, "pruneConsumers")
 			.mockRejectedValueOnce(new Error("NOPERM"));
-		await publishToBus(journal, "a", METADATA);
 
-		await c.start([TOPIC]);
-		await until(() => handled.length === 1);
-		await c.stop();
-
-		expect(handled).toEqual(["a"]);
+		await expect(
+			(
+				c as unknown as { _pruneConsumers(g: unknown[]): Promise<void> }
+			)._pruneConsumers([GROUP, GROUP])
+		).resolves.toBeUndefined();
+		expect(prune).toHaveBeenCalledTimes(2);
 	});
 
 	it("should leave the entry pending when the dead stream write fails", async () => {

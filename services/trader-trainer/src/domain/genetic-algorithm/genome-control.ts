@@ -176,7 +176,13 @@ export function adaptGAControl(
 }
 
 type StopCondition =
-	| { shouldStop: true; reason: string }
+	| {
+			shouldStop: true;
+			reason:
+				| "Stagnation patience exceeded"
+				| "Max generations reached"
+				| "Time budget exceeded";
+	  }
 	| { shouldStop: false };
 
 export function checkTerminationConditions(ctx: {

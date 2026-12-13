@@ -6,17 +6,16 @@
 #    docker compose down -v
 # =============================================================================
 
-# mem_limit of each long-running service = resources.limits.memory of its K8s manifest (deploy/k8s), except jaeger (1g here, 2Gi in K8s); no K8s limit (spiffe-helper-*, docker-socket-proxy): none here.
+# mem_limit of each long-running service = resources.limits.memory of its K8s manifest (deploy/k8s), except jaeger (1g here, 2Gi in K8s); no K8s limit (docker-socket-proxy): none here.
 # Shared environment templates — reduces duplications across service blocks
 x-core-env: &core-env
   NODE_ENV: ${NODE_ENV:-production}
   PORT: '3000'
-  # mTLS via SPIFFE SVIDs (ADR-0011) — mandatory. The spiffe-helper sidecars
-  # write the SVID (key, cert, trust bundle) into /run/spire/svid before the
-  # service binds, so no manual ./certs bundle is required.
-  TLS_KEY_PATH: /run/spire/svid/svid_key.pem
-  TLS_CERT_PATH: /run/spire/svid/svid.pem
-  TLS_CA_PATH: /run/spire/svid/bundle.pem
+  # mTLS with SPIFFE certificates (ADR-0011) — mandatory. The `certs` job writes
+  # them into the svid-<x> volume of each service, mounted here.
+  TLS_KEY_PATH: /var/run/secrets/spiffe.io/tls.key
+  TLS_CERT_PATH: /var/run/secrets/spiffe.io/tls.crt
+  TLS_CA_PATH: /var/run/secrets/spiffe.io/ca.crt
   LOG_LEVEL: ${LOG_LEVEL:-info}
   OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
 
@@ -27,16 +26,6 @@ x-logging: &default-logging
   options:
     max-size: 10m
     max-file: "3"
-
-x-spiffe-helper: &spiffe-helper
-  logging: *default-logging
-  image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-  restart: unless-stopped
-  network_mode: none
-  command: ["-config", "/etc/spiffe-helper/helper.conf"]
-  depends_on:
-    spire-agent:
-      condition: service_healthy
 
 x-hardening: &hardening
   cap_drop: [ALL]
@@ -52,63 +41,12 @@ x-message-env: &message-env
 
 services:
   # ---------------------------------------------------------------------------
-  #  MongoDB — audit-logger (audit trail)
-  # ---------------------------------------------------------------------------
-  mongo:
-    logging: *default-logging
-    image: mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
-    container_name: trading-mongo
-    stop_grace_period: 2m
-    restart: unless-stopped
-    mem_limit: 2g
-    # Authentication on (issue #669, ADR-0067): the image creates `root` on an
-    # empty volume, `mongo-users` the other users. A volume created before
-    # needs `docker compose down -v`, or the localhost exception:
-    # docker exec trading-mongo mongosh admin --eval 'db.createUser({user: "root", pwd: process.env.MONGO_INITDB_ROOT_PASSWORD, roles: ["root"]})'
-    command: mongod --auth
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?MONGO_BACKUP_PASSWORD must be set (MongoDB user, ADR-0067)}
-    volumes:
-      - mongo-data:/data/db
-    networks:
-      - data-net
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # One user per client, from deploy/mongo/users.js (same script as the K8s
-  # Jobs mongo-*-users). Idempotent: runs at every `up`.
-  mongo-users:
-    logging: *default-logging
-    image: mongo:7.0.48@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
-    container_name: trading-mongo-users
-    restart: "no"
-    command: mongosh --quiet mongo:27017/admin --file /scripts/users.js
-    environment:
-      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_EXPORTER_PASSWORD: ${MONGO_EXPORTER_PASSWORD:?MONGO_EXPORTER_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?MONGO_BACKUP_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_AUDIT_PASSWORD: ${MONGO_AUDIT_PASSWORD:?MONGO_AUDIT_PASSWORD must be set (MongoDB user, ADR-0067)}
-      MONGO_AUDIT_DB: audit-logger
-    volumes:
-      - ./deploy/mongo/users.js:/scripts/users.js:ro
-    networks:
-      - data-net
-    depends_on:
-      mongo:
-        condition: service_healthy
-
-  # ---------------------------------------------------------------------------
   #  Redis — the message bus (journal and dead streams, ADR-0073)
   #  (single node for dev/E2E)
   # ---------------------------------------------------------------------------
   redis:
     logging: *default-logging
-    image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+    image: redis:8.12.1@sha256:0bcd6f821eb9c2f05eb90b2442f3dde12785a76d006f57b1c524a2ced486ff96
     container_name: trading-redis
     restart: unless-stopped
     mem_limit: 512m
@@ -138,11 +76,11 @@ services:
       retries: 5
 
   # ---------------------------------------------------------------------------
-  #  MySQL — Financial Scraper persistence
+  #  MySQL — market data (financial-scraper) and audit trail (audit-logger)
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: trading-mysql
     stop_grace_period: 2m
     restart: unless-stopped
@@ -216,91 +154,35 @@ services:
         condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
-  #  SPIRE Server — workload identity issuance (ADR-0011)
+  #  SPIFFE certificates (ADR-0011): dev CA and one certificate per workload,
+  #  written into its svid-<x> volume (deploy/compose/certs.sh). Runs at every up.
   # ---------------------------------------------------------------------------
-  spire-server:
+  certs:
     logging: *default-logging
-    image: ghcr.io/spiffe/spire-server:1.16.0@sha256:ff546f4c62dafc479a0cd79eae9a7b6df2975754d75efd31706098e0d7548837
-    container_name: trading-spire-server
-    restart: unless-stopped
-    mem_limit: 512m
-    # Named volumes are created root-owned: the image user (1000) could not write them.
-    user: "0:0"
-    command: ["-config", "/etc/spire/server.conf"]
-    volumes:
-      - ./deploy/compose/spire/server.conf:/etc/spire/server.conf:ro
-      - spire-server-data:/run/spire/data
-      - spire-server-sockets:/run/spire/sockets
-    networks:
-      - backend-net
-    # The SPIRE images ship no shell: exec-form healthchecks only.
-    healthcheck:
-      test: ["CMD", "/opt/spire/bin/spire-server", "healthcheck", "-socketPath", "/run/spire/sockets/api.sock"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ---------------------------------------------------------------------------
-  #  SPIRE Bootstrap — registers the workload entries, exports the trust
-  #  bundle and mints the agent join token (idempotent, runs to completion)
-  # ---------------------------------------------------------------------------
-  spire-bootstrap:
-    logging: *default-logging
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/spire-tools:${IMAGE_TAG:-latest}
-    container_name: trading-spire-bootstrap
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    container_name: trading-certs
     restart: "no"
-    environment:
-      SPIFFE_TD: trading-model.local
-      SPIFFE_NS: trading-model
+    network_mode: none
+    entrypoint: ["sh", "/certs.sh"]
     volumes:
-      - spire-server-sockets:/run/spire/sockets
-      - spire-bootstrap:/run/spire/bootstrap
-    depends_on:
-      spire-server:
-        condition: service_healthy
-
-  # ---------------------------------------------------------------------------
-  #  SPIRE Agent — attests workload containers through their Docker labels
-  # ---------------------------------------------------------------------------
-  spire-agent:
-    logging: *default-logging
-    image: trading-model/spire-agent:${IMAGE_TAG:-latest}
-    # No registry in the name: built locally only, never pulled from docker.io.
-    pull_policy: never
-    container_name: trading-spire-agent
-    restart: unless-stopped
-    mem_limit: 256m
-    # The Docker workload attestor maps the caller PID to its container.
-    pid: host
-    volumes:
-      - ./deploy/compose/spire/agent.conf:/etc/spire/agent.conf:ro
-      - spire-bootstrap:/run/spire/bootstrap:ro
-      - spire-agent-data:/run/spire/agent-data
-      - spire-agent-sockets:/run/spire/agent-sockets
-    networks:
-      - backend-net
-      - docker-api-net
-    # Root but without capability: the agent reads /proc of host PIDs
-    # (pid: host) and talks TCP; add a capability only with its reason.
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    depends_on:
-      spire-bootstrap:
-        condition: service_completed_successfully
-      docker-socket-proxy:
-        condition: service_started
-    healthcheck:
-      test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/agent-sockets/public/api.sock"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - ./deploy/compose/certs.sh:/certs.sh:ro
+      - spiffe-ca:/ca
+      - svid-scraper:/out/scraper
+      - svid-trainer:/out/trainer
+      - svid-gateway:/out/gateway
+      - svid-audit:/out/audit
+      - svid-evaluator:/out/evaluator
+      - svid-risk:/out/risk
+      - svid-decision:/out/decision
+      - svid-edge:/out/edge
+      - svid-prometheus:/out/prometheus
+      - svid-blackbox:/out/blackbox
 
   # ---------------------------------------------------------------------------
   #  Financial Scraper — Real-time market data ingestion
   # ---------------------------------------------------------------------------
   financial-scraper:
-    # Waits for the running scrape cycle, then hands the collector lease over (ADR-0057).
+    # Waits for the running scrape cycle.
     stop_grace_period: 1m
     logging: *default-logging
     <<: *hardening
@@ -326,7 +208,6 @@ services:
       SIGNAL_CONTACT_EMAIL: ${SIGNAL_CONTACT_EMAIL:-}
       SIGNAL_KEY_EIA: ${SIGNAL_KEY_EIA:-}
       SIGNAL_KEY_COURTLISTENER: ${SIGNAL_KEY_COURTLISTENER:-}
-      ERROR_URL_WEBHOOK: ${ERROR_URL_WEBHOOK:-}
       SIGNAL_KEY_FRED: ${SIGNAL_KEY_FRED:-}
       SIGNAL_KEY_TWELVEDATA: ${SIGNAL_KEY_TWELVEDATA:-}
       # Same file as the K8s ConfigMap financial-scraper-signal-registry (issue #1308).
@@ -339,14 +220,14 @@ services:
       DB_PORT: '3306'
       DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     volumes:
-      - svid-scraper:/run/spire/svid
+      - svid-scraper:/var/run/secrets/spiffe.io:ro
       - ./services/financial-scraper/src/config/signal-registry.json:/etc/signal-registry/signal-registry.json:ro
     networks:
       - backend-net
       - data-net
     depends_on:
-      spiffe-helper-scraper:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       mysql:
         condition: service_healthy
       migrate:
@@ -403,10 +284,11 @@ services:
       FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
-      # Model artifacts (ADR-0022)
+      # Model artifacts (ADR-0022); the promoted versions are never pruned
       TRAINER_MODEL_DIR: /data/checkpoints/models
+      PROMOTED_MODELS: ${PROMOTED_MODELS:-}
     volumes:
-      - svid-trainer:/run/spire/svid
+      - svid-trainer:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints
     networks:
       - backend-net
@@ -416,8 +298,8 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      spiffe-helper-trainer:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
@@ -439,15 +321,13 @@ services:
       SERVICE_NAME: api-gateway
       RATE_LIMIT_WINDOW_MS: '60000'
       RATE_LIMIT_MAX: '100'
-      CACHE_TTL_MS: '30000'
-      AUTH_TOKEN_HEADER: x-api-key
       # Required: in production the gateway refuses to start without API keys.
       AUTH_TOKENS: ${GATEWAY_AUTH_TOKENS:-}
       PROXY_TIMEOUT_MS: '10000'
       PROXY_MAX_CONCURRENT: '16'
       PROXY_MAX_RESPONSE_BYTES: '8388608'
     volumes:
-      - svid-gateway:/run/spire/svid
+      - svid-gateway:/var/run/secrets/spiffe.io:ro
     networks:
       - backend-net
     healthcheck:
@@ -456,8 +336,8 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      spiffe-helper-gateway:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
   #  Audit Logger — Immutable event audit trail
@@ -477,11 +357,16 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: audit-logger
       INSTANCE_ID: audit-logger-1
-      MONGODB_URI: mongodb://mongo:27017/audit-logger?authSource=admin
-      MONGO_USERNAME: audit-logger
-      MONGO_PASSWORD: ${MONGO_AUDIT_PASSWORD:?MONGO_AUDIT_PASSWORD must be set (MongoDB user, ADR-0067)}
+      # shortcut: compose uses the scraper's MySQL user (all rights on the database); K8s
+      # binds a least-privilege `audit-logger` user to its certificate. Add one if compose ever matters.
+      DB_USER: ${MYSQL_USER:-scraper}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      DB_NAME: ${MYSQL_DATABASE:-financial_scraper}
+      DB_HOST: mysql
+      DB_PORT: '3306'
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     volumes:
-      - svid-audit:/run/spire/svid
+      - svid-audit:/var/run/secrets/spiffe.io:ro
     networks:
       - backend-net
       - data-net
@@ -491,11 +376,11 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      spiffe-helper-audit:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-      mongo-users:
+      migrate:
         condition: service_completed_successfully
 
   # ---------------------------------------------------------------------------
@@ -516,11 +401,9 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
       INSTANCE_ID: model-evaluator-1
-      EVALUATIONS_DIR: /data/evaluations
       TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
-      - svid-evaluator:/run/spire/svid
-      - model-evaluations:/data/evaluations
+      - svid-evaluator:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
@@ -530,8 +413,8 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      spiffe-helper-evaluator:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
@@ -558,7 +441,7 @@ services:
       RISK_STATE_DIR: /data/risk-execution
       TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
-      - svid-risk:/run/spire/svid
+      - svid-risk:/var/run/secrets/spiffe.io:ro
       - risk-execution-data:/data/risk-execution
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
@@ -569,8 +452,8 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      spiffe-helper-risk:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
@@ -593,7 +476,7 @@ services:
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
       TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
-      - svid-decision:/run/spire/svid
+      - svid-decision:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
@@ -603,99 +486,10 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      spiffe-helper-decision:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-
-  # ---------------------------------------------------------------------------
-  #  SPIFFE Helpers — spiffe-helper sidecars (ADR-0011)
-  #  Each writes the service SVID into a shared svid-<svc> volume consumed by
-  #  the main service (TLS_*_PATH point at /run/spire/svid). Mandatory.
-  #  The SPIRE agent identifies a helper by its compose service name
-  #  (spiffe-helper-<suffix>, registered by spire-bootstrap). Helpers only talk
-  #  to the agent socket: no network, so a service restart cannot strand them.
-  # ---------------------------------------------------------------------------
-  spiffe-helper-scraper:
-    <<: *spiffe-helper
-    container_name: trading-helper-scraper
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-scraper:/run/spire/svid
-
-  spiffe-helper-trainer:
-    <<: *spiffe-helper
-    container_name: trading-helper-trainer
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-trainer:/run/spire/svid
-
-  spiffe-helper-gateway:
-    <<: *spiffe-helper
-    container_name: trading-helper-gateway
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-gateway:/run/spire/svid
-
-  spiffe-helper-audit:
-    <<: *spiffe-helper
-    container_name: trading-helper-audit
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-audit:/run/spire/svid
-
-  spiffe-helper-evaluator:
-    <<: *spiffe-helper
-    container_name: trading-helper-evaluator
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-evaluator:/run/spire/svid
-
-  spiffe-helper-risk:
-    <<: *spiffe-helper
-    container_name: trading-helper-risk
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-risk:/run/spire/svid
-
-  spiffe-helper-decision:
-    <<: *spiffe-helper
-    container_name: trading-helper-decision
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-decision:/run/spire/svid
-
-
-  spiffe-helper-edge:
-    <<: *spiffe-helper
-    container_name: trading-helper-edge
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-edge:/run/spire/svid
-
-  spiffe-helper-prometheus:
-    <<: *spiffe-helper
-    container_name: trading-helper-prometheus
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-prometheus:/run/spire/svid
-
-  spiffe-helper-blackbox:
-    <<: *spiffe-helper
-    container_name: trading-helper-blackbox
-    volumes:
-      - ./deploy/compose/spire/helper.conf:/etc/spiffe-helper/helper.conf:ro
-      - spire-agent-sockets:/run/spire/agent-sockets:ro
-      - svid-blackbox:/run/spire/svid
 
   # ---------------------------------------------------------------------------
   #  Edge proxy — external entry point to the api-gateway (ADR-0018)
@@ -704,7 +498,7 @@ services:
   # ---------------------------------------------------------------------------
   edge-proxy:
     logging: *default-logging
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
+    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e  # nginx 1.31.11-alpine
     container_name: trading-edge
     restart: unless-stopped
     mem_limit: 128m
@@ -721,12 +515,12 @@ services:
       - ./deploy/helm/trading-model/files/edge-proxy/gateway.compose.inc:/etc/nginx/conf.d/gateway.inc:ro
       - ./deploy/helm/trading-model/files/edge-proxy/realip.compose.inc:/etc/nginx/conf.d/realip.inc:ro
       - ${EDGE_LIMIT_KEY_INC:-./deploy/helm/trading-model/files/edge-proxy/edge-limit-key.inc}:/etc/nginx/conf.d/edge-limit-key.inc:ro
-      - svid-edge:/run/spire/svid:ro
+      - svid-edge:/var/run/secrets/spiffe.io:ro
     networks:
       - backend-net
     depends_on:
-      spiffe-helper-edge:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
       api-gateway:
         condition: service_healthy
     healthcheck:
@@ -750,12 +544,12 @@ services:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/k8s/infra/config/alerting.yml:/etc/prometheus/alerting.yml:ro
       - prometheus-data:/prometheus
-      - svid-prometheus:/run/spire/svid:ro
+      - svid-prometheus:/var/run/secrets/spiffe.io:ro
     networks:
       - backend-net
     depends_on:
-      spiffe-helper-prometheus:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.retention.time=30d'
@@ -773,7 +567,7 @@ services:
   # creates it. Idempotent: runs at every `up`.
   mysql-exporter-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: trading-mysql-exporter-user
     restart: "no"
     environment:
@@ -811,23 +605,6 @@ services:
       mysql-exporter-user:
         condition: service_completed_successfully
 
-  # One standalone mongod serves audit-logger in compose: no replica set collector.
-  mongodb-exporter:
-    logging: *default-logging
-    image: percona/mongodb_exporter:0.55.0@sha256:97036738a551ced8134e4fb5e742df9dcac1a94a654b3a4cd9027c20ce59bb2a
-    container_name: trading-mongodb-exporter
-    restart: unless-stopped
-    mem_limit: 128m
-    environment:
-      MONGODB_URI: mongodb://exporter:${MONGO_EXPORTER_PASSWORD:?MONGO_EXPORTER_PASSWORD must be set (MongoDB user, ADR-0067)}@mongo:27017/admin?directConnection=true
-    networks:
-      - data-net
-      - backend-net
-    depends_on:
-      mongo-users:
-        condition: service_completed_successfully
-
-  # Compose Redis has no ACL (single dev node): no exporter user.
   redis-exporter:
     logging: *default-logging
     image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
@@ -883,7 +660,7 @@ services:
 
   grafana:
     logging: *default-logging
-    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     container_name: trading-grafana
     restart: unless-stopped
     mem_limit: 1g
@@ -942,12 +719,12 @@ services:
     mem_limit: 64m
     volumes:
       - ./observability/blackbox.yml:/etc/blackbox-exporter/config.yml:ro
-      - svid-blackbox:/run/spire/svid:ro
+      - svid-blackbox:/var/run/secrets/spiffe.io:ro
     networks:
       - backend-net
     depends_on:
-      spiffe-helper-blackbox:
-        condition: service_started
+      certs:
+        condition: service_completed_successfully
     command: ['--config.file=/etc/blackbox-exporter/config.yml']
 
   # Traces: services export OTLP/HTTP straight to Jaeger (no collector in compose).
@@ -971,16 +748,16 @@ services:
     networks:
       - backend-net
 
-  # Only holder of the Docker socket (ADR-0011 amendment), mounted read-only.
+  # Only holder of the Docker socket (issue #2409), mounted read-only.
   # nginx + njs (deploy/docker-socket-proxy/, issue #2409): GET only on ping, version,
   # networks, the container list (always filtered on this compose project's label),
-  # inspect (SPIRE Docker attestor, promtail) and logs (promtail tailing). Inspect and
+  # inspect and logs (promtail: docker_sd and tailing). Inspect and
   # logs answer 403 for a container of another project, inspect never returns
   # Config.Env, and every other path or method answers 403 (logged on stdout).
   # Remaining limit: /networks lists every network of the daemon (names only).
   docker-socket-proxy:
     logging: *default-logging
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
+    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e  # nginx 1.31.11-alpine
     container_name: trading-docker-socket-proxy
     restart: unless-stopped
     # Root to read the root-owned socket; SETGID only for nginx's worker initgroups.
@@ -1043,17 +820,11 @@ networks:
     driver: bridge
 
 volumes:
-  mongo-data:
   redis-data:
   trainer-checkpoints:
-  model-evaluations:
   risk-execution-data:
   mysql-data:
-  spire-server-data:
-  spire-agent-data:
-  spire-bootstrap:
-  spire-server-sockets:
-  spire-agent-sockets:
+  spiffe-ca:
   svid-scraper:
   svid-trainer:
   svid-gateway:

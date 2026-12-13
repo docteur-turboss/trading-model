@@ -109,7 +109,10 @@ export class OrderTracking {
 		if (order.status === "accepted") {
 			return this._ctx.move(order, "expired");
 		}
-		await this._brokerCancel(order, (view) => view.filledQty > order.filledQty);
+		await this._brokerCancel(
+			order,
+			(view) => view.filledQty > order.filledQty || view.status === "cancelled"
+		);
 		if (!FINAL.has(order.status)) {
 			this._ctx.move(order, "expired");
 		}

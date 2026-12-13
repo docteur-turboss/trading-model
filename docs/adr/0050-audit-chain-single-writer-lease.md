@@ -1,34 +1,31 @@
-# ADR-0050: One Writer at a Time on the Audit Chain Head (Lease)
+# ADR-0050: One Writer at a Time on the Audit Chain Head (MySQL Named Lock)
 
 **Status:** Accepted
-**Date:** 2026-11
-**Related:** [ADR-0052](./0052-audit-chain-amortized-lease-batched-writes.md) (lease amortized over queued writes), [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (chain, verifier and anchors stay as they are), ADR-0043 (deleted)
+**Date:** 2026-11 (amended 2026-12: MySQL named lock, batched writes)
+**Related:** [ADR-0027](./0027-audit-chain-verification-and-anchoring.md) (chain, verifier and anchors), ADR-0052 (deleted, folded in here)
 **Verified by:** `services/audit-logger/tests/unit/persistence/audit-repository.spec.ts`, `services/audit-logger/tests/db/audit-contention.db.spec.ts`
 
 ## Context
 
-Every audit write extends one hash chain (`chainSequence`, unique index). Replicas raced for the next sequence and retried on a duplicate key, at most `MAX_CHAIN_ATTEMPTS = 5` times. Measured on a Mongo replica set (40 simultaneous inserts per writer, issue #496): 2 writers lost none of 80 events; 5 writers lost 46 of 200 (23 %) after 248 retries. Table: `git show d6dd89526:docs/adr/0050-audit-chain-single-writer-lease.md`.
-
-audit-logger runs under an HPA of 2 to 5 replicas, so a burst could lose audit events.
+Every audit write extends one hash chain (`chain_sequence`, primary key of `audit_events`). audit-logger runs 2 to 5 replicas (HPA). Replicas racing for the next sequence collide and retry; under a burst, events were lost after the retries ran out (issue #496).
 
 ## Decision
 
-1. **A Mongo lease serialises the replicas.** Document `_id: "head"` in `audit_chain_lease` (`owner`, `expiresAt`). A replica takes it by an upsert whose filter only matches an expired lease: a held lease makes the upsert hit the `_id` index (duplicate key), so there is no race. The holder reads the tail, hashes and inserts, then releases it.
-2. **(Amended by ADR-0052: the lease is now held while writes are queued.) The lease is held per append, not per leader.** The owner chosen in option 1 of the issue was a long-lived single writer; forwarding events from other replicas to it needs a new inter-replica channel. Taking the lease around each append gives the same guarantee (one writer on the head at a time) with no forwarding and no failover gap. A replica that waits polls every 20-40 ms, for at most 30 s, then fails the insert with an error.
-3. **TTL 10 s.** A holder that dies mid-append blocks the others for at most 10 s. The unique index on `chainSequence` and the retry loop stay as the safety net if a lease expires under a slow holder; `audit_chain_sequence_collisions_total{outcome}` counts them and should stay at 0.
-4. **Chain, verifier, `chain-cli` and S3 anchors are unchanged.** Same collections, same hashes, same sequences. `audit_chain_lease` is operational state: never edit it by hand, and it is not part of the trail.
+1. **A MySQL named lock serialises the replicas.** Before writing a batch, a replica takes `GET_LOCK('audit_chain_head', 30)` on its connection, reads the head, chains the batch in memory, inserts it in one multi-row `INSERT`, then `RELEASE_LOCK`. The lock belongs to the connection: a replica that dies releases it at once. A replica that does not get it within 30 s rejects that batch (the events return to the bus, then the DLQ).
+2. **Writes are batched.** Up to 100 queued events per lock hold (queue capped at 1000). A `message_id` already stored, or repeated in the batch, is counted `duplicate` and not chained again.
+3. **No collision path.** The primary key on `chain_sequence` stays as the last guard: a write that breaks it fails rather than forks the chain.
+4. **Chain, verifier, `chain-cli` and S3 anchors are unchanged** by the lock: same hashes, same sequences.
 
 ## Alternatives Considered
 
 | Alternative | Reason for Rejection |
 | --- | --- |
-| Long-lived leader with forwarding | Needs an inter-replica channel and failover; same guarantee as the per-append lease |
-| Partitioned chains with a Merkle root of heads | Linear throughput, but verifier, `chain-cli` and anchors to rewrite |
-| More retries, backoff, `$inc` counter | The counter remains a single serialisation point; sequence gaps break the verifier |
-| Status quo, alert and `maxReplicas: 2` | Gives up availability above 2 replicas |
+| Long-lived leader with forwarding | Needs an inter-replica channel and failover; same guarantee |
+| Partitioned chains with a Merkle root of heads | Throughput grows with replicas, but verifier, `chain-cli` and anchors to rewrite |
+| Lease row with expiry and retries on duplicate key | More code than a named lock, and a dead holder blocks the others until expiry |
 
 ## Consequences
 
-- No event lost to contention: 2 and 5 writers store every event (0 retries, 0 failures in `audit-contention.db.spec.ts`).
-- Throughput is bounded by one append at a time, whatever the replica count (about 8-10 events/s locally with 80-200 simultaneous inserts, including lease polling). It does not grow with replicas. If volume ever exceeds this, partitioned chains become the next step (new ADR).
-- One extra Mongo round trip pair (acquire, release) per event.
+- No event lost to contention: 2 and 5 writers store every event with an intact chain (`audit-contention.db.spec.ts`).
+- Throughput is bounded by one batch at a time, whatever the replica count. Partitioned chains are the next step if volume ever exceeds it (new ADR).
+- The lock lives in the MySQL primary: a failover drops it with the connections, and the writers take it again on the new primary.

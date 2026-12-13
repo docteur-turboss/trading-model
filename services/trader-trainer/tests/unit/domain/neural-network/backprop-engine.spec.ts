@@ -50,7 +50,7 @@ function buildNet(
 }
 
 function lossAt(net: Net, input: Float32Array, target: Float32Array): number {
-	return net.backprop.computeLoss(net.forward.forward(input).output, target);
+	return mseLoss(net.forward.forward(input).output, target);
 }
 
 function backpropOnce(

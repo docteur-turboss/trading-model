@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #  Trading Model — Post-restore verification (Kubernetes), issue #322
 #  Usage:  bash scripts/verify-restore-k8s.sh [--max-candle-age-hours N]
-#          K8S_NAMESPACE=trading-model
+#          K8S_NAMESPACE=trading-model-staging
 #          BACKUP_DIR=/backups BACKUP_AGE_IDENTITY=~/key.txt (optional: run
 #          manifest checks)
 #
@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
+K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
 BACKUP_DIR="${BACKUP_DIR:-}"
 MAX_CANDLE_AGE_HOURS=""
 FAILURES=0
@@ -32,7 +32,6 @@ warn() { log "!! $*"; }
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=backup-lib.sh
 source "${SCRIPT_DIR}/backup-lib.sh"
-AUDIT_CHAIN_JS="${AUDIT_CHAIN_JS:-${SCRIPT_DIR}/../tests/backup/audit-chain.js}"
 
 # Field `$2` of the flat JSON object `$1` (no node nor jq needed). Returns 1
 # when the field is absent.
@@ -44,33 +43,21 @@ json_field() {
   echo "${v%\"}"
 }
 
-mongo_eval() {
-  local pod
-  pod="$(mongo_primary "$1")" || return 1
-  mongo_tool root "$pod" mongosh --quiet --eval "$2"
-}
-
 MYSQL_POD="$(mysql_primary_pod || true)"
 
+# The audit trail is verified by audit-logger's own verifier (ADR-0027):
+# chain-cli report exits 1 on a broken chain. audit-logger must be running.
 check_audit() {
-  local out raw
-  if ! raw="$(mongo_eval mongodb-audit "const AUDIT_DB = 'audit'; $(cat "$AUDIT_CHAIN_JS")" 2>&1)"; then
-    fail "audit trail: cannot read the audit replica set"
-    return
-  fi
-  out="$(printf '%s\n' "$raw" | tail -1)"
-  local broken count
-  if ! broken="$(json_field "$out" broken 2>/dev/null)"; then
-    fail "audit trail: unreadable result of audit-chain.js: ${out}"
-    return
-  fi
-  count="$(json_field "$out" count)"
-  if [ "$broken" != "null" ]; then
-    fail "audit trail: chain broken: ${broken}"
-  elif [ "$count" -le 0 ]; then
-    fail "audit trail: no event (count ${count})"
+  local out
+  if out="$(kubectl exec -n "${K8S_NAMESPACE}" deploy/audit-logger -c audit-logger -- \
+    node services/audit-logger/dist/application/chain-cli.js report 2>&1)"; then
+    if grep -q '"head": null' <<<"$out"; then
+      fail "audit trail: no event"
+    else
+      ok "audit trail: chain intact (chain-cli report)"
+    fi
   else
-    ok "audit trail: ${count} events, sequence $(json_field "$out" first)..$(json_field "$out" last), chain intact"
+    fail "audit trail: chain-cli report failed (broken chain or audit-logger not running): $(grep -m1 '"broken"' <<<"$out" || tail -1 <<<"$out")"
   fi
 }
 
@@ -90,27 +77,6 @@ check_candles() {
     fail "market_candles: ${rows} rows, latest ${latest} UTC is ${age} h old (limit ${MAX_CANDLE_AGE_HOURS} h)"
   else
     ok "market_candles: ${rows} rows, latest ${latest} UTC"
-  fi
-}
-
-# The datastore is SQLite on the server volume (ADR-0065): read it through
-# the server, not MySQL.
-check_spire_entries() {
-  local count
-  count="$(spire_server entry count 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)"
-  if [ -n "$count" ] && [ "$count" -gt 0 ]; then
-    ok "SPIRE datastore: ${count} registration entries"
-  else
-    fail "SPIRE datastore: no registration entry readable from spire-server"
-  fi
-}
-
-check_trust_bundle() {
-  local bundle
-  if bundle="$(spire_server bundle show 2>/dev/null)" && echo "$bundle" | grep -q 'BEGIN CERTIFICATE'; then
-    ok "SPIRE trust bundle: readable (sha256 $(echo "$bundle" | sha256sum | cut -d' ' -f1 | cut -c1-16))"
-  else
-    fail "SPIRE trust bundle: not retrievable from spire-server"
   fi
 }
 
@@ -134,11 +100,8 @@ check_manifest() {
     comp="$(json_field "$line" component)" || continue
     for pair in $(printf '%s' "$line" | sed -n 's/.*"rows":{\([^}]*\)}.*/\1/p' | tr -d '"' | tr ',' ' '); do
       name="${pair%%:*}"; want="${pair#*:}"
-      if [ "$comp" = mysql ]; then
-        got="$(mysql_query "$MYSQL_POD" "SELECT COUNT(*) FROM ${name}" 2>/dev/null || true)"
-      else
-        got="$(mongo_eval "$comp" "print(db.getSiblingDB('${name%%.*}').${name#*.}.countDocuments({}))" 2>/dev/null | tail -1 || true)"
-      fi
+      [ "$comp" = mysql ] || continue
+      got="$(mysql_query "$MYSQL_POD" "SELECT COUNT(*) FROM ${name}" 2>/dev/null || true)"
       compared=1
       if ! [[ "$got" =~ ^[0-9]+$ ]]; then fail "${name}: cannot count rows (manifest ${want})"
       elif [ "$got" -lt "$want" ]; then fail "${name}: ${got} rows, manifest counted ${want}"
@@ -151,8 +114,6 @@ check_manifest() {
 log "Post-restore verification (namespace ${K8S_NAMESPACE}, read-only)"
 check_audit
 check_candles
-check_spire_entries
-check_trust_bundle
 check_manifest
 
 if [ "$FAILURES" -gt 0 ]; then

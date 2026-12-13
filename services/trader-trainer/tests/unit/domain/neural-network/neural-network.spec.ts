@@ -9,6 +9,7 @@ import type {
 	Percentage,
 	PositiveInt,
 } from "@trading-model/primitives/primitives";
+import { mseLoss } from "../../../../src/domain/neural-network/backprop-engine";
 import { NeuralNetwork } from "../../../../src/domain/neural-network/neural-network";
 import { makeNnConfig } from "../../../support/nn-config";
 
@@ -58,22 +59,15 @@ describe("NeuralNetwork", () => {
 	});
 
 	describe("train", () => {
-		it.each([true, false])(
-			"should return a finite loss with useBias %p",
-			(useBias) => {
-				const nn = makeNetwork({
-					useBias,
-					learningRate: 0.01 as Percentage,
-				});
+		it("should lower the MSE on the target", () => {
+			const nn = makeNetwork({ learningRate: 0.01 as Percentage });
+			const target = new Float32Array([1, 0, 0]);
+			const before = mseLoss(nn.forward(INPUT).output, target);
 
-				const loss = nn.trainFrom(
-					nn.forward(INPUT),
-					new Float32Array([1, 0, 0])
-				);
+			nn.trainFrom(nn.forward(INPUT), target);
 
-				expect(Number.isFinite(loss)).toBe(true);
-			}
-		);
+			expect(mseLoss(nn.forward(INPUT).output, target)).toBeLessThan(before);
+		});
 
 		it("should throw when target size mismatches", () => {
 			const nn = makeNetwork();

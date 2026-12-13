@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
-jest.mock("../../../src/infrastructure/config/env", () => ({ ENV: {} }));
+jest.mock("../../../src/config/env", () => ({ ENV: {} }));
 jest.mock("../../../src/config/container", () => ({}));
 
 import type { ChainReport } from "../../../src/application/audit-chain/chain-audit";
@@ -50,11 +50,11 @@ describe("chain-cli", () => {
 		const { run, audit, out } = cli();
 
 		await expect(
-			run(["acknowledge-loss", "42", "restore", "of", "2026-10-31"])
+			run(["acknowledge-loss", "op-01", "42", "restore", "of", "2026-10-31"])
 		).resolves.toBe(0);
 		expect(audit.acknowledgeLoss).toHaveBeenCalledWith(
 			42,
-			"restore of 2026-10-31"
+			"by op-01: restore of 2026-10-31"
 		);
 		expect(out).toEqual(["Loss acknowledged from sequence 42"]);
 	});
@@ -62,8 +62,8 @@ describe("chain-cli", () => {
 	it.each([
 		[[]],
 		[["unknown"]],
-		[["acknowledge-loss", "x", "r"]],
-		[["acknowledge-loss", "4"]],
+		[["acknowledge-loss", "op-01", "x", "r"]],
+		[["acknowledge-loss", "op-01", "4"]],
 	])("prints the usage on %j", async (args) => {
 		const { run, err, audit } = cli();
 
@@ -72,11 +72,20 @@ describe("chain-cli", () => {
 		expect(audit.report).not.toHaveBeenCalled();
 	});
 
+	it("refuses an operator that is not a pseudonym, without echoing it", async () => {
+		const { run, err, audit } = cli();
+
+		await expect(run(["acknowledge-loss", "a@b", "4", "r"])).resolves.toBe(2);
+		expect(err[0]).toContain("pseudonym");
+		expect(err[0]).not.toContain("a@b");
+		expect(audit.acknowledgeLoss).not.toHaveBeenCalled();
+	});
+
 	it("closes the connection when the command fails", async () => {
 		const { run, audit, close } = cli();
-		audit.report.mockRejectedValueOnce(new Error("mongo down"));
+		audit.report.mockRejectedValueOnce(new Error("db down"));
 
-		await expect(run(["report"])).rejects.toThrow("mongo down");
+		await expect(run(["report"])).rejects.toThrow("db down");
 		expect(close).toHaveBeenCalled();
 	});
 });

@@ -1,7 +1,7 @@
 import type { Signal } from "@trading-model/contracts/wire/signals";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { SignalBarHistory } from "../../../src/signals/signal-bar-history";
-import { daySignals } from "../../fixtures";
+import { daySignals } from "../fixtures";
 
 const AT = Date.parse("2026-03-20T00:00:00Z");
 

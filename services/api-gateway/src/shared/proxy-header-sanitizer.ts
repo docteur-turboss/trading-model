@@ -18,16 +18,10 @@ const BLOCKED_HEADERS = new Set([
 
 const VALID_REQUEST_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
-/** `authTokenHeader` is configurable: the header carrying the key must not leave either. */
-export function safeHeaders(
-	req: ForwardableRequest,
-	authTokenHeader: string
-): Record<string, string> {
+export function safeHeaders(req: ForwardableRequest): Record<string, string> {
 	const headers: Record<string, string> = {};
-	const tokenHeader = authTokenHeader.toLowerCase();
 	for (const [key, value] of Object.entries(req.headers)) {
-		const name = key.toLowerCase();
-		if (BLOCKED_HEADERS.has(name) || name === tokenHeader) {
+		if (BLOCKED_HEADERS.has(key.toLowerCase())) {
 			continue;
 		}
 		if (typeof value === "string") {

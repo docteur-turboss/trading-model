@@ -1,113 +1,110 @@
-import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { checkEnvironment, checkForkApproval, RULES } from './check-environment-protection.mjs';
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { checkEnvironment, checkForkApproval, RULES } from "./check-environment-protection.mjs";
 
-const rule = (o = {}) => ({ type: 'required_reviewers', prevent_self_review: true, reviewers: [{ type: 'User' }], ...o });
+const rule = (o = {}) => ({ type: "required_reviewers", prevent_self_review: true, reviewers: [{ type: "User" }], ...o });
 const env = (rules, custom = true) => ({ protection_rules: rules, deployment_branch_policy: custom ? { protected_branches: false, custom_branch_policies: true } : null });
-const tag = [{ type: 'tag', name: 'v*' }];
+const tag = [{ type: "tag", name: "v*" }];
 
-test('absent environment', () => assert.match(checkEnvironment(null, [])[0], /does not exist/));
-test('no reviewer rule', () => assert.deepEqual(checkEnvironment(env([]), tag), ['no required reviewer']));
-test('empty reviewers', () => assert.deepEqual(checkEnvironment(env([rule({ reviewers: [] })]), tag), ['no required reviewer']));
-test('self-review allowed', () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), tag)[0], /self-review/));
-test('no branch limit', () => assert.match(checkEnvironment(env([rule()], false), tag)[0], /not limited/));
-test('no v* tag rule', () => assert.deepEqual(checkEnvironment(env([rule()]), [{ type: 'branch', name: 'v*' }]), ['no deployment tag rule "v*"']));
-test('compliant', () => assert.deepEqual(checkEnvironment(env([rule()]), tag), []));
-const br = (...n) => n.map((name) => ({ type: 'branch', name }));
-test('staging: development + main + release/* + v* tags, no reviewer needed', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main', 'release/*'), ...tag], RULES.staging), []));
-test('staging: no v* tag rule', () => assert.deepEqual(checkEnvironment(env([]), br('development', 'main', 'release/*'), RULES.staging), ['no deployment tag rule "v*"']));
-test('staging: no branch limit', () => assert.match(checkEnvironment(env([], false), [], RULES.staging)[0], /not limited/));
-test('staging: missing main', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'release/*'), ...tag], RULES.staging), ['no deployment branch rule "main"']));
-test('staging: missing release/*', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main'), ...tag], RULES.staging), ['no deployment branch rule "release/*"']));
-test('staging: extra branch', () => assert.deepEqual(checkEnvironment(env([]), [...br('development', 'main', 'release/*', 'x*'), ...tag], RULES.staging), ['unexpected deployment branch rule "x*"']));
-test('release: reviewer without self-review rule is enough', () => assert.deepEqual(checkEnvironment(env([rule({ prevent_self_review: false })]), tag, RULES.release), []));
-test('release: no reviewer', () => assert.deepEqual(checkEnvironment(env([]), tag, RULES.release), ['no required reviewer']));
-for (const name of ['backup-key-check']) {
-  const key = RULES[name];
-  test(`${name}: main, no reviewer`, () => assert.deepEqual(checkEnvironment(env([]), br('main'), key), []));
-  test(`${name}: main + reviewer`, () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), br('main'), key)[0], /required reviewer/));
-  test(`${name}: any branch`, () => assert.match(checkEnvironment(env([], false), [], key)[0], /not limited/));
-  test(`${name}: main plus a wildcard`, () => assert.deepEqual(checkEnvironment(env([]), br('main', '*'), key), ['unexpected deployment branch rule "*"']));
-  test(`${name}: tag instead of main`, () => assert.equal(checkEnvironment(env([]), [{ type: 'tag', name: 'main' }], key).length, 2));
+// Reviewer with "Prevent self-review" and a v* tag rule.
+const check = (e, p) => checkEnvironment(e, p, { reviewer: "strict", policies: tag });
+test("absent environment", () => assert.match(check(null, [])[0], /does not exist/));
+test("no reviewer rule", () => assert.deepEqual(check(env([]), tag), ["no required reviewer"]));
+test("empty reviewers", () => assert.deepEqual(check(env([rule({ reviewers: [] })]), tag), ["no required reviewer"]));
+test("self-review allowed", () => assert.match(check(env([rule({ prevent_self_review: false })]), tag)[0], /self-review/));
+test("no branch limit", () => assert.match(check(env([rule()], false), tag)[0], /not limited/));
+test("no v* tag rule", () => assert.deepEqual(check(env([rule()]), [{ type: "branch", name: "v*" }]), ['no deployment tag rule "v*"']));
+test("compliant", () => assert.deepEqual(check(env([rule()]), tag), []));
+const br = (...n) => n.map((name) => ({ type: "branch", name }));
+test("staging: development + main + release/* + v* tags, no reviewer needed", () =>
+	assert.deepEqual(checkEnvironment(env([]), [...br("development", "main", "release/*"), ...tag], RULES.staging), []));
+test("staging: no v* tag rule", () => assert.deepEqual(checkEnvironment(env([]), br("development", "main", "release/*"), RULES.staging), ['no deployment tag rule "v*"']));
+test("staging: no branch limit", () => assert.match(checkEnvironment(env([], false), [], RULES.staging)[0], /not limited/));
+test("staging: missing main", () => assert.deepEqual(checkEnvironment(env([]), [...br("development", "release/*"), ...tag], RULES.staging), ['no deployment branch rule "main"']));
+test("staging: missing release/*", () => assert.deepEqual(checkEnvironment(env([]), [...br("development", "main"), ...tag], RULES.staging), ['no deployment branch rule "release/*"']));
+test("staging: extra branch", () => assert.deepEqual(checkEnvironment(env([]), [...br("development", "main", "release/*", "x*"), ...tag], RULES.staging), ['unexpected deployment branch rule "x*"']));
+test("release: reviewer without self-review rule is enough", () => assert.deepEqual(checkEnvironment(env([rule({ prevent_self_review: false })]), tag, RULES.release), []));
+test("release: no reviewer", () => assert.deepEqual(checkEnvironment(env([]), tag, RULES.release), ["no required reviewer"]));
+for (const name of ["backup-key-check"]) {
+	const key = RULES[name];
+	test(`${name}: main, no reviewer`, () => assert.deepEqual(checkEnvironment(env([]), br("main"), key), []));
+	test(`${name}: main + reviewer`, () => assert.match(checkEnvironment(env([rule({ prevent_self_review: false })]), br("main"), key)[0], /required reviewer/));
+	test(`${name}: any branch`, () => assert.match(checkEnvironment(env([], false), [], key)[0], /not limited/));
+	test(`${name}: main plus a wildcard`, () => assert.deepEqual(checkEnvironment(env([]), br("main", "*"), key), ['unexpected deployment branch rule "*"']));
+	test(`${name}: tag instead of main`, () => assert.equal(checkEnvironment(env([]), [{ type: "tag", name: "main" }], key).length, 2));
 }
-test('fork approval: all external contributors', () => assert.deepEqual(checkForkApproval({ approval_policy: 'all_external_contributors' }), []));
-test('fork approval: first-time contributors only', () => assert.match(checkForkApproval({ approval_policy: 'first_time_contributors' })[0], /"first_time_contributors"/));
-test('fork approval: unreadable', () => assert.match(checkForkApproval(null)[0], /"unknown"/));
+test("fork approval: all external contributors", () => assert.deepEqual(checkForkApproval({ approval_policy: "all_external_contributors" }), []));
+test("fork approval: first-time contributors only", () => assert.match(checkForkApproval({ approval_policy: "first_time_contributors" })[0], /"first_time_contributors"/));
+test("fork approval: unreadable", () => assert.match(checkForkApproval(null)[0], /"unknown"/));
 
 // CLI: fake `gh` (node script) first in PATH answers from FAKE_ROUTES {path: {status, body}}.
-const dir = mkdtempSync(join(tmpdir(), 'fakegh-'));
-writeFileSync(join(dir, 'gh.js'), `const r = JSON.parse(process.env.FAKE_ROUTES)[process.argv[3]];
+const dir = mkdtempSync(join(tmpdir(), "fakegh-"));
+writeFileSync(
+	join(dir, "gh.js"),
+	`const r = JSON.parse(process.env.FAKE_ROUTES)[process.argv[3]];
 if (!r) { console.error('HTTP 404'); process.exit(1); }
 if (r.status !== 200) { console.error('HTTP ' + r.status); process.exit(1); }
-console.log(JSON.stringify(r.body));`);
-writeFileSync(join(dir, 'gh.cmd'), '@node "%~dp0gh.js" %*\r\n');
-writeFileSync(join(dir, 'gh'), '#!/bin/sh\nexec node "$(dirname "$0")/gh.js" "$@"\n');
-chmodSync(join(dir, 'gh'), 0o755);
-const script = fileURLToPath(new URL('./check-environment-protection.mjs', import.meta.url));
-const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH'); // `Path` on Windows
+console.log(JSON.stringify(r.body));`
+);
+writeFileSync(join(dir, "gh.cmd"), '@node "%~dp0gh.js" %*\r\n');
+writeFileSync(join(dir, "gh"), '#!/bin/sh\nexec node "$(dirname "$0")/gh.js" "$@"\n');
+chmodSync(join(dir, "gh"), 0o755);
+const script = fileURLToPath(new URL("./check-environment-protection.mjs", import.meta.url));
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH"); // `Path` on Windows
 const run = (name, routes, extra = {}) => {
-  const r = spawnSync(process.execPath, [script, name, 'o/r'], {
-    encoding: 'utf8',
-    env: { ...process.env, [pathKey]: dir + delimiter + process.env[pathKey], FAKE_ROUTES: JSON.stringify(routes), ...extra },
-  });
-  return { code: r.status, out: r.stdout + r.stderr };
+	const r = spawnSync(process.execPath, [script, name, "o/r"], {
+		encoding: "utf8",
+		env: { ...process.env, [pathKey]: dir + delimiter + process.env[pathKey], FAKE_ROUTES: JSON.stringify(routes), ...extra },
+	});
+	return { code: r.status, out: r.stdout + r.stderr };
 };
-const cli = { skip: process.platform === 'win32' && 'execFileSync("gh") only resolves gh.exe on Windows' };
-const base = 'repos/o/r/environments/';
-const ok = { [`${base}production`]: { status: 200, body: env([rule()]) }, [`${base}production/deployment-branch-policies?per_page=100`]: { status: 200, body: { branch_policies: tag } } };
+const cli = { skip: process.platform === "win32" && 'execFileSync("gh") only resolves gh.exe on Windows' };
+const base = "repos/o/r/environments/";
+const ok = { [`${base}release`]: { status: 200, body: env([rule()]) }, [`${base}release/deployment-branch-policies?per_page=100`]: { status: 200, body: { branch_policies: tag } } };
 
-test('cli: 404 -> ::error:: + DEPLOY.md, exit 1 in production', cli, () => {
-  const r = run('production', {});
-  assert.equal(r.code, 1);
-  assert.match(r.out, /::error::.*does not exist.*DEPLOY\.md/);
+test("cli: 404 -> ::error:: + DEPLOY.md, exit 1 for release", cli, () => {
+	const r = run("release", {});
+	assert.equal(r.code, 1);
+	assert.match(r.out, /::error::.*does not exist.*DEPLOY\.md/);
 });
-test('cli: 404 on staging -> ::error::, exit 1; unknown environment -> ::warning::, exit 0', cli, () => {
-  const r = run('staging', {});
-  assert.equal(r.code, 1);
-  assert.match(r.out, /::error::.*DEPLOY\.md/);
-  const w = run('other', {});
-  assert.equal(w.code, 0);
-  assert.match(w.out, /::warning::/);
+test("cli: 404 on staging -> ::error::, exit 1; unknown environment -> ::warning::, exit 0", cli, () => {
+	const r = run("staging", {});
+	assert.equal(r.code, 1);
+	assert.match(r.out, /::error::.*DEPLOY\.md/);
+	const w = run("other", {});
+	assert.equal(w.code, 0);
+	assert.match(w.out, /::warning::/);
 });
-test('cli: 403 fails closed, never compliant', cli, () => {
-  const r = run('production', { [`${base}production`]: { status: 403 } });
-  assert.notEqual(r.code, 0);
-  assert.doesNotMatch(r.out, /::warning::/);
+test("cli: 403 fails closed, never compliant", cli, () => {
+	const r = run("release", { [`${base}release`]: { status: 403 } });
+	assert.notEqual(r.code, 0);
+	assert.doesNotMatch(r.out, /::warning::/);
 });
-test('cli: compliant -> exit 0, no output', cli, () => {
-  const r = run('production', ok);
-  assert.equal(r.code, 0, r.out);
-  assert.equal(r.out.trim(), '');
+test("cli: compliant -> exit 0, no output", cli, () => {
+	const r = run("release", ok);
+	assert.equal(r.code, 0, r.out);
+	assert.equal(r.out.trim(), "");
 });
-test('cli: exists output for the deploy preflight', cli, () => {
-  const out = join(dir, 'github-output');
-  writeFileSync(out, '');
-  run('production', {}, { GITHUB_OUTPUT: out });
-  assert.equal(readFileSync(out, 'utf8').trim(), 'exists=false');
-  writeFileSync(out, '');
-  run('production', ok, { GITHUB_OUTPUT: out });
-  assert.equal(readFileSync(out, 'utf8').trim(), 'exists=true');
+const fork = "repos/o/r/actions/permissions/fork-pr-contributor-approval";
+test("cli: fork approval compliant -> exit 0, no output", cli, () => {
+	const r = run("--fork-approval", { [fork]: { status: 200, body: { approval_policy: "all_external_contributors" } } });
+	assert.equal(r.code, 0, r.out);
+	assert.equal(r.out.trim(), "");
 });
-const fork = 'repos/o/r/actions/permissions/fork-pr-contributor-approval';
-test('cli: fork approval compliant -> exit 0, no output', cli, () => {
-  const r = run('--fork-approval', { [fork]: { status: 200, body: { approval_policy: 'all_external_contributors' } } });
-  assert.equal(r.code, 0, r.out);
-  assert.equal(r.out.trim(), '');
-});
-test('cli: fork approval not compliant -> ::error::, exit 1', cli, () => {
-  const r = run('--fork-approval', { [fork]: { status: 200, body: { approval_policy: 'first_time_contributors_new_to_github' } } });
-  assert.equal(r.code, 1);
-  assert.match(r.out, /::error::.*first_time_contributors_new_to_github.*STAGING_LOCAL\.md/);
+test("cli: fork approval not compliant -> ::error::, exit 1", cli, () => {
+	const r = run("--fork-approval", { [fork]: { status: 200, body: { approval_policy: "first_time_contributors_new_to_github" } } });
+	assert.equal(r.code, 1);
+	assert.match(r.out, /::error::.*first_time_contributors_new_to_github.*STAGING_LOCAL\.md/);
 });
 for (const status of [403, 404, 500]) {
-  test(`cli: fork approval HTTP ${status} fails closed`, cli, () => {
-    const r = run('--fork-approval', status === 404 ? {} : { [fork]: { status } });
-    assert.notEqual(r.code, 0);
-    assert.doesNotMatch(r.out, /::warning::/);
-  });
+	test(`cli: fork approval HTTP ${status} fails closed`, cli, () => {
+		const r = run("--fork-approval", status === 404 ? {} : { [fork]: { status } });
+		assert.notEqual(r.code, 0);
+		assert.doesNotMatch(r.out, /::warning::/);
+	});
 }

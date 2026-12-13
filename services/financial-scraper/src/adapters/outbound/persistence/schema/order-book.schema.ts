@@ -45,12 +45,18 @@ export interface StoredOrderBook {
  */
 export async function selectOrderBooks(
 	db: Pool,
-	symbol: string,
-	market: string,
-	source: string,
-	from: number,
-	to: number,
-	limit: number
+	{
+		symbol,
+		market,
+		source,
+		from,
+		to,
+		limit,
+	}: Pick<StoredOrderBook, "symbol" | "market" | "source"> & {
+		from: number;
+		to: number;
+		limit: number;
+	}
 ): Promise<StoredOrderBook[]> {
 	const [rows] = await db.promise().query<
 		(RowDataPacket & {

@@ -17,9 +17,8 @@ All market data endpoints are **GET**, return one bounded **page** (ADR-0054), a
 400 with `{ "error": "Validation failed", "details": [...] }` on an invalid
 parameter. Their parameters and responses are declared in
 `src/adapters/inbound/http/api-routes.ts` (`SCRAPER_API`, ADR-0021) and
-published in the [OpenAPI](openapi/api-gateway.yaml), under the service prefix
-`financial-scraper` of the gateway API (v2); the service-to-service route is in the
-[internal OpenAPI](openapi/internal/financial-scraper.yaml).
+in the OpenAPI of `bun run api:write`, under the service prefix
+`financial-scraper` of the gateway API (v2).
 
 Every answer is bounded (ADR-0054). Query parameters:
 
@@ -34,7 +33,7 @@ Tickers and candles answer `{ "rows": [...], "nextCursor": "..." | null,
 `nextCursor` as `after` until it is `null`. The signals route is described in [Signals](#signals-adr-0036).
 
 Order books have no route (ADR-0053): the collector writes each snapshot to
-`market_order_books` for historical replay; nothing reads them yet. No process keeps them in memory.
+`market_order_books` for historical replay; read by `order-book-replay`. No process keeps them in memory.
 
 ## MySQL Tables
 
@@ -50,9 +49,9 @@ A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol
 2. **Order Book Snapshot** (order book depth)
 3. **24hr Ticker Stats** (24h statistics)
 
-- Concurrency control via `p-limit`; the Binance source fetches the 3 data types in parallel
-- Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}` and `fs_symbols_scraped_total{symbol}`, born at 0 for every tracked symbol), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. So does a payload that cannot be normalized. The symbol fails only when all 3 endpoints fail, so it can count as scraped with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0) and names a symbol with no candle persisted for 15 min, whatever the cause
-- Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: the symbol fails, nothing is persisted for it, read again next cycle), so a stop of any length is caught up 100 candles per cycle; the candle read again is absorbed by the upserts and the trainer
+- Every symbol is scraped in parallel each cycle; the Binance source fetches the 3 data types in parallel
+- Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}`, born at 0 for every tracked symbol; one error log per failed scrape), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. So does a payload that cannot be normalized. The symbol fails only when all 3 endpoints fail, so it can succeed with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0) and names a symbol with no candle persisted for 15 min, whatever the cause
+- Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: the symbol fails, nothing is persisted for it, read again next cycle), so a stop of any length is caught up 1000 candles per cycle; the candle read again is absorbed by the upserts and the trainer
 
 ### Rate Limiting
 
@@ -112,13 +111,13 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `sec-edgar-eps-diluted` | fundamental | `AAPL`, `MSFT`, `JPM`, `XOM`, `JNJ` | daily | `us-gaap:EarningsPerShareDiluted` | attribution: SEC (1) |
 | `sec-edgar-revenue` | fundamental | equities with a `cik` alias | daily | `us-gaap:Revenues` (tags `Revenues`, `RevenueFromContractWithCustomerExcludingAssessedTax`, `SalesRevenueNet`) | attribution: SEC (1) |
 | `sec-edgar-core-facts` | fundamental | equities with a `cik` alias | daily | `us-gaap:{OperatingIncomeLoss,NetIncomeLoss,Assets,Liabilities,StockholdersEquity,CashAndCashEquivalentsAtCarryingValue}`, `dei:EntityCommonStockSharesOutstanding` | attribution: SEC (1) |
-| `cftc-cot-legacy` | market | `WHEAT` (contract 001602) | Fridays and Mondays after a holiday, hourly 15:45-23:45 UTC | `net_position_funds`, `net_position_producers`, `open_interest`; `observedAt` = release 15:30 ET, 3 business days after the Tuesday | public domain, CFTC acknowledged (1) |
+| `cftc-cot-legacy` | market | `WHEAT` (contract 001602) | Mondays and Fridays, hourly 15:45-23:45 UTC | `net_position_funds`, `net_position_producers`, `open_interest`; `observedAt` = release 15:30 ET, 3 business days after the Tuesday | public domain, CFTC acknowledged (1) |
 | `nws-kansas-wheat-belt` | contextual | sector `agriculture` | hourly (stations report once an hour) | `temperature`, `relativeHumidity`, `precipitationLast*` | public domain (1) |
 | `nasa-power-crop-regions` | contextual | sector `agriculture` | daily (5 points: Beauce, Poltava, Mato Grosso, Rio Grande do Sul, Riverina) | `T2M`, `PRECTOTCORR`, `GWETROOT` (latest day with a value, observations only) | attribution (NASA POWER) (1) |
 | `twelvedata-daily-prices` | market | equities, ETFs and the commodity proxy (`WHEAT`, alias `WEAT`) with a `twelvedata` alias | Tuesdays to Saturdays 01:30 UTC; key `SIGNAL_KEY_TWELVEDATA`, 8 requests a minute, 800 a day | `open`, `high`, `low`, `close` (split-adjusted, USD), `volume` (shares), ADR-0080 | non-commercial (2; available) |
 | `wikipedia-pageviews` | social | `BTC`, `ETH`, `AAPL`, `MSFT`, `JPM`, `XOM`, `JNJ` | daily | `pageviews` | public domain (CC0) (1) |
 | `eia-weekly-energy` | contextual | sector `energy` (`XLE`) | Wednesdays and Thursdays, hourly 14:35-22:35 UTC (report Wednesday 10:30 ET, Thursday after a holiday) | `crude_oil_stocks`, `gasoline_stocks`, `natural_gas_storage`, `crude_oil_production` (series `WCESTUS1`, `WGTSTUS1`, `NW2_EPG0_SWO_R48_BCF`, `WCRFPUS2`); key `SIGNAL_KEY_EIA` (query `api_key`), 500 requests a day (EIA documents no figure); `observedAt` = report time for the newest petroleum week only (gas: collection time, its report is Thursday); value in the key: a revision is a second signal | public domain, EIA acknowledged (1) |
-| `dvf-commune-sales` | market | `BORDEAUX_RE`, `NANTES_RE`, `LILLE_RE`, `MONTPELLIER_RE` (INSEE communes) | Mondays 06:17 UTC (DVF is published twice a year, URL year `2025` to bump by hand) | `sales_count`, `median_price_per_m2_apartment`, `median_price_per_m2_house`; per commune and year, one sale counted once; sales without price or surface, or with several dwellings of different surfaces, only in `details.excluded`; several dwelling rows of the same type and surface count as one dwelling (the file cannot tell two identical flats from one on two lots: about 1 % of kept sales on the 2025 files, price/m2 overstated for a real twin sale); a corrected value is a second signal; no sale-level field is stored | attribution: DGFiP / Etalab, Licence Ouverte 2.0 (1) |
+| `dvf-commune-sales` | market | `BORDEAUX_RE`, `NANTES_RE`, `LILLE_RE`, `MONTPELLIER_RE` (INSEE communes) | Mondays 06:17 UTC (DVF is published twice a year, URL year `{year}`) | `sales_count`, `median_price_per_m2_apartment`, `median_price_per_m2_house`; per commune and year, one sale counted once; sales without price or surface, or with several dwellings of different surfaces, only in `details.excluded`; several dwelling rows of the same type and surface count as one dwelling (the file cannot tell two identical flats from one on two lots: about 1 % of kept sales on the 2025 files, price/m2 overstated for a real twin sale); a corrected value is a second signal; no sale-level field is stored | attribution: DGFiP / Etalab, Licence Ouverte 2.0 (1) |
 | `eurostat-house-price-index`, `eurostat-hicp-inflation`, `eurostat-unemployment` | macro | areas `EA`, `FR`, `DE` (served to `PARIS_RE` through its `areas`) | daily 08:23-08:37 UTC | `house_price_index` (quarterly, `prc_hpi_q`), `hicp_annual_rate` (`prc_hicp_minr`), `unemployment_rate` (`une_rt_m`; area `EA` reads the fixed `EA21` composition, the only euro area code it publishes since 2026) | attribution: "Source: Eurostat" (1); `observedAt` = the dataset `updated` time, a revised value is a new signal, the Eurostat flag is in `details.flag` |
 | `federal-register-documents` | legal | sectors `crypto` (SEC, CFTC), `technology` (FTC) | daily | `documents_final_rules`, `documents_proposed_rules`, `documents_notices` | public domain (1) |
 | `federal-reserve-press-releases` | macro | area `US` | every 6 h (RSS 2.0) | none: documents in `signal_documents` (ADR-0084) | public domain, cite the Board (1) |
@@ -139,10 +138,10 @@ payload format also needs an adapter in `src/adapters/outbound/signal-sources/`
 (a Zod schema of the payload and a `normalize` function returning
 observations) and its line in `SOURCE_ADAPTERS`. Nothing else changes.
 
-**Collection** runs on the collector instance only (`SCRAPE_SCHEDULER_ENABLED`)
-and when `SIGNAL_COLLECTION_ENABLED` is not `false` (CI turns it off): one cron
+**Collection** runs in the single financial-scraper pod (Deployment strategy
+`Recreate`) when `SIGNAL_COLLECTION_ENABLED` is not `false` (CI turns it off): one cron
 task per source, requests one after the other, an overlapping tick skipped.
-Each request is fetched (GET; JSON, CSV or text as the source declares; 10 s timeout,
+Each request is fetched (GET; JSON, CSV or text as the source declares; 30 s timeout,
 3 attempts on a timeout only: otherwise the next tick is the retry). A source is
 quarantined at once on 401, 403 or `Retry-After`, after 3 failed ticks otherwise
 (see runbook-market-data-stale). The answer is then
@@ -156,7 +155,7 @@ is unset. A value that
 is no e-mail address disables the signal collection (error logged at start);
 the Binance collection goes on.
 
-**Point in time**: `observedAt` is never earlier than the value was public:
+**Point in time**: `observedAt` is never later than the collection, and never earlier than the value was public:
 the source's own time when it gives a safe one (an EDGAR fact once its filing
 day is over, US Eastern), otherwise the first collection that saw the value
 (the ECB, NWS and Wikimedia give no release time; the store keeps that first

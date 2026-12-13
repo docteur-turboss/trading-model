@@ -7,11 +7,12 @@
 # from the pod (kubectl exec). `engage`/`rearm`/`reduce` go through the gateway (scope risk:admin, risk:rearm for rearm, ADR-0059): the
 # API key name is the actor. Env: RISK_ADMIN_URL (edge-proxy base URL), RISK_ADMIN_KEY (API key),
 # NAMESPACE, DRY_RUN=true (prints the request, calls nothing). Needs jq, curl >= 7.76; kubectl for status.
-# Exits non-zero on an HTTP error answer, after printing its body.
+# Exits non-zero on an HTTP error answer, after printing its body, or after 30 s without one (the order may
+# still have been applied: check with `status`).
 
 set -euo pipefail
 
-NAMESPACE=${NAMESPACE:-trading-model}
+NAMESPACE=${NAMESPACE:-trading-model-staging}
 DRY_RUN=${DRY_RUN:-false}
 
 die() { echo "[risk-admin] ERROR: $*" >&2; exit 1; }
@@ -42,9 +43,9 @@ elif [ "$cmd" != status ] && [ -z "$reason" ]; then usage; fi
 
 body=""
 if [ "$cmd" = reduce ]; then
-  body=$(jq -n --arg s "$symbol" --argjson q "$quantity" '{symbol:$s,quantity:$q}')
+  body=$(jq -na --arg s "$symbol" --argjson q "$quantity" '{symbol:$s,quantity:$q}')
 elif [ "$method" = POST ]; then
-  body=$(jq -n --arg r "$reason" --arg s "$symbol" \
+  body=$(jq -na --arg r "$reason" --arg s "$symbol" \
     'if $s == "" then {scope:"global"} else {scope:"symbol",symbol:$s} end + {reason:$r}')
 fi
 
@@ -56,7 +57,8 @@ fi
 
 if [ "$method" = POST ]; then
   : "${RISK_ADMIN_URL:?set RISK_ADMIN_URL}" "${RISK_ADMIN_KEY:?set RISK_ADMIN_KEY}"
-  printf '%s' "$body" | curl --fail-with-body -sS -H @<(printf 'x-api-key: %s' "$RISK_ADMIN_KEY") -H content-type:application/json --data-binary @- "$RISK_ADMIN_URL$path"
+  # Key on stdin: not in argv (#2680), and Git Bash's curl cannot read <(...). Body is ASCII (jq -a) to survive argv on Windows.
+  printf 'x-api-key: %s' "$RISK_ADMIN_KEY" | curl --max-time 30 --fail-with-body -sS -H @- -H content-type:application/json --data-binary "$body" "$RISK_ADMIN_URL$path"
   echo
   exit 0
 fi
@@ -64,5 +66,5 @@ fi
 pod=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=risk-execution -o jsonpath='{.items[0].metadata.name}')
 [ -n "$pod" ] || die "no risk-execution pod in $NAMESPACE"
 # node -e: the image has no curl.
-kubectl exec -n "$NAMESPACE" "$pod" -c risk-execution -- node -e 'const f=require("fs"),d="/run/spire/svid/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "https://localhost:3000$path"
+kubectl exec -n "$NAMESPACE" "$pod" -c risk-execution -- node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "https://localhost:3000$path"
 echo

@@ -1,9 +1,15 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { sleep } from "@trading-model/primitives/sleep";
-import type { LeaderJob } from "@trading-model/runtime-http/leadership";
 import { SIGNAL_SOURCE_QUARANTINED } from "../config/metrics";
 
 const MAX_BACKOFF_MS = 24 * 3_600_000;
+
+/** A collection cron. */
+export interface Job {
+	start(): void;
+	/** Stops scheduling, then waits for the work in flight to end. */
+	stop(): Promise<void>;
+}
 
 interface Entry {
 	failures: number;
@@ -46,7 +52,7 @@ export function jsonQuarantineStore(value: {
  * `now + max(backoff, minDelayMs)`; the backoff doubles from `baseMs` to 24 h.
  * The first call after the deadline is the trial: `clear` closes the
  * quarantine, `fail` extends it. Without a `store` a restart clears it; with
- * one, `restore()` reads the deadlines back (a leader change keeps a ban).
+ * one, `restore()` reads the deadlines back.
  */
 export class SourceQuarantine {
 	private readonly _entries = new Map<string, Entry>();
@@ -134,10 +140,7 @@ export class SourceQuarantine {
  * before that would call a source during its ban. A failed read is retried, never
  * skipped.
  */
-export function startAfterRestore(
-	job: LeaderJob,
-	restore: () => Promise<void>
-): LeaderJob {
+export function startAfterRestore(job: Job, restore: () => Promise<void>): Job {
 	// One per start and stop: the loop of an earlier term ends without starting.
 	let term = 0;
 	return {

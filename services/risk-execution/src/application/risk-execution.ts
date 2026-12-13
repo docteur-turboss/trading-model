@@ -51,6 +51,19 @@ export interface IntentResult {
 	original?: Pick<Order, "status" | "reason">;
 }
 
+/** Minimal shape `start()` relies on; anything else is treated as unreadable. */
+function hasStateShape(state: RiskState): boolean {
+	const isObject = (value: unknown) =>
+		typeof value === "object" && value !== null;
+	return (
+		isObject(state.orders) &&
+		isObject(state.positions) &&
+		isObject(state.killSwitch) &&
+		typeof state.cash === "number" &&
+		typeof state.hwm === "number"
+	);
+}
+
 /** The Risk/Execution context of ADR-0064: the only owner of the order flow. */
 export class RiskExecution {
 	private readonly _ctx: ExecutionContext;
@@ -81,6 +94,9 @@ export class RiskExecution {
 			const now = ctx.now();
 			try {
 				const loaded = await this._d.store.load();
+				if (loaded && !hasStateShape(loaded)) {
+					throw new Error("state file has an invalid shape");
+				}
 				ctx.state = loaded ?? newState(this._d.limits.allocatedCapital, now);
 				if (!loaded) {
 					await this._kill.trigger(null, "state_missing");

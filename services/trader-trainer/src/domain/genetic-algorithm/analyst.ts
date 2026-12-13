@@ -177,6 +177,19 @@ function analystGenome(
 	};
 }
 
+export interface SessionSettings {
+	generations: number;
+	populationSize: number;
+	timeBudgetMs: number;
+	seedOffset?: number;
+}
+
+export interface SessionResult<TGenome> {
+	bestGenome: TGenome;
+	bestFitness: number;
+	generation: number;
+}
+
 /**
  * GA + DQN over the analysts of one symbol (ADR-0076 §3): every generation
  * trains each genome on the training steps and scores it on the validation
@@ -185,18 +198,9 @@ function analystGenome(
  */
 export async function runAnalystSession(
 	windowSets: WindowSet[],
-	settings: {
-		generations: number;
-		populationSize: number;
-		timeBudgetMs: number;
-		seedOffset?: number;
-	},
+	settings: SessionSettings,
 	signal?: AbortSignal
-): Promise<{
-	bestGenome: AnalystGenome;
-	bestFitness: number;
-	generation: number;
-}> {
+): Promise<SessionResult<AnalystGenome>> {
 	const rng = makePRNG(7 + (settings.seedOffset ?? 0));
 	const pick = ({ min, max }: { min: number; max: number }) =>
 		min + Math.floor(rng() * (max - min + 1));
@@ -278,7 +282,7 @@ export async function evolve<TGenome>(
 				? parent
 				: ops.child(parent, `${generation}-${idx}`);
 		});
-		// The worker reads its stop message between generations (ADR-0058).
+		// The worker reads its stop message between generations (ADR-0044).
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 	if (!scored[0]) {

@@ -7,11 +7,17 @@ import {
 	sectorDecision,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
-import { evolve, network, networkConfig } from "./analyst";
+import {
+	evolve,
+	network,
+	networkConfig,
+	type SessionResult,
+	type SessionSettings,
+} from "./analyst";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome } from "./genome";
-import { mutatedChild, sectorBars } from "./sector-manager";
+import { mutatedChild, sectorBars, weightedReturn } from "./sector-manager";
 import type { DeepReadonly } from "./shared-types";
 
 /** A sector the allocator reads, frozen: its analysts, one window set each, and its manager. */
@@ -39,10 +45,7 @@ function allocatorBars(
 				const { weights, exposure } = sectorDecision(
 					bar.inputs.map((input) => nn.forward(input).output)
 				);
-				const ret = weights.reduce(
-					(sum, weight, idx) => sum + weight * bar.returns[idx],
-					0
-				);
+				const ret = weightedReturn(weights, bar.returns);
 				const view = [...poolSignals(bar.signals, "mean"), exposure];
 				return [bar.timestamp, { view, ret }] as const;
 			})
@@ -79,11 +82,7 @@ function allocatorFitness(
 				nn.forward(Float32Array.from(input)).output,
 				limits
 			);
-			const ret = shares.reduce(
-				(sum, share, idx) => sum + share * bar.returns[idx],
-				0
-			);
-			return equity * (1 + ret);
+			return equity * (1 + weightedReturn(shares, bar.returns));
 		}, 1) - 1
 	);
 }
@@ -96,18 +95,9 @@ function allocatorFitness(
 export async function runAllocatorSession(
 	sectors: readonly AllocatorSector[],
 	limits: AllocatorLimits,
-	settings: {
-		generations: number;
-		populationSize: number;
-		timeBudgetMs: number;
-		seedOffset?: number;
-	},
+	settings: SessionSettings,
 	signal?: AbortSignal
-): Promise<{
-	bestGenome: LamarckGenome;
-	bestFitness: number;
-	generation: number;
-}> {
+): Promise<SessionResult<LamarckGenome>> {
 	const rng = makePRNG(13 + (settings.seedOffset ?? 0));
 	const [validation, test] = (["validation", "test"] as const).map((segment) =>
 		allocatorBars(sectors, segment)

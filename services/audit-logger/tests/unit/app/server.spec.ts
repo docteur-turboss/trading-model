@@ -10,7 +10,7 @@ jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
 	),
 }));
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		TLS_KEY_PATH: "/some/key.pem",
 		TLS_CERT_PATH: "/some/cert.pem",
@@ -29,15 +29,9 @@ import { createServer } from "../../../src/application/server";
 describe("createServer", () => {
 	it("should create a secure server and register all routes", async () => {
 		const auditRepo = { insert: fn() } as any;
-		let ready = false;
-		const mongoManager = {
-			isConnected: jest.fn((..._args: any[]) => true),
-			getDb: jest.fn(async (..._args: any[]) => ({
-				command: jest.fn(async (..._a: any[]) => ({ ok: 1 })),
-			})),
-		} as any;
+		const pool = { query: jest.fn(async (..._args: any[]) => [[]]) } as any;
 
-		const server = await createServer(auditRepo, mongoManager, () => ready);
+		const server = await createServer(auditRepo, pool);
 
 		expect(server).toBe(MOCK_SERVER);
 		expect(createServiceServer).toHaveBeenCalledWith(
@@ -56,12 +50,11 @@ describe("createServer", () => {
 			expect.objectContaining({ name: "svid" })
 		);
 
-		const mongoCheck = secureServerOptions.readiness.find(
-			(c: { name: string } | undefined) => c?.name === "mongo"
+		const mysqlCheck = secureServerOptions.readiness.find(
+			(c: { name: string } | undefined) => c?.name === "mysql"
 		);
-		expect(await mongoCheck.check()).toBe(false);
-		ready = true;
-		expect(await mongoCheck.check()).toBe(true);
+		expect(await mysqlCheck.check()).toBe(true);
+		expect(pool.query).toHaveBeenCalledWith("SELECT 1");
 
 		expect(eventsRoutes).toHaveBeenCalledWith(auditRepo);
 

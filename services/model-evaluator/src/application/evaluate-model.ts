@@ -1,11 +1,14 @@
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
-import type { TrainerClient } from "@trading-model/model-runtime/model-api/trainer-client";
+import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
 	isSupportedInterval,
 	type ModelManifest,
 	verifyModel,
 } from "@trading-model/model-runtime/model-manifest";
-import { MODEL_REPLAY_SHARPE_GAP } from "../config/metrics";
+import {
+	MODEL_EVALUATIONS_TOTAL,
+	MODEL_REPLAY_SHARPE_GAP,
+} from "../config/metrics";
 import {
 	compositionOutcome,
 	type EvaluationRecord,
@@ -17,12 +20,7 @@ import {
 	toRecord,
 } from "../domain/model-evaluation";
 
-interface Store {
-	has(symbol: string, version: string): Promise<boolean>;
-	create(record: EvaluationRecord): Promise<boolean>;
-}
-
-type Trainer = Pick<TrainerClient<ModelManifest>, "manifest" | "weights">;
+type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Scraper = Pick<ScraperClient, "candles">;
 
 /** Whole evaluation, under the bus handler deadline (85 s) so it stops before its redelivery starts. */
@@ -41,7 +39,6 @@ async function loadVerified(
 }
 
 interface Deps {
-	store: Store;
 	trainer: Trainer;
 	scraper: Scraper;
 	now?: () => Date;
@@ -151,23 +148,20 @@ async function replay(
 }
 
 /**
- * Handles one `training.model.published` delivery (at-least-once): idempotent
- * on `(symbol, version)`, nothing is recorded for weights that fail the
- * checks (the delivery fails and goes through the bus retries, ADR-0073).
+ * Handles one `training.model.published` delivery; the bus skips a
+ * `messageId` already handled (ADR-0073). Weights that fail the checks fail
+ * the delivery, which goes through the bus retries.
  */
 export function createEvaluateModel(deps: Deps) {
 	const now = deps.now ?? (() => new Date());
 	return async (
 		event: PublishedModel,
 		busSignal?: AbortSignal
-	): Promise<"recorded" | "duplicate"> => {
+	): Promise<EvaluationRecord> => {
 		const signal = AbortSignal.any([
 			AbortSignal.timeout(EVALUATION_BUDGET_MS),
 			...(busSignal ? [busSignal] : []),
 		]);
-		if (await deps.store.has(event.symbol, event.version)) {
-			return "duplicate";
-		}
 		const model = await loadVerified(deps.trainer, event);
 		const { manifest } = model;
 		const outcome = await replay(deps, model, signal);
@@ -179,8 +173,10 @@ export function createEvaluateModel(deps: Deps) {
 			);
 		}
 		signal.throwIfAborted();
-		return (await deps.store.create(toRecord(manifest, now(), outcome)))
-			? "recorded"
-			: "duplicate";
+		MODEL_EVALUATIONS_TOTAL.inc({
+			outcome:
+				outcome.replay === "done" ? "done" : outcome.reason.split(":")[0],
+		});
+		return toRecord(manifest, now(), outcome);
 	};
 }

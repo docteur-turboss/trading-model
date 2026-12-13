@@ -3,6 +3,10 @@
 No fresh market data is `TrainerMarketDataStale`
 ([runbook-market-data-stale](runbook-market-data-stale.md)): no session is counted.
 
+```bash
+NS=trading-model-staging
+```
+
 ## TrainingCompletionRateLow
 
 `TrainingCompletionRateCritical` (critical, pages) is the same ratio under 50%; it inhibits the warning of the same job.
@@ -13,7 +17,6 @@ with the symbol and the error); the previous models stay valid.
 ### Diagnosis
 
 ```bash
-NS=trading-model
 # 1. Failures and their error message
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 
@@ -58,7 +61,7 @@ Common causes:
 - Bad configuration: `HELM_DRIVER=configmap helm rollback trading-model <n> -n $NS`,
   then fix the chart values in Git and run `Deploy`. Never edit the
   `trader-trainer-config` ConfigMap in place.
-- Regression: roll back ([runbook-deployment-failure](runbook-deployment-failure.md)).
+- Regression: roll back ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
 - Memory: raise the memory limit or lower `TRAINER_POPULATION_SIZE` /
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
 - Bad data: fix the source; the buffer refills from new candles.
@@ -69,27 +72,12 @@ The GA runs in a worker thread: a slow genome evaluation does not block the
 loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
-NS=trading-model
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'
 ```
 
 Causes: DQN step, GC, JSON parsing, memory pressure, CPU limit throttling the
 pod. Remediation: raise the CPU limit, lower `TRAINER_POPULATION_SIZE`.
-
-## TrainerNoLeader
-
-No trainer pod holds the Lease `trader-trainer`, so none trains (ADR-0058);
-the read routes still answer from the stored models.
-`TrainerNoLeaderProlonged` (30 min, far beyond a rollout handover): same steps.
-
-Diagnosis as in [CollectorNoLeader](runbook-market-data-stale.md#collectornoleader),
-with `trader-trainer` in place of the Lease, pod label and `deploy/` target
-(`-c trader-trainer`), then [Lease troubleshooting](runbook-market-data-stale.md#lease-troubleshooting)
-with Role `trader-trainer-lease`, variable `TRAINER_LEASE_NAME`, NetworkPolicy `trader-trainer-apiserver`.
-
-**Resolution check:** `max(tt_training_leader)` is 1 again and
-`tt_training_sessions_total` grows.
 
 ## ModelArtifactWriteFailing
 
@@ -134,14 +122,13 @@ the alert: the in-memory agent would be lost too.
 
 ## TrainerNoModelStored
 
-**Critical (pages).** A trainer holds the Lease but stores no model, whatever
+**Critical (pages).** The trainer runs but stores no model, whatever
 the cause (a healthy one stores one every 4 hours). It inhibits the `warning`
 alerts of the same job: look at them in Prometheus.
 
 ### Diagnosis
 
 ```bash
-NS=trading-model
 # 1. What the sessions end with: "Training failed" (with the error), "Training
 #    complete" then "Model stored" / "Failed to store model artifact" /
 #    "Model not stored", or "Market data is stale: training paused"
@@ -162,7 +149,7 @@ Compose: `docker logs trading-trainer 2>&1 | grep ...` and
 | `Failed to store model artifact` | Volume: see [ModelArtifactWriteFailing](#modelartifactwritefailing) |
 | `Model not stored: the best genome has no trained weights` | Every session ends without trained weights (`result="skipped"`): a training regression, check the release notes of the running version |
 | `Market data is stale: training paused`, no session at all | No fresh candles: `TrainerMarketDataStale` fires too, follow [runbook-market-data-stale](runbook-market-data-stale.md) |
-| No line at all | The loop does not run on the leader: the holder of the Lease is stuck (event loop, see [EventLoopLagHigh (trainer)](#eventlooplaghigh-trainer)); delete that pod to hand the Lease over |
+| No line at all | The loop does not run: the pod is stuck (event loop, see [EventLoopLagHigh (trainer)](#eventlooplaghigh-trainer)); delete that pod |
 
 **Resolution check:** `sum(increase(tt_model_artifacts_total{result="stored"}[9h]))`
 is above 0 again; the alert resolves at the next evaluation.
@@ -171,8 +158,7 @@ is above 0 again; the alert resolves at the next evaluation.
 
 The last 3 stored models of a symbol have an out-of-sample Sharpe below buy and
 hold on the same bars. The streak
-(`tt_model_below_buy_and_hold_streak`) restarts with the trainer or on a Lease
-handover.
+(`tt_model_below_buy_and_hold_streak`) restarts with the trainer.
 
 ### Diagnosis
 
@@ -232,19 +218,17 @@ Signal windows could not be read (`tt_signal_read_errors_total`, by `symbol`): t
 
 ## model-evaluator
 
-[model-evaluator](../../services/model-evaluator.md) has no alert of its own.
+[model-evaluator](../../services/model-evaluator.md) alerts `ModelReplayFailing` when replays keep failing: `sum by (outcome) (increase(model_evaluations_total[12h]))` gives the reason, the `Model evaluated` log line the model and the full text.
+
 Symptom: `ServiceTargetsMissing`, or no
-`model_evaluations_total{outcome="recorded"}` increase after a
-`training.model.published`.
+`mm_messages_delivered_total{job="model-evaluator",topic="training.model.published",status="success"}`
+increase after a `training.model.published`.
 
 ### Diagnosis
 
 ```bash
-NS=trading-model
 kubectl -n $NS logs deployment/model-evaluator -c model-evaluator --tail=200
 kubectl -n $NS get pods -l app.kubernetes.io/component=model-evaluator
-# Volume bound (PVC model-evaluations-pvc, one replica, Recreate)
-kubectl -n $NS get pvc model-evaluations-pvc
 ```
 
 `No manifest of` / `No weights of ... in the store` in the logs: the version is
@@ -259,5 +243,5 @@ deliveries go back through the bus journal: nothing to replay by hand.
 ## Escalation
 
 Warnings: handle within business hours. `TrainerNoModelStored` pages: handle it
-at once. Open an incident ([incident-response.md](../incident-response.md)) if
+at once. Open an incident ([on-call.md](../on-call.md)) if
 no model has been stored for 24 hours (`increase(tt_model_artifacts_total{result="stored"}[24h]) == 0`).

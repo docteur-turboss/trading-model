@@ -44,7 +44,7 @@ patches:
                   sizeLimit: 1Gi
   - target:
       kind: StatefulSet
-      name: "^(mysql|mongo-audit)$"
+      name: "^mysql$"
     patch: |-
       - op: replace
         path: /spec/replicas

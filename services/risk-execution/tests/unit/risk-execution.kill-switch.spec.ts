@@ -64,6 +64,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		const resting = await ctx.submit({ limitPrice: 59_500, quantity: 0.0001 });
 		world.market.BTCUSDT = 30_000; // -2 400 on 0.08 BTC: past 2 % of 100 000
 		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await ctx.svc.tick();
 		expect(ctx.global()).toBe("daily_loss");
 		expect(ctx.state().orders[resting.clientOrderId].status).toBe("cancelled");
 		const restarted = await started({ store: ctx.store, broker: ctx.broker });
@@ -95,6 +97,27 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(restarted.global()).toBe("audit_outbox_overflow");
 	});
 
+	it("a dropped audit event wins over a re-arm queued before it", async () => {
+		const emitted: unknown[] = [];
+		const ctx = await started({
+			emit: (event, fields) =>
+				event === "kill_switch.engaged" && emitted.push(fields),
+		});
+		// Queued while the switch is off: it runs after `auditLost` set the flag, and clears it.
+		const rearm = ctx.svc.rearm(GLOBAL, "reviewed", "ops");
+		await Promise.all([rearm, ctx.svc.auditLost()]);
+		expect(ctx.global()).toBe("audit_outbox_overflow");
+		expect(emitted).toEqual([
+			{
+				mode: "paper",
+				scope: "global",
+				symbol: null,
+				reason: "audit_outbox_overflow",
+				actor: "system",
+			},
+		]);
+	});
+
 	it("drawdown replaces an earlier reason: only the owner re-arms", async () => {
 		const ctx = await started();
 		await ctx.svc.engage(GLOBAL, "daily_loss", "system");
@@ -114,6 +137,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.submit(); // 0.05 BTC, 3 000 notional
 		const resting = await ctx.submit({ limitPrice: 59_500, quantity: 0.0001 });
 		world.market.BTCUSDT = 48_000; // -600: past 0.5 %, under the 2 % daily and 1 % symbol limits
+		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
 		await ctx.svc.tick();
 		expect(ctx.global()).toBe("drawdown");
 		expect(ctx.svc.status().drawdownRatio).toBeGreaterThanOrEqual(1);
@@ -138,9 +163,13 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await ctx.submit();
 		world.market.BTCUSDT = 48_000; // -600: drawdown only, floor (99 150) not crossed
 		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
+		await ctx.svc.tick();
 		await ctx.svc.rearm(GLOBAL, "reviewed", "owner");
 		await ctx.submit({ referencePrice: 48_000 }); // the stop sold the first position: buy again
 		world.market.BTCUSDT = 42_000; // -300 more: drawdown and floor both crossed
+		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
 		await ctx.svc.tick();
 		await ctx.svc.tick();
 		const engaged = ctx.events
@@ -205,6 +234,14 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		await expect(ctx.svc.rearm(GLOBAL, "x", "owner")).rejects.toThrow(
 			/unreadable/
 		);
+	});
+
+	it("a state file of the wrong shape counts as unreadable", async () => {
+		const ctx = build();
+		ctx.store.value = {} as never;
+		await ctx.svc.start();
+		expect(ctx.global()).toBe("state_unreadable");
+		expect(ctx.svc.isReady()).toBe(false);
 	});
 
 	it("a state write that never returns fails closed: not ready, no order sent, never written again", async () => {
@@ -335,6 +372,8 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 			1
 		); // the failed cancel only, no illegal transition at each tick
 		world.market.BTCUSDT = 30_000;
+		await ctx.svc.tick();
+		world.clock += 1; // a second read confirms the fall
 		await ctx.svc.tick();
 		expect(ctx.global()).toBe("daily_loss");
 		expect(orders()[resting.clientOrderId].status).toBe("cancelled");

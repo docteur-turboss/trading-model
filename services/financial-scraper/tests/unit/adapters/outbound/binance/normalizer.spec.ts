@@ -4,6 +4,7 @@ import { TradingSymbol } from "@trading-model/primitives/primitives";
 import { normalizeCandles } from "../../../../../src/adapters/outbound/binance/normalizers/candles";
 import { normalizeOrderBook } from "../../../../../src/adapters/outbound/binance/normalizers/order-book";
 import { normalizeTicker24h } from "../../../../../src/adapters/outbound/binance/normalizers/ticker";
+import { CANDLES_REJECTED_TOTAL } from "../../../../../src/config/metrics";
 import {
 	mock24hrTickerResponse,
 	mockCandlestickResponse,
@@ -51,10 +52,16 @@ describe("Binance normalizers", () => {
 			});
 		});
 
-		it("should drop candles with empty or invalid values, keep the others", () => {
+		const rejected = async () =>
+			(await CANDLES_REJECTED_TOTAL.get()).values.find(
+				(v) => v.labels.reason === "invalid"
+			)?.value ?? 0;
+
+		it("should drop candles with empty or invalid values, keep the others and count them", async () => {
 			const good = mockCandlestickResponse[0];
 			const bad = (index: number, value: string | number) =>
 				good.map((field, i) => (i === index ? value : field)) as typeof good;
+			const before = await rejected();
 			const result = normalizeCandles(CANDLE_QUERY, [
 				good,
 				bad(2, "0.001"),
@@ -67,6 +74,7 @@ describe("Binance normalizers", () => {
 				bad(0, 1),
 			]);
 			expect(result.map((c) => c.timestamp)).toEqual([good[0], 1]);
+			expect((await rejected()) - before).toBe(7);
 		});
 	});
 

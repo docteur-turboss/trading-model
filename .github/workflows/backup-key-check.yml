@@ -24,10 +24,10 @@ on:
         type: string
         default: ''
       components:
-        description: 'Components (weekly/monthly tiers: mongodb-audit,mysql-core)'
+        description: 'Components (weekly/monthly tiers: mysql-core)'
         required: false
         type: string
-        default: 'mongodb-audit,mysql,checkpoints,spire,risk'
+        default: 'mysql,checkpoints,risk'
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ secrets.ENVIRONMENT_READ_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Secret ENVIRONMENT_READ_TOKEN is not set: the protection of environment backup-key-check cannot be checked, the escrow key is not released. See docs/deployment/DEPLOY.md (Protect the production environment)."
+            echo "::error::Secret ENVIRONMENT_READ_TOKEN is not set: the protection of environment backup-key-check cannot be checked, the escrow key is not released. See docs/deployment/DEPLOY.md (Protect the environments)."
             exit 1
           fi
           node scripts/check-environment-protection.mjs backup-key-check "$GITHUB_REPOSITORY"
@@ -105,7 +105,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_READ_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_READ_SECRET_ACCESS_KEY }}
           TIER: ${{ inputs.tier }}
-          COMPONENTS: ${{ inputs.components || 'mongodb-audit,mysql,checkpoints,spire,risk' }}
+          COMPONENTS: ${{ inputs.components || 'mysql,checkpoints,risk' }}
         run: |
           missing=()
           [ -n "$BACKUP_ESCROW_AGE_IDENTITY" ] || missing+=(secret BACKUP_ESCROW_AGE_IDENTITY)

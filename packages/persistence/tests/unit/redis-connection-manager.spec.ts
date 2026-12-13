@@ -11,8 +11,16 @@ import {
 
 jest.mock("ioredis", () => {
 	class MockRedis {
-		sendCommand(): void {}
-		duplicate(): void {}
+		offlineQueue = [
+			{ command: { isSettled: true } },
+			{ command: { isSettled: false } },
+		];
+		sendCommand(command: { promise: string }): string {
+			return `sent ${command.promise}`;
+		}
+		duplicate(): MockRedis {
+			return new MockRedis();
+		}
 
 		static lastOptions: Record<string, unknown> | undefined;
 
@@ -87,5 +95,29 @@ describe("createRedisClient", () => {
 			listeners: Record<string, (err: Error) => void>;
 		};
 		expect(() => listeners.error(new Error("boom"))).not.toThrow();
+	});
+});
+
+describe("expired commands", () => {
+	it("are never sent, dropped from the offline queue, also on duplicates", () => {
+		const client = createFromUrl(URL) as unknown as {
+			sendCommand(command: object): string;
+			duplicate(): { sendCommand(command: object): string };
+			offlineQueue: unknown[] & { peekFront(): unknown; shift(): unknown };
+		};
+		const queue = client.offlineQueue;
+		Object.assign(queue, {
+			peekFront: () => queue[0],
+			shift: () => Array.prototype.shift.call(queue),
+		});
+
+		expect(client.sendCommand({ isSettled: true, promise: "a" })).toBe("a");
+		expect(client.sendCommand({ isSettled: false, promise: "b" })).toBe(
+			"sent b"
+		);
+		expect(queue).toHaveLength(1);
+		expect(
+			client.duplicate().sendCommand({ isSettled: true, promise: "c" })
+		).toBe("c");
 	});
 });

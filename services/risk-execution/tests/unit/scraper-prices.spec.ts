@@ -2,6 +2,7 @@ import { expect, it, jest } from "@jest/globals";
 
 const get = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/runtime-http/http-client", () => ({
+	serviceUrl: (name: string, path: string) => `https://${name}:3000${path}`,
 	HttpClient: { createWithTls: () => ({ get }) },
 }));
 
@@ -13,9 +14,8 @@ import {
 import { ScraperPrices } from "../../src/adapters/outbound/scraper-prices";
 import { RiskLimits } from "../../src/domain/limits";
 
-const FIND = async () => ({ host: "scraper", port: 3000 }) as never;
 const NOW = Date.parse("2026-11-20T10:00:30Z");
-const prices = new ScraperPrices({} as never, FIND, () => NOW);
+const prices = new ScraperPrices({} as never, () => NOW);
 const row = (symbol: string, close: number, closeTimestamp: string) => ({
 	symbol,
 	close,

@@ -74,14 +74,6 @@
       ]
     },
     {
-      "title": "MongoDB Replica Set Member State (1 PRIMARY, 2 SECONDARY, empty on a standalone)",
-      "type": "timeseries",
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 24 },
-      "targets": [
-        { "expr": "max by (job, member_idx) (mongodb_members_state)", "legendFormat": "{{job}} {{member_idx}}" }
-      ]
-    },
-    {
       "title": "Decision Bar-to-Send P95 (24h)",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 24 },

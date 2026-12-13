@@ -100,6 +100,8 @@ export interface ModelManifest {
 	actions?: string[];
 	/** ADR-0030 verdict on the test segment (ADR-0069); absent: not admissible. */
 	admission?: ModelAdmission;
+	/** Admission attempt rank of the symbol (ADR-0069), verdict or not; absent on older manifests and non-asset roles. */
+	attempt?: number;
 	/** Window and simulator to replay the model (ADR-0079); absent on older manifests. */
 	replay?: ModelReplay;
 	/** Shared parts the weights contain (FEATURE_SHARED_TRUNK); absent: self-contained. */
@@ -129,6 +131,7 @@ export interface NewModelArtifact {
 	normalization: Record<string, unknown>;
 	summary: BestAgentSummary;
 	admission?: ModelAdmission;
+	attempt?: number;
 	window?: ModelReplayWindow;
 	components?: ModelComponent[];
 	role?: "analyst" | "sector" | "allocator";
@@ -181,6 +184,7 @@ export function buildModelManifest(
 			actions: actionLabels(artifact.bestGenome.network.actionSet),
 		}),
 		...(artifact.admission && { admission: artifact.admission }),
+		...(artifact.attempt !== undefined && { attempt: artifact.attempt }),
 		...(artifact.components && { components: artifact.components }),
 		...(artifact.role && { role: artifact.role }),
 		...(artifact.role === "sector" && { pooling: "mean" as const }),

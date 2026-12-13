@@ -1,7 +1,7 @@
 # Values of the kube-prometheus-stack chart (Prometheus Operator, Prometheus,
 # Alertmanager, Grafana, kube-state-metrics), rendered by `release.sh render`
 # into the overlay, then values deploy/k8s/overlays/<env>/monitoring-values.yaml.
-# The CRDs come first, from deploy-identity.sh cluster (docs/deployment/KUBERNETES.md).
+# The CRDs come first, from release.sh cluster-prereqs (docs/deployment/KUBERNETES.md).
 # Same names as before the chart where something depends on them: the
 # ServiceAccounts prometheus (SPIFFE ID, the services' /metrics ACL) and the
 # pod label app.kubernetes.io/component (NetworkPolicies, scrape jobs).
@@ -83,7 +83,7 @@ alertmanager:
           resources: {requests: {storage: 1Gi}}
 
 prometheus:
-  # Its SPIFFE ID (deploy/spire/k8s-entries.sh); created in monitoring.yaml.
+  # Created in monitoring.yaml.
   serviceAccount: {create: false, name: prometheus}
   # Service `prometheus` of deploy/k8s/infra/monitoring.yaml (the Grafana datasource, shared with compose).
   service: {enabled: false}
@@ -108,45 +108,37 @@ prometheus:
         spec:
           accessModes: [ReadWriteOnce]
           resources: {requests: {storage: 50Gi}}
-    # SPIFFE mTLS to the services (ADR-0011): spiffe-helper writes the SVID into `svid`.
-    # Native sidecar: Prometheus starts once the SVID exists, since a scrape pool
-    # whose tls_config file is missing at startup is never created again (issue #425).
-    initContainers:
-      - name: spiffe-helper
-        image: ghcr.io/spiffe/spiffe-helper:0.12.4@sha256:8c63bb63f61c00ab79080fd7dea80cecb47558989c2b8d84f6a6d0dc7a1fba32
-        restartPolicy: Always
-        startupProbe:
-          httpGet: {path: /ready, port: 8081}
-          periodSeconds: 1
-          failureThreshold: 120
-        args: [-config, /etc/spiffe-helper/helper.conf]
-        volumeMounts: &spiffe-mounts
-          - {name: spiffe-helper-config, mountPath: /etc/spiffe-helper, readOnly: true}
-          - {name: spire-agent-socket, mountPath: /run/spire/agent-sockets}
-          - {name: svid, mountPath: /run/spire/svid}
-        securityContext: &restricted
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities: {drop: [ALL]}
-    volumes: &spiffe-volumes
-      # ConfigMap of the services' chart (deploy/helm/trading-model).
-      - {name: spiffe-helper-config, configMap: {name: spiffe-helper}}
-      - {name: spire-agent-socket, csi: {driver: csi.spiffe.io, readOnly: true}}
-      - {name: svid, emptyDir: {}}
+    # SPIFFE mTLS to the services (ADR-0011): the cert-manager CSI driver writes the
+    # certificate before the pod starts (a scrape pool whose tls_config file is missing
+    # at startup is never created again, issue #425). Same attributes as the chart's tm.spiffe.
+    volumes:
+      - name: spiffe
+        csi:
+          driver: csi.cert-manager.io
+          readOnly: true
+          volumeAttributes:
+            csi.cert-manager.io/issuer-name: spiffe-ca
+            csi.cert-manager.io/uri-sans: spiffe://trading-model.local/ns/${POD_NAMESPACE}/sa/prometheus
+            csi.cert-manager.io/dns-names: prometheus
+            csi.cert-manager.io/key-algorithm: ECDSA
+            csi.cert-manager.io/duration: 1h
+            csi.cert-manager.io/renew-before: 20m
+            # fsGroup of the Prometheus pods (operator default).
+            csi.cert-manager.io/fs-group: "2000"
     volumeMounts:
-      - {name: svid, mountPath: /run/spire/svid, readOnly: true}
+      - {name: spiffe, mountPath: /var/run/secrets/spiffe.io, readOnly: true}
     # Every job: the chart selects no ServiceMonitor. One per service over mTLS (its
-    # server name is its ServiceAccount, the collector's is financial-scraper), the
+    # server name is its ServiceAccount), the
     # exporters, blackbox probes, the kubelets (kubeletTLS below).
     additionalScrapeConfigs: |
-      {{- range list "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer" "financial-scraper" "financial-scraper-collector" "trader-trainer" }}
+      {{- range list "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer" "financial-scraper" "trader-trainer" }}
       - job_name: '{{ . }}'
         scheme: https
         tls_config:
-          ca_file: /run/spire/svid/bundle.pem
-          cert_file: /run/spire/svid/svid.pem
-          key_file: /run/spire/svid/svid_key.pem
-          server_name: {{ trimSuffix "-collector" . }}
+          ca_file: /var/run/secrets/spiffe.io/ca.crt
+          cert_file: /var/run/secrets/spiffe.io/tls.crt
+          key_file: /var/run/secrets/spiffe.io/tls.key
+          server_name: {{ . }}
         kubernetes_sd_configs:
           - role: pod
             namespaces: {own_namespace: true}
@@ -157,8 +149,8 @@ prometheus:
           - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
       {{- end }}
       # Pods of a component, exporter port (a sidecar in each database pod): Running,
-      # or ready for Alertmanager (a starting or draining pod is no failed target, ADR-0062).
-      {{- range $job, $p := dict "mysql" (list "mysql" "metrics") "redis" (list "redis" "metrics") "mongo-audit" (list "mongodb-audit" "metrics") "kube-state-metrics" (list "metrics" "http") "alertmanager" (list "alertmanager" "http-web") }}
+      # or ready for Alertmanager (a starting or draining pod is no failed target).
+      {{- range $job, $p := dict "mysql" (list "mysql" "metrics") "redis" (list "redis" "metrics") "kube-state-metrics" (list "metrics" "http") "alertmanager" (list "alertmanager" "http-web") }}
       - job_name: '{{ $job }}'
         kubernetes_sd_configs:
           - role: pod
@@ -173,8 +165,9 @@ prometheus:
           - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: {{ index $p 1 }}, action: keep}
           - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
       {{- end }}
-      - job_name: 'spire-server'
-        static_configs: [{targets: ['spire-server:9988']}]
+      # Headless Service of trading-model-node (deploy/k8s/node-agents/promtail.yaml).
+      - job_name: 'promtail'
+        dns_sd_configs: [{names: ['promtail.trading-model-node.svc.cluster.local'], type: A, port: 9080}]
       - job_name: 'loki'
         static_configs: [{targets: ['loki:3100']}]
       - job_name: 'otel-collector'
@@ -187,16 +180,15 @@ prometheus:
       - job_name: 'prometheus'
         static_configs: [{targets: ['localhost:9090']}]
       # /ping of every service with the blackbox SVID (CertificateExpiry); edge-proxy is
-      # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing);
-      # the mongo-audit certificate of each member (MongoServerCertificateExpiring).
-      {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/ping" "edge-proxy") "blackbox-mongo-audit" (list "tcp_tls" "mongo-audit-%s.mongo-audit-headless:27017" "0" "1" "2") }}
+      # plain HTTP (no `up` series: only this probe sees it down, EdgeProxyProbeFailing).
+      {{- range $job, $p := dict "blackbox-exporter" (list "http_2xx" "https://%s:3000/ping" "financial-scraper" "trader-trainer" "api-gateway" "audit-logger" "model-evaluator" "risk-execution" "decision-consumer") "blackbox-edge-proxy" (list "http_2xx_no_tls" "http://%s:8080/ping" "edge-proxy") }}
       - job_name: '{{ $job }}'
         metrics_path: /probe
         params: {module: [{{ index $p 0 }}]}
         static_configs:
           {{- range slice $p 2 }}
           - targets: ['{{ printf (index $p 1) . }}']
-            labels: {service: {{ if eq $job "blackbox-mongo-audit" }}mongo-audit{{ else }}{{ . }}{{ end }}}
+            labels: {service: {{ . }}}
           {{- end }}
         relabel_configs:
           - {source_labels: [__address__], target_label: __param_target}
@@ -240,8 +232,8 @@ grafana:
   image:
     registry: docker.io
     repository: grafana/grafana
-    tag: 13.3.2
-    sha: 81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    tag: 13.4.0
+    sha: 0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
   service: {port: 3000}
   # Datasources and dashboards: ConfigMaps of release.sh render from the files compose mounts.
   sidecar:
@@ -291,8 +283,8 @@ kube-state-metrics:
   image:
     registry: registry.k8s.io
     repository: kube-state-metrics/kube-state-metrics
-    tag: v2.20.0
-    sha: 42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
+    tag: v2.21.0
+    sha: f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
   resources:
     requests: {cpu: 20m, memory: 64Mi}
     limits: {cpu: 200m, memory: 256Mi}

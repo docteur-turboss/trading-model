@@ -111,7 +111,7 @@ async function measure(seed: number): Promise<SeedResult> {
 			);
 			single.push(score(bestGenome as never, window.test));
 			singleAdmissible.push(
-				assessAdmission(bestFitnessMeta, window.test)?.admissible ?? null
+				assessAdmission(bestFitnessMeta, window.test, 1)?.admissible ?? null
 			);
 		}
 		singleSeconds.push((Date.now() - t0) / 1000);
@@ -133,7 +133,7 @@ async function measure(seed: number): Promise<SeedResult> {
 		);
 		groupAdmissible = sets.map(
 			(ws) =>
-				assessAdmission(symbols?.[ws.symbol]?.bestFitnessMeta, ws.test)
+				assessAdmission(symbols?.[ws.symbol]?.bestFitnessMeta, ws.test, 1)
 					?.admissible ?? null
 		);
 	}

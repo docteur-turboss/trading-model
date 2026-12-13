@@ -154,7 +154,7 @@ export interface SignalCollectorDeps {
 	documents: SignalDocumentStorePort;
 	now(): number;
 	sleep(ms: number): Promise<void>;
-	/** Keeps the quarantines across restarts and leader changes. */
+	/** Keeps the quarantines across restarts. */
 	quarantineStore?: QuarantineStore;
 }
 
@@ -321,6 +321,10 @@ export class SignalCollector {
 					.normalizeDocuments(payload)
 					.map(({ key, ...record }) => ({
 						...record,
+						...(source.namesPersons && {
+							title: "",
+							url: new URL(record.url).origin,
+						}),
 						id: createHash("sha256")
 							.update(JSON.stringify([source.id, key]))
 							.digest("hex"),
@@ -376,7 +380,7 @@ export class SignalCollector {
 			});
 		} catch (err) {
 			if (signal?.aborted) {
-				// Lease lost: not a source failure, no log, no metric.
+				// Stopping: not a source failure, no log, no metric.
 				cut = true;
 				return undefined;
 			}
@@ -444,18 +448,20 @@ export class SignalCollector {
 			return;
 		}
 		const times = signals.map(({ observedAt }) => Date.parse(observedAt));
-		const stored = await this._deps.store.findForAsset({
-			assetId: subject.assetId,
-			sector: "",
-			areas: [],
-			dimensions: [dimension],
-			sourceId: source.id,
-			metric: "close",
-			from: 0,
-			to: Math.max(...times) + 1,
-			limit: 100_000,
-		});
-		const restated = stored.some(({ id, payload }) => {
+		const readFrom = (from: number) =>
+			this._deps.store.findForAsset({
+				assetId: subject.assetId,
+				sector: "",
+				areas: [],
+				dimensions: [dimension],
+				sourceId: source.id,
+				metric: "close",
+				from,
+				to: Math.max(...times) + 1,
+				limit: 100_000,
+			});
+		const received = await readFrom(Math.min(...times));
+		const restated = received.some(({ id, payload }) => {
 			const close = closes.get(id);
 			return (
 				close !== undefined &&
@@ -464,9 +470,14 @@ export class SignalCollector {
 			);
 		});
 		// No common session: the window has slid past the stored ones, never write it alone.
-		const overlaps = stored.some(({ id }) => closes.has(id));
+		const overlaps = received.some(({ id }) => closes.has(id));
+		if (overlaps && !restated) {
+			return;
+		}
+		// The rewrite starts at the oldest stored session: only now read it all.
+		const stored = await readFrom(0);
 		const [oldest] = stored;
-		if (!oldest || (overlaps && !restated)) {
+		if (!oldest) {
 			return;
 		}
 		const asset = this._deps.assets.get(subject.assetId);

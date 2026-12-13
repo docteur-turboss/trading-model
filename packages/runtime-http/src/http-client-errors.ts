@@ -86,15 +86,6 @@ export function shouldRetry(error: Error): boolean {
 	);
 }
 
-/** The target answered with a non-retryable HTTP status (4xx, 429 included): it is up. */
-export function isTargetAnswer(error: Error): boolean {
-	return (
-		isHttpClientError(error) &&
-		error.statusCode !== undefined &&
-		!shouldRetry(error)
-	);
-}
-
 /** The connection was refused: the request was never sent. */
 export function isConnectionRefused(error: Error): boolean {
 	return error.message.includes("ECONNREFUSED");

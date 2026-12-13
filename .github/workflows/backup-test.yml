@@ -13,7 +13,6 @@ on:
       - 'scripts/restore*.sh'
       - 'scripts/fetch-offsite.sh'
       - 'scripts/verify-backup-key.sh'
-      - 'scripts/**identity*.sh'
       - 'scripts/rotate-secrets.sh'
       - 'deploy/backup/**'
       - 'tests/backup/**'
@@ -49,17 +48,9 @@ jobs:
       - name: Test the restore helper image
         run: bash tests/backup/restore-helper-image.test.sh
 
-      # Selective MongoDB restore: --ns, --into-scratch, refusals (issue #335).
-      - name: Test the selective MongoDB restore
-        run: bash tests/backup/restore-mongo-ns.test.sh
-
       # Retention purge after a MySQL restore: a failed Job ends the wait at once (issue #743).
       - name: Test the post-restore retention purge
         run: bash tests/backup/restore-retention-purge.test.sh
-
-      # Same options against the real mongorestore of the compose image.
-      - name: Test the selective MongoDB restore against a real mongorestore
-        run: bash tests/backup/restore-mongo-ns-real.test.sh
 
       # Step timings and budget of the restore drills (issue #329).
       - name: Test the restore drill timings
@@ -76,14 +67,14 @@ jobs:
       - name: Test the backup configuration check
         run: bash tests/backup/backup-config-check.test.sh
 
-      # Point-in-time recovery chains (ADR-0031): which binlog / oplog
+      # Point-in-time recovery chains (ADR-0031): which binlog
       # archives restore-k8s.sh --until replays, gaps refused, no partial file.
       - name: Test the point-in-time recovery chains
         run: bash tests/backup/pitr-chain.test.sh
 
       # A failed dump leaves no file, run manifests, `latest` = last complete
       # run, checksum and `-- Dump completed` refusals (issue #288); one run for
-      # all components, MySQL failed on day J => J-1 for MySQL and SPIRE, and
+      # all components, MySQL failed on day J => J-1 for MySQL and risk, and
       # --allow-mixed-runs (issue #330).
       - name: Test failed dumps and run manifests
         run: bash tests/backup/backup-partial.test.sh

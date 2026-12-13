@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
-**Related:** [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (the deletes go through the binlogs), [ADR-0032](./0032-gfs-backup-retention.md) (5-year dumps), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (never filter signals at ingestion), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (no edit of an applied migration), [ADR-0041](./0041-least-privilege-deploy-identities.md), [ADR-0047](./0047-redis-isolation-per-service.md) (one least-privilege user per consumer)
+**Related:** [ADR-0031](./0031-point-in-time-recovery-hourly-archives.md) (the deletes go through the binlogs), [ADR-0032](./0032-gfs-backup-retention.md) (5-year dumps), [ADR-0036](./0036-multi-dimension-signals-mvp.md) (never filter signals at ingestion), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (no edit of an applied migration), [ADR-0047](./0047-redis-isolation-per-service.md) (one least-privilege user per consumer)
 **Verified by:** `services/financial-scraper/tests/db/retention.db.spec.ts`, `bun run config:check`, `scripts/observability-gate.mjs`
 
 ## Context
@@ -31,6 +31,6 @@ MySQL is the only 5-year record of market data: audit-logger no longer chains `M
 
 See [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) (MySQL part done).
 
-The `retention` CronJob connects with `MYSQL_HOME=/etc/mysql-client` (ConfigMap `mysql-client-tls`: `ssl-mode=VERIFY_IDENTITY`, CA of Secret `mysql-tls`). `db-migrate-user` and the SPIRE init container use the same file.
+The `retention` CronJob connects with `MYSQL_HOME=/etc/mysql-client` (ConfigMap `mysql-client-tls`: `ssl-mode=VERIFY_IDENTITY`, CA of Secret `mysql-tls`). `db-migrate-user` uses the same file.
 
 The CronJob presents the client certificate of user `retention` (`ssl-cert` / `ssl-key` of `my.cnf`, Secret `mysql-client-retention`).

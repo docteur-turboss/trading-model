@@ -62,15 +62,15 @@ describe("TrainingLoop", () => {
 		daily = undefined as Set<TradingSymbol> | undefined,
 		group = undefined as TradingSymbol[] | undefined,
 	} = {}) {
-		loop = new TrainingLoop(
-			{
+		loop = new TrainingLoop({
+			trainer: {
 				train,
 				isTraining: () => false,
 				republishPending: async () => undefined,
 				stopTraining,
 				...trainer,
 			} as never,
-			{
+			dataBuffer: {
 				getMaxSize: () => 1000,
 				replaceCandles,
 				getSymbolState: () => ({ candles: series(candleCount, gapAt) }),
@@ -78,12 +78,12 @@ describe("TrainingLoop", () => {
 					lastClose.get(symbol),
 				...buffer,
 			} as never,
-			history as never,
+			history: history as never,
 			windowing,
-			signals as never,
+			signals: signals as never,
 			daily,
-			group
-		);
+			sharedTrunk: group,
+		});
 	}
 
 	const config = (symbols = [BTC]) => ({
@@ -246,7 +246,7 @@ describe("TrainingLoop", () => {
 		});
 	});
 
-	it("should end the session in flight and stop scheduling on stop (ADR-0058)", async () => {
+	it("should end the session in flight and stop scheduling on stop (ADR-0044)", async () => {
 		jest.useFakeTimers({ now: NOW });
 		try {
 			fresh(BTC);
@@ -280,6 +280,24 @@ describe("TrainingLoop", () => {
 
 		expect(train).not.toHaveBeenCalled();
 		expect(MOCK_LOGGER.error).toHaveBeenCalled();
+	});
+
+	it("should read the stored candles again a minute after a failed read, not at the next interval", async () => {
+		jest.useFakeTimers({ now: NOW });
+		try {
+			fresh(BTC);
+			history.loadWindow.mockRejectedValueOnce(new Error("scraper down"));
+			loop.start({ ...config(), intervalMs: 240 * MINUTE });
+			await jest.advanceTimersByTimeAsync(0);
+			expect(train).not.toHaveBeenCalled();
+
+			await jest.advanceTimersByTimeAsync(MINUTE);
+
+			expect(train).toHaveBeenCalledTimes(1);
+			await loop.stop();
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 
 	it("should not train while a session is already running", async () => {

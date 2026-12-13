@@ -10,7 +10,7 @@ Owns every order and the kill switch ([ADR-0064](../adr/0064-risk-and-execution-
 
 ## Routes
 
-Schemas: [openapi/internal/risk-execution.yaml](./openapi/internal/risk-execution.yaml).
+Schemas: `RISK_API` in `src/adapters/inbound/api-routes.ts` (ADR-0021).
 
 - **Public, through the gateway** ([ADR-0059](../adr/0059-scoped-api-keys-and-dlq-actor.md)): POST `/v1/risk-execution/admin/kill-switch` (engage, scope `risk:admin`), `/v1/risk-execution/admin/kill-switch/rearm` (re-arm, scope `risk:rearm`), `/v1/risk-execution/admin/reduce` (sell down a position while the kill switch is on, scope `risk:admin`). The API key name, sent by the gateway in `x-actor`, is the actor recorded in the audit trail; any other caller gets 403.
 - **Internal**: `/intents` and `/positions/{symbol}` for decision-consumer only; `/orders/{clientOrderId}/cancel` for decision-consumer and the service's own identity; `GET /admin/status` for the service's own identity (`scripts/risk-admin.sh status`, from the pod).

@@ -5,19 +5,10 @@ import {
 } from "@trading-model/contracts/market-data.types";
 import {
 	DataSource,
-	PositiveInt,
 	type Price,
 	TradingSymbol,
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
-
-jest.mock("p-limit", () =>
-	jest.fn(
-		(..._args: any[]) =>
-			(fn: (...args: unknown[]) => unknown) =>
-				fn()
-	)
-);
 
 const mockLog = {
 	debug: jest.fn<(...args: any[]) => any>(),
@@ -30,14 +21,12 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 }));
 
 import {
-	REPEATED_FAILURE_LOG_INTERVAL_MS,
 	WorkerOrchestrator,
 	type WorkerOrchestratorDeps,
 } from "../../../src/application/worker-orchestrator";
 import {
 	CANDLES_PERSISTED_TOTAL,
 	SYMBOLS_FAILED_TOTAL,
-	SYMBOLS_SCRAPED_TOTAL,
 } from "../../../src/config/metrics";
 import type { CandleData } from "../../../src/domain/market-data.types";
 import type {
@@ -91,13 +80,8 @@ describe("WorkerOrchestrator", () => {
 	let deps: WorkerOrchestratorDeps;
 	let orchestrator: WorkerOrchestrator;
 
-	const newOrchestrator = (symbols = [BTC], concurrency = 1) =>
-		new WorkerOrchestrator(
-			PositiveInt.of(concurrency),
-			symbols,
-			CandleInterval.Min1,
-			deps
-		);
+	const newOrchestrator = (symbols = [BTC]) =>
+		new WorkerOrchestrator(symbols, CandleInterval.Min1, deps);
 
 	beforeEach(() => {
 		results = [];
@@ -114,7 +98,6 @@ describe("WorkerOrchestrator", () => {
 			lastCandle: (series) => backlog.lastCandle(series),
 		};
 		SYMBOLS_FAILED_TOTAL.reset();
-		SYMBOLS_SCRAPED_TOTAL.reset();
 		CANDLES_PERSISTED_TOTAL.reset();
 		jest.clearAllMocks();
 		orchestrator = newOrchestrator();
@@ -197,7 +180,7 @@ describe("WorkerOrchestrator", () => {
 	});
 
 	it("should still persist the other symbols when one fails to fetch", async () => {
-		orchestrator = newOrchestrator([BTC, ETH], 2);
+		orchestrator = newOrchestrator([BTC, ETH]);
 		fetchSnapshot.mockImplementation(async (request) => {
 			if (request.symbol === BTC) {
 				throw new Error("BTC unavailable");
@@ -210,30 +193,16 @@ describe("WorkerOrchestrator", () => {
 		expect(persist).toHaveBeenCalledTimes(1);
 		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(1);
 		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, ETH)).toBe(0);
-		expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, BTC)).toBe(0);
-		expect(await symbolCount(SYMBOLS_SCRAPED_TOTAL, ETH)).toBe(1);
 		// Counters start at 0 before any cycle.
 		expect(await symbolCount(CANDLES_PERSISTED_TOTAL, BTC)).toBe(0);
 	});
 
-	it("should log the stack once, then a summary without stack, then the recovery", async () => {
-		let now = 1_000;
-		jest.spyOn(Date, "now").mockImplementation(() => now);
+	it("should log each failed scrape with its error", async () => {
 		fetchSnapshot.mockRejectedValue(new RangeError("got 0"));
 		await runCycle();
 		await runCycle();
-		await runCycle();
-		expect(mockLog.error).toHaveBeenCalledTimes(1);
-		expect(mockLog.error.mock.calls[0]?.[1]).toHaveProperty("error");
-
-		now += REPEATED_FAILURE_LOG_INTERVAL_MS;
-		await runCycle();
 		expect(mockLog.error).toHaveBeenCalledTimes(2);
-		expect(mockLog.error.mock.calls[1]?.[1]).not.toHaveProperty("error");
-		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(4);
-
-		fetchSnapshot.mockResolvedValue({ candles: [], fetchedAt: 0 });
-		await runCycle();
-		expect(mockLog.info).toHaveBeenCalledTimes(1);
+		expect(mockLog.error.mock.calls[1]?.[1]).toHaveProperty("error");
+		expect(await symbolCount(SYMBOLS_FAILED_TOTAL, BTC)).toBe(2);
 	});
 });

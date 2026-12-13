@@ -1,6 +1,6 @@
 # trading-model
 
-Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in every service (ADR-0073).
+Microservices-based AI trading platform. Ingests market data, trains autonomous agents via Genetic Algorithm + Deep Q-Learning, and routes inter-service messages through a Redis Streams bus embedded in the 5 bus services (ADR-0073).
 
 ## Quick Start
 
@@ -17,7 +17,7 @@ The Compose stack runs with `NODE_ENV=production` by default: without these valu
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it. See the [quickstart](docs/getting-started/quickstart.md).
 
-mTLS is automatic via SPIRE (ADR-0011) — no manual certificate generation.
+mTLS is automatic (SPIFFE certificates, ADR-0011) — no manual certificate generation.
 
 See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute hands-on walkthrough.
 
@@ -30,7 +30,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | API           | Express 5                                                  |
 | Frontend      | None for now — removed, see ADR-0018                       |
 | Security      | mTLS between services; database TLS per ADR-0060           |
-| Databases     | MongoDB, MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
+| Databases     | MySQL (single primary, no failover, [ADR-0020](docs/adr/0020-database-topology-as-deployed.md)), Redis (one pod); versions in `docker-compose.yml` |
 | Validation    | Zod                                                        |
 | Testing       | Jest + Stryker (weekly mutation run)                       |
 | Observability | Prometheus + Grafana + Jaeger + Loki                       |
@@ -52,16 +52,16 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 
 | Package                             | Purpose                                                                                             |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `@trading-model/primitives` | Pure domain primitives: branded types, pagination, circuit-state, backoff-config. Zero dependencies |
-| `@trading-model/contracts` | Shared runtime-free contracts: events, message types, service resolver types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, retry |
+| `@trading-model/primitives` | Pure domain primitives: branded types, pagination, backoff-config. Zero dependencies |
+| `@trading-model/contracts` | Shared contracts: events and their payload schemas, message types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, `withTimeout` |
 | `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
-| `@trading-model/persistence` | Redis/Mongo connection managers, store adapters, key builders |
-| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, circuit breaker, leader lease, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
-| `@trading-model/messaging-client` | Typed event messaging and DNS service resolution |
+| `@trading-model/persistence` | Redis client and readiness check, MySQL settings from the environment |
+| `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
+| `@trading-model/messaging-client` | Typed event messaging over the Redis Streams bus |
 
 ### Workload identity
 
-- **SPIFFE/SPIRE (ADR-0011):** per-service X.509 SVIDs issued by a SPIRE Server after workload attestation, consumed via `spiffe-helper` sidecars. Replaces the in-house certificate-authority (decommissioned).
+- **SPIFFE (ADR-0011):** per-service X.509 SVIDs issued by cert-manager through its CSI driver (K8s) or by the `certs` job (compose), read as files.
 
 ## Commands
 
@@ -73,7 +73,7 @@ bun run lint                 # Biome check across the monorepo
 bun run test        # All workspace tests
 bun run test:coverage        # All tests with coverage
 bun run test:contract        # Cross-service contracts (real producer/client code → real consumer/server code)
-bun run api:check            # OpenAPI and documented routes vs the real routes
+bun run api:check            # Documented routes vs the real routes
 bun run test:e2e             # E2E tests (requires Docker Compose up)
 bun run docs:generate        # TypeDoc HTML
 # Release: see docs/contributing/release.md (bun run release, tag vX.Y.Z → "Release" workflow)
@@ -83,10 +83,10 @@ bun run docs:generate        # TypeDoc HTML
 
 - **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); no workflow deploys it
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SOPS secrets)
-- **Backup:** Daily CronJob → MongoDB (audit) + MySQL + SPIRE datastore and CA keys (SQLite, ADR-0065) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
+- **Backup:** Daily CronJob → MySQL (market data, audit trail) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SOPS + age files per environment, decrypted by `deploy.yml` into a standard Secret
 - **Probes:** `startupProbe` (90s window) + `livenessProbe` + `readinessProbe` on all services
-- **Identity/mTLS:** SPIRE Server + Agent (K8s PSAT / Docker attestor) issuing SVIDs to `spiffe-helper` sidecars (ADR-0011)
+- **Identity/mTLS:** cert-manager CSI driver (K8s) / `certs` job (compose) issuing SPIFFE SVIDs (ADR-0011)
 
 ## CI/CD
 
@@ -99,7 +99,7 @@ The pre-push git hook is `.husky/pre-push`.
 - [Documentation Index](docs/README.md) — central entry point to all docs
 - [System Overview](docs/architecture/system-overview.md) — C4 context and containers, K8s deployment, market data flow
 - [Architecture Standards](docs/standards/architecture-standards.md) — dependency graph, service conventions
-- [OpenAPI 3.0](docs/services/openapi/api-gateway.yaml) — generated from the services' routes (`bun run api:write`, checked by `bun run api:check`)
+- OpenAPI 3.0 — generated on demand from the services' routes (`bun run api:write`, into the git-ignored `docs/services/openapi/`)
 - [ADR Index](docs/adr/README.md) — architecture decision records
 - [Compliance](docs/compliance/) — GDPR register, DPIA, retention policy, breach notification
 - [Operations](docs/operations/) — runbooks, SLOs, incident response, diagnostic guide
@@ -107,8 +107,8 @@ The pre-push git hook is `.husky/pre-push`.
 
 ## Security
 
-- **OWASP-hardened:** anti-noSQL injection, timed-safe token comparison, log redaction
-- **mTLS between services (ADR-0011):** SPIFFE/SPIRE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL, MongoDB and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
+- **OWASP-hardened:** query injection tests, timed-safe token comparison, log redaction
+- **mTLS between services (ADR-0011):** SPIFFE workload identity — short-lived X.509 SVIDs with automatic rotation. Database traffic: MySQL and Redis require TLS in K8s; Docker Compose stays in clear text ([ADR-0060](docs/adr/0060-database-client-traffic-unencrypted-in-cluster.md))
 - **Secrets:** SOPS + age, gateway API keys limited by scope, rotation via `scripts/rotate-secrets.sh`
 
 ## Monitoring

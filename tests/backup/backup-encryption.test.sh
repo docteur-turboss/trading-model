@@ -55,10 +55,10 @@ stub kubectl <<'SH'
 case "$1" in get) echo pod-1 ;; *) echo dump ;; esac
 SH
 volumes() { PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/volumes" BACKUP_AGE_RECIPIENTS="$RECIPIENT" BACKUP_VOLUME_MODE="$1" \
-	bash "$ROOT/scripts/backup-k8s.sh" --components checkpoints,spire,risk >/dev/null 2>&1; }
+	bash "$ROOT/scripts/backup-k8s.sh" --components checkpoints,risk >/dev/null 2>&1; }
 if ! volumes adopt && volumes stage && volumes adopt &&
-	[ "$(age -d -i "$WORK/key.txt" "$WORK"/volumes/manifests/*.age | grep -c "\"sha256\":\"$(echo dump | sha256sum | cut -d' ' -f1)\"")" -eq 3 ]; then
-	pass "adopt fails without a staged dump, then lists the 3 staged dumps in its manifest"
+	[ "$(age -d -i "$WORK/key.txt" "$WORK"/volumes/manifests/*.age | grep -c "\"sha256\":\"$(echo dump | sha256sum | cut -d' ' -f1)\"")" -eq 2 ]; then
+	pass "adopt fails without a staged dump, then lists the 2 staged dumps in its manifest"
 else
 	failed "stage / adopt of the volume dumps"
 fi
@@ -101,17 +101,16 @@ SH
 
 echo "restore scripts find *.age backups (through the run manifest)"
 BACKUPS="$WORK/backups"
-mkdir -p "$BACKUPS/mysql" "$BACKUPS/spire" "$BACKUPS/checkpoints"
+mkdir -p "$BACKUPS/mysql" "$BACKUPS/risk" "$BACKUPS/checkpoints"
 BACKUP_DIR="$BACKUPS" TIMESTAMP=2026-01-01_020000 OUTPUTS=() MANIFEST_ENTRIES=()
 write_dump mysql "$BACKUPS/mysql/financial_scraper_${TIMESTAMP}.sql.gz${AGE_SUFFIX}" sh -c "printf 'CREATE TABLE t (id INT);\n-- Dump completed\n' | gzip" 2>/dev/null
-# SPIRE: datastore + CA keys tar, the format of both scripts since ADR-0065.
-write_dump spire "$BACKUPS/spire/data_${TIMESTAMP}.tar${AGE_SUFFIX}" echo x 2>/dev/null
+write_dump risk "$BACKUPS/risk/risk_${TIMESTAMP}.tar.gz${AGE_SUFFIX}" echo x 2>/dev/null
 write_dump checkpoints "$BACKUPS/checkpoints/checkpoints_${TIMESTAMP}.tar.gz${AGE_SUFFIX}" echo x 2>/dev/null
 write_manifest 2>/dev/null
 out="$(RESTORE_HELPER_IMAGE=helper:test BACKUP_DIR="$BACKUPS" BACKUP_AGE_IDENTITY="$WORK/key.txt" bash "$ROOT/scripts/restore-k8s.sh" --dry-run \
-	--components mysql,spire,checkpoints --timestamp 2026-01-01_020000 2>&1 || true)"
+	--components mysql,risk,checkpoints --timestamp 2026-01-01_020000 2>&1 || true)"
 if echo "$out" | grep -q 'financial_scraper_2026-01-01_020000.sql.gz.age' &&
-	echo "$out" | grep -q 'data_2026-01-01_020000.tar.age'; then
+	echo "$out" | grep -q 'risk_2026-01-01_020000.tar.gz.age'; then
 	pass "restore-k8s.sh resolves the encrypted files"
 else
 	failed "restore-k8s.sh did not find the encrypted files:"

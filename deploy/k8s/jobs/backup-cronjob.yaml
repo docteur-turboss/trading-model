@@ -19,7 +19,7 @@ metadata:
   labels:
     app.kubernetes.io/component: backup
   annotations:
-    description: "Daily backup of MongoDB (audit), MySQL, SPIRE datastore and CA keys (SQLite, ADR-0065) and checkpoints"
+    description: "Daily backup of MySQL (audit trail included), checkpoints and risk-execution state"
 spec:
   schedule: "0 2 * * *"
   concurrencyPolicy: Forbid
@@ -54,7 +54,7 @@ spec:
                 - |
                   set -euo pipefail
                   /scripts/backup-k8s.sh \
-                    --components mongodb,mysql,checkpoints,spire,risk
+                    --components mysql,checkpoints,risk
               # Keys of the Secret as they are: BACKUP_S3_BUCKET, AWS_* and BACKUP_S3_SECONDARY_*.
               envFrom:
                 - secretRef:
@@ -65,13 +65,13 @@ spec:
                   value: /tmp
                 - name: BACKUP_DIR
                   value: /backups
-                # checkpoints, spire and risk: staged by db-backup-volumes.
+                # checkpoints and risk: staged by db-backup-volumes.
                 - name: BACKUP_VOLUME_MODE
                   value: adopt
                 - name: METRICS_FILE
                   value: /backups/metrics/backup.prom
                 # Daily tier only on backup-data (ADR-0032): the weekly and
-                # monthly tiers of mongodb-audit and mysql live off-site, under
+                # monthly tiers of mysql-core live off-site, under
                 # weekly/ and monthly/, expired by the bucket lifecycle rules
                 # (docs/deployment/BACKUP_DR.md, "Off-site tiers").
                 - name: RETENTION_DAYS
@@ -175,7 +175,7 @@ rules:
   # The database StatefulSet pods only (ADR-0094).
   - apiGroups: [""]
     resources: ["pods/exec"]
-    resourceNames: ["mysql-0", "mongo-audit-0", "mongo-audit-1", "mongo-audit-2"]
+    resourceNames: ["mysql-0"]
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["pods/log"]
@@ -210,7 +210,7 @@ spec:
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3
   # A run missed while the node or the controller is down still starts when it
-  # is back before 01:50: else db-backup fails on checkpoints, spire and risk.
+  # is back before 01:50: else db-backup fails on checkpoints and risk.
   startingDeadlineSeconds: 3000
   jobTemplate:
     spec:
@@ -228,7 +228,7 @@ spec:
             - name: backup
               image: ghcr.io/trading-model/backup-tools:latest
               imagePullPolicy: Always
-              command: ["/scripts/backup-k8s.sh", "--components", "checkpoints,spire,risk"]
+              command: ["/scripts/backup-k8s.sh", "--components", "checkpoints,risk"]
               env:
                 - name: HOME
                   value: /tmp
