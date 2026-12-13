@@ -9,7 +9,7 @@ bun run build:ts                # Build everything (packages + all 7 services)
 bun run test                    # Run all workspace tests
 bun run --filter <name> test    # Run a single workspace's tests
 bun run lint                    # Biome check across the whole monorepo
-bun run typecheck:tests         # tsc --noEmit of src + tests of every package and service, plus tests/e2e (tsconfig.test.json; needs bun run build first); stops at the first failing workspace
+bun run typecheck:tests         # tsc --noEmit of src + tests of every package and service, plus tests/contract and tests/e2e (tsconfig.test.json; needs bun run build first); stops at the first failing workspace
 bun run deps:check              # knip (knip.json): every import declared, src imports in `dependencies` (`--strict`), no unused dependency, export or type (ADR-0016; ignored: `ts-node` via ts-jest, `k6` load-test runtime, `@types/express-serve-static-core` module augmentation)
 bun run api:check               # Documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
 bun run api:write               # Generate the OpenAPI into docs/services/openapi/ (git-ignored, ADR-0021)
