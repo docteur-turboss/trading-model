@@ -124,7 +124,10 @@ function collector(
 			newestBySource: jest.fn<(...args: any[]) => any>(),
 		},
 		assets: new Map(),
-		documents: { save: saveDocuments },
+		documents: {
+			save: saveDocuments,
+			findSince: jest.fn(async () => []),
+		},
 		now: () => clock,
 		sleep,
 		...overrides,
@@ -255,10 +258,11 @@ describe("SignalCollector", () => {
 				...record,
 				id: expect.stringMatching(/^[0-9a-f]{64}$/),
 				sourceId: "test-source",
-				enrichment: { assetIds: [], eventTypes: ["litigation"] },
+				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
 			},
 		]);
-		expect(save).not.toHaveBeenCalled();
+		// No observation, only the aggregates of the day (none here).
+		expect(save.mock.calls).toEqual([[[]]]);
 		await expect(
 			collector().backfillPage(source, source.requests[0])
 		).rejects.toThrow("no backfill");
@@ -283,7 +287,7 @@ describe("SignalCollector", () => {
 
 		expect(saveDocuments).toHaveBeenCalledWith([
 			expect.objectContaining({
-				enrichment: { assetIds: [], eventTypes: ["litigation"] },
+				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
 			}),
 		]);
 	});

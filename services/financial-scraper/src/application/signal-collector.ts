@@ -17,6 +17,7 @@ import {
 	SIGNAL_SOURCES,
 } from "../config/metrics";
 import { fillAssetHoles } from "../config/signal-registry";
+import { dailyAggregates, titleHash } from "../domain/aggregates";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
 import { enrich } from "../domain/enrichment";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
@@ -330,14 +331,19 @@ export class SignalCollector {
 							.update(JSON.stringify([source.id, key]))
 							.digest("hex"),
 						sourceId: source.id,
-						enrichment: enrich(
-							source.allLitigation ? `${text}\nlitigation` : text,
-							this._deps.assets.values()
-						),
+						enrichment: {
+							...enrich(
+								source.allLitigation ? `${text}\nlitigation` : text,
+								this._deps.assets.values()
+							),
+							titleHash: titleHash(record.title),
+							reliability: source.reliabilityScore,
+						},
 					}));
 				result = "store_error";
 				await this._deps.documents.save(documents);
 				count = documents.length;
+				await this._saveAggregates();
 			} else {
 				signals = this._toSignals(source, request, payload, ingestedAt);
 				result = "store_error";
@@ -422,6 +428,20 @@ export class SignalCollector {
 			}
 		}
 		return fetchFailure;
+	}
+
+	/** Recounts the day from the stored documents: a failure is repaired by the next feed. */
+	private async _saveAggregates(): Promise<void> {
+		const now = this._deps.now();
+		// The day before yesterday: 48 h before any document of today.
+		const since = now - (now % DAY_MS) - 2 * DAY_MS;
+		await this._deps.store.save(
+			dailyAggregates(
+				await this._deps.documents.findSince(since),
+				this._deps.assets,
+				now
+			)
+		);
 	}
 
 	/**
