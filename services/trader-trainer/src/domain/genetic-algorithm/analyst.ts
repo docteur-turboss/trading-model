@@ -192,15 +192,19 @@ export function trainAnalyst(
 }
 
 /**
- * Rank correlation with the realised return of the expected class, or of a
- * vector analyst's score weighted by its confidence.
+ * GA fitness: rank correlation with the realised return of the expected class,
+ * or of a vector analyst's score weighted by its confidence, minus its
+ * volatility error relative to the mean realised one (`penalised: false`: the
+ * correlation alone).
  */
-function analystCorrelation(
+export function analystFitness(
 	genome: AnalystGenome,
-	steps: MarketStep[]
+	steps: MarketStep[],
+	penalised = true
 ): number {
 	const nn = network(genome);
-	const returns = futureReturns(steps, genome.analyst.horizon);
+	const { output, horizon, bounds } = genome.analyst;
+	const returns = futureReturns(steps, horizon);
 	const signals = returns.map((_, idx) =>
 		toAssetSignal(
 			nn.forward(steps[idx].features.toFloat32Array(), 0).output,
@@ -208,46 +212,28 @@ function analystCorrelation(
 			genome.analyst
 		)
 	);
-	if (returns.length < 2) {
-		return 0;
+	if (output !== "vector") {
+		const expected = signals.map((shares) =>
+			shares.reduce((sum, share, cls) => sum + share * cls, 0)
+		);
+		return returns.length > 1 ? rankCorrelation(expected, returns) : 0;
 	}
-	return genome.analyst.output === "vector"
-		? rankCorrelation(
-				signals.map(([score]) => score),
-				returns,
-				signals.map(([, confidence]) => confidence)
-			)
-		: rankCorrelation(
-				signals.map((shares) =>
-					shares.reduce((sum, share, cls) => sum + share * cls, 0)
-				),
-				returns
-			);
-}
-
-/**
- * GA fitness: the correlation, minus, for a vector analyst, its volatility error
- * relative to the mean realised one (`penalised: false`: the correlation alone).
- */
-export function analystFitness(
-	genome: AnalystGenome,
-	steps: MarketStep[],
-	penalised = true
-): number {
-	const correlation = analystCorrelation(genome, steps);
-	const { output, horizon, bounds } = genome.analyst;
-	if (!penalised || output !== "vector" || steps.length <= horizon) {
+	const correlation =
+		returns.length > 1
+			? rankCorrelation(
+					signals.map(([score]) => score),
+					returns,
+					signals.map(([, confidence]) => confidence)
+				)
+			: 0;
+	if (!(penalised && returns.length)) {
 		return correlation;
 	}
-	const nn = network(genome);
 	const actual = realised(steps, horizon).map((bar) => bar.volatility);
 	const error = average(
-		actual.map((volatility, idx) => {
-			const raw = nn.forward(steps[idx].features.toFloat32Array(), 0).output;
-			return Math.abs(
-				Math.max(0, raw[SCORE_LEVELS.length]) * bounds[0] - volatility
-			);
-		})
+		actual.map((volatility, idx) =>
+			Math.abs(signals[idx][2] * bounds[0] - volatility)
+		)
 	);
 	return correlation - error / (average(actual) || 1);
 }
