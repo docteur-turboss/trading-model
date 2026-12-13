@@ -321,6 +321,10 @@ export class SignalCollector {
 					.normalizeDocuments(payload)
 					.map(({ key, ...record }) => ({
 						...record,
+						...(source.namesPersons && {
+							title: "",
+							url: new URL(record.url).origin,
+						}),
 						id: createHash("sha256")
 							.update(JSON.stringify([source.id, key]))
 							.digest("hex"),

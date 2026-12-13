@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Signal } from "@trading-model/contracts/wire/signals";
 
@@ -259,6 +260,27 @@ describe("SignalCollector", () => {
 		await expect(
 			collector().backfillPage(source, source.requests[0])
 		).rejects.toThrow("no backfill");
+	});
+
+	it("stores no title and no URL path for a source that names persons", async () => {
+		const source = {
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			namesPersons: true,
+		};
+
+		await collector().collect(source);
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				title: "",
+				url: "https://a.test",
+				contentHash: DOCUMENT.contentHash,
+				id: createHash("sha256")
+					.update(JSON.stringify(["test-source", DOCUMENT.key]))
+					.digest("hex"),
+			}),
+		]);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {
