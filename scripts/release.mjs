@@ -1,113 +1,104 @@
-import { execSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { execSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
+const ROOT = join(__dirname, "..");
 
 const GITMOJI_MAP = {
-  ':sparkles:': 'feat',
-  '✨': 'feat',
-  ':label:': 'feat',
-  ':tada:': 'feat',
-  '🎉': 'feat',
-  ':bug:': 'fix',
-  '🐛': 'fix',
-  ':ambulance:': 'fix',
-  '🚑': 'fix',
-  ':pencil2:': 'fix',
-  ':fire:': 'fix',
-  '🔥': 'fix',
-  ':memo:': 'docs',
-  '📝': 'docs',
-  ':books:': 'docs',
-  '📚': 'docs',
-  ':lipstick:': 'style',
-  '💄': 'style',
-  ':shirt:': 'style',
-  '👕': 'style',
-  ':recycle:': 'refactor',
-  ':art:': 'refactor',
-  '🎨': 'refactor',
-  ':wastebasket:': 'refactor',
-  ':zap:': 'perf',
-  '⚡': 'perf',
-  ':rocket:': 'perf',
-  '🚀': 'perf',
-  ':white_check_mark:': 'test',
-  '✅': 'test',
-  ':test_tube:': 'test',
-  '🧪': 'test',
-  ':boom:': 'breaking',
-  '💥': 'breaking',
-  ':wrench:': 'chore',
-  '🔧': 'chore',
-  ':pushpin:': 'chore',
-  '📌': 'chore',
-  ':arrow_up:': 'chore',
-  ':arrow_down:': 'chore',
-  ':construction_worker:': 'ci',
-  '👷': 'ci',
-  ':green_heart:': 'ci',
-  '💚': 'ci',
-  ':lock:': 'security',
-  '🔒': 'security',
-  ':shield:': 'security',
+	":sparkles:": "feat",
+	"✨": "feat",
+	":label:": "feat",
+	":tada:": "feat",
+	"🎉": "feat",
+	":bug:": "fix",
+	"🐛": "fix",
+	":ambulance:": "fix",
+	"🚑": "fix",
+	":pencil2:": "fix",
+	":fire:": "fix",
+	"🔥": "fix",
+	":memo:": "docs",
+	"📝": "docs",
+	":books:": "docs",
+	"📚": "docs",
+	":lipstick:": "style",
+	"💄": "style",
+	":shirt:": "style",
+	"👕": "style",
+	":recycle:": "refactor",
+	":art:": "refactor",
+	"🎨": "refactor",
+	":wastebasket:": "refactor",
+	":zap:": "perf",
+	"⚡": "perf",
+	":rocket:": "perf",
+	"🚀": "perf",
+	":white_check_mark:": "test",
+	"✅": "test",
+	":test_tube:": "test",
+	"🧪": "test",
+	":boom:": "breaking",
+	"💥": "breaking",
+	":wrench:": "chore",
+	"🔧": "chore",
+	":pushpin:": "chore",
+	"📌": "chore",
+	":arrow_up:": "chore",
+	":arrow_down:": "chore",
+	":construction_worker:": "ci",
+	"👷": "ci",
+	":green_heart:": "ci",
+	"💚": "ci",
+	":lock:": "security",
+	"🔒": "security",
+	":shield:": "security",
 };
 
 const SCOPE_TO_PACKAGE = {
-  http: 'packages/runtime-http',
-  'messaging-client': 'packages/messaging-client',
-  broker: 'packages/messaging-client',
-  'api-gateway': 'services/api-gateway',
-  'audit-logger': 'services/audit-logger',
-  'decision-consumer': 'services/decision-consumer',
-  'model-evaluator': 'services/model-evaluator',
-  'financial-scraper': 'services/financial-scraper',
-  scraper: 'services/financial-scraper',
-  'trader-trainer': 'services/trader-trainer',
-  trainer: 'services/trader-trainer',
+	http: "packages/runtime-http",
+	"messaging-client": "packages/messaging-client",
+	broker: "packages/messaging-client",
+	"api-gateway": "services/api-gateway",
+	"audit-logger": "services/audit-logger",
+	"decision-consumer": "services/decision-consumer",
+	"model-evaluator": "services/model-evaluator",
+	"financial-scraper": "services/financial-scraper",
+	scraper: "services/financial-scraper",
+	"trader-trainer": "services/trader-trainer",
+	trainer: "services/trader-trainer",
 };
 
 /** Output of `cmd`, '' on failure; `strict`: exits 1 printing its stderr (ADR-0017: no swallowed error). */
 function run(cmd, strict = false) {
-  try {
-    return execSync(cmd, { cwd: ROOT, encoding: 'utf-8', stdio: ['pipe', 'pipe', strict ? 'pipe' : 'ignore'] }).trim();
-  } catch (err) {
-    if (strict) die(`\n  ✗ Command failed: ${cmd}\n${String(err.stderr || err.message).trim()}`);
-    return '';
-  }
+	try {
+		return execSync(cmd, { cwd: ROOT, encoding: "utf-8", stdio: ["pipe", "pipe", strict ? "pipe" : "ignore"] }).trim();
+	} catch (err) {
+		if (strict) die(`\n  ✗ Command failed: ${cmd}\n${String(err.stderr || err.message).trim()}`);
+		return "";
+	}
 }
 
 const runOrDie = (cmd) => run(cmd, true);
 
 function die(message) {
-  console.error(message);
-  process.exit(1);
+	console.error(message);
+	process.exit(1);
 }
 
 function parseCommits(raw) {
-  if (!raw) return [];
-  return raw
-    .split('\n')
-    .filter(Boolean)
-    .map(line => {
-      const match = line.match(
-        /^([a-f0-9]+)\s+(:[\w-]+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?:?\s(.+)$/u
-      );
-      if (!match) return null;
-      const [, hash, emoji, scope, subject] = match;
-      return {
-        hash: hash.slice(0, 7),
-        emoji,
-        type: GITMOJI_MAP[emoji] || 'other',
-        scope: scope || null,
-        subject,
-        breaking: line.includes('!:') || line.includes(':boom:') || line.includes('💥'),
-      };
-    })
-    .filter(Boolean);
+	if (!raw) return [];
+	return raw
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => {
+			const match = line.match(/^([a-f0-9]+)\s+(:[\w-]+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?:?\s(.+)$/u);
+			if (!match) return null;
+			const [, hash, emoji, scope, subject] = match;
+			return { hash: hash.slice(0, 7), emoji, type: GITMOJI_MAP[emoji] || "other", scope: scope || null, subject, breaking: line.includes("!:") || line.includes(":boom:") || line.includes("💥") };
+		})
+		.filter(Boolean);
 }
 
 /**
@@ -115,125 +106,137 @@ function parseCommits(raw) {
  * stable tag, so rc.1, rc.2 and the stable release all compute the same `X.Y.Z`.
  */
 function baseVersion(pkgVersion, stableTag) {
-  if (!pkgVersion.includes('-')) return pkgVersion;
-  return stableTag ? stableTag.replace(/^v/, '') : pkgVersion.split('-')[0];
+	if (!pkgVersion.includes("-")) return pkgVersion;
+	return stableTag ? stableTag.replace(/^v/, "") : pkgVersion.split("-")[0];
 }
 
 /** `<target>-<id>.N`, N = 1 + the highest existing tag `v<target>-<id>.N`. */
 function prereleaseVersion(target, id) {
-  const prefix = `v${target}-${id}.`;
-  run('git fetch --tags --quiet'); // stale local tags would reuse an N already pushed (no-op without a remote)
-  const taken = run('git tag --list')
-    .split('\n')
-    .filter(t => t.startsWith(prefix))
-    .map(t => Number(t.slice(prefix.length)))
-    .filter(Number.isInteger);
-  return `${target}-${id}.${Math.max(0, ...taken) + 1}`;
+	const prefix = `v${target}-${id}.`;
+	run("git fetch --tags --quiet"); // stale local tags would reuse an N already pushed (no-op without a remote)
+	const taken = run("git tag --list")
+		.split("\n")
+		.filter((t) => t.startsWith(prefix))
+		.map((t) => Number(t.slice(prefix.length)))
+		.filter(Number.isInteger);
+	return `${target}-${id}.${Math.max(0, ...taken) + 1}`;
 }
 
 /** Newest stable tag `vX.Y.Z` reachable from HEAD (prerelease tags ignored), '' if none. */
 function lastStableTag() {
-  return run('git describe --tags --abbrev=0 --exclude "*-*"');
+	return run('git describe --tags --abbrev=0 --exclude "*-*"');
 }
 
 /** Version of `<pkgPath>/package.json` at `ref`, null if the file did not exist there. */
 function versionAt(ref, pkgPath) {
-  const raw = run(`git show ${ref}:${pkgPath}/package.json`);
-  return raw ? JSON.parse(raw).version : null;
+	const raw = run(`git show ${ref}:${pkgPath}/package.json`);
+	return raw ? JSON.parse(raw).version : null;
 }
 
 function bumpVersion(version, type) {
-  const [major, minor, patch] = version.split('.').map(Number);
-  if (type === 'major') return `${major + 1}.0.0`;
-  if (type === 'minor') return `${major}.${minor + 1}.0`;
-  return `${major}.${minor}.${patch + 1}`;
+	const [major, minor, patch] = version.split(".").map(Number);
+	if (type === "major") return `${major + 1}.0.0`;
+	if (type === "minor") return `${major}.${minor + 1}.0`;
+	return `${major}.${minor}.${patch + 1}`;
 }
 
 function getBumpType(commits) {
-  if (commits.some(c => c.breaking)) return 'major';
-  return commits.some(c => c.type === 'feat') ? 'minor' : 'patch';
+	if (commits.some((c) => c.breaking)) return "major";
+	return commits.some((c) => c.type === "feat") ? "minor" : "patch";
 }
 
 function updatePackageJson(pkgPath, newVersion) {
-  const filePath = join(ROOT, pkgPath, 'package.json');
-  const pkg = JSON.parse(readFileSync(filePath, 'utf-8'));
-  pkg.version = newVersion;
-  writeFileSync(filePath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
+	const filePath = join(ROOT, pkgPath, "package.json");
+	const pkg = JSON.parse(readFileSync(filePath, "utf-8"));
+	pkg.version = newVersion;
+	writeFileSync(filePath, `${JSON.stringify(pkg, null, 2)}\n`, "utf-8");
 }
 
 const REPO_URL = process.env.GITHUB_REPOSITORY
-  ? `https://github.com/${process.env.GITHUB_REPOSITORY}`
-  : run('git remote get-url origin').replace(/\.git$/, '').replace(/^git@github\.com:/, 'https://github.com/');
+	? `https://github.com/${process.env.GITHUB_REPOSITORY}`
+	: run("git remote get-url origin")
+			.replace(/\.git$/, "")
+			.replace(/^git@github\.com:/, "https://github.com/");
 
 function formatChangelogLine(c) {
-  const scope = c.scope ? `**${c.scope}:** ` : '';
-  const hash = REPO_URL ? `[${c.hash}](${REPO_URL}/commit/${c.hash})` : c.hash;
-  return `- ${hash} ${scope}${c.subject}`;
+	const scope = c.scope ? `**${c.scope}:** ` : "";
+	const hash = REPO_URL ? `[${c.hash}](${REPO_URL}/commit/${c.hash})` : c.hash;
+	return `- ${hash} ${scope}${c.subject}`;
 }
 
 // In the order of the notes.
 const TYPE_LABEL = {
-  breaking: '💥 Breaking', feat: '✨ Features', fix: '🐛 Fix', perf: '⚡ Perf', refactor: '♻️ Refactor', style: '💄 Style',
-  docs: '📝 Docs', test: '✅ Test', chore: '🔧 Chore', ci: '👷 CI', security: '🔒 Security', other: 'Other',
+	breaking: "💥 Breaking",
+	feat: "✨ Features",
+	fix: "🐛 Fix",
+	perf: "⚡ Perf",
+	refactor: "♻️ Refactor",
+	style: "💄 Style",
+	docs: "📝 Docs",
+	test: "✅ Test",
+	chore: "🔧 Chore",
+	ci: "👷 CI",
+	security: "🔒 Security",
+	other: "Other",
 };
-const FOLDED_TYPES = new Set(['refactor', 'test', 'chore', 'ci', 'style']);
+const FOLDED_TYPES = new Set(["refactor", "test", "chore", "ci", "style"]);
 
 function parseArgs() {
-  const args = { dryRun: false, bump: null, version: null, publish: false, prepare: false, tag: false, prerelease: null, notes: null };
-  const argv = process.argv.slice(2);
-  const BOOLEAN_FLAGS = { '--dry-run': 'dryRun', '--publish': 'publish', '--prepare': 'prepare', '--tag': 'tag' };
-  const VALUE_FLAGS = { '--bump': 'bump', '--version': 'version', '--prerelease': 'prerelease', '--notes': 'notes' };
-  for (let i = 0; i < argv.length; i++) {
-    const flag = argv[i];
-    if (flag in VALUE_FLAGS) {
-      const value = argv[++i];
-      // `--prerelease --dry-run` must not take "--dry-run" as the id and publish for real.
-      if (!value || value.startsWith('-')) {
-        die(`  Missing value for ${flag}.`);
-      }
-      args[VALUE_FLAGS[flag]] = value;
-    } else if (flag in BOOLEAN_FLAGS) {
-      args[BOOLEAN_FLAGS[flag]] = true;
-    } else {
-      // An ignored flag would release something else than asked (a stable release for a mistyped --prerelease).
-      die(`  Unknown option: "${flag}".`);
-    }
-  }
-  if (argv.includes('--prerelease') && !/^[0-9A-Za-z-]+$/.test(args.prerelease || '')) {
-    die(`  Invalid prerelease id: "${args.prerelease}". Use letters, digits or "-" (e.g. rc).`);
-  }
-  if (args.prerelease && args.version) {
-    die('  --prerelease cannot be combined with --version.');
-  }
-  if (args.publish && args.version) {
-    die('  --publish cannot be combined with --version (it would merge and publish nothing).');
-  }
-  if (args.prepare && (args.publish || args.version || args.dryRun)) {
-    die('  --prepare cannot be combined with --publish, --version or --dry-run.');
-  }
-  if (args.bump && !['major', 'minor', 'patch'].includes(args.bump)) {
-    die(`  Invalid bump type: "${args.bump}". Use major, minor, or patch.`);
-  }
-  if (args.version && !/^\d+\.\d+\.\d+$/.test(args.version)) {
-    die(`  Invalid version: "${args.version}". Use semver format (e.g. 1.4.0).`);
-  }
-  return args;
+	const args = { dryRun: false, bump: null, version: null, publish: false, prepare: false, tag: false, prerelease: null, notes: null };
+	const argv = process.argv.slice(2);
+	const BOOLEAN_FLAGS = { "--dry-run": "dryRun", "--publish": "publish", "--prepare": "prepare", "--tag": "tag" };
+	const VALUE_FLAGS = { "--bump": "bump", "--version": "version", "--prerelease": "prerelease", "--notes": "notes" };
+	for (let i = 0; i < argv.length; i++) {
+		const flag = argv[i];
+		if (flag in VALUE_FLAGS) {
+			const value = argv[++i];
+			// `--prerelease --dry-run` must not take "--dry-run" as the id and publish for real.
+			if (!value || value.startsWith("-")) {
+				die(`  Missing value for ${flag}.`);
+			}
+			args[VALUE_FLAGS[flag]] = value;
+		} else if (flag in BOOLEAN_FLAGS) {
+			args[BOOLEAN_FLAGS[flag]] = true;
+		} else {
+			// An ignored flag would release something else than asked (a stable release for a mistyped --prerelease).
+			die(`  Unknown option: "${flag}".`);
+		}
+	}
+	if (argv.includes("--prerelease") && !/^[0-9A-Za-z-]+$/.test(args.prerelease || "")) {
+		die(`  Invalid prerelease id: "${args.prerelease}". Use letters, digits or "-" (e.g. rc).`);
+	}
+	if (args.prerelease && args.version) {
+		die("  --prerelease cannot be combined with --version.");
+	}
+	if (args.publish && args.version) {
+		die("  --publish cannot be combined with --version (it would merge and publish nothing).");
+	}
+	if (args.prepare && (args.publish || args.version || args.dryRun)) {
+		die("  --prepare cannot be combined with --publish, --version or --dry-run.");
+	}
+	if (args.bump && !["major", "minor", "patch"].includes(args.bump)) {
+		die(`  Invalid bump type: "${args.bump}". Use major, minor, or patch.`);
+	}
+	if (args.version && !/^\d+\.\d+\.\d+$/.test(args.version)) {
+		die(`  Invalid version: "${args.version}". Use semver format (e.g. 1.4.0).`);
+	}
+	return args;
 }
 
 function requirePublishBranch(args) {
-  if (!(args.publish || args.prepare || args.tag) || args.dryRun) return;
-  const flag = args.tag ? '--tag' : args.prepare ? '--prepare' : '--publish';
-  const branch = run('git rev-parse --abbrev-ref HEAD');
-  const ok = args.tag ? branch === 'main' : args.prepare ? branch.startsWith('release/') : branch === 'development';
-  if (!ok) {
-    const want = args.tag ? 'main' : args.prepare ? 'a release/* branch' : 'development';
-    die(`  ${flag} requires being on ${want} (currently on ${branch}).\n`);
-  }
-  // publishRelease runs `git add -A`: a dirty tree would end up in the release commit.
-  if (runOrDie('git status --porcelain')) {
-    die(`  ${flag} requires a clean working tree (commit or remove your changes).\n`);
-  }
-  if (args.prepare) mergeMainIntoRelease();
+	if (!(args.publish || args.prepare || args.tag) || args.dryRun) return;
+	const flag = args.tag ? "--tag" : args.prepare ? "--prepare" : "--publish";
+	const branch = run("git rev-parse --abbrev-ref HEAD");
+	const ok = args.tag ? branch === "main" : args.prepare ? branch.startsWith("release/") : branch === "development";
+	if (!ok) {
+		const want = args.tag ? "main" : args.prepare ? "a release/* branch" : "development";
+		die(`  ${flag} requires being on ${want} (currently on ${branch}).\n`);
+	}
+	// publishRelease runs `git add -A`: a dirty tree would end up in the release commit.
+	if (runOrDie("git status --porcelain")) {
+		die(`  ${flag} requires a clean working tree (commit or remove your changes).\n`);
+	}
+	if (args.prepare) mergeMainIntoRelease();
 }
 
 /**
@@ -243,92 +246,96 @@ function requirePublishBranch(args) {
  * CHANGELOG.md, removed (#3172), is deleted; any other conflict stops the release.
  */
 function mergeMainIntoRelease() {
-  run('git fetch origin main --quiet'); // no-op without a remote
-  const ref = run('git rev-parse --verify --quiet origin/main') ? 'origin/main' : 'main';
-  console.log(`\n  → Merging ${ref} into the release branch...`);
-  run(`git merge ${ref} --no-ff --no-verify -m ":twisted_rightwards_arrows:(release): fusionner main"`);
-  for (const file of run('git diff --name-only --diff-filter=U').split('\n').filter(Boolean)) {
-    if (file === 'CHANGELOG.md') {
-      runOrDie(`git rm -q -- "${file}"`); // removed (#3172): main may still change it until the next release
-      continue;
-    }
-    if (file.endsWith('package.json')) {
-      const ours = run(`git show ":2:${file}"`);
-      const theirs = run(`git show ":3:${file}"`);
-      if (!ours) {
-        runOrDie(`git rm -q -- "${file}"`); // workspace deleted on development
-        continue;
-      }
-      const pkg = JSON.parse(ours);
-      if (theirs) pkg.version = JSON.parse(theirs).version;
-      writeFileSync(join(ROOT, file), `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
-    } else {
-      run('git merge --abort');
-      die(`  ✖ Merge conflict on ${file}: was the previous release PR squashed? It must be merged with a merge commit.\n`);
-    }
-    runOrDie(`git add -- "${file}"`);
-  }
-  if (run('git rev-parse -q --verify MERGE_HEAD')) runOrDie('git commit --no-verify --no-edit');
-  runOrDie(`git merge-base --is-ancestor ${ref} HEAD`);
-  console.log(`  ✓ Merged ${ref}\n`);
+	run("git fetch origin main --quiet"); // no-op without a remote
+	const ref = run("git rev-parse --verify --quiet origin/main") ? "origin/main" : "main";
+	console.log(`\n  → Merging ${ref} into the release branch...`);
+	run(`git merge ${ref} --no-ff --no-verify -m ":twisted_rightwards_arrows:(release): fusionner main"`);
+	for (const file of run("git diff --name-only --diff-filter=U").split("\n").filter(Boolean)) {
+		if (file === "CHANGELOG.md") {
+			runOrDie(`git rm -q -- "${file}"`); // removed (#3172): main may still change it until the next release
+			continue;
+		}
+		if (file.endsWith("package.json")) {
+			const ours = run(`git show ":2:${file}"`);
+			const theirs = run(`git show ":3:${file}"`);
+			if (!ours) {
+				runOrDie(`git rm -q -- "${file}"`); // workspace deleted on development
+				continue;
+			}
+			const pkg = JSON.parse(ours);
+			if (theirs) pkg.version = JSON.parse(theirs).version;
+			writeFileSync(join(ROOT, file), `${JSON.stringify(pkg, null, 2)}\n`, "utf-8");
+		} else {
+			run("git merge --abort");
+			die(`  ✖ Merge conflict on ${file}: was the previous release PR squashed? It must be merged with a merge commit.\n`);
+		}
+		runOrDie(`git add -- "${file}"`);
+	}
+	if (run("git rev-parse -q --verify MERGE_HEAD")) runOrDie("git commit --no-verify --no-edit");
+	runOrDie(`git merge-base --is-ancestor ${ref} HEAD`);
+	console.log(`  ✓ Merged ${ref}\n`);
 }
 
 function collectCommits(args, lastTag) {
-  let rawCommits;
-  if (args.version) {
-    console.log(`\n  Explicit version: ${args.version} (skipping commit auto-detection)\n`);
-  } else if (lastTag) {
-    rawCommits = run(`git log ${lastTag}..HEAD --format="%H %s" --no-merges`);
-    console.log(`\n  Since tag: ${lastTag}`);
-  } else {
-    rawCommits = run('git log --format="%H %s" --no-merges');
-    console.log('\n  No tags found — using full history');
-  }
-  // The release commits of earlier prereleases (`:rocket:(release): vX.Y.Z-rc.N`) are not changes.
-  return releaseChanges(rawCommits);
+	let rawCommits;
+	if (args.version) {
+		console.log(`\n  Explicit version: ${args.version} (skipping commit auto-detection)\n`);
+	} else if (lastTag) {
+		rawCommits = run(`git log ${lastTag}..HEAD --format="%H %s" --no-merges`);
+		console.log(`\n  Since tag: ${lastTag}`);
+	} else {
+		rawCommits = run('git log --format="%H %s" --no-merges');
+		console.log("\n  No tags found — using full history");
+	}
+	// The release commits of earlier prereleases (`:rocket:(release): vX.Y.Z-rc.N`) are not changes.
+	return releaseChanges(rawCommits);
 }
 
 function releaseChanges(raw) {
-  return parseCommits(raw).filter(c => !(c.scope === 'release' && /^v\d/.test(c.subject)));
+	return parseCommits(raw).filter((c) => !(c.scope === "release" && /^v\d/.test(c.subject)));
 }
 
 /** --notes <tag>: prints the notes of an existing tag (previous stable tag → tag), writes nothing. */
 function printNotes(tag) {
-  const base = runOrDie(`git describe --tags --abbrev=0 --exclude "*-*" ${tag}^`);
-  const { scoped, unscoped } = groupByScope(releaseChanges(runOrDie(`git log ${base}..${tag} --format="%H %s" --no-merges`)));
-  const isLib = scope => SCOPE_TO_PACKAGE[scope] && !SCOPE_TO_PACKAGE[scope].startsWith('services/');
-  let notes = '';
-  const diffs = [];
-  for (const [scope, commits] of Object.entries(scoped)) {
-    const path = SCOPE_TO_PACKAGE[scope];
-    if (isLib(scope)) notes += writeChangelogSection(commits, `${path} (${versionAt(base, path)} → ${versionAt(tag, path)})`);
-    const m = path && !diffs.some(d => d.path === path)
-      && run(`git diff --shortstat ${base}..${tag} -- ${path}`).match(/(\d+) files? changed(?:, (\d+) insertions?)?(?:, (\d+) deletions?)?/);
-    if (m) diffs.push({ path, line: `${m[1]} fichiers, +${m[2] ?? 0} / −${m[3] ?? 0}` });
-  }
-  const root = [...unscoped, ...Object.entries(scoped).filter(([s]) => !isLib(s)).flatMap(([, c]) => c)];
-  notes += writeChangelogSection(root, 'Root');
-  if (diffs.length) notes += `### Diff\n\n${diffs.map(d => `- \`${d.path}\` : ${d.line}`).join('\n')}\n\n`;
-  if (REPO_URL) notes += `**Diff complète** : ${REPO_URL}/compare/${base}...${tag}\n`;
-  console.log(notes);
+	const base = runOrDie(`git describe --tags --abbrev=0 --exclude "*-*" ${tag}^`);
+	const { scoped, unscoped } = groupByScope(releaseChanges(runOrDie(`git log ${base}..${tag} --format="%H %s" --no-merges`)));
+	const isLib = (scope) => SCOPE_TO_PACKAGE[scope] && !SCOPE_TO_PACKAGE[scope].startsWith("services/");
+	let notes = "";
+	const diffs = [];
+	for (const [scope, commits] of Object.entries(scoped)) {
+		const path = SCOPE_TO_PACKAGE[scope];
+		if (isLib(scope)) notes += writeChangelogSection(commits, `${path} (${versionAt(base, path)} → ${versionAt(tag, path)})`);
+		const m = path && !diffs.some((d) => d.path === path) && run(`git diff --shortstat ${base}..${tag} -- ${path}`).match(/(\d+) files? changed(?:, (\d+) insertions?)?(?:, (\d+) deletions?)?/);
+		if (m) diffs.push({ path, line: `${m[1]} fichiers, +${m[2] ?? 0} / −${m[3] ?? 0}` });
+	}
+	const root = [
+		...unscoped,
+		...Object.entries(scoped)
+			.filter(([s]) => !isLib(s))
+			.flatMap(([, c]) => c),
+	];
+	notes += writeChangelogSection(root, "Root");
+	if (diffs.length) notes += `### Diff\n\n${diffs.map((d) => `- \`${d.path}\` : ${d.line}`).join("\n")}\n\n`;
+	if (REPO_URL) notes += `**Diff complète** : ${REPO_URL}/compare/${base}...${tag}\n`;
+	console.log(notes);
 }
 
 function groupByScope(commits) {
-  const scoped = {};
-  for (const c of commits.filter(c => c.scope)) scoped[c.scope] = [...(scoped[c.scope] ?? []), c];
-  return { scoped, unscoped: commits.filter(c => !c.scope) };
+	const scoped = {};
+	for (const c of commits.filter((c) => c.scope)) scoped[c.scope] = [...(scoped[c.scope] ?? []), c];
+	return { scoped, unscoped: commits.filter((c) => !c.scope) };
 }
 
 function handleExplicitVersion(args) {
-  console.log(`  Root: ${rootVersion()} → ${args.version}\n`);
-  bumpRoot(args.version, args.dryRun);
-  console.log(`\n  ── Release ${args.version} ──\n`);
-  if (args.dryRun) console.log("  ⚠️  Dry run — no files written\n");
-  else console.log("  ✓ package.json updated");
-  console.log();
+	console.log(`  Root: ${rootVersion()} → ${args.version}\n`);
+	bumpRoot(args.version, args.dryRun);
+	console.log(`\n  ── Release ${args.version} ──\n`);
+	if (args.dryRun) console.log("  ⚠️  Dry run — no files written\n");
+	else console.log("  ✓ package.json updated");
+	console.log();
 }
 
-const rootVersion = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version;
+const rootVersion = () => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8")).version;
 
 /**
  * Bumps each touched package from its version at the last stable tag, not its current one:
@@ -336,91 +343,94 @@ const rootVersion = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'u
  * absent from that tag keeps its declared version.
  */
 function bumpPackages(scoped, args, dryRun, stableTag) {
-  const bumps = [];
-  for (const [scope, commits] of Object.entries(scoped)) {
-    const pkgPath = SCOPE_TO_PACKAGE[scope];
-    // Services follow the platform version (alignServices), never their own bump.
-    if (!pkgPath || pkgPath.startsWith('services/')) continue;
-    const type = args.bump || getBumpType(commits);
-    const pkg = JSON.parse(readFileSync(join(ROOT, pkgPath, 'package.json'), 'utf-8'));
-    const released = stableTag ? versionAt(stableTag, pkgPath) : pkg.version;
-    const oldVersion = released ?? pkg.version;
-    const newVersion = released ? bumpVersion(released, type) : pkg.version;
-    if (!dryRun) updatePackageJson(pkgPath, newVersion);
-    bumps.push({ scope, pkg: pkg.name, path: pkgPath, oldVersion, newVersion, type });
-  }
-  return bumps;
+	const bumps = [];
+	for (const [scope, commits] of Object.entries(scoped)) {
+		const pkgPath = SCOPE_TO_PACKAGE[scope];
+		// Services follow the platform version (alignServices), never their own bump.
+		if (!pkgPath || pkgPath.startsWith("services/")) continue;
+		const type = args.bump || getBumpType(commits);
+		const pkg = JSON.parse(readFileSync(join(ROOT, pkgPath, "package.json"), "utf-8"));
+		const released = stableTag ? versionAt(stableTag, pkgPath) : pkg.version;
+		const oldVersion = released ?? pkg.version;
+		const newVersion = released ? bumpVersion(released, type) : pkg.version;
+		if (!dryRun) updatePackageJson(pkgPath, newVersion);
+		bumps.push({ scope, pkg: pkg.name, path: pkgPath, oldVersion, newVersion, type });
+	}
+	return bumps;
 }
 
 /** Sets the root and every services/<dir>/package.json to the release version: the root version is the tag and the image tag. */
 function bumpRoot(newVersion, dryRun) {
-  if (dryRun) return;
-  for (const dir of readdirSync(join(ROOT, 'services'))) {
-    if (existsSync(join(ROOT, 'services', dir, 'package.json'))) updatePackageJson(`services/${dir}`, newVersion);
-  }
-  updatePackageJson('.', newVersion);
+	if (dryRun) return;
+	for (const dir of readdirSync(join(ROOT, "services"))) {
+		if (existsSync(join(ROOT, "services", dir, "package.json"))) updatePackageJson(`services/${dir}`, newVersion);
+	}
+	updatePackageJson(".", newVersion);
 }
 
 function writeChangelogSection(entries, header) {
-  if (entries.length === 0) return '';
-  let section = `### ${header}\n\n`;
-  for (const t of Object.keys(TYPE_LABEL)) {
-    const filtered = entries.filter(c => c.type === t);
-    if (filtered.length === 0) continue;
-    const lines = filtered.map(formatChangelogLine).join('\n');
-    section += FOLDED_TYPES.has(t)
-      ? `<details><summary>${TYPE_LABEL[t]} (${filtered.length})</summary>\n\n${lines}\n\n</details>\n\n`
-      : `#### ${TYPE_LABEL[t]}\n\n${lines}\n\n`;
-  }
-  return section;
+	if (entries.length === 0) return "";
+	let section = `### ${header}\n\n`;
+	for (const t of Object.keys(TYPE_LABEL)) {
+		const filtered = entries.filter((c) => c.type === t);
+		if (filtered.length === 0) continue;
+		const lines = filtered.map(formatChangelogLine).join("\n");
+		section += FOLDED_TYPES.has(t) ? `<details><summary>${TYPE_LABEL[t]} (${filtered.length})</summary>\n\n${lines}\n\n</details>\n\n` : `#### ${TYPE_LABEL[t]}\n\n${lines}\n\n`;
+	}
+	return section;
 }
 
 /** Release notes from the gitmoji commits: printed for the GitHub release body (CHANGELOG.md was removed, #3172). */
 function buildReleaseNotes(bumps, scoped, unscoped, newVersion) {
-  const date = new Date().toISOString().slice(0, 10);
-  let notes = `## [${newVersion}] - ${date}
+	const date = new Date().toISOString().slice(0, 10);
+	let notes = `## [${newVersion}] - ${date}
 
 `;
-  for (const b of bumps) {
-    notes += writeChangelogSection(scoped[b.scope], `${b.pkg} (${b.oldVersion} → ${b.newVersion})`);
-  }
-  // Scopes with no package (k8s, ci, docs...) bump nothing but still belong in the notes.
-  const root = [...unscoped, ...Object.entries(scoped).filter(([s]) => !SCOPE_TO_PACKAGE[s]).flatMap(([, c]) => c)];
-  if (root.length > 0) {
-    notes += writeChangelogSection(root, 'Root');
-  }
-  return notes;
+	for (const b of bumps) {
+		notes += writeChangelogSection(scoped[b.scope], `${b.pkg} (${b.oldVersion} → ${b.newVersion})`);
+	}
+	// Scopes with no package (k8s, ci, docs...) bump nothing but still belong in the notes.
+	const root = [
+		...unscoped,
+		...Object.entries(scoped)
+			.filter(([s]) => !SCOPE_TO_PACKAGE[s])
+			.flatMap(([, c]) => c),
+	];
+	if (root.length > 0) {
+		notes += writeChangelogSection(root, "Root");
+	}
+	return notes;
 }
 
 function printSummary(bumps, oldRootVer, newVersion, rootBump, dryRun) {
-  console.log(`\n  ── Release ${newVersion} ──\n`);
-  if (dryRun) console.log("  ⚠️  Dry run — no files written\n");
-  if (bumps.length > 0) {
-    console.log('  Package bumps:');
-    for (const b of bumps) {
-      console.log(`    ${b.pkg.padEnd(35)} ${b.oldVersion} → ${b.newVersion} (${b.type})`);
-    }
-    console.log();
-  }
-  console.log(`  Root: ${oldRootVer} → ${newVersion} (${rootBump})\n`);
+	console.log(`\n  ── Release ${newVersion} ──\n`);
+	if (dryRun) console.log("  ⚠️  Dry run — no files written\n");
+	if (bumps.length > 0) {
+		console.log("  Package bumps:");
+		for (const b of bumps) {
+			console.log(`    ${b.pkg.padEnd(35)} ${b.oldVersion} → ${b.newVersion} (${b.type})`);
+		}
+		console.log();
+	}
+	console.log(`  Root: ${oldRootVer} → ${newVersion} (${rootBump})\n`);
 }
 
 /** Commits the version on `release/vX.Y.Z` (cut from development) and pushes that branch; main and the tag come after the PR merge (`--tag`). */
 function publishRelease(newVersion, args) {
-  if (!(args.publish || args.prepare) || args.dryRun) return;
-  console.log(`\n  ── ${args.prepare ? 'Preparing' : 'Publishing'} release ──\n`);
-  const branch = `release/v${newVersion}`;
-  if (args.publish) runOrDie(`git switch -c ${branch}`);
-  runOrDie('git add -A');
-  const commitMsg = `:rocket:(release): v${newVersion}`;
-  console.log(`  → Committing on ${branch}: ${commitMsg}`);
-  runOrDie(`git commit --no-verify -m "${commitMsg}"`);
-  if (args.prepare) {
-    console.log(`version=v${newVersion}`); // last line, read by the orchestrator
-    return;
-  }
-  runOrDie(`git push -u origin ${branch}`);
-  console.log(`  ✓ ${branch} pushed. Merge it into main (PR) and into development (merge commit), then on main: bun run release:tag\n`);
+	if (!(args.publish || args.prepare) || args.dryRun) return;
+	console.log(`\n  ── ${args.prepare ? "Preparing" : "Publishing"} release ──\n`);
+	const branch = `release/v${newVersion}`;
+	if (args.publish) runOrDie(`git switch -c ${branch}`);
+	runOrDie("git add -A");
+	const commitMsg = `:rocket:(release): v${newVersion}`;
+	console.log(`  → Committing on ${branch}: ${commitMsg}`);
+	runOrDie(`git commit --no-verify -m "${commitMsg}"`);
+	if (args.prepare) {
+		console.log(`version=v${newVersion}`); // last line, read by the orchestrator
+		return;
+	}
+	runOrDie(`git push -u origin ${branch}`);
+	console.log(`  ✓ ${branch} pushed. Merge it into main (PR) and into development (merge commit), then on main: bun run release:tag\n`);
 }
 
 /**
@@ -428,59 +438,59 @@ function publishRelease(newVersion, args) {
  * commit is reachable from both, which `lastStableTag` needs). Refuses a main that is not origin/main, and a squashed PR.
  */
 function tagRelease() {
-  const tag = `v${rootVersion()}`;
-  runOrDie('git fetch origin main --quiet');
-  if (runOrDie('git rev-parse HEAD') !== runOrDie('git rev-parse origin/main')) {
-    die('  ✗ HEAD is not origin/main: run `git pull --ff-only` first.\n');
-  }
-  const sha = runOrDie(`git log -1 --format=%H --fixed-strings --grep=":rocket:(release): ${tag}" HEAD`);
-  if (!sha) {
-    die(`  ✗ No version commit of ${tag} in main: merge the release PR with a merge commit (not squash).\n`);
-  }
-  runOrDie(`git tag -a ${tag} -m ":rocket:(release): ${tag}" ${sha}`);
-  runOrDie(`git push origin ${tag}`);
-  if (!runOrDie(`git ls-remote --tags origin ${tag}`)) {
-    die(`\n  ✗ Tag ${tag} is not on origin after the push.`);
-  }
-  console.log(`  ✓ Release ${tag} published.\n`);
+	const tag = `v${rootVersion()}`;
+	runOrDie("git fetch origin main --quiet");
+	if (runOrDie("git rev-parse HEAD") !== runOrDie("git rev-parse origin/main")) {
+		die("  ✗ HEAD is not origin/main: run `git pull --ff-only` first.\n");
+	}
+	const sha = runOrDie(`git log -1 --format=%H --fixed-strings --grep=":rocket:(release): ${tag}" HEAD`);
+	if (!sha) {
+		die(`  ✗ No version commit of ${tag} in main: merge the release PR with a merge commit (not squash).\n`);
+	}
+	runOrDie(`git tag -a ${tag} -m ":rocket:(release): ${tag}" ${sha}`);
+	runOrDie(`git push origin ${tag}`);
+	if (!runOrDie(`git ls-remote --tags origin ${tag}`)) {
+		die(`\n  ✗ Tag ${tag} is not on origin after the push.`);
+	}
+	console.log(`  ✓ Release ${tag} published.\n`);
 }
 
 function main() {
-  const args = parseArgs();
-  if (args.notes) {
-    printNotes(args.notes);
-    return;
-  }
-  if (args.dryRun) console.log('\n  ⚠️  DRY RUN — no files will be modified\n');
+	const args = parseArgs();
+	if (args.notes) {
+		printNotes(args.notes);
+		return;
+	}
+	if (args.dryRun) console.log("\n  ⚠️  DRY RUN — no files will be modified\n");
 
-  requirePublishBranch(args);
-  if (args.tag) {
-    if (!args.dryRun) tagRelease();
-    return;
-  }
+	requirePublishBranch(args);
+	if (args.tag) {
+		if (!args.dryRun) tagRelease();
+		return;
+	}
 
-  const stableTag = lastStableTag();
-  const allCommits = collectCommits(args, stableTag);
-  if (!args.version && allCommits.length === 0) {
-    console.log('  No new commits to release.\n');
-    return;
-  }
+	const stableTag = lastStableTag();
+	const allCommits = collectCommits(args, stableTag);
+	if (!args.version && allCommits.length === 0) {
+		console.log("  No new commits to release.\n");
+		return;
+	}
 
-  if (args.version) {
-    handleExplicitVersion(args);
-    return;
-  }
+	if (args.version) {
+		handleExplicitVersion(args);
+		return;
+	}
 
-  const { scoped, unscoped } = groupByScope(allCommits);
-  const oldRootVer = rootVersion();
-  const rootBump = args.bump || getBumpType(allCommits);
-  const target = bumpVersion(baseVersion(oldRootVer, stableTag), rootBump);
-  const newVersion = args.prerelease ? prereleaseVersion(target, args.prerelease) : target;
-  const bumps = bumpPackages(scoped, args, args.dryRun, stableTag);
-  bumpRoot(newVersion, args.dryRun);
-  console.log(buildReleaseNotes(bumps, scoped, unscoped, newVersion));
-  printSummary(bumps, oldRootVer, newVersion, rootBump, args.dryRun);
-  publishRelease(newVersion, args);
+	const { scoped, unscoped } = groupByScope(allCommits);
+	const oldRootVer = rootVersion();
+	const rootBump = args.bump || getBumpType(allCommits);
+	const target = bumpVersion(baseVersion(oldRootVer, stableTag), rootBump);
+	const newVersion = args.prerelease ? prereleaseVersion(target, args.prerelease) : target;
+	const bumps = bumpPackages(scoped, args, args.dryRun, stableTag);
+	bumpRoot(newVersion, args.dryRun);
+	console.log(buildReleaseNotes(bumps, scoped, unscoped, newVersion));
+	printSummary(bumps, oldRootVer, newVersion, rootBump, args.dryRun);
+	publishRelease(newVersion, args);
 }
 
 main();
