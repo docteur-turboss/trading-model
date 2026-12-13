@@ -7,8 +7,7 @@ import { exitOnErrors, ROOT, rel, walk as walkFiles, workspaceDirs } from "./lib
 
 const SERVICES = readdirSync(join(ROOT, "services")).filter((s) => existsSync(join(ROOT, "services", s, "package.json")));
 
-const METRIC_DEF_RE =
-  /export\s+const\s+([A-Z0-9_]+)\s*=\s*new\s+(?:promClient\.)?(Counter|Gauge|Histogram|Summary)\b/g;
+const METRIC_DEF_RE = /export\s+const\s+([A-Z0-9_]+)\s*=\s*new\s+(?:promClient\.)?(Counter|Gauge|Histogram|Summary)\b/g;
 
 const errors = [];
 
@@ -16,271 +15,286 @@ const walk = (dir) => walkFiles(dir, (file) => file.endsWith(".ts"));
 
 // ── 1 + 2 + 5: /metrics routes, dead metrics, dependency-aware readiness ────
 for (const service of SERVICES) {
-  const files = walk(join(ROOT, "services", service, "src")).map((p) => p.replace(/\\/g, "/"));
+	const files = walk(join(ROOT, "services", service, "src")).map((p) => p.replace(/\\/g, "/"));
 
-  const hasMetricsRoute = files.some((f) => {
-    const content = readFileSync(f, "utf-8");
-    return content.includes('"/metrics"') && content.includes("metricsHandler");
-  });
-  if (!hasMetricsRoute) errors.push(`${service}: /metrics route with metricsHandler not found`);
+	const hasMetricsRoute = files.some((f) => {
+		const content = readFileSync(f, "utf-8");
+		return content.includes('"/metrics"') && content.includes("metricsHandler");
+	});
+	if (!hasMetricsRoute) errors.push(`${service}: /metrics route with metricsHandler not found`);
 
-  const definitionFiles = files.filter((f) => f.endsWith("/metrics.ts"));
-  for (const def of definitionFiles) {
-    const source = readFileSync(def, "utf-8");
-    for (const match of source.matchAll(METRIC_DEF_RE)) {
-      const name = match[1];
-      const referencedElsewhere = files.some(
-        (f) =>
-          f !== def &&
-          new RegExp(`\\b${name}\\b`).test(readFileSync(f, "utf-8"))
-      );
-      if (!referencedElsewhere) {
-        errors.push(
-          `Dead metric: ${name} defined in ${relative(ROOT, def)} is never referenced outside its definition file`
-        );
-      }
-    }
-  }
+	const definitionFiles = files.filter((f) => f.endsWith("/metrics.ts"));
+	for (const def of definitionFiles) {
+		const source = readFileSync(def, "utf-8");
+		for (const match of source.matchAll(METRIC_DEF_RE)) {
+			const name = match[1];
+			const referencedElsewhere = files.some((f) => f !== def && new RegExp(`\\b${name}\\b`).test(readFileSync(f, "utf-8")));
+			if (!referencedElsewhere) {
+				errors.push(`Dead metric: ${name} defined in ${relative(ROOT, def)} is never referenced outside its definition file`);
+			}
+		}
+	}
 
-  const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
-  if (serverFile && /readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {
-    errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
-  }
+	const serverFile = files.find((f) => f.endsWith("/application/server.ts") || f.endsWith("/app/server.ts"));
+	if (serverFile && /readiness:\s*\[\s*\]/.test(readFileSync(serverFile, "utf-8"))) {
+		errors.push(`${service}: readiness is an empty array — /health/ready is a no-op`);
+	}
 }
 
 // ── 3: shared middleware mounted; 4: outgoing correlation/trace propagation ──
 for (const [file, needle, error] of [
-  ["configure-app.ts", "httpMetricsMiddleware", "runtime-http: httpMetricsMiddleware not mounted in configure-app"],
-  ["configure-app.ts", "correlationIdMiddleware", "runtime-http: correlationIdMiddleware not mounted in configure-app"],
-  ["configure-app.ts", '"/health/ready"', "runtime-http: /health/ready readiness route not mounted"],
-  ["http-utils.ts", "propagation.inject", "packages/runtime-http: outgoing trace propagation (propagation.inject) missing"],
-  ["http-utils.ts", "getCorrelationId", "packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing"],
+	["configure-app.ts", "httpMetricsMiddleware", "runtime-http: httpMetricsMiddleware not mounted in configure-app"],
+	["configure-app.ts", "correlationIdMiddleware", "runtime-http: correlationIdMiddleware not mounted in configure-app"],
+	["configure-app.ts", '"/health/ready"', "runtime-http: /health/ready readiness route not mounted"],
+	["http-utils.ts", "propagation.inject", "packages/runtime-http: outgoing trace propagation (propagation.inject) missing"],
+	["http-utils.ts", "getCorrelationId", "packages/runtime-http: outgoing correlation propagation (getCorrelationId) missing"],
 ]) {
-  if (!readFileSync(join(ROOT, "packages/runtime-http/src", file), "utf-8").includes(needle)) errors.push(error);
+	if (!readFileSync(join(ROOT, "packages/runtime-http/src", file), "utf-8").includes(needle)) errors.push(error);
 }
 
 /** A config file of deploy/k8s/infra/config, mounted by compose too. */
 const k8sConfigFile = (name) => readFileSync(join(ROOT, "deploy", "k8s", "infra", "config", name), "utf-8");
 const ALERT_GROUPS = Bun.YAML.parse(k8sConfigFile("alerting.yml")).groups ?? [];
 const ALERT_RULES = new Map(
-  ALERT_GROUPS.flatMap((group) => group.rules ?? [])
-    .filter((rule) => rule.alert)
-    .map((rule) => [rule.alert, rule])
+	ALERT_GROUPS.flatMap((group) => group.rules ?? [])
+		.filter((rule) => rule.alert)
+		.map((rule) => [rule.alert, rule])
 );
 
 const PROMQL_WORDS = new Set([
-  "abs", "absent", "and", "avg", "avg_over_time", "bool", "by", "ceil", "clamp_max", "clamp_min", "count", "delta", "deriv", "group_left",
-  "group_right", "histogram_quantile", "humanizePercentage", "ignoring", "increase",
-  "irate", "label_replace", "last_over_time", "max", "max_over_time", "min", "min_over_time", "offset", "on", "or", "rate", "sum", "time", "topk", "unless", "vector",
-  "without",
+	"abs",
+	"absent",
+	"and",
+	"avg",
+	"avg_over_time",
+	"bool",
+	"by",
+	"ceil",
+	"clamp_max",
+	"clamp_min",
+	"count",
+	"delta",
+	"deriv",
+	"group_left",
+	"group_right",
+	"histogram_quantile",
+	"humanizePercentage",
+	"ignoring",
+	"increase",
+	"irate",
+	"label_replace",
+	"last_over_time",
+	"max",
+	"max_over_time",
+	"min",
+	"min_over_time",
+	"offset",
+	"on",
+	"or",
+	"rate",
+	"sum",
+	"time",
+	"topk",
+	"unless",
+	"vector",
+	"without",
 ]);
 
 /** Metric names of a PromQL expression: label matchers, ranges and strings removed. */
 function promqlMetricNames(expr) {
-  const bare = expr
-    .replace(/"[^"]*"/g, "")
-    .replace(/\{[^}]*\}/g, "")
-    .replace(/\[[^\]]*\]/g, "")
-    .replace(/\boffset\s+\d+[smhdwy]+/g, "")
-    .replace(/\b(by|without|on|ignoring)\s*\([^)]*\)/g, "");
-  const names = bare.match(/[a-zA-Z_:][a-zA-Z0-9_:]*/g) ?? [];
-  return [...new Set(names.filter((name) => !PROMQL_WORDS.has(name)))];
+	const bare = expr
+		.replace(/"[^"]*"/g, "")
+		.replace(/\{[^}]*\}/g, "")
+		.replace(/\[[^\]]*\]/g, "")
+		.replace(/\boffset\s+\d+[smhdwy]+/g, "")
+		.replace(/\b(by|without|on|ignoring)\s*\([^)]*\)/g, "");
+	const names = bare.match(/[a-zA-Z_:][a-zA-Z0-9_:]*/g) ?? [];
+	return [...new Set(names.filter((name) => !PROMQL_WORDS.has(name)))];
 }
 
 /** Every metric name the platform exports. */
 function emittedMetricNames() {
-  const names = new Set(["up"]); // Prometheus target health
-  // prom-client metrics declared in TypeScript (`name: "..."` next to new Counter/Gauge/...)
-  for (const file of workspaceDirs().flatMap((dir) => walk(join(dir, "src")))) {
-    const source = readFileSync(file, "utf-8");
-    if (!source.includes("prom-client")) continue;
-    for (const match of source.matchAll(/\bname:\s*["'`]([a-zA-Z_:][a-zA-Z0-9_:]*)["'`]/g)) {
-      names.add(match[1]);
-    }
-  }
-  // text-format metrics written by the backup scripts (scripts/backup-lib.sh)
-  for (const file of readdirSync(join(ROOT, "scripts")).filter((f) => f.endsWith(".sh"))) {
-    const source = readFileSync(join(ROOT, "scripts", file), "utf-8");
-    for (const match of source.matchAll(/echo\s+"([a-z_:][a-z0-9_:]*)[{ ]/g)) names.add(match[1]);
-  }
-  return names;
+	const names = new Set(["up"]); // Prometheus target health
+	// prom-client metrics declared in TypeScript (`name: "..."` next to new Counter/Gauge/...)
+	for (const file of workspaceDirs().flatMap((dir) => walk(join(dir, "src")))) {
+		const source = readFileSync(file, "utf-8");
+		if (!source.includes("prom-client")) continue;
+		for (const match of source.matchAll(/\bname:\s*["'`]([a-zA-Z_:][a-zA-Z0-9_:]*)["'`]/g)) {
+			names.add(match[1]);
+		}
+	}
+	// text-format metrics written by the backup scripts (scripts/backup-lib.sh)
+	for (const file of readdirSync(join(ROOT, "scripts")).filter((f) => f.endsWith(".sh"))) {
+		const source = readFileSync(join(ROOT, "scripts", file), "utf-8");
+		for (const match of source.matchAll(/echo\s+"([a-z_:][a-z0-9_:]*)[{ ]/g)) names.add(match[1]);
+	}
+	return names;
 }
 
 /** Families exported by components this repo configures but does not code. */
 const EXPORTER_PREFIXES = [
-  // prom-client collectDefaultMetrics() (packages/runtime-http configure-app)
-  "nodejs_", "process_",
-  // blackbox-exporter probes (deploy/k8s/infra/blackbox-values.yaml)
-  "probe_",
-  // Alertmanager and Prometheus themselves (scrape jobs `alertmanager`, `prometheus`)
-  "alertmanager_", "prometheus_",
-  // Loki (scrape job `loki`)
-  "loki_",
-  // OTel collector self-telemetry (deploy/k8s/infra/config/otel-collector.yml, job `otel-collector`)
-  "otelcol_",
+	// prom-client collectDefaultMetrics() (packages/runtime-http configure-app)
+	"nodejs_",
+	"process_",
+	// blackbox-exporter probes (deploy/k8s/infra/blackbox-values.yaml)
+	"probe_",
+	// Alertmanager and Prometheus themselves (scrape jobs `alertmanager`, `prometheus`)
+	"alertmanager_",
+	"prometheus_",
+	// Loki (scrape job `loki`)
+	"loki_",
+	// OTel collector self-telemetry (deploy/k8s/infra/config/otel-collector.yml, job `otel-collector`)
+	"otelcol_",
 ];
 
 // Infrastructure exporters (ADR-0056): family prefix -> the K8s scrape job that
 // collects it. A prefix counts as emitted only while its job is configured.
 // shortcut: any name under a prefix passes (a typo like `mysql_global_state` too),
 // upgrade to a list of exporter metric names if a typo ever slips through.
-const INFRA_EXPORTER_JOBS = {
-  kube_: "kube-state-metrics",
-  kubelet_: "kubelet",
-  container_: "cadvisor",
-  node_: "node-exporter",
-  mysql_: "mysql",
-  redis_: "redis",
-};
+const INFRA_EXPORTER_JOBS = { kube_: "kube-state-metrics", kubelet_: "kubelet", container_: "cadvisor", node_: "node-exporter", mysql_: "mysql", redis_: "redis" };
 // K8s scrape jobs: a Helm template (additionalScrapeConfigs), whose loops name a job as a quoted string.
 const K8S_JOBS = "deploy/k8s/infra/monitoring-values.yaml";
 const k8sPrometheus = readFileSync(join(ROOT, K8S_JOBS), "utf-8");
 for (const [prefix, job] of Object.entries(INFRA_EXPORTER_JOBS)) {
-  if (k8sPrometheus.includes(`'${job}'`) || k8sPrometheus.includes(`"${job}"`)) EXPORTER_PREFIXES.push(prefix);
-  else errors.push(`${K8S_JOBS}: no scrape job '${job}' for the ${prefix}* metrics`);
+	if (k8sPrometheus.includes(`'${job}'`) || k8sPrometheus.includes(`"${job}"`)) EXPORTER_PREFIXES.push(prefix);
+	else errors.push(`${K8S_JOBS}: no scrape job '${job}' for the ${prefix}* metrics`);
 }
 
 function isEmitted(metric, emitted) {
-  const base = metric.replace(/_(bucket|sum|count)$/, "");
-  return (
-    emitted.has(metric) ||
-    emitted.has(base) ||
-    EXPORTER_PREFIXES.some((prefix) => metric.startsWith(prefix))
-  );
+	const base = metric.replace(/_(bucket|sum|count)$/, "");
+	return emitted.has(metric) || emitted.has(base) || EXPORTER_PREFIXES.some((prefix) => metric.startsWith(prefix));
 }
 
 // ── 6 + 7: alert rules: same rules everywhere, on metrics that exist ─────────
 const emitted = emittedMetricNames(); // + recording rules below, reused by check 10
 {
-  // 8. every metric an alert reads is emitted: an alert on a metric nobody
-  //    exports never fires (ca_certificate_last_renewed outlived the CA).
-  // Recording rules emit their own series; the metrics they read must exist too.
-  const records = ALERT_GROUPS.flatMap((group) => group.rules ?? []).filter((rule) => rule.record);
-  const recorded = new Set(records.map((rule) => rule.record));
-  for (const rule of records) {
-    for (const metric of promqlMetricNames(rule.expr)) {
-      if (!recorded.has(metric) && !isEmitted(metric, emitted)) errors.push(`Recording rule ${rule.record}: metric ${metric} is emitted by no service, script or exporter`);
-    }
-  }
-  for (const name of recorded) emitted.add(name);
-  for (const [name, rule] of ALERT_RULES) {
-    for (const metric of promqlMetricNames(rule.expr)) {
-      if (!isEmitted(metric, emitted)) {
-        errors.push(`Alert ${name}: metric ${metric} is emitted by no service, script or exporter`);
-      }
-    }
-  }
+	// 8. every metric an alert reads is emitted: an alert on a metric nobody
+	//    exports never fires (ca_certificate_last_renewed outlived the CA).
+	// Recording rules emit their own series; the metrics they read must exist too.
+	const records = ALERT_GROUPS.flatMap((group) => group.rules ?? []).filter((rule) => rule.record);
+	const recorded = new Set(records.map((rule) => rule.record));
+	for (const rule of records) {
+		for (const metric of promqlMetricNames(rule.expr)) {
+			if (!recorded.has(metric) && !isEmitted(metric, emitted)) errors.push(`Recording rule ${rule.record}: metric ${metric} is emitted by no service, script or exporter`);
+		}
+	}
+	for (const name of recorded) emitted.add(name);
+	for (const [name, rule] of ALERT_RULES) {
+		for (const metric of promqlMetricNames(rule.expr)) {
+			if (!isEmitted(metric, emitted)) {
+				errors.push(`Alert ${name}: metric ${metric} is emitted by no service, script or exporter`);
+			}
+		}
+	}
 }
 
 // ── 8: Alertmanager: one config, file-based credentials, dead man's switch ───
 {
-  const compose = Bun.YAML.parse(k8sConfigFile("alertmanager.yml"));
-  // An inline credential is a placeholder (CHANGE_ME sent every alert nowhere)
-  // or a leaked secret: receivers read theirs from files.
-  if (/"(slack_api_url|api_url|routing_key|service_key|user_key|token|url)":/.test(JSON.stringify(compose))) {
-    errors.push("deploy/k8s/infra/config/alertmanager.yml: inline receiver credential, use the *_file form");
-  }
-  const watchdogRoute = (compose.route?.routes ?? []).find((route) =>
-    (route.matchers ?? []).some((matcher) => /alertname\s*=\s*"?Watchdog"?/.test(matcher))
-  );
-  const deadman = (compose.receivers ?? []).find((r) => r.name === watchdogRoute?.receiver);
-  if (!deadman?.webhook_configs?.length) {
-    errors.push("deploy/k8s/infra/config/alertmanager.yml: the Watchdog alert is not routed to a webhook (dead man's switch)");
-  }
+	const compose = Bun.YAML.parse(k8sConfigFile("alertmanager.yml"));
+	// An inline credential is a placeholder (CHANGE_ME sent every alert nowhere)
+	// or a leaked secret: receivers read theirs from files.
+	if (/"(slack_api_url|api_url|routing_key|service_key|user_key|token|url)":/.test(JSON.stringify(compose))) {
+		errors.push("deploy/k8s/infra/config/alertmanager.yml: inline receiver credential, use the *_file form");
+	}
+	const watchdogRoute = (compose.route?.routes ?? []).find((route) => (route.matchers ?? []).some((matcher) => /alertname\s*=\s*"?Watchdog"?/.test(matcher)));
+	const deadman = (compose.receivers ?? []).find((r) => r.name === watchdogRoute?.receiver);
+	if (!deadman?.webhook_configs?.length) {
+		errors.push("deploy/k8s/infra/config/alertmanager.yml: the Watchdog alert is not routed to a webhook (dead man's switch)");
+	}
 }
 
 // ── 9: On-call diagnostics reach mTLS services with a client SVID ────────────
 // Services refuse clients without a SPIFFE certificate (ADR-0011): a runbook
 // `curl https://…` without --cert fails even on a healthy service.
 {
-  const docs = ["docs/operations", "docs/troubleshooting"].flatMap((dir) => walkFiles(join(ROOT, dir), (p) => p.endsWith(".md")));
-  for (const file of docs) {
-    // Join shell continuations so a multi-line curl is checked as one command.
-    const commands = readFileSync(file, "utf-8").replace(/\\\r?\n/g, " ").split(/\r?\n/);
-    for (const line of commands) {
-      for (const command of line.split(/`|\||&&|;/)) {
-        if (/\bcurl\b/.test(command) && /https:\/\//.test(command) && !/--cert\b/.test(command)) {
-          errors.push(`${rel(file)}: curl to https:// without --cert/--key (mTLS only, ADR-0011): ${command.trim()}`);
-        }
-      }
-    }
-  }
+	const docs = ["docs/operations", "docs/troubleshooting"].flatMap((dir) => walkFiles(join(ROOT, dir), (p) => p.endsWith(".md")));
+	for (const file of docs) {
+		// Join shell continuations so a multi-line curl is checked as one command.
+		const commands = readFileSync(file, "utf-8")
+			.replace(/\\\r?\n/g, " ")
+			.split(/\r?\n/);
+		for (const line of commands) {
+			for (const command of line.split(/`|\||&&|;/)) {
+				if (/\bcurl\b/.test(command) && /https:\/\//.test(command) && !/--cert\b/.test(command)) {
+					errors.push(`${rel(file)}: curl to https:// without --cert/--key (mTLS only, ADR-0011): ${command.trim()}`);
+				}
+			}
+		}
+	}
 }
 
 // ── 10: dashboards, datasources, blackbox jobs ──────────────────────────────
 {
-  // 10a. every metric a panel queries is emitted (dashboards drifted on each rename).
-  const dashboardDir = join(ROOT, "deploy", "k8s", "infra", "dashboards");
-  const dashboardFiles = (dir) => readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
-  /** Collects every `expr` of a dashboard (nested rows included) with its panel title. */
-  const queries = (node, panel, out) => {
-    if (Array.isArray(node)) {
-      for (const child of node) queries(child, panel, out);
-    }
-    else if (node && typeof node === "object") {
-      const title = typeof node.title === "string" ? node.title : panel;
-      if (typeof node.expr === "string") out.push({ panel, expr: node.expr });
-      for (const child of Object.values(node)) queries(child, title, out);
-    }
-  };
-  for (const file of dashboardFiles(dashboardDir)) {
-    const found = [];
-    const dashboard = JSON.parse(readFileSync(join(dashboardDir, file), "utf-8"));
-    // File provisioning reads the model at the root: a { "dashboard": ... } API envelope is refused.
-    if (!dashboard.title) errors.push(`Dashboard ${file}: no title at the root, Grafana provisioning refuses it`);
-    queries(dashboard, "(no panel)", found);
-    for (const { panel, expr } of found) {
-      // Grafana variables ($service, $__rate_interval) are not metrics.
-      for (const metric of promqlMetricNames(expr.replace(/\$\w+/g, ""))) {
-        if (!isEmitted(metric, emitted)) {
-          errors.push(`Dashboard ${file}, panel "${panel}": metric ${metric} is emitted by no service, script, recording rule or exporter`);
-        }
-      }
-    }
-  }
+	// 10a. every metric a panel queries is emitted (dashboards drifted on each rename).
+	const dashboardDir = join(ROOT, "deploy", "k8s", "infra", "dashboards");
+	const dashboardFiles = (dir) =>
+		readdirSync(dir)
+			.filter((f) => f.endsWith(".json"))
+			.sort();
+	/** Collects every `expr` of a dashboard (nested rows included) with its panel title. */
+	const queries = (node, panel, out) => {
+		if (Array.isArray(node)) {
+			for (const child of node) queries(child, panel, out);
+		} else if (node && typeof node === "object") {
+			const title = typeof node.title === "string" ? node.title : panel;
+			if (typeof node.expr === "string") out.push({ panel, expr: node.expr });
+			for (const child of Object.values(node)) queries(child, title, out);
+		}
+	};
+	for (const file of dashboardFiles(dashboardDir)) {
+		const found = [];
+		const dashboard = JSON.parse(readFileSync(join(dashboardDir, file), "utf-8"));
+		// File provisioning reads the model at the root: a { "dashboard": ... } API envelope is refused.
+		if (!dashboard.title) errors.push(`Dashboard ${file}: no title at the root, Grafana provisioning refuses it`);
+		queries(dashboard, "(no panel)", found);
+		for (const { panel, expr } of found) {
+			// Grafana variables ($service, $__rate_interval) are not metrics.
+			for (const metric of promqlMetricNames(expr.replace(/\$\w+/g, ""))) {
+				if (!isEmitted(metric, emitted)) {
+					errors.push(`Dashboard ${file}, panel "${panel}": metric ${metric} is emitted by no service, script, recording rule or exporter`);
+				}
+			}
+		}
+	}
 
-  // 10c. every datasource points to a service that exists in its environment.
-  const hostOf = (url) => new URL(url).hostname;
-  const composeServices = new Set(
-    Object.keys(Bun.YAML.parse(readFileSync(join(ROOT, "docker-compose.yml"), "utf-8")).services ?? {})
-  );
-  const k8sServices = new Set();
-  for (const file of readdirSync(join(ROOT, "deploy", "k8s", "infra")).filter((f) => f.endsWith(".yaml"))) {
-    for (const doc of readFileSync(join(ROOT, "deploy", "k8s", "infra", file), "utf-8").split(/^---$/m)) {
-      const parsed = Bun.YAML.parse(doc);
-      if (parsed?.kind === "Service") k8sServices.add(parsed.metadata?.name);
-    }
-  }
-  // One file, mounted by compose and K8s: each URL must resolve in both.
-  const DATASOURCES = "deploy/k8s/infra/config/datasources.yml";
-  const provisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
-  // A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
-  const deleted = new Set((provisioning.deleteDatasources ?? []).map((d) => d.name));
-  for (const ds of provisioning.datasources ?? []) {
-    if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${DATASOURCES}): has a uid but is missing from deleteDatasources`);
-    if (!composeServices.has(hostOf(ds.url))) {
-      errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no service of docker-compose.yml`);
-    }
-    if (!k8sServices.has(hostOf(ds.url))) {
-      errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no Service of deploy/k8s/infra`);
-    }
-  }
+	// 10c. every datasource points to a service that exists in its environment.
+	const hostOf = (url) => new URL(url).hostname;
+	const composeServices = new Set(Object.keys(Bun.YAML.parse(readFileSync(join(ROOT, "docker-compose.yml"), "utf-8")).services ?? {}));
+	const k8sServices = new Set();
+	for (const file of readdirSync(join(ROOT, "deploy", "k8s", "infra")).filter((f) => f.endsWith(".yaml"))) {
+		for (const doc of readFileSync(join(ROOT, "deploy", "k8s", "infra", file), "utf-8").split(/^---$/m)) {
+			const parsed = Bun.YAML.parse(doc);
+			if (parsed?.kind === "Service") k8sServices.add(parsed.metadata?.name);
+		}
+	}
+	// One file, mounted by compose and K8s: each URL must resolve in both.
+	const DATASOURCES = "deploy/k8s/infra/config/datasources.yml";
+	const provisioning = Bun.YAML.parse(k8sConfigFile("datasources.yml"));
+	// A datasource that gains a uid is not found by that uid in an existing Grafana database: it must be deleted and recreated (#2414).
+	const deleted = new Set((provisioning.deleteDatasources ?? []).map((d) => d.name));
+	for (const ds of provisioning.datasources ?? []) {
+		if (ds.uid && !deleted.has(ds.name)) errors.push(`Datasource ${ds.name} (${DATASOURCES}): has a uid but is missing from deleteDatasources`);
+		if (!composeServices.has(hostOf(ds.url))) {
+			errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no service of docker-compose.yml`);
+		}
+		if (!k8sServices.has(hostOf(ds.url))) {
+			errors.push(`Datasource ${ds.name} (${DATASOURCES}): ${ds.url} names no Service of deploy/k8s/infra`);
+		}
+	}
 
-  // 10d. a rule on probe_* needs a blackbox job (metrics_path /probe) in each environment.
-  const probeRules = [...ALERT_RULES]
-    .filter(([, rule]) => promqlMetricNames(rule.expr).some((m) => m.startsWith("probe_")))
-    .map(([name]) => name);
-  if (probeRules.length > 0) {
-    const compose = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "prometheus.yml"), "utf-8")).scrape_configs ?? [];
-    for (const [env, found] of [
-      ["observability/prometheus.yml", compose.some((job) => job.metrics_path === "/probe")],
-      [K8S_JOBS, k8sPrometheus.includes("metrics_path: /probe")],
-    ]) {
-      if (!found) {
-        errors.push(`${env}: no blackbox scrape job (metrics_path /probe) but ${probeRules.join(", ")} read probe_* metrics`);
-      }
-    }
-  }
+	// 10d. a rule on probe_* needs a blackbox job (metrics_path /probe) in each environment.
+	const probeRules = [...ALERT_RULES].filter(([, rule]) => promqlMetricNames(rule.expr).some((m) => m.startsWith("probe_"))).map(([name]) => name);
+	if (probeRules.length > 0) {
+		const compose = Bun.YAML.parse(readFileSync(join(ROOT, "observability", "prometheus.yml"), "utf-8")).scrape_configs ?? [];
+		for (const [env, found] of [
+			["observability/prometheus.yml", compose.some((job) => job.metrics_path === "/probe")],
+			[K8S_JOBS, k8sPrometheus.includes("metrics_path: /probe")],
+		]) {
+			if (!found) {
+				errors.push(`${env}: no blackbox scrape job (metrics_path /probe) but ${probeRules.join(", ")} read probe_* metrics`);
+			}
+		}
+	}
 }
 
 exitOnErrors("Observability gate FAILED", errors);
