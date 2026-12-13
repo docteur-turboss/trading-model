@@ -80,6 +80,9 @@ BACKUP_DIR="$DIR"
 # only when nothing else is asked.
 if [ -n "$TIMESTAMP" ]; then
 	MANIFEST="$(manifest_of "$TIMESTAMP")"
+elif $OFFSITE; then
+	# fetch-offsite.sh only adds newer checkpoints runs to the run it selected.
+	MANIFEST="$(manifests_newest_first | tail -1)"
 else
 	KEYS=()
 	for part in "${PARTS[@]}"; do [ "$part" = checkpoints ] || KEYS+=("$part"); done

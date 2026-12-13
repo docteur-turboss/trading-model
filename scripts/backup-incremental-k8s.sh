@@ -13,6 +13,7 @@ set -euo pipefail
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
 COMPONENTS="mysql,checkpoints"
+# shellcheck disable=SC2034 # read by backup-lib.sh, sourced below
 DRY_RUN=false
 INCREMENTAL_RETENTION_HOURS="${INCREMENTAL_RETENTION_HOURS:-72}"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
