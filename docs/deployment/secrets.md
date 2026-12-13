@@ -1,10 +1,10 @@
 # Application secrets (SOPS + age)
 
 Secret `trading-model-secrets` of each environment is committed encrypted in
-`deploy/k8s/overlays/<env>/secrets.enc.yaml` (`staging`, `staging-local`):
+`deploy/k8s/overlays/<env>/secrets.enc.yaml` (`staging-local`):
 a Kubernetes Secret manifest (`stringData`, no namespace) whose
 values SOPS encrypts with age. Key names stay readable. `.sops.yaml` gives one
-age recipient per GitHub environment: `staging` for both files.
+age recipient per GitHub environment (`staging` for that file).
 
 `deploy.yml` decrypts with the private key held in the environment secret
 `SOPS_AGE_KEY` (sops reads it from the environment, never from a file):

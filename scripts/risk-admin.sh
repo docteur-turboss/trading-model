@@ -7,7 +7,8 @@
 # from the pod (kubectl exec). `engage`/`rearm`/`reduce` go through the gateway (scope risk:admin, risk:rearm for rearm, ADR-0059): the
 # API key name is the actor. Env: RISK_ADMIN_URL (edge-proxy base URL), RISK_ADMIN_KEY (API key),
 # NAMESPACE, DRY_RUN=true (prints the request, calls nothing). Needs jq, curl >= 7.76; kubectl for status.
-# Exits non-zero on an HTTP error answer, after printing its body.
+# Exits non-zero on an HTTP error answer, after printing its body, or after 30 s without one (the order may
+# still have been applied: check with `status`).
 
 set -euo pipefail
 
@@ -56,7 +57,7 @@ fi
 
 if [ "$method" = POST ]; then
   : "${RISK_ADMIN_URL:?set RISK_ADMIN_URL}" "${RISK_ADMIN_KEY:?set RISK_ADMIN_KEY}"
-  printf '%s' "$body" | curl --fail-with-body -sS -H @<(printf 'x-api-key: %s' "$RISK_ADMIN_KEY") -H content-type:application/json --data-binary @- "$RISK_ADMIN_URL$path"
+  printf '%s' "$body" | curl --max-time 30 --fail-with-body -sS -H @<(printf 'x-api-key: %s' "$RISK_ADMIN_KEY") -H content-type:application/json --data-binary @- "$RISK_ADMIN_URL$path"
   echo
   exit 0
 fi
