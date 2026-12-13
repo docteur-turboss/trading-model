@@ -30,7 +30,7 @@ Data shall be retained only as long as necessary for the purposes for which it i
 
 Checkpoints are never promoted (30 days locally, 31 days off-site), nor are point-in-time archives (72 h locally, 3 days off-site). Copies taken before a table was excluded keep it until they expire: the off-site credentials have no delete right (ADR-0033).
 
-- A monthly backup may keep an audit event up to 5 years past its live retention, encrypted. Accepted: the 5 years are a minimum, and the only personal data is the pseudonymous `actor` and names in document titles (register activities 8 and 1).
+- A monthly backup may keep an audit event up to 5 years past its live retention, encrypted. Accepted: the 5 years are a minimum, and the only personal data is the pseudonymous `actor` (register activity 8).
 - A restore must not bring back data past its retention: `restore-k8s.sh` runs the purge after the MySQL restore ([BACKUP_DR.md](../deployment/BACKUP_DR.md#rows-past-their-retention-after-a-restore)).
 
 ## Financial Regulatory Justification
@@ -48,11 +48,11 @@ The 5 years are an internal choice: MiFID II does not apply to an unauthorised n
 
 ### GDPR
 
-- **Art. 5(1)(e), storage limitation:** the personal data of the schedule above is bounded: access logs 31 days, Grafana accounts until the operator leaves (at the latest at the quarterly review), document titles 90 days in the live Kubernetes database (up to 60 months in monthly backups).
+- **Art. 5(1)(e), storage limitation:** the personal data of the schedule above is bounded: access logs 31 days, Grafana accounts until the operator leaves (at the latest at the quarterly review), document titles 90 days in the live Kubernetes database (31 days off-site in the daily backup tier; copies made before the #3525 exclusion expire on their own).
 
 ## Implementation
 
-`db-retention` connects as MySQL user `retention` (SELECT and DELETE on the purged tables only), in Kubernetes only: the compose deployment installs no purge. No `DELETE` lives in a schema migration; `market_trades` is not purged and goes with its table. Operation and alerts: [BACKUP_DR.md](../deployment/BACKUP_DR.md#retention-job). Changing `AUDIT_RETENTION_DAYS` applies to new events only.
+`db-retention` connects as MySQL user `retention` (SELECT and DELETE on the purged tables only), in Kubernetes only: the compose deployment installs no purge. No `DELETE` lives in a schema migration. Operation and alerts: [BACKUP_DR.md](../deployment/BACKUP_DR.md#retention-job). Changing `AUDIT_RETENTION_DAYS` applies to new events only.
 
 ### Exceptions
 

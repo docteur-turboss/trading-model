@@ -86,4 +86,5 @@ The audit trail moved to MySQL with a new chain starting at sequence 1; the
 events of the previous chain were not migrated. Its anchors stay, locked, under
 `audit-chain/`; the new chain writes under `audit-chain-mysql/`, so no old
 anchor applies to it and no `acknowledge-loss` is needed. Record the break once
-in the compliance log (date of the first deploy, reason: storage change).
+in the private register kept outside the repository
+([breach register](../../compliance/breach-register.md) §1: date of the first deploy, reason: storage change).
