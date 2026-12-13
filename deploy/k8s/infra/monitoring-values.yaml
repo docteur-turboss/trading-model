@@ -232,7 +232,7 @@ grafana:
   image:
     registry: docker.io
     repository: grafana/grafana
-    tag: 13.3.2
+    tag: 13.4.0
     sha: 81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
   service: {port: 3000}
   # Datasources and dashboards: ConfigMaps of release.sh render from the files compose mounts.
@@ -283,7 +283,7 @@ kube-state-metrics:
   image:
     registry: registry.k8s.io
     repository: kube-state-metrics/kube-state-metrics
-    tag: v2.20.0
+    tag: v2.21.0
     sha: 42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
   resources:
     requests: {cpu: 20m, memory: 64Mi}
