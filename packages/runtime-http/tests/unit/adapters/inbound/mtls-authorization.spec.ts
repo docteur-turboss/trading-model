@@ -50,6 +50,16 @@ describe("MTLSAuthorizationMiddleware", () => {
 		expect(await run(TRAINER, spiffe(caller), method, path)).toBeDefined();
 	});
 
+	it("lets the readers of the scraper's history in, not the edge proxy", async () => {
+		const scraper = "financial-scraper";
+		for (const reader of [TRAINER, "decision-consumer"]) {
+			expect(await run(scraper, spiffe(reader))).toBeUndefined();
+		}
+		expect(await run(scraper, spiffe("edge-proxy"))).toMatchObject({
+			status: 403,
+		});
+	});
+
 	it.each([
 		["a caller missing from the ACL", "api-gateway", "caller_not_allowed"],
 		["a target without policy", "unknown-service", "no_policy"],

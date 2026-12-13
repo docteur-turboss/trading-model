@@ -21,12 +21,13 @@ const PROXIED_SERVICES = ["audit-logger", "financial-scraper", "model-evaluator"
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
 const SERVICE_TO_SERVICE = {
 	"risk-execution": ["POST /intents", "POST /orders/:clientOrderId/cancel", "GET /positions/:symbol", "GET /admin/status"],
-	"financial-scraper": ["GET /v2/candles/latest"],
+	"financial-scraper": ["GET /v2/candles/latest", "GET /v2/order-books/symbols/:symbol"],
 };
 
 /** Caller of each service-to-service route and the call searched in its non-test sources. */
 const CALLERS = {
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
+	"financial-scraper GET /v2/order-books/symbols/:symbol": { caller: "packages/model-runtime", call: /\/v2\/order-books\/symbols\// },
 	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /"\/intents"/ },
 	"risk-execution GET /positions/:symbol": { caller: "services/decision-consumer", call: /\/positions\// },
 };

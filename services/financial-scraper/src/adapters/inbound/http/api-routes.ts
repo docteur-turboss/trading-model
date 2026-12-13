@@ -178,6 +178,35 @@ export const SCRAPER_API = {
 		BY_SYMBOL,
 		Candle
 	),
+	orderBooksBySymbol: defineRoute({
+		method: "GET",
+		path: "/v2/order-books/symbols/:symbol",
+		summary:
+			"Stored order book snapshots of a symbol taken in [from, to), oldest first",
+		params: BY_SYMBOL,
+		query: z
+			.object({ from: ISO_DATE_MS, to: ISO_DATE_MS, limit: LIMIT })
+			.refine((window) => window.from < window.to, {
+				message: "from must be before to",
+				path: ["to"],
+			}),
+		responses: {
+			200: z.object({
+				rows: z.array(
+					z.object({
+						...MARKET,
+						timestamp: DATE_TIME,
+						/** `[price, quantity]` pairs, best level first. */
+						bids: z.array(z.array(z.number())),
+						asks: z.array(z.array(z.number())),
+					})
+				),
+				/** Rows are left: ask again from 1 ms after the last one. */
+				truncated: z.boolean(),
+			}),
+			400: ErrorResponse,
+		},
+	}),
 	candlesLatest: defineRoute({
 		method: "GET",
 		path: "/v2/candles/latest",

@@ -1,4 +1,8 @@
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import {
+	MarketType,
+	SourceType,
+} from "@trading-model/contracts/market-data.types";
 import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
 import { toJsonWire } from "@trading-model/runtime-http/json-wire";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
@@ -10,6 +14,7 @@ import {
 	selectCandlesBy,
 	selectLatestClosedCandles,
 } from "../../outbound/persistence/schema/candles.schema";
+import { selectOrderBooks } from "../../outbound/persistence/schema/order-book.schema";
 import { selectTickerBy } from "../../outbound/persistence/schema/ticker24h.schema";
 import { createMySqlSignalStore } from "../../outbound/persistence/signal-store";
 import {
@@ -60,6 +65,27 @@ export const FINANCIAL_ROUTES = (
 	);
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
 		page((window) => selectCandlesBy.symbol(db, params.symbol, window), query)
+	);
+	mountRoute(
+		router,
+		SCRAPER_API.orderBooksBySymbol,
+		async ({ params, query }) => {
+			// Binance, the only collector of books, stores this one series.
+			const books = await selectOrderBooks(db, {
+				symbol: params.symbol,
+				market: MarketType.Crypto,
+				source: SourceType.Binance,
+				from: query.from,
+				to: query.to,
+				limit: query.limit + 1,
+			});
+			return json({
+				rows: books
+					.slice(0, query.limit)
+					.map((book) => ({ ...book, timestamp: new Date(book.timestamp) })),
+				truncated: books.length > query.limit,
+			});
+		}
 	);
 	mountRoute(router, SCRAPER_API.candlesLatest, async ({ query }) =>
 		json({

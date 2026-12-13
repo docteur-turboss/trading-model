@@ -32,6 +32,11 @@ jest.mock(
 	() => ({ selectCandlesBy, selectLatestClosedCandles })
 );
 const selectLatestClosedCandles = jest.fn<(...args: any[]) => any>();
+const selectOrderBooks = jest.fn<(...args: any[]) => any>();
+jest.mock(
+	"../../../../../src/adapters/outbound/persistence/schema/order-book.schema",
+	() => ({ selectOrderBooks })
+);
 const findForAsset = jest.fn<(...args: any[]) => any>();
 jest.mock(
 	"../../../../../src/adapters/outbound/persistence/signal-store",
@@ -233,6 +238,55 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 		const { status } = await get(route, path);
 
 		expect(status).toBe(400);
+	});
+
+	describe("order book window (ADR-0099)", () => {
+		const ask = (search: string) =>
+			get(
+				SCRAPER_API.orderBooksBySymbol,
+				`/order-books/symbols/NOPE?${search}`
+			);
+		const WINDOW = "from=2026-10-28&to=2026-10-29";
+		const BOOK = { ...MARKET, bids: [[1, 2]], asks: [] };
+
+		it("cuts at the limit, keeping the stored order", async () => {
+			selectOrderBooks.mockResolvedValue(
+				[1, 2, 3].map((ms) => ({ ...BOOK, timestamp: ms }))
+			);
+
+			const { body } = await ask(`${WINDOW}&limit=2`);
+
+			expect(selectOrderBooks).toHaveBeenCalledWith(
+				DB,
+				expect.objectContaining({
+					from: Date.parse("2026-10-28"),
+					to: Date.parse("2026-10-29"),
+					limit: 3,
+				})
+			);
+			expect(body.truncated).toBe(true);
+			expect(body.rows.map((row: any) => Date.parse(row.timestamp))).toEqual([
+				1, 2,
+			]);
+		});
+
+		it("answers no row for an unknown symbol or an empty window", async () => {
+			selectOrderBooks.mockResolvedValue([]);
+
+			const { body } = await ask(WINDOW);
+
+			expect(body).toEqual({ rows: [], truncated: false });
+		});
+
+		it.each([
+			"from=2026-10-29&to=2026-10-28",
+			"from=2026-10-28",
+			`${WINDOW}&limit=${MAX_PAGE_LIMIT + 1}`,
+		])("answers 400 for %s", async (search) => {
+			const { status } = await ask(search);
+
+			expect(status).toBe(400);
+		});
 	});
 
 	describe("signals of an asset (ADR-0036)", () => {
