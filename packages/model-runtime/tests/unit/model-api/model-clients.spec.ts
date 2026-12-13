@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { z } from "zod";
-import { daySignals } from "../../fixtures";
+import { daySignals } from "../fixtures";
 
 const manifestGet = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/runtime-http/http-client", () => ({
