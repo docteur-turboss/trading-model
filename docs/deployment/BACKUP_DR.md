@@ -522,6 +522,8 @@ encrypted off-site backups.
 
 #### Runbook
 
+One-page version for a phone: [Recovery Sheet](../operations/recovery-sheet.md).
+
 **Prerequisites.** Have: the age private key (operator, or escrow from the
 password manager); admin access to the GitHub repository and its environments; admin
 credentials of the cloud account (not the ones stored in the cluster);
@@ -582,7 +584,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    [DEPLOY.md](DEPLOY.md). The databases come up empty. Before restoring,
    stop the writers (namespace `trading-model-staging`; audit-logger, financial-scraper)
    with `kubectl -n <namespace> scale
-   deployment/<name> --replicas=0`, and scale them back after step 7.
+   deployment/<name> --replicas=0`, and scale them back after the restore of step 6.
 
 6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the
    escrow key from the password manager if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
