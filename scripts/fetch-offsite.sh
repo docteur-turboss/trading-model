@@ -63,6 +63,19 @@ pitr_archives() {
   done
 }
 
+# Checkpoints-only runs after run `$1`: the newest (none with --timestamp), or
+# with --pitr all of them, for restore-k8s.sh --until to pick from.
+newer_checkpoints() {
+  local ts
+  { [ -z "$TIMESTAMP" ] || $PITR; } && [[ " ${PARTS[*]} " == *" checkpoints "* ]] || return 0
+  while read -r ts; do
+    if [[ "$ts" > "$1" ]] && grep -qxF "$(component_files checkpoints "$ts")" <<<"$LISTING" &&
+      grep -qxF "manifests/manifest_${ts}.json.age" <<<"$LISTING"; then
+      echo "$ts"
+    fi
+  done <<<"$RUNS" | if $PITR; then cat; else tail -1; fi
+}
+
 # Timestamps of the runs present in the listing on stdin, oldest first.
 run_timestamps() {
   grep -oE "^(mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
@@ -132,6 +145,8 @@ fi
 
 SELECTED=""
 while read -r ts; do
+  # Checkpoints-only runs are not candidates for the other stores.
+  [[ "${PARTS[*]}" != checkpoints ]] && ! grep -qE "^(mysql|mysql-core|risk)/[^/]*_${ts}\." <<<"$LISTING" && continue
   missing="$(missing_files "$ts")"
   if [ -z "$missing" ]; then
     log "  run ${ts}: complete"
@@ -164,6 +179,12 @@ for part in "${PARTS[@]}"; do
 done
 FILES+=("manifests/manifest_${SELECTED}.json.age")
 ok "Selected run ${SELECTED} (${#FILES[@]} file(s))"
+NEWER=""
+while read -r ts; do
+  NEWER="$ts"
+  FILES+=("$(component_files checkpoints "$ts")" "manifests/manifest_${ts}.json.age")
+done < <(newer_checkpoints "$SELECTED")
+[ -z "$NEWER" ] || ok "Newer checkpoints up to run ${NEWER}"
 if $PITR; then
   ARCHIVES=0
   while read -r file; do
@@ -200,7 +221,8 @@ done
 
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
-point="--timestamp ${SELECTED}"
-! $PITR || point="--until <instant, UTC>"
+# No --timestamp: restore-k8s.sh would then skip the newer checkpoints.
+point=""
+! $PITR || point="--until <instant, UTC> "
 banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \
-  "  bash scripts/restore-k8s.sh ${point} --components $(IFS=,; echo "${PARTS[*]}")"
+  "  bash scripts/restore-k8s.sh ${point}--components $(IFS=,; echo "${PARTS[*]}")"

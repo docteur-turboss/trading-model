@@ -38,4 +38,24 @@ describe("MySqlSignalDocumentStore", () => {
 			'{"assetIds":["AAPL"],"eventTypes":[]}',
 		]);
 	});
+
+	it("reads the documents first seen since a date", async () => {
+		MOCK_QUERY.mockResolvedValue([
+			[
+				{
+					id: DOC.id,
+					first_seen_at: new Date(DOC.publishedAt),
+					enrichment_result: DOC.enrichment,
+				},
+			],
+		]);
+
+		await expect(MySqlSignalDocumentStore.findSince(0)).resolves.toEqual([
+			{
+				...DOC.enrichment,
+				id: DOC.id,
+				firstSeenAt: Date.parse(DOC.publishedAt),
+			},
+		]);
+	});
 });

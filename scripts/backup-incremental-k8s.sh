@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-#  Trading Model — Incremental Backup (Kubernetes): hourly MySQL binlog
-#  archives (ADR-0031, RPO 1 h):
+#  Trading Model — Incremental Backup (Kubernetes): MySQL binlog archives
+#  (ADR-0031) and the staged trainer checkpoints (RPO 1 h):
 #  docs/deployment/BACKUP_DR.md#point-in-time-archives-adr-0031.
-#  Usage:  bash scripts/backup-incremental-k8s.sh [--components mysql]
+#  Usage:  bash scripts/backup-incremental-k8s.sh [--components mysql,checkpoints]
 #          BACKUP_DIR=/backups BACKUP_AGE_RECIPIENTS=age1... BACKUP_S3_BUCKET=s3://...
 #          INCREMENTAL_RETENTION_HOURS=72
 #  The state is in the archive names only (see backup-lib.sh).
@@ -12,7 +12,9 @@ set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
-COMPONENTS="mysql"
+COMPONENTS="mysql,checkpoints"
+# shellcheck disable=SC2034 # read by backup-lib.sh, sourced below
+DRY_RUN=false
 INCREMENTAL_RETENTION_HOURS="${INCREMENTAL_RETENTION_HOURS:-72}"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
 METRICS_FILE="${METRICS_FILE:-}"
@@ -118,6 +120,8 @@ IFS=',' read -ra PARTS <<< "$COMPONENTS"
 for part in "${PARTS[@]}"; do
   case "$part" in
     mysql)                   archive_binlogs ;;
+    # A run of its own in a manifest, so that resolve_backup picks it.
+    checkpoints)             adopt_dump checkpoints 1800 ;;
     *)                       fail "Unknown component: ${part}"; write_metric "$part" 0 ;;
   esac
 done
@@ -129,6 +133,8 @@ report_pitr_gaps
 # Every archive still here, not only this run's: a copy that failed earlier
 # is caught up now, so the chain off-site has no hole.
 record_incremental_archives
+# A failure is counted by write_metric (component "manifest").
+write_manifest || true
 upload_offsite
 finalize_metrics
 

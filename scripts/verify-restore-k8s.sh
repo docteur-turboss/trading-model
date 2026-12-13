@@ -86,7 +86,7 @@ check_manifest() {
     warn "run manifest: BACKUP_DIR not set or without manifests: no count comparison"
     return
   fi
-  manifest="$(manifests_newest_first | head -1)"
+  manifest="$(newest_manifest_holding mysql)"
   [ -n "$manifest" ] || { warn "run manifest: none found: no count comparison"; return; }
   if ! content="$(open_backup "$manifest" </dev/null 2>/dev/null)"; then
     fail "run manifest: ${manifest} cannot be read (BACKUP_AGE_IDENTITY?)"

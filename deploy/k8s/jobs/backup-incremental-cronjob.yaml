@@ -1,11 +1,12 @@
-#  Hourly MySQL binlog archives for point-in-time recovery (ADR-0031: RPO 1 h)
-#  Runs backup-incremental-k8s.sh at minute 30 of every hour, away from the
+#  MySQL binlog archives for point-in-time recovery (ADR-0031) and the trainer
+#  checkpoints staged by db-backup-volumes (RPO 1 h). Runs
+#  backup-incremental-k8s.sh at minutes 15 and 45, away from the
 #  02:00 daily dump (db-backup), on the same volume, encryption and off-site
 #  store. Archives are kept 72 h (INCREMENTAL_RETENTION_HOURS); past that only
 #  the daily dumps remain. Restore: restore-k8s.sh --until <instant>.
 #
 #  Metrics: /backups/metrics/backup-incremental.prom, every series labelled
-#  run="incremental" (component mysql-binlog), served next to the daily job's by
+#  run="incremental" (components mysql-binlog, checkpoints), served next to the daily job's by
 #  backup-metrics-exporter. Alerts: BackupIncrementalStale (2 h),
 #  BackupIncrementalFailed, BackupPitrGap (backup_pitr_gap: chain broken
 #  after the newest daily dump). Every run copies every local archive
@@ -17,19 +18,19 @@ metadata:
   labels:
     app.kubernetes.io/component: backup
   annotations:
-    description: "Hourly archive of MySQL binlogs for point-in-time recovery"
+    description: "Archive of MySQL binlogs and trainer checkpoints, every 30 min"
 spec:
-  schedule: "30 * * * *"
+  schedule: "15,45 * * * *"
   concurrencyPolicy: Forbid
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3
   startingDeadlineSeconds: 300
   jobTemplate:
     spec:
-      # One retry: the next hourly run catches up anyway (the archive names
+      # One retry: the next run catches up anyway (the archive names
       # carry the chain state).
       backoffLimit: 1
-      activeDeadlineSeconds: 3000
+      activeDeadlineSeconds: 1500
       ttlSecondsAfterFinished: 21600
       template:
         metadata:
@@ -49,7 +50,7 @@ spec:
                 - |
                   set -euo pipefail
                   /scripts/backup-incremental-k8s.sh \
-                    --components mysql
+                    --components mysql,checkpoints
               # Keys of the Secret as they are: BACKUP_S3_BUCKET, AWS_* and BACKUP_S3_SECONDARY_*.
               envFrom:
                 - secretRef:
