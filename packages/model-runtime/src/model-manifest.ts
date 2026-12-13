@@ -114,6 +114,9 @@ export const ModelManifestSchema = z.object({
 			maxExposureFraction: z.number().min(0).max(1),
 			/** ADR-0076 step 5: largest share of the equity in one sector, an allocator input; absent: no limit. */
 			maxConcentration: z.number().min(0).max(1).optional(),
+			/** ADR-0076 §8 allocator limits, fractions of capital; absent: no limit. */
+			maxDrawdown: z.number().min(0).max(1).optional(),
+			maxVar: z.number().min(0).max(1).optional(),
 		})
 		.optional(),
 	metrics: ModelMetricsSchema,
