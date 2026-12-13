@@ -5,24 +5,24 @@
  *
  * Images are read from docker-compose.yml so tests and the stack never drift.
  */
-const { MySqlContainer } = require('@testcontainers/mysql');
-const { RedisContainer } = require('@testcontainers/redis');
-const { composeImage } = require('./compose-image.cjs');
+const { MySqlContainer } = require("@testcontainers/mysql");
+const { RedisContainer } = require("@testcontainers/redis");
+const { composeImage } = require("./compose-image.cjs");
 
 const STARTERS = {
-  async redis() {
-    const container = await new RedisContainer(composeImage('redis')).start();
-    return { container, env: { TEST_REDIS_URL: container.getConnectionUrl() } };
-  },
-  async mysql() {
-    const container = await new MySqlContainer(composeImage('mysql')).start();
-    return { container, env: { TEST_MYSQL_URI: container.getConnectionUri() } };
-  },
+	async redis() {
+		const container = await new RedisContainer(composeImage("redis")).start();
+		return { container, env: { TEST_REDIS_URL: container.getConnectionUrl() } };
+	},
+	async mysql() {
+		const container = await new MySqlContainer(composeImage("mysql")).start();
+		return { container, env: { TEST_MYSQL_URI: container.getConnectionUri() } };
+	},
 };
 
 module.exports = async function globalSetup(_globalConfig, projectConfig) {
-  const databases = projectConfig.globals.__TEST_DATABASES__ ?? [];
-  const started = await Promise.all(databases.map((db) => STARTERS[db]()));
-  globalThis.__TEST_DB_CONTAINERS__ = started.map(({ container }) => container);
-  for (const { env } of started) Object.assign(process.env, env);
+	const databases = projectConfig.globals.__TEST_DATABASES__ ?? [];
+	const started = await Promise.all(databases.map((db) => STARTERS[db]()));
+	globalThis.__TEST_DB_CONTAINERS__ = started.map(({ container }) => container);
+	for (const { env } of started) Object.assign(process.env, env);
 };
