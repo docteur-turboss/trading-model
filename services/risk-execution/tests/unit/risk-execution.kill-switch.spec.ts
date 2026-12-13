@@ -97,6 +97,27 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(restarted.global()).toBe("audit_outbox_overflow");
 	});
 
+	it("a dropped audit event wins over a re-arm queued before it", async () => {
+		const emitted: unknown[] = [];
+		const ctx = await started({
+			emit: (event, fields) =>
+				event === "kill_switch.engaged" && emitted.push(fields),
+		});
+		// Queued while the switch is off: it runs after `auditLost` set the flag, and clears it.
+		const rearm = ctx.svc.rearm(GLOBAL, "reviewed", "ops");
+		await Promise.all([rearm, ctx.svc.auditLost()]);
+		expect(ctx.global()).toBe("audit_outbox_overflow");
+		expect(emitted).toEqual([
+			{
+				mode: "paper",
+				scope: "global",
+				symbol: null,
+				reason: "audit_outbox_overflow",
+				actor: "system",
+			},
+		]);
+	});
+
 	it("drawdown replaces an earlier reason: only the owner re-arms", async () => {
 		const ctx = await started();
 		await ctx.svc.engage(GLOBAL, "daily_loss", "system");
