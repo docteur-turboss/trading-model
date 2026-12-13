@@ -430,7 +430,7 @@ export class SignalCollector {
 		return fetchFailure;
 	}
 
-	/** Recounts the day from the stored documents: a failure is repaired by the next feed. */
+	/** Recounts the current day: after a failure, the next feed of the same day repairs it. */
 	private async _saveAggregates(): Promise<void> {
 		const now = this._deps.now();
 		// The day before yesterday: 48 h before any document of today.
