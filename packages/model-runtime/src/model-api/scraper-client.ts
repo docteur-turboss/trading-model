@@ -57,8 +57,8 @@ export class ScraperClient {
 		signal?: AbortSignal
 	): Promise<OrderBookSnapshot[]> {
 		const books: OrderBookSnapshot[] = [];
-		let start: number | undefined = from;
-		while (start !== undefined && start < to) {
+		let start = from;
+		while (start < to) {
 			const page: z.infer<typeof BookPage> | undefined = await this._http.get(
 				serviceUrl(
 					ServiceInstanceName.FinancialScraperService,
@@ -73,7 +73,10 @@ export class ScraperClient {
 			books.push(...page.rows);
 			const last: OrderBookSnapshot | undefined =
 				page.rows[page.rows.length - 1];
-			start = page.truncated && last ? last.timestamp + 1 : undefined;
+			if (!(page.truncated && last)) {
+				break;
+			}
+			start = last.timestamp + 1;
 		}
 		return books;
 	}

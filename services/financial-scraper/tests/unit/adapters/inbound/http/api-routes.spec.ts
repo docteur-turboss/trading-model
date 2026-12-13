@@ -48,6 +48,7 @@ jest.mock(
 import {
 	decodeCursor,
 	encodeCursor,
+	MAX_BOOK_PAGE_LIMIT,
 	MAX_PAGE_LIMIT,
 	MAX_SIGNALS_PER_ANSWER,
 	SCRAPER_API,
@@ -281,7 +282,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 		it.each([
 			"from=2026-10-29&to=2026-10-28",
 			"from=2026-10-28",
-			`${WINDOW}&limit=${MAX_PAGE_LIMIT + 1}`,
+			`${WINDOW}&limit=${MAX_BOOK_PAGE_LIMIT + 1}`,
 		])("answers 400 for %s", async (search) => {
 			const { status } = await ask(search);
 
