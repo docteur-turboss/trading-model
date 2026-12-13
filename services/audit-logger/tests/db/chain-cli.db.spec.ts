@@ -126,9 +126,9 @@ describe("chain-cli against a real MySQL and an S3 anchor store", () => {
 			acknowledgements: [],
 		});
 
-		await expect(cli(["acknowledge-loss", "1", "typo"])).rejects.toThrow(
-			"No loss detected"
-		);
+		await expect(
+			cli(["acknowledge-loss", "op-01", "1", "typo"])
+		).rejects.toThrow("No loss detected");
 
 		// A restore from an older backup: events from sequence 4 on are gone.
 		await db().query("DELETE FROM audit_events WHERE chain_sequence >= 4");
@@ -139,11 +139,17 @@ describe("chain-cli against a real MySQL and an S3 anchor store", () => {
 		expect(broken.code).toBe(1);
 		expect(JSON.parse(broken.out).verification.broken).not.toBeNull();
 
-		await expect(cli(["acknowledge-loss", "1", "typo"])).rejects.toThrow(
-			"from 4 to 4, got 1"
-		);
+		await expect(
+			cli(["acknowledge-loss", "op-01", "1", "typo"])
+		).rejects.toThrow("from 4 to 4, got 1");
 
-		const ack = await cli(["acknowledge-loss", "4", "restore", "drill"]);
+		const ack = await cli([
+			"acknowledge-loss",
+			"op-01",
+			"4",
+			"restore",
+			"drill",
+		]);
 		expect(ack).toMatchObject({
 			code: 0,
 			out: "Loss acknowledged from sequence 4",
@@ -156,7 +162,7 @@ describe("chain-cli against a real MySQL and an S3 anchor store", () => {
 		expect(report.acknowledgements).toEqual([
 			expect.objectContaining({
 				fromSequence: 4,
-				reason: "restore drill",
+				reason: "by op-01: restore drill",
 				acknowledgedAt: expect.any(String),
 			}),
 		]);
@@ -189,7 +195,9 @@ describe("chain-cli against a real MySQL and an S3 anchor store", () => {
 			await writeChainAndAnchor(3);
 			expect((await spawnCli(["report"])).code).toBe(0);
 			// A refused command (thrown error) exits 1.
-			expect((await spawnCli(["acknowledge-loss", "1", "typo"])).code).toBe(1);
+			expect(
+				(await spawnCli(["acknowledge-loss", "op-01", "1", "typo"])).code
+			).toBe(1);
 
 			await db().query("DELETE FROM audit_events WHERE chain_sequence >= 2");
 			expect((await spawnCli(["report"])).code).toBe(1);
