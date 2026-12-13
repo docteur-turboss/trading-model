@@ -53,7 +53,8 @@ met for its data, which is recovered to within 1 hour.
 **Loss of the single host:** recovery takes about **one day**, cluster creation
 included, more than the 4 h data-store RTO
 ([tabletop of 2026-12-13](dr-exercise-log.md#2026-12-13--tabletop-loss-of-the-host-and-of-the-operator-key-issue-1136);
-steps: [Recovery Sheet](../operations/recovery-sheet.md)).
+steps: [Recovery Sheet](../operations/recovery-sheet.md)). This holds once the off-site bucket is
+outside the host (issue #1148); until then the backups are lost with the host (#1943).
 
 ## 3. Disaster Scenarios
 
