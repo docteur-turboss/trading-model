@@ -144,11 +144,15 @@ expected="checkpoints/checkpoints_${GOOD}.tar.gz.age
 manifests/manifest_${GOOD}.json.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
 risk/risk_${GOOD}.tar.gz.age"
+# The newer checkpoints of BROKEN come along, as an hourly run's would (#4164).
+newer="checkpoints/checkpoints_${BROKEN}.tar.gz.age
+manifests/manifest_${BROKEN}.json.age"
+expected="$(printf '%s\n' "$expected" "$newer" | sort)"
 check "the newest complete run (${GOOD}) and its manifest are fetched, not ${BROKEN} (a dump missing) nor ${NOMANIFEST} (no manifest)" \
 	test "$(files "$DEST")" = "$expected"
 same=true
 while read -r file; do
-	cmp -s "$DEST/$file" "$WORK/local/$GOOD/$file" || same=false
+	cmp -s "$DEST/$file" "$WORK/local/$(grep -oE "$TS_PATTERN" <<<"$file")/$file" || same=false
 done <<<"$expected"
 check "fetched files are byte-identical to the uploaded ones" "$same"
 readable_without_key() { gunzip -t <"$DEST/mysql/financial_scraper_${GOOD}.sql.gz.age" 2>/dev/null; }
@@ -164,6 +168,7 @@ restore_lookup() {
 layout=true
 for key in mysql checkpoints risk; do
 	for ts in latest "$GOOD"; do
+		[ "$key $ts" != "checkpoints latest" ] || continue
 		resolved="$(restore_lookup "$DEST" "$ts" "$key")" || resolved=""
 		case "$resolved" in
 		"$DEST"/*"$GOOD"*) ;;
@@ -172,7 +177,7 @@ for key in mysql checkpoints risk; do
 	done
 done
 check "restore-k8s.sh finds every component of ${GOOD} through its manifest, checksums verified" "$layout"
-check "prints the restore command" said "restore-k8s.sh --timestamp ${GOOD}"
+check "prints the restore command" said "restore-k8s.sh  --components"
 
 echo "--timestamp"
 check "a run without manifest is refused even with --timestamp" \
@@ -200,7 +205,7 @@ check "exit 1 with --pitr on a run without starting points (taken before ADR-003
 expected="$(printf '%s\n' "checkpoints/checkpoints_${GOOD}.tar.gz.age" \
 	"manifests/manifest_${GOOD}.json.age" \
 	"mysql/financial_scraper_${GOOD}.pitr.age" "mysql/financial_scraper_${GOOD}.sql.gz.age" \
-	"risk/risk_${GOOD}.tar.gz.age"; echo "$ARCHIVES_AFTER")"
+	"risk/risk_${GOOD}.tar.gz.age"; echo "$ARCHIVES_AFTER"; echo "$newer")"
 expected="$(sort <<<"$expected" | grep .)"
 pitr_fetched() {
 	fetched "$WORK/fetched-pitr" "$expected" --pitr &&
@@ -217,10 +222,10 @@ echo "--dry-run"
 dry_run() {
 	fetch --dest "$WORK/fetched-dry" --dry-run &&
 		[ ! -e "$WORK/fetched-dry" ] &&
-		[ "$(grep -c "Would fetch" "$WORK/out")" = 4 ] &&
+		[ "$(grep -c "Would fetch" "$WORK/out")" = 6 ] &&
 		said "$GOOD"
 }
-check "lists the 4 files of ${GOOD} (manifest included) and copies nothing" dry_run
+check "lists ${GOOD} (manifest included) and the newer checkpoints, and copies nothing" dry_run
 
 echo "--tier (BACKUP_OFFSITE_LAYOUT=tiered)"
 TIERED=2026-11-02_030000

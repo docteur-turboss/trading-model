@@ -9,7 +9,8 @@
 #
 #  Details: docs/deployment/BACKUP_DR.md, "Restore Procedures". Stop the writers
 #  first. Every component and archive is checked before the first write; without
-#  --timestamp all components come from ONE run. Exits 1 when any step fails.
+#  --timestamp all components come from ONE run, except checkpoints: the newest
+#  one (at or before --until). Exits 1 when any step fails.
 
 set -euo pipefail
 
@@ -226,6 +227,8 @@ restore_mysql() {
 
 restore_checkpoints() {
   log "Starting checkpoints restore..."
+  # Trained agents do not depend on the other stores: the hourly runs count.
+  local RESTORE_TIMESTAMP="$REQUESTED_TIMESTAMP"
   resolve_and_verify checkpoints || return 0
   local file="$RESOLVED_FILE"
 
@@ -373,7 +376,10 @@ resolve_helper_image() {
 # One run for every component (backup-lib.sh select_common_run), before the
 # banner prints the timestamp.
 parse_parts restore
-if ! select_common_run "${PARTS[@]}"; then
+REQUESTED_TIMESTAMP="$RESTORE_TIMESTAMP"
+COMMON=()
+for part in "${PARTS[@]}"; do [ "$part" = checkpoints ] || COMMON+=("$part"); done
+if ! select_common_run ${COMMON[@]+"${COMMON[@]}"}; then
   echo "Restore REFUSED: nothing was touched"
   exit 1
 fi

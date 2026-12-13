@@ -11,7 +11,7 @@ disposable stack, no reference data.
 | Data Store                    | Service                                       | Criticality | RPO (actual)           | RTO Target |
 | ----------------------------- | --------------------------------------------- | ----------- | ---------------------- | ---------- |
 | MySQL `financial_scraper`     | financial-scraper, audit-logger (`audit_events`, `audit_chain_state`) | Critical    | 1 h (hourly binlog archive; point in time over the last 72 h) | 4 hours    |
-| Trained agents                | trader-trainer (checkpoint files)             | Medium      | 24 h (daily tar)       | 1 hour     |
+| Trained agents                | trader-trainer (checkpoint files)             | Medium      | 1 h (tar every 30 min) | 1 hour     |
 | `risk-execution-pvc` (`state.json`, `paper-ledger.json`) | risk-execution (kill switch, orders, positions; paper ledger, ADR-0064) | High | 24 h (daily tar, K8s only; `--until` restores the daily run at or before the instant) | 1 hour (a missing state starts with the kill switch on until an operator re-arms) |
 | SOPS age keys (`SOPS_AGE_KEY`) | `deploy.yml`: decrypt `deploy/k8s/overlays/<env>/secrets.enc.yaml` ([secrets.md](secrets.md)) | Critical | Never in the cluster: password manager and GitHub environment secret | None (nothing to restore) |
 | Redis                         | bus journal and dead streams (ADR-0048, ADR-0073), readiness | High (journal), Low (rest) | Not backed up: journal protected by AOF only | Journal not rebuildable; rest rebuilt |
@@ -39,8 +39,10 @@ The CronJob `db-backup` (`deploy/k8s/jobs/backup-cronjob.yaml`) runs daily at
 2:00 AM with the `backup-tools` image and the `backup-scripts` ConfigMap.
 
 `checkpoints` and `risk` are dumped by the CronJob
-`db-backup-volumes` at 1:00 into `staging/` on `backup-data`; `db-backup`
-takes into its run the dumps staged less than 4 h before (ADR-0094).
+`db-backup-volumes` at minutes 5 and 35 into `staging/` on `backup-data`;
+`db-backup` takes into its run the dumps staged less than 4 h before
+(ADR-0094), and `db-backup-incremental` the checkpoints staged less than 1 h
+before.
 
 ```bash
 # Manual run
@@ -57,9 +59,10 @@ Each dump also records its point-in-time starting point (`*.pitr.age`).
 #### Point-in-time archives (ADR-0031)
 
 The CronJob `db-backup-incremental` runs `scripts/backup-incremental-k8s.sh`
-every hour at minute 30
+at minutes 15 and 45
 ([ADR-0031](../adr/0031-point-in-time-recovery-hourly-archives.md)). **RPO:
-1 h** for MySQL (`mysql/binlog/<server_uuid>/`).
+1 h** for MySQL (`mysql/binlog/<server_uuid>/`) and for the trainer
+checkpoints (a run of their own, with its manifest).
 
 - A binlog purged (MySQL keeps them 4 days) before being archived is a failure (`backup_last_status{…,run="incremental"} 0`):
   restore `--until` across the gap is refused
@@ -102,7 +105,8 @@ One run per restore, so that components of different nights are never mixed
 
 | Invocation | Backup restored for each requested component |
 | ---------- | -------------------------------------------- |
-| no `--timestamp` (`latest`) | ONE run for all the requested components: the newest whose manifest lists every one of them; its timestamp is printed. A run missing a component (that dump failed) or whose listed file is gone is skipped. No such run: exit 1, nothing touched. Files without manifest are never picked: with no manifest at all the restore refuses |
+| no `--timestamp` (`latest`), `checkpoints` | the newest run that lists it (at or before `--until`), whatever the other components take. After a lost or emptied volume, pass `--until <instant of the loss>`: later runs hold the new volume |
+| no `--timestamp` (`latest`), other components | ONE run for all of them: the newest whose manifest lists every one of them; its timestamp is printed. A run missing a component (that dump failed) or whose listed file is gone is skipped. No such run: exit 1, nothing touched. Files without manifest are never picked: with no manifest at all the restore refuses |
 | no `--timestamp`, `--allow-mixed-runs` | the previous rule, on purpose: each component from the newest run whose manifest lists it, one warning per component naming its run. components may then come from different nights: last resort only |
 | `--timestamp <ts>`, run with manifest | that run; refused (exit 1) when its manifest does not list the component |
 | `--timestamp <ts>`, run without manifest | refused (exit 1): runs without a manifest are no longer restorable |
@@ -212,6 +216,8 @@ off-site layout (`scripts/backup-lib.sh`):
   `backup-data` PVC is sized for dailies only), `RETENTION_LONG_COMPONENTS`
   (default `mysql-core`), `BACKUP_OFFSITE_LAYOUT` (`tiered` by
   default, or `flat`: the bucket root).
+- The `checkpoints` runs of `db-backup-incremental` (48 a day) follow the daily
+  tier: 30 days on `backup-data`, 31 days off-site.
 - `checkpoints` and `risk` are never promoted:
   [data minimisation](../compliance/data-retention-policy.md#backups-and-data-minimisation).
 - Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
@@ -439,7 +445,7 @@ decryption) and writes nothing: **exit 1, nothing touched**, on a gap, a wrong
 key, a damaged file, a dump without `.pitr`, or archives stopping before the
 instant (pick an earlier one, or run `db-backup-incremental` by hand first).
 
-Without `--components`, the checkpoints and `risk` are also restored, from the newest daily run before the instant.
+Without `--components`, the checkpoints and `risk` are also restored, from the newest run before the instant that holds them (daily for `risk`).
 
 **Stop every writer first** (financial-scraper,
 audit-logger): a row written between the dump restore and the

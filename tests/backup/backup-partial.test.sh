@@ -127,6 +127,16 @@ check "$script --allow-mixed-runs: per-component runs, one warning each" out_lin
 	'mysql: taken from run 2026-11-01_020000 on its own' \
 	'risk: taken from run 2026-11-02_020000 on its own'
 
+# An hourly run of db-backup-incremental holds checkpoints only (#4164).
+new_run 2026-11-02_031500
+mkdir -p "$BACKUP_DIR/checkpoints"
+write_dump checkpoints "$BACKUP_DIR/checkpoints/checkpoints_${TIMESTAMP}.tar.gz.age" printf 'ckpt' 2>/dev/null
+write_manifest 2>/dev/null
+out="$(restore_dry "$script" --components mysql,checkpoints || true)"
+check "$script: checkpoints from their newest run, MySQL from the common one" out_lines \
+	'Restoring mysql from: .*financial_scraper_2026-11-01_020000' \
+	'Restoring checkpoints from: .*checkpoints_2026-11-02_031500'
+
 echo "--timestamp refuses a component the run did not back up"
 if out="$(restore_dry "$script" --components mysql --timestamp 2026-11-02_020000)"; then
 	failed "$script restored MySQL from a run whose MySQL dump failed"

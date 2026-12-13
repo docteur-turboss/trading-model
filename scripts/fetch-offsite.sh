@@ -63,6 +63,19 @@ pitr_archives() {
   done
 }
 
+# Hourly checkpoint runs after run `$1` (none with --timestamp): the newest, or
+# with --pitr all of them, for restore-k8s.sh --until to pick from.
+newer_checkpoints() {
+  local ts
+  [[ -z "$TIMESTAMP" && " ${PARTS[*]} " == *" checkpoints "* ]] || return 0
+  while read -r ts; do
+    if [[ "$ts" > "$1" ]] && grep -qxF "checkpoints/checkpoints_${ts}.tar.gz.age" <<<"$LISTING" &&
+      grep -qxF "manifests/manifest_${ts}.json.age" <<<"$LISTING"; then
+      echo "$ts"
+    fi
+  done <<<"$RUNS" | if $PITR; then cat; else tail -1; fi
+}
+
 # Timestamps of the runs present in the listing on stdin, oldest first.
 run_timestamps() {
   grep -oE "^(mysql(-core)?/financial_scraper_${TS_PATTERN}|checkpoints/checkpoints_${TS_PATTERN}|manifests/manifest_${TS_PATTERN})" |
@@ -132,6 +145,8 @@ fi
 
 SELECTED=""
 while read -r ts; do
+  # Hourly checkpoint-only runs are not candidates for the other stores.
+  [[ "${PARTS[*]}" != checkpoints ]] && ! grep -qE "^(mysql|mysql-core|risk)/[^/]*_${ts}\." <<<"$LISTING" && continue
   missing="$(missing_files "$ts")"
   if [ -z "$missing" ]; then
     log "  run ${ts}: complete"
@@ -164,6 +179,13 @@ for part in "${PARTS[@]}"; do
 done
 FILES+=("manifests/manifest_${SELECTED}.json.age")
 ok "Selected run ${SELECTED} (${#FILES[@]} file(s))"
+NEWER=""
+while read -r ts; do
+  [ -n "$ts" ] || continue
+  NEWER="$ts"
+  FILES+=("checkpoints/checkpoints_${ts}.tar.gz.age" "manifests/manifest_${ts}.json.age")
+done < <(newer_checkpoints "$SELECTED")
+[ -z "$NEWER" ] || ok "Newer checkpoints up to run ${NEWER}"
 if $PITR; then
   ARCHIVES=0
   while read -r file; do
@@ -201,6 +223,8 @@ done
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
 point="--timestamp ${SELECTED}"
+# Without --timestamp, restore-k8s.sh takes the newer checkpoints by itself.
+[ -z "$NEWER" ] || point=""
 ! $PITR || point="--until <instant, UTC>"
 banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \
   "  bash scripts/restore-k8s.sh ${point} --components $(IFS=,; echo "${PARTS[*]}")"

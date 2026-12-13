@@ -194,6 +194,35 @@ write_dump() {
 	DUMP_ROWS=""
 }
 
+# Path, relative to BACKUP_DIR, of this run's dump of volume component `$1`.
+volume_file() {
+  echo "$1/$1_${TIMESTAMP}.tar.gz${AGE_SUFFIX}"
+}
+
+# Component `$1` of this run: the dump db-backup-volumes staged less than `$2`
+# seconds ago. A link, not a move: the daily and hourly runs both take it.
+adopt_dump() {
+  local key="$1" max_age="$2" rel staged epoch sum
+  rel=$(volume_file "$1")
+  local file="${BACKUP_DIR}/${rel}"
+  if $DRY_RUN; then
+    warn "[DRY-RUN] Would adopt the staged ${key} dump"
+    return
+  fi
+  staged=$(echo "${BACKUP_DIR}/staging/${key}_"*)
+  IFS='_.' read -r epoch sum _ <<<"${staged##*/"${key}"_}"
+  mkdir -p "$(dirname "$file")"
+  if [ -f "$staged" ] && (($(date +%s) - epoch < max_age)) && ln -f "$staged" "$file"; then
+    record_output "$file"
+    MANIFEST_ENTRIES+=("{\"component\":\"${key}\",\"path\":\"${rel}\",\"size\":$(file_size "$file"),\"sha256\":\"${sum}\"}")
+    ok "${key} backup complete (staged by db-backup-volumes)"
+    write_metric "$key" 1
+  else
+    fail "No ${key} dump staged in the last $((max_age / 60)) min: run db-backup-volumes"
+    write_metric "$key" 0
+  fi
+}
+
 # Writes this run's manifest (`manifests/manifest_<TIMESTAMP>.json`, sealed)
 # atomically, one entry per line: the restore scripts read it without jq.
 # Returns 1 (metric component "manifest" 0) when it cannot be written.
@@ -309,7 +338,7 @@ newest_run() {
 		for key in "$@"; do
 			read_manifest_entry "$key" "$manifest" || return 1
 			if [ -z "$MANIFEST_ENTRY" ]; then
-				log "run ${stamp} skipped: ${key} is not in its manifest (that dump failed)"
+				log "run ${stamp} skipped: ${key} is not in its manifest (hourly checkpoints run, or that dump failed)"
 				complete=false
 				break
 			fi
@@ -573,9 +602,9 @@ _upload_offsite_to() {
 				echo "$file" >>"$work/${tier}.list"
 			done
 		done
-		# Daily run (it writes a manifest): promoted runs of earlier days whose
+		# Daily run only: promoted runs of earlier days whose
 		# weekly / monthly copy failed are sent again (offsite_catchup).
-		if printf '%s\n' "${OUTPUTS[@]}" | grep -q '^manifests/'; then
+		if [ "${BACKUP_RUN:-}" != incremental ] && printf '%s\n' "${OUTPUTS[@]}" | grep -q '^manifests/'; then
 			while read -r tier file; do
 				[ -n "$file" ] && echo "$file" >>"$work/${tier}.list"
 			done < <(offsite_catchup)
