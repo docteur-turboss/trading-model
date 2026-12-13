@@ -4,6 +4,7 @@ import {
 	contiguousCandles,
 	FEATURE_LOOKBACK,
 } from "@trading-model/model-runtime/features/feature-builder";
+import { addMarketGroups } from "@trading-model/model-runtime/features/market-groups";
 import {
 	applySignalNorms,
 	asOfSignalInputs,
@@ -11,6 +12,7 @@ import {
 	signalKey,
 	signalNorms,
 } from "@trading-model/model-runtime/features/signal-features";
+import type { OrderBookSnapshot } from "@trading-model/model-runtime/model-api/scraper-client";
 import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
 import type { WindowSet } from "../genetic-algorithm/generation-types";
 import type { MarketStep } from "../genetic-algorithm/genome";
@@ -75,8 +77,16 @@ export class WindowSplitter {
 	constructor(
 		private readonly _states: Map<TradingSymbol, SymbolState>,
 		/** Signal metrics fed to the network (FEATURE_SIGNAL_INPUTS); empty: market inputs only. */
-		readonly signalKeys: readonly string[] = []
+		readonly signalKeys: readonly string[] = [],
+		/** FEATURE_MARKET_INPUT_GROUPS (ADR-0099): higher-cadence candles and order book inputs. */
+		readonly marketGroups = false
 	) {}
+
+	private readonly _books = new Map<TradingSymbol, OrderBookSnapshot[]>();
+
+	setOrderBooks(symbol: TradingSymbol, books: OrderBookSnapshot[]): void {
+		this._books.set(symbol, books);
+	}
 
 	private readonly _signals = new Map<TradingSymbol, Map<string, Signal[]>>();
 	private readonly _signalNorms = new Map<
@@ -132,6 +142,9 @@ export class WindowSplitter {
 			steps.forEach((step, idx) => {
 				step.features.signals = inputs[idx];
 			});
+		}
+		if (this.marketGroups) {
+			addMarketGroups(steps, state.candles, this._books.get(symbol));
 		}
 		return steps;
 	}
