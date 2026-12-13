@@ -7,6 +7,7 @@ import {
 	describe,
 	expect,
 	it,
+	jest,
 } from "@jest/globals";
 import {
 	CandleInterval,
@@ -325,6 +326,7 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 			orderBook({ source: SourceType.Nyse, asks: new Set() }),
 		]);
 
+		const sent = jest.spyOn(Object.getPrototypeOf(DATABASE.promise()), "query");
 		const books = await selectOrderBooks(DATABASE, {
 			symbol: SYMBOL,
 			market: MarketType.Crypto,
@@ -344,6 +346,12 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 				],
 				asks: [[100.75, 1.5]],
 			},
+		]);
+		const [sql, params] = sent.mock.calls[0] as [string, unknown[]];
+		sent.mockRestore();
+		// A range on the primary key, not a scan of the table.
+		await expect(query(`EXPLAIN ${sql}`, params)).resolves.toMatchObject([
+			{ type: "range", key: "PRIMARY" },
 		]);
 	});
 });
