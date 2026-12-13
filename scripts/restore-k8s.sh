@@ -17,7 +17,7 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 RESTORE_TIMESTAMP="${RESTORE_TIMESTAMP:-latest}"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
-K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
+K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
 # Helper pod writing the risk volume; default: resolve_helper_image (issue #323).
 RESTORE_HELPER_IMAGE="${RESTORE_HELPER_IMAGE:-}"
 RESTORE_FAILURES=0
