@@ -13,6 +13,8 @@ The project owner chose on 2026-11-03 (issue #291): **RPO 1 h**; keep the freque
 
 ## Decision
 
+**Note (2026-12-13, #4164):** `db-backup-incremental` now runs every 30 minutes and also copies the trainer checkpoints staged by `db-backup-volumes` (ADR-0094), in a run of their own: their RPO is 1 h too.
+
 ### RPO and retention
 
 | Data | RPO | Point-in-time window | Older |

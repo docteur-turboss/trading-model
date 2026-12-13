@@ -1,7 +1,7 @@
 #  Daily purge of market data and signals older than
 #  the retention period (ADR-0051, issue #534)
 #  Runs retention-mysql.sh at 03:30 UTC (after the 02:00 daily dump, away from
-#  the hourly :30 incremental run's busiest minute: Forbid is per CronJob, the
+#  the :15 and :45 incremental runs: Forbid is per CronJob, the
 #  deletes land in the binlogs the incremental job archives, as expected).
 #  Connects as the `retention` MySQL user (SELECT, DELETE on market_candles,
 #  market_tickers, market_order_books, signals, signal_documents only; created by db-migrate-user).

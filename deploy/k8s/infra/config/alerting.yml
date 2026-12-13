@@ -131,7 +131,7 @@ groups:
           description: 'The db-backup CronJob stopped running (suspended, failing to start or stuck): no new backup is being taken.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
-      # Point-in-time archives (ADR-0031): hourly, so 2 h = two missed runs.
+      # Point-in-time archives (ADR-0031): every 30 min, so 2 h = several missed runs.
       - alert: BackupIncrementalStale
         expr: 'time() - backup_last_success_timestamp{run="incremental"} > 7200'
         for: 5m
@@ -139,7 +139,7 @@ groups:
           severity: critical
         annotations:
           summary: 'Point-in-time archive stale: {{ $labels.component }}'
-          description: 'No {{ $labels.component }} archive for more than 2 hours (db-backup-incremental runs hourly): the 1 h RPO is no longer met.'
+          description: 'No {{ $labels.component }} archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupIncrementalMissing
@@ -155,7 +155,7 @@ groups:
       # A run of a flux failed (S3, pod, binlog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component="mysql-binlog"} == 0'
+        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|checkpoints"} == 0'
         for: 5m
         labels:
           severity: warning
@@ -188,7 +188,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints",run=""}) or absent(backup_last_success_timestamp{component="risk"})'
         for: 26h
         labels:
           severity: warning
