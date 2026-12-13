@@ -519,7 +519,7 @@ encrypted off-site backups.
 #### Runbook
 
 **Prerequisites.** Have: the age private key (operator, or escrow from the
-safe); admin access to the GitHub repository and its environments; admin
+password manager); admin access to the GitHub repository and its environments; admin
 credentials of the cloud account (not the ones stored in the cluster);
 `kubectl`, `rclone`, `age`, `gh` and `bash` on the workstation.
 
@@ -581,7 +581,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    deployment/<name> --replicas=0`, and scale them back after step 7.
 
 6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the
-   escrow key from the safe if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
+   escrow key from the password manager if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
 
    ```bash
    bash scripts/fetch-offsite.sh --dest ./restore --pitr

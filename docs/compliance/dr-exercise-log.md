@@ -60,6 +60,66 @@ What the drills measure, their steps and budget: [BACKUP_DR.md](../deployment/BA
 
 ## Entries
 
+### 2026-12-13 — Tabletop: loss of the host and of the operator key (issue #1136)
+
+| Field | Value |
+|---|---|
+| **Type** | Tabletop |
+| **Environment** | production as planned at launch: one host on the home network, off-site bucket at an outside provider (issue #1148 done) |
+| **Participants** | Maintainer; an agent session as facilitator |
+| **Scenario** | Saturday 09:00, the host disk dies: cluster, volumes, `backup-data` and the workstation (same PC) lost, operator age key with them. Left: GitHub, the off-site bucket, the password manager, the phone |
+| **Data restored from** | not exercised (restore figures from the full recovery drill below) |
+
+| Step | Duration | Target | Gap |
+|---|---|---|---|
+| Detection and decision | unknown (dead man's switch delay not known) | | |
+| Keys and access (escrow key, GitHub, `SOPS_AGE_KEY`) | minutes, from the phone | | |
+| New disk | unknown (choice: repair the host) | | |
+| Host, cluster, prerequisites, deploy | about half a day (estimate, same as the staging rebuild of 2026-12-02) | | |
+| Fetch and restore | 2 h 06 (full recovery drill below) | | |
+| Checks and services back | not known without the runbook | | |
+| **Total** | 6 to 8 h plus the disk delay | RTO 4 h (data store) + cluster creation | exceeded: the 4 h hold only once a cluster is up |
+
+- **RTO gap:** for the loss of the host, realistic recovery is about one day.
+  The 4 h data-store RTO excludes cluster creation (Business Continuity Policy
+  § 2.2 and BACKUP_DR.md say so); the rebuild alone takes about half a day.
+- **RPO gap:** MySQL and the audit trail 1 h (hourly archives). Trainer
+  checkpoints, the only data the maintainer wants back, are saved once a day
+  (`db-backup-volumes`): up to 24 h of models lost.
+- **Deviations (answers that differ from the runbooks):**
+  1. Today the "off-site" bucket is a MinIO on the same host: the loss of the
+     host loses every backup (accepted risk #1943, to close with #1148 before
+     the first production deploy).
+  2. The escrow key has no offline copy, only the password manager (ENCRYPTION_AT_REST.md
+     described a safe and a USB copy: corrected in this pull request, risk
+     accepted).
+  3. Not known without reading: using the escrow key when the operator key is
+     lost, the `--until` instant (the time of the failure), the audit chain
+     after a restore (never edit `audit_events`; `chain-cli.js acknowledge-loss`),
+     the checks before closing (runbook steps 9-10).
+  4. The kill switch runs in the cluster: with the host dead, open positions at
+     a live broker cannot be closed by the platform.
+  5. The audit anchor bucket has no replica: if its provider is down, the
+     restored chain cannot be checked against its anchors.
+  6. Who to warn is not defined.
+  7. The maintainer's password-reset procedure after a suspected leak takes 1 to
+     3 days; second factors and recovery codes are available at once, so the
+     restore is not blocked by it.
+- **Actions** (owner: maintainer, before the first production deploy):
+  - a one-page recovery sheet readable from the phone: order of the steps,
+    where each key and credential is, `--until`, audit chain, closing checks;
+  - write down the dead man's switch delay;
+  - a spare disk, or a rule "no disk after X h: rebuild elsewhere";
+  - the list of API key holders (`GATEWAY_AUTH_TOKENS`) and how to warn them;
+  - a broker-side procedure to close positions from the phone (before any live
+    broker, ADR-0064);
+  - the admin credentials of the production bucket account in the password
+    manager (#1148);
+  - checkpoints: accept 24 h of models lost, or save them after each training;
+  - anchor bucket replica: decide with #1148, or accept;
+  - after a restore with the escrow key: new escrow and operator keys
+    (decided by the maintainer).
+
 ### 2026-12-13 — Total loss of the data, restored from the off-site bucket (issue #1136)
 
 | Field | Value |
@@ -131,7 +191,7 @@ Backup side, same data: daily `mysqldump` 2 min 08 s, off-site copy 30 s.
     is larger than 6 GB. If the projection passes 4 h, open the issue for a
     parallel restore (`mydumper`/`myloader`), as #1136 says (owner: maintainer).
   - The tabletop exercise of #1136 (loss of the cluster and of the operator
-    key) is still to be done before the first production deploy.
+    key): done, entry above.
 
 ### 2026-11-03 — First automated timings (issue #329)
 
@@ -172,6 +232,5 @@ kind (seconds):
   later runs.
 - **Correction (2026-12-02):** market data is purged by `db-retention` (ADR-0051).
 
-The first full recovery drill is recorded above (2026-12-13). No annual
-tabletop exercise has been recorded yet; the Business Continuity Policy
-declares it (§ 7) (owner: maintainer).
+The first tabletop exercise and full recovery drill are recorded above
+(2026-12-13).
