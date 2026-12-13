@@ -177,8 +177,11 @@ tests:
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="10.0.0.5:9100",mountpoint="/run",fstype="tmpfs",device="tmpfs"}'
         values: '100x20'
 
-      - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
-        values: '1x10200'
+      # kube-state-metrics replaced after 83 h, 30 min without it: `for` keeps running.
+      - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",pod="ksm-a",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
+        values: '1x5000 stale'
+      - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",pod="ksm-b",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
+        values: '_x5031 1x5169'
       - series: 'kube_statefulset_status_update_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="mysql",revision="mysql-bbb"}'
         values: '1x10200'
       - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="redis",revision="redis-ccc"}'

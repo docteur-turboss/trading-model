@@ -965,7 +965,8 @@ groups:
       # Partitioned StatefulSets (staging-local, issue #700) stay on the old pod
       # template after `kubectl rollout status` reports success.
       - alert: StatefulSetStuckOnOldRevision
-        expr: kube_statefulset_status_current_revision unless on (namespace, statefulset, revision) kube_statefulset_status_update_revision
+        # A new kube-state-metrics pod (other `pod`/`instance`, up to 1 h apart) must not restart `for`.
+        expr: max by (job, namespace, statefulset, revision) (last_over_time(kube_statefulset_status_current_revision[1h])) unless on (namespace, statefulset, revision) kube_statefulset_status_update_revision
         for: 168h
         labels:
           severity: warning
