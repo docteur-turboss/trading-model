@@ -17,6 +17,7 @@ import { SEC_EDGAR_COMPANY_CONCEPT } from "../../../../../src/adapters/outbound/
 import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/signal-sources/treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
+import { enrich } from "../../../../../src/domain/enrichment";
 import type { SourceAdapter } from "../../../../../src/domain/ports/signal-source.port";
 
 /**
@@ -519,6 +520,7 @@ describe("rss", () => {
 				key: "g1",
 				url,
 				title: "Fed & rates\u2019",
+				text: expect.stringContaining("Fed & rates"),
 				publishedAt: "2026-11-04T12:00:00.000Z",
 				contentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
 				language: "en",
@@ -611,7 +613,7 @@ describe("courtlistener-dockets", () => {
 			],
 		};
 		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);
-		expect(documents.map(({ contentHash, ...doc }) => doc)).toEqual([
+		expect(documents.map(({ contentHash, text, ...doc }) => doc)).toEqual([
 			{
 				key: "71234567",
 				url: "https://www.courtlistener.com/docket/71234567/",
@@ -628,5 +630,6 @@ describe("courtlistener-dockets", () => {
 			},
 		]);
 		expect(JSON.stringify(documents)).not.toMatch(/Doe|Acme/);
+		expect(enrich(documents[1].text, []).eventTypes).toEqual(["litigation"]);
 	});
 });

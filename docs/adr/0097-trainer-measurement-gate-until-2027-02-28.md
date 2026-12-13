@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12
 **Related:** [ADR-0001](./0001-ga-dqn-training.md), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md), [ADR-0069](./0069-model-admission-verdict-on-the-test-segment.md), [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md), issue #3778
-**Verified by:** `services/trader-trainer/tests/unit/adapters/outbound/model-metrics.spec.ts` (admission thresholds, test drawdown); `packages/model-runtime/tests/unit/env/wallet-manager.spec.ts` (reference strategy); walk-forward results: ADR-0030 (pending, #3861)
+**Verified by:** `services/trader-trainer/tests/unit/adapters/outbound/model-metrics.spec.ts` (admission thresholds, test drawdown); `packages/model-runtime/tests/unit/env/wallet-manager.spec.ts` (reference strategy); walk-forward results: ADR-0030, run of 2026-12-13 (daily bars, 2 symbols × 3 seeds, sha `6425537f0`, #3861)
 
 ## Context
 

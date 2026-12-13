@@ -100,6 +100,7 @@ const DOCUMENT = {
 	key: "g1",
 	url: "https://a.test/1",
 	title: "t",
+	text: "Acme sued",
 	publishedAt: null,
 	contentHash: "h",
 	language: null,
@@ -248,18 +249,43 @@ describe("SignalCollector", () => {
 
 		await collector().collect(source);
 
-		const { key, ...record } = DOCUMENT;
+		const { key, text, ...record } = DOCUMENT;
 		expect(saveDocuments).toHaveBeenCalledWith([
 			{
 				...record,
 				id: expect.stringMatching(/^[0-9a-f]{64}$/),
 				sourceId: "test-source",
+				enrichment: { assetIds: [], eventTypes: ["litigation"] },
 			},
 		]);
 		expect(save).not.toHaveBeenCalled();
 		await expect(
 			collector().backfillPage(source, source.requests[0])
 		).rejects.toThrow("no backfill");
+	});
+
+	it("classes every document of an all-litigation source as litigation", async () => {
+		const adapters = new Map<string, DocumentAdapter>([
+			[
+				"test-documents",
+				{
+					dimensions: ["social"],
+					normalizeDocuments: () => [{ ...DOCUMENT, text: "Acme" }],
+				},
+			],
+		]);
+
+		await collector({ adapters }).collect({
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			allLitigation: true,
+		});
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				enrichment: { assetIds: [], eventTypes: ["litigation"] },
+			}),
+		]);
 	});
 
 	it("stores no title and no URL path for a source that names persons", async () => {
