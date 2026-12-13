@@ -7,15 +7,14 @@ import {
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { retryWithBackoff } from "@trading-model/contracts/retry";
-import { MongoConnectionManager } from "@trading-model/persistence/mongo-connection-manager";
-import { mongoAuthFromEnv } from "@trading-model/persistence/mongo-utils";
+import { createDbConfigFromEnv } from "@trading-model/persistence/mysql-env";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import type { Db } from "mongodb";
+import { createPool, type Pool } from "mysql2/promise";
 import { createMessageHandler } from "../adapters/inbound/subscription/audit-subscriber";
 import { S3AnchorStore } from "../adapters/outbound/anchor/s3-anchor-store";
 import {
-	MongoAuditChainReader,
-	MongoChainState,
+	MySqlAuditChainReader,
+	MySqlChainState,
 } from "../adapters/outbound/persistence/audit-chain-reader";
 import { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
 import { ChainAudit } from "../application/audit-chain/chain-audit";
@@ -63,7 +62,7 @@ const S3_REQUEST_TIMEOUT_MS = 10_000;
 
 /** Verification and anchoring of the audit chain (ADR-0027). */
 export function createChainAudit(
-	db: Db,
+	pool: Pool,
 	settings: ChainAuditSettings
 ): ChainAudit {
 	const { anchorBucket, anchorEndpoint, retentionDays } = settings;
@@ -95,8 +94,8 @@ export function createChainAudit(
 	}
 	CHAIN_ANCHORING_ENABLED.set(anchors ? 1 : 0);
 	return new ChainAudit({
-		reader: new MongoAuditChainReader(db),
-		state: new MongoChainState(db),
+		reader: new MySqlAuditChainReader(pool),
+		state: new MySqlChainState(pool),
 		anchors,
 		retentionMs: retentionDays * MS_PER_DAY,
 		metrics: CHAIN_METRICS,
@@ -114,24 +113,17 @@ export function chainAuditSettingsFromEnv(): ChainAuditSettings {
 	};
 }
 
-export async function createRepositories(
-	mongoUri: string,
-	auth?: { username: string; password: string }
-): Promise<{
-	mongoManager: MongoConnectionManager;
-	db: Db;
-	auditRepo: AuditRepository;
-}> {
-	const mongoManager = new MongoConnectionManager({
-		uri: mongoUri,
-		auth,
-		dbName: "audit-logger",
+/** The MySQL pool of the audit trail, from the DB_* settings (DB_SSL_* in K8s). */
+export function createAuditPool(): Pool {
+	return createPool({
+		...createDbConfigFromEnv(),
+		connectionLimit: 10,
+		// Fail past 100 waiting queries instead of queueing without bound.
+		queueLimit: 100,
+		connectTimeout: 10_000,
+		// DATETIME columns hold UTC: do not follow the container TZ.
+		timezone: "Z",
 	});
-	const mongoClient = await mongoManager.getConnection();
-	const db = mongoClient.db();
-	const auditRepo = new AuditRepository(db);
-	await auditRepo.ensureIndexes();
-	return { mongoManager, db, auditRepo };
 }
 
 export type AuditLoggerApp = Awaited<ReturnType<typeof createAuditLoggerApp>>;
@@ -141,24 +133,18 @@ const unavailable = makeErrorCode(
 	HTTP_STATUS.SERVICE_UNAVAILABLE
 );
 
-/** Wires the whole service. MongoDB connects in the background: the server listens at once, its routes answer 503 and `/health/ready` fails until it is up. */
+/** Wires the whole service. MySQL is reached in the background: the server listens at once, its routes answer 503 and `/health/ready` fails until it is up. */
 export async function createAuditLoggerApp() {
-	const mongoManager = new MongoConnectionManager({
-		uri: ENV.MONGODB_URI,
-		auth: mongoAuthFromEnv(ENV),
-		dbName: "audit-logger",
-		maxRetries: Number.POSITIVE_INFINITY,
-	});
+	const pool = createAuditPool();
 	let repo: AuditRepository | null = null;
 	const ready = retryWithBackoff(
 		async () => {
 			try {
-				const db = (await mongoManager.getConnection()).db();
-				const auditRepo = new AuditRepository(db);
-				await auditRepo.ensureIndexes();
+				await pool.query("SELECT 1 FROM audit_events LIMIT 1");
+				const auditRepo = new AuditRepository(pool);
 				auditRepo.warmStats();
 				repo = auditRepo;
-				return createChainAudit(db, chainAuditSettingsFromEnv());
+				return createChainAudit(pool, chainAuditSettingsFromEnv());
 			} catch (err) {
 				getLogger().error("Audit logger database start-up failed, retrying", {
 					error: normalizeError(err).message,
@@ -190,17 +176,13 @@ export async function createAuditLoggerApp() {
 		},
 		DurationMs.of(ENV.AUDIT_CHAIN_INTERVAL_MS)
 	);
-	const server = await createServer(
-		lazyRepo,
-		mongoManager,
-		() => repo !== null
-	);
+	const server = await createServer(lazyRepo, pool, () => repo !== null);
 	const { brokerMessage } = await createBusClient(
 		createMessageHandler(lazyRepo, ENV.AUDIT_RETENTION_DAYS)
 	);
 	return {
 		server,
-		mongoManager,
+		pool,
 		brokerMessage,
 		chainAuditScheduler,
 	};

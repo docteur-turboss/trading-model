@@ -55,20 +55,11 @@ export function computeAuditHash(content: HashedAuditContent): string {
 		.digest("hex");
 }
 
-/**
- * The content the hash of a stored event was computed on. Events stored
- * before 2026-10-31 hold `correlationId: null` where the hash saw no field
- * (undefined, skipped by JSON.stringify); the builder never hashes a null
- * correlationId, so null always means absent.
- */
+/** The content the hash of a stored event was computed on. */
 export function hashedContentOf(event: ChainedAuditEvent): HashedAuditContent {
-	const metadata = { ...(event.metadata as Record<string, unknown>) };
-	if (metadata.correlationId === null) {
-		delete metadata.correlationId;
-	}
 	return {
 		receivedAt: event.receivedAt,
-		metadata,
+		metadata: event.metadata,
 		payload: event.payload,
 		previousHash: event.previousHash,
 		chainSequence: event.chainSequence,

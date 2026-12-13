@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 
 // Runs the real scripts/release.mjs, copied into a throwaway git repository (it releases its parent directory).
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'release.mjs');
-const GIT_ID = ['-c', 'user.name=release-test', '-c', 'user.email=release-test@example.invalid'];
 // CI runners have no git identity and the script runs `git commit` itself.
 const GIT_IDENT_ENV = {
   GIT_AUTHOR_NAME: 'release-test',
@@ -20,7 +19,7 @@ const GIT_NO_SIGN = ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
 let repo;
 
 function git(...args) {
-  return execFileSync('git', [...GIT_ID, ...GIT_NO_SIGN, ...args], { cwd: repo, encoding: 'utf-8' });
+  return execFileSync('git', [...GIT_NO_SIGN, ...args], { cwd: repo, encoding: 'utf-8', env: { ...process.env, ...GIT_IDENT_ENV } });
 }
 
 function writeJson(path, value) {

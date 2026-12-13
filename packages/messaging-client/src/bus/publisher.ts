@@ -14,7 +14,7 @@ import type { RedisMessageJournal } from "./redis-journal";
 /**
  * Publishes straight into the journal stream of the topic (ADR-0073): no
  * a broker service. Durable once it resolves; a refused `XADD` (Redis full under
- * `noeviction`, too few replicas) rejects, it is never reported as sent.
+ * `noeviction`) rejects, it is never reported as sent.
  */
 export async function publishToBus(
 	journal: RedisMessageJournal,
@@ -44,20 +44,5 @@ export async function publishToBus(
 		});
 		return;
 	}
-	const append = () => journal.append(message, [], undefined, true);
-	try {
-		await append();
-	} catch (err) {
-		if (!(err as { waitRefused?: boolean }).waitRefused) {
-			countFailure(err);
-		}
-		getLogger().warn(
-			"Journal write refused by WAIT: resending the same messageId",
-			{
-				context: { topic, messageId },
-			}
-		);
-		// shortcut: one resend; a second refusal rejects to the caller. Consumers deduplicate per process, not across replicas.
-		await append().catch(countFailure);
-	}
+	await journal.append(message, []).catch(countFailure);
 }

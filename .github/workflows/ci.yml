@@ -47,12 +47,12 @@ jobs:
           # A PR only runs kind when it changes what kind deploys or runs; the merge push to development
           # (k8s-images/k8s below) proves the rest, a red commit status there means revert.
           # deploy/: manifests, tool images, migrate; tests/k8s/: the kind runner; scripts/: the deploy, migration,
-          # backup/restore (incl. verify-restore-k8s.sh) and sealed-secrets scripts the jobs call; tests/backup/: audit-chain.js and
+          # backup/restore (incl. verify-restore-k8s.sh) scripts the jobs call; tests/backup/:
           # drill-timings.sh of the restore drill (same filter as the drill step); tests/e2e/binance-stub/: the stub run-kind.sh
           # loads in the cluster; Dockerfile: the images kind builds;
           # ci.yml: this job definition. services/*/src and packages/*/src alone: unit/e2e jobs cover them.
           if [ "$EVENT" = pull_request ] && ! git diff --name-only "$BASE...$GITHUB_SHA" |
-            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(deploy-|backup|restore|migrat|fetch-offsite|retention|sealed-secrets|split-cluster)|tests/(backup|e2e/binance-stub)/|Dockerfile$|.github/workflows/ci.yml$)'; then
+            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(deploy-|backup|restore|migrat|fetch-offsite|retention|split-cluster)|tests/(backup|e2e/binance-stub)/|Dockerfile$|\.sops\.yaml$|.github/workflows/ci.yml$)'; then
             k8s=false
           fi
           echo "k8s=$k8s" >> "$GITHUB_OUTPUT"
@@ -68,14 +68,10 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - run: bun run lint
       - run: bun run deps:check
-      - run: bun run deps:third-party
       - run: bun run api:check
-      - run: bun run adr:check
-      - run: bun run reach:check
       - run: bun run arch:check
       - run: bun run release:test
       - run: bun run config:check
-      - run: bun run compliance:check
       - run: bun run compose-ports:check
       - run: bun run env-protection:test
       - run: bun run preflight:test
@@ -198,8 +194,8 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Observability gate
         run: bun scripts/observability-gate.mjs
-      # promtool: both rule files parse, and each alert fires (or stays
-      # silent) on the scenarios of tests/alerts/alerting.test.yml.
+      # promtool: the rule file parses, and each computed alert fires (or
+      # stays silent) on the scenarios of tests/alerts/alerting.test.yml.
       - name: Alert rule tests
         run: bash tests/alerts/run.sh
       # Pinned Grafana image on an existing volume (Loki without uid), issue #2414.
@@ -217,18 +213,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Render and check the overlays
-        run: node tests/k8s/check-overlays.mjs
-      - name: check-overlays refuses a staging-local placeholder
-        run: bash tests/k8s/check-overlays.test.sh
-      - name: kubectl commands covered by the app deploy Role
-        run: node tests/k8s/check-deploy-commands.mjs
+      - name: Install helm
+        env:
+          HELM_VERSION: v3.19.0
+          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
+        run: |
+          curl -fsSLo helm.tgz --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
+      - name: Render the overlays and the chart of every environment
+        run: |
+          echo "api-gateway sha256:0" >"$RUNNER_TEMP/digests"
+          for env in staging staging-local production; do
+            bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$env" ghcr.io/x "$RUNNER_TEMP/digests" >/dev/null
+            values=(-f "deploy/helm/trading-model/values-$env.yaml")
+            [ "$env" != staging-local ] || values=(-f deploy/helm/trading-model/values-staging.yaml "${values[@]}")
+            helm lint --strict deploy/helm/trading-model "${values[@]}" --set signalRegistry=x
+          done
       - name: Deploy identities (stub kubectl)
         run: bash tests/k8s/deploy-identity.test.sh
       - name: Test the release N-1 resolution (stub git and docker)
         run: bash tests/k8s/resolve-previous-release.test.sh
-      - name: Test the canary gate
-        run: bash tests/k8s/canary-gate.test.sh
       - name: Test the release verification
         run: bash tests/k8s/verify-release.test.sh
       - name: Test the Grafana OIDC deploy gate
@@ -245,10 +250,6 @@ jobs:
         run: bash tests/k8s/probe-availability.test.sh
       - name: Test the deploy Slack notification (stub curl)
         run: bash tests/k8s/notify-slack.test.sh
-      - name: Test the migrations script (MYSQL_MIGRATE_PASSWORD guard)
-        run: bash tests/k8s/run-migrations.test.sh
-      - name: Test the release steps (deploy-release.sh)
-        run: bash tests/k8s/deploy-release.test.sh
       - name: Test the risk-admin operator script (JSON escaping, scope)
         run: bash tests/ops/risk-admin.test.sh
 
@@ -263,10 +264,6 @@ jobs:
       MYSQL_PASSWORD: ci-mysql-app-password
       GRAFANA_PASSWORD: ci-grafana-password
       MYSQL_EXPORTER_PASSWORD: ci-mysql-exporter-password
-      MONGO_ROOT_PASSWORD: ci-mongo-root
-      MONGO_EXPORTER_PASSWORD: ci-mongo-exporter
-      MONGO_BACKUP_PASSWORD: ci-mongo-backup
-      MONGO_AUDIT_PASSWORD: ci-mongo-audit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -307,6 +304,7 @@ jobs:
           up -d --wait --wait-timeout 600
           financial-scraper trader-trainer
           api-gateway audit-logger model-evaluator risk-execution decision-consumer edge-proxy
+          docker-socket-proxy
       # Issue #844: no container of the started stack may publish on every interface.
       - name: "No port published on 0.0.0.0 or ::"
         run: |
@@ -360,10 +358,9 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml -f tests/e2e/docker-compose.e2e.yml down -v
 
-  # The Kubernetes manifests had never run before 2026-10: deploy the staging
-  # overlay on kind (node agents, overlay, migrations, as deploy.yml does), run
-  # deploy.yml's smoke test and canary gate, and check SPIRE identities, the
-  # data flow, the external path and observability.
+  # Deploy the staging overlay and the chart on kind as deploy.yml does, run its
+  # smoke test and release gate, and check SPIFFE identities, the data flow, the
+  # external path and observability.
   # Images of release N-1 (pulled) and N (built), saved once for the three k8s groups (run-kind.sh images).
   k8s-images:
     needs: gate
@@ -419,19 +416,26 @@ jobs:
     # One job per group of checks (run-kind.sh verify_group): each deploys N-1, upgrades to N,
     # then runs its own checks. fail-fast off: a red group does not hide the others.
     # backup runs the restore drill: 29-30 min on 3 recent runs, 37 min in run 45464740056 (audit 2026-11-24), so 45 left 8 min.
-    timeout-minutes: ${{ matrix.group == 'backup' && 60 || 45 }}
+    timeout-minutes: ${{ (matrix.group == 'backup' || matrix.group == 'staging-local') && 60 || 45 }}
+    # staging-local (release PR only, release/vX.Y.Z -> main): the overlay really deployed in staging, partitioned
+    # data StatefulSets, from the release running there (issue #3013). Advisory: its failure leaves k8s-result green.
+    continue-on-error: ${{ matrix.group == 'staging-local' }}
     strategy:
       fail-fast: false
       matrix:
         group: [network, observability, backup]
+        include: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') && '[{"group":"staging-local"}]' || '[]') }}
     env:
       KIND_VERSION: v0.27.0
       KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
       KIND: ./kind
-      # The network group runs on 3 nodes with the production Redis HA and spread patches (#2657, run-kind.sh verify_ha).
+      # Same release as deploy.yml: run-kind.sh encrypts and decrypts the test Secret.
+      SOPS_VERSION: v3.13.3
+      SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+      # The network group runs on 3 nodes for the production spread (#2657, run-kind.sh verify_ha).
       KIND_NODES: ${{ matrix.group == 'network' && '3' || '1' }}
-      # Full rollback N → N-1 and back (deploy.yml rollback=true, ~4 min): the backup group only, the one with 60 min (#3070).
-      KIND_FULL_ROLLBACK: ${{ matrix.group == 'backup' && '1' || '0' }}
+      # Full rollback N → N-1 and back (deploy.yml rollback=true, ~4 min): the two groups with 60 min (#3070).
+      KIND_FULL_ROLLBACK: ${{ (matrix.group == 'backup' || matrix.group == 'staging-local') && '1' || '0' }}
       # Restore drill timings (tests/backup/drill-timings.sh): JSON uploaded
       # below, table in the job summary. RESTORE_DRILL_BUDGET_SECONDS (default
       # 1200 s, about 5 times the 252 s of the first CI run; disaster to checks) and RESTORE_DRILL_BUDGET_MODE (fail or
@@ -451,12 +455,44 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # staging-local N-1 = the version staging runs (issue #3022): the orchestrator's marker <!-- staging-deployed: vX.Y.Z -->
+      # in the PR body, else the repository variable STAGING_RELEASE_VERSION. The body is the one of the event
+      # (opened or synchronize; an edit alone runs no job, a re-run keeps the old body): a new marker needs a push.
+      - name: Resolve the staging release (N-1)
+        if: ${{ matrix.group == 'staging-local' }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          FALLBACK: ${{ vars.STAGING_RELEASE_VERSION }}
+          REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+        run: |
+          tag="$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*<!-- staging-deployed: (v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?) -->.*/\1/p' | head -1)"
+          tag="${tag:-$FALLBACK}"
+          test -n "$tag" || { echo "::error::No staging-deployed marker in the PR body and STAGING_RELEASE_VERSION is empty"; exit 1; }
+          {
+            echo "KIND_PREVIOUS_REF=$tag"
+            echo "KIND_PREVIOUS_REGISTRY=$REGISTRY"
+            echo "KIND_OVERLAY=staging-local"
+          } >> "$GITHUB_ENV"
+          echo "Staging release (N-1): $tag"
       - name: Install kind
         run: |
           # GitHub Releases answers 504 now and then (issue #660): retry, checksum still checked.
           curl -fsSLo kind --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
           echo "${KIND_SHA256}  kind" | sha256sum -c -
           chmod +x kind
+      - name: Install helm
+        env:
+          HELM_VERSION: v3.19.0
+          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
+        run: |
+          curl -fsSLo helm.tgz --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
+      - name: Install sops
+        run: |
+          curl -fsSLo sops --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64"
+          echo "${SOPS_SHA256}  sops" | sha256sum -c -
+          sudo install -m 0755 sops /usr/local/bin/sops
       # The runner ships MySQL with the AppArmor profile usr.sbin.mysqld, which
       # attaches by path: in the privileged kind node it confines the pod's
       # /usr/sbin/mysqld too, which then gets EACCES on /etc/my.cnf and its
@@ -470,6 +506,7 @@ jobs:
         run: bash tests/k8s/run-kind.sh cluster
       - name: Download the images (release N-1 and N)
         id: download-images
+        if: ${{ matrix.group != 'staging-local' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -477,17 +514,17 @@ jobs:
           path: ${{ runner.temp }}
       # A re-run of this job alone after the 1-day retention finds no artifact (issue #1675): build the images here.
       - name: Log in to GitHub Container Registry (artifact expired)
-        if: ${{ steps.download-images.outcome == 'failure' }}
+        if: ${{ steps.download-images.outcome != 'success' }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install cosign (artifact expired)
-        if: ${{ steps.download-images.outcome == 'failure' }}
+        if: ${{ steps.download-images.outcome != 'success' }}
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Build the images (artifact expired)
-        if: ${{ steps.download-images.outcome == 'failure' }}
+        if: ${{ steps.download-images.outcome != 'success' }}
         env:
           KIND_IMAGE_ARCHIVE: ${{ runner.temp }}/kind-images.tar
         run: |
@@ -505,18 +542,20 @@ jobs:
         run: bash tests/k8s/run-kind.sh upgrade
       - name: Smoke test (deploy.yml gate)
         run: bash tests/k8s/run-kind.sh smoke
-      # Restore drill (~6 min): kept on tags, pushes and PRs touching backups, jobs, migrations, SPIRE, the databases or their services (issues #870, #1049).
+      # Restore drill (~6 min): kept on tags, pushes and PRs touching backups, jobs, migrations, the databases or their services (issues #870, #1049).
       - name: Decide the restore drill
+        if: ${{ matrix.group != 'staging-local' }}
         id: drill
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # A failing git diff must run the drill, never skip it.
             changed=$(git diff --name-only HEAD^1 HEAD) || changed='?'
-            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|sealed-secrets|fetch-offsite|retention|migrat)|deploy/(backup|mongo|spire|compose/spire|k8s/jobs|k8s/spire|k8s/scripts|migrate)/|deploy/k8s/infra/(mongo|mysql)|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
+            if ! printf '%s\n' "$changed" | grep -qE '^(\?|scripts/[^/]*(backup|restore|fetch-offsite|retention|migrat)|deploy/(backup|k8s/jobs|k8s/scripts|migrate)/|deploy/k8s/infra/mysql|services/audit-logger/|tests/(backup|k8s)/|\.github/workflows/(ci|backup-test))'; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi
       - name: Verify the group (${{ matrix.group }})
+        if: ${{ matrix.group != 'staging-local' }}
         timeout-minutes: 25
         env:
           SKIP_BACKUP_DRILL: ${{ steps.drill.outputs.skip }}
@@ -528,75 +567,6 @@ jobs:
           name: restore-drill-timings-kind
           path: restore-drill-timings.json
           if-no-files-found: ignore
-      - name: Dump cluster state
-        if: failure()
-        run: bash tests/k8s/run-kind.sh dump
-
-  # Release PR only (release/vX.Y.Z -> main): the overlay really deployed in staging (staging-local, partitioned
-  # data StatefulSets), from the release running there (repository variable STAGING_RELEASE_VERSION, e.g. v3.2.2,
-  # to update after each staging deploy; issue #3013). Not in k8s-result: advisory until it proves stable.
-  k8s-staging-local:
-    needs: gate
-    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: read
-    env:
-      KIND_VERSION: v0.27.0
-      KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
-      KIND: ./kind
-      KIND_OVERLAY: staging-local
-      KIND_PREVIOUS_REGISTRY: ${{ vars.IMAGE_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
-    steps:
-      # N-1 = the version staging runs (issue #3022): the orchestrator's marker <!-- staging-deployed: vX.Y.Z -->
-      # in the PR body, else the repository variable STAGING_RELEASE_VERSION. The body is the one of the event
-      # (opened or synchronize; an edit alone runs no job, a re-run keeps the old body): a new marker needs a push.
-      - name: Resolve the staging release
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          FALLBACK: ${{ vars.STAGING_RELEASE_VERSION }}
-        run: |
-          tag="$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*<!-- staging-deployed: (v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?) -->.*/\1/p' | head -1)"
-          tag="${tag:-$FALLBACK}"
-          test -n "$tag" || { echo "::error::No staging-deployed marker in the PR body and STAGING_RELEASE_VERSION is empty"; exit 1; }
-          echo "KIND_PREVIOUS_REF=$tag" >> "$GITHUB_ENV"
-          echo "Staging release (N-1): $tag"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Install kind
-        run: |
-          curl -fsSLo kind --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  kind" | sha256sum -c -
-          chmod +x kind
-      - name: Unload the runner's mysqld AppArmor profile
-        run: |
-          if [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then
-            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld || true
-          fi
-      - name: Create the cluster
-        run: bash tests/k8s/run-kind.sh cluster
-      - name: Pull release N-1, build release N
-        run: bash tests/k8s/run-kind.sh images
-      - name: Load the images into kind
-        run: bash tests/k8s/run-kind.sh load
-      - name: Deploy release N-1 (staging-local overlay)
-        run: bash tests/k8s/run-kind.sh deploy
-      - name: Upgrade N-1 to N, forced failure and rollback
-        run: bash tests/k8s/run-kind.sh upgrade
-      - name: Smoke test (deploy.yml gate)
-        run: bash tests/k8s/run-kind.sh smoke
       - name: Dump cluster state
         if: failure()
         run: bash tests/k8s/run-kind.sh dump

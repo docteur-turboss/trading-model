@@ -12,7 +12,7 @@ The caller (`job`) fails its calls to `target` fast
 ```bash
 NS=trading-model
 # 1. Which caller, which target
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0'
 
 # 2. Is the target healthy? (probe it from its own pod)

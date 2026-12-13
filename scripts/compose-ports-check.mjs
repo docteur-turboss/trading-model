@@ -2,17 +2,14 @@
 // Gate (issue #844): every `ports:` entry of every docker-compose*.yml binds 127.0.0.1.
 // A short entry ("9090:9090", "3000") or a long one without `host_ip: 127.0.0.1` publishes on
 // every interface. `expose:` and `ports: !reset []` publish nothing and are ignored.
-// Plain text parsing (no YAML dependency, CRLF-safe), like scripts/observability-gate.mjs.
+// Plain text parsing, CRLF-safe.
 // Also (issue #3772): tests/load/docker-compose.isolate.yml lists exactly the services of
 // docker-compose.yml (plus ISOLATE_EXTRA), else a second stack keeps a fixed container_name.
 //
 // Usage: node scripts/compose-ports-check.mjs [rootDir]
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
-import { walk } from './lib/fs.mjs';
-
-// Exceptions: "<repo-relative file>:<line>" of a `ports:` item allowed to publish wider. Keep empty.
-export const EXCEPTIONS = [];
+import { basename, join, resolve } from 'node:path';
+import { exitOnErrors, rel as relTo, walk } from './lib/fs.mjs';
 
 const LOOPBACK = '127.0.0.1';
 const ISOLATE = 'tests/load/docker-compose.isolate.yml';
@@ -91,17 +88,14 @@ if (process.argv[1]?.endsWith('compose-ports-check.mjs')) {
   const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'));
   const errors = [];
   for (const f of walk(root, (p) => /^docker-compose.*\.ya?ml$/.test(basename(p)))) {
-    const rel = relative(root, f).replaceAll('\\', '/');
+    const rel = relTo(f, root);
     for (const { line, entry } of wideBindings(readFileSync(f, 'utf8'))) {
-      if (!EXCEPTIONS.includes(`${rel}:${line}`)) errors.push(`${rel}:${line}: port "${entry}" is not bound to ${LOOPBACK}`);
+      errors.push(`${rel}:${line}: port "${entry}" is not bound to ${LOOPBACK}`);
     }
   }
   if (existsSync(join(root, ISOLATE))) {
     errors.push(...isolateDrift(readFileSync(join(root, 'docker-compose.yml'), 'utf8'), readFileSync(join(root, ISOLATE), 'utf8')));
   }
-  if (errors.length) {
-    console.error(`compose-ports-check: ${errors.length} error(s) (issues #844, #3772):\n${errors.join('\n')}`);
-    process.exit(1);
-  }
+  exitOnErrors('compose-ports-check failed (issues #844, #3772)', errors);
   console.log('compose-ports-check: all published ports bind 127.0.0.1, isolate overlay lists every service');
 }

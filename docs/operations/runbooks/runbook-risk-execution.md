@@ -19,7 +19,7 @@ bash scripts/risk-admin.sh rearm --reason "<what you checked>"
 bash scripts/risk-admin.sh reduce --symbol BTCUSDT --quantity 0.5
 ```
 
-Service unreachable, last resort: revoke the broker API key at the exchange, or delete the SPIRE entry of `risk-execution` (ADR-0064 §5). Closing positions is never automatic: decide it explicitly, and use `reduce` rather than the broker (a close at the broker engages the switch on reconciliation).
+Service unreachable, last resort: revoke the broker API key at the exchange, or scale `risk-execution` to zero (ADR-0064 §5). Closing positions is never automatic: decide it explicitly, and use `reduce` rather than the broker (a close at the broker engages the switch on reconciliation).
 
 ## KillSwitchEngaged
 

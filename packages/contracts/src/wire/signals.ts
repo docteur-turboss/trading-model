@@ -113,6 +113,8 @@ export const Asset = z
 		areas: z.array(AreaId).optional(),
 		/** Only for `etf` and `commodity_proxy`. */
 		exposure: Exposure.optional(),
+		/** Names, tickers and issuer under which a text document mentions the asset (ADR-0084 decision 5). */
+		entityNames: z.array(z.string().min(2)).optional(),
 		/** The asset's name at a source or in a reference (`cik`, `wikipedia`, `figi`...), for request templates. */
 		aliases: z
 			.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.string().min(1))

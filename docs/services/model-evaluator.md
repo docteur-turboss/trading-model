@@ -2,6 +2,7 @@
 
 **Package:** `model-evaluator`
 **Path:** `services/model-evaluator/`
+**Port (host):** `8453` (`MODEL_EVALUATOR_PORT`, container `3000`)
 
 ## Role
 

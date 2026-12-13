@@ -11,10 +11,10 @@ JSDoc explains **why** and **what**, not **how**. The code itself is the how. Ty
 | **Exported functions / public API** | Always                                  | `/** Parses a JWT token and returns its payload. */`                  |
 | **Complex internal logic**          | When the algorithm isn't obvious        | `/** Uses bisect to find the insertion index in a sorted array. */` |
 | **Non-trivial side effects**        | Always                                  | `/** Clears the cache and writes a tombstone file to disk. */`      |
-| **Magic constants / numbers**       | Why that value                          | `/** 300000 = 5 min budget for GA training */`                      |
+| **Magic constants / numbers**       | Why that value                          | `/** 900000 = 15 min budget for GA training */`                     |
 | **Error / throw conditions**        | When not obvious from types             | `@throws when the token has expired`                                |
 | **Interfaces / types**              | 1-line purpose                          | `/** Paginated response wrapper */`                                 |
-| **Classes**                         | Responsibility and lifetime             | `/** Manages WebSocket connections per service instance. */`        |
+| **Classes**                         | Responsibility and lifetime             | `/** Manages the Redis connection of the message bus. */`           |
 | **Deprecated items**                | Always                                  | `@deprecated use buildPingUrl()`                                    |
 | **`@template` (generics)**          | When the type param meaning isn't clear | `@template T entity type`                                           |
 

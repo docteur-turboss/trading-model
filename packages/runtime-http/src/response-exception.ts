@@ -1,5 +1,4 @@
 import type { HttpStatusCode } from "@trading-model/contracts/http-status";
-import { HTTP_STATUS } from "@trading-model/contracts/http-status";
 
 export const HEALTH_STATUS_OK = "ok" as const;
 
@@ -11,21 +10,6 @@ export interface ResponseObject {
 	contentType?: string;
 	headers?: Readonly<Record<string, string>>;
 }
-
-/**
- * Error response to throw from a handler. The reason is the body: a string is
- * sent as `{ "error": reason }`, an object as is (ResponseProtocol, ADR-0021).
- */
-export const ResponseException = (reason: unknown) => ({
-	forbidden: (): ResponseObject => ({
-		status: HTTP_STATUS.FORBIDDEN,
-		data: reason,
-	}),
-	unauthorized: (): ResponseObject => ({
-		status: HTTP_STATUS.UNAUTHORIZED,
-		data: reason,
-	}),
-});
 
 export const sendResponse = (
 	data: unknown,

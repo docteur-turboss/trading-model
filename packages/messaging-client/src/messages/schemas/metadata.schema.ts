@@ -5,7 +5,6 @@ import { TrainingEvent } from "@trading-model/contracts/training-events";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import { z } from "zod";
 
-/** Predicate checking the delivery mode of a message metadata. */
 export const DELIVERY_METADATA_MODE_PREDICATE = z
 	.object({
 		mode: z.enum(Object.values(DeliveryMode), {
@@ -27,7 +26,6 @@ export const DELIVERY_METADATA_MODE_PREDICATE = z
 	})
 	.optional();
 
-/** Predicate checking the publisher context of a message metadata. */
 export const PUBLISHER_METADATA_CONTEXT_PREDICATE = z.object({
 	serviceName: z.enum(
 		Object.values(ServiceInstanceName) as [string, ...string[]],
@@ -41,7 +39,6 @@ export const PUBLISHER_METADATA_CONTEXT_PREDICATE = z.object({
 		.min(1, "publisher.instanceId must not be empty"),
 });
 
-/** Predicate checking the identifiers of a message metadata. */
 export const IDS_METADATA_PREDICATE = z
 	.uuid({
 		error: (iss) =>
@@ -65,7 +62,6 @@ const ALL_EVENT_TYPES = [
 	...Object.values(RiskEvent),
 ] as const;
 
-/** Predicate checking the event type of a message metadata. */
 export const EVENT_TYPE_METADATA_PREDICATE = z.enum(
 	ALL_EVENT_TYPES as [string, ...string[]],
 	{ error: () => "eventType is invalid. Must be a valid event type string." }

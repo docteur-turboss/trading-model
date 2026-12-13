@@ -7,10 +7,9 @@
 const DENOMINATOR_FLOOR = 0.1;
 
 function ratio(mean: number, denominator: number): number {
-	if (mean === 0) {
-		return 0;
-	}
-	return mean / Math.max(denominator, DENOMINATOR_FLOOR * Math.abs(mean));
+	return mean === 0
+		? 0
+		: mean / Math.max(denominator, DENOMINATOR_FLOOR * Math.abs(mean));
 }
 
 export class EpisodeScores {

@@ -6,14 +6,14 @@ This project interacts with financial markets: a security flaw can lead to finan
 
 All services communicate via **HTTPS with mTLS** enabled. Each service authenticates with its own SPIFFE identity (ADR-0011) and verifies the peer's SVID.
 
-### Workload Identity (SPIRE)
+### Workload Identity
 
-mTLS identities are issued by **SPIRE**: `spiffe-helper` sidecars fetch each
-service's SVID and write it to `/run/spire/svid` (`svid.pem`, `svid_key.pem`,
-`bundle.pem`), consumed via `TLS_*_PATH`. No manual certificate generation is
-required.
+mTLS identities are issued by **cert-manager** through its CSI driver (K8s) or by
+the `certs` job (compose), as files in `/var/run/secrets/spiffe.io` (`tls.crt`,
+`tls.key`, `ca.crt`), consumed via `TLS_*_PATH`. No manual certificate generation
+is required.
 
-Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring).
+Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) and the DNS SAN `<service>` — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring).
 
 ## Environment Variable Validation (Zod)
 

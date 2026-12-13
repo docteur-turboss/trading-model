@@ -19,12 +19,11 @@ STUB
 export STUB_METRICS=1
 
 ALL_CRDS='autoscaling.k8s.io/VerticalPodAutoscaler
-bitnami.com/SealedSecret
 cert-manager.io/ClusterIssuer
 cert-manager.io/Issuer
 cert-manager.io/Certificate
 '
-ALL_HAVE='storageclass/rwx-csi ingressclass/nginx clusterissuer/letsencrypt-prod'
+ALL_HAVE='storageclass/rwx-csi ingressclass/nginx clusterissuer/letsencrypt-prod csidriver/csi.cert-manager.io csidriver/other.csi.example'
 # Minimal render: one object per kind of prerequisite, plus native kinds.
 RENDER='apiVersion: v1
 kind: ConfigMap
@@ -32,8 +31,8 @@ kind: ConfigMap
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 ---
-apiVersion: bitnami.com/v1alpha1
-kind: SealedSecret
+apiVersion: cert-manager.io/v1
+kind: Certificate
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -46,7 +45,33 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 spec:
-  storageClassName: rwx-csi'
+  storageClassName: rwx-csi
+---
+apiVersion: apps/v1
+kind: Deployment
+spec:
+  template:
+    spec:
+      volumes:
+        - name: spiffe
+          csi:
+            readOnly: true
+            driver: csi.cert-manager.io
+      containers:
+        - name: app
+          env:
+            - name: driver
+              value: not-a-csi-driver
+---
+apiVersion: apps/v1
+kind: StatefulSet
+spec:
+  template:
+    spec:
+      volumes:
+      - csi:
+          driver: other.csi.example
+        name: spiffe'
 
 run() { STUB_CRDS="$1" STUB_HAVE="$2" bash "$CHECK" <<<"$3" 2>&1 || true; }
 fails() { STUB_CRDS="$1" STUB_HAVE="$2" bash "$CHECK" <<<"$3" >/dev/null 2>&1 && return 1 || return 0; }
@@ -56,13 +81,13 @@ out=$(run "$ALL_CRDS" "$ALL_HAVE" "$RENDER")
 
 out=$(run "" "" "$RENDER")
 fails "" "" "$RENDER" && ok "bare cluster refused" || ko "bare cluster accepted"
-for want in "CRD autoscaling.k8s.io/VerticalPodAutoscaler" "CRD bitnami.com/SealedSecret" "StorageClass rwx-csi" "IngressClass nginx" "ClusterIssuer letsencrypt-prod"; do
+for want in "CRD autoscaling.k8s.io/VerticalPodAutoscaler" "CRD cert-manager.io/Certificate" "StorageClass rwx-csi" "IngressClass nginx" "ClusterIssuer letsencrypt-prod" "CSIDriver csi.cert-manager.io"; do
 	[[ $out == *"$want"* ]] && ok "lists $want" || ko "does not list $want"
 done
-[[ $out != *"ConfigMap"* && $out != *"CRD networking"* ]] && ok "native kinds ignored" || ko "native kind listed"
+[[ $out != *"ConfigMap"* && $out != *"CRD networking"* && $out != *"not-a-csi-driver"* ]] && ok "native kinds ignored" || ko "native kind listed"
 
-out=$(run 'bitnami.com/SealedSecret\ncert-manager.io/ClusterIssuer\n' "$ALL_HAVE" "$RENDER")
-[[ $out == *"VerticalPodAutoscaler"* && $out != *"SealedSecret"* ]] && ok "only the VPA CRD missing" || ko "VPA only: $out"
+out=$(run 'cert-manager.io/Certificate\ncert-manager.io/ClusterIssuer\n' "$ALL_HAVE" "$RENDER")
+[[ $out == *"VerticalPodAutoscaler"* && $out != *"Certificate"* ]] && ok "only the VPA CRD missing" || ko "VPA only: $out"
 
 hpa='apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler'
@@ -84,6 +109,9 @@ out=$(DEPLOY_ENVIRONMENT=staging run "$ALL_CRDS" "$ALL_HAVE" "$RENDER")
 export STUB_ACCESS_LOG=true
 out=$(DEPLOY_ENVIRONMENT=production run "$ALL_CRDS" "$ALL_HAVE" "$RENDER")
 [[ $out == *"present"* ]] && ok "production passes with access log off" || ko "production access log off: $out"
+
+out=$(run "$ALL_CRDS" "${ALL_HAVE% *}" "$RENDER")
+fails "$ALL_CRDS" "${ALL_HAVE% *}" "$RENDER" && [[ $out == *"CSIDriver other.csi.example"* && $out != *"CSIDriver csi.cert-manager.io"* && $out != *"StorageClass"* ]] && ok "only the toYaml-shaped (- csi:) CSIDriver missing" || ko "CSIDriver only: $out"
 
 # the real overlays: every prerequisite they name is a known one
 for env in staging production; do

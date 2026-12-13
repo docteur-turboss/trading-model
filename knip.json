@@ -3,7 +3,7 @@
   "ignoreDependencies": [
     "@types/express-serve-static-core",
     "ts-node",
-    "@trading-model/model-runtime"
+    "k6"
   ],
   "ignore": ["**/dist/**"],
   "ignoreIssues": {

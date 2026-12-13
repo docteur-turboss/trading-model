@@ -1,6 +1,6 @@
 # Runbook: High Latency or Error Rate
 
-Metrics `http_request_duration_seconds` and `http_requests_total` (labels
+Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`) and `http_requests_total` (labels
 `method`, `path`, `status`), by `job`. Targets: [slo.md](../slo.md).
 
 ## Which alert tells what
@@ -22,7 +22,7 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 NS=trading-model
 JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   "http://localhost:9090/api/v1/query?query=histogram_quantile(0.95,sum by (path,le) (rate(http_request_duration_seconds_bucket{job=\"$JOB\"}[5m])))"
 
 # 2. Saturation: CPU throttling, memory, restarts
@@ -41,7 +41,7 @@ Compose: see [on-call.md](../on-call.md#health-check-endpoints).
 
 Common causes:
 
-1. **A slow dependency**: MongoDB, MySQL or Redis (see
+1. **A slow dependency**: MySQL or Redis (see
    [runbook-database-failover](runbook-database-failover.md)), Binance for the
    scraper, Redis for publishers (see
    [runbook-message-bus-outage](runbook-message-bus-outage.md)). The slow path
@@ -68,7 +68,7 @@ The alert resolves once the 5 min P95 stays under 5 s.
 
 ```bash
 # Which routes and status codes fail
-kubectl -n $NS exec prometheus-0 -c prometheus -- wget -qO- \
+kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   "http://localhost:9090/api/v1/query?query=sum by (path,status) (rate(http_requests_total{job=\"$JOB\",status=~\"5..\"}[5m]))"
 kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error"
 ```

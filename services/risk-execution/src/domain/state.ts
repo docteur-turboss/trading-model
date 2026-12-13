@@ -22,6 +22,8 @@ export interface RiskState {
 		string,
 		{ version: string; flow: number; qty: number; peak: number }
 	>;
+	/** Day P&L of the closed UTC days of the last 365 (loss budget, policy §3). */
+	dayPnl?: Record<string, number>;
 	day: {
 		date: string;
 		startEquity: number;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Point-in-time recovery chains (scripts/backup-lib.sh, ADR-0031): which
-# archived binlogs / oplogs restore-k8s.sh --until replays, and the gaps that
+# archived binlogs restore-k8s.sh --until replays, and the gaps that
 # make it refuse. Needs bash and GNU date.
 #   bash tests/backup/pitr-chain.test.sh
 set -euo pipefail
@@ -90,42 +90,11 @@ expect "binlog indexes are compared as numbers, unencrypted names too" \
 	"mysql-bin.000999_2026-11-01_013000.gz mysql-bin.001000_2026-11-01_023000.gz" \
 	binlog_chain "$WORK/big" mysql-bin.000999 2026-11-01_020000
 
-echo "oplog chain"
-O="$WORK/oplog"
-mkdir -p "$O"
-for f in 1000.1_1999.4 1999.4_3000.1 3000.1_4000.9 4000.9_5000.2; do
-	: >"$O/$f.bson.gz.age"
-done
-: >"$O/5000.2_6000.1.bson.gz.age.partial"
-expect "from the archive holding the dump's point to the first one ending after the instant" \
-	"1999.4_3000.1.bson.gz.age 3000.1_4000.9.bson.gz.age" \
-	oplog_chain "$O" 2500.3 3500
-expect "a point equal to an archive end starts at the archive ending there (one entry replayed twice: harmless)" \
-	"1000.1_1999.4.bson.gz.age 1999.4_3000.1.bson.gz.age" \
-	oplog_chain "$O" 1999.4 2800
-expect "an instant equal to an archive end second is covered by it" \
-	"3000.1_4000.9.bson.gz.age" \
-	oplog_chain "$O" 3000.5 4000
-refuse "an instant after the last archive is refused (.partial ignored)" oplog_chain "$O" 2500.3 5500
-refuse "a dump older than every archive is refused" oplog_chain "$O" 900.1 3500
-rm "$O/3000.1_4000.9.bson.gz.age"
-: >"$O/3100.1_4000.9.bson.gz.age"
-refuse "entries lost between two archives are refused" oplog_chain "$O" 2500.3 3500
-expect "a gap after the instant does not matter" \
-	"1999.4_3000.1.bson.gz.age" \
-	oplog_chain "$O" 2500.3 3000
-mkdir -p "$WORK/inc"
-: >"$WORK/inc/1000.9_1000.10.bson.gz"
-: >"$WORK/inc/1000.10_2000.1.bson.gz"
-expect "increments are compared as numbers" \
-	"1000.9_1000.10.bson.gz 1000.10_2000.1.bson.gz" \
-	oplog_chain "$WORK/inc" 1000.9 1500
-
 echo "chain breaks (backup_pitr_gap)"
-# check <description> <0|1 expected from pitr_broken> <store> <dir>
+# check <description> <0|1 expected from pitr_broken> <dir>
 check_broken() {
 	local what="$1" want="$2" got=0
-	pitr_broken "$3" "$4" && got=1
+	pitr_broken "$3" && got=1
 	if [ "$got" = "$want" ]; then pass "$what"; else failed "$what: pitr_broken=$got, want $want"; fi
 }
 BACKUP_DIR="$WORK/gaps"
@@ -135,38 +104,21 @@ for f in mysql-bin.000001_2026-11-01_013000 mysql-bin.000002_2026-11-01_023000 m
 	: >"$G/$f.gz.age"
 done
 check "an unbroken binlog chain has no break" test -z "$(binlog_break "$G")"
-check_broken "no break, no daily dump: not broken" 0 mysql "$G"
+check_broken "no break, no daily dump: not broken" 0 "$G"
 # 000004 and 000005 purged before the 04:30 run: it resumed at 000006.
 : >"$G/mysql-bin.000006_2026-11-01_043000.gz.age"
 : >"$G/mysql-bin.000007_2026-11-01_053000.gz.age"
 check "the binlog break is at the run that resumed the chain" test "$(binlog_break "$G")" = 2026-11-01_043000
-check_broken "a break and no daily dump at all: broken" 1 mysql "$G"
+check_broken "a break and no daily dump at all: broken" 1 "$G"
 : >"$BACKUP_DIR/mysql/financial_scraper_2026-11-01_020000.pitr.age"
-check_broken "a break after the newest dump: broken, even though the next run (05:30) succeeded" 1 mysql "$G"
+check_broken "a break after the newest dump: broken, even though the next run (05:30) succeeded" 1 "$G"
 : >"$BACKUP_DIR/mysql/financial_scraper_2026-11-01_050000.pitr.age"
-check_broken "a daily dump taken after the break: repaired" 0 mysql "$G"
-GO="$BACKUP_DIR/mongodb/oplog/mongodb-audit"
-mkdir -p "$GO"
-e0="$(stamp_epoch 2026-11-01_013000)"
-: >"$GO/$((e0 - 3600)).1_${e0}.1.bson.gz.age"
-: >"$GO/${e0}.1_$((e0 + 3600)).1.bson.gz.age"
-check_broken "an unbroken oplog chain: not broken" 0 mongodb-audit "$GO"
-# Overwritten between e0+3600 and e0+5000: the next archive restarts at e0+5000.
-: >"$GO/$((e0 + 5000)).3_$((e0 + 7200)).1.bson.gz.age"
-: >"$GO/$((e0 + 7200)).1_$((e0 + 10800)).1.bson.gz.age"
-check "the oplog break is at the archive that does not continue the previous one" test "$(oplog_break "$GO")" = "$((e0 + 5000))"
-mkdir -p "$BACKUP_DIR/mongodb/2026-11-01_020000" "$BACKUP_DIR/mongodb/2026-11-01_050000"
-: >"$BACKUP_DIR/mongodb/2026-11-01_020000/mongodb-audit.pitr.age"
-: >"$BACKUP_DIR/mongodb/2026-11-01_050000/mongodb.pitr.age"
-check_broken "an oplog break after the newest dump of that replica set: broken" 1 mongodb-audit "$GO"
-: >"$BACKUP_DIR/mongodb/2026-11-01_050000/mongodb-audit.pitr.age"
-check_broken "an oplog dump taken after the break: repaired" 0 mongodb-audit "$GO"
-
+check_broken "a daily dump taken after the break: repaired" 0 "$G"
 echo "off-site catch-up (record_incremental_archives)"
 OUTPUTS=("mysql/binlog/uuid-1/mysql-bin.000007_2026-11-01_053000.gz.age")
 : >"$G/mysql-bin.000008_2026-11-01_063000.gz.age.partial"
 record_incremental_archives
-want="$(cd "$BACKUP_DIR" && find mysql/binlog mongodb/oplog -type f -name '*.gz.age' | sort)"
+want="$(cd "$BACKUP_DIR" && find mysql/binlog -type f -name '*.gz.age' | sort)"
 got="$(printf '%s\n' "${OUTPUTS[@]}" | sort)"
 check "every archive on the volume is queued for the off-site copy, once each, no .partial" \
 	test "${#OUTPUTS[@]}:$got" = "$(echo "$want" | wc -l):$want"
@@ -174,11 +126,11 @@ METRICS_FILE="$WORK/metrics/gap.prom"
 BACKUP_RUN=incremental
 _METRICS_TMP=""
 BACKUP_FAILURES=0
-write_pitr_gap mongodb-audit-oplog 1
+write_pitr_gap mysql-binlog 1
 finalize_metrics >/dev/null 2>&1
 on_failure() { indent "$(cat "$METRICS_FILE")"; }
 gap_metric() {
-	grep -qx 'backup_pitr_gap{component="mongodb-audit-oplog",run="incremental"} 1' "$METRICS_FILE" &&
+	grep -qx 'backup_pitr_gap{component="mysql-binlog",run="incremental"} 1' "$METRICS_FILE" &&
 		[ "$BACKUP_FAILURES" -eq 0 ]
 }
 check "backup_pitr_gap carries run=\"incremental\" and is not counted as a failure" gap_metric
@@ -191,8 +143,6 @@ echo "helpers"
 on_failure() { :; }
 check "stamp_epoch reads a backup stamp as UTC" \
 	test "$(stamp_epoch 2026-11-01_020304)" = "$(date -u -d '2026-11-01 02:03:04' +%s)"
-oplog_order() { oplog_le 10.2 10.10 && ! oplog_le 11.1 10.10 && oplog_le 10.10 10.10; }
-check "oplog_le orders seconds then increments" oplog_order
 check "pitr_field reads a metadata value" \
 	test "$(printf 'server_uuid=u\nbinlog_file=mysql-bin.000003\nbinlog_pos=864\n' | pitr_field binlog_pos)" = "864"
 published() {
@@ -236,10 +186,9 @@ BACKUP_RUN=""
 
 echo "daily run before the instant (restore-k8s.sh --until, RESTORE_NOT_AFTER)"
 BACKUP_DIR="$WORK/runs"
-for TIMESTAMP in 2026-11-01_020000 2026-11-02_020000; do
+for ts in 2026-11-01_020000 2026-11-02_020000; do
 	mkdir -p "$BACKUP_DIR/mysql"
-	OUTPUTS=()
-	MANIFEST_ENTRIES=()
+	new_run "$ts"
 	write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_${TIMESTAMP}.sql.gz" printf 'dump %s\n' "$TIMESTAMP" 2>/dev/null
 	write_manifest >/dev/null 2>&1
 done
@@ -258,9 +207,8 @@ refuse "no run taken before the instant" resolve_backup mysql
 RESTORE_NOT_AFTER=""
 
 echo "restore-k8s.sh --until checks every component before writing any"
-# MongoDB's chains are complete, MySQL has no binlog archive at all: the
-# restore must refuse before mongorestore ever runs (no database brought back
-# alone). kubectl is a stub that records the commands it gets.
+# MySQL has no binlog archive at all: the restore must refuse before any
+# write. kubectl is a stub that records the commands it gets.
 R="$WORK/restore"
 BACKUP_DIR="$R/backups"
 STUB="$WORK/bin"
@@ -270,16 +218,9 @@ stub mysqlbinlog <<'STUB_EOF'
 #!/bin/sh
 cat >/dev/null
 STUB_EOF
-TIMESTAMP=2026-11-01_020000
-DUMP_EPOCH="$(stamp_epoch "$TIMESTAMP")"
-OUTPUTS=()
-MANIFEST_ENTRIES=()
-mkdir -p "$BACKUP_DIR/mongodb/$TIMESTAMP" "$BACKUP_DIR/mysql" "$BACKUP_DIR/mongodb/oplog/mongodb-audit"
+new_run 2026-11-01_020000
+mkdir -p "$BACKUP_DIR/mysql"
 gz_of() { printf '%s\n' "$1" | gzip; }
-label=mongodb-audit
-write_dump "$label" "$BACKUP_DIR/mongodb/$TIMESTAMP/$label.archive.gz" gz_of "$label" 2>/dev/null
-echo "oplog_ts=$((DUMP_EPOCH - 10)).1" >"$BACKUP_DIR/mongodb/$TIMESTAMP/$label.pitr"
-gz_of oplog >"$BACKUP_DIR/mongodb/oplog/$label/$((DUMP_EPOCH - 3600)).1_$((DUMP_EPOCH + 7200)).1.bson.gz"
 write_dump mysql "$BACKUP_DIR/mysql/financial_scraper_$TIMESTAMP.sql.gz" gz_of "-- Dump completed" 2>/dev/null
 mkdir -p "$BACKUP_DIR/mysql-core"
 write_dump mysql-core "$BACKUP_DIR/mysql-core/financial_scraper_$TIMESTAMP.sql.gz" gz_of "-- Dump completed" 2>/dev/null
@@ -293,23 +234,23 @@ restore() {
 	PATH="$STUB:$PATH" BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/restore-k8s.sh" "$@" >"$R/out" 2>&1
 }
 UNTIL=(--until "2026-11-01 03:00:00")
-if restore --components mongodb,mysql "${UNTIL[@]}"; then
+if restore --components mysql "${UNTIL[@]}"; then
 	failed "restore-k8s.sh accepted a MySQL chain with no archive: $(tail -5 "$R/out")"
-elif grep -q mongorestore "$KUBECTL_LOG"; then
-	failed "MongoDB was restored before the MySQL refusal: $(grep mongorestore "$KUBECTL_LOG" | head -1)"
-elif grep -q "nothing was touched" "$R/out" && grep -q "mongodb-audit: 1 oplog archive(s) to replay" "$R/out"; then
-	pass "exit 1 before any write: MongoDB checked fine, MySQL refused, mongorestore never ran"
+elif grep -q -- "exec -i" "$KUBECTL_LOG"; then
+	failed "data was written before the MySQL refusal: $(grep -- "exec -i" "$KUBECTL_LOG" | head -1)"
+elif grep -q "nothing was touched" "$R/out" && grep -q "MySQL: cannot restore up to" "$R/out"; then
+	pass "exit 1 before any write: MySQL refused, nothing written"
 else
 	failed "unexpected restore output: $(tail -8 "$R/out")"
 fi
 mkdir -p "$BACKUP_DIR/mysql/binlog/u-1"
 gz_of binlog >"$BACKUP_DIR/mysql/binlog/u-1/mysql-bin.000001_2026-11-01_033000.gz"
-both_restored() {
-	restore --components mongodb,mysql "${UNTIL[@]}" &&
-		[ "$(grep -c 'mongorestore --quiet --gzip --archive --drop --oplogReplay' "$KUBECTL_LOG")" -eq 1 ] &&
-		[ "$(grep -c 'Checksum verified' "$R/out")" -eq 2 ]
+mysql_restored() {
+	restore --components mysql "${UNTIL[@]}" &&
+		grep -q "MySQL restore complete (mysql-0), up to" "$R/out" &&
+		[ "$(grep -c 'Checksum verified' "$R/out")" -eq 1 ]
 }
-check "once every chain reaches the instant, both stores (audit trail and MySQL) are restored, each dump checksummed once" both_restored
+check "once the chain reaches the instant, MySQL is restored, the dump checksummed once" mysql_restored
 # The weekly / monthly MySQL dump (ADR-0032): restored, says which tables it
 # lacks, and never serves a point-in-time restore.
 core_restored() {
@@ -339,7 +280,7 @@ got="$(PATH="$STUB:$PATH" sh -c "$MYSQL_CORE_DUMP_SH" | mysql_core_if_not_exists
 on_failure() { indent "$got"; }
 core_dump() {
 	local table
-	for table in market_order_books market_trades signal_documents 'signals$'; do
+	for table in market_order_books signal_documents 'signals$'; do
 		grep -q -- "--ignore-table=financial_scraper.${table}" <<<"$got" || return 1
 	done
 	grep -qx -- 'USE `financial_scraper`;' <<<"$got" &&
@@ -354,7 +295,7 @@ unset KUBECTL_LOG
 TIMESTAMP=""
 
 echo "backup scripts carry no literal \\n where a line continuation belongs"
-# A merge resolution once left `-- \n      mongorestore …` in restore-k8s.sh:
+# A merge resolution once left `-- \n      <tool> …` in restore-k8s.sh:
 # bash -n accepts it, kubectl exec then runs a command named "n".
 if stray="$(grep -nE '\\n[[:space:]]{2,}[[:alnum:]-]' "$ROOT"/scripts/*.sh)"; then
 	failed "literal \\n before an indented word: $stray"

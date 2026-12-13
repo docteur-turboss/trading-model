@@ -11,7 +11,6 @@ import type { Request } from "express";
 import {
 	type ProxyDeps,
 	ProxyOverloadedError,
-	type ProxyResult,
 	type ResponseCachePort,
 	UpstreamResponseTooLargeError,
 	UpstreamTimeoutError,
@@ -34,21 +33,7 @@ export async function proxyAndCache(
 	{ forward, cache, observeDuration }: ProxyDeps
 ): Promise<ResponseObject> {
 	const start = performance.now();
-	const response = await forwardOrError(req, target, ctx, forward, cache);
-	observeDuration(
-		{ service: ctx.serviceName, status: String(response.status) },
-		(performance.now() - start) / 1000
-	);
-	return response;
-}
-
-async function forwardOrError(
-	req: Request,
-	target: ResolvedEndpoint,
-	ctx: ProxyContext,
-	forward: ProxyDeps["forward"],
-	cache: ResponseCachePort
-): Promise<ResponseObject> {
+	let response: ResponseObject;
 	try {
 		const result = await forward({
 			req,
@@ -67,55 +52,49 @@ async function forwardOrError(
 		}
 		// An answer carrying them is not cached: a replay would repeat a stale directive.
 		const hasRelayed = Object.keys(relayed).length > 0;
-		if (!hasRelayed) {
-			tryCacheResponse(req, ctx.cacheKey, result, type, cache);
+		const { status, body } = result;
+		if (
+			!hasRelayed &&
+			req.method === "GET" &&
+			status === HTTP_STATUS.OK &&
+			/json/i.test(type ?? "")
+		) {
+			cache.set(ctx.cacheKey, { data: body, status, chars: body.length });
 		}
 		// Relayed as received: no parse, no re-serialization.
-		return {
-			...sendResponse(result.body, result.status),
+		response = {
+			...sendResponse(body, status),
 			contentType: type,
 			...(hasRelayed && { headers: relayed }),
 		};
 	} catch (err: unknown) {
-		if (err instanceof UpstreamResponseTooLargeError) {
-			getLogger().warn("Upstream response too large", {
-				context: {
-					serviceName: ctx.serviceName,
-					path: ctx.path,
-					maxBytes: err.maxBytes,
-				},
-			});
-			return sendResponse(
-				{ error: "Upstream response too large" },
-				HTTP_STATUS.BAD_GATEWAY
-			);
-		}
-		return buildProxyErrorResponse(err, ctx, target);
+		response = errorResponse(err, ctx, target);
 	}
+	observeDuration(
+		{ service: ctx.serviceName, status: String(response.status) },
+		(performance.now() - start) / 1000
+	);
+	return response;
 }
 
-function tryCacheResponse(
-	req: Request,
-	cacheKey: string,
-	{ status, body }: ProxyResult,
-	type: string | undefined,
-	cache: ResponseCachePort
-): void {
-	const isJson = /json/i.test(type ?? "");
-	if (req.method === "GET" && status === HTTP_STATUS.OK && isJson) {
-		cache.set(cacheKey, {
-			data: body,
-			status,
-			chars: body.length,
-		});
-	}
-}
-
-function buildProxyErrorResponse(
+function errorResponse(
 	err: unknown,
 	ctx: ProxyContext,
 	target: ResolvedEndpoint
 ): ResponseObject {
+	if (err instanceof UpstreamResponseTooLargeError) {
+		getLogger().warn("Upstream response too large", {
+			context: {
+				serviceName: ctx.serviceName,
+				path: ctx.path,
+				maxBytes: err.maxBytes,
+			},
+		});
+		return sendResponse(
+			{ error: "Upstream response too large" },
+			HTTP_STATUS.BAD_GATEWAY
+		);
+	}
 	const message = err instanceof Error ? err.message : "Unknown error";
 	getLogger().error("Proxy error", {
 		context: {

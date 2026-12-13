@@ -2,7 +2,6 @@ import { z } from "zod";
 import { LogLevel } from "../log-types";
 import { TlsEnvVarsSchema } from "./tls-paths";
 
-/** Zod schema for base environment variables shared across all services. */
 export const BaseEnvSchema = z.object({
 	NODE_ENV: z
 		.enum(["development", "test", "staging", "production"])

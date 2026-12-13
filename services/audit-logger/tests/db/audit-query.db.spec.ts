@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
 import { DateRange } from "@trading-model/primitives/date-range";
 import { Limit } from "@trading-model/primitives/primitives";
-import type { Db } from "mongodb";
 import {
 	buildAuditDocument,
 	type DeliveredEnvelope,
@@ -35,12 +34,11 @@ function envelope(event: {
 	} as unknown as DeliveredEnvelope;
 }
 
-import { mongoClient } from "./fixtures";
+import { auditDb } from "./fixtures";
 
-describe("AuditRepository reads — real MongoDB", () => {
-	const client = mongoClient();
+describe("AuditRepository reads — real MySQL", () => {
+	const db = auditDb();
 	let repository: AuditRepository;
-	let db: Db;
 
 	async function record(...events: Parameters<typeof envelope>[0][]) {
 		for (const event of events) {
@@ -53,10 +51,8 @@ describe("AuditRepository reads — real MongoDB", () => {
 		return docs.map((doc) => doc.metadata.messageId);
 	}
 
-	beforeEach(async () => {
-		db = client().db(`audit-query-${Date.now()}`);
-		repository = new AuditRepository(db);
-		await repository.ensureIndexes();
+	beforeEach(() => {
+		repository = new AuditRepository(db());
 	});
 
 	it("should filter on topic, publisher, correlation id and the received range, newest first", async () => {
@@ -124,13 +120,22 @@ describe("AuditRepository reads — real MongoDB", () => {
 		expect(new Set(seen).size).toBe(25);
 	});
 
-	it("should omit total, and not count, by default", async () => {
-		await record({ id: "x" }, { id: "y" });
+	it("should omit total by default, and count with or without a filter when asked", async () => {
+		await record({ id: "x" }, { id: "y", topic: "trading.signal" });
 
 		const page = await repository.query({} as AuditEventQuery);
 
 		expect(page.docs).toHaveLength(2);
 		expect(page).not.toHaveProperty("total");
+		await expect(
+			repository.query({ withTotal: true } as AuditEventQuery)
+		).resolves.toMatchObject({ total: 2 });
+		await expect(
+			repository.query({
+				withTotal: true,
+				topic: "trading.signal",
+			} as AuditEventQuery)
+		).resolves.toMatchObject({ total: 1 });
 	});
 
 	it("should find an event by its message id", async () => {
@@ -149,9 +154,8 @@ describe("AuditRepository reads — real MongoDB", () => {
 			{ id: "c", at: NOON + 2000, publisher: "trader-service" }
 		);
 
-		// The warm-up of beforeEach ran on an empty collection: boot a fresh one.
-		repository = new AuditRepository(db);
-		await repository.ensureIndexes();
+		// A fresh repository: no breakdown cached from an earlier test.
+		repository = new AuditRepository(db());
 
 		await expect(repository.getStats()).resolves.toEqual({
 			totalEvents: 3,

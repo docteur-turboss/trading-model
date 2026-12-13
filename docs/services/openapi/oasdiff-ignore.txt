@@ -14,3 +14,4 @@ GET /v2/financial-scraper/trade/timestamp/{timestamp} api path removed without d
 GET /v1/audit-logger/events removed the required property `page` from the response with the `200` status
 GET /v1/trader-trainer/models/{symbol}/{version} added the new `allocator` enum value to the `data/role` response property for the response status `200`
 GET /v1/trader-trainer/models/{symbol}/{version} added the new `attention` enum value to the `data/pooling` response property for the response status `200`
+GET /v1/trader-trainer/models/{symbol}/{version} added the new `analyst` enum value to the `data/role` response property for the response status `200`

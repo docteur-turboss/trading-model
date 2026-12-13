@@ -8,7 +8,7 @@ Topic-based publish/consume over the Redis Streams journal (one stream per topic
 
 ## Bus library (`src/bus/`)
 
-`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` or `REDIS_SENTINELS`, other `REDIS_*` and `JOURNAL_MIN_REPLICAS`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
+`busJournalFromEnv(env)` (`@trading-model/messaging-client/create-message-manager`) returns a `RedisMessageJournal` and throws without Redis settings (`REDIS_URL` and the other `REDIS_*`: [ENV.md](../deployment/ENV.md)). `createServiceBusClient` passes it to `BusClient`. Keys keep the prefix `trading-model:message-manager`.
 
 | Module (`src/bus/`) | Role |
 | ---------------------------------------------- | ---- |
@@ -63,7 +63,7 @@ const metadata = new MessageMetadataBuilder('training.model.published', 'trainin
 
 ## Zod Schemas
 
-- **Source**: `src/messages/schemas/` (internal, not exported)
+- **Source**: `src/messages/schemas/` (only `./messages/schemas/training-event.schema` is exported)
 
 - `EVENT_VALIDATORS` (payload schema per event type: training, dlq and risk events), `MESSAGE_PAYLOAD_SCHEMA`: applied to each consumed message; a refused payload is dead-lettered
 

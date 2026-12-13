@@ -33,11 +33,6 @@ There is no frontend consumer to check since `admin-interface` was removed
 ([ADR-0018](../../adr/0018-temporary-frontend-removal.md)); a new frontend must
 come back with its calls checked here, with no known gap.
 
-Entries already broken when the check was introduced are listed, with the
-reason, in `scripts/api-contract-known-gaps.json`. A new broken entry fails the
-check, and so does a listed entry that has been fixed or removed: the list can
-only shrink.
-
 ## Schemas (ADR-0021)
 
 Routes mounted from a registry entry (`mountRoute(router, REGISTRY.key, ...)`,
@@ -50,8 +45,7 @@ must stay free of side effects (schemas only).
 
 Every public route and every service-to-service route is mounted from an
 entry: `api:check` fails on a route of either kind that is not, on an entry
-that is never mounted, and on a stale or leftover spec. The `schemas` list of
-`scripts/api-contract-known-gaps.json` is empty and may only stay so.
+that is never mounted, and on a stale or leftover spec.
 
 The registries are loaded from the package sources, not their `dist/`: the
 scripts run with `--tsconfig-override=scripts/api-contract.tsconfig.json`,

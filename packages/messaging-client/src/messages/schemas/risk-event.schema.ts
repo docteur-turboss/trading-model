@@ -6,7 +6,6 @@ const MODE = z.enum(["paper", "live"]);
 const EVENT_ID = z.string().min(1).optional();
 const SCOPE = z.enum(["global", "symbol"]);
 
-/** Validators of the risk-execution event payloads, by event type. */
 export const RISK_EVENT_VALIDATORS = {
 	[RiskEvent.OrderTransitioned]: z.object({
 		eventId: EVENT_ID,

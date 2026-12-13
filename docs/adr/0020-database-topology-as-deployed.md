@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-10
 **Supersedes:** ADR-0003 (deleted), ADR-0004 (deleted)
-**Related:** [ADR-0011](./0011-spiffe-spire-workload-identity.md) (SPIRE datastore in MySQL until [ADR-0065](./0065-spire-datastore-sqlite-and-4h-svid-ttl.md)), ADR-0019 (deleted)
+**Related:** [ADR-0011](./0011-spiffe-workload-identity.md) (identity), ADR-0019 (deleted)
 **Verified by:** manual review 2026-10-28 (`deploy/k8s/infra/mysql.yaml`, `deploy/k8s/infra/mongo-audit.yaml`, `docker-compose.yml`); `tests/k8s/run-kind.sh` and `bun run test:db` exercise single-node instances only
 
 ## Context
@@ -12,7 +12,7 @@ Checking the 13.09 audit finding on ADR/runtime drift (2026-10-28) showed that t
 
 **ADR-0004 (MySQL)** says: MySQL 8, Group Replication in **multi-primary** mode, "automatic failover with multi-primary writes". The manifests ran a single primary: the group was bootstrapped on `mysql-0` only, `mysql-1` and `mysql-2` never joined it, and every client connected through the `mysql-primary` Service pinned to `mysql-0`.
 
-So there is **no automatic failover**: losing `mysql-0` stops market data ingestion and the SPIRE server (its datastore), until the pod comes back with its volume. *Amended by [ADR-0065](./0065-spire-datastore-sqlite-and-4h-svid-ttl.md): the SPIRE datastore is SQLite on the server's own volume, so losing `mysql-0` only stops ingestion.*
+So there is **no automatic failover**: losing `mysql-0` stops market data ingestion and the SPIRE server (its datastore), until the pod comes back with its volume. *Amended (SPIRE removed, [ADR-0011](./0011-spiffe-workload-identity.md)): losing `mysql-0` only stops ingestion.*
 
 **ADR-0003 (MongoDB)** says: one shared MongoDB replica set, one database per service, and rejects "separate MongoDB per service" as too much overhead. K8s runs exactly the rejected option: two StatefulSets, `mongo-dlq` (`rs0`) and `mongo-audit` (`rs0-audit`), 3 members each, initiated by their own init Jobs. Compose runs one standalone `mongo` (no replica set) shared by audit-logger and dlq-service. ADR-0003 also still carried a `certificate-authority` scope, already superseded by ADR-0011.
 
@@ -22,7 +22,7 @@ Both ADRs stayed `Accepted` because no check ties an ADR to the runtime.
 
 Record the topology as deployed, including what it does not provide.
 
-### MySQL (market data; SPIRE datastore until ADR-0065)
+### MySQL (market data)
 
 | | Compose / staging / kind | Production |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Schema, keys and query patterns (composite primary keys, `ts-sql-query`, migrati
 | audit-logger | `mongo` (standalone, shared), database `audit-logger`, collections `audit_events`, `audit_chain_state` (`audit_jobs` retired by ADR-0029) | `mongo-audit` replica set `rs0-audit`, database `audit` |
 | dlq-service | same `mongo`, database `dlq`, collection `dlq_entries` | `mongo-dlq` replica set `rs0`, database `dlq` |
 
-The K8s split is kept: the audit trail (hash-chained, compliance) and the DLQ have different retention and backup needs, and a DLQ storm must not slow the audit writes. The compose sharing is a dev simplification only.
+The K8s split is kept: the audit trail (hash-chained, compliance) and the DLQ have different retention and backup needs, and a DLQ storm must not slow the audit writes. The compose sharing is a dev simplification only. *Amended: dlq-service and `mongo-dlq` removed by [ADR-0073](./0073-message-bus-as-a-redis-streams-library.md); MongoDB removed, the audit trail lives in MySQL ([databases.md](../architecture/databases.md#mysql--audit-logger)).*
 
 ### Making MySQL highly available
 
@@ -63,5 +63,5 @@ Real HA is a separate decision, not taken here. The options are known: either fi
 
 ### Follow-up
 
-- Decide MySQL HA (one of the two options above) in a new ADR, with a kind failover test. *Done by [ADR-0085](./0085-single-mysql-and-spire-server-pods-accepted.md): option A has no failover and no failover test; one MySQL pod accepted with the RTO of `BACKUP_DR.md`, to revisit when production has at least 2 nodes.*
+- Decide MySQL HA (one of the two options above) in a new ADR, with a kind failover test. *Done by [ADR-0085](./0085-single-mysql-pod-accepted.md): option A has no failover and no failover test; one MySQL pod accepted with the RTO of `BACKUP_DR.md`, to revisit when production has at least 2 nodes.*
 - An automated check of this topology (e.g. a render test over the production overlay) would let this ADR point to a test instead of a manual review.

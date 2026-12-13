@@ -1,0 +1,4 @@
+# kube-prometheus-stack values of staging (deploy/k8s/infra/monitoring-values.yaml first).
+# Kubelet certificates are not verified (issue #851): kind (and a laptop cluster) signs
+# them itself, with no serverTLSBootstrap.
+kubeletTLS: {ca_file: null, insecure_skip_verify: true}

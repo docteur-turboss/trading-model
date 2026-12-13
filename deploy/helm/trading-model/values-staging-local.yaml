@@ -1,0 +1,21 @@
+# Staging on the local kind cluster (docs/deployment/STAGING_LOCAL.md), on top of
+# values-staging.yaml: deploy.yml adds it when the GitHub environment `staging`
+# sets K8S_OVERLAY=staging-local.
+
+# The kind node pulls images one at a time: 600 s x DEPLOY_TIMEOUT_FACTOR (4) (run 44731618077).
+progressDeadlineSeconds: 2400
+
+services:
+  financial-scraper:
+    config:
+      # Twelve Data's non-commercial terms (ADR-0075) fit this personal/research
+      # environment, accepted by the owner on 2026-11-29.
+      SIGNAL_NON_COMMERCIAL_ACCEPTED: twelvedata-daily-prices
+
+networkPolicies:
+  audit-logger-network-policy:
+    # Audit anchors go to the local MinIO (deploy/staging-local/docker-compose.yml),
+    # plain HTTP on 9000: the base rule only allows public addresses on 443.
+    extraEgress:
+      - ports: [{port: 9000, protocol: TCP}]
+        to: [ipBlock: {cidr: 172.18.0.200/32}]

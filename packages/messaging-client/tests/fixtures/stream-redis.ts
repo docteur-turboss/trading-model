@@ -16,15 +16,9 @@ export class StreamRedis implements BusRedis {
 	private _seq = 0;
 	/** Commands to fail, by name: the next call of each throws this error. */
 	readonly failures = new Map<string, Error>();
-	/** Number of next WAIT calls answered with 0 replicas. */
-	waitRefusals = 0;
 
 	async sadd(key: string, ...members: string[]): Promise<number> {
-		const set = this.sets.get(key) ?? new Set<string>();
-		for (const member of members) {
-			set.add(member);
-		}
-		this.sets.set(key, set);
+		this.sets.set(key, new Set([...(this.sets.get(key) ?? []), ...members]));
 		return members.length;
 	}
 
@@ -62,8 +56,6 @@ export class StreamRedis implements BusRedis {
 		}
 		const [key = "", ...rest] = args;
 		switch (command) {
-			case "WAIT":
-				return this.waitRefusals-- > 0 ? 0 : Number(key);
 			case "XLEN":
 				return this.streams.get(key)?.entries.length ?? 0;
 			case "XINFO":
@@ -195,11 +187,9 @@ export class StreamRedis implements BusRedis {
 	}
 
 	private _del(key: string, id: string): number {
-		const stream = this.streams.get(key);
-		const before = stream?.entries.length ?? 0;
-		if (stream) {
-			stream.entries = stream.entries.filter(([entry]) => entry !== id);
-		}
-		return before - (stream?.entries.length ?? 0);
+		const stream = this._stream(key);
+		const before = stream.entries.length;
+		stream.entries = stream.entries.filter(([entry]) => entry !== id);
+		return before - stream.entries.length;
 	}
 }

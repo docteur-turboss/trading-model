@@ -11,13 +11,11 @@ disposable stack, no reference data
 
 | Data Store                    | Service                                       | Criticality | RPO (actual)           | RTO Target |
 | ----------------------------- | --------------------------------------------- | ----------- | ---------------------- | ---------- |
-| MongoDB `mongo-audit`         | audit-logger                                  | Critical    | 1 h (hourly oplog archive; point in time over the last 72 h) | 4 hours    |
-| MySQL `financial_scraper`     | financial-scraper                             | High        | 1 h (hourly binlog archive; point in time over the last 72 h) | 4 hours    |
-| SPIRE `datastore.sqlite3` + `keys-sqlite.json` | SPIRE Server (datastore and CA private keys, SQLite on its own volume, ADR-0065) | Critical | 24 h (daily backup: one tar, no journal) | 2 hours (SVIDs stay valid about 2 h after the server stops: TTL 4 h) |
+| MySQL `financial_scraper`     | financial-scraper, audit-logger (`audit_events`, `audit_chain_state`) | Critical    | 1 h (hourly binlog archive; point in time over the last 72 h) | 4 hours    |
 | Trained agents                | trader-trainer (checkpoint files)             | Medium      | 24 h (daily tar)       | 1 hour     |
 | `risk-execution-pvc` (`state.json`, `paper-ledger.json`) | risk-execution (kill switch, orders, positions; paper ledger, ADR-0064) | High | 24 h (daily tar, K8s only; `--until` restores the daily run at or before the instant) | 1 hour (a missing state starts with the kill switch on until an operator re-arms) |
 | `model-evaluations-pvc`       | model-evaluator (evaluation results)          | Low         | Not backed up: recomputed by replay (ADR-0079) | Rebuilt |
-| SealedSecrets controller keys | Sealed Secrets controller (namespace `sealed-secrets`, ADR-0035): decrypts every SealedSecret of `deploy/k8s/secrets/` | Critical | 24 h (daily `sealed-secrets-key-backup.yml`, plus a [manual run](sealed-secrets.md#back-up-the-controller-keys) after a manual key change) | 1 hour |
+| SOPS age keys (`SOPS_AGE_KEY`) | `deploy.yml`: decrypt `deploy/k8s/overlays/<env>/secrets.enc.yaml` ([secrets.md](secrets.md)) | Critical | Never in the cluster: password manager and GitHub environment secret | None (nothing to restore) |
 | Redis                         | bus journal and dead streams (ADR-0048, ADR-0073), readiness | High (journal), Low (rest) | Not backed up: journal protected by AOF and replication only | Journal not rebuildable; rest rebuilt |
 | Loki (access and operational logs) | edge-proxy, Promtail-collected services | Low (security evidence kept 31 days) | Not backed up | Rebuilt |
 | Prometheus TSDB               | Prometheus | Low | Not backed up | Rebuilt |
@@ -42,7 +40,7 @@ created only in the Grafana UI (accounts, UI edits, annotations) is lost.
 The CronJob `db-backup` (`deploy/k8s/jobs/backup-cronjob.yaml`) runs daily at
 2:00 AM with the `backup-tools` image and the `backup-scripts` ConfigMap.
 
-`checkpoints`, `spire` and `risk` are dumped by the CronJob
+`checkpoints` and `risk` are dumped by the CronJob
 `db-backup-volumes` at 1:00 into `staging/` on `backup-data`; `db-backup`
 takes into its run the dumps staged less than 4 h before (ADR-0094).
 
@@ -63,11 +61,9 @@ Each dump also records its point-in-time starting point (`*.pitr.age`).
 The CronJob `db-backup-incremental` runs `scripts/backup-incremental-k8s.sh`
 every hour at minute 30
 ([ADR-0031](../adr/0031-point-in-time-recovery-hourly-archives.md)). **RPO:
-1 h** for MySQL (`mysql/binlog/<server_uuid>/`) and MongoDB
-(`mongodb/oplog/<label>/`); the SPIRE datastore is daily only (ADR-0065).
+1 h** for MySQL (`mysql/binlog/<server_uuid>/`).
 
-- A binlog purged (MySQL keeps them 4 days) or oplog entries overwritten before
-  being archived is a failure (`backup_last_status{…,run="incremental"} 0`):
+- A binlog purged (MySQL keeps them 4 days) before being archived is a failure (`backup_last_status{…,run="incremental"} 0`):
   restore `--until` across the gap is refused
   ([Point-in-time chain broken](#point-in-time-chain-broken)).
 - Every run sends again every archive still on the volume, so a failed off-site
@@ -81,11 +77,9 @@ kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-ma
 
 | Component                                  | Method                                                         | Consistency                       |
 | ------------------------------------------ | -------------------------------------------------------------- | --------------------------------- |
-| MongoDB audit (one dump, from the primary) | `mongodump --gzip --oplog --archive`   | Point-in-time (end of the dump)   |
-| MySQL, every non-system database (`financial_scraper`; `spire` of the releases before ADR-0065) | `mysqldump --databases … --single-transaction --set-gtid-purged=OFF` | Transaction-consistent snapshot |
+| MySQL, every non-system database (`financial_scraper`, audit trail included) | `mysqldump --databases … --single-transaction --set-gtid-purged=OFF` | Transaction-consistent snapshot |
 | Trainer checkpoints                        | `tar czf` of `/data/checkpoints/`                              | Filesystem snapshot               |
 | risk-execution state (K8s)                 | `tar czf` of `/data/risk-execution/*.json`; restored with the pod stopped | Per file (each written by rename): the two files can differ by one fill |
-| SPIRE server, K8s (`datastore.sqlite3`, `keys-sqlite.json`) | through the `spire-entries` sidecar: `sqlite3 .backup` of the datastore, then the key file, in one tar (`spire/data_<TS>.tar`) | Online snapshot, server not paused (ADR-0065) |
 
 The `mysql` system schema is not dumped; users come from the deployment.
 Every dump is streamed through `age` before it touches a disk (`.age` files):
@@ -100,8 +94,8 @@ complete dump; a restore never reads a `.partial`. Each run ends with
 (none succeeded: no manifest; manifest not written: the run fails,
 `backup_last_status{component="manifest"} 0`).
 
-Each entry has `component`, `path`, `size`, `sha256`. `component` is the restore unit: `mongodb-audit` (alias `mongodb`), `mysql`,
-`mysql-core`, `checkpoints`, `spire`, `risk`. `path` is relative to
+Each entry has `component`, `path`, `size`, `sha256`. `component` is the restore unit: `mysql`,
+`mysql-core`, `checkpoints`, `risk`. `path` is relative to
 `BACKUP_DIR`, `size` is the encrypted file, `sha256` the decrypted content.
 One run per restore, so that components of different nights are never mixed
 (issue #330, `tests/backup/backup-partial.test.sh`).
@@ -209,8 +203,8 @@ off-site layout (`scripts/backup-lib.sh`):
 | Tier | Run kept | Components | `backup-data` (CronJob) | Off-site |
 | ---- | -------- | ---------- | ----------------------- | -------- |
 | daily | every run | all | 30 days (`RETENTION_DAYS`) | `daily/`, 31 days |
-| weekly | first complete run of each ISO week (Monday's, normally) | `mongodb-audit`, `mysql-core` | no (`RETENTION_WEEKLY_WEEKS=0`) | `weekly/`, 85 days (12 weeks) |
-| monthly | first complete run of each calendar month | `mongodb-audit`, `mysql-core` | no (`RETENTION_MONTHLY_MONTHS=0`) | `monthly/`, 1830 days (60 months) |
+| weekly | first complete run of each ISO week (Monday's, normally) | `mysql-core` | no (`RETENTION_WEEKLY_WEEKS=0`) | `weekly/`, 85 days (12 weeks) |
+| monthly | first complete run of each calendar month | `mysql-core` | no (`RETENTION_MONTHLY_MONTHS=0`) | `monthly/`, 1830 days (60 months) |
 
 - Age comes from the timestamp in the file name, never from the mtime. Only
   complete runs (manifest and file present) are promoted, and the newest
@@ -218,11 +212,11 @@ off-site layout (`scripts/backup-lib.sh`):
 - Variables: `RETENTION_DAYS` (default 30), `RETENTION_WEEKLY_WEEKS` and
   `RETENTION_MONTHLY_MONTHS` (long tiers on the volume, default 0; the 100Gi
   `backup-data` PVC is sized for dailies only), `RETENTION_LONG_COMPONENTS`
-  (default `mongodb-audit mysql-core`), `BACKUP_OFFSITE_LAYOUT` (`tiered` by
-  default, `flat` for the SealedSecrets key backup).
-- `checkpoints` and `spire/` (CA private keys) are never promoted:
+  (default `mysql-core`), `BACKUP_OFFSITE_LAYOUT` (`tiered` by
+  default, or `flat`: the bucket root).
+- `checkpoints` and `risk` are never promoted:
   [data minimisation](../compliance/data-retention-policy.md#backups-and-data-minimisation).
-- Binlog and oplog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
+- Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
   outside the GFS: point in time over the last 72 h, day by day before that.
 
 ### Off-site tiers
@@ -232,13 +226,14 @@ With `BACKUP_OFFSITE_LAYOUT=tiered`, a run goes to
 also to `weekly/` and `monthly/`. `fetch-offsite.sh` reads `daily/` by default;
 `--tier weekly|monthly|flat` reads another
 ([From the off-site bucket](#from-the-off-site-bucket)). The long tiers hold
-only `mongodb-audit`, `mysql-core` and the manifests.
+only `mysql-core` and the manifests.
 
 `mysql-core` is the MySQL dump without the rows of
 `MYSQL_CORE_EXCLUDED_TABLES` (`backup-lib.sh`): `market_candles`,
-`market_order_books` (ADR-0053) and `signal_documents` (ADR-0084). Restoring it
+`market_order_books` (ADR-0053) and `signal_documents` (ADR-0084); it holds
+the audit trail. Restoring it
 recreates those tables empty when missing and never touches existing rows.
-`market_trades` is left out entirely (not recreated). `signals` has no
+`signals` has no
 `twelvedata-daily-prices` rows (ADR-0080): restoring replaces the table, so
 none of those rows remain.
 
@@ -254,7 +249,6 @@ copies. For `BACKUP_S3_BUCKET=s3://trading-backups/prod`:
 {"Rules": [
   {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 31}},
   {"ID": "backup-binlog",  "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mysql/binlog/"},  "Expiration": {"Days": 3}},
-  {"ID": "backup-oplog",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mongodb/oplog/"}, "Expiration": {"Days": 3}},
   {"ID": "backup-weekly",  "Status": "Enabled", "Filter": {"Prefix": "prod/weekly/"},  "Expiration": {"Days": 85}},
   {"ID": "backup-monthly", "Status": "Enabled", "Filter": {"Prefix": "prod/monthly/"}, "Expiration": {"Days": 1830}}
 ]}
@@ -280,9 +274,9 @@ rules above, then read them back. `deploy.yml` checks them.
 
 ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
 
-**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; `run-migrations.sh` runs that Job again after the migrations, so the grants exist on a new database.
+**Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
 
-- **Before the first production deploy (manual):** add `MYSQL_RETENTION_PASSWORD` to `deploy/k8s/secrets/trading-model-sealed-secrets.yaml` with every other key (see [sealed-secrets.md](sealed-secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
+- **Before the first production deploy (manual):** `MYSQL_RETENTION_PASSWORD` in the production SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
 - Run now: `kubectl -n trading-model create job retention-manual --from=cronjob/db-retention`, then `kubectl -n trading-model logs job/retention-manual`.
 - Suspend: `kubectl -n trading-model patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
@@ -298,20 +292,18 @@ ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`)
 
 `backup-k8s.sh` writes `/backups/metrics/backup.prom`,
 `backup-incremental-k8s.sh` writes `/backups/metrics/backup-incremental.prom`
-(every series labelled `run="incremental"`; components `mysql-binlog`,
-`mongodb-audit-oplog`). `backup-metrics-exporter` serves both
+(every series labelled `run="incremental"`; component `mysql-binlog`). `backup-metrics-exporter` serves both
 and Prometheus scrapes them (job `backup-metrics`).
 
 | Alert                     | Fires when                                                                   |
 | ------------------------- | ---------------------------------------------------------------------------- |
 | `BackupFailed`            | a component's last success is older than 25 h                                |
-| `BackupComponentMissing`  | a component (mongodb-audit, mysql, spire, checkpoints, risk on K8s) reports nothing |
+| `BackupComponentMissing`  | a component (mysql, checkpoints, risk on K8s) reports nothing |
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
-| `BackupIncrementalStale`  | a binlog / oplog archive last succeeded more than 2 h ago (2 × the interval) |
-| `BackupIncrementalMissing` | a binlog / oplog component reported nothing for 2 h                        |
-| `BackupIncrementalFailed` | the last hourly run of a binlog / oplog failed (warning; the next run retries) |
-| `SealedSecretsKeyBackupStale` | the newest off-site `sealed-secrets-key_<TS>.yaml.age` is over 48 h old, none exists, or the prefix cannot be listed (production: `BACKUP_SEALED_KEY_CHECK=true`) |
-| `BackupPitrGap`           | a binlog / oplog chain has a break after the newest daily dump: no `--until` past it, until the next daily dump (stays firing while the runs succeed again) |
+| `BackupIncrementalStale`  | a binlog archive last succeeded more than 2 h ago (2 × the interval) |
+| `BackupIncrementalMissing` | the binlog component reported nothing for 2 h                        |
+| `BackupIncrementalFailed` | the last hourly binlog run failed (warning; the next run retries) |
+| `BackupPitrGap`           | the binlog chain has a break after the newest daily dump: no `--until` past it, until the next daily dump (stays firing while the runs succeed again) |
 | `BackupMetricsAbsent`     | no metric of the daily job (`run=""`: the incremental job's series do not count; job never ran, exporter down) |
 | `BackupUnencrypted`       | no age recipient                                                             |
 | `BackupOffsiteCopyFailed` | the off-site copy failed (`component="offsite"`, or `offsite-secondary` for the second bucket) or is not configured (the next daily run sends the missed weekly / monthly copies again: [catch-up](#off-site-tiers); fix within 30 days) |
@@ -336,9 +328,6 @@ restore, full or `--until`, and waits for it (`RETENTION_WAIT`, default `4h`).
 If the Job fails, the restore exits 1: run the purge again. `--no-retention`
 skips it (forensic analysis): expired rows stay until the next daily run.
 
-MongoDB: the TTL index of `audit_events` is restored with the data and purges
-expired documents on its own.
-
 ## Restore Procedures
 
 Encrypted backups (`*.age`) need the age private key:
@@ -348,8 +337,7 @@ Manual decryption: `age -d -i backup-key.txt <file>.age`.
 Check the key on the backup first:
 `bash scripts/verify-backup-key.sh --identity <key file> --dir <backup dir>`.
 The restore scripts accept encrypted and plaintext files. Decrypted data
-reaches a temporary file only for the SPIRE and `risk` files and the MongoDB
-oplog of `--until`.
+reaches a temporary file only for the `risk` files.
 
 Without `--timestamp`, one run is restored for every requested component
 ([Selection rule](#run-manifest)).
@@ -360,7 +348,7 @@ financial-scraper-collector, audit-logger) when
 restoring after data corruption: a restore running next to live writers can
 collide with their inserts.
 
-After a restore of the audit database, `AuditChainBroken` fires when anchors
+After a restore of the audit tables, `AuditChainBroken` fires when anchors
 were written after the backup (ADR-0027): those events are lost. Once the
 restore is explained, acknowledge the loss
 ([runbook-audit-chain-broken](../operations/runbooks/runbook-audit-chain-broken.md#after-a-restore-from-an-older-backup)).
@@ -373,12 +361,12 @@ From a workstation, with the backup files copied locally:
 
 ```bash
 BACKUP_DIR=./backups K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh                      # mongodb,mysql,checkpoints,spire,risk
-bash scripts/restore-k8s.sh --timestamp 2026-10-01_020000 --components mongodb
+  bash scripts/restore-k8s.sh                      # mysql,checkpoints,risk
+bash scripts/restore-k8s.sh --timestamp 2026-10-01_020000 --components mysql
 ```
 
 A run taken before `risk` was backed up (issue #1933) has no such component:
-restore it with `--components mongodb,mysql,checkpoints,spire`.
+restore it with `--components mysql,checkpoints`.
 
 Or inside the cluster: a `backup-tools` pod with the `backup-scripts` ConfigMap
 at `/scripts`, `backup-data` at `/backups` (the default `BACKUP_DIR`) and a
@@ -399,7 +387,7 @@ directory in the layout `restore-k8s.sh` reads. Without `--timestamp` it takes
 the newest run holding its manifest and every file of the requested components.
 It exits 1 when the bucket is unreachable or holds no complete run, and prints
 the restore command. `--pitr` also fetches the `.pitr` starting points and the
-binlog / oplog archives after the run; for an instant older than the newest run,
+binlog archives after the run; for an instant older than the newest run,
 add `--timestamp` of the newest run taken before it.
 
 ```bash
@@ -408,14 +396,13 @@ export BACKUP_S3_BUCKET=s3://bucket/prefix AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCE
 export RCLONE_S3_ENDPOINT=https://s3.example.net RCLONE_S3_PROVIDER=Other   # non-AWS store only
 bash scripts/fetch-offsite.sh --dry-run                 # runs in the bucket, complete or not
 bash scripts/fetch-offsite.sh --dest ./restore          # newest complete run
-bash scripts/fetch-offsite.sh --dest ./restore --timestamp 2026-10-01_020000 --components mongodb,mysql
+bash scripts/fetch-offsite.sh --dest ./restore --timestamp 2026-10-01_020000 --components mysql
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh --timestamp <TS printed by fetch-offsite.sh>
-# Long tiers of a tiered bucket (ADR-0032): audit trail and the MySQL dump mysql-core
-bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mongodb-audit,mysql-core
-bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mongodb-audit --timestamp 2025-09-01_020000
+# Long tiers of a tiered bucket (ADR-0032): the MySQL dump mysql-core (audit trail included)
+bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mysql-core --timestamp 2025-09-01_020000
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --timestamp <TS> --components mongodb-audit   # audit trail alone
+  bash scripts/restore-k8s.sh --timestamp <TS> --components mysql-core
 # Point-in-time: the run and the archives after it
 bash scripts/fetch-offsite.sh --dest ./restore --pitr
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
@@ -429,57 +416,45 @@ and an `emptyDir` destination, then `restore-k8s.sh` with `BACKUP_DIR` on it
 
 What `restore-k8s.sh` does:
 
-- **MongoDB**: `mongorestore --drop --oplogReplay` on the writable primary.
 - **MySQL**: pipes the dump (GTID statements filtered) into the pod behind
-  `mysql-primary`.
-- **SPIRE**: scales `spire-server` to 0, writes `datastore.sqlite3` and
-  `keys-sqlite.json` into its volume from a helper pod, scales it back and runs
-  `spire-server healthcheck`. The helper image is `RESTORE_HELPER_IMAGE`, or
-  else the digest of the `db-backup` CronJob (needs `get` on CronJobs). Without
-  that CronJob (total outage) the restore is refused, nothing touched: set
-  `RESTORE_HELPER_IMAGE` to the released digest. A run taken before ADR-0065
-  (`spire/keys_<TS>.json`) is refused.
+  `mysql-primary`. The dump has no `--add-drop-database`: a table created by a
+  migration after the dump survives an in-place restore and `migrate up` can
+  fail, so restore in place after a migration from a blank volume.
+- **risk**: scales `risk-execution` to 0, writes its `*.json` files into its
+  volume from a helper pod and scales it back. The helper image is
+  `RESTORE_HELPER_IMAGE`, or else the digest of the `db-backup` CronJob (needs
+  `get` on CronJobs). Without that CronJob (total outage) the restore is
+  refused, nothing touched: set `RESTORE_HELPER_IMAGE` to the released digest.
 
 #### Point-in-time restore (`--until`, ADR-0031)
 
 ```bash
 # State just before 13:45 UTC (the instant itself excluded)
 bash scripts/restore-k8s.sh --until 2026-11-03T13:45:00Z
-bash scripts/restore-k8s.sh --until '2026-11-03 13:45' --components mongodb
+bash scripts/restore-k8s.sh --until '2026-11-03 13:45' --components mysql
 ```
 
-For each database, `restore-k8s.sh` takes the newest daily run before the
-instant, restores it, then replays binlogs / oplog up to the instant. A first
+`restore-k8s.sh` takes the newest daily run before the instant, restores it,
+then replays the binlogs up to the instant. A first
 pass checks every requested component (manifest, `.pitr`, archive chain,
 decryption) and writes nothing: **exit 1, nothing touched**, on a gap, a wrong
 key, a damaged file, a dump without `.pitr`, or archives stopping before the
 instant (pick an earlier one, or run `db-backup-incremental` by hand first).
 
-Without `--components`, the checkpoints, SPIRE (datastore and CA keys) and
-`risk` are also restored, from the newest daily run before the instant.
+Without `--components`, the checkpoints and `risk` are also restored, from the newest daily run before the instant.
 
-**Stop every writer first**, the MySQL ones too (financial-scraper,
-financial-scraper-collector): a row written between the dump restore and the
-replay makes it fail on a duplicate key (restore again once stopped). Leave the
-SPIRE server running: `restore-k8s.sh` stops it itself.
+**Stop every writer first** (financial-scraper,
+financial-scraper-collector, audit-logger): a row written between the dump restore and the
+replay makes it fail on a duplicate key (restore again once stopped). Leave
+risk-execution running: `restore-k8s.sh` stops it itself.
 
 The window is the last 72 h. Before that, restore a daily backup with
 `--timestamp`.
 
-#### SealedSecretsKeyBackupStale
-
-`sealed-secrets-key-backup.yml` stopped, or `db-backup` cannot list the prefix (S3 credentials, endpoint) (schedule disabled after 60 days
-without activity, run held, kubeconfig or S3 credentials expired). Check
-`gh workflow list --all` and the last runs, re-enable or fix it, then run it
-once by hand (`gh workflow run sealed-secrets-key-backup.yml`): the alert
-resolves at the next `db-backup` run. Until then a renewed controller key may
-be missing from the bucket.
-
 #### Point-in-time chain broken
 
-`BackupPitrGap` fires: binlogs were purged or oplog entries overwritten before
-`db-backup-incremental` archived them (job suspended or failing for longer
-than the binlog / oplog window). Restores `--until` an instant after the break
+`BackupPitrGap` fires: binlogs were purged before `db-backup-incremental`
+archived them (job suspended or failing for longer than the binlog window). Restores `--until` an instant after the break
 are refused until a daily dump taken after it exists. Take one now instead of
 waiting for 02:00, then run the incremental job so the alert clears:
 
@@ -489,40 +464,19 @@ kubectl create job --from=cronjob/db-backup db-backup-after-gap
 kubectl create job --from=cronjob/db-backup-incremental db-backup-incremental-after-gap
 ```
 
-The instants inside the break cannot be restored. For `mongodb-audit-oplog`,
-if a restore later has to go back across it, the lost events are acknowledged
-as an audit-chain loss (ADR-0027, `chain-cli.js acknowledge-loss`).
+The instants inside the break cannot be restored. If a restore later has to go
+back across it, the lost audit events are acknowledged as an audit-chain loss
+(ADR-0027, `chain-cli.js acknowledge-loss`).
 
-### Restoring part of MongoDB (`--ns`, `--into-scratch`)
+### SPIFFE CA
 
-After a targeted deletion (one collection, a few documents), do not restore the
-whole replica set: that overwrites every healthy write made since the dump.
-
-```bash
-# One collection into a scratch database restore_<TS>_audit, original untouched
-bash scripts/restore-k8s.sh --components mongodb-audit --ns 'audit.audit_events' --into-scratch
-```
-
-- `--ns <db.coll|db.*>` is repeatable; only the restored collections are
-  dropped. `--into-scratch` renames every restored database to
-  `restore_<timestamp>_<db>` (printed; `admin.*` excluded). Copy the documents
-  back by hand, then drop the scratch databases.
-- Only with `--components mongodb-audit` (or `mongodb`); refused with `--until`.
-- A selective restore has no oplog replay: data is as of the start of the dump.
-  A full restore replays it and keeps the current users, roles and passwords.
-- **Audit trail (ADR-0027):** an `--ns` that can match `audit` is refused
-  without `--into-scratch` (it would break the hash chain).
-
-### SPIRE CA restore and SVIDs
-
-Datastore and CA keys of the same backup bring back the trust bundle
-unchanged: earlier SVIDs stay valid. SPIRE agents notice the CA change and
-bootstrap again within about a minute; if a workload still rejects peers,
-restart its `spiffe-helper` sidecar or wait for its rotation.
+The SPIFFE CA (cert-manager Secret) is not backed up: on a new cluster
+cert-manager issues a new CA, and every pod gets a certificate from it within
+the certificate lifetime (1 h).
 
 **Restore MySQL accounts first** after the loss of the MySQL volume: run
-`bash deploy/k8s/scripts/run-migrations.sh trading-model user-only` (recreates
-`migrator`, `retention`, `exporter`) before
+`bash deploy/k8s/scripts/release.sh mysql-users trading-model <registry> <digests-file> <env>`
+(Job `db-migrate-user` of the chart alone: recreates `migrator`, `retention`, `exporter`, `audit-logger`) before
 `restore-k8s.sh --components mysql`.
 
 ## Disaster Recovery
@@ -531,37 +485,10 @@ restart its `spiffe-helper` sidecar or wait for its rotation.
 
 | Scenario               | Impact           | Recovery Action                                  |
 | ---------------------- | ---------------- | ------------------------------------------------ |
-| Node failure           | Degraded / outage | Replica sets and StatefulSets reschedule; restore if a volume is lost |
+| Node failure           | Degraded / outage | StatefulSets reschedule; restore if a volume is lost |
 | Data corruption        | Data loss        | Stop the writers, restore from the latest backup |
 | Full region failure    | Complete outage  | Redeploy the overlays in another region (single-region platform, see [below](#disaster-recovery-without-a-second-region)), restore from the off-site copy |
-| Secrets leak           | Security breach  | Rotate all secrets, rotate SPIRE trust bundle / SVIDs |
-
-### Recovery Steps for Total Outage
-
-In **another region**, follow
-[Disaster Recovery Without a Second Region](#disaster-recovery-without-a-second-region),
-which calls the steps below.
-
-Before step 1 you need an age private key that decrypts the backups: the
-operator key, or the escrow key from the safe if it is lost
-([Key custody](ENCRYPTION_AT_REST.md#key-custody)).
-
-1. Provision hosts and Kubernetes, restore the SealedSecrets controller keys
-   **before** deploying (`deploy.yml`), then re-arm the key backup (runbook
-   steps 2 and 9 below)
-2. Fetch the newest complete run, still encrypted:
-   `bash scripts/fetch-offsite.sh --dest ./restore`
-   ([From the off-site bucket](#from-the-off-site-bucket)). Add `--pitr` to
-   restore with `--until` (RPO 1 h)
-3. Check the key on the fetched run: `bash scripts/verify-backup-key.sh
-   --identity <key file> --dir ./restore` (exit 1: try the other key), then
-   restore the databases: MongoDB, MySQL
-4. Restore the SPIRE datastore and CA keys (`--components spire`), which
-   restarts the SPIRE server
-5. Restore the trainer checkpoints
-6. Run `bash scripts/verify-restore-k8s.sh`
-   ([Recovery Verification](#recovery-verification)), then verify health
-   endpoints and the Prometheus targets (all `up` means mTLS works)
+| Secrets leak           | Security breach  | Rotate all secrets, delete the SPIFFE CA Secret (cert-manager issues a new one) |
 
 ### Recovery Verification
 
@@ -573,10 +500,11 @@ K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
 # BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=key.txt also reads the run manifest
 ```
 
-It prints OK / KO per check and exits 1 on any KO: audit chain, dead letter
-count, `market_candles`, SPIRE entries and trust bundle, run manifest counts.
+It prints OK / KO per check and exits 1 on any KO: audit chain (`chain-cli.js
+report` in the running audit-logger), dead letter
+count, `market_candles`, run manifest counts.
 Then the service checks:
-`bash deploy/k8s/scripts/deploy-k8s.sh -n <namespace> smoke-test`
+`bash deploy/k8s/scripts/release.sh smoke-test <namespace>`
 ([health endpoints](../operations/on-call.md#health-check-endpoints)).
 
 ### Disaster Recovery Without a Second Region
@@ -585,8 +513,7 @@ The platform runs in one region (ADR-0020); a second one needs a new ADR. A lost
 region is recovered by redeploying the overlays elsewhere and restoring the
 encrypted off-site backups.
 
-> **Status: not exercised.** The restore drill and the SealedSecrets key drill
-> run separately, never this sequence on a real second region. Record the first
+> **Status: not exercised.** The restore drill runs alone, never this sequence on a real second region. Record the first
 > exercise in the [DR Exercise Log](../compliance/dr-exercise-log.md)
 > ([Business Continuity Policy](../compliance/business-continuity-policy.md)
 > § 7) and correct this runbook.
@@ -596,15 +523,16 @@ encrypted off-site backups.
 **Prerequisites.** Have: the age private key (operator, or escrow from the
 safe); admin access to the GitHub repository and its environments; admin
 credentials of the cloud account (not the ones stored in the cluster);
-`kubectl`, `kubeseal`, `rclone`, `age`, `gh` and `bash` on the workstation.
+`kubectl`, `rclone`, `age`, `gh` and `bash` on the workstation.
 
 1. **Create the cluster.** Provision Kubernetes in the new region with the
    `nginx` ingress class, cert-manager and its `letsencrypt-prod` issuer
    (used by `deploy/k8s/ingress/gateway-ingress.yaml`) and a default storage
    class. Check `kubectl get nodes` and `kubectl get storageclass`.
 
-2. **SealedSecrets controller and keys.** Do this **before** any manifest is
-   applied: [sealed-secrets.md, Restore the controller keys in a new cluster](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster).
+2. **Secrets.** Nothing to restore in the cluster: `deploy.yml` decrypts the
+   SOPS files with `SOPS_AGE_KEY` of the GitHub environment (step 5,
+   [secrets.md](secrets.md)). Check that the secret is set.
 
 3. **Access to the buckets from the new region.** The off-site backup bucket
    and the audit anchor bucket are S3 or S3-compatible. Their data is only
@@ -647,8 +575,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    | secrets | `AUDIT_ANCHOR_ACCESS_KEY_ID`, `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | only if the credentials changed |
 
    `deploy.yml` stops before any change when the production anchor bucket or
-   the backup recipients are missing. The environment
-   `sealed-secrets-key-backup` is handled in step 9.
+   the backup recipients are missing.
 
 5. **Deploy the platform.** Actions → **Deploy** → environment and
    `image_tag` (the last released tag, resolved to digests); see
@@ -657,9 +584,8 @@ credentials of the cloud account (not the ones stored in the cluster);
    financial-scraper-collector) with `kubectl -n <namespace> scale
    deployment/<name> --replicas=0`, and scale them back after step 7.
 
-6. **Fetch and restore the data.** Follow
-   [Recovery Steps for Total Outage](#recovery-steps-for-total-outage),
-   steps 2 to 5:
+6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the
+   escrow key from the safe if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
 
    ```bash
    bash scripts/fetch-offsite.sh --dest ./restore --pitr
@@ -670,9 +596,10 @@ credentials of the cloud account (not the ones stored in the cluster);
    Without `--pitr`, restore with `--timestamp` of the fetched run instead of
    `--until`. Then acknowledge the audit chain loss
    ([Restore Procedures](#restore-procedures)); never edit `audit_events` by hand.
+   `restore-k8s.sh` also restores `risk` and the trainer checkpoints.
 
 7. **Verify the restore**: [Recovery Verification](#recovery-verification),
-   then all Prometheus targets `up` (mTLS through SPIRE works).
+   then all Prometheus targets `up` (SPIFFE mTLS works).
 
 8. **Switch the entry point.** The hosts are in `deploy/k8s/ingress/`
    (`gateway-ingress.yaml`, `grafana-ingress.yaml`). Read the address of the
@@ -683,10 +610,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    host with a gateway key. Tell clients that pin the old address or keep IP
    allow-lists.
 
-9. **Re-arm the backups.** Back up the new cluster's SealedSecrets keys and
-   create the identity of the daily workflow again (last two commands of
-   [sealed-secrets.md](sealed-secrets.md#restore-the-controller-keys-in-a-new-cluster)).
-   Check that the next `db-backup` and `db-backup-incremental` runs succeed
+9. **Re-arm the backups.** Check that the next `db-backup` and `db-backup-incremental` runs succeed
    and copy off-site. Set the bucket lifecycle rules only if the bucket is
    new ([DEPLOY.md](DEPLOY.md#prerequisites-off-site-backup-bucket)).
 
@@ -705,8 +629,7 @@ the off-site bucket is intact. Cluster creation and DNS propagation add to the
 
 | Where | What |
 | ----- | ---- |
-| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers, `market_candles` and the SPIRE bundle |
-| `backup-test.yml`, job `sealed-secrets-key` (weekly, on changes to the scripts) | Key backup and restore across two kind clusters (`tests/backup/sealed-secrets-key.test.sh`, `tests/k8s/sealed-secrets-key-drill.sh`), see `docs/deployment/sealed-secrets.md` |
+| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers and `market_candles` |
 | `backup-test.yml` (weekly, on changes to the scripts) | Library tests of `tests/backup/` |
 
 Drill timings (issue #329): job summary and artifact `restore-drill-timings-kind`,
@@ -717,10 +640,10 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
 
 - **A disabled schedule** (GitHub, 60 days without activity) stops
   `backup-key-check.yml` (ADR-0034) silently, no alert: at each quarterly
-  operator-key check, confirm it and `sealed-secrets-key-backup.yml` are
+  operator-key check, confirm it is
   enabled (`gh workflow list --all`).
 - **RPO 1 h, not continuous** (ADR-0031): point in time only over the last
-  72 h. The SPIRE datastore and CA keys stay daily.
+  72 h.
 - **After a point-in-time restore onto a new MySQL volume**, the server has a
   new uuid: its binlogs go to a new directory, and the next point-in-time
   restore needs the next daily dump. Run `db-backup` by hand after such a
@@ -729,12 +652,11 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
   statement the restored schema rejects stops the replay with exit 1.
 - **`verify-restore-k8s.sh`** fails when a main table holds fewer rows than
   the run manifest counted (`COUNT(*)` just before the dump, not in its
-  transaction; `db-retention` purging since the dump can trip it). The audit
-  anchors (ADR-0027) are not checked.
+  transaction; `db-retention` purging since the dump can trip it).
 ## Ownership
 
 - Backup automation: maintainer
-- Restore procedure validation: CI (every run)
+- Restore procedure validation: CI (every push to development, every tag, and PRs touching backups)
 - Backup keys: [Key custody](ENCRYPTION_AT_REST.md#key-custody)
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
 - DR drill coordination: maintainer (annual)

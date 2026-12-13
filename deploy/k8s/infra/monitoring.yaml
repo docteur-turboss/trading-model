@@ -1,0 +1,138 @@
+# RBAC of the kube-prometheus-stack chart (monitoring-values.yaml), which creates none:
+# no right outside the namespace but the nodes Prometheus scrapes.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/component: prometheus
+---
+# Prometheus: pod discovery and its Alertmanagers, own namespace only (issue #559).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/component: prometheus
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, endpoints]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/component: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+---
+# Kubelet metrics (cAdvisor containers, PVC usage) and the node list of the
+# node-exporter and kubelet jobs (issue #601, ADR-0056). `nodes/metrics` lets
+# the kubelet serve /metrics only, unlike `nodes/proxy` (exec in any pod).
+# Cluster-scope RBAC: applied by an admin with scripts/deploy-identity.sh
+# cluster (ADR-0041), never by the deploy identities.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus-nodes
+  labels:
+    app.kubernetes.io/component: prometheus
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus-nodes
+  labels:
+    app.kubernetes.io/component: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus-nodes
+subjects:
+  # `default` is rewritten to the overlay namespace by kustomize; any other
+  # value would be kept as is.
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: default
+---
+# Prometheus Operator: the objects it manages, bound in this namespace only (it runs
+# with --namespaces). A ClusterRole so that deploy-app can bind it without holding
+# its rights (deploy/k8s/deploy-identity/app-role.yaml, `bind`); applied by the admin.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus-operator
+  labels:
+    app.kubernetes.io/component: prometheus-operator
+rules:
+  - apiGroups: [monitoring.coreos.com]
+    resources: ["*"]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps, secrets]
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, delete]
+  - apiGroups: [""]
+    resources: [services, services/finalizers, endpoints]
+    verbs: [get, create, update, delete]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+  # Its own namespace (namespace lister without the list right).
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-operator
+  labels:
+    app.kubernetes.io/component: prometheus-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus-operator
+subjects:
+  - kind: ServiceAccount
+    name: monitoring-operator
+---
+# Name of the Grafana datasource, shared with compose (config/datasources.yml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/component: prometheus
+spec:
+  ports:
+    - port: 9090
+      targetPort: 9090
+      name: http
+  selector:
+    app.kubernetes.io/component: prometheus

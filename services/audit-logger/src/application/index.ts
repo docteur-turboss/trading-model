@@ -24,7 +24,6 @@ createBootstrap({
 		logger.info("Audit Logger fully operational", {
 			context: {
 				port: ENV.PORT,
-				mongoUri: ENV.MONGODB_URI,
 			},
 		});
 	},
@@ -38,10 +37,10 @@ createBootstrap({
 			await shutdownTelemetry();
 			return;
 		}
-		const { brokerMessage, mongoManager, chainAuditScheduler } = _context;
+		const { brokerMessage, pool, chainAuditScheduler } = _context;
 		chainAuditScheduler.stop();
 		await brokerMessage.stop();
-		await mongoManager.close();
+		await pool.end();
 		_context = null;
 		await shutdownTelemetry();
 	},

@@ -1,55 +1,30 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { ServiceId, Topic } from "@trading-model/primitives/primitives";
-import type { Collection } from "mongodb";
-import type { DateBounds } from "../../../domain/date-range";
-import type { AuditEventDocument, AuditStats } from "./audit-repository";
-
-type Counts = Array<{ _id: string; count: number }>;
+import type { Pool, RowDataPacket } from "mysql2/promise";
+import { EVENTS_TABLE } from "./audit-chain-reader";
+import { countAll } from "./audit-querier";
+import type { AuditStats } from "./audit-repository";
 
 /** Breakdowns cover this window only: a pass over the whole trail grows with its age. */
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** One pass over the window (`receivedAt` index) for both breakdowns. */
-async function aggregateCounts(
-	col: Collection<AuditEventDocument>
-): Promise<{ topics: Counts; publishers: Counts }> {
-	const group = (field: string) => [
-		{ $group: { _id: `$metadata.${field}`, count: { $sum: 1 } } },
-	];
-	const [facets] = await col
-		.aggregate<{ topics: Counts; publishers: Counts }>([
-			{ $match: { receivedAt: { $gte: new Date(Date.now() - WINDOW_MS) } } },
-			{ $facet: { topics: group("topic"), publishers: group("publisher") } },
-		])
-		.toArray();
-	return facets ?? { topics: [], publishers: [] };
-}
-
-/** Oldest and newest `receivedAt`: two reads of the `receivedAt` index, whatever the size. */
-async function readDateRange(
-	col: Collection<AuditEventDocument>
-): Promise<DateBounds<Date>> {
-	const edge = async (direction: 1 | -1) => {
-		const [doc] = await col
-			.find({}, { projection: { receivedAt: 1 } })
-			.sort({ receivedAt: direction })
-			.limit(1)
-			.toArray();
-		return doc?.receivedAt ?? null;
-	};
-	const [earliest, latest] = await Promise.all([edge(1), edge(-1)]);
-	return { earliest, latest };
-}
-
-function toMap(items: Counts): Record<string, number> {
-	return Object.fromEntries(items.map((item) => [item._id, item.count]));
+/** Counts by `column` over the window (`received_at` index). */
+async function countBy(
+	pool: Pool,
+	column: "topic" | "publisher"
+): Promise<Record<string, number>> {
+	const [rows] = await pool.query<RowDataPacket[]>(
+		`SELECT ${column} AS k, COUNT(*) AS n FROM ${EVENTS_TABLE} WHERE received_at >= ? GROUP BY ${column}`,
+		[new Date(Date.now() - WINDOW_MS)]
+	);
+	return Object.fromEntries(rows.map((row) => [row.k, Number(row.n)]));
 }
 
 /**
  * The per-topic and per-publisher counts need a pass over the last 24 h, so
  * they are computed at most once per `REFRESH_MS` and served from memory
  * (stale while refreshing, in the background). The total and the date range
- * stay live and cost the same whatever the collection size.
+ * stay live and cost the same whatever the trail size.
  */
 const REFRESH_MS = 60_000;
 
@@ -63,19 +38,22 @@ export class StatsAggregator {
 	private _snapshot: CountsSnapshot | null = null;
 	private _refresh: Promise<CountsSnapshot> | null = null;
 
-	constructor(private readonly _collection: Collection<AuditEventDocument>) {}
+	constructor(private readonly _pool: Pool) {}
 
 	async getStats(): Promise<AuditStats> {
-		const [totalEvents, dateRange, counts] = await Promise.all([
-			this._collection.estimatedDocumentCount(),
-			readDateRange(this._collection),
+		const [totalEvents, [[range]], counts] = await Promise.all([
+			countAll(this._pool),
+			// Two reads of the `received_at` index, whatever the size.
+			this._pool.query<RowDataPacket[]>(
+				`SELECT MIN(received_at) AS earliest, MAX(received_at) AS latest FROM ${EVENTS_TABLE}`
+			),
 			this._counts(),
 		]);
 		return {
 			totalEvents,
 			eventsByTopic: counts.byTopic as Record<Topic, number>,
 			eventsByPublisher: counts.byPublisher as Record<ServiceId, number>,
-			dateRange,
+			dateRange: { earliest: range.earliest, latest: range.latest },
 		};
 	}
 
@@ -101,13 +79,12 @@ export class StatsAggregator {
 	}
 
 	private _startRefresh(): Promise<CountsSnapshot> {
-		this._refresh ??= aggregateCounts(this._collection)
-			.then(({ topics, publishers }) => {
-				this._snapshot = {
-					byTopic: toMap(topics),
-					byPublisher: toMap(publishers),
-					computedAt: Date.now(),
-				};
+		this._refresh ??= Promise.all([
+			countBy(this._pool, "topic"),
+			countBy(this._pool, "publisher"),
+		])
+			.then(([byTopic, byPublisher]) => {
+				this._snapshot = { byTopic, byPublisher, computedAt: Date.now() };
 				return this._snapshot;
 			})
 			.finally(() => {

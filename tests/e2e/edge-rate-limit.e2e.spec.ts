@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { apiRequest, e2eTestTimeout, externalRequest } from "./helpers";
+import { apiRequest, externalRequest } from "./helpers";
 
 const PATH = "/v1/trader-trainer/training-status";
 
@@ -20,30 +20,22 @@ async function waitForBucket(): Promise<number> {
  * Run serially (jest `maxWorkers: 1`): the E2E specs share one address.
  */
 describe("edge-proxy rate limit E2E", () => {
-	it(
-		"returns 429 on a burst beyond the limit, 200 again once the bucket drained",
-		async () => {
-			const burst = await Promise.all(
-				Array.from({ length: 300 }, () => apiRequest(PATH))
-			);
-			expect(burst.some((r) => r.status === 429)).toBe(true);
-			expect(await waitForBucket()).toBe(200);
-		},
-		e2eTestTimeout
-	);
+	it("returns 429 on a burst beyond the limit, 200 again once the bucket drained", async () => {
+		const burst = await Promise.all(
+			Array.from({ length: 300 }, () => apiRequest(PATH))
+		);
+		expect(burst.some((r) => r.status === 429)).toBe(true);
+		expect(await waitForBucket()).toBe(200);
+	});
 
-	it(
-		"never answers 429 at nominal rate (~2 r/s)",
-		async () => {
-			expect(await waitForBucket()).toBe(200);
-			for (let i = 0; i < 10; i++) {
-				const { status } = await apiRequest(PATH);
-				expect(status).toBe(200);
-				await new Promise((r) => setTimeout(r, 500));
-			}
-		},
-		e2eTestTimeout
-	);
+	it("never answers 429 at nominal rate (~2 r/s)", async () => {
+		expect(await waitForBucket()).toBe(200);
+		for (let i = 0; i < 10; i++) {
+			const { status } = await apiRequest(PATH);
+			expect(status).toBe(200);
+			await new Promise((r) => setTimeout(r, 500));
+		}
+	});
 
 	it("never limits /ping", async () => {
 		const results = await Promise.all(

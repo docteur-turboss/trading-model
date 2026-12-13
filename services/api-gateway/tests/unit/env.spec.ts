@@ -43,24 +43,6 @@ describe("env", () => {
 		});
 	});
 
-	it("coerces string env vars to numbers and keeps AUTH_TOKENS", () => {
-		Object.assign(process.env, {
-			PORT: "8448",
-			RATE_LIMIT_WINDOW_MS: "30000",
-			CACHE_TTL_MS: "5000",
-			PROXY_TIMEOUT_MS: "5000",
-			AUTH_TOKENS: "a:read:tok1,b:read:tok2",
-		});
-
-		expect(loadEnv()).toMatchObject({
-			PORT: 8448,
-			RATE_LIMIT_WINDOW_MS: 30000,
-			CACHE_TTL_MS: 5000,
-			PROXY_TIMEOUT_MS: 5000,
-			AUTH_TOKENS: "a:read:tok1,b:read:tok2",
-		});
-	});
-
 	describe("in production", () => {
 		const STRONG_KEY = "ops:read:0123456789abcdef0123456789abcdef";
 

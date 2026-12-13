@@ -5,23 +5,11 @@
  *
  * Images are read from docker-compose.yml so tests and the stack never drift.
  */
-const { MongoDBContainer } = require('@testcontainers/mongodb');
 const { MySqlContainer } = require('@testcontainers/mysql');
 const { RedisContainer } = require('@testcontainers/redis');
 const { composeImage } = require('./compose-image.cjs');
 
-// The module's own health check picks the legacy `mongo` shell when the image
-// has no semver tag (compose pins digests), so initiate the replica set here.
-const MONGO_RS_HEALTHCHECK =
-  "mongosh --quiet --eval 'try { rs.status(); } catch (e) { rs.initiate(); } while (!db.hello().isWritablePrimary) { sleep(100); }'";
-
 const STARTERS = {
-  async mongo() {
-    const container = await new MongoDBContainer(composeImage('mongo'))
-      .withHealthCheck({ test: ['CMD-SHELL', MONGO_RS_HEALTHCHECK], interval: 1000, timeout: 60000, retries: 120 })
-      .start();
-    return { container, env: { TEST_MONGO_URI: `${container.getConnectionString()}/?directConnection=true` } };
-  },
   async redis() {
     const container = await new RedisContainer(composeImage('redis')).start();
     return { container, env: { TEST_REDIS_URL: container.getConnectionUrl() } };

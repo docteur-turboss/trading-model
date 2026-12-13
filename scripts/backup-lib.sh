@@ -1,17 +1,30 @@
 # shellcheck shell=bash
-# =============================================================================
 #  Trading Model — backup helpers, sourced by the backup and restore scripts
 #  (a caller may define log/ok/fail/warn first; the defaults below only fill in
 #  the missing ones).
 #
 #  Variables, run manifest, off-site copy: docs/deployment/BACKUP_DR.md. Age
 #  keys: docs/deployment/ENCRYPTION_AT_REST.md. Point-in-time recovery: ADR-0031.
-# =============================================================================
 
 declare -F log >/dev/null || log() { echo "[$(date +%H:%M:%S)] $*"; }
 declare -F ok >/dev/null || ok() { log "✓ $*"; }
 declare -F fail >/dev/null || fail() { log "✗ $*"; }
 declare -F warn >/dev/null || warn() { log "⚠ $*"; }
+declare -F die >/dev/null || die() { fail "$*"; exit 1; }
+
+# need <tool>...: exits 1 (`die`) at the first one not installed.
+need() {
+	local tool
+	for tool in "$@"; do
+		command -v "$tool" >/dev/null || die "${tool} is not installed"
+	done
+}
+
+# need_identity <what it is for>: exits 1 unless --identity is a readable file.
+need_identity() {
+	[ -n "$IDENTITY" ] || die "--identity is required: $1"
+	[ -f "$IDENTITY" ] && [ -r "$IDENTITY" ] || die "--identity ${IDENTITY} is not a readable file"
+}
 
 # Run header: `$1...`, one per line, between two rules.
 banner() {
@@ -28,6 +41,8 @@ OUTPUTS=()
 MANIFEST_ENTRIES=()
 BACKUP_FAILURES=0
 _METRICS_TMP=""
+# Run stamp (UTC): the name order is the time order.
+TS_PATTERN='[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
 # sha256 of an empty input: a dump with no plaintext is never a backup.
 EMPTY_SHA256="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
@@ -44,7 +59,6 @@ distinct_recipients() {
 	done
 }
 
-# True when `$1` is a valid BACKUP_MIN_RECIPIENTS (positive integer).
 valid_min_recipients() {
 	[[ "$1" =~ ^[1-9][0-9]*$ ]]
 }
@@ -90,7 +104,6 @@ init_encryption() {
 	ok "Backups encrypted with age for ${count} recipient(s)"
 }
 
-# stdin → stdout, encrypted for the recipients when encryption is on.
 seal() {
 	if [ -n "$AGE_SUFFIX" ]; then
 		age "${AGE_ARGS[@]}"
@@ -130,7 +143,6 @@ record_output() {
 	OUTPUTS+=("${1#"${BACKUP_DIR}"/}")
 }
 
-# Size in bytes of file `$1`.
 file_size() {
 	wc -c <"$1" | tr -d ' '
 }
@@ -213,7 +225,6 @@ manifest_of() {
 	backup_file "${BACKUP_DIR}/manifests/manifest_$1.json"
 }
 
-# Manifests, newest run first.
 manifests_newest_first() {
 	find "${BACKUP_DIR}/manifests" -maxdepth 1 -type f \
 		\( -name 'manifest_*.json' -o -name 'manifest_*.json.age' \) 2>/dev/null | sort -r
@@ -287,27 +298,22 @@ read_manifest_entry() {
 	fi
 }
 
-# select_common_run <key>...: with RESTORE_TIMESTAMP=latest, sets it to ONE
-# run holding every key (selection rule: BACKUP_DR.md#run-manifest). Issue
-# #330: a MySQL dump of day J-1 next to the SPIRE keys of day J gives a CA out
-# of step with its journal. Returns 1 (after `fail`) when no run holds them all.
-select_common_run() {
-	[ "$RESTORE_TIMESTAMP" = "latest" ] || return 0
-	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
-	[ "$#" -gt 0 ] || return 0
-	local manifest stamp key entry path found=false complete
+# newest_run <key>...: sets NEWEST_RUN by the selection rule of
+# BACKUP_DR.md#run-manifest. Returns 1 (after `fail`) when a manifest cannot be
+# read (never skipped) or no run holds every key.
+newest_run() {
+	local manifest stamp key path found=false complete
 	while read -r stamp manifest; do
 		found=true
 		complete=true
 		for key in "$@"; do
 			read_manifest_entry "$key" "$manifest" || return 1
-			entry="$MANIFEST_ENTRY"
-			if [ -z "$entry" ]; then
+			if [ -z "$MANIFEST_ENTRY" ]; then
 				log "run ${stamp} skipped: ${key} is not in its manifest (that dump failed)"
 				complete=false
 				break
 			fi
-			read -r path _ _ <<<"$entry"
+			read -r path _ _ <<<"$MANIFEST_ENTRY"
 			if [ ! -f "${BACKUP_DIR}/${path}" ]; then
 				warn "run ${stamp} skipped: ${path} listed in its manifest is missing"
 				complete=false
@@ -315,70 +321,57 @@ select_common_run() {
 			fi
 		done
 		if $complete; then
-			RESTORE_TIMESTAMP="$stamp"
-			log "Restoring run ${stamp}: it holds every requested component ($*)"
+			NEWEST_RUN="$stamp"
 			return 0
 		fi
 	done < <(candidate_runs)
 	if ! $found; then
 		fail "no run manifest in ${BACKUP_DIR}/manifests${RESTORE_NOT_AFTER:+ taken at or before ${RESTORE_NOT_AFTER}}; runs without a manifest are no longer restorable"
 	else
-		fail "no single run holds every requested component ($*): restore an older run with --timestamp, or --allow-mixed-runs to take each component from its own newest run (components may then be out of step)"
+		fail "no single run holds every requested component ($*): restore an older run with --timestamp$([ "${ALLOW_MIXED_RUNS:-false}" = true ] || echo ", or --allow-mixed-runs to take each component from its own newest run (components may then be out of step)")"
 	fi
 	return 1
 }
 
-# resolve_backup <key>: sets RESOLVED_FILE, RESOLVED_SIZE, RESOLVED_SHA256 by
-# the selection rule of BACKUP_DR.md#run-manifest (RESTORE_TIMESTAMP, and
-# RESTORE_NOT_AFTER for --until). Returns 1 (after `fail`) when no backup can
-# be restored; `latest` never skips a run whose manifest is unreadable.
+# select_common_run <key>...: with RESTORE_TIMESTAMP=latest, sets it to ONE
+# run holding every key (newest_run), so the components stay in step (issue #330).
+select_common_run() {
+	[ "$RESTORE_TIMESTAMP" = "latest" ] || return 0
+	[ "${ALLOW_MIXED_RUNS:-false}" != "true" ] || return 0
+	[ "$#" -gt 0 ] || return 0
+	newest_run "$@" || return 1
+	RESTORE_TIMESTAMP="$NEWEST_RUN"
+	log "Restoring run ${NEWEST_RUN}: it holds every requested component ($*)"
+}
+
+# resolve_backup <key>: sets RESOLVED_FILE, RESOLVED_SIZE, RESOLVED_SHA256 from
+# run RESTORE_TIMESTAMP (`latest`: newest_run). Returns 1 (after `fail`) if none.
 resolve_backup() {
-	local key="$1"
+	local key="$1" run="$RESTORE_TIMESTAMP" manifest path
 	RESOLVED_FILE="" RESOLVED_SIZE="" RESOLVED_SHA256=""
-	local manifest entry path
-	if [ "$RESTORE_TIMESTAMP" = "latest" ]; then
-		local found=false stamp
-		while read -r stamp manifest; do
-			found=true
-			read_manifest_entry "$key" "$manifest" || return 1
-			entry="$MANIFEST_ENTRY"
-			[ -n "$entry" ] || continue
-			read -r path RESOLVED_SIZE RESOLVED_SHA256 <<<"$entry"
-			if [ ! -f "${BACKUP_DIR}/${path}" ]; then
-				warn "${key}: ${path} listed in $(basename "$manifest") is missing, trying an older run"
-				continue
-			fi
-			RESOLVED_FILE="${BACKUP_DIR}/${path}"
-			if [ "${ALLOW_MIXED_RUNS:-false}" = "true" ]; then
-				warn "${key}: taken from run ${stamp} on its own (--allow-mixed-runs): it may not match the other components"
-			fi
-			return 0
-		done < <(candidate_runs)
-		if ! $found; then
-			fail "${key}: no run manifest in ${BACKUP_DIR}/manifests${RESTORE_NOT_AFTER:+ taken at or before ${RESTORE_NOT_AFTER}}; runs without a manifest are no longer restorable"
-		else
-			fail "${key}: no complete backup in any run manifest of ${BACKUP_DIR}/manifests"
+	if [ "$run" = "latest" ]; then
+		newest_run "$key" || return 1
+		run="$NEWEST_RUN"
+		if [ "${ALLOW_MIXED_RUNS:-false}" = "true" ]; then
+			warn "${key}: taken from run ${run} on its own (--allow-mixed-runs): it may not match the other components"
 		fi
+	fi
+	manifest="$(manifest_of "$run")"
+	if [ -z "$manifest" ]; then
+		fail "${key}: run ${run} has no run manifest in ${BACKUP_DIR}/manifests: runs without a manifest are no longer restorable"
 		return 1
 	fi
-	manifest="$(manifest_of "$RESTORE_TIMESTAMP")"
-	if [ -n "$manifest" ]; then
-		read_manifest_entry "$key" "$manifest" || return 1
-		entry="$MANIFEST_ENTRY"
-		if [ -z "$entry" ]; then
-			fail "${key}: run ${RESTORE_TIMESTAMP} did not back it up successfully (absent from $(basename "$manifest"))"
-			return 1
-		fi
-		read -r path RESOLVED_SIZE RESOLVED_SHA256 <<<"$entry"
-		if [ ! -f "${BACKUP_DIR}/${path}" ]; then
-			fail "${key}: ${BACKUP_DIR}/${path} listed in $(basename "$manifest") is missing"
-			return 1
-		fi
-		RESOLVED_FILE="${BACKUP_DIR}/${path}"
-		return 0
+	read_manifest_entry "$key" "$manifest" || return 1
+	if [ -z "$MANIFEST_ENTRY" ]; then
+		fail "${key}: run ${run} did not back it up successfully (absent from $(basename "$manifest"))"
+		return 1
 	fi
-	fail "${key}: run ${RESTORE_TIMESTAMP} has no run manifest in ${BACKUP_DIR}/manifests: runs without a manifest are no longer restorable"
-	return 1
+	read -r path RESOLVED_SIZE RESOLVED_SHA256 <<<"$MANIFEST_ENTRY"
+	if [ ! -f "${BACKUP_DIR}/${path}" ]; then
+		fail "${key}: ${BACKUP_DIR}/${path} listed in $(basename "$manifest") is missing"
+		return 1
+	fi
+	RESOLVED_FILE="${BACKUP_DIR}/${path}"
 }
 
 # verify_backup <file> <size> <sha256>: refuses (`fail`, returns 1) a file
@@ -492,25 +485,6 @@ write_pitr_gap() {
 	echo "backup_pitr_gap{component=\"$1\"} $2" | _emit
 }
 
-# write_sealed_key_timestamp: epoch of the newest off-site
-# `sealed-secrets-key/sealed-secrets-key_<TS>.yaml.age` (0 when none, or when
-# the listing fails: rclone exits 3 on an absent prefix, other errors are an
-# unreadable bucket; both must alert, so a failure publishes 0). Dated by the name, never the mtime. Alert
-# SealedSecretsKeyBackupStale. Opt-in: BACKUP_SEALED_KEY_CHECK=true (the key
-# backup runs from GitHub Actions, outside this job).
-write_sealed_key_timestamp() {
-	[ "${BACKUP_SEALED_KEY_CHECK:-false}" = true ] || return 0
-	[ -n "${METRICS_FILE:-}" ] && [ -n "${BACKUP_S3_BUCKET:-}" ] && [ -n "$_METRICS_TMP" ] || return 0
-	local names="" stamp ts=0
-	if ! names="$(RCLONE_S3_ENV_AUTH=true rclone lsf --files-only "$(offsite_remote "${BACKUP_S3_BUCKET%/}/sealed-secrets-key")")"; then
-		warn "Cannot list sealed-secrets-key/ (absent prefix or no access): publishing 0"
-		names=""
-	fi
-	stamp="$(grep -E '^sealed-secrets-key_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.yaml\.age$' <<<"$names" | sort | tail -1 | sed -E 's/^sealed-secrets-key_([0-9-]+)_([0-9]{2})([0-9]{2})([0-9]{2})\..*/\1 \2:\3:\4/' || true)"
-	[ -z "$stamp" ] || ts="$(date -u -d "$stamp" +%s)"
-	echo "backup_sealed_secrets_key_timestamp ${ts}" >>"$_METRICS_TMP"
-}
-
 # write_volume_usage: used / capacity of the filesystem holding BACKUP_DIR as
 # backup_volume_used_ratio (alert BackupVolumeFilling). Measured by the job
 # itself: no dependency on kubelet_volume_stats_* being scraped. A failing df
@@ -536,6 +510,16 @@ finalize_metrics() {
 	echo "backup_last_run_timestamp $(date +%s)" | _emit
 	mv "$_METRICS_TMP" "$METRICS_FILE"
 	ok "Metrics written to ${METRICS_FILE}"
+}
+
+# start_run <title>: run header, then the age recipients; a refusal is
+# published (component "encryption" 0) and ends the run.
+start_run() {
+	banner "$1" "Timestamp: ${TIMESTAMP}" "Backup Dir: ${BACKUP_DIR}" "Components: ${COMPONENTS}"
+	init_encryption && return 0
+	write_metric "encryption" 0
+	finalize_metrics
+	exit 1
 }
 
 # Runs `$2...` and writes its output, sealed, to `$1` through `$1.partial`:
@@ -581,7 +565,7 @@ _upload_offsite_to() {
 	local layout="${BACKUP_OFFSITE_LAYOUT:-tiered}" work file tier copied=true
 	work="$(mktemp -d)"
 	case "$layout" in
-	# flat.list: copied to the bucket root (SealedSecrets keys).
+	# flat.list: copied to the bucket root.
 	flat) printf '%s\n' "${OUTPUTS[@]}" >"$work/flat.list" ;;
 	tiered)
 		for file in "${OUTPUTS[@]}"; do
@@ -672,21 +656,19 @@ upload_offsite() {
 	) || BACKUP_FAILURES=$((BACKUP_FAILURES + 1))
 }
 
-# Registers for the off-site copy every binlog and oplog archive still on the
+# Registers for the off-site copy every binlog archive still on the
 # volume, not only this run's: a failed copy is caught up by the next run
 # (rclone skips the files already in the bucket).
 record_incremental_archives() {
-	local dir path
-	for dir in "${BACKUP_DIR}/mysql/binlog" "${BACKUP_DIR}/mongodb/oplog"; do
-		[ -d "$dir" ] || continue
-		while read -r path; do
-			[ -n "$path" ] || continue
-			case " ${OUTPUTS[*]} " in
-			*" ${path#"${BACKUP_DIR}"/} "*) continue ;;
-			esac
-			record_output "$path"
-		done < <(find "$dir" -type f \( -name '*.gz' -o -name '*.gz.age' \) | sort)
-	done
+	local dir="${BACKUP_DIR}/mysql/binlog" path
+	[ -d "$dir" ] || return 0
+	while read -r path; do
+		[ -n "$path" ] || continue
+		case " ${OUTPUTS[*]} " in
+		*" ${path#"${BACKUP_DIR}"/} "*) continue ;;
+		esac
+		record_output "$path"
+	done < <(find "$dir" -type f \( -name '*.gz' -o -name '*.gz.age' \) | sort)
 }
 
 # --- Retention: grandfather-father-son (ADR-0032) ----------------------------
@@ -698,12 +680,11 @@ record_incremental_archives() {
 #  timestamp in the file name, never from the mtime (a copy or a fetch from the
 #  bucket changes the mtime).
 
-RETENTION_LONG_COMPONENTS="${RETENTION_LONG_COMPONENTS:-mongodb-audit mysql-core}"
+RETENTION_LONG_COMPONENTS="${RETENTION_LONG_COMPONENTS:-mysql-core}"
 
 # awk program shared by gfs_plan and offsite_tiers. Input: paths relative to
-# BACKUP_DIR, one per line. Fills files[path] = TS, comp[path] = manifest key
-# (`mongodb/<TS>/<label>.*` → label, else the
-# directory), manifest[TS] for each run manifest, mpath[path] = TS, and
+# BACKUP_DIR, one per line. Fills files[path] = TS, comp[path] = its top
+# directory, manifest[TS] for each run manifest, mpath[path] = TS, and
 # untimed[path] for a name without `%Y-%m-%d_%H%M%S` timestamp. A PITR
 # starting point (`*.pitr[.age]`, ADR-0031) goes to pitr[path] = TS and
 # pcomp[path]: it is no dump, it only follows the dump of its run.
@@ -727,9 +708,8 @@ _GFS_AWK='
 			return substr(s, RSTART, RLENGTH)
 		return ""
 	}
-	function component(p,   part, c) {
+	function component(p,   part) {
 		split(p, part, "/")
-		if (part[1] == "mongodb") { c = part[3]; sub(/\..*$/, "", c); return c }
 		return part[1]
 	}
 	BEGIN { n = split(long, l, " "); for (i = 1; i <= n; i++) islong[l[i]] = 1 }
@@ -787,12 +767,12 @@ gfs_plan() {
 	'
 }
 
-# Backup files and manifests on the volume, relative to BACKUP_DIR. Binlog and
-# oplog archives are left out: kept 72 h by prune_incremental (ADR-0031), never
+# Backup files and manifests on the volume, relative to BACKUP_DIR. Binlog
+# archives are left out: kept 72 h by prune_incremental (ADR-0031), never
 # promoted, never the newest file of a component.
 backup_listing() {
 	find "${BACKUP_DIR}" -mindepth 2 -type f -not -path "${BACKUP_DIR}/metrics/*" \
-		-not -path "${BACKUP_DIR}/mysql/binlog/*" -not -path "${BACKUP_DIR}/mongodb/oplog/*" \
+		-not -path "${BACKUP_DIR}/mysql/binlog/*" \
 		-not -path "${BACKUP_DIR}/staging/*" -not -name '*.partial' |
 		sed "s|^${BACKUP_DIR}/||"
 }
@@ -832,7 +812,7 @@ prune_old() {
 offsite_tiers() {
 	local rel="$1" other tiers="daily"
 	case "$rel" in
-	mysql/binlog/* | mongodb/oplog/* | *.pitr | *.pitr.age)
+	mysql/binlog/* | *.pitr | *.pitr.age)
 		echo daily
 		return 0
 		;;
@@ -896,85 +876,46 @@ offsite_catchup() {
 
 # --- Kubernetes (backup-k8s.sh, restore-k8s.sh) -----------------------------
 
+# kube <verb> <args...>: kubectl <verb> in K8S_NAMESPACE.
+kube() {
+	local verb="$1"
+	shift
+	kubectl "$verb" -n "${K8S_NAMESPACE}" "$@"
+}
+
 # stderr is kept: the tool's own error reaches the job log (issue #332).
 kubectl_exec() {
-	kubectl exec -n "${K8S_NAMESPACE}" "$@"
+	kube exec "$@"
 }
 
 # Same, for probes where a failure is a normal answer (is this pod the primary?).
 kubectl_exec_probe() {
-	kubectl exec -n "${K8S_NAMESPACE}" "$@" 2>/dev/null
+	kubectl_exec "$@" 2>/dev/null
 }
 
-# Names of the pods carrying `app.kubernetes.io/component=$1`.
 component_pods() {
 	kubectl get pods -n "${K8S_NAMESPACE}" -l "app.kubernetes.io/component=$1" \
 		-o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true
 }
 
-# The audit replica set is the only MongoDB store: component `mongodb` stays an
-# alias of `mongodb-audit` (older CronJobs and runbooks name it). Prints the
-# comma list `$1` with the alias replaced and duplicates dropped.
-normalize_components() {
-	printf '%s' "$1" | tr ',' '
-' | sed 's/^mongodb$/mongodb-audit/' | awk '!seen[$0]++' | paste -sd, -
+# Exits 1 when --timestamp `$1` is set and not a run stamp.
+check_timestamp() {
+	[ -z "$1" ] || [[ "$1" =~ ^${TS_PATTERN}$ ]] || die "--timestamp $1 is not a backup timestamp (YYYY-MM-DD_HHMMSS)"
 }
 
-# The writable primary of the MongoDB replica set labelled `$1`: dumps read
-# a consistent oplog from it and restores can only write there.
-mongo_primary() {
-	local pod
-	for pod in $(component_pods "$1"); do
-		if [ "$(kubectl_exec_probe "${pod}" -- mongosh --quiet --tls --tlsCAFile /keyfile/ca.crt --eval 'db.hello().isWritablePrimary')" = "true" ]; then
-			echo "${pod}"
-			return 0
-		fi
+# Sets PARTS from COMPONENTS; exits 1 on an unknown component or
+# none (nothing to `$1`).
+parse_parts() {
+	local part
+	PARTS=()
+	IFS=',' read -ra REQUESTED <<<"$COMPONENTS"
+	for part in "${REQUESTED[@]}"; do
+		case "$part" in
+		mysql | mysql-core | checkpoints | risk) PARTS+=("$part") ;;
+		*) die "Unknown component: ${part}" ;;
+		esac
 	done
-	return 1
-}
-
-# Shell snippet for `sh -c` in the DB container: writes the password of env var
-# $PWD_VAR to a mode-700 temp dir as `$d/c.yml` for `--config` (never argv),
-# removed on exit.
-MONGO_PWD_CFG=$(cat <<'EOF'
-d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-printf "password: '%s'\n" "$(printenv "$PWD_VAR" | sed "s/'/''/g")" > "$d/c.yml"
-EOF
-)
-
-# Runs MongoDB tool `$3...` (mongodump, mongorestore, mongosh) in pod `$2` as
-# MongoDB user `$1` (ADR-0067): `backup` (dumps, oplog reads) or `root`
-# (restores need every action). The password comes from the pod's own env
-# (MONGO_BACKUP_PASSWORD / MONGO_ROOT_PASSWORD), never from the caller. With
-# MONGO_TOOL_STDIN=true stdin reaches the tool (restores).
-mongo_tool() {
-	local user="$1" pod="$2" var
-	shift 2
-	if [ "$user" = root ]; then var=MONGO_ROOT_PASSWORD; else var=MONGO_BACKUP_PASSWORD; fi
-	local flags=()
-	[ "${MONGO_TOOL_STDIN:-false}" = true ] && flags+=(-i)
-	# mongosh: the password is read from the pod env inside --eval ($4), never in argv
-	if [ "$1" = mongosh ]; then
-		kubectl_exec ${flags[@]+"${flags[@]}"} "${pod}" -c mongodb -- mongosh --quiet \
-			--tls --tlsCAFile /keyfile/ca.crt --eval "db.getSiblingDB('admin').auth('$user', process.env.$var); $4"
-		return
-	fi
-	kubectl_exec ${flags[@]+"${flags[@]}"} "${pod}" -c mongodb -- sh -c \
-		"PWD_VAR=\$2; $MONGO_PWD_CFG"'
-u=$1; shift 2
-"$@" --ssl --sslCAFile /keyfile/ca.crt --config "$d/c.yml" --username "$u" --authenticationDatabase admin' sh "$user" "$var" "$@"
-}
-
-# Oplog point (`seconds.increment`) of the newest (`-1`) or oldest (`1`)
-# entry of the oplog of MongoDB pod `$1`.
-oplog_edge() {
-	mongo_tool backup "$1" mongosh --quiet --eval \
-	  "const e = db.getSiblingDB('local').oplog.rs.find({}, {ts: 1}).sort({\$natural: $2}).limit(1).next(); const t = EJSON.serialize({ts: e.ts}).ts.\$timestamp; print(t.t + '.' + t.i)"
-}
-
-# Extended JSON of oplog point `$1`.
-oplog_json() {
-	echo "{\"\$timestamp\":{\"t\":${1%.*},\"i\":${1#*.}}}"
+	[ "${#PARTS[@]}" -gt 0 ] || die "No component to $1"
 }
 
 # The MySQL pod the `mysql-primary` Service writes to (replicas do not).
@@ -991,12 +932,17 @@ mysql_primary_pod() {
 # Runs `$2` with sh in the mysql container of pod `$1`, logged in as root
 # with the container's own password (never on a command line).
 mysql_root_sh() {
-	kubectl exec -i -n "${K8S_NAMESPACE}" "$1" -c mysql -- \
+	kubectl_exec -i "$1" -c mysql -- \
 		sh -c "export MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\"; $2"
 }
 
+# mysql_query <pod> <sql>: rows of <sql> run as root, tab separated, no header.
+mysql_query() {
+	mysql_root_sh "$1" "mysql --user=root -N -e \"$2\""
+}
+
 # Shell command (run in the MySQL container, MYSQL_PWD set) dumping every
-# non-system database: financial_scraper, spire (SPIRE datastore)... The
+# non-system database (financial_scraper...). The
 # `mysql` schema is left out: it cannot be restored over a running server.
 # No GTID statement: the restore must go through the binlog to the replicas.
 MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')\") && exec mysqldump --user=root --databases \$dbs --single-transaction --quick --routines --events --set-gtid-purged=OFF"
@@ -1011,11 +957,9 @@ MYSQL_DUMP_SH="dbs=\$(mysql --user=root -N -e \"SELECT schema_name FROM informat
 # deleting them after termination, which the long tiers cannot (ADR-0080).
 MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE="twelvedata-daily-prices"
 MYSQL_CORE_EXCLUDED_TABLES="financial_scraper.market_candles financial_scraper.market_order_books financial_scraper.signal_documents"
-# market_trades (unused, awaiting its DROP) is only ignored: naming it in the
-# --no-data dump would fail once it is gone.
 # shellcheck disable=SC2086 # one --ignore-table per table
 # shellcheck disable=SC2034 # expanded by the scripts that source this library
-MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.market_trades financial_scraper.signals) && echo 'USE \`financial_scraper\`;' && mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=\"source_id <> '${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE}'\" financial_scraper signals && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
+MYSQL_CORE_DUMP_SH="${MYSQL_DUMP_SH/exec /}$(printf ' --ignore-table=%s' $MYSQL_CORE_EXCLUDED_TABLES financial_scraper.signals) && echo 'USE \`financial_scraper\`;' && mysqldump --user=root --single-transaction --quick --set-gtid-purged=OFF --where=\"source_id <> '${MYSQL_CORE_EXCLUDED_SIGNAL_SOURCE}'\" financial_scraper signals && exec mysqldump --user=root --no-data --skip-add-drop-table --set-gtid-purged=OFF financial_scraper ${MYSQL_CORE_EXCLUDED_TABLES//financial_scraper./}"
 
 # Filter of the core dump: CREATE TABLE IF NOT EXISTS, so the structure of an
 # excluded table never fails on a live one (kept tables are dropped first).
@@ -1045,23 +989,11 @@ backup_mysql_core() {
 #   mysql/financial_scraper_<stamp>.pitr        binlog coordinates of the dump
 #   mysql/binlog/<server_uuid>/<binlog>_<stamp>.gz
 #                                               closed binlog, archived at <stamp>
-#   mongodb/<stamp>/<label>.pitr                oplog point read before the dump
-#   mongodb/oplog/<label>/<from>_<end>.bson.gz  oplog entries from..end inclusive
-# A stamp is `YYYY-MM-DD_HHMMSS`, an oplog point `<seconds>.<increment>`.
-# The next oplog archive starts at the previous one's end (one entry shared:
-# replaying an oplog entry twice is harmless), so a chain is unbroken exactly
-# when every `from` equals the previous `end`.
+# A stamp is `YYYY-MM-DD_HHMMSS`.
 
-# Unix time of stamp `$1`.
 stamp_epoch() {
 	local s="$1"
 	date -u -d "${s:0:10} ${s:11:2}:${s:13:2}:${s:15:2}" +%s
-}
-
-# 0 when oplog point `$1` <= `$2`.
-oplog_le() {
-	local at="${1%.*}" ai="${1#*.}" bt="${2%.*}" bi="${2#*.}"
-	[ "$at" -lt "$bt" ] || { [ "$at" -eq "$bt" ] && [ "$ai" -le "$bi" ]; }
 }
 
 # stdout: PITR metadata of a MySQL dump of server `$1`, whose binlog
@@ -1135,53 +1067,6 @@ binlog_chain() {
 	fi
 }
 
-# Oplog archives of directory `$1`, oldest first, as `<from> <end> <path>`.
-oplog_archives() {
-	local path name
-	find "$1" -maxdepth 1 -type f \( -name '*.bson.gz' -o -name '*.bson.gz.age' \) 2>/dev/null |
-		while read -r path; do
-			name="${path##*/}"
-			name="${name%.age}"
-			name="${name%.bson.gz}"
-			echo "${name%_*} ${name#*_} ${path}"
-		done | sort -t. -k1,1n -k2,2n
-}
-
-# Archives to replay, in order, from oplog point `$2` (read before the dump)
-# up to Unix time `$3`, in directory `$1`: from the archive holding `$2`
-# through the first one ending at or after `$3`. Fails, with the reason on
-# stderr, when an archive is missing between the two.
-oplog_chain() {
-	local dir="$1" start="$2" until="$3" from end path prev="" covered=false
-	while read -r from end path; do
-		[ -n "$from" ] || continue
-		if [ -z "$prev" ]; then
-			oplog_le "$end" "$start" && [ "$end" != "$start" ] && continue
-			if ! oplog_le "$from" "$start"; then
-				echo "no oplog archive in ${dir} holds ${start} (first one starts at ${from}): the archives have a gap" >&2
-				return 1
-			fi
-		elif [ "$from" != "$prev" ]; then
-			echo "oplog archives of ${dir} have a gap between ${prev} and ${from}" >&2
-			return 1
-		fi
-		echo "$path"
-		prev="$end"
-		if [ "${end%.*}" -ge "$until" ]; then
-			covered=true
-			break
-		fi
-	done < <(oplog_archives "$dir")
-	if [ -z "$prev" ]; then
-		echo "no oplog archive in ${dir} holds ${start}" >&2
-		return 1
-	fi
-	if ! $covered; then
-		echo "the oplog archives of ${dir} end at ${prev}, before the requested instant" >&2
-		return 1
-	fi
-}
-
 # --- Chain breaks (backup-incremental-k8s.sh, alert BackupPitrGap) -----------
 # Whether a break still matters (the newest daily dump is older), from the
 # names only: BACKUP_DR.md#point-in-time-chain-broken.
@@ -1200,55 +1085,22 @@ binlog_break() {
 	echo "$at"
 }
 
-# Unix time (seconds of its `from` point) of the newest oplog archive of
-# directory `$1` that does not start at the previous one's end, empty when
-# the chain is unbroken.
-oplog_break() {
-	local prev="" from end path at=""
-	while read -r from end path; do
-		[ -n "$from" ] || continue
-		if [ -n "$prev" ] && [ "$from" != "$prev" ]; then
-			at="${from%.*}"
-		fi
-		prev="$end"
-	done < <(oplog_archives "$1")
-	echo "$at"
-}
-
-# Stamp of the newest daily dump of store `$1` (mysql, mongodb-audit)
-# that carries a PITR starting point, read from the file names.
+# Stamp of the newest daily MySQL dump that carries a PITR starting point,
+# read from the file names.
 newest_pitr_dump() {
 	local path
-	case "$1" in
-	mysql)
-		path=$(find "${BACKUP_DIR}/mysql" -maxdepth 1 -type f \( -name 'financial_scraper_*.pitr' -o -name 'financial_scraper_*.pitr.age' \) 2>/dev/null | sort | tail -1)
-		path="${path##*/financial_scraper_}"
-		echo "${path%%.*}"
-		;;
-	*)
-		path=$(find "${BACKUP_DIR}/mongodb" -mindepth 2 -maxdepth 2 -type f \( -name "$1.pitr" -o -name "$1.pitr.age" \) 2>/dev/null | sort | tail -1)
-		[ -n "$path" ] && basename "$(dirname "$path")"
-		;;
-	esac
-	return 0
+	path=$(find "${BACKUP_DIR}/mysql" -maxdepth 1 -type f \( -name 'financial_scraper_*.pitr' -o -name 'financial_scraper_*.pitr.age' \) 2>/dev/null | sort | tail -1)
+	path="${path##*/financial_scraper_}"
+	echo "${path%%.*}"
 }
 
-# 0 when the chain of store `$1` (archives in `$2`) is broken after the newest
-# daily dump's start: point-in-time restore to an instant after the break is
+# 0 when the binlog chain of directory `$1` is broken after the newest daily
+# dump's start: point-in-time restore to an instant after the break is
 # impossible until the next daily dump.
 pitr_broken() {
 	local dump at
-	dump=$(newest_pitr_dump "$1")
-	case "$1" in
-	mysql)
-		at=$(binlog_break "$2")
-		[ -n "$at" ] || return 1
-		[ -z "$dump" ] || [[ "$dump" < "$at" ]]
-		;;
-	*)
-		at=$(oplog_break "$2")
-		[ -n "$at" ] || return 1
-		[ -z "$dump" ] || [ "$(stamp_epoch "$dump")" -le "$at" ]
-		;;
-	esac
+	dump=$(newest_pitr_dump)
+	at=$(binlog_break "$1")
+	[ -n "$at" ] || return 1
+	[ -z "$dump" ] || [[ "$dump" < "$at" ]]
 }

@@ -38,7 +38,7 @@ import { makeCandle } from "../../../fixtures/market-data.fixture";
 
 /** cumulative PnL: 3, -2, 0, -4, 6 -> drawdown 7 (peak 3, trough -4). */
 const EPISODES = [3, -5, 2, -4, 10];
-/** Per bar: Sharpe 0.335, Sortino 0.8, Calmar 0.4 (mean 0.4, drawdown 1). */
+/** Per bar: Sharpe 0.335, Sortino 0.8, Calmar 0.4 (mean 0.4, drawdown 1, in cash). */
 const CURVE = new EpisodeScores([1, -0.5, 2, 0.5, -1]);
 
 const makeGenome = () =>
@@ -78,7 +78,7 @@ const STORED = {
 	admissible: false,
 };
 
-async function publishedMessage(scores?: number[]) {
+async function publishedMessage(scores?: number[], stored = STORED) {
 	const posted: { payload: Record<string, unknown>; metadata: any }[] = [];
 	const publisher = new ModelPublisher(
 		{
@@ -89,7 +89,7 @@ async function publishedMessage(scores?: number[]) {
 		} as never,
 		{ trainerId: "trader-trainer", instanceId: "trader-trainer-1" }
 	);
-	await publisher.publish("BTCUSDT" as never, summaryOf(scores), STORED);
+	await publisher.publish("BTCUSDT" as never, summaryOf(scores), stored);
 	return posted[0];
 }
 
@@ -141,7 +141,22 @@ describe("training.model.published identity of the artifact", () => {
 	it("carries the stored version, sha256 and admission verdict, refused when no group exists so the trainer retries it", async () => {
 		const message = await publishedMessage();
 		expect(message.payload).toMatchObject(STORED);
+		expect(message.payload).not.toHaveProperty("role");
 		expect(message.metadata.delivery.requireSubscriber).toBe(true);
+	});
+
+	it("an analyst carries role analyst in the event and the manifest, with its class bounds (ADR-0076 §7)", async () => {
+		const stored = { ...STORED, role: "analyst" as const };
+		expect((await publishedMessage(EPISODES, stored)).payload.role).toBe(
+			"analyst"
+		);
+		const analyst = { classes: 3, horizon: 2, bounds: [-0.01, 0.01] };
+		const manifest = manifestOf({
+			role: "analyst",
+			bestGenome: { ...makeGenome(), analyst },
+		});
+		expect(manifest).toMatchObject({ role: "analyst", genome: { analyst } });
+		expect(manifestOf()).not.toHaveProperty("role");
 	});
 
 	it("carries the caller's correlation id, or draws one outside a request", async () => {
@@ -182,9 +197,24 @@ describe("admission of a model (ADR-0069)", () => {
 		expect(admission?.thresholds).toEqual({
 			minSharpe: 1,
 			minSortino: 1.5,
-			minCalmar: 1,
+			minCalmar: 2,
+			maxDrawdown: 0.05,
 		});
 	});
+
+	it.each([
+		[49, true],
+		[51, false],
+	])(
+		"test drawdown of %s on 1000 cash: admissible %s (5 % cap)",
+		(scale, ok) => {
+			const curve = new EpisodeScores(CURVE.values.map((v) => v * scale));
+			const meta = { evaluatedOn: "test", pnlCurve: curve, barsPerYear: 100 };
+			expect(
+				assessAdmission(meta as never, bars([5, 4, 3, 2]))?.admissible
+			).toBe(ok);
+		}
+	);
 
 	it("raises the Sharpe threshold with the attempt rank", () => {
 		const meta = testMeta(100);

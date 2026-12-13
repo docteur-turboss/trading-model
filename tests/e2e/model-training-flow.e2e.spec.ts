@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import {
 	apiRequest,
 	CALLER,
+	docker,
 	e2eTestTimeout,
 	eventually,
 	meshRequest,
@@ -93,15 +93,11 @@ describe("Model training flow E2E", () => {
 		const record = await eventually(
 			"the evaluation record",
 			() =>
-				execFileSync(
-					"docker",
-					[
-						"exec",
-						"trading-model-evaluator",
-						"cat",
-						`/data/evaluations/${SYMBOL}/${version}.json`,
-					],
-					{ encoding: "utf8" }
+				docker(
+					"exec",
+					"trading-model-evaluator",
+					"cat",
+					`/data/evaluations/${SYMBOL}/${version}.json`
 				),
 			POLL
 		);

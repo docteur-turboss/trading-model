@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type { Order } from "@trading-model/contracts/order-intent";
 import { applyFill, reconciliationDiffs } from "../domain/accounting";
 import { FINAL } from "../domain/order";
 import type { BrokerAccount, BrokerOrderView } from "../domain/ports";
+import { marketableLimit } from "../domain/pre-trade";
 import { isOpen } from "../domain/state";
 import type { ExecutionContext } from "./execution-context";
 import type { KillSwitch } from "./kill-switch";
@@ -119,6 +121,48 @@ export class OrderTracking {
 				isOpen(candidate) && (symbol === null || candidate.symbol === symbol)
 		)) {
 			await this._cancelAtBroker(order);
+		}
+	}
+
+	/** Policy §4.1: sells the positions (net of open sells) at the far end of the price band; one failure does not stop the others. */
+	async exitPositions(symbol: string | null): Promise<void> {
+		const { state, deps } = this._ctx;
+		for (const [sym, held] of Object.entries(state.positions)) {
+			const price = state.marks[sym]?.price;
+			const selling = Object.values(state.orders)
+				.filter(
+					(open) => isOpen(open) && open.symbol === sym && open.side === "sell"
+				)
+				.reduce((total, open) => total + open.quantity - open.filledQty, 0);
+			const quantity = held - selling;
+			if (quantity <= 0 || !price || (symbol !== null && sym !== symbol)) {
+				continue;
+			}
+			const clientOrderId = `exit-${randomUUID()}`;
+			const order: Order = {
+				clientOrderId,
+				decisionId: clientOrderId,
+				symbol: sym,
+				side: "sell",
+				quantity,
+				limitPrice: marketableLimit("sell", price, deps.limits),
+				referencePrice: price,
+				status: "received",
+				filledQty: 0,
+				quoteQty: 0,
+				fee: 0,
+				createdAt: this._ctx.now(),
+				mode: deps.mode,
+				modelVersion: "kill-switch",
+				actor: "system",
+			};
+			state.orders[clientOrderId] = order;
+			this._ctx.move(order, "accepted");
+			try {
+				await this.submit(order);
+			} catch (error) {
+				this._emitBrokerError(order, error);
+			}
 		}
 	}
 

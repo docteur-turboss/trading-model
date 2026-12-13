@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0033](./0033-offsite-backup-bucket-object-lock.md) (same fail-before-change deploy model)
-**Verified by:** manual review 2026-11-05; `tests/k8s/check-overlays.mjs` (image lists), `.github/workflows/release-candidate.yml`
+**Verified by:** manual review 2026-11-05; `.github/workflows/release-candidate.yml`
 
 ## Context
 
@@ -16,7 +16,7 @@ Images were published and deployed with no scan, SBOM, provenance or signature (
 3. **SBOM and provenance.** The push step sets `sbom: true` and `provenance: mode=max` for the 7 service images and the 2 tooling images.
 4. **Keyless signature.** Job `sign` of `release.yml` signs each pushed digest with cosign (OIDC GitHub, SHA-pinned `sigstore/cosign-installer`). `id-token: write` is granted to that job only.
 5. **Verification at deploy.** `deploy.yml`, right after "Resolve image digests", runs `cosign verify` on every `image@digest` with issuer `https://token.actions.githubusercontent.com` and identity regexp `^https://github\.com/<repository>/\.github/workflows/release\.yml@refs/tags/v`. Any failure stops the deploy before the first `kubectl` change.
-6. **Rollback / compatibility.** Tags published before this ADR are unsigned and can no longer be deployed through `deploy.yml`; redeploy by publishing a new release tag. `rollout undo` in the cluster is unaffected.
+6. **Rollback / compatibility.** Tags published before this ADR are unsigned and can no longer be deployed through `deploy.yml`; redeploy by publishing a new release tag. `helm rollback` in the cluster is unaffected.
 
 7. **Approval before publication (issue #2180).** Job `approve` of `release.yml` carries `environment: release`; `sign` depends on it: one approval per release (see "Who approves"). Job `check-environment` (no `environment:`) first refuses a missing or reviewer-less environment (`scripts/check-environment-protection.mjs release`). `ci.yml` is called without `secrets: inherit`.
 

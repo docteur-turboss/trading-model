@@ -80,6 +80,18 @@ describe("rest_api worker", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
+	it("rejects a 429 with its Retry-After, never an empty body (GDELT: 1 request every 5 s)", async () => {
+		answer("Please limit requests to one every 5 seconds", {
+			status: 429,
+			headers: { "retry-after": "5" },
+		});
+		await expect(fetchUrl()).rejects.toMatchObject({
+			name: "HttpStatusError",
+			status: 429,
+			retryAfter: "5",
+		});
+	});
+
 	it("aborts the request in flight when the caller's signal is aborted", async () => {
 		const controller = new AbortController();
 		answer("{}");

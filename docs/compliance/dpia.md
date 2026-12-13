@@ -34,9 +34,9 @@ The trading-model platform is a microservices-based algorithmic trading research
 | Dimension       | Assessment                                                                                                        |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- |
 | **Likelihood**  | Low — mTLS between services, LUKS2 data disks, automountServiceAccountToken: false                   |
-| **Impact**      | High — compromise of SPIRE CA keys / SVIDs or service tokens could disrupt platform security                                    |
+| **Impact**      | High — compromise of the SPIFFE CA key / SVIDs or service tokens could disrupt platform security                                    |
 | **Severity**    | Tolerable (not PII-related)                                                                                       |
-| **Mitigations** | Automatic SVID rotation (4h TTL), backup CronJob daily, incident response procedure, SealedSecrets for K8s |
+| **Mitigations** | Automatic SVID rotation (4h TTL), backup CronJob daily, incident response procedure, SOPS-encrypted K8s secrets |
 
 ### Risk 3: Binance Data Transfer (Cayman Islands)
 
@@ -51,12 +51,12 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 | Measure                          | Status         | Details                                                |
 | -------------------------------- | -------------- | ------------------------------------------------------ |
-| Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs truncate IPs; context fields sanitized before MongoDB persistence |
-| TLS 1.3 mTLS between services    | ✅ Implemented | Service-to-service mTLS. MongoDB requires TLS and authentication (`requireTLS`); Redis and Sentinel accept TLS only (`REDIS_TLS_MODE=required`, ADR-0047); MySQL is TLS with client certificates and `require` (#767) |
+| Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs truncate IPs; context fields sanitized before persistence |
+| TLS 1.3 mTLS between services    | ✅ Implemented | Service-to-service mTLS. Redis accepts TLS only (ADR-0047); MySQL is TLS with client certificates and `require` (#767) |
 | Storage & backup encryption      | ✅ Implemented | LUKS2 data disks unlocked by Clevis/Tang (`deploy/host/`); every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
-| Append-only audit trail          | ✅ Implemented | MongoDB hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
-| Automatic TTL-based retention    | ✅ Implemented | MongoDB TTL indexes (1827 days audit), Loki 31 days, Prometheus 30 days; others: [Data Retention Policy](data-retention-policy.md) |
+| Append-only audit trail          | ✅ Implemented | MySQL hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
+| Automatic TTL-based retention    | ✅ Implemented | `db-retention` CronJob (1827 days audit), Loki 31 days, Prometheus 30 days; others: [Data Retention Policy](data-retention-policy.md) |
 | RBAC service isolation           | ✅ Implemented | K8s ServiceAccounts, Network Policies                  |
 
 ## 5. DPIA Action Items

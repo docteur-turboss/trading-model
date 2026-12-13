@@ -60,14 +60,6 @@ describe("training and DLQ events", () => {
 		expect((marked.data?.data as any)?.admissible).toBe(false);
 	});
 
-	it("accepts dlq.entry.added", () => {
-		const data = { entryId: "1", topic: null, reason: null, actor: null };
-		expect(
-			MESSAGE_PAYLOAD_SCHEMA.safeParse({ type: "dlq.entry.added", data })
-				.success
-		).toBe(true);
-	});
-
 	it.each([
 		[
 			RiskEvent.OrderTransitioned,

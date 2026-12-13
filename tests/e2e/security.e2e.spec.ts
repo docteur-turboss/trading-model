@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { apiRequest, externalRequest } from "./helpers";
 
+const CURL =
+	"curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69";
+
 describe("Security E2E", () => {
 	describe("Gateway", () => {
 		it.each([
@@ -36,7 +39,7 @@ describe("Security E2E", () => {
 					"--rm",
 					"--network",
 					"trading-docker-api-network",
-					"curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69",
+					CURL,
 					"-s",
 					"-o",
 					format === "%{http_code}" ? "/dev/null" : "-",
@@ -67,7 +70,7 @@ describe("Security E2E", () => {
 				"com.docker.compose.project=another-project",
 				"-e",
 				"OTHER_SECRET=leak",
-				"curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69",
+				CURL,
 				"sleep",
 				"300"
 			);

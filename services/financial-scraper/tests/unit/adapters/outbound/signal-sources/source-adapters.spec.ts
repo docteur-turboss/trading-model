@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
 import { PAYLOADS } from "@trading-model/contracts/wire/signals";
 import { CFTC_COT_LEGACY } from "../../../../../src/adapters/outbound/signal-sources/cftc-cot-legacy";
+import { COURTLISTENER_DOCKETS } from "../../../../../src/adapters/outbound/signal-sources/courtlistener-dockets";
 import { DVF_COMMUNE_SALES } from "../../../../../src/adapters/outbound/signal-sources/dvf-commune-sales";
 import { ECB_SDMX_SERIES } from "../../../../../src/adapters/outbound/signal-sources/ecb-sdmx-series";
 import { EIA_OPEN_DATA } from "../../../../../src/adapters/outbound/signal-sources/eia-open-data";
@@ -519,10 +520,77 @@ describe("rss", () => {
 		);
 	});
 
+	it("reads a GDELT DOC 2.0 article list", () => {
+		const xml = readFileSync(
+			join(
+				__dirname,
+				"../../../../fixtures/signal-sources/gdelt-legal-news.xml"
+			),
+			"utf8"
+		);
+		// Real response truncated (2026-12-10): no weekday in pubDate, same article on several sites.
+		const docs = RSS.normalizeDocuments(xml);
+		expect(docs).toHaveLength(4);
+		expect(docs[0]).toMatchObject({
+			key: expect.stringContaining("dailyadvance.com/news/national/missouri"),
+			publishedAt: "2026-12-10T23:45:00.000Z",
+		});
+	});
+
+	it("reads the EUR-Lex feed: CELEX title, relative CELLAR guid, empty description", () => {
+		const xml = readFileSync(
+			join(__dirname, "../../../../fixtures/signal-sources/eurlex-oj-l.xml"),
+			"utf8"
+		);
+		const [regulation] = RSS.normalizeDocuments(xml);
+		expect(regulation).toMatchObject({
+			key: "https://eur-lex.europa.eu/./legal-content/AUTO/?uri=CELLAR:d848c449-f370-11f1-a9c0-01aa75ed71a1",
+			publishedAt: "2026-12-08T23:00:00.000Z",
+			language: "en",
+		});
+		expect(regulation?.title).toMatch(/^CELEX:32026R2711: /);
+	});
+
 	it.each([
 		"<html></html>",
 		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
 	])("refuses %s", (xml) => {
 		expect(() => RSS.normalizeDocuments(xml)).toThrow();
+	});
+});
+
+describe("courtlistener-dockets", () => {
+	it("keeps the case id, court, filing date and nature of suit, never a party name", () => {
+		const payload = {
+			results: [
+				{
+					id: 71234567,
+					court_id: "nysd",
+					date_filed: "2026-12-08",
+					nature_of_suit: "850 Securities/Commodities",
+					case_name: "Doe v. Acme Corp",
+					absolute_url: "/docket/71234567/doe-v-acme-corp/",
+				},
+				{ id: 71234568, court_id: "dcd", date_filed: null, nature_of_suit: "" },
+			],
+		};
+		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);
+		expect(documents.map(({ contentHash, ...doc }) => doc)).toEqual([
+			{
+				key: "71234567",
+				url: "https://www.courtlistener.com/docket/71234567/",
+				title: "nysd docket 71234567: 850 Securities/Commodities",
+				publishedAt: "2026-12-08T00:00:00.000Z",
+				language: "en",
+			},
+			{
+				key: "71234568",
+				url: "https://www.courtlistener.com/docket/71234568/",
+				title: "dcd docket 71234568: unspecified",
+				publishedAt: null,
+				language: "en",
+			},
+		]);
+		expect(JSON.stringify(documents)).not.toMatch(/Doe|Acme/);
 	});
 });

@@ -26,7 +26,6 @@ function buildMinimalMetadata(): MessageMetadataBuilder {
 }
 
 const CAUSATION = "550e8400-e29b-41d4-a716-446655440000" as CorrelationId;
-const CORRELATION = "550e8400-e29b-41d4-a716-446655440001" as CorrelationId;
 
 describe("MessageMetadataBuilder", () => {
 	it("should return the metadata with delivery and ids", () => {
@@ -34,7 +33,8 @@ describe("MessageMetadataBuilder", () => {
 			mode: DeliveryMode.AtLeastOnce,
 			ttl: 5000 as DurationMs,
 		};
-		const ids = { causationId: CAUSATION, correlationId: CORRELATION };
+		// No correlationId: toJSON carries none.
+		const ids = { causationId: CAUSATION };
 		expect(
 			buildMinimalMetadata().setDelivery(delivery).setIds(ids).toJSON()
 		).toEqual({
@@ -45,14 +45,6 @@ describe("MessageMetadataBuilder", () => {
 			delivery,
 			...ids,
 		});
-	});
-
-	it("should set only causationId without correlationId", () => {
-		const result = buildMinimalMetadata()
-			.setIds({ causationId: CAUSATION })
-			.toJSON();
-		expect(result.causationId).toBe(CAUSATION);
-		expect(result.correlationId).toBeUndefined();
 	});
 
 	it.each([

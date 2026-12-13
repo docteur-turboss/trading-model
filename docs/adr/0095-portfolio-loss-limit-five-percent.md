@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12
 **Related:** [ADR-0064](./0064-risk-and-execution-context-before-order-flow.md), [risk-limits-policy.md](../compliance/risk-limits-policy.md), issues #2194, #3780
-**Verified by:** `services/risk-execution/tests/unit/risk-execution.pre-trade.spec.ts` (step 1 defaults), manual review 2026-12-09 (step 2 is not built yet)
+**Verified by:** `services/risk-execution/tests/unit/risk-execution.pre-trade.spec.ts` (step 1 defaults), `services/risk-execution/tests/unit/risk-execution.kill-switch.spec.ts`, `services/risk-execution/tests/unit/risk-execution.accounting.spec.ts` (step 2: exit after the stop, 365-day budget)
 
 ## Context
 

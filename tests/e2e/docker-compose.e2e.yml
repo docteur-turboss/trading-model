@@ -1,16 +1,17 @@
 # E2E overlay: points the financial-scraper at a Binance stub and scrapes every
 # 10s so the data-flow test (market-data-flow.e2e.spec.ts) sees data quickly.
 # Usage: docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --wait
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
 services:
   binance-stub:
     image: oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
     container_name: trading-binance-stub
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
+    logging: *default-logging
     command: ["bun", "/stub/server.mjs"]
     volumes:
       # Relative to the project directory (the base compose file), not this overlay.
@@ -75,11 +76,7 @@ services:
     security_opt:
       - no-new-privileges:true
     read_only: true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
+    logging: *default-logging
     entrypoint: ["sh", "-c", "mkdir -p /data/checkpoints/models && cp -r /fixtures/. /data/checkpoints/models/"]
     volumes:
       - trainer-checkpoints:/data/checkpoints

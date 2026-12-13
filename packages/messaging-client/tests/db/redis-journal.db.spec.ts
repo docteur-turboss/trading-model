@@ -16,8 +16,8 @@ function replica(): Redis {
 	return client;
 }
 
-const journalOn = (redis: Redis, minReplicas = 0) =>
-	new RedisMessageJournal({ redis, keyPrefix: KEY_PREFIX, minReplicas });
+const journalOn = (redis: Redis) =>
+	new RedisMessageJournal({ redis, keyPrefix: KEY_PREFIX });
 
 const stream = () => `${KEY_PREFIX}:journal:${TOPIC}`;
 
@@ -86,25 +86,6 @@ describe("RedisMessageJournal — real Redis", () => {
 		await expect(
 			survivor.claimDue(GROUP, "survivor", RETRY_NOW, 10)
 		).resolves.toEqual([]);
-	});
-
-	// A single node has no replica to hold the write: WAIT 1 times out with 0.
-	it("should refuse a message no replica holds, keeping the entry only when the caller resends the same messageId", async () => {
-		const journal = journalOn(replica(), 1);
-		const refused = (keepOnRefusal: boolean) =>
-			expect(
-				journal.append(
-					createMockMessage("m1"),
-					[GROUP.service],
-					undefined,
-					keepOnRefusal
-				)
-			).rejects.toThrow("held by 0 of 1 replicas");
-		await refused(true);
-		expect(await replica().xlen(stream())).toBe(1);
-		// Removed otherwise: the publisher's retry must not be delivered twice.
-		await refused(false);
-		expect(await replica().xlen(stream())).toBe(1);
 	});
 
 	it("should drop a pending entry trimmed from the stream, whatever the Redis version", async () => {

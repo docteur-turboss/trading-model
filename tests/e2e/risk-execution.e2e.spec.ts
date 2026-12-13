@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { afterAll, describe, expect, it, jest } from "@jest/globals";
 import {
 	apiRequest,
 	CALLER,
 	containerHealth,
+	docker,
 	eventually,
 	meshRequest,
 } from "./helpers";
@@ -59,12 +59,7 @@ function dumpDecisionDiagnostics(): void {
 		}`
 	);
 	for (const container of [DECIDER, RISK]) {
-		console.error(
-			execFileSync("docker", ["logs", "--tail", "40", container], {
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "pipe"],
-			})
-		);
+		console.error(docker("logs", "--tail", "40", container));
 	}
 }
 
@@ -88,7 +83,7 @@ describe("risk-execution E2E", () => {
 		expect(engaged.status).toBe(200);
 		expect(JSON.parse(engaged.body)).toEqual({ status: "engaged" });
 
-		execFileSync("docker", ["restart", RISK], { stdio: "ignore" });
+		docker("restart", RISK);
 		const after = await eventually(
 			"kill switch readable after restart",
 			() => (containerHealth(RISK) === "healthy" ? status() : undefined),

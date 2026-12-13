@@ -62,7 +62,7 @@ describe("MTLSAuthMiddleware", () => {
 });
 
 describe("mtlsDenialsTotal", () => {
-	it("exposes all 9 reasons after import", async () => {
+	it("exposes all 8 reasons after import", async () => {
 		const values = (await mtlsDenialsTotal.get()).values;
 		expect(values.map((v) => v.labels.reason).sort()).toEqual([
 			"caller_not_allowed",
@@ -71,7 +71,6 @@ describe("mtlsDenialsTotal", () => {
 			"no_client_certificate",
 			"no_policy",
 			"non_tls",
-			"publisher_not_allowed",
 			"unauthenticated",
 			"unauthorized_handshake",
 		]);

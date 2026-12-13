@@ -1,0 +1,285 @@
+{{- /*
+Migrations as Helm hooks (ADR-0040): before the Deployments change,
+db-migrate-user (root, idempotent) provisions the least-privilege `migrator`
+user, then db-migrate applies the pending migrations of the db-migrate image
+as `migrator`. db-migrate-grants then runs the user job again, after the
+migrations (the `retention` and `audit-logger` grants need the tables) and
+after the rollout (a mysql-0 that only now serves its cert-manager
+certificate gets its users bound, MYSQL_TLS.md).
+db-migrate-user also creates `audit-logger`, `retention` (ADR-0051) and `exporter` (ADR-0056);
+every network user is bound to its client certificate (issue #767): CN = user.
+A failed hook fails the release, which --atomic rolls back.
+*/ -}}
+{{- define "tm.userJob" -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .name }}
+  labels:
+    app.kubernetes.io/part-of: trading-model
+  annotations:
+    helm.sh/hook: {{ .hook }}
+    helm.sh/hook-weight: {{ .weight | quote }}
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ mul 180 .Values.timeoutFactor }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: db-migrate-user
+        app.kubernetes.io/part-of: trading-model
+    spec:
+      serviceAccountName: migration-runner
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: provision
+          image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              # The password goes into a SQL string literal: refuse characters that
+              # would need escaping (docs/deployment/secrets.md: hex values).
+              case "$MIGRATE_PASSWORD" in
+                ""|*[!A-Za-z0-9_.@%+=-]*) echo "MYSQL_MIGRATE_PASSWORD must be non-empty and match [A-Za-z0-9_.@%+=-]" >&2; exit 1 ;;
+              esac
+              pw="$MIGRATE_PASSWORD"
+              rpw="${RETENTION_PASSWORD:-}"
+              case "$rpw" in
+                *[!A-Za-z0-9_.@%+=-]*) echo "MYSQL_RETENTION_PASSWORD must match [A-Za-z0-9_.@%+=-]" >&2; exit 1 ;;
+              esac
+              epw="${EXPORTER_PASSWORD:-}"
+              case "$epw" in
+                *[!A-Za-z0-9_.@%+=-]*) echo "MYSQL_EXPORTER_PASSWORD must match [A-Za-z0-9_.@%+=-]" >&2; exit 1 ;;
+              esac
+              case "$AUDIT_PASSWORD" in
+                ""|*[!A-Za-z0-9_.@%+=-]*) echo "MYSQL_AUDIT_PASSWORD must be non-empty and match [A-Za-z0-9_.@%+=-]" >&2; exit 1 ;;
+              esac
+              export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+              rq() { echo "REQUIRE ISSUER '/CN=trading-model-mysql-ca' AND SUBJECT '/CN=$1'"; }
+              mysql -h mysql-primary -u root <<EOSQL
+              CREATE USER IF NOT EXISTS 'migrator'@'%' IDENTIFIED BY '${pw}';
+              ALTER USER 'migrator'@'%' IDENTIFIED BY '${pw}' $(rq migrator);
+              GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, EVENT, TRIGGER
+                ON financial_scraper.* TO 'migrator'@'%';
+              EOSQL
+              echo "migrator user ready"
+              # Client certificates (issue #767): the password alone no longer opens a
+              # session for these users; this job itself presents the root one.
+              mysql -h mysql-primary -u root <<EOSQL
+              ALTER USER IF EXISTS 'scraper'@'%' $(rq scraper);
+              ALTER USER IF EXISTS 'root'@'%' $(rq root);
+              EOSQL
+              # Make sure every member enforces it (set at runtime, not only by mysql.cnf).
+              # Members that do not exist (kind runs fewer replicas) have no DNS record: skip them.
+              for h in mysql-0 mysql-1 mysql-2; do
+                getent hosts "$h.mysql-headless" >/dev/null || continue
+                mysql -h "$h.mysql-headless" -u root -e "SET GLOBAL require_secure_transport=ON"
+              done
+              echo "scraper and root require their client certificate"
+              # Former Group Replication account (issue #1204): shared the root password.
+              mysql -h mysql-primary -u root -e "DROP USER IF EXISTS 'repl'@'%'"
+              # audit-logger appends to its trail, never updates or deletes it (the
+              # retention job purges expired rows, ADR-0027).
+              mysql -h mysql-primary -u root <<EOSQL
+              CREATE USER IF NOT EXISTS 'audit-logger'@'%' IDENTIFIED BY '${AUDIT_PASSWORD}';
+              ALTER USER 'audit-logger'@'%' IDENTIFIED BY '${AUDIT_PASSWORD}' $(rq audit-logger);
+              EOSQL
+              if [ "$(mysql -h mysql-primary -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='financial_scraper' AND table_name IN ('audit_events','audit_chain_state')")" = 2 ]; then
+                mysql -h mysql-primary -u root <<EOSQL
+              GRANT SELECT, INSERT ON financial_scraper.audit_events TO 'audit-logger'@'%';
+              GRANT SELECT, INSERT, UPDATE ON financial_scraper.audit_chain_state TO 'audit-logger'@'%';
+              EOSQL
+                echo "audit-logger user ready"
+              else
+                echo "audit tables not created yet: granted by db-migrate-grants"
+              fi
+              if [ -n "$epw" ]; then
+                mysql -h mysql-primary -u root <<EOSQL
+              CREATE USER IF NOT EXISTS 'exporter'@'%' IDENTIFIED BY '${epw}' WITH MAX_USER_CONNECTIONS 3;
+              ALTER USER 'exporter'@'%' IDENTIFIED BY '${epw}' $(rq exporter) WITH MAX_USER_CONNECTIONS 3;
+              GRANT PROCESS, REPLICATION CLIENT ON *.* TO 'exporter'@'%';
+              GRANT SELECT ON performance_schema.* TO 'exporter'@'%';
+              EOSQL
+                echo "exporter user ready"
+              else
+                echo "MYSQL_EXPORTER_PASSWORD not set: exporter user skipped (mysql_up stays 0 until it is)"
+              fi
+              if [ -z "$rpw" ]; then
+                echo "MYSQL_RETENTION_PASSWORD not set: retention user skipped (db-retention will fail until it is)"
+                exit 0
+              fi
+              # The tables exist once the migrations ran: the job runs before them
+              # on a new database, so grant only when they are there.
+              mysql -h mysql-primary -u root <<EOSQL
+              CREATE USER IF NOT EXISTS 'retention'@'%' IDENTIFIED BY '${rpw}';
+              ALTER USER 'retention'@'%' IDENTIFIED BY '${rpw}' $(rq retention);
+              EOSQL
+              for t in market_candles market_tickers market_order_books signals signal_documents audit_events; do
+                if [ "$(mysql -h mysql-primary -u root -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='financial_scraper' AND table_name='$t'")" = 1 ]; then
+                  mysql -h mysql-primary -u root -e "GRANT SELECT, DELETE ON financial_scraper.$t TO 'retention'@'%'"
+                else
+                  echo "table $t not created yet: granted by the post-upgrade run of this job"
+                fi
+              done
+              echo "retention user ready"
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MIGRATE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_MIGRATE_PASSWORD
+            - name: RETENTION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_RETENTION_PASSWORD
+                  optional: true
+            - name: EXPORTER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_EXPORTER_PASSWORD
+                  optional: true
+            - name: AUDIT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_AUDIT_PASSWORD
+            # mysql client: TLS with host name check (my.cnf of ConfigMap mysql-client-tls, ADR-0060).
+            - name: MYSQL_HOME
+              value: /etc/mysql-client
+          volumeMounts:
+            - name: mysql-tls
+              mountPath: /etc/mysql-tls
+              readOnly: true
+            - name: mysql-client-tls
+              mountPath: /etc/mysql-client
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+      volumes:
+        - name: mysql-tls
+          secret:
+            secretName: mysql-client-root
+        - name: mysql-client-tls
+          configMap:
+            name: mysql-client-tls{{- end }}
+{{ include "tm.userJob" (dict "name" "db-migrate-user" "hook" "pre-install,pre-upgrade" "weight" "-5" "Values" .Values) }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+  labels:
+    app.kubernetes.io/part-of: trading-model
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 2
+  # 012 copies market_trades by batches: ~135 s per 3 M rows on the CI SSD, several times
+  # that on the staging-local HDD (issue #2377). The helm --timeout of release.sh is longer.
+  activeDeadlineSeconds: {{ mul 900 $.Values.timeoutFactor }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: db-migrate
+        app.kubernetes.io/part-of: trading-model
+    spec:
+      serviceAccountName: migration-runner
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ include "tm.image" (dict "root" $ "name" "db-migrate") }}
+          # Pinned by digest (deploy.yml); IfNotPresent also lets kind use the loaded image.
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          args:
+            - up
+          env:
+            - name: DB_HOST
+              value: mysql-primary
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_USER
+              value: migrator
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: MYSQL_MIGRATE_PASSWORD
+            - name: DB_NAME
+              value: financial_scraper
+            # Server certificate checked with the internal CA, host name included (ADR-0060).
+            - name: DB_SSL_CA
+              value: /etc/mysql-tls/ca.crt
+            # Client certificate of user `migrator` (Secret mysql-client-migrator).
+            - name: DB_SSL_CERT
+              value: /etc/mysql-tls/tls.crt
+            - name: DB_SSL_KEY
+              value: /etc/mysql-tls/tls.key
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: mysql-tls
+              mountPath: /etc/mysql-tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: mysql-tls
+          secret:
+            secretName: mysql-client-migrator
+---
+{{ include "tm.userJob" (dict "name" "db-migrate-grants" "hook" "pre-install,pre-upgrade,post-install,post-upgrade" "weight" "5" "Values" .Values) }}

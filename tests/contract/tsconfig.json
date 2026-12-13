@@ -5,7 +5,6 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true
   },
   "include": ["./**/*.ts", "../../services/financial-scraper/src/infrastructure/http/axios.d.ts"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Grafana OIDC gate of deploy.yml (ADR-0063). Usage: check-grafana-oidc.sh <env> < rendered-overlay
+# Grafana OIDC gate of deploy.yml (ADR-0063). Usage: check-grafana-oidc.sh <env> < secrets.enc.yaml
 # Production: every key below must exist in trading-model-secrets. The values are
-# sealed, so only presence is checkable here; "true" and a closed IdP are the owner's duty.
+# encrypted, so only presence is checkable here; "true" and a closed IdP are the owner's duty.
 set -euo pipefail
 env="$1"
 rendered=$(cat)

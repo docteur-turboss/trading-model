@@ -3,7 +3,7 @@ import https from "node:https";
 import { Port, type ServiceId } from "@trading-model/primitives/primitives";
 import type { Application } from "express";
 import type { TlsEnvVars, TlsPemBundle } from "./config/tls-paths";
-import { buildTlsFromEnv, toSecureContextOptions } from "./config/tls-paths";
+import { buildTlsFromEnv } from "./config/tls-paths";
 import { configureApp, createHealthApp } from "./configure-app";
 import {
 	loadTlsPemBundleSync,
@@ -55,7 +55,9 @@ export async function createServiceServer(
 	const loadBundle = () => loadTlsPemBundleSync(tls) as TlsPemBundle;
 	// `setSecureContext` resets `minVersion` when it is not given again.
 	const secureContext = (bundle: TlsPemBundle) => ({
-		...toSecureContextOptions(bundle),
+		key: bundle.keyPem,
+		cert: bundle.certPem,
+		ca: bundle.caPem,
 		minVersion: "TLSv1.3" as const,
 	});
 	let current = loadBundle();

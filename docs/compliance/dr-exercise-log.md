@@ -38,16 +38,14 @@ What the drills measure, their steps and budget: [BACKUP_DR.md](../deployment/BA
 | **Type** | Tabletop / Full recovery drill / Automated drill (budget exceeded, trend…) |
 | **Environment** | production-like / staging / kind / Docker |
 | **Participants** | roles |
-| **Scenario** | what was lost (e.g. total loss of the cluster; one MongoDB replica set; SPIRE volume), starting state |
+| **Scenario** | what was lost (e.g. total loss of the cluster; the MySQL volume), starting state |
 | **Data restored from** | backup run `<timestamp>`, off-site bucket, point in time `<instant>` or latest |
 
 | Step | Duration | Target | Gap |
 |---|---|---|---|
 | Detection and decision | | | |
 | Fetch from the off-site bucket | | | |
-| Restore MongoDB (audit) | | | |
-| Restore MySQL (market data) | | | |
-| Restore SPIRE datastore and CA keys | | | |
+| Restore MySQL (market data, audit trail) | | | |
 | Restore checkpoints | | | |
 | Restore risk-execution state | | | |
 | Checks (data, audit chain, mTLS) | | | |

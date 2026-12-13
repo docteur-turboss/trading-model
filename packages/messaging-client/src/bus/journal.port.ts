@@ -17,7 +17,6 @@ export interface JournalEntry {
 
 /** Backlog of one group: entries not yet acknowledged, read or not. */
 export interface JournalGroupLag extends JournalGroup {
-	/** Entries delivered and not acknowledged, plus entries never read. */
 	pending: number;
 	/** Age of the oldest of them, 0 when there is none. */
 	oldestPendingAgeMs: number;

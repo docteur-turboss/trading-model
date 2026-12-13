@@ -2,10 +2,7 @@ import { trace } from "@opentelemetry/api";
 import express from "express";
 import promClient from "prom-client";
 import { httpMetricsMiddleware, UNMATCHED_ROUTE } from "../../src/http-metrics";
-import {
-	createMetricsHandler,
-	metricsHandler,
-} from "../../src/metrics-handler";
+import { metricsHandler } from "../../src/metrics-handler";
 import { outboundRequestDurationSeconds } from "../../src/outbound-metrics";
 import { get } from "./support/get";
 
@@ -157,13 +154,11 @@ describe("metrics handlers", () => {
 	});
 
 	it("should answer 500 with the message when collecting metrics fails", async () => {
-		const registry = {
-			contentType: "text/plain",
-			metrics: jest.fn().mockRejectedValue(new Error("collect failed")),
-		};
-		const handler = createMetricsHandler(registry as never);
+		jest
+			.spyOn(promClient.register, "metrics")
+			.mockRejectedValueOnce(new Error("collect failed"));
 
-		const res = await get(express().use(handler), "/metrics");
+		const res = await get(express().use(metricsHandler), "/metrics");
 
 		expect(res.status).toBe(500);
 		expect(res.body).toBe("collect failed");

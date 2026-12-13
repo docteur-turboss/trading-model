@@ -9,7 +9,6 @@ metadata:
   name: api-gateway-ingress
   labels:
     app.kubernetes.io/component: api-gateway
-    app.kubernetes.io/part-of: trading-model
   annotations:
     nginx.ingress.kubernetes.io/backend-protocol: HTTP
     nginx.ingress.kubernetes.io/limit-rps: "100"

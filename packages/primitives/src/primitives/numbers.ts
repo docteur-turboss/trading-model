@@ -10,8 +10,6 @@ export const DecimalPrecision = {
 		integer: true,
 		min: 0,
 		max: 15,
-		message: (value) =>
-			`DecimalPrecision must be an integer in [0, 15], got ${value}`,
 	}),
 
 	round(value: number, decimals: DecimalPrecision): number {

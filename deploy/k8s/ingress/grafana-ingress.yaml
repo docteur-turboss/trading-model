@@ -4,7 +4,6 @@ metadata:
   name: grafana-ingress
   labels:
     app.kubernetes.io/component: grafana
-    app.kubernetes.io/part-of: trading-model
   annotations:
     nginx.ingress.kubernetes.io/backend-protocol: HTTP
     nginx.ingress.kubernetes.io/limit-rps: "10"

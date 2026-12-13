@@ -6,6 +6,7 @@ import {
 	modelPerformance,
 	reconciliationDiffs,
 	rollDay,
+	yearLoss,
 } from "../../src/domain/accounting";
 import type { BrokerAccount, BrokerOrderView } from "../../src/domain/ports";
 import { newState, type RiskState } from "../../src/domain/state";
@@ -103,13 +104,23 @@ describe("accounting effects (ADR-0064 §4-§5)", () => {
 		});
 	});
 
+	it("sums the closed days of the last 365 into the loss budget", () => {
+		const s = newState(CAPITAL, T0);
+		s.cash = CAPITAL - 100; // today: -100
+		rollDay(s, T0 + 86_400_000, 1e12); // closes it
+		s.cash -= 200; // new day: -200
+		expect(yearLoss(s)).toBe(300);
+		rollDay(s, T0 + 365 * 86_400_000, 1e12); // the first day leaves the window
+		expect(yearLoss(s)).toBe(200);
+	});
+
 	it.each<
 		[string, { cash?: number; hwm?: number; startValue?: number }, string[]]
 	>([
-		["daily loss at the limit", { cash: 98_000 }, ["daily_loss"]],
-		["daily loss under the limit", { cash: 98_000.01 }, []],
-		["drawdown at the limit", { hwm: 110_000 }, ["drawdown"]],
-		["drawdown under the limit", { hwm: 109_999.99 }, []],
+		["daily loss at the limit", { cash: 99_000 }, ["daily_loss"]],
+		["daily loss under the limit", { cash: 99_000.01 }, []],
+		["drawdown at the limit", { hwm: 103_000 }, ["drawdown"]],
+		["drawdown under the limit", { hwm: 102_999.99 }, []],
 		["symbol loss at the limit", { startValue: 1_000 }, ["daily_loss_symbol"]],
 		["symbol loss under the limit", { startValue: 999.99 }, []],
 	])(

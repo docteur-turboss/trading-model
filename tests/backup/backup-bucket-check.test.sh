@@ -2,10 +2,7 @@
 # Immutability check of the off-site backup bucket (scripts/backup-bucket-check.sh,
 # ADR-0033, issue #326), off any cluster: a stub `aws` CLI answers
 # get-object-lock-configuration the way S3 does (JSON on stdout, error text on
-# stderr and exit 254) and records its arguments. Checks the exit code and the
-# GitHub annotation for compliant, absent, governance, too short and too long
-# retentions, in production (error) and staging (warning), and the
-# BACKUP_S3_IMMUTABILITY_CHECK fallback. Needs jq.
+# stderr and exit 254) and records its arguments. Needs jq.
 #   bash tests/backup/backup-bucket-check.test.sh
 set -euo pipefail
 

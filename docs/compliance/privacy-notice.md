@@ -1,6 +1,6 @@
 # Privacy Notice for API Callers — Art. 13 GDPR
 
-> Values below mirror [processing activity 6](data-processing-register.md) of the register and `deploy/edge-proxy/default.conf`. Change them together.
+> Values below mirror [processing activity 6](data-processing-register.md) of the register and `deploy/helm/trading-model/files/edge-proxy/default.conf`. Change them together.
 
 ## Who is responsible
 

@@ -11,16 +11,12 @@ export type HttpClientError = Error & {
 	readonly name: "HttpClientError";
 	readonly code: typeof ErrorCode.HttpClient;
 	readonly statusCode?: HttpStatusCode;
-	readonly cause?: unknown;
-	readonly reason?: string;
 };
 
 export type HttpClientTimeoutError = Error & {
 	readonly name: "HttpClientTimeoutError";
 	readonly code: typeof ErrorCode.HttpClientTimeout;
 	readonly timeoutMs: number;
-	readonly cause?: unknown;
-	readonly reason?: string;
 };
 
 // The error name is its code: "HttpClientError", "HttpClientTimeoutError".

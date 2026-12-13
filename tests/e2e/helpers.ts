@@ -17,7 +17,6 @@ export const e2eTestTimeout = 30000;
 /** Containers whose SVID identifies the in-mesh caller (see DEFAULT_ACL). */
 export const CALLER = {
 	scraper: "trading-scraper",
-	risk: "trading-risk-execution",
 	trainer: "trading-trainer",
 	gateway: "trading-gateway",
 } as const;
@@ -40,8 +39,8 @@ const GATEWAY_API_KEY =
 
 // The service images have no curl: an https request run by node from the container, with its SVID.
 // argv: method, url, headers (JSON), "1" to present no client certificate. Prints the body, then the status.
-const MESH_SCRIPT = `const f=require("fs"),d="/run/spire/svid/",[m,u,h,n]=process.argv.slice(1);
-const q=require("https").request(u,{method:m,headers:JSON.parse(h),ca:f.readFileSync(d+"bundle.pem"),checkServerIdentity:()=>{},...(n?{}:{cert:f.readFileSync(d+"svid.pem"),key:f.readFileSync(d+"svid_key.pem")})},r=>{r.pipe(process.stdout,{end:false});r.on("end",()=>process.stdout.write("\\n__HTTP_STATUS__:"+r.statusCode))});
+const MESH_SCRIPT = `const f=require("fs"),d="/var/run/secrets/spiffe.io/",[m,u,h,n]=process.argv.slice(1);
+const q=require("https").request(u,{method:m,headers:JSON.parse(h),ca:f.readFileSync(d+"ca.crt"),checkServerIdentity:()=>{},...(n?{}:{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key")})},r=>{r.pipe(process.stdout,{end:false});r.on("end",()=>process.stdout.write("\\n__HTTP_STATUS__:"+r.statusCode))});
 q.on("error",()=>process.exit(1));process.stdin.pipe(q)`;
 const STATUS_MARKER = "\n__HTTP_STATUS__:";
 
@@ -121,14 +120,16 @@ export const apiRequest = (path: string, options: MeshRequestOptions = {}) =>
 		headers: { "x-api-key": GATEWAY_API_KEY, ...options.headers },
 	});
 
+/** Runs `docker <args>` and returns its stdout. */
+export const docker = (...args: string[]) =>
+	execFileSync("docker", args, {
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+
 /** Docker health status of a container (`healthy`, `unhealthy`, `starting`). */
-export function containerHealth(container: string): string {
-	return execFileSync(
-		"docker",
-		["inspect", "--format", "{{.State.Health.Status}}", container],
-		{ encoding: "utf8" }
-	).trim();
-}
+export const containerHealth = (container: string) =>
+	docker("inspect", "--format", "{{.State.Health.Status}}", container).trim();
 
 /** Polls `probe` until it returns a value; a throwing probe counts as not ready yet. */
 export async function eventually<T>(
@@ -169,22 +170,14 @@ export function untilHealthy(
 
 /** Rows of `symbol` in MySQL `market_candles`. */
 export function persistedCandles(symbol: string): number {
-	const output = execFileSync(
-		"docker",
-		[
+	const query = `SELECT COUNT(*) FROM market_candles WHERE symbol='${symbol}'`;
+	return Number(
+		docker(
 			"exec",
 			"trading-mysql",
 			"sh",
 			"-c",
-			`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -N -B -uroot "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM market_candles WHERE symbol='${symbol}'"`,
-		],
-		{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+			`MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -N -B -uroot "$MYSQL_DATABASE" -e "${query}"`
+		).trim()
 	);
-	return Number(output.trim());
-}
-
-/** First capture of `pattern` in the metrics at `url` (read by the scraper), 0 if absent. */
-export function metric(url: string, pattern: RegExp): number {
-	const match = meshRequest(CALLER.gateway, url).body.match(pattern);
-	return match ? Number(match[1]) : 0;
 }

@@ -39,6 +39,8 @@ metadata:
 "-n "*"apply -f -"*) cat >>"$STUB_LOG" ;;
 esac
 STUB
+stub helm <<<'#!/bin/sh
+echo "helm $*" >>"$STUB_LOG"'
 export STUB_LOG="$WORK/log"
 run() { : >"$STUB_LOG"; bash "$ROOT/scripts/deploy-identity.sh" "$@" >"$WORK/out" 2>"$WORK/err"; }
 
@@ -84,7 +86,7 @@ escalation_right=$(rbac_escalation "$ROOT/deploy/k8s/deploy-identity/cluster-rol
 printf 'rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
-    resourceNames: [spire-agent]
+    resourceNames: [promtail]
     verbs: [bind]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterrolebindings]

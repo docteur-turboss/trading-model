@@ -74,15 +74,20 @@ export class KubernetesLease implements LeaderLeasePort {
 			return false;
 		}
 		const time = _microTime(now);
-		const written = await this._write(lease, {
-			holderIdentity: this._identity,
-			leaseDurationSeconds: LEASE_DURATION_SECONDS,
-			acquireTime: held ? spec.acquireTime : time,
-			renewTime: time,
-			leaseTransitions: (spec.leaseTransitions ?? 0) + (held ? 0 : 1),
+		const written = await this._api.update({
+			...lease,
+			spec: {
+				holderIdentity: this._identity,
+				leaseDurationSeconds: LEASE_DURATION_SECONDS,
+				acquireTime: held ? spec.acquireTime : time,
+				renewTime: time,
+				leaseTransitions: (spec.leaseTransitions ?? 0) + (held ? 0 : 1),
+			},
 		});
 		if (written !== "conflict") {
-			return written;
+			this._observedVersion = written.metadata.resourceVersion;
+			this._observedAt = this._now();
+			return written.spec?.holderIdentity === this._identity;
 		}
 		if (!held) {
 			return false;
@@ -115,19 +120,6 @@ export class KubernetesLease implements LeaderLeasePort {
 			}
 		}
 		throw new Error("Lease not released: update conflict");
-	}
-
-	private async _write(
-		lease: Lease,
-		spec: NonNullable<Lease["spec"]>
-	): Promise<boolean | "conflict"> {
-		const updated = await this._api.update({ ...lease, spec });
-		if (updated === "conflict") {
-			return updated;
-		}
-		this._observedVersion = updated.metadata.resourceVersion;
-		this._observedAt = this._now();
-		return updated.spec?.holderIdentity === this._identity;
 	}
 }
 

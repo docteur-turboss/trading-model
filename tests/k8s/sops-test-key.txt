@@ -1,0 +1,4 @@
+# TEST ONLY, public on purpose: the age key of the kind CI (tests/k8s/run-kind.sh).
+# It encrypts the test values of tests/k8s/ci-render.mjs and nothing else (last rule of .sops.yaml).
+# public key: age180kc9w8kxfaj0cf38xdf25h427ajycxetwn66xyhtp43jdyl4gkqc2x5m7
+AGE-SECRET-KEY-139RSJ9LEYSHGKSDCCN2LD75JVLLRSAAP5RPTW08X6XA40S298FHSYR4D0N

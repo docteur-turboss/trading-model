@@ -33,10 +33,10 @@ const DATE_TIME = z.iso.datetime();
 
 /** A stored event, as `GET /events` and `GET /events/:messageId` send it. */
 const AuditEvent = z.object({
-	/** MongoDB ObjectId. */
+	/** Chain sequence, as a string. */
 	_id: z.string(),
 	receivedAt: DATE_TIME,
-	/** Expiry of the document (TTL index). */
+	/** Expiry of the event (retention job). */
 	ttl: DATE_TIME,
 	/** Hash chain (tamper evidence): sha256 of this event and `previousHash`. */
 	dataHash: z.string(),
@@ -83,7 +83,7 @@ export const AUDIT_API = {
 		responses: {
 			200: z.object({
 				docs: z.array(AuditEvent),
-				/** Only with `withTotal=true`. Without filter: an estimate. */
+				/** Only with `withTotal=true`. */
 				total: z.number().int().optional(),
 				/** `before` of the next page; null on the last one. */
 				nextCursor: z.number().int().nullable(),
@@ -98,7 +98,7 @@ export const AUDIT_API = {
 		summary: "Event counts by topic and publisher",
 		responses: {
 			200: z.object({
-				/** Live count (estimate). The two breakdowns cover the last 24 h only and are refreshed at most every 60 s, so their sums can differ from it. */
+				/** Live count. The two breakdowns cover the last 24 h only and are refreshed at most every 60 s, so their sums can differ from it. */
 				totalEvents: z.number().int(),
 				eventsByTopic: z.record(z.string(), z.number().int()),
 				eventsByPublisher: z.record(z.string(), z.number().int()),

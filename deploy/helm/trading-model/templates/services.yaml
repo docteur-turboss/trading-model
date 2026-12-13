@@ -1,0 +1,304 @@
+{{- /*
+One loop for every workload of values.yaml `services`: ServiceAccount, Service,
+ConfigMap, Deployment, and the HPA, PDB, VPA and Lease a service asks for.
+A Node service answers HTTPS on 3000 (metrics too) and its probes on plain
+HTTP 3001 (ADR-0091); edge-proxy is stock nginx on plain HTTP 8080.
+*/ -}}
+{{- $root := . }}
+{{- range $name, $s := .Values.services }}
+{{- $node := ne $name "edge-proxy" }}
+{{- $port := ternary 3000 8080 $node }}
+{{- $configName := printf "%s-config" (default $name $s.configFrom) }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/component: {{ $name }}
+  ports:
+    - name: {{ ternary "https" "http" $node }}
+      port: {{ $port }}
+      targetPort: {{ $port }}
+{{- if and $node (not $s.configFrom) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $configName }}
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+data: {{- include "tm.config" (dict "root" $root "name" $name) | nindent 2 }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+  {{- with $root.Values.release }}
+  annotations:
+    trading-model.dev/git-sha: {{ .gitSha | quote }}
+    trading-model.dev/release-version: {{ .version | quote }}
+  {{- end }}
+spec:
+  {{- if $s.singleton }}
+  replicas: 1
+  {{- else if $s.replicas }}
+  replicas: {{ $s.replicas }}
+  {{- end }}
+  {{- with $s.revisionHistoryLimit }}
+  revisionHistoryLimit: {{ . }}
+  {{- end }}
+  {{- with $root.Values.progressDeadlineSeconds }}
+  progressDeadlineSeconds: {{ . }}
+  {{- end }}
+  # Surge first (issue #699): with one pod, the old one stays until the new one is ready.
+  strategy: {{- toYaml (default (dict "rollingUpdate" (dict "maxSurge" 1 "maxUnavailable" 0)) $s.strategy) | nindent 4 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: {{ $name }}
+  template:
+    metadata:
+      labels: {{- include "tm.labels" $name | nindent 8 }}
+      annotations:
+        # A configuration change rolls the pods (the ConfigMaps keep their name).
+        checksum/config: {{ include "tm.podFiles" (dict "root" $root "name" $name "s" $s) | sha256sum }}
+        {{- if $node }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/scheme: https
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- if $s.lease }}
+      # The token reads and renews the Lease of this service (ADR-0057, ADR-0058).
+      automountServiceAccountToken: true
+      {{- end }}
+      terminationGracePeriodSeconds: {{ default 30 $s.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if not $s.singleton }}
+      # Even spread (ADR-0024): at most one pod more on a node than on the
+      # emptiest one; the zone is best effort (nodes without the label qualify).
+      topologySpreadConstraints:
+        {{- range list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ . }}
+          whenUnsatisfiable: {{ ternary "DoNotSchedule" "ScheduleAnyway" (eq . "kubernetes.io/hostname") }}
+          nodeTaintsPolicy: Honor
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: {{ $name }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          {{- if $node }}
+          image: {{ include "tm.image" (dict "root" $root "name" (default $name $s.image)) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ $configName }}
+            {{- with $s.envFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- else }}
+          image: {{ $s.image }}
+          imagePullPolicy: IfNotPresent
+          {{- end }}
+          {{- with $s.command }}
+          command: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or $s.env $s.bus }}
+          env:
+            {{- with $s.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- if $s.bus }}
+            # Bus in Redis (ADR-0073): ACL user `{{ $name }}` of redis.sh (ADR-0047).
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-model-secrets
+                  key: REDIS_{{ $name | upper | replace "-" "_" }}_PASSWORD
+            {{- end }}
+          {{- end }}
+          ports:
+            - containerPort: {{ $port }}
+              name: {{ ternary "https" "http" $node }}
+          resources: {{- toYaml $s.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          {{- $health := ternary 3001 8080 $node }}
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: {{ $health }}
+            periodSeconds: 15
+            failureThreshold: 3
+            timeoutSeconds: {{ default 10 $s.livenessTimeoutSeconds }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: {{ $health }}
+            initialDelaySeconds: {{ default 10 $s.readinessDelaySeconds }}
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: {{ default 10 $s.readinessTimeoutSeconds }}
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: {{ $health }}
+            initialDelaySeconds: 30
+            periodSeconds: 5
+            failureThreshold: 12
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - sleep {{ default 10 $s.preStopSeconds }}
+          volumeMounts:
+            {{- if $node }}
+            - name: spiffe
+              mountPath: /var/run/secrets/spiffe.io
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- end }}
+            {{- with $s.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- if $s.bus }}
+            - name: redis-tls
+              mountPath: /etc/redis-tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        # SPIFFE certificate (ADR-0011), issued by the Issuer spiffe-ca and renewed
+        # by the cert-manager CSI driver: `identity` (default: the service name) is
+        # its URI SAN spiffe://trading-model.local/ns/<namespace>/sa/<identity> and DNS SAN.
+        - name: spiffe
+          csi:
+            driver: csi.cert-manager.io
+            readOnly: true
+            volumeAttributes: {{- include "tm.spiffe" (dict "root" $root "identity" (default $name $s.identity) "group" "10001") | nindent 14 }}
+        {{- with $s.volumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if $s.bus }}
+        # CA certificate only: the CA key stays in the Secret (redis-tls.yaml).
+        - name: redis-tls
+          secret:
+            secretName: redis-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
+{{- if and $s.hpa $root.Values.autoscaling }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}-hpa
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  {{- toYaml $s.hpa | nindent 2 }}
+{{- end }}
+{{- if and $s.vpa $root.Values.autoscaling }}
+---
+# updateMode Off: the HPAs own CPU scaling; an Auto VPA would evict pods and fight them (issue #419).
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ $name }}-vpa
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  updatePolicy:
+    updateMode: "Off"
+  resourcePolicy:
+    containerPolicies:
+      - containerName: {{ $name }}
+        controlledResources: [cpu, memory]
+        {{- toYaml $s.vpa | nindent 8 }}
+{{- end }}
+{{- with $s.pdb }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}-pdb
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+spec:
+  {{- toYaml . | nindent 2 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: {{ $name }}
+{{- end }}
+{{- if $s.lease }}
+---
+# Leader Lease of the service's pods: only its holder works (ADR-0057, ADR-0058).
+# Created here without spec, so the Role needs no `create` (which resourceNames
+# cannot restrict) and a release never overwrites the current holder.
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: {{ $name }}
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-lease
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [{{ $name }}]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-lease
+  labels: {{- include "tm.labels" $name | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-lease
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+{{- end }}
+{{- end }}

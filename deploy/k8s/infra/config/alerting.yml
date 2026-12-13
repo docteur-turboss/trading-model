@@ -81,25 +81,14 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md#edge-proxy-probe-failing'
 
       - alert: CertificateExpiry
-        expr: probe_ssl_earliest_cert_expiry - time() < 5400
-        for: 5m
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-exporter"} - time() < 900
+        for: 2m
         labels:
           severity: critical
         annotations:
           summary: 'SVID close to expiry on {{ $labels.service }}'
-          description: 'The served X.509-SVID expires in less than 90 minutes (TTL 4h, renewed at half-life, 2 h left): SPIRE rotation has been stalled for over 30 minutes; mTLS calls fail when it expires.'
+          description: 'The served X.509-SVID expires in less than 15 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
-
-      - alert: SpireSvidSigningFailing
-        # A server that is ready but no longer issues: seen well before CertificateExpiry.
-        expr: sum(rate(spire_server_rpc_svid_v1_svid_batch_new_x509svid[15m])) > 0 unless sum(rate(spire_server_server_ca_sign_x509_svid[15m])) > 0
-        for: 10m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'SPIRE server signs no requested SVID'
-          description: 'SVIDs are requested from the SPIRE server but none has been signed for 10 minutes: they are not renewed and mTLS calls fail when they expire.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing'
 
       - alert: HttpCircuitBreakerRejecting
         expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
@@ -142,18 +131,6 @@ groups:
           description: 'Last successful backup was more than 25 hours ago — check backup job.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
-      # The key backup runs from GitHub Actions: a disabled cron or a held run
-      # fails nothing. db-backup reads the bucket (BACKUP_SEALED_KEY_CHECK).
-      - alert: SealedSecretsKeyBackupStale
-        expr: 'time() - backup_sealed_secrets_key_timestamp > 172800'
-        for: 1h
-        labels:
-          severity: warning
-        annotations:
-          summary: 'SealedSecrets key backup is older than 48 hours (or missing)'
-          description: 'The newest sealed-secrets-key_<TS>.yaml.age of the off-site bucket is more than 48 hours old, none exists, or the bucket prefix cannot be listed: sealed-secrets-key-backup.yml stopped (schedule disabled, run held, kubeconfig expired).'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#sealedsecretskeybackupstale'
-
       - alert: BackupJobStale
         expr: 'time() - backup_last_run_timestamp > 93600'
         for: 1h
@@ -176,25 +153,25 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupIncrementalMissing
-        expr: '(absent(backup_last_success_timestamp{component="mysql-binlog",run="incremental"}) or absent(backup_last_success_timestamp{component="mongodb-audit-oplog",run="incremental"}))'
+        expr: 'absent(backup_last_success_timestamp{component="mysql-binlog",run="incremental"})'
         for: 2h
         labels:
           severity: warning
         annotations:
-          summary: 'A binlog or oplog is no longer archived: {{ $labels.component }}'
+          summary: 'The binlog is no longer archived: {{ $labels.component }}'
           description: 'db-backup-incremental reported nothing for {{ $labels.component }} (job never ran, component removed, or backup-metrics-exporter down): no point-in-time recovery.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
-      # A run of a flux failed (S3, pod, oplog read). The next run retries it,
+      # A run of a flux failed (S3, pod, binlog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|mongodb-audit-oplog"} == 0'
+        expr: 'backup_last_status{run="incremental",component="mysql-binlog"} == 0'
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: 'Point-in-time archive run failed: {{ $labels.component }}'
-          description: 'The last db-backup-incremental run could not archive {{ $labels.component }}: see the job logs. A gap (binlog purged, oplog overwritten) also raises BackupPitrGap.'
+          description: 'The last db-backup-incremental run could not archive {{ $labels.component }}: see the job logs. A gap (binlog purged) also raises BackupPitrGap.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       # The chain lost entries after the newest daily dump: computed from the
@@ -207,7 +184,7 @@ groups:
           severity: critical
         annotations:
           summary: 'Point-in-time recovery broken: {{ $labels.component }}'
-          description: 'The {{ $labels.component }} archives have a gap after the newest daily dump (binlog purged or oplog overwritten before being archived): no restore --until past the gap until the next daily dump succeeds. Take a dump now (BACKUP_DR.md, "Point-in-time chain broken").'
+          description: 'The {{ $labels.component }} archives have a gap after the newest daily dump (binlog purged before being archived): no restore --until past the gap until the next daily dump succeeds. Take a dump now (BACKUP_DR.md, "Point-in-time chain broken").'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#point-in-time-chain-broken'
 
       - alert: BackupMetricsAbsent
@@ -221,7 +198,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mongodb-audit"}) or absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="spire"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
         for: 26h
         labels:
           severity: warning
@@ -450,7 +427,7 @@ groups:
           severity: warning
         annotations:
           summary: 'Audit trail no longer verified'
-          description: 'audit-logger has not completed an audit chain verification for more than 45 minutes (MongoDB unreachable, or the cycle fails): a broken chain would go unnoticed (runbook-audit-chain-broken).'
+          description: 'audit-logger has not completed an audit chain verification for more than 45 minutes (MySQL unreachable, or the cycle fails): a broken chain would go unnoticed (runbook-audit-chain-broken).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchainverificationstale'
 
       - alert: AuditChainAnchoringStale
@@ -701,7 +678,7 @@ groups:
 
       # The useful output of the trainer is a stored model, whatever stops it
       # (training failing, nothing to train, write failing). A session lasts at
-      # most TRAINER_TIME_BUDGET_MS (5 min) and the loop starts one every
+      # most TRAINER_TIME_BUDGET_MS (15 min) and the loop starts one every
       # TRAINER_INTERVAL_MS (4 h): 9 h (two missed sessions) without a stored model is abnormal; the 4 h of "for"
       # also covers a cold start (series born at 0). Fires only while a trainer
       # holds the Lease (no leader: TrainerNoLeader; trainer down: ServiceDown).
@@ -840,15 +817,6 @@ groups:
           description: 'Signal windows could not be read from financial-scraper: the sessions train on market data only.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainersignalreaderrors'
 
-      - alert: AuditChainCollisionsExhausted
-        expr: 'sum by (job) (increase(audit_chain_sequence_collisions_total{outcome="exhausted"}[1h])) > 0'
-        labels:
-          severity: warning
-        annotations:
-          summary: 'audit-logger gave up appending an event after repeated chain collisions'
-          description: 'Retries on the chain sequence ran out (writers contend for the head, ADR-0050): the event was not appended.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-audit-chain-broken.md#auditchaincollisionsexhausted'
-
       - alert: Watchdog
         expr: vector(1)
         for: 0m
@@ -890,8 +858,8 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slo-error-budget-low'
 
   # ── Infrastructure (issue #601, ADR-0056): exporters, kubelet ──────────
-  # kube_* (kube-state-metrics), kubelet_* and the Redis Sentinel rules only
-  # have data in K8s; compose has the database and node exporters.
+  # kube_* (kube-state-metrics) and kubelet_* rules only have data in K8s;
+  # compose has the database and node exporters.
   - name: trading-model-infrastructure
     interval: 30s
     rules:
@@ -930,8 +898,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubecontaineroomkilled'
 
       # Compared with the wanted replicas: a workload scaled to 0 stays silent.
-      # Covers spire-server (one replica, SVIDs expire about 2 h after it
-      # stops), the databases and a lost node (ADR-0056: no Node objects).
+      # Covers the databases and a lost node (ADR-0056: no Node objects).
       - alert: KubeWorkloadUnavailable
         expr: |
           (max by (namespace, deployment) (kube_deployment_spec_replicas) > 0 and max by (namespace, deployment) (kube_deployment_status_replicas_available) == 0)
@@ -962,7 +929,7 @@ groups:
           severity: warning
         annotations:
           summary: 'PVC {{ $labels.persistentvolumeclaim }} is over 80% full'
-          description: 'Volume {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full: a full MySQL, MongoDB, Redis, Prometheus or Loki volume stops writes.'
+          description: 'Volume {{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full: a full MySQL, Redis, Prometheus or Loki volume stops writes.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#kubepersistentvolumefillingup'
 
       - alert: NodeFilesystemAlmostFull
@@ -1002,7 +969,7 @@ groups:
           severity: critical
         annotations:
           summary: '{{ $labels.job }} {{ $labels.instance }} does not answer its exporter'
-          description: 'redis_exporter of {{ $labels.instance }} ({{ $labels.job }}) cannot query Redis for 5 minutes: the node or sentinel is down, or the exporter ACL user is missing (WRONGPASS in the redis-exporter logs).'
+          description: 'redis_exporter of {{ $labels.instance }} ({{ $labels.job }}) cannot query Redis for 5 minutes: Redis is down, or the exporter ACL user is missing (WRONGPASS in the redis-exporter logs).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisdown'
 
       # Redis runs with maxmemory (75 % of the container limit) and noeviction:
@@ -1018,41 +985,6 @@ groups:
           description: 'Redis {{ $labels.pod }} has used {{ $value | humanizePercentage }} of its maxmemory for 10 minutes. At 100 % it refuses writes (noeviction): publishes fail with OOM command not allowed until entries are consumed or trimmed.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redismemoryhigh'
 
-      # Expected replicas = the StatefulSet size minus the master: single-node
-      # environments (compose, staging) never fire.
-      - alert: RedisReplicasMissing
-        expr: max(redis_connected_slaves{job="redis"}) < max(kube_statefulset_replicas{statefulset="redis"}) - 1
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: 'Redis master has fewer replicas than the StatefulSet'
-          description: 'The Redis master has {{ $value }} connected replica(s), fewer than the redis StatefulSet runs minus one: a failover has fewer (or no) candidates and the journal (ADR-0073) fewer copies.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redisreplicasmissing'
-
-      # CKQUORUM: enough sentinels reachable to agree on a failover. Staging
-      # runs one sentinel (quorum never reachable): environments with fewer
-      # than 2 sentinels never fire.
-      - alert: RedisSentinelQuorumLost
-        expr: max by (master_name) (redis_sentinel_master_ckquorum_status) == 0 unless on () max(kube_statefulset_replicas{statefulset="redis-sentinel"}) < 2
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'Redis Sentinel cannot fail over {{ $labels.master_name }}'
-          description: 'No sentinel can reach a quorum for {{ $labels.master_name }} (SENTINEL CKQUORUM): if the master fails now, no replica is promoted and the bus loses Redis.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#redissentinelquorumlost'
-
-      - alert: MongoDBDown
-        expr: mongodb_up == 0
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'MongoDB {{ $labels.job }} {{ $labels.instance }} does not answer its exporter'
-          description: 'mongodb_exporter of {{ $labels.instance }} ({{ $labels.job }}) cannot reach mongod for 5 minutes.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbdown'
-
       # Partitioned StatefulSets (staging-local, issue #700) stay on the old pod
       # template after `kubectl rollout status` reports success.
       - alert: StatefulSetStuckOnOldRevision
@@ -1064,27 +996,3 @@ groups:
           summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} still runs an old revision'
           description: 'StatefulSet {{ $labels.statefulset }} has pods on a revision other than its update revision for 24 hours: a partition holds the rollout back, so new sidecars (exporters) and their alerts are not running.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#statefulsetstuckonoldrevision'
-
-      # Each member's exporter reports every member: max by member dedupes.
-      # State 1 PRIMARY, 2 SECONDARY; anything else (RECOVERING, DOWN...) does not serve.
-      - alert: MongoDBReplicaSetMemberUnhealthy
-        expr: max by (job, member_idx) (mongodb_members_health) == 0 or max by (job, member_idx) (mongodb_members_state != 1 and mongodb_members_state != 2)
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: 'MongoDB {{ $labels.job }} member {{ $labels.member_idx }} is not healthy'
-          description: 'Replica set member {{ $labels.member_idx }} of {{ $labels.job }} is unreachable, or neither primary nor secondary, for 5 minutes: one more failure and the replica set loses its majority.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbreplicasetmemberunhealthy'
-
-      # mongodb_myState exists only where replSetGetStatus answers (not the
-      # standalone compose mongod).
-      - alert: MongoDBReplicaSetNoPrimary
-        expr: count by (job) (mongodb_myState) unless on (job) count by (job) (mongodb_members_state == 1)
-        for: 2m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'MongoDB {{ $labels.job }} has no primary'
-          description: 'No member of the {{ $labels.job }} replica set is primary for 2 minutes: writes fail (audit events).'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#mongodbreplicasetnoprimary'

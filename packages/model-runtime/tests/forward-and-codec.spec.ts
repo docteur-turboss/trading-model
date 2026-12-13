@@ -54,23 +54,17 @@ function forward(
 }
 
 describe("FeedForwardEngine", () => {
-	test("computes a linear two-layer pass, input untouched and uncopied", () => {
+	test("keeps pre-activations apart from outputs, input untouched and uncopied", () => {
 		const input = new Float32Array([1, 2]);
-		const ctx = forward(FullyConnected, [2, 2, 1], input, { bias: 1 });
-		// layer 1: [3, 3]; layer 2: 3 + 3 + 1
-		expect(Array.from(ctx.output)).toEqual([7]);
-		expect(ctx.layerOutputs).toHaveLength(2);
-		expect(ctx.input).toBe(input);
-		expect(Array.from(input)).toEqual([1, 2]);
-	});
-
-	test("keeps pre-activations apart from activated outputs", () => {
-		const ctx = forward(FullyConnected, [2, 2, 1], new Float32Array([1, 2]), {
+		const ctx = forward(FullyConnected, [2, 2, 1], input, {
 			bias: 1,
 			last: Sigmoid,
 		});
+		// layer 1: [3, 3]; layer 2: 3 + 3 + 1
 		expect(Array.from(ctx.layerZValues[1])).toEqual([7]);
-		expect(ctx.layerOutputs[1][0]).toBeCloseTo(1 / (1 + Math.exp(-7)));
+		expect(ctx.output[0]).toBeCloseTo(1 / (1 + Math.exp(-7)));
+		expect(ctx.input).toBe(input);
+		expect(Array.from(input)).toEqual([1, 2]);
 	});
 
 	test.each([

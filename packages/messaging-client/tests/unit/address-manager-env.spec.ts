@@ -7,13 +7,10 @@ describe("AddressManagerEnvSchema", () => {
 		INSTANCE_ID: "instance-1",
 	};
 
-	it("uses defaults for optional fields", () => {
-		const result = AddressManagerEnvSchema.parse(baseEnv);
-		expect(result.APP_VERSION).toBe("1.0.0");
-		expect(result.DNS_NAME_MAP).toEqual({});
-	});
-
-	it("parses DNS_NAME_MAP JSON correctly", () => {
+	it("parses DNS_NAME_MAP JSON, defaults APP_VERSION and DNS_NAME_MAP", () => {
+		const defaults = AddressManagerEnvSchema.parse(baseEnv);
+		expect(defaults.APP_VERSION).toBe("1.0.0");
+		expect(defaults.DNS_NAME_MAP).toEqual({});
 		const result = AddressManagerEnvSchema.parse({
 			...baseEnv,
 			DNS_NAME_MAP: '{"discovery-service":"ds.example.com"}',

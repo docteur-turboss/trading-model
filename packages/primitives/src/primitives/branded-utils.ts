@@ -20,10 +20,7 @@ interface NumberBrandOptions {
 	integer?: boolean;
 	min?: number;
 	max?: number;
-	message?: (value: number) => string;
 }
-
-type NumberBrandConfig = NumberBrandOptions | ((value: number) => void);
 
 function createStringBrand<Tag extends string>(
 	tag: Tag,
@@ -45,17 +42,8 @@ function createStringBrand<Tag extends string>(
 
 function createNumberBrand<Tag extends string>(
 	tag: Tag,
-	config?: NumberBrandConfig
+	config?: NumberBrandOptions
 ): NumberBrand<Tag> {
-	if (typeof config === "function") {
-		return {
-			of(value: number): BrandedNumber<Tag> {
-				config(value);
-				return value as BrandedNumber<Tag>;
-			},
-		};
-	}
-
 	if (config === undefined) {
 		return {
 			of(value: number): BrandedNumber<Tag> {
@@ -97,10 +85,6 @@ function buildNumberBrandMessage<Tag extends string>(
 	options: NumberBrandOptions,
 	value: number
 ): string {
-	if (options.message !== undefined) {
-		return options.message(value);
-	}
-
 	const integer = options.integer === true;
 	const min = options.min;
 	const max = options.max;

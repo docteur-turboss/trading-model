@@ -37,4 +37,15 @@ describe("ScraperSignalHistory", () => {
 		expect(signals.map((s) => s.id)).toEqual(["a", "b", "c"]);
 		expect(get.mock.calls[1][0]).toContain("from=2026-01-01T00:10:00.000Z");
 	});
+
+	it("reads the registry assets, and refuses an empty answer", async () => {
+		get.mockResolvedValueOnce({ assets: [{ id: "BTC" }] });
+		get.mockResolvedValueOnce(undefined);
+
+		expect(await history.assets()).toEqual([{ id: "BTC" }]);
+		expect(get.mock.lastCall?.[0]).toBe(
+			"https://scraper:3000/v2/signals/assets"
+		);
+		await expect(history.assets()).rejects.toThrow("Empty asset registry");
+	});
 });

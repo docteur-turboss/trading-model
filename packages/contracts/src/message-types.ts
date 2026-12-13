@@ -1,8 +1,3 @@
-/**
- * Canonical message envelope contracts. Single source of truth for type-safe
- * messaging types shared across all services. No runtime logic.
- */
-
 import type {
 	CorrelationId,
 	DurationMs,

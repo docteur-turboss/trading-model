@@ -103,6 +103,38 @@ describe("FileModelArtifactStore", () => {
 		expect(await store.latest("ETHUSDT")).toBeUndefined();
 	});
 
+	it("keeps an analyst version a stored sector manager names beyond the retention (ADR-0022)", async () => {
+		const cited = await store.save(artifact([0], "analyst.BTCUSDT"));
+		await store.save({
+			...artifact([9], "sector.crypto.crypto"),
+			role: "sector",
+			components: [
+				{
+					role: "analyst",
+					id: cited.symbol,
+					symbol: cited.symbol,
+					version: cited.version,
+					sha256: cited.sha256,
+				},
+			],
+		});
+		for (const second of [1, 2, 3]) {
+			clock = new Date(`2026-10-29T10:16:0${second}.000Z`);
+			await store.save(artifact([second], "analyst.BTCUSDT"));
+		}
+
+		const kept = await store.list("analyst.BTCUSDT");
+
+		expect(kept.map((model) => model.version)).toHaveLength(3);
+		expect(
+			await store.manifest("analyst.BTCUSDT", cited.version)
+		).toBeDefined();
+		expect(await store.latest("sector.crypto.crypto")).toMatchObject({
+			role: "sector",
+			pooling: "mean",
+		});
+	});
+
 	it("writes a version once: the same weights in the same second are the same artifact", async () => {
 		const first = await store.save(artifact([1, 2]));
 		const second = await store.save(artifact([1, 2]));

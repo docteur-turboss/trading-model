@@ -1,8 +1,8 @@
+import { createDbConfigFromEnv } from "@trading-model/persistence/mysql-env";
 import { createPool, type Pool } from "mysql2";
 import { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
 import { MySql2PoolQueryRunner } from "ts-sql-query/queryRunners/MySql2PoolQueryRunner";
 import type { DBConnection } from "../adapters/outbound/persistence/schema/market-table";
-import { createDbConfigFromEnv } from "./db-connection-config";
 
 /** HTTP callers give up at 10 s (gateway, HttpClient default): the server aborts the SELECT then. */
 const QUERY_TIMEOUT_MS = 10_000;

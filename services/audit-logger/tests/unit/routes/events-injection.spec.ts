@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { serveEvents } from "../../helpers/http";
 
 /**
- * Public routes (gateway PUBLIC_ROUTES): a MongoDB operator in a query or path
- * parameter must be refused or reach the repository as a literal string
- * (issue #648).
+ * Public routes (gateway PUBLIC_ROUTES): an object (`[$ne]`, JSON) in a query
+ * or path parameter must be refused or reach the repository as a literal
+ * string (issue #648): mysql2 expands an object bound to `?`.
  */
 const PARAMS = [
 	"topic",

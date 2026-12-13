@@ -4,7 +4,7 @@
 
 Detected by hand: inconsistent market data, a gap in the audit sequence,
 unparseable [dead letters](runbook-message-bus-outage.md#4-dead-letters-stuck-refused-or-lost),
-a MySQL checksum or MongoDB replica set mismatch.
+a MySQL checksum mismatch, a broken audit chain.
 
 ## Immediate Response
 
@@ -14,10 +14,8 @@ Stop every writer of the database you will restore. Note the replica counts firs
 
 ```bash
 kubectl get deployment -n trading-model -o wide   # note the replica counts
-# MySQL: market data
-kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector --replicas=0
-# MongoDB audit trail
-kubectl scale deployment -n trading-model audit-logger --replicas=0
+# MySQL: market data and audit trail
+kubectl scale deployment -n trading-model financial-scraper financial-scraper-collector audit-logger --replicas=0
 ```
 
 Scale `trader-trainer` to 0 as well while market data is suspect.
@@ -32,13 +30,8 @@ kubectl exec -n trading-model mysql-0 -c mysql -- \
   sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" financial_scraper' \
   > corrupted_mysql_$(date +%Y%m%d_%H%M%S).sql
 
-# MongoDB dumps stay inside the pod (/tmp): copy them out with kubectl cp
-# mongo_tool setup: runbook-database-failover.md, MongoDB (audit trail)
-mongo_tool backup mongo-audit-0 mongodump --db audit --out /tmp/dump_audit_$(date +%Y%m%d_%H%M%S)
-
 # Redis dump (last RDB snapshot: no ACL user may run SAVE)
-# $REDIS_MASTER: see runbook-database-failover.md, Redis Failover
-kubectl exec -n trading-model "$REDIS_MASTER" -c redis -- cat /data/dump.rdb > redis-dump.rdb
+kubectl exec -n trading-model redis-0 -c redis -- cat /data/dump.rdb > redis-dump.rdb
 ```
 
 The forensic dumps are plaintext and hold market data: keep them on an
@@ -56,15 +49,10 @@ newest daily run taken before the corruption with `--timestamp <TS>`.
 
 Then, with the writers stopped (step 1):
 
-- **MySQL** (the whole instance, never one table):
+- **MySQL** (the whole instance, never one table; audit trail included):
   [MySQL volume lost or corrupted](runbook-database-failover.md#mysql-volume-lost-or-corrupted-restore).
   `--ns` and `--into-scratch` do not exist for MySQL: to recover a few rows,
-  restore on a staging cluster and copy them by hand.
-- **MongoDB audit trail**:
-  [Full data loss: audit trail](runbook-database-failover.md#full-data-loss-audit-trail-mongo-audit).
-  Some documents only:
-  [Restoring part of MongoDB](../../deployment/BACKUP_DR.md#restoring-part-of-mongodb---ns---into-scratch)
-  (never `audit.*` in place).
+  restore on a staging cluster and copy them by hand (never into `audit_events`).
 
 **Verify and resume:**
 

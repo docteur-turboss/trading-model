@@ -1,0 +1,74 @@
+{{- define "tm.edgeProxyFiles" -}}
+default.conf: {{ .Files.Get "files/edge-proxy/default.conf" | quote }}
+edge-limit-key.inc: {{ .Files.Get "files/edge-proxy/edge-limit-key.inc" | quote }}
+gateway.inc: {{ .Files.Get "files/edge-proxy/gateway.k8s.inc" | quote }}
+gateway-upstream.conf: {{ .Files.Get "files/edge-proxy/gateway-upstream.k8s.conf" | quote }}
+# Pods allowed to set the caller's address through X-Forwarded-For: the
+# ingress controller, in the pod CIDR of the cluster (issue #732).
+realip.inc: |
+  set_real_ip_from {{ required "edgeProxy.podCidr: pod CIDR of the cluster" .Values.edgeProxy.podCidr }};
+  real_ip_header X-Forwarded-For;
+  real_ip_recursive on;
+{{- end }}
+
+{{- /* What a pod reads from the chart's ConfigMaps, hashed into its checksum/config annotation. */ -}}
+{{- define "tm.podFiles" -}}
+{{- if eq .name "edge-proxy" }}
+{{ include "tm.edgeProxyFiles" .root }}
+{{- else }}
+{{ include "tm.config" (dict "root" .root "name" (default .name .s.configFrom)) }}
+{{- if eq (default .name .s.configFrom) "financial-scraper" }}
+{{ .root.Values.signalRegistry }}
+{{- end }}
+{{- end }}
+{{- end -}}
+---
+# nginx config of the edge-proxy; default.conf is shared with docker-compose (ADR-0018).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-proxy-nginx
+  labels: {{- include "tm.labels" "edge-proxy" | nindent 4 }}
+data: {{- include "tm.edgeProxyFiles" . | nindent 2 }}
+---
+# Signal registry (ADR-0036, issue #1308), mounted by both financial-scraper
+# Deployments: a new asset needs no image release. deploy.yml passes the
+# repository file with --set-file signalRegistry=services/financial-scraper/src/config/signal-registry.json.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: financial-scraper-signal-registry
+  labels: {{- include "tm.labels" "financial-scraper" | nindent 4 }}
+data:
+  signal-registry.json: {{ required "signalRegistry: --set-file signalRegistry=services/financial-scraper/src/config/signal-registry.json" .Values.signalRegistry | quote }}
+{{- range $name, $spec := .Values.persistentVolumeClaims }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels: {{- include "tm.labels" $spec.component | nindent 4 }}
+  annotations:
+    # Never deleted by Helm (uninstall, failed first install): the data outlives the release.
+    helm.sh/resource-policy: keep
+spec: {{- toYaml (omit $spec "component") | nindent 2 }}
+{{- end }}
+{{- range $name, $spec := .Values.networkPolicies }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "tm.labels" ($name | trimSuffix "-network-policy" | trimSuffix "-apiserver") | nindent 4 }}
+spec:
+  {{- toYaml (omit $spec "egress" "extraEgress") | nindent 2 }}
+  {{- if $spec.egress }}
+  egress:
+    {{- range concat $spec.egress (default (list) $spec.extraEgress) }}
+    {{- /* internetEgress false (CI): no rule open to 0.0.0.0/0, a new outside call fails closed. */ -}}
+    {{- if or $.Values.internetEgress (not (contains "0.0.0.0/0" (toJson .))) }}
+    - {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}

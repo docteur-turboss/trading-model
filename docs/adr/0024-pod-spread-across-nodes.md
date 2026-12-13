@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-10
 **Related:** ADR-0023 (deleted, superseded by ADR-0072) (discovery replicas now share their registry), ADR-0019 (deleted, superseded by ADR-0073)
-**Verified by:** `tests/k8s/check-overlays.mjs`
+**Verified by:** `deploy/helm/trading-model/templates/services.yaml` (`helm lint` in CI `k8s-overlays`)
 
 ## Context
 
@@ -44,7 +44,7 @@ topologySpreadConstraints:
 
 The required anti-affinity of `trader-trainer` and the preferred one of `otel-collector` are replaced by the same constraints. Single-replica Deployments (`financial-scraper-collector`) and StatefulSets (databases, Redis, keep their own anti-affinity) are out of scope.
 
-`tests/k8s/check-overlays.mjs` (CI `k8s-overlays`) renders staging and production and fails when a Deployment that may run several pods lacks the node constraint.
+The chart template `deploy/helm/trading-model/templates/services.yaml` gives the node constraint to every Deployment that is not a singleton: no service manifest can leave it out.
 
 ## Consequences
 

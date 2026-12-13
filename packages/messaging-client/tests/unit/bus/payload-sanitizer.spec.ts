@@ -9,21 +9,6 @@ describe("sanitizePayload", () => {
 		}
 	);
 
-	it("should throw on MongoDB operator keys", () => {
-		expect(() => sanitizePayload({ $where: "malicious" })).toThrow(
-			"Blocked operator"
-		);
-		expect(() => sanitizePayload({ $regex: ".*" })).toThrow("Blocked operator");
-		expect(() => sanitizePayload({ nested: { $ne: 1 } })).toThrow(
-			"Blocked operator"
-		);
-	});
-
-	it("should not block keys starting with $ that are not MongoDB operators", () => {
-		const input = { $custom: "value", $$ref: "data" };
-		expect(sanitizePayload(input)).toEqual(input);
-	});
-
 	const nested = (depth: number): object =>
 		depth === 0 ? {} : { nested: nested(depth - 1) };
 

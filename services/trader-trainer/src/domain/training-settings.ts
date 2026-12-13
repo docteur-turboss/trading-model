@@ -1,5 +1,7 @@
+import type { LamarckGenome } from "./genetic-algorithm/genome";
 import { FitnessType } from "./genetic-algorithm/genome-control";
 import type { SimulatorCosts } from "./genetic-algorithm/rl-backend";
+import type { DeepReadonly } from "./genetic-algorithm/shared-types";
 
 /** Training hyper-parameters, resolved from the environment by the composition root. */
 export interface TrainingSettings {
@@ -28,6 +30,19 @@ export interface TrainingSettings {
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK (ADR-0076 step 1): symbols per generation, in [1, N] of the group; absent: all. */
 	symbolsPerGeneration?: number;
+	/** FEATURE_SECTOR_MANAGER (ADR-0076 step 4): each symbol session also trains and publishes `analyst.<symbol>`. */
+	sectorManager?: boolean;
+	/** This run trains the analysts of the symbol, not its trading models. */
+	analyst?: boolean;
+	/** This run trains the manager of a sector over these frozen analysts, one window set per analyst. */
+	sectorAnalysts?: DeepReadonly<LamarckGenome>[];
+	/** FEATURE_ALLOCATOR (ADR-0076 step 5): each new sector manager, once 2 sectors have one, also trains and publishes `allocator.default`. */
+	allocator?: boolean;
+	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
+	allocatorSectors?: {
+		analysts: DeepReadonly<LamarckGenome>[];
+		manager: DeepReadonly<LamarckGenome>;
+	}[];
 	/** ADR-0082: the candle group stays active in every mask. */
 	protectCandleGroup?: boolean;
 	/**

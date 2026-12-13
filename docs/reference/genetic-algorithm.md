@@ -13,9 +13,13 @@ The GA (`services/trader-trainer/src/domain/genetic-algorithm/`) evolves network
 | Field           | Type          | Description                                           |
 | --------------- | ------------- | ----------------------------------------------------- |
 | `inputDim`      | number        | `NETWORK_INPUT_LAYOUT.dim`, plus signal and event inputs if enabled |
-| `outputDim`     | number        | Output size (3 for discrete buy/hold/sell)            |
+| `outputDim`     | number        | One output per action of `actionSet`                  |
+| `actionSet`     | ActionSetId   | `FEATURE_ACTION_SPACE_GENE`: 3 to 7 actions, `ACTION_SETS` in `packages/model-runtime/src/agent/action-mapper.ts` (ADR-0076); absent: `sell_hold_buy` |
 | `hiddenLayers`  | LayerGenome[] | Variable-length array of hidden layers                |
 | `normalization` | string        | Input normalization strategy                          |
+| `inputMask`     | boolean[]     | `FEATURE_INPUT_MASK_GENE`: one flag per input group (ADR-0082); absent: all active |
+
+With `FEATURE_TOPOLOGY_GENES` (ADR-0039), depth and layer width evolve within fixed bounds (`genome-network/mutation.ts`).
 
 ### RLGenome
 
@@ -25,11 +29,11 @@ Controls Q-learning behavior. Every field is evolved by the GA (mutation and cro
 | ---------------- | --------------------------------------------------------- | ------------------------------------------ |
 | (scalars)        | gamma, learningRate                                       | Discount, network learning rate            |
 | `rewardShaping`  | clip, scale, normalize, sparse                            | What the agent learns from its wallet PnL  |
-| `horizon`        | maxEpisodeLength, nStepReturn, frameSkip                  | Training horizon, n-step return, decision period |
+| `horizon`        | maxEpisodeLength, nStepReturn, frameSkip, decision        | Training horizon, n-step return, decision period; `decision` (`FEATURE_EVENT_DRIVEN_DECISIONS`): every bar or on price/volume events |
 | `discretePolicy` | epsilonStart, epsilonMin, epsilonDecay                    | Epsilon-greedy exploration (training only) |
 | `replayBuffer`   | bufferSize, batchSize, prioritized, alphaPER, betaPER, betaAnneal | Experience replay (minibatch, PER)  |
 
-The agent picks among three discrete actions (sell / hold / buy): Q-learning cannot learn a continuous policy, so the genome has no continuous-policy genes.
+The agent picks among the discrete actions of `actionSet` (sell / hold / buy by default): Q-learning cannot learn a continuous policy, so the genome has no continuous-policy genes.
 
 ---
 
@@ -57,7 +61,7 @@ The population is sorted using **non-dominated sorting** with crowding distance:
 
 ### 3. Pareto Archive Update
 
-The persistent `ParetoArchive` stores all non-dominated solutions discovered across generations. A candidate is accepted if no existing archive member dominates it. Dominated members are evicted.
+The persistent `ParetoArchive` stores the non-dominated solutions discovered across generations. A candidate is accepted if no existing archive member dominates it. Dominated members are evicted; past `MAX_ARCHIVE_MEMBERS` (`pareto/archive.ts`) the lowest fitness leaves.
 
 ### 4. Elitism
 

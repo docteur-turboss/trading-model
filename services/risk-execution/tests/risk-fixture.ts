@@ -17,9 +17,9 @@ export const CAPITAL = 100_000;
 export const LIMITS = RiskLimits.parse({
 	allocatedCapital: CAPITAL,
 	// Wide loss limits so the cases below reach the exposure and order caps first.
-	dailyLossPct: 0.02,
-	drawdownPct: 0.1,
-	cumulativeLossPct: 0.2,
+	dailyLossPct: 0.01,
+	drawdownPct: 0.03,
+	cumulativeLossPct: 0.05,
 	instruments: { BTCUSDT: { maxQuantity: 0.1 }, ETHUSDT: { maxQuantity: 2 } },
 });
 

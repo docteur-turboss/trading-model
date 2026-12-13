@@ -118,6 +118,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.global()).toBe("drawdown");
 		expect(ctx.svc.status().drawdownRatio).toBeGreaterThanOrEqual(1);
 		expect(ctx.state().orders[resting.clientOrderId].status).toBe("cancelled");
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0); // sold by the stop itself
 		await ctx.svc.rearm(GLOBAL, "strategy reviewed", "owner");
 		const state = ctx.state();
 		expect(state.hwm).toBe(equity(state));
@@ -127,7 +128,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.global()).toBeNull();
 	});
 
-	it("cumulative loss floor survives an owner re-arm, engages once, and only a lower allocated capital lifts it", async () => {
+	it("cumulative loss floor survives an owner re-arm, engages once, and the 365-day loss budget keeps it on", async () => {
 		const limits = RiskLimits.parse({
 			...LIMITS,
 			drawdownPct: 0.0025,
@@ -138,6 +139,7 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		world.market.BTCUSDT = 48_000; // -600: drawdown only, floor (99 150) not crossed
 		await ctx.svc.tick();
 		await ctx.svc.rearm(GLOBAL, "reviewed", "owner");
+		await ctx.submit({ referencePrice: 48_000 }); // the stop sold the first position: buy again
 		world.market.BTCUSDT = 42_000; // -300 more: drawdown and floor both crossed
 		await ctx.svc.tick();
 		await ctx.svc.tick();
@@ -145,15 +147,18 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 			.filter((e) => e.startsWith("kill_switch.engaged:"))
 			.map((e) => e.split(":")[1]);
 		expect(engaged).toEqual(["drawdown", "drawdown", "cumulative_loss"]);
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0); // sold by the cumulative_loss stop
 		await expect(ctx.svc.rearm(GLOBAL, "reviewed", "owner")).rejects.toThrow(
 			RearmRefusedError
 		);
 		const lowered = await started({
-			limits: RiskLimits.parse({ ...limits, allocatedCapital: 99_000 }),
+			limits: RiskLimits.parse({ ...limits, allocatedCapital: 10_000 }),
 			store: ctx.store,
 		});
-		await lowered.svc.rearm(GLOBAL, "capital lowered", "owner");
-		expect(lowered.global()).toBeNull();
+		// The 365-day loss budget (policy §3) is still consumed: lowering the capital no longer lifts the stop.
+		await expect(
+			lowered.svc.rearm(GLOBAL, "capital lowered", "owner")
+		).rejects.toThrow(/365 days/);
 	});
 
 	it("a re-arm that cannot be saved leaves the switch engaged and emits nothing", async () => {

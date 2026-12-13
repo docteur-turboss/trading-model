@@ -48,4 +48,4 @@ function workspaceModuleNameMapper(workspaceDir) {
   return mapper;
 }
 
-module.exports = { internalNames, workspaceModuleNameMapper };
+module.exports = { workspaceModuleNameMapper };

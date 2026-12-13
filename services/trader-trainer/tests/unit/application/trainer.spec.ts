@@ -338,6 +338,133 @@ describe("model artifacts (ADR-0022)", () => {
 		expect(artifact.normalization.candle.close.count).toBeGreaterThan(0);
 	});
 
+	it("FEATURE_SECTOR_MANAGER also stores and publishes analyst.<symbol> and the manager of its registry sector naming that analyst version (ADR-0076 §7)", async () => {
+		await useTrainedGenome();
+		const { trainer, models, publish } = publishing(undefined, {
+			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			sectorOf: async () => "crypto.crypto",
+		});
+
+		await trainer.train(BTC);
+
+		const [asset, analyst, sector] = models.save.mock.calls.map(
+			(call) => call[0]
+		);
+		expect(sector).toMatchObject({
+			symbol: "sector.crypto.crypto",
+			role: "sector",
+			admission: undefined,
+			components: [
+				{
+					role: "analyst",
+					symbol: "analyst.BTCUSDT",
+					version: "20261029T101530Z-0123456789ab",
+					sha256: "0123456789abcdef",
+				},
+			],
+			bestGenome: {
+				network: {
+					inputDim: 2 * analyst.bestGenome.network.outputDim,
+					outputDim: 2,
+				},
+			},
+		});
+		expect(publish).toHaveBeenLastCalledWith(
+			"sector.crypto.crypto",
+			expect.anything(),
+			expect.objectContaining({ role: "sector" })
+		);
+		expect(asset).toMatchObject({ symbol: "BTCUSDT", role: undefined });
+		expect(analyst).toMatchObject({
+			symbol: "analyst.BTCUSDT",
+			role: "analyst",
+			admission: undefined,
+			features: { dim: 18 },
+		});
+		const { analyst: gene, network } = analyst.bestGenome;
+		expect(gene.bounds).toHaveLength(network.outputDim - 1);
+		expect(publish).toHaveBeenCalledWith(
+			"analyst.BTCUSDT",
+			expect.anything(),
+			expect.objectContaining({ role: "analyst" })
+		);
+		expect(trainer.getCurrentSymbol()).toBe("BTCUSDT");
+	});
+
+	it("FEATURE_ALLOCATOR: allocator.default over the managers of 2 sectors, the 6 other models identical to the flag off (ADR-0076 §5)", async () => {
+		await useTrainedGenome();
+		const run = async (allocator: boolean) => {
+			// Both symbols on the same bars: sectors share their timestamps.
+			dataBuffer = new MarketDataBuffer({ maxSize: 500 });
+			jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+			feed();
+			feedCandles(dataBuffer, "ETHUSDT", 130);
+			jest.restoreAllMocks();
+			const { trainer, models } = publishing(undefined, {
+				settings: {
+					...SETTINGS,
+					sectorManager: true,
+					allocator,
+					generations: 1,
+				},
+				sectorOf: async (symbol) => `crypto.${symbol}`,
+			});
+			await trainer.train(BTC);
+			await trainer.train(TradingSymbol.of("ETHUSDT"));
+			return models.save.mock.calls.map((call) => call[0]);
+		};
+		const models = (saved: Awaited<ReturnType<typeof run>>) =>
+			saved.slice(0, 6).map(({ symbol, bestGenome, trainedWeights }) => ({
+				symbol,
+				bestGenome,
+				trainedWeights,
+			}));
+
+		const off = await run(false);
+		const on = await run(true);
+
+		expect(off).toHaveLength(6);
+		expect(models(on)).toEqual(models(off));
+		expect(on.map((item) => item.symbol)).toEqual([
+			"BTCUSDT",
+			"analyst.BTCUSDT",
+			"sector.crypto.BTCUSDT",
+			"ETHUSDT",
+			"analyst.ETHUSDT",
+			"sector.crypto.ETHUSDT",
+			"allocator.default",
+		]);
+		expect(on[6]).toMatchObject({
+			role: "allocator",
+			components: [
+				{ role: "sector", symbol: "sector.crypto.BTCUSDT" },
+				{ role: "sector", symbol: "sector.crypto.ETHUSDT" },
+			],
+			bestGenome: { network: { outputDim: 3 } },
+		});
+	});
+
+	it("an analyst session failure leaves the trading session a success, its model published (ADR-0017)", async () => {
+		await useTrainedGenome();
+		let calls = 0;
+		const { trainer, models, publish } = publishing(undefined, {
+			settings: { ...SETTINGS, sectorManager: true, generations: 1 },
+			runner: (...args) =>
+				++calls === 1
+					? runInProcess(...args)
+					: Promise.reject(new Error("worker exited")),
+		});
+
+		await expect(trainer.train(BTC)).resolves.toMatchObject({ success: true });
+
+		expect(models.save).toHaveBeenCalledTimes(1);
+		expect(publish).toHaveBeenCalledWith(
+			"BTCUSDT",
+			expect.anything(),
+			expect.anything()
+		);
+	});
+
 	it("stores the replay window: first candle open, first test step, last candle close (ADR-0079)", async () => {
 		await useTrainedGenome();
 		const models = fakeStore();

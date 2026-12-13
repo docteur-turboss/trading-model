@@ -14,7 +14,6 @@ export const RlParamsSchema = z.object({
 	epsilonDecay: z.number(),
 });
 
-/** Validators of the training event payloads, by event type. */
 export const TRAINING_EVENT_VALIDATORS = {
 	[TrainingEvent.ModelPublished]: z.object({
 		symbol: z.string().min(1).transform(TradingSymbol.of),
@@ -33,6 +32,7 @@ export const TRAINING_EVENT_VALIDATORS = {
 			.optional(),
 		admissible: z.boolean().optional(),
 		minSharpe: z.number().optional(),
+		role: z.enum(["asset", "analyst", "sector", "allocator"]).optional(),
 		gaControl: z.object({
 			populationSize: z.number(),
 			elitismFraction: z.number(),

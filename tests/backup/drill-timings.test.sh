@@ -10,7 +10,6 @@ source "$(dirname "$0")/test-lib.sh"
 # shellcheck source=drill-timings.sh
 source "$ROOT/tests/backup/drill-timings.sh"
 
-
 json_field() { node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(String(process.argv[2].split(".").reduce((o, k) => o[k], v)))' "$1" "$2"; }
 
 # Runs a drill of `$1` seconds of recovery in a subshell with the given env;
@@ -51,11 +50,10 @@ RESTORE_DRILL_BUDGET_SECONDS=soon check "non-numeric budget refused" not run_dri
 
 cat >"$WORK/restore.log" <<'LOG'
 [10:00:00] ✓ Every component checked: restoring
-[10:00:05] ✓ MongoDB restore complete
-[10:00:05] restore-timing component=mongodb seconds=5
-[10:01:05] restore-timing component=mysql seconds=60
-[10:01:06] restore-timing component=spire seconds=1
-[10:01:06] restore-timing component=total seconds=66
+[10:01:00] ✓ MySQL restore complete
+[10:01:00] restore-timing component=mysql seconds=60
+[10:01:06] restore-timing component=risk seconds=1
+[10:01:01] restore-timing component=total seconds=61
 LOG
 components() {
 	(
@@ -63,8 +61,8 @@ components() {
 		export DRILL_TIMINGS_FILE="$WORK/components.json"
 		drill_begin test
 		drill_record_components "$WORK/restore.log"
-		[ "${DRILL_STEP_NAMES[*]}" = "restore_mongodb restore_mysql restore_spire restore_total" ] &&
-			[ "${DRILL_STEP_SECONDS[*]}" = "5 60 1 66" ]
+		[ "${DRILL_STEP_NAMES[*]}" = "restore_mysql restore_risk restore_total" ] &&
+			[ "${DRILL_STEP_SECONDS[*]}" = "60 1 61" ]
 	)
 }
 check "restore-k8s.sh timing lines recorded per component" components

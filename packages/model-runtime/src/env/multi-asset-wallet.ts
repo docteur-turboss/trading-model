@@ -177,3 +177,33 @@ export const createWallet = (params: WalletConfigParams): WalletAPI => {
 		reset: () => wallet.reset(),
 	};
 };
+
+/**
+ * Reference strategy of ADR-0097: equal-weight buy and hold. At the first bar
+ * each asset is bought for an equal share of the exposure cap, costs included,
+ * then held; returns the valuation change per bar (0 at the first bar).
+ */
+export function holdReferencePnl(
+	params: WalletConfigParams,
+	closes: Record<string, number[]>
+): number[] {
+	const assets = Object.keys(closes);
+	const wallet = new MultiAssetWallet(params, assets);
+	const { initialCash, maxExposureFraction } = resolveWalletConfig(params);
+	const budget = (initialCash * maxExposureFraction) / assets.length;
+	const pnl: number[] = [];
+	let previous = initialCash as number;
+	for (let bar = 0; bar < closes[assets[0]].length; bar++) {
+		for (const asset of assets) {
+			wallet.setPrice(asset, closes[asset][bar] as Price);
+			if (bar === 0) {
+				// Leaves room for the costs, so the cash covers the buy.
+				wallet.buy(asset, Volume.of(budget / closes[asset][0] / 1.01));
+			}
+		}
+		const value = wallet.valuation() as number;
+		pnl.push(value - previous);
+		previous = value;
+	}
+	return pnl;
+}

@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { describe, expect, it, jest } from "@jest/globals";
 import {
 	apiRequest,
+	docker,
 	eventually,
 	persistedCandles,
 	untilHealthy,
@@ -21,11 +21,11 @@ const WAIT = { timeoutMs: RECOVERY_TIMEOUT_MS, intervalMs: 3000 };
 
 /** Runs `check` with the bus down, then waits for Redis to be back. */
 async function withRedisDown(check: () => Promise<void>): Promise<void> {
-	execFileSync("docker", ["stop", "trading-redis"], { stdio: "ignore" });
+	docker("stop", "trading-redis");
 	try {
 		await check();
 	} finally {
-		execFileSync("docker", ["start", "trading-redis"], { stdio: "ignore" });
+		docker("start", "trading-redis");
 		await untilHealthy("trading-redis", WAIT);
 	}
 }
@@ -56,9 +56,7 @@ describe("Resilience E2E", () => {
 					() => (persistedCandles("BTCUSDT") > before ? true : undefined),
 					WAIT
 				);
-				execFileSync("docker", ["restart", "trading-scraper"], {
-					stdio: "ignore",
-				});
+				docker("restart", "trading-scraper");
 				await untilHealthy("trading-scraper", WAIT);
 				const afterRestart = persistedCandles("BTCUSDT");
 				await eventually(

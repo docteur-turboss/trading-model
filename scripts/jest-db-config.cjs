@@ -1,10 +1,7 @@
 /**
  * Jest config for the Testcontainers database specs (AGENTS.md "Testing conventions", DB tests).
- * `test:db` needs NODE_OPTIONS=--experimental-vm-modules: the mongodb driver loads `os` through a dynamic
- * `import()`, which Jest's vm sandbox rejects otherwise, and the handshake then goes out without its
- * `driver` metadata (server error "Missing required sub-document 'driver'").
  */
-const DATABASES = ['mongo', 'redis', 'mysql'];
+const DATABASES = ['redis', 'mysql'];
 
 const DB_SPEC_IGNORE = '\\.db\\.spec\\.ts$';
 

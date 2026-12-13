@@ -1,0 +1,7 @@
+# ServiceAccount of the MySQL migration Jobs: the hooks of the Helm chart,
+# db-index-build and db-migrate-down.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: migration-runner
+automountServiceAccountToken: false

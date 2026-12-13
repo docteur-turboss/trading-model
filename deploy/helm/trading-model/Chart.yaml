@@ -1,0 +1,5 @@
+apiVersion: v2
+name: trading-model
+description: The 7 services and the edge-proxy (deploy.yml, docs/deployment/DEPLOY.md)
+type: application
+version: 1.0.0

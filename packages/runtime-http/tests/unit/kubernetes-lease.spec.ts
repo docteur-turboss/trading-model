@@ -59,16 +59,12 @@ describe("leaseAnnotation", () => {
 		});
 	});
 
-	it("retries once after a conflict, then succeeds", async () => {
+	it("retries once after a conflict, then throws on a second one", async () => {
 		const leaseApi = api(lease);
 		leaseApi.update.mockResolvedValueOnce("conflict");
 		await leaseAnnotation(leaseApi, "k").set("v");
-		expect(leaseApi.get).toHaveBeenCalledTimes(2);
 		expect(leaseApi.update).toHaveBeenCalledTimes(2);
-	});
 
-	it("throws on a second conflict", async () => {
-		const leaseApi = api(lease);
 		leaseApi.update.mockResolvedValue("conflict");
 		await expect(leaseAnnotation(leaseApi, "k").set("v")).rejects.toThrow(
 			"update conflict"
@@ -149,7 +145,7 @@ describe("KubernetesLease", () => {
 		expect(leaseApi.get).toHaveBeenCalledTimes(Math.min(conflicts + 1, 3));
 	});
 
-	it("release clears the holder so a successor takes it at once", async () => {
+	it("release clears its holder so a successor takes it at once, never another's", async () => {
 		const { leaseApi, lease } = podA({
 			holderIdentity: "pod-a",
 			leaseDurationSeconds: 15,
@@ -162,12 +158,10 @@ describe("KubernetesLease", () => {
 			leaseTransitions: 2,
 			renewTime: "2026-11-08T12:00:00.123000Z",
 		});
-	});
-
-	it("release leaves a lease held by another instance untouched", async () => {
-		const { leaseApi } = podA({ holderIdentity: "pod-b" });
-		await new KubernetesLease("pod-a", leaseApi).release();
-		expect(leaseApi.update).not.toHaveBeenCalled();
+		// Default clock: no `now` passed.
+		const other = podA({ holderIdentity: "pod-b" }).leaseApi;
+		await new KubernetesLease("pod-a", other).release();
+		expect(other.update).not.toHaveBeenCalled();
 	});
 
 	it("release re-reads and retries after a 409, then throws if it persists", async () => {

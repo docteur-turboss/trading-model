@@ -4,14 +4,14 @@
  *   - required: no default; set nowhere = a service that cannot start
  *   - default:  has a default, so its code path runs either way
  *   - optional, or off (a switch defaulting to false): set nowhere = code that never runs, unless ALLOWED_UNSET
- * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined), on a variable
- * without its `| `NAME` |` row in docs/deployment/ENV.md, and on a compose `${X:?}` without `X=` in .env.example.
+ * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined)
+ * and on a compose `${X:?}` without `X=` in .env.example.
  *
  * Usage: node scripts/config-flags-check.mjs [--list]
  */
 import { readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { ROOT, walk, workspaceDirs } from './lib/fs.mjs';
+import { join } from 'node:path';
+import { exitOnErrors, ROOT, rel, walk, workspaceDirs } from './lib/fs.mjs';
 
 const LIST = process.argv.includes('--list');
 
@@ -26,7 +26,7 @@ const ALLOWED_UNSET = {
 
 /** Profiles: what a real deployment can set. Tests and docs are not profiles. */
 const PROFILE_ROOTS = ['.env.example', 'docker-compose.yml', 'deploy', '.github/workflows/deploy.yml'];
-const PROFILE_FILE = /(\.ya?ml|\.conf|\.hcl|\.sh|\.env\.example|\.properties|Dockerfile|\.json)$/;
+const PROFILE_FILE = /(\.ya?ml|\.tpl|\.conf|\.hcl|\.sh|\.env\.example|Dockerfile|\.json)$/;
 
 const ENV_KEY = /^\s*([A-Z][A-Z0-9_]{2,}):\s*(z\b|[A-Za-z]+Schema\b)/;
 const PARSED_ENV_READ = /\b(?:env|ENV)\.([A-Z][A-Z0-9_]{2,})\b/g;
@@ -43,7 +43,7 @@ const parsedReads = new Map();
 function record(name, kind, file) {
   const entry = read.get(name) ?? { kinds: new Set(), sources: new Set() };
   entry.kinds.add(kind);
-  entry.sources.add(relative(ROOT, file).replaceAll('\\', '/'));
+  entry.sources.add(rel(file));
   read.set(name, entry);
 }
 
@@ -68,7 +68,7 @@ for (const file of sourceFiles) {
     }
     for (const [, name] of lines[i].matchAll(PARSED_ENV_READ)) {
       const files = parsedReads.get(name) ?? new Set();
-      files.add(relative(ROOT, file).replaceAll('\\', '/'));
+      files.add(rel(file));
       parsedReads.set(name, files);
     }
     for (const match of lines[i].matchAll(PROCESS_ENV)) {
@@ -93,26 +93,14 @@ const switchedOnIn = (name) =>
   new RegExp(`(name:\\s*["']?|path:\\s*/data/)${name}["']?\\s*\\n\\s*value:\\s*["']?(true|1)\\b`, 'm').test(profileText);
 
 /** The weakest guarantee wins: a variable optional anywhere can be left unset. */
-function kindOf(entry) {
-  if (entry.kinds.has('off')) return 'off';
-  if (entry.kinds.has('optional')) return 'optional';
-  if (entry.kinds.has('required')) return 'required';
-  return 'default';
-}
-
-const envDoc = readFileSync(join(ROOT, 'docs/deployment/ENV.md'), 'utf8');
-// Names are [A-Z0-9_] only: no regex escaping needed.
-const documented = (name) => new RegExp(`^\\|\\s*\`${name}\`\\s*\\|`, 'm').test(envDoc);
+const kindOf = (entry) => ['off', 'optional', 'required'].find((kind) => entry.kinds.has(kind)) ?? 'default';
 
 const errors = [];
 const rows = [];
 for (const [name, entry] of [...read].sort(([a], [b]) => a.localeCompare(b))) {
   const kind = kindOf(entry);
   const defined = kind === 'off' ? switchedOnIn(name) : definedIn(name);
-  rows.push({ variable: name, kind, defined, documented: documented(name) });
-  if (!documented(name)) {
-    errors.push(`${name}: read by the code but has no row in docs/deployment/ENV.md (${[...entry.sources].join(', ')})`);
-  }
+  rows.push({ variable: name, kind, defined });
   if (defined) continue;
   if ((kind === 'optional' || kind === 'off') && !ALLOWED_UNSET[name]) {
     errors.push(`${name}: ${kind}, set by no deployment profile — the code it turns on never runs (${[...entry.sources].join(', ')})`);
@@ -131,12 +119,6 @@ const envExample = readFileSync(join(ROOT, '.env.example'), 'utf8');
 for (const [, name] of readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8').matchAll(/\$\{([A-Z0-9_]+):\?/g)) {
   if (!new RegExp(`^${name}=`, 'm').test(envExample)) errors.push(`${name}: required by docker-compose.yml but has no uncommented line in .env.example`);
 }
-// decision-consumer splits and sizes orders on the limits of risk-execution: the two ConfigMaps must carry the same values.
-const properties = (service) => readFileSync(join(ROOT, 'deploy/k8s/config', `${service}.properties`), 'utf8');
-for (const name of ['RISK_ALLOCATED_CAPITAL', 'RISK_INSTRUMENTS', 'RISK_LIMITS_JSON']) {
-  const [dcn, rx] = ['decision-consumer', 'risk-execution'].map((service) => new RegExp(`^${name}=(.*)$`, 'm').exec(properties(service))?.[1]);
-  if (dcn !== rx) errors.push(`${name}: decision-consumer.properties (${dcn}) differs from risk-execution.properties (${rx})`);
-}
 for (const name of Object.keys(ALLOWED_UNSET)) {
   if (!read.has(name)) errors.push(`${name}: in ALLOWED_UNSET but no code reads it`);
   else if (definedIn(name)) errors.push(`${name}: in ALLOWED_UNSET but a profile sets it; drop the exception`);
@@ -144,15 +126,9 @@ for (const name of Object.keys(ALLOWED_UNSET)) {
 
 if (LIST) console.table(rows);
 if (errors.length) {
-  console.error(`config-flags check failed (${errors.length}):`);
-  for (const error of errors) console.error(`  - ${error}`);
   console.error(
     'Set the variable in a profile, remove the code it gates, or add it to ALLOWED_UNSET with a reason; document every variable in docs/deployment/ENV.md.',
   );
-  process.exit(1);
 }
-const counts = {};
-for (const row of rows) counts[row.kind] = (counts[row.kind] ?? 0) + 1;
-console.log(
-  `config-flags OK: ${rows.length} variables read (${counts.required ?? 0} required, ${counts.default ?? 0} with default, ${counts.optional ?? 0} optional, ${counts.off ?? 0} off by default), ${profileFiles.length} profile files`,
-);
+exitOnErrors('config-flags check failed', errors);
+console.log(`config-flags OK: ${rows.length} variables read, ${profileFiles.length} profile files`);

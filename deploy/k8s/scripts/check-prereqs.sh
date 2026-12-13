@@ -2,7 +2,7 @@
 # Cluster prerequisites of rendered manifests (issue #419). Reads the rendered
 # YAML on stdin and checks, against the current kubectl context, what the
 # manifests need and a bare cluster lacks: the CRD of every non-native kind,
-# every StorageClass, IngressClass and cert-manager ClusterIssuer they name.
+# every StorageClass, IngressClass, cert-manager ClusterIssuer and CSIDriver they name.
 # Lists everything missing and exits 1, so deploy.yml stops before any apply
 # (a missing CRD otherwise fails "no matches for kind" half way through).
 # Also the ingress controller access log (register activity 6): off is required
@@ -43,6 +43,12 @@ while IFS= read -r n; do [ -z "$n" ] || check ingressclass "$n" IngressClass; do
 	<(sed -nE 's/^[[:space:]]*ingressClassName:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' <<<"$rendered" | sort -u)
 while IFS= read -r n; do [ -z "$n" ] || check clusterissuer "$n" ClusterIssuer; done < \
 	<(sed -nE 's#^[[:space:]]*cert-manager\.io/cluster-issuer:[[:space:]]*"?([^"[:space:]]+)"?.*#\1#p' <<<"$rendered" | sort -u)
+# CSI driver of every csi volume: absent, the pods stay in ContainerCreating (issue #3972).
+while IFS= read -r n; do [ -z "$n" ] || check csidriver "$n" CSIDriver; done < <(awk 'BEGIN { ind = -1 }
+	match($0, /^[[:space:]]*/) && RLENGTH <= ind { ind = -1 }
+	/^[[:space:]]*(-[[:space:]]+)?csi:[[:space:]]*$/ { match($0, /^[[:space:]]*(-[[:space:]]+)?/); ind = RLENGTH; next }
+	ind >= 0 && $1 == "driver:" { gsub(/"/, "", $2); print $2 }
+' <<<"$rendered" | sort -u)
 
 # HPAs read CPU through metrics-server; without it they stay inert, silently.
 # Only when HPAs are rendered (the kind CI render drops them, tests/k8s/ci-render.mjs).

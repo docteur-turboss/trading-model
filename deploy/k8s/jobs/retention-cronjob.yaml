@@ -1,5 +1,4 @@
-# =============================================================================
-#  retention-cronjob.yaml — Daily purge of market data and signals older than
+#  Daily purge of market data and signals older than
 #  the retention period (ADR-0051, issue #534)
 #  Runs retention-mysql.sh at 03:30 UTC (after the 02:00 daily dump, away from
 #  the hourly :30 incremental run's busiest minute: Forbid is per CronJob, the
@@ -10,14 +9,12 @@
 #  Metrics: /backups/metrics/retention.prom, served by backup-metrics-exporter.
 #  Alerts: RetentionFailed, RetentionStale (runbook BACKUP_DR.md#retention-job).
 #  Durations: RETENTION_DAYS / RETENTION_SIGNALS_DAYS / RETENTION_ORDER_BOOKS_DAYS (docs/deployment/ENV.md).
-# =============================================================================
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: db-retention
   labels:
     app.kubernetes.io/component: retention
-    app.kubernetes.io/part-of: trading-model
   annotations:
     description: "Daily batched purge of market data and signals older than RETENTION_DAYS"
 spec:
@@ -36,7 +33,6 @@ spec:
         metadata:
           labels:
             app.kubernetes.io/component: retention
-            app.kubernetes.io/part-of: trading-model
         spec:
           serviceAccountName: backup-runner
           restartPolicy: Never

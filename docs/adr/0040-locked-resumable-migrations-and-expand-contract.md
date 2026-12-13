@@ -19,7 +19,7 @@ A migration file ran as one query and was journaled only when whole: since MySQL
    - **forbidden in the release that stops using it**: drop or rename a table or column N-1 reads or writes, narrow a type, add `NOT NULL` without a default, add a constraint N-1's writes break, delete rows N-1 still needs;
    - **contract** (release N+1 or later, once no running or rollback-target release uses it): drop what is no longer read.
    A rename is an expand (new column, dual write, backfill) then a contract two releases later.
-5. **Consequences for `deploy.yml`.** "Run database migrations" stays before "Canary deployments" and "Apply overlay": this is only safe under rule 4, since the canary and every primary still on N-1 run on schema N. "Rollback on failure" and `rollout undo` roll the Deployments back to N-1 and never run `down`: under rule 4, N-1 works on schema N. `migrate-down` (`deploy-k8s.sh`) is a manual operator step for a migration that is itself wrong, not part of a release rollback. A migration that fails stops the deploy before the canary; rerunning the deploy resumes it at the failed statement.
+5. **Consequences for `deploy.yml`.** The migrations are `pre-install,pre-upgrade` hooks of the Helm chart: they run before any Deployment rolls, while every pod still runs N-1 on schema N, which is only safe under rule 4. `--atomic` and "Rollback on failure" (`helm rollback`) return the services to N-1 and never run `down`: under rule 4, N-1 works on schema N. `migrate-down` (`release.sh`) is a manual operator step for a migration that is itself wrong, not part of a release rollback. A migration that fails stops the upgrade before any rollout; rerunning the deploy resumes it at the failed statement.
 
 ## Alternatives Considered
 

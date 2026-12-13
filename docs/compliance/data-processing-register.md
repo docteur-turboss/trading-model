@@ -24,14 +24,14 @@ This register documents the processing activities of the trading-model platform,
 
 | Field                    | Value                                                                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Purpose**              | Ingest financial market data (OHLCV candles, trades, order books, tickers) for algorithmic trading agent training and backtesting |
+| **Purpose**              | Ingest financial market data (OHLCV candles, order books, tickers) for algorithmic trading agent training and backtesting |
 | **Data categories**      | Trading symbols (e.g., BTCUSDT), numeric price/volume data, timestamps, market identifiers; DVF sale rows (memory only), document titles. Data subjects: parties to property sales, public persons named in titles                                        |
 | **Personal data**        | Indirect personal data of DVF sale rows (address, parcel, coordinates, price), read in memory, never stored (legitimate interest, Art. 6(1)(f): market statistics; public data under decree 2018-1350; information: Art. 14(5)(b); safeguards: median from 11 sales (k ≥ 11), no row persisted, no re-identification). Titles in `signal_documents` may name public persons (same basis) |
 | **Recipients**           | Internal: trader-trainer, audit-logger                                                                           |
 | **Transfers outside EU** | None. Market data is **received** from the Binance public API (Cayman Islands), nothing sent. Signal sources: the User-Agent `automated news analysis <SIGNAL_CONTACT_EMAIL>`, the API keys of EIA (`SIGNAL_KEY_EIA`), FRED (`SIGNAL_KEY_FRED`) and Twelve Data (`SIGNAL_KEY_TWELVEDATA`) and the collector IP reach the sources of [Third-Party DPAs](third-party-dpas.md#signal-sources-adr-0036), most in the United States (Twelve Data seat not verified, treated the same). `SIGNAL_CONTACT_EMAIL` is a project alias, never a person's e-mail, kept out of the repository: no personal data is sent, no Art. 44 transfer |
 | **Retention period**     | 1827 days (5 years, record-keeping, see [Data Retention Policy](data-retention-policy.md)): daily CronJob `db-retention` (`scripts/retention-mysql.sh`, `RETENTION_DAYS`; `signals` on `RETENTION_SIGNALS_DAYS`), ADR-0051. The scheduled purge exists in Kubernetes only: the compose deployment installs none |
 | **Technical measures**   | mTLS (SPIFFE SVIDs), LUKS2 data disks, age-encrypted backups, RBAC service accounts                                               |
-| **System**               | financial-scraper → MySQL (market_candles, market_trades, market_tickers, market_order_books, signals, signal_documents). `signals` holds numeric observations of the sources of [Third-Party DPAs](third-party-dpas.md#signal-sources-adr-0036) (DVF: median price per m² and count only, from at least 11 sales of its type); `signal_documents` (ADR-0084) holds title, URL, dates, hashes and enrichment result, never a body or an author name (a title may name public persons), purged after 90 days in Kubernetes (no purge in compose), not served by the API |
+| **System**               | financial-scraper → MySQL (market_candles, market_tickers, market_order_books, signals, signal_documents). `signals` holds numeric observations of the sources of [Third-Party DPAs](third-party-dpas.md#signal-sources-adr-0036) (DVF: median price per m² and count only, from at least 11 sales of its type); `signal_documents` (ADR-0084) holds title, URL, dates, hashes and enrichment result, never a body or an author name (a title may name public persons), purged after 90 days in Kubernetes (no purge in compose), not served by the API |
 
 ## Processing Activity 2: Message Routing
 
@@ -43,7 +43,7 @@ This register documents the processing activities of the trading-model platform,
 | **Recipients**           | Internal platform services only                                                                           |
 | **Transfers outside EU** | None — all services are self-hosted                                                                       |
 | **Retention period**     | payloads journaled 24 h in Redis Streams (`JOURNAL_RETENTION_MS` = 24 h, `XADD … MINID` trim; AOF + replication; one ACL user per service, ADR-0048, ADR-0073), no personal data by design. Dead letters stay in the dead streams until an operator replays or deletes them, 7 days at most (`DEAD_LETTER_RETENTION_MS`, `XADD … MINID` trim) |
-| **Technical measures**   | mTLS between services (databases: MongoDB, MySQL and Redis require TLS), payload sanitization, deduplication                                                      |
+| **Technical measures**   | mTLS between services (databases: MySQL and Redis require TLS), payload sanitization, deduplication                                                      |
 | **System**               | bus library in each service (Redis Streams journal, consumed in process) → dead streams (Redis)                                       |
 
 ## Processing Activity 3: Audit Logging
@@ -53,24 +53,24 @@ This register documents the processing activities of the trading-model platform,
 | **Purpose**              | Hash-chained audit trail of service events, decisions and errors, for traceability                               |
 | **Data categories**      | Service event metadata (publisher identity, message ID, topic, correlation ID, timestamp), payload snapshots     |
 | **Personal data**        | None, except the operator pseudonym in `actor` of `dlq.*` events (activity 8)                                          |
-| **Recipients**           | Internal: operators (read-only, via api-gateway), compliance (MongoDB queries)                                   |
+| **Recipients**           | Internal: operators (read-only, via api-gateway), compliance (MySQL queries)                                   |
 | **Transfers outside EU** | None                                                                                                             |
 | **Retention period**     | 1827 days (5 years): `AUDIT_RETENTION_DAYS`, TTL index on the `ttl` field set at insert                          |
 | **Technical measures**   | Append-only hash chain verified every 15 min and anchored (ADR-0027), LUKS2 data disks, age-encrypted backups                                   |
-| **System**               | audit-logger → MongoDB (`audit_events`)                                                                          |
+| **System**               | audit-logger → MySQL (`audit_events`)                                                                          |
 
-## Processing Activity 4: Workload Identity (SPIRE SVIDs)
+## Processing Activity 4: Workload Identity (SPIFFE SVIDs)
 
 | Field                    | Value                                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Purpose**              | SPIFFE/SPIRE workload identity (SVID issuance/rotation) for mTLS between all platform services                                 |
+| **Purpose**              | SPIFFE workload identity (SVID issuance/rotation) for mTLS between all platform services                                 |
 | **Data categories**      | Service identities (service names, namespaces, service accounts), short-lived X.509 SVIDs, trust bundle                       |
 | **Personal data**        | None — service identities only                                                                                                 |
-| **Recipients**           | All platform services (SVID distribution via `spiffe-helper` sidecars)                                                        |
+| **Recipients**           | All platform services (SVIDs mounted by the cert-manager CSI driver)                                                        |
 | **Transfers outside EU** | None                                                                                                                           |
-| **Retention period**     | SVIDs: 4h TTL (auto-rotated, ADR-0065). Trust bundle: 168h (ca_ttl). SPIRE datastore entries: workload lifecycle                         |
+| **Retention period**     | SVIDs: 1h (auto-rotated, ADR-0011). SPIFFE CA: 5 years                         |
 | **Technical measures**   | Workload attestation (docker / k8s_psat), short-lived SVIDs, automatic rotation                                               |
-| **System**               | SPIRE Server → SPIRE Agent → spiffe-helper (datastore: SQLite on its volume)                                                         |
+| **System**               | cert-manager → CSI driver (CA in the Secret `spiffe-ca`)                                                         |
 
 ## Processing Activity 5: ML Training Data
 
@@ -97,7 +97,7 @@ This register documents the processing activities of the trading-model platform,
 | **Recipients**           | Internal: operators (Grafana/Loki)                                                                                 |
 | **Transfers outside EU** | None — Loki is self-hosted                                                                                         |
 | **Retention period**     | 31 days (Loki `retention_period: 744h`)                                                                            |
-| **Technical measures**   | K8s ingress controller: access log disabled (`disable-access-log`, KUBERNETES.md prerequisite): no full IP, User-Agent or Referer on the node; node-level `error_log` rotated at 7 days or less. The edge-proxy takes the caller IP from `X-Forwarded-For` only when the connection comes from a pod CIDR (`deploy/edge-proxy/realip.k8s.inc`). Truncation in nginx before the log line is written (`log_format anonymized`, `deploy/edge-proxy/default.conf`); its error log cannot be truncated, so `error_log /dev/stderr crit;` keeps `client: <IP>` lines out; the gateway forwards only an anonymized `X-Forwarded-For` and drops `X-Real-IP` |
+| **Technical measures**   | K8s ingress controller: access log disabled (`disable-access-log`, KUBERNETES.md prerequisite): no full IP, User-Agent or Referer on the node; node-level `error_log` rotated at 7 days or less. The edge-proxy takes the caller IP from `X-Forwarded-For` only when the connection comes from a pod CIDR (`edgeProxy.podCidr` of the Helm chart values). Truncation in nginx before the log line is written (`log_format anonymized`, `deploy/helm/trading-model/files/edge-proxy/default.conf`); its error log cannot be truncated, so `error_log /dev/stderr crit;` keeps `client: <IP>` lines out; the gateway forwards only an anonymized `X-Forwarded-For` and drops `X-Real-IP` |
 | **System**               | edge-proxy (stdout) → Promtail → Loki                                                                              |
 
 ## Processing Activity 7: Operational Telemetry and Backups
@@ -126,6 +126,6 @@ This register documents the processing activities of the trading-model platform,
 | **Transfers outside EU** | None from the platform; the identity provider's region is the operator's choice: see its sheet in `third-party-dpas.md` |
 | **Retention period**     | Grafana accounts (PVC `grafana-data`): deleted when the operator leaves, at the latest at the quarterly Grafana account review. Login logs: 31 days (Loki). `actor`: 1827 days in the immutable audit chain; before delivery, in `risk-event-outbox.json` of the risk-execution PVC (up to 1000 events, removed once the bus accepts them) (Art. 17(3)(b) when a record-keeping obligation applies, otherwise (e)) |
 | **Technical measures**   | Key names and the `dlq-cli` `<operator>` must be pseudonyms (`op-01`, ADR-0059); the mapping to a person is kept outside the system, so erasing an operator means destroying its mapping row, never touching the chain. Viewer role by default, `GRAFANA_OIDC_ALLOWED_DOMAINS` |
-| **System**               | Grafana (`grafana-data`), Promtail → Loki, audit-logger → MongoDB                                    |
+| **System**               | Grafana (`grafana-data`), Promtail → Loki, audit-logger → MySQL                                    |
 
 For callers, since a truncated address cannot be linked to a requester, Art. 11 applies (no additional data collected to identify them).

@@ -1,6 +1,6 @@
 {
   "name": "@trading-model/runtime-http",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "HTTP platform: middleware, http client, logging, server bootstrap, secure server factory, telemetry",
   "license": "ISC",
   "type": "commonjs",
@@ -42,14 +42,13 @@
     "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
     "@opentelemetry/instrumentation-express": "^0.74.1",
     "@opentelemetry/instrumentation-http": "^0.302.0",
-    "@opentelemetry/instrumentation-ioredis": "^0.73.0",
-    "@opentelemetry/instrumentation-mongodb": "^0.79.1",
+    "@opentelemetry/instrumentation-ioredis": "^0.74.1",
     "@opentelemetry/instrumentation-mysql2": "^0.71.0",
     "@opentelemetry/resources": "^3.0.0",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "helmet": "^8.3.0",
-    "axios": "^1.21.1"
+    "axios": "^1.22.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",

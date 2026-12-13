@@ -1,6 +1,6 @@
 # audit-logger — Audit Logger
 
-Immutable traceability service for all decisions, transactions, and errors. Subscribes to the training, dlq and `risk.*` topics, persists events to MongoDB, and provides queryable audit trails.
+Immutable traceability service for all decisions, transactions, and errors. Subscribes to the training, dlq and `risk.*` topics, persists events to MySQL, and provides queryable audit trails.
 
 ## General Information
 
@@ -9,13 +9,13 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 | Service name     | `audit-logger`                                                                              |
 | Port (host)      | `8450`                                                                                              |
 | Port (container) | `3000`                                                                                              |
-| Dependencies     | [`package.json`](../../services/audit-logger/package.json), MongoDB                                 |
+| Dependencies     | [`package.json`](../../services/audit-logger/package.json), MySQL                                   |
 
 ## REST Endpoints
 
 ### Health
 
-`GET /ping` is the lightweight health check; `GET /health/ready` is the readiness (SVID not expired, MongoDB ping).
+`GET /ping` is the lightweight health check; `GET /health/ready` is the readiness (SVID not expired, MySQL answers).
 
 ### Audit Events
 
@@ -40,7 +40,7 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 
 **`GET /v1/events/stats`**
 
-Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is the whole collection).
+Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is an estimated count of the whole collection, so the breakdown sums can differ from it).
 
 **`GET /v1/events/:messageId`**
 
@@ -52,14 +52,14 @@ Get a single audit event by its message ID.
 
 No HTTP route: the service consumes the bus in process (`BusClient.subscribe`, ADR-0073) and records each message.
 
-Every event is appended to a hash chain (`chainSequence`, `previousHash`, `dataHash`; `chainSequence` and `metadata.messageId` are unique indexes). An instance chains each batch of queued messages (up to 100) in one ordered `insertMany`; if another replica takes the sequence first, the batch retries on the new tail (up to 5 attempts). A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
+Every event is appended to a hash chain in MySQL `audit_events` (`chain_sequence` primary key, `previous_hash`, `data_hash`; `message_id` unique). An instance takes the MySQL lock `audit_chain_head`, chains a batch of queued messages (up to 100) and inserts it in one statement: one writer at a time on the head ([ADR-0050](../adr/0050-audit-chain-single-writer-lease.md)). `expires_at` is set from `AUDIT_RETENTION_DAYS`; the `db-retention` CronJob deletes expired rows. A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
 
 audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
 
 ## Architecture
 
-- **Chain:** the audit events (`audit_events` in MongoDB) are verified as a chain and the verified head is anchored in S3 (ADR-0027).
+- **Chain:** the audit events (`audit_events` in MySQL) are verified as a chain and the verified head is anchored in S3 (ADR-0027).
 
 ## Environment Variables
 
-See [ENV.md](../deployment/ENV.md) (rows marked `AL` or `All`), notably [MongoDB](../deployment/ENV.md#audit-logger--mongodb), [MongoDB users](../deployment/ENV.md#mongodb-users-adr-0067) and [audit chain](../deployment/ENV.md#audit-logger--audit-chain-adr-0027).
+See [ENV.md](../deployment/ENV.md) (rows marked `AL` or `All`), notably [MySQL](../deployment/ENV.md#audit-logger--mysql) and [audit chain](../deployment/ENV.md#audit-logger--audit-chain-adr-0027).

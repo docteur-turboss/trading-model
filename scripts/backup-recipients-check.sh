@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
 #  Trading Model — Check the age recipients the backups are encrypted for
 #  Usage:  bash scripts/backup-recipients-check.sh --environment ENV [--min N]
 #          BACKUP_AGE_RECIPIENTS="age1... age1..."
@@ -9,7 +8,6 @@
 #  custody"); the minimum is the larger of --min and the environment floor.
 #  Exit codes: 0 compliant (or warned), 1 problem in production, 2 usage.
 #  Needs bash only: init_encryption (backup-lib.sh) checks the key itself.
-# =============================================================================
 
 set -euo pipefail
 
@@ -17,7 +15,7 @@ ENVIRONMENT=""
 MIN=1
 
 usage() {
-	sed -n 4,5p "$0" | sed 's/^#  //'
+	sed -n 3,4p "$0" | sed 's/^#  //'
 }
 
 usage_error() {

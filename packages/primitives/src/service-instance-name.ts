@@ -1,4 +1,3 @@
-/** Well-known service instance identifiers used across the system. */
 export enum ServiceInstanceName {
 	ApiGatewayService = "api-gateway",
 	AuditLoggerService = "audit-logger",

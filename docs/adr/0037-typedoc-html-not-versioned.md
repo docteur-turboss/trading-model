@@ -3,7 +3,6 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md)
-**Verified by:** `bun run adr:check`
 
 ## Context
 

@@ -1,4 +1,3 @@
-/** Log severity levels, from the most verbose to the most critical. */
 export enum LogLevel {
 	Debug = "debug",
 	Info = "info",

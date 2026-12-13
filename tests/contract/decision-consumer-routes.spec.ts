@@ -40,23 +40,22 @@ const post = (caller: string, body: unknown) =>
 	});
 const read = (caller: string, symbol: string) =>
 	fetch(`${baseUrl}/positions/${symbol}`, { headers: { "x-caller": caller } });
+const parse = async (res: Response, schema: any) => {
+	if (!res.ok) {
+		throw new Error(`${res.status}`);
+	}
+	return schema.parse(await res.json());
+};
 jest.mock("@trading-model/runtime-http/http-client", () => ({
 	HttpClient: {
 		createWithTls: () => ({
-			get: async (url: string, _o: unknown, schema: any) => {
-				const res = await read("decision-consumer", url.split("/").pop() ?? "");
-				if (!res.ok) {
-					throw new Error(`${res.status}`);
-				}
-				return schema.parse(await res.json());
-			},
-			post: async (_url: string, body: unknown, _o: unknown, schema: any) => {
-				const res = await post("decision-consumer", body);
-				if (!res.ok) {
-					throw new Error(`${res.status}`);
-				}
-				return schema.parse(await res.json());
-			},
+			get: async (url: string, _o: unknown, schema: any) =>
+				parse(
+					await read("decision-consumer", url.split("/").pop() ?? ""),
+					schema
+				),
+			post: async (_url: string, body: unknown, _o: unknown, schema: any) =>
+				parse(await post("decision-consumer", body), schema),
 		}),
 	},
 }));
@@ -107,6 +106,34 @@ const MANIFEST = {
 let clock = NOW;
 
 const FIND = async () => ({ host: "risk", port: 3000 }) as never;
+
+type TickOptions = Parameters<typeof createDecisionTick>[0];
+/** decision-consumer's tick on model `version`, its intents sent by `client` and their results kept. */
+const tickOf = (
+	client: RiskClient,
+	results: { status: string; reason?: string }[],
+	version: string,
+	options: Pick<TickOptions, "allocatedCapital" | "orderLimits" | "now">
+) =>
+	createDecisionTick({
+		promoted: [{ ...INTENT.model, version }],
+		trainer: {
+			manifest: async () => ({ ...MANIFEST, version }) as never,
+			weights: async () => ({ bytes: WEIGHTS }),
+		},
+		scraper: { candles: async () => [{} as never] },
+		risk: {
+			position: (symbol) => client.position(symbol),
+			send: async (intent) => {
+				const result = await client.send(intent);
+				results.push(result);
+				return result;
+			},
+		},
+		audit: { promotionLoaded: async () => undefined },
+		windowBars: 50,
+		...options,
+	});
 
 describe("intent contract: decision-consumer → risk-execution", () => {
 	let server: Server;
@@ -192,34 +219,13 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		const results: { status: string; reason?: string }[] = [];
 		const client = new RiskClient({} as never, FIND);
 		// One consumer per version, as the two pods of a rollout.
-		const tickOf = (version: string) =>
-			createDecisionTick({
-				promoted: [{ ...INTENT.model, version }],
-				trainer: {
-					manifest: async () => ({ ...MANIFEST, version }) as never,
-					weights: async () => ({ bytes: WEIGHTS }),
-				},
-				scraper: { candles: async () => [{} as never] },
-				risk: {
-					position: (symbol) => client.position(symbol),
-					send: async (intent) => {
-						const result = await client.send(intent);
-						results.push(result);
-						return result;
-					},
-				},
-				audit: { promotionLoaded: async () => undefined },
-				windowBars: 50,
-				allocatedCapital: 1_000_000,
-				orderLimits: {
-					orderNotionalPct: 1,
-					priceBandPct: 0.01,
-					maxQuantity: {},
-				},
-				now: () => NOW,
-			});
-		await tickOf("v1")();
-		await tickOf("v2")();
+		const limits = {
+			allocatedCapital: 1_000_000,
+			orderLimits: { orderNotionalPct: 1, priceBandPct: 0.01, maxQuantity: {} },
+			now: () => NOW,
+		};
+		await tickOf(client, results, "v1", limits)();
+		await tickOf(client, results, "v2", limits)();
 		expect(results).toHaveLength(2);
 		expect(results[0].status).not.toBe("rejected");
 		expect(results[1].reason).toBe("duplicate_client_order_id");
@@ -240,23 +246,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			});
 			const client = new RiskClient({} as never, FIND);
 			const results: { status: string }[] = [];
-			await createDecisionTick({
-				promoted: [{ ...INTENT.model, version: "v3" }],
-				trainer: {
-					manifest: async () => ({ ...MANIFEST, version: "v3" }) as never,
-					weights: async () => ({ bytes: WEIGHTS }),
-				},
-				scraper: { candles: async () => [{} as never] },
-				risk: {
-					position: (symbol) => client.position(symbol),
-					send: async (intent) => {
-						const result = await client.send(intent);
-						results.push(result);
-						return result;
-					},
-				},
-				audit: { promotionLoaded: async () => undefined },
-				windowBars: 50,
+			await tickOf(client, results, "v3", {
 				allocatedCapital: LIMITS.allocatedCapital,
 				orderLimits: {
 					orderNotionalPct: LIMITS.orderNotionalPct,

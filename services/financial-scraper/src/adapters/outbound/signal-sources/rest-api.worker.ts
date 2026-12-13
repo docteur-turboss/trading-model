@@ -6,7 +6,7 @@ import {
 	type ProtocolWorker,
 } from "../../../domain/ports/signal-source.port";
 
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 3;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const ACCEPT = {
@@ -99,7 +99,7 @@ function remember(
 /**
  * `rest_api` protocol: GET of the request URL, JSON body (or CSV / text, as
  * the source declares), 5 MB at most, JSON included. Rejects on a network
- * error, after 3 attempts of 10 s each (only a timeout is retried, at once: the
+ * error, after 3 attempts of 30 s each (only a timeout is retried, at once: the
  * ECB API is slow when it publishes), or on a non-2xx status; no other retry
  * here, the collector spaces the next ticks of a failing source. A body that cannot be decoded
  * rejects with an `InvalidPayloadError`.

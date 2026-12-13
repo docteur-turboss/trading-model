@@ -208,7 +208,12 @@ export function replaySectors(input: {
 	allocator?: { network: SectorNetwork; limits: AllocatorLimits };
 	testFrom: number;
 	simulator: SimulatorParams;
-}): SegmentRatios & { feesPaid: number; executionCostPaid: number } {
+}): SegmentRatios & {
+	feesPaid: number;
+	executionCostPaid: number;
+	/** Largest fall of the equity, fraction of the initial cash (ADR-0069). */
+	maxDrawdown: number;
+} {
 	const { sectors, allocator, simulator } = input;
 	const widths = sectors.map((sector) =>
 		Math.max(
@@ -339,8 +344,10 @@ export function replaySectors(input: {
 		timestamp,
 		price: (stepsOf[0].get(timestamp) as CandleStep).price,
 	}));
+	const scores = new EpisodeScores(curve);
 	return {
-		...segmentRatios(new EpisodeScores(curve), barsPerYear(marks) ?? 1, marks),
+		...segmentRatios(scores, barsPerYear(marks) ?? 1, marks),
 		...wallet.costsPaid,
+		maxDrawdown: scores.maxDrawdown() / simulator.initialCash,
 	};
 }

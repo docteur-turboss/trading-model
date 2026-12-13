@@ -72,7 +72,7 @@ stub() {
 }
 
 # Stub kubectl of the restore-k8s.sh tests: logs each call to $KUBECTL_LOG,
-# serves pods mongo-0 / mysql-0, a writable primary and a succeeded Job.
+# serves pod mysql-0 and a succeeded Job.
 kubectl_recorder() {
 	stub kubectl <<'STUB_EOF'
 #!/usr/bin/env bash
@@ -80,9 +80,8 @@ echo "$*" >>"$KUBECTL_LOG"
 # A pod reading a stream drains it (the restore pipes into kubectl exec -i).
 case " $* " in *" -i "*) cat >/dev/null ;; esac
 case "$*" in
-*"get pods"*) echo "mongo-0" ;;
+*"get pods"*) echo "mysql-0" ;;
 *"get service"*) echo "mysql-0" ;;
-*isWritablePrimary*) echo "true" ;;
 *"status.succeeded"*) echo -n 1 ;; # retention Job done
 esac
 exit 0
@@ -99,20 +98,16 @@ age_keys() {
 }
 pub() { sed -n 's/^# public key: //p' "$WORK/$1.txt"; }
 
+# Starts backup run `$1` of scripts/backup-lib.sh, as backup-k8s.sh does.
+new_run() {
+	TIMESTAMP="$1"
+	OUTPUTS=()
+	MANIFEST_ENTRIES=()
+}
+# Producer of write_dump: the plaintext `$1`.
+plain() { printf '%s\n' "$1"; }
 # Files under a directory, relative and sorted (nothing when it is absent).
 files() { (cd "$1" 2>/dev/null && find . -type f | sed 's|^\./||' | sort); }
-
-# mongo_manifest <backup dir> <timestamp>: the run manifest of its
-# mongodb-audit archive (a run without one is refused).
-mongo_manifest() {
-	local f="mongodb/$2/mongodb-audit.archive.gz"
-	mkdir -p "$1/manifests"
-	{
-		echo "{\"version\":1,\"timestamp\":\"$2\",\"entries\":["
-		echo "{\"component\":\"mongodb-audit\",\"path\":\"$f\",\"size\":$(wc -c <"$1/$f" | tr -d ' '),\"sha256\":\"$(sha256sum "$1/$f" | cut -d' ' -f1)\"}"
-		echo "]}"
-	} >"$1/manifests/manifest_$2.json"
-}
 
 # finish <success line> [failure line]
 finish() {

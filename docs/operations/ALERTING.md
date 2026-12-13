@@ -11,8 +11,8 @@ Prometheus itself ─┘                                                        
 
 | What | Where |
 | --- | --- |
-| Rules | `deploy/k8s/infra/config/alerting.yml`, mounted by compose and the source of the K8s ConfigMap `prometheus-config` |
-| Routing | `deploy/k8s/infra/config/alertmanager.yml`, mounted by compose and the source of the K8s ConfigMap `alertmanager-config` |
+| Rules | `deploy/k8s/infra/config/alerting.yml`, mounted by compose and the source of the K8s PrometheusRule `trading-model` |
+| Routing | `deploy/k8s/infra/config/alertmanager.yml`, mounted by compose and the source of the K8s Secret `alertmanager-config` |
 | Credentials, K8s | Secret `alertmanager-credentials` (keys `SLACK_WEBHOOK_URL`, `PUSHOVER_USER_KEY`, `PUSHOVER_TOKEN`, `DEADMAN_URL`), written by `deploy.yml` from the GitHub environment secrets `ALERTMANAGER_SLACK_WEBHOOK_URL`, `ALERTMANAGER_PUSHOVER_USER_KEY`, `ALERTMANAGER_PUSHOVER_TOKEN`, `ALERTMANAGER_DEADMAN_URL` |
 | Credentials, compose | one file per key in `ALERTMANAGER_CREDENTIALS_DIR` (default `observability/alertmanager-credentials/`, git-ignored) |
 
@@ -34,22 +34,22 @@ Configure the heartbeat service with a 1 min period and a grace period of at lea
 
 ## High availability (production)
 
-Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl exec alertmanager-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
+Production runs two Prometheus and two Alertmanager ([ADR-0062](../adr/0062-alerting-path-in-two-replicas-in-production.md)). Check: `kubectl -n trading-model exec alertmanager-monitoring-0 -- wget -qO- localhost:9093/api/v2/status` shows `cluster.status: ready` and 2 peers.
 
 ## Loki and the trace pipeline
 
 Loki deletes logs older than 744 h (31 days), Jaeger keeps traces 72 h.
 Observability data is not backed up.
 
-- `LokiPushFailing`: `kubectl logs sts/loki`; `kubectl exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
-- `LokiRetentionStale`: `kubectl logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
+- `LokiPushFailing`: `kubectl -n trading-model logs sts/loki`; `kubectl -n trading-model exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
+- `LokiRetentionStale`: `kubectl -n trading-model logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
 
 ### OtelSpanExportFailing
 
 K8s only. Spans are dropped between collector and Jaeger after 15 minutes of
 retries.
 
-1. `kubectl logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
+1. `kubectl -n trading-model logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
 2. Check the `jaeger` Service has ready endpoints.
 3. Once Jaeger answers, the alert clears after 10 minutes; dropped spans are not replayed.
 
@@ -68,12 +68,10 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 | `EdgeProxyProbeFailing` | critical | [runbook-service-down#edge-proxy-probe-failing](runbooks/runbook-service-down.md#edge-proxy-probe-failing) |
 | `ServiceTargetsMissing` | critical | [runbook-service-down#no-scrape-target](runbooks/runbook-service-down.md#no-scrape-target) |
 | `CertificateExpiry` | critical | [runbook-certificate-expiry](runbooks/runbook-certificate-expiry.md) |
-| `SpireSvidSigningFailing` | critical | [runbook-certificate-expiry#spiresvidsigningfailing](runbooks/runbook-certificate-expiry.md#spiresvidsigningfailing) |
 | `HttpCircuitBreakerRejecting` | warning | [runbook-circuit-breaker-open#symptom](runbooks/runbook-circuit-breaker-open.md#symptom) |
 | `ErrorLogBurst` | warning | [runbook-latency-and-errors#errorlogburst](runbooks/runbook-latency-and-errors.md#errorlogburst) |
 | `HighMemoryUsage` | warning | [runbook-service-down#1-oomkilled-out-of-memory](runbooks/runbook-service-down.md#1-oomkilled-out-of-memory) |
 | `BackupFailed` | critical | [BACKUP_DR#monitoring](../deployment/BACKUP_DR.md#monitoring) |
-| `SealedSecretsKeyBackupStale` | warning | [BACKUP_DR#sealedsecretskeybackupstale](../deployment/BACKUP_DR.md#sealedsecretskeybackupstale) |
 | `BackupJobStale` | warning | [BACKUP_DR#monitoring](../deployment/BACKUP_DR.md#monitoring) |
 | `BackupIncrementalStale` | critical | [BACKUP_DR#monitoring](../deployment/BACKUP_DR.md#monitoring) |
 | `BackupIncrementalMissing` | warning | [BACKUP_DR#monitoring](../deployment/BACKUP_DR.md#monitoring) |
@@ -125,18 +123,12 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 | `MySQLSecureTransportOff` | warning | [runbook-infrastructure#mysqlsecuretransportoff](runbooks/runbook-infrastructure.md#mysqlsecuretransportoff) |
 | `RedisDown` | critical | [runbook-infrastructure#redisdown](runbooks/runbook-infrastructure.md#redisdown) |
 | `RedisMemoryHigh` | warning | [runbook-infrastructure#redismemoryhigh](runbooks/runbook-infrastructure.md#redismemoryhigh) |
-| `RedisReplicasMissing` | warning | [runbook-infrastructure#redisreplicasmissing](runbooks/runbook-infrastructure.md#redisreplicasmissing) |
 | `StatefulSetStuckOnOldRevision` | warning | [runbook-infrastructure#statefulsetstuckonoldrevision](runbooks/runbook-infrastructure.md#statefulsetstuckonoldrevision) |
-| `RedisSentinelQuorumLost` | critical | [runbook-infrastructure#redissentinelquorumlost](runbooks/runbook-infrastructure.md#redissentinelquorumlost) |
-| `MongoDBDown` | critical | [runbook-infrastructure#mongodbdown](runbooks/runbook-infrastructure.md#mongodbdown) |
-| `MongoDBReplicaSetMemberUnhealthy` | warning | [runbook-infrastructure#mongodbreplicasetmemberunhealthy](runbooks/runbook-infrastructure.md#mongodbreplicasetmemberunhealthy) |
-| `MongoDBReplicaSetNoPrimary` | critical | [runbook-infrastructure#mongodbreplicasetnoprimary](runbooks/runbook-infrastructure.md#mongodbreplicasetnoprimary) |
 | `CollectorNoLeader` | critical | [runbook-market-data-stale#collectornoleader](runbooks/runbook-market-data-stale.md#collectornoleader) |
 | `BusPublisherRejected` | critical | [runbook-message-bus-outage#7-entries-dropped-unreadable-or-publisher-rejected](runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected) |
 | `BusJournalUnreadable` | warning | [runbook-message-bus-outage#7-entries-dropped-unreadable-or-publisher-rejected](runbooks/runbook-message-bus-outage.md#7-entries-dropped-unreadable-or-publisher-rejected) |
 | `ModelPublishFailing` | warning | [runbook-trainer#modelpublishfailing](runbooks/runbook-trainer.md#modelpublishfailing) |
 | `TrainerSignalReadErrors` | warning | [runbook-trainer#trainersignalreaderrors](runbooks/runbook-trainer.md#trainersignalreaderrors) |
-| `AuditChainCollisionsExhausted` | warning | [runbook-audit-chain-broken#auditchaincollisionsexhausted](runbooks/runbook-audit-chain-broken.md#auditchaincollisionsexhausted) |
 | `KillSwitchEngaged` | critical | [runbook-risk-execution#killswitchengaged](runbooks/runbook-risk-execution.md#killswitchengaged) |
 | `RiskDrawdownApproaching` | warning | [runbook-risk-execution#riskdrawdownapproaching](runbooks/runbook-risk-execution.md#riskdrawdownapproaching) |
 | `ModelDrawdownAboveTest` | warning | [runbook-risk-execution#modeldrawdownabovetest](runbooks/runbook-risk-execution.md#modeldrawdownabovetest) |
@@ -161,7 +153,7 @@ Every rule carries `annotations.runbook_url`, passed to Slack and Pushover.
 ## Writing a rule
 
 See "Alerting" in [AGENTS.md](../../AGENTS.md#alerting) (aggregation, test case,
-`runbook_url`, gate). Add a line to the table above. `histogram_quantile` never
+gate). `histogram_quantile` never
 returns more than the largest finite bucket: the HTTP histogram goes up to 30s.
 
 ## Compose observability stack (parity with K8s)
@@ -170,11 +162,11 @@ Compose runs the same datasources as K8s, each one fed:
 
 - **Logs**: `promtail` reads the containers through `docker-socket-proxy` (ADR-0011 amendment) and pushes to Loki with the K8s pipeline. Check: Grafana → Explore → Loki → `{component="api-gateway"}`.
 - **Traces**: services export OTLP/HTTP straight to `jaeger:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`); there is no OTel collector in compose. UI on `JAEGER_PORT` (default 16686).
-- **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID (`spiffe-helper-blackbox`). `CertificateExpiry` carries the `service` label in both environments.
+- **SVID expiry**: `blackbox-exporter` probes `/ping` of every service with its own SVID. `CertificateExpiry` carries the `service` label in both environments.
 
 ## Reloading the Prometheus configuration
 
 Prometheus runs without `--web.enable-lifecycle` (issue #850): `POST /-/reload` and `/-/quit` answer 403/404 for any network client.
 
-- K8s: `prometheus-config` is hash-suffixed, so a changed rule file changes the pod template and `kubectl apply` rolls the StatefulSet (issue #2825); no in-pod reload.
-- Compose: `docker kill --signal=HUP trading-prometheus` after editing `observability/*.yml`.
+- K8s: the Prometheus Operator reloads Prometheus and Alertmanager through their config-reloader sidecar once the applied PrometheusRule or Secret changes.
+- Compose: `docker kill --signal=HUP trading-prometheus` after editing `deploy/k8s/infra/config/alerting.yml` or `observability/prometheus.yml`.

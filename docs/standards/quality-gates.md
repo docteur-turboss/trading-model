@@ -12,8 +12,6 @@ The hooks and the workflow are the source of truth; this page does not copy them
 
 - **0 Biome errors** — No tolerance in CI
 - **Warnings** — Tolerated short-term but must trend toward 0
-- Linting covers `.ts`, `.tsx`, `.mjs`, `.cjs` files (`files.includes` of `biome.json`)
-- `tests/**` is linted with relaxed rules (`overrides` of `biome.json`)
 
 ```bash
 bun run lint  # bunx @biomejs/biome check .

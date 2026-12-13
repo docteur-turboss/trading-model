@@ -22,10 +22,7 @@ export class NormalizationStats {
 
 	normalize(value: number): number {
 		const std = this.getStd();
-		if (std < 1e-10) {
-			return 0;
-		}
-		return (value - this._mean) / std;
+		return std < 1e-10 ? 0 : (value - this._mean) / std;
 	}
 
 	/** Checkpoint format, also the manifest `normalization`. */

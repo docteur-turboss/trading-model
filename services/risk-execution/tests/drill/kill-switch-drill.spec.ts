@@ -161,7 +161,7 @@ describe("kill switch drill (policy §7)", () => {
 
 		// 7a. Loss past the daily limit (fake prices).
 		({ svc } = await fresh());
-		world.market.BTCUSDT = 20_000;
+		world.market.BTCUSDT = 49_000; // -1 100: daily loss only
 		await svc.tick();
 		expect(svc.status().killSwitch.global).toBe("daily_loss");
 

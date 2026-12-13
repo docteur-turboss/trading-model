@@ -1,8 +1,8 @@
-import type { MongoConnectionManager } from "@trading-model/persistence/mongo-connection-manager";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import type { Application } from "express";
+import type { Pool } from "mysql2/promise";
 import { eventsRoutes } from "../adapters/inbound/http/events.routes";
 import type { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
 import { metricsHandler } from "../config/metrics";
@@ -10,7 +10,7 @@ import { ENV } from "../infrastructure/config/env";
 
 export function createServer(
 	auditRepo: AuditRepository,
-	mongoManager: MongoConnectionManager,
+	pool: Pool,
 	isReady: () => boolean
 ) {
 	return createServiceServer({
@@ -22,13 +22,12 @@ export function createServer(
 		readiness: [
 			svidReadinessCheck(ENV),
 			{
-				name: "mongo",
+				name: "mysql",
 				check: async () => {
-					if (!(isReady() && mongoManager.isConnected())) {
+					if (!isReady()) {
 						return false;
 					}
-					const db = await mongoManager.getDb();
-					await db.command({ ping: 1 });
+					await pool.query("SELECT 1");
 					return true;
 				},
 			},

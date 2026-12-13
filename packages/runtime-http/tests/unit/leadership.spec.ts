@@ -160,17 +160,6 @@ describe("Leadership", () => {
 		expect(lease.release).not.toHaveBeenCalled();
 	});
 
-	it("starts collecting on acquisition, once, and reports the gauge", async () => {
-		const { job, leadership } = setup();
-
-		leadership.start();
-		await jest.advanceTimersByTimeAsync(10_000);
-
-		expect(job.start).toHaveBeenCalledTimes(1);
-		expect(gauge).toBe(1);
-		await leadership.stop();
-	});
-
 	it("stops collecting when another instance holds the lease", async () => {
 		const { lease, job, leadership } = setup();
 		await started(leadership);
@@ -215,9 +204,11 @@ describe("Leadership", () => {
 		);
 	});
 
-	it("on stop drains the job, then releases the lease", async () => {
+	it("starts once on acquisition, on stop drains the job, then releases the lease", async () => {
 		const { events, leadership } = setup();
 		await started(leadership);
+		await jest.advanceTimersByTimeAsync(10_000);
+		expect(gauge).toBe(1);
 
 		await leadership.stop();
 		await jest.advanceTimersByTimeAsync(10_000);

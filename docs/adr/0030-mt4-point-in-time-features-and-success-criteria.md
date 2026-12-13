@@ -85,3 +85,13 @@ Per-simulator table (2026-11-11, issue #883): `git show d6dd89526:docs/adr/0030-
 
 - **MT4 still fails every criterion.** The agents lose significantly out of sample (t below −2) and do worse than buy and hold on both symbols.
 - **The cost model does not change the verdict**: the realistic simulator scores slightly better, within the spread between seeds (Sharpe −1.53 to −4.66 per track record with costs). With no edge to erode, this run cannot price the former simulator's optimism.
+
+Run of 2026-12-10 ([ADR-0096](./0096-bracket-exits-in-the-simulator-first.md), issue #3853): BTCUSDT and ETHUSDT 1h candles from 2026-09-26 to 2026-12-10 (1,800 each), 12 segments, window 500, test 100, population 20, 30 generations, fitness `total_pnl`, seeds 0-2, variants `shown` and `bracket`. Buy and hold: Sharpe −6.13 (BTC) and −5.99 (ETH).
+
+| Test Sharpe | BTC s0 | BTC s1 | BTC s2 | ETH s0 | ETH s1 | ETH s2 | Mean | t |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `shown` | −5.77 | −5.95 | −5.91 | −7.47 | −2.55 | −5.30 | −5.49 | −2.48 |
+| `bracket` | −5.54 | −5.82 | −6.98 | −7.03 | −7.55 | −3.69 | −6.10 | −2.74 |
+
+- **Not admitted:** both variants fail every criterion but buy and hold (`bracket` fails it on ETH too).
+- **Bracket exits give no gain:** mean Sharpe −6.10 against −5.49 without them, inside the spread between seeds (−2.55 to −7.55). ADR-0096 criterion not met: the rule is removed.

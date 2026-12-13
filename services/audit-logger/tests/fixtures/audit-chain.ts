@@ -5,14 +5,13 @@ import {
 } from "../../src/domain/audit-chain";
 
 /**
- * A valid chain of `count` events from `first`, as audit-logger stores them.
- * Odd sequences have no correlationId; with `legacy`, it is stored as null
- * (events written before 2026-10-31). `tag` makes other events with the same
- * sequences.
+ * A valid chain of `count` events from `first`, as audit-logger stores them
+ * (metadata keys in the builder's order). Odd sequences have no
+ * correlationId. `tag` makes other events with the same sequences.
  */
 export function chainOf(
 	count: number,
-	{ first = 1, previousHash = "", legacy = false, tag = "" } = {}
+	{ first = 1, previousHash = "", tag = "" } = {}
 ): ChainedAuditEvent[] {
 	const events: ChainedAuditEvent[] = [];
 	let previous = previousHash;
@@ -24,6 +23,9 @@ export function chainOf(
 		const withCorrelation = chainSequence % 2 === 0;
 		const metadata = {
 			topic: "market.data",
+			eventType: "market.data",
+			publisher: "financial-scraper",
+			instanceId: "fs-1",
 			messageId: `msg-${chainSequence}`,
 			...(withCorrelation ? { correlationId: `corr-${chainSequence}` } : {}),
 		};
@@ -35,11 +37,7 @@ export function chainOf(
 			chainSequence,
 		};
 		const dataHash = computeAuditHash(event);
-		const stored =
-			legacy && !withCorrelation
-				? { ...event, metadata: { ...metadata, correlationId: null } }
-				: event;
-		events.push({ ...stored, dataHash });
+		events.push({ ...event, dataHash });
 		previous = dataHash;
 	}
 	return events;

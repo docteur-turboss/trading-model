@@ -1,6 +1,6 @@
 # Incident Response
 
-Operational checklist. Severity levels (L1 to L4), the response lifecycle, roles and the regulatory notifications (GDPR 72 h, DORA, MiFID II) are defined once, in the [Incident Response Policy](../compliance/incident-response-policy.md): assess the level with its §2 table, and follow its §4 when personal or regulated data is involved (record every personal data breach in the [breach register](../compliance/breach-register.md)).
+Operational checklist. Severity levels (L1 to L4), the response lifecycle, roles and the regulatory notifications (GDPR 72 h, MiFID II) are defined once, in the [Incident Response Policy](../compliance/incident-response-policy.md): assess the level with its §2 table, and follow its §4 when personal or regulated data is involved (record every personal data breach in the [breach register](../compliance/breach-register.md)).
 
 ## Incident Response Process
 

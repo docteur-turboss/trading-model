@@ -69,6 +69,7 @@ export class ModelPublisher implements ModelPublisherPort {
 			gaControl: summary.gaControl,
 			network,
 			rl: summary.rl,
+			...(stored.role && { role: stored.role }),
 		};
 
 		const metadata = buildMetadata(this._ctx);

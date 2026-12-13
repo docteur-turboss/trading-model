@@ -79,7 +79,12 @@ async function generate(root: string): Promise<void> {
 			admissible: true,
 			evaluatedOn: "test",
 			criteria: { sharpe: 2, sortino: 3, calmar: 2, buyAndHoldSharpe: 1 },
-			thresholds: { minSharpe: 1, minSortino: 1.5, minCalmar: 1 },
+			thresholds: {
+				minSharpe: 1,
+				minSortino: 1.5,
+				minCalmar: 2,
+				maxDrawdown: 0.05,
+			},
 		},
 		window: { from: 0, testFrom: 0, to: 0 },
 	});

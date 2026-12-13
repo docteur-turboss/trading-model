@@ -28,7 +28,6 @@ jest.mock("@trading-model/runtime-http/telemetry", () => ({
 
 jest.mock("../../../src/infrastructure/config/env", () => ({
 	ENV: {
-		MONGODB_URI: "mongodb://localhost:27017/audit-logger",
 		PORT: 3001,
 		INSTANCE_ID: "instance-1",
 		AUDIT_RETENTION_DAYS: 1827,
@@ -49,7 +48,6 @@ jest.mock("../../../src/application/audit-chain/chain-audit-scheduler", () => ({
 
 const MOCK_AUDIT_REPOSITORY_INSTANCE = {
 	findById: fn(),
-	ensureIndexes: fn(),
 	warmStats: fn(),
 };
 
@@ -67,16 +65,10 @@ jest.mock("../../../src/application/server", () => ({
 	createServer: jest.fn((..._args: any[]) => MOCK_HTTP_SERVER),
 }));
 
-const MOCK_DB = { collection: fn() };
-const MOCK_MONGO_CLIENT = {
-	connect: fn(),
-	db: jest.fn((..._args: any[]) => MOCK_DB),
-	close: fn(),
-	on: fn(),
-};
+const MOCK_POOL = { query: fn(), end: fn() };
 
-jest.mock("mongodb", () => ({
-	MongoClient: jest.fn((..._args: any[]) => MOCK_MONGO_CLIENT),
+jest.mock("mysql2/promise", () => ({
+	createPool: jest.fn((..._args: any[]) => MOCK_POOL),
 }));
 
 const MOCK_BROKER_MESSAGE_INSTANCE = {
@@ -105,26 +97,25 @@ describe("Audit Logger entry point (index.ts)", () => {
 		await capturedOptions.onStop();
 
 		expect(MOCK_BROKER_MESSAGE_INSTANCE.stop).toHaveBeenCalledTimes(1);
-		expect(MOCK_MONGO_CLIENT.close).toHaveBeenCalledTimes(1);
+		expect(MOCK_POOL.end).toHaveBeenCalledTimes(1);
 	});
 
-	it("listens while MongoDB is down, answers 503, then serves once it is up", async () => {
+	it("listens while MySQL is down, answers 503, then serves once it is up", async () => {
 		const { createServer } = jest.requireMock(
 			"../../../src/application/server"
 		) as { createServer: jest.Mock<(...args: any[]) => any> };
-		MOCK_MONGO_CLIENT.connect.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+		MOCK_POOL.query.mockRejectedValueOnce(new Error("ECONNREFUSED"));
 		createServer.mockClear();
 		jest.useFakeTimers();
 
 		await capturedOptions.createServer();
-		const [repo, mongoManager, isReady] = createServer.mock.calls[0];
-		expect(mongoManager.isConnected()).toBe(false);
+		const [repo, pool, isReady] = createServer.mock.calls[0];
+		expect(pool).toBe(MOCK_POOL);
 		expect(isReady()).toBe(false);
 		expect(() => repo.findById("m1")).toThrow(/not ready/);
 
 		await jest.advanceTimersByTimeAsync(3000);
 		jest.useRealTimers();
-		expect(mongoManager.isConnected()).toBe(true);
 		expect(isReady()).toBe(true);
 		expect(MOCK_AUDIT_REPOSITORY_INSTANCE.warmStats).toHaveBeenCalled();
 		repo.findById("m1");

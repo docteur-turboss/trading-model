@@ -60,8 +60,10 @@ export class RiskExecution {
 
 	constructor(private readonly _d: RiskExecutionDeps) {
 		this._ctx = new ExecutionContext(_d);
-		this._kill = new KillSwitch(this._ctx, (symbol) =>
-			this._orders.cancelOpen(symbol)
+		this._kill = new KillSwitch(
+			this._ctx,
+			(symbol) => this._orders.cancelOpen(symbol),
+			(symbol) => this._orders.exitPositions(symbol)
 		);
 		this._orders = new OrderTracking(this._ctx, this._kill);
 		// Series at 0 from start: rate() sees the first intent after a pod start (RiskIntentSlow).

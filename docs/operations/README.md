@@ -16,6 +16,6 @@ Procedures that no alert triggers:
 | Document                               | Purpose                                                    |
 | -------------------------------------- | ---------------------------------------------------------- |
 | [Grafana break-glass](runbooks/runbook-grafana-break-glass.md) | Log in to Grafana when the OIDC identity provider is down |
-| [Database Failover](runbooks/runbook-database-failover.md) | Loss of `mysql-0`, MongoDB audit trail and Redis recovery, encrypted restores |
+| [Database Failover](runbooks/runbook-database-failover.md) | Loss of `mysql-0`, Redis recovery, encrypted restores |
 | [Data Corruption](runbooks/runbook-data-corruption.md) | Data corruption detection and recovery |
 | [Deployment Failure](runbooks/runbook-deployment-failure.md) | Failed deployment rollback procedure |

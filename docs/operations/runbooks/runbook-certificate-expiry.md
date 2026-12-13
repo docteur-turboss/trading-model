@@ -3,66 +3,46 @@
 **Alert:** `CertificateExpiry`  
 **Severity:** L1 (critical)
 
-Symptoms: mTLS handshake failures, "x509: certificate has expired" in the logs,
-`spiffe-helper` sidecars failing to renew.
+Symptoms: mTLS handshake failures, "certificate has expired" in the logs, a pod
+stuck in `ContainerCreating` on a CSI mount error.
 
 ## Automated Renewal
 
-SVIDs live 4 h and rotate at half-life. `CertificateExpiry` fires below 90 min
-left: rotation has been stalled for over 30 minutes. A stopped SPIRE server
-leaves about 2 h ([runbook-database-failover, SPIRE server](runbook-database-failover.md#spire-server)).
-`spiffe-helper` rewrites `svid.pem`, `svid_key.pem`, `bundle.pem`; services reload them within 5 s.
+Each pod's SVID comes from the cert-manager CSI driver (volume
+`csi.cert-manager.io`, Issuer `spiffe-ca` of the namespace, ADR-0011). It lives
+1 h and is renewed 20 min before expiry. `CertificateExpiry` fires below 15 min
+left: the driver has not renewed it. Services re-read `tls.crt`, `tls.key` and
+`ca.crt` within 5 s.
 
-## SpireSvidSigningFailing
-
-The server is ready, agents request SVIDs
-(`spire_server_rpc_svid_v1_svid_batch_new_x509svid`) and none is signed
-(`spire_server_server_ca_sign_x509_svid` is flat). About 2 h remain before the
-first SVID expires.
+## Diagnosis
 
 ```bash
-kubectl logs -n trading-model deployment/spire-server -c spire-server --since=30m | grep -iE 'level=(error|warn)'
-```
-
-The log error names the cause: CA or its key on the `spire-server-data` volume,
-datastore, rate limit or authorization.
-
-## Manual Renewal
-
-```bash
-# 1. Check SPIRE Server and Agent are healthy
-kubectl rollout status -n trading-model deployment/spire-server --timeout=60s
-kubectl get pods -n trading-model-node -l app.kubernetes.io/component=spire-agent
-
-# 2. Check the SVID the workload currently presents (no openssl CLI in service images)
+# 1. The certificate a workload presents (no openssl CLI in service images)
 kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
-  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/run/spire/svid/svid.pem")).validTo)'
+  node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/var/run/secrets/spiffe.io/tls.crt")).validTo)'
 
-# 3. Force SVID re-fetch by restarting the spiffe-helper sidecar (or the pod)
-kubectl rollout restart -n trading-model deployment/audit-logger
-kubectl rollout status -n trading-model deployment/audit-logger
+# 2. Requests of the driver: Approved and Ready, or the reason they are not
+kubectl get certificaterequests -n trading-model --sort-by=.metadata.creationTimestamp | tail
+kubectl get issuer spiffe-ca certificate spiffe-ca -n trading-model   # CA Issuer and its CA READY
 
-# 4. Run step 2 again: the date must have moved
+# 3. Mount errors of a pod that does not start
+kubectl describe pod -n trading-model <pod> | grep -A5 -i 'MountVolume'
+
+# 4. Logs of cert-manager and of the CSI driver on the pod's node
+kubectl logs -n cert-manager deployment/cert-manager --since=30m | grep -iE 'error|spiffe-ca'
+kubectl logs -n cert-manager daemonset/cert-manager-csi-driver -c cert-manager-csi-driver --since=30m
 ```
 
-### Full trust bundle renewal (SPIRE root CA):
+Fix the cause the logs name (cert-manager down, CA Secret `spiffe-ca` missing,
+driver not running on the node), then restart the workload: its volume is
+issued again at mount.
+
+## Lost or Replaced CA
+
+The SPIFFE CA is not backed up. If the Secret `spiffe-ca` is lost, cert-manager
+creates a new CA; restart every Deployment so that each pod holds a certificate
+and a `ca.crt` of the new CA:
 
 ```bash
-# SPIRE Server manages its own CA (ca_manager). To rotate the X.509 authority by hand:
-# 1. Show the active, prepared and old authorities
-kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
-  /opt/spire/bin/spire-server localauthority x509 show -socketPath /run/spire/server-sockets/api.sock
-
-# 2. Prepare a new authority (new key, its CA certificate added to the bundle); note its authority ID
-kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
-  /opt/spire/bin/spire-server localauthority x509 prepare -socketPath /run/spire/server-sockets/api.sock
-
-# 3. Once agents and helpers have the new bundle (bundle.pem rewritten), activate it
-kubectl exec -n trading-model deployment/spire-server -c spire-server -- \
-  /opt/spire/bin/spire-server localauthority x509 activate -authorityID <ID> -socketPath /run/spire/server-sockets/api.sock
+kubectl rollout restart deployment -n trading-model
 ```
-
-After a key compromise, `localauthority x509 taint` then `revoke` the old
-authority (same flags) once every SVID it signed has been renewed.
-
-CA TTL: 168h (`ca_ttl`), managed by SPIRE's `ca_manager`.

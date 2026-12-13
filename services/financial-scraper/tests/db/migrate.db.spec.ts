@@ -43,7 +43,10 @@ async function expectUpFails(...messages: string[]) {
 }
 
 beforeAll(async () => {
-	db = await createConnection({ uri: process.env.TEST_MYSQL_URI });
+	db = await createConnection({
+		uri: process.env.TEST_MYSQL_URI,
+		allowPublicKeyRetrieval: true,
+	});
 	// The other spec may leave its schema behind, foreign keys included.
 	await db.query("SET FOREIGN_KEY_CHECKS = 0");
 });
