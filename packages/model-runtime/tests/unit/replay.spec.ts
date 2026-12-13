@@ -1,0 +1,215 @@
+import { describe, expect, it } from "@jest/globals";
+import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { AGENT_STATE_DIM } from "../../src/agent/agent-state";
+import { playEpisode } from "../../src/agent/decision-events";
+import { FEATURE_DIM } from "../../src/feature-vector-codec";
+import {
+	decideOnLastBar,
+	MIN_DECISION_BARS,
+	type PolicyGenome,
+	policyAgentConfig,
+	replayModel,
+} from "../../src/replay";
+import { mlp, SIMULATOR, T0, waveCandles } from "./fixtures";
+
+const candles = waveCandles(560);
+
+function genome(variant: "every-bar" | "on-event"): {
+	genome: PolicyGenome;
+	weights: Float32Array;
+} {
+	const event = variant === "on-event";
+	// Weights the greedy policy trades with on these candles.
+	const { network, weights } = mlp(
+		FEATURE_DIM + AGENT_STATE_DIM + (event ? 1 : 0),
+		event ? 5 : 3,
+		4,
+		(idx) => (event ? Math.cos(idx * 0.9) * 2 : Math.sin(idx * 1.7))
+	);
+	const decision = {
+		mode: "on_event" as const,
+		priceMove: 0.01,
+		volumeMultiple: 1,
+		minGap: 2,
+	};
+	return {
+		genome: {
+			network: {
+				...network,
+				...(event && {
+					actionSet: "sized_50_100" as const,
+					inputMask: [true, false],
+				}),
+			},
+			rl: {
+				horizon: event ? { frameSkip: 1, decision } : { frameSkip: 3 },
+			},
+		},
+		weights,
+	};
+}
+
+const replayInput = (variant: "every-bar" | "on-event" = "every-bar") => ({
+	...genome(variant),
+	simulator: SIMULATOR,
+	candles,
+});
+
+describe("replayModel (ADR-0079 §3)", () => {
+	const testFrom = candles[80].timestamp;
+
+	it.each(["every-bar", "on-event"] as const)(
+		"plays the test steps greedily and gives the admission ratios (%s)",
+		(variant) => {
+			const replay = () => replayModel({ ...replayInput(variant), testFrom });
+			const ratios = replay();
+			expect(ratios.sharpe).not.toBe(0);
+			expect(Number.isFinite(ratios.calmar)).toBe(true);
+			expect(replay()).toEqual(ratios);
+		}
+	);
+
+	it("replays at the manifest exposure cap, default 0.1 when absent", () => {
+		const { network } = genome("every-bar").genome;
+		const cap = (maxExposureFraction?: number) =>
+			policyAgentConfig(network, { ...SIMULATOR, maxExposureFraction }).wallet
+				.maxExposureFraction;
+		expect(cap(1)).toBe(1);
+		expect(cap()).toBe(0.1);
+	});
+
+	it("drops inconsistent candles and those before the last gap, as the trainer does", () => {
+		const replay = (bars: CandleData[]) =>
+			replayModel({ ...replayInput(), testFrom, candles: bars });
+		const outlier = { close: 1, volume: 1e6 };
+		const early = { ...candles[0], ...outlier, timestamp: T0 - 600_000 };
+		const broken = {
+			...candles[50],
+			...outlier,
+			timestamp: candles[50].timestamp + 1,
+		};
+		expect(
+			replay([
+				early,
+				...candles.slice(0, 51),
+				broken,
+				...candles.slice(51),
+			] as CandleData[])
+		).toEqual(replay(candles));
+	});
+});
+
+describe("decideOnLastBar (ADR-0087)", () => {
+	it.each(["every-bar", "on-event"] as const)(
+		"decides on the last bar of the window, the same way twice (%s)",
+		(variant) => {
+			const input = replayInput(variant);
+			const decideAll = () =>
+				Array.from({ length: 60 }, (_, idx) =>
+					decideOnLastBar({ ...input, candles: candles.slice(0, 61 + idx) })
+				);
+			const answers = decideAll();
+			for (const [idx, answer] of answers.entries()) {
+				expect(answer?.barTimestamp).toBe(candles[60 + idx].timestamp);
+			}
+			expect(answers.map((answer) => answer?.position)).toEqual(
+				decideAll().map((answer) => answer?.position)
+			);
+			// The window starts at the same bar: a position change is an order on the last bar.
+			const moves = answers.filter(
+				(answer, idx) =>
+					idx > 0 && answer?.position !== answers[idx - 1]?.position
+			);
+			// The every-bar weights only hold on these last bars.
+			expect(moves.length > 0).toBe(variant === "on-event");
+			// A model already long holds its target on a bar where it does not trade.
+			expect(
+				answers.some(
+					(answer, idx) =>
+						idx > 0 &&
+						answer?.position !== 0 &&
+						answer?.position === answers[idx - 1]?.position
+				)
+			).toBe(true);
+		}
+	);
+
+	it.each([3, 4])(
+		"changes position only on a frameSkip %i decision bar or the next one, in absolute time",
+		(frameSkip) => {
+			const base = replayInput();
+			const input = {
+				...base,
+				genome: { ...base.genome, rl: { horizon: { frameSkip } } },
+				weights: base.weights.map((_, idx) => Math.sin(idx * 1.1) * 5),
+			};
+			let moves = 0;
+			// Window starts of every parity, growing one bar at a time from the same start.
+			for (let start = 0; start < frameSkip; start++) {
+				let previous: number | undefined;
+				for (let end = start + 100; end < start + 200; end++) {
+					const answer = decideOnLastBar({
+						...input,
+						candles: candles.slice(start, end),
+					});
+					if (previous !== undefined && answer?.position !== previous) {
+						moves++;
+						// An order fills on the bar after the decision.
+						expect([0, 1]).toContain(
+							Math.round(candles[end - 1].timestamp / 60_000) % frameSkip
+						);
+					}
+					previous = answer?.position;
+				}
+			}
+			expect(moves).toBeGreaterThan(0);
+		}
+	);
+
+	it("has no decision when a gap leaves fewer than the minimum bars", () => {
+		const decideAfterGap = (kept: number) =>
+			decideOnLastBar({
+				...replayInput(),
+				candles: [...candles.slice(0, 100), ...candles.slice(101, 101 + kept)],
+			});
+		expect(decideAfterGap(MIN_DECISION_BARS - 1)).toBeUndefined();
+		expect(decideAfterGap(MIN_DECISION_BARS)).toBeDefined();
+	});
+
+	it("decides on a daily series with weekends and holidays", () => {
+		const DAY = 86_400_000;
+		// 500 calendar days of a stock: no weekend bar, one Monday off in ten.
+		const daily = Array.from({ length: 500 }, (_, day) => day)
+			.filter((day) => day % 7 < 5 && day % 70 !== 0)
+			.map((day, idx) => ({
+				...candles[idx % candles.length],
+				timestamp: day * DAY,
+				closeTimestamp: (day + 1) * DAY - 1,
+			})) as unknown as CandleData[];
+		expect(
+			decideOnLastBar({ ...replayInput(), candles: daily })?.barTimestamp
+		).toBe(daily[daily.length - 1].timestamp);
+	});
+});
+
+describe("playEpisode last bar", () => {
+	it("marks a buy to the final close when the last bar is no decision", () => {
+		const steps = [100, 100, 90].map((price) => ({ price }) as never);
+		const curve: number[] = [];
+		let mark = 100;
+		const { pnl } = playEpisode(
+			steps,
+			{ frameSkip: 3 },
+			{
+				step: () => undefined,
+				pnl: (last?: { price: number }) => {
+					mark = last?.price ?? mark;
+					return mark - 100;
+				},
+			},
+			curve
+		);
+		expect(pnl).toBe(-10);
+		expect(curve[2]).toBe(-10);
+	});
+});
