@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #  Trading Model — Post-restore verification (Kubernetes), issue #322
 #  Usage:  bash scripts/verify-restore-k8s.sh [--max-candle-age-hours N]
-#          K8S_NAMESPACE=trading-model
+#          K8S_NAMESPACE=trading-model-staging
 #          BACKUP_DIR=/backups BACKUP_AGE_IDENTITY=~/key.txt (optional: run
 #          manifest checks)
 #
@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
+K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
 BACKUP_DIR="${BACKUP_DIR:-}"
 MAX_CANDLE_AGE_HOURS=""
 FAILURES=0

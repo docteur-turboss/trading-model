@@ -1,5 +1,9 @@
 # Backup & Disaster Recovery
 
+```bash
+NS=trading-model-staging
+```
+
 ## Overview
 
 CI restores the backups for real: the `k8s` job drill
@@ -282,14 +286,14 @@ ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`)
 
 - **Before the first deploy of an environment (manual):** `MYSQL_RETENTION_PASSWORD` in its SOPS file ([secrets.md](secrets.md)). Without it the `retention` user is not created and `db-retention` fails (`RetentionFailed` / `RetentionStale`).
 - Change the period: edit `RETENTION_DAYS` in the CronJob and deploy. Lowering it deletes the surplus at the next run: check the backups first (the GFS dumps keep 5 years, [Retention](#retention)).
-- Run now: `kubectl -n trading-model create job retention-manual --from=cronjob/db-retention`, then `kubectl -n trading-model logs job/retention-manual`.
-- Suspend: `kubectl -n trading-model patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
+- Run now: `kubectl -n "$NS" create job retention-manual --from=cronjob/db-retention`, then `kubectl -n "$NS" logs job/retention-manual`.
+- Suspend: `kubectl -n "$NS" patch cronjob db-retention -p '{"spec":{"suspend":true}}'` (`RetentionStale` fires after 36 h).
 
 **Metrics** (`/backups/metrics/retention.prom`, served by `backup-metrics-exporter`): `retention_last_run_rows_deleted{table}`, `retention_last_success_timestamp` (kept on failure), `retention_last_status` (1 ok, 0 a table failed), `retention_last_run_duration_seconds`.
 
 **Runbook.**
-- `RetentionFailed`: `kubectl -n trading-model logs job/<db-retention-...>`: the line `ERROR <table>` names the table. Usual causes: MySQL down or read-only (failover), `retention` user missing (`MYSQL_RETENTION_PASSWORD` absent: add it, rerun `db-migrate-user`), lock wait timeout (lower `RETENTION_BATCH_SIZE`). The next run resumes; nothing is lost.
-- `RetentionStale`: `kubectl -n trading-model get cronjob db-retention` (suspended? last schedule?) and the job's pods (image pull, Secret key missing).
+- `RetentionFailed`: `kubectl -n "$NS" logs job/<db-retention-...>`: the line `ERROR <table>` names the table. Usual causes: MySQL down or read-only (failover), `retention` user missing (`MYSQL_RETENTION_PASSWORD` absent: add it, rerun `db-migrate-user`), lock wait timeout (lower `RETENTION_BATCH_SIZE`). The next run resumes; nothing is lost.
+- `RetentionStale`: `kubectl -n "$NS" get cronjob db-retention` (suspended? last schedule?) and the job's pods (image pull, Secret key missing).
 - The deletes go through the binlogs (PITR, [ADR-0031](../adr/0031-point-in-time-recovery-hourly-archives.md)): a restore `--until` an instant replays them. The first purge of a large backlog writes a lot of binlog: watch `BackupVolumeFilling`.
 
 ## Monitoring
@@ -364,7 +368,7 @@ restore is explained, acknowledge the loss
 From a workstation, with the backup files copied locally:
 
 ```bash
-BACKUP_DIR=./backups K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
+BACKUP_DIR=./backups K8S_NAMESPACE="$NS" BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh                      # mysql,checkpoints,risk
 bash scripts/restore-k8s.sh --timestamp 2026-10-01_020000 --components mysql
 ```
@@ -378,8 +382,8 @@ service account with namespace admin rights (no manifest ships for this), the
 private key passed on stdin:
 
 ```bash
-kubectl exec -i -n trading-model <restore-pod> -- sh -c \
-  'umask 077 && cat > /tmp/id && BACKUP_AGE_IDENTITY=/tmp/id K8S_NAMESPACE=trading-model \
+kubectl exec -i -n "$NS" <restore-pod> -- env K8S_NAMESPACE="$NS" sh -c \
+  'umask 077 && cat > /tmp/id && BACKUP_AGE_IDENTITY=/tmp/id \
    bash /scripts/restore-k8s.sh; rc=$?; rm -f /tmp/id; exit $rc' < ~/backup-key.txt
 ```
 
@@ -403,15 +407,15 @@ export RCLONE_S3_ENDPOINT=https://s3.example.net RCLONE_S3_PROVIDER=Other   # no
 bash scripts/fetch-offsite.sh --dry-run                 # runs in the bucket, complete or not
 bash scripts/fetch-offsite.sh --dest ./restore          # newest complete run
 bash scripts/fetch-offsite.sh --dest ./restore --timestamp 2026-10-01_020000 --components mysql
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
+BACKUP_DIR=./restore K8S_NAMESPACE="$NS" BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh
 # Long tiers of a tiered bucket (ADR-0032): the MySQL dump mysql-core (audit trail included)
 bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mysql-core --timestamp 2025-09-01_020000
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
+BACKUP_DIR=./restore K8S_NAMESPACE="$NS" BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh --components mysql-core
 # Point-in-time: the run and the archives after it
 bash scripts/fetch-offsite.sh --dest ./restore --pitr
-BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
+BACKUP_DIR=./restore K8S_NAMESPACE="$NS" BACKUP_AGE_IDENTITY=~/backup-key.txt \
   bash scripts/restore-k8s.sh --until 2026-11-03T13:45:00Z
 ```
 
@@ -481,7 +485,7 @@ cert-manager issues a new CA, and every pod gets a certificate from it within
 the certificate lifetime (1 h).
 
 **Restore MySQL accounts first** after the loss of the MySQL volume: run
-`bash deploy/k8s/scripts/release.sh mysql-users trading-model <registry> <digests-file> <env>`
+`bash deploy/k8s/scripts/release.sh mysql-users "$NS" <registry> <digests-file> <env>`
 (Job `db-migrate-user` of the chart alone: recreates `migrator`, `retention`, `exporter`, `audit-logger`) before
 `restore-k8s.sh --components mysql`.
 
@@ -501,7 +505,7 @@ the certificate lifetime (1 h).
 After `restore-k8s.sh`, one read-only command checks the restored data:
 
 ```bash
-K8S_NAMESPACE=trading-model bash scripts/verify-restore-k8s.sh
+K8S_NAMESPACE="$NS" bash scripts/verify-restore-k8s.sh
 # Optional freshness limit: add --max-candle-age-hours 48
 # BACKUP_DIR=/restore BACKUP_AGE_IDENTITY=key.txt also reads the run manifest
 ```
@@ -527,7 +531,7 @@ encrypted off-site backups.
 #### Runbook
 
 **Prerequisites.** Have: the age private key (operator, or escrow from the
-safe); admin access to the GitHub repository and its environments; admin
+password manager); admin access to the GitHub repository and its environments; admin
 credentials of the cloud account (not the ones stored in the cluster);
 `kubectl`, `rclone`, `age`, `gh` and `bash` on the workstation.
 
@@ -584,12 +588,12 @@ credentials of the cloud account (not the ones stored in the cluster);
 5. **Deploy the platform.** Actions → **Deploy** → environment and
    `image_tag` (the last released tag, resolved to digests); see
    [DEPLOY.md](DEPLOY.md). The databases come up empty. Before restoring,
-   stop the writers (namespace `trading-model`, or `trading-model-staging`; audit-logger, financial-scraper)
+   stop the writers (namespace `trading-model-staging`; audit-logger, financial-scraper)
    with `kubectl -n <namespace> scale
    deployment/<name> --replicas=0`, and scale them back after step 7.
 
 6. **Fetch and restore the data.** You need the age private key that decrypts the backups (operator key, or the
-   escrow key from the safe if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
+   escrow key from the password manager if lost, [Key custody](ENCRYPTION_AT_REST.md#key-custody)):
 
    ```bash
    bash scripts/fetch-offsite.sh --dest ./restore --pitr

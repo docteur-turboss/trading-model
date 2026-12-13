@@ -1242,6 +1242,7 @@
 		},
 		{
 			"id": "sec-litigation-releases",
+			"allLitigation": true,
 			"protocol": "rest_api",
 			"format": "text",
 			"adapter": "rss",

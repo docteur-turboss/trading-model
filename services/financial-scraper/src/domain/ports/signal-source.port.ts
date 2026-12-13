@@ -41,6 +41,8 @@ export interface DocumentRecord {
 	key: string;
 	url: string;
 	title: string;
+	/** Title and description, for enrichment in memory; never stored. */
+	text: string;
 	/** ISO date, null when the feed gives none. */
 	publishedAt: string | null;
 	/** sha256 of the title and description; neither body nor description is kept. */

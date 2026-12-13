@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-NAMESPACE=${NAMESPACE:-trading-model}
+NAMESPACE=${NAMESPACE:-trading-model-staging}
 DRY_RUN=${DRY_RUN:-false}
 
 die() { echo "[risk-admin] ERROR: $*" >&2; exit 1; }
@@ -43,9 +43,9 @@ elif [ "$cmd" != status ] && [ -z "$reason" ]; then usage; fi
 
 body=""
 if [ "$cmd" = reduce ]; then
-  body=$(jq -n --arg s "$symbol" --argjson q "$quantity" '{symbol:$s,quantity:$q}')
+  body=$(jq -na --arg s "$symbol" --argjson q "$quantity" '{symbol:$s,quantity:$q}')
 elif [ "$method" = POST ]; then
-  body=$(jq -n --arg r "$reason" --arg s "$symbol" \
+  body=$(jq -na --arg r "$reason" --arg s "$symbol" \
     'if $s == "" then {scope:"global"} else {scope:"symbol",symbol:$s} end + {reason:$r}')
 fi
 
@@ -57,7 +57,8 @@ fi
 
 if [ "$method" = POST ]; then
   : "${RISK_ADMIN_URL:?set RISK_ADMIN_URL}" "${RISK_ADMIN_KEY:?set RISK_ADMIN_KEY}"
-  printf '%s' "$body" | curl --max-time 30 --fail-with-body -sS -H @<(printf 'x-api-key: %s' "$RISK_ADMIN_KEY") -H content-type:application/json --data-binary @- "$RISK_ADMIN_URL$path"
+  # Key on stdin: not in argv (#2680), and Git Bash's curl cannot read <(...). Body is ASCII (jq -a) to survive argv on Windows.
+  printf 'x-api-key: %s' "$RISK_ADMIN_KEY" | curl --max-time 30 --fail-with-body -sS -H @- -H content-type:application/json --data-binary "$body" "$RISK_ADMIN_URL$path"
   echo
   exit 0
 fi

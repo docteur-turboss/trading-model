@@ -3,6 +3,10 @@
 **Severity:** L2 (the platform runs, but trades and training work on old data)
 **Affected:** financial-scraper, trader-trainer
 
+```bash
+NS=trading-model-staging
+```
+
 ## Which alert tells what
 
 | Firing | Broken part |
@@ -17,7 +21,6 @@
 ## Triage (Kubernetes)
 
 ```bash
-NS=trading-model
 # 1. The single financial-scraper pod runs the crons.
 kubectl -n $NS get deploy financial-scraper
 kubectl -n $NS logs deploy/financial-scraper --tail=100 | grep -iE "symbol|schedule|error"
@@ -73,7 +76,6 @@ minutes. Either the whole symbol fails
 logs).
 
 ```bash
-NS=trading-model
 # Candles persisted, failed and successful scrapes by symbol over 15 minutes
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_candles_persisted_total[15m]))'
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (symbol) (increase(fs_symbols_failed_total[15m]))'
@@ -115,7 +117,6 @@ success: compare `fs_signal_newest_observed_timestamp_seconds` by hand for it.
 missing. The alert stays on for 24 hours after the last failure.
 
 ```bash
-NS=trading-model
 # Failures by source and result over the last day
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO-   'http://localhost:9090/api/v1/query?query=sum by (source, result) (increase(fs_signal_collections_total[1d]))'
 # The error of each failed request
@@ -154,7 +155,7 @@ After adding an asset, load its past in one command on the scraper pod (it share
 
 ```bash
 kubectl -n $NS exec deploy/financial-scraper -c financial-scraper -- \
-  node dist/application/signal-backfill.js --source <id> [--asset <id>] --from 2020-01-01 --to 2026-11-01
+  node services/financial-scraper/dist/application/signal-backfill.js --source <id> [--asset <id>] --from 2020-01-01 --to 2026-11-01
 ```
 
 Exit 1 (failure, or log `Daily quota reached`) keeps the pages stored; run the same command again to resume (reruns the same UTC day share the quota). Replay stores nothing twice.
