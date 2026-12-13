@@ -151,6 +151,8 @@ export const Source = z.strictObject({
 	restated: z.boolean().optional(),
 	/** Titles and article paths may name prosecuted persons (art. 10 GDPR): a document is stored with an empty title and the origin of its URL. */
 	namesPersons: z.boolean().optional(),
+	/** Every document of the source is a lawsuit, whatever its words. */
+	allLitigation: z.boolean().optional(),
 	/** §1.3: the (asset type, dimension) pairs the source can feed. */
 	covers: z
 		.array(z.strictObject({ assetType: AssetType, dimension: Dimension }))

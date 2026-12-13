@@ -31,6 +31,8 @@ export const COURTLISTENER_DOCKETS: DocumentAdapter = {
 				publishedAt: docket.date_filed
 					? new Date(docket.date_filed).toISOString()
 					: null,
+				// Every docket is a lawsuit; the fields name no party.
+				text: "lawsuit",
 				contentHash: createHash("sha256")
 					.update(JSON.stringify([docket.court_id, docket.date_filed, nature]))
 					.digest("hex"),
