@@ -348,6 +348,7 @@ jobs:
         run: |
           ENV="$DEPLOY_ENVIRONMENT"
           file="deploy/k8s/overlays/$OVERLAY/secrets.enc.yaml"
+          [ -f "$file" ] || { echo "::error::$file does not exist (K8S_OVERLAY of $ENV, docs/deployment/secrets.md)"; exit 1; }
           [ -n "$SOPS_AGE_KEY" ] || { echo "::error::Secret SOPS_AGE_KEY is not set in the GitHub environment $ENV"; exit 1; }
           # Key names are in clear in a SOPS file. Redis ACL users (ADR-0047) and the audit-logger
           # MySQL user only fail at rollout; without the exporter users MySQLDown / RedisDown fire.
