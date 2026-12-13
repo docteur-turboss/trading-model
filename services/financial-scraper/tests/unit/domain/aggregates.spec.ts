@@ -7,7 +7,11 @@ const NOON = Date.parse("2026-03-10T12:00:00Z");
 const ASSETS = new Map([
 	["AAPL", { id: "AAPL", applicableDimensions: ["social", "legal"] } as Asset],
 ]);
-const doc = (hoursBefore: number, title: string, eventTypes: string[] = []) => ({
+const doc = (
+	hoursBefore: number,
+	title: string,
+	eventTypes: string[] = []
+) => ({
 	id: `${hoursBefore}`,
 	firstSeenAt: NOON - hoursBefore * HOUR,
 	assetIds: ["AAPL", "UNKNOWN"],
