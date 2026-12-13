@@ -522,6 +522,8 @@ encrypted off-site backups.
 
 #### Runbook
 
+One-page version for a phone: [Recovery Sheet](../operations/recovery-sheet.md).
+
 **Prerequisites.** Have: the age private key (operator, or escrow from the
 password manager); admin access to the GitHub repository and its environments; admin
 credentials of the cloud account (not the ones stored in the cluster);
