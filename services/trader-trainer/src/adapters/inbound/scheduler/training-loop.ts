@@ -124,6 +124,7 @@ export class TrainingLoop {
 				this._deps.dataBuffer.getMaxSize()
 			);
 			this._deps.dataBuffer.replaceCandles(symbol, candles);
+			// shortcut: the whole books of the window stay in memory (100 levels a side per minute, hundreds of MB over 30 days); keep only their features before enabling the flag on a long window.
 			if (this._deps.dataBuffer.marketGroups && candles[0]) {
 				this._deps.dataBuffer.setOrderBooks(
 					symbol,
