@@ -120,7 +120,8 @@ or lost, yearly at the latest):
 also be created by hand:
 
 ```bash
-kubectl -n trading-model create secret generic trading-model-backup-s3 \
+NS=trading-model-staging
+kubectl -n "$NS" create secret generic trading-model-backup-s3 \
   --from-literal=BACKUP_S3_BUCKET=s3://backups/trading-model \
   --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
   --from-literal=AWS_REGION=us-east-1 \
