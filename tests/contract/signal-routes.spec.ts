@@ -14,7 +14,7 @@ import { SIGNAL_REGISTRY } from "../../services/financial-scraper/src/config/sig
  */
 
 let baseUrl = "";
-const findForAsset = jest.fn<(query: any) => Promise<any>>();
+const findForAsset = jest.fn<Promise<any>, [any]>();
 jest.mock(
 	"../../services/financial-scraper/src/adapters/outbound/persistence/signal-store",
 	() => ({ createMySqlSignalStore: () => ({ findForAsset }) })
@@ -58,7 +58,7 @@ describe("signal contract: trader-trainer → financial-scraper", () => {
 		app.use(FINANCIAL_ROUTES({} as never, SIGNAL_REGISTRY));
 		app.use(ResponseProtocol);
 		await new Promise<void>((resolve) => {
-			server = app.listen(0, "127.0.0.1", resolve);
+			server = app.listen(0, "127.0.0.1", () => resolve());
 		});
 		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	});
