@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { AGENT_STATE_DIM } from "../../src/agent/agent-state";
-import { playEpisode } from "../../src/agent/decision-events";
+import { decisionBars, playEpisode } from "../../src/agent/decision-events";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
+import { candleSteps } from "../../src/features/feature-builder";
 import {
 	decideOnLastBar,
 	MIN_DECISION_BARS,
@@ -100,6 +101,28 @@ describe("replayModel (ADR-0079 §3)", () => {
 });
 
 describe("decideOnLastBar (ADR-0087)", () => {
+	it.each(["every-bar", "on-event"] as const)(
+		"flags the decision bars of the replay over the same series (%s)",
+		(variant) => {
+			const input = replayInput(variant);
+			const steps = candleSteps(candles.slice(0, 120));
+			const replayed = decisionBars(steps, input.genome.rl.horizon)
+				.map((index) => steps[index].timestamp)
+				.filter((time) => time >= candles[60].timestamp);
+			// Each call is stateless, as after a restart.
+			const live = candles
+				.slice(60, 120)
+				.flatMap((bar, idx) =>
+					decideOnLastBar({ ...input, candles: candles.slice(0, 61 + idx) })
+						?.decisionBar
+						? [bar.timestamp]
+						: []
+				);
+			expect(live).toEqual(replayed);
+			expect(live.length).toBeLessThan(60);
+		}
+	);
+
 	it.each(["every-bar", "on-event"] as const)(
 		"decides on the last bar of the window, the same way twice (%s)",
 		(variant) => {

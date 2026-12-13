@@ -11,7 +11,10 @@ services:
   # CPU requests divided by 4: the stack must fit the runner; this checks behaviour, not capacity.
   api-gateway: {resources: {requests: {cpu: 25m}}}
   audit-logger: {resources: {requests: {cpu: 25m}}}
-  decision-consumer: {resources: {requests: {cpu: 13m}}}
+  decision-consumer:
+    resources: {requests: {cpu: 13m}}
+    # No model is promoted in CI: boots the service with the flag on (#4182).
+    config: {FEATURE_TRAINED_DECISION_BARS: "true"}
   edge-proxy: {resources: {requests: {cpu: 13m}}}
   financial-scraper:
     resources: {requests: {cpu: 25m}}

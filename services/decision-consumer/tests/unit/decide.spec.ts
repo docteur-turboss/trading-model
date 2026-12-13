@@ -47,6 +47,7 @@ function build(
 		held?: number;
 		promoted?: (typeof MODEL)[];
 		notionalPct?: number;
+		trainedBarsOnly?: boolean;
 	} = {}
 ) {
 	const risk = {
@@ -75,6 +76,7 @@ function build(
 		risk,
 		audit,
 		windowBars: 50,
+		trainedBarsOnly: over.trainedBarsOnly,
 		allocatedCapital: 1_000_000,
 		orderLimits: {
 			orderNotionalPct: over.notionalPct ?? 1,
@@ -204,6 +206,25 @@ describe("decision tick", () => {
 			expect.objectContaining({ labels: { outcome: "hold", reason } }),
 		]);
 	});
+
+	it.each([
+		[false, false, 1],
+		[true, false, 0],
+		[true, true, 1],
+	])(
+		"with trainedBarsOnly %s and decisionBar %s sends %i intent",
+		async (trainedBarsOnly, decisionBar, sends) => {
+			decideOnLastBar.mockReturnValue({
+				barTimestamp: BAR,
+				price: 60_000,
+				position: 0.5,
+				decisionBar,
+			});
+			const { tick, risk } = build({ trainedBarsOnly });
+			await tick();
+			expect(risk.send).toHaveBeenCalledTimes(sends);
+		}
+	);
 
 	it("sends one intent per bar with a decision id fixed by symbol and bar", async () => {
 		const { tick, risk, scraper, setNow, nextBar, sent } = build();

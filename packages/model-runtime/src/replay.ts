@@ -8,6 +8,7 @@ import {
 import type { ActionSetId } from "./agent/action-mapper";
 import {
 	barsSinceInput,
+	decisionBars,
 	type HorizonGenome,
 	playEpisode,
 } from "./agent/decision-events";
@@ -211,6 +212,8 @@ export interface LastBarDecision {
 	price: number;
 	/** Simulated position (coin) after the last bar: what the model holds, whether or not it traded on this bar. */
 	position: number;
+	/** Whether the genome decides on this bar (`frameSkip`, or a detector in `on_event`). */
+	decisionBar: boolean;
 }
 
 /**
@@ -239,5 +242,8 @@ export function decideOnLastBar(input: {
 		barTimestamp: last.timestamp,
 		price: Number(last.price),
 		position: Number(agent.wallet.getPosition()),
+		decisionBar: decisionBars(steps, input.genome.rl.horizon).includes(
+			steps.length - 1
+		),
 	};
 }

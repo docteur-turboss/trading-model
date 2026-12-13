@@ -472,6 +472,7 @@ services:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
+      FEATURE_TRAINED_DECISION_BARS: ${FEATURE_TRAINED_DECISION_BARS:-false}
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
       TRAINER_MODEL_DIR: /data/checkpoints/models
