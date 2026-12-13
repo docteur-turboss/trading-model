@@ -79,6 +79,19 @@ describe("ScraperClient", () => {
 		);
 		expect(String(manifestGet.mock.calls[1][0])).toMatch(/&after=c1$/);
 	});
+	it("reads order books page after page, from 1 ms after the last one", async () => {
+		const book = (timestamp: number) => ({ timestamp, bids: [], asks: [] });
+		manifestGet
+			.mockResolvedValueOnce({ rows: [book(5)], truncated: true })
+			.mockResolvedValueOnce({ rows: [book(9)], truncated: false });
+
+		const books = await new ScraperClient(TLS).orderBooks("BTCUSDT", 0, 10);
+
+		expect(books.map((b) => b.timestamp)).toEqual([5, 9]);
+		expect(String(manifestGet.mock.calls[1][0])).toContain(
+			"from=1970-01-01T00:00:00.006Z"
+		);
+	});
 	it("throws on an empty page", async () => {
 		manifestGet.mockResolvedValue(null);
 		await expect(candles()).rejects.toThrow("Empty candle page for BTCUSDT");
