@@ -27,8 +27,7 @@ export async function runChainCli(
 	args: string[],
 	deps: ChainCliDeps
 ): Promise<number> {
-	const [command, ...rest] = args;
-	const [actor = "", from, ...reason] = rest;
+	const [command, actor = "", from, ...reason] = args;
 	const fromSequence = Number(from);
 	const valid =
 		command === "report" ||
