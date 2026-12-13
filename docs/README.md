@@ -43,7 +43,7 @@ There is no frontend for now: the admin SPA was removed until a new one is speci
 | Section | Description |
 | ------- | ----------- |
 | [Security](security/README.md) | mTLS, token auth, vulnerability reporting |
-| [Compliance](compliance/README.md) | GDPR, MiFID II, MAR, DORA documentation |
+| [Compliance](compliance/README.md) | GDPR, MiFID II, MAR documentation |
 | [Contributing](contributing/README.md) | Contribution workflow, [release](contributing/release.md), adding services, documentation standards |
 
 ## Code Documentation

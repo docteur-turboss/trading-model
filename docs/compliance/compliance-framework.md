@@ -21,19 +21,6 @@ Map of the regulations that apply to the platform. Processing activities: [Data 
 
 MiFID II and MAR controls: [Algorithmic Trading Compliance](algorithmic-trading-compliance.md); record-keeping: [Data Retention Policy](data-retention-policy.md).
 
-### 2.1 DORA Control Map
-
-DORA (Regulation (EU) 2022/2554) binds authorised financial entities, not an unauthorised natural person: this map is a good-practice reference, not an obligation.
-
-| Article | Requirement | Platform Control |
-|---|---|---|
-| **Art. 5-8** | ICT risk management framework | ISMS aligned with ISO 27001 (see [Information Security Policy](information-security-policy.md)) |
-| **Art. 9-10** | ICT incident management | [Incident Response Policy](incident-response-policy.md) with classification levels |
-| **Art. 11-13** | Digital operational resilience testing | CI/CD pipeline, contract tests, E2E tests, weekly Stryker mutation run (`mutation-testing.yml`, `break: 50`; scope in [testing standards](../standards/testing-standards.md)) |
-| **Art. 14-16** | Third-party ICT risk | [Third-Party DPAs](third-party-dpas.md) assessment |
-| **Art. 17-23** | Information sharing, register of information | Processing register maintained |
-| **Art. 24-26** | Oversight framework for critical third parties | Binance API assessed as non-critical data source; its availability from the EU after Binance's MiCA exit is tracked in [ADR-0026](../adr/0026-binance-public-market-data-kept.md) |
-
 ## 3. Regulatory Calendar
 
 | Frequency | Activity | Responsible |
