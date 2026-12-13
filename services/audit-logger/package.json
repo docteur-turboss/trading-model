@@ -28,6 +28,7 @@
     "test": "jest",
     "test:detectOpenHandles": "jest --detectOpenHandles",
     "test:coverage": "jest --coverage",
+    "stryker": "stryker run",
     "test:db": "jest -c jest.db.config.js",
     "build": "tsc",
     "dev": "ts-node src/application/index.ts"
@@ -50,6 +51,7 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
     "jest": "^30.5.2",
+    "jest-environment-node": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"

@@ -4,7 +4,7 @@ import {
 	type HttpStatusCode,
 } from "@trading-model/contracts/http-status";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
-import { ClientIdentity } from "@trading-model/primitives/primitives/auth-ids";
+import { ClientIdentity } from "@trading-model/primitives/primitives";
 import { catchSync } from "@trading-model/runtime-http/catch-error";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import type { Request, RequestHandler } from "express";

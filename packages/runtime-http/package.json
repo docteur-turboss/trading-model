@@ -24,6 +24,7 @@
     "./metrics-handler": "./dist/metrics-handler.js",
     "./readiness": "./dist/readiness.js",
     "./response-exception": "./dist/response-exception.js",
+    "./response-protocol": "./dist/response-protocol.js",
     "./run-cli": "./dist/run-cli.js",
     "./service-server-factory": "./dist/service-server-factory.js",
     "./spiffe": "./dist/spiffe.js",
@@ -54,6 +55,7 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
     "jest": "^30.5.2",
+    "jest-environment-node": "^30.5.2",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3",
     "ts-node": "^10.9.2"
@@ -61,6 +63,7 @@
   "scripts": {
     "test": "jest",
     "test:coverage": "jest --coverage",
+    "stryker": "stryker run",
     "build": "tsc"
   }
 }
