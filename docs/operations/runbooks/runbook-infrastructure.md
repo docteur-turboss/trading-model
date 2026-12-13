@@ -201,7 +201,7 @@ failed Job and rerun `bun scripts/migrate.mjs index-build` through
 
 ## StatefulSetStuckOnOldRevision
 
-`status.currentRevision` differs from `status.updateRevision` for 24 hours: the
+`status.currentRevision` differs from `status.updateRevision` for 7 days: the
 pods run an older pod template than the one applied. On `staging-local` this is
 the `partition: 1` of issue #700 (a deploy never restarts the data pods), so
 new sidecars such as the exporters do not run and `MySQLDown`, `RedisDown` and
