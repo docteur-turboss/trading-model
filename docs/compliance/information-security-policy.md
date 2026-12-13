@@ -17,7 +17,7 @@ The trading-model platform processes machine-generated financial market data and
 | Objective | Metric | Target |
 |---|---|---|
 | Prevent unauthorised access to platform services | mTLS authentication coverage | 100% of service-to-service HTTP communication (database clients excluded, ADR-0060) |
-| Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of backups and data disks at rest; database client traffic: §5.1 |
+| Ensure data integrity in transit and at rest | Encryption coverage | 100% of service-to-service HTTP in transit (TLS 1.3) and of backups; data disks: planned on the production host (ADR-0098); database client traffic: §5.1 |
 | Maintain service availability | Uptime per service | ≥ 99% over 30 days (production target, [SLO](../operations/slo.md)) |
 | Detect and respond to security incidents | Time to detect (TTD) | ≤ 15 minutes |
 | Ensure secure software development lifecycle | Critical/high vulnerabilities in production | 0 |
@@ -45,7 +45,7 @@ The trading-model platform processes machine-generated financial market data and
 |---|---|---|
 | **Critical** | Compromise would severely impact platform operations | SPIFFE CA key, database credentials, API keys (`AUTH_TOKENS`) |
 | **High** | Compromise would impact service availability or data integrity | SVIDs / trust bundle, Redis bus journal and dead streams, audit trail (MySQL) |
-| **Medium** | Compromise would cause limited operational impact | Market data (candles, trades, tickers), training checkpoints, risk-execution state, model evaluations |
+| **Medium** | Compromise would cause limited operational impact | Market data (candles, tickers), training checkpoints, risk-execution state, model evaluations |
 | **Low** | Compromise has negligible impact | Public documentation, TypeDoc output, example configurations |
 
 ### 4.2 Asset Inventory
