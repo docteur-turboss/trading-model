@@ -169,8 +169,8 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Field | Value |
 | ----- | ----- |
 | Role | Holds the verified head of the audit hash chain (`AUDIT_ANCHOR_*`), Object Lock |
-| Data sent | Chain head hash and sequence number, no event content |
+| Data sent | Chain head hash and sequence number, no event content; chain-loss acknowledgements (first lost sequence and reason, which names the operator by pseudonym, register activity 8), not encrypted before upload |
 | Region | Operator-set (`AUDIT_ANCHOR_REGION`): `deploy.yml` checks it against the EU list (error in production, warning elsewhere; also read from the existing `audit-anchor-s3` Secret when the variable is empty). Provider and region: to be confirmed by the operator |
-| Processor? | Hashes only, no personal data; a DPA is advised if the provider also hosts the backups |
+| Processor? | Yes (Art. 28): the provider can read the operator pseudonym of the acknowledgements, so a DPA is required (to be confirmed by the operator) |
 | Mechanism | Same as the off-site store (to be confirmed by the operator) |
 | Signed by | Operating entity |
