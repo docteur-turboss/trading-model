@@ -14,7 +14,7 @@ TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
 DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
-K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model}"
+K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
 METRICS_FILE="${METRICS_FILE:-}"
 
 while [[ $# -gt 0 ]]; do

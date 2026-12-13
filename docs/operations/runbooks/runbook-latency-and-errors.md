@@ -19,7 +19,7 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 ### Diagnosis
 
 ```bash
-NS=trading-model
+NS=trading-model-staging
 JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
@@ -62,7 +62,7 @@ Common causes:
 
 The alert resolves once the 5 min P95 stays under 5 s.
 
-## HighErrorRate
+## SLOAvailability
 
 ### Diagnosis
 
@@ -107,7 +107,7 @@ job (Grafana: SLO dashboard, "Error Budget Remaining").
 ### Remediation
 
 Apply the [error budget policy](../slo.md#error-budget-policy). Find the cause with
-the [HighErrorRate](#higherrorrate) diagnosis; the budget recovers only as old
+the [SLOAvailability](#sloavailability) diagnosis; the budget recovers only as old
 errors leave the 30-day window.
 
 Open an [incident](../on-call.md) if a critical burn-rate alert is not

@@ -17,16 +17,17 @@ left: the driver has not renewed it. Services re-read `tls.crt`, `tls.key` and
 ## Diagnosis
 
 ```bash
+NS=trading-model-staging
 # 1. The certificate a workload presents (no openssl CLI in service images)
-kubectl exec -n trading-model deployment/audit-logger -c audit-logger -- \
+kubectl exec -n "$NS" deployment/audit-logger -c audit-logger -- \
   node -e 'console.log(new (require("crypto").X509Certificate)(require("fs").readFileSync("/var/run/secrets/spiffe.io/tls.crt")).validTo)'
 
 # 2. Requests of the driver: Approved and Ready, or the reason they are not
-kubectl get certificaterequests -n trading-model --sort-by=.metadata.creationTimestamp | tail
-kubectl get issuer spiffe-ca certificate spiffe-ca -n trading-model   # CA Issuer and its CA READY
+kubectl get certificaterequests -n "$NS" --sort-by=.metadata.creationTimestamp | tail
+kubectl get issuer spiffe-ca certificate spiffe-ca -n "$NS"   # CA Issuer and its CA READY
 
 # 3. Mount errors of a pod that does not start
-kubectl describe pod -n trading-model <pod> | grep -A5 -i 'MountVolume'
+kubectl describe pod -n "$NS" <pod> | grep -A5 -i 'MountVolume'
 
 # 4. Logs of cert-manager and of the CSI driver on the pod's node
 kubectl logs -n cert-manager deployment/cert-manager --since=30m | grep -iE 'error|spiffe-ca'
@@ -44,5 +45,5 @@ creates a new CA; restart every Deployment so that each pod holds a certificate
 and a `ca.crt` of the new CA:
 
 ```bash
-kubectl rollout restart deployment -n trading-model
+kubectl rollout restart deployment -n "$NS"
 ```

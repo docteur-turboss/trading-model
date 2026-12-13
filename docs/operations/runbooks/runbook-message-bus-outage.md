@@ -6,10 +6,12 @@
 
 The bus is a library in each service over the shared Redis ([ADR-0073](../../adr/0073-message-bus-as-a-redis-streams-library.md)); there is no broker service to restart. Journal key: `trading-model:message-manager:journal:<topic>`, one consumer group per subscriber service. Inspect a backlog with `XPENDING <journal key> <service>`; never `KEYS`. Messages for a service that is down wait up to the 24 h trim of the journal.
 
+Commands below use `NS=trading-model-staging`.
+
 ## Initial Triage
 
 1. Redis: [runbook-database-failover#redis-outage](runbook-database-failover.md#redis-outage).
-2. Logs of the publisher or subscriber (`kubectl logs -n trading-model deployment/<service>`).
+2. Logs of the publisher or subscriber (`kubectl logs -n "$NS" deployment/<service>`).
 
 ## Common Causes
 
@@ -33,7 +35,7 @@ Consumers reconnect on their own; publishes refused meanwhile are logged by the 
 **Retired topic or a service that dropped a topic (issue #2479):** its consumer group never drains. Remove it by hand once the code without the topic runs everywhere (no N-1 left), on `redis-0` as the ACL user `operator` (only `XGROUP` and `SREM` under the bus prefix), once per group of the topic:
 
 ```sh
-kubectl exec -n trading-model redis-0 -c redis -- sh -c '
+kubectl exec -n "$NS" redis-0 -c redis -- sh -c '
 P=trading-model:message-manager
 export REDISCLI_AUTH="$REDIS_INTERNAL_PASSWORD"
 redis-cli --tls --cacert /etc/redis-tls/ca.crt --sni redis -p 6380 --user operator XGROUP DESTROY "$P:journal:<topic>" <service>
@@ -76,7 +78,7 @@ node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic>
 
 ```bash
 # 1. Readiness of the affected service
-kubectl exec -n trading-model deployment/<service> -- wget -qO- http://localhost:3001/health/ready
+kubectl exec -n "$NS" deployment/<service> -- wget -qO- http://localhost:3001/health/ready
 
 # 2. Pending entries drain: `XPENDING <journal key> <service>` falls to 0, JournalBacklogOld resolves
 ```

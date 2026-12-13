@@ -9,8 +9,9 @@ before changing anything**.
 ## Get the report
 
 ```bash
-POD=$(kubectl get pods -n trading-model -l app.kubernetes.io/component=audit-logger -o jsonpath='{.items[0].metadata.name}')
-kubectl exec -n trading-model "$POD" -c audit-logger -- \
+NS=trading-model-staging
+POD=$(kubectl get pods -n "$NS" -l app.kubernetes.io/component=audit-logger -o jsonpath='{.items[0].metadata.name}')
+kubectl exec -n "$NS" "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js report > chain-report.json
 ```
 
@@ -37,7 +38,7 @@ The alert is expected and the lost events are a real loss. Once the restore
 is explained, record it (immutable, listed in every later report):
 
 ```bash
-kubectl exec -n trading-model "$POD" -c audit-logger -- \
+kubectl exec -n "$NS" "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <first lost sequence> "restore of <date>, incident <id>"
 ```
 

@@ -11,7 +11,7 @@ An exporter that cannot log in reports its database down: `MySQLDown` and
 password. Look at the exporter logs first:
 
 ```bash
-NS=trading-model
+NS=trading-model-staging
 kubectl -n $NS logs mysql-0 -c mysqld-exporter --tail=20     # "Access denied" = user
 kubectl -n $NS logs redis-0 -c redis-exporter --tail=20      # "WRONGPASS" = user
 ```

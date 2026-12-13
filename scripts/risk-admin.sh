@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-NAMESPACE=${NAMESPACE:-trading-model}
+NAMESPACE=${NAMESPACE:-trading-model-staging}
 DRY_RUN=${DRY_RUN:-false}
 
 die() { echo "[risk-admin] ERROR: $*" >&2; exit 1; }

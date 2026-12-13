@@ -13,7 +13,7 @@ with the symbol and the error); the previous models stay valid.
 ### Diagnosis
 
 ```bash
-NS=trading-model
+NS=trading-model-staging
 # 1. Failures and their error message
 kubectl -n $NS logs deploy/trader-trainer --tail=500 | grep -E "Training failed|Training complete"
 
@@ -69,7 +69,6 @@ The GA runs in a worker thread: a slow genome evaluation does not block the
 loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
 
 ```bash
-NS=trading-model
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
   'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'
 ```
@@ -127,7 +126,6 @@ alerts of the same job: look at them in Prometheus.
 ### Diagnosis
 
 ```bash
-NS=trading-model
 # 1. What the sessions end with: "Training failed" (with the error), "Training
 #    complete" then "Model stored" / "Failed to store model artifact" /
 #    "Model not stored", or "Market data is stale: training paused"
@@ -226,7 +224,6 @@ increase after a `training.model.published`.
 ### Diagnosis
 
 ```bash
-NS=trading-model
 kubectl -n $NS logs deployment/model-evaluator -c model-evaluator --tail=200
 kubectl -n $NS get pods -l app.kubernetes.io/component=model-evaluator
 ```

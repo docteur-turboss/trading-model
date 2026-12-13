@@ -508,7 +508,7 @@ tests:
             exp_annotations: &availability-slo-fast-burn-rate-exceeded
               summary: 'Availability SLO fast burn rate exceeded'
               description: '5xx ratio > 14.4% over both 1h and 5m (14.4x the 1% budget of the 99% SLO). Probes (/ping, /health/ready, /metrics) are not counted.'
-              runbook_url: &latency-and-errors-higherrorrate-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
+              runbook_url: &latency-and-errors-sloavailability-runbook 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#sloavailability'
       - *loki-rejects-or-drops-log-lines
       - eval_time: 100m
         alertname: TrainingCompletionRateCritical
@@ -600,7 +600,7 @@ tests:
             exp_annotations:
               summary: 'Availability SLO slow burn rate exceeded'
               description: '5xx ratio > 6% over both 6h and 30m (6x the 1% budget of the 99% SLO). Probes are not counted.'
-              runbook_url: *latency-and-errors-higherrorrate-runbook
+              runbook_url: *latency-and-errors-sloavailability-runbook
       - eval_time: 100m
         alertname: TrainingCompletionRateLow
         exp_alerts: []
