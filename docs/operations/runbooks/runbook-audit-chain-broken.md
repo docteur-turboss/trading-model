@@ -38,10 +38,11 @@ is explained, record it (immutable, listed in every later report):
 
 ```bash
 kubectl exec -n trading-model "$POD" -c audit-logger -- \
-  node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <first lost sequence> "restore of <date>, incident <id>"
+  node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <operator> <first lost sequence> "restore of <date>, incident <id>"
 ```
 
-The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
+`<operator>` is a pseudonym (`op-01`, `[A-Za-z0-9_-]{1,64}`), stored with the
+reason. The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
 the report before new events are appended, afterwards the `chainSequence` of the
 first event received since the restore. It must lie within
 `verification.lost` (`from` to `to`) of the report: any other value, or a chain
