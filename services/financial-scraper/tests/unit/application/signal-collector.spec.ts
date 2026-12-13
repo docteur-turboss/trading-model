@@ -264,6 +264,30 @@ describe("SignalCollector", () => {
 		).rejects.toThrow("no backfill");
 	});
 
+	it("classes every document of an all-litigation source as litigation", async () => {
+		const adapters = new Map<string, DocumentAdapter>([
+			[
+				"test-documents",
+				{
+					dimensions: ["social"],
+					normalizeDocuments: () => [{ ...DOCUMENT, text: "Acme" }],
+				},
+			],
+		]);
+
+		await collector({ adapters }).collect({
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			allLitigation: true,
+		});
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				enrichment: { assetIds: [], eventTypes: ["litigation"] },
+			}),
+		]);
+	});
+
 	it("stores no title and no URL path for a source that names persons", async () => {
 		const source = {
 			...ONE_REQUEST,

@@ -330,7 +330,10 @@ export class SignalCollector {
 							.update(JSON.stringify([source.id, key]))
 							.digest("hex"),
 						sourceId: source.id,
-						enrichment: enrich(text, this._deps.assets.values()),
+						enrichment: enrich(
+							source.allLitigation ? `${text}\nlitigation` : text,
+							this._deps.assets.values()
+						),
 					}));
 				result = "store_error";
 				await this._deps.documents.save(documents);

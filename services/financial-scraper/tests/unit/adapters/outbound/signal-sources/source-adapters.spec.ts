@@ -17,6 +17,7 @@ import { SEC_EDGAR_COMPANY_CONCEPT } from "../../../../../src/adapters/outbound/
 import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/signal-sources/treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
+import { enrich } from "../../../../../src/domain/enrichment";
 import type { SourceAdapter } from "../../../../../src/domain/ports/signal-source.port";
 
 /**
@@ -629,5 +630,6 @@ describe("courtlistener-dockets", () => {
 			},
 		]);
 		expect(JSON.stringify(documents)).not.toMatch(/Doe|Acme/);
+		expect(enrich(documents[1].text, []).eventTypes).toEqual(["litigation"]);
 	});
 });

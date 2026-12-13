@@ -9,6 +9,7 @@ describe("enrich", () => {
 	it.each([
 		["Apple sued over patents", ["AAPL"], ["litigation"]],
 		["Apple Inc.: a class-action Lawsuit", ["AAPL"], ["litigation"]],
+		["States sue Apple; jury to indict", ["AAPL"], ["litigation"]],
 		["apple harvest issue, Applebee's pursued growth", [], []],
 	])("%s", (text, assetIds, eventTypes) => {
 		expect(enrich(text, ASSETS)).toEqual({ assetIds, eventTypes });

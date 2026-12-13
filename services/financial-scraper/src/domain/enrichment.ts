@@ -4,7 +4,7 @@ import type { Asset } from "@trading-model/contracts/wire/signals";
 export const ENRICHER = { tool: "keyword-rules", version: "1" } as const;
 
 const LITIGATION =
-	/\b(lawsuits?|litigation|su(es|ed|ing)|indict(s|ed|ment|ments)|class[ -]action|complaints?)\b/i;
+	/\b(lawsuits?|litigation|su(e|es|ed|ing)|indict(|s|ed|ment|ments)|class[ -]action|complaints?)\b/i;
 
 /** Whole word, case-sensitive: "apple" the fruit is not "Apple". */
 const names = (text: string, name: string) =>
