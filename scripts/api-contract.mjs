@@ -33,7 +33,6 @@ const CALLERS = {
 
 /** Service-to-service routes kept without a caller, each with its reason. */
 const AWAITING_CALLER = {
-	// ScraperClient.orderBooks (model-runtime) is ready; the trainer reads it with its order book input group (ADR-0099).
 	"financial-scraper GET /v2/order-books/symbols/:symbol": "trainer input group, issue #4181",
 	// The decision consumer (ADR-0087) sends intents and never cancels: an order ends by its own expiry or by the operator.
 	"risk-execution POST /orders/:clientOrderId/cancel": "no decision consumer cancel yet",
