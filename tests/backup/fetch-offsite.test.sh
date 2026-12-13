@@ -177,7 +177,7 @@ for key in mysql checkpoints risk; do
 	done
 done
 check "restore-k8s.sh finds every component of ${GOOD} through its manifest, checksums verified" "$layout"
-check "prints the restore command" said "restore-k8s.sh  --components"
+check "prints the restore command" said "restore-k8s.sh --components"
 
 echo "--timestamp"
 check "a run without manifest is refused even with --timestamp" \
@@ -212,6 +212,8 @@ pitr_fetched() {
 		said "restore-k8s.sh --until"
 }
 check "the run, its starting points and only the archives that can follow it (${GOOD}) are fetched" pitr_fetched
+check "--pitr --timestamp still fetches the later checkpoints (#4164)" \
+	fetched "$WORK/fetched-pitr-ts" "$expected" --pitr --timestamp "$GOOD"
 check "--pitr --components mysql fetches the MySQL files only" \
 	fetched "$WORK/fetched-pitr-mysql" "$(printf '%s\n' \
 		"manifests/manifest_${GOOD}.json.age" \

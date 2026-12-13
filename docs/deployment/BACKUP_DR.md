@@ -41,7 +41,7 @@ The CronJob `db-backup` (`deploy/k8s/jobs/backup-cronjob.yaml`) runs daily at
 `checkpoints` and `risk` are dumped by the CronJob
 `db-backup-volumes` at minutes 5 and 35 into `staging/` on `backup-data`;
 `db-backup` takes into its run the dumps staged less than 4 h before
-(ADR-0094), and `db-backup-incremental` the checkpoints staged less than 1 h
+(ADR-0094), and `db-backup-incremental` the checkpoints staged less than 30 min
 before.
 
 ```bash
@@ -304,7 +304,7 @@ and Prometheus scrapes them (job `backup-metrics`).
 | `BackupFailed`            | a component's last success is older than 25 h                                |
 | `BackupComponentMissing`  | a component (mysql, checkpoints, risk on K8s) reports nothing |
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
-| `BackupIncrementalStale`  | a binlog archive last succeeded more than 2 h ago (2 × the interval) |
+| `BackupIncrementalStale`  | a binlog archive or a checkpoints copy last succeeded more than 2 h ago |
 | `BackupIncrementalMissing` | the binlog component reported nothing for 2 h                        |
 | `BackupIncrementalFailed` | the last incremental run could not archive the binlog or the checkpoints (warning; the next run retries) |
 | `BackupPitrGap`           | the binlog chain has a break after the newest daily dump: no `--until` past it, until the next daily dump (stays firing while the runs succeed again) |
@@ -392,7 +392,9 @@ the newest run holding its manifest and every file of the requested components.
 It exits 1 when the bucket is unreachable or holds no complete run, and prints
 the restore command. `--pitr` also fetches the `.pitr` starting points and the
 binlog archives after the run; for an instant older than the newest run,
-add `--timestamp` of the newest run taken before it.
+add `--timestamp` of the newest daily run taken before it. The checkpoints runs
+newer than the selected run are copied too (the newest one, all of them with
+`--pitr`), so restore without `--timestamp`.
 
 ```bash
 # Same variables as the db-backup CronJob (Secret trading-model-backup-s3)
@@ -402,11 +404,11 @@ bash scripts/fetch-offsite.sh --dry-run                 # runs in the bucket, co
 bash scripts/fetch-offsite.sh --dest ./restore          # newest complete run
 bash scripts/fetch-offsite.sh --dest ./restore --timestamp 2026-10-01_020000 --components mysql
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --timestamp <TS printed by fetch-offsite.sh>
+  bash scripts/restore-k8s.sh
 # Long tiers of a tiered bucket (ADR-0032): the MySQL dump mysql-core (audit trail included)
 bash scripts/fetch-offsite.sh --dest ./restore --tier monthly --components mysql-core --timestamp 2025-09-01_020000
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
-  bash scripts/restore-k8s.sh --timestamp <TS> --components mysql-core
+  bash scripts/restore-k8s.sh --components mysql-core
 # Point-in-time: the run and the archives after it
 bash scripts/fetch-offsite.sh --dest ./restore --pitr
 BACKUP_DIR=./restore K8S_NAMESPACE=trading-model BACKUP_AGE_IDENTITY=~/backup-key.txt \
@@ -595,8 +597,8 @@ credentials of the cloud account (not the ones stored in the cluster);
    BACKUP_DIR=./restore BACKUP_AGE_IDENTITY=~/backup-key.txt bash scripts/restore-k8s.sh --until <instant>
    ```
 
-   Without `--pitr`, restore with `--timestamp` of the fetched run instead of
-   `--until`. Then acknowledge the audit chain loss
+   Without `--pitr`, restore without `--until` nor `--timestamp`: the newer
+   checkpoints fetched are then taken. Then acknowledge the audit chain loss
    ([Restore Procedures](#restore-procedures)); never edit `audit_events` by hand.
    `restore-k8s.sh` also restores `risk` and the trainer checkpoints.
 

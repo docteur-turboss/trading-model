@@ -44,7 +44,7 @@ whose data is lost is back within the data-store RTO, not the tier RTO.
 
 **Data RPO, as committed (ADR-0031):** the databases are recovered to within
 **1 hour** of an incident: MySQL `financial_scraper`, audit trail included
-(hourly binlog archives,
+(binlog archives every 30 min,
 point-in-time restore over the last 72 hours, daily backups for 30 days before
 that). This is the
 RPO of the data behind every tier: the ≤ 5 minutes of T2 (audit-logger) is not
@@ -77,7 +77,7 @@ met for its data, which is recovered to within 1 hour.
 
 1. **Detection:** Prometheus alert `MySQLDown`
 2. **Response:** Kubernetes reschedules the `mysql` StatefulSet pod; its volume follows it
-3. **Recovery:** restore if the volume is lost: daily dump plus hourly binlog archives, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031)
+3. **Recovery:** restore if the volume is lost: daily dump plus binlog archives every 30 min, `restore-k8s.sh --until <instant>` (§2.2, ADR-0031)
 4. **Verification:** `scripts/verify-restore-k8s.sh` after a restore, readiness of financial-scraper and audit-logger
 
 #### 3.2.3 SVID Issuance Outage

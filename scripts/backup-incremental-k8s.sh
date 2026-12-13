@@ -121,7 +121,7 @@ for part in "${PARTS[@]}"; do
   case "$part" in
     mysql)                   archive_binlogs ;;
     # A run of its own in a manifest, so that resolve_backup picks it.
-    checkpoints)             adopt_dump checkpoints 3600 ;;
+    checkpoints)             adopt_dump checkpoints 1800 ;;
     *)                       fail "Unknown component: ${part}"; write_metric "$part" 0 ;;
   esac
 done

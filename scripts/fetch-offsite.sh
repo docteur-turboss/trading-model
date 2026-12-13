@@ -63,11 +63,11 @@ pitr_archives() {
   done
 }
 
-# Checkpoints-only runs after run `$1` (none with --timestamp): the newest, or
+# Checkpoints-only runs after run `$1`: the newest (none with --timestamp), or
 # with --pitr all of them, for restore-k8s.sh --until to pick from.
 newer_checkpoints() {
   local ts
-  [[ -z "$TIMESTAMP" && " ${PARTS[*]} " == *" checkpoints "* ]] || return 0
+  { [ -z "$TIMESTAMP" ] || $PITR; } && [[ " ${PARTS[*]} " == *" checkpoints "* ]] || return 0
   while read -r ts; do
     if [[ "$ts" > "$1" ]] && grep -qxF "$(component_files checkpoints "$ts")" <<<"$LISTING" &&
       grep -qxF "manifests/manifest_${ts}.json.age" <<<"$LISTING"; then
@@ -221,9 +221,8 @@ done
 
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
-point="--timestamp ${SELECTED}"
-# Without --timestamp, restore-k8s.sh takes the newer checkpoints by itself.
-[ -z "$NEWER" ] || point=""
-! $PITR || point="--until <instant, UTC>"
+# No --timestamp: restore-k8s.sh would then skip the newer checkpoints.
+point=""
+! $PITR || point="--until <instant, UTC> "
 banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \
-  "  bash scripts/restore-k8s.sh ${point} --components $(IFS=,; echo "${PARTS[*]}")"
+  "  bash scripts/restore-k8s.sh ${point}--components $(IFS=,; echo "${PARTS[*]}")"

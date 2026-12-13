@@ -352,7 +352,7 @@ spec:
               httpd -f -p 9118 -h /tmp/metrics &
               HTTPD_PID=$!
               # backup.prom (daily db-backup) and backup-incremental.prom
-              # (hourly db-backup-incremental, series labelled run="incremental").
+              # (db-backup-incremental every 30 min, series labelled run="incremental").
               while true; do
                 if ls /metrics/*.prom >/dev/null 2>&1; then
                   cat /metrics/*.prom > /tmp/metrics/metrics.tmp
