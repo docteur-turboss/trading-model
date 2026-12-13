@@ -76,6 +76,7 @@ bash scripts/rotate-secrets.sh --component tokens      # AUTH_TOKENS entry API_K
 bash scripts/rotate-secrets.sh --component mysql       # MYSQL_PASSWORD (user scraper)
 bash scripts/rotate-secrets.sh --component migrator    # MYSQL_MIGRATE_PASSWORD
 bash scripts/rotate-secrets.sh --component retention   # MYSQL_RETENTION_PASSWORD
+bash scripts/rotate-secrets.sh --component audit       # MYSQL_AUDIT_PASSWORD (user audit-logger)
 DRY_RUN=true bash scripts/rotate-secrets.sh --component tokens
 ```
 
@@ -89,5 +90,4 @@ earlier run stopped midway) is refused: run
 Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
 single `mysql` pod: quiet window, then rerun `db-migrate-user`); every
 `REDIS_*_PASSWORD` (`ACL SETUSER <user> >new` on every data node, Secret,
-restart the consumer, `ACL SETUSER <user> <old`; ADR-0047);
-`MYSQL_AUDIT_PASSWORD` (Secret, rerun `db-migrate-user`, restart audit-logger).
+restart the consumer, `ACL SETUSER <user> <old`; ADR-0047).
