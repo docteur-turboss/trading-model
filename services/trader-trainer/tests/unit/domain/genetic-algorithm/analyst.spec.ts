@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { policyNetworkConfig } from "@trading-model/model-runtime/replay";
+import { toAssetSignal } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
 import {
 	type AnalystGenome,
@@ -106,5 +107,38 @@ describe("analyst (ADR-0076 §3)", () => {
 		expect(analyst.bounds).toHaveLength(analyst.classes - 1);
 		expect(network.outputDim).toBe(analyst.classes);
 		expect(result.bestGenome.trainedWeights?.length).toBeGreaterThan(0);
+	});
+
+	it("leaves the analysts unchanged without the flag; with it, emits a bounded signal vector (#4185)", async () => {
+		const steps = series(120);
+		const run = (signalVector?: boolean) =>
+			runAnalystSession(
+				[{ id: "w", train: steps.slice(0, 80), validation: steps.slice(80) }],
+				{
+					generations: 2,
+					populationSize: 4,
+					timeBudgetMs: 60_000,
+					signalVector,
+				}
+			);
+		const [before, off, on] = [await run(), await run(false), await run(true)];
+		expect(off.bestGenome).toEqual(before.bestGenome);
+		expect(off.bestGenome.analyst.output).toBeUndefined();
+
+		const { analyst, network, trainedWeights } = on.bestGenome;
+		expect(analyst.output).toBe("vector");
+		expect(network.outputDim).toBe(7);
+		const nn = new NeuralNetwork(policyNetworkConfig(network));
+		nn.setWeights(new Float32Array(trainedWeights ?? []));
+		const [score, confidence, volatility, liquidity, horizon] = toAssetSignal(
+			nn.forward(steps[0].features.toFloat32Array()).output,
+			undefined,
+			analyst
+		);
+		expect(Math.abs(score)).toBeLessThanOrEqual(1);
+		expect(confidence).toBeGreaterThanOrEqual(0);
+		expect(confidence).toBeLessThanOrEqual(1);
+		expect(Math.min(volatility, liquidity)).toBeGreaterThanOrEqual(0);
+		expect(horizon).toBe(analyst.horizon / 24);
 	});
 });

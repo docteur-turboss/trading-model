@@ -11,7 +11,7 @@
  * same limits, so the same exposure cap).
  *
  *   bun scripts/sector-bench.ts --data a.json,b.json,...[;c.json,...] --out seed0.json [--seed 0]
- *     [--window 2000] [--test 1500: ADR-0069 needs 1440 bars] [--population 20] [--generations 30]
+ *     [--vector] [--window 2000] [--test 1500: ADR-0069 needs 1440 bars] [--population 20] [--generations 30]
  *   bun scripts/sector-bench.ts --merge seed0.json,seed1.json,seed2.json
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -25,7 +25,10 @@ import {
 	type AllocatorSector,
 	runAllocatorSession,
 } from "../src/domain/genetic-algorithm/allocator";
-import { runAnalystSession } from "../src/domain/genetic-algorithm/analyst";
+import {
+	analystFitness,
+	runAnalystSession,
+} from "../src/domain/genetic-algorithm/analyst";
 import type { LamarckGenome } from "../src/domain/genetic-algorithm/genome";
 import { SIMULATOR_PARAMS } from "../src/domain/genetic-algorithm/rl-backend";
 import { runManagerSession } from "../src/domain/genetic-algorithm/sector-manager";
@@ -56,6 +59,7 @@ async function measure(seed: number): Promise<SeedResult> {
 		generations: Number(arg("generations", "30")),
 		populationSize: Number(arg("population", "20")),
 		seedOffset: seed,
+		signalVector: process.argv.includes("--vector"),
 	};
 	const groups = arg("data")
 		.split(";")
@@ -89,7 +93,11 @@ async function measure(seed: number): Promise<SeedResult> {
 		for (const { windowSet } of sets) {
 			analysts.push(await runAnalystSession([windowSet], settings));
 		}
-		analystTest.push(...analysts.map((run) => run.bestFitness));
+		analystTest.push(
+			...analysts.map((run, idx) =>
+				analystFitness(run.bestGenome, sets[idx].windowSet.test, false)
+			)
+		);
 		const genomes = analysts.map((run) => run.bestGenome);
 		const windowSets = sets.map((set) => set.windowSet);
 		const { bestGenome } = await runManagerSession(

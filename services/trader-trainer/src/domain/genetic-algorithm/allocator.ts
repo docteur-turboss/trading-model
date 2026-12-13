@@ -5,6 +5,7 @@ import {
 	clipAllocation,
 	poolSignals,
 	sectorDecision,
+	signalWidth,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
 import {
@@ -108,7 +109,7 @@ export async function runAllocatorSession(
 		);
 	}
 	const widths = sectors.map(({ analysts }) =>
-		Math.max(...analysts.map((item) => item.network.outputDim))
+		Math.max(...analysts.map(signalWidth))
 	);
 	const population = Array.from(
 		{ length: settings.populationSize },

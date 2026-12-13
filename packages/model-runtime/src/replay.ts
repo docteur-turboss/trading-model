@@ -41,6 +41,8 @@ import {
 
 /** The genes of a manifest genome (ADR-0022) that decide how the model plays. */
 export interface PolicyGenome {
+	/** Analyst models only: how its outputs are read. */
+	analyst?: { output?: "distribution" | "vector"; horizon: number };
 	network: {
 		inputDim: number;
 		outputDim: number;
