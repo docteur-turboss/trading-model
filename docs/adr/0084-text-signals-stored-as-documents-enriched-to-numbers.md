@@ -40,8 +40,8 @@ Text raises questions numbers do not:
    | **C. Local LLM** (7-8 B parameters, quantized, llama.cpp-type server) | Estimate seconds to tens of seconds per text on CPU: 1-3 h CPU a day; 5-8 GB memory | High: pre-training data after much of the history | No | Varies (some Apache 2.0, some community licences) | Good, flexible (entities, event types, structured output) | New service, image and manifests; no GPU in the cluster |
    | **D. External LLM API** (example: Claude Haiku 5.5, $0.10 / $0.50 per million input / output tokens, batches -50 %) | About $0.11 a day, $3.4 a month ($1.7 in batch); grows linearly with volume | High: knowledge cutoff after the history | Yes: the provider processes the texts (a processor for personal data, DPA needed) | Provider terms of use | Best, flexible | First outbound secret and egress rule of the collector; the provider retires models, so the tool version changes under us |
 
-   Chosen for the first step: **B**, with A's rules for event types where a keyword is enough. It is the only option with no data leaving the cluster, a fixed tool version, a bounded look-ahead bias and no monthly bill, at a CPU cost the collector absorbs. D is the cheapest to build and the best on quality, but its look-ahead bias makes past values unusable for training, and court texts would leave the cluster.
-8. **Sequence.** Implementation issues (migration and table, `rss` adapter and first source, enrichment step, entity aliases in the registry) are opened once #1464 reports (tool chosen: B). If #1464 shows numeric signals do not help the model, text signals wait for a consumer that uses them (the agent hierarchy of ADR-0076).
+   Chosen for the first step: **A, keyword rules only** (owner decision on #2964, 2026-12-09, replaces B): no model, no native dependency, no separate image. The rules (`services/financial-scraper/src/domain/enrichment.ts`, own keyword list, no third-party lexicon) run at collection; tool and version are stored with the document. `news_sentiment_mean` waits for a later issue, which chooses its tool.
+8. **Sequence.** Implementation issues (migration and table, `rss` adapter and first source, enrichment step, entity aliases in the registry) are opened once #1464 reports (tool chosen: A). If #1464 shows numeric signals do not help the model, text signals wait for a consumer that uses them (the agent hierarchy of ADR-0076).
 
 ## Alternatives Considered
 
@@ -61,4 +61,3 @@ Text raises questions numbers do not:
 - A tool change starts a new metric with no history: a model trained on it needs time before the metric is useful.
 - No text is served or kept beyond 90 days: a better tool later cannot reprocess old documents (by design, decision 4).
 - Copyright and personal-data risk is kept low by storing no body and no names, but each text source still needs its terms read, and court sources a check that the stored fields name no one.
-- Option B adds a model file (110-440 MB) and the native `onnxruntime-node` dependency to the financial-scraper image; the licence of the chosen weights is read before the implementation, under the ADR-0075 order.

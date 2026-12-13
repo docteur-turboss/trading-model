@@ -1,10 +1,13 @@
+import type { enrich } from "../enrichment";
 import type { DocumentRecord } from "./signal-source.port";
 
 /** A document behind a text signal (ADR-0084): no body, no party or author name. */
-interface SignalDocument extends Omit<DocumentRecord, "key"> {
+interface SignalDocument extends Omit<DocumentRecord, "key" | "text"> {
 	/** sha256 of source and feed item id or URL. */
 	id: string;
 	sourceId: string;
+	/** Result of `ENRICHER` on the title and description, read in memory. */
+	enrichment: ReturnType<typeof enrich>;
 }
 
 /** Document persistence (MySQL `signal_documents`, migration 014). */

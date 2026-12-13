@@ -100,6 +100,7 @@ const DOCUMENT = {
 	key: "g1",
 	url: "https://a.test/1",
 	title: "t",
+	text: "Acme sued",
 	publishedAt: null,
 	contentHash: "h",
 	language: null,
@@ -248,12 +249,13 @@ describe("SignalCollector", () => {
 
 		await collector().collect(source);
 
-		const { key, ...record } = DOCUMENT;
+		const { key, text, ...record } = DOCUMENT;
 		expect(saveDocuments).toHaveBeenCalledWith([
 			{
 				...record,
 				id: expect.stringMatching(/^[0-9a-f]{64}$/),
 				sourceId: "test-source",
+				enrichment: { assetIds: [], eventTypes: ["litigation"] },
 			},
 		]);
 		expect(save).not.toHaveBeenCalled();

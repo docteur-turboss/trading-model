@@ -18,6 +18,7 @@ import {
 } from "../config/metrics";
 import { fillAssetHoles } from "../config/signal-registry";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
+import { enrich } from "../domain/enrichment";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
 	type DocumentAdapter,
@@ -319,7 +320,7 @@ export class SignalCollector {
 				// Document ids hash the source and the item key: a replay stores nothing twice.
 				const documents = adapter
 					.normalizeDocuments(payload)
-					.map(({ key, ...record }) => ({
+					.map(({ key, text, ...record }) => ({
 						...record,
 						...(source.namesPersons && {
 							title: "",
@@ -329,6 +330,7 @@ export class SignalCollector {
 							.update(JSON.stringify([source.id, key]))
 							.digest("hex"),
 						sourceId: source.id,
+						enrichment: enrich(text, this._deps.assets.values()),
 					}));
 				result = "store_error";
 				await this._deps.documents.save(documents);
