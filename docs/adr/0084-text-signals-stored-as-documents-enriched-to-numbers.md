@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0036](./0036-multi-dimension-signals-mvp.md) (schema v1, "text needs schema v2 with an enrichment step"), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand/contract), [ADR-0051](./0051-mysql-retention-cronjob.md) (retention), [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) (N-1 compatibility), [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md) (licence order), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point in time), [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) (agent hierarchy), [ADR-0081](./0081-signal-inputs-to-the-network.md) (signal inputs to the network)
-**Verified by:** manual review 2026-11-20 (owner decision at the review of PR #1471: option B, 90 days; no code yet, the implementation issues name their checks)
+**Verified by:** manual review 2026-11-20 (owner decision at the review of PR #1471: option B, 90 days; replaced by option A on 2026-12-09 (#2964), checked by `services/financial-scraper/tests/unit/domain/enrichment.spec.ts`)
 
 ## Context
 
