@@ -200,7 +200,7 @@ volume_file() {
 }
 
 # Component `$1` of this run: the dump db-backup-volumes staged less than `$2`
-# seconds ago. A link, not a move: the daily and hourly runs both take it.
+# seconds ago. A link, not a move: the daily and incremental runs both take it.
 adopt_dump() {
   local key="$1" max_age="$2" rel staged epoch sum
   rel=$(volume_file "$1")
@@ -257,6 +257,24 @@ manifest_of() {
 manifests_newest_first() {
 	find "${BACKUP_DIR}/manifests" -maxdepth 1 -type f \
 		\( -name 'manifest_*.json' -o -name 'manifest_*.json.age' \) 2>/dev/null | sort -r
+}
+
+# newest_manifest_holding <key>...: newest run manifest listing one of them (the
+# runs of db-backup-incremental hold checkpoints only). One that cannot be read
+# is returned as is, for the caller to refuse.
+newest_manifest_holding() {
+	local manifest content key
+	while read -r manifest; do
+		if ! content="$(open_backup "$manifest" </dev/null 2>/dev/null)"; then
+			echo "$manifest"
+			return 0
+		fi
+		for key in "$@"; do
+			[[ $content == *"\"component\":\"${key}\""* ]] || continue
+			echo "$manifest"
+			return 0
+		done
+	done < <(manifests_newest_first)
 }
 
 # `<stamp> <manifest>` of every run not after RESTORE_NOT_AFTER, newest first.
@@ -338,7 +356,7 @@ newest_run() {
 		for key in "$@"; do
 			read_manifest_entry "$key" "$manifest" || return 1
 			if [ -z "$MANIFEST_ENTRY" ]; then
-				log "run ${stamp} skipped: ${key} is not in its manifest (hourly checkpoints run, or that dump failed)"
+				log "run ${stamp} skipped: ${key} is not in its manifest (checkpoints-only run, or that dump failed)"
 				complete=false
 				break
 			fi

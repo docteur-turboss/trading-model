@@ -127,7 +127,7 @@ check "$script --allow-mixed-runs: per-component runs, one warning each" out_lin
 	'mysql: taken from run 2026-11-01_020000 on its own' \
 	'risk: taken from run 2026-11-02_020000 on its own'
 
-# An hourly run of db-backup-incremental holds checkpoints only (#4164).
+# A run of db-backup-incremental holds checkpoints only (#4164).
 new_run 2026-11-02_031500
 mkdir -p "$BACKUP_DIR/checkpoints"
 write_dump checkpoints "$BACKUP_DIR/checkpoints/checkpoints_${TIMESTAMP}.tar.gz.age" printf 'ckpt' 2>/dev/null

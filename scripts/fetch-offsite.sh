@@ -63,13 +63,13 @@ pitr_archives() {
   done
 }
 
-# Hourly checkpoint runs after run `$1` (none with --timestamp): the newest, or
+# Checkpoints-only runs after run `$1` (none with --timestamp): the newest, or
 # with --pitr all of them, for restore-k8s.sh --until to pick from.
 newer_checkpoints() {
   local ts
   [[ -z "$TIMESTAMP" && " ${PARTS[*]} " == *" checkpoints "* ]] || return 0
   while read -r ts; do
-    if [[ "$ts" > "$1" ]] && grep -qxF "checkpoints/checkpoints_${ts}.tar.gz.age" <<<"$LISTING" &&
+    if [[ "$ts" > "$1" ]] && grep -qxF "$(component_files checkpoints "$ts")" <<<"$LISTING" &&
       grep -qxF "manifests/manifest_${ts}.json.age" <<<"$LISTING"; then
       echo "$ts"
     fi
@@ -145,7 +145,7 @@ fi
 
 SELECTED=""
 while read -r ts; do
-  # Hourly checkpoint-only runs are not candidates for the other stores.
+  # Checkpoints-only runs are not candidates for the other stores.
   [[ "${PARTS[*]}" != checkpoints ]] && ! grep -qE "^(mysql|mysql-core|risk)/[^/]*_${ts}\." <<<"$LISTING" && continue
   missing="$(missing_files "$ts")"
   if [ -z "$missing" ]; then
@@ -181,9 +181,8 @@ FILES+=("manifests/manifest_${SELECTED}.json.age")
 ok "Selected run ${SELECTED} (${#FILES[@]} file(s))"
 NEWER=""
 while read -r ts; do
-  [ -n "$ts" ] || continue
   NEWER="$ts"
-  FILES+=("checkpoints/checkpoints_${ts}.tar.gz.age" "manifests/manifest_${ts}.json.age")
+  FILES+=("$(component_files checkpoints "$ts")" "manifests/manifest_${ts}.json.age")
 done < <(newer_checkpoints "$SELECTED")
 [ -z "$NEWER" ] || ok "Newer checkpoints up to run ${NEWER}"
 if $PITR; then

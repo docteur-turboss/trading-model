@@ -144,7 +144,7 @@ expected="checkpoints/checkpoints_${GOOD}.tar.gz.age
 manifests/manifest_${GOOD}.json.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
 risk/risk_${GOOD}.tar.gz.age"
-# The newer checkpoints of BROKEN come along, as an hourly run's would (#4164).
+# The newer checkpoints of BROKEN come along, as an incremental run's would (#4164).
 newer="checkpoints/checkpoints_${BROKEN}.tar.gz.age
 manifests/manifest_${BROKEN}.json.age"
 expected="$(printf '%s\n' "$expected" "$newer" | sort)"

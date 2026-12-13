@@ -10,7 +10,7 @@ disposable stack, no reference data.
 
 | Data Store                    | Service                                       | Criticality | RPO (actual)           | RTO Target |
 | ----------------------------- | --------------------------------------------- | ----------- | ---------------------- | ---------- |
-| MySQL `financial_scraper`     | financial-scraper, audit-logger (`audit_events`, `audit_chain_state`) | Critical    | 1 h (hourly binlog archive; point in time over the last 72 h) | 4 hours    |
+| MySQL `financial_scraper`     | financial-scraper, audit-logger (`audit_events`, `audit_chain_state`) | Critical    | 1 h (binlog archive every 30 min; point in time over the last 72 h) | 4 hours    |
 | Trained agents                | trader-trainer (checkpoint files)             | Medium      | 1 h (tar every 30 min) | 1 hour     |
 | `risk-execution-pvc` (`state.json`, `paper-ledger.json`) | risk-execution (kill switch, orders, positions; paper ledger, ADR-0064) | High | 24 h (daily tar, K8s only; `--until` restores the daily run at or before the instant) | 1 hour (a missing state starts with the kill switch on until an operator re-arms) |
 | SOPS age keys (`SOPS_AGE_KEY`) | `deploy.yml`: decrypt `deploy/k8s/overlays/<env>/secrets.enc.yaml` ([secrets.md](secrets.md)) | Critical | Never in the cluster: password manager and GitHub environment secret | None (nothing to restore) |
@@ -306,7 +306,7 @@ and Prometheus scrapes them (job `backup-metrics`).
 | `BackupJobStale`          | the job has not run for 26 h                                                 |
 | `BackupIncrementalStale`  | a binlog archive last succeeded more than 2 h ago (2 × the interval) |
 | `BackupIncrementalMissing` | the binlog component reported nothing for 2 h                        |
-| `BackupIncrementalFailed` | the last hourly binlog run failed (warning; the next run retries) |
+| `BackupIncrementalFailed` | the last incremental run could not archive the binlog or the checkpoints (warning; the next run retries) |
 | `BackupPitrGap`           | the binlog chain has a break after the newest daily dump: no `--until` past it, until the next daily dump (stays firing while the runs succeed again) |
 | `BackupMetricsAbsent`     | no metric of the daily job (`run=""`: the incremental job's series do not count; job never ran, exporter down) |
 | `BackupUnencrypted`       | no age recipient                                                             |

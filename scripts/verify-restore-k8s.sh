@@ -86,15 +86,12 @@ check_manifest() {
     warn "run manifest: BACKUP_DIR not set or without manifests: no count comparison"
     return
   fi
-  # Newest run that dumped MySQL: the hourly runs hold checkpoints only.
-  while read -r manifest; do
-    if ! content="$(open_backup "$manifest" </dev/null 2>/dev/null)"; then
-      fail "run manifest: ${manifest} cannot be read (BACKUP_AGE_IDENTITY?)"
-      return
-    fi
-    [[ $content != *'"component":"mysql"'* ]] || break
-  done < <(manifests_newest_first)
+  manifest="$(newest_manifest_holding mysql)"
   [ -n "$manifest" ] || { warn "run manifest: none found: no count comparison"; return; }
+  if ! content="$(open_backup "$manifest" </dev/null 2>/dev/null)"; then
+    fail "run manifest: ${manifest} cannot be read (BACKUP_AGE_IDENTITY?)"
+    return
+  fi
   # Restored tables may hold MORE rows than the dump counted (PITR replays later
   # writes), or fewer only if db-retention purged since: a table with fewer
   # rows than the manifest is a partial restore, so it fails.
