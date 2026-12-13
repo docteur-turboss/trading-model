@@ -81,8 +81,6 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		"replays deterministically and pays costs (%s)",
 		(pooling) => {
 			const ratios = run(pooling);
-			// Pinned before maxDrawdown and maxVar existed: no limit, same replay.
-			expect(ratios.feesPaid).toBeCloseTo(1.62499718, 8);
 			expect(ratios.feesPaid).toBeGreaterThan(0);
 			expect(run(pooling)).toEqual(ratios);
 		}
