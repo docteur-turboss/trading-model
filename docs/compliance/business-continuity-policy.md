@@ -33,7 +33,7 @@ This policy defines the Business Continuity (BC) and Disaster Recovery (DR) fram
 
 **Two RTOs, two meanings.** The service-tier RTO above is the time to get the
 *service* running again when its data store is intact (restart, reschedule,
-failover to a replica, SVID re-issue): T1 cert-manager
+SVID re-issue): T1 cert-manager
 15 minutes, T2 audit-logger and trader-trainer 1 hour. The
 **data-store RTO** of [BACKUP_DR.md](../deployment/BACKUP_DR.md) (4 hours;
 1 hour for trained agents) is the time to
