@@ -122,7 +122,7 @@ async function measure(seed: number): Promise<SeedResult> {
 	const replay = (
 		manager: SectorNetwork,
 		allocator?: SectorNetwork,
-		applied: AllocatorLimits = limits
+		enforced: AllocatorLimits = limits
 	) =>
 		replaySectors({
 			sectors: sectors.map((sector) => ({
@@ -130,7 +130,7 @@ async function measure(seed: number): Promise<SeedResult> {
 				manager: sectors.length > 1 ? net(sector.manager) : manager,
 				pooling: "mean",
 			})),
-			allocator: allocator && { network: allocator, limits: applied },
+			allocator: allocator && { network: allocator, limits: enforced },
 			watch: allocator && watched,
 			testFrom: Number(groups[0][0].windowSet.test[0].timestamp),
 			simulator: SIMULATOR_PARAMS,
@@ -139,7 +139,9 @@ async function measure(seed: number): Promise<SeedResult> {
 		maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
 		maxConcentration: 1,
 	};
-	const watched = { ...limits, ...ALLOCATOR_RISK_LIMITS };
+	const applied = { ...limits, ...ALLOCATOR_RISK_LIMITS };
+	// Breaches are counted at the ADR-0097 drawdown, above the stop.
+	const watched = { ...applied, maxDrawdown: 0.05 };
 	const symbols = groups.map((sets) => sets.map((set) => set.symbol).join("+"));
 	if (sectors.length > 1) {
 		const { bestGenome } = await runAllocatorSession(sectors, limits, settings);
@@ -156,8 +158,8 @@ async function measure(seed: number): Promise<SeedResult> {
 			equalWeight: replay(trained, equal),
 			limited: replay(
 				trained,
-				net((await runAllocatorSession(sectors, watched, settings)).bestGenome),
-				watched
+				net((await runAllocatorSession(sectors, applied, settings)).bestGenome),
+				applied
 			),
 		};
 	}

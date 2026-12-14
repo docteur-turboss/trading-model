@@ -21,8 +21,8 @@ import type { LamarckGenome } from "./genome";
 import { mutatedChild, sectorBars, weightedReturn } from "./sector-manager";
 import type { DeepReadonly } from "./shared-types";
 
-/** Risk limits the trainer's allocator learns under (ADR-0097 test drawdown, the daily loss of the risk policy as VaR). */
-export const ALLOCATOR_RISK_LIMITS = { maxDrawdown: 0.05, maxVar: 0.01 };
+/** Risk limits the trainer's allocator learns under: stop one point below the ADR-0097 test drawdown (the crossing bar overshoots), the daily loss of the risk policy as VaR. */
+export const ALLOCATOR_RISK_LIMITS = { maxDrawdown: 0.04, maxVar: 0.01 };
 
 /** A sector the allocator reads, frozen: its analysts, one window set each, and its manager. */
 export interface AllocatorSector {

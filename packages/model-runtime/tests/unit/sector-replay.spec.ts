@@ -192,8 +192,8 @@ describe("sector replay (ADR-0076 step 4)", () => {
 			return { ...bar, open: price, high: price, low: price, close: price };
 		});
 		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
-		const replayUnder = (maxDrawdown?: number) => {
-			const applied = { ...limits, maxDrawdown };
+		const replayUnder = (maxDrawdown?: number, maxVar?: number) => {
+			const applied = { ...limits, maxDrawdown, maxVar };
 			// Zero hidden weights and a large first output: always all in the sector.
 			const all = network(allocatorInputDim([WIDTH], applied), 2, 5);
 			all.weights.fill(0);
@@ -216,6 +216,10 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		const limited = replayUnder(0.04);
 		expect(limited.limitBreaches).toBe(0);
 		expect(limited.maxDrawdown).toBeLessThan(0.05);
+		// Losses of 0.1 % a bar: VaR 0.0001 leaves about a tenth of the equity in the sector, not half.
+		expect(replayUnder(undefined, 0.0001).maxDrawdown).toBeLessThan(
+			replayUnder().maxDrawdown / 3
+		);
 	});
 
 	it("replays two sectors under an allocator, and refuses several without one", () => {
