@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
+import { Price } from "@trading-model/primitives/primitives";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import type { PolicyGenome } from "../../src/replay";
 import {
@@ -171,6 +172,58 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		}
 	);
 
+	it("cuts a fully invested output at the drawdown limit and to the VaR limit", () => {
+		const limits = {
+			maxExposureFraction: 1,
+			maxConcentration: 1,
+			maxDrawdown: 0.05,
+			maxVar: 0.01,
+		};
+		const history = [[-0.04], [0.01]];
+		expect(
+			clipAllocation([50, -50], limits, { drawdown: 0.06, history })
+		).toEqual([0]);
+		expect(
+			clipAllocation([50, -50], limits, { drawdown: 0, history })[0]
+		).toBeCloseTo(0.25, 10);
+	});
+
+	it("never breaches the drawdown limit in replay on a series that does without it", () => {
+		const falling = waveCandles(300, 0).map((bar, idx) => {
+			const price = Price.of(100 * 0.999 ** idx);
+			return { ...bar, open: price, high: price, low: price, close: price };
+		});
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
+		const replayUnder = (maxDrawdown?: number, maxVar?: number) => {
+			const applied = { ...limits, maxDrawdown, maxVar };
+			// Zero hidden weights and a large first output: always all in the sector.
+			const all = network(allocatorInputDim([WIDTH], applied), 2, 5);
+			all.weights.fill(0);
+			all.weights[all.weights.length - 2] = 50;
+			return replaySectors({
+				sectors: [
+					{
+						assets: [{ ...asset("A", 0), candles: falling }],
+						manager: network(managerInputDim(WIDTH, "mean"), 2, 9),
+						pooling: "mean",
+					},
+				],
+				allocator: { network: all, limits: applied },
+				watch: { ...limits, maxDrawdown: 0.05 },
+				testFrom,
+				simulator: { ...simulator, maxExposureFraction: 1 },
+			});
+		};
+		expect(replayUnder().limitBreaches).toBe(1);
+		const limited = replayUnder(0.04);
+		expect(limited.limitBreaches).toBe(0);
+		expect(limited.maxDrawdown).toBeLessThan(0.05);
+		// Losses of 0.1 % a bar: VaR 0.0001 leaves about a tenth of the equity in the sector, not half.
+		expect(replayUnder(undefined, 0.0001).maxDrawdown).toBeLessThan(
+			replayUnder().maxDrawdown / 3
+		);
+	});
+
 	it("replays two sectors under an allocator, and refuses several without one", () => {
 		const sector = (name: string, phase: number, width: number) => ({
 			assets: [0, 1].map((idx) => asset(`${name}${idx}`, idx + phase, width)),
@@ -189,6 +242,8 @@ describe("sector replay (ADR-0076 step 4)", () => {
 				limits: LIMITS,
 			},
 		});
+		// Pinned before maxDrawdown and maxVar existed: no limit, same replay.
+		expect(ratios.feesPaid).toBeCloseTo(1.62499718, 8);
 		expect(ratios.feesPaid).toBeGreaterThan(0);
 		expect(() => replaySectors(base)).toThrow("need an allocator");
 	});

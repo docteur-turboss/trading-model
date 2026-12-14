@@ -3,7 +3,10 @@ import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { DurationMs } from "@trading-model/primitives/primitives";
-import { runAllocatorSession } from "../domain/genetic-algorithm/allocator";
+import {
+	ALLOCATOR_RISK_LIMITS,
+	runAllocatorSession,
+} from "../domain/genetic-algorithm/allocator";
 import { runAnalystSession } from "../domain/genetic-algorithm/analyst";
 import { evalPhase } from "../domain/genetic-algorithm/evaluation-phase";
 import { computeAllResults } from "../domain/genetic-algorithm/evaluation-utils";
@@ -74,6 +77,7 @@ export const runInProcess: TrainingRunner = (
 				{
 					maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
 					maxConcentration: 1,
+					...ALLOCATOR_RISK_LIMITS,
 				},
 				settings,
 				signal
