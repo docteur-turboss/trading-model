@@ -93,11 +93,6 @@ backup_mysql() {
   backup_mysql_core mysql_core_dump_gz "${pod}"
 }
 
-# Path, relative to BACKUP_DIR, of this run's dump of volume component `$1`.
-volume_file() {
-  echo "$1/$1_${TIMESTAMP}.tar.gz${AGE_SUFFIX}"
-}
-
 # Component `$1`: a tar of a volume, streamed by command `$3...` run in
 # container `$2` of the pod of the same component.
 backup_volume() {
@@ -145,37 +140,13 @@ stage_dumps() {
   done
 }
 
-# Component `$1` of this run: the dump staged less than 4 h ago (the deadline
-# of the job, so a retry still finds it). A link, not a move.
-adopt_dump() {
-  local key="$1" rel staged epoch sum
-  rel=$(volume_file "$1")
-  local file="${BACKUP_DIR}/${rel}"
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would adopt the staged ${key} dump"
-    return
-  fi
-  staged=$(echo "${BACKUP_DIR}/staging/${key}_"*)
-  IFS='_.' read -r epoch sum _ <<<"${staged##*/"${key}"_}"
-  mkdir -p "$(dirname "$file")"
-  if [ -f "$staged" ] && (($(date +%s) - epoch < 14400)) && ln -f "$staged" "$file"; then
-    record_output "$file"
-    MANIFEST_ENTRIES+=("{\"component\":\"${key}\",\"path\":\"${rel}\",\"size\":$(file_size "$file"),\"sha256\":\"${sum}\"}")
-    ok "${key} backup complete (staged by db-backup-volumes)"
-    write_metric "$key" 1
-  else
-    fail "No ${key} dump staged in the last 4 h: run db-backup-volumes"
-    write_metric "$key" 0
-  fi
-}
-
 start_run "Trading Model — Database Backup (K8s)"
 
 IFS=',' read -ra PARTS <<< "$COMPONENTS"
 for part in "${PARTS[@]}"; do
   if [ "$VOLUME_MODE" = adopt ]; then
     case "$part" in
-      checkpoints|risk) adopt_dump "$part"; continue ;;
+      checkpoints|risk) adopt_dump "$part" 14400; continue ;;
     esac
   fi
   case "$part" in

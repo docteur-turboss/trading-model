@@ -113,6 +113,7 @@ export function compositionOutcome(
 								weights: toFloats(weights),
 							},
 							limits: {
+								...limits,
 								maxExposureFraction:
 									limits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
 								maxConcentration: limits?.maxConcentration ?? 1,

@@ -12,7 +12,7 @@ function levels(side: Set<OrderBookLevel>): string {
 
 /**
  * Upsert order book snapshots into market_order_books, kept for historical
- * replay (ADR-0053), read back by `selectOrderBooks`. No API route reads them.
+ * replay (ADR-0053), read back by `selectOrderBooks`.
  */
 export const insertOrderBook = defineUpsert<OrderBookData>({
 	table: "market_order_books",

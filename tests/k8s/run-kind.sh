@@ -42,8 +42,6 @@ API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS
 SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vx edge-proxy | tr '\n' ' ')" # nginx
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES backup-tools db-migrate"
-# shortcut: release N-1 still runs SPIRE (spire-tools image); drop once N-1 has no SPIRE.
-PREVIOUS_IMAGES="$IMAGES spire-tools"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
 # Release N-1 checkout, image digests: kept between the
 # steps of the CI job, removed by `delete`.
@@ -123,18 +121,16 @@ retry() {
 
 # Builds the 10 images of the checkout `$1` as ghcr.io/trading-model/<image>:$2 (compose `image:` names them).
 build_images() {
-	local root="$1" svc have="" missing="" spire=""
+	local root="$1" svc have="" missing=""
 	# N-1 may predate a service: its image is a stand-in built from this checkout.
 	# list first: `| grep -q` exits early and SIGPIPEs compose under pipefail
 	local listed; listed=$(docker compose -f "$root/docker-compose.yml" config --services)
 	for svc in $SERVICES; do
 		if grep -qx "$svc" <<<"$listed"; then have="$have $svc"; else missing="$missing $svc"; fi
 	done
-	# shortcut: N-1 still builds spire-tools (spire-bootstrap); drop once N-1 has no SPIRE.
-	grep -qx spire-bootstrap <<<"$listed" && spire=spire-bootstrap
 	export IMAGE_TAG="$2"
 	# shellcheck disable=SC2086
-	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have $spire migrate
+	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have migrate
 	# shellcheck disable=SC2086
 	[ -z "$missing" ] || retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
 	retry 3 docker build -q -t "ghcr.io/trading-model/backup-tools:$2" "$root/deploy/backup"
@@ -153,9 +149,8 @@ previous_checkout() {
 # resolves them in the registry. `kind load` imports images under their tag
 # only: a reference by digest is added, so pods pinned by digest find them.
 node_digests() {
-	local node="${CLUSTER}-control-plane" img ref digest n images="$IMAGES"
-	[ "$1" != previous ] || images="$PREVIOUS_IMAGES"
-	for img in $images; do
+	local node="${CLUSTER}-control-plane" img ref digest
+	for img in $IMAGES; do
 		ref="ghcr.io/trading-model/$img"
 		digest="$(docker exec "$node" ctr -n k8s.io images ls "name==$ref:$1" | awk 'NR == 2 {print $3}')"
 		[ -n "$digest" ] || fail "$ref:$1 is not in the kind node" || return
@@ -176,8 +171,8 @@ pull_previous_images() {
 	else
 		released="$(bash "$PREVIOUS/deploy/k8s/scripts/release.sh" deployments)"
 	fi
-	released=" $(echo $released) spire-tools backup-tools db-migrate "
-	for img in $PREVIOUS_IMAGES; do
+	released=" $(echo $released) backup-tools db-migrate "
+	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
 			continue
@@ -200,7 +195,7 @@ pull_previous_images() {
 release_images() {
 	local img
 	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:latest"; done
-	for img in $PREVIOUS_IMAGES; do echo "ghcr.io/trading-model/$img:previous"; done
+	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:previous"; done
 }
 
 images() {
@@ -214,7 +209,7 @@ images() {
 		build_images "$PREVIOUS" previous
 	fi
 	# Same sources build the same image: a label keeps N-1 digests apart from N.
-	for img in $PREVIOUS_IMAGES; do
+	for img in $IMAGES; do
 		echo "FROM ghcr.io/trading-model/$img:previous" |
 			docker build -q --label trading-model.kind-release=previous -t "ghcr.io/trading-model/$img:previous" - >/dev/null
 	done
@@ -333,13 +328,13 @@ wait_node_agents() {
 
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
-	# shortcut: N-1 still runs SPIRE (agent, SPIFFE CSI driver); drop once N-1 has no SPIRE.
-	log "release N-1: node agents (SPIRE agent, SPIFFE CSI driver, promtail)"
+	# The overlay of N-1 holds Prometheus Operator objects and its pods mount csi.cert-manager.io:
+	# CRDs and CSI driver first, as the cluster admin does (same pins in N-1 and N).
+	log "release N-1: cluster prerequisites, node agents"
+	release_script cluster-prereqs
 	$K kustomize "$PREVIOUS/deploy/k8s/overlays/staging/node-agents" | $K apply -f -
-	# The overlay mounts the SPIFFE CSI socket: the driver must be registered first, or
-	# audit-logger crash-loops past its progress deadline (run 43331271388).
-	# spire-agent is not waited for here: it needs the trust bundle of the overlay's spire-server.
-	$KNODE rollout status daemonset/spiffe-csi-driver --timeout=300s
+	# Registered before the overlay, or audit-logger crash-loops past its progress deadline (run 43331271388).
+	$K -n cert-manager rollout status daemonset/cert-manager-csi-driver --timeout=300s
 	# hostPath dirs are root:root and fsGroup skips hostPath: the trainer (uid 10001) must write (#1246).
 	docker exec "${CLUSTER}-control-plane" install -d -o 10001 -g 10001 /var/local/kind-rwx/trainer-checkpoints
 	$K apply -f "$ROOT/tests/k8s/kind-fixtures.yaml"
@@ -572,7 +567,11 @@ upgrade() {
 		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
 		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
 			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 120 s or more" || return
+		# The next upgrade strips what the adoption kept (release.sh strip_adopted, issue #4206), which no
+		# rollback brings back: run it on N-1 before taking the reference templates.
+		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || return 1
 		before_templates="$(templates)"
+		! grep -q spiffe-helper <<<"$before_templates" || fail "the upgrade after the adoption kept the spiffe-helper sidecar" || return
 	fi
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
@@ -1265,6 +1264,7 @@ verify_backup() {
 			return 1
 		}
 	done
+	inspector "grep -qx 'backup_last_status{component=\"checkpoints\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	log "  archives encrypted and off-site"
 	# From here on, the backup-data volume counts as lost with the cluster.
@@ -1291,11 +1291,12 @@ verify_backup() {
 	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The run: 3 dumps + 1 PITR starting point + the run manifest, which
+	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
+	# checkpoints run of db-backup-incremental and its manifest, which
 	# restore-k8s.sh selects and verifies with; then the archives replayed.
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 5 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 5 (3 dumps, 1 PITR starting point, run manifest)"
+	[ "$fetched" -eq 7 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints run)"
 		return 1
 	}
 	for dir in mysql/binlog; do
@@ -1389,7 +1390,7 @@ verify_backup() {
 	local mdir verify_out comp
 	mdir="$(mktemp -d)"
 	mkdir "$mdir/manifests"
-	with_identity "age -d -i /tmp/identity /restore/manifests/manifest_*.json.age" >"$mdir/manifests/manifest_drill.json"
+	with_identity "age -d -i /tmp/identity \$(ls /restore/manifests/manifest_*.json.age | head -1)" >"$mdir/manifests/manifest_drill.json"
 	for comp in mysql; do
 		grep "\"component\":\"$comp\"" "$mdir/manifests/manifest_drill.json" | grep -q '"rows":{' || {
 			log "the run manifest has no rows for $comp: the row count at the dump failed silently"

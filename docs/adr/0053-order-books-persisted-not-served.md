@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11
+**Amended 2026-12-13** (owner decision, #4179): points 1 and 4 no longer hold for the trainer and `decision-consumer`, which may read the stored books by a service-to-service route, never a public one ([ADR-0099](./0099-trainer-inputs-from-order-book-trades-and-higher-candles.md), #4180).
 **Related:** [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (routes and OpenAPI from the Zod schemas), [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md) (no orphan code), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand-only migration), [ADR-0051](./0051-mysql-retention-cronjob.md) (retention job)
 **Verified by:** `services/financial-scraper/tests/db/market-data.db.spec.ts`, `services/financial-scraper/tests/db/retention.db.spec.ts`, `bun run api:check`, `bun run arch:check`
 

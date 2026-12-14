@@ -127,17 +127,18 @@ export class OrderTracking {
 		}
 	}
 
-	/** Policy §4.1: sells the positions (net of open sells) at the far end of the price band; one failure does not stop the others. */
+	/** Policy §4.1: closes the positions, sells and short covers (net of the open closing orders) at the far end of the price band; one failure does not stop the others. */
 	async exitPositions(symbol: string | null): Promise<void> {
 		const { state, deps } = this._ctx;
 		for (const [sym, held] of Object.entries(state.positions)) {
 			const price = state.marks[sym]?.price;
-			const selling = Object.values(state.orders)
+			const side = held < 0 ? "buy" : "sell";
+			const closing = Object.values(state.orders)
 				.filter(
-					(open) => isOpen(open) && open.symbol === sym && open.side === "sell"
+					(open) => isOpen(open) && open.symbol === sym && open.side === side
 				)
 				.reduce((total, open) => total + open.quantity - open.filledQty, 0);
-			const quantity = held - selling;
+			const quantity = Math.abs(held) - closing;
 			if (quantity <= 0 || !price || (symbol !== null && sym !== symbol)) {
 				continue;
 			}
@@ -146,9 +147,9 @@ export class OrderTracking {
 				clientOrderId,
 				decisionId: clientOrderId,
 				symbol: sym,
-				side: "sell",
+				side,
 				quantity,
-				limitPrice: marketableLimit("sell", price, deps.limits),
+				limitPrice: marketableLimit(side, price, deps.limits),
 				referencePrice: price,
 				status: "received",
 				filledQty: 0,

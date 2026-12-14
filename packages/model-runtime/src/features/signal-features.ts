@@ -8,7 +8,7 @@ const HOUR_MS = 3_600_000;
 const MAX_ABS_VALUE = 5;
 
 /** One `<subject>:<dimension>:<metric>` key (`BTC:social:pageviews`), subject = asset id, sector or area. */
-export const SIGNAL_KEY_PATTERN = /^[^:,\s]+:[^:,\s]+:[^:,\s]+$/;
+export const SIGNAL_KEY_PATTERN = /^[^:,\s]+:[^:,\s]+:[^,\s]+$/;
 
 // The wire schema sets exactly one subject; "" only keeps a malformed signal off every key.
 export function signalKey(signal: Signal): string {
