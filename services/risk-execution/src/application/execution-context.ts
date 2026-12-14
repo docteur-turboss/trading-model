@@ -124,6 +124,11 @@ export class ExecutionContext {
 		}
 	}
 
+	/** Whether the jump guard of `markPrices` is holding this very read. Called inside `run`. */
+	isHeld(symbol: string, read: MarketPrice | undefined): boolean {
+		return read !== undefined && this._held[symbol] === read;
+	}
+
 	/**
 	 * Marks the symbols at the prices read (never older than the mark; aged by `barMs` when given).
 	 * A price beyond `priceBandPct × MARK_JUMP_FACTOR` of the mark waits for a later read within that
