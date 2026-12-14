@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import type { Intent } from "@trading-model/contracts/order-intent";
 import { responseIssues } from "@trading-model/runtime-http/api-route/api-route";
 import { RISK_API } from "../../src/adapters/inbound/api-routes";
@@ -229,6 +229,24 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 			referencePrice: 61_500,
 		});
 	});
+
+	it.each([30_000, 90_000])(
+		"rejects an intent priced on a held jump to %d until a later read confirms it",
+		async (price) => {
+			const ctx = await started();
+			await ctx.svc.tick(); // marks 60 000
+			const submit = jest.spyOn(ctx.broker, "submit");
+			const at = (quantity = 0.01) =>
+				ctx.submit({ referencePrice: price, quantity });
+			world.clock += 1_000;
+			world.market.BTCUSDT = price;
+			expect((await at()).reason).toBe("price_jump");
+			expect((await at(1)).reason).toBe("max_quantity");
+			expect(submit).not.toHaveBeenCalled();
+			world.clock += 1_000;
+			expect((await at()).status).toBe("filled");
+		}
+	);
 
 	it("does not mark a bar-aged price: the tick after a daily intent engages no stale_data", async () => {
 		world.barMs = 86_400_000;
