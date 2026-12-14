@@ -6,6 +6,7 @@ import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { EpisodeScores } from "./episode-scores";
 import { type CandleStep, candleSteps } from "./features/feature-builder";
 import {
+	type AnalystOutput,
 	cleanCandles,
 	inferenceEngine,
 	type PolicyGenome,
@@ -36,12 +37,6 @@ const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
 export const SCORE_LEVELS = [-1, -0.5, 0, 0.5, 1];
 /** Signal vector (#4185): score, confidence, volatility, liquidity, horizon / 24. */
 const VECTOR_WIDTH = 5;
-
-/** The `genome.analyst` genes the signal depends on; `output` absent: `distribution`. */
-export interface AnalystOutput {
-	output?: "distribution" | "vector";
-	horizon: number;
-}
 
 /** Fields of the signal of an analyst: what its manager is sized on. */
 export const signalWidth = (genome: {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { policyNetworkConfig } from "@trading-model/model-runtime/replay";
@@ -14,6 +15,7 @@ import {
 } from "../../../../src/domain/genetic-algorithm/analyst";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { MarketStep } from "../../../../src/domain/genetic-algorithm/genome";
+import { runManagerSession } from "../../../../src/domain/genetic-algorithm/sector-manager";
 import { NeuralNetwork } from "../../../../src/domain/neural-network/neural-network";
 import { marketStep } from "../../../support/ga-fixtures";
 
@@ -28,6 +30,17 @@ function series(length: number) {
 		return step;
 	});
 }
+
+const FROZEN = {
+	analyst: {
+		bounds: [-0.00010000000000010001, 0.010000000000000009],
+		classes: 3,
+		horizon: 2,
+	},
+	weights: "022933692c58c36e",
+	managerNetwork: 6,
+	managerWeights: "7f8ffe355c827b25",
+};
 
 /** Share of the steps whose greedy class is the one that occurred. */
 function hitRate(genome: AnalystGenome, steps: MarketStep[]): number {
@@ -109,25 +122,48 @@ describe("analyst (ADR-0076 §3)", () => {
 		expect(result.bestGenome.trainedWeights?.length).toBeGreaterThan(0);
 	});
 
-	it("leaves the analysts unchanged without the flag; with it, emits a bounded signal vector (#4185)", async () => {
-		const steps = series(120);
-		const run = (signalVector?: boolean) =>
-			runAnalystSession(
-				[{ id: "w", train: steps.slice(0, 80), validation: steps.slice(80) }],
-				{
-					generations: 2,
-					populationSize: 4,
-					timeBudgetMs: 60_000,
-					signalVector,
-				}
-			);
-		const [before, off, on] = [await run(), await run(false), await run(true)];
-		expect(off.bestGenome).toEqual(before.bestGenome);
-		expect(off.bestGenome.analyst.output).toBeUndefined();
+	it("without the flag, trains the analyst and manager of the base branch; with it, emits a bounded signal vector (#4185)", async () => {
+		const steps = series(120).map((step, idx) => ({ ...step, timestamp: idx }));
+		const windows = [
+			{ id: "w", train: steps.slice(0, 80), validation: steps.slice(80) },
+		];
+		const settings = {
+			generations: 2,
+			populationSize: 4,
+			timeBudgetMs: 60_000,
+		};
+		const digest = (weights?: Float32Array) =>
+			createHash("sha256")
+				.update(weights ?? "")
+				.digest("hex")
+				.slice(0, 16);
 
+		const off = await runAnalystSession(windows, {
+			...settings,
+			signalVector: false,
+		});
+		const manager = await runManagerSession(
+			windows,
+			[off.bestGenome],
+			settings
+		);
+		// Frozen on origin/development, before FEATURE_ANALYST_SIGNAL_VECTOR.
+		expect({
+			analyst: off.bestGenome.analyst,
+			weights: digest(off.bestGenome.trainedWeights),
+			managerNetwork: manager.bestGenome.network.inputDim,
+			managerWeights: digest(manager.bestGenome.trainedWeights),
+		}).toEqual(FROZEN);
+
+		const on = await runAnalystSession(windows, {
+			...settings,
+			signalVector: true,
+		});
 		const { analyst, network, trainedWeights } = on.bestGenome;
 		expect(analyst.output).toBe("vector");
 		expect(network.outputDim).toBe(7);
+		const sector = await runManagerSession(windows, [on.bestGenome], settings);
+		expect(sector.bestGenome.network.inputDim).toBe(10);
 		const nn = new NeuralNetwork(policyNetworkConfig(network));
 		nn.setWeights(new Float32Array(trainedWeights ?? []));
 		const [score, confidence, volatility, liquidity, horizon] = toAssetSignal(

@@ -44,6 +44,8 @@ interface SeedResult {
 	symbols: string[];
 	/** Rank correlation of each analyst's expected class with the realised return, test segment. */
 	analystTest: number[];
+	/** Weighted volatility error of each vector analyst's fitness, test segment (0: distribution). */
+	analystPenalty: number[];
 	manager: Replay;
 	equalWeight: Replay;
 }
@@ -84,6 +86,7 @@ async function measure(seed: number): Promise<SeedResult> {
 			})
 		);
 	const analystTest: number[] = [];
+	const analystPenalty: number[] = [];
 	const sectors: (AllocatorSector & {
 		manager: LamarckGenome;
 		assets: Parameters<typeof replaySectors>[0]["sectors"][number]["assets"];
@@ -93,11 +96,14 @@ async function measure(seed: number): Promise<SeedResult> {
 		for (const { windowSet } of sets) {
 			analysts.push(await runAnalystSession([windowSet], settings));
 		}
-		analystTest.push(
-			...analysts.map((run, idx) =>
-				analystFitness(run.bestGenome, sets[idx].windowSet.test, false)
-			)
-		);
+		for (const [idx, run] of analysts.entries()) {
+			const segment = sets[idx].windowSet.test;
+			const correlation = analystFitness(run.bestGenome, segment, false);
+			analystTest.push(correlation);
+			analystPenalty.push(
+				correlation - analystFitness(run.bestGenome, segment)
+			);
+		}
 		const genomes = analysts.map((run) => run.bestGenome);
 		const windowSets = sets.map((set) => set.windowSet);
 		const { bestGenome } = await runManagerSession(
@@ -150,6 +156,7 @@ async function measure(seed: number): Promise<SeedResult> {
 			seed,
 			symbols,
 			analystTest,
+			analystPenalty,
 			manager: replay(trained, trained),
 			equalWeight: replay(trained, equal),
 		};
@@ -162,6 +169,7 @@ async function measure(seed: number): Promise<SeedResult> {
 		seed,
 		symbols,
 		analystTest,
+		analystPenalty,
 		manager: replay(trained),
 		equalWeight: replay({ genome: trained.genome, weights: equal }),
 	};
@@ -169,13 +177,13 @@ async function measure(seed: number): Promise<SeedResult> {
 
 function summarise(results: SeedResult[]): void {
 	console.log(
-		"| graine | Sharpe gestionnaire | Sharpe poids égaux | drawdown gestionnaire (%) | drawdown poids égaux (%) | admissible gestionnaire / poids égaux | Sharpe buy and hold | corrélation de rang des analystes (test, moyenne) |"
+		"| graine | Sharpe gestionnaire | Sharpe poids égaux | drawdown gestionnaire (%) | drawdown poids égaux (%) | admissible gestionnaire / poids égaux | Sharpe buy and hold | corrélation de rang des analystes (test, moyenne) | pénalité volatilité (test, moyenne) |"
 	);
-	console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
+	console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 	for (const row of results) {
 		const { manager, equalWeight: equal } = row;
 		console.log(
-			`| ${row.seed} | ${manager.sharpe.toFixed(2)} | ${equal.sharpe.toFixed(2)} | ${(100 * manager.maxDrawdown).toFixed(2)} | ${(100 * equal.maxDrawdown).toFixed(2)} | ${admissible(manager)} / ${admissible(equal)} | ${manager.buyAndHoldSharpe.toFixed(2)} | ${mean(row.analystTest).toFixed(3)} |`
+			`| ${row.seed} | ${manager.sharpe.toFixed(2)} | ${equal.sharpe.toFixed(2)} | ${(100 * manager.maxDrawdown).toFixed(2)} | ${(100 * equal.maxDrawdown).toFixed(2)} | ${admissible(manager)} / ${admissible(equal)} | ${manager.buyAndHoldSharpe.toFixed(2)} | ${mean(row.analystTest).toFixed(3)} | ${mean(row.analystPenalty).toFixed(3)} |`
 		);
 	}
 	const beats = results.every(

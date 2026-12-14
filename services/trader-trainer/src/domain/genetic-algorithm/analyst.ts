@@ -16,6 +16,8 @@ import { clamp } from "./utils";
 /** GA bounds of the analyst genes (ADR-0076 §3, owner decision B.3 on #3171). */
 const ANALYST_CLASSES = { min: 3, max: 9 };
 const ANALYST_HORIZON = { min: 1, max: 24 };
+/** Brings the volatility error (about 0.6) to the scale of the rank correlation (a few hundredths). */
+const VOLATILITY_WEIGHT = 0.1;
 
 /** Analyst genes, written in the manifest genome: class `k` holds returns in `[bounds[k-1], bounds[k])`. */
 interface AnalystGene {
@@ -193,9 +195,9 @@ export function trainAnalyst(
 
 /**
  * GA fitness: rank correlation with the realised return of the expected class,
- * or of a vector analyst's score weighted by its confidence, minus its
- * volatility error relative to the mean realised one (`penalised: false`: the
- * correlation alone).
+ * or of a vector analyst's score weighted by its confidence, minus
+ * `VOLATILITY_WEIGHT` times its volatility error relative to the mean realised
+ * one (`penalised: false`: the correlation alone).
  */
 export function analystFitness(
 	genome: AnalystGenome,
@@ -235,7 +237,7 @@ export function analystFitness(
 			Math.abs(signals[idx][2] * bounds[0] - volatility)
 		)
 	);
-	return correlation - error / (average(actual) || 1);
+	return correlation - (VOLATILITY_WEIGHT * error) / (average(actual) || 1);
 }
 
 const between = (value: number, { min, max }: { min: number; max: number }) =>
