@@ -262,6 +262,13 @@ export class BusConsumer {
 				await journal.ack(group, entry.id);
 				return;
 			}
+			// The payload schema and the audit trail follow metadata.topic: it must be the stream's.
+			if (entry.message.metadata.topic !== group.topic) {
+				await deadLetter(
+					"invalid envelope: metadata.topic differs from the stream"
+				);
+				return;
+			}
 			try {
 				await runInMessageTraceContext(entry.message.metadata, () =>
 					this._handle(group.topic, entry.message)
