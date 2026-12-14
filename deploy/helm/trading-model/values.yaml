@@ -418,6 +418,8 @@ services:
       # Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes)
       FEATURE_ACTION_SPACE_GENE: "false"
       FEATURE_TOPOLOGY_GENES: "false"
+      FEATURE_ANALYST_SIGNAL_VECTOR: "false"
+      FEATURE_EVENT_DRIVEN_DECISIONS: "false"
       # Show the agent its position (ADR-0025)
       TRAINER_OBSERVE_POSITION: "true"
       TRAINER_SEED_OFFSET: "0"
