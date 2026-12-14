@@ -109,7 +109,9 @@ export function createTraderTrainerContainer(
 		observePosition: settings.TRAINER_OBSERVE_POSITION,
 		actionSpaceGene: settings.FEATURE_ACTION_SPACE_GENE,
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
-		eventDriven: settings.FEATURE_EVENT_DRIVEN_DECISIONS,
+		eventDriven:
+			settings.FEATURE_EVENT_DRIVEN_DECISIONS &&
+			(settings.FEATURE_ANCHORED_EVENT_DECISIONS ? "anchored" : true),
 		seedOffset: settings.TRAINER_SEED_OFFSET,
 		inputGroups: settings.FEATURE_INPUT_MASK_GENE
 			? inputGroupNames(signalKeys)

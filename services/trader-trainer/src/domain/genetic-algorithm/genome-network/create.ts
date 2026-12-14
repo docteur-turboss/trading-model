@@ -10,7 +10,7 @@ import {
 
 /** `inputDim`: the size of the encoded steps plus the agent state, when the steps carry signal inputs. */
 export function createNetworkGenome(
-	eventDriven = false,
+	eventDriven: boolean | "anchored" = false,
 	inputDim: number = NETWORK_INPUT_LAYOUT.dim,
 	maskGroups = 0
 ): NetworkGenome {

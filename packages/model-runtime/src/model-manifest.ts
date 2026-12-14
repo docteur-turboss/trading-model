@@ -78,6 +78,7 @@ const ManifestGenome = z.looseObject({
 					priceMove: z.number(),
 					volumeMultiple: z.number(),
 					minGap: z.number(),
+					anchorBars: z.number().int().positive().optional(),
 				})
 				.optional(),
 		}),

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { AGENT_STATE_DIM } from "../../src/agent/agent-state";
 import { decisionBars, playEpisode } from "../../src/agent/decision-events";
+import { TradingAgent } from "../../src/agent/trading-agent";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import { candleSteps } from "../../src/features/feature-builder";
 import {
@@ -102,24 +103,40 @@ describe("replayModel (ADR-0079 §3)", () => {
 
 describe("decideOnLastBar (ADR-0087)", () => {
 	it.each(["every-bar", "on-event"] as const)(
-		"flags the decision bars of the replay over the same series (%s)",
+		"decides on the replay's bars with its barsSince as the window slides (%s)",
 		(variant) => {
 			const input = replayInput(variant);
-			const steps = candleSteps(candles.slice(0, 120));
-			const replayed = decisionBars(steps, input.genome.rl.horizon)
-				.map((index) => steps[index].timestamp)
-				.filter((time) => time >= candles[60].timestamp);
+			const { horizon } = input.genome.rl;
+			if (horizon.decision) {
+				horizon.decision = {
+					...horizon.decision,
+					minGap: 30,
+					anchorBars: 40,
+				};
+			}
+			const step = jest.spyOn(TradingAgent.prototype, "step");
+			const lastBarsSince = () => step.mock.calls[step.mock.calls.length - 1][3];
+			const testFrom = candles[80].timestamp;
+			const steps = candleSteps(candles.slice(0, 300), testFrom);
+			replayModel({ ...input, testFrom, candles: candles.slice(0, 300) });
+			const played = step.mock.calls.map((call) => call[3]);
+			// From bar 200, both series have the history the anchored chain needs.
+			const from = candles[200].timestamp;
+			const replayed = decisionBars(steps, horizon).flatMap((index, rank) =>
+				steps[index].timestamp >= from
+					? [[steps[index].timestamp, played[rank]]]
+					: []
+			);
 			// Each call is stateless, as after a restart.
-			const live = candles
-				.slice(60, 120)
-				.flatMap((bar, idx) =>
-					decideOnLastBar({ ...input, candles: candles.slice(0, 61 + idx) })
-						?.decisionBar
-						? [bar.timestamp]
-						: []
-				);
+			const live = candles.slice(200, 300).flatMap((bar, idx) => {
+				const window = candles.slice(81 + idx, 201 + idx);
+				return decideOnLastBar({ ...input, candles: window })?.decisionBar
+					? [[bar.timestamp, lastBarsSince()]]
+					: [];
+			});
+			step.mockRestore();
 			expect(live).toEqual(replayed);
-			expect(live.length).toBeLessThan(60);
+			expect(live.length).toBeGreaterThan(1);
 		}
 	);
 
