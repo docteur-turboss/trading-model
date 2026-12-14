@@ -321,7 +321,7 @@
 	"overrides": [
 		{
 			"includes": ["**/*.mjs", "**/*.cjs"],
-			"formatter": { "enabled": false },
+			"formatter": { "expand": "never", "lineWidth": 200 },
 			"linter": {
 				"rules": {
 					"complexity": {

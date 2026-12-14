@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Rotates application secrets of trading-model-secrets, by hand (no CronJob does it).
-# Usage: bash scripts/rotate-secrets.sh [--component tokens|mysql|migrator|retention|all]
+# Usage: bash scripts/rotate-secrets.sh [--component tokens|mysql|migrator|retention|audit|all]
 #   tokens   AUTH_TOKENS           -> api-gateway (only the key API_KEY_NAME is replaced, the others kept;
 #            ADR-0059 `name:scopes:secret`). The new key is written to a 0600 file, path logged.
 #   all      tokens (mysql only when named)
-#   mysql | migrator | retention   MYSQL_PASSWORD (user scraper) / MYSQL_MIGRATE_PASSWORD / MYSQL_RETENTION_PASSWORD
-#            without downtime; other database passwords are refused: docs/deployment/secrets.md.
+#   mysql | migrator | retention | audit   MYSQL_PASSWORD (user scraper) / MYSQL_MIGRATE_PASSWORD /
+#            MYSQL_RETENTION_PASSWORD / MYSQL_AUDIT_PASSWORD (user audit-logger) without downtime; other database passwords are refused: docs/deployment/secrets.md.
 # The new value goes into SECRETS_FILE (SOPS, commit it afterwards), then the Secret is applied.
 # Env: DRY_RUN=true (no file change, apply or restart), NAMESPACE, SECRETS_FILE, and the age key
 # of the environment for sops (SOPS_AGE_KEY or SOPS_AGE_KEY_FILE).
@@ -115,19 +115,20 @@ rotate_component() {
     mysql) mysql_rotate scraper MYSQL_PASSWORD deployment/financial-scraper ;;
     migrator) mysql_rotate migrator MYSQL_MIGRATE_PASSWORD ;;
     retention) mysql_rotate retention MYSQL_RETENTION_PASSWORD ;;
+    audit) mysql_rotate audit-logger MYSQL_AUDIT_PASSWORD deployment/audit-logger ;;
     *) die "unknown component '$1'" ;;
   esac
 }
 
 COMPONENT=all
-USAGE="Usage: $0 [--component tokens|mysql|migrator|retention|all]"
+USAGE="Usage: $0 [--component tokens|mysql|migrator|retention|audit|all]"
 if [ $# -gt 0 ]; then
   [ $# -eq 2 ] && [ "$1" = --component ] || { echo "$USAGE" >&2; exit 1; }
   COMPONENT="$2"
 fi
 
 case "$COMPONENT" in
-  tokens | mysql | migrator | retention) rotate_component "$COMPONENT" ;;
+  tokens | mysql | migrator | retention | audit) rotate_component "$COMPONENT" ;;
   all) rotate_component tokens ;;
   exporter | MYSQL_EXPORTER_PASSWORD)
     die "exporter is not rotated by this script: the sidecar reads the password from an env var, so the rotation restarts the single-pod StatefulSet mysql and stops MySQL for every service. Set it in the SOPS file, apply the Secret and restart mysql in a quiet window, then rerun db-migrate-user (docs/deployment/secrets.md)" ;;

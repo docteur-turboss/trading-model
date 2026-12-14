@@ -123,16 +123,16 @@ export const RSS: DocumentAdapter = {
 			if (time !== null && Number.isNaN(time)) {
 				return reject("rss_date");
 			}
+			const text = [item.title, item.description ?? item.summary ?? ""];
 			return {
+				text: text.join("\n"),
 				// An empty <guid/> or <id/> parses to "".
 				key: item.guid || item.id || url.data,
 				url: url.data,
 				title: item.title.slice(0, MAX_TITLE),
 				publishedAt: time === null ? null : new Date(time).toISOString(),
 				contentHash: createHash("sha256")
-					.update(
-						JSON.stringify([item.title, item.description ?? item.summary ?? ""])
-					)
+					.update(JSON.stringify(text))
 					.digest("hex"),
 				language: language?.slice(0, MAX_LANGUAGE) || null,
 			};

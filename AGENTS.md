@@ -9,7 +9,7 @@ bun run build:ts                # Build everything (packages + all 7 services)
 bun run test                    # Run all workspace tests
 bun run --filter <name> test    # Run a single workspace's tests
 bun run lint                    # Biome check across the whole monorepo
-bun run typecheck:tests         # tsc --noEmit of src + tests of every workspace (tsconfig.test.json; needs bun run build first); stops at the first failing workspace
+bun run typecheck:tests         # tsc --noEmit of src + tests of every package and service, plus tests/contract and tests/e2e (tsconfig.test.json; needs bun run build first); stops at the first failing workspace
 bun run deps:check              # knip (knip.json): every import declared, src imports in `dependencies` (`--strict`), no unused dependency, export or type (ADR-0016; ignored: `ts-node` via ts-jest, `k6` load-test runtime, `@types/express-serve-static-core` module augmentation)
 bun run api:check               # Documented routes reach real routes + every service-to-service route has a caller, no WebSocket server (ADR-0029)
 bun run api:write               # Generate the OpenAPI into docs/services/openapi/ (git-ignored, ADR-0021)
@@ -17,7 +17,7 @@ bun run contracts:check          # Bus message JSON Schema snapshot (docs/servic
 bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
 bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
 bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
-bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0029)
+bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or with no row in `docs/deployment/ENV.md`, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0029)
 bun run test:coverage           # All tests with coverage
 bun run test:db                 # Specs against real Redis/MySQL (Testcontainers, needs Docker)
 bun run docs:generate           # TypeDoc HTML into docs/architecture/code/ (git-ignored, local only: ADR-0037)
@@ -111,5 +111,5 @@ Services can then be built in any order. The root `bun run build` builds the pac
 ## Encryption at rest
 
 - No database-level encryption (community editions), no host disk encryption until the production host exists. See `docs/deployment/ENCRYPTION_AT_REST.md`
-- Backups: [BACKUP_DR.md](docs/deployment/BACKUP_DR.md) (also [ENCRYPTION_AT_REST.md](docs/deployment/ENCRYPTION_AT_REST.md) for `age` keys). Never: write a dump to disk before encrypting it, or other than through `write_dump`; pick a backup other than through `resolve_backup` (never by sorting file names, issue #288); age a file by its mtime or delete the newest complete run of a component (ADR-0032); give the off-site credentials a delete right (ADR-0033). Redis is not backed up: AOF and replication are the only protection of the bus journal (ADR-0048, ADR-0073). Compose has no backup or restore script (disposable stack).
+- Backups: [BACKUP_DR.md](docs/deployment/BACKUP_DR.md) (also [ENCRYPTION_AT_REST.md](docs/deployment/ENCRYPTION_AT_REST.md) for `age` keys). Never: write a dump to disk before encrypting it, or other than through `write_dump`; pick a backup other than through `resolve_backup` (never by sorting file names, issue #288); age a file by its mtime or delete the newest complete run of a component (ADR-0032); give the off-site credentials a delete right (ADR-0033). Redis is not backed up: AOF is the only protection of the bus journal (ADR-0048, ADR-0073). Compose has no backup or restore script (disposable stack).
 - Point-in-time recovery (RPO 1 h): [BACKUP_DR.md](docs/deployment/BACKUP_DR.md#point-in-time-archives-adr-0031), [ADR-0031](docs/adr/0031-point-in-time-recovery-hourly-archives.md). Never: keep the chain state elsewhere than in the archive file names, or write the incremental metrics into the series of the daily job

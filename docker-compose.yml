@@ -46,7 +46,7 @@ services:
   # ---------------------------------------------------------------------------
   redis:
     logging: *default-logging
-    image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+    image: redis:8.12.1@sha256:0bcd6f821eb9c2f05eb90b2442f3dde12785a76d006f57b1c524a2ced486ff96
     container_name: trading-redis
     restart: unless-stopped
     mem_limit: 512m
@@ -80,7 +80,7 @@ services:
   # ---------------------------------------------------------------------------
   mysql:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: trading-mysql
     stop_grace_period: 2m
     restart: unless-stopped
@@ -159,7 +159,7 @@ services:
   # ---------------------------------------------------------------------------
   certs:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: trading-certs
     restart: "no"
     network_mode: none
@@ -267,6 +267,7 @@ services:
       FEATURE_SHARED_TRUNK: ${FEATURE_SHARED_TRUNK:-false}
       FEATURE_SECTOR_MANAGER: ${FEATURE_SECTOR_MANAGER:-false}
       FEATURE_ALLOCATOR: ${FEATURE_ALLOCATOR:-false}
+      FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
       TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: ${TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION:-0}
       TRAINER_INPUT_MASK_PROTECT_CANDLE: ${TRAINER_INPUT_MASK_PROTECT_CANDLE:-false}
       TRAINER_DATA_WINDOW: ${TRAINER_DATA_WINDOW:-145000}
@@ -282,6 +283,8 @@ services:
       FEATURE_RISK_ADJUSTED_FITNESS: ${FEATURE_RISK_ADJUSTED_FITNESS:-true}
       FEATURE_ACTION_SPACE_GENE: ${FEATURE_ACTION_SPACE_GENE:-false}
       FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
+      FEATURE_ANALYST_SIGNAL_VECTOR: ${FEATURE_ANALYST_SIGNAL_VECTOR:-false}
+      FEATURE_EVENT_DRIVEN_DECISIONS: ${FEATURE_EVENT_DRIVEN_DECISIONS:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
       # Model artifacts (ADR-0022); the promoted versions are never pruned
@@ -438,6 +441,7 @@ services:
       INSTANCE_ID: risk-execution-1
       EXECUTION_MODE: paper
       DEPLOYMENT_ENV: development
+      FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
       RISK_STATE_DIR: /data/risk-execution
       TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
@@ -498,7 +502,7 @@ services:
   # ---------------------------------------------------------------------------
   edge-proxy:
     logging: *default-logging
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
+    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e  # nginx 1.31.11-alpine
     container_name: trading-edge
     restart: unless-stopped
     mem_limit: 128m
@@ -567,7 +571,7 @@ services:
   # creates it. Idempotent: runs at every `up`.
   mysql-exporter-user:
     logging: *default-logging
-    image: mysql:8.4.13@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: trading-mysql-exporter-user
     restart: "no"
     environment:
@@ -660,7 +664,7 @@ services:
 
   grafana:
     logging: *default-logging
-    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     container_name: trading-grafana
     restart: unless-stopped
     mem_limit: 1g
@@ -757,7 +761,7 @@ services:
   # Remaining limit: /networks lists every network of the daemon (names only).
   docker-socket-proxy:
     logging: *default-logging
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae  # nginx 1.31.10-alpine
+    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e  # nginx 1.31.11-alpine
     container_name: trading-docker-socket-proxy
     restart: unless-stopped
     # Root to read the root-owned socket; SETGID only for nginx's worker initgroups.

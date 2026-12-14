@@ -5,13 +5,46 @@ jest.mock("../../src/config/env", () => ({
 		EXECUTION_MODE: "live",
 		DEPLOYMENT_ENV: "production",
 		BROKER_API_KEY: "key",
+		RISK_STATE_DIR: "state",
+		RISK_LIMITS_JSON: "{}",
+		RISK_ALLOCATED_CAPITAL: 10_000,
+		RISK_INSTRUMENTS: '{"BTCUSDT":{"maxQuantity":0.01}}',
+		RISK_TICK_MS: 1000,
 	},
 }));
+const MOCK_CREATE_SERVER = jest.fn<(...args: any[]) => any>();
+jest.mock("@trading-model/runtime-http/service-server-factory", () => ({
+	createServiceServer: MOCK_CREATE_SERVER,
+}));
+jest.mock("@trading-model/runtime-http/config/tls-paths", () => ({
+	buildTlsFromEnv: () => ({}),
+}));
+jest.mock("../../src/adapters/outbound/scraper-prices", () => ({
+	ScraperPrices: jest.fn(),
+}));
+jest.mock("../../src/application/risk-execution", () => ({
+	RiskExecution: jest.fn(() => ({ start: jest.fn() })),
+}));
+jest.mock("../../src/application/risk-loop", () => ({
+	startRiskLoop: jest.fn(),
+}));
+jest.mock("../../src/config/audit", () => ({ createRiskOutbox: jest.fn() }));
 
 import { createRiskExecutionApp } from "../../src/config/container";
+import { ENV } from "../../src/config/env";
 
 describe("createRiskExecutionApp", () => {
 	it("refuses EXECUTION_MODE=live even in production with live keys (ADR-0064 §9)", async () => {
 		await expect(createRiskExecutionApp()).rejects.toThrow(/ADR-0064 §9/);
+	});
+
+	it("checks the SVID and the reconciliation in readiness", async () => {
+		Object.assign(ENV, { EXECUTION_MODE: "paper", BROKER_API_KEY: undefined });
+		await createRiskExecutionApp();
+		expect(
+			MOCK_CREATE_SERVER.mock.calls[0][0].readiness.map(
+				(check: { name: string }) => check.name
+			)
+		).toEqual(["svid", "reconciliation"]);
 	});
 });

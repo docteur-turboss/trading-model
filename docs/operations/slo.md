@@ -54,8 +54,8 @@ escalation; the losses below are accepted.
 - **Covered hours:** Monday to Friday, 09:00-19:00 Europe/Paris, public
   holidays excluded. Inside them, the targets of
   [on-call.md](on-call.md#responsibilities) apply (15 min L1, 1 hour L2).
-- **Outside them:** best effort. Pushover still repeats a `critical` alert
-  until it is acknowledged, but nobody is expected to answer. Target: reaction
+- **Outside them:** best effort. Pushover repeats a `critical` alert
+  until it is acknowledged (at most 3 h per page), but nobody is expected to answer. Target: reaction
   at the start of the next covered period (Monday 09:00 for a Friday-night
   incident), so an incident can last up to about 62 hours (Friday 19:00 to
   Monday 09:00).
@@ -73,7 +73,7 @@ good (point-in-time sources, ADR-0036).
 | Data | Lost when the outage lasts longer than | Why |
 | ---- | -------------------------------------- | --- |
 | `nws-kansas-wheat-belt` | 1 hour (each missed hourly run) | latest observation only |
-| `twelvedata-daily-prices` | 10 sessions of missed runs, about 2 weeks (01:30 UTC, Tuesday to Saturday) | `outputsize=10`: the last 10 sessions, each run re-reads them (same id, stored once) |
+| `twelvedata-daily-prices` | 10 sessions of missed runs, about 2 weeks (01:30 UTC, Tuesday to Saturday) | `outputsize=10`: the last 10 sessions, each run re-reads them (same id, stored once); `signal-backfill` reloads older ones |
 | Binance trades, order books, tickers | any outage | snapshots of the moment, no history fetched |
 | `ecb-*` | 5 observations (about a week for daily series) | `lastNObservations=5` |
 | `nasa-power-crop-regions`, `wikipedia-pageviews`, `federal-register-documents` | 7 days | window `{date-8}` to `{date-1}` |
@@ -87,8 +87,8 @@ good (point-in-time sources, ADR-0036).
 | Binance candles | not lost | each series restarts from its newest stored candle (`market_candles`) |
 
 The table follows `services/financial-scraper/src/config/signal-registry.json`:
-a new source gets a row here. No source has a `history` block yet, so
-`signal-backfill` cannot recover a gap.
+a new source gets a row here. Only `twelvedata-daily-prices` has a `history`
+block: `signal-backfill` cannot recover a gap of another source.
 
 ## Error Budget Policy
 

@@ -38,7 +38,7 @@ The platform must demonstrate that algorithmic trading systems conform to specif
 |---|---|
 | **Market data feed loss** — Binance API unavailable or geo-blocked ([ADR-0026](../adr/0026-binance-public-market-data-kept.md)) | Retries, alerts, fallbacks: [runbook-market-data-stale](../operations/runbooks/runbook-market-data-stale.md); no circuit breaker on the Binance client. The trainer skips a symbol whose newest candle is older than `TRAINER_MAX_DATA_AGE_MS` |
 | **Extreme volatility** — rapid price movements | Agent uses normalised feature vectors; outlier detection in `feature-builder.ts`. No live execution risk in simulation |
-| **High message volume** — HTTP broker with a durable Redis journal ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)) | Per-subscriber circuit breaker, exponential backoff (10 attempts), dead letters counted and alerted (`BusDeadLetters`). Accepted messages are journaled in Redis (AOF + replication): a restart loses none |
+| **High message volume** — message bus over Redis Streams ([ADR-0073](../adr/0073-message-bus-as-a-redis-streams-library.md)) | Per-subscriber circuit breaker, exponential backoff (10 attempts), dead letters counted and alerted (`BusDeadLetters`). Accepted messages are journaled in Redis (AOF): a restart loses none |
 
 ### 3.3 Annual Self-Assessment (Art. 6)
 

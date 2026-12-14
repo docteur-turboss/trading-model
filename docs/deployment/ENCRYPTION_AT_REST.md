@@ -18,7 +18,7 @@ configured; private keys never enter the cluster.
 
 ```bash
 age-keygen -o operator-key.txt   # private key: operator's password manager
-age-keygen -o escrow-key.txt     # private key: offline, in the safe (see Key custody)
+age-keygen -o escrow-key.txt     # private key: the owner's password manager (see Key custody)
 # Public keys: age1...           # both go to BACKUP_AGE_RECIPIENTS
 ```
 
@@ -37,7 +37,12 @@ cluster or the repository.
 | Key | Holder | Where the private key lives | Used for |
 | --- | --- | --- | --- |
 | Operator | the on-call operator (Platform team) | the team password manager, entry `trading-model backup age operator` | day-to-day restores, the drills; quarterly manual check |
-| Escrow | the project owner (and one named deputy) | offline: printed in a sealed envelope in the safe, plus an encrypted USB copy stored in another place (the reference copies); a copy in the secret `BACKUP_ESCROW_AGE_IDENTITY` of the GitHub environment `backup-key-check` | the restore after the loss of the operator key; the weekly automated check |
+| Escrow | the project owner (and one named deputy) | the owner's password manager (Bitwarden, the reference copy); a copy in the secret `BACKUP_ESCROW_AGE_IDENTITY` of the GitHub environment `backup-key-check`, which cannot be read back | the restore after the loss of the operator key; the weekly automated check |
+
+**No offline copy (accepted 2026-12-13, DR tabletop of issue #1136).** ADR-0034
+§ 5 plans an offline copy (safe, encrypted USB); none exists. The password
+manager holds the only readable copy: every restore depends on access to it
+(master password and second factor, recovery codes held by the owner).
 
 **Weekly automated check of the escrow key** (`.github/workflows/backup-key-check.yml`,
 Monday 07:00 UTC, and on demand from the Actions tab). It runs
@@ -120,7 +125,8 @@ or lost, yearly at the latest):
 also be created by hand:
 
 ```bash
-kubectl -n trading-model create secret generic trading-model-backup-s3 \
+NS=trading-model-staging
+kubectl -n "$NS" create secret generic trading-model-backup-s3 \
   --from-literal=BACKUP_S3_BUCKET=s3://backups/trading-model \
   --from-literal=AWS_ACCESS_KEY_ID=... --from-literal=AWS_SECRET_ACCESS_KEY=... \
   --from-literal=AWS_REGION=us-east-1 \

@@ -160,7 +160,6 @@ services:
     # `symbol:bar` (ADR-0087 §5) and risk-execution rejects the second intent (ADR-0064 §2).
     singleton: true
     livenessTimeoutSeconds: 5
-    readinessTimeoutSeconds: 3
     env:
       - name: NODE_OPTIONS
         value: --max-old-space-size=128
@@ -186,7 +185,7 @@ services:
   edge-proxy:
     # Stock nginx: takes plain HTTP and forwards /v1 to the gateway with the
     # edge-proxy SVID (ADR-0018), the only caller the gateway ACL allows.
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    image: nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
     terminationGracePeriodSeconds: 10
     preStopSeconds: 5
     livenessTimeoutSeconds: 5
@@ -358,6 +357,7 @@ services:
       # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
       DEPLOYMENT_ENV: staging
       RISK_STATE_DIR: /data/risk-execution
+      FEATURE_ALLOCATOR_LEVERAGE: "false"
       TRAINER_MODEL_DIR: /data/checkpoints/models
       RISK_ALLOCATED_CAPITAL: *riskCapital
       RISK_INSTRUMENTS: *riskInstruments
@@ -399,6 +399,7 @@ services:
       FEATURE_SHARED_TRUNK: "false"
       FEATURE_SECTOR_MANAGER: "false"
       FEATURE_ALLOCATOR: "false"
+      FEATURE_ALLOCATOR_LEVERAGE: "false"
       TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: "0"
       TRAINER_INPUT_MASK_PROTECT_CANDLE: "false"
       TRAINER_DATA_WINDOW: "145000"
@@ -417,6 +418,8 @@ services:
       # Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes)
       FEATURE_ACTION_SPACE_GENE: "false"
       FEATURE_TOPOLOGY_GENES: "false"
+      FEATURE_ANALYST_SIGNAL_VECTOR: "false"
+      FEATURE_EVENT_DRIVEN_DECISIONS: "false"
       # Show the agent its position (ADR-0025)
       TRAINER_OBSERVE_POSITION: "true"
       TRAINER_SEED_OFFSET: "0"

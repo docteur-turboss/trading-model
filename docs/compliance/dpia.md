@@ -33,10 +33,10 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 | Dimension       | Assessment                                                                                                        |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **Likelihood**  | Low — mTLS between services, LUKS2 data disks, automountServiceAccountToken: false                   |
+| **Likelihood**  | Low — mTLS between services, LUKS2 data disks (planned, ADR-0098), automountServiceAccountToken: false                   |
 | **Impact**      | High — compromise of the SPIFFE CA key / SVIDs or service tokens could disrupt platform security                                    |
 | **Severity**    | Tolerable (not PII-related)                                                                                       |
-| **Mitigations** | Automatic SVID rotation (4h TTL), backup CronJob daily, incident response procedure, SOPS-encrypted K8s secrets |
+| **Mitigations** | Automatic SVID rotation (1 h TTL, ADR-0011), backup CronJob daily, incident response procedure, SOPS-encrypted K8s secrets |
 
 ### Risk 3: Binance Data Transfer (Cayman Islands)
 
@@ -51,9 +51,9 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 | Measure                          | Status         | Details                                                |
 | -------------------------------- | -------------- | ------------------------------------------------------ |
-| Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs truncate IPs; context fields sanitized before persistence |
+| Minimal PII architecture         | ✅ Implemented | No accounts or profiles. Caller IPs truncated by the edge-proxy before logging and forwarding; application logs redact by key; context fields sanitized before persistence |
 | TLS 1.3 mTLS between services    | ✅ Implemented | Service-to-service mTLS. Redis accepts TLS only (ADR-0047); MySQL is TLS with client certificates and `require` (#767) |
-| Storage & backup encryption      | ✅ Implemented | LUKS2 data disks on the production host (tooling recreated with it, ADR-0098); every backup age-encrypted before it is written or copied off-site |
+| Storage & backup encryption      | Planned (disk); ✅ backups | LUKS2 data disks planned on the production host (ADR-0098), staging disks not encrypted; every backup age-encrypted before it is written or copied off-site |
 | Log redaction                    | ✅ Implemented | `sensitive-data-sanitizer.ts`: 11 sensitive-key patterns (credentials, IP keys) redacted to `[REDACTED]`, plus PEM blocks stripped by `sanitizeForLog`, before persistence |
 | Append-only audit trail          | ✅ Implemented | MySQL hash chain verified every 15 min, head anchored in S3 Object Lock (ADR-0027) |
 | Automatic TTL-based retention    | ✅ Implemented | `db-retention` CronJob (1827 days audit), Loki 31 days, Prometheus 30 days; others: [Data Retention Policy](data-retention-policy.md) |
@@ -67,7 +67,7 @@ No open action.
 
 **The trading-model platform does not require prior consultation with a supervisory authority under Art. 36 GDPR**, because:
 
-1. The personal data is minimal (screening above): no large-scale processing, no profiling, no special categories
+1. The personal data is minimal (screening above): no large-scale processing, no profiling, no special categories. Offence data (Art. 10): litigation and legal-news headlines may name prosecuted persons, so `sec-litigation-releases` and `gdelt-legal-news` store no title and no URL path
 2. The residual risks (secret exposure, data transfer) are mitigated by encryption, rotation, and procedural safeguards
 
 **Overall DPIA status:** Compliant.

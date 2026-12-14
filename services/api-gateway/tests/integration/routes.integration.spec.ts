@@ -140,17 +140,14 @@ describe("API Gateway — Routes Integration", () => {
 	it.each([
 		["GET", "/v2/audit-logger/events"],
 		["GET", "/v1/audit-logger"],
-		["POST", "/v1/discovery-server/register"],
-		["POST", "/v1/discovery-server/heartbeat"],
-		["POST", "/v1/discovery-server/unregister"],
 		["POST", "/v1/dlq-service/dlq/replay"],
 		["GET", "/v1/financial-scraper/candles/symbols/BTCUSDT"],
 		["GET", "/v1/financial-scraper/metrics"],
 		["GET", "/v1/nonexistent-service/ping"],
-		// URL normalization would forward these to POST /register.
-		["POST", "/v1/discovery-server/services/../register"],
-		["POST", "/v1/discovery-server/services/%2e%2e/register"],
-		["POST", "/v1/discovery-server/services\\..\\register"],
+		// URL normalization would rewrite these to GET /v1/audit-logger/events, a public route.
+		["GET", "/v1/audit-logger/x/../events"],
+		["GET", "/v1/audit-logger/x/%2e%2e/events"],
+		["GET", "/v1/audit-logger/x\\..\\events"],
 	])(
 		"should not proxy %s %s, which is not a public route",
 		async (method, path) => {

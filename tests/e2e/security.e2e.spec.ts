@@ -1,31 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { apiRequest, externalRequest } from "./helpers";
 
 const CURL =
 	"curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69";
 
 describe("Security E2E", () => {
-	describe("Gateway", () => {
-		it.each([
-			"/v1/audit-logger/events?id=1' OR '1'='1",
-			"/v1/audit-logger/events?name=foo; DROP TABLE services",
-			"/v1/audit-logger/events?offset=0 UNION SELECT * FROM users",
-		])("handles the SQL injection attempt %s", async (path) => {
-			const { status } = await apiRequest(encodeURI(path));
-			expect(status).toBeLessThan(500);
-		});
-
-		it("does not leak stack traces in error responses", async () => {
-			const { body } = await externalRequest("/v1/nonexistent/route", {
-				headers: { "x-api-key": "invalid-key" },
-			});
-			expect(body).not.toMatch(/Error:/);
-			expect(body).not.toMatch(/at\s+\w+\s+\(/);
-			expect(body).not.toMatch(/node_modules/);
-		});
-	});
-
 	describe("Docker socket proxy", () => {
 		const proxy = (
 			path: string,

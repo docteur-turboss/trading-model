@@ -49,10 +49,10 @@ This cap is set here because it bounds the loss once the kill switch is on (§6)
 
 | Scope | Effect |
 |---|---|
-| Global | No new order on any symbol. Open orders are cancelled. Positions are kept, except after a `drawdown` or `cumulative_loss` stop: the service then sells them itself by limit orders at the far end of the price band (spot, sells only, no pre-trade check). |
+| Global | No new order on any symbol. Open orders are cancelled. Positions are kept, except after a `drawdown` or `cumulative_loss` stop: the service then sells them itself by limit orders at the far end of the price band (sells, or buys covering a short; no pre-trade check). |
 | Per symbol | Same, limited to one symbol. Other symbols keep trading within their limits. |
 
-Other stops never close positions: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells at most the position net of open sells, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy and every intent of the decision consumer stay rejected.
+Other stops never close positions: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells a long, or buys back a short, of at most the position net of the open orders of that side, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy that does not cover a short and every intent of the decision consumer stay rejected.
 
 ### 4.2 Manual triggers
 
@@ -86,7 +86,7 @@ The kill switch and the limits live in the Risk/Execution service, outside the m
 
 ## 6. Operator absent: worst case
 
-The automatic triggers stop new orders and cancel open orders; only the `drawdown` and `cumulative_loss` stops also sell the positions (§4.1), the others leave them exposed until an operator acts. The loss of an unattended period is the limit reached (1 % daily, 3 % drawdown, plus slippage between the trigger and the cancellation of open orders) **plus, after a daily, symbol or data stop, the loss of the positions still held**. Spot only, no leverage (ADR-0064 §2): those positions can lose at most their value at the trigger. The global exposure cap is checked on intents only (§3.1), so a price rise after the last intent can carry that value above 10 %. The bound depends on its reference:
+The automatic triggers stop new orders and cancel open orders; only the `drawdown` and `cumulative_loss` stops also sell the positions (§4.1), the others leave them exposed until an operator acts. The loss of an unattended period is the limit reached (1 % daily, 3 % drawdown, plus slippage between the trigger and the cancellation of open orders) **plus, after a daily, symbol or data stop, the loss of the positions still held**. Spot only, no leverage (ADR-0064 §2; this holds while `FEATURE_ALLOCATOR_LEVERAGE` is false, its default: the paper-only exception of the 2026-12-13 amendment needs this section recomputed before it is turned on): those positions can lose at most their value at the trigger. The global exposure cap is checked on intents only (§3.1), so a price rise after the last intent can carry that value above 10 %. The bound depends on its reference:
 
 - **Against the allocated capital: up to 13 %** (drawdown stop plus global exposure cap, if the positions held lose all their value), plus slippage and fees. A later fall of 20 % in the positions held gives about 5 %, a fall of 30 % about 6 %.
 - **Against the high-water mark: no fixed percentage:** gains since the last intent can push the value held above the cap.

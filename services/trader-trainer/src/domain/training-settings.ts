@@ -32,12 +32,16 @@ export interface TrainingSettings {
 	symbolsPerGeneration?: number;
 	/** FEATURE_SECTOR_MANAGER (ADR-0076 step 4): each symbol session also trains and publishes `analyst.<symbol>`. */
 	sectorManager?: boolean;
+	/** FEATURE_ANALYST_SIGNAL_VECTOR (#4185): the analysts emit a signal vector. */
+	signalVector?: boolean;
 	/** This run trains the analysts of the symbol, not its trading models. */
 	analyst?: boolean;
 	/** This run trains the manager of a sector over these frozen analysts, one window set per analyst. */
 	sectorAnalysts?: DeepReadonly<LamarckGenome>[];
 	/** FEATURE_ALLOCATOR (ADR-0076 step 5): each new sector manager, once 2 sectors have one, also trains and publishes `allocator.default`. */
 	allocator?: boolean;
+	/** FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8): the allocator also learns a leverage multiplier and a short hedge. */
+	allocatorLeverage?: boolean;
 	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
 	allocatorSectors?: {
 		analysts: DeepReadonly<LamarckGenome>[];

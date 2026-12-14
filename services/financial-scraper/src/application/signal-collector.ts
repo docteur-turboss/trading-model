@@ -17,7 +17,9 @@ import {
 	SIGNAL_SOURCES,
 } from "../config/metrics";
 import { fillAssetHoles } from "../config/signal-registry";
+import { dailyAggregates, titleHash } from "../domain/aggregates";
 import { sourceMaxAgeSeconds } from "../domain/cron-period";
+import { enrich } from "../domain/enrichment";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
 	type DocumentAdapter,
@@ -319,16 +321,29 @@ export class SignalCollector {
 				// Document ids hash the source and the item key: a replay stores nothing twice.
 				const documents = adapter
 					.normalizeDocuments(payload)
-					.map(({ key, ...record }) => ({
+					.map(({ key, text, ...record }) => ({
 						...record,
+						...(source.namesPersons && {
+							title: "",
+							url: new URL(record.url).origin,
+						}),
 						id: createHash("sha256")
 							.update(JSON.stringify([source.id, key]))
 							.digest("hex"),
 						sourceId: source.id,
+						enrichment: {
+							...enrich(
+								source.allLitigation ? `${text}\nlitigation` : text,
+								this._deps.assets.values()
+							),
+							titleHash: titleHash(record.title),
+							reliability: source.reliabilityScore,
+						},
 					}));
 				result = "store_error";
 				await this._deps.documents.save(documents);
 				count = documents.length;
+				await this._saveAggregates();
 			} else {
 				signals = this._toSignals(source, request, payload, ingestedAt);
 				result = "store_error";
@@ -413,6 +428,20 @@ export class SignalCollector {
 			}
 		}
 		return fetchFailure;
+	}
+
+	/** Recounts the current day: after a failure, the next feed of the same day repairs it. */
+	private async _saveAggregates(): Promise<void> {
+		const now = this._deps.now();
+		// The day before yesterday: 48 h before any document of today.
+		const since = now - (now % DAY_MS) - 2 * DAY_MS;
+		await this._deps.store.save(
+			dailyAggregates(
+				await this._deps.documents.findSince(since),
+				this._deps.assets,
+				now
+			)
+		);
 	}
 
 	/**

@@ -34,7 +34,7 @@ describe("Env Schema", () => {
 
 		expect(accepts("BTC:social:pageviews, EA:macro:cpi")).toBe(true);
 		expect(accepts("BTC:social")).toBe(false);
-		expect(accepts("BTC:social:pageviews:x")).toBe(false);
+		expect(accepts("AAPL:legal:legal_event_count:litigation")).toBe(true);
 	});
 
 	it("should parse a valid environment and coerce strings to integers", () => {

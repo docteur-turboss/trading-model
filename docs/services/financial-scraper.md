@@ -32,8 +32,9 @@ Tickers and candles answer `{ "rows": [...], "nextCursor": "..." | null,
 "truncated": boolean }`, rows oldest first (ties in insertion order); follow
 `nextCursor` as `after` until it is `null`. The signals route is described in [Signals](#signals-adr-0036).
 
-Order books have no route (ADR-0053): the collector writes each snapshot to
-`market_order_books` for historical replay; read by `order-book-replay`. No process keeps them in memory.
+Order books (ADR-0053): the collector writes each snapshot to `market_order_books`;
+read by `order-book-replay` and the service-to-service route
+`GET /v2/order-books/symbols/:symbol?from&to&limit` (ADR-0099, never public). No process keeps them in memory.
 
 ## MySQL Tables
 
@@ -125,6 +126,9 @@ A `non-commercial` source carries `restrictions` (clause read, with date) and
 | `courtlistener-dockets` | legal | area `US` | every 6 h (API v4 `dockets`, nature of suit 850 securities) | none: documents in `signal_documents` (ADR-0084); docket id, court, filing date, nature of suit only (no party name); key `SIGNAL_KEY_COURTLISTENER` (header `Authorization`, value `Token <key>`) | public domain, cite CourtListener |
 | `gdelt-legal-news` | legal | area `US` | every 6 h (RSS 2.0); frequent 429 (measured 2026-12-10), a fetch failure until the next tick | none: documents in `signal_documents` (ADR-0084) | attribution: "Source: The GDELT Project" (1) |
 | `eur-lex` | legal | area `EA` (euro area bonds) | every 6 h (RSS 2.0, feeds 162 and 165) | none: documents in `signal_documents` (ADR-0084) | metadata CC0, cite EUR-Lex |
+
+After each feed, the stored documents give `news_count` (social) and `legal_event_count:litigation`
+(legal) per asset and UTC day, source `document-aggregates`; a title seen again within 48 h counts once. The aggregates derive from the document sources above, whose credits apply.
 
 EDGAR facts use `companyconcept`, one request per concept and company (10 per
 company a day, under the 10 requests/s fair-access limit and `maxRequestsPerMinute`):

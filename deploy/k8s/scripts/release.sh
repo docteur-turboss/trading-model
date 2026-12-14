@@ -140,6 +140,26 @@ helm_args() {
 	HELM_ARGS+=(-f "$values" --set-file "signalRegistry=$ROOT/services/financial-scraper/src/config/signal-registry.json" "$@")
 }
 
+# shortcut: the first Helm deploy (--take-ownership) kept what the kustomize Deployments had and the
+# chart never rendered: the SPIRE sidecar (its SVID gates every pod start) and volumes, the Mongo client
+# and Sentinel password. Helm never removes them, so strip them in the rollout of the next upgrade
+# (issue #4206); remove once every environment has run it.
+strip_adopted() {
+	local ns="$1" d adopted
+	adopted="$(kubectl get deployment -n "$ns" -o json |
+		jq -r '.items[] | select(any(.spec.template.spec.initContainers[]?; .name == "spiffe-helper")) | .metadata.name')" || return 1
+	for d in $adopted; do
+		kubectl patch deployment "$d" -n "$ns" --type strategic -p "$(jq -nc --arg c "$d" '
+			def drop($k): map({($k): ., "$patch": "delete"});
+			{spec: {template: {spec: {
+				initContainers: (["spiffe-helper"] | drop("name")),
+				volumes: (["spiffe-helper-config", "spire-agent-socket", "svid", "mongo-tls"] | drop("name")),
+				containers: [{name: $c,
+					env: (["MONGO_USERNAME", "MONGO_PASSWORD", "REDIS_SENTINEL_PASSWORD"] | drop("name")),
+					volumeMounts: (["/run/spire/svid", "/etc/mongo-tls"] | drop("mountPath"))}]}}}}')" || return 1
+	done
+}
+
 # A failed upgrade (hook, rollout, timeout) is rolled back by --atomic to the previous revision.
 app() {
 	local ns="$1" first=()
@@ -149,6 +169,7 @@ app() {
 	# without --atomic: a failed install would uninstall what it adopted. Remove after the first Helm release.
 	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
 	[ ${#first[@]} -gt 0 ] || first=(--atomic)
+	[ "${first[0]}" = --take-ownership ] || strip_adopted "$ns" || return 1
 	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}" || return 1
 	# shortcut: the releases up to 3.6.0 ran a collector Deployment and Leases the chart
 	# no longer renders, and the scraper HPA and PDB; remove once no environment runs such a release.

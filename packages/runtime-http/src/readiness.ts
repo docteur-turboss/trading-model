@@ -18,7 +18,7 @@ export interface ReadinessCheck {
  * Local readiness check: the SVID (key, certificate, trust bundle) is readable
  * and the certificate has not expired, so the pod can make mTLS calls. Depends
  * on no other service. A certificate that does not parse (caught while it is
- * rewritten on renewal) falls back to the readability test.
+ * rewritten on renewal) is logged and falls back to the readability test.
  */
 export function svidReadinessCheck(env: TlsEnvVars): ReadinessCheck {
 	return {
@@ -29,11 +29,13 @@ export function svidReadinessCheck(env: TlsEnvVars): ReadinessCheck {
 					access(path, constants.R_OK)
 				)
 			);
-			// biome-ignore lint/plugin: the files were just read OK; a partial write during rotation keeps the R_OK verdict
 			try {
 				const pem = await readFile(env.TLS_CERT_PATH);
 				return new X509Certificate(pem).validToDate.getTime() > Date.now();
-			} catch {
+			} catch (error) {
+				logger.warn("SVID certificate unreadable or unparsable", {
+					error: error instanceof Error ? error.message : String(error),
+				});
 				return true;
 			}
 		},

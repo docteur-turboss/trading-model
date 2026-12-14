@@ -18,6 +18,18 @@ import {
 } from "../risk-fixture";
 
 describe("preTradeReject on crafted states", () => {
+	it("rejects the order when the admission read fails (fail closed)", async () => {
+		const ctx = await started({
+			admission: {
+				admission: async () => {
+					throw new Error("volume gone");
+				},
+			},
+		});
+		expect((await ctx.submit()).status).toBe("rejected");
+		expect(ctx.events).toContain("admission.error:");
+	});
+
 	it.each<[string, (s: RiskState) => unknown, string]>([
 		["leverage", (s) => Object.assign(s, { cash: 1_000 }), "leverage"],
 		[
@@ -68,6 +80,58 @@ describe("preTradeReject on crafted states", () => {
 		const state = newState(CAPITAL, T0);
 		edit(state);
 		expect(verdict({ limitPrice: 60_000 }, state)).toBe(expected);
+	});
+});
+
+describe("leverage and hedge limits (ADR-0076 §8)", () => {
+	const levered = {
+		...LIMITS,
+		maxLeverage: 2,
+		maxHedgeFraction: 0.02,
+		hedgeSymbol: "BTCUSDT",
+	};
+	it.each<[string, number, Partial<Intent>, string | null]>([
+		// Equity 2 000: a 3 000 order passes at 2x, is refused at 1 500.
+		["within maxLeverage", 2_000, {}, null],
+		["beyond maxLeverage", 1_400, {}, "leverage"],
+		[
+			"a short within maxHedgeFraction",
+			CAPITAL,
+			{ side: "sell", quantity: 0.02 },
+			null,
+		],
+		["a short beyond maxHedgeFraction", CAPITAL, { side: "sell" }, "max_hedge"],
+	])("%s", (_n, cash, over, expected) => {
+		const state = Object.assign(newState(CAPITAL, T0), { cash });
+		state.day.startEquity = cash;
+		expect(
+			verdict({ limitPrice: 60_000, ...over }, state, 60_000, levered)
+		).toBe(expected);
+	});
+
+	it("caps a short by the global exposure", () => {
+		const state = newState(CAPITAL, T0);
+		state.positions.ETHUSDT = 3;
+		state.marks.ETHUSDT = { price: 3_000, at: T0 };
+		expect(
+			verdict({ side: "sell", quantity: 0.02 }, state, 60_000, levered)
+		).toBe("global_exposure");
+	});
+
+	it("past the loss limit, passes a full exit despite float rounding, not a short behind an open sell", () => {
+		const state = newState(CAPITAL, T0);
+		state.day.startEquity = 2 * CAPITAL;
+		state.positions.BTCUSDT = 0.0001 + 0.0003;
+		const exit = () =>
+			verdict({ side: "sell", quantity: 0.0004 }, state, 60_000, levered);
+		expect(exit()).toBeNull();
+		state.orders.o1 = storedOrder("o1", {
+			side: "sell",
+			status: "acknowledged",
+			quantity: 0.0004,
+			createdAt: T0 - 60_000,
+		});
+		expect(exit()).toBe("loss_limit_daily");
 	});
 });
 

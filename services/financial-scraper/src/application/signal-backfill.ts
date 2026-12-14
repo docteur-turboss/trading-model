@@ -7,7 +7,7 @@ import { dailyRequests, type SignalRegistry } from "../domain/signals";
 import { SignalCollector, signalUserAgent } from "./signal-collector";
 
 const USAGE = `Backfill the history of a signal source, run inside the financial-scraper pod:
-  node dist/application/signal-backfill.js --source <id> [--asset <id>] --from <YYYY-MM-DD> --to <YYYY-MM-DD>
+  node services/financial-scraper/dist/application/signal-backfill.js --source <id> [--asset <id>] --from <YYYY-MM-DD> --to <YYYY-MM-DD>
 Same ids as the normal collection: a replay or an overlap stores nothing twice.
 Run it again after a failure: it resumes after the last stored page.`;
 

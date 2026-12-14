@@ -7,6 +7,10 @@ Alertmanager ──────┤                                              
 Prometheus itself ─┘                                                                     └─► dead man's switch (Watchdog, every minute)
 ```
 
+```bash
+NS=trading-model-staging
+```
+
 ## Configuration
 
 | What | Where |
@@ -37,15 +41,15 @@ Configure the heartbeat service with a 1 min period and a grace period of at lea
 Loki deletes logs older than 744 h (31 days), Jaeger keeps traces 72 h.
 Observability data is not backed up.
 
-- `LokiPushFailing`: `kubectl -n trading-model logs sts/loki`; `kubectl -n trading-model exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
-- `LokiRetentionStale`: `kubectl -n trading-model logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
+- `LokiPushFailing`: `kubectl -n "$NS" logs sts/loki`; `kubectl -n "$NS" exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)
+- `LokiRetentionStale`: `kubectl -n "$NS" logs sts/loki`, look for compactor errors; the PVC drains at the next successful run. No `absent()` twin: silent if the compactor metric disappears
 
 ### OtelSpanExportFailing
 
 K8s only. Spans are dropped between collector and Jaeger after 15 minutes of
 retries.
 
-1. `kubectl -n trading-model logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
+1. `kubectl -n "$NS" logs deploy/otel-collector`: look for export errors to `jaeger:4317`.
 2. Check the `jaeger` Service has ready endpoints.
 3. Once Jaeger answers, the alert clears after 10 minutes; dropped spans are not replayed.
 

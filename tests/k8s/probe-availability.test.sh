@@ -50,10 +50,12 @@ run 503 3
 grep -q "answered 503: stub-body" "$WORK/log" && ok "failure keeps the body" || ko "body missing from the failure line"
 
 # probe_wait_ready: 503 never turns 2xx -> fails with the body; 200 -> passes.
-(
+if (
 	trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 	PROBE_READY_TIMEOUT=3 probe_wait_ready 2>"$WORK/wait.log"
-) && ko "wait_ready passed on 503" || grep -q "not ready before the upgrade, answered 503: stub-body" "$WORK/wait.log" && ok "wait_ready fails on 503 with the body" || ko "wait_ready 503 not reported"
+); then ko "wait_ready passed on 503"
+elif grep -q "not ready before the upgrade, answered 503: stub-body" "$WORK/wait.log"; then ok "wait_ready fails on 503 with the body"
+else ko "wait_ready 503 not reported"; fi
 echo 200 >"$STUB_STATUS_FILE"
 ( trap 'kill $(jobs -p) 2>/dev/null || true' EXIT; probe_wait_ready ) && ok "wait_ready passes on 200" || ko "wait_ready failed on 200"
 

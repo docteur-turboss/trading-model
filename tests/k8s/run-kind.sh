@@ -572,7 +572,11 @@ upgrade() {
 		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
 		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
 			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 120 s or more" || return
+		# The next upgrade strips what the adoption kept (release.sh strip_adopted, issue #4206), which no
+		# rollback brings back: run it on N-1 before taking the reference templates.
+		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || return 1
 		before_templates="$(templates)"
+		! grep -q spiffe-helper <<<"$before_templates" || fail "the upgrade after the adoption kept the spiffe-helper sidecar" || return
 	fi
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
@@ -1265,6 +1269,7 @@ verify_backup() {
 			return 1
 		}
 	done
+	inspector "grep -qx 'backup_last_status{component=\"checkpoints\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	log "  archives encrypted and off-site"
 	# From here on, the backup-data volume counts as lost with the cluster.
@@ -1291,11 +1296,12 @@ verify_backup() {
 	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The run: 3 dumps + 1 PITR starting point + the run manifest, which
+	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
+	# checkpoints run of db-backup-incremental and its manifest, which
 	# restore-k8s.sh selects and verifies with; then the archives replayed.
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 5 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 5 (3 dumps, 1 PITR starting point, run manifest)"
+	[ "$fetched" -eq 7 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints run)"
 		return 1
 	}
 	for dir in mysql/binlog; do
@@ -1389,7 +1395,7 @@ verify_backup() {
 	local mdir verify_out comp
 	mdir="$(mktemp -d)"
 	mkdir "$mdir/manifests"
-	with_identity "age -d -i /tmp/identity /restore/manifests/manifest_*.json.age" >"$mdir/manifests/manifest_drill.json"
+	with_identity "age -d -i /tmp/identity \$(ls /restore/manifests/manifest_*.json.age | head -1)" >"$mdir/manifests/manifest_drill.json"
 	for comp in mysql; do
 		grep "\"component\":\"$comp\"" "$mdir/manifests/manifest_drill.json" | grep -q '"rows":{' || {
 			log "the run manifest has no rows for $comp: the row count at the dump failed silently"

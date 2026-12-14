@@ -148,6 +148,7 @@ export class RedisMessageJournal {
 			reader.disconnect();
 		}
 		this._readers.clear();
+		// biome-ignore lint/plugin: a writer that failed to open has nothing to disconnect; append() already got the rejection
 		void this._writer?.then(
 			(writer) => writer.disconnect(),
 			() => undefined

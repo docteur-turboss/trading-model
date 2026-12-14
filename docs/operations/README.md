@@ -5,6 +5,7 @@
 | Document                               | Purpose                                                    |
 | -------------------------------------- | ---------------------------------------------------------- |
 | [SLO](slo.md)                          | Service Level Objectives and burn-rate alerting             |
+| [Recovery Sheet](recovery-sheet.md)    | One page: total loss of the host                            |
 | [On-Call](on-call.md)                  | Responsibilities, escalation, channels, quick commands      |
 
 ## Runbooks

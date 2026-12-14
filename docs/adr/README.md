@@ -85,7 +85,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0075](./0075-non-commercial-signal-sources-admitted-and-tagged.md) | Free Personal-Use Signal Sources Are Admitted, Tagged by Their Terms | Accepted | 2026-11 |
 | [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) | Multi-Asset Trainer: Shared Encoders, a Three-Level Agent Hierarchy and a Migration Path in Flagged Steps | Accepted | 2026-11 |
 | [ADR-0077](./0077-rank-the-market-data-source-terms.md) | Rank the Market Data Source Terms Against the Licence Order, Add Bitstamp as Second Source | Proposed | 2026-11 |
-| [ADR-0078](./0078-trainer-features-from-candles-only.md) | The Trainer's Features Come From the Candle Window Alone | Accepted | 2026-11 |
+| [ADR-0078](./0078-trainer-features-from-candles-only.md) | The Trainer's Features Come From the Candle Window Alone | Superseded by ADR-0099 | 2026-11 |
 | [ADR-0079](./0079-replay-window-in-the-model-manifest.md) | The Model Manifest Carries the Window and the Simulator to Replay It | Accepted | 2026-11 |
 | [ADR-0080](./0080-daily-prices-from-twelve-data-free-tier.md) | Daily Equity and ETF Prices from the Twelve Data Free Tier, as `market` Signals | Accepted | 2026-11 |
 | [ADR-0081](./0081-signal-inputs-to-the-network.md) | Signals Enter the Network as Value, Age and Confidence Inputs | Accepted | 2026-11 |
@@ -106,6 +106,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0096 | Stop and 1:2 Target Sized on Risk, Simulator First | Deleted (criterion not met, result in ADR-0030) | 2026-12 |
 | [ADR-0097](./0097-trainer-measurement-gate-until-2027-02-28.md) | Trainer Measured Until 2027-02-28, Then Frozen Without an Admissible Model | Accepted | 2026-12 |
 | [ADR-0098](./0098-production-server-purchase-waits-for-measured-return.md) | The Production Server Purchase Waits for a Measured Net Return | Accepted | 2026-12 |
+| [ADR-0099](./0099-trainer-inputs-from-order-book-trades-and-higher-candles.md) | The Trainer May Also Read the Order Book, Trades and Higher-Cadence Candles | Accepted | 2026-12 |
 
 **Numbering gaps.** ADR-0014 and ADR-0028 never existed; do not reuse them.
 

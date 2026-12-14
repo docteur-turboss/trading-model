@@ -116,8 +116,8 @@ Rollback is automatic in the `Deploy` workflow:
 
 - a failed "Deploy the services" (hook, rollout, timeout) is undone by `--atomic`: the chart returns to its previous revision;
 - a later failure (Redis, smoke test, verify) runs "Rollback on failure": `helm rollback` of the chart, and `release.sh rollback-redis`, which returns the Redis StatefulSets to the revisions recorded before the overlay. Their data is not restored;
-- the first Helm deploy of an environment adopts the objects of the last kustomize release (`--take-ownership`) without `--atomic`: it has no revision to return to. If it fails, the services and Redis stay on N (no `rollback-redis`: the N-1 Redis needs the Sentinel objects N deleted); fix forward, or redeploy the previous release with the `deploy.yml` of its own tag, which first needs the Sealed Secrets controller back and `trading-model-secrets` annotated `sealedsecrets.bitnami.com/managed=true`.
-- the first Helm deploy (v3.7.0) switches the pods from SPIRE to `spiffe-ca` certificates, and the two sides do not trust each other: expect a few `502` through `edge-proxy` while it rolls (CI kind: 1-2 of 40-52 probe requests, within about 3 s, issue #3971). One-time outage; later deploys share one CA.
+- the first Helm deploy of an environment adopts the objects of the last kustomize release (`--take-ownership`) without `--atomic`: it has no revision to return to. If it fails, the services and Redis stay on N (no `rollback-redis`: the N-1 Redis needs the Sentinel objects N deleted); fix forward, or redeploy the previous release with the `deploy.yml` of its own tag, which first needs the Sealed Secrets controller back and `trading-model-secrets` annotated `sealedsecrets.bitnami.com/managed=true`. The adopted Deployments keep what the chart does not render (SPIRE sidecar and volumes, Mongo client, Sentinel password) until the next upgrade strips it (`release.sh` `strip_adopted`, issue #4206).
+- the first Helm deploy (v3.7.0) switches the pods from SPIRE to `spiffe-ca` certificates, and the two sides do not trust each other: expect `502` through `edge-proxy` while it rolls (CI kind: 1-2 of 40-52 probe requests, within about 3 s, issue #3971; staging-local: `503` at the ingress for about 3 min, issue #4206). One-time outage; later deploys share one CA.
 
 The chart rollback restores the images, configuration, NetworkPolicies, PDBs and HPAs of the services. It does not restore the overlay (databases, observability, SPIFFE CA Issuer, CronJobs), the node agents, the CSI driver or the schema: migrations already applied stay applied (ADR-0040). PVCs of the chart are never deleted (`helm.sh/resource-policy: keep`).
 
@@ -163,17 +163,18 @@ Test: `bash tests/k8s/verify-release.test.sh`; `tests/k8s/run-kind.sh verify` ru
 The automatic rollback never touches the schema. Roll it back only if the N+1 migrations broke N, once the services run N again, with a recent backup, and with `MIGRATE_IMAGE` pinned to the digest of the release that **applied** the migrations (an older image lacks the `.down.sql` of newer ones):
 
 ```bash
+NS=trading-model-staging
 # Applied migrations
-kubectl exec -n trading-model mysql-0 -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations ORDER BY id"'
+kubectl exec -n "$NS" mysql-0 -c mysql -- sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT id FROM financial_scraper._migrations ORDER BY id"'
 # Roll back the last N migrations (default 1), or all
-MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1> bash deploy/k8s/scripts/release.sh migrate-down trading-model [N|all]
+MIGRATE_IMAGE=<registry>/db-migrate@sha256:<digest-of-release-N+1> bash deploy/k8s/scripts/release.sh migrate-down "$NS" [N|all]
 ```
 
-`<registry>` is `${IMAGE_REGISTRY:-ghcr.io/<owner>}`, not the logical name `ghcr.io/trading-model/`. Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n trading-model job/db-migrate-down`, run the smoke test.
+`<registry>` is `${IMAGE_REGISTRY:-ghcr.io/<owner>}`, not the logical name `ghcr.io/trading-model/`. Verify: rerun the `SELECT` (rolled-back ids are gone), read `kubectl logs -n "$NS" job/db-migrate-down`, run the smoke test.
 
 - Destructive migrations do not return data: `004_fix_market_data_primary_keys` down re-adds `id` to the primary keys, not what the up step discarded. Restore instead (`restore-k8s.sh --until <instant>`, [BACKUP_DR.md](BACKUP_DR.md#point-in-time-restore---until-adr-0031)).
 - A failed run resumes at the failed statement: check `_migration_steps` before rerunning.
 - `Lock schema_migrations not obtained within 120s`: `SELECT IS_USED_LOCK('schema_migrations')` gives the holder's connection id; wait for it, or `KILL <id>` if that run is dead.
 - `Applied migrations changed since they ran`: never edit an applied migration; restore the file and put the change in a new one ([ADR-0040](../adr/0040-locked-resumable-migrations-and-expand-contract.md)).
 
-After any rollback: health endpoints return 200, the smoke test passes (`bash deploy/k8s/scripts/release.sh smoke-test trading-model`), alerts resolve, post-mortem written. Redeploy only once the cause is fixed and CI is green. To see what changed: `helm history` above, and `kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<env> | kubectl diff -n trading-model -f -` for the overlay.
+After any rollback: health endpoints return 200, the smoke test passes (`bash deploy/k8s/scripts/release.sh smoke-test "$NS"`), alerts resolve, post-mortem written. Redeploy only once the cause is fixed and CI is green. To see what changed: `helm history` above, and `kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<env> | kubectl diff -n "$NS" -f -` for the overlay.

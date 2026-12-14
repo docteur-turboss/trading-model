@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Signal } from "@trading-model/contracts/wire/signals";
 
@@ -99,6 +100,7 @@ const DOCUMENT = {
 	key: "g1",
 	url: "https://a.test/1",
 	title: "t",
+	text: "Acme sued",
 	publishedAt: null,
 	contentHash: "h",
 	language: null,
@@ -122,7 +124,10 @@ function collector(
 			newestBySource: jest.fn<(...args: any[]) => any>(),
 		},
 		assets: new Map(),
-		documents: { save: saveDocuments },
+		documents: {
+			save: saveDocuments,
+			findSince: jest.fn(async () => []),
+		},
 		now: () => clock,
 		sleep,
 		...overrides,
@@ -247,18 +252,65 @@ describe("SignalCollector", () => {
 
 		await collector().collect(source);
 
-		const { key, ...record } = DOCUMENT;
+		const { key, text, ...record } = DOCUMENT;
 		expect(saveDocuments).toHaveBeenCalledWith([
 			{
 				...record,
 				id: expect.stringMatching(/^[0-9a-f]{64}$/),
 				sourceId: "test-source",
+				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
 			},
 		]);
-		expect(save).not.toHaveBeenCalled();
+		// No observation, only the aggregates of the day (none here).
+		expect(save.mock.calls).toEqual([[[]]]);
 		await expect(
 			collector().backfillPage(source, source.requests[0])
 		).rejects.toThrow("no backfill");
+	});
+
+	it("classes every document of an all-litigation source as litigation", async () => {
+		const adapters = new Map<string, DocumentAdapter>([
+			[
+				"test-documents",
+				{
+					dimensions: ["social"],
+					normalizeDocuments: () => [{ ...DOCUMENT, text: "Acme" }],
+				},
+			],
+		]);
+
+		await collector({ adapters }).collect({
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			allLitigation: true,
+		});
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
+			}),
+		]);
+	});
+
+	it("stores no title and no URL path for a source that names persons", async () => {
+		const source = {
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			namesPersons: true,
+		};
+
+		await collector().collect(source);
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				title: "",
+				url: "https://a.test",
+				contentHash: DOCUMENT.contentHash,
+				id: createHash("sha256")
+					.update(JSON.stringify(["test-source", DOCUMENT.key]))
+					.digest("hex"),
+			}),
+		]);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {

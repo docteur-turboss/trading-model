@@ -26,7 +26,10 @@ export const DLQ_EVENT_VALIDATORS = {
 		batchId: z.string(),
 		/** Topic the replay was restricted to, null for every topic. */
 		topic: z.string().nullable(),
-		/** Ids of the replayed entries, absent from an N-1 publisher (ADR-0061). */
+		/**
+		 * Ids of the replayed entries, absent from an N-1 publisher (ADR-0061). The event dlq-cli
+		 * publishes before a replay lists the ids asked for, with `replayed` and `failed` at 0.
+		 */
 		ids: z.array(z.string()).optional(),
 		replayed: z.number().int(),
 		failed: z.number().int(),

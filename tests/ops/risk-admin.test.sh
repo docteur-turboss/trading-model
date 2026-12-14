@@ -15,12 +15,13 @@ for bad in "engage" "engage --reason" "bogus" "" "reduce --symbol BTCUSDT" "redu
   # shellcheck disable=SC2086
   if bash "$S" $bad >/dev/null 2>&1; then echo "FAIL usage: $bad"; exit 1; fi
 done
-# curl stub: like an HTTP 403, it fails only when asked to with --fail-with-body.
+# curl stub: wants the key on stdin (Git Bash's curl cannot read <(...)) and the body as an argument; then, like an
+# HTTP 403, it fails only when asked to with --fail-with-body.
 stub=$(mktemp -d)
 trap 'rm -rf "$stub"' EXIT
 cat >"$stub/curl" <<'STUB'
 #!/usr/bin/env bash
-cat >/dev/null
+[[ "$(cat)" = "x-api-key: k" && " $* " == *" -H @- "* && " $* " == *' --data-binary {'* ]] || exit 26
 printf '{"error":"forbidden"}'
 [[ " $* " != *" --fail-with-body "* ]] || exit 22
 STUB
