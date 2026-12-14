@@ -44,7 +44,7 @@ Edit `.env` and replace every `change-me` value of `.env.example`, and fill the 
 
 > **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it.
 
-`docker-compose.yml` names the first-party images `ghcr.io/trading-model/*:${IMAGE_TAG:-latest}`, but releases are published under `ghcr.io/<owner>`. Build the images of this guide from the sources:
+`docker-compose.yml` names the first-party images `ghcr.io/docteur-turboss/*:${IMAGE_TAG:-latest}` (the published releases). Build the images of this guide from the sources of your checkout:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.build.yml build   migrate api-gateway audit-logger financial-scraper

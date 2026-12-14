@@ -70,7 +70,7 @@ services:
   # trainer does not train here, so model-training-flow keeps its own BTCUSDT versions. Copied into the
   # volume by the trainer image so the files belong to the user the trainer writes as.
   e2e-models:
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/trader-trainer:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/trader-trainer:${IMAGE_TAG:-latest}
     restart: 'no'
     cap_drop: [ALL]
     security_opt:
