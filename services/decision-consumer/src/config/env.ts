@@ -25,6 +25,8 @@ const DECISION_CONSUMER_ENV_SHAPE = {
 		.int()
 		.min(MIN_DECISION_BARS)
 		.default(500),
+	/** Send intents only on the bars the model was trained to decide on (ADR-0087 §4). */
+	FEATURE_TRAINED_DECISION_BARS: z.stringbool().default(false),
 };
 
 export const ENV = validateEnv(

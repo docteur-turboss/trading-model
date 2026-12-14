@@ -36,6 +36,10 @@ import {
 	insertTicker,
 	selectTickerBy,
 } from "../../src/adapters/outbound/persistence/schema/ticker24h.schema";
+import {
+	insertTradeBars,
+	selectTradeBars,
+} from "../../src/adapters/outbound/persistence/schema/trade-bars.schema";
 import { createMySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
 import { SourceQuarantine } from "../../src/application/source-quarantine";
 import { closeDatabase, DATABASE } from "../../src/config/db";
@@ -147,6 +151,7 @@ beforeEach(async () => {
 		"market_candles",
 		"market_tickers",
 		"market_order_books",
+		"market_trade_bars",
 		"signals",
 		"source_quarantine",
 	]) {
@@ -168,6 +173,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		"market_candles",
 		"market_order_books",
 		"market_tickers",
+		"market_trade_bars",
 		"signal_documents",
 		"signals",
 		"source_quarantine",
@@ -347,6 +353,42 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 				asks: [[100.75, 1.5]],
 			},
 		]);
+		const [sql, params] = sent.mock.calls[0] as [string, unknown[]];
+		sent.mockRestore();
+		// A range on the primary key, not a scan of the table.
+		await expect(query(`EXPLAIN ${sql}`, params)).resolves.toMatchObject([
+			{ type: "range", key: "PRIMARY" },
+		]);
+	});
+});
+
+describe("market_trade_bars — real MySQL (ADR-0099)", () => {
+	it("should upsert a re-collected minute and read a range of one series, oldest first", async () => {
+		const bar = (minutes: number, overrides = {}) => ({
+			...SERIES_KEY,
+			timestamp: T0 + minutes * 60_000,
+			tradeCount: 3,
+			volume: 1.5,
+			buyVolume: 0.25,
+			maxTradeQuantity: 1.125,
+			...overrides,
+		});
+		await insertTradeBars(DATABASE, [
+			bar(1),
+			bar(0, { tradeCount: 1 }),
+			bar(0, { source: SourceType.Nyse }),
+		]);
+		await insertTradeBars(DATABASE, [bar(0)]);
+
+		const sent = jest.spyOn(Object.getPrototypeOf(DATABASE.promise()), "query");
+		const bars = await selectTradeBars(DATABASE, {
+			...SERIES_KEY,
+			from: T0,
+			to: T0 + 120_000,
+			limit: 10,
+		});
+
+		expect(bars).toEqual([bar(0), bar(1)]);
 		const [sql, params] = sent.mock.calls[0] as [string, unknown[]];
 		sent.mockRestore();
 		// A range on the primary key, not a scan of the table.

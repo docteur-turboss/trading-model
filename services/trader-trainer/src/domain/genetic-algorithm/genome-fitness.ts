@@ -64,6 +64,7 @@ export interface MarketStep {
 	fillPrice?: Price;
 	features: FeatureVector;
 	timestamp?: number;
+	volume?: number;
 }
 
 const FlopSoftCapMacs = 5_000_000;

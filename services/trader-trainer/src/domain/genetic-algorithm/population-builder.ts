@@ -7,7 +7,7 @@ import { makeGenomeId } from "./utils";
 
 export function createInitialPopulation(
 	ctrl: DeepReadonly<GAControlGenome>,
-	eventDriven = false,
+	eventDriven: boolean | "anchored" = false,
 	inputDim?: number,
 	maskGroups?: number
 ): DeepReadonly<LamarckGenome>[] {

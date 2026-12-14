@@ -87,7 +87,7 @@ Self-adaptive multi-objective GA over feedforward deep Q-learning networks. Modu
 
 **Features** (`FEATURE_DIM` = 18): normalized close and volume, price change %, close position within the candle, high-low range / close, normalized open, high and low, volume ratio, the last 8 closes, a bias of 1.0. The network input is `[features..., exposure]`.
 
-**Decisions.** Off `FEATURE_EVENT_DRIVEN_DECISIONS`, the agent decides on the bars whose number (open time / interval) is a multiple of `frameSkip`, so training, replay and live decisions use the same bars (ADR-0076 §5). On, it decides only on bars where a price-move or volume-spike detector fires, at least `minGap` bars apart (thresholds and `minGap` are genes); the network sees the bars since its last decision and returns are discounted by the bars elapsed.
+**Decisions.** Off `FEATURE_EVENT_DRIVEN_DECISIONS`, the agent decides on the bars whose number (open time / interval) is a multiple of `frameSkip`, so training, replay and live decisions use the same bars (ADR-0076 §5). On, it decides only on bars where a price-move or volume-spike detector fires, at least `minGap` bars apart (thresholds and `minGap` are genes); the network sees the bars since its last decision and returns are discounted by the bars elapsed. With `FEATURE_ANCHORED_EVENT_DECISIONS`, the `minGap` chain restarts every 60 absolute bars and the volume detector reads the last 60 bars, so replay and live decisions use the same bars.
 
 **Evaluation of a genome.** A training pass plays the training data once: each decision is stored with the reward it earned until the next decision and a minibatch is replayed after each store. The trained weights are frozen into the genome (Lamarckian), then a fresh network with those weights plays the validation data at a fixed epsilon of 0.05. Between episodes the wallet resets, the experience pool clears and epsilon resets.
 
@@ -141,3 +141,4 @@ Defaults, and the TLS paths: [ENV.md](../deployment/ENV.md).
 | `FEATURE_ACTION_SPACE_GENE` | `true`: the GA chooses the action space (default `false`, [ADR-0039](../adr/0039-configuration-feature-flags.md)) |
 | `FEATURE_TOPOLOGY_GENES` | `true`: bounds the evolved depth and width (default `false`, ADR-0076 §4) |
 | `FEATURE_EVENT_DRIVEN_DECISIONS` | `true`: the agent decides on market events, not every bar (default `false`, ADR-0076 §5) |
+| `FEATURE_ANCHORED_EVENT_DECISIONS` | `true`: event decisions read a bounded history (default `false`, ADR-0076 §5) |

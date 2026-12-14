@@ -218,6 +218,35 @@ export const SCRAPER_API = {
 			400: ErrorResponse,
 		},
 	}),
+	tradeBarsBySymbol: defineRoute({
+		method: "GET",
+		path: "/v2/trade-bars/symbols/:symbol",
+		summary:
+			"Per-minute trade aggregates of a symbol opened in [from, to), oldest first",
+		params: BY_SYMBOL,
+		query: z
+			.object({ from: ISO_DATE_MS, to: ISO_DATE_MS, limit: LIMIT })
+			.refine(...FROM_BEFORE_TO),
+		responses: {
+			200: z.object({
+				rows: z.array(
+					z.object({
+						...MARKET,
+						/** Minute open time. */
+						timestamp: DATE_TIME,
+						tradeCount: z.number(),
+						/** Base asset quantities; `buyVolume` is the taker buys. */
+						volume: z.number(),
+						buyVolume: z.number(),
+						maxTradeQuantity: z.number(),
+					})
+				),
+				/** Rows are left: ask again from 1 ms after the last one. */
+				truncated: z.boolean(),
+			}),
+			400: ErrorResponse,
+		},
+	}),
 	candlesLatest: defineRoute({
 		method: "GET",
 		path: "/v2/candles/latest",

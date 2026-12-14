@@ -10,7 +10,8 @@ age recipient per GitHub environment (`staging` for that file).
 `SOPS_AGE_KEY` (sops reads it from the environment, never from a file):
 
 - **Check secrets**, before any change: required keys present, the file
-  decrypts, no `CHANGE_ME` value left.
+  decrypts, no `CHANGE_ME` value left, `GRAFANA_OIDC_ALLOWED_DOMAINS` set when
+  Grafana OIDC is on.
 - **Apply application secrets**, before the overlay and the chart:
   `sops decrypt <file> | release.sh apply-secrets <ns>`, so that the migration
   hooks and the restarted pods see the keys a release adds (issue #698). A rollback keeps the live Secret.

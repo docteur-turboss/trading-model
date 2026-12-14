@@ -12,7 +12,7 @@ export function createMarketDataPersister(
 ) {
 	return {
 		async persist(payload: MarketDataSnapshot): Promise<void> {
-			const { candles, orderBook, ticker24h } = payload;
+			const { candles, orderBook, ticker24h, tradeBars } = payload;
 			const results = await Promise.allSettled([
 				candles?.length &&
 					(async () => {
@@ -27,6 +27,7 @@ export function createMarketDataPersister(
 						await repository.insertTicker(ticker24h);
 						TICKERS_PERSISTED_TOTAL.inc(ticker24h.length);
 					})(),
+				tradeBars?.length && repository.insertTradeBars(tradeBars),
 			]);
 
 			const failures = results.filter(

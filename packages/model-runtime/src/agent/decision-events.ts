@@ -1,5 +1,6 @@
 import type { FeatureVector } from "../feature-vector";
 import { FEATURE_DIM } from "../feature-vector-codec";
+import { NormalizationStats } from "../features/normalization-stats";
 import { AGENT_STATE_DIM } from "./agent-state";
 
 /** What the event detectors read of a bar. */
@@ -8,6 +9,8 @@ interface MarketStep {
 	features: FeatureVector;
 	/** Open time of the bar, in ms: anchors the `frameSkip` cadence. */
 	timestamp?: number;
+	/** Read by anchored detectors. */
+	volume?: number;
 }
 
 /** The decision gene of a genome (ADR-0076 §5). */
@@ -16,6 +19,8 @@ interface DecisionGenome {
 	priceMove: number;
 	volumeMultiple: number;
 	minGap: number;
+	/** Set: detectors and `minGap` read a bounded history, whatever the series' first bar. */
+	anchorBars?: number;
 }
 
 /** When the genome decides: every `frameSkip` bars, or on events. */
@@ -44,6 +49,7 @@ export function marketInputDim(horizon: HorizonGenome): number {
  * decision is taken on its close): the close moved by `priceMove` over the
  * last EVENT_WINDOW bars, or the volume / its standard deviation (`volumeRatio`) reached `volumeMultiple`.
  * No order-book detector: candles carry no book imbalance (ADR-0078).
+ * Anchored genes take the standard deviation over the last `anchorBars` bars.
  */
 function fires(
 	steps: readonly MarketStep[],
@@ -60,8 +66,24 @@ function fires(
 			: 0;
 	return (
 		move >= gene.priceMove ||
-		Number(steps[index].features.candle.volumeRatio) >= gene.volumeMultiple
+		volumeRatio(steps, index, gene) >= gene.volumeMultiple
 	);
+}
+
+function volumeRatio(
+	steps: readonly MarketStep[],
+	index: number,
+	{ anchorBars }: DecisionGenome
+): number {
+	if (!anchorBars) {
+		return Number(steps[index].features.candle.volumeRatio);
+	}
+	const stats = new NormalizationStats();
+	for (let at = index - anchorBars + 1; at <= index; at++) {
+		stats.update(Number(steps[at].volume));
+	}
+	const std = stats.getStd();
+	return std > 1e-10 ? Number(steps[index].volume) / std : 0;
 }
 
 /**
@@ -86,7 +108,10 @@ function barNumbers(steps: readonly MarketStep[]): number[] {
  * (open time / interval) is a multiple of `frameSkip`, so training, replay
  * and a live sliding window decide on the same bars whatever their first
  * bar; or in `on_event` mode the bars where a detector fires, at least
- * `minGap` bars after the previous decision.
+ * `minGap` bars after the previous decision. With `anchorBars`, that chain
+ * restarts at each absolute multiple of it, and a series decides only from the
+ * first such boundary with `anchorBars` bars behind: two series sharing that
+ * history decide on the same bars.
  */
 export function decisionBars(
 	steps: readonly MarketStep[],
@@ -102,9 +127,18 @@ export function decisionBars(
 		}
 		return bars;
 	}
+	const { anchorBars } = gene;
+	const numbers = anchorBars ? barNumbers(steps) : [];
+	const segmentOf = (index: number) =>
+		anchorBars ? Math.floor(numbers[index] / anchorBars) : 0;
 	let last = Number.NEGATIVE_INFINITY;
+	let ready = !anchorBars;
 	for (let index = 0; index < steps.length; index++) {
-		if (index - last >= gene.minGap && fires(steps, index, gene)) {
+		if (anchorBars && index > 0 && segmentOf(index) !== segmentOf(index - 1)) {
+			last = Number.NEGATIVE_INFINITY;
+			ready = index >= anchorBars;
+		}
+		if (ready && index - last >= gene.minGap && fires(steps, index, gene)) {
 			bars.push(index);
 			last = index;
 		}
@@ -144,7 +178,7 @@ export function playEpisode<Step extends MarketStep>(
 		pnl(mark?: Step): number;
 	},
 	pnlCurve: number[]
-): { pnl: number } {
+): { pnl: number; bars: number[] } {
 	const eventDriven = isEventDriven(horizon);
 	const bars = decisionBars(steps, horizon);
 	let rank = 0;
@@ -166,5 +200,5 @@ export function playEpisode<Step extends MarketStep>(
 		pnlCurve.push(pnl - lastPnl);
 		lastPnl = pnl;
 	}
-	return { pnl: lastPnl - startPnl };
+	return { pnl: lastPnl - startPnl, bars };
 }

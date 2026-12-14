@@ -15,7 +15,8 @@
  *   bun scripts/mt4-walk-forward.ts --merge a.json,b.json   # summary only
  *
  * Variants: `shown` / `hidden` = the agent sees its position or a constant
- * (ADR-0025). The only features are the candles'
+ * (ADR-0025); `events` / `anchored` = decisions on market events, without or
+ * with the anchored chain (ADR-0076 §5). The only features are the candles'
  * (ADR-0078).
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -198,6 +199,8 @@ async function runSegment(
 			fitnessType: run.fitness,
 			observePosition,
 			topologyGenes: run.variant === "topology",
+			eventDriven:
+				run.variant === "anchored" ? "anchored" : run.variant === "events",
 			seedOffset: run.seed,
 		}
 	);
