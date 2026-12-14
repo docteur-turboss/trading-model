@@ -78,6 +78,11 @@ describe("training and DLQ events", () => {
 			RiskEvent.KillSwitchRearmed,
 			{ scope: "symbol", symbol: "BTCUSDT", reason: "checked", actor: "owner" },
 		],
+		[
+			RiskEvent.KillSwitchRearmRefused,
+			{ scope: "global", reason: "x", actor: "ops", refusal: "owner only" },
+		],
+		[RiskEvent.LimitsLoaded, { limits: { drawdownPct: 0.03 } }],
 	])("accepts %s with its mode and refuses it without", (type, fields) => {
 		const parse = (data: object) =>
 			MESSAGE_PAYLOAD_SCHEMA.safeParse({ type, data }).success;

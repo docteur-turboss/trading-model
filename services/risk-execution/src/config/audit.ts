@@ -12,6 +12,8 @@ const BUS_EVENTS: Record<string, RiskEvent> = {
 	"order.transition": RiskEvent.OrderTransitioned,
 	"kill_switch.engaged": RiskEvent.KillSwitchEngaged,
 	"kill_switch.rearmed": RiskEvent.KillSwitchRearmed,
+	"kill_switch.rearm_refused": RiskEvent.KillSwitchRearmRefused,
+	"limits.loaded": RiskEvent.LimitsLoaded,
 };
 
 /** Built on first use: the bus journal in Redis (ADR-0073), with the service's ACL user. */
@@ -45,7 +47,7 @@ export async function createRiskOutbox(
 }
 
 /**
- * Publishes an order or kill switch event for the audit chain (ADR-0064 §3).
+ * Publishes an order, kill switch or limits event for the audit chain (ADR-0064 §3).
  * Never throws; a refused event is kept by the outbox and replayed with the
  * same `messageId` and `eventId`, so a copy accepted before a timeout can be told apart.
  */

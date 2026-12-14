@@ -179,6 +179,55 @@
 			"reason"
 		]
 	},
+	"risk.kill-switch.rearm-refused": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"eventId": {
+				"type": "string",
+				"minLength": 1
+			},
+			"mode": {
+				"type": "string",
+				"enum": [
+					"paper",
+					"live"
+				]
+			},
+			"scope": {
+				"type": "string",
+				"enum": [
+					"global",
+					"symbol"
+				]
+			},
+			"symbol": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
+			"reason": {
+				"type": "string",
+				"minLength": 1
+			},
+			"actor": {
+				"type": "string",
+				"minLength": 1
+			},
+			"refusal": {
+				"type": "string",
+				"minLength": 1
+			}
+		},
+		"required": [
+			"mode",
+			"scope",
+			"reason",
+			"actor",
+			"refusal"
+		]
+	},
 	"risk.kill-switch.rearmed": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
@@ -221,6 +270,34 @@
 			"scope",
 			"reason",
 			"actor"
+		]
+	},
+	"risk.limits.loaded": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"eventId": {
+				"type": "string",
+				"minLength": 1
+			},
+			"mode": {
+				"type": "string",
+				"enum": [
+					"paper",
+					"live"
+				]
+			},
+			"limits": {
+				"type": "object",
+				"propertyNames": {
+					"type": "string"
+				},
+				"additionalProperties": {}
+			}
+		},
+		"required": [
+			"mode",
+			"limits"
 		]
 	},
 	"risk.order.transitioned": {

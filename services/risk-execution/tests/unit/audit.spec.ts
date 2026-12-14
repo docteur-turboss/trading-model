@@ -52,6 +52,8 @@ describe("publishRiskEvent", () => {
 		["order.transition", "risk.order.transitioned"],
 		["kill_switch.engaged", "risk.kill-switch.engaged"],
 		["kill_switch.rearmed", "risk.kill-switch.rearmed"],
+		["kill_switch.rearm_refused", "risk.kill-switch.rearm-refused"],
+		["limits.loaded", "risk.limits.loaded"],
 	])("publishes %s as %s with its payload", async (event, topic) => {
 		publish(event, { mode: "paper" });
 		await outbox.replay();

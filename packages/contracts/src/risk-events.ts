@@ -2,12 +2,14 @@ import { z } from "zod";
 
 /**
  * Events risk-execution publishes so the audit chain records every order
- * transition and kill switch change with the mode (ADR-0064 §3 "Record").
+ * transition, kill switch change or refused re-arm, and the loaded limits, with the mode (ADR-0064 §3 "Record").
  */
 export enum RiskEvent {
 	OrderTransitioned = "risk.order.transitioned",
 	KillSwitchEngaged = "risk.kill-switch.engaged",
 	KillSwitchRearmed = "risk.kill-switch.rearmed",
+	KillSwitchRearmRefused = "risk.kill-switch.rearm-refused",
+	LimitsLoaded = "risk.limits.loaded",
 }
 
 const MODE = z.enum(["paper", "live"]);
@@ -42,5 +44,19 @@ export const RISK_EVENT_VALIDATORS = {
 		symbol: z.string().nullish(),
 		reason: z.string().min(1),
 		actor: z.string().min(1),
+	}),
+	[RiskEvent.KillSwitchRearmRefused]: z.object({
+		eventId: EVENT_ID,
+		mode: MODE,
+		scope: SCOPE,
+		symbol: z.string().nullish(),
+		reason: z.string().min(1),
+		actor: z.string().min(1),
+		refusal: z.string().min(1),
+	}),
+	[RiskEvent.LimitsLoaded]: z.object({
+		eventId: EVENT_ID,
+		mode: MODE,
+		limits: z.record(z.string(), z.unknown()),
 	}),
 };
