@@ -42,6 +42,7 @@ metadata:
 data:
   signal-registry.json: {{ required "signalRegistry: --set-file signalRegistry=services/financial-scraper/src/config/signal-registry.json" .Values.signalRegistry | quote }}
 {{- range $name, $spec := .Values.persistentVolumeClaims }}
+{{- if or (not $spec.onlyIfExists) (lookup "v1" "PersistentVolumeClaim" $.Release.Namespace $name) }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -51,7 +52,8 @@ metadata:
   annotations:
     # Never deleted by Helm (uninstall, failed first install): the data outlives the release.
     helm.sh/resource-policy: keep
-spec: {{- toYaml (omit $spec "component") | nindent 2 }}
+spec: {{- toYaml (omit $spec "component" "onlyIfExists") | nindent 2 }}
+{{- end }}
 {{- end }}
 {{- range $name, $spec := .Values.networkPolicies }}
 ---

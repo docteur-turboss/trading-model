@@ -432,6 +432,13 @@ services:
       maxAllowed: {cpu: "4", memory: 4Gi}
 
 persistentVolumeClaims:
+  # Unmounted since #3976, declared only where it exists: Helm cannot roll back to a release listing a
+  # kept PVC that the current one dropped. shortcut: remove after v3.8.0 (delete the PVC first).
+  model-evaluations-pvc:
+    component: model-evaluator
+    onlyIfExists: true
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
   risk-execution-pvc:
     component: risk-execution
     accessModes: [ReadWriteOnce]
