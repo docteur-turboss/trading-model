@@ -364,7 +364,7 @@ jobs:
             echo "::error::$file does not decrypt with SOPS_AGE_KEY of $ENV: still the placeholder file, or encrypted for another key (docs/deployment/secrets.md)"
             exit 1
           fi
-          if grep -q CHANGE_ME <<<"$plain"; then
+          if grep -qi CHANGE_ME <<<"$plain"; then
             echo "::error::$file still holds CHANGE_ME placeholder values (docs/deployment/secrets.md)"
             exit 1
           fi
