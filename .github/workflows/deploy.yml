@@ -369,7 +369,7 @@ jobs:
             exit 1
           fi
           # ADR-0063 §5: OIDC signs up every account of the IdP unless domains are listed.
-          if grep -qE "^ +GRAFANA_OIDC_ENABLED: [\"']?true" <<<"$plain" &&
+          if grep -qiE "^ +GRAFANA_OIDC_ENABLED: [\"']?(true|t|1|yes|y|on)\b" <<<"$plain" &&
             ! grep -qE "^ +GRAFANA_OIDC_ALLOWED_DOMAINS: [\"']?[A-Za-z0-9]" <<<"$plain"; then
             echo "::error::$file turns Grafana OIDC on without GRAFANA_OIDC_ALLOWED_DOMAINS (docs/deployment/secrets.md)"
             exit 1
