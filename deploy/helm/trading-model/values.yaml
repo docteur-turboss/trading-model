@@ -509,9 +509,16 @@ networkPolicies:
   edge-proxy-network-policy:
     podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}
     policyTypes: [Ingress, Egress]
-    # Any namespace: the ingress controller's depends on the cluster.
+    # The ingress controller (a cluster with it elsewhere overrides this whole list),
+    # the deploy checks (api-gateway) and the blackbox /ping probe (issue #4240).
     ingress:
-      - from: [namespaceSelector: {}]
+      - from:
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+          - podSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: [api-gateway, blackbox-exporter]
         ports: [{port: 8080, protocol: TCP}]
     egress:
       - ports: [{port: 3000, protocol: TCP}]
