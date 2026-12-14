@@ -54,10 +54,6 @@ export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"
 export MYSQL_EXPORTER_PASSWORD="${MYSQL_EXPORTER_PASSWORD:-kind-ci}"
-# shortcut: the compose file of release N-1 interpolates these even for `build`; drop once N-1 has no MongoDB.
-for v in MONGO_ROOT_PASSWORD MONGO_EXPORTER_PASSWORD MONGO_BACKUP_PASSWORD MONGO_AUDIT_PASSWORD; do
-	export "$v=${!v:-kind-ci}"
-done
 
 log() {
 	echo "[kind] $*"
@@ -165,12 +161,7 @@ node_digests() {
 pull_previous_images() {
 	local img ref digest repo="${GITHUB_REPOSITORY:-docteur-turboss/trading-model}" missing=""
 	local released
-	# shortcut: N-1 before the chart lists its services in deploy/k8s/services; remove after the first Helm release.
-	if [ -f "$PREVIOUS/deploy/k8s/services/kustomization.yaml" ]; then
-		released="$(sed -n 's/^ *- \(.*\)\.yaml$/\1/p' "$PREVIOUS/deploy/k8s/services/kustomization.yaml")"
-	else
-		released="$(bash "$PREVIOUS/deploy/k8s/scripts/release.sh" deployments)"
-	fi
+	released="$(bash "$PREVIOUS/deploy/k8s/scripts/release.sh" deployments)"
 	released=" $(echo $released) backup-tools db-migrate "
 	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
@@ -249,13 +240,8 @@ cluster() {
 }
 
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
-# shortcut: a release before the chart has deploy-release.sh instead; remove after the first Helm release.
 release_script() {
-	(cd "${RELEASE_DIR:-$ROOT}" && kubectl config use-context "kind-${CLUSTER}" >/dev/null && if [ -f deploy/k8s/scripts/release.sh ]; then
-		bash deploy/k8s/scripts/release.sh "$@"
-	else
-		bash deploy/k8s/scripts/deploy-release.sh "$@"
-	fi)
+	(cd "${RELEASE_DIR:-$ROOT}" && kubectl config use-context "kind-${CLUSTER}" >/dev/null && bash deploy/k8s/scripts/release.sh "$@")
 }
 
 # release.sh `$1` (app, template, mysql-users) on the chart of checkout `$2` with the digests of file `$3`,
@@ -364,12 +350,7 @@ deploy() {
 	# (scraper collector) ~65 s, api-gateway ~77 s; DaemonSets ready within 3 s. Verify rollouts (3 replicas,
 	# rolling restart). Margins kept for slower runners.
 	rollout statefulset/mysql 600
-	if [ -f "$PREVIOUS/deploy/k8s/scripts/run-migrations.sh" ]; then
-		# shortcut: N-1 before the chart applied its services with the overlay; remove after the first Helm release.
-		(cd "$PREVIOUS" && bash deploy/k8s/scripts/run-migrations.sh "$NS")
-	else
-		RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" && chart app "$PREVIOUS" "$WORK/digests-previous"
-	fi
+	RELEASE_DIR="$PREVIOUS" release_script wait-infra "$NS" && chart app "$PREVIOUS" "$WORK/digests-previous"
 
 	log "waiting for every workload"
 	for workload in $($KN get deployment,statefulset -o name); do
@@ -509,45 +490,6 @@ upgrade() {
 	local started=$SECONDS before_templates before_migrations
 	# The images of N-1 read the signal registry of N-1: a newer one may hold keys they refuse.
 	local previous_registry=(--set-file "signalRegistry=$PREVIOUS/services/financial-scraper/src/config/signal-registry.json")
-	# shortcut: the images of N-1 before the single Redis authenticate only through Sentinel or a URL that
-	# carries the user (test passwords in a kind ConfigMap); remove once N-1 runs the single Redis.
-	if [ -f "$PREVIOUS/deploy/k8s/infra/redis-ha.sh" ]; then
-		local svc pw
-		{
-			echo "services:"
-			for svc in audit-logger decision-consumer model-evaluator risk-execution trader-trainer; do
-				pw="$($KN get secret trading-model-secrets -o "jsonpath={.data.REDIS_$(echo "$svc" | tr 'a-z-' 'A-Z_')_PASSWORD}" | base64 -d | jq -sRr @uri)"
-				[ -n "$pw" ] || fail "no Redis password for $svc" || return
-				echo "  $svc: {config: {REDIS_URL: \"redis://$svc:$pw@redis-headless:6380\"}}"
-			done
-		} >"$WORK/bus-previous.yaml"
-		previous_registry+=(-f "$WORK/bus-previous.yaml")
-	fi
-	# shortcut: the audit-logger image of N-1 writes to MongoDB (mongo-audit of N-1, still running);
-	# remove once N-1 stores the audit trail in MySQL.
-	if [ -f "$PREVIOUS/deploy/k8s/infra/mongo-audit.yaml" ]; then
-		cat >"$WORK/audit-previous.yaml" <<-'YAML'
-			services:
-			  audit-logger:
-			    env:
-			      - {name: NODE_OPTIONS, value: --max-old-space-size=128}
-			      - {name: MONGO_USERNAME, value: audit-logger}
-			      - {name: MONGO_PASSWORD, valueFrom: {secretKeyRef: {name: trading-model-secrets, key: MONGO_AUDIT_PASSWORD}}}
-			      - {name: INSTANCE_ID, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
-			    volumes: [{name: mongo-tls, secret: {secretName: mongo-ca, items: [{key: ca.crt, path: ca.crt}]}}]
-			    volumeMounts: [{name: mongo-tls, mountPath: /etc/mongo-tls, readOnly: true}]
-			    config:
-			      MONGODB_URI: mongodb://mongo-audit-0.mongo-audit-headless:27017,mongo-audit-1.mongo-audit-headless:27017,mongo-audit-2.mongo-audit-headless:27017/audit?replicaSet=rs0-audit&authSource=admin&tls=true&tlsCAFile=/etc/mongo-tls/ca.crt
-			networkPolicies:
-			  audit-logger-network-policy:
-			    egress:
-			      - ports: [{port: 27017, protocol: TCP}, {port: 3000, protocol: TCP}, {port: 6380, protocol: TCP}]
-			        to: [podSelector: {}]
-			      - ports: [{port: 443, protocol: TCP}]
-			        to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}}]
-		YAML
-		previous_registry+=(-f "$WORK/audit-previous.yaml")
-	fi
 	# As deploy.yml "Install cluster prerequisites": CRDs and CSI driver of N, before the chart.
 	release_script cluster-prereqs || return 1
 	before_templates="$(templates)"
@@ -556,23 +498,6 @@ upgrade() {
 	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
 	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
 
-	if [ -f "$PREVIOUS/deploy/k8s/scripts/deploy-release.sh" ]; then
-		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
-		# as the first Helm deploy of deploy.yml), on the images of N-1. Remove after the first Helm release.
-		log "the chart adopts the services of N-1 (helm --take-ownership, images of N-1)"
-		# The chart's pods mount certificates of the Issuer spiffe-ca, which the overlay of N brings later.
-		$KN apply -f "$ROOT/deploy/k8s/infra/spiffe-ca.yaml" || return 1
-		# Issue #3971: the N-1 pods trust the SPIRE bundle only, the adopted ones spiffe-ca only
-		# (CI: 1-2 of 40-52 requests answered 502, DEPLOY.md).
-		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
-		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
-			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 120 s or more" || return
-		# The next upgrade strips what the adoption kept (release.sh strip_adopted, issue #4206), which no
-		# rollback brings back: run it on N-1 before taking the reference templates.
-		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || return 1
-		before_templates="$(templates)"
-		! grep -q spiffe-helper <<<"$before_templates" || fail "the upgrade after the adoption kept the spiffe-helper sidecar" || return
-	fi
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
 	sed 's/^api-gateway .*/api-gateway sha256:0000000000000000000000000000000000000000000000000000000000000000/' \
@@ -678,11 +603,6 @@ upgrade() {
 # N's smoke-test probes from api-gateway, which N-1's NetworkPolicies may refuse (issue #3070).
 full_rollback() {
 	local unknown migrations_before out drift
-	# shortcut: deploy.yml cannot roll back to a release before the chart (the deploy.yml of its tag can); remove after the first Helm release.
-	[ -f "$PREVIOUS/deploy/helm/trading-model/Chart.yaml" ] || {
-		log "full rollback skipped: release N-1 predates the chart"
-		return 0
-	}
 	log "full rollback N → N-1 (deploy.yml rollback=true)"
 	mysql_root "INSERT INTO financial_scraper._migrations (id, name, checksum) VALUES ('999_unknown_to_n1', 'x', 'x')" || return 1
 	! release_script schema-check "$NS" "$PREVIOUS/scripts/migrations" 2>/dev/null || fail "schema-check accepted a live schema newer than N-1" || return
