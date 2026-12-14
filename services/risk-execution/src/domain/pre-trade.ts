@@ -78,9 +78,12 @@ function reduces(ctx: PreTradeContext): boolean {
 
 function gateReject(ctx: PreTradeContext): string | null {
 	const { intent, limits, state, now } = ctx;
-	const instrument = limits.instruments[intent.symbol];
+	// Own keys only: `constructor` or `__proto__` must not be read from the prototype.
+	const own = <Value>(record: Record<string, Value>): Value | undefined =>
+		Object.hasOwn(record, intent.symbol) ? record[intent.symbol] : undefined;
+	const instrument = own(limits.instruments);
 	if (
-		(state.killSwitch.global || state.killSwitch.symbols[intent.symbol]) &&
+		(state.killSwitch.global || own(state.killSwitch.symbols)) &&
 		!(ctx.operator && (intent.side === "sell" || reduces(ctx)))
 	) {
 		return "kill_switch";

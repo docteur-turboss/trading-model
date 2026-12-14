@@ -154,6 +154,13 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 			{ symbol: "DOGEUSDT", model: { symbol: "DOGEUSDT", version: "v1" } },
 			"instrument_not_allowed",
 		],
+		...["constructor", "__proto__"].map(
+			(symbol): [string, Partial<Intent>, string] => [
+				`the inherited property ${symbol}`,
+				{ symbol, model: { symbol, version: "v1" } },
+				"instrument_not_allowed",
+			]
+		),
 		["the cap + 1", { quantity: 0.1001, referencePrice: 100 }, "max_quantity"],
 		["the notional cap", { quantity: 0.09 }, "max_notional"],
 		["a price outside the band", { limitPrice: 63_000 }, "price_band"],
