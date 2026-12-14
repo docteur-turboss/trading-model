@@ -403,7 +403,7 @@ mysql_users() {
 # GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
 svid_get() {
   kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- \
-    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
+    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),servername:process.env.SERVICE_NAME},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
 }
 
 cmd_migrate_down() {
@@ -486,7 +486,7 @@ cmd_smoke_test() {
     for try in $(seq 1 12); do
       # node, not curl: the service images (node alpine) ship no curl.
       code=$(kubectl exec -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
-        node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false,timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
+        node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
       [[ "$code" == "200" || "$try" -eq 12 ]] && break
       sleep 5
     done

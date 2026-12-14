@@ -95,6 +95,7 @@ export class RiskExecution {
 	start(): Promise<void> {
 		const ctx = this._ctx;
 		return ctx.run(async () => {
+			ctx.emit("limits.loaded", { limits: this._d.limits });
 			const now = ctx.now();
 			try {
 				const loaded = await this._d.store.load();
