@@ -27,7 +27,6 @@ export function createDecisionGenome(anchored = false): DecisionGenome {
 function bounded(gene: DecisionGenome): DecisionGenome {
 	return {
 		...gene,
-		mode: gene.mode,
 		priceMove: clamp(gene.priceMove, ...BOUNDS.priceMove),
 		volumeMultiple: clamp(gene.volumeMultiple, ...BOUNDS.volumeMultiple),
 		minGap: Math.round(clamp(gene.minGap, ...BOUNDS.minGap)) as PositiveInt,

@@ -8,7 +8,6 @@ import {
 import type { ActionSetId } from "./agent/action-mapper";
 import {
 	barsSinceInput,
-	decisionBars,
 	type HorizonGenome,
 	playEpisode,
 } from "./agent/decision-events";
@@ -245,13 +244,16 @@ export function decideOnLastBar(input: {
 	const steps = candleSteps(window);
 	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);
-	playEpisode(steps, input.genome.rl.horizon, player(agent), []);
+	const { bars } = playEpisode(
+		steps,
+		input.genome.rl.horizon,
+		player(agent),
+		[]
+	);
 	return {
 		barTimestamp: last.timestamp,
 		price: Number(last.price),
 		position: Number(agent.wallet.getPosition()),
-		decisionBar: decisionBars(steps, input.genome.rl.horizon).includes(
-			steps.length - 1
-		),
+		decisionBar: bars[bars.length - 1] === steps.length - 1,
 	};
 }
