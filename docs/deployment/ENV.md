@@ -175,7 +175,7 @@ Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`; the compose de
 
 | Variable                  | Type   | Default                | Required | Description | Services |
 | ------------------------- | ------ | ---------------------- | -------- | ----------- | -------- |
-| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_tickers` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
+| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_tickers`, `market_trade_bars` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
 | `RETENTION_SIGNALS_DAYS`  | number (≥1) | `RETENTION_DAYS`  | no       | Same for `signals` (column `observed_at`) | retention job |
 | `RETENTION_ORDER_BOOKS_DAYS` | number (≥1) | `RETENTION_DAYS` | no       | Same for `market_order_books` (column `timestamp`); the K8s CronJob sets 180 (ADR-0053) | retention job |
 | `RETENTION_BATCH_SIZE`    | number (≥1) | `10000`           | no       | Rows per `DELETE ... LIMIT`; at most 1000 for `market_order_books` (~5 KB a row) | retention job |

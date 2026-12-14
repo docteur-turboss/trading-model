@@ -4,10 +4,12 @@ import { createMarketDataPersister } from "../../../src/application/persist-mark
 import { CANDLES_PERSISTED_TOTAL } from "../../../src/config/metrics";
 
 const insertCandles = jest.fn<(...args: any[]) => any>();
+const insertTradeBars = jest.fn<(...args: any[]) => any>();
 const persister = createMarketDataPersister({
 	insertCandles,
 	insertOrderBook: jest.fn<(...args: any[]) => any>(),
 	insertTicker: jest.fn<(...args: any[]) => any>(),
+	insertTradeBars,
 });
 
 const candle = (symbol = "BTCUSDT") => ({
@@ -39,6 +41,15 @@ describe("MarketDataPersister", () => {
 			values.find((v) => v.labels.symbol === symbol)?.value;
 		expect(count("BTCUSDT")).toBe(2);
 		expect(count("ETHUSDT")).toBe(1);
+	});
+
+	it("persists the trade bars, and nothing for an empty list", async () => {
+		const bars = [{ symbol: "BTCUSDT", timestamp: 0 }];
+		await persist({ tradeBars: bars });
+		await persist({ tradeBars: [] });
+
+		expect(insertTradeBars).toHaveBeenCalledTimes(1);
+		expect(insertTradeBars).toHaveBeenCalledWith(bars);
 	});
 
 	it("should propagate a failed candle insert and not count its candles", async () => {

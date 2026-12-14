@@ -35,6 +35,7 @@ TARGETS=(
   "market_candles timestamp ${RETENTION_DAYS}"
   "market_tickers timestamp ${RETENTION_DAYS}"
   "market_order_books timestamp ${RETENTION_ORDER_BOOKS_DAYS}"
+  "market_trade_bars timestamp ${RETENTION_DAYS}"
   "signals observed_at ${RETENTION_SIGNALS_DAYS}"
   "signal_documents first_seen_at 90" # ADR-0084: no body, derived signals keep the numbers
   "audit_events expires_at 0" # expiry set by audit-logger from AUDIT_RETENTION_DAYS

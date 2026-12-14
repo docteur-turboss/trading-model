@@ -12,6 +12,7 @@ import {
 	insertTicker,
 	selectTickerBy,
 } from "../../../../../src/adapters/outbound/persistence/schema/ticker24h.schema";
+import { insertTradeBars } from "../../../../../src/adapters/outbound/persistence/schema/trade-bars.schema";
 
 const query = jest.fn<(...args: any[]) => any>();
 const db = { promise: () => ({ query }) } as never;
@@ -57,6 +58,12 @@ describe("market table upserts", () => {
 			insertOrderBook,
 			"INSERT INTO market_order_books (symbol, market, source, timestamp, bids, asks) VALUES ? AS new ON DUPLICATE KEY UPDATE bids = new.bids, asks = new.asks",
 			6,
+		],
+		[
+			"tradeBars",
+			insertTradeBars,
+			"INSERT INTO market_trade_bars (symbol, market, source, timestamp, trade_count, volume, buy_volume, max_trade_quantity) VALUES ? AS new ON DUPLICATE KEY UPDATE trade_count = new.trade_count, volume = new.volume, buy_volume = new.buy_volume, max_trade_quantity = new.max_trade_quantity",
+			8,
 		],
 	] as const)("%s emits the unchanged SQL", async (_n, insert, sql, width) => {
 		await (insert as Insert)(db, [ITEM]);
