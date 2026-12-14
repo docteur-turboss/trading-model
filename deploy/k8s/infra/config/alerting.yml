@@ -965,11 +965,12 @@ groups:
       # Partitioned StatefulSets (staging-local, issue #700) stay on the old pod
       # template after `kubectl rollout status` reports success.
       - alert: StatefulSetStuckOnOldRevision
-        expr: kube_statefulset_status_current_revision unless on (namespace, statefulset, revision) kube_statefulset_status_update_revision
-        for: 24h
+        # A new kube-state-metrics pod (other `pod`/`instance`, up to 1 h apart) must not restart `for`.
+        expr: max by (job, namespace, statefulset, revision) (last_over_time(kube_statefulset_status_current_revision[1h])) unless on (namespace, statefulset, revision) kube_statefulset_status_update_revision
+        for: 168h
         labels:
           severity: warning
         annotations:
           summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} still runs an old revision'
-          description: 'StatefulSet {{ $labels.statefulset }} has pods on a revision other than its update revision for 24 hours: a partition holds the rollout back, so new sidecars (exporters) and their alerts are not running.'
+          description: 'StatefulSet {{ $labels.statefulset }} has pods on a revision other than its update revision for 7 days: a partition holds the rollout back, so new sidecars (exporters) and their alerts are not running.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#statefulsetstuckonoldrevision'
