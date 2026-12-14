@@ -228,8 +228,12 @@ describe("K8s Redis start script (redis.sh)", () => {
 			],
 			// Risk publishers (#2676): order events for risk-execution, promotion for decision-consumer, nothing else.
 			["risk-execution", `XADD ${bus}risk.order.transitioned * m 1`, added],
-			["risk-execution", `XADD ${bus}risk.promotion.loaded * m 1`, denied],
-			["decision-consumer", `XADD ${bus}risk.promotion.loaded * m 1`, added],
+			["risk-execution", `XADD ${bus}decision.promotion.loaded * m 1`, denied],
+			[
+				"decision-consumer",
+				`XADD ${bus}decision.promotion.loaded * m 1`,
+				added,
+			],
 			["decision-consumer", `XADD ${bus}risk.order.transitioned * m 1`, denied],
 			[
 				"audit-logger",

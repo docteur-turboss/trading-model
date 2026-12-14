@@ -1,5 +1,9 @@
 # Runbook: Infrastructure (pods, nodes, volumes, databases)
 
+```bash
+NS=trading-model-staging
+```
+
 ## Where the metrics come from
 
 Sources ([ADR-0056](../../adr/0056-infrastructure-metrics-exporters.md)):
@@ -11,7 +15,6 @@ An exporter that cannot log in reports its database down: `MySQLDown` and
 password. Look at the exporter logs first:
 
 ```bash
-NS=trading-model
 kubectl -n $NS logs mysql-0 -c mysqld-exporter --tail=20     # "Access denied" = user
 kubectl -n $NS logs redis-0 -c redis-exporter --tail=20      # "WRONGPASS" = user
 ```
@@ -48,7 +51,7 @@ kubectl -n $NS logs <pod> -c <container> --previous --tail=100
 - Dependency down at startup (MySQL, Redis): fix it first,
   the pod recovers by itself.
 - Bad release: roll back
-  ([runbook-deployment-failure](runbook-deployment-failure.md)).
+  ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
 - Service pods: also [runbook-service-down](runbook-service-down.md).
 
 ## KubeWorkloadUnavailable

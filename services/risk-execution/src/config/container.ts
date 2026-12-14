@@ -3,6 +3,7 @@ import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
+import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
 import { createHandlers, mountRiskRoutes } from "../adapters/inbound/handlers";
 import { JsonFile } from "../adapters/outbound/json-file";
@@ -14,9 +15,8 @@ import { startRiskLoop } from "../application/risk-loop";
 import { assertExecutionLock } from "../domain/execution-mode";
 import { RiskLimits } from "../domain/limits";
 import type { RiskState } from "../domain/state";
-import { ENV } from "../infrastructure/config/env";
-import { FIND_A_SERVICE } from "./address-manager";
 import { createRiskOutbox, publishRiskEvent } from "./audit";
+import { ENV } from "./env";
 import { RISK_ORDERS_TOTAL } from "./metrics";
 
 export type RiskExecutionApp = Awaited<
@@ -39,10 +39,15 @@ export async function createRiskExecutionApp() {
 			"EXECUTION_MODE=live: no live broker adapter in this release (ADR-0064 §9)"
 		);
 	}
+	const { FEATURE_ALLOCATOR_LEVERAGE: leverage } = ENV;
 	const limits = RiskLimits.parse({
 		...JSON.parse(ENV.RISK_LIMITS_JSON),
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
 		instruments: JSON.parse(ENV.RISK_INSTRUMENTS),
+		...(!leverage && {
+			maxLeverage: 1,
+			maxHedgeFraction: 0,
+		}),
 	});
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);
@@ -68,7 +73,7 @@ export async function createRiskExecutionApp() {
 		),
 		store: new JsonFile<RiskState>(join(ENV.RISK_STATE_DIR, "state.json")),
 		admission: new TrainerAdmission(ENV.TRAINER_MODEL_DIR),
-		prices: new ScraperPrices(tls, FIND_A_SERVICE),
+		prices: new ScraperPrices(tls),
 		emit: (event, fields) => {
 			getLogger().info(event, fields);
 			publishRiskEvent(outbox, event, fields);
@@ -90,7 +95,11 @@ export async function createRiskExecutionApp() {
 		env: ENV,
 		serviceId: ServiceId.of("risk-execution"),
 		routes: (app) => mountRiskRoutes(app, handlers),
-		readiness: [{ name: "reconciliation", check: () => risk.isReady() }],
+		// No `redis`: the kill switch stays reachable during a bus outage.
+		readiness: [
+			svidReadinessCheck(ENV),
+			{ name: "reconciliation", check: () => risk.isReady() },
+		],
 	});
 	return { server, stop };
 }

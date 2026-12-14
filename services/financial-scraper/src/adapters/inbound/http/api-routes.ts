@@ -18,7 +18,10 @@ import {
 	ErrorResponse,
 } from "@trading-model/runtime-http/api-route/api-route";
 import { z } from "zod";
-import type { MarketDataPage } from "../../../domain/market-data.types";
+import {
+	type MarketDataPage,
+	SYMBOL_PATTERN,
+} from "../../../domain/market-data.types";
 import { Source } from "../../../domain/signals";
 
 /**
@@ -27,23 +30,24 @@ import { Source } from "../../../domain/signals";
  * in the OpenAPI.
  */
 
+/** Symbols are stored in a `VARCHAR(32)`; same pattern as `SYMBOLS_TO_TRACK`. */
+const SYMBOL = z.string().max(32).regex(SYMBOL_PATTERN);
+
 const BY_SYMBOL = z.object({
-	symbol: z
-		.string()
-		.min(1)
-		.transform(brand<string, TradingSymbol>(TradingSymbol.of)),
+	symbol: SYMBOL.transform(brand<string, TradingSymbol>(TradingSymbol.of)),
 });
 
 const ISO_DATE_MS = z
 	.union([z.iso.datetime({ offset: true }), z.iso.date()])
-	.transform((value) => Date.parse(value));
+	.transform((value) => Date.parse(value))
+	.refine((ms) => ms >= 0, "must not be before 1970");
 
 const AT_DATE = z.object({
 	timestamp: ISO_DATE_MS.transform(brand(UnixTimestamp.of)),
 });
 
 /** Rows of a market data page by default and at most (ADR-0054). */
-export const DEFAULT_PAGE_LIMIT = 500;
+const DEFAULT_PAGE_LIMIT = 500;
 export const MAX_PAGE_LIMIT = 5000;
 
 const LIMIT = z.coerce
@@ -52,9 +56,6 @@ const LIMIT = z.coerce
 	.min(1)
 	.max(MAX_PAGE_LIMIT)
 	.default(DEFAULT_PAGE_LIMIT);
-
-/** Widest window `candlesSince` reads: the `(timestamp, id)` order has no index, so the range must stay small. */
-export const MAX_SINCE_WINDOW_MS = 7 * 24 * 3600 * 1000;
 
 export type PageKey = NonNullable<MarketDataPage["after"]>;
 
@@ -81,6 +82,20 @@ const CURSOR = z.string().transform((cursor, ctx) => {
 	return key;
 });
 
+const FROM_BEFORE_TO: [
+	(window: { from?: number; to?: number }) => boolean,
+	{ message: string; path: string[] },
+] = [
+	(window) =>
+		window.from === undefined ||
+		window.to === undefined ||
+		window.from < window.to,
+	{ message: "from must be before to", path: ["to"] },
+];
+
+/** A snapshot is 5-6 KB (ADR-0053): 5000 would pass the 16 MB a client reads. */
+export const MAX_BOOK_PAGE_LIMIT = 1000;
+
 /** Tickers, candles: keyset pages, optionally within [from, to). */
 const PAGE_QUERY = z
 	.object({
@@ -90,11 +105,7 @@ const PAGE_QUERY = z
 		from: ISO_DATE_MS.optional(),
 		to: ISO_DATE_MS.optional(),
 	})
-	.refine(
-		(page) =>
-			page.from === undefined || page.to === undefined || page.from < page.to,
-		{ message: "from must be before to", path: ["to"] }
-	);
+	.refine(...FROM_BEFORE_TO);
 
 /** Most signals one answer holds; past it the answer says `truncated`. */
 export const MAX_SIGNALS_PER_ANSWER = 5000;
@@ -177,6 +188,36 @@ export const SCRAPER_API = {
 		BY_SYMBOL,
 		Candle
 	),
+	orderBooksBySymbol: defineRoute({
+		method: "GET",
+		path: "/v2/order-books/symbols/:symbol",
+		summary:
+			"Stored order book snapshots of a symbol taken in [from, to), oldest first",
+		params: BY_SYMBOL,
+		query: z
+			.object({
+				from: ISO_DATE_MS,
+				to: ISO_DATE_MS,
+				limit: LIMIT.pipe(z.number().max(MAX_BOOK_PAGE_LIMIT)),
+			})
+			.refine(...FROM_BEFORE_TO),
+		responses: {
+			200: z.object({
+				rows: z.array(
+					z.object({
+						...MARKET,
+						timestamp: DATE_TIME,
+						/** `[price, quantity]` pairs, best level first. */
+						bids: z.array(z.array(z.number())),
+						asks: z.array(z.array(z.number())),
+					})
+				),
+				/** Rows are left: ask again from 1 ms after the last one. */
+				truncated: z.boolean(),
+			}),
+			400: ErrorResponse,
+		},
+	}),
 	candlesLatest: defineRoute({
 		method: "GET",
 		path: "/v2/candles/latest",
@@ -186,7 +227,7 @@ export const SCRAPER_API = {
 			symbols: z
 				.string()
 				.transform((list) => list.split(",").filter(Boolean))
-				.pipe(z.array(z.string()).min(1).max(100)),
+				.pipe(z.array(SYMBOL).min(1).max(100)),
 			source: z.enum(SourceType.values()).optional(),
 			interval: z.enum(CandleInterval.values()).optional(),
 		}),
@@ -203,12 +244,6 @@ export const SCRAPER_API = {
 			400: ErrorResponse,
 		},
 	}),
-	candlesSince: query(
-		"/v2/candles/timestamp/:timestamp",
-		"Candles opened after a date; `to` is required, at most 7 days after the date (400 otherwise)",
-		AT_DATE,
-		Candle
-	),
 	assetSignals: defineRoute({
 		method: "GET",
 		path: "/v2/signals/assets/:assetId",

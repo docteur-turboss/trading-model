@@ -7,8 +7,6 @@ import {
 	UnixTimestamp,
 } from "@trading-model/primitives/primitives";
 import type { Pool, RowDataPacket } from "mysql2";
-import { extractColumnsFrom } from "ts-sql-query/extras/utils";
-import { Table } from "ts-sql-query/Table";
 import type {
 	CandleSeries,
 	LastCandle,
@@ -17,34 +15,25 @@ import type {
 	CandleData,
 	MarketDataPage,
 } from "../../../../domain/market-data.types";
-import { type DBConnection, defineUpsert, pagedSelect } from "./market-table";
+import { defineUpsert, type PageRow, pagedSelect } from "./market-table";
 
-const T_MARKET_CANDLES = new (class TMarketCandles extends Table<
-	DBConnection,
-	"TMarketCandles"
-> {
-	/** AUTO_INCREMENT: tie-break of the page order (ADR-0054). */
-	id = this.column("id", "int");
-	low = this.column("low", "double");
-	open = this.column("open", "double");
-	high = this.column("high", "double");
-	close = this.column("close", "double");
-	symbol = this.primaryKey("symbol", "string");
-	market = this.primaryKey("market", "string");
-	source = this.primaryKey("source", "string");
-	volume = this.column("volume", "double");
-	interval = this.primaryKey("interval_value", "string");
-	trades = this.optionalColumn("trades", "int");
-	timestamp = this.primaryKey("timestamp", "localDateTime");
-	closeTimestamp = this.column("close_timestamp", "localDateTime");
+interface CandleRow extends PageRow {
+	low: number;
+	open: number;
+	high: number;
+	close: number;
+	symbol: string;
+	market: string;
+	source: string;
+	volume: number;
+	interval: string;
+	trades: number | null;
+	closeTimestamp: Date;
+}
 
-	constructor() {
-		super("market_candles");
-	}
-})();
-
-// Every column, in the field order above (the order of the JSON rows).
-const SELECT = extractColumnsFrom(T_MARKET_CANDLES);
+// Every column, in the order of the JSON rows; DECIMAL read as numbers.
+const COLUMNS =
+	"id, CAST(low AS DOUBLE) AS low, CAST(open AS DOUBLE) AS open, CAST(high AS DOUBLE) AS high, CAST(close AS DOUBLE) AS close, symbol, market, source, CAST(volume AS DOUBLE) AS volume, interval_value AS `interval`, trades, timestamp, close_timestamp AS closeTimestamp";
 
 export const insertCandles = defineUpsert<CandleData>({
 	table: "market_candles",
@@ -87,34 +76,19 @@ export const insertCandles = defineUpsert<CandleData>({
 	],
 });
 
-/** Query helpers for the market_candles table; index `(symbol, timestamp, id)` serves the paged symbol read (migrate.mjs `index-build`). */
+/** Paged candles of a symbol; index `(symbol, timestamp, id)` serves the read (migrate.mjs `index-build`). */
 export const selectCandlesBy = {
-	symbol: (
-		connect: () => DBConnection,
-		symbol: TradingSymbol,
-		page: MarketDataPage
-	) =>
-		pagedSelect(
-			connect,
-			T_MARKET_CANDLES,
-			SELECT,
-			T_MARKET_CANDLES.symbol.equals(symbol),
-			page
-		),
-	timestamp: {
-		after: (
-			connect: () => DBConnection,
-			timestamp: UnixTimestamp,
-			page: MarketDataPage
-		) =>
-			pagedSelect(
-				connect,
-				T_MARKET_CANDLES,
-				SELECT,
-				T_MARKET_CANDLES.timestamp.greaterThan(new Date(timestamp)),
+	symbol: async (db: Pool, symbol: TradingSymbol, page: MarketDataPage) =>
+		(
+			await pagedSelect<CandleRow>(
+				db,
+				"market_candles",
+				COLUMNS,
+				"symbol = ?",
+				[symbol],
 				page
-			),
-	},
+			)
+		).map(({ trades, ...row }) => (trades === null ? row : { ...row, trades })),
 };
 
 interface LatestRow extends RowDataPacket {

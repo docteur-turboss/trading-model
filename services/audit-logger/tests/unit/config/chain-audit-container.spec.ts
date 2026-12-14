@@ -6,7 +6,7 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 	getLogger: () => MOCK_LOGGER,
 	setLogger: fn(),
 }));
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		AUDIT_RETENTION_DAYS: 1827,
 		AUDIT_ANCHOR_BUCKET: "anchors",

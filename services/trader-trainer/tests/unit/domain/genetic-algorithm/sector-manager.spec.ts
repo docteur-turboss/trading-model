@@ -5,6 +5,7 @@ import {
 	sectorDecision,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
+import { runAllocatorSession } from "../../../../src/domain/genetic-algorithm/allocator";
 import { network } from "../../../../src/domain/genetic-algorithm/analyst";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
@@ -130,5 +131,28 @@ describe("sector manager (ADR-0076 §4)", () => {
 				{ generations: 1, populationSize: 2, timeBudgetMs: 60_000 }
 			)
 		).rejects.toThrow("fewer than 2 shared bars");
+	});
+
+	it("trains the allocator as before without maxDrawdown and maxVar", async () => {
+		const settings = {
+			generations: 2,
+			populationSize: 4,
+			timeBudgetMs: 60_000,
+		};
+		const sector = async (move: number) => {
+			const windowSets = [window(move), window(-move / 2)];
+			const analysts = [analyst(3), analyst(5)];
+			const manager = await runManagerSession(windowSets, analysts, settings);
+			return { windowSets, analysts, manager: manager.bestGenome };
+		};
+
+		const { bestFitness } = await runAllocatorSession(
+			[await sector(0.01), await sector(-0.02)],
+			{ maxExposureFraction: 0.5, maxConcentration: 1 },
+			settings
+		);
+
+		// Value measured on the code before the limits existed.
+		expect(bestFitness).toBeCloseTo(0.0375494451, 8);
 	});
 });

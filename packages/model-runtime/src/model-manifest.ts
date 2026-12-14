@@ -60,6 +60,8 @@ const ManifestGenome = z.looseObject({
 			classes: z.number().int(),
 			horizon: z.number().int(),
 			bounds: z.array(z.number()),
+			/** Absent: `distribution`. `vector` (#4185): `classes` score levels, `bounds` = volatility and volume units. */
+			output: z.enum(["distribution", "vector"]).optional(),
 		})
 		.optional(),
 	rl: z.looseObject({
@@ -114,6 +116,12 @@ export const ModelManifestSchema = z.object({
 			maxExposureFraction: z.number().min(0).max(1),
 			/** ADR-0076 step 5: largest share of the equity in one sector, an allocator input; absent: no limit. */
 			maxConcentration: z.number().min(0).max(1).optional(),
+			/** ADR-0076 §8 allocator limits, fractions of capital; absent: no limit. */
+			maxDrawdown: z.number().min(0).max(1).optional(),
+			maxVar: z.number().min(0).max(1).optional(),
+			/** ADR-0076 §8 leverage and short hedge; absent: none. */
+			maxLeverage: z.number().min(1).optional(),
+			maxHedgeFraction: z.number().min(0).max(1).optional(),
 		})
 		.optional(),
 	metrics: ModelMetricsSchema,

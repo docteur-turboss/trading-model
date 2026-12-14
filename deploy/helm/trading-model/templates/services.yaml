@@ -1,6 +1,6 @@
 {{- /*
 One loop for every workload of values.yaml `services`: ServiceAccount, Service,
-ConfigMap, Deployment, and the HPA, PDB, VPA and Lease a service asks for.
+ConfigMap, Deployment, and the HPA, PDB and VPA a service asks for.
 A Node service answers HTTPS on 3000 (metrics too) and its probes on plain
 HTTP 3001 (ADR-0091); edge-proxy is stock nginx on plain HTTP 8080.
 */ -}}
@@ -8,7 +8,7 @@ HTTP 3001 (ADR-0091); edge-proxy is stock nginx on plain HTTP 8080.
 {{- range $name, $s := .Values.services }}
 {{- $node := ne $name "edge-proxy" }}
 {{- $port := ternary 3000 8080 $node }}
-{{- $configName := printf "%s-config" (default $name $s.configFrom) }}
+{{- $configName := printf "%s-config" $name }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -29,7 +29,7 @@ spec:
     - name: {{ ternary "https" "http" $node }}
       port: {{ $port }}
       targetPort: {{ $port }}
-{{- if and $node (not $s.configFrom) }}
+{{- if $node }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -63,6 +63,10 @@ spec:
   {{- end }}
   # Surge first (issue #699): with one pod, the old one stays until the new one is ready.
   strategy: {{- toYaml (default (dict "rollingUpdate" (dict "maxSurge" 1 "maxUnavailable" 0)) $s.strategy) | nindent 4 }}
+    {{- if $s.strategy }}
+    # Drops the surge settings of a RollingUpdate Deployment this one replaces or adopts.
+    rollingUpdate: null
+    {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/component: {{ $name }}
@@ -79,10 +83,6 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ $name }}
-      {{- if $s.lease }}
-      # The token reads and renews the Lease of this service (ADR-0057, ADR-0058).
-      automountServiceAccountToken: true
-      {{- end }}
       terminationGracePeriodSeconds: {{ default 30 $s.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
@@ -110,7 +110,7 @@ spec:
       containers:
         - name: {{ $name }}
           {{- if $node }}
-          image: {{ include "tm.image" (dict "root" $root "name" (default $name $s.image)) }}
+          image: {{ include "tm.image" (dict "root" $root "name" $name) }}
           imagePullPolicy: {{ $root.Values.image.pullPolicy }}
           envFrom:
             - configMapRef:
@@ -199,13 +199,13 @@ spec:
         - name: tmp
           emptyDir: {}
         # SPIFFE certificate (ADR-0011), issued by the Issuer spiffe-ca and renewed
-        # by the cert-manager CSI driver: `identity` (default: the service name) is
-        # its URI SAN spiffe://trading-model.local/ns/<namespace>/sa/<identity> and DNS SAN.
+        # by the cert-manager CSI driver: its URI SAN is
+        # spiffe://trading-model.local/ns/<namespace>/sa/<service> and DNS SAN the service.
         - name: spiffe
           csi:
             driver: csi.cert-manager.io
             readOnly: true
-            volumeAttributes: {{- include "tm.spiffe" (dict "root" $root "identity" (default $name $s.identity) "group" "10001") | nindent 14 }}
+            volumeAttributes: {{- include "tm.spiffe" (dict "root" $root "identity" $name "group" "10001") | nindent 14 }}
         {{- with $s.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -265,40 +265,5 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/component: {{ $name }}
-{{- end }}
-{{- if $s.lease }}
----
-# Leader Lease of the service's pods: only its holder works (ADR-0057, ADR-0058).
-# Created here without spec, so the Role needs no `create` (which resourceNames
-# cannot restrict) and a release never overwrites the current holder.
-apiVersion: coordination.k8s.io/v1
-kind: Lease
-metadata:
-  name: {{ $name }}
-  labels: {{- include "tm.labels" $name | nindent 4 }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ $name }}-lease
-  labels: {{- include "tm.labels" $name | nindent 4 }}
-rules:
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    resourceNames: [{{ $name }}]
-    verbs: [get, update]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ $name }}-lease
-  labels: {{- include "tm.labels" $name | nindent 4 }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ $name }}-lease
-subjects:
-  - kind: ServiceAccount
-    name: {{ $name }}
 {{- end }}
 {{- end }}

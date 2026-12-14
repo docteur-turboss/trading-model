@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0025](./0025-ga-fitness-wired-to-fitness-type.md) (genes), [ADR-0039](./0039-configuration-feature-flags.md) (feature flags), [ADR-0081](./0081-signal-inputs-to-the-network.md) (signal inputs)
-**Verified by:** `services/trader-trainer/tests/unit/domain/genetic-algorithm/genome-network/input-mask.spec.ts`, `packages/model-runtime/tests/agent/agent.spec.ts`, `bun run config:check`
+**Verified by:** `services/trader-trainer/tests/unit/domain/genetic-algorithm/genome-network/input-mask.spec.ts`, `packages/model-runtime/tests/unit/agent/agent.spec.ts`, `bun run config:check`
 
 ## Decision
 
@@ -15,6 +15,6 @@
 
 ## Consequences
 
-- The order book, book ticker, trades and ticker groups of the issue do not exist as network inputs (ADR-0078): they are not groups.
+- The order book, book ticker, trades and ticker groups of the issue do not exist as network inputs today: they are not groups ([ADR-0099](./0099-trainer-inputs-from-order-book-trades-and-higher-candles.md) admits order book and trades groups).
 - `TRAINER_INPUT_MASK_PROTECT_CANDLE=true` keeps the candle group active in every offspring mask (default false).
 - `model-evaluator` does not run the network: it keeps the manifest as sent.

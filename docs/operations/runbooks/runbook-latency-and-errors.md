@@ -3,12 +3,16 @@
 Metrics `http_request_duration_seconds` (labels `method`, `path`, `status_class`) and `http_requests_total` (labels
 `method`, `path`, `status`), by `job`. Targets: [slo.md](../slo.md).
 
+```bash
+NS=trading-model-staging
+```
+
 ## Which alert tells what
 
 | Alert | Fires when |
 | --- | --- |
 | `SLOLatencyFastBurn` | P95 of a job above 5 s over 5 min, for 2 min, with more than 0.1 request/s |
-| `SLOLatencySlowBurn` | P95 above 3 s over 1 h, for 10 min |
+| `SLOLatencySlowBurn` | P95 above 3 s over 1 h, for 10 min, with more than 0.01 request/s |
 | `SLOAvailabilityFastBurn` | 5xx ratio above 14.4% over 1 h **and** 5 min, for 2 min |
 | `SLOAvailabilitySlowBurn` | 5xx ratio above 6% over 6 h **and** 30 min, for 15 min |
 
@@ -19,7 +23,6 @@ A P95 of 30 s (largest bucket) means "30 s or more", usually timeouts.
 ### Diagnosis
 
 ```bash
-NS=trading-model
 JOB=<job label of the alert>
 # 1. Which routes are slow (P95 per path over 5 min)
 kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
@@ -58,11 +61,11 @@ Common causes:
 - Saturation: scale out (`kubectl -n $NS scale deploy/$JOB --replicas=<n>`, or
   raise the HPA maximum) or raise the CPU / memory limits.
 - Recent deploy: roll back
-  ([runbook-deployment-failure](runbook-deployment-failure.md)).
+  ([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)).
 
 The alert resolves once the 5 min P95 stays under 5 s.
 
-## HighErrorRate
+## SLOAvailability
 
 ### Diagnosis
 
@@ -83,7 +86,7 @@ kubectl -n $NS logs deploy/$JOB --tail=200 | grep -iE "\"level\":\"error\"|error
 ### Remediation
 
 Fix the dependency, roll back a bad deploy
-([runbook-deployment-failure](runbook-deployment-failure.md)) or restart a
+([DEPLOY.md, Rollback](../../deployment/DEPLOY.md#rollback)) or restart a
 stuck pod (`kubectl -n $NS rollout restart deploy/$JOB`). A burn-rate alert
 consumes error budget: apply the [error budget policy](../slo.md#error-budget-policy).
 
@@ -107,8 +110,8 @@ job (Grafana: SLO dashboard, "Error Budget Remaining").
 ### Remediation
 
 Apply the [error budget policy](../slo.md#error-budget-policy). Find the cause with
-the [HighErrorRate](#higherrorrate) diagnosis; the budget recovers only as old
+the [SLOAvailability](#sloavailability) diagnosis; the budget recovers only as old
 errors leave the 30-day window.
 
-Open an [incident](../incident-response.md) if a critical burn-rate alert is not
+Open an [incident](../on-call.md) if a critical burn-rate alert is not
 resolved in 15 minutes. Slow burn: business hours, report it at the SLO review.

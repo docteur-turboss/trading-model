@@ -104,6 +104,10 @@ describe("BinanceMarketDataSource", () => {
 			undefined
 		);
 		expect(eth.ticker24h).toBeUndefined();
+		expect(binanceClient.getCandlestickData).toHaveBeenCalledWith(
+			expect.objectContaining({ limit: 1000 }),
+			undefined
+		);
 	});
 
 	describe("fetchSnapshot", () => {

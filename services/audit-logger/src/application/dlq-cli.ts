@@ -6,6 +6,7 @@ import {
 import { normalizeError } from "@trading-model/contracts/errors";
 import { runCli } from "@trading-model/runtime-http/run-cli";
 import { openDlqCli } from "../config/dlq-cli";
+import { OPERATOR, OPERATOR_REFUSED } from "./operator";
 
 const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger pod:
   node services/audit-logger/dist/application/dlq-cli.js <operator> list <topic> [after]
@@ -16,9 +17,6 @@ const USAGE = `Dead letters of the bus (ADR-0073), run inside an audit-logger po
   node services/audit-logger/dist/application/dlq-cli.js <operator> delete <topic> <id>...
 <operator> is recorded as the actor of the dlq.* audit event: a pseudonym
 (op-01) matching [A-Za-z0-9_-]{1,64}.`;
-
-// Same format as the gateway key names: the actor stays 5 years in the audit chain (ADR-0059).
-const OPERATOR = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface DlqCliDeps {
 	streams: {
@@ -51,13 +49,32 @@ export async function runDlqCli(
 		return 2;
 	}
 	if (!OPERATOR.test(actor)) {
-		// The refused value is not echoed: it may be an e-mail or a real name.
-		deps.err("<operator> must be a pseudonym matching [A-Za-z0-9_-]{1,64}");
+		deps.err(OPERATOR_REFUSED);
 		return 2;
 	}
 	if (command === "list") {
 		deps.out(JSON.stringify(await deps.streams.list(topic, ids[0]), null, 2));
 		return 0;
+	}
+	// Published first: no entry is deleted or replayed without its audit event.
+	const batchId = randomUUID();
+	if (command === "replay") {
+		// The ids asked for, with nothing replayed or failed yet.
+		await deps.publish(DlqEvent.ReplayCompleted, {
+			batchId,
+			topic,
+			ids,
+			replayed: 0,
+			failed: 0,
+			actor,
+		});
+	} else if (command === "delete") {
+		await deps.publish(DlqEvent.EntriesDeleted, {
+			topic,
+			ids,
+			deleted: ids.length,
+			actor,
+		});
 	}
 	const done: string[] = [];
 	const errors: unknown[] = [];
@@ -70,28 +87,27 @@ export async function runDlqCli(
 	} catch (error) {
 		errors.push(error);
 	}
-	try {
-		if (command === "replay") {
+	if (command === "delete" && errors.length > 0) {
+		deps.err(
+			`not deleted: ${ids.filter((id) => !done.includes(id)).join(" ")}`
+		);
+	}
+	if (command === "replay") {
+		try {
 			await deps.publish(DlqEvent.ReplayCompleted, {
-				batchId: randomUUID(),
+				batchId,
 				topic,
 				ids: done,
 				replayed: done.length,
 				failed: ids.length - done.length,
 				actor,
 			});
-		} else {
-			await deps.publish(DlqEvent.EntriesDeleted, {
-				ids: done,
-				deleted: done.length,
-				actor,
-			});
+		} catch (publishError) {
+			deps.err(
+				`audit event not published: ${normalizeError(publishError).message}`
+			);
+			errors.push(publishError);
 		}
-	} catch (publishError) {
-		deps.err(
-			`audit event not published: ${normalizeError(publishError).message}`
-		);
-		errors.push(publishError);
 	}
 	if (errors.length > 0) {
 		throw errors[0];

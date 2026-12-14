@@ -21,7 +21,7 @@ Immutable traceability service for all decisions, transactions, and errors. Subs
 
 **`GET /v1/events`**
 
-List and filter audit events, newest first. Parameters and responses: `AUDIT_API` in `src/adapters/inbound/http/api-routes.ts` (ADR-0021), published in the [OpenAPI](openapi/api-gateway.yaml). Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`.
+List and filter audit events, newest first. Parameters and responses: `AUDIT_API` in `src/adapters/inbound/http/api-routes.ts` (ADR-0021), in the OpenAPI of `bun run api:write`. Invalid input answers 400 `{ "error": "Validation failed", "details": [...] }`.
 
 **Query Parameters:**
 
@@ -30,17 +30,13 @@ List and filter audit events, newest first. Parameters and responses: `AUDIT_API
 | `topic`         | string                | Filter by event topic (empty: no filter)        |
 | `publisher`     | string                | Filter by publisher service                     |
 | `correlationId` | string                | Filter by correlation ID                        |
-| `startDate`     | ISO date or date-time | `receivedAt` at or after                        |
+| `startDate`     | ISO date or date-time | `receivedAt` (emitter's `emittedAt`) at or after                        |
 | `endDate`       | ISO date or date-time | `receivedAt` at or before (a date: whole UTC day); before `startDate`: 400 |
 | `before`        | integer ≥ 1           | Cursor: events with `chainSequence` below it (`nextCursor` of the previous page) |
 | `withTotal`     | boolean               | `true` adds `total` (a count, slow on a large trail; default: `false`) |
 | `limit`         | integer ≥ 1           | Results per page (default: 100, capped at 1000) |
 
 `nextCursor` is `null` on the last page; `total` only appears with `withTotal=true`.
-
-**`GET /v1/events/stats`**
-
-Aggregate audit statistics. `eventsByTopic` and `eventsByPublisher` cover the last 24 h only (`totalEvents` is an estimated count of the whole collection, so the breakdown sums can differ from it).
 
 **`GET /v1/events/:messageId`**
 

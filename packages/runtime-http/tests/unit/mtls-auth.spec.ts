@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { Request, Response } from "express";
 import { MTLSAuthMiddleware } from "../../src/mtls-auth";
-import { mtlsDenialsTotal } from "../../src/outbound-metrics";
+import { mtlsDenialsTotal } from "../../src/mtls-metrics";
 
 const svid = (ns: string, sa: string) =>
 	`URI:spiffe://trading-model.local/ns/${ns}/sa/${sa}`;

@@ -2,7 +2,7 @@
 # tls.hosts, issue #415). The overlay lists this component and declares the
 # ConfigMap ingress-hosts (keys api, grafana) as a resource, annotated
 # config.kubernetes.io/local-config so that it is never applied. The base keeps
-# example.com placeholders: deploy.yml refuses to deploy production while the
+# example.com placeholders: deploy.yml warns while the
 # rendered overlay still contains one.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component

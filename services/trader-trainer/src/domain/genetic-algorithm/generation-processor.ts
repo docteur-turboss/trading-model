@@ -86,9 +86,10 @@ export class GenerationProcessor {
 	/**
 	 * With a rotating subset (k < N), archive fitnesses come from different
 	 * symbol slices and are not comparable: score every front member on all
-	 * symbols and publish the best of those (ADR-0076 step 1).
+	 * symbols and publish the best of those (ADR-0076 step 1). Once the time
+	 * budget counted from `startTime` is spent, no further member is scored.
 	 */
-	async selectOnAllSymbols(): Promise<void> {
+	async selectOnAllSymbols(startTime = Date.now()): Promise<void> {
 		const all = this._cfg.windowSets;
 		const members = this._archive.members;
 		if (!this._rotates() || members.length === 0) {
@@ -97,6 +98,10 @@ export class GenerationProcessor {
 		const rng = makePRNG(members[0].gaControl.seeding.mutationSeed);
 		let best: ArchiveBest | undefined;
 		for (const member of members) {
+			const { timeBudgetMs } = member.gaControl.termination;
+			if (best && Date.now() - startTime >= timeBudgetMs) {
+				break;
+			}
 			const { updatedGenome, meta } = await evaluateGenomeAllWindows(
 				member,
 				all,

@@ -1,8 +1,5 @@
 import { createDbConfigFromEnv } from "@trading-model/persistence/mysql-env";
 import { createPool, type Pool } from "mysql2";
-import { MySqlConnection } from "ts-sql-query/connections/MySqlConnection";
-import { MySql2PoolQueryRunner } from "ts-sql-query/queryRunners/MySql2PoolQueryRunner";
-import type { DBConnection } from "../adapters/outbound/persistence/schema/market-table";
 
 /** HTTP callers give up at 10 s (gateway, HttpClient default): the server aborts the SELECT then. */
 const QUERY_TIMEOUT_MS = 10_000;
@@ -18,8 +15,7 @@ const POOL: Pool = createPool({
 	// Fail past 100 waiting queries (10x the pool) instead of queueing without bound.
 	queueLimit: 100,
 	connectTimeout: CONNECT_TIMEOUT_MS,
-	// BIGINT columns past Number.MAX_SAFE_INTEGER come back as strings, which
-	// ts-sql-query turns into exact bigints.
+	// BIGINT columns past Number.MAX_SAFE_INTEGER come back as exact strings, not rounded numbers.
 	supportBigNumbers: true,
 	// DATETIME columns hold UTC: do not follow the container TZ (driver default "local").
 	timezone: "Z",
@@ -80,14 +76,6 @@ export async function pingDatabase(): Promise<void> {
 		throw error;
 	}
 	connection.release();
-}
-
-const POOL_RUNNER = new MySql2PoolQueryRunner(POOL);
-
-class DbConnection extends MySqlConnection<"DBConnection"> {}
-
-export function createDBConnection(): DBConnection {
-	return new DbConnection(POOL_RUNNER);
 }
 
 export const DATABASE = POOL;

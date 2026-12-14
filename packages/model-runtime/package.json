@@ -32,8 +32,6 @@
     "./replay-metrics": "./dist/replay-metrics.js",
     "./sector-replay": "./dist/sector-replay.js",
     "./model-api/scraper-client": "./dist/model-api/scraper-client.js",
-    "./model-api/trainer-client": "./dist/model-api/trainer-client.js",
-    "./signals/candle-pages": "./dist/signals/candle-pages.js",
     "./signals/scraper-signal-history": "./dist/signals/scraper-signal-history.js",
     "./signals/signal-bar-history": "./dist/signals/signal-bar-history.js"
   },
@@ -46,7 +44,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "jest": "^30.5.2",
     "jest-environment-node": "^30.5.2",
     "ts-jest": "^29.4.15",

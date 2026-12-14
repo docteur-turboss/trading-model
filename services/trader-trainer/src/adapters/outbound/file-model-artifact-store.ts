@@ -35,6 +35,8 @@ interface FileModelArtifactStoreOptions {
 	root: string;
 	/** Versions kept per symbol (`TRAINER_MODEL_RETENTION`). */
 	retention: number;
+	/** `symbol@version` entries of `PROMOTED_MODELS` (ADR-0087 §2): never pruned. */
+	promoted?: ReadonlySet<string>;
 	now?: () => Date;
 }
 
@@ -202,17 +204,20 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 
 	/**
 	 * Keeps the newest versions, and removes what a crash mid-write left. A
-	 * version of an analyst a stored sector manager names in its `components` is kept (ADR-0022).
+	 * version of an analyst a stored sector manager names in its `components`, and a promoted version, are kept (ADR-0022).
 	 */
 	private async _prune(symbolDir: string): Promise<void> {
+		const symbol = basename(symbolDir);
 		const old = (await this._versions(symbolDir)).slice(
 			this._options.retention
 		);
 		const cited =
-			old.length && basename(symbolDir).startsWith("analyst.")
-				? await this._cited(basename(symbolDir))
+			old.length && symbol.startsWith("analyst.")
+				? await this._cited(symbol)
 				: new Set<string>();
-		for (const version of old.filter((item) => !cited.has(item))) {
+		const kept = (item: string) =>
+			cited.has(item) || this._options.promoted?.has(`${symbol}@${item}`);
+		for (const version of old.filter((item) => !kept(item))) {
 			await rm(join(symbolDir, version), { recursive: true, force: true });
 		}
 		const now = this._now().getTime();

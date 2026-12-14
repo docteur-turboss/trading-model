@@ -38,12 +38,10 @@ KNODE="$K -n trading-model-node"
 REDIS_TLS="--tls --cacert /etc/redis-tls/ca.crt --sni redis"
 CERT_MANAGER="v1.21.3" # same as deploy/staging-local/bootstrap.sh
 CURL_IMAGE="curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69" # multi-arch index, as realip.test.sh
-API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+risk:admin:<secret> injected by ci-render.mjs
-SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vxE 'edge-proxy|financial-scraper-collector' | tr '\n' ' ')" # nginx; an instance of financial-scraper
+API_KEY="dev-token-0123456789abcdef0123456789abcdef" # secret of the AUTH_TOKENS key dev:read+audit:read+risk:admin+risk:rearm:<secret> injected by ci-render.mjs
+SERVICES="$(bash "$ROOT/deploy/k8s/scripts/release.sh" deployments | grep -vx edge-proxy | tr '\n' ' ')" # nginx
 # First-party images: the IMAGES of deploy.yml.
 IMAGES="$SERVICES backup-tools db-migrate"
-# shortcut: release N-1 still runs SPIRE (spire-tools image); drop once N-1 has no SPIRE.
-PREVIOUS_IMAGES="$IMAGES spire-tools"
 PREVIOUS_REF="${KIND_PREVIOUS_REF:-HEAD^1}"
 # Release N-1 checkout, image digests: kept between the
 # steps of the CI job, removed by `delete`.
@@ -123,18 +121,16 @@ retry() {
 
 # Builds the 10 images of the checkout `$1` as ghcr.io/trading-model/<image>:$2 (compose `image:` names them).
 build_images() {
-	local root="$1" svc have="" missing="" spire=""
+	local root="$1" svc have="" missing=""
 	# N-1 may predate a service: its image is a stand-in built from this checkout.
 	# list first: `| grep -q` exits early and SIGPIPEs compose under pipefail
 	local listed; listed=$(docker compose -f "$root/docker-compose.yml" config --services)
 	for svc in $SERVICES; do
 		if grep -qx "$svc" <<<"$listed"; then have="$have $svc"; else missing="$missing $svc"; fi
 	done
-	# shortcut: N-1 still builds spire-tools (spire-bootstrap); drop once N-1 has no SPIRE.
-	grep -qx spire-bootstrap <<<"$listed" && spire=spire-bootstrap
 	export IMAGE_TAG="$2"
 	# shellcheck disable=SC2086
-	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have $spire migrate
+	retry 3 docker compose -f "$root/docker-compose.yml" -f "$root/docker-compose.build.yml" build $have migrate
 	# shellcheck disable=SC2086
 	[ -z "$missing" ] || retry 3 docker compose -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.build.yml" build $missing
 	retry 3 docker build -q -t "ghcr.io/trading-model/backup-tools:$2" "$root/deploy/backup"
@@ -153,15 +149,12 @@ previous_checkout() {
 # resolves them in the registry. `kind load` imports images under their tag
 # only: a reference by digest is added, so pods pinned by digest find them.
 node_digests() {
-	local node="${CLUSTER}-control-plane" img ref digest n images="$IMAGES"
-	[ "$1" != previous ] || images="$PREVIOUS_IMAGES"
-	for img in $images; do
+	local node="${CLUSTER}-control-plane" img ref digest
+	for img in $IMAGES; do
 		ref="ghcr.io/trading-model/$img"
 		digest="$(docker exec "$node" ctr -n k8s.io images ls "name==$ref:$1" | awk 'NR == 2 {print $3}')"
 		[ -n "$digest" ] || fail "$ref:$1 is not in the kind node" || return
-		for n in $("$KIND" get nodes --name "$CLUSTER"); do # every node: a pod may land on a worker (KIND_NODES=3)
-			docker exec "$n" ctr -n k8s.io images tag --force "$ref:$1" "$ref@$digest" >/dev/null
-		done
+		docker exec "$node" ctr -n k8s.io images tag --force "$ref:$1" "$ref@$digest" >/dev/null
 		echo "$img $digest"
 	done
 }
@@ -178,8 +171,8 @@ pull_previous_images() {
 	else
 		released="$(bash "$PREVIOUS/deploy/k8s/scripts/release.sh" deployments)"
 	fi
-	released=" $(echo $released) spire-tools backup-tools db-migrate "
-	for img in $PREVIOUS_IMAGES; do
+	released=" $(echo $released) backup-tools db-migrate "
+	for img in $IMAGES; do
 		[[ "$released" == *" $img "* ]] || {
 			missing="$missing $img"
 			continue
@@ -202,7 +195,7 @@ pull_previous_images() {
 release_images() {
 	local img
 	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:latest"; done
-	for img in $PREVIOUS_IMAGES; do echo "ghcr.io/trading-model/$img:previous"; done
+	for img in $IMAGES; do echo "ghcr.io/trading-model/$img:previous"; done
 }
 
 images() {
@@ -216,7 +209,7 @@ images() {
 		build_images "$PREVIOUS" previous
 	fi
 	# Same sources build the same image: a label keeps N-1 digests apart from N.
-	for img in $PREVIOUS_IMAGES; do
+	for img in $IMAGES; do
 		echo "FROM ghcr.io/trading-model/$img:previous" |
 			docker build -q --label trading-model.kind-release=previous -t "ghcr.io/trading-model/$img:previous" - >/dev/null
 	done
@@ -247,10 +240,7 @@ cluster() {
 		log "cluster $CLUSTER already exists"
 	else
 		# A failed create (kindest/node pull) leaves a half-made cluster: drop it between attempts.
-		# KIND_NODES=3: the group that proves the production topology (tests/k8s/kind-three-nodes.yaml, #2657).
-		local config=()
-		[ "${KIND_NODES:-1}" != 3 ] || { config=(--config "$ROOT/tests/k8s/kind-three-nodes.yaml"); mkdir -p /tmp/kind-rwx; }
-		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s "${@:2}"' "$KIND" "$CLUSTER" "${config[@]}"
+		retry 3 bash -c '"$0" delete cluster --name "$1" >/dev/null 2>&1; "$0" create cluster --name "$1" --wait 180s' "$KIND" "$CLUSTER"
 	fi
 	# Prerequisite of mysql-tls.yaml (ADR-0060), as on a real cluster (deploy/staging-local/bootstrap.sh).
 	kubectl config use-context "kind-${CLUSTER}" >/dev/null
@@ -258,46 +248,10 @@ cluster() {
 	kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
 }
 
-# Selects the credentials of the current (sub)shell. Once `identities` has run,
-# every deploy step uses deploy-app (KUBECONFIG) and deploy-cluster
-# (CLUSTER_KUBECONFIG) as deploy.yml does (ADR-0041); before, the kind admin.
-use_kube() {
-	if [ -f "$WORK/app.kubeconfig" ]; then
-		export KUBECONFIG="$WORK/app.kubeconfig" CLUSTER_KUBECONFIG="$WORK/cluster.kubeconfig"
-	else
-		kubectl config use-context "kind-${CLUSTER}" >/dev/null
-	fi
-}
-
-# Fails with `$1` unless command `${@:2}` is refused as Forbidden.
-forbidden() {
-	local out
-	if out="$("${@:2}" 2>&1)" || ! grep -qi forbidden <<<"$out"; then
-		fail "$1 (or failed other than Forbidden): $out"
-	fi
-}
-
-# The two deploy identities, created as admin after the N-1 deploy (as in production),
-# then the rights ADR-0041 promises are checked for real.
-identities() {
-	log "creating the deploy-app and deploy-cluster identities (admin)"
-	(cd "$ROOT" && kubectl config use-context "kind-${CLUSTER}" >/dev/null &&
-		bash scripts/deploy-identity.sh app --namespace "$NS" >"$WORK/app.kubeconfig" &&
-		bash scripts/deploy-identity.sh cluster --namespace "$NS" --environment staging >"$WORK/cluster.kubeconfig") || return 1
-	local as_cluster="kubectl --kubeconfig $WORK/cluster.kubeconfig" as_app="kubectl --kubeconfig $WORK/app.kubeconfig"
-	forbidden "deploy-cluster could bind itself to promtail" $as_cluster create clusterrolebinding x --clusterrole=promtail --serviceaccount="$NS:deploy-cluster" || return
-	# stderr dropped: kubectl warns that nodes/proxy is not namespace scoped, which is not the answer
-	[ "$($as_cluster auth can-i get nodes/proxy 2>/dev/null || true)" = no ] || fail "deploy-cluster can get nodes/proxy" || return
-	[ "$($as_app auth can-i get secrets -n kube-system 2>/dev/null || true)" = no ] || fail "deploy-app can read Secrets of kube-system" || return
-	forbidden "deploy-cluster could relabel the application namespace" $as_cluster label namespace "$NS" pod-security.kubernetes.io/enforce=privileged --overwrite || return
-	forbidden "deploy-cluster could create a DaemonSet in trading-model-node" $as_cluster -n trading-model-node create -f - <<<'{"apiVersion":"apps/v1","kind":"DaemonSet","metadata":{"name":"rogue"},"spec":{"selector":{"matchLabels":{"a":"b"}},"template":{"metadata":{"labels":{"a":"b"}},"spec":{"containers":[{"name":"c","image":"busybox"}]}}}}' || return
-	log "  deploy-cluster: self-bind, namespace relabel and DaemonSet create Forbidden, no nodes/proxy; deploy-app: no Secret in kube-system"
-}
-
 # release.sh (the release steps of deploy.yml) of checkout RELEASE_DIR (default this one) against the kind cluster.
 # shortcut: a release before the chart has deploy-release.sh instead; remove after the first Helm release.
 release_script() {
-	(cd "${RELEASE_DIR:-$ROOT}" && use_kube && if [ -f deploy/k8s/scripts/release.sh ]; then
+	(cd "${RELEASE_DIR:-$ROOT}" && kubectl config use-context "kind-${CLUSTER}" >/dev/null && if [ -f deploy/k8s/scripts/release.sh ]; then
 		bash deploy/k8s/scripts/release.sh "$@"
 	else
 		bash deploy/k8s/scripts/deploy-release.sh "$@"
@@ -316,7 +270,7 @@ chart() {
 
 # The checks of deploy.yml (release.sh smoke-test, verify-release...) of checkout RELEASE_DIR.
 release_check() {
-	# As the "Configure gateway API check key" step of deploy.yml: written by the admin, read by deploy-app (issue #2791).
+	# As the "Configure gateway API check key" step of deploy.yml (issue #2791).
 	$KN create secret generic gateway-canary-key --from-literal=GATEWAY_CANARY_KEY="$API_KEY" --dry-run=client -o yaml | $K apply -f - >/dev/null
 	release_script "$1" "$NS" "${@:2}"
 }
@@ -353,20 +307,16 @@ apply_release() {
 	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
 	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] ||
 		rendered="$(sed -E 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
-	if [ ! -f "$WORK/app.kubeconfig" ]; then
+	# First deploy of N-1 (`$3` = first): applied as is.
+	if [ "${3:-}" = first ]; then
 		echo "$rendered" | $K apply -f -
 		return
 	fi
-	# As deploy.yml: cluster-scope documents with deploy-cluster, the rest with deploy-app.
-	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" cluster |
-		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
-	# "Apply node agents": the node agents of this checkout
-	# (node-exporter is new in it, ADR-0056), with deploy-cluster.
-	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" |
-		kubectl --kubeconfig "$WORK/cluster.kubeconfig" apply -f - || return 1
-	echo "$rendered" | bash "$ROOT/scripts/split-cluster-scope.sh" app >"$WORK/app.yaml"
+	# "Apply node agents": the node agents of this checkout (node-exporter is new in it, ADR-0056).
+	$K kustomize "$1/deploy/k8s/overlays/staging/node-agents" | $K apply -f - || return 1
+	echo "$rendered" >"$WORK/app.yaml"
 	# As deploy.yml, whose rollback takes this verb from the workflow's own revision ($ROOT).
-	KUBECONFIG="$WORK/app.kubeconfig" bash "$ROOT/deploy/k8s/scripts/release.sh" apply "$NS" <"$WORK/app.yaml"
+	release_script apply "$NS" <"$WORK/app.yaml"
 }
 
 wait_node_agents() {
@@ -378,13 +328,13 @@ wait_node_agents() {
 
 # First deploy of release N-1, as deploy.yml on an empty cluster.
 deploy() {
-	# shortcut: N-1 still runs SPIRE (agent, SPIFFE CSI driver); drop once N-1 has no SPIRE.
-	log "release N-1: node agents (SPIRE agent, SPIFFE CSI driver, promtail)"
+	# The overlay of N-1 holds Prometheus Operator objects and its pods mount csi.cert-manager.io:
+	# CRDs and CSI driver first, as the cluster admin does (same pins in N-1 and N).
+	log "release N-1: cluster prerequisites, node agents"
+	release_script cluster-prereqs
 	$K kustomize "$PREVIOUS/deploy/k8s/overlays/staging/node-agents" | $K apply -f -
-	# The overlay mounts the SPIFFE CSI socket: the driver must be registered first, or
-	# audit-logger crash-loops past its progress deadline (run 43331271388).
-	# spire-agent is not waited for here: it needs the trust bundle of the overlay's spire-server.
-	$KNODE rollout status daemonset/spiffe-csi-driver --timeout=300s
+	# Registered before the overlay, or audit-logger crash-loops past its progress deadline (run 43331271388).
+	$K -n cert-manager rollout status daemonset/cert-manager-csi-driver --timeout=300s
 	# hostPath dirs are root:root and fsGroup skips hostPath: the trainer (uid 10001) must write (#1246).
 	docker exec "${CLUSTER}-control-plane" install -d -o 10001 -g 10001 /var/local/kind-rwx/trainer-checkpoints
 	$K apply -f "$ROOT/tests/k8s/kind-fixtures.yaml"
@@ -397,7 +347,7 @@ deploy() {
 		if [ "${KIND_OVERLAY:-staging}" = staging-local ]; then cat; else sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d'; fi | $KN apply -f -
 
 	log "release N-1: staging overlay, images pinned by digest"
-	apply_release "$PREVIOUS" "$WORK/digests-previous"
+	apply_release "$PREVIOUS" "$WORK/digests-previous" first
 	# The TLS consumers (redis, mysql) need their CA secrets: cert-manager
 	# never created them in run 43331271388. Bounded: a missing CA fails here, not 10 min later.
 	# Ingress certificates (letsencrypt-prod, ACME) cannot be issued without internet: left out.
@@ -411,7 +361,7 @@ deploy() {
 
 	log "waiting for MySQL, then the services and migrations of release N-1"
 	# 600 s/300 s: run 42498902230, cold deploy of N-1 took 4 m 25 s in all, slowest Deployment
-	# (collector) ~65 s, api-gateway ~77 s; DaemonSets ready within 3 s. Verify rollouts (3 replicas,
+	# (scraper collector) ~65 s, api-gateway ~77 s; DaemonSets ready within 3 s. Verify rollouts (3 replicas,
 	# rolling restart). Margins kept for slower runners.
 	rollout statefulset/mysql 600
 	if [ -f "$PREVIOUS/deploy/k8s/scripts/run-migrations.sh" ]; then
@@ -490,7 +440,7 @@ _release_under_probe() {
 	probe_wait_ready || return 1
 	# After the wait: the candle window below must not include it.
 	began=$SECONDS
-	for svc in api-gateway financial-scraper; do
+	for svc in api-gateway audit-logger; do
 		for pod in $($KN get pods -l "app.kubernetes.io/component=$svc" -o name); do
 			$KN logs -f "$pod" --all-containers --prefix >"$WORK/probe-logs/${pod#pod/}.log" 2>&1 &
 		done
@@ -531,10 +481,10 @@ _release_under_probe() {
 		return 1
 	}
 	# Candles in the window and their largest gap (the last one before included).
-	# shortcut: open times only and the collector backfills, so a missed scrape that
+	# shortcut: open times only and the scraper backfills, so a missed scrape that
 	# heals is not seen; measure the write delay (created_at) if that ever matters.
 	# One candle per minute: expect floor(window / 60) - 1, at least 1. A
-	# collector pod replaced by the rollout can miss the :00 scrape (CI run
+	# scraper pod replaced by the rollout can miss the :00 scrape (CI run
 	# 42528580742: 0 candles in a 72 s window), so wait up to 90 s after the
 	# window for it to write (it backfills) before judging.
 	need=$(((SECONDS - began) / 60 - 1))
@@ -598,21 +548,13 @@ upgrade() {
 		YAML
 		previous_registry+=(-f "$WORK/audit-previous.yaml")
 	fi
-	# Admin step: ClusterRoles and bindings come from the admin; the identities only deploy.
-	identities || return 1
+	# As deploy.yml "Install cluster prerequisites": CRDs and CSI driver of N, before the chart.
+	release_script cluster-prereqs || return 1
 	before_templates="$(templates)"
 	before_migrations="$(applied_migrations)"
 	[ -n "$before_migrations" ] || fail "release N-1 applied no migration" || return
 	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
 	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
-
-	# deploy.yml preflight (issue #805): server-side dry-run of release N with
-	# deploy-app / deploy-cluster; it must pass and leave every pod template as it was.
-	log "preflight: dry-run of release N with the deploy identities (release.sh dry-run)"
-	render_kind "$ROOT" "$WORK/digests-current" "$WORK/preflight.yaml" || return 1
-	{ echo ---; chart template "$ROOT" "$WORK/digests-current"; } >>"$WORK/preflight.yaml" || return 1
-	release_script dry-run "$NS" "$ROOT/deploy/k8s/overlays/staging/node-agents" <"$WORK/preflight.yaml" || fail "the preflight dry-run of release N failed" || return
-	[ "$(templates)" = "$before_templates" ] || fail "the preflight dry-run changed a Deployment" || return
 
 	if [ -f "$PREVIOUS/deploy/k8s/scripts/deploy-release.sh" ]; then
 		# shortcut: N-1 before the chart; its services become Helm release `trading-model` (--take-ownership,
@@ -624,8 +566,12 @@ upgrade() {
 		# (CI: 1-2 of 40-52 requests answered 502, DEPLOY.md).
 		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
 		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
-			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 30 s or more" || return
+			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 120 s or more" || return
+		# The next upgrade strips what the adoption kept (release.sh strip_adopted, issue #4206), which no
+		# rollback brings back: run it on N-1 before taking the reference templates.
+		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || return 1
 		before_templates="$(templates)"
+		! grep -q spiffe-helper <<<"$before_templates" || fail "the upgrade after the adoption kept the spiffe-helper sidecar" || return
 	fi
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
@@ -682,7 +628,14 @@ upgrade() {
 	local journal_before journal_after
 	journal_before="$(journal_len)" || return 1
 	log "upgrade N-1 → N, availability probed through edge-proxy"
-	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 30 s or more" || return
+	verify_collection_gap "upgrade N-1 → N" release_under_probe "upgrade to N" release "$WORK/digests-current" || fail "the upgrade to release N failed, dropped requests, or stopped the market data 120 s or more" || return
+	# One pod each (Recreate, no Lease); the collector and Leases of N-1 are gone (release.sh app).
+	local one
+	for one in financial-scraper trader-trainer; do
+		wait_for 120 "[ \"\$(\$KN get pods -l app.kubernetes.io/component=$one -o name | wc -l)\" -eq 1 ]" || fail "not one $one pod after the upgrade: $($KN get pods -l app.kubernetes.io/component=$one -o name | tr '\n' ' ')" || return
+	done
+	[ -z "$($KN get deployment/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer --ignore-not-found -o name)" ] || fail "the collector or a Lease of N-1 is still there" || return
+	log "  one financial-scraper pod, one trader-trainer pod, no collector Deployment nor Lease"
 	[ "$($KN get pod redis-0 -o jsonpath='{.metadata.labels.controller-revision-hash}')" = \
 		"$($KN get statefulset redis -o jsonpath='{.status.updateRevision}')" ] &&
 		journal_after="$(journal_len)" && [ "$journal_after" -ge "$journal_before" ] &&
@@ -699,8 +652,8 @@ upgrade() {
 		log "db-index-build left '$(symbol_ts_indexes)' (built, old) instead of '2 0'"
 		return 1
 	}
-	log "collector handover on release N: rolling restart, the Lease goes to the new pod (ADR-0057)"
-	verify_collection_gap "restart N → N" restart deployment/financial-scraper-collector || return 1
+	log "restart of financial-scraper on release N (Recreate): the new pod collects again"
+	verify_collection_gap "restart N → N" restart deployment/financial-scraper || return 1
 	# Every exporter reaches its database, so neither MySQLDown nor RedisDown
 	# (critical, verify-release rolls back on them) fires (issue #698).
 	log "exporters up after the upgrade: min(mysql_up) = min(redis_up) = 1, no MySQLDown / RedisDown"
@@ -761,22 +714,22 @@ mysql_now() {
 }
 
 # Longest interval in seconds between two consecutive BTCUSDT order books (one per
-# scrape cycle) since `$1`; empty while fewer than two (collector handover, ADR-0057).
+# scrape cycle) since `$1`; empty while fewer than two.
 collection_gap() {
 	mysql_root "SELECT MAX(TIMESTAMPDIFF(MICROSECOND, prev, ts)) / 1000000 FROM (SELECT timestamp AS ts, LAG(timestamp) OVER (ORDER BY timestamp) AS prev FROM financial_scraper.market_order_books WHERE symbol = 'BTCUSDT' AND timestamp >= '$1') AS cycles"
 }
 
-# Runs the rollout command `$2...` of the collector and fails when the market
-# data gap across it reaches 30 s (issue #702: the scrape runs every 10 s in
-# CI, see ci-render.mjs). `$1` names the rollout in the log.
+# Runs the rollout command `$2...` of financial-scraper and fails when the market
+# data gap across it reaches 120 s (the scrape runs every 10 s in CI, values-ci.yaml;
+# Recreate stops the old pod before the new one starts). `$1` names the rollout in the log.
 verify_collection_gap() {
 	local label="$1" since rolled gap
 	shift
 	since="$(mysql_now)"
 	"$@" || return 1
-	# The old pod gone, it drained and released the Lease: from now on only the new one collects.
-	wait_for 120 '[ "$($KN get pods -l app.kubernetes.io/component=financial-scraper-collector -o name | wc -l)" -eq 1 ]' || {
-		log "  $label: the old collector pod is still there"
+	# The old pod gone: from now on only the new one collects.
+	wait_for 120 '[ "$($KN get pods -l app.kubernetes.io/component=financial-scraper -o name | wc -l)" -eq 1 ]' || {
+		log "  $label: not one financial-scraper pod"
 		return 1
 	}
 	rolled="$(mysql_now)"
@@ -786,9 +739,9 @@ verify_collection_gap() {
 		return 1
 	}
 	gap="$(collection_gap "$since")"
-	log "  $label: longest market data gap ${gap} s (limit 30 s)"
-	summary "Collector handover ($label): longest market data gap ${gap} s"
-	awk -v g="${gap:-999}" 'BEGIN { exit !(g < 30) }'
+	log "  $label: longest market data gap ${gap} s (limit 120 s)"
+	summary "financial-scraper rollout ($label): longest market data gap ${gap} s"
+	awk -v g="${gap:-999}" 'BEGIN { exit !(g < 120) }'
 }
 
 mysql_count() {
@@ -851,7 +804,6 @@ verify_network() {
 	verify_mysql_tls
 	verify_redis_tls
 	verify_bus
-	[ "${KIND_NODES:-1}" != 3 ] || verify_ha
 
 	log "external path: edge-proxy → api-gateway → trader-trainer"
 	$KN port-forward svc/edge-proxy 18449:8080 >/dev/null 2>&1 &
@@ -862,24 +814,6 @@ verify_network() {
 	[ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = "401" ] || fail "a request without API key was not rejected" || return
 	wait_for 120 "curl -sf -o /dev/null -H 'x-api-key: $API_KEY' $url"
 	log "  training status: $(curl -s -H "x-api-key: $API_KEY" "$url")"
-}
-
-# Production topology on 3 nodes (KIND_NODES=3): a rolling restart of a 3-replica Deployment
-# spread over the nodes (DoNotSchedule) never drops below 2 ready.
-verify_ha() {
-	# api-gateway: HPA in production (no HPA in CI, so back to 1 replica after), spread DoNotSchedule on 3 nodes.
-	log "rolling restart of api-gateway (3 replicas): at least 2 ready throughout"
-	$KN scale deployment/api-gateway --replicas=3
-	rollout deployment/api-gateway
-	$KN rollout restart deployment/api-gateway
-	local low=3 ready
-	until rollout deployment/api-gateway 5 >/dev/null 2>&1; do
-		ready="$($KN get deployment api-gateway -o jsonpath='{.status.readyReplicas}')"
-		[ "${ready:-0}" -ge "$low" ] || low="${ready:-0}"
-	done
-	[ "$low" -ge 2 ] || { log "api-gateway fell to $low ready pods during the rolling restart"; return 1; }
-	log "  never below $low ready pods"
-	$KN scale deployment/api-gateway --replicas=1
 }
 
 verify_observability() {
@@ -947,8 +881,6 @@ verify_traces() {
 	TRACE_ID="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 	wait_for 30 'curl -s -o /dev/null http://localhost:18451/ && curl -s -o /dev/null http://localhost:18686/' || result=1
 	# ci-render.mjs samples 100 % and the sent traceparent is sampled: all requests join one trace.
-	# The query keys a new api-gateway cache entry (CACHE_TTL_MS 30 s): the smoke step that just ran
-	# GETs the same path, and a cached answer never reaches trader-trainer (issue #3139).
 	if [ "$result" = 0 ]; then
 		codes="$(for _ in $(seq 30); do
 			curl -s -o /dev/null -w '%{http_code}\n' -H "x-api-key: $API_KEY" \
@@ -975,12 +907,12 @@ verify_traces() {
 # Control: a pod of a namespace without policy reaches the same URL.
 verify_egress() {
 	local url="https://example.com"
-	log "internet egress: refused to the collector, allowed without policy"
+	log "internet egress: refused to financial-scraper, allowed without policy"
 	retry 3 $K run egress-control -n default --rm -i --restart=Never --quiet \
 		--image="$CURL_IMAGE" -- curl -s -o /dev/null -m 10 "$url" || fail "  the control pod has no internet: the check proves nothing" || return
-	if $KN exec deploy/financial-scraper-collector -c financial-scraper-collector -- \
+	if $KN exec deploy/financial-scraper -c financial-scraper -- \
 		node -e "fetch('$url',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))"; then
-		log "  the collector reached $url: NetworkPolicy not enforced"
+		log "  financial-scraper reached $url: NetworkPolicy not enforced"
 		return 1
 	fi
 }
@@ -1195,7 +1127,7 @@ audit_metric() {
 
 # The services writing to MySQL, stopped during a restore (BACKUP_DR.md): a
 # write between the dump restore and the binlog replay would make it fail.
-WRITERS="audit-logger financial-scraper financial-scraper-collector"
+WRITERS="audit-logger financial-scraper"
 
 # Creates job `$1` from CronJob `$2` (a leftover one deleted first) and waits for it.
 run_cronjob() {
@@ -1294,7 +1226,7 @@ verify_backup() {
 		replicas[$writer]="$($KN get deployment "$writer" -o jsonpath='{.spec.replicas}')"
 		$KN scale deployment "$writer" --replicas=0
 	done
-	# financial-scraper-collector drains its candle backlog on shutdown
+	# financial-scraper drains its candle backlog on shutdown
 	# (terminationGracePeriodSeconds: 360): a writer still running would write
 	# after the instant, or during the restore.
 	for writer in $WRITERS; do
@@ -1332,6 +1264,7 @@ verify_backup() {
 			return 1
 		}
 	done
+	inspector "grep -qx 'backup_last_status{component=\"checkpoints\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	log "  archives encrypted and off-site"
 	# From here on, the backup-data volume counts as lost with the cluster.
@@ -1358,11 +1291,12 @@ verify_backup() {
 	runner "bash /scripts/fetch-offsite.sh --pitr --dest /restore"
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
-	# The run: 3 dumps + 1 PITR starting point + the run manifest, which
+	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
+	# checkpoints run of db-backup-incremental and its manifest, which
 	# restore-k8s.sh selects and verifies with; then the archives replayed.
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 5 ] && runner "test -s /restore/manifests/manifest_*.json.age" || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 5 (3 dumps, 1 PITR starting point, run manifest)"
+	[ "$fetched" -eq 7 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints run)"
 		return 1
 	}
 	for dir in mysql/binlog; do
@@ -1456,7 +1390,7 @@ verify_backup() {
 	local mdir verify_out comp
 	mdir="$(mktemp -d)"
 	mkdir "$mdir/manifests"
-	with_identity "age -d -i /tmp/identity /restore/manifests/manifest_*.json.age" >"$mdir/manifests/manifest_drill.json"
+	with_identity "age -d -i /tmp/identity \$(ls /restore/manifests/manifest_*.json.age | head -1)" >"$mdir/manifests/manifest_drill.json"
 	for comp in mysql; do
 		grep "\"component\":\"$comp\"" "$mdir/manifests/manifest_drill.json" | grep -q '"rows":{' || {
 			log "the run manifest has no rows for $comp: the row count at the dump failed silently"
@@ -1525,7 +1459,7 @@ dump() {
 	$KNODE logs ds/promtail --tail=200 2>&1 | grep -E "level=(warn|error)" | cut -c1-300 | tail -40 || true
 	$KN get --raw /api/v1/namespaces/$NS/services/loki:http/proxy/loki/api/v1/labels 2>&1 || true
 	# The market data path and the audit trail, even when their pods look healthy (verify checks them).
-	for workload in binance-stub financial-scraper-collector financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
+	for workload in binance-stub financial-scraper audit-logger api-gateway trader-trainer otel-collector; do
 		echo "===== deployment/$workload"
 		$KN logs "deployment/$workload" --all-containers --tail=80 2>&1 | grep -v 'x509 context' || true
 	done

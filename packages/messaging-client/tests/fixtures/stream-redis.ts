@@ -71,10 +71,12 @@ export class StreamRedis implements BusRedis {
 			case "XCLAIM":
 				return this._claim(key, rest);
 			case "XACK":
-				this._stream(key)
-					.groups.get(rest[0] as string)
-					?.pending.delete(rest[1] as string);
-				return 1;
+				for (const id of rest.slice(1)) {
+					this._stream(key)
+						.groups.get(rest[0] as string)
+						?.pending.delete(id);
+				}
+				return rest.length - 1;
 			case "XRANGE":
 				return this._range(key, rest);
 			case "XDEL":

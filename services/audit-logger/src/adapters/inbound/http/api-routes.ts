@@ -92,23 +92,6 @@ export const AUDIT_API = {
 			400: ErrorResponse,
 		},
 	}),
-	getStats: defineRoute({
-		method: "GET",
-		path: "/v1/events/stats",
-		summary: "Event counts by topic and publisher",
-		responses: {
-			200: z.object({
-				/** Live count. The two breakdowns cover the last 24 h only and are refreshed at most every 60 s, so their sums can differ from it. */
-				totalEvents: z.number().int(),
-				eventsByTopic: z.record(z.string(), z.number().int()),
-				eventsByPublisher: z.record(z.string(), z.number().int()),
-				dateRange: z.object({
-					earliest: DATE_TIME.nullable(),
-					latest: DATE_TIME.nullable(),
-				}),
-			}),
-		},
-	}),
 	getEvent: defineRoute({
 		method: "GET",
 		path: "/v1/events/:messageId",

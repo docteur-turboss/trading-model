@@ -29,7 +29,7 @@ metadata:
     app.kubernetes.io/part-of: trading-model
 type: Opaque
 stringData:
-  AUTH_TOKENS: dev:read+risk:admin+risk:rearm:dev-token-0123456789abcdef0123456789abcdef
+  AUTH_TOKENS: dev:read+audit:read+risk:admin+risk:rearm:dev-token-0123456789abcdef0123456789abcdef
   MYSQL_ROOT_PASSWORD: dev-mysql-root
   MYSQL_PASSWORD: dev-mysql
   MYSQL_MIGRATE_PASSWORD: dev-mysql-migrate
@@ -59,27 +59,19 @@ if (process.argv.includes("--secret")) {
 }
 
 function adapt(manifest) {
-	return manifest
-		.replace(/imagePullPolicy: Always/g, "imagePullPolicy: IfNotPresent")
-		.replace(
-			/(requests:\n\s+)cpu: "?(\d+(?:\.\d+)?)(m?)"?/g,
-			(_match, head, value, unit) => `${head}cpu: ${Math.max(1, Math.round((unit === "m" ? 1 : 1000) * value / 4))}m`
-		)
-		// Pages to the alert sink: api.pushover.net is unreachable from CI, and a
-		// failed page fires AlertmanagerNotificationsFailing, critical, so paged
-		// again. Alertmanager has no setting for the Pushover endpoint (its `url`
-		// is a link shown in the message), so the receiver becomes a webhook.
-		.replace(
-			/^( +)pushover_configs:\n(?:\1 .*\n)*/m,
-			(_block, i) =>
-				`${i}webhook_configs:\n${i}  - ${PUSHOVER_SINK}\n` +
-				`${i}    send_resolved: true\n`
-		)
-		.replace(/sampling_percentage: 20$/gm, "sampling_percentage: 100")
-		// An egress item: "  - " then its lines indented by 4 or more (kustomize layout).
-		.replace(/^ {2}- .*\n(?: {4}.*\n)*/gm, (item) =>
-			item.includes("cidr: 0.0.0.0/0") ? "" : item
-		);
+	return (
+		manifest
+			.replace(/imagePullPolicy: Always/g, "imagePullPolicy: IfNotPresent")
+			.replace(/(requests:\n\s+)cpu: "?(\d+(?:\.\d+)?)(m?)"?/g, (_match, head, value, unit) => `${head}cpu: ${Math.max(1, Math.round(((unit === "m" ? 1 : 1000) * value) / 4))}m`)
+			// Pages to the alert sink: api.pushover.net is unreachable from CI, and a
+			// failed page fires AlertmanagerNotificationsFailing, critical, so paged
+			// again. Alertmanager has no setting for the Pushover endpoint (its `url`
+			// is a link shown in the message), so the receiver becomes a webhook.
+			.replace(/^( +)pushover_configs:\n(?:\1 .*\n)*/m, (_block, i) => `${i}webhook_configs:\n${i}  - ${PUSHOVER_SINK}\n` + `${i}    send_resolved: true\n`)
+			.replace(/sampling_percentage: 20$/gm, "sampling_percentage: 100")
+			// An egress item: "  - " then its lines indented by 4 or more (kustomize layout).
+			.replace(/^ {2}- .*\n(?: {4}.*\n)*/gm, (item) => (item.includes("cidr: 0.0.0.0/0") ? "" : item))
+	);
 }
 
 const PUSHOVER_SINK = "url: http://alert-sink:8080/pushover";
@@ -90,10 +82,7 @@ const documents = readFileSync(0, "utf8")
 	.map((doc) => (/^kind: CronJob$/m.test(doc) ? doc.replace(/^spec:\n/m, "spec:\n  suspend: true\n") : doc));
 const rendered = adapt(documents.join("---"));
 const failures = [
-	[
-		/pushover_configs:/.test(rendered) || (/name: critical-receiver/.test(rendered) && !rendered.includes(PUSHOVER_SINK)),
-		"Pushover not pointed at the alert sink",
-	],
+	[/pushover_configs:/.test(rendered) || (/name: critical-receiver/.test(rendered) && !rendered.includes(PUSHOVER_SINK)), "Pushover not pointed at the alert sink"],
 	[rendered.includes("0.0.0.0/0"), "an internet egress rule is left"],
 ].filter(([failed]) => failed);
 for (const [, message] of failures) process.stderr.write(`ci-render: ${message}\n`);

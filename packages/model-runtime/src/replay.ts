@@ -39,8 +39,16 @@ import {
 	segmentRatios,
 } from "./replay-metrics";
 
+/** The `genome.analyst` genes the signal depends on; `output` absent: `distribution`. */
+export interface AnalystOutput {
+	output?: "distribution" | "vector";
+	horizon: number;
+}
+
 /** The genes of a manifest genome (ADR-0022) that decide how the model plays. */
 export interface PolicyGenome {
+	/** Analyst models only: how its outputs are read. */
+	analyst?: AnalystOutput;
 	network: {
 		inputDim: number;
 		outputDim: number;

@@ -31,9 +31,6 @@ export function eventsRoutes(auditRepo: AuditRepository): Router {
 			HTTP_STATUS.OK
 		)
 	);
-	mountRoute(router, AUDIT_API.getStats, async () =>
-		sendResponse(await auditRepo.getStats(), HTTP_STATUS.OK)
-	);
 	mountRoute(router, AUDIT_API.getEvent, async ({ params }) => {
 		const event = await auditRepo.findById(params.messageId);
 		return event

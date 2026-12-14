@@ -1,21 +1,25 @@
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import {
+	MarketType,
+	SourceType,
+} from "@trading-model/contracts/market-data.types";
 import { mountRoute } from "@trading-model/runtime-http/api-route/mount-route";
 import { toJsonWire } from "@trading-model/runtime-http/json-wire";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
 import { Router } from "express";
+import type { Pool } from "mysql2";
 import type { MarketDataPage } from "../../../domain/market-data.types";
 import type { SignalRegistry } from "../../../domain/signals";
 import {
 	selectCandlesBy,
 	selectLatestClosedCandles,
 } from "../../outbound/persistence/schema/candles.schema";
-import type { MarketDb } from "../../outbound/persistence/schema/market-table";
+import { selectOrderBooks } from "../../outbound/persistence/schema/order-book.schema";
 import { selectTickerBy } from "../../outbound/persistence/schema/ticker24h.schema";
 import { createMySqlSignalStore } from "../../outbound/persistence/signal-store";
 import {
 	encodeCursor,
 	MAX_SIGNALS_PER_ANSWER,
-	MAX_SINCE_WINDOW_MS,
 	SCRAPER_API,
 } from "./api-routes";
 
@@ -49,54 +53,51 @@ async function page(select: PageQuery, { limit, ...window }: MarketDataPage) {
 }
 
 export const FINANCIAL_ROUTES = (
-	db: MarketDb,
+	db: Pool,
 	registry: SignalRegistry
 ): Router => {
 	const router = Router();
-	const { createDBConnection: connect } = db;
 	mountRoute(router, SCRAPER_API.tickersBySymbol, ({ params, query }) =>
-		page(
-			(window) => selectTickerBy.symbol(connect, params.symbol, window),
-			query
-		)
+		page((window) => selectTickerBy.symbol(db, params.symbol, window), query)
 	);
 	mountRoute(router, SCRAPER_API.tickersAt, ({ params, query }) =>
-		page(
-			(window) => selectTickerBy.at(connect, params.timestamp, window),
-			query
-		)
+		page((window) => selectTickerBy.at(db, params.timestamp, window), query)
 	);
 	mountRoute(router, SCRAPER_API.candlesBySymbol, ({ params, query }) =>
-		page(
-			(window) => selectCandlesBy.symbol(connect, params.symbol, window),
-			query
-		)
+		page((window) => selectCandlesBy.symbol(db, params.symbol, window), query)
+	);
+	mountRoute(
+		router,
+		SCRAPER_API.orderBooksBySymbol,
+		async ({ params, query }) => {
+			// Binance, the only collector of books, stores this one series.
+			const books = await selectOrderBooks(db, {
+				symbol: params.symbol,
+				market: MarketType.Crypto,
+				source: SourceType.Binance,
+				from: query.from,
+				to: query.to,
+				limit: query.limit + 1,
+			});
+			return json({
+				rows: books
+					.slice(0, query.limit)
+					.map((book) => ({ ...book, timestamp: new Date(book.timestamp) })),
+				truncated: books.length > query.limit,
+			});
+		}
 	);
 	mountRoute(router, SCRAPER_API.candlesLatest, async ({ query }) =>
 		json({
 			rows: await selectLatestClosedCandles(
-				db.DATABASE,
+				db,
 				query.symbols,
 				new Date(),
 				query
 			),
 		})
 	);
-	mountRoute(router, SCRAPER_API.candlesSince, ({ params, query }) => {
-		const { to } = query;
-		if (to === undefined || to > params.timestamp + MAX_SINCE_WINDOW_MS) {
-			return sendResponse(
-				{ error: "`to` is required and at most 7 days after the date" },
-				HTTP_STATUS.BAD_REQUEST
-			);
-		}
-		return page(
-			(window) =>
-				selectCandlesBy.timestamp.after(connect, params.timestamp, window),
-			query
-		);
-	});
-	const signalStore = createMySqlSignalStore(db.DATABASE);
+	const signalStore = createMySqlSignalStore(db);
 	mountRoute(router, SCRAPER_API.assets, () =>
 		sendResponse({ assets: [...registry.assets.values()] }, HTTP_STATUS.OK)
 	);

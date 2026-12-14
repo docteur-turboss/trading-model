@@ -1,5 +1,6 @@
 const get = jest.fn<any, any[]>();
 jest.mock("@trading-model/runtime-http/http-client", () => ({
+	serviceUrl: (name: string, path: string) => `https://${name}:3000${path}`,
 	HttpClient: { createWithTls: () => ({ get }) },
 }));
 
@@ -9,10 +10,7 @@ const AT = Date.parse("2026-01-01T01:00:00.000Z");
 const signal = (id: string, observedAt: string) => ({ id, observedAt });
 
 describe("ScraperSignalHistory", () => {
-	const history = new ScraperSignalHistory(
-		{} as never,
-		async () => ({ host: "scraper", port: 3000 }) as never
-	);
+	const history = new ScraperSignalHistory({} as never);
 
 	it("rereads a truncated window without duplicate and drops later signals", async () => {
 		get
@@ -44,7 +42,7 @@ describe("ScraperSignalHistory", () => {
 
 		expect(await history.assets()).toEqual([{ id: "BTC" }]);
 		expect(get.mock.lastCall?.[0]).toBe(
-			"https://scraper:3000/v2/signals/assets"
+			"https://financial-scraper:3000/v2/signals/assets"
 		);
 		await expect(history.assets()).rejects.toThrow("Empty asset registry");
 	});

@@ -102,6 +102,8 @@ backup_run() {
 RUNS="$WORK/runs"
 backup_run 2026-11-01_020000 "$RUNS"
 backup_run 2026-11-02_020000 "$RUNS"
+# A checkpoints-only run of db-backup-incremental is not the run to verify (#4164).
+backup_run 2026-11-02_031500 "$RUNS" checkpoints
 
 # verify <name> <exit> <grep pattern in the output> <args...>
 verify() {

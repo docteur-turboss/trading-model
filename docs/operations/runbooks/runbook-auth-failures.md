@@ -1,13 +1,18 @@
 # Runbook: Authentication Failures and ACL Denials
 
 **Severity:** L3 (warning)
+
+```bash
+NS=trading-model-staging
+```
+
 ## ApiAuthFailuresHigh
 
 Fires when `sum by (job) (rate(gw_auth_failures_total[5m]))` stays above
 0.1/s (6 per minute) for 5 minutes. A legitimate client with a good key produces none.
 
 1. Find the source in the `edge-proxy` access log (JSON, one line per request):
-   `kubectl logs deploy/edge-proxy -c edge-proxy -n trading-model | grep '"status":401'`
+   `kubectl logs deploy/edge-proxy -c edge-proxy -n "$NS" | grep '"status":401'`
    gives `remote_addr` (truncated to /24 or /48), `uri` and `correlationId`.
    The gateway logs neither the caller nor the reason of a refusal.
 2. Known client with a stale key: give it the current key (`AUTH_TOKENS`;
@@ -19,7 +24,7 @@ Fires when `sum by (job) (rate(gw_auth_failures_total[5m]))` stays above
 
 Fires on any increase of `http_mtls_denials_total`; the `job` label is the service that refused.
 Label `reason`: `non_tls`, `unauthorized_handshake`, `no_client_certificate`, `identity_unresolved`, `unauthenticated`, `caller_unresolved`, `caller_not_allowed`, `no_policy`
-(`packages/runtime-http/src/outbound-metrics.ts`).
+(`packages/runtime-http/src/mtls-metrics.ts`).
 
 1. Read the denial in Prometheus:
    `sum by (job, reason) (increase(http_mtls_denials_total[15m])) > 0`.

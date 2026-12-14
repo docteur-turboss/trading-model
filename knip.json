@@ -9,6 +9,7 @@
   "ignoreIssues": {
     "**/*": ["files", "duplicates"],
     "scripts/jest-db-config.cjs": ["exports"],
+    "scripts/jest-workspace-mapper.cjs": ["exports"],
     "services/trader-trainer/src/domain/model-admission.ts": ["exports"],
     "packages/*/src/**": ["exports", "types"]
   }

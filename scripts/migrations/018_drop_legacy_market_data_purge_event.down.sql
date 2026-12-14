@@ -1,0 +1,2 @@
+-- Migration: drop_legacy_market_data_purge_event
+-- Down: nothing (the purge EVENT is never recreated)

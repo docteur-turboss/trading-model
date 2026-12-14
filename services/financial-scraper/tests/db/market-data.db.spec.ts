@@ -7,6 +7,7 @@ import {
 	describe,
 	expect,
 	it,
+	jest,
 } from "@jest/globals";
 import {
 	CandleInterval,
@@ -21,6 +22,7 @@ import {
 	UnixTimestamp,
 	Volume,
 } from "@trading-model/primitives/primitives";
+import { createMySqlQuarantineStore } from "../../src/adapters/outbound/persistence/quarantine-store";
 import {
 	insertCandles,
 	selectCandlesBy,
@@ -35,11 +37,8 @@ import {
 	selectTickerBy,
 } from "../../src/adapters/outbound/persistence/schema/ticker24h.schema";
 import { createMySqlSignalStore } from "../../src/adapters/outbound/persistence/signal-store";
-import {
-	closeDatabase,
-	createDBConnection,
-	DATABASE,
-} from "../../src/config/db";
+import { SourceQuarantine } from "../../src/application/source-quarantine";
+import { closeDatabase, DATABASE } from "../../src/config/db";
 import type {
 	CandleData,
 	OrderBookData,
@@ -77,8 +76,7 @@ async function expectSchema(ids: string[], names: string[]): Promise<void> {
 	await expect(tables()).resolves.toEqual(names);
 }
 
-const btcCandles = () =>
-	selectCandlesBy.symbol(createDBConnection, SYMBOL, PAGE);
+const btcCandles = () => selectCandlesBy.symbol(DATABASE, SYMBOL, PAGE);
 
 const SERIES_KEY = {
 	symbol: SYMBOL,
@@ -150,6 +148,7 @@ beforeEach(async () => {
 		"market_tickers",
 		"market_order_books",
 		"signals",
+		"source_quarantine",
 	]) {
 		await query(`DELETE FROM ${table}`);
 	}
@@ -171,6 +170,7 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 		"market_tickers",
 		"signal_documents",
 		"signals",
+		"source_quarantine",
 	];
 
 	it("should roll back every migration, newest first, and re-apply them", async () => {
@@ -183,6 +183,48 @@ describe("scripts/migrate.mjs — real MySQL", () => {
 
 		migrate("up");
 		await expectSchema(MIGRATION_IDS, ALL_TABLES);
+	});
+
+	it("should drop the purge EVENT left by the first version of 003 on up (issue #3982)", async () => {
+		// Down to before 018, which drops the EVENT.
+		const after018 =
+			MIGRATION_IDS.length -
+			MIGRATION_IDS.indexOf("018_drop_legacy_market_data_purge_event");
+		migrate("down", String(after018));
+		await query(
+			"CREATE EVENT purge_old_market_data ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM market_candles WHERE 1 = 0"
+		);
+
+		migrate("up");
+		await expect(
+			query(
+				"SELECT event_name FROM information_schema.events WHERE event_schema = DATABASE()"
+			)
+		).resolves.toEqual([]);
+		await expectSchema(MIGRATION_IDS, ALL_TABLES);
+	});
+});
+
+describe("source_quarantine — real MySQL", () => {
+	it("keeps a ban deadline across a restart, apart for each scope", async () => {
+		let now = 1_000;
+		const store = createMySqlQuarantineStore(DATABASE, "binance");
+		const before = new SourceQuarantine(5_000, 1, () => now, store);
+		before.fail("binance", 60_000);
+		// The save runs in the background.
+		for (let i = 0; i < 50 && !(await store.load()).binance; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		await expect(store.load()).resolves.toEqual({ binance: 61_000 });
+
+		const restarted = new SourceQuarantine(5_000, 1, () => now, store);
+		await restarted.restore();
+		expect(restarted.isOpen("binance")).toBe(true);
+		now = 61_000;
+		expect(restarted.isOpen("binance")).toBe(false);
+		await expect(
+			createMySqlQuarantineStore(DATABASE, "signals").load()
+		).resolves.toEqual({});
 	});
 });
 
@@ -224,6 +266,30 @@ describe("market_candles — real MySQL", () => {
 		const [row] = await btcCandles();
 		expect(row).toMatchObject({ close: 107, volume: 20 });
 	});
+
+	it("should page by (timestamp, id) within the window, resuming after the cursor", async () => {
+		const at = (ms: number) => UnixTimestamp.of(T0 + ms);
+		await insertCandles(
+			DATABASE,
+			[0, 60_000, 120_000, 180_000].map((ms) => candle({ timestamp: at(ms) }))
+		);
+		const window = { from: at(60_000), to: at(180_000) };
+
+		const first = await selectCandlesBy.symbol(DATABASE, SYMBOL, {
+			...window,
+			limit: 1,
+		});
+		const rest = await selectCandlesBy.symbol(DATABASE, SYMBOL, {
+			...window,
+			limit: 10,
+			after: { timestamp: first[0].timestamp.getTime(), id: first[0].id },
+		});
+
+		expect([...first, ...rest].map((row) => row.timestamp.getTime())).toEqual([
+			at(60_000),
+			at(120_000),
+		]);
+	});
 });
 
 describe("market_tickers — real MySQL", () => {
@@ -240,7 +306,7 @@ describe("market_tickers — real MySQL", () => {
 			ticker({ timestamp: at(-1000), last: Price.of(108) }),
 		]);
 
-		const rows = await selectTickerBy.at(createDBConnection, T0, PAGE);
+		const rows = await selectTickerBy.at(DATABASE, T0, PAGE);
 
 		await expect(count("market_tickers")).resolves.toBe(4);
 		expect(rows.map((r) => [r.symbol, r.timestamp.getTime()])).toEqual([
@@ -260,15 +326,15 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 			orderBook({ source: SourceType.Nyse, asks: new Set() }),
 		]);
 
-		const books = await selectOrderBooks(
-			DATABASE,
-			SYMBOL,
-			MarketType.Crypto,
-			SourceType.Binance,
-			T0,
-			T0 + 60_000,
-			10
-		);
+		const sent = jest.spyOn(Object.getPrototypeOf(DATABASE.promise()), "query");
+		const books = await selectOrderBooks(DATABASE, {
+			symbol: SYMBOL,
+			market: MarketType.Crypto,
+			source: SourceType.Binance,
+			from: T0,
+			to: T0 + 60_000,
+			limit: 10,
+		});
 
 		expect(books).toEqual([
 			{
@@ -280,6 +346,12 @@ describe("market_order_books — real MySQL (ADR-0053)", () => {
 				],
 				asks: [[100.75, 1.5]],
 			},
+		]);
+		const [sql, params] = sent.mock.calls[0] as [string, unknown[]];
+		sent.mockRestore();
+		// A range on the primary key, not a scan of the table.
+		await expect(query(`EXPLAIN ${sql}`, params)).resolves.toMatchObject([
+			{ type: "range", key: "PRIMARY" },
 		]);
 	});
 });

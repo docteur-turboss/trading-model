@@ -1,10 +1,10 @@
 # @trading-model/contracts — Shared Contracts
 
-Owner of every shared, runtime-free contract: event types, message envelope, service resolver types, signed request, DLQ types, `HTTP_STATUS`, HTTP headers and the `LoggerPort` registry ([ADR-0016](../adr/0016-shared-contracts-ownership.md)).
+Owner of every shared contract: event types and their payload schemas (zod), message envelope, DLQ types, `HTTP_STATUS`, HTTP headers and the `LoggerPort` registry ([ADR-0016](../adr/0016-shared-contracts-ownership.md)).
 
 ## Dependency rule
 
-Depends **only on `@trading-model/primitives`**. Never import a higher package (`bun run arch:check` fails). No runtime behaviour beyond constants, the logger registry, the error shape and retry.
+Depends **only on `@trading-model/primitives`**. Never import a higher package (`bun run arch:check` fails). No runtime behaviour beyond constants, schemas, the logger registry, the error shape and `withTimeout`.
 
 ## Main exports
 
@@ -17,7 +17,7 @@ Subpath imports (`@trading-model/contracts/<file>`, one per entry of `exports` i
 | `@trading-model/contracts/logger-registry` | `LoggerPort`, `setLogger`, `getLogger` | Packages log through a port; the service registers the concrete logger |
 | `@trading-model/contracts/message-types` | `Message`, `MessageMetadata`, `DeliveryType` | Message envelope on the bus |
 
-Also: `errors` (`ErrorCode`, [catalog](../reference/error-codes.md)), `retry`, `signed-request`, `http-headers`, `event-map`, `event-routes`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `delivery-mode`, `wire/*`.
+Also: `errors` (`ErrorCode`, [catalog](../reference/error-codes.md)), `retry`, `http-headers`, `event-map`, `event-routes`, `training-events`, `risk-events`, `dlq-events`, `order-intent`, `wire/*`.
 
 ## See also
 

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { Intent, Order } from "@trading-model/contracts/order-intent";
+import {
+	type Intent,
+	type Order,
+	POSITION_EPSILON,
+} from "@trading-model/contracts/order-intent";
 import {
 	RISK_INTENT_DURATION_SECONDS,
 	RISK_MODEL_TEST_DRAWDOWN_RATIO,
@@ -51,6 +55,19 @@ export interface IntentResult {
 	original?: Pick<Order, "status" | "reason">;
 }
 
+/** Minimal shape `start()` relies on; anything else is treated as unreadable. */
+function hasStateShape(state: RiskState): boolean {
+	const isObject = (value: unknown) =>
+		typeof value === "object" && value !== null;
+	return (
+		isObject(state.orders) &&
+		isObject(state.positions) &&
+		isObject(state.killSwitch) &&
+		typeof state.cash === "number" &&
+		typeof state.hwm === "number"
+	);
+}
+
 /** The Risk/Execution context of ADR-0064: the only owner of the order flow. */
 export class RiskExecution {
 	private readonly _ctx: ExecutionContext;
@@ -81,6 +98,9 @@ export class RiskExecution {
 			const now = ctx.now();
 			try {
 				const loaded = await this._d.store.load();
+				if (loaded && !hasStateShape(loaded)) {
+					throw new Error("state file has an invalid shape");
+				}
 				ctx.state = loaded ?? newState(this._d.limits.allocatedCapital, now);
 				if (!loaded) {
 					await this._kill.trigger(null, "state_missing");
@@ -197,8 +217,9 @@ export class RiskExecution {
 	}
 
 	/**
-	 * Operator reduction (policy §4.1, ADR-0064 §5): a sell of at most the
-	 * position net of open sells, the only order the kill switch lets through.
+	 * Operator reduction (policy §4.1, ADR-0064 §5): a sell of a long, or a buy
+	 * covering a short, of at most the position net of the open orders of that
+	 * side; the only order the kill switch lets through.
 	 * Every other pre-trade check applies, priced at the service's own price.
 	 */
 	reduce(
@@ -213,7 +234,10 @@ export class RiskExecution {
 			{
 				decisionId: `reduce-${randomUUID()}`,
 				symbol,
-				side: "sell",
+				side:
+					(this._ctx.state.positions[symbol] ?? 0) < -POSITION_EPSILON
+						? "buy"
+						: "sell",
 				quantity,
 				limitPrice,
 				// Both set from the service's own price when the order is checked.

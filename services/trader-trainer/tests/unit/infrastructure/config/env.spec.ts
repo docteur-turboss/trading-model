@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { TRADER_TRAINER_ENV_SCHEMA } from "../../../../src/infrastructure/config/env";
+import { TRADER_TRAINER_ENV_SCHEMA } from "../../../../src/config/env";
 
 // Importing env.ts parses process.env into ENV; only the schema is under test here.
 jest.mock("@trading-model/runtime-http/config/validate-env", () => ({
@@ -34,7 +34,7 @@ describe("Env Schema", () => {
 
 		expect(accepts("BTC:social:pageviews, EA:macro:cpi")).toBe(true);
 		expect(accepts("BTC:social")).toBe(false);
-		expect(accepts("BTC:social:pageviews:x")).toBe(false);
+		expect(accepts("AAPL:legal:legal_event_count:litigation")).toBe(true);
 	});
 
 	it("should parse a valid environment and coerce strings to integers", () => {

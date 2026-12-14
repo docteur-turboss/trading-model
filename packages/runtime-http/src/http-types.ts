@@ -23,6 +23,6 @@ export interface HttpRequestOptions {
 	signal?: AbortSignal;
 }
 
-export type { HttpMethod } from "@trading-model/contracts/signed-request";
+export type { HttpMethod } from "./api-route/api-route";
 
 export type TlsHttpOptions = HttpRequestOptions & Partial<TlsPemBundle>;

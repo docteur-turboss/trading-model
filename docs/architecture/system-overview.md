@@ -46,10 +46,10 @@ flowchart TB
   re -->|"XADD risk.* events"| redis
   redis -->|"XREADGROUP (training, dlq, risk topics)"| al
   redis -->|"XREADGROUP training.model.published"| me
-  me -->|"weights"| tt
+  ckpt -->|"models, read-only (ADR-0089)"| me
   me -->|"candles for replay"| fs
-  re -->|"model admission"| tt
-  dc -->|"manifest + weights of promoted models"| tt
+  ckpt -->|"models, read-only"| re
+  ckpt -->|"models, read-only"| dc
   dc -->|"candles"| fs
   dc -->|"POST /intents"| re
   re --> rpvc[("risk-execution volume<br/>state, paper ledger")]
@@ -84,11 +84,10 @@ flowchart TB
     ing["Ingress gateway / grafana"] --> edge["Deployment edge-proxy"]
     edge --> svc
     subgraph apps["Application Deployments"]
-      svc["Deployments: api-gateway,<br/>financial-scraper<br/>(HPA, PDB, topologySpreadConstraints);<br/>audit-logger: 2 fixed replicas (PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica, own PVC;<br/>financial-scraper-collector: 1 replica, crons on the Lease holder only (ADR-0057)"]
-      tt["Deployment trader-trainer: 1 replica,<br/>training on the Lease holder only (ADR-0058)"]
+      svc["Deployments: api-gateway<br/>(HPA, PDB, topologySpreadConstraints);<br/>audit-logger: 2 fixed replicas (PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica;<br/>financial-scraper: 1 replica, Recreate, API and crons"]
+      tt["Deployment trader-trainer: 1 replica, Recreate"]
       re["Deployment risk-execution: 1 replica, own PVC"]
       dc["Deployment decision-consumer: 1 replica"]
-      dc -->|"manifest + weights"| tt
       dc -->|"POST /intents"| re
       dc -->|"candles"| svc
     end
@@ -121,7 +120,6 @@ sequenceDiagram
   participant DB as MySQL
   participant R as Redis journal
   participant TT as trader-trainer
-  Note over FS: only the collector pod holding the Lease financial-scraper-collector runs the cycles (ADR-0057)
   loop each scrape cycle, per symbol
     FS->>B: fetch candles
     FS->>DB: persist candles

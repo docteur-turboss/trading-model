@@ -30,18 +30,15 @@ Schema: `BaseEnvSchema` in `@trading-model/runtime-http` (`config/env`).
 | `GIT_SHA` | string | `unknown` | no | Commit of the image, set at image build; label of `build_info` | All |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | URL                              | —                       | no       | OTLP/HTTP collector base URL; traces go to `<url>/v1/traces`. Unset: tracing off | All      |
 
-## Address Manager
+## Service identity
 
-Used by services that resolve other services (DNS).
-
-Schema: `AddressManagerEnvSchema` in `@trading-model/messaging-client` (`config/address-manager-env`). FS and AL validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
+Schema: `BusEnvSchema` in `@trading-model/messaging-client/create-bus-client`. FS and AL validate `SERVICE_NAME` and `INSTANCE_ID` in their own `env.ts`.
 
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
 | `APP_VERSION`                     | string | release version                 | no       | Service version reported in telemetry (`packages/runtime-http/src/telemetry.ts`). Does not set the gateway route: the public major comes from the route registry (ADR-0072) | FS, TT, AL |
 | `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (`build_info` label)  | FS, TT, AL, GW |
 | `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL |
-| `DNS_NAME_MAP`                    | string | `'{}'`                          | no       | Custom DNS name to address mapping (JSON object); not read by the gateway | TT |
 
 ## Redis — shared connection
 
@@ -62,13 +59,10 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | --------------------- | ------ | -------------------------------- | -------- | ------------------------------- | -------- |
 | `RATE_LIMIT_WINDOW_MS` | number | `60000`                         | no       | Rate limit window (ms)          | GW       |
 | `RATE_LIMIT_MAX`      | number | `100`                            | no       | Max requests per window, per pod: effective limit per client = value x replicas (HPA 2-8), i.e. 200 to 800 per 60 s by default (ADR-0047) | GW       |
-| `CACHE_TTL_MS`        | number | `30000`                          | no       | Cache TTL for proxied responses | GW       |
-| `AUTH_TOKEN_HEADER`   | string | `x-api-key`                      | no       | Header name for auth token      | GW       |
 | `AUTH_TOKENS`         | string | —                                | **yes**  | Comma-separated API keys `name:scope1+scope2:secret` (in production each secret: at least 32 characters, no `change-me`; start refused otherwise) (scopes `read`, `audit:read` (audit routes), `risk:admin` (engage), `risk:rearm` (re-arm); secret without `:`). A bare secret (old format) is refused at startup (ADR-0059) | GW |
 | `PROXY_TIMEOUT_MS`    | number | `10000`                          | no       | Proxy total deadline (ms)       | GW       |
 | `PROXY_MAX_CONCURRENT` | number | `16` | no | Proxied requests in flight at once; past it 503 + `Retry-After: 1` (buffered answers up to `PROXY_MAX_RESPONSE_BYTES` each) | GW |
 | `PROXY_MAX_RESPONSE_BYTES` | number | `8388608` (8 MiB)    | no       | Largest upstream answer the gateway buffers; past it the upstream request is cut and the client gets 502 `Upstream response too large` (ADR-0054) | GW |
-| `ALLOWED_PROXY_CIDRS` | string | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8` | no (must not be empty in production) | Comma-separated CIDRs the resolved proxy target IP must be in. Empty: target IP check off; in production the gateway refuses to start | GW |
 
 ## Trader Trainer
 
@@ -83,7 +77,9 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | `FEATURE_INPUT_MASK_GENE`         | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0082): `true` lets the GA evolve a mask over the input groups (candle, window, one per signal metric); `false`: no mask, genome and manifest as before | TT       |
 | `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before; startup refuses a group mixing `TRAINER_ASSETS` (daily) and `TRAINER_SYMBOLS` (intraday) | TT       |
 | `FEATURE_SECTOR_MANAGER`          | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 4): `true` also trains, after each symbol session, a GA + DQN population of class-predicting analysts and publishes the best as `analyst.<symbol>` (`role: analyst`), then the manager of the symbol's registry sector as `sector.<assetType>.<sector>` (`role: sector`); `false`: sessions unchanged. Turn it on only once every manifest reader (model-evaluator) runs a release that knows `role: analyst` and `role: sector`: N-1 readers refuse it (closed list). Not applied to the symbols grouped by `FEATURE_SHARED_TRUNK` (no analyst for them); the analyst and manager sessions each add a `TRAINER_TIME_BUDGET_MS`. An intraday symbol has a sector only if `TRAINER_SYMBOL_ASSETS` maps it to a registry asset (which also makes its session read that asset's signals); otherwise a warning is logged and no manager trains | TT       |
-| `FEATURE_ALLOCATOR` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 step 5): with `FEATURE_SECTOR_MANAGER`, `true` also trains, after each new sector manager once two sectors have one, a GA population of allocators over the newest manager of each sector (frozen with its analysts) and publishes the best as `allocator.default` (`role: allocator`, `components` = those manager versions); `false`: nothing else changes. Adds a `TRAINER_TIME_BUDGET_MS` per manager session | TT |
+| `FEATURE_ANALYST_SIGNAL_VECTOR` | boolean | `false` | no | Feature flag (ADR-0039, #4185): with `FEATURE_SECTOR_MANAGER`, `true` makes each analyst emit a signal vector (score, confidence, volatility, liquidity, horizon) instead of a class distribution; `false`: unchanged. A reader of an earlier release cannot replay a manager over vector analysts (input size mismatch): turn it on only once every reader is upgraded | TT |
+| `FEATURE_ALLOCATOR` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 step 5): with `FEATURE_SECTOR_MANAGER`, `true` also trains, after each new sector manager once two sectors have one, a GA population of allocators over the newest manager of each sector (frozen with its analysts) and publishes the best as `allocator.default` (`role: allocator`, `components` = those manager versions), trained and published under `maxDrawdown` 0.04 and `maxVar` 0.01 (update model-evaluator first: an older one records `replay-error` on it); `false`: nothing else changes. Adds a `TRAINER_TIME_BUDGET_MS` per manager session | TT |
+| `FEATURE_ALLOCATOR_LEVERAGE` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 §8). Trainer, with `FEATURE_ALLOCATOR`: the allocator also learns an exposure multiplier up to 1.5 and a short on the first replayed asset up to 0.25 (update model-evaluator first). `risk-execution`: `true` lets `RISK_LIMITS_JSON` set `maxLeverage` (ceiling 2), `maxHedgeFraction` (ceiling 0.5) and `hedgeSymbol`; `false`: spot only | TT, RX |
 | `TRAINER_INPUT_MASK_PROTECT_CANDLE` | boolean    | `false`           | no       | `true` keeps the candle group active in every mask the GA evolves (ADR-0082); read only with `FEATURE_INPUT_MASK_GENE` | TT       |
 | `TRAINER_DATA_WINDOW`             | number       | `145000`          | no       | Candles kept per symbol (1m bars: about 100 days); with `TRAINER_TEST_SPLIT` it must leave 43 230 test bars for an admission verdict (ADR-0069) | TT       |
 | `TRAINER_VALIDATION_SPLIT`        | number (]0, 1[) | `0.15`            | no       | Fraction of the steps left after the test cut, used for validation (selection) | TT       |
@@ -105,13 +101,11 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | `TRAINER_WALK_FORWARD_FOLDS`      | number (1-20)| `1`               | no       | Walk-forward folds per training run (ADR-0030); `1`: a single train/validation split | TT       |
 | `TRAINER_MODEL_DIR`               | string       | `/data/checkpoints/models` | no | Model artifact directory (ADR-0022), on the checkpoint volume shared by the replicas; model-evaluator, decision-consumer and risk-execution mount it read-only (ADR-0089) | TT, ME, RX, DCN |
 | `TRAINER_MODEL_RETENTION`         | number (≥1)  | `20`              | no       | Model versions kept per symbol           | TT       |
-| `TRAINER_LEASE_NAME` | string | (empty) | no | Kubernetes Lease the trainer pods compete for; only its holder trains, every pod serves the read routes (ADR-0058). Set on `trader-trainer` in K8s; empty (compose, dev): this instance trains | TT |
 
 ## Model Evaluator
 
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
-| `EVALUATIONS_DIR` | string | `/data/evaluations` | no | Directory of the evaluation records, one file per `(symbol, version)` created exclusively; a ReadWriteOnce PVC in K8s, a volume in compose (ADR-0049) | ME |
 
 ## Risk/Execution
 
@@ -120,7 +114,7 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
 | `EXECUTION_MODE` | `paper | live` | `paper` | no | The service refuses `live` outside production, without live keys, and `paper` with live keys. No live adapter exists yet: `live` stops the start | RX |
-| `DEPLOYMENT_ENV` | `development | ci | staging | production` | `development` | no | The deployment (NODE_ENV is `production` everywhere in K8s); `production` only in `values-production.yaml` of the chart | RX |
+| `DEPLOYMENT_ENV` | `development | ci | staging | production` | `development` | no | The deployment (NODE_ENV is `production` everywhere in K8s); no chart values set `production` until ADR-0098 is decided | RX |
 | `BROKER_API_KEY` | string | _(unset)_ | no | Live broker key, in the production Secret only; its presence in paper mode refuses the start | RX |
 | `BROKER_API_SECRET` | string | _(unset)_ | no | Live broker secret, same rule as `BROKER_API_KEY` | RX |
 | `RISK_STATE_DIR` | string | `/data/risk-execution` | no | Durable state (kill switch, orders, paper ledger); a ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch | RX |
@@ -136,7 +130,7 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
-| `PROMOTED_MODELS` | string | _(empty)_ | no | Models promoted by hand, `symbol@version` separated by commas, one version per symbol (ADR-0087 §2). Empty: nothing decides. A promoted model that is not `admissible` (ADR-0069) decides nothing | DCN |
+| `PROMOTED_MODELS` | string | _(empty)_ | no | Models promoted by hand, `symbol@version` separated by commas, one version per symbol (ADR-0087 §2). Empty: nothing decides. A promoted model that is not `admissible` (ADR-0069) decides nothing; the trainer never prunes it | DCN, TT |
 | `DECISION_TICK_MS` | number | `10000` | no | Period of the pass over the promoted models; each decides once per closed bar of its manifest interval (1 min or 1 day) | DCN |
 | `DECISION_WINDOW_BARS` | number | `500` | no | Bars of the window a decision is computed on (at least 50, also the contiguous bars a decision needs: daily stock series need about 75 or more): features normalise from its first bar | DCN |
 
@@ -145,10 +139,8 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | Variable                   | Type    | Default                   | Required | Description                                                                 | Services |
 | -------------------------- | ------- | ------------------------- | -------- | --------------------------------------------------------------------------- | -------- |
 | `BINANCE_BASE_URL`         | URL     | `https://api.binance.com` | no       | Binance public REST API base URL (no account or API key, ADR-0026)          | FS       |
-| `SYMBOLS_TO_TRACK`         | string  | `[]`                      | no       | Symbols to scrape, JSON array (`["BTCUSDT","ETHUSDT"]`) or CSV. Empty: no market data collected | FS       |
+| `SYMBOLS_TO_TRACK`         | string  | empty                     | no       | Symbols to scrape, CSV (`BTCUSDT,ETHUSDT`). Empty: no market data collected | FS       |
 | `SCRAPE_INTERVAL`          | string  | `*/1 * * * *`             | no       | Cron expression of the scrape                                               | FS       |
-| `SCRAPE_SCHEDULER_ENABLED` | boolean (`true`/`1`) | `true`       | no       | Runs the scrape cron in this instance; `false` on HTTP-only replicas (K8s runs a single cron instance) | FS       |
-| `COLLECTOR_LEASE_NAME` | string | (empty) | no | Kubernetes Lease the collector pods compete for; only its holder runs the crons (ADR-0057). Set on `financial-scraper-collector` in K8s; empty (compose, dev): this instance collects | FS |
 | `SIGNAL_COLLECTION_ENABLED` | boolean (`true`/`1`) | `true` | no | Collects the signal registry sources (ADR-0036) where the scrape cron runs; `false` in CI, which must not call the real sources | FS |
 | `SIGNAL_REGISTRY_FILE` | string (path) | unset | no | Signal registry read at startup instead of the copy bundled in the image (issue #1308), checked by the same `parseSignalRegistry`: a broken file stops the pod. K8s: ConfigMap `financial-scraper-signal-registry` at `/etc/signal-registry`; compose: bind mount. Read once: a change rolls the pods, no hot reload | FS |
 | `SIGNAL_CONTACT_EMAIL` | string (e-mail) | empty | no | Contact e-mail in the User-Agent of the signal sources (SEC EDGAR answers 403 without one); must be a functional, non-nominative address (project alias, no personal data sent to the US sources, see data-processing-register.md); never committed: `.env` for compose, GitHub environment secret for K8s. A value that is no e-mail disables the signal collection only | FS |
@@ -208,7 +200,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `AUDIT_ANCHOR_PREFIX`     | string  | `audit-chain-mysql/` | no     | Object key prefix of the anchors (`audit-chain/` holds those of the chain closed in 2026-12) | AL |
 | `AUDIT_ANCHOR_REGION`     | string  | `us-east-1`      | no       | S3 region of the anchor bucket | AL |
 | `AUDIT_ANCHOR_ENDPOINT`   | URL     | —                | no       | S3-compatible endpoint (MinIO, Scaleway...), path-style requests. Unset: AWS | AL |
-| `AUDIT_ANCHOR_REQUIRED`   | boolean (`true`/`1`) | `false` | no (`true` in production) | Refuse to start without `AUDIT_ANCHOR_BUCKET`. Set `true` by the production K8s overlay | AL |
+| `AUDIT_ANCHOR_REQUIRED`   | boolean (`true`/`1`) | `false` | no (`true` in production) | Refuse to start without `AUDIT_ANCHOR_BUCKET`. Set `true` by the production target, recreated once ADR-0098 is decided | AL |
 
 ## Docker Compose (`.env` file on host)
 
@@ -234,7 +226,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `GRAFANA_OIDC_AUTH_URL` | string | (unset) | OIDC authorization endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_TOKEN_URL` | string | (unset) | OIDC token endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_API_URL` | string | (unset) | OIDC userinfo endpoint (ADR-0063) | DC, K8s |
-| `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; required in production K8s (ADR-0063) | DC, K8s |
+| `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; set it with OIDC on (ADR-0063) | DC, K8s |
 | `GRAFANA_ROOT_URL` | string | `http://localhost:3000/` (compose) | Public Grafana URL, base of the OIDC `redirect_uri`; K8s: `https://grafana.<host>/` of the ingress (ADR-0063) | DC, K8s |
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
 | `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10
-**Related:** [ADR-0007](./0007-common-package-split.md) (common split), [ADR-0010](./0010-clean-architecture-migration.md) (DDD layout), [ADR-0015](./0015-hexagonal-layering-completion.md) (hard-migration convention)
+**Related:** ADR-0007 (deleted) (common split), ADR-0010 (deleted) (DDD layout), [ADR-0015](./0015-hexagonal-layering-completion.md) (hard-migration convention)
 **Verified by:** `bun run deps:check`, `bun run arch:check` (public entry points, issue #1210)
 
 ## Context

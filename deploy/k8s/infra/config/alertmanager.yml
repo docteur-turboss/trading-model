@@ -66,8 +66,9 @@ receivers:
         token_file: /etc/alertmanager-credentials/PUSHOVER_TOKEN
         send_resolved: true
         priority: '{{ if eq .Status "firing" }}2{{ else }}0{{ end }}'
-        retry: 1m
-        expire: 1h
+        # Pushover limits: expire at most 3h, at most 50 retries (4m x 45 = 3h).
+        retry: 4m
+        expire: 3h
         title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
         message: |
           {{ range .Alerts }}{{ .Annotations.description }}
@@ -99,7 +100,7 @@ inhibit_rules:
   - source_matchers: ['alertname="ServiceDown"']
     target_matchers: ['alertname=~"SLO.*"']
     equal: ['job']
-  # Root cause pages once: the stale-data alerts follow a Binance block, a MySQL
-  # outage or a collector without leader. No `equal`: the jobs differ.
-  - source_matchers: ['alertname=~"BinanceQuarantined|BinanceRestrictedLocation|MySQLDown|CollectorNoLeader"']
+  # Root cause pages once: the stale-data alerts follow a Binance block or a MySQL
+  # outage. No `equal`: the jobs differ.
+  - source_matchers: ['alertname=~"BinanceQuarantined|BinanceRestrictedLocation|MySQLDown"']
     target_matchers: ['alertname=~"MarketDataStale|SymbolMarketDataStale|TrainerMarketDataStale"']

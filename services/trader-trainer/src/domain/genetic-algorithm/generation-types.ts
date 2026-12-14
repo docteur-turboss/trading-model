@@ -30,7 +30,7 @@ export interface GARunnerConfig {
 	initialControl?: Partial<GAControlGenome>;
 	/** Observability hooks (no-op when omitted). */
 	telemetry?: GaTelemetry;
-	/** Aborted: the run ends after the current generation with its best genome so far (ADR-0058). */
+	/** Aborted: the run ends after the current generation with its best genome so far (ADR-0044). */
 	signal?: AbortSignal;
 	/** FEATURE_EVENT_DRIVEN_DECISIONS: the population decides on market events. */
 	eventDriven?: boolean;

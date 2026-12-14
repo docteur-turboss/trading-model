@@ -204,19 +204,19 @@ metadata:
   labels: &volumes-labels
     app.kubernetes.io/component: backup
 spec:
-  # Before db-backup (02:00), which adopts the staged dumps.
-  schedule: "0 1 * * *"
+  # Every 30 min, 10 before db-backup-incremental: a checkpoint is off-site
+  # within 1 h. db-backup (02:00) adopts the staged dumps too.
+  schedule: "5,35 * * * *"
   concurrencyPolicy: Forbid
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3
-  # A run missed while the node or the controller is down still starts when it
-  # is back before 01:50: else db-backup fails on checkpoints and risk.
-  startingDeadlineSeconds: 3000
+  # A missed run older than this waits for the next one.
+  startingDeadlineSeconds: 600
   jobTemplate:
     spec:
       backoffLimit: 2
-      activeDeadlineSeconds: 3000
-      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: 1200
+      ttlSecondsAfterFinished: 21600
       template:
         metadata:
           # Selected by the egress NetworkPolicy apiserver-egress.
@@ -352,7 +352,7 @@ spec:
               httpd -f -p 9118 -h /tmp/metrics &
               HTTPD_PID=$!
               # backup.prom (daily db-backup) and backup-incremental.prom
-              # (hourly db-backup-incremental, series labelled run="incremental").
+              # (db-backup-incremental every 30 min, series labelled run="incremental").
               while true; do
                 if ls /metrics/*.prom >/dev/null 2>&1; then
                   cat /metrics/*.prom > /tmp/metrics/metrics.tmp

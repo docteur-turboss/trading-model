@@ -136,7 +136,7 @@ export class ExecutionContext {
 			if (mark.at < (previous?.at ?? 0)) {
 				continue;
 			}
-			if (previous && mark.price / previous.price - 1 > reach) {
+			if (previous && Math.abs(mark.price / previous.price - 1) > reach) {
 				const held = this._held[symbol];
 				this._held[symbol] = mark;
 				if (

@@ -4,7 +4,7 @@ Express middleware (mTLS identity and authorization, correlation id, ACL), respo
 
 ## Dependency rule
 
-Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`, `helmet`, OpenTelemetry API and SDK). `model-runtime` and the services depend on it, so it must not import them.
+Depends on `primitives`, `contracts` (+ `express`, `zod`, `prom-client`, `helmet`, OpenTelemetry API and SDK). `model-runtime` and the services depend on it, so it must not import them.
 
 ## Main exports
 
@@ -13,18 +13,20 @@ Depends on `primitives`, `contracts` (+ `axios`, `express`, `zod`, `prom-client`
 | `@trading-model/runtime-http/response-exception` | `sendResponse` | Typed responses |
 | `@trading-model/runtime-http/logger` | `logger`, `createLogger`, `Logger`, `LogLevel` | Logger used by services |
 | `@trading-model/runtime-http/api-route/mount-route` | `mountRoute`, `ApiRouteHandler` | Declarative route mounting |
-| `@trading-model/runtime-http/http-client` | `HttpClient` | mTLS client with retry and circuit breaker |
+| `@trading-model/runtime-http/http-client` | `HttpClient` | mTLS client with timeout and retry |
 | `@trading-model/runtime-http/api-route/api-route` | `defineRoute`, `ApiRoute` | Route metadata |
 | `@trading-model/runtime-http/bootstrap` | `createBootstrap` | Start / stop sequence of a service |
 | `@trading-model/runtime-http/service-server-factory` | `createServiceServer`, `ServiceServerOptions` | HTTPS server with mTLS |
 | `@trading-model/runtime-http/metrics-handler` | `metricsHandler` | Prometheus endpoint |
 | `@trading-model/runtime-http/telemetry` | `startTelemetry`, `shutdownTelemetry` | Tracing |
 | `@trading-model/runtime-http/readiness` | `createReadinessHandler`, `svidReadinessCheck` | Readiness probe |
-| `@trading-model/runtime-http/leadership` | `Leadership`, `SOLE_INSTANCE_LEASE` | Runs a job only while this pod holds the lease ([ADR-0057](../adr/0057-collector-handover-through-a-lease.md), [ADR-0058](../adr/0058-trainer-handover-through-a-lease.md)) |
-| `@trading-model/runtime-http/kubernetes-lease` | `KubernetesLease`, `kubernetesLeaseApi` | Lease on a Kubernetes `Lease` |
 | `@trading-model/runtime-http/spiffe` | `extractCanonicalServiceName`, `parseSpiffeId` | SPIFFE IDs of the platform ([ADR-0011](../adr/0011-spiffe-workload-identity.md)) |
 | `@trading-model/runtime-http/config/tls-paths` | `TlsPaths`, `TlsEnvVarsSchema`, `buildTlsFromEnv` | SVID file paths |
 
+## Health endpoints
+
+`createServiceServer` mounts `GET /ping` (liveness and startup, `{"status":"ok"}`, no dependency check; `PING_PATH` in `src/shared/constants.ts`) and, when readiness checks are given, `GET /health/ready` (`{"status":"ok","checks":{…}}`, or 503 with `"status":"error"` when a check fails or exceeds `CHECK_TIMEOUT_MS` of `readiness.ts`, 2 s). Both are also served in plain HTTP on port 3001 (`HEALTH_PORT`), the only port the kubelet probes use ([ADR-0091](../adr/0091-plain-http-probe-listener.md)); probe timings are in the chart template `services.yaml`. `/metrics` (Prometheus) stays on the mTLS port.
+
 ## See also
 
-[Health endpoints](../standards/health-endpoints.md), [api-gateway.md](./api-gateway.md), [Error handling](../standards/error-handling.md).
+[api-gateway.md](./api-gateway.md), [Error handling](../standards/error-handling.md).

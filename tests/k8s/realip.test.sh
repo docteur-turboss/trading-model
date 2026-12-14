@@ -37,7 +37,7 @@ server { listen 8080; include /etc/nginx/conf.d/realip.inc;
   access_log /dev/stdout anonymized; location / { return 200 ok; } }
 CONF
 C=deploy/helm/trading-model
-for env in staging staging-local production; do
+for env in staging staging-local; do
   values=(-f "$C/values-$env.yaml")
   [ "$env" != staging-local ] || values=(-f "$C/values-staging.yaml" "${values[@]}")
   helm template t "$C" "${values[@]}" --set signalRegistry=x --show-only templates/files.yaml |

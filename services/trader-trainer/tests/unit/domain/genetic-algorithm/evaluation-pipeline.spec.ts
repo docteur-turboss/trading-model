@@ -85,6 +85,7 @@ const makeTelemetry = () => ({
 	stagnationUpdated: jest.fn<(...args: any[]) => any>(),
 	evaluationFailed: jest.fn<(...args: any[]) => any>(),
 	genomeEvaluated: jest.fn<(...args: any[]) => any>(),
+	timeBudgetExceeded: jest.fn<(...args: any[]) => any>(),
 });
 
 describe("evaluateGenomeAllWindows", () => {

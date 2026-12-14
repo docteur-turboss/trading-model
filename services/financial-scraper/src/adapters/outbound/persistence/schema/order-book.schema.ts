@@ -12,7 +12,7 @@ function levels(side: Set<OrderBookLevel>): string {
 
 /**
  * Upsert order book snapshots into market_order_books, kept for historical
- * replay (ADR-0053), read back by `selectOrderBooks`. No API route reads them.
+ * replay (ADR-0053), read back by `selectOrderBooks`.
  */
 export const insertOrderBook = defineUpsert<OrderBookData>({
 	table: "market_order_books",
@@ -45,12 +45,18 @@ export interface StoredOrderBook {
  */
 export async function selectOrderBooks(
 	db: Pool,
-	symbol: string,
-	market: string,
-	source: string,
-	from: number,
-	to: number,
-	limit: number
+	{
+		symbol,
+		market,
+		source,
+		from,
+		to,
+		limit,
+	}: Pick<StoredOrderBook, "symbol" | "market" | "source"> & {
+		from: number;
+		to: number;
+		limit: number;
+	}
 ): Promise<StoredOrderBook[]> {
 	const [rows] = await db.promise().query<
 		(RowDataPacket & {

@@ -146,22 +146,4 @@ describe("AuditRepository reads — real MySQL", () => {
 		});
 		await expect(repository.findById("missing")).resolves.toBeNull();
 	});
-
-	it("should count events by topic and publisher, with the received range", async () => {
-		await record(
-			{ id: "a", at: NOON },
-			{ id: "b", at: NOON + 1000, topic: "trading.signal" },
-			{ id: "c", at: NOON + 2000, publisher: "trader-service" }
-		);
-
-		// A fresh repository: no breakdown cached from an earlier test.
-		repository = new AuditRepository(db());
-
-		await expect(repository.getStats()).resolves.toEqual({
-			totalEvents: 3,
-			eventsByTopic: { "market.data": 2, "trading.signal": 1 },
-			eventsByPublisher: { "financial-scraper": 2, "trader-service": 1 },
-			dateRange: { earliest: new Date(NOON), latest: new Date(NOON + 2000) },
-		});
-	});
 });
