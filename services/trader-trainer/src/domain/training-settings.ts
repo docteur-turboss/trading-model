@@ -38,6 +38,8 @@ export interface TrainingSettings {
 	sectorAnalysts?: DeepReadonly<LamarckGenome>[];
 	/** FEATURE_ALLOCATOR (ADR-0076 step 5): each new sector manager, once 2 sectors have one, also trains and publishes `allocator.default`. */
 	allocator?: boolean;
+	/** FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8): the allocator also learns a leverage multiplier and a short hedge. */
+	allocatorLeverage?: boolean;
 	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
 	allocatorSectors?: {
 		analysts: DeepReadonly<LamarckGenome>[];

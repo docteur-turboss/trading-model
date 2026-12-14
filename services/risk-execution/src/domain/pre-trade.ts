@@ -127,14 +127,26 @@ function exposureReject(ctx: PricedContext): string | null {
 	const at = orderPrice(ctx);
 	const cap = limits.allocatedCapital;
 	const signed = intent.side === "buy" ? intent.quantity : -intent.quantity;
-	if (
-		(projectedPositions(state, "sell")[intent.symbol] ?? 0) + signed <
-		-POSITION_EPSILON
-	) {
-		return "short_selling";
+	const left = (projectedPositions(state, "sell")[intent.symbol] ?? 0) + signed;
+	// Only the hedge instrument goes short, never by an operator reduction.
+	const maxShort =
+		intent.symbol === limits.hedgeSymbol && !ctx.operator
+			? limits.maxHedgeFraction * cap
+			: 0;
+	if (intent.side === "sell" && left < -POSITION_EPSILON) {
+		if (maxShort === 0) {
+			return "short_selling";
+		}
+		if (-left * at > maxShort) {
+			return "max_hedge";
+		}
 	}
-	// A spot sell only lowers exposure and leverage: it passes caps still exceeded after it (policy §4.1).
-	if (intent.side === "sell") {
+	// A sell, or a buy covering a short, only lowers exposure: it passes caps still exceeded after it (policy §4.1).
+	if (
+		intent.side === "sell" ||
+		(projectedPositions(state, "buy")[intent.symbol] ?? 0) + signed <=
+			POSITION_EPSILON
+	) {
 		return null;
 	}
 	const projected = projectedPositions(state, "buy");
@@ -146,12 +158,13 @@ function exposureReject(ctx: PricedContext): string | null {
 	let global = 0;
 	for (const [symbol, qty] of Object.entries(projected)) {
 		global +=
-			qty * (symbol === intent.symbol ? at : (state.marks[symbol]?.price ?? 0));
+			Math.abs(qty) *
+			(symbol === intent.symbol ? at : (state.marks[symbol]?.price ?? 0));
 	}
 	if (global > limits.globalExposurePct * cap) {
 		return "global_exposure";
 	}
-	return global > equity(state) ? "leverage" : null;
+	return global > limits.maxLeverage * equity(state) ? "leverage" : null;
 }
 
 function balanceReject(ctx: PricedContext): string | null {
@@ -168,7 +181,8 @@ function balanceReject(ctx: PricedContext): string | null {
 					(order.limitPrice ?? order.referencePrice),
 			0
 		);
-	return state.cash - reserved <
+	const credit = (limits.maxLeverage - 1) * Math.max(0, equity(state));
+	return state.cash + credit - reserved <
 		intent.quantity *
 			orderPrice(ctx) *
 			(1 + (limits.feeBps + limits.slippageBps) / 10_000)
@@ -203,7 +217,11 @@ function rateReject(ctx: PreTradeContext): string | null {
 
 function lossReject(ctx: PricedContext): string | null {
 	const { intent, limits, state, market } = ctx;
-	if (intent.side !== "buy") {
+	// A sell opening a short adds risk like a buy.
+	if (
+		intent.side !== "buy" &&
+		(state.positions[intent.symbol] ?? 0) >= intent.quantity
+	) {
 		return null;
 	}
 	const cap = limits.allocatedCapital;

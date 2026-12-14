@@ -170,6 +170,18 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		}
 	);
 
+	it("applies the leverage multiplier and appends the hedge share", () => {
+		const limits = {
+			maxExposureFraction: 0.4,
+			maxConcentration: 1,
+			maxLeverage: 2,
+			maxHedgeFraction: 0.5,
+		};
+		const [share, hedge] = clipAllocation([50, -50, 50, 0], limits);
+		expect(share).toBeCloseTo(0.8, 10);
+		expect(hedge).toBeCloseTo(0.25, 10);
+	});
+
 	it("cuts a fully invested output at the drawdown limit and to the VaR limit", () => {
 		const limits = {
 			maxExposureFraction: 1,
@@ -242,6 +254,16 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		});
 		// Pinned before maxDrawdown and maxVar existed: no limit, same replay.
 		expect(ratios.feesPaid).toBeCloseTo(1.62499718, 8);
+		const off = { ...LIMITS, maxLeverage: 1, maxHedgeFraction: 0 };
+		expect(
+			replaySectors({
+				...base,
+				allocator: {
+					network: network(allocatorInputDim([WIDTH, WIDTH + 2]), 3, 5),
+					limits: off,
+				},
+			})
+		).toEqual(ratios);
 		expect(ratios.feesPaid).toBeGreaterThan(0);
 		expect(() => replaySectors(base)).toThrow("need an allocator");
 	});

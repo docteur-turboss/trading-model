@@ -83,6 +83,33 @@ describe("preTradeReject on crafted states", () => {
 	});
 });
 
+describe("leverage and hedge limits (ADR-0076 §8)", () => {
+	const levered = {
+		...LIMITS,
+		maxLeverage: 2,
+		maxHedgeFraction: 0.02,
+		hedgeSymbol: "BTCUSDT",
+	};
+	it.each<[string, number, Partial<Intent>, string | null]>([
+		// Equity 2 000: a 3 000 order passes at 2x, is refused at 1 500.
+		["within maxLeverage", 2_000, {}, null],
+		["beyond maxLeverage", 1_400, {}, "leverage"],
+		[
+			"a short within maxHedgeFraction",
+			CAPITAL,
+			{ side: "sell", quantity: 0.02 },
+			null,
+		],
+		["a short beyond maxHedgeFraction", CAPITAL, { side: "sell" }, "max_hedge"],
+	])("%s", (_n, cash, over, expected) => {
+		const state = Object.assign(newState(CAPITAL, T0), { cash });
+		state.day.startEquity = cash;
+		expect(
+			verdict({ limitPrice: 60_000, ...over }, state, 60_000, levered)
+		).toBe(expected);
+	});
+});
+
 describe("pre-trade checks (ADR-0064 §2)", () => {
 	it("times each intent", async () => {
 		RISK_INTENT_DURATION_SECONDS.reset();

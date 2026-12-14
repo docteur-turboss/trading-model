@@ -39,10 +39,15 @@ export async function createRiskExecutionApp() {
 			"EXECUTION_MODE=live: no live broker adapter in this release (ADR-0064 §9)"
 		);
 	}
+	const { FEATURE_ALLOCATOR_LEVERAGE: leverage } = ENV;
 	const limits = RiskLimits.parse({
 		...JSON.parse(ENV.RISK_LIMITS_JSON),
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
 		instruments: JSON.parse(ENV.RISK_INSTRUMENTS),
+		...(!leverage && {
+			maxLeverage: 1,
+			maxHedgeFraction: 0,
+		}),
 	});
 	const mode = ENV.EXECUTION_MODE;
 	const tls = buildTlsFromEnv(ENV);

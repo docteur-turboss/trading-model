@@ -117,6 +117,9 @@ export const ModelManifestSchema = z.object({
 			/** ADR-0076 §8 allocator limits, fractions of capital; absent: no limit. */
 			maxDrawdown: z.number().min(0).max(1).optional(),
 			maxVar: z.number().min(0).max(1).optional(),
+			/** ADR-0076 §8 leverage and short hedge; absent: none. */
+			maxLeverage: z.number().min(1).optional(),
+			maxHedgeFraction: z.number().min(0).max(1).optional(),
 		})
 		.optional(),
 	metrics: ModelMetricsSchema,

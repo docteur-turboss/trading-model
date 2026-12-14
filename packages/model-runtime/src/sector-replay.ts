@@ -3,6 +3,7 @@ import { Price, Volume } from "@trading-model/primitives/primitives";
 import { applyInputMask } from "./agent/input-mask";
 import { attentionForward, softmax } from "./attention";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
+import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
 import { type CandleStep, candleSteps } from "./features/feature-builder";
 import {
@@ -139,6 +140,10 @@ export interface AllocatorLimits {
 	maxDrawdown?: number;
 	/** 95 % historical one-bar VaR of the portfolio, fraction of the equity. */
 	maxVar?: number;
+	/** Above 1: one more output, an exposure multiplier in [0, maxLeverage]. */
+	maxLeverage?: number;
+	/** Above 0: one more output, a short on the first replayed asset in [0, maxHedgeFraction]. */
+	maxHedgeFraction?: number;
 }
 
 /** Allocator inputs besides the sectors' views: the two limits. */
@@ -150,6 +155,13 @@ const VAR_WINDOW = 250;
 
 const hasRiskLimits = (limits?: AllocatorLimits) =>
 	limits?.maxDrawdown !== undefined || limits?.maxVar !== undefined;
+
+/** Outputs of the allocator: one per sector, cash, then the multiplier and the hedge its limits allow. */
+export const allocatorOutputDim = (
+	sectors: number,
+	{ maxLeverage = 1, maxHedgeFraction = 0 }: Partial<AllocatorLimits> = {}
+): number =>
+	sectors + 1 + Number(maxLeverage > 1) + Number(maxHedgeFraction > 0);
 
 const dot = (left: readonly number[], right: readonly number[]) =>
 	left.reduce((sum, value, idx) => sum + value * right[idx], 0);
@@ -181,7 +193,8 @@ export const allocatorInputDim = (
 /**
  * Sector shares of the equity from the allocator's raw outputs (one per
  * sector, then cash): softmax, each share clipped to the concentration limit,
- * the total scaled to the exposure limit, then, given the portfolio's `risk`
+ * the total scaled to the exposure limit, then multiplied by the leverage
+ * output; with `maxHedgeFraction` the short share follows the sector shares. Then, given the portfolio's `risk`
  * state, to `maxVar` and to 0 at `maxDrawdown`. Holds for any finite output; throws
  * on a non-finite output or a limit outside [0, 1].
  */
@@ -193,10 +206,14 @@ export function clipAllocation(
 	const raw = Array.from(outputs);
 	const { maxExposureFraction: exposure, maxConcentration: concentration } =
 		limits;
+	const { maxLeverage = 1, maxHedgeFraction = 0 } = limits;
+	const sectors = raw.length - allocatorOutputDim(0, limits);
 	if (
 		!(
 			raw.every(Number.isFinite) &&
-			raw.length > 1 &&
+			sectors > 0 &&
+			maxLeverage >= 1 &&
+			maxHedgeFraction >= 0 &&
 			exposure >= 0 &&
 			exposure <= 1 &&
 			concentration >= 0 &&
@@ -205,7 +222,7 @@ export function clipAllocation(
 	) {
 		throw new Error("allocator output or limits are not finite shares");
 	}
-	const capped = softmax(raw)
+	const capped = softmax(raw.slice(0, sectors + 1))
 		.slice(0, -1)
 		.map((value) => Math.min(value, limits.maxConcentration));
 	const invested = capped.reduce((sum, value) => sum + value, 0);
@@ -213,7 +230,14 @@ export function clipAllocation(
 		invested > limits.maxExposureFraction
 			? limits.maxExposureFraction / invested
 			: 1;
-	const shares = capped.map((value) => value * scale);
+	const multiplier =
+		maxLeverage > 1 ? maxLeverage * sigmoid(raw[sectors + 1]) : 1;
+	const shares = capped.map((value) =>
+		Math.min(value * scale * multiplier, concentration)
+	);
+	if (maxHedgeFraction > 0) {
+		shares.push(maxHedgeFraction * sigmoid(raw[raw.length - 1]));
+	}
 	if (!risk) {
 		return shares;
 	}
@@ -231,7 +255,7 @@ export function clipAllocation(
  * One allocator decision, the same in training and replay (ADR-0076 §8):
  * `view` is each sector's signal and exposure, `history` the past one-bar
  * returns (bar, sector, asset), read with the current in-sector `weights`,
- * `held` the previous shares.
+ * `held` the previous shares (see {@link clipAllocation}).
  */
 export function allocate(input: {
 	forward: (inputs: Float32Array) => ArrayLike<number>;
@@ -251,9 +275,10 @@ export function allocate(input: {
 	if (!hasRiskLimits(limits)) {
 		return clipAllocation(input.forward(Float32Array.from(inputs)), limits);
 	}
-	const history = input.history
-		.slice(-VAR_WINDOW)
-		.map((bar) => bar.map((assets, idx) => dot(input.weights[idx], assets)));
+	const history = input.history.slice(-VAR_WINDOW).map((bar) => {
+		const row = bar.map((assets, idx) => dot(input.weights[idx], assets));
+		return limits.maxHedgeFraction ? [...row, -bar[0][0]] : row;
+	});
 	inputs.push(
 		limits.maxDrawdown ?? 1,
 		limits.maxVar ?? 1,
@@ -301,6 +326,41 @@ export function riskMeter(initial: number, limits?: AllocatorLimits) {
 	return meter;
 }
 
+/** Throws when a manager or the allocator does not fit the sectors. */
+function checkNetworks(
+	sectors: readonly {
+		pooling: PoolingMode;
+		manager: SectorNetwork;
+		attention?: AttentionPooling;
+	}[],
+	widths: readonly number[],
+	allocator?: { network: SectorNetwork; limits: AllocatorLimits }
+): void {
+	for (const [idx, sector] of sectors.entries()) {
+		const managerNet = sector.manager.genome.network;
+		if (
+			managerNet.inputDim !==
+			managerInputDim(widths[idx], sector.pooling, sector.attention?.heads)
+		) {
+			throw new Error("manager input size does not match the pooling mode");
+		}
+		if (managerNet.outputDim !== MANAGER_OUTPUT_DIM) {
+			throw new Error(`manager outputs ${MANAGER_OUTPUT_DIM} values`);
+		}
+	}
+	if (allocator) {
+		const net = allocator.network.genome.network;
+		if (
+			net.inputDim !== allocatorInputDim(widths, allocator.limits) ||
+			net.outputDim !== allocatorOutputDim(sectors.length, allocator.limits)
+		) {
+			throw new Error("allocator network does not fit the sectors");
+		}
+	} else if (sectors.length !== 1) {
+		throw new Error("several sectors need an allocator");
+	}
+}
+
 /**
  * Replays sectors (ADR-0076 §3, §7) on one shared-cash portfolio, filling at
  * the next bar's open (ADR-0066): analysts read their own asset, each manager
@@ -342,29 +402,7 @@ export function replaySectors(input: {
 			...sector.assets.map((asset) => asset.analyst.genome.network.outputDim)
 		)
 	);
-	for (const [idx, sector] of sectors.entries()) {
-		const managerNet = sector.manager.genome.network;
-		if (
-			managerNet.inputDim !==
-			managerInputDim(widths[idx], sector.pooling, sector.attention?.heads)
-		) {
-			throw new Error("manager input size does not match the pooling mode");
-		}
-		if (managerNet.outputDim !== MANAGER_OUTPUT_DIM) {
-			throw new Error(`manager outputs ${MANAGER_OUTPUT_DIM} values`);
-		}
-	}
-	if (allocator) {
-		const net = allocator.network.genome.network;
-		if (
-			net.inputDim !== allocatorInputDim(widths, allocator.limits) ||
-			net.outputDim !== sectors.length + 1
-		) {
-			throw new Error("allocator network does not fit the sectors");
-		}
-	} else if (sectors.length !== 1) {
-		throw new Error("several sectors need an allocator");
-	}
+	checkNetworks(sectors, widths, allocator);
 	const assets = sectors.flatMap((sector) => sector.assets);
 	const stepsOf = assets.map(
 		(asset) =>
@@ -386,8 +424,9 @@ export function replaySectors(input: {
 	const analysts = assets.map((asset) => engine(asset.analyst));
 	const managers = sectors.map((sector) => engine(sector.manager));
 	const allocatorEngine = allocator && engine(allocator.network);
+	const { maxLeverage, maxHedgeFraction } = allocator?.limits ?? {};
 	const wallet = new MultiAssetWallet(
-		simulatorWallet(simulator),
+		{ ...simulatorWallet(simulator), maxLeverage, maxHedgeFraction },
 		assets.map((asset) => asset.symbol)
 	);
 	const starts = sectors.map((_, idx) =>
@@ -398,13 +437,22 @@ export function replaySectors(input: {
 	const watch = input.watch ?? allocator?.limits;
 	const meter = riskMeter(simulator.initialCash, watch);
 	const history: number[][][] = [];
-	let held = sectors.map(() => 0);
+	let held = new Array<number>(
+		sectors.length + Number(Boolean(maxHedgeFraction))
+	).fill(0);
 	let lastPrices: number[] | undefined;
+	let lastTs: number | undefined;
 	for (const ts of timestamps) {
 		const steps = stepsOf.map((map) => map.get(ts) as CandleStep);
 		assets.forEach((asset, idx) => {
 			wallet.setPrice(asset.symbol, steps[idx].price);
 		});
+		wallet.finance(
+			(FINANCING_RATE_PER_YEAR * (ts - (lastTs ?? ts))) / (365 * 86_400_000)
+		);
+		lastTs = ts;
+		// Closed out: nothing is reopened on this bar.
+		const called = wallet.marginCall();
 		const outputs = analysts.map((engine, idx) => {
 			const network = assets[idx].analyst.genome.network;
 			const market = applyInputMask(
@@ -460,20 +508,21 @@ export function replaySectors(input: {
 					})
 				: [decided[0].exposure];
 		held = sectorShares;
-		rebalance(
-			wallet,
-			decided.flatMap((sector, sectorIdx) =>
-				sector.weights.map((weight, pos) => {
-					const idx = starts[sectorIdx] + pos;
-					return {
-						symbol: assets[idx].symbol,
-						fill: steps[idx].fillPrice,
-						share: weight * sectorShares[sectorIdx],
-						price: steps[idx].price,
-					};
-				})
-			)
+		const hedge = maxHedgeFraction ? sectorShares[sectors.length] : 0;
+		const targets = decided.flatMap((sector, sectorIdx) =>
+			sector.weights.map((weight, pos) => {
+				const idx = starts[sectorIdx] + pos;
+				return {
+					symbol: assets[idx].symbol,
+					fill: steps[idx].fillPrice,
+					share: weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
+					price: steps[idx].price,
+				};
+			})
 		);
+		if (!called) {
+			rebalance(wallet, targets);
+		}
 		// After the rebalance, so its costs count, on the last bar traded too.
 		const valuation = Number(wallet.valuation());
 		curve.push(valuation - lastValuation);

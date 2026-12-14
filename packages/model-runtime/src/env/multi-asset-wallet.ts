@@ -32,7 +32,7 @@ export class MultiAssetWallet {
 	}
 
 	get cash(): Cash {
-		return Cash.of(this._cash);
+		return this._cash as Cash; // negative when borrowing
 	}
 	/** Fees and execution cost paid since the last reset, in quote currency. */
 	get costsPaid(): { feesPaid: number; executionCostPaid: number } {
@@ -41,8 +41,9 @@ export class MultiAssetWallet {
 			executionCostPaid: this._executionCostPaid,
 		};
 	}
+	/** Held quantity; negative only under `maxHedgeFraction` (a short). */
 	position(asset: string): Volume {
-		return Volume.of(this._positions.get(this._known(asset)) as number);
+		return this._positions.get(this._known(asset)) as Volume;
 	}
 	price(asset: string): Price {
 		return this._prices.get(this._known(asset)) as Price;
@@ -53,7 +54,7 @@ export class MultiAssetWallet {
 		for (const [asset, position] of this._positions) {
 			total += position * (this._prices.get(asset) as number);
 		}
-		return Cash.of(this._round(total));
+		return this._round(total) as Cash;
 	}
 
 	setPrice(asset: string, price: Price): void {
@@ -71,14 +72,17 @@ export class MultiAssetWallet {
 		}
 		const price = this._fill(asset, fillPrice);
 		// Reduce a buy to what the exposure cap allows at the fill price; refuse when nothing is left.
+		const { maxExposureFraction, maxLeverage, initialCash } = this._config;
 		const maxPosition =
-			(this._config.maxExposureFraction * this._config.initialCash) / price;
+			(maxExposureFraction * maxLeverage * initialCash) / price;
 		const bought = this._round(Math.min(amount, maxPosition - held));
 		if (bought <= 0) {
 			return false;
 		}
 		const cost = this._costs(bought, price, 1);
-		if (cost.total > this._cash) {
+		const credit = (maxLeverage - 1) * Math.max(0, this.valuation());
+		// Covering a short only lowers the risk: never refused for lack of cash.
+		if (held + bought > 0 && cost.total > this._cash + credit) {
 			return false;
 		}
 		this._cash = this._round(this._cash - cost.total);
@@ -90,13 +94,54 @@ export class MultiAssetWallet {
 	/** Sells `amount` of `asset` at `fillPrice` (default: marked price), costs included. */
 	sell(asset: string, amount: Volume, fillPrice?: Price): boolean {
 		const held = this.position(asset);
-		if (!Number.isFinite(amount) || amount <= 0 || amount > held) {
+		if (!Number.isFinite(amount) || amount <= 0) {
 			return false;
 		}
-		const cost = this._costs(amount, this._fill(asset, fillPrice), -1);
+		const price = this._fill(asset, fillPrice);
+		const { maxHedgeFraction, initialCash } = this._config;
+		const room = held + (maxHedgeFraction * initialCash) / price;
+		// Spot refuses an oversell; a short is reduced to what its cap allows.
+		if (maxHedgeFraction > 0) {
+			amount = Volume.of(Math.max(0, this._round(Math.min(amount, room))));
+		}
+		if (amount <= 0 || amount > room) {
+			return false;
+		}
+		const cost = this._costs(amount, price, -1);
 		this._cash = this._round(this._cash + cost.total);
 		this._positions.set(asset, this._round(held - amount));
 		this._addCosts(cost);
+		return true;
+	}
+
+	/** Charges `rate` on the borrowed cash and on the value of the short positions. */
+	finance(rate: number): void {
+		let borrowed = Math.max(0, -this._cash);
+		for (const [asset, position] of this._positions) {
+			borrowed += Math.max(0, -position) * this.price(asset);
+		}
+		this._cash = this._round(this._cash - borrowed * rate);
+	}
+
+	/**
+	 * Margin call: once the equity is under half the margin of the gross exposure
+	 * (`gross / maxLeverage`), every position is closed at its marked price.
+	 */
+	marginCall(): boolean {
+		let gross = 0;
+		for (const [asset, position] of this._positions) {
+			gross += Math.abs(position) * this.price(asset);
+		}
+		if (this.valuation() >= gross / this._config.maxLeverage / 2) {
+			return false;
+		}
+		for (const [asset, position] of this._positions) {
+			const side = position > 0 ? -1 : 1;
+			const cost = this._costs(Math.abs(position), this.price(asset), side);
+			this._cash = this._round(this._cash - side * cost.total);
+			this._positions.set(asset, 0);
+			this._addCosts(cost);
+		}
 		return true;
 	}
 

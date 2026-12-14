@@ -182,6 +182,35 @@ describe("MultiAssetWallet", () => {
 		expect(w.valuation()).toBeLessThan(1000);
 	});
 
+	test("leverage and hedge: borrows, shorts at the bar price, pays financing, is margin called", () => {
+		const w = new MultiAssetWallet(
+			{
+				...shared,
+				maxExposureFraction: 1,
+				maxLeverage: 2,
+				maxHedgeFraction: 0.5,
+			},
+			["A", "B"]
+		);
+		expect(w.buy("A", Volume.of(30), Price.of(50))).toBe(true);
+		expect(w.sell("B", Volume.of(100), Price.of(50))).toBe(true);
+		expect(w.position("B")).toBe(-10);
+		const before = Number(w.valuation());
+		w.setPrice("B", Price.of(60));
+		expect(before - Number(w.valuation())).toBeCloseTo(100, 6);
+		const cash = Number(w.cash);
+		w.finance(0.01);
+		// Short 10 x 60; the sale left the cash short of the buy by less than nothing to borrow.
+		expect(cash - Number(w.cash)).toBeCloseTo(
+			(Math.max(0, -cash) + 600) * 0.01,
+			6
+		);
+		expect(w.marginCall()).toBe(false);
+		w.setPrice("A", Price.of(20));
+		expect(w.marginCall()).toBe(true);
+		expect([w.position("A"), w.position("B")]).toEqual([0, 0]);
+	});
+
 	test("rejects unknown assets and duplicate lists", () => {
 		const w = new MultiAssetWallet(shared, ["A"]);
 		expect(() => w.position("Z")).toThrow("unknown asset");
