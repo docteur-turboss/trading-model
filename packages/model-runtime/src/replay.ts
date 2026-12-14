@@ -219,6 +219,8 @@ export interface LastBarDecision {
 	price: number;
 	/** Simulated position (coin) after the last bar: what the model holds, whether or not it traded on this bar. */
 	position: number;
+	/** Whether the genome decides on this bar (`frameSkip`, or a detector in `on_event`). */
+	decisionBar: boolean;
 }
 
 /**
@@ -242,10 +244,16 @@ export function decideOnLastBar(input: {
 	const steps = candleSteps(window);
 	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);
-	playEpisode(steps, input.genome.rl.horizon, player(agent), []);
+	const { bars } = playEpisode(
+		steps,
+		input.genome.rl.horizon,
+		player(agent),
+		[]
+	);
 	return {
 		barTimestamp: last.timestamp,
 		price: Number(last.price),
 		position: Number(agent.wallet.getPosition()),
+		decisionBar: bars[bars.length - 1] === steps.length - 1,
 	};
 }

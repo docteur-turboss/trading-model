@@ -7,7 +7,9 @@ import {
 import { createDecisionGenome } from "./decision";
 import type { RLGenome } from "./types";
 
-export function createRLGenome(eventDriven = false): RLGenome {
+export function createRLGenome(
+	eventDriven: boolean | "anchored" = false
+): RLGenome {
 	return {
 		// 0.9: over 24 seeded markets, 0.99 learned in 14 of them, 0.9 in 19
 		// (ADR-0025); the GA still evolves it within [0.8, 0.9999].
@@ -25,7 +27,9 @@ export function createRLGenome(eventDriven = false): RLGenome {
 			maxEpisodeLength: PositiveInt.of(500),
 			nStepReturn: PositiveInt.of(1),
 			frameSkip: PositiveInt.of(1),
-			...(eventDriven && { decision: createDecisionGenome() }),
+			...(eventDriven && {
+				decision: createDecisionGenome(eventDriven === "anchored"),
+			}),
 		},
 		discretePolicy: {
 			epsilonStart: Probability.of(1.0),

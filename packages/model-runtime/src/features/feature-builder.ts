@@ -64,6 +64,7 @@ export interface CandleStep {
 	fillPrice?: Price;
 	features: FeatureVector;
 	timestamp: number;
+	volume: number;
 }
 
 /** Candles before a step that its features read (the sliding window). */
@@ -144,6 +145,7 @@ export function candleSteps(
 				fillPrice: candles[idx + 1]?.open,
 				features: buildFeatures({ state, idx }),
 				timestamp: candle.timestamp,
+				volume: candle.volume,
 			});
 		}
 	});

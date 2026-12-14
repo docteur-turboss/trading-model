@@ -210,6 +210,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 				barTimestamp: bar,
 				price: 60_000,
 				position,
+				decisionBar: true,
 			});
 		}
 		const results: { status: string; reason?: string }[] = [];
@@ -239,6 +240,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 				barTimestamp: Date.UTC(2026, 10, 26 + day),
 				price,
 				position,
+				decisionBar: true,
 			});
 			const client = new RiskClient({} as never);
 			const results: { status: string }[] = [];

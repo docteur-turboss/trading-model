@@ -105,6 +105,8 @@ export function createDecisionTick(deps: {
 	audit: Audit;
 	/** Bars of the window the model decides on (features normalise from its first bar). */
 	windowBars: number;
+	/** FEATURE_TRAINED_DECISION_BARS: no intent on a bar the model does not decide on. */
+	trainedBarsOnly?: boolean;
 	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
 	allocatedCapital: number;
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
@@ -267,6 +269,11 @@ export function createDecisionTick(deps: {
 		// A gap left too few bars, or the bar is not usable: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {
 			skip(model, "missing-bar");
+			return;
+		}
+		if (deps.trainedBarsOnly && !decision.decisionBar) {
+			decided.set(model.symbol, bar);
+			skipped.delete(model.symbol);
 			return;
 		}
 		// Target position (ADR-0087 §3): the order is the gap to the real position, a sale never exceeds

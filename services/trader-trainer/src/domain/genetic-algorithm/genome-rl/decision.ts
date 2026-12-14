@@ -10,19 +10,23 @@ const BOUNDS = {
 	minGap: [1, 50],
 } as const;
 
+/** Above the longest `minGap`; a series needs 2 to 3 times that before its first decision. */
+const ANCHOR_BARS = 60;
+
 /** Default `on_event` genes of a new genome. */
-export function createDecisionGenome(): DecisionGenome {
+export function createDecisionGenome(anchored = false): DecisionGenome {
 	return {
 		mode: "on_event",
 		priceMove: 0.01,
 		volumeMultiple: 3,
 		minGap: PositiveInt.of(3),
+		...(anchored && { anchorBars: PositiveInt.of(ANCHOR_BARS) }),
 	};
 }
 
 function bounded(gene: DecisionGenome): DecisionGenome {
 	return {
-		mode: gene.mode,
+		...gene,
 		priceMove: clamp(gene.priceMove, ...BOUNDS.priceMove),
 		volumeMultiple: clamp(gene.volumeMultiple, ...BOUNDS.volumeMultiple),
 		minGap: Math.round(clamp(gene.minGap, ...BOUNDS.minGap)) as PositiveInt,
@@ -35,7 +39,7 @@ export function crossoverDecision(
 	crossoverFn: (valueA: number, valueB: number) => number
 ): DecisionGenome {
 	return bounded({
-		mode: left.mode,
+		...left,
 		priceMove: crossoverFn(left.priceMove, right.priceMove),
 		volumeMultiple: crossoverFn(left.volumeMultiple, right.volumeMultiple),
 		minGap: crossoverFn(left.minGap, right.minGap) as PositiveInt,
@@ -47,7 +51,7 @@ export function mutateDecision(
 	rng: () => number
 ): DecisionGenome {
 	return bounded({
-		mode: gene.mode,
+		...gene,
 		priceMove: gene.priceMove * Math.exp(sampleGaussian(rng, 0.2)),
 		volumeMultiple: gene.volumeMultiple + sampleGaussian(rng, 0.3),
 		minGap: (gene.minGap + Math.round(sampleGaussian(rng, 1))) as PositiveInt,
