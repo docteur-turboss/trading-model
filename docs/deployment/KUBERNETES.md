@@ -206,9 +206,9 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 All services have NetworkPolicies that restrict ingress/egress:
 
 - Ingress: only from pods of the same namespace (`podSelector: {}`, so overlays
-  in other namespaces such as `trading-model-staging` work), except api-gateway
-  (ingress controller) and edge-proxy (any namespace, port 8080). edge-proxy may
-  only egress to the api-gateway
+  in other namespaces such as `trading-model-staging` work), except edge-proxy
+  (port 8080: namespace `ingress-nginx`, api-gateway for the deploy checks and
+  blackbox-exporter). edge-proxy may only egress to the api-gateway
 - Default deny (`deploy/k8s/base/network-policies.yaml`): every pod gets DNS and
   OTLP only; each component's policy adds its own ports
 - External egress: only for financial-scraper (Binance API)
