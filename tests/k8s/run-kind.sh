@@ -572,7 +572,11 @@ upgrade() {
 		# shortcut: this step tolerates 5 failed requests, remove after the first Helm release (v3.7.0) is the N-1 of CI.
 		PROBE_MAX_FAILURES=5 verify_collection_gap "chart adoption of N-1" release_under_probe "chart adoption of N-1" chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" ||
 			fail "the chart adoption of N-1 failed, dropped requests, or stopped the market data 120 s or more" || return
+		# The next upgrade strips what the adoption kept (release.sh strip_adopted, issue #4206), which no
+		# rollback brings back: run it on N-1 before taking the reference templates.
+		chart app "$ROOT" "$WORK/digests-previous" "${previous_registry[@]}" || return 1
 		before_templates="$(templates)"
+		! grep -q spiffe-helper <<<"$before_templates" || fail "the upgrade after the adoption kept the spiffe-helper sidecar" || return
 	fi
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
