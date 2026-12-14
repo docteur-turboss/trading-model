@@ -45,7 +45,7 @@ graph TD
     DC -.->|"artifact volume (RO, ADR-0089)"| TT
     DC -->|"candles"| FS
     DC -->|"POST /intents"| RE
-    DC -->|"risk.promotion.loaded"| BUS
+    DC -->|"decision.promotion.loaded"| BUS
 ```
 
 ## Contexts Defined

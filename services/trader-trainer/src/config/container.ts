@@ -4,15 +4,6 @@ import { inputGroupNames } from "@trading-model/model-runtime/agent/input-mask";
 import { SignalBarHistory } from "@trading-model/model-runtime/signals/signal-bar-history";
 import { parseCommaSeparated } from "@trading-model/primitives/comma-separated";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
-import {
-	KubernetesLease,
-	kubernetesLeaseApi,
-} from "@trading-model/runtime-http/kubernetes-lease";
-import {
-	type LeaderJob,
-	Leadership,
-	SOLE_INSTANCE_LEASE,
-} from "@trading-model/runtime-http/leadership";
 import { TrainingLoop } from "../adapters/inbound/scheduler/training-loop";
 import { FileModelArtifactStore } from "../adapters/outbound/file-model-artifact-store";
 import { ModelPublisher } from "../adapters/outbound/model-publisher";
@@ -30,8 +21,8 @@ import {
 	symbolsPerGeneration,
 	type TrainingSettings,
 } from "../domain/training-settings";
-import type { ENV } from "../infrastructure/config/env";
-import { busClient } from "./message-manager";
+import { busClient } from "./bus-client";
+import type { ENV } from "./env";
 import {
 	CURRENT_GENERATION,
 	DAILY_BAR_ISSUES_TOTAL,
@@ -40,7 +31,7 @@ import {
 	MARKET_DATA_SYMBOLS,
 	QLEARNING_TRAIN_ERRORS,
 	STAGNATION_GENERATIONS,
-	TRAINING_LEADER,
+	TIME_BUDGET_STOPS_TOTAL,
 } from "./metrics";
 
 const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
@@ -55,6 +46,9 @@ const PROMETHEUS_GA_TELEMETRY: GaTelemetry = {
 	},
 	genomeEvaluated(durationMs) {
 		GENOME_EVALUATION_SECONDS.observe(durationMs / 1000);
+	},
+	timeBudgetExceeded() {
+		TIME_BUDGET_STOPS_TOTAL.inc();
 	},
 };
 
@@ -122,7 +116,9 @@ export function createTraderTrainerContainer(
 			: undefined,
 		protectCandleGroup: settings.TRAINER_INPUT_MASK_PROTECT_CANDLE,
 		sectorManager: settings.FEATURE_SECTOR_MANAGER,
+		signalVector: settings.FEATURE_ANALYST_SIGNAL_VECTOR,
 		allocator: settings.FEATURE_ALLOCATOR,
+		allocatorLeverage: settings.FEATURE_ALLOCATOR_LEVERAGE,
 		symbolsPerGeneration: settings.FEATURE_SHARED_TRUNK
 			? symbolsPerGeneration(
 					settings.TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION,
@@ -144,13 +140,11 @@ export function createTraderTrainerContainer(
 		},
 	});
 	const instanceId = settings.INSTANCE_ID;
-	const publisher = new ModelPublisher(busClient, {
-		trainerId: "trader-trainer",
-		instanceId,
-	});
+	const publisher = new ModelPublisher(busClient);
 	const models = new FileModelArtifactStore({
 		root: settings.TRAINER_MODEL_DIR,
 		retention: settings.TRAINER_MODEL_RETENTION,
+		promoted: new Set(parseCommaSeparated(settings.PROMOTED_MODELS)),
 	});
 	const trainer = new Trainer(dataBuffer, {
 		settings: training,
@@ -177,58 +171,21 @@ export function createTraderTrainerContainer(
 			return asset && `${asset.assetType}.${asset.sector}`;
 		},
 	});
-	const trainingLoop = new TrainingLoop(
+	const trainingLoop = new TrainingLoop({
 		trainer,
 		dataBuffer,
-		{
+		history: {
 			loadWindow: (symbol, at, size) =>
 				(dailyCosts.has(symbol) ? bars : history).loadWindow(symbol, at, size),
 		},
-		training,
-		{
+		windowing: training,
+		signals: {
 			history: signalHistory,
 			assets: symbolAssets,
 			windowMs: SIGNAL_WINDOW_MS,
 		},
-		new Set(dailyCosts.keys()),
-		settings.FEATURE_SHARED_TRUNK ? symbols : undefined
-	);
+		daily: new Set(dailyCosts.keys()),
+		sharedTrunk: settings.FEATURE_SHARED_TRUNK ? symbols : undefined,
+	});
 	return { symbols, dataBuffer, trainer, models, trainingLoop };
-}
-
-interface TrainingLeadershipSettings {
-	/** Empty: no election, this instance trains. */
-	TRAINER_LEASE_NAME: string;
-	/** Holder identity in the Lease (the pod name in Kubernetes). */
-	INSTANCE_ID: string;
-}
-
-/**
- * The training loop behind the trainer leadership (ADR-0058): it runs only
- * while this instance holds the Lease TRAINER_LEASE_NAME, or always without
- * one. Every instance serves the read routes either way.
- */
-export function createTrainingLeadership(
-	settings: TrainingLeadershipSettings,
-	training: LeaderJob
-): Leadership {
-	let lease: ConstructorParameters<typeof Leadership>[0] = SOLE_INSTANCE_LEASE;
-	if (settings.TRAINER_LEASE_NAME) {
-		getLogger().info("Trainer leader election enabled", {
-			context: {
-				lease: settings.TRAINER_LEASE_NAME,
-				identity: settings.INSTANCE_ID,
-			},
-		});
-		lease = new KubernetesLease(
-			settings.INSTANCE_ID,
-			kubernetesLeaseApi(settings.TRAINER_LEASE_NAME)
-		);
-	}
-	return new Leadership(
-		lease,
-		training,
-		(leader) => TRAINING_LEADER.set(leader),
-		"Trainer"
-	);
 }

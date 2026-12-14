@@ -20,11 +20,8 @@ import {
 import { featureDriftScore } from "../domain/feature-drift";
 import type { GaTelemetry } from "../domain/genetic-algorithm/ga-telemetry";
 import type { WindowSet } from "../domain/genetic-algorithm/generation-types";
-import type { LamarckGenome } from "../domain/genetic-algorithm/genome";
 import type { SimulatorCosts } from "../domain/genetic-algorithm/rl-backend";
 import { trunkSha256 } from "../domain/genetic-algorithm/shared-trunk";
-import type { DeepReadonly } from "../domain/genetic-algorithm/shared-types";
-import { buildSummary } from "../domain/genome-summary-builder";
 import type { MarketDataBuffer } from "../domain/market-data-buffer";
 import type { TradingSymbol } from "../domain/market-data-types";
 import type { ModelComponent } from "../domain/model-artifact";
@@ -47,6 +44,7 @@ import type {
 	TrainingSuccess,
 } from "../domain/training-types";
 import { ModelArtifactService } from "./model-artifact-service";
+import { SectorHierarchy } from "./sector-hierarchy";
 import type { TrainingRunner, TrainingSessionResult } from "./training-session";
 
 export type { BestAgentSummary };
@@ -84,52 +82,37 @@ export class Trainer {
 		TradingSymbol,
 		{ createdAt: number; normalization: Record<string, unknown> }
 	>();
-	/** Stored models whose publication failed or is unknown (rehydrated): the leader retries them (issue #1739). */
+	/** Stored models whose publication failed or is unknown (rehydrated): retried every cycle (issue #1739). */
 	private readonly _unpublished = new Map<
 		TradingSymbol,
 		{ summary: BestAgentSummary; ref: StoredModelRef }
 	>();
 	private readonly _belowBuyAndHold = new Map<TradingSymbol, number>();
-	/** FEATURE_SECTOR_MANAGER: newest stored analyst of each symbol, its sector and newest fold. */
-	// shortcut: in memory only, a restart forgets the analysts until each is retrained; rebuild from the store if sectors must train right after a restart.
-	// shortcut: keeps one full fold per symbol (every MarketStep, ~tens of MB intraday) and copies the sector's folds to the worker at each manager session; revisit beyond a few intraday symbols or before the #3856 measure.
-	private readonly _analysts = new Map<
-		TradingSymbol,
-		{
-			sector: string;
-			genome: DeepReadonly<LamarckGenome>;
-			component: ModelComponent;
-			windowSet: WindowSet;
-		}
-	>();
-	/** FEATURE_ALLOCATOR: newest stored manager of each sector, over the analysts it was trained on. */
-	// shortcut: in memory only, as `_analysts`.
-	private readonly _managers = new Map<
-		string,
-		{
-			genome: DeepReadonly<LamarckGenome>;
-			component: ModelComponent;
-			members: { genome: DeepReadonly<LamarckGenome>; windowSet: WindowSet }[];
-		}
-	>();
-	/** The session in flight, and how to end it early (ADR-0058). */
+	/** The session in flight, and how to end it early (ADR-0044). */
 	private _session?: { abort: AbortController; done: Promise<TrainingResult> };
+	/** Symbol of the session in flight (`_lastInfo` only changes when it ends). */
+	private _trainingSymbol?: TradingSymbol;
 
 	private readonly _artifacts: ModelArtifactService;
+	private readonly _hierarchy: SectorHierarchy;
 
 	constructor(
 		private readonly _dataBuffer: MarketDataBuffer,
 		private readonly _deps: TrainerDeps
 	) {
 		this._artifacts = new ModelArtifactService(_dataBuffer, _deps);
+		this._hierarchy = new SectorHierarchy(_deps, this._artifacts, (...model) =>
+			this._publishNew(...model)
+		);
 	}
 
 	isTraining(): boolean {
 		return this._status === TrainerStatus.Training;
 	}
 
+	/** Symbol of the session in flight, else of the last completed one. */
 	getCurrentSymbol(): TradingSymbol {
-		return this._lastInfo.symbol;
+		return this._trainingSymbol ?? this._lastInfo.symbol;
 	}
 
 	getGeneration(): number {
@@ -156,7 +139,7 @@ export class Trainer {
 				this._lastModels.set(symbol, lastModel);
 			}
 			const summary = snapshot.buildBestAgentSummary();
-			// Reached the bus before the restart? Unknown: the leader publishes it once, model-evaluator deduplicates.
+			// Reached the bus before the restart? Unknown: it is published again under the same messageId (symbol:version), which audit and bus deduplicate.
 			if (summary && !this._unpublished.has(symbol)) {
 				this._unpublished.set(symbol, { summary, ref });
 			}
@@ -183,7 +166,7 @@ export class Trainer {
 			// shortcut: the analyst session adds to this session (TRAINER_TIME_BUDGET_MS each), give it its own budget if the cycle runs late.
 			if (this._deps.settings.sectorManager && !signal.aborted) {
 				// The asset model is already stored and published: an analyst failure must not fail it (ADR-0017).
-				await this._completeAnalyst(symbol, windowSets, signal).catch((err) =>
+				await this._hierarchy.train(symbol, windowSets, signal).catch((err) =>
 					getLogger().error("Analyst or sector manager training failed", {
 						context: {
 							symbol: `analyst.${symbol}`,
@@ -266,8 +249,8 @@ export class Trainer {
 
 	/**
 	 * Ends the session in flight after its current generation; resolves once
-	 * its best agent is stored and published (at once when idle). ADR-0058:
-	 * the trainer that hands over its Lease keeps the work done so far.
+	 * its best agent is stored and published (at once when idle): a stopped
+	 * pod keeps the work done so far.
 	 */
 	async stopTraining(): Promise<void> {
 		const session = this._session;
@@ -293,6 +276,7 @@ export class Trainer {
 		work: () => Promise<TrainingSuccess>
 	): Promise<TrainingResult> {
 		this._status = TrainerStatus.Training;
+		this._trainingSymbol = symbol;
 		TRAINING_STATUS.set(1);
 		const start = performance.now();
 
@@ -308,6 +292,7 @@ export class Trainer {
 			TRAINING_DURATION_SECONDS.observe(duration);
 			TRAINING_STATUS.set(0);
 			this._status = TrainerStatus.Idle;
+			this._trainingSymbol = undefined;
 			this._session = undefined;
 		}
 	}
@@ -364,173 +349,9 @@ export class Trainer {
 		if (stored && summary) {
 			this._lastModels.set(symbol, stored.lastModel);
 			this._reportModelPerformance(symbol, summary, windowSets);
-			// The newest model supersedes any older pending one.
-			this._unpublished.set(symbol, { summary, ref: stored.ref });
-			await this._publishModel(symbol, summary, stored.ref);
+			await this._publishNew(symbol, summary, stored.ref);
 		}
 		return success;
-	}
-
-	/**
-	 * FEATURE_SECTOR_MANAGER (ADR-0076 §3): trains the analysts of `symbol` on
-	 * the same windows, stores and publishes the best as `analyst.<symbol>`.
-	 * Leaves the trading model's snapshot and metrics untouched.
-	 */
-	private async _completeAnalyst(
-		symbol: TradingSymbol,
-		windowSets: WindowSet[],
-		signal: AbortSignal
-	): Promise<void> {
-		const result = await this._deps.runner(
-			windowSets,
-			{ ...this._deps.settings, analyst: true },
-			undefined,
-			signal
-		);
-		const id = `analyst.${symbol}`;
-		const stored = await this._storeComposite(
-			symbol,
-			result,
-			windowSets,
-			undefined,
-			{ role: "analyst", symbol: id }
-		);
-		if (!stored) {
-			return;
-		}
-		const sector = await this._deps.sectorOf?.(symbol);
-		if (!sector) {
-			return;
-		}
-		const windowSet = windowSets[windowSets.length - 1];
-		this._analysts.set(symbol, {
-			sector,
-			genome: result.bestGenome,
-			component: {
-				role: "analyst",
-				id,
-				symbol: id,
-				version: stored.version,
-				sha256: stored.sha256,
-			},
-			windowSet,
-		});
-		await this._completeSector(symbol, sector, windowSet, signal);
-	}
-
-	/**
-	 * FEATURE_SECTOR_MANAGER (ADR-0076 §4): trains the manager of `sector` over
-	 * the newest analyst of each of its symbols, frozen, then stores and
-	 * publishes it as `sector.<sector>` naming those exact analyst versions.
-	 */
-	private async _completeSector(
-		symbol: TradingSymbol,
-		sector: string,
-		windowSet: WindowSet,
-		signal: AbortSignal
-	): Promise<void> {
-		const members = [...this._analysts.values()].filter(
-			(analyst) => analyst.sector === sector
-		);
-		const result = await this._deps.runner(
-			members.map((analyst) => analyst.windowSet),
-			{
-				...this._deps.settings,
-				sectorAnalysts: members.map((analyst) => analyst.genome),
-			},
-			undefined,
-			signal
-		);
-		const id = `sector.${sector}`;
-		const stored = await this._storeComposite(
-			symbol,
-			result,
-			[windowSet],
-			members.map((analyst) => analyst.component),
-			{ role: "sector", symbol: id }
-		);
-		if (!(stored && this._deps.settings.allocator)) {
-			return;
-		}
-		this._managers.set(sector, {
-			genome: result.bestGenome,
-			component: {
-				role: "sector",
-				id,
-				symbol: id,
-				version: stored.version,
-				sha256: stored.sha256,
-			},
-			members,
-		});
-		if (this._managers.size >= 2 && !signal.aborted) {
-			await this._completeAllocator(symbol, windowSet, signal);
-		}
-	}
-
-	/**
-	 * FEATURE_ALLOCATOR (ADR-0076 §5): trains the allocator over the newest
-	 * manager of each sector, frozen with its analysts, then stores and
-	 * publishes it as `allocator.default` naming those exact manager versions.
-	 */
-	private async _completeAllocator(
-		symbol: TradingSymbol,
-		windowSet: WindowSet,
-		signal: AbortSignal
-	): Promise<void> {
-		const sectors = [...this._managers.values()];
-		const result = await this._deps.runner(
-			sectors.flatMap((sector) =>
-				sector.members.map((member) => member.windowSet)
-			),
-			{
-				...this._deps.settings,
-				allocatorSectors: sectors.map((sector) => ({
-					analysts: sector.members.map((member) => member.genome),
-					manager: sector.genome,
-				})),
-			},
-			undefined,
-			signal
-		);
-		await this._storeComposite(
-			symbol,
-			result,
-			[windowSet],
-			sectors.map((sector) => sector.component),
-			{ role: "allocator", symbol: "allocator.default" }
-		);
-	}
-
-	/** Stores and publishes an analyst, sector or allocator model under its group id; returns its ref, undefined if not stored. */
-	private async _storeComposite(
-		symbol: TradingSymbol,
-		result: TrainingSessionResult,
-		windowSets: WindowSet[],
-		components: ModelComponent[] | undefined,
-		as: { role: "analyst" | "sector" | "allocator"; symbol: string }
-	): Promise<StoredModelRef | undefined> {
-		const fitness = Fitness.of(result.bestFitness);
-		const summary = buildSummary(result.bestGenome, fitness);
-		const stored = await this._artifacts.store(
-			{
-				success: true,
-				symbol,
-				bestGenome: result.bestGenome,
-				bestFitness: fitness,
-				generation: NonNegativeInt.of(result.generation),
-			},
-			windowSets,
-			summary,
-			components,
-			as
-		);
-		if (stored) {
-			const id = as.symbol as TradingSymbol;
-			this._unpublished.set(id, { summary, ref: stored.ref });
-			await this._publishModel(id, summary, stored.ref);
-		}
-		return stored?.ref;
 	}
 
 	/** Out-of-sample metrics of a stored model next to buy and hold on its bars. */
@@ -574,11 +395,21 @@ export class Trainer {
 		}
 	}
 
-	/** Leader only: publishes again each model whose publication has not succeeded (same version and hash). */
+	/** Publishes again each model whose publication has not succeeded (same version and hash). */
 	async republishPending(): Promise<void> {
 		for (const [symbol, { summary, ref }] of [...this._unpublished]) {
 			await this._publishModel(symbol, summary, ref);
 		}
+	}
+
+	/** The newest model supersedes any older pending one. */
+	private async _publishNew(
+		symbol: TradingSymbol,
+		summary: BestAgentSummary,
+		ref: StoredModelRef
+	): Promise<void> {
+		this._unpublished.set(symbol, { summary, ref });
+		await this._publishModel(symbol, summary, ref);
 	}
 
 	private async _publishModel(

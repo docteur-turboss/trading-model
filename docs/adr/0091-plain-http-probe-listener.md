@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-11
 **Related:** [ADR-0011](./0011-spiffe-workload-identity.md) (mTLS everywhere: this ADR is a scoped exception), [ADR-0056](./0056-infrastructure-metrics-exporters.md) (container metrics)
-**Verified by:** `packages/runtime-http/tests/server/service-server-factory.spec.ts`, `packages/runtime-http/tests/server/configure-app.spec.ts`, `tests/k8s/run-kind.sh`
+**Verified by:** `packages/runtime-http/tests/unit/server/service-server-factory.spec.ts`, `packages/runtime-http/tests/unit/server/configure-app.spec.ts`, `tests/k8s/run-kind.sh`
 
 ## Context
 

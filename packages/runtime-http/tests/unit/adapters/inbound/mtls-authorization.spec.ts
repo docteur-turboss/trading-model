@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import type { NextFunction, Request, Response } from "express";
 import { MTLSAuthorizationMiddleware } from "../../../../src/mtls-authorization";
-import { mtlsDenialsTotal } from "../../../../src/outbound-metrics";
+import { mtlsDenialsTotal } from "../../../../src/mtls-metrics";
 
 const spiffe = (name: string) =>
 	`spiffe://trading-model.local/ns/trading-model/sa/${name}`;
@@ -48,6 +48,16 @@ describe("MTLSAuthorizationMiddleware", () => {
 		["a POST on /metrics", "prometheus", "POST", "/metrics"],
 	])("denies %s", async (_case, caller, method, path) => {
 		expect(await run(TRAINER, spiffe(caller), method, path)).toBeDefined();
+	});
+
+	it("lets the readers of the scraper's history in, not the edge proxy", async () => {
+		const scraper = "financial-scraper";
+		for (const reader of [TRAINER, "decision-consumer"]) {
+			expect(await run(scraper, spiffe(reader))).toBeUndefined();
+		}
+		expect(await run(scraper, spiffe("edge-proxy"))).toMatchObject({
+			status: 403,
+		});
 	});
 
 	it.each([

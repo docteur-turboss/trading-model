@@ -1,45 +1,4 @@
-import {
-	type BackoffConfig,
-	computeExponentialBackoffWithJitter,
-} from "@trading-model/primitives/backoff-config";
-import { DurationMs } from "@trading-model/primitives/primitives";
-import { sleep } from "@trading-model/primitives/sleep";
-import { normalizeError } from "./errors";
-
-export interface RetryOptions extends BackoffConfig {
-	maxRetries: number;
-}
-
-export interface RetryResult<_TResult> {
-	result: _TResult | null;
-	lastError: Error | null;
-	attempts: number;
-}
-
-export async function retryWithBackoff<_TResult>(
-	fn: () => Promise<_TResult>,
-	options: RetryOptions
-): Promise<RetryResult<_TResult>> {
-	const {
-		maxRetries,
-		baseDelayMs = DurationMs.of(100),
-		maxDelayMs = DurationMs.of(5000),
-	} = options;
-	let lastError: Error | null = null;
-
-	for (let attempt = 0; attempt < maxRetries; attempt++) {
-		try {
-			return { result: await fn(), lastError: null, attempts: attempt + 1 };
-		} catch (err) {
-			lastError = normalizeError(err);
-		}
-		if (attempt + 1 < maxRetries) {
-			const backoff = { baseDelayMs, maxDelayMs };
-			await sleep(computeExponentialBackoffWithJitter(attempt, backoff));
-		}
-	}
-	return { result: null, lastError, attempts: maxRetries };
-}
+import type { DurationMs } from "@trading-model/primitives/primitives";
 
 export function withTimeout<TResult>(
 	promise: Promise<TResult>,

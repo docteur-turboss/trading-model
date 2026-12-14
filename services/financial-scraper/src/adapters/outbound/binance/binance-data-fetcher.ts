@@ -91,7 +91,7 @@ export async function fetchAllRawData(
 			client.getCandlestickData(
 				{
 					symbol,
-					limit: candleLimit ?? (100 as Limit),
+					limit: candleLimit ?? (1000 as Limit),
 					interval,
 					startTime: candleStartTime,
 				},

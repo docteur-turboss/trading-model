@@ -17,6 +17,7 @@ import { SEC_EDGAR_COMPANY_CONCEPT } from "../../../../../src/adapters/outbound/
 import { TREASURY_PAR_YIELD_CURVE } from "../../../../../src/adapters/outbound/signal-sources/treasury-par-yield-curve";
 import { TWELVEDATA_DAILY_PRICES } from "../../../../../src/adapters/outbound/signal-sources/twelvedata-daily-prices";
 import { WIKIMEDIA_PAGEVIEWS } from "../../../../../src/adapters/outbound/signal-sources/wikimedia-pageviews";
+import { enrich } from "../../../../../src/domain/enrichment";
 import type { SourceAdapter } from "../../../../../src/domain/ports/signal-source.port";
 
 /**
@@ -95,6 +96,18 @@ describe("fred-series-observations", () => {
 			observedAt: Date.parse("2026-11-08"),
 			payload: { period: { start: "2026-09-01", end: "2026-09-30" } },
 		});
+	});
+
+	it("never dates a vintage after its collection", () => {
+		const ingestedAt = Date.parse("2026-11-07T12:00:00Z");
+		const observations = FRED_SERIES_OBSERVATIONS.normalize(
+			fixture("fred-unrate"),
+			{ params, ingestedAt }
+		);
+		expect(observations.map((o) => o.observedAt)).toEqual([
+			Date.parse("2026-10-04"),
+			ingestedAt,
+		]);
 	});
 });
 
@@ -298,6 +311,18 @@ describe("eia-open-data", () => {
 		expect(previous.observedAt).toBeUndefined();
 		expect(latest.key).toBe("2026-11-06|414417");
 	});
+	it("delays the report when 1 January falls in the following week", () => {
+		const payload = {
+			response: {
+				data: [{ period: "2024-12-27", value: "1", units: "MBBL" }],
+			},
+		};
+		const [{ observedAt }] = EIA_OPEN_DATA.normalize(payload, {
+			params: { metric: "crude_oil_stocks" },
+			ingestedAt: Date.parse("2025-01-02T16:00:00Z"),
+		});
+		expect(observedAt).toBe(Date.parse("2025-01-02T15:30:00Z"));
+	});
 	it("dates natural gas storage at the collection, its Thursday report is not the petroleum one", () => {
 		const gas = Object.values(fixture("eia-open-data-series")).find(
 			(body) =>
@@ -495,6 +520,7 @@ describe("rss", () => {
 				key: "g1",
 				url,
 				title: "Fed & rates\u2019",
+				text: expect.stringContaining("Fed & rates"),
 				publishedAt: "2026-11-04T12:00:00.000Z",
 				contentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
 				language: "en",
@@ -551,11 +577,23 @@ describe("rss", () => {
 		expect(regulation?.title).toMatch(/^CELEX:32026R2711: /);
 	});
 
-	it.each([
-		"<html></html>",
-		`<rss><channel><item><title></title><link>${url}</link></item></channel></rss>`,
-	])("refuses %s", (xml) => {
+	it.each(["<html></html>", "<rss><channel><item>"])("refuses %s", (xml) => {
 		expect(() => RSS.normalizeDocuments(xml)).toThrow();
+	});
+
+	it("drops an item without title, link or readable date, and reads a zoneless date in UTC", () => {
+		const item = (inner: string) => `<item>${inner}</item>`;
+		const xml = `<rss><channel>${[
+			item(`<title></title><link>${url}</link>`),
+			item("<title>no link</title>"),
+			item(`<title>bad date</title><link>${url}</link><pubDate>soon</pubDate>`),
+			item(
+				`<title>ok</title><link>${url}</link><pubDate>Wed, 04 Nov 2026 12:00:00</pubDate>`
+			),
+		].join("")}</channel></rss>`;
+		expect(RSS.normalizeDocuments(xml)).toMatchObject([
+			{ title: "ok", publishedAt: "2026-11-04T12:00:00.000Z" },
+		]);
 	});
 });
 
@@ -575,7 +613,7 @@ describe("courtlistener-dockets", () => {
 			],
 		};
 		const documents = COURTLISTENER_DOCKETS.normalizeDocuments(payload);
-		expect(documents.map(({ contentHash, ...doc }) => doc)).toEqual([
+		expect(documents.map(({ contentHash, text, ...doc }) => doc)).toEqual([
 			{
 				key: "71234567",
 				url: "https://www.courtlistener.com/docket/71234567/",
@@ -592,5 +630,6 @@ describe("courtlistener-dockets", () => {
 			},
 		]);
 		expect(JSON.stringify(documents)).not.toMatch(/Doe|Acme/);
+		expect(enrich(documents[1].text, []).eventTypes).toEqual(["litigation"]);
 	});
 });

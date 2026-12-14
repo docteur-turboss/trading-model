@@ -21,7 +21,6 @@ const selectTickerBy = {
 };
 const selectCandlesBy = {
 	symbol: jest.fn<(...args: any[]) => any>(),
-	timestamp: { after: jest.fn<(...args: any[]) => any>() },
 };
 
 jest.mock(
@@ -33,6 +32,11 @@ jest.mock(
 	() => ({ selectCandlesBy, selectLatestClosedCandles })
 );
 const selectLatestClosedCandles = jest.fn<(...args: any[]) => any>();
+const selectOrderBooks = jest.fn<(...args: any[]) => any>();
+jest.mock(
+	"../../../../../src/adapters/outbound/persistence/schema/order-book.schema",
+	() => ({ selectOrderBooks })
+);
 const findForAsset = jest.fn<(...args: any[]) => any>();
 jest.mock(
 	"../../../../../src/adapters/outbound/persistence/signal-store",
@@ -42,9 +46,9 @@ jest.mock(
 );
 
 import {
-	DEFAULT_PAGE_LIMIT,
 	decodeCursor,
 	encodeCursor,
+	MAX_BOOK_PAGE_LIMIT,
 	MAX_PAGE_LIMIT,
 	MAX_SIGNALS_PER_ANSWER,
 	SCRAPER_API,
@@ -53,7 +57,6 @@ import { FINANCIAL_ROUTES } from "../../../../../src/adapters/inbound/http/route
 import { SIGNAL_REGISTRY } from "../../../../../src/config/signal-registry";
 
 const DB = { kind: "pool" };
-const CONNECT = () => undefined;
 const AT = new Date("2026-10-28T12:00:00.000Z");
 const MARKET = { symbol: "BTCUSDT", market: "crypto", source: "binance" };
 
@@ -89,12 +92,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 
 	beforeAll(async () => {
 		const app = express();
-		app.use(
-			FINANCIAL_ROUTES(
-				{ DATABASE: DB, createDBConnection: CONNECT } as never,
-				SIGNAL_REGISTRY
-			)
-		);
+		app.use(FINANCIAL_ROUTES(DB as never, SIGNAL_REGISTRY));
 		await new Promise<void>((resolve) => {
 			server = app.listen(0, () => resolve());
 		});
@@ -148,21 +146,6 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				expect.anything()
 			);
 		});
-
-		it("queries the candles after a date, within the window", async () => {
-			selectCandlesBy.timestamp.after.mockResolvedValue([CANDLE]);
-
-			await get(
-				SCRAPER_API.candlesSince,
-				"/candles/timestamp/2026-10-28?to=2026-11-04"
-			);
-
-			expect(selectCandlesBy.timestamp.after).toHaveBeenCalledWith(
-				CONNECT,
-				Date.parse("2026-10-28"),
-				{ limit: DEFAULT_PAGE_LIMIT + 1, to: Date.parse("2026-11-04") }
-			);
-		});
 	});
 
 	describe("pages of tickers and candles (ADR-0054)", () => {
@@ -184,7 +167,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			);
 
 			expect(status).toBe(200);
-			expect(selectTickerBy.symbol).toHaveBeenCalledWith(CONNECT, "BTCUSDT", {
+			expect(selectTickerBy.symbol).toHaveBeenCalledWith(DB, "BTCUSDT", {
 				limit: 4,
 			});
 			expect(body.rows).toHaveLength(3);
@@ -205,7 +188,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				`/ticker/symbols/BTCUSDT?limit=2&after=${cursor}&from=2026-10-28&to=2026-10-29`
 			);
 
-			expect(selectTickerBy.symbol).toHaveBeenCalledWith(CONNECT, "BTCUSDT", {
+			expect(selectTickerBy.symbol).toHaveBeenCalledWith(DB, "BTCUSDT", {
 				limit: 3,
 				after: { timestamp: AT.getTime(), id: 9 },
 				from: Date.parse("2026-10-28"),
@@ -221,6 +204,7 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				"query.limit",
 			],
 			["a cursor it did not make", "after=bm90LWEtY3Vyc29y", "query.after"],
+			["a negative bound", "from=1969-12-31", "query.from"],
 		])("answers 400 for %s", async (_label, search, field) => {
 			const { status, body } = await get(
 				SCRAPER_API.candlesBySymbol,
@@ -232,6 +216,77 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 				expect.arrayContaining([expect.objectContaining({ field })])
 			);
 			expect(selectCandlesBy.symbol).not.toHaveBeenCalled();
+		});
+	});
+
+	it.each([
+		[
+			"a symbol over 32 characters",
+			SCRAPER_API.candlesBySymbol,
+			`/candles/symbols/${"A".repeat(40)}`,
+		],
+		[
+			"a symbol with a slash",
+			SCRAPER_API.candlesBySymbol,
+			"/candles/symbols/A%2FB",
+		],
+		[
+			"an invalid entry of symbols",
+			SCRAPER_API.candlesLatest,
+			"/candles/latest?symbols=BTCUSDT,bad%20one",
+		],
+	])("answers 400 for %s", async (_label, route, path) => {
+		const { status } = await get(route, path);
+
+		expect(status).toBe(400);
+	});
+
+	describe("order book window (ADR-0099)", () => {
+		const ask = (search: string) =>
+			get(
+				SCRAPER_API.orderBooksBySymbol,
+				`/order-books/symbols/NOPE?${search}`
+			);
+		const WINDOW = "from=2026-10-28&to=2026-10-29";
+		const BOOK = { ...MARKET, bids: [[1, 2]], asks: [] };
+
+		it("cuts at the limit, keeping the stored order", async () => {
+			selectOrderBooks.mockResolvedValue(
+				[1, 2, 3].map((ms) => ({ ...BOOK, timestamp: ms }))
+			);
+
+			const { body } = await ask(`${WINDOW}&limit=2`);
+
+			expect(selectOrderBooks).toHaveBeenCalledWith(
+				DB,
+				expect.objectContaining({
+					from: Date.parse("2026-10-28"),
+					to: Date.parse("2026-10-29"),
+					limit: 3,
+				})
+			);
+			expect(body.truncated).toBe(true);
+			expect(body.rows.map((row: any) => Date.parse(row.timestamp))).toEqual([
+				1, 2,
+			]);
+		});
+
+		it("answers no row for an unknown symbol or an empty window", async () => {
+			selectOrderBooks.mockResolvedValue([]);
+
+			const { body } = await ask(WINDOW);
+
+			expect(body).toEqual({ rows: [], truncated: false });
+		});
+
+		it.each([
+			"from=2026-10-29&to=2026-10-28",
+			"from=2026-10-28",
+			`${WINDOW}&limit=${MAX_BOOK_PAGE_LIMIT + 1}`,
+		])("answers 400 for %s", async (search) => {
+			const { status } = await ask(search);
+
+			expect(status).toBe(400);
 		});
 	});
 

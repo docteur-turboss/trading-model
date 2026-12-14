@@ -1,4 +1,4 @@
-import { ServiceId } from "@trading-model/primitives/primitives/general-ids";
+import { ServiceId } from "@trading-model/primitives/primitives";
 
 /**
  * SPIFFE workload identity (ADR-0011): the platform's trust domain and its

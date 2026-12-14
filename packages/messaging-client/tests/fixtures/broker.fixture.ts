@@ -1,10 +1,8 @@
-import { DeliveryMode } from "@trading-model/contracts/delivery-mode";
 import type {
 	Message,
 	MessageMetadata,
 } from "@trading-model/contracts/message-types";
 import {
-	type DurationMs,
 	InstanceId,
 	type MessageId,
 	ServiceId,
@@ -26,7 +24,6 @@ export const createMockMessage = <T = unknown>(
 			serviceName: ServiceId.of("financial-scraper"),
 			instanceId: InstanceId.of("instance-1"),
 		},
-		delivery: { mode: DeliveryMode.AtLeastOnce, ttl: 60000 as DurationMs },
 		...overrides,
 	},
 	payload,

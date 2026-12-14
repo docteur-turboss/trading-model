@@ -14,6 +14,7 @@ import {
 } from "../../application/risk-execution";
 import { metricsHandler } from "../../config/metrics";
 import type { KillTarget } from "../../domain/accounting";
+import { SYSTEM_REASONS } from "../../domain/kill-switch";
 import { RISK_API } from "./api-routes";
 
 /** Callers by route (ADR-0064 §1, ADR-0049 §1.3): the ACL lets them in, each route keeps its own. */
@@ -124,6 +125,12 @@ export function createHandlers(
 		const guarded = adminGuard(req, body);
 		if ("denied" in guarded) {
 			return guarded.denied;
+		}
+		if (SYSTEM_REASONS.includes(body.reason)) {
+			return sendResponse(
+				{ error: "reason is reserved for automatic stops" },
+				HTTP_STATUS.BAD_REQUEST
+			);
 		}
 		const { actor, target } = guarded;
 		await risk.engage(target, body.reason, actor);

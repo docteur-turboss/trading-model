@@ -30,23 +30,21 @@ Successful sessions over all sessions of trader-trainer.
 
 ## SLOs
 
+Window "none": no rule measures the target over a period; only the alert thresholds are watched.
+
 | SLI                 | Target   | Window | Alerts |
 | ------------------- | -------- | ------ | ------ |
 | Availability        | ≥ 99%    | 30d    | fast: 5xx > 14.4% over 1h and 5m (14.4x); slow: > 6% over 6h and 30m (6x) |
-| Latency P95         | ≤ 2s     | 30d    | fast: P95 > 5s over 5m; slow: P95 > 3s over 1h (single window) |
-| Message Delivery    | ≥ 99.95% | 30d    | `MessageDeliveryLowSuccessRate`: < 99.5% over 5m (no slow burn) |
-| Training Completion | ≥ 99%    | 30d    | `TrainingCompletionRateLow` (warning): < 95% over 12h; `TrainingCompletionRateCritical` (critical, pages): < 50% over 12h (no slow burn) |
-| Data Freshness      | ≤ 15 min | 30d    | `MarketDataStale`: no candle persisted over 15m, for 5m (fires at 20 min) |
+| Latency P95         | ≤ 2s     | none   | fast: P95 > 5s over 5m; slow: P95 > 3s over 1h (single window) |
+| Message Delivery    | ≥ 99.95% | none   | `MessageDeliveryLowSuccessRate`: < 99.5% over 5m (no slow burn) |
+| Training Completion | ≥ 99%    | none   | `TrainingCompletionRateLow` (warning): < 95% over 12h; `TrainingCompletionRateCritical` (critical, pages): < 50% over 12h (no slow burn) |
+| Data Freshness      | ≤ 15 min | none   | `MarketDataStale`: no candle persisted over 15m, for 5m (fires at 20 min) |
 
-The Message Delivery and Training SLOs have no slow-burn alert: their
-traffic is low and bursty, so a 1h ratio flaps (a slow burn needs a
-minimum-volume guard first).
+The Message Delivery and Training SLOs have no slow-burn alert: their traffic is low and bursty, so a 1h ratio flaps (a slow burn needs a minimum-volume guard first).
 
 The burn-rate rules and the budget read the recording rules `slo:sli_error:ratio_rate{5m,30m,1h,6h,30d}`, which fall back to the blackbox probe failure rate of the same `job` when a service receives no requests (full outage); `ratio_rate30d` is the 30-day mean of `ratio_rate1h`, not weighted by traffic.
 
-Availability alerts are multi-window: the long and the short window must both
-exceed the burn rate times the 1% budget (about 7 h 12 min over 30 days). A
-quantile has no budget to burn, so latency alerts are single-window.
+Availability alerts are multi-window: the long and the short window must both exceed the burn rate times the 1% budget (about 7 h 12 min over 30 days). A quantile has no budget to burn, so latency alerts are single-window.
 
 ## Outside working hours
 
@@ -56,8 +54,8 @@ escalation; the losses below are accepted.
 - **Covered hours:** Monday to Friday, 09:00-19:00 Europe/Paris, public
   holidays excluded. Inside them, the targets of
   [on-call.md](on-call.md#responsibilities) apply (15 min L1, 1 hour L2).
-- **Outside them:** best effort. Pushover still repeats a `critical` alert
-  until it is acknowledged, but nobody is expected to answer. Target: reaction
+- **Outside them:** best effort. Pushover repeats a `critical` alert
+  until it is acknowledged (at most 3 h per page), but nobody is expected to answer. Target: reaction
   at the start of the next covered period (Monday 09:00 for a Friday-night
   incident), so an incident can last up to about 62 hours (Friday 19:00 to
   Monday 09:00).
@@ -75,7 +73,7 @@ good (point-in-time sources, ADR-0036).
 | Data | Lost when the outage lasts longer than | Why |
 | ---- | -------------------------------------- | --- |
 | `nws-kansas-wheat-belt` | 1 hour (each missed hourly run) | latest observation only |
-| `twelvedata-daily-prices` | 10 sessions of missed runs, about 2 weeks (01:30 UTC, Tuesday to Saturday) | `outputsize=10`: the last 10 sessions, each run re-reads them (same id, stored once) |
+| `twelvedata-daily-prices` | 10 sessions of missed runs, about 2 weeks (01:30 UTC, Tuesday to Saturday) | `outputsize=10`: the last 10 sessions, each run re-reads them (same id, stored once); `signal-backfill` reloads older ones |
 | Binance trades, order books, tickers | any outage | snapshots of the moment, no history fetched |
 | `ecb-*` | 5 observations (about a week for daily series) | `lastNObservations=5` |
 | `nasa-power-crop-regions`, `wikipedia-pageviews`, `federal-register-documents` | 7 days | window `{date-8}` to `{date-1}` |
@@ -89,10 +87,12 @@ good (point-in-time sources, ADR-0036).
 | Binance candles | not lost | each series restarts from its newest stored candle (`market_candles`) |
 
 The table follows `services/financial-scraper/src/config/signal-registry.json`:
-a new source gets a row here. No source has a `history` block yet, so
-`signal-backfill` cannot recover a gap.
+a new source gets a row here. Only `twelvedata-daily-prices` has a `history`
+block: `signal-backfill` cannot recover a gap of another source.
 
 ## Error Budget Policy
+
+Availability only: it is the one SLO with a measured budget.
 
 1. **Budget remaining > 50%:** Proceed with normal deployments.
 2. **Budget 20–50%:** Freeze non-critical features; prioritise reliability work.

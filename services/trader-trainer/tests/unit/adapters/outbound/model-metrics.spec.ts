@@ -80,15 +80,12 @@ const STORED = {
 
 async function publishedMessage(scores?: number[], stored = STORED) {
 	const posted: { payload: Record<string, unknown>; metadata: any }[] = [];
-	const publisher = new ModelPublisher(
-		{
-			publish: (payload: Record<string, unknown>, metadata: unknown) => {
-				posted.push({ payload, metadata });
-				return Promise.resolve();
-			},
-		} as never,
-		{ trainerId: "trader-trainer", instanceId: "trader-trainer-1" }
-	);
+	const publisher = new ModelPublisher({
+		publish: (_topic, payload, metadata) => {
+			posted.push({ payload: payload as Record<string, unknown>, metadata });
+			return Promise.resolve();
+		},
+	});
 	await publisher.publish("BTCUSDT" as never, summaryOf(scores), stored);
 	return posted[0];
 }
@@ -142,7 +139,7 @@ describe("training.model.published identity of the artifact", () => {
 		const message = await publishedMessage();
 		expect(message.payload).toMatchObject(STORED);
 		expect(message.payload).not.toHaveProperty("role");
-		expect(message.metadata.delivery.requireSubscriber).toBe(true);
+		expect(message.metadata.requireSubscriber).toBe(true);
 	});
 
 	it("an analyst carries role analyst in the event and the manifest, with its class bounds (ADR-0076 §7)", async () => {
@@ -187,7 +184,7 @@ describe("admission of a model (ADR-0069)", () => {
 		["below the Sharpe threshold", 1, [5, 4, 3, 2], false],
 		["below buy and hold on the same bars", 100, [1, 2, 3, 4], false],
 	])("%s: admissible %s", (_case, perYear, prices, admissible) => {
-		const admission = assessAdmission(testMeta(perYear), bars(prices));
+		const admission = assessAdmission(testMeta(perYear), bars(prices), 1);
 		expect(admission?.admissible).toBe(admissible);
 		expect(admission?.evaluatedOn).toBe("test");
 		expect(admission?.criteria.sharpe).toBeCloseTo(
@@ -211,7 +208,7 @@ describe("admission of a model (ADR-0069)", () => {
 			const curve = new EpisodeScores(CURVE.values.map((v) => v * scale));
 			const meta = { evaluatedOn: "test", pnlCurve: curve, barsPerYear: 100 };
 			expect(
-				assessAdmission(meta as never, bars([5, 4, 3, 2]))?.admissible
+				assessAdmission(meta as never, bars([5, 4, 3, 2]), 1)?.admissible
 			).toBe(ok);
 		}
 	);
@@ -227,16 +224,23 @@ describe("admission of a model (ADR-0069)", () => {
 			first?.criteria.sharpe as number
 		);
 		expect(late?.admissible).toBe(false);
+		// Unknown rank (store unreadable): refused, not a zero penalty.
+		expect(assessAdmission(meta, bars([5, 4, 3, 2]), undefined)).toMatchObject({
+			admissible: false,
+			criteria: first?.criteria,
+		});
 	});
 
 	it("is never admissible when the model never traded", () => {
 		const meta = { ...(testMeta(100) as object), trades: 0 } as never;
-		expect(assessAdmission(meta, bars([5, 4, 3, 2]))?.admissible).toBe(false);
+		expect(assessAdmission(meta, bars([5, 4, 3, 2]), 1)?.admissible).toBe(
+			false
+		);
 	});
 
 	it("gives no verdict on validation metrics, which the selection read", () => {
 		const meta = { ...(testMeta(100) as object), evaluatedOn: "validation" };
-		expect(assessAdmission(meta as never, bars([5, 4]))).toBeUndefined();
+		expect(assessAdmission(meta as never, bars([5, 4]), 1)).toBeUndefined();
 	});
 
 	// 525 600: one-minute bars need 30 days of them; 252: daily bars a year, not 1440.
@@ -249,7 +253,7 @@ describe("admission of a model (ADR-0069)", () => {
 		(perYear, tooFew, enough) => {
 			const prices = [5, 4, 3, 2];
 			expect(
-				assessAdmission(testMeta(perYear), bars(prices, tooFew))
+				assessAdmission(testMeta(perYear), bars(prices, tooFew), 1)
 			).toBeUndefined();
 			expect(
 				assessAdmission(testMeta(perYear), bars(prices, enough), 2)?.attempt
@@ -258,7 +262,7 @@ describe("admission of a model (ADR-0069)", () => {
 	);
 
 	it("the manifest carries the verdict, the replay window and the simulator", () => {
-		const admission = assessAdmission(testMeta(100), bars([5, 4, 3]));
+		const admission = assessAdmission(testMeta(100), bars([5, 4, 3]), 1);
 		const window = { from: 0, testFrom: 600, to: 720 };
 		const manifest = manifestOf({ admission, window });
 		expect(manifest.admission).toEqual(admission);

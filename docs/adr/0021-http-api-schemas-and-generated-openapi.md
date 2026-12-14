@@ -7,7 +7,7 @@
 
 ## Context
 
-The 13.09 audit recommends generating the OpenAPI from Zod to stop the drift between the documented API and the runtime. Part of that drift is already guarded: `scripts/api-contract.mjs` (`bun run api:check`) generates `docs/services/openapi/api-gateway.yaml` from the Express routes, so a documented **path** cannot point to a route that does not exist. Nothing guarded the **shapes**: on 2026-10-28 the spec had no request body, no query schema and no response schema, and most of the 27 routes of `PUBLIC_ROUTES` parsed input by hand or not at all.
+The 13.09 audit recommends generating the OpenAPI from Zod to stop the drift between the documented API and the runtime. Part of that drift is already guarded: `scripts/api-contract.mjs` (`bun run api:check`) generates the gateway OpenAPI from the Express routes, so a documented **path** cannot point to a route that does not exist. Nothing guarded the **shapes**: on 2026-10-28 the spec had no request body, no query schema and no response schema, and most of the 27 routes of `PUBLIC_ROUTES` parsed input by hand or not at all.
 
 Three facts constrain where the schemas can live and how they are checked:
 
@@ -48,7 +48,7 @@ The registry entry is what mounts the route: a helper in `@trading-model/http` (
 
 ### 4. Generated OpenAPI
 
-`scripts/api-contract.mjs` keeps its AST checks and runs under bun, which imports the TypeScript registries directly (tooling only, not a runtime dependency between workspaces). For each route of `PUBLIC_ROUTES` it emits the parameters, request body and responses from the registry entry, as named `components/schemas`, OpenAPI 3.0.3 (`target: "openapi-3.0"`). `bun run api:check` fails when the spec is stale and when a public route has no registry entry; during the migration, routes still without one are listed in `scripts/api-contract-known-gaps.json`, which may only shrink. Service-to-service routes have entries too; they are published per service in `docs/services/openapi/internal/<service>.yaml`, never in the gateway spec.
+`scripts/api-contract.mjs` keeps its AST checks and runs under bun, which imports the TypeScript registries directly (tooling only, not a runtime dependency between workspaces). For each route of `PUBLIC_ROUTES` it emits the parameters, request body and responses from the registry entry, as named `components/schemas`, OpenAPI 3.0.3 (`target: "openapi-3.0"`). `bun run api:check` builds the spec and fails when a public route has no registry entry; during the migration, routes still without one are listed in `scripts/api-contract-known-gaps.json`, which may only shrink. Service-to-service routes have entries too (checked), never in the gateway spec.
 
 ### 5. Responses are verified in tests, not in production
 
@@ -68,6 +68,7 @@ Done 2026-10-28 to 2026-10-29, one service at a time (step detail: `git show d6d
 - The platform error handler answers `{ "error": ... }` and `"Internal server error"` for an error that is not an `AppError`, the message staying in the logs.
 - **Accepted 2026-10-29**: the `schemas` ratchet of `scripts/api-contract-known-gaps.json` is empty, `bun run api:check` keeps it so.
 - **2026-12-09**: the empty `scripts/api-contract-known-gaps.json` was removed (owner decision, #3662): `bun run api:check` now fails on any broken entry, with no list.
+- **2026-12-12**: the spec is no longer committed (owner decision, #3905, like the TypeDoc HTML of ADR-0037): `bun run api:write` writes it into the git-ignored `docs/services/openapi/`; the internal per-service specs and the oasdiff check of ADR-0061 are gone.
 
 ## Alternatives Considered
 

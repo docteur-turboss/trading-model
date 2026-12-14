@@ -1,15 +1,17 @@
 name: Mutation Testing
 
 # Weekly Stryker run (issue #656). Not part of the PR gates or pre-push.
-# Triggers: schedule and workflow_dispatch run the 7 shards (no push: `matrix.exclude` cannot
+# Triggers: schedule and workflow_dispatch run the 10 shards (no push: `matrix.exclude` cannot
 # filter on `name`, GitHub rejected the file, issue #3141; the weekly run covers risk-execution, #2741).
 # Scope: trader-trainer `src/domain/**`, model-runtime `src/env/**` (portfolio simulator, ADR-0066),
 # `src/replay.ts`, `src/agent/**`, `src/features/signal-features.ts` and `src/neural-network/{activation,normalizers}.ts`, risk-execution
-# `src/domain/**` (issue #2103) and decision-consumer `src/application/decide.ts` + `src/domain/**`
-# (issue #2742).
+# `src/domain/**` (issue #2103) + `src/application/**` (without telemetry and index), decision-consumer
+# `src/application/decide.ts` + `src/domain/**` (issue #2742), and the security code (issue #4067):
+# audit-logger hash chain, api-gateway API keys and auth, runtime-http mTLS checks.
 # `break` 60 per shard, 50 for the two GA shards (MUTATION_BREAK, read by
 # services/trader-trainer/stryker.config.mjs; model-runtime sets 70, risk-execution 80 and
-# decision-consumer 65 in their config). A single run over all of `src/domain` stalled at 38 %
+# decision-consumer 65, audit-logger 74, api-gateway 88 and runtime-http 71 in their config).
+# A single run over all of `src/domain` stalled at 38 %
 # after 1 h (genetic-algorithm / neural-network mutants are slow), so the
 # domain is sharded: one job, and one time budget, per shard.
 # Incremental (issue #1813): each shard caches its Stryker incremental file and
@@ -64,11 +66,23 @@ jobs:
           - name: risk-execution-domain
             dir: services/risk-execution
             break: 80
-            mutate: 'src/domain/**/*.ts'
+            mutate: 'src/domain/**/*.ts,src/application/**/*.ts,!src/application/telemetry.ts,!src/application/index.ts'
           - name: decision-consumer
             dir: services/decision-consumer
             break: 65
             mutate: 'src/application/decide.ts,src/domain/**/*.ts'
+          - name: audit-logger-chain
+            dir: services/audit-logger
+            break: 74
+            mutate: 'src/domain/audit-chain.ts,src/application/audit-chain/chain-audit.ts'
+          - name: api-gateway-auth
+            dir: services/api-gateway
+            break: 88
+            mutate: 'src/shared/api-keys.ts,src/adapters/inbound/auth.ts'
+          - name: runtime-http-mtls
+            dir: packages/runtime-http
+            break: 71
+            mutate: 'src/mtls-auth.ts,src/mtls-authorization.ts'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

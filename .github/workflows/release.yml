@@ -132,7 +132,7 @@ jobs:
           GH_TOKEN: ${{ secrets.ENVIRONMENT_READ_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Secret ENVIRONMENT_READ_TOKEN is not set: the protection of environment release cannot be checked, no image is published. See docs/deployment/DEPLOY.md (Protect the production environment)."
+            echo "::error::Secret ENVIRONMENT_READ_TOKEN is not set: the protection of environment release cannot be checked, no image is published. See docs/deployment/DEPLOY.md (Protect the environments)."
             exit 1
           fi
           node scripts/check-environment-protection.mjs release "$GITHUB_REPOSITORY"

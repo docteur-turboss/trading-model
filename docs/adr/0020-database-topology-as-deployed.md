@@ -31,7 +31,7 @@ Record the topology as deployed, including what it does not provide.
 | Failover | none | **none** |
 | Protection against data loss | encrypted daily backups (`scripts/backup-lib.sh`), restore drills | same |
 
-Schema, keys and query patterns (composite primary keys, `ts-sql-query`, migrations by `scripts/migrate.mjs`) are unchanged from ADR-0004.
+Schema, keys and query patterns (composite primary keys, raw SQL over `mysql2`, migrations by `scripts/migrate.mjs`) are unchanged from ADR-0004.
 
 ### MongoDB (audit-logger, dlq-service)
 

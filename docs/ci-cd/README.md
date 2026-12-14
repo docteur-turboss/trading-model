@@ -28,4 +28,4 @@ The cluster pulls the images itself: make the GHCR packages public, or give the 
 ## References
 
 - [Docker Standards](../deployment/DOCKER.md), [Deployment Guide](../deployment/DEPLOY.md)
-- [PR Standards](../standards/pr-standards.md), [Quality Gates](../standards/quality-gates.md), [Workflow](../contributing/workflow.md)
+- [Workflow](../contributing/workflow.md) (commits, PRs, review), hooks `.husky/commit-msg` and `.husky/pre-push`

@@ -22,15 +22,14 @@ async function _main(): Promise<number> {
 	);
 	const { closeDatabase, DATABASE } = await import("../config/db.js");
 	try {
-		for (const book of await selectOrderBooks(
-			DATABASE,
+		for (const book of await selectOrderBooks(DATABASE, {
 			symbol,
 			market,
 			source,
-			start,
-			end,
-			Number(limit)
-		)) {
+			from: start,
+			to: end,
+			limit: Number(limit),
+		})) {
 			console.log(JSON.stringify(book));
 		}
 		return 0;

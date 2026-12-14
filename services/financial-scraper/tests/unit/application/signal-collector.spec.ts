@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Signal } from "@trading-model/contracts/wire/signals";
 
@@ -99,6 +100,7 @@ const DOCUMENT = {
 	key: "g1",
 	url: "https://a.test/1",
 	title: "t",
+	text: "Acme sued",
 	publishedAt: null,
 	contentHash: "h",
 	language: null,
@@ -122,7 +124,10 @@ function collector(
 			newestBySource: jest.fn<(...args: any[]) => any>(),
 		},
 		assets: new Map(),
-		documents: { save: saveDocuments },
+		documents: {
+			save: saveDocuments,
+			findSince: jest.fn(async () => []),
+		},
 		now: () => clock,
 		sleep,
 		...overrides,
@@ -247,18 +252,65 @@ describe("SignalCollector", () => {
 
 		await collector().collect(source);
 
-		const { key, ...record } = DOCUMENT;
+		const { key, text, ...record } = DOCUMENT;
 		expect(saveDocuments).toHaveBeenCalledWith([
 			{
 				...record,
 				id: expect.stringMatching(/^[0-9a-f]{64}$/),
 				sourceId: "test-source",
+				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
 			},
 		]);
-		expect(save).not.toHaveBeenCalled();
+		// No observation, only the aggregates of the day (none here).
+		expect(save.mock.calls).toEqual([[[]]]);
 		await expect(
 			collector().backfillPage(source, source.requests[0])
 		).rejects.toThrow("no backfill");
+	});
+
+	it("classes every document of an all-litigation source as litigation", async () => {
+		const adapters = new Map<string, DocumentAdapter>([
+			[
+				"test-documents",
+				{
+					dimensions: ["social"],
+					normalizeDocuments: () => [{ ...DOCUMENT, text: "Acme" }],
+				},
+			],
+		]);
+
+		await collector({ adapters }).collect({
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			allLitigation: true,
+		});
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				enrichment: expect.objectContaining({ eventTypes: ["litigation"] }),
+			}),
+		]);
+	});
+
+	it("stores no title and no URL path for a source that names persons", async () => {
+		const source = {
+			...ONE_REQUEST,
+			adapter: "test-documents",
+			namesPersons: true,
+		};
+
+		await collector().collect(source);
+
+		expect(saveDocuments).toHaveBeenCalledWith([
+			expect.objectContaining({
+				title: "",
+				url: "https://a.test",
+				contentHash: DOCUMENT.contentHash,
+				id: createHash("sha256")
+					.update(JSON.stringify(["test-source", DOCUMENT.key]))
+					.digest("hex"),
+			}),
+		]);
 	});
 
 	it("does not count, log or quarantine a request cut in flight", async () => {
@@ -303,6 +355,7 @@ describe("SignalCollector", () => {
 			const recent = days.slice(2);
 			let price = 100;
 			const urls: string[] = [];
+			const froms: number[] = [];
 			normalize.mockImplementation((rows) => rows as Observation[]);
 			const instance = collector({
 				workers: {
@@ -336,11 +389,12 @@ describe("SignalCollector", () => {
 							stored.set(row.id, row);
 						}
 					},
-					// Every stored row is older than the received window.
-					findForAsset: async () =>
-						[...stored.values()].sort((a, b) =>
-							a.observedAt.localeCompare(b.observedAt)
-						),
+					findForAsset: async ({ from }: { from: number }) => {
+						froms.push(from);
+						return [...stored.values()]
+							.filter((row) => Date.parse(row.observedAt) >= from)
+							.sort((a, b) => a.observedAt.localeCompare(b.observedAt));
+					},
 				},
 			} as never);
 			const source = {
@@ -357,11 +411,14 @@ describe("SignalCollector", () => {
 			await instance.collect(source);
 			recent.splice(0, recent.length, ...days.slice(2));
 			urls.length = 0;
+			froms.length = 0;
 
 			price = 100 * ratio;
 			await instance.collect(source);
 
 			expect(urls).toHaveLength(1 + pages);
+			// The whole history is read for a rewrite only.
+			expect(froms.includes(0)).toBe(pages > 0);
 			expect(sleep).toHaveBeenCalledTimes(pages);
 			const values = [...stored.values()].map((row: any) => row.payload.value);
 			expect([values.at(-1), values[0]]).toEqual(closes);

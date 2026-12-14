@@ -1,5 +1,5 @@
 # Values of the cert-manager-csi-driver chart (ADR-0011), rendered and applied by
-# an admin with scripts/deploy-identity.sh cluster, in the cert-manager namespace.
+# deploy/k8s/scripts/release.sh cluster-prereqs, in the cert-manager namespace.
 # The pods mount the volume `csi.cert-manager.io` (chart deploy/helm/trading-model):
 # the driver requests their certificate from the Issuer spiffe-ca of their namespace
 # (deploy/k8s/infra/spiffe-ca.yaml) and renews it before expiry.

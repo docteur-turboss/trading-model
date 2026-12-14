@@ -13,7 +13,7 @@ for (const result of ["stored", "skipped", "error"] as const) {
 	MODEL_ARTIFACTS_TOTAL.inc({ result }, 0);
 }
 
-/** Stored models whose publication failed (issue #1739): the leader retries every cycle. */
+/** Stored models whose publication failed (issue #1739): retried every cycle. */
 export const MODEL_PUBLISH_FAILURES_TOTAL = new promClient.Counter({
 	name: "tt_model_publish_failures_total",
 	help: "Failed publications of a stored model on the bus",
@@ -36,6 +36,12 @@ export const TRAINING_SESSIONS_TOTAL = new promClient.Counter({
 	labelNames: ["result"] as const,
 });
 
+// A counter without labels exists at 0 from startup (alert TrainerTimeBudgetExceeded).
+export const TIME_BUDGET_STOPS_TOTAL = new promClient.Counter({
+	name: "tt_time_budget_stops_total",
+	help: "GA runs stopped by their time budget",
+});
+
 export const TRAINING_DURATION_SECONDS = new promClient.Histogram({
 	name: "tt_training_duration_seconds",
 	help: "Duration of a training session in seconds",
@@ -47,11 +53,6 @@ export const GENOME_EVALUATION_SECONDS = new promClient.Histogram({
 	name: "tt_genome_evaluation_seconds",
 	help: "Duration of the evaluation of one genome on every window",
 	buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10],
-});
-
-export const TRAINING_LEADER = new promClient.Gauge({
-	name: "tt_training_leader",
-	help: "1 while this instance holds the trainer lease and trains, 0 otherwise (ADR-0058; alert TrainerNoLeader)",
 });
 
 export const TRAINING_STATUS = new promClient.Gauge({

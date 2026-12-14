@@ -4,10 +4,12 @@ import {
 	type Signal,
 } from "@trading-model/contracts/wire/signals";
 import { ServiceId, URLString } from "@trading-model/primitives/primitives";
-import { HostPort } from "@trading-model/primitives/service-identity";
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
 import type { TlsPaths } from "@trading-model/runtime-http/config/tls-paths";
-import { HttpClient } from "@trading-model/runtime-http/http-client";
+import {
+	HttpClient,
+	serviceUrl,
+} from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 
 /** Stored signals of an asset, served by the scraper (ADR-0036). */
@@ -29,19 +31,16 @@ export interface SignalHistoryPort {
 export class ScraperSignalHistory implements SignalHistoryPort {
 	private readonly _http: HttpClient;
 
-	constructor(
-		tls: TlsPaths,
-		private readonly _find: (name: ServiceInstanceName) => Promise<HostPort>
-	) {
+	constructor(tls: TlsPaths) {
 		this._http = HttpClient.createWithTls(tls);
 	}
 
 	async assets(): Promise<Asset[]> {
-		const target = await this._find(
-			ServiceInstanceName.FinancialScraperService
-		);
 		const answer = await this._http.get(
-			URLString.of(`https://${HostPort.toAddress(target)}/v2/signals/assets`),
+			serviceUrl(
+				ServiceInstanceName.FinancialScraperService,
+				"/v2/signals/assets"
+			),
 			{ serviceName: ServiceId.of("financial-scraper") },
 			z.object({ assets: z.array(Asset) })
 		);
@@ -56,10 +55,10 @@ export class ScraperSignalHistory implements SignalHistoryPort {
 		from: number,
 		to: number
 	): Promise<Signal[]> {
-		const target = await this._find(
-			ServiceInstanceName.FinancialScraperService
+		const base = serviceUrl(
+			ServiceInstanceName.FinancialScraperService,
+			`/v2/signals/assets/${assetId}`
 		);
-		const base = `https://${HostPort.toAddress(target)}/v2/signals/assets/${assetId}`;
 		const end = to + 1; // the route's `to` is exclusive
 		const seen = new Set<string>();
 		const signals: Signal[] = [];

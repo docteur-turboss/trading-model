@@ -18,7 +18,7 @@
 #       helm upgrade --install --atomic --wait of the chart with values.yaml, then values-<env>.yaml
 #       of each <env>, the release digests and the signal registry. The hooks run the migrations.
 #   release.sh template <registry> <digests-file> <env>... [-- <helm args>]
-#       The same chart, rendered (preflight dry-run, cluster prerequisites).
+#       The same chart, rendered (cluster prerequisites check).
 #   release.sh mysql-users <ns> <registry> <digests-file> <env>... [-- <helm args>]
 #       The db-migrate-user Job of the chart alone: binds the MySQL users to their client
 #       certificates, or recreates them on an empty MySQL (restore).
@@ -30,10 +30,8 @@
 #       Applies the db-index-build Job (ADR-0088) and goes on: the build outlasts the deploy.
 #   release.sh apply-secrets <ns> < secret.yaml
 #       Applies Secret trading-model-secrets, decrypted from the SOPS file of the overlay, before the migrations.
-#   release.sh dry-run <ns> <node-agents-dir> < rendered.yaml
-#       Preflight (issue #805): `kubectl apply --dry-run=server` of the overlay and chart render on
-#       stdin, cluster scope + node agents with CLUSTER_KUBECONFIG, the rest with the current context
-#       (ADR-0041). Nothing is changed; Jobs are left out (the hooks recreate them).
+#   release.sh cluster-prereqs
+#       Applies the Prometheus Operator CRDs and the cert-manager CSI driver, pinned (cluster admin).
 #   release.sh pre-migrate-backup <ns> <job> <environment>
 #       MySQL dump from the db-backup CronJob before the migrations, waited for.
 #   release.sh schema-check <ns> <migrations-dir>
@@ -142,6 +140,26 @@ helm_args() {
 	HELM_ARGS+=(-f "$values" --set-file "signalRegistry=$ROOT/services/financial-scraper/src/config/signal-registry.json" "$@")
 }
 
+# shortcut: the first Helm deploy (--take-ownership) kept what the kustomize Deployments had and the
+# chart never rendered: the SPIRE sidecar (its SVID gates every pod start) and volumes, the Mongo client
+# and Sentinel password. Helm never removes them, so strip them in the rollout of the next upgrade
+# (issue #4206); remove once every environment has run it.
+strip_adopted() {
+	local ns="$1" d adopted
+	adopted="$(kubectl get deployment -n "$ns" -o json |
+		jq -r '.items[] | select(any(.spec.template.spec.initContainers[]?; .name == "spiffe-helper")) | .metadata.name')" || return 1
+	for d in $adopted; do
+		kubectl patch deployment "$d" -n "$ns" --type strategic -p "$(jq -nc --arg c "$d" '
+			def drop($k): map({($k): ., "$patch": "delete"});
+			{spec: {template: {spec: {
+				initContainers: (["spiffe-helper"] | drop("name")),
+				volumes: (["spiffe-helper-config", "spire-agent-socket", "svid", "mongo-tls"] | drop("name")),
+				containers: [{name: $c,
+					env: (["MONGO_USERNAME", "MONGO_PASSWORD", "REDIS_SENTINEL_PASSWORD"] | drop("name")),
+					volumeMounts: (["/run/spire/svid", "/etc/mongo-tls"] | drop("mountPath"))}]}}}}')" || return 1
+	done
+}
+
 # A failed upgrade (hook, rollout, timeout) is rolled back by --atomic to the previous revision.
 app() {
 	local ns="$1" first=()
@@ -151,7 +169,14 @@ app() {
 	# without --atomic: a failed install would uninstall what it adopted. Remove after the first Helm release.
 	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
 	[ ${#first[@]} -gt 0 ] || first=(--atomic)
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}"
+	[ "${first[0]}" = --take-ownership ] || strip_adopted "$ns" || return 1
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}" || return 1
+	# shortcut: the releases up to 3.6.0 ran a collector Deployment and Leases the chart
+	# no longer renders, and the scraper HPA and PDB; remove once no environment runs such a release.
+	kubectl delete -n "$ns" --ignore-not-found deployment/financial-scraper-collector service/financial-scraper-collector \
+		serviceaccount/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer \
+		role/financial-scraper-collector-lease rolebinding/financial-scraper-collector-lease role/trader-trainer-lease \
+		rolebinding/trader-trainer-lease hpa/financial-scraper-hpa pdb/financial-scraper-pdb
 }
 
 template() {
@@ -165,7 +190,7 @@ wait_infra() {
 		kubectl rollout status "statefulset/$sts" -n "$ns" "$t" || return 1
 	done
 	# Mounted by the migration hooks (issue #767) and the bus clients (ADR-0047). Waits on the
-	# Certificate (cert-manager object), not on its Secret: deploy-app does not read them (issue #2791).
+	# Certificate (cert-manager object), not on its Secret.
 	for cert in mysql-client-root mysql-client-migrator mysql-client-retention redis-tls; do
 		kubectl wait --for=condition=Ready "certificate/$cert" -n "$ns" "$t" || return 1
 	done
@@ -234,7 +259,7 @@ render() {
 	rm -f "$rendered"
 }
 
-# The observability charts, pinned (their CRDs: deploy-identity.sh cluster), and what they read
+# The observability charts, pinned (their CRDs: cluster-prereqs), and what they read
 # from the files compose mounts too: alert rules, Alertmanager config, Grafana provisioning.
 monitoring() {
 	local overlay="$1" ns="$2" infra="$ROOT/deploy/k8s/infra" repo=https://prometheus-community.github.io/helm-charts extra=() sum
@@ -256,57 +281,13 @@ monitoring() {
 	kubectl create configmap grafana-dashboards -n "$ns" --from-file="$infra/dashboards" --dry-run=client -o yaml
 }
 
-# Without `bind`, the server refuses a RoleBinding whose Role is not persisted yet: a new
-# Role is dry-run (its rights are checked), its binding is left to the deploy.
-dry_run_apply() {
-	local roles
-	roles=$(kubectl get roles -n "$1" -o name) || return 1
-	awk -v roles=" $(echo $roles) " '
-function flush() {
-	if (kind == "Role" && !index(roles, "/" name " ")) added[name] = 1
-	if (kind == "RoleBinding" && (ref in added)) print "::notice::RoleBinding " name " not dry-run: its Role is new" > "/dev/stderr"
-	else if (doc != "" && !(kind == "Job")) { printf "%s%s", sep, doc; sep = "---\n" }
-	doc = ""; kind = ""; name = ""; ref = ""
-}
-/^[^ -]/ { inref = /^roleRef:/ }
-inref && /^  name:[ \t]/ { ref = $2 }
-/^---[ \t]*$/ { flush(); next }
-/^kind:[ \t]/ && kind == "" { kind = $2 }
-/^  name:[ \t]/ && name == "" { name = $2 }
-{ doc = doc $0 "\n" }
-END { flush() }
-' | kubectl apply --dry-run=server -n "$1" -f -
-}
-
-# Server-side dry-run of what "Apply cluster-scope objects", "Apply node
-# agents" and "Apply the overlay" send, each with its own identity: admission,
-# schemas, immutable fields and RBAC are checked by the API server, nothing is
-# persisted. The init Jobs are left out: the real deploy deletes them first.
-dry_run() {
-	local ns="$1" agents="$2" rendered split out
-	: "${CLUSTER_KUBECONFIG:?release.sh dry-run: CLUSTER_KUBECONFIG must name the deploy-cluster kubeconfig}"
-	split="$ROOT/scripts/split-cluster-scope.sh"
-	rendered="$(cat)"
-	[ -n "$rendered" ] || {
-		echo "release.sh: no manifest on stdin" >&2
-		return 64
-	}
-	echo "Cluster-scope objects (deploy-cluster):"
-	bash "$split" cluster <<<"$rendered" | KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl apply --dry-run=server -f -
-	echo "Node agents (deploy-cluster):"
-	agents="$(kubectl kustomize "$agents")"
-	KUBECONFIG="$CLUSTER_KUBECONFIG" dry_run_apply "$(sed -n '/^  namespace: /{s///p;q}' <<<"$agents")" <<<"$agents"
-	# Only NotFound means "first deploy": Forbidden or an unreachable API fails.
-	if ! out=$(KUBECONFIG="$CLUSTER_KUBECONFIG" kubectl get namespace "$ns" -o name 2>&1); then
-		grep -q NotFound <<<"$out" || {
-			echo "$out" >&2
-			return 1
-		}
-		echo "::warning::Namespace $ns does not exist yet (first deploy): the application part is not dry-run, the deploy creates it"
-		return 0
-	fi
-	echo "Overlay and chart (deploy-app):"
-	bash "$split" app <<<"$rendered" | dry_run_apply "$ns"
+# Helm never upgrades CRDs: the Prometheus Operator ones at the operator version of the chart
+# (server-side: too big for apply). The CSI driver issues the SPIFFE certificates of the pods (ADR-0011).
+cluster_prereqs() {
+	helm template prometheus-operator-crds prometheus-operator-crds --version 33.0.2 \
+		--repo https://prometheus-community.github.io/helm-charts | kubectl apply --server-side --force-conflicts -f - || return 1
+	helm template cert-manager-csi-driver cert-manager-csi-driver --version v0.16.1 --repo https://charts.jetstack.io \
+		-n cert-manager -f "$ROOT/deploy/k8s/csi-driver/values.yaml" | kubectl apply -f -
 }
 
 # A destructive migration cannot be undone by migrate-down or the rollback: this dump is the restore point.
@@ -437,8 +418,7 @@ API_CHECK_PATH="/v1/trader-trainer/training-status"
 
 # Authenticated GET of API_CHECK_PATH through edge-proxy with the key of Secret gateway-canary-key
 # (deploy.yml, GitHub environment secret GATEWAY_CANARY_KEY: the secret part of a gateway API key,
-# so deploy-app need not read trading-model-secrets, issue #2791). Prints the key on success
-# (verify-release reuses it); logs go to stderr. Shared by smoke-test and verify-release.
+# issue #2791). Prints the key on success (verify-release reuses it); logs go to stderr. Shared by smoke-test and verify-release.
 api_check() {
   local key code
   key="$(kubectl get secret -n "$NAMESPACE" gateway-canary-key -o jsonpath='{.data.GATEWAY_CANARY_KEY}' | base64 -d)"
@@ -517,8 +497,8 @@ cmd_smoke_test() {
   fi
 }
 
-# ADR-0057: the collector Lease passes from the old pod to the new one during
-# the rollout (a gap of seconds); this checks the result. Success is the new
+# A rollout stops the scraper pod before starting the new one (Recreate, a gap of
+# about a minute); this checks the result. Success is the new
 # pod persisting candles again (fs_candles_persisted_total > 0: the
 # counter starts at 0 in a new pod, and MarketDataStale watches its increase).
 # MARKET_DATA_RECOVERY_TIMEOUT seconds (default 600); on timeout exit 1, or only
@@ -526,9 +506,9 @@ cmd_smoke_test() {
 cmd_verify_market_data() {
   local timeout="${MARKET_DATA_RECOVERY_TIMEOUT:-600}" mode="${MARKET_DATA_RECOVERY_MODE:-fail}"
   local deadline=$((SECONDS + timeout)) persisted="" metrics="" last_err="no attempt made"
-  log "Waiting up to ${timeout}s for the collector to persist candles..."
+  log "Waiting up to ${timeout}s for financial-scraper to persist candles..."
   while [[ "$SECONDS" -lt "$deadline" ]]; do
-    if metrics="$(svid_get deployment/financial-scraper-collector financial-scraper-collector https://localhost:3000/metrics 2>&1)"; then
+    if metrics="$(svid_get deployment/financial-scraper financial-scraper https://localhost:3000/metrics 2>&1)"; then
       persisted="$(printf '%s\n' "$metrics" | awk '/^fs_candles_persisted_total/ {s += $NF} END {print s + 0}')"
       last_err="no fs_candles_persisted_total candle yet (0 persisted)"
     else
@@ -536,16 +516,16 @@ cmd_verify_market_data() {
       last_err="/metrics unreadable: ${metrics}"
     fi
     if [[ "${persisted:-0}" -gt 0 ]]; then
-      log "Collector persisted ${persisted} candle(s): market data is flowing again."
+      log "financial-scraper persisted ${persisted} candle(s): market data is flowing again."
       return 0
     fi
     sleep 10
   done
   if [[ "$mode" == "warn" ]]; then
-    echo "::warning::Collector persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)"
+    echo "::warning::financial-scraper persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)"
     return 0
   fi
-  err "Collector persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)."
+  err "financial-scraper persisted no candle within ${timeout}s after the release: ${last_err} (runbook-market-data-stale.md)."
   exit 1
 }
 
@@ -693,7 +673,7 @@ record-redis) [ $# -eq 1 ] || usage; record_redis "$1" ;;
 rollback-redis) [ $# -eq 2 ] || usage; rollback_redis "$1" "$2" ;;
 index-build) [ $# -eq 2 ] || usage; index_build "$1" "$2" ;;
 apply-secrets) [ $# -eq 1 ] || usage; apply_secrets "$1" ;;
-dry-run) [ $# -eq 2 ] || usage; dry_run "$1" "$2" ;;
+cluster-prereqs) [ $# -eq 0 ] || usage; cluster_prereqs ;;
 pre-migrate-backup) [ $# -eq 3 ] || usage; pre_migrate_backup "$@" ;;
 schema-check) [ $# -eq 2 ] || usage; schema_check "$1" "$2" ;;
 prune-network-policies) [ $# -eq 1 ] || usage; prune_network_policies "$1" ;;

@@ -35,13 +35,13 @@ import {
 } from "./metrics";
 import type { RedisMessageJournal } from "./redis-journal";
 
-const BATCH = 100;
+const DEFAULT_CONCURRENCY = 100;
 /** A blocking read ends after this long without entry, so the loop sees a stop. */
 const BLOCK_MS = 1000;
 const CLAIM_EVERY_MS = 2000;
 /** A consumer with nothing pending and silent this long is a dead replica: removed from the group. */
 const CONSUMER_IDLE_MS = 10 * 60_000;
-/** Between two reads of the backlog: a few Redis calls per topic, never per message. */
+/** Between two reads of the backlog and prunes of dead consumers: a few Redis calls per topic, never per message. */
 const LAG_EVERY_MS = 15_000;
 
 export interface BusConsumerOptions {
@@ -49,6 +49,8 @@ export interface BusConsumerOptions {
 	deadStreams: DeadStreams;
 	/** Consumer group: the subscriber service, one group per service. */
 	service: string;
+	/** Handlers running at once per topic (default 100). */
+	concurrency?: number;
 	/** Throws to retry; `signal` aborts at the handler deadline (stop the work, it is redelivered); a `DeadLetterError` dead-letters at once. */
 	handle: (message: Message, signal: AbortSignal) => Promise<void>;
 	/** Called once an entry is in the dead stream. */
@@ -88,10 +90,10 @@ export class BusConsumer {
 			groups.map((group) => this._options.journal.register(group))
 		);
 		this._loops.push(...groups.map((group) => this._loop(group)));
-		this._lagTimer = setInterval(
-			() => void this._publishLag(topics),
-			LAG_EVERY_MS
-		);
+		this._lagTimer = setInterval(() => {
+			void this._publishLag(topics);
+			void this._pruneConsumers(groups);
+		}, LAG_EVERY_MS);
 		this._lagTimer.unref();
 	}
 
@@ -134,8 +136,28 @@ export class BusConsumer {
 		}
 	}
 
+	/** Housekeeping, apart from the delivery loops: a failure (e.g. NOPERM before the ACL ships) is only logged. */
+	private async _pruneConsumers(
+		groups: readonly JournalGroup[]
+	): Promise<void> {
+		for (const group of groups) {
+			try {
+				await this._options.journal.pruneConsumers(
+					group,
+					this._consumer,
+					CONSUMER_IDLE_MS
+				);
+			} catch (err) {
+				getLogger().warn("Bus consumer prune failed", {
+					context: { topic: group.topic, service: group.service },
+					error: normalizeError(err),
+				});
+			}
+		}
+	}
+
 	private async _loop(group: JournalGroup): Promise<void> {
-		const { journal } = this._options;
+		const { journal, concurrency = DEFAULT_CONCURRENCY } = this._options;
 		const retry = {
 			floorMs: DELIVERY_ATTEMPT_TIMEOUT_MS,
 			dueAfterMs: retryDueMs,
@@ -148,37 +170,24 @@ export class BusConsumer {
 		try {
 			while (!this._stopped) {
 				try {
-					if (inFlight.size >= BATCH) {
+					if (inFlight.size >= concurrency) {
 						await Promise.race(inFlight);
 						continue;
 					}
 					const claim = Date.now() - lastClaim >= CLAIM_EVERY_MS;
 					if (claim) {
 						lastClaim = Date.now();
-						// Housekeeping must not stop delivery (e.g. NOPERM before the ACL ships).
-						try {
-							await journal.pruneConsumers(
-								group,
-								this._consumer,
-								CONSUMER_IDLE_MS
-							);
-						} catch (err) {
-							getLogger().warn("Bus consumer prune failed", {
-								context: { topic: group.topic, service: group.service },
-								error: normalizeError(err),
-							});
-						}
 					}
 					const entries = claim
 						? await journal.claimDue(
 								group,
 								this._consumer,
 								retry,
-								BATCH - inFlight.size,
+								concurrency - inFlight.size,
 								handling
 							)
 						: [];
-					const free = BATCH - inFlight.size - entries.length;
+					const free = concurrency - inFlight.size - entries.length;
 					if (free > 0) {
 						entries.push(
 							...(await journal.readNew(group, this._consumer, free, BLOCK_MS))
@@ -262,8 +271,7 @@ export class BusConsumer {
 				MESSAGES_DELIVERED_TOTAL.inc({ topic: group.topic, status: "failed" });
 				const reason = classifyDeliveryError(
 					err,
-					entry.deliveries as SequenceNumber,
-					entry.message
+					entry.deliveries as SequenceNumber
 				);
 				// No reason: left pending, due again after the backoff.
 				if (reason) {
@@ -308,7 +316,7 @@ export class BusConsumer {
 						message: error.message,
 					});
 					abort.abort(err);
-					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded by BATCH.
+					// The slot stays taken until the handler returns (or the grace ends): concurrency stays bounded.
 					await Promise.race([
 						// biome-ignore lint/plugin: the late error of the abandoned handler is not the failure reported (the timeout is); the grace only waits for its return
 						running?.catch(() => undefined),

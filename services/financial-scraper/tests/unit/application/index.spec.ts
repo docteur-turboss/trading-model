@@ -12,7 +12,7 @@ jest.mock("../../../src/application/server", () => ({
 	})),
 }));
 
-jest.mock("../../../src/infrastructure/config/env", () => ({
+jest.mock("../../../src/config/env", () => ({
 	ENV: {
 		NODE_ENV: "test",
 		PORT: 3000,
@@ -25,7 +25,6 @@ jest.mock("../../../src/infrastructure/config/env", () => ({
 		INSTANCE_ID: "instance-1",
 		SYMBOLS_TO_TRACK: [],
 		SCRAPE_INTERVAL: "*/1 * * * *",
-		SCRAPE_SCHEDULER_ENABLED: true,
 	},
 }));
 

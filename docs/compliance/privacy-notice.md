@@ -20,7 +20,7 @@ The controller and its privacy contact are the ones named in the "Controller" se
 
 A truncated address is pseudonymized, not anonymous, so this notice applies.
 
-**Operators:** we also process your Grafana account (e-mail, name, login), its login log lines (31 days) and the pseudonymous name of your API key in the audit trail, on the same basis (security and traceability); see [activity 8](data-processing-register.md) for retention and erasure.
+**Operators:** we also process your Grafana account (e-mail, name, login), its login log lines (31 days) and your pseudonyms in the audit trail (API key name, operator name given to the admin CLIs) and in the audit-anchor bucket, on the same basis (security and traceability); see [activity 8](data-processing-register.md) for retention and erasure.
 
 ## Your rights
 

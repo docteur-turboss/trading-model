@@ -35,7 +35,7 @@ export interface AuditPage {
  * Events in the trail, from the primary key alone: the chain is contiguous
  * (retention removes its oldest end only), so exact while it holds.
  */
-export async function countAll(pool: Pool): Promise<number> {
+async function countAll(pool: Pool): Promise<number> {
 	const [[row]] = await pool.query<RowDataPacket[]>(
 		`SELECT COALESCE(MAX(chain_sequence) - MIN(chain_sequence) + 1, 0) AS n FROM ${EVENTS_TABLE}`
 	);

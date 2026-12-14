@@ -25,7 +25,7 @@ describe("env", () => {
 	});
 
 	const loadEnv = (): Record<string, unknown> =>
-		require("../../src/infrastructure/config/env").ENV;
+		require("../../src/config/env").ENV;
 
 	it("applies defaults when no env vars are set", () => {
 		delete process.env.NODE_ENV;
@@ -36,8 +36,6 @@ describe("env", () => {
 			LOG_LEVEL: "info",
 			RATE_LIMIT_WINDOW_MS: 60000,
 			RATE_LIMIT_MAX: 100,
-			CACHE_TTL_MS: 30000,
-			AUTH_TOKEN_HEADER: "x-api-key",
 			AUTH_TOKENS: "",
 			PROXY_TIMEOUT_MS: 10000,
 		});

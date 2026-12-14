@@ -1,7 +1,10 @@
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { policyNetworkConfig } from "@trading-model/model-runtime/replay";
-import { toAssetSignal } from "@trading-model/model-runtime/sector-replay";
+import {
+	SCORE_LEVELS,
+	toAssetSignal,
+} from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt, Reward } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import { NeuralNetwork } from "../neural-network/neural-network";
@@ -13,11 +16,15 @@ import { clamp } from "./utils";
 /** GA bounds of the analyst genes (ADR-0076 §3, owner decision B.3 on #3171). */
 const ANALYST_CLASSES = { min: 3, max: 9 };
 const ANALYST_HORIZON = { min: 1, max: 24 };
+/** Brings the volatility error (about 0.6) to the scale of the rank correlation (a few hundredths). */
+const VOLATILITY_WEIGHT = 0.1;
 
 /** Analyst genes, written in the manifest genome: class `k` holds returns in `[bounds[k-1], bounds[k])`. */
 interface AnalystGene {
 	classes: number;
 	horizon: number;
+	/** `vector` (#4185): the outputs are score levels, volatility, liquidity; `bounds` their two units. */
+	output?: "vector";
 	bounds: number[];
 }
 
@@ -62,17 +69,49 @@ function ranks(values: number[]): number[] {
 	return out;
 }
 
-/** Spearman correlation of `left` and `right`; 0 when either is constant. */
-export function rankCorrelation(left: number[], right: number[]): number {
+/** Spearman correlation of `left` and `right`, each pair weighted; 0 when either is constant. */
+export function rankCorrelation(
+	left: number[],
+	right: number[],
+	weights: number[] = left.map(() => 1)
+): number {
 	const [rl, rr] = [ranks(left), ranks(right)];
-	const mid = (rl.length - 1) / 2;
+	const total = weights.reduce((sum, weight) => sum + weight, 0);
+	const mean = (values: number[]) =>
+		values.reduce((sum, value, idx) => sum + value * weights[idx], 0) / total;
+	const [midLeft, midRight] = [mean(rl), mean(rr)];
 	let [cov, varLeft, varRight] = [0, 0, 0];
 	rl.forEach((rank, idx) => {
-		cov += (rank - mid) * (rr[idx] - mid);
-		varLeft += (rank - mid) ** 2;
-		varRight += (rr[idx] - mid) ** 2;
+		cov += weights[idx] * (rank - midLeft) * (rr[idx] - midRight);
+		varLeft += weights[idx] * (rank - midLeft) ** 2;
+		varRight += weights[idx] * (rr[idx] - midRight) ** 2;
 	});
 	return varLeft * varRight > 0 ? cov / Math.sqrt(varLeft * varRight) : 0;
+}
+
+const average = (values: number[]) =>
+	values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** Realised over the `horizon` bars after each step: volatility (RMS of 1-bar returns) and mean volume ratio. */
+function realised(steps: MarketStep[], horizon: number) {
+	const squares = futureReturns(steps, 1).map((ret) => ret ** 2);
+	return futureReturns(steps, horizon).map((_, idx) => ({
+		volatility: Math.sqrt(average(squares.slice(idx, idx + horizon))),
+		volume: average(
+			steps
+				.slice(idx + 1, idx + horizon + 1)
+				.map((step) => step.features.candle.volumeRatio)
+		),
+	}));
+}
+
+/** Units of a vector analyst: mean realised volatility and median volume of these steps (1 when zero). */
+function vectorUnits(steps: MarketStep[], horizon: number): number[] {
+	const volumes = steps.map((step) => step.features.candle.volumeRatio);
+	return [
+		average(realised(steps, horizon).map((bar) => bar.volatility)) || 1,
+		volumes.sort((left, right) => left - right)[volumes.length >> 1] || 1,
+	];
 }
 
 export const networkConfig = (genome: LamarckGenome, rng: () => number) => ({
@@ -95,17 +134,23 @@ export function network(
 
 /**
  * DQN pass over the training steps: the action is the predicted class, the
- * reward 1 when it occurs, every transition terminal. Returns the genome with
- * its trained weights and the class bounds of these steps.
+ * reward 1 when it occurs, every transition terminal. A vector analyst plays a
+ * score level, earns level × sign of the return at the horizon, and regresses
+ * volatility and liquidity (#4185). Returns the genome with its trained weights
+ * and the class bounds (vector: the units) of these steps.
  */
 export function trainAnalyst(
 	genome: AnalystGenome,
 	steps: MarketStep[],
 	rng: () => number
 ): AnalystGenome {
-	const { classes, horizon } = genome.analyst;
+	const { classes, horizon, output } = genome.analyst;
+	const vector = output === "vector";
 	const returns = futureReturns(steps, horizon);
-	const bounds = classBounds(returns, classes);
+	const bounds = vector
+		? vectorUnits(steps, horizon)
+		: classBounds(returns, classes);
+	const targets = vector ? realised(steps, horizon) : [];
 	const config = networkConfig(genome, rng);
 	const nn = network(genome, config);
 	const { rl } = genome;
@@ -113,7 +158,7 @@ export function trainAnalyst(
 	let epsilon: number = rl.discretePolicy.epsilonStart;
 	returns.forEach((ret, idx) => {
 		const input = steps[idx].features.toFloat32Array();
-		const qValues = nn.forward(input, 0).output;
+		const qValues = nn.forward(input, 0).output.slice(0, classes);
 		const action =
 			rng() < epsilon
 				? Math.floor(rng() * classes)
@@ -122,15 +167,23 @@ export function trainAnalyst(
 			rl.discretePolicy.epsilonMin,
 			epsilon * rl.discretePolicy.epsilonDecay
 		);
-		pool.remember({
-			kind: ExperienceKind.QLearning,
-			input,
-			output: new Float32Array(0),
-			action,
-			reward: Reward.of(action === classOf(ret, bounds) ? 1 : 0),
-			nextState: input,
-			done: true,
-		});
+		const remember = (head: number, reward: number) =>
+			pool.remember({
+				kind: ExperienceKind.QLearning,
+				input,
+				output: new Float32Array(0),
+				action: head,
+				reward: Reward.of(reward),
+				nextState: input,
+				done: true,
+			});
+		if (vector) {
+			remember(action, SCORE_LEVELS[action] * Math.sign(ret));
+			remember(classes, targets[idx].volatility / bounds[0]);
+			remember(classes + 1, targets[idx].volume / bounds[1]);
+		} else {
+			remember(action, action === classOf(ret, bounds) ? 1 : 0);
+		}
 		pool.replay(nn, rl.replayBuffer.batchSize, 0);
 	});
 	return {
@@ -140,19 +193,51 @@ export function trainAnalyst(
 	};
 }
 
-/** GA fitness: rank correlation of the expected class (signal mean) with the realised return. */
+/**
+ * GA fitness: rank correlation with the realised return of the expected class,
+ * or of a vector analyst's score weighted by its confidence, minus
+ * `VOLATILITY_WEIGHT` times its volatility error relative to the mean realised
+ * one (`penalised: false`: the correlation alone).
+ */
 export function analystFitness(
 	genome: AnalystGenome,
-	steps: MarketStep[]
+	steps: MarketStep[],
+	penalised = true
 ): number {
 	const nn = network(genome);
-	const returns = futureReturns(steps, genome.analyst.horizon);
-	const expected = returns.map((_, idx) =>
+	const { output, horizon, bounds } = genome.analyst;
+	const returns = futureReturns(steps, horizon);
+	const signals = returns.map((_, idx) =>
 		toAssetSignal(
-			nn.forward(steps[idx].features.toFloat32Array(), 0).output
-		).reduce((sum, share, cls) => sum + share * cls, 0)
+			nn.forward(steps[idx].features.toFloat32Array(), 0).output,
+			undefined,
+			genome.analyst
+		)
 	);
-	return returns.length > 1 ? rankCorrelation(expected, returns) : 0;
+	if (output !== "vector") {
+		const expected = signals.map((shares) =>
+			shares.reduce((sum, share, cls) => sum + share * cls, 0)
+		);
+		return returns.length > 1 ? rankCorrelation(expected, returns) : 0;
+	}
+	const correlation =
+		returns.length > 1
+			? rankCorrelation(
+					signals.map(([score]) => score),
+					returns,
+					signals.map(([, confidence]) => confidence)
+				)
+			: 0;
+	if (!(penalised && returns.length)) {
+		return correlation;
+	}
+	const actual = realised(steps, horizon).map((bar) => bar.volatility);
+	const error = average(
+		actual.map((volatility, idx) =>
+			Math.abs(signals[idx][2] * bounds[0] - volatility)
+		)
+	);
+	return correlation - (VOLATILITY_WEIGHT * error) / (average(actual) || 1);
 }
 
 const between = (value: number, { min, max }: { min: number; max: number }) =>
@@ -170,11 +255,28 @@ function analystGenome(
 		network: {
 			...base.network,
 			inputDim: PositiveInt.of(inputDim),
-			outputDim: PositiveInt.of(gene.classes),
+			outputDim: PositiveInt.of(
+				gene.output === "vector" ? gene.classes + 2 : gene.classes
+			),
 		},
 		analyst: { ...gene, bounds: [] },
 		...(weights && { trainedWeights: weights }),
 	};
+}
+
+export interface SessionSettings {
+	generations: number;
+	populationSize: number;
+	timeBudgetMs: number;
+	seedOffset?: number;
+	/** FEATURE_ANALYST_SIGNAL_VECTOR: the analysts emit a signal vector. */
+	signalVector?: boolean;
+}
+
+export interface SessionResult<TGenome> {
+	bestGenome: TGenome;
+	bestFitness: number;
+	generation: number;
 }
 
 /**
@@ -185,18 +287,9 @@ function analystGenome(
  */
 export async function runAnalystSession(
 	windowSets: WindowSet[],
-	settings: {
-		generations: number;
-		populationSize: number;
-		timeBudgetMs: number;
-		seedOffset?: number;
-	},
+	settings: SessionSettings,
 	signal?: AbortSignal
-): Promise<{
-	bestGenome: AnalystGenome;
-	bestFitness: number;
-	generation: number;
-}> {
+): Promise<SessionResult<AnalystGenome>> {
 	const rng = makePRNG(7 + (settings.seedOffset ?? 0));
 	const pick = ({ min, max }: { min: number; max: number }) =>
 		min + Math.floor(rng() * (max - min + 1));
@@ -204,11 +297,22 @@ export async function runAnalystSession(
 	const inputDim = last.train[0].features.toFloat32Array().length;
 	// shortcut: newest fold only, not every walk-forward fold; upgrade with the sector manager measure (#3856).
 	const { train, validation } = last;
+	const vector = settings.signalVector === true;
 	const population = Array.from({ length: settings.populationSize }, (_, idx) =>
-		analystGenome(`analyst-0-${idx}`, inputDim, {
-			classes: pick(ANALYST_CLASSES),
-			horizon: pick(ANALYST_HORIZON),
-		})
+		analystGenome(
+			`analyst-0-${idx}`,
+			inputDim,
+			vector
+				? {
+						output: "vector",
+						classes: SCORE_LEVELS.length,
+						horizon: pick(ANALYST_HORIZON),
+					}
+				: {
+						classes: pick(ANALYST_CLASSES),
+						horizon: pick(ANALYST_HORIZON),
+					}
+		)
 	);
 	const { best, fitness, generation } = await evolve(
 		population,
@@ -217,9 +321,11 @@ export async function runAnalystSession(
 			fitness: (genome) => analystFitness(genome, validation),
 			child: (parent, id) => {
 				const { classes, horizon } = parent.analyst;
-				const moved = rng() < 0.5;
+				// The levels of a vector analyst are fixed: only its horizon moves.
+				const moved = !vector && rng() < 0.5;
 				const step = rng() < 0.5 ? -1 : 1;
 				const gene = {
+					...parent.analyst,
 					classes: moved ? between(classes + step, ANALYST_CLASSES) : classes,
 					horizon: moved ? horizon : between(horizon + step, ANALYST_HORIZON),
 				};
@@ -278,7 +384,7 @@ export async function evolve<TGenome>(
 				? parent
 				: ops.child(parent, `${generation}-${idx}`);
 		});
-		// The worker reads its stop message between generations (ADR-0058).
+		// The worker reads its stop message between generations (ADR-0044).
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 	if (!scored[0]) {

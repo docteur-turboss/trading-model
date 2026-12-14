@@ -1242,11 +1242,13 @@
 		},
 		{
 			"id": "sec-litigation-releases",
+			"allLitigation": true,
 			"protocol": "rest_api",
 			"format": "text",
 			"adapter": "rss",
 			"schedule": "37 */6 * * *",
 			"reliabilityScore": 0.95,
+			"namesPersons": true,
 			"covers": [
 				{ "assetType": "equity", "dimension": "legal" }
 			],
@@ -1296,6 +1298,7 @@
 			"adapter": "rss",
 			"schedule": "43 */6 * * *",
 			"reliabilityScore": 0.6,
+			"namesPersons": true,
 			"covers": [
 				{ "assetType": "equity", "dimension": "legal" }
 			],

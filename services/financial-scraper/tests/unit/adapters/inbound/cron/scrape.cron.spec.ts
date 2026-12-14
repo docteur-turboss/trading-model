@@ -10,8 +10,6 @@ jest.mock("node-cron", () => ({
 	schedule: MOCK_CRON_SCHEDULE,
 }));
 
-jest.mock("p-limit", () => () => (fn: () => unknown) => fn());
-
 const MOCK_LOGGER = {
 	warn: jest.fn<(...args: any[]) => any>(),
 	error: jest.fn<(...args: any[]) => any>(),

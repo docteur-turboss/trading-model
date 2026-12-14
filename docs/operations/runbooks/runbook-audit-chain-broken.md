@@ -6,11 +6,15 @@
 A broken chain is a possible tampering or data loss: **preserve the evidence
 before changing anything**.
 
+```bash
+NS=trading-model-staging
+```
+
 ## Get the report
 
 ```bash
-POD=$(kubectl get pods -n trading-model -l app.kubernetes.io/component=audit-logger -o jsonpath='{.items[0].metadata.name}')
-kubectl exec -n trading-model "$POD" -c audit-logger -- \
+POD=$(kubectl get pods -n "$NS" -l app.kubernetes.io/component=audit-logger -o jsonpath='{.items[0].metadata.name}')
+kubectl exec -n "$NS" "$POD" -c audit-logger -- \
   node services/audit-logger/dist/application/chain-cli.js report > chain-report.json
 ```
 
@@ -27,7 +31,7 @@ kubectl exec -n trading-model "$POD" -c audit-logger -- \
 | `too recent to have expired` | old events removed before their retention ended | incident |
 
 1. Take a forensic dump of the audit database and keep `chain-report.json`
-   ([runbook-data-corruption](runbook-data-corruption.md), step 2).
+   ([Data corruption](runbook-database-failover.md#data-corruption), step 2).
 2. Do not edit `audit_events` or `audit_chain_state` to make the alert go away.
 3. Escalate to compliance: a broken audit trail may have to be reported.
 
@@ -37,11 +41,12 @@ The alert is expected and the lost events are a real loss. Once the restore
 is explained, record it (immutable, listed in every later report):
 
 ```bash
-kubectl exec -n trading-model "$POD" -c audit-logger -- \
-  node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <first lost sequence> "restore of <date>, incident <id>"
+kubectl exec -n "$NS" "$POD" -c audit-logger -- \
+  node services/audit-logger/dist/application/chain-cli.js acknowledge-loss <operator> <first lost sequence> "restore of <date>, incident <id>"
 ```
 
-The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
+`<operator>` is a pseudonym (`op-01`, `[A-Za-z0-9_-]{1,64}`), stored with the
+reason. The first lost sequence is the restored head + 1: `head.chainSequence` + 1 in
 the report before new events are appended, afterwards the `chainSequence` of the
 first event received since the restore. It must lie within
 `verification.lost` (`from` to `to`) of the report: any other value, or a chain
@@ -86,4 +91,5 @@ The audit trail moved to MySQL with a new chain starting at sequence 1; the
 events of the previous chain were not migrated. Its anchors stay, locked, under
 `audit-chain/`; the new chain writes under `audit-chain-mysql/`, so no old
 anchor applies to it and no `acknowledge-loss` is needed. Record the break once
-in the compliance log (date of the first deploy, reason: storage change).
+in the private register kept outside the repository
+([breach register](../../compliance/breach-register.md) §1: date of the first deploy, reason: storage change).

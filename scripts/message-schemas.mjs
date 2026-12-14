@@ -16,9 +16,7 @@ const EXCEPTIONS = join(ROOT, "docs/services/events/breaking-exceptions.json");
 
 // zod is a dependency of messaging-client, not of the root.
 const { z } = createRequire(join(ROOT, "packages/messaging-client/package.json"))("zod");
-const { EVENT_VALIDATORS } = await import(
-	join(ROOT, "packages/messaging-client/src/messages/schemas/message-payload.schema.ts")
-);
+const { EVENT_VALIDATORS } = await import(join(ROOT, "packages/messaging-client/src/messages/schemas/message-payload.schema.ts"));
 
 const snapshot = {};
 for (const type of Object.keys(EVENT_VALIDATORS).sort()) {
@@ -52,11 +50,7 @@ if (mode === "--write") {
 	if (previous) {
 		const allowed = new Set(existsSync(EXCEPTIONS) ? JSON.parse(readFileSync(EXCEPTIONS, "utf8")).map((e) => e.break) : []);
 		const failures = Object.entries(previous.schemas)
-			.flatMap(([type, old]) =>
-				type in snapshot
-					? breakingChanges(old, snapshot[type]).map((b) => `${type} ${b}`)
-					: [`${type} $: event removed`]
-			)
+			.flatMap(([type, old]) => (type in snapshot ? breakingChanges(old, snapshot[type]).map((b) => `${type} ${b}`) : [`${type} $: event removed`]))
 			.filter((b) => !allowed.has(b));
 		if (failures.length) {
 			console.error(`contracts:compat: breaking changes against ${previous.tag}:\n  ${failures.join("\n  ")}`);

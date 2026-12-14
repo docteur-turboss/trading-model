@@ -14,7 +14,7 @@ Without a valid `API_KEY` the gateway answers 401: the checks fail and k6 exits 
 ```bash
 # Stack: docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build --wait ...
 k6 run -e API_KEY=$KEY tests/load/k6/smoke-test.js      # 30 s, 2 VUs (what CI runs)
-k6 run -e API_KEY=$KEY tests/load/scenarios/candles.js  # 2 min ramp to 25 VUs
+k6 run -e API_KEY=$KEY -e ROUTE=0 tests/load/scenarios/route.js  # candles, 2 min ramp to 25 VUs (ROUTE=1 training-status, 2 audit-events)
 # Docker: docker run --rm -i --network host -v $PWD/tests/load:/load grafana/k6:1.4.0 run -e API_KEY=... /load/k6/smoke-test.js
 ```
 
@@ -29,7 +29,7 @@ Rates below are estimated from the script configuration (VUs, `sleep`), written 
 | Script                              | Estimated rate (one IP, not measured)  | Needs `RATE_LIMIT_MAX` |
 | ----------------------------------- | -------------------------------------- | ---------------------- |
 | `k6/smoke-test.js`                  | ~240 req/min                           | 2 000 (overlay as is)  |
-| `scenarios/*.js`                    | 25 VUs, `sleep(0.5)`: ~50 req/s = ~3 000 req/min | 5 000 |
+| `scenarios/route.js`                    | 25 VUs, `sleep(0.5)`: ~50 req/s = ~3 000 req/min | 5 000 |
 | `k6/stress-test.js`                 | 100 VUs, `sleep(0.5)` per request: about 200 req/s at most | 1 000 000 (effectively off) |
 
 For the scenarios and the stress test, raise the limit with an extra compose file (the overlay value is not changed, CI keeps 2 000):
@@ -48,7 +48,7 @@ docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml -f rate
 
 ### Edge-proxy limit (429 before the gateway)
 
-The edge-proxy limits each client address to 20 r/s, burst 60 (`deploy/helm/trading-model/files/edge-proxy/default.conf`). Smoke and soak (<= 4 r/s) stay under it; `scenarios/*.js` (~50 r/s) and `k6/stress-test.js` do not and would get 429 from the edge. For those runs switch the edge limit off (the K8s ConfigMap is unchanged):
+The edge-proxy limits each client address to 20 r/s, burst 60 (`deploy/helm/trading-model/files/edge-proxy/default.conf`). Smoke and soak (<= 4 r/s) stay under it; `scenarios/route.js` (~50 r/s) and `k6/stress-test.js` do not and would get 429 from the edge. For those runs switch the edge limit off (the K8s ConfigMap is unchanged):
 
 ```bash
 EDGE_LIMIT_KEY_INC=./deploy/helm/trading-model/files/edge-proxy/edge-limit-key.off.inc docker compose -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml -f rate-limit-load.yml up -d --build --wait ...
@@ -56,14 +56,14 @@ EDGE_LIMIT_KEY_INC=./deploy/helm/trading-model/files/edge-proxy/edge-limit-key.o
 
 ## Scripts
 
-Each `scenarios/*.js` loads one route of `ROUTES` (`lib/public-api.js`), the `k6/*.js` all three. Scenarios and smoke use the SLO thresholds (`SLO_THRESHOLDS`, `docs/operations/slo.md`): a run that breaks them violates the SLO. The stress thresholds (`k6/stress-test.js`) are deliberately looser: the stress test finds the load at which the system breaks, so never report a stress run as SLO evidence.
+`scenarios/route.js` loads the route of `ROUTES` (`lib/public-api.js`) chosen by `-e ROUTE=<index>` (0 candles, 1 training-status, 2 audit-events; unset or unknown fails at start), the `k6/*.js` all three. Scenarios and smoke use the SLO thresholds (`SLO_THRESHOLDS`, `docs/operations/slo.md`): a run that breaks them violates the SLO. The stress thresholds (`k6/stress-test.js`) are deliberately looser: the stress test finds the load at which the system breaks, so never report a stress run as SLO evidence.
 
 ## Capacity campaign (operator procedure)
 
 Run on a production-sized host. Nothing here is run by CI; no figure is committed until an operator measures it.
 
 1. **Prepare the host.** Free disk (Docker Desktop shares C: with other projects: `df -h /c`, keep 20 GB free), no other compose stack on the fixed `trading-*` names (or use the isolation overlay, see "Second stack" below), `.env` filled from `.env.example`. Stack up with the E2E overlay plus the rate-limit override above (`RATE_LIMIT_MAX: '1000000'` for stress and scenarios; for the soak see below).
-2. **Scenarios**: `k6 run -e API_KEY=$KEY --summary-export=out/<name>.json tests/load/scenarios/<file>.js` for each of the three.
+2. **Scenarios**: `k6 run -e API_KEY=$KEY --summary-export=out/<name>.json tests/load/scenarios/route.js` with `-e ROUTE=0`, `1` and `2`.
 3. **Stress**: `k6 run -e API_KEY=$KEY --summary-export=out/stress.json tests/load/k6/stress-test.js`. Never report it as SLO evidence.
 4. **Soak** (4 to 8 h):
    ```bash
@@ -126,5 +126,5 @@ The `e2e` job of `ci.yml` runs the smoke after the E2E suites (image pinned by t
 ## Not covered
 
 - **Message bus throughput** (`/message` is service-to-service, mTLS SPIFFE): manual only, from inside the stack with `docker exec` and an SVID, like the mesh helpers of `tests/e2e/helpers.ts`. No k6 script today.
-- Capacity ceilings (audit performances C1, M3, M6) are not measured yet: follow "Capacity campaign" on a production-sized host and record the results in the table.
+- HTTP capacity ceiling: not reached by any run in the table; message bus throughput: not measured. Follow "Capacity campaign" on a production-sized host and record the results in the table.
 - K8s cluster load tests.

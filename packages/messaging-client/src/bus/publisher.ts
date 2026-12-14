@@ -8,7 +8,6 @@ import { MessageId, UnixTimestamp } from "@trading-model/primitives/primitives";
 import { messageManagerError } from "../shared/errors";
 import { withTraceparent } from "../shared/trace-context";
 import { MESSAGES_UNROUTED_TOTAL, PUBLISH_FAILURES_TOTAL } from "./metrics";
-import { sanitizePayload } from "./payload-sanitizer";
 import type { RedisMessageJournal } from "./redis-journal";
 
 /**
@@ -25,7 +24,7 @@ export async function publishToBus(
 	const messageId = traced.messageId ?? MessageId.of(randomUUID());
 	const message: Message = {
 		metadata: { ...traced, emittedAt: UnixTimestamp.now(), messageId },
-		payload: sanitizePayload(payload),
+		payload,
 	};
 	const { topic } = message.metadata;
 	const countFailure = (err: unknown): never => {

@@ -13,7 +13,7 @@ groups:
         annotations:
           summary: 'Availability SLO fast burn rate exceeded'
           description: '5xx ratio > 14.4% over both 1h and 5m (14.4x the 1% budget of the 99% SLO). Probes (/ping, /health/ready, /metrics) are not counted.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#sloavailability'
 
       - alert: SLOAvailabilitySlowBurn
         expr: slo:sli_error:ratio_rate6h > 0.06 and slo:sli_error:ratio_rate30m > 0.06
@@ -24,7 +24,7 @@ groups:
         annotations:
           summary: 'Availability SLO slow burn rate exceeded'
           description: '5xx ratio > 6% over both 6h and 30m (6x the 1% budget of the 99% SLO). Probes are not counted.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#higherrorrate'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#sloavailability'
 
       - alert: SLOLatencyFastBurn
         expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[5m]))) > 5 and sum by (job) (rate(http_requests_total{path!~"/ping|/health/ready|/metrics"}[5m])) > 0.1
@@ -38,14 +38,14 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#slolatencyfastburn'
 
       - alert: SLOLatencySlowBurn
-        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[1h]))) > 3
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{path!~"/ping|/health/ready|/metrics"}[1h]))) > 3 and sum by (job) (rate(http_requests_total{path!~"/ping|/health/ready|/metrics"}[1h])) > 0.01
         for: 10m
         labels:
           severity: warning
           slo: latency
         annotations:
           summary: 'Latency SLO: p95 latency above 3 s'
-          description: 'P95 latency > 3s over 1h — approaching 2s SLO target breach.'
+          description: 'P95 latency > 3s over 1h — approaching 2s SLO target breach. Only above 0.01 request/s (probes not counted).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-latency-and-errors.md#which-alert-tells-what'
 
       - alert: ServiceDown
@@ -60,7 +60,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-service-down.md'
 
       - alert: ServiceTargetsMissing
-        expr: absent(up{job="api-gateway"}) or absent(up{job="audit-logger"}) or absent(up{job="financial-scraper"}) or absent(up{job="trader-trainer"}) or absent(up{job="model-evaluator"}) or absent(up{job="risk-execution"}) or absent(up{job="decision-consumer"})
+        expr: absent(up{job="api-gateway"}) or absent(up{job="audit-logger"}) or absent(up{job="financial-scraper"}) or absent(up{job="trader-trainer"}) or absent(up{job="model-evaluator"}) or absent(up{job="risk-execution"}) or absent(up{job="decision-consumer"}) or absent(up{job="promtail"})
         for: 5m
         labels:
           severity: critical
@@ -89,16 +89,6 @@ groups:
           summary: 'SVID close to expiry on {{ $labels.service }}'
           description: 'The served X.509-SVID expires in less than 15 minutes (TTL 1 h, renewed with 20 minutes left): the cert-manager CSI driver has not renewed it; mTLS calls fail when it expires.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-certificate-expiry.md'
-
-      - alert: HttpCircuitBreakerRejecting
-        expr: sum by (job, target, kind) (rate(http_circuit_breaker_rejections_total[5m])) > 0
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: '{{ $labels.job }} refuses calls to {{ $labels.target }}'
-          description: '{{ $labels.job }} has had its outbound calls to {{ $labels.kind }} {{ $labels.target }} refused by the open HTTP circuit breaker for 10 minutes.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-circuit-breaker-open.md#symptom'
 
       - alert: ErrorLogBurst
         # Catches errors that have no metric of their own (logger counts every written line).
@@ -141,7 +131,7 @@ groups:
           description: 'The db-backup CronJob stopped running (suspended, failing to start or stuck): no new backup is being taken.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
-      # Point-in-time archives (ADR-0031): hourly, so 2 h = two missed runs.
+      # Point-in-time archives (ADR-0031): every 30 min, so 2 h = several missed runs.
       - alert: BackupIncrementalStale
         expr: 'time() - backup_last_success_timestamp{run="incremental"} > 7200'
         for: 5m
@@ -149,7 +139,7 @@ groups:
           severity: critical
         annotations:
           summary: 'Point-in-time archive stale: {{ $labels.component }}'
-          description: 'No {{ $labels.component }} archive for more than 2 hours (db-backup-incremental runs hourly): the 1 h RPO is no longer met.'
+          description: 'No {{ $labels.component }} archive for more than 2 hours (db-backup-incremental runs every 30 min): the 1 h RPO is no longer met.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupIncrementalMissing
@@ -165,7 +155,7 @@ groups:
       # A run of a flux failed (S3, pod, binlog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component="mysql-binlog"} == 0'
+        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|checkpoints"} == 0'
         for: 5m
         labels:
           severity: warning
@@ -198,7 +188,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints"}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints",run=""}) or absent(backup_last_success_timestamp{component="risk"})'
         for: 26h
         labels:
           severity: warning
@@ -546,28 +536,6 @@ groups:
           description: 'The paged-read index build failed: reads by symbol use the old idx_*_symbol index and a sort until it succeeds (ADR-0088).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#dbindexbuildfailed'
 
-      # ADR-0058: only the holder of the trainer Lease trains; the other pod of a
-      # rollout reports 0, so max() is 0 when no pod holds it.
-      - alert: TrainerNoLeader
-        expr: max(tt_training_leader) < 1
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: 'No trader-trainer pod holds the Lease'
-          description: 'No pod has trained for 5 minutes: no trainer pod holds the Lease trader-trainer (API server unreachable, RBAC, NetworkPolicy). The read routes still answer the last stored models; no new model is produced.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernoleader'
-
-      - alert: TrainerNoLeaderProlonged
-        expr: max(tt_training_leader) < 1
-        for: 30m
-        labels:
-          severity: warning
-        annotations:
-          summary: 'No trader-trainer pod has held the Lease for 30 minutes'
-          description: 'No pod has trained for 30 minutes, far beyond a rollout handover (end of a generation plus a few seconds, ADR-0058): no trainer pod holds the Lease trader-trainer. No new model is produced.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernoleader'
-
       - alert: MarketDataStale
         expr: sum(increase(fs_candles_persisted_total[15m])) == 0
         for: 5m
@@ -577,18 +545,6 @@ groups:
           summary: 'No market data persisted for 15 minutes'
           description: 'financial-scraper persisted no candle in 15 minutes: collection is stopped (no symbol tracked, scheduler disabled everywhere, Binance or MySQL failing) while the service may still report healthy.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
-
-      # ADR-0057: only the holder of the collector Lease collects. The HTTP
-      # replicas report 0, so max() is 0 when no pod holds it.
-      - alert: CollectorNoLeader
-        expr: max(fs_collector_leader) < 1
-        for: 2m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'No financial-scraper collector holds the Lease'
-          description: 'No pod has collected market data for 2 minutes: no collector pod holds the Lease financial-scraper-collector (API server unreachable, RBAC, collector down or collection disabled). Trades, tickers and order books of the window are lost.'
-          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#collectornoleader'
 
       - alert: ScrapeCyclesFailing
         expr: sum(rate(fs_scrape_cycles_total{result="error"}[15m])) / sum(rate(fs_scrape_cycles_total[15m])) > 0.5
@@ -663,7 +619,7 @@ groups:
           severity: warning
         annotations:
           summary: 'A signal source stopped producing'
-          description: '{{ $labels.source }} has had no successful collection for {{ $value | humanizeDuration }}, beyond its freshness threshold (no failure counted: cron stopped or lease lost).'
+          description: '{{ $labels.source }} has had no successful collection for {{ $value | humanizeDuration }}, beyond its freshness threshold (no failure counted: cron stopped).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md#signalsourcestale'
 
       - alert: TrainerMarketDataStale
@@ -676,21 +632,43 @@ groups:
           description: 'At its last session the newest stored candle of every symbol was over 15 minutes old: the scraper no longer feeds MySQL or the trainer cannot read it.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-market-data-stale.md'
 
+      # A failed replay is a delivered message: only this counter shows it. The excluded
+      # outcomes are expected (ADR-0076 §7, ADR-0081 §5).
+      - alert: ModelReplayFailing
+        expr: sum by (job) (increase(model_evaluations_total{outcome!~"done|analyst-alone|signals-unsupported"}[12h])) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: 'model-evaluator replays keep failing'
+          description: 'More than 2 published models failed their replay in 12h: published models are not checked independently (ADR-0079). The reason is in the outcome label of model_evaluations_total.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#model-evaluator'
+
       # The useful output of the trainer is a stored model, whatever stops it
       # (training failing, nothing to train, write failing). A session lasts at
       # most TRAINER_TIME_BUDGET_MS (15 min) and the loop starts one every
       # TRAINER_INTERVAL_MS (4 h): 9 h (two missed sessions) without a stored model is abnormal; the 4 h of "for"
-      # also covers a cold start (series born at 0). Fires only while a trainer
-      # holds the Lease (no leader: TrainerNoLeader; trainer down: ServiceDown).
+      # also covers a cold start (series born at 0). Trainer down: ServiceDown.
       - alert: TrainerNoModelStored
-        expr: sum by (job) (increase(tt_model_artifacts_total{result="stored"}[9h])) == 0 and on (job) max by (job) (tt_training_leader) == 1
+        expr: sum by (job) (increase(tt_model_artifacts_total{result="stored"}[9h])) == 0
         for: 4h
         labels:
           severity: critical
         annotations:
           summary: 'trader-trainer has stored no model for hours'
-          description: 'No model artifact stored for at least 13 hours (4 hours after a start) while a trainer holds the Lease: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
+          description: 'No model artifact stored for at least 13 hours (4 hours after a start) while the trainer runs: every session fails or produces nothing to store. Check the "Training failed" logs and the deployed version (build_info).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainernomodelstored'
+
+      # A run cut by TRAINER_TIME_BUDGET_MS is counted as a success: only this
+      # counter tells it apart (6h covers one 4h session interval).
+      - alert: TrainerTimeBudgetExceeded
+        expr: sum by (job) (increase(tt_time_budget_stops_total[6h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'trader-trainer stopped a training on its time budget'
+          description: '{{ $value | humanize }} GA run(s) cut by TRAINER_TIME_BUDGET_MS in 6 hours: fewer generations than configured. Check tt_genome_evaluation_seconds and the CPU given to the pod.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#trainingcompletionratelow'
 
       # A trained model could not be stored (ADR-0022): the best agent then
       # only lives in the trainer memory, lost at the next restart. The series
@@ -705,11 +683,10 @@ groups:
           description: '{{ $value | humanize }} model artifact write(s) failed in 30 minutes: the best agents are not kept. Check the trainer logs ("Failed to store model artifact") and TRAINER_MODEL_DIR (volume mounted, writable, not full).'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelartifactwritefailing'
 
-      # Out-of-sample quality of the newest stored model (issue #884), read on the
-      # leader only: a replica that handed the Lease over keeps stale gauges.
+      # Out-of-sample quality of the newest stored model (issue #884).
       # The streak counts stored models since startup, in memory.
       - alert: ModelBelowBuyAndHold
-        expr: max by (job, symbol) (tt_model_below_buy_and_hold_streak and on (job, instance) tt_training_leader == 1) >= 3
+        expr: max by (job, symbol) (tt_model_below_buy_and_hold_streak) >= 3
         for: 0m
         labels:
           severity: warning
@@ -719,7 +696,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-trainer.md#modelbelowbuyandhold'
 
       - alert: TrainerFeatureDrift
-        expr: max by (job, symbol) (tt_feature_drift_score and on (job, instance) tt_training_leader == 1) > 3
+        expr: max by (job, symbol) (tt_feature_drift_score) > 3
         for: 1h
         labels:
           severity: warning

@@ -25,6 +25,9 @@ import type { CandleHistoryPort } from "../../../domain/ports/candle-history.por
 import type { SignalHistoryPort } from "../../../domain/ports/signal-history.port";
 import type { TrainingResult } from "../../../domain/training-types";
 
+/** Delay before a cycle that could not read the stored candles runs again (the scraper restarts with this pod). */
+const UNREADABLE_RETRY_MS = DurationMs.of(60_000);
+
 interface TrainingLoopConfig {
 	symbols: TradingSymbol[];
 	intervalMs: number;
@@ -35,8 +38,30 @@ interface TrainingLoopConfig {
 	maxDataAgeMs: number;
 }
 
+interface TrainingLoopDeps {
+	trainer: Trainer;
+	dataBuffer: MarketDataBuffer;
+	history: CandleHistoryPort;
+	windowing: {
+		validationSplit: number;
+		walkForwardFolds: number;
+		testSplit: number;
+	};
+	/** Symbol to asset: only these symbols have their signal window read. */
+	signals?: {
+		history: SignalHistoryPort;
+		assets: ReadonlyMap<TradingSymbol, string>;
+		windowMs: number;
+	};
+	/** Symbols on daily bars: their freshness and cadence follow the series (ADR-0083). */
+	daily?: ReadonlySet<TradingSymbol>;
+	/** FEATURE_SHARED_TRUNK: symbols trained together in one session; absent: one symbol per session. */
+	sharedTrunk?: readonly TradingSymbol[];
+}
+
 export class TrainingLoop {
 	private readonly _trainingInterval = new TimerHandle();
+	private readonly _unreadableRetry = new TimerHandle();
 	private readonly _staleSymbols = new Set<TradingSymbol>();
 	private readonly _shortSymbols = new Set<TradingSymbol>();
 	/** Last refusal logged per symbol, until a session of it succeeds. */
@@ -48,26 +73,7 @@ export class TrainingLoop {
 	/** Close of the newest bar each daily symbol was trained on: a series that changes once a day is not retrained before its next bar. */
 	private readonly _trainedBar = new Map<TradingSymbol, number>();
 
-	constructor(
-		private readonly _trainer: Trainer,
-		private readonly _dataBuffer: MarketDataBuffer,
-		private readonly _history: CandleHistoryPort,
-		private readonly _windowing: {
-			validationSplit: number;
-			walkForwardFolds: number;
-			testSplit: number;
-		},
-		/** Symbol to asset: only these symbols have their signal window read. */
-		private readonly _signals?: {
-			history: SignalHistoryPort;
-			assets: ReadonlyMap<TradingSymbol, string>;
-			windowMs: number;
-		},
-		/** Symbols on daily bars: their freshness and cadence follow the series (ADR-0083). */
-		private readonly _daily: ReadonlySet<TradingSymbol> = new Set(),
-		/** FEATURE_SHARED_TRUNK: symbols trained together in one session; absent: one symbol per session. */
-		private readonly _sharedTrunk?: readonly TradingSymbol[]
-	) {}
+	constructor(private readonly _deps: TrainingLoopDeps) {}
 
 	start(config: TrainingLoopConfig): void {
 		const { symbols, intervalMs, maxDataAgeMs } = config;
@@ -78,7 +84,19 @@ export class TrainingLoop {
 			// biome-ignore lint/plugin: logged by onError, inside the job context
 			runJob(
 				"trader-trainer.training-cycle",
-				() => this._runTrainingForSymbols(symbols, maxDataAgeMs, signal),
+				async () => {
+					const unreadable = await this._runTrainingForSymbols(
+						symbols,
+						maxDataAgeMs,
+						signal
+					);
+					if (unreadable && !signal.aborted) {
+						this._unreadableRetry.startTimeout(
+							runTraining,
+							UNREADABLE_RETRY_MS
+						);
+					}
+				},
 				(err) =>
 					getLogger().error("Training cycle failed", {
 						error: normalizeError(err).message,
@@ -99,12 +117,12 @@ export class TrainingLoop {
 	 */
 	private async _loadStoredCandles(symbol: TradingSymbol): Promise<boolean> {
 		try {
-			this._dataBuffer.replaceCandles(
+			this._deps.dataBuffer.replaceCandles(
 				symbol,
-				await this._history.loadWindow(
+				await this._deps.history.loadWindow(
 					symbol,
 					Date.now(),
-					this._dataBuffer.getMaxSize()
+					this._deps.dataBuffer.getMaxSize()
 				)
 			);
 			return true;
@@ -123,20 +141,20 @@ export class TrainingLoop {
 	 * A failed read is counted and the session goes on without them.
 	 */
 	private async _observeSignals(symbol: TradingSymbol): Promise<void> {
-		const assetId = this._signals?.assets.get(symbol);
-		if (!(this._signals && assetId)) {
+		const assetId = this._deps.signals?.assets.get(symbol);
+		if (!(this._deps.signals && assetId)) {
 			return;
 		}
 		const now = Date.now();
 		try {
-			const signals = await this._signals.history.loadWindow(
+			const signals = await this._deps.signals.history.loadWindow(
 				assetId,
-				now - this._signals.windowMs,
+				now - this._deps.signals.windowMs,
 				now
 			);
-			this._dataBuffer.setSignals(symbol, signals);
+			this._deps.dataBuffer.setSignals(symbol, signals);
 			const found = new Set(signals.map(signalKey));
-			const missing = this._dataBuffer.signalKeys.filter(
+			const missing = this._deps.dataBuffer.signalKeys.filter(
 				(key) => !found.has(key)
 			);
 			if (missing.length > 0) {
@@ -164,7 +182,7 @@ export class TrainingLoop {
 			});
 		} catch (err) {
 			SIGNAL_READ_ERRORS_TOTAL.inc({ symbol });
-			this._dataBuffer.setSignals(symbol, []);
+			this._deps.dataBuffer.setSignals(symbol, []);
 			getLogger().error("Signals unreadable: session trains without them", {
 				context: { symbol, assetId },
 				error: normalizeError(err).message,
@@ -174,13 +192,13 @@ export class TrainingLoop {
 
 	private _hasEnoughData(symbol: TradingSymbol): boolean {
 		const count = contiguousCandles(
-			this._dataBuffer.getSymbolState(symbol)?.candles ?? []
+			this._deps.dataBuffer.getSymbolState(symbol)?.candles ?? []
 		).length;
 		const enough = hasEnoughTrainingData(
 			count,
-			this._windowing.validationSplit,
-			this._windowing.walkForwardFolds,
-			this._windowing.testSplit
+			this._deps.windowing.validationSplit,
+			this._deps.windowing.walkForwardFolds,
+			this._deps.windowing.testSplit
 		);
 		if (enough) {
 			this._shortSymbols.delete(symbol);
@@ -195,21 +213,22 @@ export class TrainingLoop {
 
 	private _isTrainedOnNewestBar(symbol: TradingSymbol): boolean {
 		return (
-			this._daily.has(symbol) &&
+			this._deps.daily?.has(symbol) === true &&
 			this._trainedBar.get(symbol) ===
-				this._dataBuffer.getLastCandleCloseTime(symbol)
+				this._deps.dataBuffer.getLastCandleCloseTime(symbol)
 		);
 	}
 
 	private _hasFreshData(symbol: TradingSymbol, maxDataAgeMs: number): boolean {
-		const lastClose = this._dataBuffer.getLastCandleCloseTime(symbol);
+		const lastClose = this._deps.dataBuffer.getLastCandleCloseTime(symbol);
 		if (lastClose === undefined) {
 			return false;
 		}
 		const ageMs = Date.now() - lastClose;
 		LAST_CANDLE_AGE_SECONDS.set({ symbol }, ageMs / 1000);
 		const fresh =
-			ageMs <= (this._daily.has(symbol) ? DAILY_MAX_DATA_AGE_MS : maxDataAgeMs);
+			ageMs <=
+			(this._deps.daily?.has(symbol) ? DAILY_MAX_DATA_AGE_MS : maxDataAgeMs);
 		// Logs only transitions, not every cycle of a long outage.
 		const wasStale = this._staleSymbols.has(symbol);
 		if (!(fresh || wasStale)) {
@@ -229,32 +248,36 @@ export class TrainingLoop {
 	/**
 	 * Trains one eligible symbol per cycle, round-robin: the scan starts after
 	 * the last symbol trained, so every eligible symbol gets its turn and one
-	 * that keeps failing cannot hold the loop.
+	 * that keeps failing cannot hold the loop. True when no session started
+	 * and the stored candles of a symbol could not be read.
 	 */
 	private async _runTrainingForSymbols(
 		symbols: TradingSymbol[],
 		maxDataAgeMs: number,
 		stopped: AbortSignal
-	): Promise<void> {
+	): Promise<boolean> {
 		// Not awaited: a slow bus must not delay the cycle; republishPending never rejects.
-		void this._trainer.republishPending();
-		if (this._trainer.isTraining()) {
-			return;
+		void this._deps.trainer.republishPending();
+		if (this._deps.trainer.isTraining()) {
+			return false;
 		}
+		let unreadable = false;
 		for (let offset = 0; offset < symbols.length; offset++) {
 			const index = (this._nextIndex + offset) % symbols.length;
 			const symbol = symbols[index];
 			const loaded = await this._loadStoredCandles(symbol);
 			if (stopped.aborted) {
-				return;
+				return false;
 			}
+			unreadable ||= !loaded;
 			if (loaded && this._isReady(symbol, maxDataAgeMs)) {
 				// Advance before training: a rejected train() still passes the turn.
 				this._nextIndex = (index + 1) % symbols.length;
 				await this._trainReady(symbol, maxDataAgeMs, stopped);
-				return;
+				return false;
 			}
 		}
+		return unreadable;
 	}
 
 	/** Trains `symbol`, with the eligible symbols of its group under FEATURE_SHARED_TRUNK. */
@@ -263,7 +286,7 @@ export class TrainingLoop {
 		maxDataAgeMs: number,
 		stopped: AbortSignal
 	): Promise<void> {
-		const group = this._sharedTrunk?.includes(symbol)
+		const group = this._deps.sharedTrunk?.includes(symbol)
 			? await this._eligibleGroup(symbol, maxDataAgeMs)
 			: [symbol];
 		await Promise.all(group.map((member) => this._observeSignals(member)));
@@ -272,15 +295,19 @@ export class TrainingLoop {
 			return;
 		}
 		const bars = group.map((member) =>
-			this._dataBuffer.getLastCandleCloseTime(member)
+			this._deps.dataBuffer.getLastCandleCloseTime(member)
 		);
 		const result =
 			group.length > 1
-				? await this._trainer.trainGroup(group)
-				: await this._trainer.train(symbol);
+				? await this._deps.trainer.trainGroup(group)
+				: await this._deps.trainer.train(symbol);
 		this._reportRefusalChange(result, group);
 		for (const [i, member] of group.entries()) {
-			if (this._daily.has(member) && result.success && bars[i] !== undefined) {
+			if (
+				this._deps.daily?.has(member) &&
+				result.success &&
+				bars[i] !== undefined
+			) {
 				this._trainedBar.set(member, bars[i] as number);
 			}
 		}
@@ -319,7 +346,7 @@ export class TrainingLoop {
 		symbol: TradingSymbol,
 		maxDataAgeMs: number
 	): Promise<TradingSymbol[]> {
-		const others = (this._sharedTrunk ?? []).filter(
+		const others = (this._deps.sharedTrunk ?? []).filter(
 			(member) => member !== symbol
 		);
 		const loaded = await Promise.all(
@@ -335,11 +362,12 @@ export class TrainingLoop {
 
 	/**
 	 * Stops scheduling, then ends the session in flight early and waits until
-	 * its model is stored and published (ADR-0058).
+	 * its model is stored and published (ADR-0044).
 	 */
 	async stop(): Promise<void> {
 		this._run.abort();
 		this._trainingInterval.stop();
-		await this._trainer.stopTraining();
+		this._unreadableRetry.stop();
+		await this._deps.trainer.stopTraining();
 	}
 }

@@ -1,4 +1,5 @@
 import { ServiceInstanceName } from "@trading-model/primitives/service-instance-name";
+import { DecisionEvent } from "./decision-events";
 import { DlqEvent } from "./dlq-events";
 import type { EventEnumMap } from "./event-map";
 import { RiskEvent } from "./risk-events";
@@ -19,7 +20,12 @@ export const EVENT_PUBLISHERS: Partial<
 	[RiskEvent.OrderTransitioned]: [RISK],
 	[RiskEvent.KillSwitchEngaged]: [RISK],
 	[RiskEvent.KillSwitchRearmed]: [RISK],
-	[RiskEvent.PromotionLoaded]: [ServiceInstanceName.DecisionConsumerService],
+	[DecisionEvent.PromotionLoaded]: [
+		ServiceInstanceName.DecisionConsumerService,
+	],
+	[DecisionEvent.LegacyPromotionLoaded]: [
+		ServiceInstanceName.DecisionConsumerService,
+	],
 };
 
 /** Bus services and the topics they subscribe to (Redis users of `redis.sh`). */
@@ -30,6 +36,7 @@ export const EVENT_SUBSCRIBERS: Partial<
 		...Object.values(TrainingEvent),
 		...Object.values(DlqEvent),
 		...Object.values(RiskEvent),
+		...Object.values(DecisionEvent),
 	],
 	[ServiceInstanceName.ModelEvaluatorService]: [TrainingEvent.ModelPublished],
 };

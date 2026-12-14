@@ -89,18 +89,15 @@ describe("Model training flow E2E", () => {
 		expect(found.length).toBeGreaterThan(0);
 	});
 
-	it("has model-evaluator record the published model", async () => {
-		const record = await eventually(
-			"the evaluation record",
+	it("has model-evaluator evaluate the published model", async () => {
+		const line = await eventually(
+			"the evaluation log",
 			() =>
-				docker(
-					"exec",
-					"trading-model-evaluator",
-					"cat",
-					`/data/evaluations/${SYMBOL}/${version}.json`
-				),
+				docker("logs", "trading-model-evaluator")
+					.split("\n")
+					.find((l) => l.includes("Model evaluated") && l.includes(version)),
 			POLL
 		);
-		expect(JSON.parse(record)).toMatchObject({ symbol: SYMBOL, version });
+		expect(line).toContain(SYMBOL);
 	});
 });

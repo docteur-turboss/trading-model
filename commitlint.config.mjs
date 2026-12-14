@@ -1,37 +1,25 @@
-import { SCOPES } from './scripts/gitmoji-scopes.mjs';
+import { SCOPES } from "./scripts/gitmoji-scopes.mjs";
 
 export default {
-  parserPreset: {
-    parserOpts: {
-      headerPattern: /^(:\w+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?: (.+)$/u,
-      headerCorrespondence: ['emoji', 'scope', 'subject'],
-    },
-  },
-  rules: {
-    'header-match-emoji-pattern': [2, 'always'],
-    'scope-enum': [
-      2,
-      'always',
-      SCOPES,
-    ],
-    'scope-case': [2, 'always', 'lowerCase'],
-    'subject-empty': [2, 'never'],
-    'subject-case': [0],
-    'subject-full-stop': [2, 'never', '.'],
-    'body-leading-blank': [2, 'always'],
-    'footer-leading-blank': [2, 'always'],
-  },
-  plugins: [
-    {
-      rules: {
-        'header-match-emoji-pattern': ({ header }) => {
-          const pattern = /^(:\w+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?: (.+)$/u;
-          return [
-            pattern.test(header),
-            `Header must match Gitmoji format: "<gitmoji>(<scope>): <subject>"`,
-          ];
-        },
-      },
-    },
-  ],
+	parserPreset: { parserOpts: { headerPattern: /^(:\w+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?: (.+)$/u, headerCorrespondence: ["emoji", "scope", "subject"] } },
+	rules: {
+		"header-match-emoji-pattern": [2, "always"],
+		"scope-enum": [2, "always", SCOPES],
+		"scope-case": [2, "always", "lowerCase"],
+		"subject-empty": [2, "never"],
+		"subject-case": [0],
+		"subject-full-stop": [2, "never", "."],
+		"body-leading-blank": [2, "always"],
+		"footer-leading-blank": [2, "always"],
+	},
+	plugins: [
+		{
+			rules: {
+				"header-match-emoji-pattern": ({ header }) => {
+					const pattern = /^(:\w+:|\p{Emoji})(?:\(([\w$.\-*/ ]+)\))?!?: (.+)$/u;
+					return [pattern.test(header), `Header must match Gitmoji format: "<gitmoji>(<scope>): <subject>"`];
+				},
+			},
+		},
+	],
 };
