@@ -313,6 +313,8 @@ spec:
                 operator: In
                 values:
                   - financial-scraper
+                  # shortcut: the collector of N-1 (up to v3.7.0), back after a rollback; remove once N-1 has none.
+                  - financial-scraper-collector
                   - audit-logger
                   - db-migrate
                   - db-migrate-down
