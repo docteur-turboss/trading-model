@@ -4,6 +4,7 @@ import {
 	managerInputDim,
 	poolSignals,
 	sectorDecision,
+	signalWidth,
 	toAssetSignal,
 } from "@trading-model/model-runtime/sector-replay";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import {
+	type AnalystGenome,
 	evolve,
 	network,
 	networkConfig,
@@ -47,7 +49,7 @@ export function sectorBars(
 	analysts: readonly DeepReadonly<LamarckGenome>[],
 	segment: "train" | "validation" | "test"
 ): SectorBar[] {
-	const width = Math.max(...analysts.map((item) => item.network.outputDim));
+	const width = Math.max(...analysts.map(signalWidth));
 	const nets = analysts.map((item) => network(item as LamarckGenome));
 	const byTime = windowSets.map(
 		(ws) =>
@@ -66,7 +68,8 @@ export function sectorBars(
 			const signals = rows.map(([step], idx) =>
 				toAssetSignal(
 					nets[idx].forward(step.features.toFloat32Array(), 0).output,
-					width
+					width,
+					(analysts[idx] as Partial<AnalystGenome>).analyst
 				)
 			);
 			const pooled = poolSignals(signals, "mean");
@@ -181,7 +184,7 @@ export async function runManagerSession(
 			`Sector manager: fewer than 2 shared bars (train ${train.length}, validation ${validation.length})`
 		);
 	}
-	const width = Math.max(...analysts.map((item) => item.network.outputDim));
+	const width = Math.max(...analysts.map(signalWidth));
 	const population = Array.from(
 		{ length: settings.populationSize },
 		(_, idx): LamarckGenome => {

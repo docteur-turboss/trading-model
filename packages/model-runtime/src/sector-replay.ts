@@ -6,6 +6,7 @@ import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { EpisodeScores } from "./episode-scores";
 import { type CandleStep, candleSteps } from "./features/feature-builder";
 import {
+	type AnalystOutput,
 	cleanCandles,
 	inferenceEngine,
 	type PolicyGenome,
@@ -32,21 +33,51 @@ export interface AttentionPooling {
 
 const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
 
+/** Levels of the directional score a vector analyst plays; its outputs are one value per level, volatility, liquidity. */
+export const SCORE_LEVELS = [-1, -0.5, 0, 0.5, 1];
+/** Signal vector (#4185): score, confidence, volatility, liquidity, horizon / 24. */
+const VECTOR_WIDTH = 5;
+
+/** Fields of the signal of an analyst: what its manager is sized on. */
+export const signalWidth = (genome: {
+	network: { outputDim: number };
+	analyst?: AnalystOutput;
+}): number =>
+	genome.analyst?.output === "vector" ? VECTOR_WIDTH : genome.network.outputDim;
+
 /**
  * Signal of an analyst (ADR-0076 §3): the distribution of its raw outputs over
- * its classes of future return, padded with zeros to `width`.
+ * its classes of future return, or the signal vector of a vector analyst,
+ * padded with zeros to `width`. Volatility and liquidity are relative to the
+ * training window.
  */
 export function toAssetSignal(
 	output: ArrayLike<number>,
-	width = output.length
+	width = output.length,
+	analyst?: AnalystOutput
 ): number[] {
-	if (output.length < 2 || output.length > width) {
+	const raw = Array.from(output);
+	let signal: number[];
+	if (analyst?.output === "vector") {
+		const levels = raw.slice(0, SCORE_LEVELS.length);
+		const level = levels.indexOf(Math.max(...levels));
+		const [volatility, liquidity] = raw.slice(SCORE_LEVELS.length);
+		signal = [
+			SCORE_LEVELS[level],
+			softmax(levels)[level],
+			Math.max(0, volatility),
+			Math.max(0, liquidity),
+			analyst.horizon / 24,
+		];
+	} else {
+		signal = softmax(raw);
+	}
+	if (signal.length < 2 || signal.length > width) {
 		throw new Error(
-			`analyst outputs 2 to ${width} classes, got ${output.length}`
+			`analyst outputs 2 to ${width} classes, got ${signal.length}`
 		);
 	}
-	const shares = softmax(Array.from(output));
-	return [...shares, ...new Array<number>(width - shares.length).fill(0)];
+	return [...signal, ...new Array<number>(width - signal.length).fill(0)];
 }
 
 /** Input size of the manager network: the asset's own signal plus the pooled view. */
@@ -338,9 +369,7 @@ export function replaySectors(input: {
 } {
 	const { sectors, allocator, simulator } = input;
 	const widths = sectors.map((sector) =>
-		Math.max(
-			...sector.assets.map((asset) => asset.analyst.genome.network.outputDim)
-		)
+		Math.max(...sector.assets.map((asset) => signalWidth(asset.analyst.genome)))
 	);
 	for (const [idx, sector] of sectors.entries()) {
 		const managerNet = sector.manager.genome.network;
@@ -419,7 +448,13 @@ export function replaySectors(input: {
 		const decided = sectors.map((sector, idx) => {
 			const own = outputs
 				.slice(starts[idx], starts[idx] + sector.assets.length)
-				.map((output) => toAssetSignal(output, widths[idx]));
+				.map((output, pos) =>
+					toAssetSignal(
+						output,
+						widths[idx],
+						sector.assets[pos].analyst.genome.analyst
+					)
+				);
 			const pooled = poolSignals(own, sector.pooling, sector.attention);
 			return {
 				pooled,
