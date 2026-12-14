@@ -507,7 +507,7 @@ networkPolicies:
   edge-proxy-network-policy:
     podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}
     policyTypes: [Ingress, Egress]
-    # The ingress controller (a cluster with it elsewhere overrides the namespace),
+    # The ingress controller (a cluster with it elsewhere overrides this whole list),
     # the deploy checks (api-gateway) and the blackbox /ping probe (issue #4240).
     ingress:
       - from:

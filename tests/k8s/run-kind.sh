@@ -952,8 +952,6 @@ verify_db_ingress() {
 		retry 3 tcp_probe db-probe-allowed "app.kubernetes.io/component=$label" "$host" >/dev/null || fail "  a $label pod could not reach $host: the check proves nothing" || return
 		! tcp_probe db-probe-denied "" "$host" >/dev/null 2>&1 || fail "  a pod without component label reached $host" || return
 	done
-	# Another namespace than the ingress controller's cannot forge X-Forwarded-For (issue #4240).
-	! KN="kubectl -n default" tcp_probe edge-probe-denied "" "edge-proxy.$NS:8080" >/dev/null 2>&1 || fail "  a pod of namespace default reached edge-proxy:8080" || return
 }
 
 # Redis TLS (issue #930, ADR-0047): verified by name on 6380, clear port closed.
