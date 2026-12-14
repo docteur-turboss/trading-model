@@ -53,6 +53,7 @@ export async function createRiskExecutionApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const outbox = await createRiskOutbox(
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
+		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-notice-outbox.json")),
 		// Only `emit` below fills the outbox, so `risk` exists when this runs.
 		() =>
 			void risk.auditLost().catch((error) =>

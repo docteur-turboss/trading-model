@@ -29,8 +29,8 @@ let outbox: Awaited<ReturnType<typeof createRiskOutbox>>;
 const publish = (event: string, fields: Record<string, unknown>) =>
 	publishRiskEvent(outbox, event, fields);
 const onDropped = jest.fn<() => void>();
-const init = async (disk = file()) => {
-	outbox = await createRiskOutbox(disk, onDropped);
+const init = async (disk = file(), side = file()) => {
+	outbox = await createRiskOutbox(disk, side, onDropped);
 	return disk;
 };
 
@@ -52,6 +52,8 @@ describe("publishRiskEvent", () => {
 		["order.transition", "risk.order.transitioned"],
 		["kill_switch.engaged", "risk.kill-switch.engaged"],
 		["kill_switch.rearmed", "risk.kill-switch.rearmed"],
+		["kill_switch.rearm_refused", "risk.kill-switch.rearm-refused"],
+		["limits.loaded", "risk.limits.loaded"],
 	])("publishes %s as %s with its payload", async (event, topic) => {
 		publish(event, { mode: "paper" });
 		await outbox.replay();
@@ -99,6 +101,30 @@ describe("publishRiskEvent", () => {
 		expect(again).toBe(first);
 		expect(disk.saved).toEqual([]);
 	});
+
+	it.each(["limits.loaded", "kill_switch.rearm_refused"])(
+		"does not hold the kill switch behind a refused %s",
+		async (event) => {
+			const [disk, side] = [file(), file()];
+			await init(disk, side);
+			POST.mockReset().mockImplementation(async (topic) => {
+				if (topic !== "risk.kill-switch.engaged") {
+					throw new Error("NOPERM");
+				}
+			});
+			publish(event, {});
+			await settle();
+			publish("kill_switch.engaged", {});
+			await settle();
+			await outbox.idle();
+			expect(disk.saved).toEqual([]);
+			expect(side.saved).toHaveLength(1);
+			const depth = await promClient.register
+				.getSingleMetric("risk_outbox_pending")
+				?.get();
+			expect(depth?.values[0]?.value).toBe(1);
+		}
+	);
 
 	it("publishes a new event after the ones waiting", async () => {
 		POST.mockReset()
