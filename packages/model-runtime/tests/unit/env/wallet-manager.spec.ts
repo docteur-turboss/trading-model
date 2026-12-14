@@ -200,7 +200,7 @@ describe("MultiAssetWallet", () => {
 		expect(before - Number(w.valuation())).toBeCloseTo(100, 6);
 		const cash = Number(w.cash);
 		w.finance(0.01);
-		// Short 10 x 60; the sale left the cash short of the buy by less than nothing to borrow.
+		// Short 10 x 60.
 		expect(cash - Number(w.cash)).toBeCloseTo(
 			(Math.max(0, -cash) + 600) * 0.01,
 			6

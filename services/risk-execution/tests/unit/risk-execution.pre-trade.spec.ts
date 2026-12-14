@@ -108,6 +108,31 @@ describe("leverage and hedge limits (ADR-0076 §8)", () => {
 			verdict({ limitPrice: 60_000, ...over }, state, 60_000, levered)
 		).toBe(expected);
 	});
+
+	it("caps a short by the global exposure", () => {
+		const state = newState(CAPITAL, T0);
+		state.positions.ETHUSDT = 3;
+		state.marks.ETHUSDT = { price: 3_000, at: T0 };
+		expect(
+			verdict({ side: "sell", quantity: 0.02 }, state, 60_000, levered)
+		).toBe("global_exposure");
+	});
+
+	it("past the loss limit, passes a full exit despite float rounding, not a short behind an open sell", () => {
+		const state = newState(CAPITAL, T0);
+		state.day.startEquity = 2 * CAPITAL;
+		state.positions.BTCUSDT = 0.0001 + 0.0003;
+		const exit = () =>
+			verdict({ side: "sell", quantity: 0.0004 }, state, 60_000, levered);
+		expect(exit()).toBeNull();
+		state.orders.o1 = storedOrder("o1", {
+			side: "sell",
+			status: "acknowledged",
+			quantity: 0.0004,
+			createdAt: T0 - 60_000,
+		});
+		expect(exit()).toBe("loss_limit_daily");
+	});
 });
 
 describe("pre-trade checks (ADR-0064 §2)", () => {

@@ -357,6 +357,7 @@ services:
       # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
       DEPLOYMENT_ENV: staging
       RISK_STATE_DIR: /data/risk-execution
+      FEATURE_ALLOCATOR_LEVERAGE: "false"
       TRAINER_MODEL_DIR: /data/checkpoints/models
       RISK_ALLOCATED_CAPITAL: *riskCapital
       RISK_INSTRUMENTS: *riskInstruments
@@ -398,6 +399,7 @@ services:
       FEATURE_SHARED_TRUNK: "false"
       FEATURE_SECTOR_MANAGER: "false"
       FEATURE_ALLOCATOR: "false"
+      FEATURE_ALLOCATOR_LEVERAGE: "false"
       TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: "0"
       TRAINER_INPUT_MASK_PROTECT_CANDLE: "false"
       TRAINER_DATA_WINDOW: "145000"
