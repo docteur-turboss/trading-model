@@ -22,6 +22,7 @@ import {
 	grossExposure,
 	isOpen,
 	newState,
+	projectedPositions,
 	type RiskState,
 } from "../domain/state";
 import { ExecutionContext } from "./execution-context";
@@ -181,6 +182,20 @@ export class RiskExecution {
 					return (this._ctx.now() - at - extraMs) / 1000;
 				})
 			),
+		};
+	}
+
+	/** Executed position of `symbol` and what its open orders may still fill, per side. */
+	position(symbol: string) {
+		const { state } = this._ctx;
+		const quantity = state.positions[symbol] ?? 0;
+		const projected = (side: "buy" | "sell") =>
+			projectedPositions(state, side)[symbol] ?? 0;
+		return {
+			symbol,
+			quantity,
+			openBuy: projected("buy") - quantity,
+			openSell: quantity - projected("sell"),
 		};
 	}
 
