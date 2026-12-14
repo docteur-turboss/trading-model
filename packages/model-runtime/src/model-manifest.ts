@@ -60,6 +60,8 @@ const ManifestGenome = z.looseObject({
 			classes: z.number().int(),
 			horizon: z.number().int(),
 			bounds: z.array(z.number()),
+			/** Absent: `distribution`. `vector` (#4185): `classes` score levels, `bounds` = volatility and volume units. */
+			output: z.enum(["distribution", "vector"]).optional(),
 		})
 		.optional(),
 	rl: z.looseObject({

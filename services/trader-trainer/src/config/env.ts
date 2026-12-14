@@ -57,6 +57,8 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_SHARED_TRUNK: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 step 4): true also trains and publishes the class-predicting analyst `analyst.<symbol>` after each symbol session; false: sessions unchanged. */
 	FEATURE_SECTOR_MANAGER: featureFlag(false),
+	/** Feature flag (ADR-0039, #4185): with FEATURE_SECTOR_MANAGER, true makes the analysts emit a signal vector; false: class distribution. */
+	FEATURE_ANALYST_SIGNAL_VECTOR: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 step 5): true also trains and publishes `allocator.default` over the latest manager of each sector once 2 sectors have one; false: sessions unchanged. */
 	FEATURE_ALLOCATOR: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 §8): true lets the allocator learn bounded leverage and a short hedge; read only with FEATURE_ALLOCATOR. */

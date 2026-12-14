@@ -62,6 +62,8 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(both).toHaveLength(managerInputDim(5, "mean+max") - 5);
 		expect(both[5]).toBe(a[0]);
 		expect(() => toAssetSignal([1])).toThrow("2 to 1 classes");
+		// A genome without `output` is a distribution (#4185).
+		expect(toAssetSignal([0, 0], 2, { horizon: 4 })).toEqual([0.5, 0.5]);
 		expect(() => toAssetSignal([1, 2, 3], 2)).toThrow("2 to 2 classes");
 	});
 
