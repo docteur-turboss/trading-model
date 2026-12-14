@@ -17,11 +17,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import {
+	type AllocatorLimits,
 	replaySectors,
 	type SectorNetwork,
 } from "@trading-model/model-runtime/sector-replay";
 import { TradingSymbol } from "@trading-model/primitives/primitives";
 import {
+	ALLOCATOR_RISK_LIMITS,
 	type AllocatorSector,
 	runAllocatorSession,
 } from "../src/domain/genetic-algorithm/allocator";
@@ -43,6 +45,8 @@ interface SeedResult {
 	analystTest: number[];
 	manager: Replay;
 	equalWeight: Replay;
+	/** Groups only: the allocator trained and clipped under the drawdown and VaR limits. */
+	limited?: Replay;
 }
 
 /** ADR-0069 thresholds a replay can be held to (no trade count: a manager always holds). */
@@ -115,14 +119,19 @@ async function measure(seed: number): Promise<SeedResult> {
 		genome,
 		weights: Float32Array.from(genome.trainedWeights ?? []),
 	});
-	const replay = (manager: SectorNetwork, allocator?: SectorNetwork) =>
+	const replay = (
+		manager: SectorNetwork,
+		allocator?: SectorNetwork,
+		enforced: AllocatorLimits = limits
+	) =>
 		replaySectors({
 			sectors: sectors.map((sector) => ({
 				assets: sector.assets,
 				manager: sectors.length > 1 ? net(sector.manager) : manager,
 				pooling: "mean",
 			})),
-			allocator: allocator && { network: allocator, limits },
+			allocator: allocator && { network: allocator, limits: enforced },
+			watch: allocator && watched,
 			testFrom: Number(groups[0][0].windowSet.test[0].timestamp),
 			simulator: SIMULATOR_PARAMS,
 		});
@@ -130,6 +139,9 @@ async function measure(seed: number): Promise<SeedResult> {
 		maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
 		maxConcentration: 1,
 	};
+	const applied = { ...limits, ...ALLOCATOR_RISK_LIMITS };
+	// Breaches are counted at the ADR-0097 drawdown, above the stop.
+	const watched = { ...applied, maxDrawdown: 0.05 };
 	const symbols = groups.map((sets) => sets.map((set) => set.symbol).join("+"));
 	if (sectors.length > 1) {
 		const { bestGenome } = await runAllocatorSession(sectors, limits, settings);
@@ -144,6 +156,11 @@ async function measure(seed: number): Promise<SeedResult> {
 			analystTest,
 			manager: replay(trained, trained),
 			equalWeight: replay(trained, equal),
+			limited: replay(
+				trained,
+				net((await runAllocatorSession(sectors, applied, settings)).bestGenome),
+				applied
+			),
 		};
 	}
 	const trained = net(sectors[0].manager);
@@ -188,6 +205,18 @@ function summarise(results: SeedResult[]): void {
 	console.log(
 		`\n${results.length} graines, ${results[0].symbols.join(", ")}. Gestionnaire meilleur en Sharpe et drawdown sur chaque graine: ${beats ? "oui" : "non"}. Gain de Sharpe moyen ${mean(gains).toFixed(2)} (min ${Math.min(...gains).toFixed(2)}, max ${Math.max(...gains).toFixed(2)}). Admissibles ${managerAdmitted} contre ${equalAdmitted} (ADR-0069, pas pire: ${admissionOk ? "oui" : conclusive ? "non" : "non concluant: aucun admissible"}).`
 	);
+	if (results[0].limited) {
+		console.log(
+			"\n| graine | Sharpe sans / avec limites | drawdown sans / avec (%) | dépassements sans / avec |\n| --- | --- | --- | --- |"
+		);
+		for (const { seed, manager, limited } of results) {
+			if (limited) {
+				console.log(
+					`| ${seed} | ${manager.sharpe.toFixed(2)} / ${limited.sharpe.toFixed(2)} | ${(100 * manager.maxDrawdown).toFixed(2)} / ${(100 * limited.maxDrawdown).toFixed(2)} | ${manager.limitBreaches} / ${limited.limitBreaches} |`
+				);
+			}
+		}
+	}
 	const step = results[0].symbols.length > 1 ? 5 : 4;
 	console.log(
 		`Critère ADR-0076 étape ${step} : ${beats && admissionOk && results.length >= 3 ? "atteint" : "non atteint"}`

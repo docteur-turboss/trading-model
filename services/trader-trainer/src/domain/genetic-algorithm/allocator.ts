@@ -1,9 +1,10 @@
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	type AllocatorLimits,
+	allocate,
 	allocatorInputDim,
-	clipAllocation,
 	poolSignals,
+	riskMeter,
 	sectorDecision,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
@@ -20,6 +21,9 @@ import type { LamarckGenome } from "./genome";
 import { mutatedChild, sectorBars, weightedReturn } from "./sector-manager";
 import type { DeepReadonly } from "./shared-types";
 
+/** Risk limits the trainer's allocator learns under: stop one point below the ADR-0097 test drawdown (the crossing bar overshoots), the daily loss of the risk policy as VaR. */
+export const ALLOCATOR_RISK_LIMITS = { maxDrawdown: 0.04, maxVar: 0.01 };
+
 /** A sector the allocator reads, frozen: its analysts, one window set each, and its manager. */
 export interface AllocatorSector {
 	windowSets: WindowSet[];
@@ -31,6 +35,8 @@ export interface AllocatorSector {
 interface AllocatorBar {
 	view: number[];
 	returns: number[];
+	weights: number[][];
+	assetReturns: number[][];
 }
 
 /** Bars of `segment` shared by every sector, read as `replaySectors` does (pooled mean signal, then exposure, per sector). */
@@ -47,44 +53,56 @@ function allocatorBars(
 				);
 				const ret = weightedReturn(weights, bar.returns);
 				const view = [...poolSignals(bar.signals, "mean"), exposure];
-				return [bar.timestamp, { view, ret }] as const;
+				const row = { view, ret, weights, assetReturns: bar.returns };
+				return [bar.timestamp, row] as const;
 			})
 		);
 	});
 	return [...bySector[0].keys()]
 		.filter((ts) => bySector.every((bars) => bars.has(ts)))
 		.map((ts) => {
-			const rows = bySector.map(
-				(bars) => bars.get(ts) as { view: number[]; ret: number }
-			);
+			const rows = bySector.map((bars) => {
+				const row = bars.get(ts);
+				if (!row) {
+					throw new Error(`Allocator: no sector bar at ${ts}`);
+				}
+				return row;
+			});
 			return {
 				view: rows.flatMap((row) => row.view),
 				returns: rows.map((row) => row.ret),
+				weights: rows.map((row) => row.weights),
+				assetReturns: rows.map((row) => row.assetReturns),
 			};
 		});
 }
 
-/** Compounded portfolio return: the clipped sector shares times each sector's return, bar after bar. */
+/** Compounded portfolio return, the clipped sector shares times each sector's return, minus the limit breaches. */
 function allocatorFitness(
 	genome: LamarckGenome,
 	bars: readonly AllocatorBar[],
 	limits: AllocatorLimits
 ): number {
 	const nn = network(genome);
-	return (
-		bars.reduce((equity, bar) => {
-			const input = [
-				...bar.view,
-				limits.maxExposureFraction,
-				limits.maxConcentration,
-			];
-			const shares = clipAllocation(
-				nn.forward(Float32Array.from(input)).output,
-				limits
-			);
-			return equity * (1 + weightedReturn(shares, bar.returns));
-		}, 1) - 1
-	);
+	const meter = riskMeter(1, limits);
+	const history: number[][][] = [];
+	let held = bars[0].returns.map(() => 0);
+	let equity = 1;
+	for (const bar of bars) {
+		held = allocate({
+			forward: (inputs) => nn.forward(inputs).output,
+			view: bar.view,
+			limits,
+			weights: bar.weights,
+			history,
+			held,
+			drawdown: meter.drawdown,
+		});
+		equity *= 1 + weightedReturn(held, bar.returns);
+		meter.record(equity);
+		history.push(bar.assetReturns);
+	}
+	return equity - 1 - meter.penalty;
 }
 
 /**
@@ -118,7 +136,7 @@ export async function runAllocatorSession(
 				...base,
 				network: {
 					...base.network,
-					inputDim: PositiveInt.of(allocatorInputDim(widths)),
+					inputDim: PositiveInt.of(allocatorInputDim(widths, limits)),
 					outputDim: PositiveInt.of(sectors.length + 1),
 				},
 			};
