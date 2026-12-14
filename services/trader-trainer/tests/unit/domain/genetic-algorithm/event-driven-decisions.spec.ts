@@ -5,7 +5,11 @@ import { Cash, Price } from "@trading-model/primitives/primitives";
 import { NETWORK_INPUT_LAYOUT } from "../../../../src/domain/agent/agent-state";
 import { evalPhase } from "../../../../src/domain/genetic-algorithm/evaluation-phase";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
-import { crossoverDecision } from "../../../../src/domain/genetic-algorithm/genome-rl/decision";
+import {
+	createDecisionGenome,
+	crossoverDecision,
+	mutateDecision,
+} from "../../../../src/domain/genetic-algorithm/genome-rl/decision";
 import type { RLBackend } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import { trainPhase } from "../../../../src/domain/genetic-algorithm/training-phase";
 import {
@@ -70,6 +74,13 @@ describe("event-driven decisions", () => {
 		const out = crossoverDecision(decision, decision, () => 1e9);
 		expect(out.minGap).toBe(50);
 		expect(out.priceMove).toBe(0.05);
+	});
+
+	it("anchorBars only when anchored, kept by crossover and mutation", () => {
+		expect(createDecisionGenome()).not.toHaveProperty("anchorBars");
+		const anchored = createDecisionGenome(true);
+		const child = crossoverDecision(anchored, anchored, (a) => a);
+		expect(mutateDecision(child, () => 0.5).anchorBars).toBe(60);
 	});
 
 	it("a session without any event does not crash and never trades", () => {
