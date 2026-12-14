@@ -5,7 +5,7 @@
  *   - default:  has a default, so its code path runs either way
  *   - optional, or off (a switch defaulting to false): set nowhere = code that never runs, unless ALLOWED_UNSET
  * Also fails on `env.X` / `ENV.X` no schema declares (Zod drops unknown keys: always undefined)
- * and on a compose `${X:?}` without `X=` in .env.example.
+ * on a variable with no row in docs/deployment/ENV.md and on a compose `${X:?}` without `X=` in .env.example.
  *
  * Usage: node scripts/config-flags-check.mjs [--list]
  */
@@ -108,12 +108,18 @@ const kindOf = (entry) => ["off", "optional", "required"].find((kind) => entry.k
 /** A switch is set only when turned on; any other variable when a profile names it. */
 const isSet = (name, kind) => (kind === "off" ? switchedOnIn(name) : definedIn(name));
 
+/** First cell of every table row: where ENV.md documents a variable. */
+const documented = readFileSync(join(ROOT, "docs/deployment/ENV.md"), "utf8")
+	.match(/^\|[^|\n]*/gm)
+	.join("\n");
+
 const errors = [];
 const rows = [];
 for (const [name, entry] of [...read].sort(([a], [b]) => a.localeCompare(b))) {
 	const kind = kindOf(entry);
 	const defined = isSet(name, kind);
 	rows.push({ variable: name, kind, defined });
+	if (!documented.includes(`\`${name}\``)) errors.push(`${name}: no row in docs/deployment/ENV.md (${[...entry.sources].join(", ")})`);
 	if (defined) continue;
 	if ((kind === "optional" || kind === "off") && !ALLOWED_UNSET[name]) {
 		errors.push(`${name}: ${kind}, set by no deployment profile — the code it turns on never runs (${[...entry.sources].join(", ")})`);
