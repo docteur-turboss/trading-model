@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+	MARKET_GROUP_FIELDS,
+	MARKET_LOOKBACK_BARS,
+} from "@trading-model/model-runtime/features/market-groups";
 
 const decideOnLastBar = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/model-runtime/replay", () => ({ decideOnLastBar }));
@@ -29,6 +33,7 @@ const MODEL = { symbol: "BTCUSDT", version: "v1" };
 
 function manifest(admissible = true, intervalMs = 60_000, signals = 0) {
 	return {
+		features: { fields: [] as string[] },
 		symbol: "BTCUSDT",
 		version: "v1",
 		weights: { sha256: SHA, length: 2 },
@@ -67,6 +72,7 @@ function build(
 	// One bar, so the probe finds it; decideOnLastBar is mocked.
 	const scraper = {
 		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
+		orderBooks: jest.fn<(...args: any[]) => any>(async () => []),
 	};
 	let now = NOW;
 	const tick = createDecisionTick({
@@ -113,6 +119,23 @@ const counts = async (metric: typeof DECISION_SKIPPED_TOTAL) =>
 	(await metric.get()).values;
 
 describe("decision tick", () => {
+	it("decides a market group model on the window's order books (ADR-0099)", async () => {
+		const { tick, trainer, scraper } = build();
+		trainer.manifest.mockResolvedValue({
+			...(manifest(true, 60_000, MARKET_GROUP_FIELDS.length) as object),
+			features: { fields: MARKET_GROUP_FIELDS },
+		});
+		await tick();
+		expect(scraper.orderBooks).toHaveBeenCalledWith(
+			"BTCUSDT",
+			BAR - MARKET_LOOKBACK_BARS * 60_000,
+			BAR + 60_000
+		);
+		expect(decideOnLastBar).toHaveBeenCalledWith(
+			expect.objectContaining({ books: [] })
+		);
+	});
+
 	it.each([
 		["not-admissible", manifest(false)],
 		["unsupported-interval", manifest(true, 7)],

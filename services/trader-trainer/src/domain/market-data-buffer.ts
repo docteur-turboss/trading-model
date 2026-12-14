@@ -1,5 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Signal } from "@trading-model/contracts/wire/signals";
+import type { BookSummary } from "@trading-model/model-runtime/features/market-groups";
 import { EvictionPolicy } from "./eviction-policy";
 import type { WindowSet } from "./genetic-algorithm/generation-types";
 import type { MarketStep } from "./genetic-algorithm/genome";
@@ -17,6 +18,8 @@ export interface MarketDataBufferConfig {
 	evictionPolicy?: EvictionPolicy;
 	/** Signal metrics fed to the network after the market inputs (ADR-0081); empty: none. */
 	signalKeys?: readonly string[];
+	/** Higher-cadence candle and order book inputs (ADR-0099). */
+	marketGroups?: boolean;
 	/** Called for each candle dropped because low/high do not bound open/close. */
 	onInconsistentCandle?: (symbol: TradingSymbol) => void;
 	/** Observability hook, called with the per-symbol candle count and the symbol count. */
@@ -41,7 +44,8 @@ export class MarketDataBuffer {
 		});
 		this._windowSplitter = new WindowSplitter(
 			this._stateManager.states,
-			config.signalKeys
+			config.signalKeys,
+			config.marketGroups
 		);
 		this._onDataAdded = config.onDataAdded;
 	}
@@ -84,6 +88,15 @@ export class MarketDataBuffer {
 
 	get signalKeys(): readonly string[] {
 		return this._windowSplitter.signalKeys;
+	}
+
+	get marketGroups(): boolean {
+		return this._windowSplitter.marketGroups;
+	}
+
+	/** The books the next windows of a symbol may read (point-in-time by timestamp). */
+	setOrderBooks(symbol: TradingSymbol, books: BookSummary[]): void {
+		this._windowSplitter.setOrderBooks(symbol, books);
 	}
 
 	/** The signals the next windows of a symbol may read (point-in-time by observedAt). */

@@ -6,6 +6,10 @@ import {
 } from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
+import {
+	MARKET_GROUP_FIELDS,
+	MARKET_LOOKBACK_BARS,
+} from "@trading-model/model-runtime/features/market-groups";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -29,7 +33,7 @@ import {
 } from "../domain/decision";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
-type Scraper = Pick<ScraperClient, "candles">;
+type Scraper = Pick<ScraperClient, "candles" | "orderBooks">;
 
 interface Risk {
 	position(symbol: string): Promise<number>;
@@ -49,6 +53,8 @@ interface Loaded {
 	manifest: ModelManifest;
 	weights: Float32Array;
 	intervalMs: number;
+	/** The model reads the market groups (ADR-0099). */
+	marketGroups: boolean;
 }
 
 const floor8 = (value: number): number => Math.floor(value * 1e8 + 1e-8) / 1e8;
@@ -160,7 +166,15 @@ export function createDecisionTick(deps: {
 		}
 		// The decider feeds market inputs, the agent state and the event input, no signal inputs (a signal-trained model has more).
 		const { network } = manifest.genome;
-		if (network.inputDim !== marketInputDim(manifest.genome.rl.horizon)) {
+		const fields = new Set(manifest.features?.fields);
+		const marketGroups = MARKET_GROUP_FIELDS.every((field) =>
+			fields.has(field)
+		);
+		const extra = marketGroups ? MARKET_GROUP_FIELDS.length : 0;
+		if (
+			network.inputDim !==
+			marketInputDim(manifest.genome.rl.horizon) + extra
+		) {
 			refuse("incompatible-features");
 			return undefined;
 		}
@@ -175,6 +189,7 @@ export function createDecisionTick(deps: {
 			// A copy: float32 needs 4-byte alignment, a Buffer slice may not have it.
 			weights: new Float32Array(new Uint8Array(weights.bytes).buffer),
 			intervalMs,
+			marketGroups,
 		};
 		loaded.set(model.symbol, value);
 		return value;
@@ -252,7 +267,16 @@ export function createDecisionTick(deps: {
 			skip(model, "missing-bar");
 			return;
 		}
-		const candles = await read(bar - deps.windowBars * intervalMs);
+		// The market groups need their fixed history whatever the window (one-minute models only have them).
+		const bars =
+			current.marketGroups && intervalMs === 60_000
+				? Math.max(deps.windowBars, MARKET_LOOKBACK_BARS)
+				: deps.windowBars;
+		const from = bar - bars * intervalMs;
+		const candles = await read(from);
+		const books = current.marketGroups
+			? await deps.scraper.orderBooks(model.symbol, from, bar + intervalMs)
+			: undefined;
 		const replay = manifest.replay;
 		const decision =
 			replay &&
@@ -265,6 +289,7 @@ export function createDecisionTick(deps: {
 					maxExposureFraction: manifest.riskLimits?.maxExposureFraction,
 				},
 				candles,
+				books,
 			});
 		// A gap left too few bars, or the bar is not usable: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {

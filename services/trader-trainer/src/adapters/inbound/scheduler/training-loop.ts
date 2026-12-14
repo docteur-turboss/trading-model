@@ -117,17 +117,22 @@ export class TrainingLoop {
 	 */
 	private async _loadStoredCandles(symbol: TradingSymbol): Promise<boolean> {
 		try {
-			this._deps.dataBuffer.replaceCandles(
+			const now = Date.now();
+			const candles = await this._deps.history.loadWindow(
 				symbol,
-				await this._deps.history.loadWindow(
-					symbol,
-					Date.now(),
-					this._deps.dataBuffer.getMaxSize()
-				)
+				now,
+				this._deps.dataBuffer.getMaxSize()
 			);
+			this._deps.dataBuffer.replaceCandles(symbol, candles);
+			if (this._deps.dataBuffer.marketGroups && candles[0]) {
+				this._deps.dataBuffer.setOrderBooks(
+					symbol,
+					await this._deps.history.orderBooks(symbol, candles[0].timestamp, now)
+				);
+			}
 			return true;
 		} catch (err) {
-			getLogger().error("Stored candles unreadable: symbol skipped", {
+			getLogger().error("Stored market data unreadable: symbol skipped", {
 				context: { symbol },
 				error: normalizeError(err).message,
 			});
