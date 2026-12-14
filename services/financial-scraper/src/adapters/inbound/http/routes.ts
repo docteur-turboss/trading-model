@@ -16,6 +16,7 @@ import {
 } from "../../outbound/persistence/schema/candles.schema";
 import { selectOrderBooks } from "../../outbound/persistence/schema/order-book.schema";
 import { selectTickerBy } from "../../outbound/persistence/schema/ticker24h.schema";
+import { selectTradeBars } from "../../outbound/persistence/schema/trade-bars.schema";
 import { createMySqlSignalStore } from "../../outbound/persistence/signal-store";
 import {
 	encodeCursor,
@@ -84,6 +85,27 @@ export const FINANCIAL_ROUTES = (
 					.slice(0, query.limit)
 					.map((book) => ({ ...book, timestamp: new Date(book.timestamp) })),
 				truncated: books.length > query.limit,
+			});
+		}
+	);
+	mountRoute(
+		router,
+		SCRAPER_API.tradeBarsBySymbol,
+		async ({ params, query }) => {
+			// Binance, the only collector of trades, stores this one series.
+			const bars = await selectTradeBars(db, {
+				symbol: params.symbol,
+				market: MarketType.Crypto,
+				source: SourceType.Binance,
+				from: query.from,
+				to: query.to,
+				limit: query.limit + 1,
+			});
+			return json({
+				rows: bars
+					.slice(0, query.limit)
+					.map((bar) => ({ ...bar, timestamp: new Date(bar.timestamp) })),
+				truncated: bars.length > query.limit,
 			});
 		}
 	);

@@ -60,6 +60,22 @@ function klines(symbol, limit, startTime) {
 	});
 }
 
+// Like Binance: ascending, `startTime`/`endTime` inclusive. Two trades a minute,
+// a taker buy at :10 and a taker sell at :40; the id is derived from the time
+// (2 per minute since the epoch), so `fromId` resumes where a page stopped.
+function aggTrades(symbol, startTime, endTime, fromId, limit) {
+	const now = Date.now();
+	const trades = [];
+	for (let a = fromId ?? Math.floor((startTime ?? now - MINUTE) / MINUTE) * 2; trades.length < limit; a++) {
+		const T = Math.floor(a / 2) * MINUTE + (a % 2 ? 40_000 : 10_000);
+		if (T > Math.min(endTime ?? now, now)) break;
+		if (startTime === undefined || T >= startTime) {
+			trades.push({ a, p: quote(symbol), q: a % 2 ? "0.20000000" : "0.30000000", f: a, l: a, T, m: a % 2 === 1, M: true });
+		}
+	}
+	return trades;
+}
+
 function ticker24h(symbol) {
 	const now = Date.now();
 	return {
@@ -92,6 +108,10 @@ const ROUTES = {
 	"/api/v3/depth": (url) => depth(url.searchParams.get("symbol"), Number(url.searchParams.get("limit") ?? 100)),
 	"/api/v3/klines": (url) => klines(url.searchParams.get("symbol"), Number(url.searchParams.get("limit") ?? 500), Number(url.searchParams.get("startTime") ?? 0)),
 	"/api/v3/ticker/24hr": (url) => symbolsParam(url).map(ticker24h),
+	"/api/v3/aggTrades": (url) => {
+		const num = (name) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
+		return aggTrades(url.searchParams.get("symbol"), num("startTime"), num("endTime"), num("fromId"), num("limit") ?? 500);
+	},
 };
 
 http

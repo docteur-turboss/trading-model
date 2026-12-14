@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12
 **Related:** [ADR-0078](./0078-trainer-features-from-candles-only.md) (replaced), [ADR-0030](./0030-mt4-point-in-time-features-and-success-criteria.md) (point in time), [ADR-0039](./0039-configuration-feature-flags.md) (flags), [ADR-0076](./0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) (encoders, events), [ADR-0082](./0082-input-mask-gene.md) (input mask), [ADR-0053](./0053-order-books-persisted-not-served.md) (stored order books, amended)
-**Verified by:** `services/trader-trainer/tests/unit/domain/point-in-time.spec.ts`, `packages/model-runtime/tests/unit/forward-and-codec.spec.ts`, `services/financial-scraper/tests/unit/adapters/inbound/http/api-routes.spec.ts`, `services/financial-scraper/tests/db/market-data.db.spec.ts`, `bun run api:check`, manual review 2026-12-13 (each step issue adds its spec here)
+**Verified by:** `services/trader-trainer/tests/unit/domain/point-in-time.spec.ts`, `packages/model-runtime/tests/unit/forward-and-codec.spec.ts`, `services/financial-scraper/tests/unit/adapters/inbound/http/api-routes.spec.ts`, `services/financial-scraper/tests/db/market-data.db.spec.ts`, `services/financial-scraper/tests/unit/adapters/outbound/binance/trades.spec.ts`, `bun run api:check`, manual review 2026-12-13 (each step issue adds its spec here)
 
 ## Context
 
@@ -41,6 +41,6 @@ A group with no data for a bar reads zeros. The training window means are writte
 
 ## Consequences
 
-- No trade is stored today: `market_trades` was dropped (migration 016, #3471). The `trades` group needs collection, storage and retention first, and its history starts then.
+- Individual trades are not stored (`market_trades` was dropped, migration 016, #3471). Since issue #4204, financial-scraper stores per-minute aggregates of the Binance aggregate trades in `market_trade_bars` (count, volume, taker buy volume, largest trade), purged after `RETENTION_DAYS`, served by a financial-scraper service-to-service route ([financial-scraper.md](../services/financial-scraper.md)). The `trades` group of a bar sums its minutes (largest trade: their maximum). Its history starts with that collection, with no backfill.
 - Order book snapshots are stored once a minute and purged after `RETENTION_ORDER_BOOKS_DAYS` ([ADR-0053](./0053-order-books-persisted-not-served.md)): a training window cannot read the book further back.
 - Book ticker and 24 h ticker stay out of the inputs.

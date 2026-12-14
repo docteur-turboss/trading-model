@@ -9,7 +9,7 @@ import { createBinanceClient } from "../../../../../src/adapters/outbound/binanc
 
 const BTC = TradingSymbol.of("BTCUSDT");
 const MOCK_GET = jest.fn<(...args: any[]) => any>();
-const { get24hrTickerStats, getCandlestickData, getOrderBook } =
+const { get24hrTickerStats, getAggTrades, getCandlestickData, getOrderBook } =
 	createBinanceClient({ get: MOCK_GET } as never);
 
 const CANDLES = {
@@ -38,6 +38,22 @@ describe("BinanceClient", () => {
 			2,
 		],
 		[() => get24hrTickerStats(), "ticker/24hr", 80],
+		[
+			() =>
+				getAggTrades({
+					symbol: BTC,
+					startTime: 0,
+					endTime: 59_999,
+					limit: 1000,
+				}),
+			"aggTrades?symbol=BTCUSDT&startTime=0&endTime=59999&limit=1000",
+			4,
+		],
+		[
+			() => getAggTrades({ symbol: BTC, fromId: 7, limit: 1000 }),
+			"aggTrades?symbol=BTCUSDT&fromId=7&limit=1000",
+			4,
+		],
 	])("calls /api/v3/%#: %s with its weight", async (call, path, weight) => {
 		await call();
 		expect(MOCK_GET).toHaveBeenCalledWith(`/api/v3/${path}`, { weight });
