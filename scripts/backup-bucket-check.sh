@@ -19,7 +19,7 @@ ENVIRONMENT=""
 BUCKET=""
 ENDPOINT=""
 MIN_DAYS="${RETENTION_DAYS:-30}"
-MAX_DAYS=31
+MAX_DAYS=30
 
 usage() {
 	sed -n 3,6p "$0" | sed 's/^#  //'

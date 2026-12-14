@@ -24,11 +24,11 @@ Data shall be retained only as long as necessary for the purposes for which it i
 | **Operational logs**                       | stdout / Promtail → Loki  | **31 days**                           | Operational debugging                                                  | Loki retention `744h`                                   |
 | **Prometheus metrics**                     | Prometheus TSDB           | **30 days or 40 GB, whichever comes first** | Operational monitoring                                                 | `--storage.tsdb.retention.time=30d`, `--storage.tsdb.retention.size=40GB` |
 | **Traces**                                 | Jaeger (Badger on PVC `jaeger-data`) | **72 hours**               | Operational debugging                                                  | `BADGER_SPAN_STORE_TTL=72h` (ADR-0055)              |
-| **Backups** (age-encrypted dumps)          | Local backup dir / off-site S3 | **30 days** (daily, every component); off-site only, the MySQL dump `mysql-core` (audit trail included): **12 weeks** (weekly) and **60 months** (monthly) | Disaster recovery; the long tiers cover the 5-year record-keeping of audit events (rows of market candles, order books and signal documents stay in the daily tier only, ADR-0032) | `prune_old` (GFS, `RETENTION_DAYS`, never the newest complete run); off-site: one bucket lifecycle rule per prefix, `daily/` 31 d, `weekly/` 85 d, `monthly/` 1830 d ([BACKUP_DR.md](../deployment/BACKUP_DR.md#off-site-tiers)) |
+| **Backups** (age-encrypted dumps)          | Local backup dir / off-site S3 | **30 days** (daily, every component); off-site only, the MySQL dump `mysql-core` (audit trail included): **12 weeks** (weekly) and **60 months** (monthly) | Disaster recovery; the long tiers cover the 5-year record-keeping of audit events (rows of market candles, order books and signal documents stay in the daily tier only, ADR-0032) | `prune_old` (GFS, `RETENTION_DAYS`, never the newest complete run); off-site: one bucket lifecycle rule per prefix, `daily/` 30 d, `weekly/` 85 d, `monthly/` 1830 d ([BACKUP_DR.md](../deployment/BACKUP_DR.md#off-site-tiers)) |
 
 ### Backups and data minimisation
 
-Checkpoints are never promoted (30 days locally, 31 days off-site), nor are point-in-time archives (72 h locally, 3 days off-site). Copies taken before a table was excluded keep it until they expire: the off-site credentials have no delete right (ADR-0033).
+Checkpoints are never promoted (30 days locally and off-site), nor are point-in-time archives (72 h locally, 3 days off-site). Copies taken before a table was excluded keep it until they expire: the off-site credentials have no delete right (ADR-0033).
 
 - A monthly backup may keep an audit event up to 5 years past its live retention, encrypted. Accepted: the 5 years are a minimum, and the only personal data is the pseudonymous `actor` (register activity 8).
 - A restore must not bring back data past its retention: `restore-k8s.sh` runs the purge after the MySQL restore ([BACKUP_DR.md](../deployment/BACKUP_DR.md#rows-past-their-retention-after-a-restore)).
@@ -48,7 +48,7 @@ The 5 years are an internal choice: MiFID II does not apply to an unauthorised n
 
 ### GDPR
 
-- **Art. 5(1)(e), storage limitation:** the personal data of the schedule above is bounded: access logs 31 days, Grafana accounts until the operator leaves (at the latest at the quarterly review), document titles 90 days in the live Kubernetes database (31 days off-site in the daily backup tier; copies made before the #3525 exclusion expire on their own).
+- **Art. 5(1)(e), storage limitation:** the personal data of the schedule above is bounded: access logs 31 days, Grafana accounts until the operator leaves (at the latest at the quarterly review), document titles 90 days in the live Kubernetes database (30 days off-site in the daily backup tier; copies made before the #3525 exclusion expire on their own).
 
 ## Implementation
 
