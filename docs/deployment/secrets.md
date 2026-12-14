@@ -90,5 +90,11 @@ earlier run stopped midway) is refused: run
 
 Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
 single `mysql` pod: quiet window, then rerun `db-migrate-user`); every
-`REDIS_*_PASSWORD` (`ACL SETUSER <user> >new` on every data node, Secret,
-restart the consumer, `ACL SETUSER <user> <old`; ADR-0047).
+`REDIS_*_PASSWORD`. No Redis user holds `ACL SETUSER` (ADR-0047, decision
+#4153): `redis.sh` creates the ACL users at start from the Secret, so a
+Redis password changes only with a restart of the single `redis` pod. Set
+the new value in the SOPS file, run `release.sh apply-secrets`, then
+`kubectl rollout restart statefulset/redis` and, once it is ready, restart
+the services that use the changed user (`operator` and `exporter` live in
+the `redis` pod). The bus pauses from the Redis restart until those
+services are back: the AOF keeps the journal, pick a quiet window.

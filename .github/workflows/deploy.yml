@@ -512,7 +512,7 @@ jobs:
 
       # The off-site backup copy must survive a compromised cluster, which holds
       # the bucket's credentials: Object Lock in compliance mode, default
-      # retention from RETENTION_DAYS of the db-backup CronJob to the 31 days
+      # retention from RETENTION_DAYS of the db-backup CronJob to the 30 days
       # of the daily/ lifecycle rule (ADR-0033). Checked before anything is
       # applied, with the credentials the job will use: the GitHub environment
       # (BACKUP_S3_*), or else the trading-model-backup-s3 Secret already in
