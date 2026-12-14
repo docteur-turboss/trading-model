@@ -281,7 +281,9 @@ export function createDecisionTick(deps: {
 			return;
 		}
 		// Target position (ADR-0087 §3): the order is the gap to the real position, open orders counted
-		// as filled; a sale never exceeds what is not already on sale, a buy fits in what is left of the exposure cap. A failed read throws: no intent, retried next pass.
+		// as filled; a sale never exceeds
+		// what is not already on sale, a buy fits in what is left of the exposure cap.
+		// A failed read throws: no intent, retried next pass.
 		const held = await deps.risk.position(model.symbol);
 		const gap =
 			decision.position - (held.quantity + held.openBuy - held.openSell);

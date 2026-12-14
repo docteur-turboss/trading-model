@@ -187,6 +187,22 @@ describe("decision tick", () => {
 		["a close of a position below the minimum gap", 0, 0.000001, "sell", 1e-6],
 		["the remaining gap after a restart, half filled", 0.5, 0.25, "buy", 0.25],
 		["a sale net of the open sells", 0, 0.5, "sell", 0.3, { openSell: 0.2 }],
+		[
+			"a sale bounded despite an open buy",
+			0,
+			0.5,
+			"sell",
+			0.3,
+			{ openBuy: 0.5, openSell: 0.2 },
+		],
+		[
+			"a buy under the cap net of open buys",
+			3,
+			0,
+			"buy",
+			0.63366336,
+			{ openBuy: 1 },
+		],
 	])(
 		"sends %s",
 		async (_case, position, held, side, quantity, open: {
