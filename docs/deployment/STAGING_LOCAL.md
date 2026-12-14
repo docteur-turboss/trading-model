@@ -155,10 +155,12 @@ must print `kubectl -n "$NS" get sts <x> -o jsonpath='{.status.updateRevision}'`
 If the restarted pod never turns ready, fix the template and delete the pod
 (`OrderedReady`).
 
-## Recreate pause (risk-execution, model-evaluator)
+## Recreate pause (risk-execution, financial-scraper, trader-trainer)
 
-Both run one pod with `strategy: Recreate` (ADR-0064, ADR-0049), so their API and
-bus consumption pause during a rollout, image pull included.
+They run one pod with `strategy: Recreate` (ADR-0064, ADR-0044), so their API and
+bus consumption pause during a rollout. `release.sh app` pulls the images first
+(DaemonSet `image-prepull`): the node pulls one image at a time, which held them
+down 3 min (issue #4261).
 
 ## Between deploys
 

@@ -232,7 +232,7 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; required with OIDC on: `deploy.yml` refuses the deploy without it (ADR-0063) | DC, K8s |
 | `GRAFANA_ROOT_URL` | string | `http://localhost:3000/` (compose) | Public Grafana URL, base of the OIDC `redirect_uri`; K8s: `https://grafana.<host>/` of the ingress (ADR-0063) | DC, K8s |
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
-| `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |
+| `IMAGE_REGISTRY`      | string | `ghcr.io/docteur-turboss` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
 | `APP_VERSION`         | string | `IMAGE_TAG`             | Service version reported in telemetry: set from `IMAGE_TAG` | DC       |
 | `INSTANCE_ID`         | string | `instance-1`            | Instance identifier for deployment | DC       |

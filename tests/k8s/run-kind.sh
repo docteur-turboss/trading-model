@@ -50,6 +50,8 @@ PREVIOUS="$WORK/previous"
 # Images of N-1 and N, saved by `images` (ci.yml job k8s-images), loaded by `load`.
 IMAGE_ARCHIVE="${KIND_IMAGE_ARCHIVE:-$WORK/images.tar}"
 export COMPOSE_PROJECT_NAME="tmk8s"
+# The manifests name the images ghcr.io/trading-model/*: build_images tags them so.
+export IMAGE_REGISTRY="ghcr.io/trading-model"
 export MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-kind-ci}"
 export MYSQL_PASSWORD="${MYSQL_PASSWORD:-kind-ci}"
 export GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-kind-ci}"

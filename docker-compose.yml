@@ -113,7 +113,7 @@ services:
   migrate:
     logging: *default-logging
     # Same image as the K8s Jobs (deploy/migrate): mysql2 locked, nothing installed at run time.
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/db-migrate:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/db-migrate:${IMAGE_TAG:-latest}
     container_name: trading-migrate
     restart: "no"
     command: ["up"]
@@ -186,7 +186,7 @@ services:
     stop_grace_period: 1m
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/financial-scraper:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/financial-scraper:${IMAGE_TAG:-latest}
     container_name: trading-scraper
     restart: unless-stopped
     mem_limit: 512m
@@ -244,7 +244,7 @@ services:
   trader-trainer:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/trader-trainer:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/trader-trainer:${IMAGE_TAG:-latest}
     container_name: trading-trainer
     stop_grace_period: 2m
     restart: unless-stopped
@@ -314,7 +314,7 @@ services:
   api-gateway:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/api-gateway:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/api-gateway:${IMAGE_TAG:-latest}
     container_name: trading-gateway
     restart: unless-stopped
     stop_grace_period: 30s
@@ -350,7 +350,7 @@ services:
   audit-logger:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/audit-logger:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/audit-logger:${IMAGE_TAG:-latest}
     container_name: trading-audit
     restart: unless-stopped
     stop_grace_period: 30s
@@ -394,7 +394,7 @@ services:
   model-evaluator:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/model-evaluator:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/model-evaluator:${IMAGE_TAG:-latest}
     container_name: trading-model-evaluator
     restart: unless-stopped
     stop_grace_period: 2m
@@ -429,7 +429,7 @@ services:
   risk-execution:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/risk-execution:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/risk-execution:${IMAGE_TAG:-latest}
     container_name: trading-risk-execution
     restart: unless-stopped
     stop_grace_period: 30s
@@ -469,7 +469,7 @@ services:
   decision-consumer:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/decision-consumer:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/decision-consumer:${IMAGE_TAG:-latest}
     container_name: trading-decision-consumer
     restart: unless-stopped
     stop_grace_period: 30s

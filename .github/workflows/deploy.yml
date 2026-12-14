@@ -95,7 +95,7 @@ jobs:
     environment: ${{ inputs.environment }}
     # Budget = 85 + 60 * DEPLOY_TIMEOUT_FACTOR min (145 at 1, 325 at 4), sum of the step caps:
     # fixed 85 = checks 10 + pre-migrate backup 30 + smoke 5 + market data 10 + verify 10 + rollback 10 + margin 10;
-    # per factor 60 = infra 5 + chart 20 (migrations, rollouts) + Redis TLS/sts 10 + API wait 5 + margin 8 + rollback 12.
+    # per factor 60 = infra 5 + image pre-pull 5 + chart 20 (migrations, rollouts) + Redis TLS/sts 10 + API wait 5 + margin 3 + rollback 12.
     # A timeout cancels the job: "Rollback on failure" runs on cancelled(); the rollback share above keeps time for it.
     # Expressions have no arithmetic (actionlint in ci.yml lint): budget looked up per factor 1-4, any other factor gets 330.
     timeout-minutes: ${{ fromJSON('{"1":145,"2":205,"3":265,"4":325}')[vars.DEPLOY_TIMEOUT_FACTOR || '1'] || 325 }}

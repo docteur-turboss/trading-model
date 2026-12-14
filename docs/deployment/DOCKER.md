@@ -26,7 +26,7 @@ curl -s http://localhost:8449/v1/trader-trainer/training-status -H "x-api-key: <
 
 ## Images and registry
 
-The release workflow publishes the service and tool images as `<registry>/<image>`, where `<registry>` is the repository variable `IMAGE_REGISTRY` (default `ghcr.io/<owner>`), tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)). `docker-compose.yml` defaults to `ghcr.io/trading-model`, which no release publishes: set `IMAGE_REGISTRY` in `.env`, or build from sources with `-f docker-compose.yml -f docker-compose.build.yml`.
+The release workflow publishes the service and tool images as `<registry>/<image>`, where `<registry>` is the repository variable `IMAGE_REGISTRY` (default `ghcr.io/<owner>`), tagged `X.Y.Z` and `latest` when it is the highest stable tag ([release.md](../contributing/release.md)). `docker-compose.yml` defaults to `ghcr.io/docteur-turboss` (this repository's releases); from a fork, set `IMAGE_REGISTRY` in `.env`. To build from sources instead, use `-f docker-compose.yml -f docker-compose.build.yml`.
 
 ---
 
