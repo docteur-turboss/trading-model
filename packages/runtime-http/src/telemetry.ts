@@ -64,6 +64,8 @@ export function startTelemetry(serviceName: ServiceInstanceName): void {
 	sdk = new NodeSDK({
 		resource: resourceFromAttributes({
 			[SemanticResourceAttributes.SERVICE_NAME]: serviceName,
+			// Jaeger keeps service.name as the process name, not a tag: `job` is what Grafana reads (trace -> logs link).
+			job: serviceName,
 			[SemanticResourceAttributes.SERVICE_VERSION]:
 				process.env.APP_VERSION ?? "1.0.0",
 			[SemanticResourceAttributes.SERVICE_INSTANCE_ID]: InstanceId.of(

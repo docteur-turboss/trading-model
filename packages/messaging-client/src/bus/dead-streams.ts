@@ -87,11 +87,17 @@ export class DeadStreams {
 	 * deduplicate on `messageId`.
 	 *
 	 * @returns false when the entry does not exist.
+	 * @throws when `metadata.topic` is not `topic`: the replay would write into another stream.
 	 */
 	async replay(topic: string, id: string): Promise<boolean> {
 		const [found] = await this._range(topic, id, id, 1);
 		if (!found) {
 			return false;
+		}
+		if (found.message.metadata?.topic !== topic) {
+			throw messageManagerError(
+				`Dead letter ${id} not replayed: metadata.topic differs from ${topic}`
+			);
 		}
 		await this._journal.append(found.message, [found.group], found.group);
 		await this._journal.redis.call("XDEL", this._dead(topic), id);

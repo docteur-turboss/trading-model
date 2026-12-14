@@ -178,6 +178,42 @@ describe("BusConsumer", () => {
 		rejected.mockRestore();
 	});
 
+	it.each([
+		["another topic", "market.trade.recent.fetch"],
+		["no topic", undefined],
+	])(
+		"should dead-letter an entry whose metadata names %s than its stream",
+		async (_name, topic) => {
+			const handler = jest.fn(async () => undefined);
+			const {
+				consumer: c,
+				journal,
+				redis,
+				streams,
+				onDeadLetter,
+			} = consumer(handler);
+			await c.start([TOPIC]);
+			const message = { metadata: { ...METADATA, topic }, payload: "a" };
+			await redis.call(
+				"XADD",
+				journal.stream(TOPIC),
+				"*",
+				"message",
+				JSON.stringify(message)
+			);
+			await until(() => onDeadLetter.mock.calls.length === 1);
+			await c.stop();
+
+			expect(handler).not.toHaveBeenCalled();
+			expect(await streams.list(TOPIC)).toEqual([
+				expect.objectContaining({
+					reason: "invalid envelope: metadata.topic differs from the stream",
+				}),
+			]);
+			expect(pendingOf(redis)).toBe(0);
+		}
+	);
+
 	it("should run the handler in the publisher trace and count the delivery", async () => {
 		MESSAGES_DELIVERED_TOTAL.reset();
 		const traceparent =
@@ -545,6 +581,22 @@ describe("DeadStreams", () => {
 		const other = { ...GROUP, service: "other" };
 		expect(await journal.readNew(other, "c", 10)).toHaveLength(1);
 		expect(await journal.readNew(GROUP, "c", 10)).toHaveLength(1);
+	});
+
+	it("should refuse to replay a letter whose metadata names another topic", async () => {
+		const { streams, redis } = bus();
+		const message = createMockMessage("x");
+		await streams.deadLetter(GROUP, "1-0", message, "R", 1);
+		const [letter] = await streams.list(TOPIC);
+
+		await expect(streams.replay(TOPIC, letter?.id as string)).rejects.toThrow(
+			"metadata.topic differs"
+		);
+
+		expect(await streams.length(TOPIC)).toBe(1);
+		expect([...redis.streams.values()].flatMap((s) => s.entries)).toHaveLength(
+			1
+		);
 	});
 
 	it("should page the list with an exclusive cursor, and delete an entry", async () => {

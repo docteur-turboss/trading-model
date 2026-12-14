@@ -5,6 +5,10 @@ import type {
 	ManifestGenome,
 	ModelManifestData,
 } from "@trading-model/model-runtime/model-manifest";
+import {
+	ALLOCATOR_LEVERAGE_LIMITS,
+	ALLOCATOR_RISK_LIMITS,
+} from "./genetic-algorithm/allocator";
 import { EVAL_EPSILON } from "./genetic-algorithm/evaluation-phase";
 import type { LamarckGenome } from "./genetic-algorithm/genome-fitness";
 import { SIMULATOR_PARAMS } from "./genetic-algorithm/rl-backend";
@@ -95,7 +99,13 @@ export interface ModelManifest {
 	normalization: Record<string, unknown>;
 	metrics: ModelMetrics;
 	/** Constraint the policy learned under (absent on older manifests: unbounded). */
-	riskLimits?: { maxExposureFraction: number };
+	riskLimits?: {
+		maxExposureFraction: number;
+		maxDrawdown?: number;
+		maxVar?: number;
+		maxLeverage?: number;
+		maxHedgeFraction?: number;
+	};
 	/** Ordered actions: network output `i` is `actions[i]`; absent: sell, hold, buy (ADR-0076). */
 	actions?: string[];
 	/** ADR-0030 verdict on the test segment (ADR-0069); absent: not admissible. */
@@ -170,7 +180,15 @@ export function buildModelManifest(
 		genome: JSON.parse(JSON.stringify(genome)),
 		features: artifact.features,
 		normalization: artifact.normalization,
-		riskLimits: { maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION },
+		riskLimits: {
+			maxExposureFraction: DEFAULT_MAX_EXPOSURE_FRACTION,
+			...(artifact.role === "allocator" && ALLOCATOR_RISK_LIMITS),
+			// Trained with leverage: two outputs more than one per sector plus cash.
+			...(artifact.role === "allocator" &&
+				artifact.bestGenome.network.outputDim ===
+					(artifact.components?.length ?? 0) + 3 &&
+				ALLOCATOR_LEVERAGE_LIMITS),
+		},
 		metrics: {
 			metricsVersion: MODEL_METRICS_VERSION,
 			generation: summary.generation,

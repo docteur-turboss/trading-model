@@ -82,6 +82,20 @@ const CURSOR = z.string().transform((cursor, ctx) => {
 	return key;
 });
 
+const FROM_BEFORE_TO: [
+	(window: { from?: number; to?: number }) => boolean,
+	{ message: string; path: string[] },
+] = [
+	(window) =>
+		window.from === undefined ||
+		window.to === undefined ||
+		window.from < window.to,
+	{ message: "from must be before to", path: ["to"] },
+];
+
+/** A snapshot is 5-6 KB (ADR-0053): 5000 would pass the 16 MB a client reads. */
+export const MAX_BOOK_PAGE_LIMIT = 1000;
+
 /** Tickers, candles: keyset pages, optionally within [from, to). */
 const PAGE_QUERY = z
 	.object({
@@ -91,11 +105,7 @@ const PAGE_QUERY = z
 		from: ISO_DATE_MS.optional(),
 		to: ISO_DATE_MS.optional(),
 	})
-	.refine(
-		(page) =>
-			page.from === undefined || page.to === undefined || page.from < page.to,
-		{ message: "from must be before to", path: ["to"] }
-	);
+	.refine(...FROM_BEFORE_TO);
 
 /** Most signals one answer holds; past it the answer says `truncated`. */
 export const MAX_SIGNALS_PER_ANSWER = 5000;
@@ -178,6 +188,36 @@ export const SCRAPER_API = {
 		BY_SYMBOL,
 		Candle
 	),
+	orderBooksBySymbol: defineRoute({
+		method: "GET",
+		path: "/v2/order-books/symbols/:symbol",
+		summary:
+			"Stored order book snapshots of a symbol taken in [from, to), oldest first",
+		params: BY_SYMBOL,
+		query: z
+			.object({
+				from: ISO_DATE_MS,
+				to: ISO_DATE_MS,
+				limit: LIMIT.pipe(z.number().max(MAX_BOOK_PAGE_LIMIT)),
+			})
+			.refine(...FROM_BEFORE_TO),
+		responses: {
+			200: z.object({
+				rows: z.array(
+					z.object({
+						...MARKET,
+						timestamp: DATE_TIME,
+						/** `[price, quantity]` pairs, best level first. */
+						bids: z.array(z.array(z.number())),
+						asks: z.array(z.array(z.number())),
+					})
+				),
+				/** Rows are left: ask again from 1 ms after the last one. */
+				truncated: z.boolean(),
+			}),
+			400: ErrorResponse,
+		},
+	}),
 	candlesLatest: defineRoute({
 		method: "GET",
 		path: "/v2/candles/latest",

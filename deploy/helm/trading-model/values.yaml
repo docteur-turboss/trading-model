@@ -358,6 +358,7 @@ services:
       # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
       DEPLOYMENT_ENV: staging
       RISK_STATE_DIR: /data/risk-execution
+      FEATURE_ALLOCATOR_LEVERAGE: "false"
       TRAINER_MODEL_DIR: /data/checkpoints/models
       RISK_ALLOCATED_CAPITAL: *riskCapital
       RISK_INSTRUMENTS: *riskInstruments
@@ -399,6 +400,7 @@ services:
       FEATURE_SHARED_TRUNK: "false"
       FEATURE_SECTOR_MANAGER: "false"
       FEATURE_ALLOCATOR: "false"
+      FEATURE_ALLOCATOR_LEVERAGE: "false"
       TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: "0"
       TRAINER_INPUT_MASK_PROTECT_CANDLE: "false"
       TRAINER_DATA_WINDOW: "145000"
@@ -417,6 +419,8 @@ services:
       # Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes)
       FEATURE_ACTION_SPACE_GENE: "false"
       FEATURE_TOPOLOGY_GENES: "false"
+      FEATURE_ANALYST_SIGNAL_VECTOR: "false"
+      FEATURE_EVENT_DRIVEN_DECISIONS: "false"
       # Show the agent its position (ADR-0025)
       TRAINER_OBSERVE_POSITION: "true"
       TRAINER_SEED_OFFSET: "0"
@@ -429,6 +433,13 @@ services:
       maxAllowed: {cpu: "4", memory: 4Gi}
 
 persistentVolumeClaims:
+  # Unmounted since #3976, declared only where it exists: Helm cannot roll back to a release listing a
+  # kept PVC that the current one dropped. shortcut: remove after v3.8.0 (delete the PVC first).
+  model-evaluations-pvc:
+    component: model-evaluator
+    onlyIfExists: true
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
   risk-execution-pvc:
     component: risk-execution
     accessModes: [ReadWriteOnce]

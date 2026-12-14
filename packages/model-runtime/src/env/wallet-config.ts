@@ -17,6 +17,9 @@ export const DEFAULT_FEE_RATE = 0.001;
 /** Half-spread + slippage (ADR-0066), same two users. */
 export const DEFAULT_EXECUTION_COST_RATE = 0.0005;
 
+/** ADR-0076 §8: yearly cost of borrowed cash and of short positions. */
+export const FINANCING_RATE_PER_YEAR = 0.1;
+
 export interface WalletConfigParams {
 	initialCash: Cash;
 	initialPrice: Price;
@@ -29,6 +32,10 @@ export interface WalletConfigParams {
 	/** Max position value (at the current price) as a fraction of `initialCash`. */
 	maxExposureFraction?: number;
 	decimals?: DecimalPrecision;
+	/** ADR-0076 §8: borrowing up to this multiple; 1 (default): spot, no borrowing. */
+	maxLeverage?: number;
+	/** Largest short position value per asset, fraction of `initialCash`; 0 (default): no short. */
+	maxHedgeFraction?: number;
 }
 
 /** The params with their defaults; throws on an invalid value. */
@@ -43,6 +50,8 @@ export function resolveWalletConfig(
 		maxExposureFraction:
 			params.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION,
 		decimals: params.decimals ?? DecimalPrecision.of(8),
+		maxLeverage: params.maxLeverage ?? 1,
+		maxHedgeFraction: params.maxHedgeFraction ?? 0,
 	};
 	const { initialPrice, maxExposureFraction, decimals } = config;
 	if (!Number.isFinite(initialPrice) || initialPrice <= 0) {
@@ -56,6 +65,9 @@ export function resolveWalletConfig(
 	}
 	if (!Number.isFinite(maxExposureFraction) || maxExposureFraction <= 0) {
 		throw new Error(`Invalid maxExposureFraction: ${maxExposureFraction}`);
+	}
+	if (!(config.maxLeverage >= 1 && config.maxHedgeFraction >= 0)) {
+		throw new Error("Invalid maxLeverage or maxHedgeFraction");
 	}
 	if (!Number.isInteger(decimals) || decimals < 1 || decimals > 15) {
 		throw new Error(

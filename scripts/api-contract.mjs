@@ -21,7 +21,7 @@ const PROXIED_SERVICES = ["audit-logger", "financial-scraper", "model-evaluator"
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
 const SERVICE_TO_SERVICE = {
 	"risk-execution": ["POST /intents", "POST /orders/:clientOrderId/cancel", "GET /positions/:symbol", "GET /admin/status"],
-	"financial-scraper": ["GET /v2/candles/latest"],
+	"financial-scraper": ["GET /v2/candles/latest", "GET /v2/order-books/symbols/:symbol"],
 };
 
 /** Caller of each service-to-service route and the call searched in its non-test sources. */
@@ -33,6 +33,7 @@ const CALLERS = {
 
 /** Service-to-service routes kept without a caller, each with its reason. */
 const AWAITING_CALLER = {
+	"financial-scraper GET /v2/order-books/symbols/:symbol": "trainer input group, issue #4181",
 	// The decision consumer (ADR-0087) sends intents and never cancels: an order ends by its own expiry or by the operator.
 	"risk-execution POST /orders/:clientOrderId/cancel": "no decision consumer cancel yet",
 	// The operator calls them from the pod (kubectl exec, docs/operations/runbook-risk-execution.md), not from the repository.
