@@ -128,6 +128,43 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		expect(ctx.global()).toBeNull();
 	});
 
+	it("drawdown stop covers a short (ADR-0076 §8)", async () => {
+		const ctx = await started({
+			limits: RiskLimits.parse({
+				...LIMITS,
+				drawdownPct: 0.001,
+				maxHedgeFraction: 0.1,
+				hedgeSymbol: "BTCUSDT",
+			}),
+		});
+		expect((await ctx.submit({ side: "sell" })).status).toBe("filled");
+		world.market.BTCUSDT = 63_000; // +3 000 against the 0.05 short: -150
+		await ctx.svc.tick();
+		world.clock += 1;
+		await ctx.svc.tick();
+		expect(ctx.global()).toBe("drawdown");
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+	});
+
+	it("an operator reduction covers a short under the kill switch, never past it", async () => {
+		const ctx = await started({
+			limits: RiskLimits.parse({
+				...LIMITS,
+				maxHedgeFraction: 0.1,
+				hedgeSymbol: "BTCUSDT",
+			}),
+		});
+		await ctx.submit({ side: "sell" });
+		await ctx.svc.engage(GLOBAL, "operator", "ops");
+		const cover = async (quantity: number) => {
+			const r = await ctx.svc.reduce("BTCUSDT", quantity, "ops");
+			return r.reason ?? r.status;
+		};
+		expect(await cover(0.06)).toBe("kill_switch");
+		expect(await cover(0.05)).toBe("filled");
+		expect(ctx.svc.status().positions.BTCUSDT).toBeCloseTo(0);
+	});
+
 	it("drawdown stop engages by itself, cancels open orders, and the owner's re-arm restarts from current equity", async () => {
 		const emitted: Record<string, unknown>[] = [];
 		const ctx = await started({

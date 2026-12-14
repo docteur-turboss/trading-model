@@ -1,6 +1,6 @@
 {
   "name": "financial-scraper",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Fetches real-time prices of various financial assets",
   "homepage": "https://github.com/docteur-turboss/trading-model#readme",
   "bugs": {
@@ -46,7 +46,7 @@
     "@jest/globals": "^30.5.2",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",

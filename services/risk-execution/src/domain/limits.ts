@@ -24,6 +24,8 @@ export const HARD_CEILINGS = {
 	symbolDailyLossPct: 0.01,
 	globalExposurePct: 0.1,
 	instrumentExposurePct: 0.1,
+	maxLeverage: 2,
+	maxHedgeFraction: 0.5,
 	...ORDER_LIMIT_CEILINGS,
 	maxIntentAgeMs: 60_000,
 	haltAgeMs: 900_000,
@@ -47,6 +49,15 @@ export const RiskLimits = z
 		instrumentExposurePct: upTo(HARD_CEILINGS.instrumentExposurePct).default(
 			0.1
 		),
+		/** ADR-0076 §8: gross exposure over equity; 1: no borrowing. */
+		maxLeverage: z.number().min(1).max(HARD_CEILINGS.maxLeverage).default(1),
+		/** Short position value of `hedgeSymbol` over allocated capital; 0: no short. */
+		maxHedgeFraction: z
+			.number()
+			.min(0)
+			.max(HARD_CEILINGS.maxHedgeFraction)
+			.default(0),
+		hedgeSymbol: z.string().min(1).optional(),
 		...PerOrderLimits.shape,
 		maxIntentAgeMs: upTo(HARD_CEILINGS.maxIntentAgeMs).default(60_000),
 		haltAgeMs: upTo(HARD_CEILINGS.haltAgeMs).default(900_000),

@@ -17,7 +17,7 @@ bun run contracts:check          # Bus message JSON Schema snapshot (docs/servic
 bun run test:contract           # Cross-service contracts, real code on both sides: messages (publisher → bus → subscriber, in process), dead letters
 bun run arch:check              # dependency-cruiser (.dependency-cruiser.cjs): no runtime import cycle, every src file reachable from a service main/bin, layer rules (ADR-0015), no deep or self package import, packages in build order (ADR-0016, ADR-0029)
 bun run compose-ports:check   # Gate: fails when a docker-compose*.yml publishes a port without host 127.0.0.1 (short or long form); the E2E job also checks `docker ps` after start (issue #844); also fails when `tests/load/docker-compose.isolate.yml` does not list exactly the services of `docker-compose.yml` (+ `binance-stub`, issue #3772)
-bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0029)
+bun run config:check            # Gate: fails on an env var no deployment sets that gates code, read but never parsed, or with no row in `docs/deployment/ENV.md`, or a compose `${X:?}` with no non-empty `X=` line in `.env.example` (ADR-0029)
 bun run test:coverage           # All tests with coverage
 bun run test:db                 # Specs against real Redis/MySQL (Testcontainers, needs Docker)
 bun run docs:generate           # TypeDoc HTML into docs/architecture/code/ (git-ignored, local only: ADR-0037)

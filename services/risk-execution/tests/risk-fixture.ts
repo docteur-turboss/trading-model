@@ -204,11 +204,12 @@ export const storedOrder = (id: string, over: Partial<Order> = {}): Order => ({
 export const verdict = (
 	over: Partial<Intent>,
 	state: RiskState = newState(CAPITAL, T0),
-	price = 60_000
+	price = 60_000,
+	limits = LIMITS
 ) =>
 	preTradeReject({
 		intent: intent({ allowRepeat: false, ...over }),
-		limits: LIMITS,
+		limits,
 		state,
 		now: T0,
 		admissible: true,
