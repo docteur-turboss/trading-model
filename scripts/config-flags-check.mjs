@@ -15,13 +15,13 @@ import { exitOnErrors, ROOT, rel, walk, workspaceDirs } from "./lib/fs.mjs";
 
 const LIST = process.argv.includes("--list");
 
+/** A `featureFlag(false)` behaviour shipped off (ADR-0039): the named decision wants it compared with the default before anyone turns it on. */
+const optIn = (decision) => `opt-in behaviour of ${decision}: the owner turns it on per deployment, off keeps the previous training`;
+
 /**
  * Optional variables that no profile sets on purpose. Each entry says why the
  * code behind it is still meant to exist; "nobody needs it yet" is not a reason.
  */
-/** A `featureFlag(false)` behaviour shipped off (ADR-0039): the named decision wants it compared with the default before anyone turns it on. */
-const optIn = (decision) => `opt-in behaviour of ${decision}: the owner turns it on per deployment, off keeps the previous training`;
-
 const ALLOWED_UNSET = {
 	FEATURE_SIGNAL_INPUTS: optIn("ADR-0081"),
 	FEATURE_INPUT_MASK_GENE: optIn("ADR-0082"),
