@@ -72,6 +72,7 @@ web_modules/
 !.env.example
 env.json
 *.env.json
+*.key
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

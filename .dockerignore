@@ -4,6 +4,9 @@
 **/dist
 **/coverage
 .git
+**/.env
+**/.env.*
+!**/.env.example
 .gitattributes
 .gitignore
 .husky

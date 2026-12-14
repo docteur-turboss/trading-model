@@ -48,7 +48,6 @@ The reporting procedure (private email channel, acknowledgement delay, disclosur
 - Order execution manipulation
 - Risk limit bypass
 - Model poisoning or training data manipulation
-- Central monitor compromise
 - Secret leakage (API keys, certificates, credentials)
 - Supply chain vulnerabilities
 

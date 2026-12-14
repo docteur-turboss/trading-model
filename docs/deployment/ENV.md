@@ -154,7 +154,7 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | Variable      | Type   | Default             | Required | Description                      | Services |
 | ------------- | ------ | ------------------- | -------- | -------------------------------- | -------- |
 | `DB_USER`     | string | `root`              | **yes**  | MySQL user                       | FS       |
-| `DB_PASSWORD` | string | `changeme`          | **yes**  | MySQL password                   | FS       |
+| `DB_PASSWORD` | string | `""`                 | **yes**  | MySQL password                   | FS       |
 | `DB_NAME`     | string | `financial_scraper` | **yes**  | MySQL database name              | FS       |
 | `DB_HOST`     | string | `mysql`             | no       | MySQL host (Docker service name) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
