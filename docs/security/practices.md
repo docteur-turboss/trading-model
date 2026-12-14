@@ -23,7 +23,7 @@ Every environment variable is validated with Zod at startup; the service fails f
 
 | Rule                         | Application                             |
 | ---------------------------- | --------------------------------------- |
-| **Never commit secrets**     | .env, _.key, _.pem in .gitignore        |
+| **Never commit secrets**     | `.env`, `*.key`, `*.pem` in .gitignore  |
 | **.env files excluded**      | `.env`, `.env.local`, `.env.*.local`    |
 | **GitHub Secrets** for CI/CD | `GITHUB_TOKEN` (no PAT) for GHCR        |
 | **Sensitive variables**      | API keys, certificates, tokens, DB URLs |
