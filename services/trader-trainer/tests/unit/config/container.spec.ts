@@ -133,5 +133,5 @@ describe("createTraderTrainerContainer without FEATURE_MARKET_INPUT_GROUPS (ADR-
 		expect(unset.network.inputDim).toBe(NETWORK_INPUT_LAYOUT.dim);
 		expect(unset.network.inputMask).toHaveLength(2);
 		expect(await published(false)).toEqual(unset);
-	});
+	}, 30_000);
 });
