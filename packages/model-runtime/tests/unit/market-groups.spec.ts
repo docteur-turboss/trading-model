@@ -4,9 +4,11 @@ import { candleSteps } from "../../src/features/feature-builder";
 import {
 	addMarketGroups,
 	MARKET_GROUPS,
+	MARKET_LOOKBACK_BARS,
+	summarizeBook,
 } from "../../src/features/market-groups";
 
-const candles = Array.from({ length: 200 }, (_, i) => ({
+const candles = Array.from({ length: 3000 }, (_, i) => ({
 	timestamp: i * 60_000,
 	closeTimestamp: i * 60_000 + 59_999,
 	open: 100 + (i % 7),
@@ -15,11 +17,13 @@ const candles = Array.from({ length: 200 }, (_, i) => ({
 	close: 100 + (i % 11),
 	volume: 1 + (i % 3),
 })) as unknown as CandleData[];
-const books = candles.map((candle, i) => ({
-	timestamp: candle.timestamp,
-	bids: [[99, 1 + (i % 4)] as [number, number]],
-	asks: [[101, 2] as [number, number]],
-}));
+const books = candles
+	.map((candle, i) => ({
+		timestamp: candle.timestamp,
+		bids: [[99, 1 + (i % 4)] as [number, number]],
+		asks: [[101, 2] as [number, number]],
+	}))
+	.map(summarizeBook);
 
 function inputs(count: number, taken = books): number[][] {
 	const window = candles.slice(0, count);
@@ -29,9 +33,21 @@ function inputs(count: number, taken = books): number[][] {
 }
 
 it("is point in time and deterministic (ADR-0030)", () => {
-	const all = inputs(200);
-	expect(inputs(130)).toEqual(all.slice(0, 129));
-	expect(inputs(200)).toEqual(all);
+	const all = inputs(3000);
+	expect(inputs(1600)).toEqual(all.slice(0, 1599));
+	expect(inputs(3000)).toEqual(all);
+});
+
+it("gives a bar the same group inputs from any window of MARKET_LOOKBACK_BARS or more", () => {
+	const groups = (from: number) => {
+		const window = candles.slice(from);
+		const steps = candleSteps(window);
+		addMarketGroups(steps, window, books.slice(from));
+		return [...steps[steps.length - 1].features.signals];
+	};
+	const full = groups(0);
+	expect(groups(candles.length - MARKET_LOOKBACK_BARS - 1)).toEqual(full);
+	expect(full.filter((value) => value !== 0).length).toBeGreaterThan(40);
 });
 
 it("masks each group alone, and reads zeros without data", () => {
@@ -53,7 +69,7 @@ it("masks each group alone, and reads zeros without data", () => {
 		start += fields.length;
 	}
 	// Books older than 5 minutes: zeros.
-	expect(inputs(200, books.slice(0, 1))[198].slice(-5)).toEqual([
+	expect(inputs(3000, books.slice(0, 1))[198].slice(-5)).toEqual([
 		0, 0, 0, 0, 0,
 	]);
 });

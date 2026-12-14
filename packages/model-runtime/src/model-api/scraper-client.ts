@@ -8,6 +8,7 @@ import {
 } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 import { DAY_MS } from "../features/feature-builder";
+import { type BookSummary, summarizeBook } from "../features/market-groups";
 import { fetchMinuteCandles } from "../signals/candle-pages";
 import { ScraperSignalHistory } from "../signals/scraper-signal-history";
 import { SignalBarHistory } from "../signals/signal-bar-history";
@@ -28,9 +29,6 @@ const BookPage = z.object({
 	truncated: z.boolean(),
 });
 
-/** Stored snapshot: `timestamp` in ms, `[price, quantity]` pairs, best first. */
-export type OrderBookSnapshot = z.infer<typeof BookPage>["rows"][number];
-
 /**
  * Reads one-minute candles through financial-scraper's keyset-paged route
  * `GET /v2/candles/symbols/:symbol` (ADR-0044, ADR-0054), and daily bars
@@ -49,14 +47,14 @@ export class ScraperClient {
 		);
 	}
 
-	/** Stored order books taken in [from, to), oldest first (ADR-0099). */
+	/** Stored order books taken in [from, to), oldest first, each summarised as its page is read (ADR-0099). */
 	async orderBooks(
 		symbol: string,
 		from: number,
 		to: number,
 		signal?: AbortSignal
-	): Promise<OrderBookSnapshot[]> {
-		const books: OrderBookSnapshot[] = [];
+	): Promise<BookSummary[]> {
+		const books: BookSummary[] = [];
 		let start = from;
 		while (start < to) {
 			const page: z.infer<typeof BookPage> | undefined = await this._http.get(
@@ -70,9 +68,8 @@ export class ScraperClient {
 			if (!page) {
 				throw new Error(`Empty order book page for ${symbol}`);
 			}
-			books.push(...page.rows);
-			const last: OrderBookSnapshot | undefined =
-				page.rows[page.rows.length - 1];
+			books.push(...page.rows.map(summarizeBook));
+			const last = page.rows[page.rows.length - 1];
 			if (!(page.truncated && last)) {
 				break;
 			}

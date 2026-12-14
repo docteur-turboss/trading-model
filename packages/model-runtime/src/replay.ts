@@ -23,8 +23,7 @@ import {
 	contiguousCandles,
 	isConsistentCandle,
 } from "./features/feature-builder";
-import { addMarketGroups } from "./features/market-groups";
-import type { OrderBookSnapshot } from "./model-api/scraper-client";
+import { addMarketGroups, type BookSummary } from "./features/market-groups";
 import { FeedForwardEngine } from "./neural-network/feed-forward-engine";
 import { setWeights } from "./neural-network/network-serialization";
 import {
@@ -229,7 +228,7 @@ export function decideOnLastBar(input: {
 	simulator: SimulatorParams;
 	candles: CandleData[];
 	/** Set for a model that reads the market groups (ADR-0099), with the books of the window. */
-	books?: readonly OrderBookSnapshot[];
+	books?: readonly BookSummary[];
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {

@@ -1,15 +1,27 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { UnixTimestamp, Volume } from "@trading-model/primitives/primitives";
 import { FEATURE_LAYOUT } from "../feature-vector-codec";
-import type { OrderBookSnapshot } from "../model-api/scraper-client";
-import { type CandleStep, candleSteps } from "./feature-builder";
-import { NormalizationStats } from "./normalization-stats";
+import {
+	buildFeatures,
+	type CandleStep,
+	createCandleNorms,
+	DAY_MS,
+	updateCandleNorms,
+} from "./feature-builder";
 
 const MINUTE_MS = 60_000;
 const CANDLE_MINUTES = [5, 15, 60] as const;
 /** The candle fields and sliding closes of a bar: the layout without its bias. */
 const CANDLE_WIDTH = FEATURE_LAYOUT.dim - 1;
 const BOOK_MAX_AGE_MS = 5 * MINUTE_MS;
+/** Closed higher-cadence bars a group is normalised on: a fixed history, not the window's. */
+const HIGHER_BARS = 24;
+/**
+ * One-minute bars before a decision that the market groups read: 24 complete
+ * 1 h bars plus the one in progress (the 24 h of books fit in them). Any window
+ * at least this long gives a bar the same group inputs.
+ */
+export const MARKET_LOOKBACK_BARS = (HIGHER_BARS + 1) * 60;
 const BOOK_FIELDS = [
 	"SpreadRatio",
 	"Imbalance10",
@@ -63,11 +75,24 @@ function aggregate(candles: CandleData[], minutes: number): CandleData[] {
 	return bars;
 }
 
-/** Spread over mid, imbalances, then the top-10 quantities over their mean so far (`norms`). */
-function bookFeatures(
-	{ bids, asks }: OrderBookSnapshot,
-	norms: NormalizationStats[]
-): number[] {
+/** What the group keeps of a stored book: the book itself is too large to hold for a training window. */
+export interface BookSummary {
+	timestamp: number;
+	/** Spread over mid, then the top-10 and top-100 imbalances. */
+	ratios: number[];
+	/** Bid and ask quantity of the top 10 levels. */
+	quantities: [number, number];
+}
+
+export function summarizeBook({
+	timestamp,
+	bids,
+	asks,
+}: {
+	timestamp: number;
+	bids: [number, number][];
+	asks: [number, number][];
+}): BookSummary {
 	const quantity = (side: [number, number][], levels: number) =>
 		side.slice(0, levels).reduce((sum, level) => sum + level[1], 0);
 	const imbalance = (levels: number) => {
@@ -77,61 +102,95 @@ function bookFeatures(
 	};
 	const bid = bids[0]?.[0];
 	const ask = asks[0]?.[0];
-	return [
-		bid && ask ? (ask - bid) / ((ask + bid) / 2) : 0,
-		imbalance(10),
-		imbalance(100),
-		...[quantity(bids, 10), quantity(asks, 10)].map((value, side) => {
-			norms[side].update(value);
-			return value / (norms[side].getMean() || 1);
-		}),
-	];
+	return {
+		timestamp,
+		ratios: [
+			bid && ask ? (ask - bid) / ((ask + bid) / 2) : 0,
+			imbalance(10),
+			imbalance(100),
+		],
+		quantities: [quantity(bids, 10), quantity(asks, 10)],
+	};
+}
+
+/** Candle and sliding inputs of bar `end - 1`, normalised on the HIGHER_BARS bars up to it. */
+function higherInputs(bars: CandleData[], end: number): Float32Array {
+	const candles = bars.slice(end - HIGHER_BARS, end);
+	const norm = { candle: createCandleNorms() };
+	for (const candle of candles) {
+		updateCandleNorms(norm.candle, candle);
+	}
+	return buildFeatures({ state: { candles, norm }, idx: HIGHER_BARS - 1 })
+		.toFloat32Array()
+		.subarray(0, CANDLE_WIDTH);
+}
+
+/** The book inputs of each summary: ratios, then quantities over their mean of the 24 h up to it. */
+function bookInputs(books: readonly BookSummary[]): number[][] {
+	const sums = [0, 0];
+	let first = 0;
+	return books.map((book, idx) => {
+		sums[0] += book.quantities[0];
+		sums[1] += book.quantities[1];
+		for (; books[first].timestamp <= book.timestamp - DAY_MS; first++) {
+			sums[0] -= books[first].quantities[0];
+			sums[1] -= books[first].quantities[1];
+		}
+		const count = idx - first + 1;
+		return [
+			...book.ratios,
+			...book.quantities.map(
+				(value, side) => value / (sums[side] / count || 1)
+			),
+		];
+	});
 }
 
 /**
  * Appends every market group to each step's extra inputs (after the signals),
  * from what was known at the close of its bar (ADR-0030): the last closed
- * higher-cadence candle, the latest book taken before the close and at most
- * 5 min old. A group with no data reads zeros. `candles`: the gap-free
- * one-minute series the steps were built from (step `i` is candle `i + 1`);
- * `books`: oldest first.
+ * higher-cadence candle and the latest book taken before the close and at most
+ * 5 min old, normalised on a fixed history (MARKET_LOOKBACK_BARS), so that the
+ * trainer and a decision read the same values. A group without that history
+ * reads zeros. `candles`: the gap-free one-minute series the steps were built
+ * from (step `i` is candle `i + 1`); `books`: oldest first.
  */
 export function addMarketGroups(
 	steps: readonly Pick<CandleStep, "features">[],
 	candles: CandleData[],
-	books: readonly OrderBookSnapshot[] = []
+	books: readonly BookSummary[] = []
 ): void {
 	const higher = CANDLE_MINUTES.map((minutes) => ({
-		steps: candleSteps(aggregate(candles, minutes)),
+		bars: aggregate(candles, minutes),
 		barMs: minutes * MINUTE_MS,
 		next: 0,
+		inputs: undefined as Float32Array | undefined,
 	}));
-	const norms = [new NormalizationStats(), new NormalizationStats()];
+	const perBook = bookInputs(books);
 	let book = 0;
-	let bookInputs: number[] = [];
 	steps.forEach((step, idx) => {
 		const close = candles[idx + 1].closeTimestamp;
 		const extra = new Float32Array(MARKET_GROUP_FIELDS.length);
 		higher.forEach((series, group) => {
+			const before = series.next;
 			while (
-				series.next < series.steps.length &&
-				series.steps[series.next].timestamp + series.barMs - 1 <= close
+				series.next < series.bars.length &&
+				series.bars[series.next].closeTimestamp <= close
 			) {
 				series.next++;
 			}
-			const last = series.steps[series.next - 1];
-			if (last) {
-				extra.set(
-					last.features.toFloat32Array().subarray(0, CANDLE_WIDTH),
-					group * CANDLE_WIDTH
-				);
+			if (series.next !== before && series.next >= HIGHER_BARS) {
+				series.inputs = higherInputs(series.bars, series.next);
+			}
+			if (series.inputs) {
+				extra.set(series.inputs, group * CANDLE_WIDTH);
 			}
 		});
 		while (book < books.length && books[book].timestamp <= close) {
-			bookInputs = bookFeatures(books[book++], norms);
+			book++;
 		}
 		if (book > 0 && close - books[book - 1].timestamp <= BOOK_MAX_AGE_MS) {
-			extra.set(bookInputs, higher.length * CANDLE_WIDTH);
+			extra.set(perBook[book - 1], higher.length * CANDLE_WIDTH);
 		}
 		step.features.signals = new Float32Array([
 			...step.features.signals,

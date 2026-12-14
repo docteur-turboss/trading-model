@@ -1,5 +1,5 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
-import type { OrderBookSnapshot } from "@trading-model/model-runtime/model-api/scraper-client";
+import type { BookSummary } from "@trading-model/model-runtime/features/market-groups";
 import type { TradingSymbol } from "../market-data-types";
 
 /** Stored candles of a symbol: the source of the training dataset. */
@@ -19,5 +19,5 @@ export interface CandleHistoryPort {
 		symbol: TradingSymbol,
 		from: number,
 		to: number
-	): Promise<OrderBookSnapshot[]>;
+	): Promise<BookSummary[]>;
 }

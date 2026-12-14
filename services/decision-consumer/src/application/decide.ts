@@ -6,7 +6,10 @@ import {
 } from "@trading-model/contracts/order-intent";
 import { marketInputDim } from "@trading-model/model-runtime/agent/decision-events";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
-import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
+import {
+	MARKET_GROUP_FIELDS,
+	MARKET_LOOKBACK_BARS,
+} from "@trading-model/model-runtime/features/market-groups";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import type { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import {
@@ -262,7 +265,12 @@ export function createDecisionTick(deps: {
 			skip(model, "missing-bar");
 			return;
 		}
-		const from = bar - deps.windowBars * intervalMs;
+		// The market groups need their fixed history whatever the window (one-minute models only have them).
+		const bars =
+			current.marketGroups && intervalMs === 60_000
+				? Math.max(deps.windowBars, MARKET_LOOKBACK_BARS)
+				: deps.windowBars;
+		const from = bar - bars * intervalMs;
 		const candles = await read(from);
 		const books = current.marketGroups
 			? await deps.scraper.orderBooks(model.symbol, from, bar + intervalMs)

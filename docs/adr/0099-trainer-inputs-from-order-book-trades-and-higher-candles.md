@@ -33,11 +33,11 @@ Each is one group of the input mask (ADR-0082).
 
 | Group | Fields, on the data before the bar close | Normalization |
 | --- | --- | --- |
-| `candles-5m`, `candles-15m`, `candles-1h` | the 9 candle fields and 8 sliding closes of the last closed candle | as the 1 min candle |
-| `order-book` | from the latest snapshot, at most 5 min old: spread over mid price; bid minus ask quantity over their sum (top 10 and 100 levels); bid and ask quantity of the top 10 | ratios as they are; quantities over their mean since the start of the window, up to the bar (point in time, as the candle statistics) |
-| `trades` (not built: no trade is stored, #4204) | over the bar: buyer-initiated volume share; mean and largest trade size | share as it is; sizes over their mean up to the bar |
+| `candles-5m`, `candles-15m`, `candles-1h` | the 9 candle fields and 8 sliding closes of the last closed candle | as the 1 min candle, over the last 24 closed bars of the cadence |
+| `order-book` | from the latest snapshot, at most 5 min old: spread over mid price; bid minus ask quantity over their sum (top 10 and 100 levels); bid and ask quantity of the top 10 | ratios as they are; quantities over their mean of the 24 h up to the snapshot |
+| `trades` (not built: no trade is stored, #4204) | over the bar: buyer-initiated volume share; mean and largest trade size | share as it is; sizes over their mean of the 24 h up to the bar |
 
-A group with no data for a bar reads zeros. Every statistic is computed from the window itself, so the manifest carries no mean.
+A group with no data for a bar reads zeros. Every statistic covers a fixed history (at most 1500 one-minute bars), so that training and decision read the same values whatever their window, and the manifest carries no mean; `decision-consumer` reads at least that history for such a model.
 
 ## Consequences
 

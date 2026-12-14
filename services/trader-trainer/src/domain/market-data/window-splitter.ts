@@ -4,7 +4,10 @@ import {
 	contiguousCandles,
 	FEATURE_LOOKBACK,
 } from "@trading-model/model-runtime/features/feature-builder";
-import { addMarketGroups } from "@trading-model/model-runtime/features/market-groups";
+import {
+	addMarketGroups,
+	type BookSummary,
+} from "@trading-model/model-runtime/features/market-groups";
 import {
 	applySignalNorms,
 	asOfSignalInputs,
@@ -12,7 +15,6 @@ import {
 	signalKey,
 	signalNorms,
 } from "@trading-model/model-runtime/features/signal-features";
-import type { OrderBookSnapshot } from "@trading-model/model-runtime/model-api/scraper-client";
 import { Percentage, PositiveInt } from "@trading-model/primitives/primitives";
 import type { WindowSet } from "../genetic-algorithm/generation-types";
 import type { MarketStep } from "../genetic-algorithm/genome";
@@ -82,9 +84,9 @@ export class WindowSplitter {
 		readonly marketGroups = false
 	) {}
 
-	private readonly _books = new Map<TradingSymbol, OrderBookSnapshot[]>();
+	private readonly _books = new Map<TradingSymbol, BookSummary[]>();
 
-	setOrderBooks(symbol: TradingSymbol, books: OrderBookSnapshot[]): void {
+	setOrderBooks(symbol: TradingSymbol, books: BookSummary[]): void {
 		this._books.set(symbol, books);
 	}
 

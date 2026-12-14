@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
+import {
+	MARKET_GROUP_FIELDS,
+	MARKET_LOOKBACK_BARS,
+} from "@trading-model/model-runtime/features/market-groups";
 
 const decideOnLastBar = jest.fn<(...args: any[]) => any>();
 jest.mock("@trading-model/model-runtime/replay", () => ({ decideOnLastBar }));
@@ -123,7 +126,7 @@ describe("decision tick", () => {
 		await tick();
 		expect(scraper.orderBooks).toHaveBeenCalledWith(
 			"BTCUSDT",
-			BAR - 50 * 60_000,
+			BAR - MARKET_LOOKBACK_BARS * 60_000,
 			BAR + 60_000
 		);
 		expect(decideOnLastBar).toHaveBeenCalledWith(
