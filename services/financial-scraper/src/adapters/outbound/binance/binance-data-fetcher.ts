@@ -20,6 +20,7 @@ import type {
 import { dropPriceJumps } from "../../../domain/price-jump";
 import type {
 	Binance24hrTickerStats,
+	BinanceAggTrade,
 	BinanceDepthResponse,
 	RawBinanceCandlestick,
 } from "./binance.api";
@@ -27,12 +28,18 @@ import type { BinanceClient } from "./binance.client";
 import { normalizeCandles } from "./normalizers/candles";
 import { normalizeOrderBook } from "./normalizers/order-book";
 import { normalizeTicker24h } from "./normalizers/ticker";
+import {
+	MINUTE_MS,
+	normalizeTradeBars,
+	type RawTradeWindow,
+} from "./normalizers/trades";
 
 /** Raw answer of each Binance endpoint; absent when that request failed. */
 interface RawBinanceData {
 	orderBook?: BinanceDepthResponse;
 	candles?: RawBinanceCandlestick[];
 	ticker24h?: Binance24hrTickerStats[];
+	tradeBars?: RawTradeWindow;
 }
 
 /** HTTP status and `Retry-After` of a 429 (weight limit), 418 (IP ban), 403 (WAF block) or 451 (restricted location) error, else undefined: each further call extends a ban. */
@@ -47,6 +54,54 @@ export function banOf(
 
 /** Pod clock may run ahead of Binance's: a still-open candle must not pass for closed (the cursor never goes back). */
 const CLOSE_MARGIN_MS = 2000;
+
+/**
+ * Closed minutes whose trades each cycle aggregates again (idempotent
+ * upsert): a missed cycle leaves no gap as long as the next one runs within
+ * this window. History is never backfilled.
+ */
+export const TRADE_WINDOW_MINUTES = 3;
+const AGG_TRADES_LIMIT = 1000;
+/** Weight 4 each: at most 40 per symbol and cycle. */
+export const MAX_AGG_TRADE_PAGES = 10;
+
+/**
+ * The aggregate trades of the last closed minutes. Past the page cap, the
+ * window ends at the minute of the last trade read, so no stored bar misses a
+ * trade.
+ */
+export async function fetchTradeWindow(
+	client: BinanceClient,
+	symbol: TradingSymbol,
+	now: number,
+	signal?: AbortSignal
+): Promise<RawTradeWindow> {
+	const to = Math.floor((now - CLOSE_MARGIN_MS) / MINUTE_MS) * MINUTE_MS;
+	const from = to - TRADE_WINDOW_MINUTES * MINUTE_MS;
+	const trades: BinanceAggTrade[] = [];
+	let page = await client.getAggTrades(
+		{ symbol, startTime: from, endTime: to - 1, limit: AGG_TRADES_LIMIT },
+		signal
+	);
+	for (let pages = 1; ; pages++) {
+		trades.push(...page);
+		const last = page.at(-1);
+		if (!last || page.length < AGG_TRADES_LIMIT || last.T >= to - 1) {
+			return { trades, from, to };
+		}
+		if (pages === MAX_AGG_TRADE_PAGES) {
+			return {
+				trades,
+				from,
+				to: Math.floor(last.T / MINUTE_MS) * MINUTE_MS,
+			};
+		}
+		page = await client.getAggTrades(
+			{ symbol, fromId: last.a + 1, limit: AGG_TRADES_LIMIT },
+			signal
+		);
+	}
+}
 
 /** One ticker request for the whole cycle, shared by its symbols. */
 export type TickerBatch = Promise<Binance24hrTickerStats[]>;
@@ -108,6 +163,7 @@ export async function fetchAllRawData(
 			}
 			return rows;
 		},
+		tradeBars: () => fetchTradeWindow(client, symbol, Date.now(), signal),
 	};
 
 	const keys = Object.keys(requests) as SnapshotPart[];
@@ -170,7 +226,7 @@ export function buildResponse(
 	referenceClose?: number
 ): MarketDataSnapshot {
 	const fetchedAt = Date.now();
-	const { orderBook, candles, ticker24h } = raw;
+	const { orderBook, candles, ticker24h, tradeBars } = raw;
 	return {
 		orderBook:
 			orderBook &&
@@ -202,6 +258,11 @@ export function buildResponse(
 		ticker24h:
 			ticker24h &&
 			normalizePart(query, "ticker24h", () => normalizeTicker24h(ticker24h)),
+		tradeBars:
+			tradeBars &&
+			normalizePart(query, "tradeBars", () =>
+				normalizeTradeBars(query.symbol, tradeBars)
+			),
 		fetchedAt,
 	};
 }

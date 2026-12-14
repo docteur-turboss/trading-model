@@ -28,6 +28,7 @@ import {
 const binanceClient: jest.Mocked<BinanceClient> = {
 	getOrderBook: jest.fn(),
 	getCandlestickData: jest.fn(),
+	getAggTrades: jest.fn(),
 	get24hrTickerStats: jest.fn(),
 };
 
@@ -42,6 +43,7 @@ const failAll = (error: Error) => {
 	for (const mock of [
 		binanceClient.getOrderBook,
 		binanceClient.getCandlestickData,
+		binanceClient.getAggTrades,
 		binanceClient.get24hrTickerStats,
 	]) {
 		mock.mockRejectedValueOnce(error);
@@ -79,6 +81,7 @@ describe("BinanceMarketDataSource", () => {
 		binanceClient.getOrderBook.mockResolvedValue({ bids: [], asks: [] });
 		binanceClient.getCandlestickData.mockResolvedValue([]);
 		binanceClient.get24hrTickerStats.mockResolvedValue([]);
+		binanceClient.getAggTrades.mockResolvedValue([]);
 
 		MOCK_NORMALIZER_ORDER_BOOK.mockReturnValue(
 			mockNormalized.orderBook as never
@@ -111,8 +114,19 @@ describe("BinanceMarketDataSource", () => {
 	});
 
 	describe("fetchSnapshot", () => {
-		it("should call all 3 Binance client functions in parallel", async () => {
-			await source.fetchSnapshot(request);
+		it("should call all 4 Binance client functions in parallel", async () => {
+			binanceClient.getAggTrades.mockResolvedValueOnce([
+				{ a: 1, p: "1", q: "2", T: Date.now() - 90_000, m: false },
+			]);
+			const result = await source.fetchSnapshot(request);
+
+			expect(result.tradeBars).toEqual([
+				expect.objectContaining({ tradeCount: 1, buyVolume: 2 }),
+			]);
+			expect(binanceClient.getAggTrades).toHaveBeenCalledWith(
+				expect.objectContaining({ symbol: BTC, limit: 1000 }),
+				undefined
+			);
 
 			expect(binanceClient.getOrderBook).toHaveBeenCalledWith(
 				{

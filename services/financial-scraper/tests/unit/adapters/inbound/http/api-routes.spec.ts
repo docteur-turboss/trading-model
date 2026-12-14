@@ -37,6 +37,11 @@ jest.mock(
 	"../../../../../src/adapters/outbound/persistence/schema/order-book.schema",
 	() => ({ selectOrderBooks })
 );
+const selectTradeBars = jest.fn<(...args: any[]) => any>();
+jest.mock(
+	"../../../../../src/adapters/outbound/persistence/schema/trade-bars.schema",
+	() => ({ selectTradeBars })
+);
 const findForAsset = jest.fn<(...args: any[]) => any>();
 jest.mock(
 	"../../../../../src/adapters/outbound/persistence/signal-store",
@@ -285,6 +290,46 @@ describe("financial-scraper HTTP API (SCRAPER_API)", () => {
 			`${WINDOW}&limit=${MAX_BOOK_PAGE_LIMIT + 1}`,
 		])("answers 400 for %s", async (search) => {
 			const { status } = await ask(search);
+
+			expect(status).toBe(400);
+		});
+	});
+
+	describe("trade bar window (ADR-0099)", () => {
+		const ask = (search: string) =>
+			get(
+				SCRAPER_API.tradeBarsBySymbol,
+				`/trade-bars/symbols/BTCUSDT?${search}`
+			);
+		const WINDOW = "from=2026-10-28&to=2026-10-29";
+		const BAR = {
+			...MARKET,
+			tradeCount: 2,
+			volume: 3,
+			buyVolume: 1,
+			maxTradeQuantity: 2,
+		};
+
+		it("cuts at the limit, keeping the stored order", async () => {
+			selectTradeBars.mockResolvedValue(
+				[1, 2, 3].map((ms) => ({ ...BAR, timestamp: ms }))
+			);
+
+			const { body } = await ask(`${WINDOW}&limit=2`);
+
+			expect(selectTradeBars).toHaveBeenCalledWith(
+				DB,
+				expect.objectContaining({ symbol: "BTCUSDT", limit: 3 })
+			);
+			expect(body.truncated).toBe(true);
+			expect(body.rows).toEqual([
+				{ ...BAR, timestamp: new Date(1).toISOString() },
+				{ ...BAR, timestamp: new Date(2).toISOString() },
+			]);
+		});
+
+		it("answers 400 for a window ending before it starts", async () => {
+			const { status } = await ask("from=2026-10-29&to=2026-10-28");
 
 			expect(status).toBe(400);
 		});

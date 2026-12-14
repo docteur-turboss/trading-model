@@ -26,6 +26,7 @@ const TABLES = [
 	["market_candles", "timestamp"],
 	["market_tickers", "timestamp"],
 	["market_order_books", "timestamp"],
+	["market_trade_bars", "timestamp"],
 	["signals", "observed_at"],
 ] as const;
 // Fixed 90-day purge (ADR-0084), outside TABLES: its age does not follow RETENTION_DAYS.

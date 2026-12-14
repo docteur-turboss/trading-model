@@ -280,7 +280,7 @@ rules above, then read them back. `deploy.yml` checks them.
 
 ## Retention job
 
-ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
+ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`, `market_trade_bars`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
 
 **Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
 

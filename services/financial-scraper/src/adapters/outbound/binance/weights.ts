@@ -9,6 +9,7 @@ export const BINANCE_WEIGHTS = {
 		return limit <= 1000 ? 50 : 250;
 	},
 	candlesticks: (): number => 2,
+	aggTrades: (): number => 4,
 	/** 0 symbols asks for all of them. */
 	change24hrStats: (symbolLength: number): number => {
 		if (symbolLength === 0 || symbolLength > 100) {

@@ -11,6 +11,15 @@ export interface BinanceQueryParams {
 	startTime?: UnixTimestamp;
 }
 
+/** Either a time window (under 1 h) or the trades from an id on. */
+export interface AggTradesQuery {
+	symbol: TradingSymbol;
+	startTime?: number;
+	endTime?: number;
+	fromId?: number;
+	limit: number;
+}
+
 function buildUrl(
 	path: string,
 	params: Record<string, string | number | undefined>
@@ -32,6 +41,15 @@ export const BINANCE_ENDPOINTS = {
 		limit,
 	}: BinanceQueryParams & SymbolInterval) =>
 		buildUrl("/api/v3/klines", { symbol, interval, startTime, limit }),
+
+	aggTrades: ({ symbol, startTime, endTime, fromId, limit }: AggTradesQuery) =>
+		buildUrl("/api/v3/aggTrades", {
+			symbol,
+			startTime,
+			endTime,
+			fromId,
+			limit,
+		}),
 
 	change24hrStats: (symbol?: TradingSymbol[]): string =>
 		symbol?.length
