@@ -1,15 +1,18 @@
 import { z } from "zod";
 
+/** A tradable instrument, in the format of the scraper's symbols (`BTCUSDT`, `AAPL`). */
+export const InstrumentSymbol = z.string().regex(/^[A-Z0-9]{1,32}$/);
+
 /** Body of risk-execution `POST /intents`, sent by the decision consumer (ADR-0064 §1). */
 export const Intent = z.object({
 	decisionId: z.string().min(1).max(128),
-	symbol: z.string().min(1),
+	symbol: InstrumentSymbol,
 	side: z.enum(["buy", "sell"]),
 	quantity: z.number().positive(),
 	limitPrice: z.number().positive().optional(),
 	referencePrice: z.number().positive(),
 	referenceAt: z.number().int().positive(),
-	model: z.object({ symbol: z.string().min(1), version: z.string().min(1) }),
+	model: z.object({ symbol: InstrumentSymbol, version: z.string().min(1) }),
 	allowRepeat: z.boolean().optional(),
 });
 export type Intent = z.infer<typeof Intent>;

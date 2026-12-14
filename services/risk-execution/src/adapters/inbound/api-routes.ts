@@ -1,4 +1,7 @@
-import { Intent } from "@trading-model/contracts/order-intent";
+import {
+	InstrumentSymbol,
+	Intent,
+} from "@trading-model/contracts/order-intent";
 import {
 	defineRoute,
 	ErrorResponse,
@@ -16,7 +19,7 @@ const IntentAnswer = Result.extend({
 });
 const Scope = z.object({
 	scope: z.enum(["global", "symbol"]),
-	symbol: z.string().min(1).optional(),
+	symbol: InstrumentSymbol.optional(),
 	reason: z.string().min(1),
 });
 
