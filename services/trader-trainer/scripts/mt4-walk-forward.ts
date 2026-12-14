@@ -142,9 +142,13 @@ export function toCandle(symbol: TradingSymbol, kline: Kline): CandleData {
 /** Market steps of `klines` as the trainer builds them from its buffer. */
 export function marketSteps(
 	symbol: TradingSymbol,
-	klines: Kline[]
+	klines: Kline[],
+	marketGroups = false
 ): MarketStep[] {
-	const buffer = new MarketDataBuffer({ maxSize: 2 * klines.length + 10 });
+	const buffer = new MarketDataBuffer({
+		maxSize: 2 * klines.length + 10,
+		marketGroups,
+	});
 	for (const kline of klines) {
 		buffer.addCandle(symbol, toCandle(symbol, kline));
 	}

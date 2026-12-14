@@ -32,12 +32,15 @@ const BOOK_FIELDS = [
 
 /** Input groups added by FEATURE_MARKET_INPUT_GROUPS (ADR-0099), in input order: each one a mask group. */
 export const MARKET_GROUPS = [
-	...CANDLE_MINUTES.map((minutes) => ({
-		name: `candles-${minutes}m`,
-		fields: FEATURE_LAYOUT.fields
-			.slice(0, CANDLE_WIDTH)
-			.map((field) => `Candles${minutes}m:${field}`),
-	})),
+	...CANDLE_MINUTES.map((minutes) => {
+		const cadence = minutes === 60 ? "1h" : `${minutes}m`;
+		return {
+			name: `candles-${cadence}`,
+			fields: FEATURE_LAYOUT.fields
+				.slice(0, CANDLE_WIDTH)
+				.map((field) => `Candles${cadence}:${field}`),
+		};
+	}),
 	{
 		name: "order-book",
 		fields: BOOK_FIELDS.map((field) => `OrderBook:${field}`),
