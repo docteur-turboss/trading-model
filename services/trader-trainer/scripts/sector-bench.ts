@@ -12,6 +12,7 @@
  *
  *   bun scripts/sector-bench.ts --data a.json,b.json,...[;c.json,...] --out seed0.json [--seed 0]
  *     [--vector] [--window 2000] [--test 1500: ADR-0069 needs 1440 bars] [--population 20] [--generations 30]
+ *     [--leverage 1;1.5;2: groups only, one more allocator per maxLeverage, hedge 0.25, under the limits]
  *   bun scripts/sector-bench.ts --merge seed0.json,seed1.json,seed2.json
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -52,6 +53,8 @@ interface SeedResult {
 	equalWeight: Replay;
 	/** Groups only: the allocator trained and clipped under the drawdown and VaR limits. */
 	limited?: Replay;
+	/** `--leverage`: the limited allocator retrained at each maxLeverage (ADR-0076 §8). */
+	leveraged?: Record<string, Replay>;
 }
 
 /** ADR-0069 thresholds a replay can be held to (no trade count: a manager always holds). */
@@ -160,6 +163,18 @@ async function measure(seed: number): Promise<SeedResult> {
 	if (sectors.length > 1) {
 		const { bestGenome } = await runAllocatorSession(sectors, limits, settings);
 		const trained = net(bestGenome);
+		const leveraged: Record<string, Replay> = {};
+		for (const value of process.argv.includes("--leverage")
+			? arg("leverage").split(";")
+			: []) {
+			const at = {
+				...applied,
+				maxLeverage: Number(value),
+				maxHedgeFraction: 0.25,
+			};
+			const run = await runAllocatorSession(sectors, at, settings);
+			leveraged[value] = replay(trained, net(run.bestGenome), at);
+		}
 		const equal = {
 			genome: bestGenome,
 			weights: new Float32Array(trained.weights.length),
@@ -171,6 +186,7 @@ async function measure(seed: number): Promise<SeedResult> {
 			analystPenalty,
 			manager: replay(trained, trained),
 			equalWeight: replay(trained, equal),
+			leveraged,
 			limited: replay(
 				trained,
 				net((await runAllocatorSession(sectors, applied, settings)).bestGenome),
@@ -229,6 +245,18 @@ function summarise(results: SeedResult[]): void {
 			if (limited) {
 				console.log(
 					`| ${seed} | ${manager.sharpe.toFixed(2)} / ${limited.sharpe.toFixed(2)} | ${(100 * manager.maxDrawdown).toFixed(2)} / ${(100 * limited.maxDrawdown).toFixed(2)} | ${manager.limitBreaches} / ${limited.limitBreaches} |`
+				);
+			}
+		}
+	}
+	if (results[0].leveraged && Object.keys(results[0].leveraged).length > 0) {
+		console.log(
+			"\n| graine | maxLeverage | Sharpe | drawdown (%) | dépassements | admissible |\n| --- | --- | --- | --- | --- | --- |"
+		);
+		for (const { seed, leveraged = {} } of results) {
+			for (const [value, run] of Object.entries(leveraged)) {
+				console.log(
+					`| ${seed} | ${value} | ${run.sharpe.toFixed(2)} | ${(100 * run.maxDrawdown).toFixed(2)} | ${run.limitBreaches} | ${admissible(run)} |`
 				);
 			}
 		}

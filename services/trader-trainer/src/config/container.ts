@@ -118,6 +118,7 @@ export function createTraderTrainerContainer(
 		sectorManager: settings.FEATURE_SECTOR_MANAGER,
 		signalVector: settings.FEATURE_ANALYST_SIGNAL_VECTOR,
 		allocator: settings.FEATURE_ALLOCATOR,
+		allocatorLeverage: settings.FEATURE_ALLOCATOR_LEVERAGE,
 		symbolsPerGeneration: settings.FEATURE_SHARED_TRUNK
 			? symbolsPerGeneration(
 					settings.TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION,

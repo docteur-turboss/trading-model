@@ -1,8 +1,10 @@
+import { FINANCING_RATE_PER_YEAR } from "@trading-model/model-runtime/env/wallet-config";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	type AllocatorLimits,
 	allocate,
 	allocatorInputDim,
+	allocatorOutputDim,
 	poolSignals,
 	riskMeter,
 	sectorDecision,
@@ -25,6 +27,12 @@ import type { DeepReadonly } from "./shared-types";
 /** Risk limits the trainer's allocator learns under: stop one point below the ADR-0097 test drawdown (the crossing bar overshoots), the daily loss of the risk policy as VaR. */
 export const ALLOCATOR_RISK_LIMITS = { maxDrawdown: 0.04, maxVar: 0.01 };
 
+/** Added under FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8), at or below the `risk-execution` ceilings. */
+export const ALLOCATOR_LEVERAGE_LIMITS = {
+	maxLeverage: 1.5,
+	maxHedgeFraction: 0.25,
+};
+
 /** A sector the allocator reads, frozen: its analysts, one window set each, and its manager. */
 export interface AllocatorSector {
 	windowSets: WindowSet[];
@@ -34,6 +42,7 @@ export interface AllocatorSector {
 
 /** Per bar every sector has: the allocator inputs before the limits, each sector's weighted next-bar return. */
 interface AllocatorBar {
+	timestamp: number;
 	view: number[];
 	returns: number[];
 	weights: number[][];
@@ -70,6 +79,7 @@ function allocatorBars(
 				return row;
 			});
 			return {
+				timestamp: ts,
 				view: rows.flatMap((row) => row.view),
 				returns: rows.map((row) => row.ret),
 				weights: rows.map((row) => row.weights),
@@ -87,8 +97,10 @@ function allocatorFitness(
 	const nn = network(genome);
 	const meter = riskMeter(1, limits);
 	const history: number[][][] = [];
-	let held = bars[0].returns.map(() => 0);
+	const hedged = Boolean(limits.maxHedgeFraction);
+	let held = new Array<number>(bars[0].returns.length + Number(hedged)).fill(0);
 	let equity = 1;
+	let previous = bars[0].timestamp;
 	for (const bar of bars) {
 		held = allocate({
 			forward: (inputs) => nn.forward(inputs).output,
@@ -99,7 +111,22 @@ function allocatorFitness(
 			held,
 			drawdown: meter.drawdown,
 		});
-		equity *= 1 + weightedReturn(held, bar.returns);
+		// Borrowed cash and the short pay the financing rate, as in the replay.
+		const short = hedged ? held[bar.returns.length] : 0;
+		const long = held.reduce((sum, share) => sum + share, 0) - short;
+		const financing =
+			((Math.max(0, long - short - 1) + short) *
+				FINANCING_RATE_PER_YEAR *
+				(bar.timestamp - previous)) /
+			(365 * 86_400_000);
+		previous = bar.timestamp;
+		equity *=
+			1 +
+			weightedReturn(
+				held,
+				hedged ? [...bar.returns, -bar.assetReturns[0][0]] : bar.returns
+			) -
+			financing;
 		meter.record(equity);
 		history.push(bar.assetReturns);
 	}
@@ -138,7 +165,7 @@ export async function runAllocatorSession(
 				network: {
 					...base.network,
 					inputDim: PositiveInt.of(allocatorInputDim(widths, limits)),
-					outputDim: PositiveInt.of(sectors.length + 1),
+					outputDim: PositiveInt.of(allocatorOutputDim(sectors.length, limits)),
 				},
 			};
 			return {

@@ -49,10 +49,10 @@ This cap is set here because it bounds the loss once the kill switch is on (§6)
 
 | Scope | Effect |
 |---|---|
-| Global | No new order on any symbol. Open orders are cancelled. Positions are kept, except after a `drawdown` or `cumulative_loss` stop: the service then sells them itself by limit orders at the far end of the price band (spot, sells only, no pre-trade check). |
+| Global | No new order on any symbol. Open orders are cancelled. Positions are kept, except after a `drawdown` or `cumulative_loss` stop: the service then sells them itself by limit orders at the far end of the price band (sells, or buys covering a short; no pre-trade check). |
 | Per symbol | Same, limited to one symbol. Other symbols keep trading within their limits. |
 
-Other stops never close positions: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells at most the position net of open sells, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy and every intent of the decision consumer stay rejected.
+Other stops never close positions: a forced close in a fast or illiquid market can lose more than holding. Cancelling orders stays possible while the switch is on. The operator closes through the service, not at the broker (a close outside the system is a reconciliation mismatch that engages the global switch): `scripts/risk-admin.sh reduce --symbol <S> --quantity <N>` (gateway, scope `risk:admin`, the API key name is the actor in the audit trail, issue #2801) sells a long, or buys back a short, of at most the position net of the open orders of that side, under the switch too. Every other pre-trade check applies to it (stale price, price band, order size and notional, order rate); a buy that does not cover a short and every intent of the decision consumer stay rejected.
 
 ### 4.2 Manual triggers
 
