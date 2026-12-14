@@ -19,7 +19,7 @@ import type {
 import { dailyLoss } from "../domain/pre-trade";
 import {
 	equity,
-	exposure,
+	grossExposure,
 	isOpen,
 	newState,
 	type RiskState,
@@ -163,7 +163,7 @@ export class RiskExecution {
 			drawdownRatio:
 				Math.max(0, state.hwm - equity(state)) /
 				(this._d.limits.drawdownPct * this._d.limits.allocatedCapital),
-			exposureRatio: exposure(state) / this._d.limits.allocatedCapital,
+			exposureRatio: grossExposure(state) / this._d.limits.allocatedCapital,
 			dailyLoss: dailyLoss(state),
 			openOrders: Object.values(state.orders).filter(isOpen).length,
 			positions: state.positions,

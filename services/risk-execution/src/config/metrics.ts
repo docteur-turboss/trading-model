@@ -36,7 +36,7 @@ export const RISK_MARKET_DATA_AGE_SECONDS = new promClient.Gauge({
 
 export const RISK_EXPOSURE_RATIO = new promClient.Gauge({
 	name: "risk_exposure_ratio",
-	help: "Global exposure (positions at their marks) over the allocated capital; compare with globalExposurePct",
+	help: "Gross exposure (absolute position values at their marks) over the allocated capital; compare with globalExposurePct",
 	labelNames: ["mode"] as const,
 });
 
