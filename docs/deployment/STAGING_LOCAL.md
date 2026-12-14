@@ -55,7 +55,7 @@ bash deploy/staging-local/bootstrap.sh prereqs      # ingress-nginx, cert-manage
 bash deploy/staging-local/bootstrap.sh kubeconfig   # KUBECONFIG_STAGING of the environment staging (kind admin)
 ```
 
-MinIO: bucket `trading-staging-backup` (Object Lock compliance, 31 days, the
+MinIO: bucket `trading-staging-backup` (Object Lock compliance, 30 days, the
 lifecycle rules of [BACKUP_DR.md](BACKUP_DR.md#off-site-tiers) under `staging/`),
 user `staging-backup` (no delete right, ADR-0033); bucket
 `trading-staging-audit-anchor` (Object Lock), user `staging-anchor` (put, get,

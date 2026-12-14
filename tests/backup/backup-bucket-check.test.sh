@@ -58,7 +58,7 @@ echo "Compliant bucket"
 STUB_STDOUT="$(lock COMPLIANCE Days 30)" \
 	expect "COMPLIANCE 30 days, production: passes" 0 none production "${BUCKET[@]}"
 STUB_STDOUT="$(lock COMPLIANCE Days 31)" \
-	expect "COMPLIANCE 31 days (daily/ lifecycle expiry), production: passes" 0 none production "${BUCKET[@]}"
+	expect "COMPLIANCE 31 days (> 30-day daily/ expiry), production: error" 1 error production "${BUCKET[@]}"
 on_failure() { indent "$(cat "$STUB_LOG")"; }
 reads_bucket_without_endpoint() {
 	grep -q -- '--bucket trading-backups --output json' "$STUB_LOG" &&
