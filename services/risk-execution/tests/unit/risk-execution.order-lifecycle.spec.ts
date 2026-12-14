@@ -265,6 +265,9 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		const ctx = await started();
 		const r = await ctx.submit({ limitPrice: 59_500 });
 		expect(r.status).toBe("acknowledged");
+		const { openBuy, openSell } = ctx.svc.position("BTCUSDT");
+		expect(openBuy).toBe(ctx.state().orders[r.clientOrderId].quantity);
+		expect(openSell).toBe(0);
 		world.clock += LIMITS.orderTtlMs + 1;
 		await ctx.svc.tick();
 		expect(ctx.state().orders[r.clientOrderId]).toBeUndefined(); // final, then purged

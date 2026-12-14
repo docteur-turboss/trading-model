@@ -32,7 +32,10 @@ type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Scraper = Pick<ScraperClient, "candles">;
 
 interface Risk {
-	position(symbol: string): Promise<number>;
+	/** Executed position, and the quantities its open orders may still fill. */
+	position(
+		symbol: string
+	): Promise<{ quantity: number; openBuy: number; openSell: number }>;
 	send(intent: Intent): Promise<{
 		status: string;
 		clientOrderId: string;
@@ -54,12 +57,13 @@ interface Loaded {
 const floor8 = (value: number): number => Math.floor(value * 1e8 + 1e-8) / 1e8;
 
 /**
- * Order quantity bounded by the real position (sale) or the room left under the exposure cap (buy), 8 decimals.
+ * Order quantity bounded by the real position net of open sells (sale) or the room left under the exposure cap,
+ * open buys included (buy), 8 decimals.
  * A buy is valued at the worst price risk-execution can check: market up to reference / (1 - band), limit band above it.
  */
 function sized(
 	order: { side: string; quantity: number },
-	held: number,
+	{ quantity: held, openBuy, openSell }: Awaited<ReturnType<Risk["position"]>>,
 	price: number,
 	manifest: ModelManifest,
 	capital: number,
@@ -70,8 +74,8 @@ function sized(
 		(manifest.riskLimits?.maxExposureFraction ?? DEFAULT_MAX_EXPOSURE_FRACTION);
 	const room =
 		order.side === "buy"
-			? Math.max(0, cap / (price * worstPriceFactor(bandPct)) - held)
-			: held;
+			? Math.max(0, cap / (price * worstPriceFactor(bandPct)) - held - openBuy)
+			: held - openSell;
 	return floor8(Math.min(order.quantity, room));
 }
 
@@ -276,10 +280,11 @@ export function createDecisionTick(deps: {
 			skipped.delete(model.symbol);
 			return;
 		}
-		// Target position (ADR-0087 §3): the order is the gap to the real position, a sale never exceeds
-		// it, a buy fits in what is left of the exposure cap. A failed read throws: no intent, retried next pass.
+		// Target position (ADR-0087 §3): the order is the gap to the real position, open orders counted
+		// as filled; a sale never exceeds what is not already on sale, a buy fits in what is left of the exposure cap. A failed read throws: no intent, retried next pass.
 		const held = await deps.risk.position(model.symbol);
-		const gap = decision.position - held;
+		const gap =
+			decision.position - (held.quantity + held.openBuy - held.openSell);
 		const side = gap > 0 ? "buy" : "sell";
 		const quantity = sized(
 			{ side, quantity: Math.abs(gap) },

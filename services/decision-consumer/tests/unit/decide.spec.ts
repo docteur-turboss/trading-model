@@ -45,13 +45,19 @@ function build(
 	over: {
 		bytes?: Uint8Array;
 		held?: number;
+		openBuy?: number;
+		openSell?: number;
 		promoted?: (typeof MODEL)[];
 		notionalPct?: number;
 		trainedBarsOnly?: boolean;
 	} = {}
 ) {
 	const risk = {
-		position: jest.fn<(...args: any[]) => any>(async () => over.held ?? 0.005),
+		position: jest.fn<(...args: any[]) => any>(async () => ({
+			quantity: over.held ?? 0.005,
+			openBuy: over.openBuy ?? 0,
+			openSell: over.openSell ?? 0,
+		})),
 		send: jest.fn<(...args: any[]) => any>(async () => ({
 			status: "accepted",
 			clientOrderId: "o1",
@@ -180,12 +186,19 @@ describe("decision tick", () => {
 		["a full target sized on the allocated capital", 3, 0, "buy", 1.63366336],
 		["a close of a position below the minimum gap", 0, 0.000001, "sell", 1e-6],
 		["the remaining gap after a restart, half filled", 0.5, 0.25, "buy", 0.25],
-	])("sends %s", async (_case, position, held, side, quantity) => {
-		target(BAR, position);
-		const { tick, sent } = build({ held });
-		await tick();
-		sent({ side, quantity });
-	});
+		["a sale net of the open sells", 0, 0.5, "sell", 0.3, { openSell: 0.2 }],
+	])(
+		"sends %s",
+		async (_case, position, held, side, quantity, open: {
+			openBuy?: number;
+			openSell?: number;
+		} = {}) => {
+			target(BAR, position);
+			const { tick, sent } = build({ held, ...open });
+			await tick();
+			sent({ side, quantity });
+		}
+	);
 
 	// Minimum gap: 1_000_000 of allocated capital x 0.0001 = 100 of notional, 0.00166667 coin at 60_000.
 	it.each([
@@ -197,15 +210,23 @@ describe("decision tick", () => {
 		["a position above the cap", 3, 2, "no-room"],
 		["a residue left by a close", 0, 9.99999949513608e-9, "below-min-gap"],
 		["a negative residue", 0, -9.99999949513608e-9, "below-min-gap"],
-	])("holds on %s", async (_case, position, held, reason) => {
-		target(BAR, position);
-		const { tick, risk } = build({ held });
-		await tick();
-		expect(risk.send).not.toHaveBeenCalled();
-		expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
-			expect.objectContaining({ labels: { outcome: "hold", reason } }),
-		]);
-	});
+		["a target covered by an open buy", 0.5, 0, "", { openBuy: 0.5 }],
+		["a flat target with only a buy open", 0, 0, "no-room", { openBuy: 0.5 }],
+	])(
+		"holds on %s",
+		async (_case, position, held, reason, open: {
+			openBuy?: number;
+			openSell?: number;
+		} = {}) => {
+			target(BAR, position);
+			const { tick, risk } = build({ held, ...open });
+			await tick();
+			expect(risk.send).not.toHaveBeenCalled();
+			expect(await counts(DECISION_INTENTS_TOTAL)).toEqual([
+				expect.objectContaining({ labels: { outcome: "hold", reason } }),
+			]);
+		}
+	);
 
 	it.each([
 		[false, false, 1],
@@ -384,7 +405,7 @@ describe("decision tick", () => {
 		expect(warn).toHaveBeenCalledTimes(2);
 		expect(error).toHaveBeenCalledTimes(1);
 		// A decision clears the state: the same skip is logged again.
-		risk.position.mockResolvedValue(0.5);
+		risk.position.mockResolvedValue({ quantity: 0.5, openBuy: 0, openSell: 0 });
 		await tick();
 		nextBar();
 		decideOnLastBar.mockReturnValue(undefined);
