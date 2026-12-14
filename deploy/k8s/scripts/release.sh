@@ -165,7 +165,7 @@ strip_adopted() {
 # (trainer, scraper, risk-execution) otherwise stays down while the kubelet pulls one image after
 # the other, 3 min on staging-local (issue #4261). A failed pull is left to the upgrade to report.
 prepull() {
-	local ns="$1" i ok=""
+	local ns="$1" end=$((SECONDS + 300 * FACTOR)) ok=""
 	helm template trading-model "$CHART" "${HELM_ARGS[@]}" | sed -n 's/^ *image: //p' | sort -u | jq -Rn '
 		{runAsNonRoot: true, runAsUser: 65534, allowPrivilegeEscalation: false,
 			capabilities: {drop: ["ALL"]}, seccompProfile: {type: "RuntimeDefault"}} as $sc |
@@ -177,7 +177,8 @@ prepull() {
 					containers: [{name: "pulled", image: $images[0], imagePullPolicy: "IfNotPresent",
 						command: ["sleep", "3600"], securityContext: $sc}]}}}}' |
 		kubectl apply -n "$ns" -f - || return 1
-	for ((i = 0; i < 60 * FACTOR; i++)); do
+	# 5 min per factor: the "pre-pull 5" share of the deploy.yml job budget.
+	while ((SECONDS < end)); do
 		kubectl rollout status daemonset/image-prepull -n "$ns" --timeout=10s >/dev/null 2>&1 && ok=1 && break
 		[[ ! $(kubectl get pods -n "$ns" -l app=image-prepull \
 			-o jsonpath='{.items[*].status.initContainerStatuses[*].state.waiting.reason}') =~ ErrImagePull|BackOff|InvalidImageName ]] || break
