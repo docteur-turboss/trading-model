@@ -72,7 +72,7 @@ function build(
 	// One bar, so the probe finds it; decideOnLastBar is mocked.
 	const scraper = {
 		candles: jest.fn<(...args: any[]) => any>(async () => [{}]),
-		orderBooks: jest.fn<(...args: any[]) => any>(async () => []),
+		marketRecords: jest.fn<(...args: any[]) => any>(async () => "records"),
 	};
 	let now = NOW;
 	const tick = createDecisionTick({
@@ -119,20 +119,20 @@ const counts = async (metric: typeof DECISION_SKIPPED_TOTAL) =>
 	(await metric.get()).values;
 
 describe("decision tick", () => {
-	it("decides a market group model on the window's order books (ADR-0099)", async () => {
+	it("decides a market group model on the window's books and trades (ADR-0099)", async () => {
 		const { tick, trainer, scraper } = build();
 		trainer.manifest.mockResolvedValue({
 			...(manifest(true, 60_000, MARKET_GROUP_FIELDS.length) as object),
 			features: { fields: MARKET_GROUP_FIELDS },
 		});
 		await tick();
-		expect(scraper.orderBooks).toHaveBeenCalledWith(
+		expect(scraper.marketRecords).toHaveBeenCalledWith(
 			"BTCUSDT",
 			BAR - MARKET_LOOKBACK_BARS * 60_000,
 			BAR + 60_000
 		);
 		expect(decideOnLastBar).toHaveBeenCalledWith(
-			expect.objectContaining({ books: [] })
+			expect.objectContaining({ records: "records" })
 		);
 	});
 

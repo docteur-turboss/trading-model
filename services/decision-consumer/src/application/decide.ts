@@ -33,7 +33,7 @@ import {
 } from "../domain/decision";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
-type Scraper = Pick<ScraperClient, "candles" | "orderBooks">;
+type Scraper = Pick<ScraperClient, "candles" | "marketRecords">;
 
 interface Risk {
 	position(symbol: string): Promise<number>;
@@ -274,8 +274,8 @@ export function createDecisionTick(deps: {
 				: deps.windowBars;
 		const from = bar - bars * intervalMs;
 		const candles = await read(from);
-		const books = current.marketGroups
-			? await deps.scraper.orderBooks(model.symbol, from, bar + intervalMs)
+		const records = current.marketGroups
+			? await deps.scraper.marketRecords(model.symbol, from, bar + intervalMs)
 			: undefined;
 		const replay = manifest.replay;
 		const decision =
@@ -289,7 +289,7 @@ export function createDecisionTick(deps: {
 					maxExposureFraction: manifest.riskLimits?.maxExposureFraction,
 				},
 				candles,
-				books,
+				records,
 			});
 		// A gap left too few bars, or the bar is not usable: try again on the next pass.
 		if (!decision || decision.barTimestamp !== bar) {

@@ -119,7 +119,7 @@ const tickOf = (
 		},
 		scraper: {
 			candles: async () => [{} as never],
-			orderBooks: async () => [],
+			marketRecords: async () => ({ books: [], trades: [] }),
 		},
 		risk: {
 			position: (symbol) => client.position(symbol),

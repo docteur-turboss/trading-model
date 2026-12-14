@@ -8,7 +8,12 @@ import {
 } from "@trading-model/runtime-http/http-client";
 import { z } from "zod";
 import { DAY_MS } from "../features/feature-builder";
-import { type BookSummary, summarizeBook } from "../features/market-groups";
+import {
+	type MarketRecords,
+	type RecordSummary,
+	summarizeBook,
+	summarizeTradeBar,
+} from "../features/market-groups";
 import { fetchMinuteCandles } from "../signals/candle-pages";
 import { ScraperSignalHistory } from "../signals/scraper-signal-history";
 import { SignalBarHistory } from "../signals/signal-bar-history";
@@ -69,7 +74,7 @@ export class ScraperClient {
 		from: number,
 		to: number,
 		signal?: AbortSignal
-	): Promise<BookSummary[]> {
+	): Promise<RecordSummary[]> {
 		return this._window(
 			`/v2/order-books/symbols/${symbol}`,
 			BOOK_PAGE_LIMIT,
@@ -79,6 +84,20 @@ export class ScraperClient {
 			to,
 			signal
 		);
+	}
+
+	/** What the `order-book` and `trades` groups read in [from, to) (ADR-0099). */
+	async marketRecords(
+		symbol: string,
+		from: number,
+		to: number,
+		signal?: AbortSignal
+	): Promise<MarketRecords> {
+		const [books, bars] = await Promise.all([
+			this.orderBooks(symbol, from, to, signal),
+			this.tradeBars(symbol, from, to, signal),
+		]);
+		return { books, trades: bars.map(summarizeTradeBar) };
 	}
 
 	/** Per-minute trade aggregates opened in [from, to), oldest first; a minute without trade has no row (ADR-0099). */

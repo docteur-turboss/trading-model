@@ -6,6 +6,7 @@ import {
 	MARKET_GROUPS,
 	MARKET_LOOKBACK_BARS,
 	summarizeBook,
+	summarizeTradeBar,
 } from "../../src/features/market-groups";
 
 const candles = Array.from({ length: 3000 }, (_, i) => ({
@@ -24,11 +25,20 @@ const books = candles
 		asks: [[101, 2] as [number, number]],
 	}))
 	.map(summarizeBook);
+const trades = candles.map(({ timestamp }, i) =>
+	summarizeTradeBar({
+		timestamp,
+		tradeCount: 4,
+		volume: 8 + (i % 3),
+		buyVolume: 2,
+		maxTradeQuantity: 3,
+	})
+);
 
-function inputs(count: number, taken = books): number[][] {
+function inputs(count: number, records = { books, trades }): number[][] {
 	const window = candles.slice(0, count);
 	const steps = candleSteps(window);
-	addMarketGroups(steps, window, taken);
+	addMarketGroups(steps, window, records);
 	return steps.map((step) => [...step.features.toFloat32Array()]);
 }
 
@@ -42,7 +52,10 @@ it("gives a bar the same group inputs from any window of MARKET_LOOKBACK_BARS or
 	const groups = (from: number) => {
 		const window = candles.slice(from);
 		const steps = candleSteps(window);
-		addMarketGroups(steps, window, books.slice(from));
+		addMarketGroups(steps, window, {
+			books: books.slice(from),
+			trades: trades.slice(from),
+		});
 		return [...steps[steps.length - 1].features.signals];
 	};
 	const full = groups(0);
@@ -68,8 +81,12 @@ it("masks each group alone, and reads zeros without data", () => {
 		);
 		start += fields.length;
 	}
-	// Books older than 5 minutes: zeros.
-	expect(inputs(3000, books.slice(0, 1))[198].slice(-5)).toEqual([
-		0, 0, 0, 0, 0,
-	]);
+	// Books older than 5 minutes and a minute without trade: zeros.
+	const stale = { books: books.slice(0, 1), trades: trades.slice(0, 199) };
+	expect(inputs(3000, stale)[198].slice(-8)).toEqual(new Array(8).fill(0));
+	// Step 197 is candle 198: its own minute, volume 8 over 4 trades.
+	const [share, mean, max] = inputs(3000, stale)[197].slice(-3);
+	expect(share).toBeCloseTo(2 / 8);
+	expect(mean).toBeCloseTo(1, 0);
+	expect(max).toBeCloseTo(1);
 });

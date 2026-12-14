@@ -125,9 +125,13 @@ export class TrainingLoop {
 			);
 			this._deps.dataBuffer.replaceCandles(symbol, candles);
 			if (this._deps.dataBuffer.marketGroups && candles[0]) {
-				this._deps.dataBuffer.setOrderBooks(
+				this._deps.dataBuffer.setMarketRecords(
 					symbol,
-					await this._deps.history.orderBooks(symbol, candles[0].timestamp, now)
+					await this._deps.history.marketRecords(
+						symbol,
+						candles[0].timestamp,
+						now
+					)
 				);
 			}
 			return true;

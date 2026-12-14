@@ -1,7 +1,9 @@
 /**
  * Measures FEATURE_MARKET_INPUT_GROUPS (ADR-0099) on real 1 min candles (scripts/fetch-klines.ts): per
  * symbol and seed, the real GA with the input mask trains without then with the groups; test is the
- * newest 20 % (ADR-0068). No order book has a public history: that group reads zeros.
+ * newest 20 % (ADR-0068). No order book has a public history: that group reads zeros. A data file
+ * with trades (`fetch-klines.ts ... trades`) measures the `trades` group alone: groups on in both
+ * arms, its inputs zeros then real.
  *
  *   bun scripts/market-groups-bench.ts --data btc.json,eth.json [--seeds 3] [--population 20] [--generations 10]
  */
@@ -14,15 +16,18 @@ import { assessAdmission } from "../src/domain/model-admission";
 import { arg, mean, SESSION_SETTINGS, splitTrainValidation } from "./common";
 import { type Kline, marketSteps } from "./mt4-walk-forward";
 
-async function run(file: string, seed: number, marketGroups: boolean) {
+async function run(file: string, seed: number, on: boolean) {
 	const data = JSON.parse(readFileSync(file, "utf8")) as {
 		symbol: string;
 		klines: Kline[];
+		trades?: Parameters<typeof marketSteps>[3];
 	};
+	const marketGroups = on || data.trades !== undefined;
 	const steps = marketSteps(
 		TradingSymbol.of(data.symbol),
 		data.klines,
-		marketGroups
+		marketGroups,
+		on ? data.trades : []
 	);
 	const testStart = Math.floor(steps.length * 0.8);
 	const test = steps.slice(testStart + EMBARGO_STEPS);
@@ -52,7 +57,7 @@ async function run(file: string, seed: number, marketGroups: boolean) {
 	return [
 		data.symbol,
 		seed,
-		marketGroups ? "with" : "without",
+		on ? "with" : "without",
 		bestFitnessMeta?.rawScores.mean().toFixed(3),
 		bestFitnessMeta?.trades,
 		verdict ? (verdict.admissible ? "yes" : "no") : "none",
