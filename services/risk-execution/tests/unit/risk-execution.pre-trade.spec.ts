@@ -7,6 +7,7 @@ import { HARD_CEILINGS, RiskLimits } from "../../src/domain/limits";
 import { newState, type RiskState } from "../../src/domain/state";
 import {
 	brokerOver,
+	build,
 	CAPITAL,
 	intent,
 	LIMITS,
@@ -261,6 +262,18 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(0);
 		world.clock = (world.marketAt as number) + 2 * world.barMs + 1_000; // RiskMarketDataStale fires past 900
 		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(901);
+	});
+
+	it("reports the gross exposure: a short does not offset a long", async () => {
+		const ctx = build();
+		ctx.state().positions = { BTCUSDT: 0.1, ETHUSDT: -2 };
+		ctx.state().marks = {
+			BTCUSDT: { price: 60_000, at: T0 },
+			ETHUSDT: { price: 3_000, at: T0 },
+		};
+		await ctx.svc.start();
+		expect(ctx.svc.status().exposureRatio).toBeCloseTo(0.12, 6);
+		expect(ctx.svc.status().equity).toBe(CAPITAL);
 	});
 
 	it("values the order at the price read, not at the intent's, and fills there", async () => {
