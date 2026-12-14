@@ -115,7 +115,8 @@ describe("decideOnLastBar (ADR-0087)", () => {
 				};
 			}
 			const step = jest.spyOn(TradingAgent.prototype, "step");
-			const lastBarsSince = () => step.mock.calls[step.mock.calls.length - 1][3];
+			const lastBarsSince = () =>
+				step.mock.calls[step.mock.calls.length - 1][3];
 			const testFrom = candles[80].timestamp;
 			const steps = candleSteps(candles.slice(0, 300), testFrom);
 			replayModel({ ...input, testFrom, candles: candles.slice(0, 300) });
