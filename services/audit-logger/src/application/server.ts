@@ -1,3 +1,4 @@
+import { pingDatabase } from "@trading-model/persistence/mysql-ping";
 import { ServiceId } from "@trading-model/primitives/primitives";
 import { svidReadinessCheck } from "@trading-model/runtime-http/readiness";
 import { createServiceServer } from "@trading-model/runtime-http/service-server-factory";
@@ -8,7 +9,9 @@ import type { AuditRepository } from "../adapters/outbound/persistence/audit-rep
 import { ENV } from "../config/env";
 import { metricsHandler } from "../config/metrics";
 
-export function createServer(auditRepo: AuditRepository, pool: Pool) {
+export const PING_TIMEOUT_MS = 2000;
+
+export function createServer(auditRepo: AuditRepository, pingPool: Pool) {
 	return createServiceServer({
 		env: ENV,
 		serviceId: ServiceId.of("audit-logger"),
@@ -21,7 +24,7 @@ export function createServer(auditRepo: AuditRepository, pool: Pool) {
 			{
 				name: "mysql",
 				check: async () => {
-					await pool.query("SELECT 1");
+					await pingDatabase(pingPool, PING_TIMEOUT_MS);
 					return true;
 				},
 			},

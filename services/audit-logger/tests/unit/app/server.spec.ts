@@ -29,9 +29,16 @@ import { createServer } from "../../../src/application/server";
 describe("createServer", () => {
 	it("should create a secure server and register all routes", async () => {
 		const auditRepo = { insert: fn() } as any;
-		const pool = { query: jest.fn(async (..._args: any[]) => [[]]) } as any;
+		const connection = {
+			query: jest.fn(async (..._args: any[]) => [[]]),
+			release: jest.fn(),
+			destroy: jest.fn(),
+		};
+		const pingPool = {
+			getConnection: jest.fn(async () => connection),
+		} as any;
 
-		const server = await createServer(auditRepo, pool);
+		const server = await createServer(auditRepo, pingPool);
 
 		expect(server).toBe(MOCK_SERVER);
 		expect(createServiceServer).toHaveBeenCalledWith(
@@ -54,7 +61,15 @@ describe("createServer", () => {
 			(c: { name: string } | undefined) => c?.name === "mysql"
 		);
 		expect(await mysqlCheck.check()).toBe(true);
-		expect(pool.query).toHaveBeenCalledWith("SELECT 1");
+		expect(connection.query).toHaveBeenCalledWith(
+			expect.objectContaining({ sql: "SELECT 1" })
+		);
+		expect(connection.release).toHaveBeenCalledTimes(1);
+
+		// MySQL down: not ready, connection dropped so the next ping reconnects.
+		connection.query.mockRejectedValueOnce(new Error("ETIMEDOUT"));
+		await expect(mysqlCheck.check()).rejects.toThrow("ETIMEDOUT");
+		expect(connection.destroy).toHaveBeenCalledTimes(1);
 
 		expect(eventsRoutes).toHaveBeenCalledWith(auditRepo);
 

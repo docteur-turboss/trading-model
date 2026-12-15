@@ -85,6 +85,7 @@
         "@trading-model/contracts": "*",
         "@trading-model/primitives": "*",
         "ioredis": "^6.1.1",
+        "mysql2": "^3.26.6",
         "zod": "^4.6.7",
       },
       "devDependencies": {

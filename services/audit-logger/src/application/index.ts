@@ -38,10 +38,10 @@ createBootstrap({
 			await shutdownTelemetry();
 			return;
 		}
-		const { brokerMessage, pool } = _context;
+		const { brokerMessage, pool, pingPool } = _context;
 		await stopChainAudit?.();
 		await brokerMessage.stop();
-		await pool.end();
+		await Promise.all([pool.end(), pingPool.end()]);
 		_context = null;
 		await shutdownTelemetry();
 	},
