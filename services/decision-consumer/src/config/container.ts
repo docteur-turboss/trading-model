@@ -2,8 +2,11 @@ import { createServiceBusClient } from "@trading-model/messaging-client/create-b
 import { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
 import { ModelArtifactReader } from "@trading-model/model-runtime/model-artifact-reader";
 import { ModelManifest } from "@trading-model/model-runtime/model-manifest";
+import { createRedisClient } from "@trading-model/persistence/redis-connection-manager";
+import { redisConnectionFromEnv } from "@trading-model/persistence/redis-env";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { buildTlsFromEnv } from "@trading-model/runtime-http/config/tls-paths";
+import { HighWaterMark } from "../adapters/outbound/high-water-mark";
 import { PromotionAudit } from "../adapters/outbound/promotion-audit";
 import { RiskClient } from "../adapters/outbound/risk-client";
 import { createDecisionTick, startDecisionLoop } from "../application/decide";
@@ -14,6 +17,10 @@ import { ENV } from "./env";
 /** Wires the service: trainer, scraper and risk clients, the promotion list and the decision pass (paper only: no broker, no kill switch). */
 export async function createDecisionConsumerApp() {
 	const tls = buildTlsFromEnv(ENV);
+	const redis = redisConnectionFromEnv(ENV);
+	if (ENV.FEATURE_HIERARCHY_DECISIONS && !redis) {
+		throw new Error("FEATURE_HIERARCHY_DECISIONS needs REDIS_URL");
+	}
 	const tick = createDecisionTick({
 		promoted: parsePromoted(ENV.PROMOTED_MODELS),
 		trainer: new ModelArtifactReader(ModelManifest, ENV.TRAINER_MODEL_DIR),
@@ -24,6 +31,10 @@ export async function createDecisionConsumerApp() {
 		trainedBarsOnly: ENV.FEATURE_TRAINED_DECISION_BARS,
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
 		orderLimits: orderLimitsFromEnv(ENV),
+		highWater:
+			ENV.FEATURE_HIERARCHY_DECISIONS && redis
+				? new HighWaterMark(createRedisClient(redis))
+				: undefined,
 	});
 	const stop = startDecisionLoop(tick, DurationMs.of(ENV.DECISION_TICK_MS));
 	return { server: await createServer(), stop };

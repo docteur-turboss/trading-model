@@ -27,6 +27,8 @@ const DECISION_CONSUMER_ENV_SHAPE = {
 		.default(500),
 	/** Send intents only on the bars the model was trained to decide on (ADR-0087 §4). */
 	FEATURE_TRAINED_DECISION_BARS: z.stringbool().default(false),
+	/** The promoted `allocator.default` decides its assets from the hierarchy target weights (ADR-0076 §8); needs Redis for the drawdown peak. */
+	FEATURE_HIERARCHY_DECISIONS: z.stringbool().default(false),
 };
 
 export const ENV = validateEnv(

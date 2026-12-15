@@ -1,4 +1,5 @@
 import {
+	ALLOCATOR_MODEL_SYMBOL,
 	type Intent,
 	marketableLimit,
 	POSITION_EPSILON,
@@ -91,7 +92,10 @@ function gateReject(ctx: PreTradeContext): string | null {
 	if (!ctx.reconciled) {
 		return "not_reconciled";
 	}
-	if (intent.model.symbol !== intent.symbol) {
+	if (
+		intent.model.symbol !== intent.symbol &&
+		intent.model.symbol !== ALLOCATOR_MODEL_SYMBOL
+	) {
 		return "model_symbol_mismatch";
 	}
 	if (!ctx.admissible) {
