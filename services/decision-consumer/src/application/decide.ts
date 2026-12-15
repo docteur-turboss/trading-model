@@ -97,6 +97,9 @@ function sized(
 /** Smallest order notional, as a fraction of the allocated capital: below it the gap is rounding dust. */
 const MIN_GAP_FRACTION = 0.0001;
 
+/** Total deadline of one scraper read; the heavy routes' SQL `MAX_EXECUTION_TIME` is the same 10 s, so a retry never doubles a query. */
+const SCRAPER_READ_TIMEOUT_MS = 10_000;
+
 // The two rejecting statuses of `OrderStatus`: pre-trade checks, and the broker.
 const REJECTIONS = new Set(["rejected", "broker_rejected"]);
 
@@ -346,7 +349,13 @@ export function createDecisionTick(deps: {
 			return;
 		}
 		const read = (from: number) =>
-			deps.scraper.candles(model.symbol, from, bar + intervalMs, intervalMs);
+			deps.scraper.candles(
+				model.symbol,
+				from,
+				bar + intervalMs,
+				intervalMs,
+				AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
+			);
 		// The bar alone first: while it is not in, a pass does not read the whole window.
 		if ((await read(bar)).length === 0) {
 			skip(model, "missing-bar");
@@ -360,7 +369,12 @@ export function createDecisionTick(deps: {
 		const from = bar - bars * intervalMs;
 		const candles = await read(from);
 		const records = current.marketGroups
-			? await deps.scraper.marketRecords(model.symbol, from, bar + intervalMs)
+			? await deps.scraper.marketRecords(
+					model.symbol,
+					from,
+					bar + intervalMs,
+					AbortSignal.timeout(SCRAPER_READ_TIMEOUT_MS)
+				)
 			: undefined;
 		const replay = manifest.replay;
 		const decision =

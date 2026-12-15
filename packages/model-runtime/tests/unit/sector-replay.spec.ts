@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
 import { Price } from "@trading-model/primitives/primitives";
+import {
+	eventStrength,
+	strongestEvents,
+} from "../../src/agent/decision-events";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import type { PolicyGenome } from "../../src/replay";
 import {
@@ -305,6 +309,60 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		).toEqual(ratios);
 		expect(ratios.feesPaid).toBeGreaterThan(0);
 		expect(() => replaySectors(base)).toThrow("need an allocator");
+	});
+
+	it("keeps only the k strongest events, a tie going to the first symbol", () => {
+		const gene = {
+			mode: "on_event" as const,
+			priceMove: 0.01,
+			volumeMultiple: 2,
+			minGap: 1,
+		};
+		expect(eventStrength(0.005, 1, gene)).toBeUndefined();
+		expect(eventStrength(0.03, 1, gene)).toBeCloseTo(2);
+		const strengths = [0.5, undefined, 2, 2];
+		expect([...strongestEvents(strengths, ["a", "b", "c", "d"], 2)]).toEqual([
+			2, 3,
+		]);
+		expect([...strongestEvents(strengths, ["a", "b", "d", "c"], 1)]).toEqual([
+			3,
+		]);
+	});
+
+	it("moves only k assets under an allocator event gene, all of them when k covers the assets", () => {
+		const sector = (name: string, phase: number) => ({
+			assets: [0, 1].map((idx) => asset(`${name}${idx}`, idx + phase)),
+			manager: network(managerInputDim(WIDTH, "mean"), 2, 9 + phase),
+			pooling: "mean" as const,
+		});
+		const withGene = (topK?: number) => {
+			const allocator = network(allocatorInputDim([WIDTH, WIDTH]), 3, 5);
+			const decision = {
+				mode: "on_event" as const,
+				priceMove: 1e-9,
+				volumeMultiple: 1e-9,
+				minGap: 1,
+				topK,
+			};
+			return replaySectors({
+				sectors: [sector("A", 0), sector("B", 3)],
+				allocator: {
+					network: {
+						...allocator,
+						genome: {
+							...allocator.genome,
+							rl: { horizon: { frameSkip: 1, decision } },
+						},
+					},
+					limits: LIMITS,
+				},
+				testFrom,
+				simulator,
+			});
+		};
+		const everyAsset = withGene();
+		expect(withGene(4)).toEqual(everyAsset);
+		expect(withGene(1).feesPaid).toBeLessThan(everyAsset.feesPaid);
 	});
 
 	it("sizes the attention manager input from the heads and refuses missing weights", () => {

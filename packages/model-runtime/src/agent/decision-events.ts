@@ -14,11 +14,13 @@ interface MarketStep {
 }
 
 /** The decision gene of a genome (ADR-0076 §5). */
-interface DecisionGenome {
+export interface DecisionGenome {
 	mode: "every_bar" | "on_event";
 	priceMove: number;
 	volumeMultiple: number;
 	minGap: number;
+	/** Allocator only: on a bar, only the `topK` strongest events across assets decide. */
+	topK?: number;
 	/** Set: detectors and `minGap` read a bounded history, whatever the series' first bar. */
 	anchorBars?: number;
 }
@@ -56,18 +58,56 @@ function fires(
 	index: number,
 	gene: DecisionGenome
 ): boolean {
-	const move =
-		index >= EVENT_WINDOW
-			? Math.abs(
-					Number(steps[index].price) /
-						Number(steps[index - EVENT_WINDOW].price) -
-						1
-				)
-			: 0;
 	return (
-		move >= gene.priceMove ||
+		barMove(steps, index) >= gene.priceMove ||
 		volumeRatio(steps, index, gene) >= gene.volumeMultiple
 	);
+}
+
+/** |close move| over the last EVENT_WINDOW bars up to `index`, 0 before the window is full. */
+export function barMove(
+	steps: readonly { price: number }[],
+	index: number
+): number {
+	return index >= EVENT_WINDOW
+		? Math.abs(
+				Number(steps[index].price) / Number(steps[index - EVENT_WINDOW].price) -
+					1
+			)
+		: 0;
+}
+
+/** Relative excess of the stronger detector over its threshold (ADR-0076 §5); undefined when none fires. */
+export function eventStrength(
+	move: number,
+	volumeRatio: number,
+	gene: DecisionGenome
+): number | undefined {
+	const strength = Math.max(
+		move / gene.priceMove,
+		volumeRatio / gene.volumeMultiple
+	);
+	return strength >= 1 ? strength - 1 : undefined;
+}
+
+/**
+ * Assets allowed to decide on one bar: the `topK` strongest events, a tie going
+ * to the first symbol in order. `strengths[i]` is the event of `symbols[i]`.
+ */
+export function strongestEvents(
+	strengths: readonly (number | undefined)[],
+	symbols: readonly string[],
+	topK: number
+): Set<number> {
+	const fired = strengths.flatMap((value, idx) =>
+		value === undefined ? [] : [idx]
+	);
+	fired.sort(
+		(left, right) =>
+			(strengths[right] as number) - (strengths[left] as number) ||
+			symbols[left].localeCompare(symbols[right])
+	);
+	return new Set(fired.slice(0, topK));
 }
 
 function volumeRatio(

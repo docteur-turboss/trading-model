@@ -1,5 +1,10 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { Price, Volume } from "@trading-model/primitives/primitives";
+import {
+	barMove,
+	eventStrength,
+	strongestEvents,
+} from "./agent/decision-events";
 import { applyInputMask } from "./agent/input-mask";
 import { attentionForward, softmax } from "./attention";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
@@ -403,7 +408,9 @@ function checkNetworks(
  * pools its analysts' signals and picks weights and exposure. A sector's signal
  * width is the largest output of its analysts. One sector and
  * no allocator: the manager's exposure is the share. Several sectors: the
- * allocator picks the sector shares and the cash, clipped to its limits. Only
+ * allocator picks the sector shares and the cash, clipped to its limits. An
+ * allocator with an `on_event` gene `topK` only moves the `topK` assets with the
+ * strongest events on a bar, the others keep their position. Only
  * the bars every asset has, from `testFrom`, are played. Throws when a
  * network does not fit, or when assets share fewer than 2 bars.
  */
@@ -462,6 +469,11 @@ export function replaySectors(input: {
 	if (timestamps.length < 2) {
 		throw new Error("assets share fewer than 2 bars on the test segment");
 	}
+	const series = stepsOf.map((steps) =>
+		timestamps.map((ts) => steps.get(ts) as CandleStep)
+	);
+	const gene = allocator?.network.genome.rl.horizon.decision;
+	const eventK = gene?.mode === "on_event" ? gene.topK : undefined;
 	const engine = ({ genome, weights }: SectorNetwork) =>
 		inferenceEngine(genome.network, weights);
 	const analysts = assets.map((asset) => engine(asset.analyst));
@@ -485,8 +497,8 @@ export function replaySectors(input: {
 	).fill(0);
 	let lastPrices: number[] | undefined;
 	let lastTs: number | undefined;
-	for (const ts of timestamps) {
-		const steps = stepsOf.map((map) => map.get(ts) as CandleStep);
+	for (const [at, ts] of timestamps.entries()) {
+		const steps = series.map((bars) => bars[at]);
 		assets.forEach((asset, idx) => {
 			wallet.setPrice(asset.symbol, steps[idx].price);
 		});
@@ -558,15 +570,34 @@ export function replaySectors(input: {
 				: [decided[0].exposure];
 		held = sectorShares;
 		const hedge = maxHedgeFraction ? sectorShares[sectors.length] : 0;
+		const deciding =
+			gene && eventK
+				? strongestEvents(
+						series.map((bars) =>
+							eventStrength(
+								barMove(bars, at),
+								Number(bars[at].features.candle.volumeRatio),
+								gene
+							)
+						),
+						assets.map((asset) => asset.symbol),
+						eventK
+					)
+				: undefined;
 		const targets = decided.flatMap((sector, sectorIdx) =>
-			sector.weights.map((weight, pos) => {
+			sector.weights.flatMap((weight, pos) => {
 				const idx = starts[sectorIdx] + pos;
-				return {
-					symbol: assets[idx].symbol,
-					fill: steps[idx].fillPrice,
-					share: weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
-					price: steps[idx].price,
-				};
+				return deciding && !deciding.has(idx)
+					? []
+					: [
+							{
+								symbol: assets[idx].symbol,
+								fill: steps[idx].fillPrice,
+								share:
+									weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
+								price: steps[idx].price,
+							},
+						];
 			})
 		);
 		if (!called) {
