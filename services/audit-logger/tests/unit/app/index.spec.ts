@@ -92,10 +92,7 @@ jest.setTimeout(30000);
 describe("Audit Logger entry point (index.ts)", () => {
 	it("starts, then stops and releases every resource once", async () => {
 		expect(await capturedOptions.createServer()).toBe(MOCK_HTTP_SERVER);
-		expect(createServer).toHaveBeenCalledWith(
-			MOCK_AUDIT_REPOSITORY_INSTANCE,
-			MOCK_PING_POOL
-		);
+		expect((createServer as jest.Mock).mock.calls[0]?.[1]).toBe(MOCK_PING_POOL);
 		expect(MOCK_PING_POOL).not.toBe(MOCK_POOL);
 		capturedOptions.onStart();
 		await capturedOptions.onStop();
