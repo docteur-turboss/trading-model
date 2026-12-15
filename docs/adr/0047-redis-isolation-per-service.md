@@ -1,4 +1,4 @@
-# ADR-0047: Redis Isolated Per Service — ACL Users, In-Process Address Cache, In-Memory DLQ Rate Limiter
+# ADR-0047: Redis Isolated Per Service — ACL Users
 
 **Status:** Accepted
 **Date:** 2026-11
@@ -7,7 +7,7 @@
 
 ## Context
 
-Services shared one Redis HA instance with no access control between them (issue #506). The owner chose ACL users per service plus removing the DLQ rate limiter from Redis.
+Services shared one Redis HA instance with no access control between them (issue #506). The owner chose ACL users per service.
 
 ## Decision
 
@@ -25,7 +25,6 @@ Services shared one Redis HA instance with no access control between them (issue
 
 * Logical databases: no security isolation (`SELECT`, `FLUSHDB`).
 * A Redis instance per usage: a second Redis to run.
-* Keep the DLQ rate limiter shared: one more reason to stay on Redis.
 
 ## Amendment 2026-11 (issue #930): Redis TLS
 
