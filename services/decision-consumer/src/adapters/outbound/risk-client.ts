@@ -27,6 +27,10 @@ const Position = z.object({
 });
 export type IntentResult = z.infer<typeof Result>;
 
+/** Two attempts of 2 s plus one backoff: under 5 s, not the client default (10 s × 4) that stalls the models of a pass. */
+const POSITION_TIMEOUT_MS = DurationMs.of(2_000);
+const POSITION_RETRY_COUNT = 1;
+
 /** Sends intents to risk-execution with the SVID of the service; it holds no other power over it. */
 export class RiskClient {
 	private readonly _http: HttpClient;
@@ -42,7 +46,11 @@ export class RiskClient {
 				ServiceInstanceName.RiskExecutionService,
 				`/positions/${encodeURIComponent(symbol)}`
 			),
-			{ serviceName: ServiceId.of("risk-execution") },
+			{
+				serviceName: ServiceId.of("risk-execution"),
+				timeoutMs: POSITION_TIMEOUT_MS,
+				retryCount: POSITION_RETRY_COUNT,
+			},
 			Position
 		);
 		if (!result) {

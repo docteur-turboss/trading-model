@@ -65,7 +65,7 @@ export async function selectOrderBooks(
 			asks: number[][];
 		})[]
 	>(
-		`SELECT /*+ MAX_EXECUTION_TIME(30000) */ symbol, timestamp, bids, asks FROM market_order_books
+		`SELECT /*+ MAX_EXECUTION_TIME(10000) */ symbol, timestamp, bids, asks FROM market_order_books
 		WHERE symbol = ? AND market = ? AND source = ? AND timestamp >= ? AND timestamp < ?
 		ORDER BY timestamp LIMIT ?`,
 		[symbol, market, source, new Date(from), new Date(to), limit]

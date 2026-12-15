@@ -39,6 +39,10 @@ describe("RiskClient", () => {
 		expect(get.mock.calls[0][0]).toBe(
 			"https://risk-execution:3000/positions/BTCUSDT"
 		);
+		expect(get.mock.calls[0][1]).toMatchObject({
+			retryCount: 1,
+			timeoutMs: 2_000,
+		});
 	});
 
 	it("reads a float residue as flat and refuses a real short", async () => {

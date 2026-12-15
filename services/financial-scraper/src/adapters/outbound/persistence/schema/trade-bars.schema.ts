@@ -57,7 +57,7 @@ export async function selectTradeBars(
 			maxTradeQuantity: number;
 		})[]
 	>(
-		`SELECT /*+ MAX_EXECUTION_TIME(30000) */ timestamp, trade_count AS tradeCount,
+		`SELECT /*+ MAX_EXECUTION_TIME(10000) */ timestamp, trade_count AS tradeCount,
 			CAST(volume AS DOUBLE) AS volume, CAST(buy_volume AS DOUBLE) AS buyVolume,
 			CAST(max_trade_quantity AS DOUBLE) AS maxTradeQuantity
 		FROM market_trade_bars
