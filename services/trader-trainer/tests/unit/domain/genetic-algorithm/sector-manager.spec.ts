@@ -146,13 +146,27 @@ describe("sector manager (ADR-0076 §4)", () => {
 			return { windowSets, analysts, manager: manager.bestGenome };
 		};
 
-		const { bestFitness } = await runAllocatorSession(
-			[await sector(0.01), await sector(-0.02)],
-			{ maxExposureFraction: 0.5, maxConcentration: 1 },
+		const sectors = [await sector(0.01), await sector(-0.02)];
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
+		const { bestFitness, bestGenome } = await runAllocatorSession(
+			sectors,
+			limits,
 			settings
 		);
 
 		// Value measured on the code before the limits existed.
 		expect(bestFitness).toBeCloseTo(0.0375494451, 8);
+		expect(bestGenome.rl.horizon.decision).toBeUndefined();
+		const events = await runAllocatorSession(
+			sectors,
+			limits,
+			settings,
+			undefined,
+			true
+		);
+		expect(events.bestGenome.rl.horizon.decision?.topK).toBeGreaterThanOrEqual(
+			1
+		);
+		expect(events.bestGenome.rl.horizon.decision?.topK).toBeLessThanOrEqual(8);
 	});
 });

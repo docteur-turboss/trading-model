@@ -1,3 +1,4 @@
+import { barMove } from "@trading-model/model-runtime/agent/decision-events";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
@@ -34,6 +35,9 @@ interface SectorBar {
 	/** Manager input of each asset: its own signal, then the mean of the sector's. */
 	inputs: Float32Array[];
 	returns: number[];
+	/** Per asset: `barMove` and volume ratio, what the event genes read (FEATURE_ALLOCATOR_EVENTS). */
+	moves: number[];
+	ratios: number[];
 }
 
 /** Weight noise of a child manager. */
@@ -55,7 +59,14 @@ export function sectorBars(
 		(ws) =>
 			new Map(
 				(ws[segment] ?? []).flatMap((step, idx, all) =>
-					all[idx + 1] ? [[step.timestamp, [step, all[idx + 1]]] as const] : []
+					all[idx + 1]
+						? [
+								[
+									step.timestamp,
+									[step, all[idx + 1], barMove(all, idx)],
+								] as const,
+							]
+						: []
 				)
 			)
 	);
@@ -63,7 +74,7 @@ export function sectorBars(
 		.filter((ts) => byTime.every((steps) => steps.has(ts)))
 		.map((ts) => {
 			const rows = byTime.map(
-				(steps) => steps.get(ts) as readonly MarketStep[]
+				(steps) => steps.get(ts) as readonly [MarketStep, MarketStep, number]
 			);
 			const signals = rows.map(([step], idx) =>
 				toAssetSignal(
@@ -80,6 +91,8 @@ export function sectorBars(
 					Float32Array.from([...signal, ...pooled])
 				),
 				returns: rows.map(([step, next]) => next.price / step.price - 1),
+				moves: rows.map(([, , move]) => move),
+				ratios: rows.map(([step]) => Number(step.features.candle.volumeRatio)),
 			};
 		});
 }
