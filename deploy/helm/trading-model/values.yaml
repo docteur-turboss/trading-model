@@ -376,7 +376,7 @@ services:
     terminationGracePeriodSeconds: 120
     env:
       - name: NODE_OPTIONS
-        value: --max-old-space-size=1536
+        value: --max-old-space-size=640
       - *instanceId
     volumes:
       - name: trainer-checkpoints
