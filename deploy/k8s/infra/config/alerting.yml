@@ -378,6 +378,15 @@ groups:
           description: 'A decision pass or a promoted model failed (decision_skipped_total{reason="error"}): no intent is decided while it keeps failing, so paper trading is stopped.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassfailing'
 
+      - alert: DecisionHighWaterLost
+        expr: 'sum by (job) (increase(decision_skipped_total{reason="high-water-lost"}[1h])) > 0'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer lost the drawdown peak of the promoted allocator'
+          description: 'Redis no longer holds the high-water mark of a started allocator version (decision_skipped_total{reason="high-water-lost"}): the hierarchy decides nothing, with no fallback on a lower peak.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionhighwaterlost'
+
       # -- Authentication failures and ACL denials -------------------
 
       - alert: ApiAuthFailuresHigh

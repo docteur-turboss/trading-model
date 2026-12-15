@@ -14,6 +14,9 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+/** Model symbol of the orders the promoted allocator decides for any instrument (ADR-0076 §8, ADR-0064); its manifest is the admission. */
+export const ALLOCATOR_MODEL_SYMBOL = "allocator.default";
+
 /** Float residue of a closed position: a position above `-POSITION_EPSILON` is flat, never a short. */
 export const POSITION_EPSILON = 1e-12;
 

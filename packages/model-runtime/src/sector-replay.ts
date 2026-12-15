@@ -327,11 +327,16 @@ export function allocate(input: {
  * than `maxVar`, or the bar taking the drawdown above `maxDrawdown`; each adds
  * the limit it broke to `penalty`.
  */
-export function riskMeter(initial: number, limits?: AllocatorLimits) {
-	let peak = initial;
+export function riskMeter(
+	initial: number,
+	limits?: AllocatorLimits,
+	/** Highest equity already reached, when above `initial` (a high-water mark kept across replays). */
+	start = initial
+) {
 	let last = initial;
 	const meter = {
-		drawdown: 0,
+		peak: Math.max(initial, start),
+		drawdown: 1 - initial / Math.max(initial, start),
 		breaches: 0,
 		penalty: 0,
 		record(equity: number) {
@@ -341,9 +346,9 @@ export function riskMeter(initial: number, limits?: AllocatorLimits) {
 				meter.penalty += maxVar;
 			}
 			last = equity;
-			peak = Math.max(peak, equity);
+			meter.peak = Math.max(meter.peak, equity);
 			const before = meter.drawdown;
-			meter.drawdown = 1 - equity / peak;
+			meter.drawdown = 1 - equity / meter.peak;
 			if (
 				maxDrawdown !== undefined &&
 				before <= maxDrawdown &&
@@ -419,6 +424,13 @@ export function replaySectors(input: {
 	watch?: AllocatorLimits;
 	testFrom: number;
 	simulator: SimulatorParams;
+	/** Equity high-water mark the drawdown starts from (default: the initial cash). */
+	peak?: number;
+	/** Called after each bar with the target shares of every asset and the equity peak so far. */
+	onBar?: (bar: {
+		targets: readonly { symbol: string; share: number }[];
+		peak: number;
+	}) => void;
 }): SegmentRatios & {
 	feesPaid: number;
 	executionCostPaid: number;
@@ -464,7 +476,7 @@ export function replaySectors(input: {
 	const curve: number[] = [];
 	let lastValuation = simulator.initialCash;
 	const watch = input.watch ?? allocator?.limits;
-	const meter = riskMeter(simulator.initialCash, watch);
+	const meter = riskMeter(simulator.initialCash, watch, input.peak);
 	const history: number[][][] = [];
 	let held = new Array<number>(
 		sectors.length + Number(Boolean(maxHedgeFraction))
@@ -563,6 +575,7 @@ export function replaySectors(input: {
 		curve.push(valuation - lastValuation);
 		lastValuation = valuation;
 		meter.record(valuation);
+		input.onBar?.({ targets, peak: meter.peak });
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,

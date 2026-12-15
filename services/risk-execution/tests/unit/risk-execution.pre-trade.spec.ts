@@ -166,6 +166,11 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 			"model_symbol_mismatch",
 		],
 		["nothing at the cap", { quantity: 0.05, limitPrice: 60_300 }, "accepted"],
+		[
+			"an allocator order on any instrument",
+			{ model: { symbol: "allocator.default", version: "v1" } },
+			"accepted",
+		],
 	])("rejects %s", async (_n, i, expected) => {
 		expect(await reject(i)).toBe(expected);
 	});

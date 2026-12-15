@@ -32,6 +32,7 @@ Only the bus services talk to Redis (K8s: `redis-headless:6380`, one pod). Never
 | Service | Key prefix | Commands | Purpose |
 | ------- | ---------- | -------- | ------- |
 | audit-logger, trader-trainer, risk-execution, decision-consumer, model-evaluator | per stream (Redis 7 selectors): `journal:<topic>` written (`XADD`, `XDEL`, `XGROUP`) only for the topics the service publishes, `journal:<topic>` read and acknowledged and `dead:<topic>` written only for the topics it subscribes to; `journal-groups` (`SADD`, `SMEMBERS`). Topic lists = `EVENT_PUBLISHERS` / `EVENT_SUBSCRIBERS` (`@trading-model/contracts/event-routes`), checked against `redis.sh` by `bus-acl.spec.ts` | stream commands of those selectors only | Bus library: publish and consume in process (ADR-0073); users created when `REDIS_<SERVICE>_PASSWORD` is set |
+| decision-consumer (more) | `trading-model:decision-consumer:hwm:<allocator-version>`, `hwm-current` | `MGET GET SET EVAL` (Lua: atomic max, never lowers) | Equity high-water mark of the promoted allocator (ADR-0076 §8, `FEATURE_HIERARCHY_DECISIONS`); a version started whose key is gone decides nothing and alerts (`DecisionHighWaterLost`) |
 | redis_exporter sidecar (user `exporter`) | none | `PING INFO CLIENT SETNAME SLOWLOG GET/LEN LATENCY LATEST/HISTOGRAM` | Metrics (ADR-0056): never `CONFIG GET` |
 | operator (`REDIS_INTERNAL_PASSWORD`) | `trading-model:message-manager:*` | `PING XGROUP SREM` | Probes; retired-topic procedure of `runbook-message-bus-outage.md` (`XGROUP DESTROY`, `SREM journal-groups`) |
 

@@ -64,6 +64,13 @@ A decision pass or a promoted model of decision-consumer failed (`decision pass 
 1. Read the `decision pass failed` or `Decision failed` error in the `decision-consumer` logs (`Decision failed` is written once, at the start of the failure, possibly well before the alert window).
 2. Fix the cause (feed, trainer or risk-execution unreachable, bad `PROMOTED_MODELS`); the next tick retries by itself.
 
+## DecisionHighWaterLost
+
+Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` still names that version of `allocator.default`: the hierarchy decides nothing (a lower peak would loosen the drawdown limit, ADR-0076 §8).
+
+1. Find the peak: the highest equity of the allocator's intended portfolio since its promotion (log `Target not reached` and the Redis AOF/backup of the key).
+2. Restore it with `SET trading-model:decision-consumer:hwm:<version> <peak / RISK_ALLOCATED_CAPITAL>` as `operator`-level access, or promote a new allocator version (a new version starts at 1).
+
 ## RiskMarketDataStale
 
 A price older than 15 min (2 bars of its model when longer): that symbol is switched off, the global switch when every priced symbol is stale. An instrument never priced is not stale. Intents decided on a price older than 1 min are rejected without engaging anything.

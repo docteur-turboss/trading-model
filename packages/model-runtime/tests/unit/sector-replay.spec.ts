@@ -236,6 +236,43 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		);
 	});
 
+	it("reports the targets and the peak of every bar, and starts the drawdown from a given peak", () => {
+		const limits = { ...LIMITS, maxDrawdown: 0.05 };
+		const play = (peak?: number) => {
+			const bars: {
+				targets: { symbol: string; share: number }[];
+				peak: number;
+			}[] = [];
+			const all = network(allocatorInputDim([WIDTH], limits), 2, 5);
+			all.weights.fill(0);
+			all.weights[all.weights.length - 2] = 50;
+			replaySectors({
+				sectors: [
+					{
+						assets: [asset("A", 0)],
+						manager: network(managerInputDim(WIDTH, "mean"), 2, 9),
+						pooling: "mean",
+					},
+				],
+				allocator: { network: all, limits },
+				testFrom,
+				simulator: { ...simulator, maxExposureFraction: 1 },
+				peak,
+				onBar: (bar) => bars.push({ ...bar, targets: [...bar.targets] }),
+			});
+			return bars;
+		};
+		const bars = play();
+		expect(bars.length).toBeGreaterThan(2);
+		expect(bars[0].targets.map((t) => t.symbol)).toEqual(["A"]);
+		expect(bars[0].targets[0].share).toBeGreaterThan(0);
+		expect(bars[bars.length - 1].peak).toBeGreaterThanOrEqual(
+			simulator.initialCash
+		);
+		// A peak 20 % above the equity is past `maxDrawdown` from the first bar: all cash.
+		expect(play(simulator.initialCash * 1.2)[0].targets[0].share).toBe(0);
+	});
+
 	it("replays two sectors under an allocator, and refuses several without one", () => {
 		const sector = (name: string, phase: number, width: number) => ({
 			assets: [0, 1].map((idx) => asset(`${name}${idx}`, idx + phase, width)),

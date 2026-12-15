@@ -179,6 +179,7 @@ services:
       DECISION_TICK_MS: "10000"
       DECISION_WINDOW_BARS: "500"
       FEATURE_TRAINED_DECISION_BARS: "false"
+      FEATURE_HIERARCHY_DECISIONS: "false"
       RISK_INSTRUMENTS: *riskInstruments
       RISK_LIMITS_JSON: *riskLimits
       RISK_ALLOCATED_CAPITAL: *riskCapital
