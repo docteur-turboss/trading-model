@@ -202,7 +202,7 @@ prometheus:
         relabel_configs:
           - {source_labels: [__meta_kubernetes_node_address_InternalIP], target_label: __address__, replacement: '$1:9100'}
           - {source_labels: [__meta_kubernetes_node_name], target_label: node}
-      {{- range $job, $keep := dict "kubelet" "kubelet_volume_stats_(used|capacity|available)_bytes" "cadvisor" "container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|spec_memory_limit_bytes|oom_events_total)" }}
+      {{- range $job, $keep := dict "kubelet" "kubelet_volume_stats_(used|capacity|available)_bytes" "cadvisor" "container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|spec_memory_limit_bytes|oom_events_total|fs_writes_bytes_total)" }}
       - job_name: '{{ $job }}'
         scheme: https
         {{- if eq $job "cadvisor" }}
