@@ -152,6 +152,16 @@ describe("worker training runner", () => {
 		expect(symbols?.ETHUSDT?.bestFitnessMeta).toBeUndefined();
 	});
 
+	it("caps the worker heap", async () => {
+		const code =
+			"const w=require('node:worker_threads');w.parentPort.postMessage({type:'result',result:{limits:w.resourceLimits}})";
+		const runner = createWorkerRunner({ file: code, options: { eval: true } });
+		const result = (await runner([], SETTINGS)) as unknown as {
+			limits: { maxOldGenerationSizeMb: number };
+		};
+		expect(result.limits.maxOldGenerationSizeMb).toBe(1024);
+	});
+
 	it("rejects when the worker fails", async () => {
 		const failing = createWorkerRunner({
 			file: "data:text/javascript,throw new Error('boom')",

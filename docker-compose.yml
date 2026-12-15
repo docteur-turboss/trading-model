@@ -255,7 +255,7 @@ services:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: trader-trainer
-      NODE_OPTIONS: --max-old-space-size=1536
+      NODE_OPTIONS: --max-old-space-size=640
       INSTANCE_ID: trader-trainer-1
       TRAINER_SYMBOLS: ${TRAINER_SYMBOLS:-BTCUSDT,ETHUSDT}
       TRAINER_SYMBOL_ASSETS: ${TRAINER_SYMBOL_ASSETS:-}

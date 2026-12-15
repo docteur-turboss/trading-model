@@ -135,7 +135,8 @@ describe("decision tick", () => {
 		expect(scraper.marketRecords).toHaveBeenCalledWith(
 			"BTCUSDT",
 			BAR - MARKET_LOOKBACK_BARS * 60_000,
-			BAR + 60_000
+			BAR + 60_000,
+			expect.any(AbortSignal)
 		);
 		expect(decideOnLastBar).toHaveBeenCalledWith(
 			expect.objectContaining({ records: "records" })
@@ -304,7 +305,8 @@ describe("decision tick", () => {
 			"BTCUSDT",
 			BAR - 50 * 60_000,
 			BAR + 60_000,
-			60_000
+			60_000,
+			expect.any(AbortSignal)
 		);
 		// A restart forgets the last bar: the same bar gives the same identifier.
 		const restarted = build();
@@ -414,7 +416,7 @@ describe("decision tick", () => {
 		scraper.candles.mockResolvedValueOnce([]);
 		await tick();
 		expect(scraper.candles.mock.calls).toEqual([
-			["BTCUSDT", BAR, BAR + 60_000, 60_000],
+			["BTCUSDT", BAR, BAR + 60_000, 60_000, expect.any(AbortSignal)],
 		]);
 		expect(decideOnLastBar).not.toHaveBeenCalled();
 		// A gap leaves fewer than the minimum bars.
