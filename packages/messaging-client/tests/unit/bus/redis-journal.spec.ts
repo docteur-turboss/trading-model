@@ -150,9 +150,12 @@ describe("RedisMessageJournal", () => {
 			call: jest.fn(async (..._args: any[]) => null),
 			disconnect: jest.fn<(...args: any[]) => any>(),
 		};
-		const { redis, journal: blocked } = setup(undefined, {
-			openBlockingRedis: () => blocking as never,
-		});
+		const { redis, journal: blocked } = setup(
+			async (name) => (name === "XINFO" ? [] : "OK"),
+			{
+				openBlockingRedis: () => blocking as never,
+			}
+		);
 
 		await blocked.readNew(GROUP, "c", 100, 1000);
 		await blocked.readNew(GROUP, "c", 100, 1000);
@@ -172,7 +175,11 @@ describe("RedisMessageJournal", () => {
 			">"
 		);
 		expect(blocking.disconnect).toHaveBeenCalledTimes(1);
-		expect(redis.call).not.toHaveBeenCalled();
+		// Only the one-off gap check (XINFO) goes through the shared connection.
+		expect(redis.call.mock.calls.map(([name]) => name)).toEqual([
+			"XINFO",
+			"XINFO",
+		]);
 	});
 
 	it.each([
@@ -191,16 +198,16 @@ describe("RedisMessageJournal", () => {
 					lost = false;
 					throw new Error("NOGROUP No such key or consumer group");
 				}
-				return "OK";
+				return name === "XINFO" ? [] : "OK";
 			});
 			await journal.register(GROUP);
 
 			await expect(read(journal)).resolves.toEqual([]);
-			expect(redis.call.mock.calls.map(([name]) => name)).toEqual([
-				"XGROUP",
-				command,
-				"XGROUP",
-			]);
+			expect(
+				redis.call.mock.calls
+					.map(([name]) => name)
+					.filter((name) => name !== "XINFO")
+			).toEqual(["XGROUP", command, "XGROUP"]);
 		}
 	);
 
@@ -306,6 +313,66 @@ describe("RedisMessageJournal", () => {
 			expect.objectContaining({ entryId: "1-0", topic: "test.topic" })
 		);
 		error.mockRestore();
+	});
+
+	describe("entries trimmed before the group read them", () => {
+		const gap = (added: number, length: number, read: number | null) =>
+			setup(async (name, sub) =>
+				name === "XINFO" && sub === "STREAM"
+					? [
+							"entries-added",
+							added,
+							"length",
+							length,
+							"first-entry",
+							["10-0", []],
+						]
+					: name === "XINFO"
+						? [
+								[
+									"name",
+									"trader-trainer",
+									"entries-read",
+									read,
+									"last-delivered-id",
+									"3-0",
+								],
+							]
+						: null
+			);
+		const counted = async () =>
+			(await JOURNAL_TRIMMED_PENDING_TOTAL.get()).values.find(
+				(v) => v.labels.topic === "test.topic"
+			)?.value;
+
+		it("should count the entries never read, once per group", async () => {
+			JOURNAL_TRIMMED_PENDING_TOTAL.reset();
+			const error = jest
+				.spyOn(logger, "error")
+				.mockImplementation(() => logger);
+			const { journal, redis } = gap(10, 4, 2);
+
+			await journal.readNew(GROUP, "c", 5);
+			await journal.readNew(GROUP, "c", 5);
+
+			expect(await counted()).toBe(4);
+			expect(redis.call.mock.calls.filter(([n]) => n === "XINFO")).toHaveLength(
+				2
+			);
+			error.mockRestore();
+		});
+
+		it.each([
+			["the group read what was trimmed", 10, 4, 6],
+			["the group has no entries-read", 10, 4, null],
+		])("should count nothing when %s", async (_name, added, length, read) => {
+			JOURNAL_TRIMMED_PENDING_TOTAL.reset();
+			const { journal } = gap(added, length, read);
+
+			await journal.readNew(GROUP, "c", 5);
+
+			expect(await counted()).toBeUndefined();
+		});
 	});
 
 	describe("lag", () => {
