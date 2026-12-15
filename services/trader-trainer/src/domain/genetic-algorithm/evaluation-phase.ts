@@ -74,7 +74,8 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 				},
 				pnl: (mark) => Number(backend.getPnL(mark?.price)),
 			},
-			pnlCurve
+			pnlCurve,
+			genome.network.inputMask
 		);
 		backend.resetEpisode();
 		episodePnl.push(pnl);

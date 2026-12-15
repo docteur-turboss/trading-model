@@ -1,5 +1,6 @@
 import { PositiveInt } from "@trading-model/primitives/primitives";
 import { NETWORK_INPUT_LAYOUT } from "../../agent/agent-state";
+import type { EventDrivenMode } from "../genome-rl/types";
 import {
 	ActivationType,
 	ConnectionType,
@@ -10,7 +11,7 @@ import {
 
 /** `inputDim`: the size of the encoded steps plus the agent state, when the steps carry signal inputs. */
 export function createNetworkGenome(
-	eventDriven: boolean | "anchored" = false,
+	eventDriven: EventDrivenMode = false,
 	inputDim: number = NETWORK_INPUT_LAYOUT.dim,
 	maskGroups = 0
 ): NetworkGenome {

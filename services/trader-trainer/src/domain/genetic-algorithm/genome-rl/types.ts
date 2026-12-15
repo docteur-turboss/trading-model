@@ -35,9 +35,23 @@ export interface DecisionGenome {
 	minGap: PositiveInt;
 	/** FEATURE_ANCHORED_EVENT_DECISIONS: set at creation, never mutated. */
 	anchorBars?: PositiveInt;
+	/** FEATURE_EXTRA_EVENT_DETECTORS: |top-10 book imbalance| that fires the detector. */
+	bookImbalance?: number;
+	/** Largest trade over its 24 h mean that fires the detector. */
+	tradeMultiple?: number;
+	/** Bars of the fast and slow moving averages whose cross fires the detector. */
+	maFast?: number;
+	maSlow?: number;
 	/** FEATURE_ALLOCATOR_EVENTS, allocator only: assets that decide on a bar (the `topK` strongest events). */
 	topK?: PositiveInt;
 }
+
+/** How a population decides: every bar (false), on events, anchored and/or with the extra detectors. */
+export type EventDrivenMode =
+	| boolean
+	| "anchored"
+	| "extended"
+	| "anchored+extended";
 
 interface HorizonGenome {
 	maxEpisodeLength: PositiveInt;
