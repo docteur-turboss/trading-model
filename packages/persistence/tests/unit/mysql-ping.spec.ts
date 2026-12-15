@@ -13,9 +13,7 @@ describe("mysql-ping", () => {
 		);
 	});
 
-	it("should answer while the query pool is saturated, and reject when MySQL is down", async () => {
-		const never = jest.fn(() => new Promise(() => undefined));
-		const _queryPool = { getConnection: never, query: never };
+	it("should release on success, and destroy and reject when MySQL is down", async () => {
 		const connection = {
 			query: jest.fn<(...args: any[]) => any>(),
 			release: jest.fn(),
@@ -24,7 +22,6 @@ describe("mysql-ping", () => {
 		const pingPool = { getConnection: async () => connection } as any;
 
 		await expect(pingDatabase(pingPool, 2000)).resolves.toBeUndefined();
-		expect(never).not.toHaveBeenCalled();
 		expect(connection.release).toHaveBeenCalledTimes(1);
 
 		connection.query.mockRejectedValueOnce(new Error("ECONNREFUSED"));

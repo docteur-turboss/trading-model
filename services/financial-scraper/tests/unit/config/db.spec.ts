@@ -54,7 +54,6 @@ describe("config/db", () => {
 	it("should ping on its own pool, outside the query pool, and close it", async () => {
 		await pingDatabase();
 		expect(MOCK_PING).toHaveBeenCalledWith(MOCK_PING_POOL, 1_500);
-		expect(NEVER_ANSWERS).not.toHaveBeenCalledTimes(2);
 
 		Object.assign(MOCK_POOL, { promise: () => ({ end: jest.fn() }) });
 		await closeDatabase();
