@@ -152,7 +152,7 @@ describe("worker training runner", () => {
 		expect(symbols?.ETHUSDT?.bestFitnessMeta).toBeUndefined();
 	});
 
-	it("caps the worker heap, whatever the caller options", async () => {
+	it("caps the worker heap", async () => {
 		const code =
 			"const w=require('node:worker_threads');w.parentPort.postMessage({type:'result',result:{limits:w.resourceLimits}})";
 		const runner = createWorkerRunner({ file: code, options: { eval: true } });
