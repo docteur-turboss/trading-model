@@ -1,50 +1,25 @@
 # Build the first-party images from the sources (local dev, CI E2E):
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 # The base file only references the released images.
+x-build: &build
+  context: .
+  dockerfile: Dockerfile
 services:
   migrate:
     build:
       context: .
       dockerfile: deploy/migrate/Dockerfile
   financial-scraper:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: financial-scraper
+    build: {<<: *build, args: {SERVICE: financial-scraper}}
   trader-trainer:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: trader-trainer
+    build: {<<: *build, args: {SERVICE: trader-trainer}}
   api-gateway:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: api-gateway
+    build: {<<: *build, args: {SERVICE: api-gateway}}
   audit-logger:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: audit-logger
+    build: {<<: *build, args: {SERVICE: audit-logger}}
   model-evaluator:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: model-evaluator
+    build: {<<: *build, args: {SERVICE: model-evaluator}}
   risk-execution:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: risk-execution
+    build: {<<: *build, args: {SERVICE: risk-execution}}
   decision-consumer:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        SERVICE: decision-consumer
+    build: {<<: *build, args: {SERVICE: decision-consumer}}

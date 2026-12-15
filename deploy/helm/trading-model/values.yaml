@@ -90,11 +90,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     config:
       SERVICE_NAME: api-gateway
-      RATE_LIMIT_WINDOW_MS: "60000"
-      RATE_LIMIT_MAX: "100"
-      PROXY_TIMEOUT_MS: "10000"
-      PROXY_MAX_CONCURRENT: "16"
-      PROXY_MAX_RESPONSE_BYTES: "8388608"
     hpa:
       minReplicas: 2
       maxReplicas: 8
@@ -172,14 +167,9 @@ services:
     bus: true
     config:
       SERVICE_NAME: decision-consumer
-      TRAINER_MODEL_DIR: /data/checkpoints/models
       # Models promoted by hand, symbol@version (ADR-0087 §2): a change is a reviewed PR and an audit event at load. Empty: nothing decides.
       # Also read by trader-trainer (*promotedModels): a promoted version is never pruned.
       PROMOTED_MODELS: &promotedModels ""
-      DECISION_TICK_MS: "10000"
-      DECISION_WINDOW_BARS: "500"
-      FEATURE_TRAINED_DECISION_BARS: "false"
-      FEATURE_HIERARCHY_DECISIONS: "false"
       RISK_INSTRUMENTS: *riskInstruments
       RISK_LIMITS_JSON: *riskLimits
       RISK_ALLOCATED_CAPITAL: *riskCapital
@@ -300,15 +290,9 @@ services:
       DB_SSL_KEY: /etc/mysql-tls/tls.key
       # Same symbols as TRAINER_SYMBOLS: the trainer reads the candles through the scraper API.
       SYMBOLS_TO_TRACK: BTCUSDT,ETHUSDT
-      SCRAPE_INTERVAL: "*/1 * * * *"
-      BINANCE_BASE_URL: https://api.binance.com
-      # Signal registry sources (ADR-0036), off in CI.
+      # Signal registry sources (ADR-0036): collected by default, off in CI.
       # The contact e-mail of the User-Agent comes from ConfigMap signal-contact (deploy.yml).
-      SIGNAL_COLLECTION_ENABLED: "true"
       SIGNAL_REGISTRY_FILE: /etc/signal-registry/signal-registry.json
-      # Non-commercial sources accepted (ADR-0075): empty, so production refuses to
-      # start while SIGNAL_KEY_TWELVEDATA is set; list the ids once the terms fit.
-      SIGNAL_NON_COMMERCIAL_ACCEPTED: ""
     vpa:
       minAllowed: {cpu: 50m, memory: 128Mi}
       maxAllowed: {cpu: "1", memory: 1Gi}
@@ -330,7 +314,6 @@ services:
     bus: true
     config:
       SERVICE_NAME: model-evaluator
-      TRAINER_MODEL_DIR: /data/checkpoints/models
 
   risk-execution:
     # One replica: the state (kill switch, orders, paper ledger, ADR-0064) lives on a
@@ -358,9 +341,6 @@ services:
       EXECUTION_MODE: paper
       # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
       DEPLOYMENT_ENV: staging
-      RISK_STATE_DIR: /data/risk-execution
-      FEATURE_ALLOCATOR_LEVERAGE: "false"
-      TRAINER_MODEL_DIR: /data/checkpoints/models
       RISK_ALLOCATED_CAPITAL: *riskCapital
       RISK_INSTRUMENTS: *riskInstruments
       RISK_LIMITS_JSON: *riskLimits
@@ -391,48 +371,6 @@ services:
     bus: true
     config:
       SERVICE_NAME: trader-trainer
-      TRAINER_SYMBOLS: BTCUSDT,ETHUSDT
-      TRAINER_SYMBOL_ASSETS: ""
-      TRAINER_ASSETS: ""
-      TRAINER_ASSET_COSTS: "{}"
-      TRAINER_SIGNAL_FEATURES: ""
-      FEATURE_SIGNAL_INPUTS: "false"
-      FEATURE_INPUT_MASK_GENE: "false"
-      FEATURE_SHARED_TRUNK: "false"
-      FEATURE_MARKET_INPUT_GROUPS: "false"
-      FEATURE_SECTOR_MANAGER: "false"
-      FEATURE_ALLOCATOR: "false"
-      FEATURE_ALLOCATOR_LEVERAGE: "false"
-      FEATURE_ALLOCATOR_EVENTS: "false"
-      TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: "0"
-      TRAINER_INPUT_MASK_PROTECT_CANDLE: "false"
-      TRAINER_DATA_WINDOW: "145000"
-      TRAINER_VALIDATION_SPLIT: "0.15"
-      TRAINER_TEST_SPLIT: "0.3"
-      TRAINER_GENERATIONS: "50"
-      TRAINER_POPULATION_SIZE: "20"
-      TRAINER_TIME_BUDGET_MS: "900000"
-      TRAINER_INTERVAL_MS: "14400000"
-      TRAINER_MAX_DATA_AGE_MS: "900000"
-      TRAINER_EPISODES_PER_INDIVIDUAL: "10"
-      # GA scalar fitness (ADR-0025): total_pnl | sharpe | sortino | calmar | composite
-      TRAINER_FITNESS_TYPE: total_pnl
-      # Feature flag (ADR-0039): false forces total_pnl whatever TRAINER_FITNESS_TYPE says
-      FEATURE_RISK_ADJUSTED_FITNESS: "true"
-      # Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes)
-      FEATURE_ACTION_SPACE_GENE: "false"
-      FEATURE_TOPOLOGY_GENES: "false"
-      FEATURE_SHARED_ENCODERS: "false"
-      FEATURE_ANALYST_SIGNAL_VECTOR: "false"
-      FEATURE_EVENT_DRIVEN_DECISIONS: "false"
-      FEATURE_ANCHORED_EVENT_DECISIONS: "false"
-      FEATURE_EXTRA_EVENT_DETECTORS: "false"
-      # Show the agent its position (ADR-0025)
-      TRAINER_OBSERVE_POSITION: "true"
-      TRAINER_SEED_OFFSET: "0"
-      # Model artifacts on the checkpoint PVC (ADR-0022)
-      TRAINER_MODEL_DIR: /data/checkpoints/models
-      TRAINER_MODEL_RETENTION: "20"
       PROMOTED_MODELS: *promotedModels
     vpa:
       minAllowed: {cpu: 200m, memory: 256Mi}
