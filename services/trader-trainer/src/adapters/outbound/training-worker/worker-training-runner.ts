@@ -13,6 +13,13 @@ import {
 	type WorkerMessage,
 } from "./messages";
 
+/**
+ * The worker has its own V8 heap, outside the main `--max-old-space-size` (640 MB,
+ * values.yaml / docker-compose.yml). 640 + 1024 = 1664 MB leaves ~380 MB of the
+ * 2 GiB container limit for buffers, the transferred windows, stacks and code.
+ */
+const WORKER_MAX_OLD_GENERATION_MB = 1024;
+
 /** `postMessage` clones data only: the `EpisodeScores` come back without methods. */
 function reviveMeta(
 	meta: GenomeFitnessMeta | undefined
@@ -46,6 +53,9 @@ export function createWorkerRunner(overrides?: {
 			const options = {
 				workerData: { windowSets: wire, settings },
 				transferList: transferList(wire),
+				resourceLimits: {
+					maxOldGenerationSizeMb: WORKER_MAX_OLD_GENERATION_MB,
+				},
 			};
 			const worker = overrides
 				? new Worker(overrides.file, { ...overrides.options, ...options })
