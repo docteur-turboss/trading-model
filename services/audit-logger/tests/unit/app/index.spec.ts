@@ -57,6 +57,9 @@ jest.mock(
 const MOCK_HTTP_SERVER = {};
 jest.mock("../../../src/application/server", () => ({
 	createServer: jest.fn((..._args: any[]) => MOCK_HTTP_SERVER),
+	PING_TIMEOUT_MS: 2000,
+}));
+jest.mock("@trading-model/persistence/mysql-ping", () => ({
 	createPingPool: jest.fn(() => MOCK_PING_POOL),
 }));
 
