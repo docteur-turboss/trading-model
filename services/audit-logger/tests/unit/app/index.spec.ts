@@ -77,11 +77,9 @@ const MOCK_BROKER_MESSAGE_INSTANCE = {
 
 jest.mock("@trading-model/messaging-client/create-bus-client", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
-}));
-
-jest.mock("@trading-model/messaging-client", () => ({
-	__esModule: true,
-	default: fn().mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
+	createServiceBusClient: fn().mockImplementation(
+		() => MOCK_BROKER_MESSAGE_INSTANCE
+	),
 }));
 
 import "../../../src/application/index";
