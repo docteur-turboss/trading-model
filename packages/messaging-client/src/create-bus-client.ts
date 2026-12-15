@@ -39,7 +39,7 @@ export function busJournalFromEnv(env: RedisEnv): RedisMessageJournal {
 	});
 }
 
-/** @param concurrency handlers running at once per topic (default 100 in BusClient). */
+/** @param concurrency handlers running at once per topic (BusClient default when omitted). */
 export function createServiceBusClient(
 	env: ServiceEnv,
 	concurrency?: number
