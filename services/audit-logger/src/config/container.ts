@@ -13,7 +13,7 @@ import {
 } from "../adapters/outbound/persistence/audit-chain-reader";
 import { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
 import { ChainAudit } from "../application/audit-chain/chain-audit";
-import { createServer } from "../application/server";
+import { createPingPool, createServer } from "../application/server";
 import { MS_PER_DAY } from "../domain/audit-chain";
 import type { ChainAuditMetricsPort } from "../domain/ports/audit-chain.port";
 import { createBusClient } from "./broker-setup";
@@ -141,13 +141,15 @@ export async function createAuditLoggerApp() {
 			// Shortly after start: a restarted pod reports at once.
 			DurationMs.of(5000)
 		);
-	const server = await createServer(repo, pool);
+	const pingPool = createPingPool();
+	const server = await createServer(repo, pingPool);
 	const { brokerMessage } = await createBusClient(
 		createMessageHandler(repo, ENV.AUDIT_RETENTION_DAYS)
 	);
 	return {
 		server,
 		pool,
+		pingPool,
 		brokerMessage,
 		startChainAudit,
 	};

@@ -57,8 +57,10 @@ jest.mock(
 const MOCK_HTTP_SERVER = {};
 jest.mock("../../../src/application/server", () => ({
 	createServer: jest.fn((..._args: any[]) => MOCK_HTTP_SERVER),
+	createPingPool: jest.fn(() => MOCK_PING_POOL),
 }));
 
+const MOCK_PING_POOL = { end: fn() };
 const MOCK_POOL = { query: fn(), end: fn() };
 
 jest.mock("mysql2/promise", () => ({
@@ -93,6 +95,7 @@ describe("Audit Logger entry point (index.ts)", () => {
 		expect(STOP_CHAIN_AUDIT).toHaveBeenCalledTimes(1);
 		expect(MOCK_BROKER_MESSAGE_INSTANCE.stop).toHaveBeenCalledTimes(1);
 		expect(MOCK_POOL.end).toHaveBeenCalledTimes(1);
+		expect(MOCK_PING_POOL.end).toHaveBeenCalledTimes(1);
 	});
 
 	it("fails the start while MySQL is down", async () => {
