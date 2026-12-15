@@ -43,8 +43,9 @@ export function svidReadinessCheck(env: TlsEnvVars): ReadinessCheck {
 }
 
 /**
- * Default per-check bound, under the 3 s `timeoutSeconds` of most K8s readiness
- * probes. A check needing longer sets its own `timeoutMs`.
+ * Default per-check bound, under the 3 s readiness `timeoutSeconds` of edge-proxy
+ * (the tightest probe of the chart; the others default to 10 s). A check needing
+ * longer sets its own `timeoutMs`.
  */
 const CHECK_TIMEOUT_MS = DurationMs.of(2000);
 

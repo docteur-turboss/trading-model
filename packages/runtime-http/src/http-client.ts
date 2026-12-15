@@ -44,7 +44,7 @@ type SchemaArg<TResponse> = [TResponse] extends [void]
 	? [schema?: z.ZodType<TResponse>]
 	: [schema: z.ZodType<TResponse>];
 
-/** Outbound HTTP client: holds the TLS paths, retries each call within its timeout. */
+/** Outbound HTTP client: holds the TLS paths, retries each call, each attempt within its own timeout. */
 export class HttpClient {
 	constructor(private readonly _tlsPaths?: Partial<TlsPaths>) {
 		// Read once now: a missing file fails at construction, not at the first call.

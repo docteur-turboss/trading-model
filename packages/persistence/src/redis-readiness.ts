@@ -12,7 +12,7 @@ import { type RedisEnv, redisConnectionFromEnv } from "./redis-env";
 export function redisReadinessCheck(env: RedisEnv) {
 	return {
 		name: "redis",
-		// Two pings of connectTimeout 2 s, under the 5 s probe timeoutSeconds.
+		// Two pings of connectTimeout 2 s, under the 10 s readiness timeoutSeconds of the chart default.
 		timeoutMs: DurationMs.of(4500),
 		check: async (): Promise<boolean> => {
 			const connection = redisConnectionFromEnv(env);
