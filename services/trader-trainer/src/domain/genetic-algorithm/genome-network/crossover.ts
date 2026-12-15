@@ -51,5 +51,20 @@ export function crossoverNetwork(ctx: {
 			right.inputMask && {
 				inputMask: crossoverInputMask(left.inputMask, right.inputMask, rng),
 			}),
+		...((left.encoders || right.encoders) && {
+			encoders: Object.fromEntries(
+				[
+					...new Set([
+						...Object.keys(left.encoders ?? {}),
+						...Object.keys(right.encoders ?? {}),
+					]),
+				].flatMap((group) => {
+					const mine = left.encoders?.[group];
+					const theirs = right.encoders?.[group];
+					const gene = mine && theirs ? either(mine, theirs) : (mine ?? theirs);
+					return gene ? [[group, { ...gene }]] : [];
+				})
+			),
+		}),
 	};
 }

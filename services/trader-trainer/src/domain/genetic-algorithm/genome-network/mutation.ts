@@ -7,6 +7,7 @@ import { sampleGaussian } from "@trading-model/model-runtime/noise";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import type { LamarckGenome } from "../genome-fitness";
 import type { MutationGenome } from "../genome-mutation";
+import type { EncoderGenome } from "./types";
 import {
 	ActivationType,
 	ConnectionType,
@@ -125,6 +126,43 @@ function _boundTopology(layers: LayerGenome[]): LayerGenome[] {
 	}));
 }
 
+/** FEATURE_SHARED_ENCODERS: allowed encoder vector sizes (ADR-0076 §4). */
+export const ENCODER_SIZES = [16, 32, 64, 128] as const;
+
+function _mutateEncoders(
+	genome: LamarckGenome,
+	rate: number,
+	rng: () => number
+): Record<string, EncoderGenome> {
+	const mask = genome.network.inputMask ?? [];
+	const base = genome.network.hiddenLayers[0];
+	return Object.fromEntries(
+		mask.flatMap((active, group) => {
+			const old = genome.network.encoders?.[group];
+			if (!active) {
+				return [];
+			}
+			const vectorSize =
+				!old || rng() < rate
+					? ENCODER_SIZES[Math.floor(rng() * ENCODER_SIZES.length)]
+					: old.vectorSize;
+			return [
+				[
+					String(group),
+					{
+						vectorSize,
+						hiddenLayers: _boundTopology(
+							old?.hiddenLayers ?? [
+								{ ...base, neurons: vectorSize as PositiveInt },
+							]
+						),
+					},
+				],
+			];
+		})
+	);
+}
+
 export function mutateNetworkStructure(ctx: {
 	genome: LamarckGenome;
 	mutationConfig: MutationGenome;
@@ -167,6 +205,9 @@ export function mutateNetworkStructure(ctx: {
 				: genome.network.normalization,
 		...(genome.network.inputMask && {
 			inputMask: mutateInputMask(genome.network.inputMask, rng),
+		}),
+		...(genome.gaControl.encoderGene && {
+			encoders: _mutateEncoders(genome, discreteRate, rng),
 		}),
 	};
 }
