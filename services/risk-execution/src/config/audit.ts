@@ -65,6 +65,8 @@ export async function createRiskOutbox(
 		publish: (entry: PendingRiskEvent): void =>
 			(SIDE_TOPICS.has(entry.topic) ? side : main).publish(entry),
 		replay: () => Promise.all([main.replay(), side.replay()]),
+		flushed: () =>
+			Promise.all([main.flushed(), side.flushed()]).then(() => undefined),
 		idle: () => Promise.all([main.idle(), side.idle()]).then(() => undefined),
 	};
 }
