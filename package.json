@@ -1,6 +1,6 @@
 {
   "name": "trading-model",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -16,7 +16,7 @@
     "release:test": "node --test tests/release/release.test.mjs",
     "lint": "bunx @biomejs/biome check .",
     "lint:fix": "bunx @biomejs/biome check . --write",
-    "deps:check": "knip --include dependencies,unlisted,exports,types && knip --strict --include dependencies,unlisted",
+    "deps:check": "KNIP_DISABLE_RAW_TRANSFER=1 knip --include dependencies,unlisted,exports,types && KNIP_DISABLE_RAW_TRANSFER=1 knip --strict --include dependencies,unlisted",
     "typecheck:tests": "node scripts/typecheck-tests.mjs",
     "api:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/api-contract.mjs",
     "contracts:check": "bun --tsconfig-override=scripts/api-contract.tsconfig.json scripts/message-schemas.mjs && node --test scripts/schema-compat.test.mjs",

@@ -49,6 +49,8 @@ const TRAINER_ENV_SHAPE = {
 		),
 	/** Feature flag (ADR-0039): false keeps the network input at the market values. */
 	FEATURE_SIGNAL_INPUTS: featureFlag(false),
+	/** Feature flag (ADR-0039, ADR-0099): true adds the 5m / 15m / 1h candle and order book input groups. */
+	FEATURE_MARKET_INPUT_GROUPS: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0082): true lets the GA evolve a mask over the input groups; false: no mask, training unchanged. */
 	FEATURE_INPUT_MASK_GENE: featureFlag(false),
 	/** ADR-0082: true keeps the candle group active in every evolved mask; read only with FEATURE_INPUT_MASK_GENE. */
@@ -102,6 +104,8 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_TOPOLOGY_GENES: featureFlag(false),
 	/** Feature flag (ADR-0039): true makes the agent decide on market events, not every bar (ADR-0076 §5). */
 	FEATURE_EVENT_DRIVEN_DECISIONS: featureFlag(false),
+	/** Feature flag (ADR-0039): with the previous one, event decisions read a bounded history (ADR-0076 §5). */
+	FEATURE_ANCHORED_EVENT_DECISIONS: featureFlag(false),
 	/** Show the agent its position; false to measure what it is worth (ADR-0025). */
 	TRAINER_OBSERVE_POSITION: z.stringbool().default(true),
 	/** Added to the default PRNG seeds: same value + same data = same run (A/B measures, ADR-0030). */

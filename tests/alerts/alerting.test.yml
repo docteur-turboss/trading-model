@@ -177,14 +177,17 @@ tests:
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="10.0.0.5:9100",mountpoint="/run",fstype="tmpfs",device="tmpfs"}'
         values: '100x20'
 
-      - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
-        values: '1x1560'
+      # kube-state-metrics replaced after 83 h, 30 min without it: `for` keeps running.
+      - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",pod="ksm-a",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
+        values: '1x5000 stale'
+      - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",pod="ksm-b",namespace="trading-model-staging",statefulset="mysql",revision="mysql-aaa"}'
+        values: '_x5031 1x5169'
       - series: 'kube_statefulset_status_update_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="mysql",revision="mysql-bbb"}'
-        values: '1x1560'
+        values: '1x10200'
       - series: 'kube_statefulset_status_current_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="redis",revision="redis-ccc"}'
-        values: '1x1560'
+        values: '1x10200'
       - series: 'kube_statefulset_status_update_revision{job="kube-state-metrics",namespace="trading-model-staging",statefulset="redis",revision="redis-ccc"}'
-        values: '1x1560'
+        values: '1x10200'
 
       # No maxmemory (0): never divided by.
       - series: 'redis_memory_used_bytes{job="redis",pod="redis-0"}'
@@ -392,16 +395,16 @@ tests:
               summary: 'Disk /dev/sda1 of 10.0.0.5:9100 is over 85% full'
               description: 'Only 10% of /dev/sda1 is free on 10.0.0.5:9100 (one alert per device, whatever its mount points). A full node disk evicts pods; a full Docker Desktop host disk froze the whole VM (2026-10-28).'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#nodefilesystemalmostfull'
-      - eval_time: 23h
+      - eval_time: 167h
         alertname: StatefulSetStuckOnOldRevision
         exp_alerts: []
-      - eval_time: 25h
+      - eval_time: 169h
         alertname: StatefulSetStuckOnOldRevision
         exp_alerts:
           - exp_labels: {severity: warning, job: kube-state-metrics, namespace: trading-model-staging, statefulset: mysql, revision: mysql-aaa}
             exp_annotations:
               summary: 'StatefulSet trading-model-staging/mysql still runs an old revision'
-              description: 'StatefulSet mysql has pods on a revision other than its update revision for 24 hours: a partition holds the rollout back, so new sidecars (exporters) and their alerts are not running.'
+              description: 'StatefulSet mysql has pods on a revision other than its update revision for 7 days: a partition holds the rollout back, so new sidecars (exporters) and their alerts are not running.'
               runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-infrastructure.md#statefulsetstuckonoldrevision'
       - eval_time: 12m
         alertname: RedisMemoryHigh

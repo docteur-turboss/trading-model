@@ -4,6 +4,7 @@ import {
 	isSupportedInterval,
 	MINUTE_MS,
 	type ModelManifest,
+	ModelManifestSchema,
 	verifyModel,
 } from "../../src/model-manifest";
 
@@ -51,4 +52,18 @@ test("isSupportedInterval accepts minute and day only", () => {
 	expect(isSupportedInterval(MINUTE_MS)).toBe(true);
 	expect(isSupportedInterval(86_400_000)).toBe(true);
 	expect(isSupportedInterval(5)).toBe(false);
+});
+
+test("the manifest genome keeps anchorBars", () => {
+	const gene = {
+		mode: "on_event",
+		priceMove: 0.01,
+		volumeMultiple: 3,
+		minGap: 3,
+		anchorBars: 60,
+	};
+	const horizon = ModelManifestSchema.shape.genome.shape.rl.shape.horizon;
+	expect(horizon.parse({ frameSkip: 1, decision: gene }).decision).toEqual(
+		gene
+	);
 });

@@ -10,7 +10,8 @@ age recipient per GitHub environment (`staging` for that file).
 `SOPS_AGE_KEY` (sops reads it from the environment, never from a file):
 
 - **Check secrets**, before any change: required keys present, the file
-  decrypts, no `CHANGE_ME` value left.
+  decrypts, no `CHANGE_ME` value left, `GRAFANA_OIDC_ALLOWED_DOMAINS` set when
+  Grafana OIDC is on.
 - **Apply application secrets**, before the overlay and the chart:
   `sops decrypt <file> | release.sh apply-secrets <ns>`, so that the migration
   hooks and the restarted pods see the keys a release adds (issue #698). A rollback keeps the live Secret.
@@ -89,5 +90,11 @@ earlier run stopped midway) is refused: run
 
 Still manual: `MYSQL_ROOT_PASSWORD`; `MYSQL_EXPORTER_PASSWORD` (restarts the
 single `mysql` pod: quiet window, then rerun `db-migrate-user`); every
-`REDIS_*_PASSWORD` (`ACL SETUSER <user> >new` on every data node, Secret,
-restart the consumer, `ACL SETUSER <user> <old`; ADR-0047).
+`REDIS_*_PASSWORD`. No Redis user holds `ACL SETUSER` (ADR-0047, decision
+#4153): `redis.sh` creates the ACL users at start from the Secret, so a
+Redis password changes only with a restart of the single `redis` pod. Set
+the new value in the SOPS file, run `release.sh apply-secrets`, then
+`kubectl rollout restart statefulset/redis` and, once it is ready, restart
+the services that use the changed user (`operator` and `exporter` live in
+the `redis` pod). The bus pauses from the Redis restart until those
+services are back: the AOF keeps the journal, pick a quiet window.

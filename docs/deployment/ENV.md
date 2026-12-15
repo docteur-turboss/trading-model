@@ -20,7 +20,7 @@ Schema: `BaseEnvSchema` in `@trading-model/runtime-http` (`config/env`).
 
 | Variable        | Type                                           | Default                 | Required | Description                   | Services |
 | --------------- | ---------------------------------------------- | ----------------------- | -------- | ----------------------------- | -------- |
-| `NODE_ENV`      | `development \| test \| staging \| production` | `production`            | no       | Runtime environment           | All*     |
+| `NODE_ENV`      | `development \| test \| staging \| production` | `development`           | no       | Runtime environment (compose and Helm set `production`) | All*     |
 | `PORT`          | number                                         | `3000`                  | no       | Internal container HTTPS port | All*     |
 | `TLS_KEY_PATH`  | string                                         | `/var/run/secrets/spiffe.io/tls.key` | **yes**  | Path to TLS private key (PEM) | All*     |
 | `TLS_CERT_PATH` | string                                         | `/var/run/secrets/spiffe.io/tls.crt` | **yes**  | Path to TLS certificate (PEM) | All*     |
@@ -74,12 +74,13 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | `TRAINER_SYMBOL_ASSETS`           | string       | empty             | no       | `SYMBOL:ASSET` pairs (`BTCUSDT:BTC,ETHUSDT:ETH`): registry asset whose point-in-time signal window (30 days) a session reads and measures; empty: no call | TT       |
 | `TRAINER_SIGNAL_FEATURES`         | string       | empty             | no       | `SUBJECT:dimension:metric` list (`BTC:social:pageviews`, subject = asset, sector or area): signals fed to the network as value, age and confidence inputs, 3 per metric (ADR-0081); read only with `FEATURE_SIGNAL_INPUTS`; each key must match the format or the service refuses to start; a key that finds no signal in the window logs a warning and trains on zeros | TT       |
 | `FEATURE_SIGNAL_INPUTS`           | boolean      | `false`           | no       | Feature flag (ADR-0039): `true` appends the `TRAINER_SIGNAL_FEATURES` inputs to the 18 market inputs; `false`: input and published genome as before | TT       |
+| `FEATURE_MARKET_INPUT_GROUPS` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0099): `true` adds the 5m / 15m / 1h candle, order book and trade input groups, each a group of the input mask; a model trained with them is served by `decision-consumer`, which then reads at least 1500 one-minute bars whatever `DECISION_WINDOW_BARS` | TT |
 | `FEATURE_INPUT_MASK_GENE`         | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0082): `true` lets the GA evolve a mask over the input groups (candle, window, one per signal metric); `false`: no mask, genome and manifest as before | TT       |
 | `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before; startup refuses a group mixing `TRAINER_ASSETS` (daily) and `TRAINER_SYMBOLS` (intraday) | TT       |
 | `FEATURE_SECTOR_MANAGER`          | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 4): `true` also trains, after each symbol session, a GA + DQN population of class-predicting analysts and publishes the best as `analyst.<symbol>` (`role: analyst`), then the manager of the symbol's registry sector as `sector.<assetType>.<sector>` (`role: sector`); `false`: sessions unchanged. Turn it on only once every manifest reader (model-evaluator) runs a release that knows `role: analyst` and `role: sector`: N-1 readers refuse it (closed list). Not applied to the symbols grouped by `FEATURE_SHARED_TRUNK` (no analyst for them); the analyst and manager sessions each add a `TRAINER_TIME_BUDGET_MS`. An intraday symbol has a sector only if `TRAINER_SYMBOL_ASSETS` maps it to a registry asset (which also makes its session read that asset's signals); otherwise a warning is logged and no manager trains | TT       |
 | `FEATURE_ANALYST_SIGNAL_VECTOR` | boolean | `false` | no | Feature flag (ADR-0039, #4185): with `FEATURE_SECTOR_MANAGER`, `true` makes each analyst emit a signal vector (score, confidence, volatility, liquidity, horizon) instead of a class distribution; `false`: unchanged. A reader of an earlier release cannot replay a manager over vector analysts (input size mismatch): turn it on only once every reader is upgraded | TT |
 | `FEATURE_ALLOCATOR` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 step 5): with `FEATURE_SECTOR_MANAGER`, `true` also trains, after each new sector manager once two sectors have one, a GA population of allocators over the newest manager of each sector (frozen with its analysts) and publishes the best as `allocator.default` (`role: allocator`, `components` = those manager versions), trained and published under `maxDrawdown` 0.04 and `maxVar` 0.01 (update model-evaluator first: an older one records `replay-error` on it); `false`: nothing else changes. Adds a `TRAINER_TIME_BUDGET_MS` per manager session | TT |
-| `FEATURE_ALLOCATOR_LEVERAGE` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 §8). Trainer, with `FEATURE_ALLOCATOR`: the allocator also learns an exposure multiplier up to 1.5 and a short on the first replayed asset up to 0.25 (update model-evaluator first). `risk-execution`: `true` lets `RISK_LIMITS_JSON` set `maxLeverage` (ceiling 2), `maxHedgeFraction` (ceiling 0.5) and `hedgeSymbol`; `false`: spot only | TT, RX |
+| `FEATURE_ALLOCATOR_LEVERAGE` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 §8). Trainer, with `FEATURE_ALLOCATOR`: the allocator also learns an exposure multiplier up to 1.5 and a short on the first replayed asset up to 0.25 (update model-evaluator first). `risk-execution`: `true` lets `RISK_LIMITS_JSON` set `maxLeverage` (ceiling 2), `maxHedgeFraction` (ceiling 0.5) and `hedgeSymbol`; `false`: spot only. These ceilings are accepted but exposure stays bounded by `instrumentExposurePct` / `globalExposurePct` (at most 0.1 of the allocated capital): a short never exceeds 10 %, and the model may learn exposures `risk-execution` refuses | TT, RX |
 | `TRAINER_INPUT_MASK_PROTECT_CANDLE` | boolean    | `false`           | no       | `true` keeps the candle group active in every mask the GA evolves (ADR-0082); read only with `FEATURE_INPUT_MASK_GENE` | TT       |
 | `TRAINER_DATA_WINDOW`             | number       | `145000`          | no       | Candles kept per symbol (1m bars: about 100 days); with `TRAINER_TEST_SPLIT` it must leave 43 230 test bars for an admission verdict (ADR-0069) | TT       |
 | `TRAINER_VALIDATION_SPLIT`        | number (]0, 1[) | `0.15`            | no       | Fraction of the steps left after the test cut, used for validation (selection) | TT       |
@@ -95,6 +96,7 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | `FEATURE_ACTION_SPACE_GENE`        | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076): `true` lets the GA mutate the action set (partial order sizes, recorded as `actions` in the manifest); `false`: `sell_hold_buy`, never mutated | TT       |
 | `FEATURE_TOPOLOGY_GENES`           | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 3): `true` bounds the depth (1 to 4 hidden layers) and layer width (8 to 128 neurons) the GA evolves per symbol; `false`: unbounded as before | TT       |
 | `FEATURE_EVENT_DRIVEN_DECISIONS`   | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 §5): `true` makes the agent decide on market events (price move, volume) instead of every bar; network gets a 33rd input `BarsSinceDecision`. `false`: genome and manifest unchanged. Invalid value: refused at startup | TT       |
+| `FEATURE_ANCHORED_EVENT_DECISIONS` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0076 §5): with the flag above, `true` gives new genomes `anchorBars` (60): training, replay and `decision-consumer` decide on the same event bars. `DECISION_WINDOW_BARS` must then be at least 180 | TT |
 | `TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION` | int | `0` | no | ADR-0076 step 1, read only with `FEATURE_SHARED_TRUNK`: symbols each generation trains and evaluates on, a rotating subset of the group (k in [1, number of symbols], refused above; `0`: `max(1, floor(N / 3))`; k = N: every symbol every generation) | TT       |
 | `TRAINER_SEED_OFFSET`             | int          | `0`               | no       | Added to the default PRNG seeds: same value and same data give the same run (A/B measures, ADR-0030) | TT       |
 | `TRAINER_OBSERVE_POSITION`        | boolean      | `true`            | no       | Show the agent its position (`false`: a constant input, to measure what it is worth, ADR-0025) | TT       |
@@ -133,6 +135,7 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | `PROMOTED_MODELS` | string | _(empty)_ | no | Models promoted by hand, `symbol@version` separated by commas, one version per symbol (ADR-0087 §2). Empty: nothing decides. A promoted model that is not `admissible` (ADR-0069) decides nothing; the trainer never prunes it | DCN, TT |
 | `DECISION_TICK_MS` | number | `10000` | no | Period of the pass over the promoted models; each decides once per closed bar of its manifest interval (1 min or 1 day) | DCN |
 | `DECISION_WINDOW_BARS` | number | `500` | no | Bars of the window a decision is computed on (at least 50, also the contiguous bars a decision needs: daily stock series need about 75 or more): features normalise from its first bar | DCN |
+| `FEATURE_TRAINED_DECISION_BARS` | boolean | `false` | no | Feature flag (ADR-0039): `true` sends intents only on the bars the model decides on in training (`frameSkip`, or detectors and `minGap` in `on_event`); `false`: the position is re-synced on every bar | DCN |
 
 ## Financial Scraper — Market data
 
@@ -152,9 +155,9 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | Variable      | Type   | Default             | Required | Description                      | Services |
 | ------------- | ------ | ------------------- | -------- | -------------------------------- | -------- |
 | `DB_USER`     | string | `root`              | **yes**  | MySQL user                       | FS       |
-| `DB_PASSWORD` | string | `changeme`          | **yes**  | MySQL password                   | FS       |
+| `DB_PASSWORD` | string | `""`                | **yes**  | MySQL password                   | FS       |
 | `DB_NAME`     | string | `financial_scraper` | **yes**  | MySQL database name              | FS       |
-| `DB_HOST`     | string | `mysql`             | no       | MySQL host (Docker service name) | FS       |
+| `DB_HOST`     | string | `127.0.0.1`         | no       | MySQL host (compose sets `mysql`) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
 | `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: Secret `mysql-tls`, ADR-0011) | FS, migrate |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | FS, migrate |
@@ -174,7 +177,7 @@ Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`; the compose de
 
 | Variable                  | Type   | Default                | Required | Description | Services |
 | ------------------------- | ------ | ---------------------- | -------- | ----------- | -------- |
-| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_tickers` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
+| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_tickers`, `market_trade_bars` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
 | `RETENTION_SIGNALS_DAYS`  | number (≥1) | `RETENTION_DAYS`  | no       | Same for `signals` (column `observed_at`) | retention job |
 | `RETENTION_ORDER_BOOKS_DAYS` | number (≥1) | `RETENTION_DAYS` | no       | Same for `market_order_books` (column `timestamp`); the K8s CronJob sets 180 (ADR-0053) | retention job |
 | `RETENTION_BATCH_SIZE`    | number (≥1) | `10000`           | no       | Rows per `DELETE ... LIMIT`; at most 1000 for `market_order_books` (~5 KB a row) | retention job |
@@ -219,20 +222,19 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `MYSQL_PASSWORD`      | string | (required)              | Password of `MYSQL_USER`           | DC       |
 | `GRAFANA_PASSWORD`    | string | (required)              | Grafana admin password             | DC       |
 | `GRAFANA_OIDC_ENABLED` | string | `false` (compose), unset (K8s) | `true` turns on Grafana OIDC login and hides the local login form (`GF_AUTH_DISABLE_LOGIN_FORM`, K8s); off otherwise (ADR-0063) | DC, K8s |
-| `GRAFANA_ALLOWED_CIDRS` | string | unset | GitHub environment variable (K8s): comma-separated CIDRs, set by `release.sh render` as `whitelist-source-range` of `grafana-ingress`; `deploy.yml` refuses production without it (issue #1630) | K8s |
+| `GRAFANA_ALLOWED_CIDRS` | string | unset | GitHub environment variable (K8s): comma-separated CIDRs, set by `release.sh render` as `whitelist-source-range` of `grafana-ingress`; unset, the overlay's allow-list applies (base: private and loopback ranges; `staging`: placeholder that lets nobody in) (issue #1630) | K8s |
 | `GRAFANA_BASIC_AUTH_ENABLED` | string | unset (K8s) | Set `false` together with `GRAFANA_OIDC_ENABLED=true`: refuses `Authorization: Basic` on the public Ingress (`GF_AUTH_BASIC_ENABLED`); unset keeps Grafana's default (on). Break-glass: `runbook-grafana-break-glass.md` | K8s |
 | `GRAFANA_OIDC_CLIENT_ID` | string | (unset) | OIDC client id (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_CLIENT_SECRET` | string | (unset) | OIDC client secret (K8s: key of `trading-model-secrets`) (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_AUTH_URL` | string | (unset) | OIDC authorization endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_TOKEN_URL` | string | (unset) | OIDC token endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_API_URL` | string | (unset) | OIDC userinfo endpoint (ADR-0063) | DC, K8s |
-| `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; set it with OIDC on (ADR-0063) | DC, K8s |
+| `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; required with OIDC on: `deploy.yml` refuses the deploy without it (ADR-0063) | DC, K8s |
 | `GRAFANA_ROOT_URL` | string | `http://localhost:3000/` (compose) | Public Grafana URL, base of the OIDC `redirect_uri`; K8s: `https://grafana.<host>/` of the ingress (ADR-0063) | DC, K8s |
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
-| `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |
+| `IMAGE_REGISTRY`      | string | `ghcr.io/docteur-turboss` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
 | `APP_VERSION`         | string | `IMAGE_TAG`             | Service version reported in telemetry: set from `IMAGE_TAG` | DC       |
-| `INSTANCE_ID`         | string | `instance-1`            | Instance identifier for deployment | DC       |
 
 ## Deploy workflow (GitHub environment variables)
 

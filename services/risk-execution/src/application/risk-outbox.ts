@@ -55,6 +55,11 @@ export class RiskOutbox {
 		return this._chain;
 	}
 
+	/** Resolves once the file holds every event published so far; does not wait for the bus. */
+	flushed(): Promise<void> {
+		return this._writes;
+	}
+
 	idle(): Promise<void> {
 		return this._chain.then(() => this._writes);
 	}

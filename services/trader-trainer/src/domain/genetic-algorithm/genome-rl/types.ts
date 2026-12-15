@@ -33,6 +33,8 @@ export interface DecisionGenome {
 	volumeMultiple: number;
 	/** Fewest bars between two decisions. */
 	minGap: PositiveInt;
+	/** FEATURE_ANCHORED_EVENT_DECISIONS: set at creation, never mutated. */
+	anchorBars?: PositiveInt;
 }
 
 interface HorizonGenome {

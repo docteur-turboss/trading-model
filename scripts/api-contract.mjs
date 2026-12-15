@@ -21,19 +21,20 @@ const PROXIED_SERVICES = ["audit-logger", "financial-scraper", "model-evaluator"
 const INFRASTRUCTURE_PATHS = new Set(["/metrics", "/health", "/health/ready", "/ping"]);
 const SERVICE_TO_SERVICE = {
 	"risk-execution": ["POST /intents", "POST /orders/:clientOrderId/cancel", "GET /positions/:symbol", "GET /admin/status"],
-	"financial-scraper": ["GET /v2/candles/latest", "GET /v2/order-books/symbols/:symbol"],
+	"financial-scraper": ["GET /v2/candles/latest", "GET /v2/order-books/symbols/:symbol", "GET /v2/trade-bars/symbols/:symbol"],
 };
 
 /** Caller of each service-to-service route and the call searched in its non-test sources. */
 const CALLERS = {
 	"financial-scraper GET /v2/candles/latest": { caller: "services/risk-execution", call: /\/v2\/candles\/latest/ },
+	"financial-scraper GET /v2/order-books/symbols/:symbol": { caller: "packages/model-runtime", call: /\/v2\/order-books\/symbols\// },
+	"financial-scraper GET /v2/trade-bars/symbols/:symbol": { caller: "packages/model-runtime", call: /\/v2\/trade-bars\/symbols\// },
 	"risk-execution POST /intents": { caller: "services/decision-consumer", call: /"\/intents"/ },
 	"risk-execution GET /positions/:symbol": { caller: "services/decision-consumer", call: /\/positions\// },
 };
 
 /** Service-to-service routes kept without a caller, each with its reason. */
 const AWAITING_CALLER = {
-	"financial-scraper GET /v2/order-books/symbols/:symbol": "trainer input group, issue #4181",
 	// The decision consumer (ADR-0087) sends intents and never cancels: an order ends by its own expiry or by the operator.
 	"risk-execution POST /orders/:clientOrderId/cancel": "no decision consumer cancel yet",
 	// The operator calls them from the pod (kubectl exec, docs/operations/runbook-risk-execution.md), not from the repository.

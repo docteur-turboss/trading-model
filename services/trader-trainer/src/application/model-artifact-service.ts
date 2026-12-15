@@ -87,8 +87,18 @@ export class ModelArtifactService {
 		const models = this._deps.models;
 		const found: RehydratedModel[] = [];
 		const layouts = [
-			JSON.stringify(networkInputLayout(this._dataBuffer.signalKeys)),
-			JSON.stringify(eventInputLayout(this._dataBuffer.signalKeys)),
+			JSON.stringify(
+				networkInputLayout(
+					this._dataBuffer.signalKeys,
+					this._dataBuffer.marketGroups
+				)
+			),
+			JSON.stringify(
+				eventInputLayout(
+					this._dataBuffer.signalKeys,
+					this._dataBuffer.marketGroups
+				)
+			),
 		];
 		for (const symbol of symbols) {
 			try {
@@ -170,8 +180,14 @@ export class ModelArtifactService {
 				? undefined
 				: assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt);
 			const layout = isEventDriven(result.bestGenome.rl.horizon)
-				? eventInputLayout(this._dataBuffer.signalKeys)
-				: networkInputLayout(this._dataBuffer.signalKeys);
+				? eventInputLayout(
+						this._dataBuffer.signalKeys,
+						this._dataBuffer.marketGroups
+					)
+				: networkInputLayout(
+						this._dataBuffer.signalKeys,
+						this._dataBuffer.marketGroups
+					);
 			const stored = await models.save({
 				symbol,
 				instanceId: this._deps.instanceId,

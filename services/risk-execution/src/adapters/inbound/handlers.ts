@@ -112,13 +112,7 @@ export function createHandlers(
 	};
 	const position: Handler<"position"> = ({ params }, req) =>
 		forbidden(req, CONSUMER) ??
-		sendResponse(
-			{
-				symbol: params.symbol,
-				quantity: risk.status().positions[params.symbol] ?? 0,
-			},
-			HTTP_STATUS.OK
-		);
+		sendResponse(risk.position(params.symbol), HTTP_STATUS.OK);
 	const adminStatus: Handler<"adminStatus"> = (_in, req) =>
 		forbidden(req, OPERATOR) ?? sendResponse(risk.status(), HTTP_STATUS.OK);
 	const adminEngage: Handler<"adminEngage"> = async ({ body }, req) => {

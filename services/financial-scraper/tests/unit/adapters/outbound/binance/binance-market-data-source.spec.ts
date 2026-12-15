@@ -28,6 +28,7 @@ import {
 const binanceClient: jest.Mocked<BinanceClient> = {
 	getOrderBook: jest.fn(),
 	getCandlestickData: jest.fn(),
+	getAggTrades: jest.fn(),
 	get24hrTickerStats: jest.fn(),
 };
 
@@ -42,6 +43,7 @@ const failAll = (error: Error) => {
 	for (const mock of [
 		binanceClient.getOrderBook,
 		binanceClient.getCandlestickData,
+		binanceClient.getAggTrades,
 		binanceClient.get24hrTickerStats,
 	]) {
 		mock.mockRejectedValueOnce(error);
@@ -79,6 +81,7 @@ describe("BinanceMarketDataSource", () => {
 		binanceClient.getOrderBook.mockResolvedValue({ bids: [], asks: [] });
 		binanceClient.getCandlestickData.mockResolvedValue([]);
 		binanceClient.get24hrTickerStats.mockResolvedValue([]);
+		binanceClient.getAggTrades.mockResolvedValue([]);
 
 		MOCK_NORMALIZER_ORDER_BOOK.mockReturnValue(
 			mockNormalized.orderBook as never
@@ -111,8 +114,19 @@ describe("BinanceMarketDataSource", () => {
 	});
 
 	describe("fetchSnapshot", () => {
-		it("should call all 3 Binance client functions in parallel", async () => {
-			await source.fetchSnapshot(request);
+		it("should call all 4 Binance client functions in parallel", async () => {
+			binanceClient.getAggTrades.mockResolvedValueOnce([
+				{ a: 1, p: "1", q: "2", T: Date.now() - 90_000, m: false },
+			]);
+			const result = await source.fetchSnapshot(request);
+
+			expect(result.tradeBars).toEqual([
+				expect.objectContaining({ tradeCount: 1, buyVolume: 2 }),
+			]);
+			expect(binanceClient.getAggTrades).toHaveBeenCalledWith(
+				expect.objectContaining({ symbol: BTC, limit: 1000 }),
+				undefined
+			);
 
 			expect(binanceClient.getOrderBook).toHaveBeenCalledWith(
 				{
@@ -219,6 +233,34 @@ describe("BinanceMarketDataSource", () => {
 					"quarantined"
 				);
 				expect(binanceClient.getOrderBook).not.toHaveBeenCalled();
+			});
+
+			it("sends no more request of a symbol in flight once another one is banned", async () => {
+				const eth = new BinanceMarketDataSource(binanceClient);
+				const firstPage = Array.from({ length: 1000 }, (_, a) => ({
+					a,
+					p: "1",
+					q: "1",
+					T: 1,
+					m: false,
+				}));
+				let release: (page: typeof firstPage) => void = () => undefined;
+				binanceClient.getAggTrades.mockReturnValueOnce(
+					new Promise((resolve) => {
+						release = resolve as typeof release;
+					})
+				);
+				binanceClient.getOrderBook.mockRejectedValueOnce(ban(429));
+				const inFlight = eth.fetchSnapshot({ ...request, symbol: ETH });
+				await eth.fetchSnapshot(request).catch(() => undefined);
+				release(firstPage);
+				await inFlight.catch(() => undefined);
+
+				expect(
+					binanceClient.getAggTrades.mock.calls.filter(
+						([query]) => query.symbol === ETH
+					)
+				).toHaveLength(1);
 			});
 		});
 	});

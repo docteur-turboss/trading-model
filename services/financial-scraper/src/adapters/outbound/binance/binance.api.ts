@@ -25,6 +25,15 @@ export type RawBinanceCandlestick = [
 	...unread: string[],
 ];
 
+/**
+ * One aggregate trade of `/api/v3/aggTrades` (the fills of one taker order at
+ * one price), wire keys: `a` id (increasing), `p` price, `q` quantity, `T`
+ * time (ms), `m` the buyer was the maker (a taker sell).
+ */
+export type BinanceAggTrade = Record<"a" | "T", number> &
+	Record<"p" | "q", string> &
+	Record<"m", boolean>;
+
 export interface Binance24hrTickerStats {
 	symbol: TradingSymbol;
 	lastPrice: string;

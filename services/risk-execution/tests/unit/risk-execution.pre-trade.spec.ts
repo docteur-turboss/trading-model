@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import type { Intent } from "@trading-model/contracts/order-intent";
 import { responseIssues } from "@trading-model/runtime-http/api-route/api-route";
 import { RISK_API } from "../../src/adapters/inbound/api-routes";
@@ -7,6 +7,7 @@ import { HARD_CEILINGS, RiskLimits } from "../../src/domain/limits";
 import { newState, type RiskState } from "../../src/domain/state";
 import {
 	brokerOver,
+	build,
 	CAPITAL,
 	intent,
 	LIMITS,
@@ -154,6 +155,13 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 			{ symbol: "DOGEUSDT", model: { symbol: "DOGEUSDT", version: "v1" } },
 			"instrument_not_allowed",
 		],
+		...["constructor", "__proto__"].map(
+			(symbol): [string, Partial<Intent>, string] => [
+				`the inherited property ${symbol}`,
+				{ symbol, model: { symbol, version: "v1" } },
+				"instrument_not_allowed",
+			]
+		),
 		["the cap + 1", { quantity: 0.1001, referencePrice: 100 }, "max_quantity"],
 		["the notional cap", { quantity: 0.09 }, "max_notional"],
 		["a price outside the band", { limitPrice: 63_000 }, "price_band"],
@@ -223,6 +231,24 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		});
 	});
 
+	it.each([30_000, 90_000])(
+		"rejects an intent priced on a held jump to %d until a later read confirms it",
+		async (price) => {
+			const ctx = await started();
+			await ctx.svc.tick(); // marks 60 000
+			const submit = jest.spyOn(ctx.broker, "submit");
+			const at = (quantity = 0.01) =>
+				ctx.submit({ referencePrice: price, quantity });
+			world.clock += 1_000;
+			world.market.BTCUSDT = price;
+			expect((await at()).reason).toBe("price_jump");
+			expect((await at(1)).reason).toBe("max_quantity");
+			expect(submit).not.toHaveBeenCalled();
+			world.clock += 1_000;
+			expect((await at()).status).toBe("filled");
+		}
+	);
+
 	it("does not mark a bar-aged price: the tick after a daily intent engages no stale_data", async () => {
 		world.barMs = 86_400_000;
 		world.marketAt = world.clock - 20 * 3_600_000;
@@ -236,6 +262,18 @@ describe("pre-trade checks (ADR-0064 §2)", () => {
 		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(0);
 		world.clock = (world.marketAt as number) + 2 * world.barMs + 1_000; // RiskMarketDataStale fires past 900
 		expect(ctx.svc.status().oldestPriceAgeSeconds).toBe(901);
+	});
+
+	it("reports the gross exposure: a short does not offset a long", async () => {
+		const ctx = build();
+		ctx.state().positions = { BTCUSDT: 0.1, ETHUSDT: -2 };
+		ctx.state().marks = {
+			BTCUSDT: { price: 60_000, at: T0 },
+			ETHUSDT: { price: 3_000, at: T0 },
+		};
+		await ctx.svc.start();
+		expect(ctx.svc.status().exposureRatio).toBeCloseTo(0.12, 6);
+		expect(ctx.svc.status().equity).toBe(CAPITAL);
 	});
 
 	it("values the order at the price read, not at the intent's, and fills there", async () => {

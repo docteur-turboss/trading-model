@@ -36,22 +36,31 @@ Order books (ADR-0053): the collector writes each snapshot to `market_order_book
 read by `order-book-replay` and the service-to-service route
 `GET /v2/order-books/symbols/:symbol?from&to&limit` (ADR-0099, never public). No process keeps them in memory.
 
+Trades (ADR-0099, issue #4204): individual trades are not stored. Each cycle reads the
+Binance aggregate trades (`/api/v3/aggTrades`, weight 4 a page of 1000, at most 10 pages)
+of the last 3 closed minutes and upserts one row per minute holding a trade into
+`market_trade_bars`: trade count, volume, taker buy volume, largest trade (base asset).
+Read by the service-to-service route `GET /v2/trade-bars/symbols/:symbol?from&to&limit`
+(never public). A stop longer than 3 minutes leaves a gap: there is no backfill, and the
+history starts with the collection.
+
 ## MySQL Tables
 
-Market data goes to `market_candles`, `market_tickers` and `market_order_books` (ADR-0053); `signals` holds the signals of every dimension ([Signals](#signals-adr-0036)). `market_trades` is no longer collected, read or purged (issue #2693); migration `016_drop_market_trades` drops it (ADR-0040).
+Market data goes to `market_candles`, `market_tickers`, `market_order_books` (ADR-0053) and `market_trade_bars` (ADR-0099); `signals` holds the signals of every dimension ([Signals](#signals-adr-0036)). `market_trades` is no longer collected, read or purged (issue #2693); migration `016_drop_market_trades` drops it (ADR-0040).
 
 See [`docs/architecture/databases.md`](../architecture/databases.md#mysql--financial-scraper) for the column definitions, keys and indexes.
 
 ## Background Jobs (Scheduled Tasks)
 
-A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol from `MarketDataSourcePort` (Binance, ADR-0026) and persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 3 data types:
+A `node-cron` cycle (`ScrapeCronOrchestrator`) fetches a snapshot of each symbol from `MarketDataSourcePort` (Binance, ADR-0026) and persists it. Nothing is published on the bus (ADR-0078). A snapshot holds 4 data types:
 
 1. **Candlesticks** (OHLCV candles)
 2. **Order Book Snapshot** (order book depth)
 3. **24hr Ticker Stats** (24h statistics)
+4. **Trade bars** (per-minute aggregates of the trades)
 
-- Every symbol is scraped in parallel each cycle; the Binance source fetches the 3 data types in parallel
-- Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}`, born at 0 for every tracked symbol; one error log per failed scrape), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. So does a payload that cannot be normalized. The symbol fails only when all 3 endpoints fail, so it can succeed with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0) and names a symbol with no candle persisted for 15 min, whatever the cause
+- Every symbol is scraped in parallel each cycle; the Binance source fetches the 4 data types in parallel
+- Failures stay where they happen: a symbol that fails does not stop the others (`fs_symbols_failed_total{symbol}`, born at 0 for every tracked symbol; one error log per failed scrape), and an endpoint that fails only leaves its data type out of the snapshot (`fs_snapshot_parts_failed_total{part}`): an order book error does not cost the candles. So does a payload that cannot be normalized. The symbol fails only when all 4 endpoints fail, so it can succeed with no candle: alert `SymbolMarketDataStale` reads `fs_candles_persisted_total{symbol}` (born at 0) and names a symbol with no candle persisted for 15 min, whatever the cause
 - Candles are fetched from a per-symbol cursor (`startTime` = close of the last persisted candle + 1 ms), so each cycle persists only the candles closed since the previous one and catches up after an outage. The cursor lives in memory: the first cycle of a process starts it at the open time of the newest candle of the series in MySQL (read once; MySQL down: the symbol fails, nothing is persisted for it, read again next cycle), so a stop of any length is caught up 1000 candles per cycle; the candle read again is absorbed by the upserts and the trainer
 
 ### Rate Limiting

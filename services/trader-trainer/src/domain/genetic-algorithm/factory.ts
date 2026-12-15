@@ -11,7 +11,7 @@ import { createRLGenome } from "./genome-rl/create";
 export function createDefaultGenome(
 	id: string,
 	generation = 0 as PositiveInt,
-	eventDriven = false,
+	eventDriven: boolean | "anchored" = false,
 	inputDim?: number,
 	maskGroups?: number
 ): Genome {

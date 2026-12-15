@@ -12,6 +12,7 @@ import {
 } from "../adapters/outbound/persistence/schema/candles.schema";
 import { insertOrderBook } from "../adapters/outbound/persistence/schema/order-book.schema";
 import { insertTicker } from "../adapters/outbound/persistence/schema/ticker24h.schema";
+import { insertTradeBars } from "../adapters/outbound/persistence/schema/trade-bars.schema";
 import { createMySqlSignalDocumentStore } from "../adapters/outbound/persistence/signal-document-store";
 import { createMySqlSignalStore } from "../adapters/outbound/persistence/signal-store";
 import { createProtocolWorkers } from "../adapters/outbound/signal-sources/protocol-workers";
@@ -68,6 +69,7 @@ export function createScrapeScheduler(
 				insertCandles: (data) => insertCandles(DATABASE, data),
 				insertOrderBook: (data) => insertOrderBook(DATABASE, [data]),
 				insertTicker: (data) => insertTicker(DATABASE, data),
+				insertTradeBars: (data) => insertTradeBars(DATABASE, data),
 			}).persist,
 			lastCandle: (series) => lastCandle(DATABASE, series),
 		},

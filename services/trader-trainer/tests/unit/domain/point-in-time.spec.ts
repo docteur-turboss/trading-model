@@ -1,11 +1,12 @@
 import { FEATURE_LAYOUT } from "@trading-model/model-runtime/feature-vector-codec";
+import { MARKET_GROUP_FIELDS } from "@trading-model/model-runtime/features/market-groups";
 import { MarketDataBuffer } from "../../../src/domain/market-data-buffer";
 import { SYMBOL, waveCandle } from "../../support/data-wave";
 
 // ADR-0030: a candle's features read only what was known at its close.
 // ADR-0078: the candle window is their only source.
-function bufferWith(candles: number): MarketDataBuffer {
-	const buffer = new MarketDataBuffer();
+function bufferWith(candles: number, marketGroups = false): MarketDataBuffer {
+	const buffer = new MarketDataBuffer({ marketGroups });
 	for (let idx = 0; idx < candles; idx++) {
 		buffer.addCandle(SYMBOL, waveCandle(idx));
 	}
@@ -33,6 +34,18 @@ describe("point-in-time features (ADR-0030, ADR-0078)", () => {
 		);
 		expect(new Set(steps.map((s) => s.length))).toEqual(
 			new Set([FEATURE_LAYOUT.dim])
+		);
+	});
+
+	// FEATURE_MARKET_INPUT_GROUPS off (above): base inputs only, so the same genome as before.
+	it("adds the market groups after unchanged base inputs (ADR-0099)", () => {
+		const grouped = features(bufferWith(30, true));
+
+		expect(grouped[0].length).toBe(
+			FEATURE_LAYOUT.dim + MARKET_GROUP_FIELDS.length
+		);
+		expect(grouped.map((step) => step.slice(0, FEATURE_LAYOUT.dim))).toEqual(
+			features(bufferWith(30))
 		);
 	});
 

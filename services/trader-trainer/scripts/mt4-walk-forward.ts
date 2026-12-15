@@ -15,9 +15,11 @@
  *   bun scripts/mt4-walk-forward.ts --merge a.json,b.json   # summary only
  *
  * Variants: `shown` / `hidden` = the agent sees its position or a constant
- * (ADR-0025). The only features are the candles'
+ * (ADR-0025); `events` / `anchored` = decisions on market events, without or
+ * with the anchored chain (ADR-0076 §5). The only features are the candles'
  * (ADR-0078).
  */
+
 import { readFileSync, writeFileSync } from "node:fs";
 import {
 	type CandleData,
@@ -27,6 +29,7 @@ import {
 } from "@trading-model/contracts/market-data.types";
 import { holdReferencePnl } from "@trading-model/model-runtime/env/multi-asset-wallet";
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
+import { summarizeTradeBar } from "@trading-model/model-runtime/features/market-groups";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
 import {
 	Cash,
@@ -142,12 +145,21 @@ export function toCandle(symbol: TradingSymbol, kline: Kline): CandleData {
 /** Market steps of `klines` as the trainer builds them from its buffer. */
 export function marketSteps(
 	symbol: TradingSymbol,
-	klines: Kline[]
+	klines: Kline[],
+	marketGroups = false,
+	trades: Parameters<typeof summarizeTradeBar>[0][] = []
 ): MarketStep[] {
-	const buffer = new MarketDataBuffer({ maxSize: 2 * klines.length + 10 });
+	const buffer = new MarketDataBuffer({
+		maxSize: 2 * klines.length + 10,
+		marketGroups,
+	});
 	for (const kline of klines) {
 		buffer.addCandle(symbol, toCandle(symbol, kline));
 	}
+	buffer.setMarketRecords(symbol, {
+		books: [],
+		trades: trades.map(summarizeTradeBar),
+	});
 	return buffer.buildMarketSteps(symbol);
 }
 
@@ -198,6 +210,8 @@ async function runSegment(
 			fitnessType: run.fitness,
 			observePosition,
 			topologyGenes: run.variant === "topology",
+			eventDriven:
+				run.variant === "anchored" ? "anchored" : run.variant === "events",
 			seedOffset: run.seed,
 		}
 	);

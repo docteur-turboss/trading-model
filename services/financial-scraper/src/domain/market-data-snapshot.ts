@@ -8,6 +8,7 @@ import type {
 	CandleData,
 	OrderBookData,
 	TickerData,
+	TradeBarData,
 } from "./market-data.types";
 
 /** What a scrape cycle asks a market data source for one symbol. */
@@ -33,6 +34,8 @@ export interface MarketDataSnapshot {
 	orderBook?: OrderBookData;
 	candles?: CandleData[];
 	ticker24h?: TickerData[];
+	/** Closed minutes with at least one trade. */
+	tradeBars?: TradeBarData[];
 	fetchedAt: number;
 }
 

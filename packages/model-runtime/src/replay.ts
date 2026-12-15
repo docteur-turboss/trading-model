@@ -23,6 +23,7 @@ import {
 	contiguousCandles,
 	isConsistentCandle,
 } from "./features/feature-builder";
+import { addMarketGroups, type MarketRecords } from "./features/market-groups";
 import { FeedForwardEngine } from "./neural-network/feed-forward-engine";
 import { setWeights } from "./neural-network/network-serialization";
 import {
@@ -219,6 +220,8 @@ export interface LastBarDecision {
 	price: number;
 	/** Simulated position (coin) after the last bar: what the model holds, whether or not it traded on this bar. */
 	position: number;
+	/** Whether the genome decides on this bar (`frameSkip`, or a detector in `on_event`). */
+	decisionBar: boolean;
 }
 
 /**
@@ -234,18 +237,29 @@ export function decideOnLastBar(input: {
 	weights: Float32Array;
 	simulator: SimulatorParams;
 	candles: CandleData[];
+	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
+	records?: MarketRecords;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
 	const steps = candleSteps(window);
+	if (input.records) {
+		addMarketGroups(steps, window, input.records);
+	}
 	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);
-	playEpisode(steps, input.genome.rl.horizon, player(agent), []);
+	const { bars } = playEpisode(
+		steps,
+		input.genome.rl.horizon,
+		player(agent),
+		[]
+	);
 	return {
 		barTimestamp: last.timestamp,
 		price: Number(last.price),
 		position: Number(agent.wallet.getPosition()),
+		decisionBar: bars[bars.length - 1] === steps.length - 1,
 	};
 }

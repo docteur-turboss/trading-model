@@ -92,6 +92,33 @@ describe("ScraperClient", () => {
 			"from=1970-01-01T00:00:00.006Z"
 		);
 	});
+	it("reads trade bars page after page and throws on an empty page", async () => {
+		const bar = (timestamp: number) => ({
+			timestamp,
+			tradeCount: 2,
+			volume: 3,
+			buyVolume: 1,
+			maxTradeQuantity: 2,
+		});
+		manifestGet
+			.mockResolvedValueOnce({ rows: [bar(0)], truncated: true })
+			.mockResolvedValueOnce({ rows: [bar(60_000)], truncated: false })
+			.mockResolvedValueOnce(null);
+		const client = new ScraperClient(TLS);
+
+		const bars = await client.tradeBars("BTCUSDT", 0, 120_000);
+
+		expect(bars.map((b) => b.timestamp)).toEqual([0, 60_000]);
+		expect(String(manifestGet.mock.calls[0][0])).toBe(
+			"https://financial-scraper:3000/v2/trade-bars/symbols/BTCUSDT?from=1970-01-01T00:00:00.000Z&to=1970-01-01T00:02:00.000Z&limit=5000"
+		);
+		expect(String(manifestGet.mock.calls[1][0])).toContain(
+			"from=1970-01-01T00:00:00.001Z"
+		);
+		await expect(client.tradeBars("BTCUSDT", 0, 1)).rejects.toThrow(
+			"Empty page of /v2/trade-bars/symbols/BTCUSDT"
+		);
+	});
 	it("throws on an empty page", async () => {
 		manifestGet.mockResolvedValue(null);
 		await expect(candles()).rejects.toThrow("Empty candle page for BTCUSDT");

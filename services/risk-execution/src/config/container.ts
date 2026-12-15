@@ -53,6 +53,7 @@ export async function createRiskExecutionApp() {
 	const tls = buildTlsFromEnv(ENV);
 	const outbox = await createRiskOutbox(
 		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-event-outbox.json")),
+		new JsonFile(join(ENV.RISK_STATE_DIR, "risk-notice-outbox.json")),
 		// Only `emit` below fills the outbox, so `risk` exists when this runs.
 		() =>
 			void risk.auditLost().catch((error) =>
@@ -74,6 +75,7 @@ export async function createRiskExecutionApp() {
 		store: new JsonFile<RiskState>(join(ENV.RISK_STATE_DIR, "state.json")),
 		admission: new TrainerAdmission(ENV.TRAINER_MODEL_DIR),
 		prices: new ScraperPrices(tls),
+		flushed: () => outbox.flushed(),
 		emit: (event, fields) => {
 			getLogger().info(event, fields);
 			publishRiskEvent(outbox, event, fields);

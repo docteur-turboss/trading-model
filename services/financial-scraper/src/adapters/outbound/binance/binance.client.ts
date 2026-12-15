@@ -3,10 +3,15 @@ import type { TradingSymbol } from "@trading-model/primitives/primitives";
 import type { AxiosInstance } from "axios";
 import type {
 	Binance24hrTickerStats,
+	BinanceAggTrade,
 	BinanceDepthResponse,
 	RawBinanceCandlestick,
 } from "./binance.api";
-import { BINANCE_ENDPOINTS, type BinanceQueryParams } from "./endpoints";
+import {
+	type AggTradesQuery,
+	BINANCE_ENDPOINTS,
+	type BinanceQueryParams,
+} from "./endpoints";
 import { BINANCE_WEIGHTS } from "./weights";
 
 export type BinanceClient = ReturnType<typeof createBinanceClient>;
@@ -34,6 +39,15 @@ export function createBinanceClient(http: AxiosInstance) {
 		return (await http.get(url, { weight, signal })).data;
 	}
 
+	async function getAggTrades(
+		query: AggTradesQuery,
+		signal?: AbortSignal
+	): Promise<BinanceAggTrade[]> {
+		const url = BINANCE_ENDPOINTS.aggTrades(query);
+		const weight = BINANCE_WEIGHTS.aggTrades();
+		return (await http.get(url, { weight, signal })).data;
+	}
+
 	async function get24hrTickerStats(
 		symbol?: TradingSymbol[],
 		signal?: AbortSignal
@@ -43,5 +57,10 @@ export function createBinanceClient(http: AxiosInstance) {
 		return (await http.get(url, { weight, signal })).data;
 	}
 
-	return { getOrderBook, getCandlestickData, get24hrTickerStats };
+	return {
+		getOrderBook,
+		getCandlestickData,
+		getAggTrades,
+		get24hrTickerStats,
+	};
 }

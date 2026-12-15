@@ -113,7 +113,7 @@ services:
   migrate:
     logging: *default-logging
     # Same image as the K8s Jobs (deploy/migrate): mysql2 locked, nothing installed at run time.
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/db-migrate:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/db-migrate:${IMAGE_TAG:-latest}
     container_name: trading-migrate
     restart: "no"
     command: ["up"]
@@ -186,7 +186,7 @@ services:
     stop_grace_period: 1m
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/financial-scraper:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/financial-scraper:${IMAGE_TAG:-latest}
     container_name: trading-scraper
     restart: unless-stopped
     mem_limit: 512m
@@ -244,7 +244,7 @@ services:
   trader-trainer:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/trader-trainer:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/trader-trainer:${IMAGE_TAG:-latest}
     container_name: trading-trainer
     stop_grace_period: 2m
     restart: unless-stopped
@@ -265,6 +265,7 @@ services:
       FEATURE_SIGNAL_INPUTS: ${FEATURE_SIGNAL_INPUTS:-false}
       FEATURE_INPUT_MASK_GENE: ${FEATURE_INPUT_MASK_GENE:-false}
       FEATURE_SHARED_TRUNK: ${FEATURE_SHARED_TRUNK:-false}
+      FEATURE_MARKET_INPUT_GROUPS: ${FEATURE_MARKET_INPUT_GROUPS:-false}
       FEATURE_SECTOR_MANAGER: ${FEATURE_SECTOR_MANAGER:-false}
       FEATURE_ALLOCATOR: ${FEATURE_ALLOCATOR:-false}
       FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
@@ -285,6 +286,7 @@ services:
       FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
       FEATURE_ANALYST_SIGNAL_VECTOR: ${FEATURE_ANALYST_SIGNAL_VECTOR:-false}
       FEATURE_EVENT_DRIVEN_DECISIONS: ${FEATURE_EVENT_DRIVEN_DECISIONS:-false}
+      FEATURE_ANCHORED_EVENT_DECISIONS: ${FEATURE_ANCHORED_EVENT_DECISIONS:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
       # Model artifacts (ADR-0022); the promoted versions are never pruned
@@ -312,7 +314,7 @@ services:
   api-gateway:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/api-gateway:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/api-gateway:${IMAGE_TAG:-latest}
     container_name: trading-gateway
     restart: unless-stopped
     stop_grace_period: 30s
@@ -348,7 +350,7 @@ services:
   audit-logger:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/audit-logger:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/audit-logger:${IMAGE_TAG:-latest}
     container_name: trading-audit
     restart: unless-stopped
     stop_grace_period: 30s
@@ -392,7 +394,7 @@ services:
   model-evaluator:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/model-evaluator:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/model-evaluator:${IMAGE_TAG:-latest}
     container_name: trading-model-evaluator
     restart: unless-stopped
     stop_grace_period: 2m
@@ -427,7 +429,7 @@ services:
   risk-execution:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/risk-execution:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/risk-execution:${IMAGE_TAG:-latest}
     container_name: trading-risk-execution
     restart: unless-stopped
     stop_grace_period: 30s
@@ -467,7 +469,7 @@ services:
   decision-consumer:
     logging: *default-logging
     <<: *hardening
-    image: ${IMAGE_REGISTRY:-ghcr.io/trading-model}/decision-consumer:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/docteur-turboss}/decision-consumer:${IMAGE_TAG:-latest}
     container_name: trading-decision-consumer
     restart: unless-stopped
     stop_grace_period: 30s
@@ -476,6 +478,7 @@ services:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
+      FEATURE_TRAINED_DECISION_BARS: ${FEATURE_TRAINED_DECISION_BARS:-false}
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
       TRAINER_MODEL_DIR: /data/checkpoints/models

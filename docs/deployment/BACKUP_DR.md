@@ -138,8 +138,8 @@ Secret `trading-model-backup-s3` holds `BACKUP_S3_BUCKET`, `AWS_ACCESS_KEY_ID`,
 ADR-0033 (issue #326): whoever takes the namespace holds the bucket
 credentials, and must not be able to delete the off-site copies.
 
-1. **Object Lock, compliance mode, default retention 30 or 31 days**: at
-   least `RETENTION_DAYS`, at most the 31 days of the `daily/` lifecycle rule.
+1. **Object Lock, compliance mode, default retention 30 days**: at
+   least `RETENTION_DAYS`, at most the 30 days of the `daily/` lifecycle rule.
    Governance mode is refused.
 2. **Credentials without delete right.** Policy for
    `BACKUP_S3_BUCKET=s3://trading-backups/prod` (AWS; same actions on MinIO
@@ -185,7 +185,7 @@ credentials, and must not be able to delete the off-site copies.
 `production` a problem is an `::error::`, elsewhere a `::warning::`.
 
 - `scripts/backup-bucket-check.sh`: Object Lock (compliance, `RETENTION_DAYS`
-  to 31 days), lifecycle rules, and bucket region in
+  to 30 days), lifecycle rules, and bucket region in
   `BACKUP_S3_ALLOWED_REGIONS` ([ENV.md](ENV.md)), read with the GitHub
   environment's credentials, or else those of the `trading-model-backup-s3`
   Secret. The audit-anchor bucket has no region check yet
@@ -208,7 +208,7 @@ off-site layout (`scripts/backup-lib.sh`):
 
 | Tier | Run kept | Components | `backup-data` (CronJob) | Off-site |
 | ---- | -------- | ---------- | ----------------------- | -------- |
-| daily | every run | all | 30 days (`RETENTION_DAYS`) | `daily/`, 31 days |
+| daily | every run | all | 30 days (`RETENTION_DAYS`) | `daily/`, 30 days |
 | weekly | first complete run of each ISO week (Monday's, normally) | `mysql-core` | no (`RETENTION_WEEKLY_WEEKS=0`) | `weekly/`, 85 days (12 weeks) |
 | monthly | first complete run of each calendar month | `mysql-core` | no (`RETENTION_MONTHLY_MONTHS=0`) | `monthly/`, 1830 days (60 months) |
 
@@ -221,7 +221,7 @@ off-site layout (`scripts/backup-lib.sh`):
   (default `mysql-core`), `BACKUP_OFFSITE_LAYOUT` (`tiered` by
   default, or `flat`: the bucket root).
 - The `checkpoints` runs of `db-backup-incremental` (48 a day) follow the daily
-  tier: 30 days on `backup-data`, 31 days off-site.
+  tier: 30 days on `backup-data` and off-site.
 - `checkpoints` and `risk` are never promoted:
   [data minimisation](../compliance/data-retention-policy.md#backups-and-data-minimisation).
 - Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
@@ -255,7 +255,7 @@ copies. For `BACKUP_S3_BUCKET=s3://trading-backups/prod`:
 
 ```json
 {"Rules": [
-  {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 31}},
+  {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 30}},
   {"ID": "backup-binlog",  "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mysql/binlog/"},  "Expiration": {"Days": 3}},
   {"ID": "backup-weekly",  "Status": "Enabled", "Filter": {"Prefix": "prod/weekly/"},  "Expiration": {"Days": 85}},
   {"ID": "backup-monthly", "Status": "Enabled", "Filter": {"Prefix": "prod/monthly/"}, "Expiration": {"Days": 1830}}
@@ -280,7 +280,7 @@ rules above, then read them back. `deploy.yml` checks them.
 
 ## Retention job
 
-ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
+ADR-0051. Market data (`market_candles`, `market_tickers`, `market_order_books`, `market_trade_bars`) and `signals` older than their retention (default 1827 days, [ENV.md](ENV.md#mysql-retention-job-adr-0051)) are deleted by `scripts/retention-mysql.sh` in batches with a pause between them. A rerun deletes only what is still too old.
 
 **Kubernetes.** CronJob `db-retention` (`deploy/k8s/jobs/retention-cronjob.yaml`), daily 03:30 UTC, as MySQL user `retention` (SELECT, DELETE on the five tables only), created by `db-migrate-user` from `MYSQL_RETENTION_PASSWORD`; the chart runs that script again after the migrations (hook `db-migrate-grants`), so the grants exist on a new database.
 
@@ -562,7 +562,7 @@ credentials of the cloud account (not the ones stored in the cluster);
    > (enforced by `scripts/backup-config-check.sh`, issue #2599).
 
    If reachable:
-   - keep the **same buckets**: Object Lock (compliance mode; 30-31 days
+   - keep the **same buckets**: Object Lock (compliance mode; 30 days
      default for backups, `AUDIT_RETENTION_DAYS` for anchors) and the
      credentials without delete right stay as they are
      ([Off-site tiers](#off-site-tiers), ADR-0033). Do not create a

@@ -21,6 +21,7 @@ export async function createDecisionConsumerApp() {
 		risk: new RiskClient(tls),
 		audit: new PromotionAudit(createServiceBusClient(ENV)),
 		windowBars: ENV.DECISION_WINDOW_BARS,
+		trainedBarsOnly: ENV.FEATURE_TRAINED_DECISION_BARS,
 		allocatedCapital: ENV.RISK_ALLOCATED_CAPITAL,
 		orderLimits: orderLimitsFromEnv(ENV),
 	});
