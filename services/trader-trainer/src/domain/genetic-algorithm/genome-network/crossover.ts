@@ -1,6 +1,7 @@
 import { DEFAULT_ACTION_SET } from "@trading-model/model-runtime/agent/action-mapper";
 import { crossoverInputMask } from "@trading-model/model-runtime/agent/input-mask";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
+import { encodersOfMask } from "./encoders";
 import type { LayerGenome, NetworkGenome } from "./types";
 
 export function crossoverNetwork(ctx: {
@@ -23,6 +24,11 @@ export function crossoverNetwork(ctx: {
 		left.hiddenLayers.length >= right.hiddenLayers.length
 			? [right.hiddenLayers, left.hiddenLayers]
 			: [left.hiddenLayers, right.hiddenLayers];
+
+	const inputMask =
+		left.inputMask && right.inputMask
+			? crossoverInputMask(left.inputMask, right.inputMask, rng)
+			: undefined;
 
 	const { actionSet: _leftSet, ...leftBase } = left;
 	return {
@@ -47,9 +53,13 @@ export function crossoverNetwork(ctx: {
 			];
 		}),
 		normalization: either(left.normalization, right.normalization),
-		...(left.inputMask &&
-			right.inputMask && {
-				inputMask: crossoverInputMask(left.inputMask, right.inputMask, rng),
+		...(inputMask && { inputMask }),
+		...((left.encoders || right.encoders) && {
+			encoders: encodersOfMask(inputMask, (group) => {
+				const mine = left.encoders?.[group];
+				const theirs = right.encoders?.[group];
+				return mine && theirs ? either(mine, theirs) : (mine ?? theirs);
 			}),
+		}),
 	};
 }

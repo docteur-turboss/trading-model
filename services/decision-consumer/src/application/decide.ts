@@ -1,6 +1,7 @@
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import {
+	ALLOCATOR_MODEL_SYMBOL,
 	type Intent,
 	worstPriceFactor,
 } from "@trading-model/contracts/order-intent";
@@ -25,12 +26,20 @@ import {
 	DECISION_INTENTS_TOTAL,
 	DECISION_PASS_DURATION_SECONDS,
 	DECISION_SKIPPED_TOTAL,
+	DECISION_TARGET_SHORTFALL_TOTAL,
 } from "../config/metrics";
 import {
 	decisionId,
 	type orderLimitsFromEnv,
 	type PromotedModel,
 } from "../domain/decision";
+
+import {
+	type Hierarchy,
+	hierarchySymbols,
+	loadHierarchy,
+	targetShares,
+} from "./hierarchy";
 
 type Trainer = Pick<ModelArtifactReader<ModelManifest>, "manifest" | "weights">;
 type Scraper = Pick<ScraperClient, "candles" | "marketRecords">;
@@ -122,12 +131,23 @@ export function createDecisionTick(deps: {
 	trainedBarsOnly?: boolean;
 	/** Capital of risk-execution (`RISK_ALLOCATED_CAPITAL`): orders are sized on it, not on the manifest's simulated cash. */
 	allocatedCapital: number;
+	/** FEATURE_HIERARCHY_DECISIONS: the promoted `allocator.default` decides its assets from the hierarchy, `highWater` keeps its drawdown peak. */
+	highWater?: {
+		read(
+			version: string
+		): Promise<{ peak: number; equity: number; bar: number } | undefined>;
+		update(
+			version: string,
+			state: { peak: number; equity: number; bar: number }
+		): Promise<number>;
+	};
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
 	orderLimits: ReturnType<typeof orderLimitsFromEnv>;
 	now?: () => number;
 }) {
 	const now = deps.now ?? Date.now;
 	const loaded = new Map<string, Loaded>();
+	const hierarchies = new Map<string, Hierarchy>();
 	/** Symbol -> promoted version refused at load: not read again until a new version is promoted. */
 	const refused = new Map<string, string>();
 	const audited = new Set<string>();
@@ -202,30 +222,33 @@ export function createDecisionTick(deps: {
 		return value;
 	}
 
+	/** Sends the slices of one order; answers the quantity risk-execution did not take, and why. */
 	async function sendSlices(
 		model: PromotedModel,
+		symbol: string,
 		bar: number,
 		side: Intent["side"],
 		quantity: number,
 		price: number
-	): Promise<void> {
+	): Promise<{ remaining: number; reason: string }> {
 		// Slices of at most the per-order caps, valued at the worst price risk-execution can check (no limit price is sent).
 		const { orderNotionalPct, priceBandPct, maxQuantity } = deps.orderLimits;
 		const slice = floor8(
 			Math.min(
 				(orderNotionalPct * deps.allocatedCapital) /
 					(price * worstPriceFactor(priceBandPct)),
-				maxQuantity[model.symbol] ?? Number.POSITIVE_INFINITY
+				maxQuantity[symbol] ?? Number.POSITIVE_INFINITY
 			)
 		);
 		// A cap rounded down to 0 sends nothing: Intent.parse would refuse a zero quantity on every pass.
 		let remaining = slice > 0 ? quantity : 0;
 		let rank = 0;
+		let reason = "";
 		while (remaining > 0) {
 			const part = Math.min(remaining, slice);
 			const sent = await deps.risk.send({
-				decisionId: decisionId(model.symbol, bar, rank++),
-				symbol: model.symbol,
+				decisionId: decisionId(symbol, bar, rank++),
+				symbol,
 				side,
 				quantity: part,
 				referencePrice: price,
@@ -255,10 +278,68 @@ export function createDecisionTick(deps: {
 					decisionId: result.clientOrderId,
 					reason: result.reason,
 				});
+				reason = result.reason ?? result.status;
 				break;
 			}
 			remaining = floor8(remaining - part);
 		}
+		return { remaining, reason };
+	}
+
+	/**
+	 * Target position (ADR-0087 §3): the order is the gap to the real position, a sale never exceeds
+	 * it, a buy fits in what is left of the exposure cap. A failed read throws: no intent, retried next pass.
+	 * Answers the part of the gap that did not go out, and why.
+	 */
+	async function trade(
+		model: PromotedModel,
+		order: {
+			symbol: string;
+			bar: number;
+			intervalMs: number;
+			position: number;
+			price: number;
+			manifest: ModelManifest;
+		}
+	): Promise<{ shortfall: number; reason: string }> {
+		const { symbol, bar, price, position } = order;
+		const held = await deps.risk.position(symbol);
+		// Open orders count as filled (ADR-0087 §3).
+		const gap = position - (held.quantity + held.openBuy - held.openSell);
+		const side = gap > 0 ? "buy" : "sell";
+		const quantity = sized(
+			{ side, quantity: Math.abs(gap) },
+			held,
+			price,
+			order.manifest,
+			deps.allocatedCapital,
+			deps.orderLimits.priceBandPct
+		);
+		// A target of zero closes the position whatever its size.
+		const minQuantity =
+			position === 0 ? 0 : (deps.allocatedCapital * MIN_GAP_FRACTION) / price;
+		if (!(quantity > 0 && quantity >= minQuantity)) {
+			DECISION_INTENTS_TOTAL.inc({
+				outcome: "hold",
+				reason: holdReason(gap, minQuantity),
+			});
+			return { shortfall: 0, reason: "" };
+		}
+		DECISION_BAR_TO_SEND_SECONDS.observe(
+			(now() - bar - order.intervalMs) / 1000
+		);
+		const { remaining, reason } = await sendSlices(
+			model,
+			symbol,
+			bar,
+			side,
+			quantity,
+			price
+		);
+		return {
+			shortfall: floor8(Math.abs(gap) - quantity + remaining),
+			reason: reason || "sized",
+		};
 	}
 
 	async function decide(model: PromotedModel, current: Loaded): Promise<void> {
@@ -319,47 +400,171 @@ export function createDecisionTick(deps: {
 			skipped.delete(model.symbol);
 			return;
 		}
-		// Target position (ADR-0087 §3): the order is the gap to the real position, open orders counted
-		// as filled; a sale never exceeds
-		// what is not already on sale, a buy fits in what is left of the exposure cap.
-		// A failed read throws: no intent, retried next pass.
-		const held = await deps.risk.position(model.symbol);
-		const gap =
-			decision.position - (held.quantity + held.openBuy - held.openSell);
-		const side = gap > 0 ? "buy" : "sell";
-		const quantity = sized(
-			{ side, quantity: Math.abs(gap) },
-			held,
-			decision.price,
+		await trade(model, {
+			symbol: model.symbol,
+			bar,
+			intervalMs,
+			position: decision.position,
+			price: decision.price,
 			manifest,
-			deps.allocatedCapital,
-			deps.orderLimits.priceBandPct
+		});
+		decided.set(model.symbol, bar);
+		skipped.delete(model.symbol);
+	}
+
+	/**
+	 * One bar of the allocator (ADR-0076 §8): the target shares of `replaySectors` over the window, times
+	 * the allocated capital, become orders per asset. Decides every bar, as in training. No peak
+	 * (Redis lost it): no decision. risk-execution stays the authority: what it cuts is counted.
+	 */
+	async function decideHierarchy(
+		model: PromotedModel,
+		hierarchy: Hierarchy,
+		highWater: NonNullable<typeof deps.highWater>
+	): Promise<void> {
+		const { intervalMs } = hierarchy;
+		const bar = Math.floor(now() / intervalMs) * intervalMs - intervalMs;
+		if ((decided.get(model.symbol) ?? 0) >= bar) {
+			return;
+		}
+		const symbols = hierarchySymbols(hierarchy);
+		const candles = new Map(
+			await Promise.all(
+				symbols.map(
+					async (symbol) =>
+						[
+							symbol,
+							await deps.scraper.candles(
+								symbol,
+								bar - deps.windowBars * intervalMs,
+								bar + intervalMs,
+								intervalMs
+							),
+						] as const
+				)
+			)
 		);
-		// A target of zero closes the position whatever its size.
-		const minQuantity =
-			decision.position === 0
-				? 0
-				: (deps.allocatedCapital * MIN_GAP_FRACTION) / decision.price;
-		if (quantity > 0 && quantity >= minQuantity) {
-			DECISION_BAR_TO_SEND_SECONDS.observe((now() - bar - intervalMs) / 1000);
-			await sendSlices(model, bar, side, quantity, decision.price);
-		} else {
-			DECISION_INTENTS_TOTAL.inc({
-				outcome: "hold",
-				reason: holdReason(gap, minQuantity),
+		// Every asset must have the bar: replaySectors plays the bars they all share.
+		if (
+			[...candles.values()].some(
+				(rows) => rows[rows.length - 1]?.timestamp !== bar
+			)
+		) {
+			skip(model, "missing-bar");
+			return;
+		}
+		const start = await highWater.read(model.version);
+		if (start === undefined) {
+			skip(model, "high-water-lost");
+			return;
+		}
+		const { shares, barReturn } = targetShares({
+			hierarchy,
+			candles,
+			capital: deps.allocatedCapital,
+			...start,
+		});
+		// A replica that ran this bar first already stored its equity: never apply the return twice.
+		const equity = start.bar >= bar ? start.equity : start.equity * barReturn;
+		await highWater.update(model.version, {
+			bar,
+			equity,
+			peak: Math.max(start.peak, equity),
+		});
+		for (const { symbol, share } of shares) {
+			const rows = candles.get(symbol) ?? [];
+			const price = Number(rows[rows.length - 1]?.close);
+			const { shortfall, reason } = await trade(model, {
+				symbol,
+				bar,
+				intervalMs,
+				position: (share * deps.allocatedCapital) / price,
+				price,
+				manifest: hierarchy.manifest,
 			});
+			if (shortfall > 0) {
+				DECISION_TARGET_SHORTFALL_TOTAL.inc({ reason });
+				getLogger().warn("Target not reached", {
+					...model,
+					symbol,
+					share,
+					shortfall,
+					reason,
+				});
+			}
 		}
 		decided.set(model.symbol, bar);
 		skipped.delete(model.symbol);
 	}
 
+	/** Loads, audits (fail closed) and decides the allocator; answers the symbols it decides. */
+	async function runAllocator(
+		model: PromotedModel,
+		highWater: NonNullable<typeof deps.highWater>
+	) {
+		let hierarchy = hierarchies.get(model.symbol);
+		if (!hierarchy) {
+			if (refused.get(model.symbol) === model.version) {
+				return [];
+			}
+			const result = await loadHierarchy(deps.trainer, model);
+			if (typeof result === "string") {
+				refused.set(model.symbol, model.version);
+				skip(model, result);
+				return [];
+			}
+			hierarchy = result;
+			hierarchies.set(model.symbol, hierarchy);
+		}
+		if (!audited.has(model.symbol)) {
+			await deps.audit.promotionLoaded({
+				...model,
+				sha256: hierarchy.manifest.weights.sha256,
+			});
+			audited.add(model.symbol);
+		}
+		await decideHierarchy(model, hierarchy, highWater);
+		return hierarchySymbols(hierarchy);
+	}
+
 	return async (): Promise<void> => {
 		const end = DECISION_PASS_DURATION_SECONDS.startTimer();
-		for (const model of deps.promoted) {
+		const { highWater } = deps;
+		const guarded = async (model: PromotedModel, run: () => Promise<void>) => {
 			try {
+				await run();
+			} catch (error) {
+				if (skip(model, "error")) {
+					getLogger().error("Decision failed", {
+						...model,
+						error: normalizeError(error),
+					});
+				}
+			}
+		};
+		// An asset the hierarchy decides is not decided again by its own model on the bar.
+		const covered = new Set<string>();
+		for (const model of deps.promoted) {
+			if (highWater && model.symbol === ALLOCATOR_MODEL_SYMBOL) {
+				await guarded(model, async () => {
+					for (const symbol of await runAllocator(model, highWater)) {
+						covered.add(symbol);
+					}
+				});
+			}
+		}
+		for (const model of deps.promoted) {
+			if (highWater && model.symbol === ALLOCATOR_MODEL_SYMBOL) {
+				continue;
+			}
+			if (covered.has(model.symbol)) {
+				skip(model, "covered-by-hierarchy");
+				continue;
+			}
+			await guarded(model, async () => {
 				const current = await load(model);
 				if (!current) {
-					continue;
+					return;
 				}
 				if (!audited.has(model.symbol)) {
 					await deps.audit.promotionLoaded({
@@ -369,14 +574,7 @@ export function createDecisionTick(deps: {
 					audited.add(model.symbol);
 				}
 				await decide(model, current);
-			} catch (error) {
-				if (skip(model, "error")) {
-					getLogger().error("Decision failed", {
-						...model,
-						error: normalizeError(error),
-					});
-				}
-			}
+			});
 		}
 		end();
 	};

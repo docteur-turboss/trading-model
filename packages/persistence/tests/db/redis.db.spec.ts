@@ -235,6 +235,22 @@ describe("K8s Redis start script (redis.sh)", () => {
 				added,
 			],
 			["decision-consumer", `XADD ${bus}risk.order.transitioned * m 1`, denied],
+			// High-water mark of the allocator (ADR-0076 §8): its own prefix only, through MGET and a script.
+			[
+				"decision-consumer",
+				"EVAL return(redis.call('SET',KEYS[1],'1')) 1 trading-model:decision-consumer:hwm:v1",
+				/^OK$/,
+			],
+			[
+				"decision-consumer",
+				"MGET trading-model:decision-consumer:hwm:v1",
+				/^1$/,
+			],
+			[
+				"decision-consumer",
+				`EVAL return(redis.call('SET',KEYS[1],'1')) 1 ${own}`,
+				denied,
+			],
 			[
 				"audit-logger",
 				`XGROUP DESTROY ${bus}training.model.published model-evaluator`,

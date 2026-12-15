@@ -42,7 +42,7 @@ Every limit has a hard ceiling in code that configuration cannot raise, and a co
 
 | Check | Rule | Trigger | Proof |
 | --- | --- | --- | --- |
-| Admitted model | The intent names its source model (symbol and version); rejected unless that model's manifest has `admission.admissible: true` (ADR-0069). Applies even when the decision consumer already filters (ADR-0049 §1.4) | Every intent | Spec: intent from a non-admissible model rejected |
+| Admitted model | The intent names its source model (symbol and version) and that model's symbol is the intent's symbol, or `allocator.default` (the promoted allocator of ADR-0076 §8, any instrument of the list); rejected unless that model's manifest has `admission.admissible: true` (ADR-0069). Applies even when the decision consumer already filters (ADR-0049 §1.4) | Every intent | Spec: intent from a non-admissible model rejected |
 | Allowed instruments | Allow-list of symbols; anything else rejected. Spot only: margin, futures and short selling need their own ADR | Every intent | Spec: unlisted symbol rejected |
 | Max size per order | Quantity and notional (quantity × reference price) caps per instrument | Every intent | Spec: cap + 1 rejected, cap accepted; config above the hard ceiling refuses to start |
 | Price band | Limit price within a band around the reference price; no order without a reference price; no market order: an intent without a limit price is sent at the marketable limit the service computes from the price it reads (buy × (1 + band), sell × (1 − band)), and every amount is checked at that limit (issue #2803) | Every intent | Spec: price outside the band rejected; missing reference rejected; an intent without a limit is sent at the band edge |

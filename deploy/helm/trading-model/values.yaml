@@ -179,6 +179,7 @@ services:
       DECISION_TICK_MS: "10000"
       DECISION_WINDOW_BARS: "500"
       FEATURE_TRAINED_DECISION_BARS: "false"
+      FEATURE_HIERARCHY_DECISIONS: "false"
       RISK_INSTRUMENTS: *riskInstruments
       RISK_LIMITS_JSON: *riskLimits
       RISK_ALLOCATED_CAPITAL: *riskCapital
@@ -421,6 +422,7 @@ services:
       # Feature flag (ADR-0039): true lets the GA choose the action space (partial order sizes)
       FEATURE_ACTION_SPACE_GENE: "false"
       FEATURE_TOPOLOGY_GENES: "false"
+      FEATURE_SHARED_ENCODERS: "false"
       FEATURE_ANALYST_SIGNAL_VECTOR: "false"
       FEATURE_EVENT_DRIVEN_DECISIONS: "false"
       FEATURE_ANCHORED_EVENT_DECISIONS: "false"
@@ -438,7 +440,7 @@ services:
 
 persistentVolumeClaims:
   # Unmounted since #3976, declared only where it exists: Helm cannot roll back to a release listing a
-  # kept PVC that the current one dropped. shortcut: remove after v3.8.0 (delete the PVC first).
+  # kept PVC that the current one dropped. shortcut: remove once no N-1 release lists it (v3.9.0 still does; delete the PVC first).
   model-evaluations-pvc:
     component: model-evaluator
     onlyIfExists: true

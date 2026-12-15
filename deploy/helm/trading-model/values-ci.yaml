@@ -14,7 +14,7 @@ services:
   decision-consumer:
     resources: {requests: {cpu: 13m}}
     # No model is promoted in CI: boots the service with the flag on (#4182).
-    config: {FEATURE_TRAINED_DECISION_BARS: "true"}
+    config: {FEATURE_TRAINED_DECISION_BARS: "true", FEATURE_HIERARCHY_DECISIONS: "true"}
   edge-proxy: {resources: {requests: {cpu: 13m}}}
   financial-scraper:
     resources: {requests: {cpu: 25m}}

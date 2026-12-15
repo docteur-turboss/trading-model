@@ -1,4 +1,8 @@
 import { createDbConfigFromEnv } from "@trading-model/persistence/mysql-env";
+import {
+	createPingPool,
+	pingDatabase as ping,
+} from "@trading-model/persistence/mysql-ping";
 import { createPool, type Pool } from "mysql2";
 
 /** HTTP callers give up at 10 s (gateway, HttpClient default): the server aborts the SELECT then. */
@@ -59,24 +63,11 @@ POOL.getConnection = ((cb: Parameters<Pool["getConnection"]>[0]) => {
 }) as Pool["getConnection"];
 
 // Readiness has its own connection: slow reads filling POOL must not mark every replica unready.
-const PING_POOL: Pool = createPool({
-	...createDbConfigFromEnv(),
-	connectionLimit: 1,
-	connectTimeout: PING_TIMEOUT_MS,
-});
+const PING_POOL = createPingPool(PING_TIMEOUT_MS);
 
 /** Runs `SELECT 1` outside the query pool; rejects when MySQL does not answer. */
-export async function pingDatabase(): Promise<void> {
-	const connection = await PING_POOL.promise().getConnection();
-	try {
-		await connection.query({ sql: "SELECT 1", timeout: PING_TIMEOUT_MS });
-	} catch (error) {
-		// A timed-out query still occupies the connection: drop it, the next ping reconnects.
-		connection.destroy();
-		throw error;
-	}
-	connection.release();
-}
+export const pingDatabase = (): Promise<void> =>
+	ping(PING_POOL, PING_TIMEOUT_MS);
 
 export const DATABASE = POOL;
 
@@ -85,5 +76,5 @@ export const DATABASE = POOL;
  * alive, so the process would only end at SIGKILL (the grace period).
  */
 export async function closeDatabase(): Promise<void> {
-	await Promise.all([POOL.promise().end(), PING_POOL.promise().end()]);
+	await Promise.all([POOL.promise().end(), PING_POOL.end()]);
 }

@@ -1,0 +1,398 @@
+import { createHash } from "node:crypto";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+
+const warn = jest.fn();
+jest.mock("@trading-model/contracts/logger-registry", () => ({
+	getLogger: () => ({ warn, error: jest.fn(), info: jest.fn() }),
+}));
+
+import type { CandleData } from "@trading-model/contracts/market-data.types";
+import { FEATURE_DIM } from "@trading-model/model-runtime/feature-vector-codec";
+import {
+	ActivationType,
+	NormalisationType,
+} from "@trading-model/model-runtime/neural-network/type";
+import {
+	allocatorInputDim,
+	managerInputDim,
+	replaySectors,
+} from "@trading-model/model-runtime/sector-replay";
+import { HighWaterMark } from "../../src/adapters/outbound/high-water-mark";
+import { createDecisionTick } from "../../src/application/decide";
+import {
+	DECISION_INTENTS_TOTAL,
+	DECISION_SKIPPED_TOTAL,
+	DECISION_TARGET_SHORTFALL_TOTAL,
+} from "../../src/config/metrics";
+
+const T0 = 1_699_999_980_000;
+const MINUTE = 60_000;
+const BARS = 300;
+const BAR = T0 + (BARS - 1) * MINUTE;
+const NOW = BAR + MINUTE + 5_000;
+const CAPITAL = 1_000;
+const WIDTH = 5;
+const SYMBOLS = ["A", "B"];
+const LIMITS = { maxExposureFraction: 1, maxConcentration: 0.4 };
+const SIMULATOR = {
+	initialCash: CAPITAL,
+	feeRate: 0.001,
+	executionCostRate: 0.0005,
+	tradeFraction: 0.1,
+	observePosition: false,
+};
+
+function network(inputDim: number, outputDim: number, seed: number) {
+	const hidden = 3;
+	const weights = Float32Array.from(
+		{ length: inputDim * hidden + hidden + hidden * outputDim + outputDim },
+		(_, idx) => Math.sin(idx * 1.3 + seed)
+	);
+	return {
+		weights,
+		genome: {
+			network: {
+				inputDim,
+				outputDim,
+				hiddenLayers: [{ neurons: hidden, activation: ActivationType.Tanh }],
+				normalization: NormalisationType.None,
+			},
+			rl: { horizon: { frameSkip: 1 } },
+		},
+	};
+}
+
+const candlesOf = (phase: number): CandleData[] =>
+	Array.from({ length: BARS }, (_, idx) => {
+		const price = 100 + 8 * Math.sin(idx / 5 + phase) + idx / 20;
+		return {
+			timestamp: T0 + idx * MINUTE,
+			closeTimestamp: T0 + idx * MINUTE + MINUTE - 1,
+			open: price - 0.3,
+			high: price + 0.7,
+			low: price - 1,
+			close: price,
+			volume: 1000 + 300 * Math.cos(idx + phase),
+		} as unknown as CandleData;
+	});
+const CANDLES: Record<string, CandleData[]> = {
+	A: candlesOf(0),
+	B: candlesOf(1),
+};
+
+const analysts = SYMBOLS.map((symbol, idx) => ({
+	symbol: `analyst.${symbol}`,
+	version: `a${idx}`,
+	net: network(FEATURE_DIM, WIDTH, idx),
+}));
+const manager = network(managerInputDim(WIDTH, "mean"), 2, 9);
+const allocator = network(allocatorInputDim([WIDTH]), 2, 5);
+
+const sha = (weights: Float32Array) =>
+	createHash("sha256").update(new Uint8Array(weights.buffer)).digest("hex");
+
+function entry(
+	symbol: string,
+	version: string,
+	net: ReturnType<typeof network>,
+	extra: object = {}
+) {
+	return {
+		manifest: {
+			symbol,
+			version,
+			weights: { sha256: sha(net.weights), length: net.weights.length },
+			genome: net.genome,
+			...extra,
+		},
+		bytes: new Uint8Array(net.weights.buffer),
+	};
+}
+
+function store(over: { admissible?: boolean; badAnalyst?: boolean } = {}) {
+	const entries = [
+		entry("allocator.default", "v1", allocator, {
+			role: "allocator",
+			components: [{ symbol: "sector.s", version: "s1" }],
+			admission: { admissible: over.admissible ?? true },
+			riskLimits: LIMITS,
+			replay: { intervalMs: MINUTE, simulator: SIMULATOR },
+		}),
+		entry("sector.s", "s1", manager, {
+			role: "sector",
+			pooling: "mean",
+			components: analysts.map(({ symbol, version }) => ({ symbol, version })),
+		}),
+		...analysts.map(({ symbol, version, net }) =>
+			entry(symbol, version, net, { role: "analyst" })
+		),
+	];
+	if (over.badAnalyst) {
+		entries[2].bytes = new Uint8Array(entries[2].bytes.length);
+	}
+	const find = (symbol: string, version: string) =>
+		entries.find(
+			(e) => e.manifest.symbol === symbol && e.manifest.version === version
+		);
+	return {
+		manifest: jest.fn<(...args: any[]) => any>(
+			async (symbol: string, version: string) => find(symbol, version)?.manifest
+		),
+		weights: jest.fn<(...args: any[]) => any>(
+			async (symbol: string, version: string) => ({
+				bytes: find(symbol, version)?.bytes,
+			})
+		),
+	};
+}
+
+function build(
+	over: {
+		trainer?: ReturnType<typeof store>;
+		send?: () => Promise<object>;
+		peak?: { peak: number; equity: number; bar: number } | undefined;
+		promoted?: { symbol: string; version: string }[];
+	} = {}
+) {
+	const risk = {
+		position: jest.fn<(...args: any[]) => any>(async () => ({
+			quantity: 0,
+			openBuy: 0,
+			openSell: 0,
+		})),
+		send: jest.fn<(...args: any[]) => any>(
+			over.send ?? (async () => ({ status: "accepted", clientOrderId: "o" }))
+		),
+	};
+	const highWater = {
+		read: jest.fn<(...args: any[]) => any>(async () =>
+			"peak" in over ? over.peak : { peak: 1, equity: 1, bar: 0 }
+		),
+		update: jest.fn<(...args: any[]) => any>(async () => 1),
+	};
+	const tick = createDecisionTick({
+		promoted: over.promoted ?? [{ symbol: "allocator.default", version: "v1" }],
+		trainer: over.trainer ?? store(),
+		scraper: {
+			marketRecords: jest.fn<(...args: any[]) => any>(),
+			candles: jest.fn<(...args: any[]) => any>(
+				async (symbol: string, from: number, to: number) =>
+					CANDLES[symbol].filter((c) => c.timestamp >= from && c.timestamp < to)
+			),
+		},
+		risk,
+		audit: { promotionLoaded: jest.fn<(...args: any[]) => any>() },
+		windowBars: BARS,
+		allocatedCapital: CAPITAL,
+		orderLimits: { orderNotionalPct: 1, priceBandPct: 0.01, maxQuantity: {} },
+		highWater,
+		now: () => NOW,
+	});
+	return { tick, risk, highWater };
+}
+
+/** The target shares of `replaySectors` itself on the same series. */
+function replayed() {
+	let last: { symbol: string; share: number }[] = [];
+	replaySectors({
+		sectors: [
+			{
+				manager,
+				pooling: "mean",
+				assets: analysts.map(({ symbol, net }, idx) => ({
+					symbol,
+					analyst: net,
+					candles: CANDLES[SYMBOLS[idx]],
+				})),
+			},
+		],
+		allocator: { network: allocator, limits: LIMITS },
+		testFrom: 0,
+		simulator: { ...SIMULATOR, maxExposureFraction: 1 },
+		onBar: ({ targets }) => {
+			last = targets.map((t) => ({ ...t }));
+		},
+	});
+	return last;
+}
+
+const counts = async (metric: typeof DECISION_SKIPPED_TOTAL) =>
+	(await metric.get()).values;
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	DECISION_INTENTS_TOTAL.reset();
+	DECISION_SKIPPED_TOTAL.reset();
+	DECISION_TARGET_SHORTFALL_TOTAL.reset();
+});
+
+describe("hierarchy decisions (ADR-0076 §8)", () => {
+	it("orders the target weights of replaySectors, as allocator.default", async () => {
+		const { tick, risk, highWater } = build();
+		await tick();
+		const targets = replayed();
+		expect(targets.some((t) => t.share > 0)).toBe(true);
+		expect(risk.send).toHaveBeenCalledTimes(targets.length);
+		for (const { symbol, share } of targets) {
+			const market = symbol.replace("analyst.", "");
+			const price = Number(CANDLES[market][BARS - 1].close);
+			const sent = risk.send.mock.calls
+				.map(([intent]) => intent as any)
+				.find((intent) => intent.symbol === market);
+			expect(sent.model).toEqual({
+				symbol: "allocator.default",
+				version: "v1",
+			});
+			expect(sent.side).toBe("buy");
+			expect(sent.quantity).toBeCloseTo((share * CAPITAL) / price, 6);
+			expect(sent.decisionId).toBe(`${market}:${BAR}`);
+		}
+		expect(highWater.update).toHaveBeenCalledWith(
+			"v1",
+			expect.objectContaining({ equity: expect.any(Number) })
+		);
+		await tick();
+		expect(risk.send).toHaveBeenCalledTimes(targets.length);
+	});
+
+	it("starts the drawdown from the followed equity: a past gain is no drawdown", async () => {
+		const fresh = build();
+		await fresh.tick();
+		const gained = build({ peak: { peak: 1.3, equity: 1.3, bar: 0 } });
+		await gained.tick();
+		expect(gained.risk.send.mock.calls).toEqual(fresh.risk.send.mock.calls);
+		const [, stored] = gained.highWater.update.mock.calls[0];
+		const [, first] = fresh.highWater.update.mock.calls[0];
+		expect(stored.equity).toBeCloseTo(1.3 * first.equity, 9);
+		expect(stored.peak).toBeGreaterThanOrEqual(1.3);
+	});
+
+	it("decides nothing for an allocator that is not admissible", async () => {
+		const { tick, risk } = build({ trainer: store({ admissible: false }) });
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "not-admissible" } }),
+		]);
+	});
+
+	it("decides nothing when a component fails its sha256", async () => {
+		const { tick, risk } = build({ trainer: store({ badAnalyst: true }) });
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "error" } }),
+		]);
+	});
+
+	it("decides nothing when the high-water mark is lost", async () => {
+		const { tick, risk, highWater } = build({ peak: undefined });
+		await tick();
+		expect(risk.send).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({ labels: { reason: "high-water-lost" } }),
+		]);
+	});
+
+	it("never decides an asset twice on a bar: its own model stays out", async () => {
+		const trainer = store();
+		const { tick, risk } = build({
+			trainer,
+			promoted: [
+				{ symbol: "A", version: "v9" },
+				{ symbol: "allocator.default", version: "v1" },
+			],
+		});
+		await tick();
+		expect(trainer.manifest).not.toHaveBeenCalledWith("A", "v9");
+		const ids = risk.send.mock.calls.map(
+			([intent]) => (intent as any).decisionId
+		);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
+			expect.objectContaining({
+				labels: { reason: "covered-by-hierarchy" },
+				value: 1,
+			}),
+		]);
+	});
+
+	it("counts and logs the target risk-execution did not let through", async () => {
+		const { tick } = build({
+			send: async () => ({
+				status: "rejected",
+				clientOrderId: "o",
+				reason: "max_notional",
+			}),
+		});
+		await tick();
+		expect(await counts(DECISION_TARGET_SHORTFALL_TOTAL)).toEqual([
+			expect.objectContaining({
+				labels: { reason: "max_notional" },
+				value: SYMBOLS.length,
+			}),
+		]);
+		expect(warn).toHaveBeenCalledWith(
+			"Target not reached",
+			expect.objectContaining({ reason: "max_notional" })
+		);
+	});
+});
+
+describe("high-water mark", () => {
+	const redis = () => {
+		const kv = new Map<string, string>();
+		return {
+			kv,
+			mget: async (...keys: string[]) => keys.map((key) => kv.get(key) ?? null),
+			// The Lua script, played in memory.
+			eval: async (
+				_s: string,
+				_n: number,
+				k1: string,
+				k2: string,
+				k3: string,
+				version: string,
+				bar: string,
+				equity: string,
+				value: string
+			) => {
+				const cur = kv.get(k1);
+				const known = kv.get(k2) === version;
+				if (cur === undefined && known) {
+					return null;
+				}
+				const peak =
+					cur !== undefined && Number(cur) >= Number(value) ? cur : value;
+				kv.set(k1, peak);
+				if (Number(bar) > Number(kv.get(k3)?.split(" ")[0] ?? -1)) {
+					kv.set(k3, `${bar} ${equity}`);
+				}
+				kv.set(k2, version);
+				return peak;
+			},
+		};
+	};
+
+	it("starts a version at 1, never lowers the peak, keeps the newest equity, refuses a lost state", async () => {
+		const store = redis();
+		const hwm = new HighWaterMark(store);
+		const start = { peak: 1, equity: 1, bar: 0 };
+		expect(await hwm.read("v1")).toEqual(start);
+		expect(await hwm.update("v1", { peak: 1.2, equity: 1.2, bar: 10 })).toBe(
+			1.2
+		);
+		// Older bar: the peak is unchanged and the equity of bar 10 stays.
+		expect(await hwm.update("v1", { peak: 1.1, equity: 1.1, bar: 5 })).toBe(
+			1.2
+		);
+		expect(await hwm.read("v1")).toEqual({ peak: 1.2, equity: 1.2, bar: 10 });
+		expect(await hwm.read("v2")).toEqual(start);
+		store.kv.delete("trading-model:decision-consumer:hwm:v1");
+		expect(await hwm.read("v1")).toBeUndefined();
+		await expect(
+			hwm.update("v1", { peak: 1.3, equity: 1.3, bar: 11 })
+		).rejects.toThrow("is lost");
+	});
+});

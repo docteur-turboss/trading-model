@@ -104,6 +104,8 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_ACTION_SPACE_GENE: featureFlag(false),
 	/** Feature flag (ADR-0039): true bounds the evolved depth and width (ADR-0076 §4). */
 	FEATURE_TOPOLOGY_GENES: featureFlag(false),
+	/** Feature flag (ADR-0039): true evolves one encoder per input group (vector size, depth, width; ADR-0076 step 2). */
+	FEATURE_SHARED_ENCODERS: featureFlag(false),
 	/** Feature flag (ADR-0039): true makes the agent decide on market events, not every bar (ADR-0076 §5). */
 	FEATURE_EVENT_DRIVEN_DECISIONS: featureFlag(false),
 	/** Feature flag (ADR-0039): with the previous one, event decisions read a bounded history (ADR-0076 §5). */

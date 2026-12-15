@@ -35,14 +35,14 @@ acl_args() {
 	bus_user audit-logger "${REDIS_AUDIT_LOGGER_PASSWORD:-}" "audit.heartbeat audit.gap.detected dlq.entry.added dlq.replay.completed dlq.entries.deleted" "audit.heartbeat audit.gap.detected training.model.published dlq.entry.added dlq.replay.completed dlq.entries.deleted risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed risk.kill-switch.rearm-refused risk.limits.loaded risk.promotion.loaded decision.promotion.loaded"
 	bus_user trader-trainer "${REDIS_TRADER_TRAINER_PASSWORD:-}" "training.model.published" ""
 	bus_user risk-execution "${REDIS_RISK_EXECUTION_PASSWORD:-}" "risk.order.transitioned risk.kill-switch.engaged risk.kill-switch.rearmed risk.kill-switch.rearm-refused risk.limits.loaded" ""
-	bus_user decision-consumer "${REDIS_DECISION_CONSUMER_PASSWORD:-}" "decision.promotion.loaded risk.promotion.loaded" ""
+	bus_user decision-consumer "${REDIS_DECISION_CONSUMER_PASSWORD:-}" "decision.promotion.loaded risk.promotion.loaded" "" "(%RW~trading-model:decision-consumer:* +mget +get +set +eval)"
 	bus_user model-evaluator "${REDIS_MODEL_EVALUATOR_PASSWORD:-}" "dlq.entry.added" "training.model.published"
 	# The redis_exporter sidecar (issue #601): INFO, latency and slowlog, no key, no CONFIG GET.
 	[ -z "${REDIS_EXPORTER_PASSWORD:-}" ] ||
 		print_args --user exporter on ">$REDIS_EXPORTER_PASSWORD" -@all +ping +info "+client|setname" "+slowlog|get" "+slowlog|len" "+latency|latest" "+latency|histogram"
 }
 
-# $1 user, $2 password, $3 topics published, $4 topics subscribed. Every user also gets
+# $1 user, $2 password, $3 topics published, $4 topics subscribed, $5 (optional) one more selector. Every user also gets
 # what ioredis sends on connect (INFO, ROLE, CLIENT SETNAME/SETINFO) and PING. A selector per
 # stream (Redis 7): the journal of a published topic is written, that of a
 # subscribed topic is read and acknowledged, its dead stream is written.
@@ -50,6 +50,7 @@ bus_user() {
 	[ -n "$2" ] || return 0
 	prefix="trading-model:message-manager"
 	print_args --user "$1" on ">$2" -@all "~$prefix:journal-groups" +ping +info +role "+client|setname" "+client|setinfo" +multi +exec +sadd +smembers
+	[ -z "${5:-}" ] || print_args "$5"
 	for topic in $3; do
 		print_args "(%RW~$prefix:journal:$topic +xadd +xdel +xgroup|create +xinfo)"
 	done

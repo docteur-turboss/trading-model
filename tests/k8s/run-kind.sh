@@ -1149,7 +1149,7 @@ verify_backup() {
 		$KN scale deployment "$writer" --replicas=0
 	done
 	# financial-scraper drains its candle backlog on shutdown
-	# (terminationGracePeriodSeconds: 360): a writer still running would write
+	# (terminationGracePeriodSeconds: 60): a writer still running would write
 	# after the instant, or during the restore.
 	for writer in $WRITERS; do
 		$KN wait --for=delete pod -l "app.kubernetes.io/component=$writer" --timeout=420s || true

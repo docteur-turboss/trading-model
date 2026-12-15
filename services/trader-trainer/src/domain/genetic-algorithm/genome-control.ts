@@ -67,6 +67,8 @@ export interface GAControlGenome {
 	actionSetGene?: boolean;
 	/** FEATURE_TOPOLOGY_GENES (ADR-0039): depth and layer width evolve within fixed bounds. Absent: unbounded as before. */
 	topologyGene?: boolean;
+	/** FEATURE_SHARED_ENCODERS (ADR-0076 step 2): one encoder gene per active input group. Absent: none. */
+	encoderGene?: boolean;
 }
 
 export function createCrossoverGenome(): CrossoverGenome {

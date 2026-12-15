@@ -151,11 +151,19 @@ export const ModelManifestSchema = z.object({
 		})
 		.optional(),
 	/** ADR-0076 step 4: `analyst` = class outputs of `analyst.<symbol>` (bounds in `genome.analyst`), `sector` = a manager over `components`, `allocator` = a portfolio allocator over sector `components`; absent = an asset model (N-1 readers ignore it). */
-	role: z.enum(["asset", "analyst", "sector", "allocator"]).optional(),
-	/** Analysts of a sector, by `(symbol, version)`; older manifests list other components without a `symbol`. */
+	role: z
+		.enum(["asset", "analyst", "sector", "allocator", "encoder"])
+		.optional(),
+	/** Analysts of a sector, by `(symbol, version)`; older manifests list other components without a `symbol`. An asset model names its encoders by `(role: "encoder", id, version, sha256)` (ADR-0076 §7): immutable, so replacing an encoder never changes it. */
 	components: z
 		.array(
-			z.looseObject({ symbol: z.string().optional(), version: z.string() })
+			z.looseObject({
+				symbol: z.string().optional(),
+				version: z.string(),
+				role: z.string().optional(),
+				id: z.string().optional(),
+				sha256: z.string().optional(),
+			})
 		)
 		.optional(),
 	/** How a sector manager pools its analysts' signals; absent: `mean+max`. */
