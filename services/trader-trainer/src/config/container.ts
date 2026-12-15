@@ -181,7 +181,8 @@ export function createTraderTrainerContainer(
 		history: {
 			loadWindow: (symbol, at, size) =>
 				(dailyCosts.has(symbol) ? bars : history).loadWindow(symbol, at, size),
-			orderBooks: (symbol, from, to) => history.orderBooks(symbol, from, to),
+			marketRecords: (symbol, from, to) =>
+				history.marketRecords(symbol, from, to),
 		},
 		windowing: training,
 		signals: {

@@ -23,7 +23,7 @@ import {
 	contiguousCandles,
 	isConsistentCandle,
 } from "./features/feature-builder";
-import { addMarketGroups, type BookSummary } from "./features/market-groups";
+import { addMarketGroups, type MarketRecords } from "./features/market-groups";
 import { FeedForwardEngine } from "./neural-network/feed-forward-engine";
 import { setWeights } from "./neural-network/network-serialization";
 import {
@@ -237,16 +237,16 @@ export function decideOnLastBar(input: {
 	weights: Float32Array;
 	simulator: SimulatorParams;
 	candles: CandleData[];
-	/** Set for a model that reads the market groups (ADR-0099), with the books of the window. */
-	books?: readonly BookSummary[];
+	/** Set for a model that reads the market groups (ADR-0099), with the records of the window. */
+	records?: MarketRecords;
 }): LastBarDecision | undefined {
 	const window = cleanCandles(input.candles);
 	if (window.length < MIN_DECISION_BARS) {
 		return undefined;
 	}
 	const steps = candleSteps(window);
-	if (input.books) {
-		addMarketGroups(steps, window, input.books);
+	if (input.records) {
+		addMarketGroups(steps, window, input.records);
 	}
 	const last = steps[steps.length - 1];
 	const agent = greedyAgent(input.genome, input.weights, input.simulator);

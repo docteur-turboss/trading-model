@@ -1,6 +1,9 @@
 import type { Pool, RowDataPacket } from "mysql2";
 import type { MarketDataPage } from "../../../../domain/market-data.types";
 
+/** Client-side bound of a batch upsert (`max_execution_time` covers SELECTs only); idempotent, so a cut is retried by the next cycle. */
+const UPSERT_TIMEOUT_MS = 30_000;
+
 /**
  * Build the batch upsert of a market table: one multi-row
  * `INSERT ... ON DUPLICATE KEY UPDATE`, each `update` column taking the new value.
@@ -23,7 +26,9 @@ export function defineUpsert<Item>(spec: {
 		if (!data.length) {
 			return;
 		}
-		await db.promise().query(sql, [data.map(spec.mapRow)]);
+		await db
+			.promise()
+			.query({ sql, timeout: UPSERT_TIMEOUT_MS }, [data.map(spec.mapRow)]);
 	};
 }
 

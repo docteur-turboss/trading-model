@@ -45,6 +45,10 @@ export const MARKET_GROUPS = [
 		name: "order-book",
 		fields: BOOK_FIELDS.map((field) => `OrderBook:${field}`),
 	},
+	{
+		name: "trades",
+		fields: ["Trades:BuyShare", "Trades:MeanSize", "Trades:MaxSize"],
+	},
 ];
 
 export const MARKET_GROUP_FIELDS = MARKET_GROUPS.flatMap(
@@ -78,13 +82,34 @@ function aggregate(candles: CandleData[], minutes: number): CandleData[] {
 	return bars;
 }
 
-/** What the group keeps of a stored book: the book itself is too large to hold for a training window. */
-export interface BookSummary {
+/** What a group keeps of a stored record: a book itself is too large to hold for a training window. */
+export interface RecordSummary {
 	timestamp: number;
-	/** Spread over mid, then the top-10 and top-100 imbalances. */
+	/** Read as they are. */
 	ratios: number[];
-	/** Bid and ask quantity of the top 10 levels. */
+	/** Read over their mean of the 24 h up to the record. */
 	quantities: [number, number];
+}
+
+/** The stored records the `order-book` and `trades` groups read, oldest first. */
+export interface MarketRecords {
+	books: readonly RecordSummary[];
+	trades: readonly RecordSummary[];
+}
+
+/** Taker buy share of the volume, then the mean and largest trade size. */
+export function summarizeTradeBar(bar: {
+	timestamp: number;
+	tradeCount: number;
+	volume: number;
+	buyVolume: number;
+	maxTradeQuantity: number;
+}): RecordSummary {
+	return {
+		timestamp: bar.timestamp,
+		ratios: [bar.buyVolume / (bar.volume || 1)],
+		quantities: [bar.volume / (bar.tradeCount || 1), bar.maxTradeQuantity],
+	};
 }
 
 export function summarizeBook({
@@ -95,7 +120,7 @@ export function summarizeBook({
 	timestamp: number;
 	bids: [number, number][];
 	asks: [number, number][];
-}): BookSummary {
+}): RecordSummary {
 	const quantity = (side: [number, number][], levels: number) =>
 		side.slice(0, levels).reduce((sum, level) => sum + level[1], 0);
 	const imbalance = (levels: number) => {
@@ -128,40 +153,58 @@ function higherInputs(bars: CandleData[], end: number): Float32Array {
 		.subarray(0, CANDLE_WIDTH);
 }
 
-/** The book inputs of each summary: ratios, then quantities over their mean of the 24 h up to it. */
-function bookInputs(books: readonly BookSummary[]): number[][] {
+/** The inputs of each summary: ratios, then quantities over their mean of the 24 h up to it. */
+function recordInputs(records: readonly RecordSummary[]): number[][] {
 	const sums = [0, 0];
 	let first = 0;
-	return books.map((book, idx) => {
-		sums[0] += book.quantities[0];
-		sums[1] += book.quantities[1];
-		for (; books[first].timestamp <= book.timestamp - DAY_MS; first++) {
-			sums[0] -= books[first].quantities[0];
-			sums[1] -= books[first].quantities[1];
+	return records.map((record, idx) => {
+		sums[0] += record.quantities[0];
+		sums[1] += record.quantities[1];
+		for (; records[first].timestamp <= record.timestamp - DAY_MS; first++) {
+			sums[0] -= records[first].quantities[0];
+			sums[1] -= records[first].quantities[1];
 		}
 		const count = idx - first + 1;
 		return [
-			...book.ratios,
-			...book.quantities.map(
+			...record.ratios,
+			...record.quantities.map(
 				(value, side) => value / (sums[side] / count || 1)
 			),
 		];
 	});
 }
 
+/** Writes at `offset` the latest record opened by a close, at most `maxAge` before it. */
+function recordReader(
+	records: readonly RecordSummary[],
+	maxAge: number,
+	offset: number
+): (close: number, extra: Float32Array) => void {
+	const inputs = recordInputs(records);
+	let next = 0;
+	return (close, extra) => {
+		while (next < records.length && records[next].timestamp <= close) {
+			next++;
+		}
+		if (next > 0 && close - records[next - 1].timestamp <= maxAge) {
+			extra.set(inputs[next - 1], offset);
+		}
+	};
+}
+
 /**
  * Appends every market group to each step's extra inputs (after the signals),
  * from what was known at the close of its bar (ADR-0030): the last closed
- * higher-cadence candle and the latest book taken before the close and at most
- * 5 min old, normalised on a fixed history (MARKET_LOOKBACK_BARS), so that the
+ * higher-cadence candle, the latest book taken before the close and at most
+ * 5 min old, and the trades of the bar's own minute, normalised on a fixed history (MARKET_LOOKBACK_BARS), so that the
  * trainer and a decision read the same values. A group without that history
  * reads zeros. `candles`: the gap-free one-minute series the steps were built
- * from (step `i` is candle `i + 1`); `books`: oldest first.
+ * from (step `i` is candle `i + 1`).
  */
 export function addMarketGroups(
 	steps: readonly Pick<CandleStep, "features">[],
 	candles: CandleData[],
-	books: readonly BookSummary[] = []
+	{ books, trades }: MarketRecords = { books: [], trades: [] }
 ): void {
 	const higher = CANDLE_MINUTES.map((minutes) => ({
 		bars: aggregate(candles, minutes),
@@ -169,8 +212,12 @@ export function addMarketGroups(
 		next: 0,
 		inputs: undefined as Float32Array | undefined,
 	}));
-	const perBook = bookInputs(books);
-	let book = 0;
+	const bookStart = higher.length * CANDLE_WIDTH;
+	const readers = [
+		recordReader(books, BOOK_MAX_AGE_MS, bookStart),
+		// A trade bar is stamped with its minute's open: only the step's own minute.
+		recordReader(trades, MINUTE_MS - 1, bookStart + BOOK_FIELDS.length),
+	];
 	steps.forEach((step, idx) => {
 		const close = candles[idx + 1].closeTimestamp;
 		const extra = new Float32Array(MARKET_GROUP_FIELDS.length);
@@ -189,11 +236,8 @@ export function addMarketGroups(
 				extra.set(series.inputs, group * CANDLE_WIDTH);
 			}
 		});
-		while (book < books.length && books[book].timestamp <= close) {
-			book++;
-		}
-		if (book > 0 && close - books[book - 1].timestamp <= BOOK_MAX_AGE_MS) {
-			extra.set(perBook[book - 1], higher.length * CANDLE_WIDTH);
+		for (const read of readers) {
+			read(close, extra);
 		}
 		step.features.signals = new Float32Array([
 			...step.features.signals,

@@ -4,7 +4,10 @@ const STOP = jest.fn<(...args: any[]) => any>();
 const MOCK_SCHEDULE = jest.fn<(...args: any[]) => any>(() => ({ stop: STOP }));
 jest.mock("node-cron", () => ({ schedule: MOCK_SCHEDULE }));
 
-const MOCK_LOGGER = { warn: jest.fn<(...args: any[]) => any>() };
+const MOCK_LOGGER = {
+	warn: jest.fn<(...args: any[]) => any>(),
+	error: jest.fn<(...args: any[]) => any>(),
+};
 jest.mock("@trading-model/runtime-http/logger", () => ({
 	logger: MOCK_LOGGER,
 }));
@@ -58,6 +61,24 @@ describe("SignalCronScheduler", () => {
 		);
 		release();
 		await first;
+	});
+
+	it("abandons a collection past 3 periods and runs the next tick", async () => {
+		jest.useFakeTimers();
+		try {
+			new SignalCronScheduler([FAST], { collect }).start();
+			void tick(0)();
+			const stuck = collect.mock.calls[0][1] as AbortSignal;
+
+			jest.advanceTimersByTime(15 * 60_000);
+			void tick(0)();
+
+			expect(stuck.aborted).toBe(true);
+			expect(collect).toHaveBeenCalledTimes(2);
+			release();
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 
 	it("stops the tasks, then waits for the collections in progress", async () => {
