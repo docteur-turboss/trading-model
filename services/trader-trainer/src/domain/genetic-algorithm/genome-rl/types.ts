@@ -42,6 +42,8 @@ export interface DecisionGenome {
 	/** Bars of the fast and slow moving averages whose cross fires the detector. */
 	maFast?: number;
 	maSlow?: number;
+	/** FEATURE_ALLOCATOR_EVENTS, allocator only: assets that decide on a bar (the `topK` strongest events). */
+	topK?: PositiveInt;
 }
 
 /** How a population decides: every bar (false), on events, anchored and/or with the extra detectors. */

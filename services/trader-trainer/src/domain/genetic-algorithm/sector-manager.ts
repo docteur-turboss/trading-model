@@ -1,3 +1,4 @@
+import { barMove } from "@trading-model/model-runtime/agent/decision-events";
 import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
@@ -34,6 +35,9 @@ interface SectorBar {
 	/** Manager input of each asset: its own signal, then the mean of the sector's. */
 	inputs: Float32Array[];
 	returns: number[];
+	/** Per asset: `barMove` and volume ratio, what the event genes read (FEATURE_ALLOCATOR_EVENTS). */
+	moves: number[];
+	ratios: number[];
 }
 
 /** Weight noise of a child manager. */
@@ -59,29 +63,38 @@ export function sectorBars(
 				)
 			)
 	);
-	return [...byTime[0].keys()]
-		.filter((ts) => byTime.every((steps) => steps.has(ts)))
-		.map((ts) => {
-			const rows = byTime.map(
-				(steps) => steps.get(ts) as readonly MarketStep[]
-			);
-			const signals = rows.map(([step], idx) =>
-				toAssetSignal(
-					nets[idx].forward(step.features.toFloat32Array(), 0).output,
-					width,
-					(analysts[idx] as Partial<AnalystGenome>).analyst
-				)
-			);
-			const pooled = poolSignals(signals, "mean");
-			return {
-				timestamp: Number(ts),
-				signals,
-				inputs: signals.map((signal) =>
-					Float32Array.from([...signal, ...pooled])
-				),
-				returns: rows.map(([step, next]) => next.price / step.price - 1),
-			};
-		});
+	const common = [...byTime[0].keys()].filter((ts) =>
+		byTime.every((steps) => steps.has(ts))
+	);
+	// Moves over the shared bars only, as `replaySectors` reads them.
+	const prices = byTime.map((steps) =>
+		common.map((ts) => ({
+			price: (steps.get(ts) as readonly [MarketStep, MarketStep])[0].price,
+		}))
+	);
+	return common.map((ts, at) => {
+		const rows = byTime.map(
+			(steps) => steps.get(ts) as readonly [MarketStep, MarketStep]
+		);
+		const signals = rows.map(([step], idx) =>
+			toAssetSignal(
+				nets[idx].forward(step.features.toFloat32Array(), 0).output,
+				width,
+				(analysts[idx] as Partial<AnalystGenome>).analyst
+			)
+		);
+		const pooled = poolSignals(signals, "mean");
+		return {
+			timestamp: Number(ts),
+			signals,
+			inputs: signals.map((signal) =>
+				Float32Array.from([...signal, ...pooled])
+			),
+			returns: rows.map(([step, next]) => next.price / step.price - 1),
+			moves: prices.map((series) => barMove(series, at)),
+			ratios: rows.map(([step]) => Number(step.features.candle.volumeRatio)),
+		};
+	});
 }
 
 /** Sum of each weight times the return at the same index. */

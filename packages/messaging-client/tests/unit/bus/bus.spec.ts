@@ -7,6 +7,10 @@ import {
 	type Tracer,
 	trace,
 } from "@opentelemetry/api";
+import {
+	NoopLogger,
+	setLogger,
+} from "@trading-model/contracts/logger-registry";
 import type { Message } from "@trading-model/contracts/message-types";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import * as backoff from "../../../src/bus/backoff";
@@ -501,6 +505,48 @@ describe("BusConsumer", () => {
 
 		expect(handled).toEqual(["in-flight"]);
 		expect(pendingOf(parts.redis)).toBe(0);
+	});
+
+	it("should back off up to a ceiling after read errors, log once per outage and reset after a success", async () => {
+		jest.useFakeTimers();
+		jest.spyOn(Math, "random").mockReturnValue(0.5);
+		const logger = {
+			debug: jest.fn(),
+			info: jest.fn(),
+			warn: jest.fn(),
+			error: jest.fn(),
+		};
+		setLogger(logger);
+		const { consumer: c, journal } = consumer(async () => undefined);
+		const t0 = Date.now();
+		const calls: number[] = [];
+		const outcomes = [..."RRRRRRRORO"];
+		jest.spyOn(journal, "readNew").mockImplementation(async () => {
+			calls.push(Date.now() - t0);
+			const outcome = outcomes.shift();
+			if (outcome === "R") {
+				throw new Error("ECONNREFUSED");
+			}
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			return [];
+		});
+		try {
+			await c.start([TOPIC]);
+			await jest.advanceTimersByTimeAsync(95_000);
+			const stopping = c.stop();
+			await jest.advanceTimersByTimeAsync(1000);
+			await stopping;
+		} finally {
+			setLogger(NoopLogger);
+			jest.restoreAllMocks();
+			jest.useRealTimers();
+		}
+
+		expect(calls.slice(0, 10)).toEqual([
+			0, 1000, 3000, 7000, 15_000, 31_000, 61_000, 91_000, 92_000, 93_000,
+		]);
+		expect(logger.error).toHaveBeenCalledTimes(2);
+		expect(logger.info).toHaveBeenCalledTimes(2);
 	});
 
 	it("should only log a failed consumer prune", async () => {

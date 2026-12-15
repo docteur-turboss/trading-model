@@ -1,14 +1,22 @@
 import { describe, expect, it } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
+	allocatorInputDim,
+	allocatorOutputDim,
 	poolSignals,
 	sectorDecision,
+	signalWidth,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
-import { runAllocatorSession } from "../../../../src/domain/genetic-algorithm/allocator";
+import {
+	allocatorBars,
+	allocatorFitness,
+	runAllocatorSession,
+} from "../../../../src/domain/genetic-algorithm/allocator";
 import { network } from "../../../../src/domain/genetic-algorithm/analyst";
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import type { LamarckGenome } from "../../../../src/domain/genetic-algorithm/genome";
+import { createDecisionGenome } from "../../../../src/domain/genetic-algorithm/genome-rl/decision";
 import {
 	managerFitness,
 	runManagerSession,
@@ -146,13 +154,75 @@ describe("sector manager (ADR-0076 §4)", () => {
 			return { windowSets, analysts, manager: manager.bestGenome };
 		};
 
-		const { bestFitness } = await runAllocatorSession(
-			[await sector(0.01), await sector(-0.02)],
-			{ maxExposureFraction: 0.5, maxConcentration: 1 },
+		const sectors = [await sector(0.01), await sector(-0.02)];
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
+		const { bestFitness, bestGenome } = await runAllocatorSession(
+			sectors,
+			limits,
 			settings
 		);
 
 		// Value measured on the code before the limits existed.
 		expect(bestFitness).toBeCloseTo(0.0375494451, 8);
+		expect(bestGenome.rl.horizon.decision).toBeUndefined();
+		const events = await runAllocatorSession(
+			sectors,
+			limits,
+			settings,
+			undefined,
+			true
+		);
+		expect(events.bestGenome.rl.horizon.decision?.topK).toBeGreaterThanOrEqual(
+			1
+		);
+		expect(events.bestGenome.rl.horizon.decision?.topK).toBeLessThanOrEqual(8);
+	});
+
+	it("filters the fitness to the topK strongest events, as the replay", async () => {
+		const settings = {
+			generations: 1,
+			populationSize: 2,
+			timeBudgetMs: 60_000,
+		};
+		const sector = async (move: number) => {
+			const windowSets = [window(move), window(-move / 2)];
+			const analysts = [analyst(3), analyst(5)];
+			const manager = await runManagerSession(windowSets, analysts, settings);
+			return { windowSets, analysts, manager: manager.bestGenome };
+		};
+		const sectors = [await sector(0.01), await sector(-0.02)];
+		const widths = sectors.map(({ analysts }) =>
+			Math.max(...analysts.map(signalWidth))
+		);
+		const bars = allocatorBars(sectors, "validation");
+		const limits = { maxExposureFraction: 0.5, maxConcentration: 1 };
+		const genome = (topK: number): LamarckGenome => {
+			const base = createDefaultGenome("g");
+			const alloc = {
+				...base,
+				network: {
+					...base.network,
+					inputDim: PositiveInt.of(allocatorInputDim(widths, limits)),
+					outputDim: PositiveInt.of(allocatorOutputDim(sectors.length, limits)),
+				},
+				rl: {
+					...base.rl,
+					horizon: {
+						...base.rl.horizon,
+						decision: {
+							...createDecisionGenome(),
+							priceMove: 0.001,
+							volumeMultiple: 0.001,
+							topK: PositiveInt.of(topK),
+						},
+					},
+				},
+			};
+			return { ...alloc, trainedWeights: network(alloc).getWeights() };
+		};
+		const all = allocatorFitness(genome(2), bars, limits);
+		const one = allocatorFitness(genome(1), bars, limits);
+		expect(Number.isFinite(one)).toBe(true);
+		expect(one).not.toBeCloseTo(all, 8);
 	});
 });

@@ -82,7 +82,8 @@ export const runInProcess: TrainingRunner = (
 					...(settings.allocatorLeverage && ALLOCATOR_LEVERAGE_LIMITS),
 				},
 				settings,
-				signal
+				signal,
+				settings.allocatorEvents
 			)
 		: settings.sectorAnalysts
 			? runManagerSession(windowSets, settings.sectorAnalysts, settings, signal)

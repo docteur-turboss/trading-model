@@ -8,6 +8,7 @@ const BOUNDS = {
 	priceMove: [0.001, 0.05],
 	volumeMultiple: [1, 10],
 	minGap: [1, 50],
+	topK: [1, 8],
 } as const;
 
 /** FEATURE_EXTRA_EVENT_DETECTORS genes: [min, max, mutation std]; the moving averages are whole bars. */
@@ -58,6 +59,9 @@ function bounded(gene: DecisionGenome): DecisionGenome {
 		priceMove: clamp(gene.priceMove, ...BOUNDS.priceMove),
 		volumeMultiple: clamp(gene.volumeMultiple, ...BOUNDS.volumeMultiple),
 		minGap: Math.round(clamp(gene.minGap, ...BOUNDS.minGap)) as PositiveInt,
+		...(gene.topK !== undefined && {
+			topK: Math.round(clamp(gene.topK, ...BOUNDS.topK)) as PositiveInt,
+		}),
 	};
 }
 
@@ -97,5 +101,8 @@ export function mutateDecision(
 					: [[key, gene[key] + sampleGaussian(rng, EXTRA_GENES[key][2])]]
 			)
 		),
+		...(gene.topK !== undefined && {
+			topK: (gene.topK + Math.round(sampleGaussian(rng, 1))) as PositiveInt,
+		}),
 	});
 }
