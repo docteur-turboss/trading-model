@@ -215,7 +215,10 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				priceBandPct: LIMITS.priceBandPct,
 				maxQuantity: { BTCUSDT: LIMITS.instruments.BTCUSDT.maxQuantity },
 			},
-			highWater: { read: async () => 1, raise: async () => 1 },
+			highWater: {
+				read: async () => ({ peak: 1, equity: 1, bar: 0 }),
+				update: async () => 1,
+			},
 			now: () => NOW,
 		});
 		await tick();

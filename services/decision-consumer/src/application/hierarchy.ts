@@ -120,15 +120,17 @@ export const hierarchySymbols = (hierarchy: Hierarchy): string[] =>
 /**
  * Target shares of the last bar, from `replaySectors` itself (same networks, same
  * limits, drawdown from `peak`): the weights of the replay, by construction.
- * Also answers the equity peak reached, as a multiple of `capital`.
+ * Also answers the return of the last bar. The risk meter starts from the followed `equity` and `peak`
+ * (multiples of `capital`): the window starts with fresh positions, so only the last bar's return is kept.
  */
 export function targetShares(input: {
 	hierarchy: Hierarchy;
 	candles: ReadonlyMap<string, CandleData[]>;
 	capital: number;
-	/** High-water mark, multiple of `capital`. */
+	/** Followed equity and its high-water mark, multiples of `capital`. */
+	equity: number;
 	peak: number;
-}): { shares: { symbol: string; share: number }[]; peak: number } {
+}): { shares: { symbol: string; share: number }[]; barReturn: number } {
 	const { hierarchy, capital } = input;
 	const { replay, riskLimits: limits } = hierarchy.manifest;
 	if (!replay) {
@@ -141,7 +143,11 @@ export function targetShares(input: {
 			candles: input.candles.get(marketSymbol(asset.symbol)) ?? [],
 		})),
 	}));
-	let last = { shares: [] as { symbol: string; share: number }[], peak: 0 };
+	let last = {
+		shares: [] as { symbol: string; share: number }[],
+		barReturn: 1,
+	};
+	let before = capital;
 	replaySectors({
 		sectors,
 		allocator: {
@@ -159,15 +165,16 @@ export function targetShares(input: {
 			initialCash: capital,
 			maxExposureFraction: limits?.maxExposureFraction,
 		},
-		peak: input.peak * capital,
-		onBar: ({ targets, peak }) => {
+		peak: (input.peak / input.equity) * capital,
+		onBar: ({ targets, equity }) => {
 			last = {
 				shares: targets.map(({ symbol, share }) => ({
 					symbol: marketSymbol(symbol),
 					share,
 				})),
-				peak: peak / capital,
+				barReturn: equity / before,
 			};
+			before = equity;
 		},
 	});
 	return last;

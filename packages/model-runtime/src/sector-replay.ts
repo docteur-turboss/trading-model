@@ -430,6 +430,8 @@ export function replaySectors(input: {
 	onBar?: (bar: {
 		targets: readonly { symbol: string; share: number }[];
 		peak: number;
+		/** Valuation of the portfolio after the bar. */
+		equity: number;
 	}) => void;
 }): SegmentRatios & {
 	feesPaid: number;
@@ -575,7 +577,7 @@ export function replaySectors(input: {
 		curve.push(valuation - lastValuation);
 		lastValuation = valuation;
 		meter.record(valuation);
-		input.onBar?.({ targets, peak: meter.peak });
+		input.onBar?.({ targets, peak: meter.peak, equity: valuation });
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,

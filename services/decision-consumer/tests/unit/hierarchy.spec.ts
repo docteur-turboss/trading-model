@@ -150,7 +150,7 @@ function build(
 	over: {
 		trainer?: ReturnType<typeof store>;
 		send?: () => Promise<object>;
-		peak?: number | undefined;
+		peak?: { peak: number; equity: number; bar: number } | undefined;
 		promoted?: { symbol: string; version: string }[];
 	} = {}
 ) {
@@ -166,9 +166,9 @@ function build(
 	};
 	const highWater = {
 		read: jest.fn<(...args: any[]) => any>(async () =>
-			"peak" in over ? over.peak : 1
+			"peak" in over ? over.peak : { peak: 1, equity: 1, bar: 0 }
 		),
-		raise: jest.fn<(...args: any[]) => any>(async () => 1),
+		update: jest.fn<(...args: any[]) => any>(async () => 1),
 	};
 	const tick = createDecisionTick({
 		promoted: over.promoted ?? [{ symbol: "allocator.default", version: "v1" }],
@@ -247,9 +247,24 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 			expect(sent.quantity).toBeCloseTo((share * CAPITAL) / price, 6);
 			expect(sent.decisionId).toBe(`${market}:${BAR}`);
 		}
-		expect(highWater.raise).toHaveBeenCalledWith("v1", expect.any(Number));
+		expect(highWater.update).toHaveBeenCalledWith(
+			"v1",
+			expect.objectContaining({ equity: expect.any(Number) })
+		);
 		await tick();
 		expect(risk.send).toHaveBeenCalledTimes(targets.length);
+	});
+
+	it("starts the drawdown from the followed equity: a past gain is no drawdown", async () => {
+		const fresh = build();
+		await fresh.tick();
+		const gained = build({ peak: { peak: 1.3, equity: 1.3, bar: 0 } });
+		await gained.tick();
+		expect(gained.risk.send.mock.calls).toEqual(fresh.risk.send.mock.calls);
+		const [, stored] = gained.highWater.update.mock.calls[0];
+		const [, first] = fresh.highWater.update.mock.calls[0];
+		expect(stored.equity).toBeCloseTo(1.3 * first.equity, 9);
+		expect(stored.peak).toBeGreaterThanOrEqual(1.3);
 	});
 
 	it("decides nothing for an allocator that is not admissible", async () => {
@@ -274,7 +289,7 @@ describe("hierarchy decisions (ADR-0076 §8)", () => {
 		const { tick, risk, highWater } = build({ peak: undefined });
 		await tick();
 		expect(risk.send).not.toHaveBeenCalled();
-		expect(highWater.raise).not.toHaveBeenCalled();
+		expect(highWater.update).not.toHaveBeenCalled();
 		expect(await counts(DECISION_SKIPPED_TOTAL)).toEqual([
 			expect.objectContaining({ labels: { reason: "high-water-lost" } }),
 		]);
@@ -337,7 +352,10 @@ describe("high-water mark", () => {
 				_n: number,
 				k1: string,
 				k2: string,
+				k3: string,
 				version: string,
+				bar: string,
+				equity: string,
 				value: string
 			) => {
 				const cur = kv.get(k1);
@@ -348,22 +366,33 @@ describe("high-water mark", () => {
 				const peak =
 					cur !== undefined && Number(cur) >= Number(value) ? cur : value;
 				kv.set(k1, peak);
+				if (Number(bar) > Number(kv.get(k3)?.split(" ")[0] ?? -1)) {
+					kv.set(k3, `${bar} ${equity}`);
+				}
 				kv.set(k2, version);
 				return peak;
 			},
 		};
 	};
 
-	it("starts a version at 1, never lowers it, and refuses a lost peak", async () => {
+	it("starts a version at 1, never lowers the peak, keeps the newest equity, refuses a lost state", async () => {
 		const store = redis();
 		const hwm = new HighWaterMark(store);
-		expect(await hwm.read("v1")).toBe(1);
-		expect(await hwm.raise("v1", 1.2)).toBe(1.2);
-		expect(await hwm.raise("v1", 1.1)).toBe(1.2);
-		expect(await hwm.read("v1")).toBe(1.2);
-		expect(await hwm.read("v2")).toBe(1);
+		const start = { peak: 1, equity: 1, bar: 0 };
+		expect(await hwm.read("v1")).toEqual(start);
+		expect(await hwm.update("v1", { peak: 1.2, equity: 1.2, bar: 10 })).toBe(
+			1.2
+		);
+		// Older bar: the peak is unchanged and the equity of bar 10 stays.
+		expect(await hwm.update("v1", { peak: 1.1, equity: 1.1, bar: 5 })).toBe(
+			1.2
+		);
+		expect(await hwm.read("v1")).toEqual({ peak: 1.2, equity: 1.2, bar: 10 });
+		expect(await hwm.read("v2")).toEqual(start);
 		store.kv.delete("trading-model:decision-consumer:hwm:v1");
 		expect(await hwm.read("v1")).toBeUndefined();
-		await expect(hwm.raise("v1", 1.3)).rejects.toThrow("is lost");
+		await expect(
+			hwm.update("v1", { peak: 1.3, equity: 1.3, bar: 11 })
+		).rejects.toThrow("is lost");
 	});
 });

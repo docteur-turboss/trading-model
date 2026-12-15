@@ -130,8 +130,13 @@ export function createDecisionTick(deps: {
 	allocatedCapital: number;
 	/** FEATURE_HIERARCHY_DECISIONS: the promoted `allocator.default` decides its assets from the hierarchy, `highWater` keeps its drawdown peak. */
 	highWater?: {
-		read(version: string): Promise<number | undefined>;
-		raise(version: string, peak: number): Promise<number>;
+		read(
+			version: string
+		): Promise<{ peak: number; equity: number; bar: number } | undefined>;
+		update(
+			version: string,
+			state: { peak: number; equity: number; bar: number }
+		): Promise<number>;
 	};
 	/** Per-order caps of risk-execution (same limits): a larger gap is split into several orders. */
 	orderLimits: ReturnType<typeof orderLimitsFromEnv>;
@@ -439,13 +444,19 @@ export function createDecisionTick(deps: {
 			skip(model, "high-water-lost");
 			return;
 		}
-		const { shares, peak } = targetShares({
+		const { shares, barReturn } = targetShares({
 			hierarchy,
 			candles,
 			capital: deps.allocatedCapital,
-			peak: start,
+			...start,
 		});
-		await highWater.raise(model.version, peak);
+		// A replica that ran this bar first already stored its equity: never apply the return twice.
+		const equity = start.bar >= bar ? start.equity : start.equity * barReturn;
+		await highWater.update(model.version, {
+			bar,
+			equity,
+			peak: Math.max(start.peak, equity),
+		});
 		for (const { symbol, share } of shares) {
 			const rows = candles.get(symbol) ?? [];
 			const price = Number(rows[rows.length - 1]?.close);
