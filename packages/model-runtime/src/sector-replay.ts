@@ -104,8 +104,7 @@ export function poolSignals(
 		if (!attention || attention.heads < 1) {
 			throw new Error("attention pooling needs heads >= 1 and weights");
 		}
-		return attentionForward([...signals], attention.weights, attention.heads)
-			.pooled;
+		return attentionForward([...signals], attention.weights, attention.heads);
 	}
 	const perClass = (reduce: (values: number[]) => number) =>
 		signals[0].map((_, field) => reduce(signals.map((row) => row[field])));
