@@ -41,8 +41,10 @@ export const TRAINING_EVENT_VALIDATORS = {
 		admissible: z.boolean().optional(),
 		/** Sharpe threshold that verdict was held to, attempt penalty included (ADR-0030). */
 		minSharpe: z.number().optional(),
-		/** ADR-0076 §7: `analyst` = class outputs, never actions; absent = an asset model. */
-		role: z.enum(["asset", "analyst", "sector", "allocator"]).optional(),
+		/** ADR-0076 §7: `analyst` = class outputs, never actions; `encoder` = a shared immutable encoder (`encoder.<group>`); absent = an asset model. */
+		role: z
+			.enum(["asset", "analyst", "sector", "allocator", "encoder"])
+			.optional(),
 		gaControl: z.object({
 			populationSize: z.number(),
 			elitismFraction: z.number(),

@@ -67,3 +67,14 @@ test("the manifest genome keeps anchorBars", () => {
 		gene
 	);
 });
+
+test("an asset manifest names its encoders by version and sha256", () => {
+	const part = {
+		role: "encoder",
+		id: "encoder.candles-1m",
+		version: "v2",
+		sha256,
+	};
+	expect(ModelManifestSchema.shape.components.parse([part])).toEqual([part]);
+	expect(ModelManifestSchema.shape.role.parse("encoder")).toBe("encoder");
+});
