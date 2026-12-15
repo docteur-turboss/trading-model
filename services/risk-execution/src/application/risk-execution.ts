@@ -46,6 +46,8 @@ export interface RiskExecutionDeps {
 	now?: () => number;
 	/** Every transition, engagement and rejection, with the mode (audit trail, ADR-0064 §3). */
 	emit?: (event: string, fields: Record<string, unknown>) => void;
+	/** Resolves when every emitted event is on disk; `save` waits for it so a crash cannot lose a saved transition's event. */
+	flushed?: () => Promise<void>;
 }
 
 export interface IntentResult {

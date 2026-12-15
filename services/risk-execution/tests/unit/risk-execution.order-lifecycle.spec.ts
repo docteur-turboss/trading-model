@@ -69,6 +69,27 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		]);
 	});
 
+	it("a submission only returns once the events of its transitions are flushed to the outbox file", async () => {
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let hold = false;
+		const ctx = await started({
+			flushed: () => (hold ? gate : undefined) as Promise<void>,
+		});
+		hold = true;
+		let done = false;
+		const pending = ctx.submit().then(() => {
+			done = true;
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(done).toBe(false);
+		release();
+		await pending;
+		expect(done).toBe(true);
+	});
+
 	it("crash between accepted and submitted: restart reconciles the broker, then sends one order with the same id", async () => {
 		const a = await started();
 		const calls: string[] = [];

@@ -99,6 +99,7 @@ export class ExecutionContext {
 		for (const fields of this._unsaved.splice(0)) {
 			this.emit("order.transition", fields);
 		}
+		await this.deps.flushed?.();
 	}
 
 	/** Allowed instruments that ever had a price: a symbol never read is not stale data. */
