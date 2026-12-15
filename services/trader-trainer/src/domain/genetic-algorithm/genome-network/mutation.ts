@@ -7,6 +7,7 @@ import { sampleGaussian } from "@trading-model/model-runtime/noise";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import type { LamarckGenome } from "../genome-fitness";
 import type { MutationGenome } from "../genome-mutation";
+import { encodersOfMask } from "./encoders";
 import type { EncoderGenome } from "./types";
 import {
 	ActivationType,
@@ -127,40 +128,27 @@ function _boundTopology(layers: LayerGenome[]): LayerGenome[] {
 }
 
 /** FEATURE_SHARED_ENCODERS: allowed encoder vector sizes (ADR-0076 §4). */
-const ENCODER_SIZES = [16, 32, 64, 128] as const;
+const ENCODER_SIZES = [16, 32, 64, 128];
 
-function _mutateEncoders(
-	genome: LamarckGenome,
-	rate: number,
+/** Mutates one encoder; a missing one is created from `base`. The last layer always has `vectorSize` neurons. */
+function _mutateEncoder(
+	old: EncoderGenome | undefined,
+	base: LayerGenome,
+	mutationConfig: MutationGenome,
+	discreteRate: number,
 	rng: () => number
-): Record<string, EncoderGenome> {
-	const mask = genome.network.inputMask ?? [];
-	const base = genome.network.hiddenLayers[0];
-	return Object.fromEntries(
-		mask.flatMap((active, group) => {
-			const old = genome.network.encoders?.[group];
-			if (!active) {
-				return [];
-			}
-			const vectorSize =
-				!old || rng() < rate
-					? ENCODER_SIZES[Math.floor(rng() * ENCODER_SIZES.length)]
-					: old.vectorSize;
-			return [
-				[
-					String(group),
-					{
-						vectorSize,
-						hiddenLayers: _boundTopology(
-							old?.hiddenLayers ?? [
-								{ ...base, neurons: vectorSize as PositiveInt },
-							]
-						),
-					},
-				],
-			];
-		})
+): EncoderGenome {
+	const vectorSize =
+		!old || rng() < discreteRate ? pick(ENCODER_SIZES, rng) : old.vectorSize;
+	const layers = (old?.hiddenLayers ?? [base]).map((layer) =>
+		rng() < mutationConfig.rates.rate
+			? mutateLayer(layer, mutationConfig, rng)
+			: { ...layer }
 	);
+	_maybeAddOrRemoveLayer(layers, mutationConfig, rng);
+	const hiddenLayers = _boundTopology(layers);
+	hiddenLayers[hiddenLayers.length - 1].neurons = vectorSize as PositiveInt;
+	return { vectorSize, hiddenLayers };
 }
 
 export function mutateNetworkStructure(ctx: {
@@ -190,6 +178,10 @@ export function mutateNetworkStructure(ctx: {
 			? pick(ACTION_SET_IDS, rng)
 			: genome.network.actionSet;
 
+	const inputMask = genome.network.inputMask
+		? mutateInputMask(genome.network.inputMask, rng)
+		: undefined;
+
 	return {
 		...genome.network,
 		...(actionSet && {
@@ -203,11 +195,17 @@ export function mutateNetworkStructure(ctx: {
 			rng() < discreteRate
 				? pick(NORM_TYPES, rng)
 				: genome.network.normalization,
-		...(genome.network.inputMask && {
-			inputMask: mutateInputMask(genome.network.inputMask, rng),
-		}),
+		...(inputMask && { inputMask }),
 		...(genome.gaControl.encoderGene && {
-			encoders: _mutateEncoders(genome, discreteRate, rng),
+			encoders: encodersOfMask(inputMask, (group) =>
+				_mutateEncoder(
+					genome.network.encoders?.[group],
+					genome.network.hiddenLayers[0],
+					mutationConfig,
+					discreteRate,
+					rng
+				)
+			),
 		}),
 	};
 }
