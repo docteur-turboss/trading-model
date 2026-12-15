@@ -17,7 +17,7 @@ Schemas: `RISK_API` in `src/adapters/inbound/api-routes.ts` (ADR-0021).
 
 ## Events and metrics
 
-Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed` (audit trail, ADR-0064 §3). Metrics `risk_*`: `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`. `risk_intent_duration_seconds` is not on that dashboard. Audit events wait in the outbox `risk-event-outbox.json` until published (`risk_outbox_pending`); a dropped one (`risk_outbox_dropped_total`) engages the global kill switch ([runbook](../operations/runbooks/runbook-risk-execution.md)).
+Bus events: `risk.order.transitioned`, `risk.kill-switch.engaged`, `risk.kill-switch.rearmed`, `risk.kill-switch.rearm-refused`, `risk.limits.loaded` (audit trail, ADR-0064 §3). Metrics `risk_*`: `services/risk-execution/src/config/metrics.ts`, dashboard `deploy/k8s/infra/dashboards/risk-execution.json`. `risk_intent_duration_seconds` is not on that dashboard. Audit events wait in the outbox `risk-event-outbox.json` (refused re-arms and loaded limits: `risk-notice-outbox.json`) until published (`risk_outbox_pending`); a dropped one (`risk_outbox_dropped_total`) engages the global kill switch ([runbook](../operations/runbooks/runbook-risk-execution.md)).
 
 ## State
 

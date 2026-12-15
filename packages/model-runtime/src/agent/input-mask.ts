@@ -1,4 +1,5 @@
 import { FEATURE_DIM } from "../feature-vector-codec";
+import { MARKET_GROUP_FIELDS, MARKET_GROUPS } from "../features/market-groups";
 
 /** Inputs per signal metric: value, age, confidence (ADR-0081). */
 const SIGNAL_INPUTS = 3;
@@ -7,12 +8,33 @@ const WINDOW_START = 9;
 const BIAS_INDEX = FEATURE_DIM - 1;
 const INPUT_MASK_MUTATION_RATE = 0.05;
 
-/** Group names of the mask: candle (with the bias), sliding window, one per signal key (ADR-0082). */
-export function inputGroupNames(signalKeys: readonly string[]): string[] {
-	return ["candle", "window", ...signalKeys];
+/** Group names of the mask: candle (with the bias), sliding window, one per signal key, then the market groups (ADR-0082, ADR-0099). */
+export function inputGroupNames(
+	signalKeys: readonly string[],
+	marketGroups = false
+): string[] {
+	return [
+		"candle",
+		"window",
+		...signalKeys,
+		...(marketGroups ? MARKET_GROUPS.map((group) => group.name) : []),
+	];
 }
 
-function groupOf(index: number): number {
+/** Group of each market group input, counted from the first one. */
+const MARKET_GROUP_OF = MARKET_GROUPS.flatMap((group, index) =>
+	group.fields.map(() => index)
+);
+
+function groupOf(index: number, size: number, groups: number): number {
+	// Without market groups the extra inputs are exactly the signal ones.
+	const marketStart = size - MARKET_GROUP_FIELDS.length;
+	if (
+		size - FEATURE_DIM !== SIGNAL_INPUTS * (groups - 2) &&
+		index >= marketStart
+	) {
+		return groups - MARKET_GROUPS.length + MARKET_GROUP_OF[index - marketStart];
+	}
 	if (index >= FEATURE_DIM) {
 		return 2 + Math.floor((index - FEATURE_DIM) / SIGNAL_INPUTS);
 	}
@@ -27,7 +49,9 @@ export function applyInputMask(
 	if (!mask) {
 		return input;
 	}
-	return input.map((value, index) => (mask[groupOf(index)] ? value : 0));
+	return input.map((value, index) =>
+		mask[groupOf(index, input.length, mask.length)] ? value : 0
+	);
 }
 
 /** Per group, from either parent; never all off. */

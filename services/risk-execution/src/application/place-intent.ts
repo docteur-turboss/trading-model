@@ -49,7 +49,7 @@ export async function placeIntent(
 		const intent = actor
 			? { ...received, referencePrice: price?.price ?? 0, referenceAt: now }
 			: received;
-		const reason = preTradeReject({
+		const rejected = preTradeReject({
 			intent,
 			limits,
 			state: ctx.state,
@@ -61,6 +61,8 @@ export async function placeIntent(
 			price,
 			operator: actor !== undefined,
 		});
+		const reason =
+			rejected ?? (ctx.isHeld(received.symbol, close) ? "price_jump" : null);
 		const order: Order = {
 			clientOrderId,
 			decisionId: intent.decisionId,

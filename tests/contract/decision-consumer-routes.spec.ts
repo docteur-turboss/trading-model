@@ -117,7 +117,10 @@ const tickOf = (
 			manifest: async () => ({ ...MANIFEST, version }) as never,
 			weights: async () => ({ bytes: WEIGHTS }),
 		},
-		scraper: { candles: async () => [{} as never] },
+		scraper: {
+			candles: async () => [{} as never],
+			orderBooks: async () => [],
+		},
 		risk: {
 			position: (symbol) => client.position(symbol),
 			send: async (intent) => {
@@ -184,8 +187,10 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 
 	it("reads the real position: the fill of the intent, 0 when flat, 403 for any other identity", async () => {
 		const client = new RiskClient({} as never);
-		expect(await client.position("BTCUSDT")).toBeCloseTo(INTENT.quantity);
-		expect(await client.position("ETHUSDT")).toBe(0);
+		expect((await client.position("BTCUSDT")).quantity).toBeCloseTo(
+			INTENT.quantity
+		);
+		expect((await client.position("ETHUSDT")).quantity).toBe(0);
 		for (const caller of ["api-gateway", "model-evaluator", "risk-execution"]) {
 			expect((await read(caller, "BTCUSDT")).status).toBe(403);
 		}
@@ -255,7 +260,7 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 			})();
 			// 0.15 BTC is 9 000 USDT: over the 5 000 per-order cap, so two orders.
 			expect(results.map((r) => r.status)).toEqual(["filled", "filled"]);
-			expect(await client.position("BTCUSDT")).toBeCloseTo(position);
+			expect((await client.position("BTCUSDT")).quantity).toBeCloseTo(position);
 		}
 	);
 

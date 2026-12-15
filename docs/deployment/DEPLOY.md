@@ -64,7 +64,7 @@ Environments that hold secrets are limited by hand (issue #847), then checked by
   scheduled run until someone approves it (ADR-0034). `backup-key-check.yml`
   checks it before the only job that reads the escrow key.
 
-Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address.
+Grafana is reachable only from `GRAFANA_ALLOWED_CIDRS` ([ENV.md](ENV.md)); behind a CDN or proxy, list the proxy address. Unset, the overlay's allow-list applies and none opens it to the Internet (base: private and loopback ranges; `staging`: a placeholder that lets nobody in).
 
 ### Prerequisites (off-site backup bucket)
 
@@ -93,7 +93,8 @@ git SHA are Deployment annotations (`trading-model.dev/release-version`, `tradin
 
 **Ingestion during a release.** financial-scraper and trader-trainer run one pod with
 strategy `Recreate`: the old pod stops before the new one starts, so their API and
-collection pause about a minute (candles are backfilled, order books of the gap are lost).
+collection pause about a minute (candles are backfilled, order books of the gap are lost);
+`release.sh app` pulls the images on every node first, so the pause holds no layer download.
 `Verify market data resumed` waits up to
 10 min for `fs_candles_persisted_total` > 0 on the new pod, then only warns
 (`MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).

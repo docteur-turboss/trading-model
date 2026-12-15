@@ -114,7 +114,7 @@ export function createTraderTrainerContainer(
 			(settings.FEATURE_ANCHORED_EVENT_DECISIONS ? "anchored" : true),
 		seedOffset: settings.TRAINER_SEED_OFFSET,
 		inputGroups: settings.FEATURE_INPUT_MASK_GENE
-			? inputGroupNames(signalKeys)
+			? inputGroupNames(signalKeys, settings.FEATURE_MARKET_INPUT_GROUPS)
 			: undefined,
 		protectCandleGroup: settings.TRAINER_INPUT_MASK_PROTECT_CANDLE,
 		sectorManager: settings.FEATURE_SECTOR_MANAGER,
@@ -135,6 +135,7 @@ export function createTraderTrainerContainer(
 		maxMemoryBytes: 512 * 1024 * 1024,
 		evictionPolicy: EvictionPolicy.Lru,
 		signalKeys,
+		marketGroups: settings.FEATURE_MARKET_INPUT_GROUPS,
 		onInconsistentCandle: (symbol) =>
 			DAILY_BAR_ISSUES_TOTAL.inc({ symbol, issue: "ohlc_inconsistent" }),
 		onDataAdded: (symbol, candleCount, symbolCount) => {
@@ -180,6 +181,7 @@ export function createTraderTrainerContainer(
 		history: {
 			loadWindow: (symbol, at, size) =>
 				(dailyCosts.has(symbol) ? bars : history).loadWindow(symbol, at, size),
+			orderBooks: (symbol, from, to) => history.orderBooks(symbol, from, to),
 		},
 		windowing: training,
 		signals: {

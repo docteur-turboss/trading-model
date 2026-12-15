@@ -1,4 +1,7 @@
-import { Intent } from "@trading-model/contracts/order-intent";
+import {
+	InstrumentSymbol,
+	Intent,
+} from "@trading-model/contracts/order-intent";
 import {
 	defineRoute,
 	ErrorResponse,
@@ -16,7 +19,7 @@ const IntentAnswer = Result.extend({
 });
 const Scope = z.object({
 	scope: z.enum(["global", "symbol"]),
-	symbol: z.string().min(1).optional(),
+	symbol: InstrumentSymbol.optional(),
 	reason: z.string().min(1),
 });
 
@@ -48,10 +51,15 @@ export const RISK_API = {
 		method: "GET",
 		path: "/positions/:symbol",
 		summary:
-			"Real paper position of a symbol (0 when flat): the consumer sizes sales on it",
+			"Real paper position of a symbol (0 when flat) and its open quantities: the consumer sizes orders on it",
 		params: z.object({ symbol: z.string().min(1) }),
 		responses: {
-			200: z.object({ symbol: z.string(), quantity: z.number() }),
+			200: z.object({
+				symbol: z.string(),
+				quantity: z.number(),
+				openBuy: z.number(),
+				openSell: z.number(),
+			}),
 			403: ErrorResponse,
 		},
 	}),
