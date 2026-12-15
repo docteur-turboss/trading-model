@@ -81,6 +81,7 @@ const ManifestGenome = z.looseObject({
 					volumeMultiple: z.number(),
 					minGap: z.number(),
 					anchorBars: z.number().int().positive().optional(),
+					topK: z.number().int().positive().optional(),
 				})
 				.optional(),
 		}),

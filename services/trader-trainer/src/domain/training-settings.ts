@@ -42,6 +42,8 @@ export interface TrainingSettings {
 	allocator?: boolean;
 	/** FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8): the allocator also learns a leverage multiplier and a short hedge. */
 	allocatorLeverage?: boolean;
+	/** FEATURE_ALLOCATOR_EVENTS (ADR-0076 §5): the allocator also learns the event genes and `topK`, the number of assets that decide on a bar. */
+	allocatorEvents?: boolean;
 	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
 	allocatorSectors?: {
 		analysts: DeepReadonly<LamarckGenome>[];

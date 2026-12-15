@@ -35,6 +35,8 @@ export interface DecisionGenome {
 	minGap: PositiveInt;
 	/** FEATURE_ANCHORED_EVENT_DECISIONS: set at creation, never mutated. */
 	anchorBars?: PositiveInt;
+	/** FEATURE_ALLOCATOR_EVENTS, allocator only: assets that decide on a bar (the `topK` strongest events). */
+	topK?: PositiveInt;
 }
 
 interface HorizonGenome {
