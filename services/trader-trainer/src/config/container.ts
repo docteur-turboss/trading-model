@@ -111,7 +111,13 @@ export function createTraderTrainerContainer(
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
 		eventDriven:
 			settings.FEATURE_EVENT_DRIVEN_DECISIONS &&
-			(settings.FEATURE_ANCHORED_EVENT_DECISIONS ? "anchored" : true),
+			(settings.FEATURE_EXTRA_EVENT_DETECTORS
+				? settings.FEATURE_ANCHORED_EVENT_DECISIONS
+					? "anchored+extended"
+					: "extended"
+				: settings.FEATURE_ANCHORED_EVENT_DECISIONS
+					? "anchored"
+					: true),
 		seedOffset: settings.TRAINER_SEED_OFFSET,
 		inputGroups: settings.FEATURE_INPUT_MASK_GENE
 			? inputGroupNames(signalKeys, settings.FEATURE_MARKET_INPUT_GROUPS)

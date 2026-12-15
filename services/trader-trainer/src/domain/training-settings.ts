@@ -1,5 +1,6 @@
 import type { LamarckGenome } from "./genetic-algorithm/genome";
 import { FitnessType } from "./genetic-algorithm/genome-control";
+import type { EventDrivenMode } from "./genetic-algorithm/genome-rl/types";
 import type { SimulatorCosts } from "./genetic-algorithm/rl-backend";
 import type { DeepReadonly } from "./genetic-algorithm/shared-types";
 
@@ -25,7 +26,7 @@ export interface TrainingSettings {
 	/** FEATURE_TOPOLOGY_GENES (ADR-0039): the GA evolves depth and width within fixed bounds. */
 	topologyGenes?: boolean;
 	/** FEATURE_EVENT_DRIVEN_DECISIONS (ADR-0039): the population decides on market events. */
-	eventDriven?: boolean | "anchored";
+	eventDriven?: EventDrivenMode;
 	/** FEATURE_INPUT_MASK_GENE (ADR-0082): names of the input groups the genome masks. */
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK (ADR-0076 step 1): symbols per generation, in [1, N] of the group; absent: all. */
