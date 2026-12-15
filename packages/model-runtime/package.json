@@ -18,6 +18,7 @@
     "./feature-vector": "./dist/feature-vector.js",
     "./feature-vector-codec": "./dist/feature-vector-codec.js",
     "./features/feature-builder": "./dist/features/feature-builder.js",
+    "./features/market-groups": "./dist/features/market-groups.js",
     "./features/normalization-stats": "./dist/features/normalization-stats.js",
     "./features/signal-features": "./dist/features/signal-features.js",
     "./neural-network/activation": "./dist/neural-network/activation.js",

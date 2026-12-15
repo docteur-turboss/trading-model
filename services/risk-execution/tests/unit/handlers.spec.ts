@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { Intent } from "@trading-model/contracts/order-intent";
+import { RISK_API } from "../../src/adapters/inbound/api-routes";
 import { createHandlers } from "../../src/adapters/inbound/handlers";
 import {
 	RearmRefusedError,
@@ -23,6 +24,10 @@ function build() {
 			mode: "paper",
 			ready: true,
 			positions: { BTCUSDT: 0.4 },
+		})),
+		position: mock((symbol) => ({
+			symbol,
+			quantity: symbol === "BTCUSDT" ? 0.4 : 0,
 		})),
 		engage: mock(async () => undefined),
 		rearm: mock(async () => undefined),
@@ -107,6 +112,14 @@ describe("risk-execution routes: each caller only reaches its own routes (ADR-00
 			}),
 		]).toEqual([400, 400, 400]);
 		expect(risk.engage).not.toHaveBeenCalled();
+		const parses = (symbol: string) => [
+			RISK_API.adminEngage.body.safeParse({ ...noSymbol, symbol }).success,
+			RISK_API.intent.body.shape.symbol.safeParse(symbol).success,
+		];
+		expect(["constructor", "__proto__", "btc/usdt"].map(parses)).toEqual(
+			new Array(3).fill([false, false])
+		);
+		expect(parses("BTCUSDT")).toEqual([true, true]);
 		risk.rearm.mockRejectedValueOnce(
 			new RearmRefusedError("Only the owner re-arms after the drawdown stop")
 		);

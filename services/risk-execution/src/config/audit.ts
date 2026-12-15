@@ -12,10 +12,21 @@ const BUS_EVENTS: Record<string, RiskEvent> = {
 	"order.transition": RiskEvent.OrderTransitioned,
 	"kill_switch.engaged": RiskEvent.KillSwitchEngaged,
 	"kill_switch.rearmed": RiskEvent.KillSwitchRearmed,
+	"kill_switch.rearm_refused": RiskEvent.KillSwitchRearmRefused,
+	"limits.loaded": RiskEvent.LimitsLoaded,
 };
 
 /** Built on first use: the bus journal in Redis (ADR-0073), with the service's ACL user. */
 let bus: BusClient | undefined;
+
+/**
+ * Topics with their own queue and file: a bus that refuses them (no group or ACL
+ * yet, or a rollback to N-1, ADR-0040) never holds back orders or the kill switch.
+ */
+const SIDE_TOPICS = new Set<RiskEvent>([
+	RiskEvent.KillSwitchRearmRefused,
+	RiskEvent.LimitsLoaded,
+]);
 
 async function _send({
 	topic,
@@ -26,31 +37,47 @@ async function _send({
 	await bus.publish(topic, fields, { messageId, requireSubscriber: true });
 }
 
-/** Wires the outbox to the bus, the metrics and its file, then replays what a previous run kept. */
+/** Wires the two outboxes to the bus, the metrics and their files, then replays what a previous run kept. */
 export async function createRiskOutbox(
 	store: StatePort<PendingRiskEvent[]>,
+	sideStore: StatePort<PendingRiskEvent[]>,
 	onDropped: () => void
-): Promise<RiskOutbox> {
-	const outbox = new RiskOutbox({
-		store,
-		send: _send,
-		setPending: (depth) => RISK_OUTBOX_PENDING.set(depth),
-		onDropped: () => {
-			RISK_OUTBOX_DROPPED.inc();
-			onDropped();
-		},
-	});
-	await outbox.init();
-	return outbox;
+) {
+	const depths = [0, 0];
+	const queue = (file: StatePort<PendingRiskEvent[]>, index: number) =>
+		new RiskOutbox({
+			store: file,
+			send: _send,
+			setPending: (depth) => {
+				depths[index] = depth;
+				RISK_OUTBOX_PENDING.set(depths[0] + depths[1]);
+			},
+			onDropped: () => {
+				RISK_OUTBOX_DROPPED.inc();
+				onDropped();
+			},
+		});
+	const main = queue(store, 0);
+	const side = queue(sideStore, 1);
+	await main.init();
+	await side.init();
+	return {
+		publish: (entry: PendingRiskEvent): void =>
+			(SIDE_TOPICS.has(entry.topic) ? side : main).publish(entry),
+		replay: () => Promise.all([main.replay(), side.replay()]),
+		flushed: () =>
+			Promise.all([main.flushed(), side.flushed()]).then(() => undefined),
+		idle: () => Promise.all([main.idle(), side.idle()]).then(() => undefined),
+	};
 }
 
 /**
- * Publishes an order or kill switch event for the audit chain (ADR-0064 §3).
+ * Publishes an order, kill switch or limits event for the audit chain (ADR-0064 §3).
  * Never throws; a refused event is kept by the outbox and replayed with the
  * same `messageId` and `eventId`, so a copy accepted before a timeout can be told apart.
  */
 export function publishRiskEvent(
-	outbox: RiskOutbox,
+	outbox: Pick<RiskOutbox, "publish">,
 	event: string,
 	fields: Record<string, unknown>
 ): void {

@@ -68,7 +68,8 @@ describe("market table upserts", () => {
 	] as const)("%s emits the unchanged SQL", async (_n, insert, sql, width) => {
 		await (insert as Insert)(db, [ITEM]);
 
-		const [statement, [rows]] = query.mock.calls[0];
+		const [{ sql: statement, timeout }, [rows]] = query.mock.calls[0];
+		expect(timeout).toBe(30_000);
 		expect(statement.replace(/\s+/g, " ").trim()).toBe(sql);
 		expect(rows[0]).toHaveLength(width);
 	});

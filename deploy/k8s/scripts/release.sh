@@ -17,6 +17,7 @@
 #   release.sh app <ns> <registry> <digests-file> <env>... [-- <helm args>]
 #       helm upgrade --install --atomic --wait of the chart with values.yaml, then values-<env>.yaml
 #       of each <env>, the release digests and the signal registry. The hooks run the migrations.
+#       Its images are pulled on every node first (DaemonSet image-prepull, deleted after).
 #   release.sh template <registry> <digests-file> <env>... [-- <helm args>]
 #       The same chart, rendered (cluster prerequisites check).
 #   release.sh mysql-users <ns> <registry> <digests-file> <env>... [-- <helm args>]
@@ -160,11 +161,37 @@ strip_adopted() {
 	done
 }
 
+# Pulls the images of the chart on every node while the old pods still serve: a Recreate pod
+# (trainer, scraper, risk-execution) otherwise stays down while the kubelet pulls one image after
+# the other, 3 min on staging-local (issue #4261). A failed pull is left to the upgrade to report.
+prepull() {
+	local ns="$1" end=$((SECONDS + 300 * FACTOR)) ok=""
+	helm template trading-model "$CHART" "${HELM_ARGS[@]}" | sed -n 's/^ *image: //p' | sort -u | jq -Rn '
+		{runAsNonRoot: true, runAsUser: 65534, allowPrivilegeEscalation: false,
+			capabilities: {drop: ["ALL"]}, seccompProfile: {type: "RuntimeDefault"}} as $sc |
+		[inputs] as $images | {apiVersion: "apps/v1", kind: "DaemonSet", metadata: {name: "image-prepull"},
+			spec: {selector: {matchLabels: {app: "image-prepull"}}, template: {metadata: {labels: {app: "image-prepull"}},
+				spec: {automountServiceAccountToken: false, terminationGracePeriodSeconds: 0,
+					initContainers: ($images | to_entries | map({name: "pull-\(.key)", image: .value,
+						imagePullPolicy: "IfNotPresent", command: ["true"], securityContext: $sc})),
+					containers: [{name: "pulled", image: $images[0], imagePullPolicy: "IfNotPresent",
+						command: ["sleep", "3600"], securityContext: $sc}]}}}}' |
+		kubectl apply -n "$ns" -f - || return 1
+	# 5 min per factor: the "pre-pull 5" share of the deploy.yml job budget.
+	while ((SECONDS < end)); do
+		kubectl rollout status daemonset/image-prepull -n "$ns" --timeout=10s >/dev/null 2>&1 && ok=1 && break
+		[[ ! $(kubectl get pods -n "$ns" -l app=image-prepull \
+			-o jsonpath='{.items[*].status.initContainerStatuses[*].state.waiting.reason}') =~ ErrImagePull|BackOff|InvalidImageName ]] || break
+	done
+	kubectl delete daemonset/image-prepull -n "$ns" --ignore-not-found --wait=false || return 1
+	[ -n "$ok" ] || echo "::warning::release.sh: images not all pulled before the rollout: the Recreate pods wait for them"
+}
+
 # A failed upgrade (hook, rollout, timeout) is rolled back by --atomic to the previous revision.
 app() {
 	local ns="$1" first=()
 	shift
-	helm_args "$@" || return 1
+	helm_args "$@" && prepull "$ns" || return 1
 	# shortcut: the first Helm deploy adopts the objects the kustomize releases applied (--take-ownership),
 	# without --atomic: a failed install would uninstall what it adopted. Remove after the first Helm release.
 	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
@@ -376,7 +403,7 @@ mysql_users() {
 # GET https URL $3 from container $2 of $1 with the pod's own SVID (node: the images ship no curl).
 svid_get() {
   kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- \
-    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
+    node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require("https").get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),servername:process.env.SERVICE_NAME},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("error",()=>process.exit(1))' "$3"
 }
 
 cmd_migrate_down() {
@@ -459,7 +486,7 @@ cmd_smoke_test() {
     for try in $(seq 1 12); do
       # node, not curl: the service images (node alpine) ship no curl.
       code=$(kubectl exec -n "$NAMESPACE" deployment/api-gateway -c api-gateway -- \
-        node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),rejectUnauthorized:false,timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
+        node -e 'const f=require("fs"),d="/var/run/secrets/spiffe.io/";require(process.argv[1].split(":")[0]).get(process.argv[1],{cert:f.readFileSync(d+"tls.crt"),key:f.readFileSync(d+"tls.key"),ca:f.readFileSync(d+"ca.crt"),timeout:5000},r=>{r.pipe(process.stdout);process.exitCode=r.statusCode<300?0:1}).on("timeout",()=>process.exit(1)).on("error",()=>process.exit(1))' "$url" >/dev/null 2>&1 && echo 200 || true)
       [[ "$code" == "200" || "$try" -eq 12 ]] && break
       sleep 5
     done

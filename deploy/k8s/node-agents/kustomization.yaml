@@ -9,6 +9,7 @@ namespace: trading-model-node
 
 resources:
   - namespace.yaml
+  - network-policy.yaml
   - promtail.yaml
   - node-exporter.yaml
 

@@ -8,6 +8,8 @@ metadata:
     nginx.ingress.kubernetes.io/backend-protocol: HTTP
     nginx.ingress.kubernetes.io/limit-rps: "10"
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # Closed by default: private and loopback ranges; overlays and GRAFANA_ALLOWED_CIDRS replace it.
+    nginx.ingress.kubernetes.io/whitelist-source-range: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8
 spec:
   ingressClassName: nginx
   tls:

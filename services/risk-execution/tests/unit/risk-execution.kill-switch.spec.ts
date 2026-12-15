@@ -227,6 +227,27 @@ describe("kill switch and limits (ADR-0064 §5, policy §3-§4)", () => {
 		).rejects.toThrow(/365 days/);
 	});
 
+	it("audits the loaded limits and a refused re-arm with actor, scope and motive", async () => {
+		const emitted: unknown[] = [];
+		const ctx = await started({ emit: (e, f) => emitted.push([e, f]) });
+		await ctx.svc.engage(GLOBAL, "drawdown", "system");
+		await expect(ctx.svc.rearm(GLOBAL, "x", "ops")).rejects.toThrow(
+			RearmRefusedError
+		);
+		expect(emitted).toContainEqual([
+			"limits.loaded",
+			expect.objectContaining({ limits: RiskLimits.parse(LIMITS) }),
+		]);
+		expect(emitted).toContainEqual([
+			"kill_switch.rearm_refused",
+			expect.objectContaining({
+				scope: "global",
+				actor: "ops",
+				refusal: "Only the owner re-arms after the drawdown stop",
+			}),
+		]);
+	});
+
 	it("a re-arm that cannot be saved leaves the switch engaged and emits nothing", async () => {
 		const ctx = await started();
 		await ctx.svc.engage(GLOBAL, "operator", "ops");

@@ -155,7 +155,11 @@ function build(
 	} = {}
 ) {
 	const risk = {
-		position: jest.fn<(...args: any[]) => any>(async () => 0),
+		position: jest.fn<(...args: any[]) => any>(async () => ({
+			quantity: 0,
+			openBuy: 0,
+			openSell: 0,
+		})),
 		send: jest.fn<(...args: any[]) => any>(
 			over.send ?? (async () => ({ status: "accepted", clientOrderId: "o" }))
 		),
@@ -170,6 +174,7 @@ function build(
 		promoted: over.promoted ?? [{ symbol: "allocator.default", version: "v1" }],
 		trainer: over.trainer ?? store(),
 		scraper: {
+			marketRecords: jest.fn<(...args: any[]) => any>(),
 			candles: jest.fn<(...args: any[]) => any>(
 				async (symbol: string, from: number, to: number) =>
 					CANDLES[symbol].filter((c) => c.timestamp >= from && c.timestamp < to)

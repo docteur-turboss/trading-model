@@ -1,21 +1,27 @@
 import { z } from "zod";
 
+/** A tradable instrument, in the format of the scraper's symbols (`BTCUSDT`, `AAPL`). */
+export const InstrumentSymbol = z.string().regex(/^[A-Z0-9]{1,32}$/);
+
+/** Model symbol of the orders the promoted allocator decides for any instrument (ADR-0076 §8, ADR-0064); its manifest is the admission. */
+export const ALLOCATOR_MODEL_SYMBOL = "allocator.default";
+
 /** Body of risk-execution `POST /intents`, sent by the decision consumer (ADR-0064 §1). */
 export const Intent = z.object({
 	decisionId: z.string().min(1).max(128),
-	symbol: z.string().min(1),
+	symbol: InstrumentSymbol,
 	side: z.enum(["buy", "sell"]),
 	quantity: z.number().positive(),
 	limitPrice: z.number().positive().optional(),
 	referencePrice: z.number().positive(),
 	referenceAt: z.number().int().positive(),
-	model: z.object({ symbol: z.string().min(1), version: z.string().min(1) }),
+	model: z.object({
+		symbol: InstrumentSymbol.or(z.literal(ALLOCATOR_MODEL_SYMBOL)),
+		version: z.string().min(1),
+	}),
 	allowRepeat: z.boolean().optional(),
 });
 export type Intent = z.infer<typeof Intent>;
-
-/** Model symbol of the orders the promoted allocator decides for any instrument (ADR-0076 §8, ADR-0064); its manifest is the admission. */
-export const ALLOCATOR_MODEL_SYMBOL = "allocator.default";
 
 /** Float residue of a closed position: a position above `-POSITION_EPSILON` is flat, never a short. */
 export const POSITION_EPSILON = 1e-12;

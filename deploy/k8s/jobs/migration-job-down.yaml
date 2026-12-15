@@ -104,11 +104,3 @@ spec:
         - name: mysql-tls
           secret:
             secretName: mysql-client-migrator
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: migration-runner
-  annotations:
-    app.kubernetes.io/part-of: trading-model
-automountServiceAccountToken: false

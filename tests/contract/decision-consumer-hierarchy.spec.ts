@@ -193,14 +193,14 @@ describe("hierarchy intent contract: decision-consumer → risk-execution", () =
 				}),
 			},
 			scraper: {
+				marketRecords: async () => ({ books: [], trades: [] }),
 				candles: async (_s, from, to) =>
 					CANDLES.filter(
 						(c) => c.timestamp >= from && c.timestamp < to
 					) as never,
 			},
 			risk: {
-				position: async (symbol) =>
-					(await call("GET", `/positions/${symbol}`)).quantity,
+				position: (symbol) => call("GET", `/positions/${symbol}`),
 				send: async (intent) => {
 					const result = await call("POST", "/intents", intent);
 					results.push(result);

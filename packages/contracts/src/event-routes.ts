@@ -20,6 +20,8 @@ export const EVENT_PUBLISHERS: Partial<
 	[RiskEvent.OrderTransitioned]: [RISK],
 	[RiskEvent.KillSwitchEngaged]: [RISK],
 	[RiskEvent.KillSwitchRearmed]: [RISK],
+	[RiskEvent.KillSwitchRearmRefused]: [RISK],
+	[RiskEvent.LimitsLoaded]: [RISK],
 	[DecisionEvent.PromotionLoaded]: [
 		ServiceInstanceName.DecisionConsumerService,
 	],

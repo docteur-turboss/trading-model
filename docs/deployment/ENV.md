@@ -20,7 +20,7 @@ Schema: `BaseEnvSchema` in `@trading-model/runtime-http` (`config/env`).
 
 | Variable        | Type                                           | Default                 | Required | Description                   | Services |
 | --------------- | ---------------------------------------------- | ----------------------- | -------- | ----------------------------- | -------- |
-| `NODE_ENV`      | `development \| test \| staging \| production` | `production`            | no       | Runtime environment           | All*     |
+| `NODE_ENV`      | `development \| test \| staging \| production` | `development`           | no       | Runtime environment (compose and Helm set `production`) | All*     |
 | `PORT`          | number                                         | `3000`                  | no       | Internal container HTTPS port | All*     |
 | `TLS_KEY_PATH`  | string                                         | `/var/run/secrets/spiffe.io/tls.key` | **yes**  | Path to TLS private key (PEM) | All*     |
 | `TLS_CERT_PATH` | string                                         | `/var/run/secrets/spiffe.io/tls.crt` | **yes**  | Path to TLS certificate (PEM) | All*     |
@@ -74,6 +74,7 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | `TRAINER_SYMBOL_ASSETS`           | string       | empty             | no       | `SYMBOL:ASSET` pairs (`BTCUSDT:BTC,ETHUSDT:ETH`): registry asset whose point-in-time signal window (30 days) a session reads and measures; empty: no call | TT       |
 | `TRAINER_SIGNAL_FEATURES`         | string       | empty             | no       | `SUBJECT:dimension:metric` list (`BTC:social:pageviews`, subject = asset, sector or area): signals fed to the network as value, age and confidence inputs, 3 per metric (ADR-0081); read only with `FEATURE_SIGNAL_INPUTS`; each key must match the format or the service refuses to start; a key that finds no signal in the window logs a warning and trains on zeros | TT       |
 | `FEATURE_SIGNAL_INPUTS`           | boolean      | `false`           | no       | Feature flag (ADR-0039): `true` appends the `TRAINER_SIGNAL_FEATURES` inputs to the 18 market inputs; `false`: input and published genome as before | TT       |
+| `FEATURE_MARKET_INPUT_GROUPS` | boolean | `false` | no | Feature flag (ADR-0039, ADR-0099): `true` adds the 5m / 15m / 1h candle, order book and trade input groups, each a group of the input mask; a model trained with them is served by `decision-consumer`, which then reads at least 1500 one-minute bars whatever `DECISION_WINDOW_BARS` | TT |
 | `FEATURE_INPUT_MASK_GENE`         | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0082): `true` lets the GA evolve a mask over the input groups (candle, window, one per signal metric); `false`: no mask, genome and manifest as before | TT       |
 | `FEATURE_SHARED_TRUNK`            | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 1): `true` trains all the symbols in one session, hidden layers shared, one output head per symbol, each symbol published as its own model with `components` naming the trunk; `false`: one session per symbol, genome and manifest as before; startup refuses a group mixing `TRAINER_ASSETS` (daily) and `TRAINER_SYMBOLS` (intraday) | TT       |
 | `FEATURE_SECTOR_MANAGER`          | boolean      | `false`           | no       | Feature flag (ADR-0039, ADR-0076 step 4): `true` also trains, after each symbol session, a GA + DQN population of class-predicting analysts and publishes the best as `analyst.<symbol>` (`role: analyst`), then the manager of the symbol's registry sector as `sector.<assetType>.<sector>` (`role: sector`); `false`: sessions unchanged. Turn it on only once every manifest reader (model-evaluator) runs a release that knows `role: analyst` and `role: sector`: N-1 readers refuse it (closed list). Not applied to the symbols grouped by `FEATURE_SHARED_TRUNK` (no analyst for them); the analyst and manager sessions each add a `TRAINER_TIME_BUDGET_MS`. An intraday symbol has a sector only if `TRAINER_SYMBOL_ASSETS` maps it to a registry asset (which also makes its session read that asset's signals); otherwise a warning is logged and no manager trains | TT       |
@@ -155,9 +156,9 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | Variable      | Type   | Default             | Required | Description                      | Services |
 | ------------- | ------ | ------------------- | -------- | -------------------------------- | -------- |
 | `DB_USER`     | string | `root`              | **yes**  | MySQL user                       | FS       |
-| `DB_PASSWORD` | string | `changeme`          | **yes**  | MySQL password                   | FS       |
+| `DB_PASSWORD` | string | `""`                | **yes**  | MySQL password                   | FS       |
 | `DB_NAME`     | string | `financial_scraper` | **yes**  | MySQL database name              | FS       |
-| `DB_HOST`     | string | `mysql`             | no       | MySQL host (Docker service name) | FS       |
+| `DB_HOST`     | string | `127.0.0.1`         | no       | MySQL host (compose sets `mysql`) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
 | `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: Secret `mysql-tls`, ADR-0011) | FS, migrate |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | FS, migrate |
@@ -222,20 +223,19 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `MYSQL_PASSWORD`      | string | (required)              | Password of `MYSQL_USER`           | DC       |
 | `GRAFANA_PASSWORD`    | string | (required)              | Grafana admin password             | DC       |
 | `GRAFANA_OIDC_ENABLED` | string | `false` (compose), unset (K8s) | `true` turns on Grafana OIDC login and hides the local login form (`GF_AUTH_DISABLE_LOGIN_FORM`, K8s); off otherwise (ADR-0063) | DC, K8s |
-| `GRAFANA_ALLOWED_CIDRS` | string | unset | GitHub environment variable (K8s): comma-separated CIDRs, set by `release.sh render` as `whitelist-source-range` of `grafana-ingress`; `deploy.yml` refuses production without it (issue #1630) | K8s |
+| `GRAFANA_ALLOWED_CIDRS` | string | unset | GitHub environment variable (K8s): comma-separated CIDRs, set by `release.sh render` as `whitelist-source-range` of `grafana-ingress`; unset, the overlay's allow-list applies (base: private and loopback ranges; `staging`: placeholder that lets nobody in) (issue #1630) | K8s |
 | `GRAFANA_BASIC_AUTH_ENABLED` | string | unset (K8s) | Set `false` together with `GRAFANA_OIDC_ENABLED=true`: refuses `Authorization: Basic` on the public Ingress (`GF_AUTH_BASIC_ENABLED`); unset keeps Grafana's default (on). Break-glass: `runbook-grafana-break-glass.md` | K8s |
 | `GRAFANA_OIDC_CLIENT_ID` | string | (unset) | OIDC client id (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_CLIENT_SECRET` | string | (unset) | OIDC client secret (K8s: key of `trading-model-secrets`) (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_AUTH_URL` | string | (unset) | OIDC authorization endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_TOKEN_URL` | string | (unset) | OIDC token endpoint (ADR-0063) | DC, K8s |
 | `GRAFANA_OIDC_API_URL` | string | (unset) | OIDC userinfo endpoint (ADR-0063) | DC, K8s |
-| `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; set it with OIDC on (ADR-0063) | DC, K8s |
+| `GRAFANA_OIDC_ALLOWED_DOMAINS` | string | (unset) | E-mail domains allowed to log in; required with OIDC on: `deploy.yml` refuses the deploy without it (ADR-0063) | DC, K8s |
 | `GRAFANA_ROOT_URL` | string | `http://localhost:3000/` (compose) | Public Grafana URL, base of the OIDC `redirect_uri`; K8s: `https://grafana.<host>/` of the ingress (ADR-0063) | DC, K8s |
 | `MYSQL_DATABASE`      | string | `financial_scraper`     | MySQL database name                | DC       |
-| `IMAGE_REGISTRY`      | string | `ghcr.io/trading-model` | Container registry prefix          | DC       |
+| `IMAGE_REGISTRY`      | string | `ghcr.io/docteur-turboss` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
 | `APP_VERSION`         | string | `IMAGE_TAG`             | Service version reported in telemetry: set from `IMAGE_TAG` | DC       |
-| `INSTANCE_ID`         | string | `instance-1`            | Instance identifier for deployment | DC       |
 
 ## Deploy workflow (GitHub environment variables)
 

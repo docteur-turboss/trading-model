@@ -15,6 +15,7 @@ import type { MarketDataSourcePort } from "../../../domain/ports/market-data-sou
 import { retryAfterMs } from "../../../domain/retry-after";
 import type { BinanceClient } from "./binance.client";
 import {
+	banOf,
 	buildResponse,
 	fetchAllRawData,
 	fetchTickerBatch,
@@ -22,6 +23,8 @@ import {
 } from "./binance-data-fetcher";
 
 const BAN_BACKOFF_BASE_MS = 5 * 60_000;
+const QUARANTINED =
+	"Binance quarantined after a 429/418/403/451: no call until the deadline";
 
 /**
  * Binance public REST API (no account, no key: ADR-0026). A 429, 418, 403 or 451
@@ -31,9 +34,10 @@ const BAN_BACKOFF_BASE_MS = 5 * 60_000;
 export class BinanceMarketDataSource implements MarketDataSourcePort {
 	readonly id = DataSource.Binance;
 	private _tickers?: TickerBatch;
+	private readonly _client: BinanceClient;
 
 	constructor(
-		private readonly _client: BinanceClient,
+		client: BinanceClient,
 		store?: QuarantineStore,
 		private readonly _quarantine = new SourceQuarantine(
 			BAN_BACKOFF_BASE_MS,
@@ -41,7 +45,37 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 			undefined,
 			store
 		)
-	) {}
+	) {
+		this._client = {
+			getOrderBook: this._guard(client.getOrderBook),
+			getCandlestickData: this._guard(client.getCandlestickData),
+			getAggTrades: this._guard(client.getAggTrades),
+			get24hrTickerStats: this._guard(client.get24hrTickerStats),
+		};
+	}
+
+	/** Every request checks the quarantine, and a ban opens it at once: the calls of the other symbols still to send stop. */
+	private _guard<Args extends unknown[], Result>(
+		call: (...args: Args) => Promise<Result>
+	): (...args: Args) => Promise<Result> {
+		return async (...args) => {
+			if (this._quarantine.isOpen(this.id)) {
+				throw new Error(QUARANTINED);
+			}
+			try {
+				return await call(...args);
+			} catch (error) {
+				const ban = banOf(error);
+				if (ban) {
+					this._quarantine.fail(
+						this.id,
+						retryAfterMs(ban.retryAfter, Date.now())
+					);
+				}
+				throw error;
+			}
+		};
+	}
 
 	/** Reads back a ban recorded before a restart. */
 	restore(): Promise<void> {
@@ -56,26 +90,10 @@ export class BinanceMarketDataSource implements MarketDataSourcePort {
 
 	async fetchSnapshot(request: SnapshotRequest): Promise<MarketDataSnapshot> {
 		if (this._quarantine.isOpen(this.id)) {
-			throw new Error(
-				"Binance quarantined after a 429/418/403/451: no call until the deadline"
-			);
+			throw new Error(QUARANTINED);
 		}
-		let banned = false;
-		const rawData = await fetchAllRawData(
-			this._client,
-			request,
-			this._tickers,
-			(ban) => {
-				banned = true;
-				this._quarantine.fail(
-					this.id,
-					retryAfterMs(ban.retryAfter, Date.now())
-				);
-			}
-		);
-		if (!banned) {
-			this._quarantine.clear(this.id);
-		}
+		const rawData = await fetchAllRawData(this._client, request, this._tickers);
+		this._quarantine.clear(this.id);
 		return buildResponse(
 			{
 				symbol: request.symbol,

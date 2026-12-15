@@ -40,8 +40,18 @@ export class KillSwitch {
 	rearm(target: KillTarget, reason: string, actor: string): Promise<void> {
 		const symbol = target.scope === "symbol" ? target.symbol : undefined;
 		return this._ctx.run(async () => {
+			const refuse = (refusal: string): never => {
+				this._ctx.emit("kill_switch.rearm_refused", {
+					scope: target.scope,
+					symbol,
+					reason,
+					actor,
+					refusal,
+				});
+				throw new RearmRefusedError(refusal);
+			};
 			if (this._ctx.broken) {
-				throw new RearmRefusedError(
+				refuse(
 					"Kill switch state is unreadable or unwritable: fix the state file or its volume, then restart"
 				);
 			}
@@ -53,7 +63,7 @@ export class KillSwitch {
 				symbol === undefined &&
 				equity(state) < (1 - cumulativeLossPct) * allocatedCapital
 			) {
-				throw new RearmRefusedError(
+				refuse(
 					"Equity is under the cumulative loss floor: no re-arm until equity is back over it, after an owner review of the stop and a change of the allocated capital"
 				);
 			}
@@ -61,14 +71,12 @@ export class KillSwitch {
 				symbol === undefined &&
 				yearLoss(state) >= HARD_CEILINGS.cumulativeLossPct * allocatedCapital
 			) {
-				throw new RearmRefusedError(
+				refuse(
 					"The losses of the last 365 days reach the loss budget: no re-arm until they fall under it"
 				);
 			}
 			if (current === "drawdown" && actor !== deps.ownerActor) {
-				throw new RearmRefusedError(
-					"Only the owner re-arms after the drawdown stop"
-				);
+				refuse("Only the owner re-arms after the drawdown stop");
 			}
 			// Without this the drawdown (hwm - equity) is still over the limit and the switch re-engages at the next tick.
 			const previousHwm = state.hwm;
