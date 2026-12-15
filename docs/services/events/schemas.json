@@ -430,7 +430,8 @@
 					"asset",
 					"analyst",
 					"sector",
-					"allocator"
+					"allocator",
+					"encoder"
 				]
 			},
 			"gaControl": {
