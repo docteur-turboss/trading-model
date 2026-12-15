@@ -105,7 +105,7 @@ export function strongestEvents(
 	fired.sort(
 		(left, right) =>
 			(strengths[right] as number) - (strengths[left] as number) ||
-			(symbols[left] < symbols[right] ? -1 : 1)
+			symbols[left].localeCompare(symbols[right])
 	);
 	return new Set(fired.slice(0, topK));
 }

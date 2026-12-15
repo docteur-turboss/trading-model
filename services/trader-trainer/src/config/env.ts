@@ -65,6 +65,7 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_ALLOCATOR: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 §8): true lets the allocator learn bounded leverage and a short hedge; read only with FEATURE_ALLOCATOR. */
 	FEATURE_ALLOCATOR_LEVERAGE: featureFlag(false),
+	/** Feature flag (ADR-0039, ADR-0076 §5, #4186): true lets the allocator learn `priceMove`, `volumeMultiple` and `topK`, so only the `topK` strongest asset events change target on a bar; read only with FEATURE_ALLOCATOR. */
 	FEATURE_ALLOCATOR_EVENTS: featureFlag(false),
 	/** ADR-0076 step 1: symbols each generation trains on, in [1, number of symbols]; 0: max(1, floor(N / 3)); read only with FEATURE_SHARED_TRUNK. */
 	TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: z.coerce

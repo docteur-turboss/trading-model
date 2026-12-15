@@ -59,42 +59,42 @@ export function sectorBars(
 		(ws) =>
 			new Map(
 				(ws[segment] ?? []).flatMap((step, idx, all) =>
-					all[idx + 1]
-						? [
-								[
-									step.timestamp,
-									[step, all[idx + 1], barMove(all, idx)],
-								] as const,
-							]
-						: []
+					all[idx + 1] ? [[step.timestamp, [step, all[idx + 1]]] as const] : []
 				)
 			)
 	);
-	return [...byTime[0].keys()]
-		.filter((ts) => byTime.every((steps) => steps.has(ts)))
-		.map((ts) => {
-			const rows = byTime.map(
-				(steps) => steps.get(ts) as readonly [MarketStep, MarketStep, number]
-			);
-			const signals = rows.map(([step], idx) =>
-				toAssetSignal(
-					nets[idx].forward(step.features.toFloat32Array(), 0).output,
-					width,
-					(analysts[idx] as Partial<AnalystGenome>).analyst
-				)
-			);
-			const pooled = poolSignals(signals, "mean");
-			return {
-				timestamp: Number(ts),
-				signals,
-				inputs: signals.map((signal) =>
-					Float32Array.from([...signal, ...pooled])
-				),
-				returns: rows.map(([step, next]) => next.price / step.price - 1),
-				moves: rows.map(([, , move]) => move),
-				ratios: rows.map(([step]) => Number(step.features.candle.volumeRatio)),
-			};
-		});
+	const common = [...byTime[0].keys()].filter((ts) =>
+		byTime.every((steps) => steps.has(ts))
+	);
+	// Moves over the shared bars only, as `replaySectors` reads them.
+	const prices = byTime.map((steps) =>
+		common.map((ts) => ({
+			price: (steps.get(ts) as readonly [MarketStep, MarketStep])[0].price,
+		}))
+	);
+	return common.map((ts, at) => {
+		const rows = byTime.map(
+			(steps) => steps.get(ts) as readonly [MarketStep, MarketStep]
+		);
+		const signals = rows.map(([step], idx) =>
+			toAssetSignal(
+				nets[idx].forward(step.features.toFloat32Array(), 0).output,
+				width,
+				(analysts[idx] as Partial<AnalystGenome>).analyst
+			)
+		);
+		const pooled = poolSignals(signals, "mean");
+		return {
+			timestamp: Number(ts),
+			signals,
+			inputs: signals.map((signal) =>
+				Float32Array.from([...signal, ...pooled])
+			),
+			returns: rows.map(([step, next]) => next.price / step.price - 1),
+			moves: prices.map((series) => barMove(series, at)),
+			ratios: rows.map(([step]) => Number(step.features.candle.volumeRatio)),
+		};
+	});
 }
 
 /** Sum of each weight times the return at the same index. */

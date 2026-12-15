@@ -59,7 +59,7 @@ interface AllocatorBar {
 }
 
 /** Bars of `segment` shared by every sector, read as `replaySectors` does (pooled mean signal, then exposure, per sector). */
-function allocatorBars(
+export function allocatorBars(
 	sectors: readonly AllocatorSector[],
 	segment: "validation" | "test"
 ): AllocatorBar[] {
@@ -111,7 +111,7 @@ function allocatorBars(
 }
 
 /** Compounded portfolio return, the clipped sector shares times each sector's return, minus the limit breaches. */
-function allocatorFitness(
+export function allocatorFitness(
 	genome: LamarckGenome,
 	bars: readonly AllocatorBar[],
 	limits: AllocatorLimits
