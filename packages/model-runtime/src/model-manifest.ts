@@ -190,7 +190,7 @@ export const ModelManifest = ModelManifestSchema.pick({
 	role: true,
 	components: true,
 	pooling: true,
-});
+}).extend({ features: ModelManifestSchema.shape.features.optional() });
 export type ModelManifest = z.infer<typeof ModelManifest>;
 
 export const MINUTE_MS = 60_000;

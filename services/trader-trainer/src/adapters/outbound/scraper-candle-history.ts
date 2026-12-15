@@ -22,4 +22,8 @@ export class ScraperCandleHistory implements CandleHistoryPort {
 		);
 		return candles.filter((row) => row.closeTimestamp <= at).slice(-size);
 	}
+
+	orderBooks(symbol: TradingSymbol, from: number, to: number) {
+		return this._scraper.orderBooks(symbol, from, to);
+	}
 }

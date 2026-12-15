@@ -398,6 +398,7 @@ services:
       FEATURE_SIGNAL_INPUTS: "false"
       FEATURE_INPUT_MASK_GENE: "false"
       FEATURE_SHARED_TRUNK: "false"
+      FEATURE_MARKET_INPUT_GROUPS: "false"
       FEATURE_SECTOR_MANAGER: "false"
       FEATURE_ALLOCATOR: "false"
       FEATURE_ALLOCATOR_LEVERAGE: "false"

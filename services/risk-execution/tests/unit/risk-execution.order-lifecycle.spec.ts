@@ -69,6 +69,37 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		]);
 	});
 
+	it("a submission only returns once the events of its transitions are flushed to the outbox file", async () => {
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let hold = false;
+		const ctx = await started({
+			flushed: () => (hold ? gate : Promise.resolve()),
+		});
+		hold = true;
+		let done = false;
+		const pending = ctx.submit().then(() => {
+			done = true;
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(done).toBe(false);
+		release();
+		await pending;
+		expect(done).toBe(true);
+	});
+
+	it("an outbox write that never returns times out: the save completes and the loss is reported", async () => {
+		const ctx = await started({
+			limits: { ...LIMITS, submitTimeoutMs: 20 },
+			flushed: () => new Promise<void>(() => undefined),
+		});
+		await ctx.submit();
+		expect(ctx.events).toContain("audit.flush_error:");
+		expect(ctx.svc.isReady()).toBe(true);
+	});
+
 	it("crash between accepted and submitted: restart reconciles the broker, then sends one order with the same id", async () => {
 		const a = await started();
 		const calls: string[] = [];

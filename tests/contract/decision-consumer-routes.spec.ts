@@ -117,7 +117,10 @@ const tickOf = (
 			manifest: async () => ({ ...MANIFEST, version }) as never,
 			weights: async () => ({ bytes: WEIGHTS }),
 		},
-		scraper: { candles: async () => [{} as never] },
+		scraper: {
+			candles: async () => [{} as never],
+			orderBooks: async () => [],
+		},
 		risk: {
 			position: (symbol) => client.position(symbol),
 			send: async (intent) => {

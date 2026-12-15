@@ -310,7 +310,10 @@ export class Trainer {
 		);
 		const publishedMask = result.bestGenome.network.inputMask;
 		if (publishedMask) {
-			const groups = inputGroupNames(this._dataBuffer.signalKeys);
+			const groups = inputGroupNames(
+				this._dataBuffer.signalKeys,
+				this._dataBuffer.marketGroups
+			);
 			reportInputGroups("published", groups, [publishedMask]);
 			reportInputGroups("population", groups, result.inputMasks ?? []);
 		}
