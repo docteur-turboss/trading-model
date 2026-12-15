@@ -52,11 +52,20 @@ export const utcDate = (ms: number): string =>
 export const isOpen = (order: Order): boolean =>
 	order.status !== "received" && !FINAL.has(order.status);
 
-/** Market value of the positions at their last marks (the global exposure of ADR-0064). */
-export function exposure(state: RiskState): number {
+/** Net market value of the positions at their last marks: shorts offset longs, as equity needs. */
+function exposure(state: RiskState): number {
 	let total = 0;
 	for (const [symbol, qty] of Object.entries(state.positions)) {
 		total += qty * (state.marks[symbol]?.price ?? 0);
+	}
+	return total;
+}
+
+/** Sum of the absolute position values (the global exposure of ADR-0064). */
+export function grossExposure(state: RiskState): number {
+	let total = 0;
+	for (const [symbol, qty] of Object.entries(state.positions)) {
+		total += Math.abs(qty) * (state.marks[symbol]?.price ?? 0);
 	}
 	return total;
 }

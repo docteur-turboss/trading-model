@@ -102,6 +102,34 @@ describe("publishRiskEvent", () => {
 		expect(disk.saved).toEqual([]);
 	});
 
+	it("flushed waits for the slow file write of both queues, not for the bus", async () => {
+		let release: () => void = () => undefined;
+		const disk = file();
+		let hold = false;
+		const slow = {
+			...disk,
+			save: (doc: any[]) =>
+				hold
+					? new Promise<void>((resolve) => {
+							release = () => resolve(disk.save(doc));
+						})
+					: disk.save(doc),
+		};
+		await init(file(), slow);
+		hold = true;
+		POST.mockReset().mockReturnValue(new Promise(() => undefined));
+		publish("limits.loaded", {});
+		let done = false;
+		const flushed = outbox.flushed().then(() => {
+			done = true;
+		});
+		await settle();
+		expect(done).toBe(false);
+		release();
+		await flushed;
+		expect(disk.saved).toHaveLength(1);
+	});
+
 	it.each(["limits.loaded", "kill_switch.rearm_refused"])(
 		"does not hold the kill switch behind a refused %s",
 		async (event) => {

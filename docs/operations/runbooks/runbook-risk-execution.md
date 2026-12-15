@@ -44,7 +44,7 @@ The service state and the broker differ (a position, an open order, or a balance
 
 More than 50% of the intents were rejected over 15 min (no alert without traffic). Dashboard `risk-execution`: panel "Rejects by reason" names the cause.
 
-1. `price_band`, `price_gap`, `stale_intent`: the decision consumer sends prices far from the market or old decisions; check it. `stale_price`: the service cannot read a price newer than 15 min from financial-scraper; check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)).
+1. `price_band`, `price_gap`, `stale_intent`: the decision consumer sends prices far from the market or old decisions; check it. `stale_price`: the service cannot read a price newer than 15 min from financial-scraper; check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)). `price_jump`: the price read jumped more than 10 times the price band from the last one and no later read has confirmed it yet, operator reductions included; check the feed.
 2. `global_exposure`, `instrument_exposure`, `loss_limit_*`: a limit is close (panels "Exposure" and "Daily loss"); this is the limit working, check the strategy.
 3. `not_reconciled`, `kill_switch`: see the sections above.
 
@@ -53,7 +53,7 @@ More than 50% of the intents were rejected over 15 min (no alert without traffic
 Three or more intents of the decision consumer rejected in 4 days with the same `reason` label: a pattern, not noise. The alert stays on until fewer than three remain in the window.
 
 1. Read the `Intent rejected by risk-execution` log lines of `decision-consumer` (symbol, model, reason).
-2. `price_band`, `price_gap`: the bar read from financial-scraper is far from the price risk-execution reads; check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)).
+2. `price_band`, `price_gap`, `price_jump`: the bar read from financial-scraper is far from the price risk-execution reads; check the feed ([runbook-market-data-stale](runbook-market-data-stale.md)).
 3. `stale_intent`: the intent is dated at its decision time, so the call decision-consumer → risk-execution took more than 1 min, or the decision-consumer clock is more than 5 s ahead of (or 1 min behind) the risk-execution clock; check the latency and the node clocks, not the feed.
 4. `instrument_exposure`, `global_exposure`, `max_quantity`: the size of the model exceeds a limit of risk-execution (usual cause: limits tighter than the model's cap); the limit stays, lower `PROMOTED_MODELS` by a PR if the model is the cause.
 

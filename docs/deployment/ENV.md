@@ -20,7 +20,7 @@ Schema: `BaseEnvSchema` in `@trading-model/runtime-http` (`config/env`).
 
 | Variable        | Type                                           | Default                 | Required | Description                   | Services |
 | --------------- | ---------------------------------------------- | ----------------------- | -------- | ----------------------------- | -------- |
-| `NODE_ENV`      | `development \| test \| staging \| production` | `production`            | no       | Runtime environment           | All*     |
+| `NODE_ENV`      | `development \| test \| staging \| production` | `development`           | no       | Runtime environment (compose and Helm set `production`) | All*     |
 | `PORT`          | number                                         | `3000`                  | no       | Internal container HTTPS port | All*     |
 | `TLS_KEY_PATH`  | string                                         | `/var/run/secrets/spiffe.io/tls.key` | **yes**  | Path to TLS private key (PEM) | All*     |
 | `TLS_CERT_PATH` | string                                         | `/var/run/secrets/spiffe.io/tls.crt` | **yes**  | Path to TLS certificate (PEM) | All*     |
@@ -155,9 +155,9 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 | Variable      | Type   | Default             | Required | Description                      | Services |
 | ------------- | ------ | ------------------- | -------- | -------------------------------- | -------- |
 | `DB_USER`     | string | `root`              | **yes**  | MySQL user                       | FS       |
-| `DB_PASSWORD` | string | `changeme`          | **yes**  | MySQL password                   | FS       |
+| `DB_PASSWORD` | string | `""`                | **yes**  | MySQL password                   | FS       |
 | `DB_NAME`     | string | `financial_scraper` | **yes**  | MySQL database name              | FS       |
-| `DB_HOST`     | string | `mysql`             | no       | MySQL host (Docker service name) | FS       |
+| `DB_HOST`     | string | `127.0.0.1`         | no       | MySQL host (compose sets `mysql`) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
 | `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: Secret `mysql-tls`, ADR-0011) | FS, migrate |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | FS, migrate |
@@ -235,7 +235,6 @@ Passwords of the read-only users of the exporter sidecars (`docs/architecture/da
 | `IMAGE_REGISTRY`      | string | `ghcr.io/docteur-turboss` | Container registry prefix          | DC       |
 | `IMAGE_TAG`           | string | `latest`                | Image tag to pull                  | DC       |
 | `APP_VERSION`         | string | `IMAGE_TAG`             | Service version reported in telemetry: set from `IMAGE_TAG` | DC       |
-| `INSTANCE_ID`         | string | `instance-1`            | Instance identifier for deployment | DC       |
 
 ## Deploy workflow (GitHub environment variables)
 

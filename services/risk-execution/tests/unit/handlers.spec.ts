@@ -25,6 +25,10 @@ function build() {
 			ready: true,
 			positions: { BTCUSDT: 0.4 },
 		})),
+		position: mock((symbol) => ({
+			symbol,
+			quantity: symbol === "BTCUSDT" ? 0.4 : 0,
+		})),
 		engage: mock(async () => undefined),
 		rearm: mock(async () => undefined),
 		reduce: mock(async () => ({

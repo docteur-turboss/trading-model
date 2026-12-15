@@ -99,6 +99,14 @@ export class ExecutionContext {
 		for (const fields of this._unsaved.splice(0)) {
 			this.emit("order.transition", fields);
 		}
+		if (this.deps.flushed) {
+			try {
+				await this.bounded(this.deps.flushed(), "audit outbox write");
+			} catch (error) {
+				// The state is saved: a stuck outbox must not freeze the queue; its events may be lost.
+				this.emit("audit.flush_error", { error: String(error) });
+			}
+		}
 	}
 
 	/** Allowed instruments that ever had a price: a symbol never read is not stale data. */
@@ -122,6 +130,11 @@ export class ExecutionContext {
 			this.emit("prices.error", { error: String(error) });
 			return {};
 		}
+	}
+
+	/** Whether the jump guard of `markPrices` is holding this very read. Called inside `run`. */
+	isHeld(symbol: string, read: MarketPrice | undefined): boolean {
+		return read !== undefined && this._held[symbol] === read;
 	}
 
 	/**

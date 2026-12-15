@@ -19,9 +19,10 @@ import type {
 import { dailyLoss } from "../domain/pre-trade";
 import {
 	equity,
-	exposure,
+	grossExposure,
 	isOpen,
 	newState,
+	projectedPositions,
 	type RiskState,
 } from "../domain/state";
 import { ExecutionContext } from "./execution-context";
@@ -45,6 +46,8 @@ export interface RiskExecutionDeps {
 	now?: () => number;
 	/** Every transition, engagement and rejection, with the mode (audit trail, ADR-0064 §3). */
 	emit?: (event: string, fields: Record<string, unknown>) => void;
+	/** Resolves when every emitted event is on disk; `save` waits for it so a crash cannot lose a saved transition's event. */
+	flushed?: () => Promise<void>;
 }
 
 export interface IntentResult {
@@ -163,7 +166,7 @@ export class RiskExecution {
 			drawdownRatio:
 				Math.max(0, state.hwm - equity(state)) /
 				(this._d.limits.drawdownPct * this._d.limits.allocatedCapital),
-			exposureRatio: exposure(state) / this._d.limits.allocatedCapital,
+			exposureRatio: grossExposure(state) / this._d.limits.allocatedCapital,
 			dailyLoss: dailyLoss(state),
 			openOrders: Object.values(state.orders).filter(isOpen).length,
 			positions: state.positions,
@@ -181,6 +184,20 @@ export class RiskExecution {
 					return (this._ctx.now() - at - extraMs) / 1000;
 				})
 			),
+		};
+	}
+
+	/** Executed position of `symbol` and what its open orders may still fill, per side. */
+	position(symbol: string) {
+		const { state } = this._ctx;
+		const quantity = state.positions[symbol] ?? 0;
+		const projected = (side: "buy" | "sell") =>
+			projectedPositions(state, side)[symbol] ?? 0;
+		return {
+			symbol,
+			quantity,
+			openBuy: projected("buy") - quantity,
+			openSell: quantity - projected("sell"),
 		};
 	}
 

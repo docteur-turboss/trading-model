@@ -19,7 +19,12 @@ const Result = z.object({
 		.object({ status: z.string(), reason: z.string().optional() })
 		.optional(),
 });
-const Position = z.object({ quantity: z.number().min(-POSITION_EPSILON) });
+// Open quantities default to 0: a risk-execution of the previous release does not send them.
+const Position = z.object({
+	quantity: z.number().min(-POSITION_EPSILON),
+	openBuy: z.number().default(0),
+	openSell: z.number().default(0),
+});
 export type IntentResult = z.infer<typeof Result>;
 
 /** Sends intents to risk-execution with the SVID of the service; it holds no other power over it. */
@@ -30,8 +35,8 @@ export class RiskClient {
 		this._http = HttpClient.createWithTls(tls);
 	}
 
-	/** Real paper position of `symbol` (0 when flat); a transport error or a 4xx throws. */
-	async position(symbol: string): Promise<number> {
+	/** Real paper position of `symbol` (0 when flat) and its open quantities; a transport error or a 4xx throws. */
+	async position(symbol: string): Promise<z.output<typeof Position>> {
 		const result = await this._http.get(
 			serviceUrl(
 				ServiceInstanceName.RiskExecutionService,
@@ -43,7 +48,7 @@ export class RiskClient {
 		if (!result) {
 			throw new Error(`Empty answer to position ${symbol}`);
 		}
-		return Math.max(0, result.quantity);
+		return { ...result, quantity: Math.max(0, result.quantity) };
 	}
 
 	/** A rejection is a result (`status: "rejected"`); a transport error or a 4xx throws. */

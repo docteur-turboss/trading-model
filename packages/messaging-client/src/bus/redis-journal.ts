@@ -92,6 +92,13 @@ function toRecord(flat: unknown[]): Record<string, unknown> {
 	return record;
 }
 
+/** Sign of `left - right` for stream ids `<ms>-<seq>`. */
+function compareStreamIds(left: string, right: string): number {
+	const [aMs = 0, aSeq = 0] = left.split("-").map(Number);
+	const [bMs = 0, bSeq = 0] = right.split("-").map(Number);
+	return aMs - bMs || aSeq - bSeq;
+}
+
 type StreamReply = [id: string, fields: string[] | null][] | null;
 
 export function isRedisError(err: unknown, code: string): boolean {
@@ -110,6 +117,7 @@ export class RedisMessageJournal {
 		string,
 		{ value: boolean; until: number }
 	>();
+	private readonly _gapChecked = new Set<string>();
 	private readonly _readers = new Map<string, BlockingBusRedis>();
 	private _writer: Promise<BlockingBusRedis> | undefined;
 
@@ -232,6 +240,7 @@ export class RedisMessageJournal {
 	): Promise<JournalEntry[]> {
 		let reply: [stream: string, entries: StreamReply][] | null;
 		try {
+			await this._countTrimmedUnread(group);
 			reply = (await this._reader(group, blockMs).call(
 				"XREADGROUP",
 				"GROUP",
@@ -449,6 +458,58 @@ export class RedisMessageJournal {
 			group.service,
 			...ids
 		);
+	}
+
+	/**
+	 * Once per group and process, before its first read: entries the 24 h trim removed while the group
+	 * was stopped are never delivered, so `_parse` cannot see them. The gap is the entries trimmed
+	 * (`entries-added - length`) minus those the group read; none when its cursor reached the first entry.
+	 * shortcut: a gap already crossed leaves `entries-read` short by its size, so a second gap overcounts by that much; replicas restarting together each count the same gap (per-process counter).
+	 */
+	private async _countTrimmedUnread(group: JournalGroup): Promise<void> {
+		const key = `${group.topic}|${group.service}`;
+		if (this._gapChecked.has(key)) {
+			return;
+		}
+		const stream = this.stream(group.topic);
+		const call = this._deps.redis.call.bind(this._deps.redis);
+		let info: Record<string, unknown>;
+		let groupInfo: Record<string, unknown> | undefined;
+		try {
+			info = toRecord((await call("XINFO", "STREAM", stream)) as unknown[]);
+			groupInfo = ((await call("XINFO", "GROUPS", stream)) as unknown[][])
+				.map(toRecord)
+				.find((row) => row.name === group.service);
+		} catch (err) {
+			// No stream or group yet: nothing to lose, checked on the next read.
+			if (isRedisError(err, "no such key") || isRedisError(err, "NOGROUP")) {
+				return;
+			}
+			throw err;
+		}
+		this._gapChecked.add(key);
+		const first = (info["first-entry"] as [string] | null)?.[0];
+		const read = groupInfo?.["entries-read"];
+		if (!first || typeof read !== "number" || !groupInfo) {
+			return;
+		}
+		const afterCursor =
+			compareStreamIds(first, String(groupInfo["last-delivered-id"])) > 0;
+		const lost = Number(info["entries-added"]) - Number(info.length) - read;
+		if (afterCursor && lost > 0) {
+			JOURNAL_TRIMMED_PENDING_TOTAL.inc(
+				{ topic: group.topic, service: group.service },
+				lost
+			);
+			logger.error(
+				"Journal entries trimmed before the group read them: messages lost",
+				{
+					topic: group.topic,
+					service: group.service,
+					lost,
+				}
+			);
+		}
 	}
 
 	/** Parses entries; acks trimmed ones (no body) so they leave the pending list on any Redis version. */
