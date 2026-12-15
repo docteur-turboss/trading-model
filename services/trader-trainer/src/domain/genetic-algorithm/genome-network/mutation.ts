@@ -127,7 +127,7 @@ function _boundTopology(layers: LayerGenome[]): LayerGenome[] {
 }
 
 /** FEATURE_SHARED_ENCODERS: allowed encoder vector sizes (ADR-0076 §4). */
-export const ENCODER_SIZES = [16, 32, 64, 128] as const;
+const ENCODER_SIZES = [16, 32, 64, 128] as const;
 
 function _mutateEncoders(
 	genome: LamarckGenome,
