@@ -5,11 +5,9 @@ import {
 	Probability,
 } from "@trading-model/primitives/primitives";
 import { createDecisionGenome } from "./decision";
-import type { RLGenome } from "./types";
+import type { EventDrivenMode, RLGenome } from "./types";
 
-export function createRLGenome(
-	eventDriven: boolean | "anchored" = false
-): RLGenome {
+export function createRLGenome(eventDriven: EventDrivenMode = false): RLGenome {
 	return {
 		// 0.9: over 24 seeded markets, 0.99 learned in 14 of them, 0.9 in 19
 		// (ADR-0025); the GA still evolves it within [0.8, 0.9999].
@@ -28,7 +26,10 @@ export function createRLGenome(
 			nStepReturn: PositiveInt.of(1),
 			frameSkip: PositiveInt.of(1),
 			...(eventDriven && {
-				decision: createDecisionGenome(eventDriven === "anchored"),
+				decision: createDecisionGenome(
+					typeof eventDriven === "string" && eventDriven.startsWith("anchored"),
+					typeof eventDriven === "string" && eventDriven.endsWith("extended")
+				),
 			}),
 		},
 		discretePolicy: {

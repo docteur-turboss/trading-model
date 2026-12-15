@@ -38,6 +38,7 @@ const ALLOWED_UNSET = {
 	FEATURE_ACTION_SPACE_GENE: optIn("ADR-0076"),
 	FEATURE_EVENT_DRIVEN_DECISIONS: optIn("ADR-0076 §5"),
 	FEATURE_ANCHORED_EVENT_DECISIONS: optIn("ADR-0076 §5"),
+	FEATURE_EXTRA_EVENT_DETECTORS: optIn("ADR-0076 §5"),
 	BROKER_API_KEY: "live keys exist in the production Secret only and no live adapter ships yet (ADR-0064 §6): the code refuses to start paper mode when they are present",
 	BROKER_API_SECRET: "same as BROKER_API_KEY",
 	AUDIT_ANCHOR_REQUIRED: "set true by the production target, removed until ADR-0098 is decided: there audit-logger must refuse to start without an anchor bucket",

@@ -426,6 +426,7 @@ services:
       FEATURE_ANALYST_SIGNAL_VECTOR: "false"
       FEATURE_EVENT_DRIVEN_DECISIONS: "false"
       FEATURE_ANCHORED_EVENT_DECISIONS: "false"
+      FEATURE_EXTRA_EVENT_DETECTORS: "false"
       # Show the agent its position (ADR-0025)
       TRAINER_OBSERVE_POSITION: "true"
       TRAINER_SEED_OFFSET: "0"

@@ -1,13 +1,14 @@
 import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { createDefaultGenome } from "./factory";
 import type { GAControlGenome, LamarckGenome } from "./genome";
+import type { EventDrivenMode } from "./genome-rl/types";
 import { createOffspring, type OffspringContext } from "./offspring-factory";
 import { type DeepReadonly, deepFreeze } from "./shared-types";
 import { makeGenomeId } from "./utils";
 
 export function createInitialPopulation(
 	ctrl: DeepReadonly<GAControlGenome>,
-	eventDriven: boolean | "anchored" = false,
+	eventDriven: EventDrivenMode = false,
 	inputDim?: number,
 	maskGroups?: number
 ): DeepReadonly<LamarckGenome>[] {

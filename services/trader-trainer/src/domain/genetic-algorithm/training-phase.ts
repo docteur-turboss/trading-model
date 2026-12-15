@@ -115,7 +115,7 @@ export function trainPhase(ctx: TrainPhaseContext): void {
 	const start = rng ? Math.floor(rng() * (ctx.trainData.length - maxT + 1)) : 0;
 	// bar indexes below are relative to this slice
 	const trainData = ctx.trainData.slice(start, start + maxT);
-	const bars = decisionBars(trainData, horizon);
+	const bars = decisionBars(trainData, horizon, genome.network.inputMask);
 	const pending: PendingDecision[] = [];
 
 	for (const [rank, index] of bars.entries()) {
