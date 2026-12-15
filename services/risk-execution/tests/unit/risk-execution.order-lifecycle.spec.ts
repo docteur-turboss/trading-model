@@ -76,7 +76,7 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		});
 		let hold = false;
 		const ctx = await started({
-			flushed: () => (hold ? gate : undefined) as Promise<void>,
+			flushed: () => (hold ? gate : Promise.resolve()),
 		});
 		hold = true;
 		let done = false;
@@ -88,6 +88,16 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 		release();
 		await pending;
 		expect(done).toBe(true);
+	});
+
+	it("an outbox write that never returns times out: the save completes and the loss is reported", async () => {
+		const ctx = await started({
+			limits: { ...LIMITS, submitTimeoutMs: 20 },
+			flushed: () => new Promise<void>(() => undefined),
+		});
+		await ctx.submit();
+		expect(ctx.events).toContain("audit.flush_error:");
+		expect(ctx.svc.isReady()).toBe(true);
 	});
 
 	it("crash between accepted and submitted: restart reconciles the broker, then sends one order with the same id", async () => {
