@@ -24,6 +24,12 @@ export interface LayerGenome {
 	biasType: InitialisationType;
 }
 
+/** Encoder of one input group: output vector size and hidden layers (ADR-0076 step 2). */
+export interface EncoderGenome {
+	vectorSize: number;
+	hiddenLayers: LayerGenome[];
+}
+
 export interface NetworkGenome {
 	inputDim: PositiveInt;
 	/** One output per action of `actionSet`. */
@@ -34,4 +40,6 @@ export interface NetworkGenome {
 	normalization: NormalisationType;
 	/** FEATURE_INPUT_MASK_GENE (ADR-0082): per input group, false zeroes it. Absent: all active. */
 	inputMask?: boolean[];
+	/** FEATURE_SHARED_ENCODERS: encoder per input group index; a group off in `inputMask` has none, so no parameter. */
+	encoders?: Record<string, EncoderGenome>;
 }
