@@ -1,6 +1,6 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { Signal } from "@trading-model/contracts/wire/signals";
-import type { BookSummary } from "@trading-model/model-runtime/features/market-groups";
+import type { MarketRecords } from "@trading-model/model-runtime/features/market-groups";
 import { EvictionPolicy } from "./eviction-policy";
 import type { WindowSet } from "./genetic-algorithm/generation-types";
 import type { MarketStep } from "./genetic-algorithm/genome";
@@ -94,9 +94,9 @@ export class MarketDataBuffer {
 		return this._windowSplitter.marketGroups;
 	}
 
-	/** The books the next windows of a symbol may read (point-in-time by timestamp). */
-	setOrderBooks(symbol: TradingSymbol, books: BookSummary[]): void {
-		this._windowSplitter.setOrderBooks(symbol, books);
+	/** The records the next windows of a symbol may read (point-in-time by timestamp). */
+	setMarketRecords(symbol: TradingSymbol, records: MarketRecords): void {
+		this._windowSplitter.setMarketRecords(symbol, records);
 	}
 
 	/** The signals the next windows of a symbol may read (point-in-time by observedAt). */

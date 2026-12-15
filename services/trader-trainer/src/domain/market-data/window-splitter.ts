@@ -6,7 +6,7 @@ import {
 } from "@trading-model/model-runtime/features/feature-builder";
 import {
 	addMarketGroups,
-	type BookSummary,
+	type MarketRecords,
 } from "@trading-model/model-runtime/features/market-groups";
 import {
 	applySignalNorms,
@@ -80,14 +80,14 @@ export class WindowSplitter {
 		private readonly _states: Map<TradingSymbol, SymbolState>,
 		/** Signal metrics fed to the network (FEATURE_SIGNAL_INPUTS); empty: market inputs only. */
 		readonly signalKeys: readonly string[] = [],
-		/** FEATURE_MARKET_INPUT_GROUPS (ADR-0099): higher-cadence candles and order book inputs. */
+		/** FEATURE_MARKET_INPUT_GROUPS (ADR-0099): higher-cadence candles, order book and trade inputs. */
 		readonly marketGroups = false
 	) {}
 
-	private readonly _books = new Map<TradingSymbol, BookSummary[]>();
+	private readonly _records = new Map<TradingSymbol, MarketRecords>();
 
-	setOrderBooks(symbol: TradingSymbol, books: BookSummary[]): void {
-		this._books.set(symbol, books);
+	setMarketRecords(symbol: TradingSymbol, records: MarketRecords): void {
+		this._records.set(symbol, records);
 	}
 
 	private readonly _signals = new Map<TradingSymbol, Map<string, Signal[]>>();
@@ -146,7 +146,7 @@ export class WindowSplitter {
 			});
 		}
 		if (this.marketGroups) {
-			addMarketGroups(steps, state.candles, this._books.get(symbol));
+			addMarketGroups(steps, state.candles, this._records.get(symbol));
 		}
 		return steps;
 	}
