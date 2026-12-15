@@ -49,6 +49,8 @@ const TRAINER_ENV_SHAPE = {
 		),
 	/** Feature flag (ADR-0039): false keeps the network input at the market values. */
 	FEATURE_SIGNAL_INPUTS: featureFlag(false),
+	/** Feature flag (ADR-0039, ADR-0099): true adds the 5m / 15m / 1h candle and order book input groups. */
+	FEATURE_MARKET_INPUT_GROUPS: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0082): true lets the GA evolve a mask over the input groups; false: no mask, training unchanged. */
 	FEATURE_INPUT_MASK_GENE: featureFlag(false),
 	/** ADR-0082: true keeps the candle group active in every evolved mask; read only with FEATURE_INPUT_MASK_GENE. */
