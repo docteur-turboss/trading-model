@@ -55,8 +55,8 @@ export function marketInputDim(horizon: HorizonGenome): number {
  * decision is taken on its close): the close moved by `priceMove` over the
  * last EVENT_WINDOW bars, or the volume / its standard deviation (`volumeRatio`) reached `volumeMultiple`.
  * Genes set by FEATURE_EXTRA_EVENT_DETECTORS add three more: the top-10 book
- * imbalance reached `bookImbalance` in absolute value, the largest trade over
- * its 24 h mean reached `tradeMultiple` (both read from the market group inputs
+ * imbalance reached `bookImbalance` in absolute value, the largest trade size over
+ * its own 24 h mean reached `tradeMultiple` (both read from the market group inputs
  * of the step, ADR-0099), and the `maFast` and `maSlow` bar averages of the close crossed.
  * Anchored genes take the standard deviation over the last `anchorBars` bars.
  */

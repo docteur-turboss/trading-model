@@ -125,6 +125,14 @@ describe("event-driven decisions", () => {
 		expect(decisionBars(book, horizonOf(1))).toEqual([]);
 	});
 
+	it("the book and trade detectors read closed bars only", () => {
+		const both = { "OrderBook:Imbalance10": 0.9, "Trades:MaxSize": 9 };
+		const early = decisionBars(withInputs(20, [5], both), extendedOf());
+		const withLater = decisionBars(withInputs(20, [5, 12], both), extendedOf());
+		expect(early).toEqual([5]);
+		expect(withLater.filter((bar) => bar < 12)).toEqual(early);
+	});
+
 	it("the moving average cross fires on the bar where the averages swap, from closed bars", () => {
 		const gene = { maFast: 2, maSlow: 4 };
 		const horizon = {

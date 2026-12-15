@@ -111,7 +111,8 @@ export function createTraderTrainerContainer(
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
 		eventDriven:
 			settings.FEATURE_EVENT_DRIVEN_DECISIONS &&
-			(settings.FEATURE_EXTRA_EVENT_DETECTORS
+			(settings.FEATURE_EXTRA_EVENT_DETECTORS &&
+			settings.FEATURE_MARKET_INPUT_GROUPS
 				? settings.FEATURE_ANCHORED_EVENT_DECISIONS
 					? "anchored+extended"
 					: "extended"
