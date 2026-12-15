@@ -39,7 +39,7 @@ function project(
 	);
 }
 
-/** Pooled view: `heads × dim` values. */
+/** Pooled view: `heads Ã— dim` values. */
 export function attentionForward(
 	tok: Matrix,
 	weights: ArrayLike<number>,
