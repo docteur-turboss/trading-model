@@ -316,7 +316,13 @@ describe("RedisMessageJournal", () => {
 	});
 
 	describe("entries trimmed before the group read them", () => {
-		const gap = (added: number, length: number, read: number | null) =>
+		const gap = (
+			added: number,
+			length: number,
+			read: number | null,
+			last = "3-0",
+			reply: unknown = null
+		) =>
 			setup(async (name, sub) =>
 				name === "XINFO" && sub === "STREAM"
 					? [
@@ -335,10 +341,12 @@ describe("RedisMessageJournal", () => {
 									"entries-read",
 									read,
 									"last-delivered-id",
-									"3-0",
+									last,
 								],
 							]
-						: null
+						: name === "XREADGROUP"
+							? reply
+							: null
 			);
 		const counted = async () =>
 			(await JOURNAL_TRIMMED_PENDING_TOTAL.get()).values.find(
@@ -361,6 +369,28 @@ describe("RedisMessageJournal", () => {
 			);
 			error.mockRestore();
 		});
+
+		it.each([
+			// Cursor already inside the gap: only the PEL branch counts the field-less entry.
+			["the cursor is past the gap (PEL entry only)", 1, 10, 4, 6, "12-0"],
+			["a never-read gap and a PEL entry add up", 5, 10, 4, 2, "3-0"],
+		])(
+			"should not count twice: %s",
+			async (_name, total, added, length, read, last) => {
+				JOURNAL_TRIMMED_PENDING_TOTAL.reset();
+				const error = jest
+					.spyOn(logger, "error")
+					.mockImplementation(() => logger);
+				const { journal } = gap(added, length, read, last, [
+					["p:journal:test.topic", [["5-0", null]]],
+				]);
+
+				await journal.readNew(GROUP, "c", 5);
+
+				expect(await counted()).toBe(total);
+				error.mockRestore();
+			}
+		);
 
 		it.each([
 			["the group read what was trimmed", 10, 4, 6],

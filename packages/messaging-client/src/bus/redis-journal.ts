@@ -464,7 +464,7 @@ export class RedisMessageJournal {
 	 * Once per group and process, before its first read: entries the 24 h trim removed while the group
 	 * was stopped are never delivered, so `_parse` cannot see them. The gap is the entries trimmed
 	 * (`entries-added - length`) minus those the group read; none when its cursor reached the first entry.
-	 * shortcut: a gap already crossed leaves `entries-read` short by its size, so a second gap overcounts by that much.
+	 * shortcut: a gap already crossed leaves `entries-read` short by its size, so a second gap overcounts by that much; replicas restarting together each count the same gap (per-process counter).
 	 */
 	private async _countTrimmedUnread(group: JournalGroup): Promise<void> {
 		const key = `${group.topic}|${group.service}`;
