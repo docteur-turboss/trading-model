@@ -41,6 +41,8 @@ env:
     financial-scraper trader-trainer
     api-gateway audit-logger model-evaluator risk-execution decision-consumer backup-tools db-migrate
 
+defaults: { run: { shell: bash } }
+
 concurrency:
   group: deploy-${{ inputs.environment }}
   cancel-in-progress: false
@@ -113,7 +115,6 @@ jobs:
       # A tag older than a script this workflow calls fails the deploy, on purpose.
       - name: Resolve release ref
         id: ref
-        shell: bash
         env:
           TAG: ${{ inputs.image_tag }}
         run: |
@@ -144,14 +145,12 @@ jobs:
 
       - name: Show deployed commit
         id: src
-        shell: bash
         run: |
           sha=$(git rev-parse HEAD)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Manifests and migrations from $sha"
 
       - name: Resolve namespace
-        shell: bash
         env:
           NS: ${{ inputs.staging_namespace }}
           K8S_OVERLAY: ${{ vars.K8S_OVERLAY }}
@@ -176,7 +175,6 @@ jobs:
       # An alert nobody receives is no alert: the environment needs Slack, dead man's switch and Pushover
       # secrets before anything is deployed (issue #815).
       - name: Check alert notification secrets
-        shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
           DEADMAN: ${{ secrets.ALERTMANAGER_DEADMAN_URL }}
@@ -203,7 +201,6 @@ jobs:
       # One base64 kubeconfig, admin of the local kind cluster (deploy/staging-local/bootstrap.sh kubeconfig):
       # the steps below also apply cluster-scope objects (CRDs, ClusterRoles, node agents).
       - name: Configure kubeconfig
-        shell: bash
         env:
           KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_STAGING }}
         run: |
@@ -217,7 +214,6 @@ jobs:
       # release.yml pushes v1.2.3 as :1.2.3; the git tag form is accepted too.
       - name: Resolve image tag
         id: tag
-        shell: bash
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
           OWNER: ${{ github.repository_owner }}
@@ -249,7 +245,6 @@ jobs:
       # never in the command line or the log; curl output is discarded.
       - name: Notify deployment start
         if: ${{ always() && steps.tag.outcome == 'success' }}
-        shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
           EVENT: started
@@ -270,7 +265,6 @@ jobs:
       # the deploy before anything changes, and `rollout undo` goes back to the
       # previous image even when both deploys were :latest.
       - name: Resolve image digests
-        shell: bash
         run: |
           REGISTRY="${{ steps.tag.outputs.registry }}"
           TAG="$RESOLVED_TAG"
@@ -296,7 +290,6 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Verify image signatures
-        shell: bash
         env:
           REGISTRY: ${{ steps.tag.outputs.registry }}
           REPO: ${{ github.repository }}
@@ -319,7 +312,6 @@ jobs:
       # decrypted with the environment secret SOPS_AGE_KEY (sops reads it from the environment:
       # the key never reaches the disk). Checked before anything is applied.
       - name: Install sops
-        shell: bash
         env:
           SOPS_VERSION: v3.13.3
           SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
@@ -331,7 +323,6 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Install helm
-        shell: bash
         env:
           HELM_VERSION: v3.19.0
           HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
@@ -342,7 +333,6 @@ jobs:
 
       - name: Check secrets
         if: ${{ !inputs.rollback }}
-        shell: bash
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
@@ -377,7 +367,6 @@ jobs:
 
       # Grafana is reachable only from allowed CIDRs (issue #1630; docs/deployment/DEPLOY.md).
       - name: Check Grafana allowed CIDRs
-        shell: bash
         env:
           GRAFANA_ALLOWED_CIDRS: ${{ vars.GRAFANA_ALLOWED_CIDRS }}
         run: |
@@ -391,7 +380,6 @@ jobs:
 
       # The Ingress hosts ship as example.com placeholders (issue #415): a warning only.
       - name: Check ingress hosts
-        shell: bash
         run: |
           ENV="$DEPLOY_ENVIRONMENT"
           rendered=$(kubectl kustomize --load-restrictor LoadRestrictionsNone "deploy/k8s/overlays/$OVERLAY")
@@ -413,7 +401,6 @@ jobs:
       # environment, the credentials secrets. Checked here, before anything is
       # applied. Unset: the chain is verified only.
       - name: Check audit chain anchor store
-        shell: bash
         env:
           AUDIT_ANCHOR_BUCKET: ${{ vars.AUDIT_ANCHOR_BUCKET }}
           AUDIT_ANCHOR_REGION: ${{ vars.AUDIT_ANCHOR_REGION }}
@@ -448,7 +435,6 @@ jobs:
       # reports them but fails only on the alerts this release raises.
       # Prometheus unreachable = empty baseline.
       - name: Record critical alerts firing before the deploy
-        shell: bash
         run: |
           f="$RUNNER_TEMP/alerts-before-deploy"
           bash deploy/k8s/scripts/release.sh firing-critical "$NAMESPACE" | sed '/^$/d' >"$f" ||
@@ -465,7 +451,6 @@ jobs:
       - name: Apply application secrets
         if: ${{ !inputs.rollback }}
         id: apply_secrets
-        shell: bash
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
@@ -475,7 +460,6 @@ jobs:
 
       # Writes the anchor store checked above ("Check audit chain anchor store").
       - name: Configure audit chain anchor store
-        shell: bash
         env:
           AUDIT_ANCHOR_BUCKET: ${{ vars.AUDIT_ANCHOR_BUCKET }}
           AUDIT_ANCHOR_REGION: ${{ vars.AUDIT_ANCHOR_REGION }}
@@ -502,7 +486,6 @@ jobs:
       # The release checks read their API key here, not in trading-model-secrets (issue #2791).
       # The value is the secret part of an AUTH_TOKENS entry with scope read.
       - name: Configure gateway API check key
-        shell: bash
         env:
           GATEWAY_CANARY_KEY: ${{ secrets.GATEWAY_CANARY_KEY }}
         run: |
@@ -522,7 +505,6 @@ jobs:
       # The bucket's region must also be in BACKUP_S3_ALLOWED_REGIONS (EU by
       # default, GDPR art. 44).
       - name: Check off-site backup bucket immutability
-        shell: bash
         env:
           BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
           BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
@@ -597,7 +579,6 @@ jobs:
       # change; unset variable: the existing backup-encryption ConfigMap is
       # checked instead (it is left as it is by "Configure backup encryption").
       - name: Check backup encryption recipients
-        shell: bash
         env:
           BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
         run: |
@@ -619,7 +600,6 @@ jobs:
       # backup-encryption, Secret trading-model-backup-s3). Other environments
       # warn. Checked before any change.
       - name: Check backup configuration is present
-        shell: bash
         env:
           BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
           BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
@@ -632,7 +612,6 @@ jobs:
       # Notification credentials, mounted as files by Alertmanager and read at
       # send time (no restart needed). Keys left unset are left out.
       - name: Configure alert notifications
-        shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
           DEADMAN: ${{ secrets.ALERTMANAGER_DEADMAN_URL }}
@@ -663,7 +642,6 @@ jobs:
       # the repository and its run logs are public. Before the overlay, so
       # financial-scraper starts with it. Unset: the ConfigMap is left as it is.
       - name: Configure signal sources contact
-        shell: bash
         env:
           SIGNAL_CONTACT_EMAIL: ${{ secrets.SIGNAL_CONTACT_EMAIL }}
         run: |
@@ -680,7 +658,6 @@ jobs:
       # A rollback keeps those of the release it leaves.
       - name: Install cluster prerequisites
         if: ${{ !inputs.rollback }}
-        shell: bash
         run: bash deploy/k8s/scripts/release.sh cluster-prereqs
 
       # CRDs of non-native kinds (VPA, cert-manager...), StorageClasses,
@@ -688,7 +665,6 @@ jobs:
       # itself. Missing ones stop the deploy here, not half way through the
       # apply (issue #419).
       - name: Check cluster prerequisites
-        shell: bash
         run: |
           {
             bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG"
@@ -703,33 +679,28 @@ jobs:
       # namespace: the application namespace (restricted) cannot host them.
       - name: Apply node agents
         id: node_agents
-        shell: bash
         run: |
           kubectl kustomize "deploy/k8s/overlays/$OVERLAY/node-agents" | kubectl apply -f -
 
       # MySQL dump from the db-backup CronJob: the restore point of a destructive migration.
       - name: Check the live schema is known to the rollback target
         if: ${{ inputs.rollback }}
-        shell: bash
         run: bash workflow-src/deploy/k8s/scripts/release.sh schema-check "$NAMESPACE" scripts/migrations
 
       - name: Back up MySQL before migrations
         if: ${{ !inputs.rollback }}
-        shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh pre-migrate-backup "$NAMESPACE" \
             "db-backup-pre-migrate-${{ github.run_id }}" "$DEPLOY_ENVIRONMENT"
 
       # Revision of the Redis StatefulSet before the release: "Rollback on failure" returns to it.
       - name: Record Redis revisions
-        shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh record-redis "$NAMESPACE" >"$RUNNER_TEMP/redis-revisions"
 
       # Databases and observability (kustomize overlay); the services are the chart ("Deploy the services").
       - name: Apply overlay
         id: apply
-        shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh render "deploy/k8s/overlays/$OVERLAY" "${{ steps.tag.outputs.registry }}" "$RUNNER_TEMP/image-digests" "$RESOLVED_TAG" >"$RUNNER_TEMP/app.yaml"
           # Redis last ("Roll Redis"), except on a first deploy.
@@ -746,7 +717,6 @@ jobs:
       # recipients were checked before the overlay ("Check backup encryption
       # recipients").
       - name: Configure backup encryption
-        shell: bash
         env:
           BACKUP_AGE_RECIPIENTS: ${{ vars.BACKUP_AGE_RECIPIENTS }}
         run: |
@@ -766,7 +736,6 @@ jobs:
       # Secret is left as it is. Its Object Lock was
       # checked before the overlay ("Check off-site backup bucket immutability").
       - name: Configure off-site backup copy
-        shell: bash
         env:
           BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
           BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
@@ -815,7 +784,6 @@ jobs:
       # previous revision. A full rollback skips the migrations (--no-hooks).
       - name: Deploy the services
         id: app
-        shell: bash
         run: |
           extra=(--set-string "release.gitSha=${{ steps.src.outputs.sha }}" --set-string "release.version=$RESOLVED_VERSION"
             --description "v$RESOLVED_VERSION")
@@ -826,21 +794,18 @@ jobs:
             bash deploy/k8s/scripts/release.sh index-build "$NAMESPACE" "${{ steps.tag.outputs.registry }}/db-migrate@$(awk '$1 == "db-migrate" { print $2 }' "$RUNNER_TEMP/image-digests")"
 
       - name: Roll Redis
-        shell: bash
         run: |
           # A rollback target may predate the restart to an older Redis (issue #3783): the workflow's own script.
           bash "${{ inputs.rollback && 'workflow-src/' || '' }}deploy/k8s/scripts/release.sh" redis-last "$NAMESPACE" <"$RUNNER_TEMP/app.yaml"
 
       # Runs on the new version, after the rollout; a failure triggers the rollback below.
       - name: Smoke test
-        shell: bash
         run: |
           bash deploy/k8s/scripts/release.sh smoke-test "$NAMESPACE"
 
       # financial-scraper rolls with Recreate: collection pauses about a minute.
       # Candles not back in time only warn.
       - name: Verify market data resumed
-        shell: bash
         run: |
           export MARKET_DATA_RECOVERY_TIMEOUT=600 MARKET_DATA_RECOVERY_MODE=warn
           bash deploy/k8s/scripts/release.sh verify-market-data "$NAMESPACE"
@@ -849,7 +814,6 @@ jobs:
       # (the key is read from the cluster Secret and never printed), fresh market
       # data, no critical alert. A failure triggers the rollback below.
       - name: Verify release
-        shell: bash
         env:
           VERIFY_WINDOW_SECONDS: ${{ vars.VERIFY_WINDOW_SECONDS || '600' }}
           VERIFY_INTERVAL_SECONDS: ${{ vars.VERIFY_INTERVAL_SECONDS || '60' }}
@@ -866,7 +830,6 @@ jobs:
       - name: Rollback on failure
         id: rollback
         if: ${{ (failure() || cancelled()) && steps.apply.outcome != 'skipped' }}
-        shell: bash
         run: |
           failed=0
           export HELM_DRIVER=configmap
@@ -888,7 +851,6 @@ jobs:
       - name: Report state left before the overlay
         id: prestate
         if: ${{ (failure() || cancelled()) && steps.apply.outcome == 'skipped' }}
-        shell: bash
         env:
           NODE_AGENTS: ${{ steps.node_agents.outcome }}
           SECRETS: ${{ steps.apply_secrets.outcome }}
@@ -905,7 +867,6 @@ jobs:
       # never in the command line or the log; curl output is discarded.
       - name: Notify deployment result
         if: ${{ always() && steps.tag.outcome != 'skipped' }}
-        shell: bash
         env:
           SLACK: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
           EVENT: ${{ steps.rollback.outcome == 'success' && 'rolled-back' || (steps.prestate.outcome == 'success' && 'failed-before-overlay' || (job.status == 'success' && 'succeeded' || 'failed')) }}
@@ -917,5 +878,4 @@ jobs:
 
       - name: Remove the kubeconfig
         if: ${{ always() }}
-        shell: bash
         run: rm -rf "$RUNNER_TEMP/kube"

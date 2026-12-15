@@ -20,6 +20,8 @@ on:
 permissions:
   contents: read
 
+defaults: { run: { shell: bash } }
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -45,7 +47,6 @@ jobs:
 
       - name: Resolve registry, services and candidate tag
         id: version
-        shell: bash
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
           OWNER: ${{ github.repository_owner }}
@@ -122,7 +123,6 @@ jobs:
       # On a PR the exceptions come from the base branch, never from the PR head: a PR cannot
       # excuse its own CVEs. A PR that edits .trivyignore.yaml is judged with the old file until it is merged.
       - name: Read Trivy exceptions
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
@@ -225,7 +225,6 @@ jobs:
       # On a PR the exceptions come from the base branch, never from the PR head: a PR cannot
       # excuse its own CVEs. A PR that edits .trivyignore.yaml is judged with the old file until it is merged.
       - name: Read Trivy exceptions
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
@@ -288,7 +287,6 @@ jobs:
           pattern: digest-*
 
       - name: Tag the scanned digests with the tree
-        shell: bash
         env:
           REGISTRY: ${{ needs.version.outputs.registry }}
           TREE_TAG: ${{ needs.version.outputs.tree_tag }}

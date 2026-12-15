@@ -30,6 +30,8 @@ on:
 permissions:
   contents: read
 
+defaults: { run: { shell: bash } }
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -49,7 +51,6 @@ jobs:
 
       - name: List the release images
         id: list
-        shell: bash
         run: |
           list=$(yq '.env.IMAGES' .github/workflows/deploy.yml)
           # if, not &&: a failed test on the last image (a tool) would fail the loop, so the pipe (pipefail).
