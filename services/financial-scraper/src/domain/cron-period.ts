@@ -1,5 +1,5 @@
-const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
+export const MINUTE_MS = 60_000;
+export const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 400;
 const PART = /^(\*|\d+(-\d+)?)(\/[1-9]\d*)?$/;
 

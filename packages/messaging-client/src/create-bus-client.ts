@@ -39,10 +39,15 @@ export function busJournalFromEnv(env: RedisEnv): RedisMessageJournal {
 	});
 }
 
-export function createServiceBusClient(env: ServiceEnv): BusClient {
+/** @param concurrency handlers running at once per topic (BusClient default when omitted). */
+export function createServiceBusClient(
+	env: ServiceEnv,
+	concurrency?: number
+): BusClient {
 	return new BusClient({
 		journal: busJournalFromEnv(env),
 		instanceId: InstanceId.of(env.INSTANCE_ID),
 		serviceName: parseServiceName(env.SERVICE_NAME),
+		concurrency,
 	});
 }

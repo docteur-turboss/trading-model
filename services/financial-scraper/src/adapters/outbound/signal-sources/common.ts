@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const DAY_MS = 86_400_000;
+export { DAY_MS } from "../../../domain/cron-period";
 
 /** The `metric` param of the adapters that take it from the request. */
 export const MetricParams = z.object({

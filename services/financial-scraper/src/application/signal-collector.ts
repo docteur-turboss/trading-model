@@ -18,7 +18,7 @@ import {
 } from "../config/metrics";
 import { fillAssetHoles } from "../config/signal-registry";
 import { dailyAggregates, titleHash } from "../domain/aggregates";
-import { sourceMaxAgeSeconds } from "../domain/cron-period";
+import { DAY_MS, MINUTE_MS, sourceMaxAgeSeconds } from "../domain/cron-period";
 import { enrich } from "../domain/enrichment";
 import type { SignalDocumentStorePort } from "../domain/ports/signal-document-store.port";
 import {
@@ -160,8 +160,6 @@ export interface SignalCollectorDeps {
 	quarantineStore?: QuarantineStore;
 }
 
-const DAY_MS = 86_400_000;
-const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const QUARANTINE_AFTER = 3;
 /** A received close this far from the stored one of the same session is a split (ADR-0093). */
