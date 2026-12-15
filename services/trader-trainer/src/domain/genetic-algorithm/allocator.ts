@@ -1,3 +1,7 @@
+import {
+	eventStrength,
+	strongestEvents,
+} from "@trading-model/model-runtime/agent/decision-events";
 import { FINANCING_RATE_PER_YEAR } from "@trading-model/model-runtime/env/wallet-config";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
@@ -21,6 +25,7 @@ import {
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome } from "./genome";
+import { createDecisionGenome, mutateDecision } from "./genome-rl/decision";
 import { mutatedChild, sectorBars, weightedReturn } from "./sector-manager";
 import type { DeepReadonly } from "./shared-types";
 
@@ -47,13 +52,20 @@ interface AllocatorBar {
 	returns: number[];
 	weights: number[][];
 	assetReturns: number[][];
+	/** Per asset, sectors in order: symbol, `barMove` and volume ratio (FEATURE_ALLOCATOR_EVENTS). */
+	symbols: string[];
+	moves: number[];
+	ratios: number[];
 }
 
 /** Bars of `segment` shared by every sector, read as `replaySectors` does (pooled mean signal, then exposure, per sector). */
-function allocatorBars(
+export function allocatorBars(
 	sectors: readonly AllocatorSector[],
 	segment: "validation" | "test"
 ): AllocatorBar[] {
+	const symbols = sectors.flatMap(({ windowSets }) =>
+		windowSets.map((ws) => ws.symbol ?? ws.id)
+	);
 	const bySector = sectors.map(({ windowSets, analysts, manager }) => {
 		const nn = network(manager as LamarckGenome);
 		return new Map(
@@ -63,7 +75,14 @@ function allocatorBars(
 				);
 				const ret = weightedReturn(weights, bar.returns);
 				const view = [...poolSignals(bar.signals, "mean"), exposure];
-				const row = { view, ret, weights, assetReturns: bar.returns };
+				const row = {
+					view,
+					ret,
+					weights,
+					assetReturns: bar.returns,
+					moves: bar.moves,
+					ratios: bar.ratios,
+				};
 				return [bar.timestamp, row] as const;
 			})
 		);
@@ -84,12 +103,15 @@ function allocatorBars(
 				returns: rows.map((row) => row.ret),
 				weights: rows.map((row) => row.weights),
 				assetReturns: rows.map((row) => row.assetReturns),
+				symbols,
+				moves: rows.flatMap((row) => row.moves),
+				ratios: rows.flatMap((row) => row.ratios),
 			};
 		});
 }
 
 /** Compounded portfolio return, the clipped sector shares times each sector's return, minus the limit breaches. */
-function allocatorFitness(
+export function allocatorFitness(
 	genome: LamarckGenome,
 	bars: readonly AllocatorBar[],
 	limits: AllocatorLimits
@@ -99,6 +121,10 @@ function allocatorFitness(
 	const history: number[][][] = [];
 	const hedged = Boolean(limits.maxHedgeFraction);
 	let held = new Array<number>(bars[0].returns.length + Number(hedged)).fill(0);
+	const gene = genome.rl.horizon.decision;
+	const eventK = gene?.mode === "on_event" ? gene.topK : undefined;
+	/** Share of each asset held, flat: an asset that does not decide keeps its share. */
+	let kept: number[] = [];
 	let equity = 1;
 	let previous = bars[0].timestamp;
 	for (const bar of bars) {
@@ -113,7 +139,27 @@ function allocatorFitness(
 		});
 		// Borrowed cash and the short pay the financing rate, as in the replay.
 		const short = hedged ? held[bar.returns.length] : 0;
-		const long = held.reduce((sum, share) => sum + share, 0) - short;
+		let long = held.reduce((sum, share) => sum + share, 0) - short;
+		let gain = 0;
+		if (gene && eventK) {
+			const deciding = strongestEvents(
+				bar.moves.map((move, idx) =>
+					eventStrength(move, bar.ratios[idx], gene)
+				),
+				bar.symbols,
+				eventK
+			);
+			kept = bar.weights
+				.flatMap((weights, sector) =>
+					weights.map((weight) => weight * held[sector])
+				)
+				.map((target, idx) => (deciding.has(idx) ? target : (kept[idx] ?? 0)));
+			const assetReturns = bar.assetReturns.flat();
+			long = kept.reduce((sum, share) => sum + share, 0);
+			gain =
+				kept.reduce((sum, share, idx) => sum + share * assetReturns[idx], 0) -
+				short * assetReturns[0];
+		}
 		const financing =
 			((Math.max(0, long - short - 1) + short) *
 				FINANCING_RATE_PER_YEAR *
@@ -122,15 +168,38 @@ function allocatorFitness(
 		previous = bar.timestamp;
 		equity *=
 			1 +
-			weightedReturn(
-				held,
-				hedged ? [...bar.returns, -bar.assetReturns[0][0]] : bar.returns
-			) -
+			(gene && eventK
+				? gain
+				: weightedReturn(
+						held,
+						hedged ? [...bar.returns, -bar.assetReturns[0][0]] : bar.returns
+					)) -
 			financing;
 		meter.record(equity);
 		history.push(bar.assetReturns);
 	}
 	return equity - 1 - meter.penalty;
+}
+
+/** Child allocator: weights perturbed, and with the event genes their mutation. */
+function allocatorChild(rng: () => number, events: boolean) {
+	const child = mutatedChild("allocator", rng);
+	return (parent: LamarckGenome, id: string): LamarckGenome => {
+		const next = child(parent, id);
+		const { horizon } = next.rl;
+		return events && horizon.decision
+			? {
+					...next,
+					rl: {
+						...next.rl,
+						horizon: {
+							...horizon,
+							decision: mutateDecision(horizon.decision, rng),
+						},
+					},
+				}
+			: next;
+	};
 }
 
 /**
@@ -142,7 +211,8 @@ export async function runAllocatorSession(
 	sectors: readonly AllocatorSector[],
 	limits: AllocatorLimits,
 	settings: SessionSettings,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	events = false
 ): Promise<SessionResult<LamarckGenome>> {
 	const rng = makePRNG(13 + (settings.seedOffset ?? 0));
 	const [validation, test] = (["validation", "test"] as const).map((segment) =>
@@ -162,6 +232,15 @@ export async function runAllocatorSession(
 			const base = createDefaultGenome(`allocator-0-${idx}`);
 			const genome = {
 				...base,
+				...(events && {
+					rl: {
+						...base.rl,
+						horizon: {
+							...base.rl.horizon,
+							decision: { ...createDecisionGenome(), topK: PositiveInt.of(2) },
+						},
+					},
+				}),
 				network: {
 					...base.network,
 					inputDim: PositiveInt.of(allocatorInputDim(widths, limits)),
@@ -182,7 +261,7 @@ export async function runAllocatorSession(
 		{
 			train: (genome) => genome,
 			fitness: (genome) => allocatorFitness(genome, validation, limits),
-			child: mutatedChild("allocator", rng),
+			child: allocatorChild(rng, events),
 		},
 		settings,
 		signal
