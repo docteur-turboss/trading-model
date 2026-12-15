@@ -234,6 +234,34 @@ describe("BinanceMarketDataSource", () => {
 				);
 				expect(binanceClient.getOrderBook).not.toHaveBeenCalled();
 			});
+
+			it("sends no more request of a symbol in flight once another one is banned", async () => {
+				const eth = new BinanceMarketDataSource(binanceClient);
+				const firstPage = Array.from({ length: 1000 }, (_, a) => ({
+					a,
+					p: "1",
+					q: "1",
+					T: 1,
+					m: false,
+				}));
+				let release: (page: typeof firstPage) => void = () => undefined;
+				binanceClient.getAggTrades.mockReturnValueOnce(
+					new Promise((resolve) => {
+						release = resolve as typeof release;
+					})
+				);
+				binanceClient.getOrderBook.mockRejectedValueOnce(ban(429));
+				const inFlight = eth.fetchSnapshot({ ...request, symbol: ETH });
+				await eth.fetchSnapshot(request).catch(() => undefined);
+				release(firstPage);
+				await inFlight.catch(() => undefined);
+
+				expect(
+					binanceClient.getAggTrades.mock.calls.filter(
+						([query]) => query.symbol === ETH
+					)
+				).toHaveLength(1);
+			});
 		});
 	});
 });
