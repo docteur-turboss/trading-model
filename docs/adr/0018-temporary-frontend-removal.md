@@ -21,7 +21,7 @@ Its nginx was also the only external entry point to the gateway, which accepts o
    - the public `admin-interface-ingress` (`admin.` host), the `VITE_*` variables and the `ADMIN_TOKEN` key of the K8s secrets (the gateway reads `AUTH_TOKENS`);
    - the `ServiceInstanceName.AdminInterface` enum member;
    - the gateway's own `POST /telemetry` route (web-vitals and ErrorBoundary reports), whose only producer was the SPA;
-   - the frontend checks of the tooling: check 5 (frontend telemetry) of `observability-gate.mjs`, the consumer check of `api-contract.mjs` and its `adminInterface` known gaps, the TypeDoc entry in `generate-docs.mjs`, the `release.mjs` entry. The `admin-interface` commit scope stays allowed so that history and a later reintroduction keep a valid scope.
+   - the frontend checks of the tooling: check 5 (frontend telemetry) of `observability-gate.mjs`, the consumer check of `api-contract.mjs` and its `adminInterface` known gaps, the TypeDoc entry in `generate-docs.mjs`, the `release.mjs` entry.
 4. **The removal is temporary.** The code stays available in Git history (last version at commit `73e9f877`: `git show 73e9f877:services/admin-interface/README.md`) for reference, but **a new frontend is not a revert**. It comes back through a new ADR that supersedes this one, under these conditions:
    - every call it makes reaches a real route: its API client is generated from the OpenAPI of `bun run api:write` or checked by `bun run api:check` with **no** known gap;
    - the backend endpoints it needs exist first (each one is its own change, with its contract test);
@@ -34,4 +34,3 @@ Its nginx was also the only external entry point to the gateway, which accepts o
 - The public API Ingress goes through the gateway, so auth and rate limiting apply; the rate limit is per API client, since every external request arrives from the proxy's address.
 - `edge-proxy` is a workload to deploy, scale (HPA 2–5) and give a SPIFFE identity.
 - The api-gateway keeps its public HTTP API (`AUTH_TOKENS` / `x-api-key`), which is what scripts and a later frontend use.
-- Earlier ADRs that mention `admin-interface` (ADR-0007, ADR-0012, ADR-0016) are left unchanged: they describe the state at the time.

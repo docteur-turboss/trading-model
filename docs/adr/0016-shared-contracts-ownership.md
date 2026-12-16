@@ -7,31 +7,15 @@
 
 ## Context
 
-The package splits of ADR-0007/0010 left shared contracts in `validation`, forcing type-only consumers to depend on it, and Jest mappers listed nearly all packages, so an undeclared or inverted internal import passed silently.
+The package splits of ADR-0007/0010 left shared contracts outside `contracts`, and Jest mappers listed nearly all packages, so an undeclared or inverted internal import passed silently.
 
 ## Decision
 
-1. **`@trading-model/contracts` owns every shared, runtime-free contract.** Types and enums used by more than one package live there, not in `validation` or `common`:
+1. **`@trading-model/contracts` owns every shared, runtime-free contract.** Types and enums used by more than one package live there.
 
-   | Moved to `contracts` | From |
-   | --- | --- |
-   | `message-types` | `validation/domain/contracts/message.types` |
-   | `service-registry-types` | `validation/domain/contracts/service-registry.types` |
-   | `dlq-types` | `validation/domain/contracts/dlq.types` |
-   | `signed-request` (merged: `HttpRoute`, `SignedRequest`, `Signature`, `Timestamp`, `SignedRequestAuth`) | `validation/domain/contracts/signed-request.types` |
-   | `delivery-mode` | `common/config/delivery-mode.types` (needed by `message-types`; `contracts` cannot depend on `common`) |
-
-   The four shims are deleted; consumers import the owning `contracts` module directly. `validation` keeps Zod schemas, env validation and DTOs only. `validation/src/domain/contracts/` no longer exists.
-
-2. **Hard migration, no shims** (same convention as ADR-0007/0015): 83 files across 12 workspaces were re-routed; the tests covering the shims were dropped (already covered in `contracts/tests/unit`), the others moved with their subject.
-
-3. **Test helpers live with their consumer.** `mock-common.ts` was inlined into `message-manager/tests/helpers/broker.helper.ts`; a package never exposes its `tests/` to another workspace.
-
-4. **Manifests are the single source of truth for internal dependencies**, enforced by:
+2. **Manifests are the single source of truth for internal dependencies**, enforced by:
    - `bun run deps:check` (knip, CI `lint` job and `pre-push`): every import is declared, src imports in `dependencies` (`knip --strict`), no declared-but-unused dependency. `bun run arch:check` (dependency-cruiser): no self-import by package name, and a package never imports one later in the build order of `AGENTS.md`, so the package graph has no cycle.
    - `scripts/jest-workspace-mapper.cjs`: every Jest config builds its `@trading-model/*` mapping from its own manifest (own package + declared deps + their transitive runtime deps), so an undeclared package no longer resolves in tests.
-
-   Unused declarations removed: `validation` from `address-manager`, `broker-message` and `crypto`; `contracts` from `server-utils`; `crypto` from `message-manager`; `common` from `admin-interface` (and `http` moved to its `devDependencies`).
 
 ## Consequences
 

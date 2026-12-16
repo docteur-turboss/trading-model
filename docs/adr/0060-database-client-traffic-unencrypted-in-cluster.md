@@ -1,4 +1,4 @@
-# ADR-0060: Database Client Traffic in the Cluster: TLS Required on MySQL, Redis and Sentinel (Was Accepted Residual Risk)
+# ADR-0060: Database Client Traffic in the Cluster: TLS Required on MySQL and Redis (Was Accepted Residual Risk)
 
 **Status:** Accepted
 **Date:** 2026-11
@@ -6,23 +6,20 @@
 
 ## Context
 
-Database client traffic and passwords travelled in clear text on the pod network while three policies claimed TLS everywhere (issue #735). The owner chose to fix the policies now and implement TLS afterwards.
+Database clients authenticate with passwords, and mTLS with SPIFFE SVIDs ([ADR-0011](./0011-spiffe-workload-identity.md)) covers service-to-service HTTP traffic only.
 
 ## Decision
 
-1. **Now (option B).** The three policies state exactly what is encrypted. mTLS with SPIFFE SVIDs covers service-to-service HTTP traffic only. Client traffic to the databases and Sentinel was plain TCP inside the cluster. Protection is NetworkPolicy isolation (see issue #747 for the current gaps), per-service credentials and LUKS2 on the data disks. The **residual risk is accepted in writing**: a compromised pod in the namespace, or a node, can read database credentials and data on the wire. The data are market data and platform events, not personal data (DPIA). *Amended (2026-12): TLS is required on the databases and Sentinel since 2026-12-02 (#767, #930, #2529), so this residual risk is closed in Kubernetes; see Consequences.*
-2. **Later (option A), cert-manager.** TLS required on the databases and Sentinel, server certificates issued by cert-manager (internal CA, clients verify the host name, because SVIDs carry URI SANs, not DNS), clients authenticated by SVID with the SPIFFE CA in the server truststore. Expand/contract (ADR-0040): one release accepting TLS and clear text, then `require`. Tracked in #767 (cert-manager and MySQL), #768 closed without a merge, replaced by #930 (Redis and Sentinel). Each of those issues updates this ADR and the policy lines when `require` is active.
-3. **Docker Compose** stays in clear text; it is a development stack.
+1. **Kubernetes: TLS required on MySQL and Redis** (#767, #930), server certificates issued by cert-manager (internal CA, clients verify the host name, because SVIDs carry URI SANs, not DNS).
+2. **Docker Compose** stays in clear text; it is a development stack.
 
 ## Alternatives considered
 
-- Option A at once: 5 to 8 days in one PR across databases, backup, migrations and CI.
 - Home-made CA without cert-manager.
 - Service mesh: contrary to ADR-0011.
 
 ## Consequences
 
-- No document claims database TLS while it does not exist.
 - MySQL (#767, done): server certificate from cert-manager, one client certificate per user, `require_secure_transport=ON`; connections without TLS or without the client certificate are refused (`verify_mysql_tls`). See `docs/deployment/MYSQL_TLS.md` and the amendments of ADR-0011, 0031, 0040, 0051, 0056.
 - Redis (#930, #2529): TLS only, clear port closed (`docs/deployment/REDIS_TLS.md`).
 - With MySQL and Redis in TLS only, no database credentials or data cross the pod network in clear text.
