@@ -51,7 +51,7 @@ bash deploy/k8s/scripts/release.sh app trading-model-staging ghcr.io/trading-mod
 - **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; the chart default).
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
-The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`); on the release PR its advisory group `staging-local` starts from the version staging runs (`ci.yml`).
+The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`).
 
 > **Public API path:** the nginx ingress controller (installed outside this
 > repo) terminates TLS for the `api` host ([Set the Ingress hosts](#3-set-the-ingress-hosts))
