@@ -25,15 +25,11 @@ Complete the ADR-0010 migration in every backend service, by **direct migration*
 ### Conventions established
 
 - **Ports live in `domain/ports/`** (or next to the engine they serve, e.g. `domain/genetic-algorithm/ga-telemetry.ts`) and default to a no-op implementation when they are purely observational (metrics, telemetry).
-- **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/runtime-http/infrastructure/logger`.
-- **Runtime settings** are injected as plain objects (`SchedulerConfig`, `TrainingSettings`, `DlqReplaySettings`). When configuration may change after wiring, the container exposes them as **getters reading `ENV` on access**.
-- **Metrics** reach the domain only through ports or hooks (`DiscoveryMetricsPort`, `GaTelemetry`, `MarketDataBuffer.onDataAdded`); the Prometheus collectors stay in `config/metrics.ts` / `infrastructure/monitoring/`.
+- **Logging** in domain/application code goes through `getLogger()` from `@trading-model/contracts/logger-registry`, never through `@trading-model/runtime-http/logger`.
+- **Runtime settings** are injected as plain objects (`TrainingSettings`). When configuration may change after wiring, the container exposes them as **getters reading `ENV` on access**.
+- **Metrics** reach the domain only through ports or hooks (`GaTelemetry`, `MarketDataBuffer.onDataAdded`); the Prometheus collectors stay in `config/metrics.ts` / `infrastructure/monitoring/`.
 - **Reclassify before abstracting**: a file that builds HTTP responses is an inbound adapter, a file that queries a database is an outbound adapter, whatever folder it lived in. Ports are introduced only for the orchestration that genuinely belongs to the application layer.
-- Entry points are `src/application/index.ts` in every service (dlq-service and trader-trainer moved from `infrastructure/…`); `package.json` `main`/`dev`, Dockerfile `CMD` and the TypeDoc config were updated accordingly.
-
-### Result
-
-`arch:check` findings went from 145 to 74 (domain-purity 8 to 0, service-layout 18 to 0, application-isolation 119 to 74); the 74 left were all in shared packages and api-gateway, outside this migration. Per-workspace changes: `git show d6dd89526:docs/adr/0015-hexagonal-layering-completion.md`.
+- Entry points are `src/application/index.ts` in every service.
 
 ## Consequences
 
@@ -50,7 +46,7 @@ Two conventions coexisted: `src/application/{index,server,container}.ts` as exem
 - **Startup** (bootstrap, telemetry, mounting routes, readiness checks, bus subscriptions, opening/closing connections, starting/stopping loops) lives **only** in `src/application/index.ts` and `src/application/server.ts`, the only `application/` files allowed to touch adapters/infrastructure. They get their collaborators from the container. `application/container.ts` is no longer a recognised exception (no service had one).
 - Containers receive environment values as parameters instead of importing `ENV`, so tests can import them without environment validation.
 
-Applied the same day to discovery-server, audit-logger, financial-scraper, trader-trainer and api-gateway; dlq-service and message-manager entry points already did startup only. `bun run arch:check` enforces the application boundary of this convention; see [Enforcement](#enforcement).
+`bun run arch:check` enforces the application boundary of this convention; see [Enforcement](#enforcement).
 
 ## Enforcement
 
@@ -63,4 +59,4 @@ There is no baseline: a finding is fixed in the change that adds it.
 
 ## Amendment (2026-11-15, issue #1212): library packages are flat
 
-The hexagonal layout applies to services only. Shared library packages (`crypto`, `http`, `server-utils`, `broker-message`, `address-manager`) have one folder or file per subject, without `domain/ application/ adapters/ infrastructure/`; the `layers` rule skips `packages/`, the cycle rule still covers it. Their `@trading-model/<pkg>/<path>` imports lost the layer segments. Other libraries (`validation`) keep their folders until moved the same way.
+The hexagonal layout applies to services only. Shared library packages have one folder or file per subject, without `domain/ application/ adapters/ infrastructure/`; the `layers` rule skips `packages/`, the cycle rule still covers it.

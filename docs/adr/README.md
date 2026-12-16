@@ -67,7 +67,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0057 | Collector Handed Over Through a Kubernetes Lease | Deleted (replaced by ADR-0044) | 2026-11 |
 | ADR-0058 | trader-trainer Handed Over Through a Kubernetes Lease | Deleted (replaced by ADR-0044) | 2026-11 |
 | [ADR-0059](./0059-scoped-api-keys-and-dlq-actor.md) | Scoped API Keys, and the Key Name as Actor of DLQ Audit Events | Accepted | 2026-11 |
-| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
+| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL and Redis (Was Accepted Residual Risk) | Accepted | 2026-11 |
 | [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) | N-1 Compatibility of the Public API and the Bus Messages | Accepted | 2026-11 |
 | ADR-0062 | Alerting Path in Two Replicas in Production | Deleted (no production overlay: ADR-0098) | 2026-11 |
 | [ADR-0063](./0063-grafana-per-person-access-through-oidc.md) | Grafana Per-Person Access Through OIDC | Accepted | 2026-11 |
