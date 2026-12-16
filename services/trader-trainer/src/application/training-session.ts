@@ -54,7 +54,7 @@ export type TrainingRunner = (
 	windowSets: WindowSet[],
 	settings: TrainingSettings,
 	telemetry?: GaTelemetry,
-	/** Aborted: the session ends after its current generation (ADR-0044). */
+	/** Aborted: the session ends after the genome being evaluated (ADR-0044). */
 	signal?: AbortSignal
 ) => Promise<TrainingSessionResult>;
 

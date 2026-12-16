@@ -24,6 +24,7 @@ export class GeneticAlgorithmRunner {
 			if (stop.shouldStop && stop.reason === "Time budget exceeded") {
 				this._cfg.telemetry?.timeBudgetExceeded();
 			}
+			// The signal is also read between genomes (GenerationProcessor shouldStop).
 			if (this._cfg.signal?.aborted || stop.shouldStop) {
 				break;
 			}

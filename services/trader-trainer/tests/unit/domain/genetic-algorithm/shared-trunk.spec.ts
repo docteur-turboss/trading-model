@@ -227,6 +227,19 @@ describe("selectOnAllSymbols", () => {
 		spy.mockClear();
 		await processor.selectOnAllSymbols(0);
 		expect(spy).toHaveBeenCalledTimes(1);
+		// Signal aborted while the first member is scored: no second one.
+		const controller = new AbortController();
+		cfg.signal = controller.signal;
+		spy.mockClear();
+		spy.mockImplementation(((genome: any) => {
+			setImmediate(() => controller.abort());
+			return Promise.resolve({
+				updatedGenome: genome,
+				meta: { efficiencyScore: 0 },
+			});
+		}) as any);
+		await processor.selectOnAllSymbols();
+		expect(spy).toHaveBeenCalledTimes(1);
 		spy.mockRestore();
 	});
 });

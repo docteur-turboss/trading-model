@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import { policyNetworkConfig } from "@trading-model/model-runtime/replay";
 import { toAssetSignal } from "@trading-model/model-runtime/sector-replay";
@@ -9,6 +9,7 @@ import {
 	analystFitness,
 	classBounds,
 	classOf,
+	evolve,
 	rankCorrelation,
 	runAnalystSession,
 	trainAnalyst,
@@ -176,5 +177,21 @@ describe("analyst (ADR-0076 §3)", () => {
 		expect(confidence).toBeLessThanOrEqual(1);
 		expect(Math.min(volatility, liquidity)).toBeGreaterThanOrEqual(0);
 		expect(horizon).toBe(analyst.horizon / 24);
+	});
+
+	it("stops between two genomes once the signal is aborted (#3987)", async () => {
+		const controller = new AbortController();
+		const fitness = jest.fn((genome: number) => {
+			setImmediate(() => controller.abort());
+			return genome;
+		});
+		const result = await evolve(
+			[1, 2, 3],
+			{ train: (genome) => genome, fitness, child: (parent) => parent },
+			{ generations: 2, timeBudgetMs: 60_000 },
+			controller.signal
+		);
+		expect(fitness).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({ best: 1, fitness: 1, generation: 1 });
 	});
 });
