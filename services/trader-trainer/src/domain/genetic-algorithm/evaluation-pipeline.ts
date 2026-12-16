@@ -82,7 +82,7 @@ function interleaved(windowSets: WindowSet[]): WindowSet[] {
 			seen.set(ws.symbol, rank + 1);
 			return { ws, rank };
 		})
-		.sort((a, b) => a.rank - b.rank)
+		.sort((left, right) => left.rank - right.rank)
 		.map(({ ws }) => ws);
 }
 
