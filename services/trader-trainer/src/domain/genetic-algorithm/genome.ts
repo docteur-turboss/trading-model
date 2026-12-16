@@ -4,7 +4,6 @@ export {
 	SelectionType,
 } from "./genome-control";
 export type {
-	Genome,
 	GenomeFitnessMeta,
 	LamarckGenome,
 	MarketStep,

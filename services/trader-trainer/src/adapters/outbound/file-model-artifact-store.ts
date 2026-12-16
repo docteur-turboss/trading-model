@@ -175,11 +175,6 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 			.reverse();
 	}
 
-	/** `undefined` once another replica renamed or removed it meanwhile. */
-	private async _modifiedAt(path: string): Promise<number | undefined> {
-		return (await unlessMissing(stat(path)))?.mtimeMs;
-	}
-
 	/** Versions of `symbol` named in the `components` of a stored sector manager (its analysts, ADR-0076 §7). */
 	private async _cited(symbol: string): Promise<Set<string>> {
 		const cited = new Set<string>();
@@ -226,7 +221,8 @@ export class FileModelArtifactStore implements ModelArtifactStorePort {
 				continue;
 			}
 			const path = join(symbolDir, name);
-			const modified = await this._modifiedAt(path);
+			// `undefined` once another replica renamed or removed it meanwhile.
+			const modified = (await unlessMissing(stat(path)))?.mtimeMs;
 			if (modified !== undefined && now - modified > STALE_TMP_MS) {
 				await rm(path, { recursive: true, force: true });
 			}

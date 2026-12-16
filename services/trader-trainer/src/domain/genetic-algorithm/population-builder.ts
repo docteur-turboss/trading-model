@@ -2,7 +2,6 @@ import type { PositiveInt } from "@trading-model/primitives/primitives";
 import { createDefaultGenome } from "./factory";
 import type { GAControlGenome, LamarckGenome } from "./genome";
 import type { EventDrivenMode } from "./genome-rl/types";
-import { createOffspring, type OffspringContext } from "./offspring-factory";
 import { type DeepReadonly, deepFreeze } from "./shared-types";
 import { makeGenomeId } from "./utils";
 
@@ -26,12 +25,4 @@ export function createInitialPopulation(
 			trainedWeights: undefined,
 		}) as DeepReadonly<LamarckGenome>;
 	});
-}
-
-export function buildNextPopulation(
-	elites: DeepReadonly<LamarckGenome>[],
-	ctx: OffspringContext
-): DeepReadonly<LamarckGenome>[] {
-	const offspring = createOffspring(ctx);
-	return [...elites, ...offspring].slice(0, ctx.newCtrl.population.size);
 }

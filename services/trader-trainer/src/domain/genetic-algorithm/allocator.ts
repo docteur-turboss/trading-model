@@ -15,14 +15,15 @@ import {
 	signalWidth,
 } from "@trading-model/model-runtime/sector-replay";
 import { PositiveInt } from "@trading-model/primitives/primitives";
+import { DAY_MS } from "../market-data-types";
 import {
 	evolve,
 	network,
 	networkConfig,
 	type SessionResult,
 	type SessionSettings,
+	sizedGenome,
 } from "./analyst";
-import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome } from "./genome";
 import { createDecisionGenome, mutateDecision } from "./genome-rl/decision";
@@ -164,7 +165,7 @@ export function allocatorFitness(
 			((Math.max(0, long - short - 1) + short) *
 				FINANCING_RATE_PER_YEAR *
 				(bar.timestamp - previous)) /
-			(365 * 86_400_000);
+			(365 * DAY_MS);
 		previous = bar.timestamp;
 		equity *=
 			1 +
@@ -229,7 +230,11 @@ export async function runAllocatorSession(
 	const population = Array.from(
 		{ length: settings.populationSize },
 		(_, idx): LamarckGenome => {
-			const base = createDefaultGenome(`allocator-0-${idx}`);
+			const base = sizedGenome(
+				`allocator-0-${idx}`,
+				allocatorInputDim(widths, limits),
+				allocatorOutputDim(sectors.length, limits)
+			);
 			const genome = {
 				...base,
 				...(events && {
@@ -241,11 +246,6 @@ export async function runAllocatorSession(
 						},
 					},
 				}),
-				network: {
-					...base.network,
-					inputDim: PositiveInt.of(allocatorInputDim(widths, limits)),
-					outputDim: PositiveInt.of(allocatorOutputDim(sectors.length, limits)),
-				},
 			};
 			return {
 				...genome,

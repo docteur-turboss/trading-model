@@ -1,5 +1,3 @@
-import type { Genome } from "./genome";
-
 export type DeepReadonly<TValue> = TValue extends (infer UValue)[]
 	? readonly DeepReadonly<UValue>[]
 	: TValue extends
@@ -27,11 +25,4 @@ export function deepFreeze<TValue>(obj: TValue): DeepReadonly<TValue> {
 		}
 	}
 	return Object.freeze(obj) as DeepReadonly<TValue>;
-}
-
-export function withGenome<TGenome extends Genome>(
-	base: DeepReadonly<TGenome>,
-	patch: Partial<TGenome>
-): DeepReadonly<TGenome> {
-	return deepFreeze({ ...base, ...patch } as TGenome) as DeepReadonly<TGenome>;
 }

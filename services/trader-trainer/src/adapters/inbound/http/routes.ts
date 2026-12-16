@@ -17,14 +17,10 @@ function notFound(error: string) {
 	return sendResponse({ error }, HTTP_STATUS.NOT_FOUND);
 }
 
-export interface TrainerRoutesOptions {
-	models: ModelArtifactStorePort;
-}
-
 /** Read routes of the trainer (TRAINER_API). */
 export const TRAINER_ROUTES = (
 	trainer: Trainer,
-	{ models }: TrainerRoutesOptions
+	{ models }: { models: ModelArtifactStorePort }
 ): Router => {
 	const router = Router();
 
