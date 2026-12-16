@@ -11,7 +11,7 @@ import type { GaTelemetry } from "./ga-telemetry";
 import type { WindowSet } from "./generation-types";
 import type { GenomeFitnessMeta, LamarckGenome } from "./genome";
 import type { BackendFactory } from "./rl-backend";
-import { keepHead, withHeadOf } from "./shared-trunk";
+import { keepHead, type PooledReplay, withHeadOf } from "./shared-trunk";
 import type { DeepReadonly } from "./shared-types";
 import { deepFreeze } from "./shared-types";
 import { trainPhase } from "./training-phase";
@@ -21,14 +21,18 @@ function evaluateSingleGenomeOnWindow(
 	windowSet: WindowSet,
 	backendFactory: BackendFactory,
 	telemetry?: GaTelemetry,
-	rng?: () => number
+	rng?: () => number,
+	pooled?: PooledReplay
 ): EvaluationResult & { failed: boolean } {
 	validateGenomeInputs(genome, windowSet);
 	const { symbol } = windowSet;
 	const start = symbol ? withHeadOf(genome, symbol) : genome;
 
 	try {
-		const trainBackend = backendFactory(start);
+		if (pooled && symbol) {
+			Object.assign(pooled, { symbol, genome: start });
+		}
+		const trainBackend = backendFactory(start, pooled);
 		trainPhase({
 			backend: trainBackend,
 			trainData: windowSet.train,
@@ -36,7 +40,11 @@ function evaluateSingleGenomeOnWindow(
 			rng,
 		});
 
-		const trained = lamarckianUpdate(start, trainBackend);
+		// The replay may have trained the heads of other symbols.
+		const trained = lamarckianUpdate(
+			pooled ? { ...start, heads: pooled.genome.heads } : start,
+			trainBackend
+		);
 		const updatedGenome = deepFreeze(
 			symbol ? keepHead(trained, symbol) : trained
 		);
@@ -65,6 +73,19 @@ function evaluateSingleGenomeOnWindow(
 	}
 }
 
+/** First window of every symbol, then the second of every symbol, and so on. */
+function interleaved(windowSets: WindowSet[]): WindowSet[] {
+	const seen = new Map<string | undefined, number>();
+	return windowSets
+		.map((ws) => {
+			const rank = seen.get(ws.symbol) ?? 0;
+			seen.set(ws.symbol, rank + 1);
+			return { ws, rank };
+		})
+		.sort((a, b) => a.rank - b.rank)
+		.map(({ ws }) => ws);
+}
+
 /**
  * Trains then scores one genome on each window in turn (validation wallet PnL,
  * not the shaped reward); trained weights carry over (Lamarckian).
@@ -87,13 +108,20 @@ export function evaluateGenomeAllWindows(
 
 	let currentGenome = genome;
 
-	for (const ws of windowSets) {
+	// Only genomes of FEATURE_SHARED_ENCODERS carry encoders.
+	const pooled: PooledReplay | undefined =
+		genome.network.encoders && windowSets.every((ws) => ws.symbol)
+			? { symbol: "", genome }
+			: undefined;
+
+	for (const ws of pooled ? interleaved(windowSets) : windowSets) {
 		const result = evaluateSingleGenomeOnWindow(
 			currentGenome,
 			ws,
 			backendFactory,
 			telemetry,
-			rng
+			rng,
+			pooled
 		);
 		currentGenome = result.updatedGenome;
 		// concat, not push(...): a spread of 100k+ values overflows the call stack

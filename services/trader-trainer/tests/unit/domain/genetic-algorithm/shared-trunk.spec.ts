@@ -11,6 +11,7 @@ import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/ge
 import { MAX_ARCHIVE_MEMBERS } from "../../../../src/domain/genetic-algorithm/pareto/archive";
 import { makeSeededBackendFactory } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import {
+	type PooledReplay,
 	rotatingWindowSets,
 	trunkSha256,
 	withHeadOf,
@@ -130,6 +131,70 @@ describe("FEATURE_SHARED_TRUNK", () => {
 		expect(result.success).toBe(true);
 		expect(saved.map((model) => model.symbol)).toEqual(["ETHUSDT"]);
 	}, 120_000);
+});
+
+describe("pooled replay (FEATURE_SHARED_ENCODERS)", () => {
+	const genome = () => {
+		const base = createDefaultGenome("pooled");
+		const weights = makeSeededBackendFactory(1)(base).getWeights();
+		return { ...base, trainedWeights: weights };
+	};
+
+	it("a transition updates the head of its symbol, not the one of another", () => {
+		const start = genome();
+		const pooled: PooledReplay = { symbol: "A", genome: start };
+		const backend = makeSeededBackendFactory(1)(start, pooled);
+		const { inputDim, outputDim, hiddenLayers } = start.network;
+		const headLength =
+			(hiddenLayers[hiddenLayers.length - 1].neurons + 1) * outputDim;
+		const head = () => backend.getWeights().slice(-headLength);
+		const initial = head();
+		const state = new Float32Array(inputDim).fill(0.5);
+		backend.remember({
+			state,
+			action: 0,
+			reward: 5,
+			nextState: state,
+			done: true,
+		});
+		pooled.symbol = "B";
+		backend.replay(1, 0.9);
+		expect(pooled.genome.heads?.A).not.toEqual(initial);
+		// B's head stays on the network, untouched.
+		expect(head()).toEqual(initial);
+	});
+
+	it.each([
+		["off: given order, no buffer passed", undefined, ["A", "A", "B", "B"]],
+		["on: symbols interleaved, one buffer", {}, ["A", "B", "A", "B"]],
+	])("%s", async (_name, encoders, order) => {
+		const base = genome();
+		const seen: (PooledReplay | undefined)[] = [];
+		const symbols: string[] = [];
+		const factory = jest.fn((_genome: unknown, pooled?: PooledReplay) => {
+			seen.push(pooled);
+			if (pooled) {
+				symbols.push(pooled.symbol);
+			}
+			throw new Error("stop");
+		});
+		const windowSets = ["A", "A", "B", "B"].map((symbol) => ({
+			symbol,
+			train: [{}],
+			validation: [{}],
+		}));
+		await pipeline.evaluateGenomeAllWindows(
+			{ ...base, network: { ...base.network, encoders } },
+			windowSets as any,
+			factory as any
+		);
+		if (encoders) {
+			expect(symbols).toEqual(order);
+			expect(new Set(seen).size).toBe(1);
+		} else {
+			expect(seen).toEqual([undefined, undefined, undefined, undefined]);
+		}
+	});
 });
 
 describe("symbolsPerGeneration", () => {

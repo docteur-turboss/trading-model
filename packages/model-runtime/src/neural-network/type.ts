@@ -101,6 +101,8 @@ export interface QLearningExperience {
 	action: number;
 	/** Bootstrap discount of this transition (γ^bars elapsed); absent: the batch's. */
 	discount?: number;
+	/** Symbol whose head learns from it, in a replay buffer shared by several symbols. */
+	symbol?: string;
 }
 
 export type Experience = QLearningExperience;
