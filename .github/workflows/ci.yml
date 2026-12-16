@@ -52,7 +52,7 @@ jobs:
           # loads in the cluster; Dockerfile: the images kind builds;
           # ci.yml: this job definition. services/*/src and packages/*/src alone: unit/e2e jobs cover them.
           if [ "$EVENT" = pull_request ] && ! git diff --name-only "$BASE...$GITHUB_SHA" |
-            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(backup|restore|migrat|fetch-offsite|retention)|tests/(backup|e2e/binance-stub)/|Dockerfile$|\.sops\.yaml$|.github/workflows/ci.yml$)'; then
+            grep -qE '^(deploy/|tests/k8s/|scripts/[^/]*(backup|restore|migrat|fetch-offsite|retention)|tests/(backup|e2e/binance-stub)/|Dockerfile$|\.sops\.yaml$|.github/workflows/ci.yml$|.github/actions/k8s-tools/)'; then
             k8s=false
           fi
           echo "k8s=$k8s" >> "$GITHUB_OUTPUT"
@@ -198,14 +198,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dockerhub-mirror
-      - name: Install helm
-        env:
-          HELM_VERSION: v3.19.0
-          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
-        run: |
-          curl -fsSLo helm.tgz --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
-          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
+      - uses: ./.github/actions/k8s-tools
       - name: Render the overlays and the chart of every environment
         run: |
           echo "api-gateway sha256:0" >"$RUNNER_TEMP/digests"
@@ -404,9 +397,6 @@ jobs:
       KIND_VERSION: v0.27.0
       KIND_SHA256: a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b
       KIND: ./kind
-      # Same release as deploy.yml: run-kind.sh encrypts and decrypts the test Secret.
-      SOPS_VERSION: v3.13.3
-      SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
       # Full rollback N → N-1 and back (deploy.yml rollback=true, ~4 min): the group with 60 min (#3070).
       KIND_FULL_ROLLBACK: ${{ matrix.group == 'backup' && '1' || '0' }}
       # Restore drill timings (tests/backup/drill-timings.sh): JSON uploaded
@@ -434,19 +424,7 @@ jobs:
           curl -fsSLo kind --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
           echo "${KIND_SHA256}  kind" | sha256sum -c -
           chmod +x kind
-      - name: Install helm
-        env:
-          HELM_VERSION: v3.19.0
-          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
-        run: |
-          curl -fsSLo helm.tgz --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
-          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm && sudo install -m 0755 helm /usr/local/bin/helm && rm helm helm.tgz
-      - name: Install sops
-        run: |
-          curl -fsSLo sops --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64"
-          echo "${SOPS_SHA256}  sops" | sha256sum -c -
-          sudo install -m 0755 sops /usr/local/bin/sops
+      - uses: ./.github/actions/k8s-tools
       # The runner ships MySQL with the AppArmor profile usr.sbin.mysqld, which
       # attaches by path: in the privileged kind node it confines the pod's
       # /usr/sbin/mysqld too, which then gets EACCES on /etc/my.cnf and its

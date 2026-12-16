@@ -134,14 +134,15 @@ jobs:
       # Rollback helpers (schema-check, prune-network-policies) postdate every
       # published tag: run them from the workflow's own revision, not the target.
       # So do the Redis steps: N-1's script does not know N's Redis downgrade (issue #3870).
+      # The k8s-tools action (helm, sops) is read from here too: the target tag may predate it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ inputs.rollback }}
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: workflow-src
           sparse-checkout: |
             deploy/k8s/scripts
+            .github/actions/k8s-tools
 
       - name: Show deployed commit
         id: src
@@ -311,25 +312,8 @@ jobs:
       # trading-model-secrets comes from the SOPS file of the overlay (docs/deployment/secrets.md),
       # decrypted with the environment secret SOPS_AGE_KEY (sops reads it from the environment:
       # the key never reaches the disk). Checked before anything is applied.
-      - name: Install sops
-        env:
-          SOPS_VERSION: v3.13.3
-          SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
-        run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          curl -fsSLo "$RUNNER_TEMP/bin/sops" --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64"
-          echo "${SOPS_SHA256}  $RUNNER_TEMP/bin/sops" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/bin/sops"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      - name: Install helm
-        env:
-          HELM_VERSION: v3.19.0
-          HELM_SHA256: a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/helm.tgz" --retry 5 --retry-all-errors --retry-delay 5 "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
+      - name: Install helm and sops
+        uses: ./workflow-src/.github/actions/k8s-tools
 
       - name: Check secrets
         if: ${{ !inputs.rollback }}
