@@ -12,8 +12,6 @@
 # KIND_PREVIOUS_REGISTRY (set: N-1 is the release tag KIND_PREVIOUS_REF, its
 # signed images pulled from this registry instead of built; needs cosign; CI
 # sets both to the last stable tag with published images),
-# KIND_OVERLAY (overlay of both releases, default staging; staging-local keeps
-# the data StatefulSets partitioned, issue #1066),
 # KIND_FULL_ROLLBACK=0 (`upgrade` skips the full rollback N → N-1 and back; CI runs it in the backup group only).
 # Needs docker, git, kubectl, helm, node, jq, sops.
 #
@@ -247,13 +245,12 @@ release_script() {
 }
 
 # release.sh `$1` (app, template, mysql-users) on the chart of checkout `$2` with the digests of file `$3`,
-# values staging (+ the KIND_OVERLAY ones) and ci, then helm arguments `${@:4}`.
+# values staging and ci, then helm arguments `${@:4}`.
 chart() {
-	local verb="$1" dir="$2" digests="$3" ns=("$NS") values=(staging)
+	local verb="$1" dir="$2" digests="$3" ns=("$NS")
 	shift 3
 	[ "$verb" != template ] || ns=()
-	[ "${KIND_OVERLAY:-staging}" = staging ] || values+=("$KIND_OVERLAY")
-	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" "${values[@]}" ci -- "$@"
+	RELEASE_DIR="$dir" release_script "$verb" "${ns[@]}" ghcr.io/trading-model "$digests" staging ci -- "$@"
 }
 
 # The checks of deploy.yml (release.sh smoke-test, verify-release...) of checkout RELEASE_DIR.
@@ -276,7 +273,7 @@ apply_secrets() {
 # Each stage writes a file: node never shares a pipe with its producer (a node
 # crash broke the pipe in runs 43321359421 and 43328471185).
 render_kind() {
-	RELEASE_DIR="$1" release_script render "$1/deploy/k8s/overlays/${KIND_OVERLAY:-staging}" ghcr.io/trading-model "$2" >"$3.raw" || return 1
+	RELEASE_DIR="$1" release_script render "$1/deploy/k8s/overlays/staging" ghcr.io/trading-model "$2" >"$3.raw" || return 1
 	# trading-model-secrets is applied apart (deploy, apply_secrets): an older ci-render.mjs injects its own.
 	node "$1/tests/k8s/ci-render.mjs" <"$3.raw" |
 		awk '/^---/ { if (doc !~ /\n  name: trading-model-secrets\n/) printf "%s", doc; doc = "" } { doc = doc $0 "\n" }
@@ -291,9 +288,8 @@ apply_release() {
 	rendered="$(cat "$file")"
 	rm -f "$file"
 	# N-1 runs as if it predated the exporter keys (ADR-0056, issue #698): N adds them and
-	# restarts the database pods, as a real upgrade to 3.1.0. Not in staging-local: mysql-0, held by `partition: 1`,
-	# would keep that N-1 exporter without a password after the upgrade (mysql_up 0).
-	[ "$1" != "$PREVIOUS" ] || [ "${KIND_OVERLAY:-staging}" = staging-local ] ||
+	# restarts the database pods, as a real upgrade to 3.1.0.
+	[ "$1" != "$PREVIOUS" ] ||
 		rendered="$(sed -E 's/key: (MYSQL|REDIS)_EXPORTER_PASSWORD$/key: \1_EXPORTER_PASSWORD_BEFORE_ADR_0056/' <<<"$rendered")"
 	# First deploy of N-1 (`$3` = first): applied as is.
 	if [ "${3:-}" = first ]; then
@@ -332,7 +328,7 @@ deploy() {
 	alert_credentials
 	# The test Secret without the exporter keys (see apply_release), applied as is: N-1 may predate SOPS.
 	node "$ROOT/tests/k8s/ci-render.mjs" --secret |
-		if [ "${KIND_OVERLAY:-staging}" = staging-local ]; then cat; else sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d'; fi | $KN apply -f -
+		sed -E '/^  (MYSQL|REDIS)_EXPORTER_PASSWORD: /d' | $KN apply -f -
 
 	log "release N-1: staging overlay, images pinned by digest"
 	apply_release "$PREVIOUS" "$WORK/digests-previous" first
@@ -497,8 +493,7 @@ upgrade() {
 	before_templates="$(templates)"
 	before_migrations="$(applied_migrations)"
 	[ -n "$before_migrations" ] || fail "release N-1 applied no migration" || return
-	# staging-local keeps the exporter keys in N-1 (apply_release): #698 is proven by the staging overlay.
-	[ "${KIND_OVERLAY:-staging}" = staging-local ] || [ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
+	[ "$(exporter_users)" = 0 ] || fail "release N-1 already has the MySQL exporter user: the upgrade would not prove issue #698" || return
 
 
 	log "upgrade N-1 → N with a forced failure: api-gateway pinned to a digest that does not exist"
