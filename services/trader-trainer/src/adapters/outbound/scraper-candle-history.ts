@@ -1,9 +1,8 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import type { ScraperClient } from "@trading-model/model-runtime/model-api/scraper-client";
+import { MINUTE_MS } from "@trading-model/model-runtime/model-manifest";
 import type { TradingSymbol } from "../../domain/market-data-types";
 import type { CandleHistoryPort } from "../../domain/ports/candle-history.port";
-
-const MINUTE_MS = 60_000;
 
 /** The last `size` one-minute candles closed by `at`, from the scraper's MySQL, not the bus (ADR-0044). */
 export class ScraperCandleHistory implements CandleHistoryPort {

@@ -1,5 +1,4 @@
 import { barMove } from "@trading-model/model-runtime/agent/decision-events";
-import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	managerInputDim,
@@ -8,22 +7,19 @@ import {
 	signalWidth,
 	toAssetSignal,
 } from "@trading-model/model-runtime/sector-replay";
-import {
-	type GenomeId,
-	PositiveInt,
-	Reward,
-} from "@trading-model/primitives/primitives";
+import type { GenomeId } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import {
 	type AnalystGenome,
 	evolve,
 	network,
 	networkConfig,
+	rememberTerminal,
 	type SessionResult,
 	type SessionSettings,
+	sizedGenome,
 } from "./analyst";
 import { mutateWeights } from "./evolution-engine";
-import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
 import type { DeepReadonly } from "./shared-types";
@@ -142,15 +138,7 @@ export function trainManager(
 				bar.returns[idx] > mean,
 				mean > 0,
 			].entries()) {
-				pool.remember({
-					kind: ExperienceKind.QLearning,
-					input,
-					output: new Float32Array(0),
-					action,
-					reward: Reward.of(up ? 1 : -1),
-					nextState: input,
-					done: true,
-				});
+				rememberTerminal(pool, input, action, up ? 1 : -1);
 			}
 		});
 		pool.replay(nn, genome.rl.replayBuffer.batchSize, 0);
@@ -198,19 +186,8 @@ export async function runManagerSession(
 		);
 	}
 	const width = Math.max(...analysts.map(signalWidth));
-	const population = Array.from(
-		{ length: settings.populationSize },
-		(_, idx): LamarckGenome => {
-			const base = createDefaultGenome(`sector-0-${idx}`);
-			return {
-				...base,
-				network: {
-					...base.network,
-					inputDim: PositiveInt.of(managerInputDim(width, "mean")),
-					outputDim: PositiveInt.of(2),
-				},
-			};
-		}
+	const population = Array.from({ length: settings.populationSize }, (_, idx) =>
+		sizedGenome(`sector-0-${idx}`, managerInputDim(width, "mean"), 2)
 	);
 	const { best, fitness, generation } = await evolve(
 		population,

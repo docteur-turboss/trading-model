@@ -86,20 +86,9 @@ export class ModelArtifactService {
 	): Promise<RehydratedModel[]> {
 		const models = this._deps.models;
 		const found: RehydratedModel[] = [];
-		const layouts = [
-			JSON.stringify(
-				networkInputLayout(
-					this._dataBuffer.signalKeys,
-					this._dataBuffer.marketGroups
-				)
-			),
-			JSON.stringify(
-				eventInputLayout(
-					this._dataBuffer.signalKeys,
-					this._dataBuffer.marketGroups
-				)
-			),
-		];
+		const layouts = [false, true].map((events) =>
+			JSON.stringify(this._layout(events))
+		);
 		for (const symbol of symbols) {
 			try {
 				const manifest = await models.latest(String(symbol));
@@ -179,15 +168,7 @@ export class ModelArtifactService {
 			const admission = role
 				? undefined
 				: assessAdmission(result.bestFitnessMeta, last?.test ?? [], attempt);
-			const layout = isEventDriven(result.bestGenome.rl.horizon)
-				? eventInputLayout(
-						this._dataBuffer.signalKeys,
-						this._dataBuffer.marketGroups
-					)
-				: networkInputLayout(
-						this._dataBuffer.signalKeys,
-						this._dataBuffer.marketGroups
-					);
+			const layout = this._layout(isEventDriven(result.bestGenome.rl.horizon));
 			const stored = await models.save({
 				symbol,
 				instanceId: this._deps.instanceId,
@@ -236,6 +217,11 @@ export class ModelArtifactService {
 				},
 			});
 		}
+	}
+
+	private _layout(events: boolean) {
+		const layout = events ? eventInputLayout : networkInputLayout;
+		return layout(this._dataBuffer.signalKeys, this._dataBuffer.marketGroups);
 	}
 
 	/** Candle window of the session, for the manifest `replay` block (ADR-0079). */
