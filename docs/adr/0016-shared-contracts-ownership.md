@@ -11,7 +11,7 @@ The package splits of ADR-0007/0010 left shared contracts outside `contracts`, a
 
 ## Decision
 
-1. **`@trading-model/contracts` owns every shared, runtime-free contract.** Types and enums used by more than one package live there.
+1. **`@trading-model/contracts` owns every shared, runtime-free contract.**
 
 2. **Manifests are the single source of truth for internal dependencies**, enforced by:
    - `bun run deps:check` (knip, CI `lint` job and `pre-push`): every import is declared, src imports in `dependencies` (`knip --strict`), no declared-but-unused dependency. `bun run arch:check` (dependency-cruiser): no self-import by package name, and a package never imports one later in the build order of `AGENTS.md`, so the package graph has no cycle.

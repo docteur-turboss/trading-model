@@ -4,7 +4,7 @@
 **Date:** 2026-11
 **Supersedes:** ADR-0023 (deleted), ADR-0045 (deleted), ADR-0071 (deleted), all by ADR-0072
 **Related:** ADR-0046 (deleted) (step 2), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand/contract), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (route registries), [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md), issues #1202, #1208, #1112, #1156
-**Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/messaging-client/tests/unit/create-service-address-manager.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
+**Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
 
 ## Decision
 
@@ -19,7 +19,7 @@
 - No more 404 on healthy services when Redis restarts; the gateway's routing has no stateful dependency.
 - Two majors of a service can run side by side in the same pods, which neither the registry nor a single Service name allowed.
 - A major bump is a code change (registry paths, `PUBLIC_ROUTES`, OpenAPI), reviewed like any other; forgetting the old major's removal leaves a route the deprecation window says to delete.
-- Callers lose per-instance circuit breaking; the platform only routes new connections to ready pods, and the HTTP client's breaker still fails fast on a failing service.
+- Callers lose per-instance circuit breaking; the platform only routes new connections to ready pods.
 - The `redis-last` rollout order of `release.sh` protects the bus journal.
 
 ## Alternatives Considered
