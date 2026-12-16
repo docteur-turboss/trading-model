@@ -581,13 +581,18 @@ describe("BusConsumer", () => {
 	});
 
 	it("should publish the backlog of the topics it consumes only, not of a group of a dropped topic (issue #2479)", async () => {
-		const { consumer: c, journal, streams } = consumer(async () => undefined);
-		const lag = { pending: 2, oldestPendingAgeMs: 60_000 };
-		jest.spyOn(journal, "lag").mockResolvedValue([
-			{ ...GROUP, ...lag },
-			{ ...GROUP, topic: "market.trade.recent.fetch" as never, ...lag },
-		]);
-		jest.spyOn(streams, "length").mockResolvedValue(0);
+		const { consumer: c, journal, redis } = consumer(async () => undefined);
+		const dropped = "market.trade.recent.fetch" as never;
+		await journal.register(GROUP);
+		await journal.register({ ...GROUP, topic: dropped });
+		const call = redis.call.bind(redis);
+		jest
+			.spyOn(redis, "call")
+			.mockImplementation((...args) =>
+				args.includes(journal.stream(dropped))
+					? Promise.reject(new Error("NOPERM"))
+					: call(...args)
+			);
 
 		await (
 			c as unknown as { _publishLag(topics: string[]): Promise<void> }
