@@ -27,10 +27,6 @@ export interface EvaluationPnl {
 	trades?: number;
 }
 
-export interface EvaluationResult extends EvaluationPnl {
-	updatedGenome: DeepReadonly<LamarckGenome>;
-}
-
 /**
  * Exploration while evaluating: a small fixed epsilon (the usual DQN
  * evaluation protocol), not the training schedule, which starts at
