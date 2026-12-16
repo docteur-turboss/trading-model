@@ -88,8 +88,6 @@ services:
     resources:
       requests: {cpu: 100m, memory: 128Mi}
       limits: {cpu: 500m, memory: 256Mi}
-    config:
-      SERVICE_NAME: api-gateway
     hpa:
       minReplicas: 2
       maxReplicas: 8
@@ -137,7 +135,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      SERVICE_NAME: audit-logger
       # Tables audit_events and audit_chain_state, as user `audit-logger` with its client certificate.
       DB_USER: audit-logger
       DB_NAME: financial_scraper
@@ -166,7 +163,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      SERVICE_NAME: decision-consumer
       # Models promoted by hand, symbol@version (ADR-0087 §2): a change is a reviewed PR and an audit event at load. Empty: nothing decides.
       # Also read by trader-trainer (*promotedModels): a promoted version is never pruned.
       PROMOTED_MODELS: &promotedModels ""
@@ -279,7 +275,6 @@ services:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {cpu: 500m, memory: 512Mi}
     config:
-      SERVICE_NAME: financial-scraper
       DB_USER: scraper
       DB_NAME: financial_scraper
       DB_HOST: mysql-primary
@@ -312,8 +307,6 @@ services:
       requests: {cpu: 50m, memory: 128Mi}
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
-    config:
-      SERVICE_NAME: model-evaluator
 
   risk-execution:
     # One replica: the state (kill switch, orders, paper ledger, ADR-0064) lives on a
@@ -337,7 +330,6 @@ services:
       limits: {cpu: 500m, memory: 256Mi}
     bus: true
     config:
-      SERVICE_NAME: risk-execution
       EXECUTION_MODE: paper
       # The only environment where EXECUTION_MODE=live may ever be set is production (ADR-0064 §6).
       DEPLOYMENT_ENV: staging
@@ -370,7 +362,6 @@ services:
       limits: {cpu: "1", memory: 2Gi}
     bus: true
     config:
-      SERVICE_NAME: trader-trainer
       PROMOTED_MODELS: *promotedModels
     vpa:
       minAllowed: {cpu: 200m, memory: 256Mi}
@@ -397,6 +388,7 @@ persistentVolumeClaims:
 
 # Callers of :3000 are in the namespace of the policy, whatever the environment;
 # the namespace policies (default deny, DNS, telemetry) are in deploy/k8s/base.
+# templates/files.yaml derives podSelector from the key, policyTypes is always both.
 x-internet-https: &internetHttps
   # Public addresses on 443: the exchanges and signal sources, the S3 anchor store.
   ports: [{port: 443, protocol: TCP}]
@@ -415,8 +407,6 @@ x-in-3000: &in3000
     ports: [{port: 3000, protocol: TCP}]
 networkPolicies:
   api-gateway-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}
-    policyTypes: [Ingress, Egress]
     # edge-proxy (only caller of the SVID ACL), Prometheus, the blackbox /ping probe,
     # and api-gateway itself (the deploy checks exec into the pod).
     ingress:
@@ -434,8 +424,6 @@ networkPolicies:
       - ports: [{port: 8080, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}]
   audit-logger-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: audit-logger}}
-    policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress:
       - ports:
@@ -445,13 +433,9 @@ networkPolicies:
         to: [podSelector: {}]
       - *internetHttps
   decision-consumer-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: decision-consumer}}
-    policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress: [*busEgress]
   edge-proxy-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: edge-proxy}}
-    policyTypes: [Ingress, Egress]
     # The ingress controller (a cluster with it elsewhere overrides this whole list),
     # the deploy checks (api-gateway) and the blackbox /ping probe (issue #4240).
     ingress:
@@ -467,8 +451,6 @@ networkPolicies:
       - ports: [{port: 3000, protocol: TCP}]
         to: [podSelector: {matchLabels: {app.kubernetes.io/component: api-gateway}}]
   financial-scraper-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: financial-scraper}}
-    policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress:
       - ports:
@@ -477,17 +459,11 @@ networkPolicies:
         to: [podSelector: {}]
       - *internetHttps
   model-evaluator-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: model-evaluator}}
-    policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress: [*busEgress]
   risk-execution-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: risk-execution}}
-    policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress: [*busEgress]
   trader-trainer-network-policy:
-    podSelector: {matchLabels: {app.kubernetes.io/component: trader-trainer}}
-    policyTypes: [Ingress, Egress]
     ingress: *in3000
     egress: [*busEgress]
