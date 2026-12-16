@@ -9,6 +9,7 @@ import * as pipeline from "../../../../src/domain/genetic-algorithm/evaluation-p
 import { createDefaultGenome } from "../../../../src/domain/genetic-algorithm/factory";
 import { GenerationProcessor } from "../../../../src/domain/genetic-algorithm/generation-processor";
 import { MAX_ARCHIVE_MEMBERS } from "../../../../src/domain/genetic-algorithm/pareto/archive";
+import { createInitialPopulation } from "../../../../src/domain/genetic-algorithm/population-builder";
 import { makeSeededBackendFactory } from "../../../../src/domain/genetic-algorithm/rl-backend";
 import {
 	type PooledReplay,
@@ -165,35 +166,51 @@ describe("pooled replay (FEATURE_SHARED_ENCODERS)", () => {
 	});
 
 	it.each([
-		["off: given order, no buffer passed", undefined, ["A", "A", "B", "B"]],
-		["on: symbols interleaved, one buffer", {}, ["A", "B", "A", "B"]],
-	])("%s", async (_name, encoders, order) => {
-		const base = genome();
-		const seen: (PooledReplay | undefined)[] = [];
-		const symbols: string[] = [];
-		const factory = jest.fn((_genome: unknown, pooled?: PooledReplay) => {
-			seen.push(pooled);
-			if (pooled) {
-				symbols.push(pooled.symbol);
-			}
-			throw new Error("stop");
+		["off: one symbol after the other", false, "AABBCC"],
+		["on: symbols alternate at one fold, one buffer", true, "ABCABC"],
+	])("%s", async (_name, encoderGene, order) => {
+		const [base] = createInitialPopulation({
+			...createDefaultGenome("base").gaControl,
+			encoderGene,
 		});
-		const windowSets = ["A", "A", "B", "B"].map((symbol) => ({
+		const real = makeSeededBackendFactory(1);
+		const buffers = new Set<unknown>();
+		let steps = "";
+		const factory = (
+			genome: Parameters<typeof real>[0],
+			pooled?: PooledReplay
+		) => {
+			const backend = real(genome, pooled);
+			if (pooled) {
+				buffers.add(pooled.experience);
+			}
+			return {
+				...backend,
+				step: (...args: Parameters<typeof backend.step>) => {
+					// Price 9 is the validation segment.
+					steps += ["A", "B", "C"][Number(args[0].price) - 1] ?? "";
+					return backend.step(...args);
+				},
+			};
+		};
+		const step = (price: number) => ({
+			price,
+			features: new FeatureVector(new Float32Array(base.network.inputDim - 1)),
+		});
+		const windowSets = ["A", "B", "C"].map((symbol, index) => ({
 			symbol,
-			train: [{}],
-			validation: [{}],
+			train: [step(index + 1), step(index + 1)],
+			validation: [step(9)],
 		}));
+
 		await pipeline.evaluateGenomeAllWindows(
-			{ ...base, network: { ...base.network, encoders } },
+			base,
 			windowSets as any,
 			factory as any
 		);
-		if (encoders) {
-			expect(symbols).toEqual(order);
-			expect(new Set(seen).size).toBe(1);
-		} else {
-			expect(seen).toEqual([undefined, undefined, undefined, undefined]);
-		}
+
+		expect(steps).toBe(order);
+		expect(buffers.size).toBe(encoderGene ? 1 : 0);
 	});
 });
 

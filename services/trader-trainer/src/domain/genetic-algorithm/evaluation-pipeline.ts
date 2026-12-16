@@ -1,6 +1,6 @@
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { barsPerYear } from "@trading-model/model-runtime/replay-metrics";
-import type { EvaluationResult } from "./evaluation-phase";
+import type { EvaluationPnl } from "./evaluation-phase";
 import { evalPhase } from "./evaluation-phase";
 import { computeAllResults, lamarckianUpdate } from "./evaluation-utils";
 import {
@@ -11,53 +11,96 @@ import type { GaTelemetry } from "./ga-telemetry";
 import type { WindowSet } from "./generation-types";
 import type { GenomeFitnessMeta, LamarckGenome } from "./genome";
 import type { BackendFactory } from "./rl-backend";
-import { keepHead, type PooledReplay, withHeadOf } from "./shared-trunk";
+import {
+	keepHead,
+	type PooledReplay,
+	switchHead,
+	withHeadOf,
+} from "./shared-trunk";
 import type { DeepReadonly } from "./shared-types";
 import { deepFreeze } from "./shared-types";
-import { trainPhase } from "./training-phase";
+import { trainSteps } from "./training-phase";
 
-function evaluateSingleGenomeOnWindow(
+type WindowResult = EvaluationPnl & { failed: boolean };
+
+/**
+ * Trains the windows of one round, one decision each in turn, then scores each.
+ * A round holds several windows (distinct symbols) only with `pooled`: the
+ * network weights then travel from one backend to the next, with a head switch.
+ */
+function evaluateGenomeOnRound(
 	genome: DeepReadonly<LamarckGenome>,
-	windowSet: WindowSet,
+	round: WindowSet[],
 	backendFactory: BackendFactory,
 	telemetry?: GaTelemetry,
 	rng?: () => number,
 	pooled?: PooledReplay
-): EvaluationResult & { failed: boolean } {
-	validateGenomeInputs(genome, windowSet);
-	const { symbol } = windowSet;
-	const start = symbol ? withHeadOf(genome, symbol) : genome;
+): { updatedGenome: DeepReadonly<LamarckGenome>; results: WindowResult[] } {
+	for (const windowSet of round) {
+		validateGenomeInputs(genome, windowSet);
+	}
 
 	try {
-		if (pooled && symbol) {
-			Object.assign(pooled, { symbol, genome: start });
+		if (pooled) {
+			Object.assign(pooled, { symbol: round[0].symbol, genome });
 		}
-		const trainBackend = backendFactory(start, pooled);
-		trainPhase({
-			backend: trainBackend,
-			trainData: windowSet.train,
-			genome: start,
-			rng,
+		const lanes = round.map((windowSet) => {
+			const { symbol = "" } = windowSet;
+			const start = symbol ? withHeadOf(genome, symbol) : genome;
+			const backend = backendFactory(start, pooled);
+			const steps = trainSteps({
+				backend,
+				trainData: windowSet.train,
+				genome: start,
+				rng,
+			});
+			return { windowSet, symbol, start, backend, steps };
 		});
+
+		let holder = lanes[0];
+		let running = lanes;
+		while (running.length > 0) {
+			running = running.filter((lane) => {
+				if (pooled && lane !== holder) {
+					pooled.genome = switchHead(
+						pooled.genome,
+						holder.symbol,
+						lane.symbol,
+						{
+							getWeights: () => holder.backend.getWeights(),
+							setWeights: (weights) => lane.backend.setWeights(weights),
+						}
+					);
+					pooled.symbol = lane.symbol;
+					holder = lane;
+				}
+				return !lane.steps.next().done;
+			});
+		}
 
 		// The replay may have trained the heads of other symbols.
-		const trained = lamarckianUpdate(
-			pooled ? { ...start, heads: pooled.genome.heads } : start,
-			trainBackend
+		const last = lamarckianUpdate(
+			pooled ? { ...holder.start, heads: pooled.genome.heads } : holder.start,
+			holder.backend
 		);
-		const updatedGenome = deepFreeze(
-			symbol ? keepHead(trained, symbol) : trained
-		);
+		const trained = holder.symbol ? keepHead(last, holder.symbol) : last;
 
-		const evalResult = evalPhase({
-			genome: updatedGenome,
-			validationData: windowSet.validation,
-			backendFactory,
+		let updatedGenome = genome;
+		const results = round.map((windowSet) => {
+			const { symbol } = windowSet;
+			updatedGenome = deepFreeze(
+				symbol ? withHeadOf(trained, symbol) : trained
+			);
+			const evalResult = evalPhase({
+				genome: updatedGenome,
+				validationData: windowSet.validation,
+				backendFactory,
+			});
+			validateEvalResult(evalResult);
+			return { ...evalResult, failed: false };
 		});
 
-		validateEvalResult(evalResult);
-
-		return { updatedGenome, ...evalResult, failed: false };
+		return { updatedGenome, results };
 	} catch (err) {
 		const reason = err instanceof Error ? err.message : "unknown";
 		telemetry?.evaluationFailed(reason);
@@ -66,24 +109,22 @@ function evaluateSingleGenomeOnWindow(
 		});
 		return {
 			updatedGenome: genome,
-			episodePnl: [],
-			pnlCurve: [],
-			failed: true,
+			results: [{ episodePnl: [], pnlCurve: [], failed: true }],
 		};
 	}
 }
 
-/** First window of every symbol, then the second of every symbol, and so on. */
-function interleaved(windowSets: WindowSet[]): WindowSet[] {
+/** The first window of every symbol, then the second of every symbol, and so on. */
+function symbolRounds(windowSets: WindowSet[]): WindowSet[][] {
 	const seen = new Map<string | undefined, number>();
-	return windowSets
-		.map((ws) => {
-			const rank = seen.get(ws.symbol) ?? 0;
-			seen.set(ws.symbol, rank + 1);
-			return { ws, rank };
-		})
-		.sort((left, right) => left.rank - right.rank)
-		.map(({ ws }) => ws);
+	const rounds: WindowSet[][] = [];
+	for (const windowSet of windowSets) {
+		const rank = seen.get(windowSet.symbol) ?? 0;
+		seen.set(windowSet.symbol, rank + 1);
+		rounds[rank] ??= [];
+		rounds[rank].push(windowSet);
+	}
+	return rounds;
 }
 
 /**
@@ -108,26 +149,30 @@ export function evaluateGenomeAllWindows(
 
 	let currentGenome = genome;
 
-	// Only genomes of FEATURE_SHARED_ENCODERS carry encoders.
+	// Set on every genome of a FEATURE_SHARED_ENCODERS run; `encoders` is not.
 	const pooled: PooledReplay | undefined =
-		genome.network.encoders && windowSets.every((ws) => ws.symbol)
+		genome.gaControl.encoderGene && windowSets.every((ws) => ws.symbol)
 			? { symbol: "", genome }
 			: undefined;
 
-	for (const ws of pooled ? interleaved(windowSets) : windowSets) {
-		const result = evaluateSingleGenomeOnWindow(
+	for (const round of pooled
+		? symbolRounds(windowSets)
+		: windowSets.map((ws) => [ws])) {
+		const { updatedGenome, results } = evaluateGenomeOnRound(
 			currentGenome,
-			ws,
+			round,
 			backendFactory,
 			telemetry,
 			rng,
 			pooled
 		);
-		currentGenome = result.updatedGenome;
+		currentGenome = updatedGenome;
 		// concat, not push(...): a spread of 100k+ values overflows the call stack
-		episodePnl = episodePnl.concat(result.episodePnl);
-		pnlCurve = pnlCurve.concat(result.pnlCurve);
-		failed ||= result.failed;
+		for (const result of results) {
+			episodePnl = episodePnl.concat(result.episodePnl);
+			pnlCurve = pnlCurve.concat(result.pnlCurve);
+			failed ||= result.failed;
+		}
 	}
 
 	return Promise.resolve(
