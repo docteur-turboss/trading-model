@@ -586,11 +586,13 @@ describe("BusConsumer", () => {
 		await journal.register(GROUP);
 		await journal.register({ ...GROUP, topic: dropped });
 		const call = redis.call.bind(redis);
-		jest.spyOn(redis, "call").mockImplementation((...args) =>
-			args.includes(journal.stream(dropped))
-				? Promise.reject(new Error("NOPERM"))
-				: call(...args)
-		);
+		jest
+			.spyOn(redis, "call")
+			.mockImplementation((...args) =>
+				args.includes(journal.stream(dropped))
+					? Promise.reject(new Error("NOPERM"))
+					: call(...args)
+			);
 
 		await (
 			c as unknown as { _publishLag(topics: string[]): Promise<void> }
