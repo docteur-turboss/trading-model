@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #  Trading Model — Database Backup Script (Kubernetes)
-#  Usage:  bash scripts/backup-k8s.sh [--dry-run] [--components mysql,checkpoints,risk]
+#  Usage:  bash scripts/backup-k8s.sh [--components mysql,checkpoints,risk]
 #          BACKUP_DIR=/backups BACKUP_S3_BUCKET=s3://my-bucket/backups
 #          BACKUP_AGE_RECIPIENTS=age1... (encryption, see backup-lib.sh)
 #          RETENTION_DAYS, RETENTION_WEEKLY_WEEKS, RETENTION_MONTHLY_MONTHS,
@@ -11,7 +11,6 @@ set -euo pipefail
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 # UTC: restore-k8s.sh --until compares these stamps with the requested instant.
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
-DRY_RUN=false
 COMPONENTS="mysql,checkpoints,risk"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 K8S_NAMESPACE="${K8S_NAMESPACE:-trading-model-staging}"
@@ -19,7 +18,6 @@ METRICS_FILE="${METRICS_FILE:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --dry-run) DRY_RUN=true; shift ;;
     --components) COMPONENTS="$2"; shift 2 ;;
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
@@ -63,11 +61,6 @@ backup_mysql() {
     return
   fi
 
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would backup MySQL from ${pod}"
-    return
-  fi
-
   local uuid coords pitr="${dest}/financial_scraper_${TIMESTAMP}.pitr${AGE_SUFFIX}"
   if ! uuid=$(mysql_query "${pod}" 'SELECT @@server_uuid') || [ -z "$uuid" ]; then
     fail "MySQL backup failed: cannot read the server uuid of ${pod}"
@@ -106,11 +99,6 @@ backup_volume() {
   if [ -z "$pod" ]; then
     fail "No ${component} pod found"
     write_metric "$key" 0
-    return
-  fi
-
-  if $DRY_RUN; then
-    warn "[DRY-RUN] Would backup ${key} from ${pod}"
     return
   fi
 
@@ -166,7 +154,7 @@ fi
 prune_old
 # Before the off-site copy, which sends the manifest along with the dumps. A
 # failure is counted by write_metric (component "manifest"): the run exits 1.
-$DRY_RUN || write_manifest || true
+write_manifest || true
 upload_offsite
 finalize_metrics
 
