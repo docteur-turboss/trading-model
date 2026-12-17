@@ -42,7 +42,7 @@ Depends on `primitives`, `contracts` and `runtime-http`. Not deployed on its own
 | `prng` | seeded `makePRNG` | |
 | `replay` | replay of a model, last-bar decision, `MIN_DECISION_BARS` | [0066](../adr/0066-simulated-fills-at-next-bar-open-with-execution-costs.md), [0079](../adr/0079-replay-window-in-the-model-manifest.md) |
 | `replay-metrics` | bars per year, buy-and-hold Sharpe, segment ratios | |
-| `sector-replay` | sector manager: signal pooling, attention, decision | [0076](../adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) |
+| `sector-replay` | sector manager: signal pooling, decision | [0076](../adr/0076-multi-asset-trainer-shared-encoders-and-agent-hierarchy.md) |
 | `model-api/scraper-client` | candles and daily bars from financial-scraper | [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
 | `signals/scraper-signal-history` | stored signals of an asset | [0036](../adr/0036-multi-dimension-signals-mvp.md) |
 | `signals/signal-bar-history` | daily bars rebuilt from signals | [0083](../adr/0083-daily-bars-from-signals-for-registry-assets.md) |
