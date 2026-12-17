@@ -108,7 +108,15 @@ prune_incremental() {
   local dir="${BACKUP_DIR}/mysql/binlog"
   if [ -d "$dir" ]; then
     find "$dir" -type f -name '*.partial' -delete
-    find "$dir" -type f -mmin "+$((INCREMENTAL_RETENTION_HOURS * 60))" -delete
+    # Age from the name, never the mtime (ADR-0032). The newest archive stays:
+    # without it the next run cannot see a gap.
+    local cutoff stamp path
+    cutoff=$(date -u -d "@$(($(date +%s) - INCREMENTAL_RETENTION_HOURS * 3600))" +%Y-%m-%d_%H%M%S)
+    find "$dir" -mindepth 1 -maxdepth 1 -type d | while read -r path; do binlog_archives "$path"; done |
+      sort -k2,2 -k1,1n | sed '$d' |
+      while read -r _ stamp path; do
+        if [[ "$stamp" < "$cutoff" ]]; then rm -f "$path"; fi
+      done
     find "$dir" -mindepth 1 -type d -empty -delete
   fi
   ok "Old incremental archives pruned"
@@ -126,8 +134,7 @@ for part in "${PARTS[@]}"; do
   esac
 done
 
-# After archiving: the newest archive of a chain is never pruned before the
-# run that continues it, so a gap cannot hide behind an emptied directory.
+# After archiving, so that this run's archives are the newest ones.
 prune_incremental
 report_pitr_gaps
 # Every archive still here, not only this run's: a copy that failed earlier
