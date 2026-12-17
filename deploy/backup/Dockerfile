@@ -7,11 +7,13 @@
 #                VPS, Backblaze B2, Scaleway, OVH...)
 #   mysqlbinlog  turns archived binlogs back into SQL for a point-in-time
 #                restore (restore-k8s.sh --until, ADR-0031)
-# kubectl is the official client release from dl.k8s.io (distribution packages
-# lag several Kubernetes minors behind), version and hash pinned below.
-# Dependabot does not follow an ARG: bump KUBECTL_VERSION by hand, with the
-# sha512 of kubernetes-client-linux-amd64.tar.gz from the "Client Binaries"
-# table of the Kubernetes CHANGELOG (CHANGELOG/CHANGELOG-<minor>.md).
+# kubectl is built from the published k8s.io/kubectl module (distribution
+# packages lag several Kubernetes minors behind), with the main of
+# k8s.io/kubernetes cmd/kubectl. Not the dl.k8s.io binary: a release ships the
+# Go and golang.org/x/net of its branch, often behind fixed HIGH CVEs that the
+# release Trivy gate refuses (v3.10.0: v1.37.4 on Go 1.26.11, x/net v0.62.0).
+# Modules come from proxy.golang.org, checked against sum.golang.org.
+# Dependabot follows the golang image, not the ARGs: bump them by hand.
 #
 # Oracle Linux, not alpine: mysqlbinlog is in neither the mysql image (server
 # minimal) nor alpine (MariaDB's client cannot read MySQL 8.4 binlogs). It
@@ -22,6 +24,42 @@
 # `microdnf upgrade` pulls the OS security fixes published after the base
 # digest: the release Trivy gate refuses fixed HIGH CVEs (v3.1.0-rc.3 failed on
 # curl and util-linux).
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS kubectl
+ARG KUBECTL_VERSION=v1.37.4
+ARG X_NET_VERSION=v0.64.0
+WORKDIR /src
+COPY <<'EOF' main.go
+package main
+
+import (
+	"os"
+
+	"k8s.io/component-base/cli"
+	"k8s.io/component-base/logs"
+	"k8s.io/kubectl/pkg/cmd"
+	"k8s.io/kubectl/pkg/cmd/util"
+
+	_ "k8s.io/client-go/plugin/pkg/client/auth"
+)
+
+func main() {
+	logs.GlogSetter(cmd.GetLogVerbosity(os.Args)) // nolint:errcheck
+	command := cmd.NewDefaultKubectlCommand()
+	if err := cli.RunNoErrOutput(command); err != nil {
+		util.CheckErr(err)
+	}
+}
+EOF
+RUN module="v0.${KUBECTL_VERSION#v1.}" \
+	&& go mod init kubectl \
+	&& go get "k8s.io/kubectl@${module}" "k8s.io/component-base@${module}" "k8s.io/client-go@${module}" \
+		"golang.org/x/net@${X_NET_VERSION}" \
+	&& go mod tidy \
+	&& CGO_ENABLED=0 go build -trimpath -o /kubectl -ldflags "-s -w \
+		-X k8s.io/component-base/version.gitVersion=${KUBECTL_VERSION} \
+		-X k8s.io/client-go/pkg/version.gitVersion=${KUBECTL_VERSION}" . \
+	&& go version -m /kubectl | grep -E 'k8s.io/kubectl|golang.org/x/net'
+
 FROM mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378 AS mysql
 
 FROM oraclelinux:10-slim@sha256:cf9cb4c2dbd6da0503ecb04dc9a6cb2f3830da47bd9d35a7884970f23095e3f9
@@ -37,13 +75,7 @@ RUN printf '%s\n' '[mysql-8.4-community]' 'name=MySQL 8.4 Community' \
 		bash coreutils-single findutils gawk grep gzip sed tar diffutils \
 	&& microdnf clean all \
 	&& mysqlbinlog --version && age --version && rclone version >/dev/null
-ARG KUBECTL_VERSION=v1.37.4
-ARG KUBECTL_SHA512=e6366e529cdb10d41f89edd1745ecb0cd0c05ccbb8c4b37ddc192d51c5faf1e0f0b27cf7a6fe868b53c2e6b0fca86a714c233d604b2b2852bfcdacca0a60b32f
-RUN curl -fsSLo /tmp/kubectl.tar.gz --retry 5 --retry-all-errors \
-		"https://dl.k8s.io/${KUBECTL_VERSION}/kubernetes-client-linux-amd64.tar.gz" \
-	&& echo "${KUBECTL_SHA512}  /tmp/kubectl.tar.gz" | sha512sum -c - \
-	&& tar -xzf /tmp/kubectl.tar.gz -C /usr/local/bin --strip-components=3 kubernetes/client/bin/kubectl \
-	&& rm /tmp/kubectl.tar.gz \
-	&& kubectl version --client
+COPY --from=kubectl /kubectl /usr/local/bin/kubectl
+RUN kubectl version --client
 USER 1001
 WORKDIR /tmp
