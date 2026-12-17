@@ -175,7 +175,7 @@ restore_lookup() {
 layout=true
 for key in mysql checkpoints risk; do
 	for ts in latest "$GOOD"; do
-		[ "$key $ts" != "checkpoints latest" ] || continue
+		[[ "$key $ts" != @(checkpoints|risk)" latest" ]] || continue
 		resolved="$(restore_lookup "$DEST" "$ts" "$key")" || resolved=""
 		case "$resolved" in
 		"$DEST"/*"$GOOD"*) ;;
@@ -202,7 +202,9 @@ check "exit 1 on a malformed timestamp" not fetch --dest "$WORK/fetched-bad" --t
 echo "--components"
 check "a run complete for the requested components is enough (${BROKEN} for mysql,checkpoints)" \
 	fetched "$WORK/fetched-mysql" "checkpoints/checkpoints_${BROKEN}.tar.gz.age
+checkpoints/checkpoints_${INCREMENTAL}.tar.gz.age
 manifests/manifest_${BROKEN}.json.age
+manifests/manifest_${INCREMENTAL}.json.age
 mysql/financial_scraper_${BROKEN}.sql.gz.age" --components mysql,checkpoints
 check "exit 1 on an unknown component" not fetch --dest "$WORK/fetched-unknown" --components mysql,postgres
 
