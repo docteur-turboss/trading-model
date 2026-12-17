@@ -94,7 +94,9 @@ git SHA are Deployment annotations (`trading-model.dev/release-version`, `tradin
 **Ingestion during a release.** financial-scraper and trader-trainer run one pod with
 strategy `Recreate`: the old pod stops before the new one starts, so their API and
 collection pause about a minute (candles are backfilled, order books of the gap are lost);
-`release.sh app` pulls the images on every node first, so the pause holds no layer download.
+`release.sh app` pulls the images on every node first (DaemonSet `image-prepull`), so the
+pause holds no layer download (one pull at a time held them down 3 min, issue #4261).
+risk-execution is `Recreate` too (ADR-0064): its API and bus consumption pause.
 `Verify market data resumed` waits up to
 10 min for `fs_candles_persisted_total` > 0 on the new pod, then only warns
 (`MARKET_DATA_RECOVERY_TIMEOUT` / `MARKET_DATA_RECOVERY_MODE=warn`).

@@ -11,7 +11,10 @@ All services communicate via **HTTPS with mTLS** enabled. Each service authentic
 mTLS identities are issued by **cert-manager** through its CSI driver (K8s) or by
 the `certs` job (compose), as files in `/var/run/secrets/spiffe.io` (`tls.crt`,
 `tls.key`, `ca.crt`), consumed via `TLS_*_PATH`. No manual certificate generation
-is required.
+is required. On K8s the SVID comes from the pod spec, which only the deploy
+identities write. `@trading-model/runtime-http/mtls-auth.ts` reads the caller from
+the verified URI SAN; a request without a valid SVID is rejected at the TLS
+handshake, in all environments.
 
 Each SVID carries a SPIFFE URI SAN (`spiffe://trading-model.local/ns/<namespace>/sa/<service>`) and the DNS SAN `<service>` — one identity per workload (every service and the `edge-proxy`, plus `prometheus` and `blackbox-exporter`, for monitoring).
 

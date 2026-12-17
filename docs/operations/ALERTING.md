@@ -38,7 +38,7 @@ Configure the heartbeat service with a 1 min period and a grace period of at lea
 
 ## Loki and the trace pipeline
 
-Loki deletes logs older than 744 h (31 days), Jaeger keeps traces 72 h.
+Log and trace retention: [Data Retention Policy](../compliance/data-retention-policy.md).
 Observability data is not backed up.
 
 - `LokiPushFailing`: `kubectl -n "$NS" logs sts/loki`; `kubectl -n "$NS" exec sts/loki -- df -h /loki` (full PVC: check `LokiRetentionStale`)

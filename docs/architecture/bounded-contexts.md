@@ -2,51 +2,7 @@
 
 ## Context Map
 
-```mermaid
-graph TD
-    subgraph "Market Data Context"
-        FS["financial-scraper"]
-    end
-    subgraph "Training Context"
-        TT["trader-trainer"]
-        ME["model-evaluator"]
-    end
-    subgraph "Messaging Context"
-        BUS["bus library (Redis Streams)"]
-        DS2["dead streams + dlq-cli"]
-    end
-    subgraph "Security Context"
-        SP["cert-manager + CSI driver / certs job"]
-    end
-    subgraph "Observability Context"
-        AL["audit-logger"]
-    end
-    subgraph "Gateway Context"
-        GW["api-gateway"]
-    end
-    subgraph "Execution Context"
-        RE["risk-execution"]
-    end
-    subgraph "Decision Context"
-        DC["decision-consumer (paper, ADR-0087)"]
-    end
-
-    TT -->|"training.model.published"| BUS
-    TT -->|"GET /candles (ADR-0078)"| FS
-    BUS -->|"training.model.published"| ME
-    ME -.->|"artifact volume (RO, ADR-0089)"| TT
-    ME -->|"candles for replay"| FS
-    BUS -->|"events"| AL
-    AL -.->|"subscribe (training, dlq, risk, decision topics)"| BUS
-    BUS -->|"dead letters"| DS2
-    DS2 -->|"replay"| BUS
-    RE -->|"risk.* events"| BUS
-    RE -.->|"artifact volume (RO, ADR-0089)"| TT
-    DC -.->|"artifact volume (RO, ADR-0089)"| TT
-    DC -->|"candles"| FS
-    DC -->|"POST /intents"| RE
-    DC -->|"decision.promotion.loaded"| BUS
-```
+Services, topics and calls: [container diagram](system-overview.md#2-c4-level-2--containers).
 
 ## Contexts Defined
 

@@ -105,17 +105,6 @@ Backup schedule, retention, encryption, verification and restore drills: see [BA
 
 ## 5. Dependency Order for Recovery
 
-```
-cert-manager ────────────────────┐
-                                │
-                                ├──► All Other Services
-Database (MySQL/Redis)──────────┤
-                                │
-Monitoring Stack ───────────────┘
-```
-
-**Ordered recovery sequence:**
-
 1. **Databases** — MySQL (restore from backup if needed), Redis (AOF only, not backed up, ADR-0073)
 2. **cert-manager and its CSI driver** — issue the SVIDs (a new CA if it was lost)
 3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside the 5 bus services (ADR-0073)
@@ -123,10 +112,7 @@ Monitoring Stack ───────────────┘
 
 ## 6. Communication During Disruption
 
-| Stakeholder | Method | Frequency |
-|---|---|---|
-| **Maintainer (single role)** | Pushover and the channels of [on-call.md](../operations/on-call.md#escalation-and-channels) | Best effort, immediate for L1 |
-| **Regulatory authorities** | Formal notification (by the maintainer) | Within regulatory notification timeline |
+Stakeholders, channels and timing: [Incident Response Policy §6](incident-response-policy.md#6-communication-plan).
 
 ## 7. Plan Maintenance & Testing
 
