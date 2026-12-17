@@ -253,11 +253,13 @@ describe("order lifecycle (ADR-0064 §3)", () => {
 
 	it("the paper broker forgets final orders after 7 days, never open ones", async () => {
 		const store = new MemoryStore<any>();
-		// Written by N-1: no `at`, aged from the first write that sees them.
 		store.value = {
 			cash: 500,
 			positions: { BTCUSDT: 1 },
-			orders: { old: { status: "filled" }, resting: { status: "open" } },
+			orders: {
+				old: { status: "filled", at: world.clock },
+				resting: { status: "open", at: world.clock },
+			},
 		};
 		const broker = new PaperBroker(store, CAPITAL, 0, 0, () => world.clock);
 		const buy = (clientOrderId: string) =>

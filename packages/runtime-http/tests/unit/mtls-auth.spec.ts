@@ -25,14 +25,12 @@ const countDenial = async (reason: string) =>
 		?.value ?? 0;
 
 describe("MTLSAuthMiddleware", () => {
-	it("should extract the SPIFFE ID of a peer in our namespace", async () => {
+	it("should set the canonical caller of a peer in our namespace", async () => {
 		const { req, next } = await run(
 			withSan(`DNS:x, ${svid("prod", "risk-execution")}`)
 		);
 
-		expect(req.clientIdentity).toBe(
-			"spiffe://trading-model.local/ns/prod/sa/risk-execution"
-		);
+		expect(req.callerService).toBe("risk-execution");
 		expect(next).toHaveBeenCalledWith();
 	});
 
@@ -62,11 +60,10 @@ describe("MTLSAuthMiddleware", () => {
 });
 
 describe("mtlsDenialsTotal", () => {
-	it("exposes all 8 reasons after import", async () => {
+	it("exposes all 7 reasons after import", async () => {
 		const values = (await mtlsDenialsTotal.get()).values;
 		expect(values.map((v) => v.labels.reason).sort()).toEqual([
 			"caller_not_allowed",
-			"caller_unresolved",
 			"identity_unresolved",
 			"no_client_certificate",
 			"no_policy",

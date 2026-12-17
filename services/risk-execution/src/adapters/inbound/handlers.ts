@@ -1,11 +1,11 @@
 import { HTTP_HEADERS } from "@trading-model/contracts/http-headers";
 import { HTTP_STATUS } from "@trading-model/contracts/http-status";
+import type { ServiceId } from "@trading-model/primitives/primitives";
 import {
 	type ApiRouteHandler,
 	mountRoute,
 } from "@trading-model/runtime-http/api-route/mount-route";
 import { sendResponse } from "@trading-model/runtime-http/response-exception";
-import { extractCanonicalServiceName } from "@trading-model/runtime-http/spiffe";
 import { type Application, type Request, Router } from "express";
 import {
 	type IntentResult,
@@ -22,13 +22,8 @@ const OPERATOR = "risk-execution";
 const GATEWAY = "api-gateway";
 const CONSUMER = "decision-consumer";
 
-const callerOf = (req: Request): string | null => {
-	const identity = (req as Request & { clientIdentity?: string })
-		.clientIdentity;
-	return identity?.includes("spiffe://")
-		? extractCanonicalServiceName(identity)
-		: null;
-};
+const callerOf = (req: Request): string | null =>
+	(req as Request & { callerService?: ServiceId }).callerService ?? null;
 /** API key name (ADR-0059): `x-actor`, trusted only from the gateway, which sets it. */
 const actorOf = (req: Request): string | null => {
 	const actor = req.headers?.[HTTP_HEADERS.X_ACTOR];

@@ -3,7 +3,7 @@ import {
 	HTTP_STATUS,
 	type HttpStatusCode,
 } from "@trading-model/contracts/http-status";
-import type { ClientIdentity } from "@trading-model/primitives/primitives";
+import type { ServiceId } from "@trading-model/primitives/primitives";
 import { catchSync } from "./catch-error";
 import { mtlsDenialsTotal } from "./mtls-metrics";
 import { sendResponse } from "./response-exception";
@@ -12,8 +12,8 @@ import { extractCanonicalServiceName, parseSpiffeId } from "./spiffe";
 declare global {
 	namespace Express {
 		interface Request {
-			/** Logical client identity extracted from the mTLS client certificate. */
-			clientIdentity: ClientIdentity;
+			/** Canonical caller service, set only by {@link MTLSAuthMiddleware}. */
+			callerService?: ServiceId;
 		}
 	}
 }
@@ -32,7 +32,7 @@ export function deny(
 
 /**
  * Rejects a request without an authorized TLS client certificate carrying a
- * SPIFFE identity; sets `req.clientIdentity` otherwise.
+ * SPIFFE identity; sets `req.callerService` otherwise.
  */
 export const MTLSAuthMiddleware = catchSync((req, _res, next) => {
 	const socket = req.socket as TLSSocket;
@@ -60,7 +60,9 @@ export const MTLSAuthMiddleware = catchSync((req, _res, next) => {
 	const own = socket.getCertificate?.() as { subjectaltname?: string } | null;
 	const ownId = own?.subjectaltname?.match(SPIFFE_URI)?.[0];
 	const namespace = ownId ? parseSpiffeId(ownId)?.namespace : undefined;
-	if (!(namespace && extractCanonicalServiceName(spiffeId ?? "", namespace))) {
+	const caller =
+		namespace && extractCanonicalServiceName(spiffeId ?? "", namespace);
+	if (!caller) {
 		deny("identity_unresolved", HTTP_STATUS.UNAUTHORIZED, {
 			error: "Client identity could not be resolved",
 			reason:
@@ -68,6 +70,6 @@ export const MTLSAuthMiddleware = catchSync((req, _res, next) => {
 		});
 	}
 
-	req.clientIdentity = spiffeId as ClientIdentity;
+	req.callerService = caller;
 	next();
 });

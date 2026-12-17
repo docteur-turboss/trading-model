@@ -14,7 +14,6 @@ for (const reason of [
 	"no_client_certificate",
 	"identity_unresolved",
 	"unauthenticated",
-	"caller_unresolved",
 	"caller_not_allowed",
 	"no_policy",
 ]) {
