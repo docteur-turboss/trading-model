@@ -28,28 +28,25 @@ FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897
 ARG KUBECTL_VERSION=v1.37.4
 ARG X_NET_VERSION=v0.64.0
 WORKDIR /src
-COPY <<'EOF' main.go
-package main
-
-import (
-	"os"
-
-	"k8s.io/component-base/cli"
-	"k8s.io/component-base/logs"
-	"k8s.io/kubectl/pkg/cmd"
-	"k8s.io/kubectl/pkg/cmd/util"
-
-	_ "k8s.io/client-go/plugin/pkg/client/auth"
-)
-
-func main() {
-	logs.GlogSetter(cmd.GetLogVerbosity(os.Args)) // nolint:errcheck
-	command := cmd.NewDefaultKubectlCommand()
-	if err := cli.RunNoErrOutput(command); err != nil {
-		util.CheckErr(err)
-	}
-}
-EOF
+# Not a heredoc: chain-cli.db.spec.ts builds this image without BuildKit.
+RUN printf '%s\n' \
+		'package main' \
+		'import (' \
+		'	"os"' \
+		'	"k8s.io/component-base/cli"' \
+		'	"k8s.io/component-base/logs"' \
+		'	"k8s.io/kubectl/pkg/cmd"' \
+		'	"k8s.io/kubectl/pkg/cmd/util"' \
+		'	_ "k8s.io/client-go/plugin/pkg/client/auth"' \
+		')' \
+		'func main() {' \
+		'	logs.GlogSetter(cmd.GetLogVerbosity(os.Args))' \
+		'	command := cmd.NewDefaultKubectlCommand()' \
+		'	if err := cli.RunNoErrOutput(command); err != nil {' \
+		'		util.CheckErr(err)' \
+		'	}' \
+		'}' \
+		>main.go
 RUN module="v0.${KUBECTL_VERSION#v1.}" \
 	&& go mod init kubectl \
 	&& go get "k8s.io/kubectl@${module}" "k8s.io/component-base@${module}" "k8s.io/client-go@${module}" \
