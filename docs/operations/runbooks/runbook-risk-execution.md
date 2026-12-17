@@ -28,8 +28,8 @@ Service unreachable, last resort: revoke the broker API key at the exchange, or 
    - `daily_loss`, `daily_loss_symbol`: the limit restarts at 00:00 UTC but the switch does not; re-arm after review.
    - `drawdown`: only the owner (`RISK_OWNER_ACTOR`) re-arms, after reviewing the strategy.
    - `stale_data`, `reconciliation`, `rejects`: see the sections below.
-   - `state_missing`: no `state.json` at start. After a volume loss, restore it first (`restore-k8s.sh --components risk`); on a first install, or with no usable backup, re-arm (the `deploy.yml` gate does not roll back on it).
-   - `state_unreadable`: the state file cannot be read and **cannot be re-armed**. Restore the newest daily backup (`restore-k8s.sh --components risk`), or copy `state.json` and `paper-ledger.json` out of the pod (`kubectl cp`), then either repair `state.json` from that copy, or remove both files together (state and paper ledger start flat, switch on `state_missing`), then restart the pod.
+   - `state_missing`: no `state.json` at start. After a volume loss, restore it first (`restore-k8s.sh --components risk --until <instant of the loss>`: later dumps hold the new empty state); on a first install, or with no usable backup, re-arm (the `deploy.yml` gate does not roll back on it).
+   - `state_unreadable`: the state file cannot be read and **cannot be re-armed**. Restore the last backup taken before the corruption (`restore-k8s.sh --components risk --until <instant of the corruption>`: later dumps hold the unreadable file), or copy `state.json` and `paper-ledger.json` out of the pod (`kubectl cp`), then either repair `state.json` from that copy, or remove both files together (state and paper ledger start flat, switch on `state_missing`), then restart the pod.
 
 ## ReconciliationMismatch
 
@@ -37,7 +37,7 @@ The service state and the broker differ (a position, an open order, or a balance
 
 1. Read the `reconciliation.mismatch` log line (`diffs`: `position:<symbol>`, `open_orders`, `balance`).
 2. Paper mode: compare `state.json` and `paper-ledger.json`. Someone or something changed one of them (restore of one file only, manual edit, crash between the two writes of a fill).
-3. Copy both files out of the pod (the daily backup may be older than the mismatch), decide which side is right, make the other file match it (or remove both together to start flat), restart the pod, check `ready: true`, then re-arm.
+3. Copy both files out of the pod (the newest backup may be older than the mismatch), decide which side is right, make the other file match it (or remove both together to start flat), restart the pod, check `ready: true`, then re-arm.
 4. Broker unreachable instead (`reconciliation.error` log line, intents rejected `not_reconciled`): no switch; the service retries at every tick.
 
 ## RiskRejectRatioHigh
@@ -63,6 +63,13 @@ A decision pass or a promoted model of decision-consumer failed (`decision pass 
 
 1. Read the `decision pass failed` or `Decision failed` error in the `decision-consumer` logs (`Decision failed` is written once, at the start of the failure, possibly well before the alert window).
 2. Fix the cause (feed, trainer or risk-execution unreachable, bad `PROMOTED_MODELS`); the next tick retries by itself.
+
+## DecisionHighWaterLost
+
+Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` still names that version of `allocator.default`: the hierarchy decides nothing (a lower peak would loosen the drawdown limit, ADR-0076 §8).
+
+1. Find the peak: the highest equity of the allocator's intended portfolio since its promotion (log `Target not reached` and the Redis AOF/backup of the key).
+2. Restore it with `SET trading-model:decision-consumer:hwm:<version> <peak / RISK_ALLOCATED_CAPITAL>` as `operator`-level access, or promote a new allocator version (a new version starts at 1).
 
 ## RiskMarketDataStale
 
@@ -90,7 +97,7 @@ A price older than 15 min (2 bars of its model when longer): that symbol is swit
 The periodic tick threw for 5 min (`risk tick failed` log line): state is no longer persisted.
 
 1. Read the `risk tick failed` error: PVC full or read-only (`df` in the pod), broker unreachable, state file unwritable. `state write timeout` (stuck volume): the pod stays not ready and never writes again; fix the volume, then restart it.
-2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the daily backup may be older).
+2. Fix the cause, then check `GET /admin/status`. Copy `state.json` out of the pod before restarting (the newest backup may be older).
 
 ## RiskIntentSlow
 

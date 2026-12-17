@@ -11,25 +11,19 @@ const MOCK_POOL = {
 	on: jest.fn<(...args: any[]) => any>(),
 	getConnection: NEVER_ANSWERS,
 };
-const MOCK_PING_CONNECTION = {
-	query: jest.fn<(...args: any[]) => any>(),
-	release: jest.fn(),
-	destroy: jest.fn(),
-};
-const MOCK_PING_POOL = {
-	promise: () => ({
-		getConnection: async () => MOCK_PING_CONNECTION,
-		end: MOCK_PING_END,
-	}),
-};
 const MOCK_PING_END = jest.fn(async () => undefined);
+const MOCK_PING_POOL = { end: MOCK_PING_END };
+const MOCK_PING = jest.fn<(...args: any[]) => any>();
 const MOCK_CREATE_POOL = jest
 	.fn<(...args: any[]) => any>()
-	.mockReturnValueOnce(MOCK_POOL)
-	.mockReturnValue(MOCK_PING_POOL);
+	.mockReturnValue(MOCK_POOL);
 
 jest.mock("mysql2", () => ({
 	createPool: MOCK_CREATE_POOL,
+}));
+jest.mock("@trading-model/persistence/mysql-ping", () => ({
+	createPingPool: jest.fn(() => MOCK_PING_POOL),
+	pingDatabase: MOCK_PING,
 }));
 
 import { closeDatabase, DATABASE, pingDatabase } from "../../../src/config/db";
@@ -57,14 +51,9 @@ describe("config/db", () => {
 		expect(cb).toHaveBeenCalledTimes(1);
 	});
 
-	it("should ping on its own connection, drop it on failure and close it", async () => {
-		// The query pool never hands out a connection here.
+	it("should ping on its own pool, outside the query pool, and close it", async () => {
 		await pingDatabase();
-		expect(MOCK_PING_CONNECTION.release).toHaveBeenCalled();
-
-		MOCK_PING_CONNECTION.query.mockRejectedValueOnce(new Error("ECONNREFUSED"));
-		await expect(pingDatabase()).rejects.toThrow("ECONNREFUSED");
-		expect(MOCK_PING_CONNECTION.destroy).toHaveBeenCalled();
+		expect(MOCK_PING).toHaveBeenCalledWith(MOCK_PING_POOL, 1_500);
 
 		Object.assign(MOCK_POOL, { promise: () => ({ end: jest.fn() }) });
 		await closeDatabase();

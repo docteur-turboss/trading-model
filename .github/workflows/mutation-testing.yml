@@ -1,7 +1,7 @@
 name: Mutation Testing
 
 # Weekly Stryker run (issue #656). Not part of the PR gates or pre-push.
-# Triggers: schedule and workflow_dispatch run the 10 shards (no push: `matrix.exclude` cannot
+# Triggers: schedule and workflow_dispatch run the 11 shards (no push: `matrix.exclude` cannot
 # filter on `name`, GitHub rejected the file, issue #3141; the weekly run covers risk-execution, #2741).
 # Scope: trader-trainer `src/domain/**`, model-runtime `src/env/**` (portfolio simulator, ADR-0066),
 # `src/replay.ts`, `src/agent/**`, `src/features/signal-features.ts` and `src/neural-network/{activation,normalizers}.ts`, risk-execution
@@ -47,10 +47,14 @@ jobs:
             dir: services/trader-trainer
             break: 60
             mutate: 'src/domain/**/*.ts,!src/domain/genetic-algorithm/**,!src/domain/neural-network/**'
+          - name: trader-trainer-backprop-engine
+            dir: services/trader-trainer
+            break: 60
+            mutate: 'src/domain/neural-network/backprop-engine.ts'
           - name: trader-trainer-neural-network
             dir: services/trader-trainer
             break: 60
-            mutate: 'src/domain/neural-network/**/*.ts'
+            mutate: 'src/domain/neural-network/**/*.ts,!src/domain/neural-network/backprop-engine.ts'
           - name: trader-trainer-ga-core
             dir: services/trader-trainer
             break: 50

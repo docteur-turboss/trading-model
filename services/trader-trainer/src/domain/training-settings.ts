@@ -1,5 +1,6 @@
 import type { LamarckGenome } from "./genetic-algorithm/genome";
 import { FitnessType } from "./genetic-algorithm/genome-control";
+import type { EventDrivenMode } from "./genetic-algorithm/genome-rl/types";
 import type { SimulatorCosts } from "./genetic-algorithm/rl-backend";
 import type { DeepReadonly } from "./genetic-algorithm/shared-types";
 
@@ -24,8 +25,10 @@ export interface TrainingSettings {
 	actionSpaceGene?: boolean;
 	/** FEATURE_TOPOLOGY_GENES (ADR-0039): the GA evolves depth and width within fixed bounds. */
 	topologyGenes?: boolean;
+	/** FEATURE_SHARED_ENCODERS (ADR-0076 step 2): the GA evolves one encoder per input group. */
+	encoderGenes?: boolean;
 	/** FEATURE_EVENT_DRIVEN_DECISIONS (ADR-0039): the population decides on market events. */
-	eventDriven?: boolean | "anchored";
+	eventDriven?: EventDrivenMode;
 	/** FEATURE_INPUT_MASK_GENE (ADR-0082): names of the input groups the genome masks. */
 	inputGroups?: string[];
 	/** FEATURE_SHARED_TRUNK (ADR-0076 step 1): symbols per generation, in [1, N] of the group; absent: all. */
@@ -42,6 +45,8 @@ export interface TrainingSettings {
 	allocator?: boolean;
 	/** FEATURE_ALLOCATOR_LEVERAGE (ADR-0076 §8): the allocator also learns a leverage multiplier and a short hedge. */
 	allocatorLeverage?: boolean;
+	/** FEATURE_ALLOCATOR_EVENTS (ADR-0076 §5): the allocator also learns the event genes and `topK`, the number of assets that decide on a bar. */
+	allocatorEvents?: boolean;
 	/** This run trains the allocator over these frozen sectors; the window sets are their analysts', sector after sector. */
 	allocatorSectors?: {
 		analysts: DeepReadonly<LamarckGenome>[];

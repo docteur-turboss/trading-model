@@ -2,6 +2,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { normalizeError } from "@trading-model/contracts/errors";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import { createDbConfigFromEnv } from "@trading-model/persistence/mysql-env";
+import { createPingPool } from "@trading-model/persistence/mysql-ping";
 import { DurationMs } from "@trading-model/primitives/primitives";
 import { startJobLoop } from "@trading-model/runtime-http/timer-handle";
 import { createPool, type Pool } from "mysql2/promise";
@@ -13,7 +14,7 @@ import {
 } from "../adapters/outbound/persistence/audit-chain-reader";
 import { AuditRepository } from "../adapters/outbound/persistence/audit-repository";
 import { ChainAudit } from "../application/audit-chain/chain-audit";
-import { createServer } from "../application/server";
+import { createServer, PING_TIMEOUT_MS } from "../application/server";
 import { MS_PER_DAY } from "../domain/audit-chain";
 import type { ChainAuditMetricsPort } from "../domain/ports/audit-chain.port";
 import { createBusClient } from "./broker-setup";
@@ -141,13 +142,15 @@ export async function createAuditLoggerApp() {
 			// Shortly after start: a restarted pod reports at once.
 			DurationMs.of(5000)
 		);
-	const server = await createServer(repo, pool);
+	const pingPool = createPingPool(PING_TIMEOUT_MS);
+	const server = await createServer(repo, pingPool);
 	const { brokerMessage } = await createBusClient(
 		createMessageHandler(repo, ENV.AUDIT_RETENTION_DAYS)
 	);
 	return {
 		server,
 		pool,
+		pingPool,
 		brokerMessage,
 		startChainAudit,
 	};

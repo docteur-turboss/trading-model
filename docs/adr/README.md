@@ -28,7 +28,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0017](./0017-no-swallowed-errors.md) | No Swallowed Errors — Lint Rule, GritQL Plugin and Review Criterion | Accepted | 2026-10 |
 | [ADR-0018](./0018-temporary-frontend-removal.md) | Temporary Removal of the Admin Frontend (`admin-interface`) | Accepted | 2026-10 |
 | ADR-0019 | Message Broker As Built — HTTP Pub/Sub Without Message Persistence | Deleted (superseded by ADR-0048, then ADR-0073) | 2026-10 |
-| [ADR-0020](./0020-database-topology-as-deployed.md) | Database Topology As Deployed — MySQL | Accepted | 2026-10 |
+| [ADR-0020](./0020-database-topology-as-deployed.md) | Database Topology As Deployed — MySQL | Superseded by ADR-0085 | 2026-10 |
 | [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) | HTTP API Schemas Owned by Services, OpenAPI Generated From Zod | Accepted | 2026-10 |
 | [ADR-0022](./0022-versioned-model-artifacts.md) | Versioned Model Artifacts Instead of Genomes in the Public API | Accepted | 2026-10 |
 | ADR-0023 | Discovery Registry Shared Through Redis | Deleted (superseded by ADR-0072) | 2026-10 |
@@ -54,7 +54,7 @@ An ADR documents a significant architectural decision, including the context, al
 | [ADR-0044](./0044-singleton-trainer.md) | trader-trainer and financial-scraper Run as Singletons | Accepted | 2026-11 |
 | ADR-0045 | One Service Resolution Strategy: Registry Says Alive, Platform Says Where | Deleted (superseded by ADR-0072) | 2026-11 |
 | ADR-0046 | Simplification Trajectory for the Services, Broker, Discovery and DLQ | Deleted (done: ADR-0047, ADR-0072, ADR-0073) | 2026-11 |
-| [ADR-0047](./0047-redis-isolation-per-service.md) | Redis Isolated Per Service — ACL Users, In-Process Address Cache, In-Memory DLQ Rate Limiter | Accepted | 2026-11 |
+| [ADR-0047](./0047-redis-isolation-per-service.md) | Redis Isolated Per Service — ACL Users | Accepted | 2026-11 |
 | ADR-0048 | Durable Message Journal in Redis Streams — Accept First, Deliver Afterwards | Deleted (superseded by ADR-0073) | 2026-11 |
 | [ADR-0049](./0049-downstream-context-for-models-and-signals.md) | Downstream Context and Contract for Trained Models and Collected Signals | Accepted | 2026-11 |
 | [ADR-0050](./0050-audit-chain-single-writer-lease.md) | One Writer at a Time on the Audit Chain Head (MySQL Named Lock) | Accepted | 2026-11 |
@@ -67,7 +67,7 @@ An ADR documents a significant architectural decision, including the context, al
 | ADR-0057 | Collector Handed Over Through a Kubernetes Lease | Deleted (replaced by ADR-0044) | 2026-11 |
 | ADR-0058 | trader-trainer Handed Over Through a Kubernetes Lease | Deleted (replaced by ADR-0044) | 2026-11 |
 | [ADR-0059](./0059-scoped-api-keys-and-dlq-actor.md) | Scoped API Keys, and the Key Name as Actor of DLQ Audit Events | Accepted | 2026-11 |
-| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL, Redis and Sentinel (Was Accepted Residual Risk) | Accepted | 2026-11 |
+| [ADR-0060](./0060-database-client-traffic-unencrypted-in-cluster.md) | Database Client Traffic in the Cluster: TLS Required on MySQL and Redis (Was Accepted Residual Risk) | Accepted | 2026-11 |
 | [ADR-0061](./0061-n-1-compatibility-of-public-api-and-bus-messages.md) | N-1 Compatibility of the Public API and the Bus Messages | Accepted | 2026-11 |
 | ADR-0062 | Alerting Path in Two Replicas in Production | Deleted (no production overlay: ADR-0098) | 2026-11 |
 | [ADR-0063](./0063-grafana-per-person-access-through-oidc.md) | Grafana Per-Person Access Through OIDC | Accepted | 2026-11 |

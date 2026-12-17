@@ -109,9 +109,17 @@ export function createTraderTrainerContainer(
 		observePosition: settings.TRAINER_OBSERVE_POSITION,
 		actionSpaceGene: settings.FEATURE_ACTION_SPACE_GENE,
 		topologyGenes: settings.FEATURE_TOPOLOGY_GENES,
+		encoderGenes: settings.FEATURE_SHARED_ENCODERS,
 		eventDriven:
 			settings.FEATURE_EVENT_DRIVEN_DECISIONS &&
-			(settings.FEATURE_ANCHORED_EVENT_DECISIONS ? "anchored" : true),
+			(settings.FEATURE_EXTRA_EVENT_DETECTORS &&
+			settings.FEATURE_MARKET_INPUT_GROUPS
+				? settings.FEATURE_ANCHORED_EVENT_DECISIONS
+					? "anchored+extended"
+					: "extended"
+				: settings.FEATURE_ANCHORED_EVENT_DECISIONS
+					? "anchored"
+					: true),
 		seedOffset: settings.TRAINER_SEED_OFFSET,
 		inputGroups: settings.FEATURE_INPUT_MASK_GENE
 			? inputGroupNames(signalKeys, settings.FEATURE_MARKET_INPUT_GROUPS)
@@ -121,6 +129,7 @@ export function createTraderTrainerContainer(
 		signalVector: settings.FEATURE_ANALYST_SIGNAL_VECTOR,
 		allocator: settings.FEATURE_ALLOCATOR,
 		allocatorLeverage: settings.FEATURE_ALLOCATOR_LEVERAGE,
+		allocatorEvents: settings.FEATURE_ALLOCATOR_EVENTS,
 		symbolsPerGeneration: settings.FEATURE_SHARED_TRUNK
 			? symbolsPerGeneration(
 					settings.TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION,

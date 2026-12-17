@@ -51,7 +51,7 @@ bash deploy/k8s/scripts/release.sh app trading-model-staging ghcr.io/trading-mod
 - **PDBs:** every PodDisruptionBudget uses `maxUnavailable: 1` in staging (single replicas: a stricter PDB would block `kubectl drain`). HPAs are pinned to 1 pod, so every RollingUpdate Deployment surges first (`maxUnavailable: 0`, `maxSurge: 1`, issue #699; the chart default).
 - **Staging access:** both Ingresses carry `nginx.ingress.kubernetes.io/whitelist-source-range`, set in `overlays/staging/kustomization.yaml`. The committed value (`192.0.2.0/24`, TEST-NET-1) lets nobody in: replace it with the operators' CIDRs, comma separated.
 
-The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`); on the release PR its advisory group `staging-local` starts from the version staging runs (`ci.yml`).
+The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`).
 
 > **Public API path:** the nginx ingress controller (installed outside this
 > repo) terminates TLS for the `api` host ([Set the Ingress hosts](#3-set-the-ingress-hosts))
@@ -98,22 +98,14 @@ HPAs (min, max, CPU target) are `services.<name>.hpa` in `deploy/helm/trading-mo
 
 ## Capacity and cost
 
-Computed from the former production overlay and chart (commit `c73cc1e91`, removed until ADR-0098 is decided); recompute on the staging render below. Per-pod figures sum every container that declares
-resources.
+Per-pod figures sum every container that declares resources.
 Init containers, CronJobs, Jobs and the `trading-model-node` agents are not counted.
 
 The ResourceQuota `compute-and-storage` (`deploy/k8s/base/resource-quota.yaml`) caps the
 namespace at 16 vCPU / 28 GiB requests, 90 vCPU / 96 GiB limits and 512 GiB of volumes: a pod
-beyond it fails with `exceeded quota`; raise it with any change to the figures below.
+beyond it fails with `exceeded quota`; raise it with any change to the figures.
 
-| Scenario    | CPU requests | Memory requests | CPU limits | Memory limits |
-| ----------- | ------------ | --------------- | ---------- | ------------- |
-| HPA minimum | 4.4 vCPU     | 8.8 GiB         | 20.1 vCPU  | 27.8 GiB      |
-| HPA maximum | 5.5 vCPU     | 10.8 GiB        | 25.9 vCPU  | 31.7 GiB      |
-
-Limits are rarely all reached; size nodes on the requests.
-
-Recompute (per container; multiply by replicas, or the HPA min/max above, and sum):
+No figure is kept here: recompute them with this command when ADR-0098 recreates the production render (per container; multiply by replicas, or the HPA min/max, and sum; volumes: `volumeClaimTemplates` × replicas, plus PVC manifests):
 
 ```bash
 { kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/staging; echo ---
@@ -124,19 +116,7 @@ Recompute (per container; multiply by replicas, or the HPA min/max above, and su
       | [$n,$r,.name,.resources.requests.cpu,.resources.requests.memory,.resources.limits.cpu,.resources.limits.memory] | @tsv'
 ```
 
-Persistent volumes: **260 GiB**, in the same rendering (`volumeClaimTemplates` × replicas, plus PVC manifests).
-
-| Component             | Volumes          | GiB |
-| --------------------- | ---------------- | --- |
-| Prometheus            | 2 × 50           | 100 |
-| `backup-data`         | 1 × 100          | 100 |
-| Trainer checkpoints, model evaluations, risk execution | 1 × 1 each | 3 |
-| Redis                 | 1 × 10           | 10  |
-| MySQL                 | 1 × 20           | 20  |
-| Grafana, Loki         | 10 each          | 20  |
-| Jaeger, Alertmanager (2 × 1) | 5 + 2 | 7 |
-
-Trainer checkpoints: about 28 KB per model (staging, 2026-11-23); 100 symbols × 20 models stay under 60 MB, so production requests 1Gi. Staging keeps its 50Gi: a bound PVC cannot shrink (issue #2393).
+Trainer checkpoints: about 28 KB per model (staging, 2026-11-23); 100 symbols × 20 models stay under 60 MB, so production requests 1Gi.
 
 ### External dependencies
 

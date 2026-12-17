@@ -356,7 +356,7 @@ newest_run() {
 		for key in "$@"; do
 			read_manifest_entry "$key" "$manifest" || return 1
 			if [ -z "$MANIFEST_ENTRY" ]; then
-				log "run ${stamp} skipped: ${key} is not in its manifest (checkpoints-only run, or that dump failed)"
+				log "run ${stamp} skipped: ${key} is not in its manifest (checkpoints/risk-only run, or that dump failed)"
 				complete=false
 				break
 			fi

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
 import { Price } from "@trading-model/primitives/primitives";
+import {
+	eventStrength,
+	strongestEvents,
+} from "../../src/agent/decision-events";
 import { FEATURE_DIM } from "../../src/feature-vector-codec";
 import type { PolicyGenome } from "../../src/replay";
 import {
@@ -236,6 +240,43 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		);
 	});
 
+	it("reports the targets and the peak of every bar, and starts the drawdown from a given peak", () => {
+		const limits = { ...LIMITS, maxDrawdown: 0.05 };
+		const play = (peak?: number) => {
+			const bars: {
+				targets: { symbol: string; share: number }[];
+				peak: number;
+			}[] = [];
+			const all = network(allocatorInputDim([WIDTH], limits), 2, 5);
+			all.weights.fill(0);
+			all.weights[all.weights.length - 2] = 50;
+			replaySectors({
+				sectors: [
+					{
+						assets: [asset("A", 0)],
+						manager: network(managerInputDim(WIDTH, "mean"), 2, 9),
+						pooling: "mean",
+					},
+				],
+				allocator: { network: all, limits },
+				testFrom,
+				simulator: { ...simulator, maxExposureFraction: 1 },
+				peak,
+				onBar: (bar) => bars.push({ ...bar, targets: [...bar.targets] }),
+			});
+			return bars;
+		};
+		const bars = play();
+		expect(bars.length).toBeGreaterThan(2);
+		expect(bars[0].targets.map((t) => t.symbol)).toEqual(["A"]);
+		expect(bars[0].targets[0].share).toBeGreaterThan(0);
+		expect(bars[bars.length - 1].peak).toBeGreaterThanOrEqual(
+			simulator.initialCash
+		);
+		// A peak 20 % above the equity is past `maxDrawdown` from the first bar: all cash.
+		expect(play(simulator.initialCash * 1.2)[0].targets[0].share).toBe(0);
+	});
+
 	it("replays two sectors under an allocator, and refuses several without one", () => {
 		const sector = (name: string, phase: number, width: number) => ({
 			assets: [0, 1].map((idx) => asset(`${name}${idx}`, idx + phase, width)),
@@ -270,15 +311,57 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(() => replaySectors(base)).toThrow("need an allocator");
 	});
 
-	it("sizes the attention manager input from the heads and refuses missing weights", () => {
-		expect(managerInputDim(WIDTH, "attention", 2)).toBe(15);
-		const signal = toAssetSignal([0, 0, 0, 0, 0]);
-		expect(() => poolSignals([signal], "attention")).toThrow(/heads/);
-		expect(
-			poolSignals([signal], "attention", {
-				heads: 1,
-				weights: new Float32Array(75),
-			})
-		).toHaveLength(5);
+	it("keeps only the k strongest events, a tie going to the first symbol", () => {
+		const gene = {
+			mode: "on_event" as const,
+			priceMove: 0.01,
+			volumeMultiple: 2,
+			minGap: 1,
+		};
+		expect(eventStrength(0.005, 1, gene)).toBeUndefined();
+		expect(eventStrength(0.03, 1, gene)).toBeCloseTo(2);
+		const strengths = [0.5, undefined, 2, 2];
+		expect([...strongestEvents(strengths, ["a", "b", "c", "d"], 2)]).toEqual([
+			2, 3,
+		]);
+		expect([...strongestEvents(strengths, ["a", "b", "d", "c"], 1)]).toEqual([
+			3,
+		]);
+	});
+
+	it("moves only k assets under an allocator event gene, all of them when k covers the assets", () => {
+		const sector = (name: string, phase: number) => ({
+			assets: [0, 1].map((idx) => asset(`${name}${idx}`, idx + phase)),
+			manager: network(managerInputDim(WIDTH, "mean"), 2, 9 + phase),
+			pooling: "mean" as const,
+		});
+		const withGene = (topK?: number) => {
+			const allocator = network(allocatorInputDim([WIDTH, WIDTH]), 3, 5);
+			const decision = {
+				mode: "on_event" as const,
+				priceMove: 1e-9,
+				volumeMultiple: 1e-9,
+				minGap: 1,
+				topK,
+			};
+			return replaySectors({
+				sectors: [sector("A", 0), sector("B", 3)],
+				allocator: {
+					network: {
+						...allocator,
+						genome: {
+							...allocator.genome,
+							rl: { horizon: { frameSkip: 1, decision } },
+						},
+					},
+					limits: LIMITS,
+				},
+				testFrom,
+				simulator,
+			});
+		};
+		const everyAsset = withGene();
+		expect(withGene(4)).toEqual(everyAsset);
+		expect(withGene(1).feesPaid).toBeLessThan(everyAsset.feesPaid);
 	});
 });

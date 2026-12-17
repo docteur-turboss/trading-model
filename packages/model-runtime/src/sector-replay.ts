@@ -1,7 +1,11 @@
 import type { CandleData } from "@trading-model/contracts/market-data.types";
 import { Price, Volume } from "@trading-model/primitives/primitives";
+import {
+	barMove,
+	eventStrength,
+	strongestEvents,
+} from "./agent/decision-events";
 import { applyInputMask } from "./agent/input-mask";
-import { attentionForward, softmax } from "./attention";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
@@ -24,12 +28,13 @@ import {
 const MANAGER_OUTPUT_DIM = 2;
 
 /** How the manager sees across assets: the mean, or the mean and the max of every signal field. */
-export type PoolingMode = "mean" | "mean+max" | "attention";
+export type PoolingMode = "mean" | "mean+max";
 
-/** Attention pooling (ADR-0076 step 6): heads and their weights, see `attentionForward`. */
-export interface AttentionPooling {
-	heads: number;
-	weights: ArrayLike<number>;
+function softmax(values: readonly number[]): number[] {
+	const top = Math.max(...values);
+	const exps = values.map((value) => Math.exp(value - top));
+	const total = exps.reduce((sum, value) => sum + value, 0);
+	return exps.map((value) => value / total);
 }
 
 const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
@@ -82,26 +87,14 @@ export function toAssetSignal(
 }
 
 /** Input size of the manager network: the asset's own signal plus the pooled view. */
-export const managerInputDim = (
-	width: number,
-	pooling: PoolingMode,
-	heads = 0
-): number =>
-	width * (pooling === "mean" ? 2 : pooling === "mean+max" ? 3 : 1 + heads);
+export const managerInputDim = (width: number, pooling: PoolingMode): number =>
+	width * (pooling === "mean" ? 2 : 3);
 
 /** Permutation-invariant view of the group: per field the mean (and the max). */
 export function poolSignals(
 	signals: readonly number[][],
-	pooling: PoolingMode,
-	attention?: AttentionPooling
+	pooling: PoolingMode
 ): number[] {
-	if (pooling === "attention") {
-		if (!attention || attention.heads < 1) {
-			throw new Error("attention pooling needs heads >= 1 and weights");
-		}
-		return attentionForward([...signals], attention.weights, attention.heads)
-			.pooled;
-	}
 	const perClass = (reduce: (values: number[]) => number) =>
 		signals[0].map((_, field) => reduce(signals.map((row) => row[field])));
 	const mean = perClass(
@@ -327,11 +320,16 @@ export function allocate(input: {
  * than `maxVar`, or the bar taking the drawdown above `maxDrawdown`; each adds
  * the limit it broke to `penalty`.
  */
-export function riskMeter(initial: number, limits?: AllocatorLimits) {
-	let peak = initial;
+export function riskMeter(
+	initial: number,
+	limits?: AllocatorLimits,
+	/** Highest equity already reached, when above `initial` (a high-water mark kept across replays). */
+	start = initial
+) {
 	let last = initial;
 	const meter = {
-		drawdown: 0,
+		peak: Math.max(initial, start),
+		drawdown: 1 - initial / Math.max(initial, start),
 		breaches: 0,
 		penalty: 0,
 		record(equity: number) {
@@ -341,9 +339,9 @@ export function riskMeter(initial: number, limits?: AllocatorLimits) {
 				meter.penalty += maxVar;
 			}
 			last = equity;
-			peak = Math.max(peak, equity);
+			meter.peak = Math.max(meter.peak, equity);
 			const before = meter.drawdown;
-			meter.drawdown = 1 - equity / peak;
+			meter.drawdown = 1 - equity / meter.peak;
 			if (
 				maxDrawdown !== undefined &&
 				before <= maxDrawdown &&
@@ -362,17 +360,13 @@ function checkNetworks(
 	sectors: readonly {
 		pooling: PoolingMode;
 		manager: SectorNetwork;
-		attention?: AttentionPooling;
 	}[],
 	widths: readonly number[],
 	allocator?: { network: SectorNetwork; limits: AllocatorLimits }
 ): void {
 	for (const [idx, sector] of sectors.entries()) {
 		const managerNet = sector.manager.genome.network;
-		if (
-			managerNet.inputDim !==
-			managerInputDim(widths[idx], sector.pooling, sector.attention?.heads)
-		) {
+		if (managerNet.inputDim !== managerInputDim(widths[idx], sector.pooling)) {
 			throw new Error("manager input size does not match the pooling mode");
 		}
 		if (managerNet.outputDim !== MANAGER_OUTPUT_DIM) {
@@ -398,7 +392,9 @@ function checkNetworks(
  * pools its analysts' signals and picks weights and exposure. A sector's signal
  * width is the largest output of its analysts. One sector and
  * no allocator: the manager's exposure is the share. Several sectors: the
- * allocator picks the sector shares and the cash, clipped to its limits. Only
+ * allocator picks the sector shares and the cash, clipped to its limits. An
+ * allocator with an `on_event` gene `topK` only moves the `topK` assets with the
+ * strongest events on a bar, the others keep their position. Only
  * the bars every asset has, from `testFrom`, are played. Throws when a
  * network does not fit, or when assets share fewer than 2 bars.
  */
@@ -411,14 +407,21 @@ export function replaySectors(input: {
 		}[];
 		manager: SectorNetwork;
 		pooling: PoolingMode;
-		/** Required with `pooling: "attention"`. */
-		attention?: AttentionPooling;
 	}[];
 	allocator?: { network: SectorNetwork; limits: AllocatorLimits };
 	/** Limits `limitBreaches` counts against, the allocator's by default. */
 	watch?: AllocatorLimits;
 	testFrom: number;
 	simulator: SimulatorParams;
+	/** Equity high-water mark the drawdown starts from (default: the initial cash). */
+	peak?: number;
+	/** Called after each bar with the target shares of every asset and the equity peak so far. */
+	onBar?: (bar: {
+		targets: readonly { symbol: string; share: number }[];
+		peak: number;
+		/** Valuation of the portfolio after the bar. */
+		equity: number;
+	}) => void;
 }): SegmentRatios & {
 	feesPaid: number;
 	executionCostPaid: number;
@@ -448,6 +451,11 @@ export function replaySectors(input: {
 	if (timestamps.length < 2) {
 		throw new Error("assets share fewer than 2 bars on the test segment");
 	}
+	const series = stepsOf.map((steps) =>
+		timestamps.map((ts) => steps.get(ts) as CandleStep)
+	);
+	const gene = allocator?.network.genome.rl.horizon.decision;
+	const eventK = gene?.mode === "on_event" ? gene.topK : undefined;
 	const engine = ({ genome, weights }: SectorNetwork) =>
 		inferenceEngine(genome.network, weights);
 	const analysts = assets.map((asset) => engine(asset.analyst));
@@ -464,15 +472,15 @@ export function replaySectors(input: {
 	const curve: number[] = [];
 	let lastValuation = simulator.initialCash;
 	const watch = input.watch ?? allocator?.limits;
-	const meter = riskMeter(simulator.initialCash, watch);
+	const meter = riskMeter(simulator.initialCash, watch, input.peak);
 	const history: number[][][] = [];
 	let held = new Array<number>(
 		sectors.length + Number(Boolean(maxHedgeFraction))
 	).fill(0);
 	let lastPrices: number[] | undefined;
 	let lastTs: number | undefined;
-	for (const ts of timestamps) {
-		const steps = stepsOf.map((map) => map.get(ts) as CandleStep);
+	for (const [at, ts] of timestamps.entries()) {
+		const steps = series.map((bars) => bars[at]);
 		assets.forEach((asset, idx) => {
 			wallet.setPrice(asset.symbol, steps[idx].price);
 		});
@@ -503,7 +511,7 @@ export function replaySectors(input: {
 						sector.assets[pos].analyst.genome.analyst
 					)
 				);
-			const pooled = poolSignals(own, sector.pooling, sector.attention);
+			const pooled = poolSignals(own, sector.pooling);
 			return {
 				pooled,
 				...sectorDecision(
@@ -544,15 +552,34 @@ export function replaySectors(input: {
 				: [decided[0].exposure];
 		held = sectorShares;
 		const hedge = maxHedgeFraction ? sectorShares[sectors.length] : 0;
+		const deciding =
+			gene && eventK
+				? strongestEvents(
+						series.map((bars) =>
+							eventStrength(
+								barMove(bars, at),
+								Number(bars[at].features.candle.volumeRatio),
+								gene
+							)
+						),
+						assets.map((asset) => asset.symbol),
+						eventK
+					)
+				: undefined;
 		const targets = decided.flatMap((sector, sectorIdx) =>
-			sector.weights.map((weight, pos) => {
+			sector.weights.flatMap((weight, pos) => {
 				const idx = starts[sectorIdx] + pos;
-				return {
-					symbol: assets[idx].symbol,
-					fill: steps[idx].fillPrice,
-					share: weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
-					price: steps[idx].price,
-				};
+				return deciding && !deciding.has(idx)
+					? []
+					: [
+							{
+								symbol: assets[idx].symbol,
+								fill: steps[idx].fillPrice,
+								share:
+									weight * sectorShares[sectorIdx] - (idx === 0 ? hedge : 0),
+								price: steps[idx].price,
+							},
+						];
 			})
 		);
 		if (!called) {
@@ -563,6 +590,7 @@ export function replaySectors(input: {
 		curve.push(valuation - lastValuation);
 		lastValuation = valuation;
 		meter.record(valuation);
+		input.onBar?.({ targets, peak: meter.peak, equity: valuation });
 	}
 	const marks = timestamps.map((timestamp) => ({
 		timestamp,

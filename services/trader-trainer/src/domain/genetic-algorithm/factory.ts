@@ -7,11 +7,12 @@ import type { Genome } from "./genome-fitness";
 import { createMutationGenome } from "./genome-mutation";
 import { createNetworkGenome } from "./genome-network/create";
 import { createRLGenome } from "./genome-rl/create";
+import type { EventDrivenMode } from "./genome-rl/types";
 
 export function createDefaultGenome(
 	id: string,
 	generation = 0 as PositiveInt,
-	eventDriven: boolean | "anchored" = false,
+	eventDriven: EventDrivenMode = false,
 	inputDim?: number,
 	maskGroups?: number
 ): Genome {

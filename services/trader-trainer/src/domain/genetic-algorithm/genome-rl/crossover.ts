@@ -1,5 +1,5 @@
-import { NumericRange } from "@trading-model/primitives/numeric-range";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
+import { orderedRange } from "../utils";
 import { crossoverDecision } from "./decision";
 import { MaxBufferSize, type RLGenome } from "./types";
 
@@ -24,14 +24,10 @@ export function crossoverRL(ctx: {
 		learningRate: either(left.learningRate, right.learningRate),
 		rewardShaping: {
 			clip: either(shapeA.clip, shapeB.clip),
-			clipBounds: (() => {
-				const lo = either(shapeA.clipBounds.lo, shapeB.clipBounds.lo);
-				const hi = either(shapeA.clipBounds.hi, shapeB.clipBounds.hi);
-				return new NumericRange(
-					Math.min(lo, hi - 1e-6),
-					Math.max(hi, lo + 1e-6)
-				);
-			})(),
+			clipBounds: orderedRange(
+				either(shapeA.clipBounds.lo, shapeB.clipBounds.lo),
+				either(shapeA.clipBounds.hi, shapeB.clipBounds.hi)
+			),
 			scale: either(shapeA.scale, shapeB.scale),
 			scaleFactor: either(shapeA.scaleFactor, shapeB.scaleFactor),
 			normalize: either(shapeA.normalize, shapeB.normalize),

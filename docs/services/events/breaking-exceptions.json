@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "break": "training.model.published $.role: enum value \"encoder\" added",
+    "reason": "Encoders (ADR-0076 §7, #4301) are published only with FEATURE_SHARED_ENCODERS, false by default: no N-1 reader sees the value before the flag is turned on, after readers are updated."
+  },
+  {
+    "break": "risk.promotion.loaded $: event removed",
+    "reason": "Contract step of #3959: v3.8.0 and v3.9.0 publish decision.promotion.loaded, no N-1 writer of the old topic (#4360)."
+  }
+]

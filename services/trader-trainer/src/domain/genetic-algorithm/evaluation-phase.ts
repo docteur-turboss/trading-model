@@ -27,10 +27,6 @@ export interface EvaluationPnl {
 	trades?: number;
 }
 
-export interface EvaluationResult extends EvaluationPnl {
-	updatedGenome: DeepReadonly<LamarckGenome>;
-}
-
 /**
  * Exploration while evaluating: a small fixed epsilon (the usual DQN
  * evaluation protocol), not the training schedule, which starts at
@@ -74,7 +70,8 @@ export function evalPhase(ctx: GenomeEvaluationContext): EvaluationPnl {
 				},
 				pnl: (mark) => Number(backend.getPnL(mark?.price)),
 			},
-			pnlCurve
+			pnlCurve,
+			genome.network.inputMask
 		);
 		backend.resetEpisode();
 		episodePnl.push(pnl);

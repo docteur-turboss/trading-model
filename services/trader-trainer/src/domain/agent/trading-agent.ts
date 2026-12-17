@@ -19,7 +19,7 @@ export class TradingAgent extends PolicyAgent {
 	private readonly _nn: NeuralNetwork;
 	private readonly _experience: AgentExperienceHandler;
 
-	constructor(cfg: TradingAgentConfig) {
+	constructor(cfg: TradingAgentConfig, experience?: AgentExperienceHandler) {
 		if (cfg.nnConfig.neuronsByLayer.length < 2) {
 			throw agentError(
 				"neuronsByLayer must contain at least 2 entries (input + output)."
@@ -28,7 +28,7 @@ export class TradingAgent extends PolicyAgent {
 		const nn = new NeuralNetwork(cfg.nnConfig);
 		super({ ...cfg, rng: cfg.nnConfig.rng }, nn);
 		this._nn = nn;
-		this._experience = new AgentExperienceHandler(cfg.nnConfig);
+		this._experience = experience ?? new AgentExperienceHandler(cfg.nnConfig);
 	}
 
 	public remember(exp: QLearningExperience): void {
@@ -36,8 +36,12 @@ export class TradingAgent extends PolicyAgent {
 	}
 
 	/** One experience-replay update; returns the transitions trained on. */
-	public replay(batchSize: number, discount: number): number {
-		return this._experience.replay(this._nn, batchSize, discount);
+	public replay(
+		batchSize: number,
+		discount: number,
+		wearHead?: (symbol: string) => void
+	): number {
+		return this._experience.replay(this._nn, batchSize, discount, wearHead);
 	}
 
 	public getWeights(): Float32Array {

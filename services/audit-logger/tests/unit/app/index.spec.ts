@@ -57,8 +57,13 @@ jest.mock(
 const MOCK_HTTP_SERVER = {};
 jest.mock("../../../src/application/server", () => ({
 	createServer: jest.fn((..._args: any[]) => MOCK_HTTP_SERVER),
+	PING_TIMEOUT_MS: 2000,
+}));
+jest.mock("@trading-model/persistence/mysql-ping", () => ({
+	createPingPool: jest.fn(() => MOCK_PING_POOL),
 }));
 
+const MOCK_PING_POOL = { end: fn() };
 const MOCK_POOL = { query: fn(), end: fn() };
 
 jest.mock("mysql2/promise", () => ({
@@ -72,20 +77,21 @@ const MOCK_BROKER_MESSAGE_INSTANCE = {
 
 jest.mock("@trading-model/messaging-client/create-bus-client", () => ({
 	busJournalFromEnv: jest.fn(() => ({})),
-}));
-
-jest.mock("@trading-model/messaging-client", () => ({
-	__esModule: true,
-	default: fn().mockImplementation(() => MOCK_BROKER_MESSAGE_INSTANCE),
+	createServiceBusClient: fn().mockImplementation(
+		() => MOCK_BROKER_MESSAGE_INSTANCE
+	),
 }));
 
 import "../../../src/application/index";
+import { createServer } from "../../../src/application/server";
 
 jest.setTimeout(30000);
 
 describe("Audit Logger entry point (index.ts)", () => {
 	it("starts, then stops and releases every resource once", async () => {
 		expect(await capturedOptions.createServer()).toBe(MOCK_HTTP_SERVER);
+		expect((createServer as jest.Mock).mock.calls[0]?.[1]).toBe(MOCK_PING_POOL);
+		expect(MOCK_PING_POOL).not.toBe(MOCK_POOL);
 		capturedOptions.onStart();
 		await capturedOptions.onStop();
 		await capturedOptions.onStop();
@@ -93,6 +99,7 @@ describe("Audit Logger entry point (index.ts)", () => {
 		expect(STOP_CHAIN_AUDIT).toHaveBeenCalledTimes(1);
 		expect(MOCK_BROKER_MESSAGE_INSTANCE.stop).toHaveBeenCalledTimes(1);
 		expect(MOCK_POOL.end).toHaveBeenCalledTimes(1);
+		expect(MOCK_PING_POOL.end).toHaveBeenCalledTimes(1);
 	});
 
 	it("fails the start while MySQL is down", async () => {

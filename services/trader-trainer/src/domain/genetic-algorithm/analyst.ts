@@ -8,6 +8,7 @@ import {
 import { PositiveInt, Reward } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import { NeuralNetwork } from "../neural-network/neural-network";
+import { sequentialEval } from "./evaluation-pipeline";
 import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
@@ -132,6 +133,24 @@ export function network(
 	return nn;
 }
 
+/** Q-learning transition that ends its episode: the next state is the input. */
+export function rememberTerminal(
+	pool: AgentExperienceHandler,
+	input: Float32Array,
+	action: number,
+	reward: number
+): void {
+	pool.remember({
+		kind: ExperienceKind.QLearning,
+		input,
+		output: new Float32Array(0),
+		action,
+		reward: Reward.of(reward),
+		nextState: input,
+		done: true,
+	});
+}
+
 /**
  * DQN pass over the training steps: the action is the predicted class, the
  * reward 1 when it occurs, every transition terminal. A vector analyst plays a
@@ -168,15 +187,7 @@ export function trainAnalyst(
 			epsilon * rl.discretePolicy.epsilonDecay
 		);
 		const remember = (head: number, reward: number) =>
-			pool.remember({
-				kind: ExperienceKind.QLearning,
-				input,
-				output: new Float32Array(0),
-				action: head,
-				reward: Reward.of(reward),
-				nextState: input,
-				done: true,
-			});
+			rememberTerminal(pool, input, head, reward);
 		if (vector) {
 			remember(action, SCORE_LEVELS[action] * Math.sign(ret));
 			remember(classes, targets[idx].volatility / bounds[0]);
@@ -243,22 +254,35 @@ export function analystFitness(
 const between = (value: number, { min, max }: { min: number; max: number }) =>
 	clamp(value, min, max);
 
-function analystGenome(
+/** Default genome with its input and output layers sized. */
+export function sizedGenome(
 	id: string,
 	inputDim: number,
-	gene: Omit<AnalystGene, "bounds">,
-	weights?: Float32Array
-): AnalystGenome {
+	outputDim: number
+): LamarckGenome {
 	const base = createDefaultGenome(id);
 	return {
 		...base,
 		network: {
 			...base.network,
 			inputDim: PositiveInt.of(inputDim),
-			outputDim: PositiveInt.of(
-				gene.output === "vector" ? gene.classes + 2 : gene.classes
-			),
+			outputDim: PositiveInt.of(outputDim),
 		},
+	};
+}
+
+function analystGenome(
+	id: string,
+	inputDim: number,
+	gene: Omit<AnalystGene, "bounds">,
+	weights?: Float32Array
+): AnalystGenome {
+	return {
+		...sizedGenome(
+			id,
+			inputDim,
+			gene.output === "vector" ? gene.classes + 2 : gene.classes
+		),
 		analyst: { ...gene, bounds: [] },
 		...(weights && { trainedWeights: weights }),
 	};
@@ -373,10 +397,16 @@ export async function evolve<TGenome>(
 		!signal?.aborted
 	) {
 		generation++;
-		scored = population
-			.map(ops.train)
-			.map((genome) => ({ genome, fitness: ops.fitness(genome) }))
-			.sort((left, right) => right.fitness - left.fitness);
+		scored = (
+			await sequentialEval(
+				population,
+				(member) => {
+					const genome = ops.train(member);
+					return Promise.resolve({ genome, fitness: ops.fitness(genome) });
+				},
+				() => signal?.aborted === true
+			)
+		).sort((left, right) => right.fitness - left.fitness);
 		const parents = scored.slice(0, Math.ceil(scored.length / 2));
 		population = population.map((_, idx) => {
 			const parent = parents[idx % parents.length].genome;
@@ -384,8 +414,6 @@ export async function evolve<TGenome>(
 				? parent
 				: ops.child(parent, `${generation}-${idx}`);
 		});
-		// The worker reads its stop message between generations (ADR-0044).
-		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 	if (!scored[0]) {
 		throw new Error("No generation ran");

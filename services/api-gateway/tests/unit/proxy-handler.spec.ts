@@ -157,4 +157,23 @@ describe("proxy-handler", () => {
 		);
 		await first;
 	});
+
+	it("counts the cap per upstream: a full upstream leaves the others served", async () => {
+		stubUpstream(body("{}"));
+		const {
+			forwardRequest,
+		} = require("../../src/adapters/outbound/proxy-handler");
+		const call = (serviceName: string) =>
+			forwardRequest(
+				{ req: createReq({ method: "GET" }), serviceName, path: "/t" },
+				ENV
+			);
+
+		const a = call("a");
+		const b = call("b");
+		await expect(call("a")).rejects.toBeInstanceOf(
+			errors().ProxyOverloadedError
+		);
+		await Promise.all([a, b]);
+	});
 });

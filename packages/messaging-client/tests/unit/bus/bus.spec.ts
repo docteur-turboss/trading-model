@@ -7,6 +7,10 @@ import {
 	type Tracer,
 	trace,
 } from "@opentelemetry/api";
+import {
+	NoopLogger,
+	setLogger,
+} from "@trading-model/contracts/logger-registry";
 import type { Message } from "@trading-model/contracts/message-types";
 import { DurationMs, ServiceId } from "@trading-model/primitives/primitives";
 import * as backoff from "../../../src/bus/backoff";
@@ -503,6 +507,48 @@ describe("BusConsumer", () => {
 		expect(pendingOf(parts.redis)).toBe(0);
 	});
 
+	it("should back off up to a ceiling after read errors, log once per outage and reset after a success", async () => {
+		jest.useFakeTimers();
+		jest.spyOn(Math, "random").mockReturnValue(0.5);
+		const logger = {
+			debug: jest.fn(),
+			info: jest.fn(),
+			warn: jest.fn(),
+			error: jest.fn(),
+		};
+		setLogger(logger);
+		const { consumer: c, journal } = consumer(async () => undefined);
+		const t0 = Date.now();
+		const calls: number[] = [];
+		const outcomes = [..."RRRRRRRORO"];
+		jest.spyOn(journal, "readNew").mockImplementation(async () => {
+			calls.push(Date.now() - t0);
+			const outcome = outcomes.shift();
+			if (outcome === "R") {
+				throw new Error("ECONNREFUSED");
+			}
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			return [];
+		});
+		try {
+			await c.start([TOPIC]);
+			await jest.advanceTimersByTimeAsync(95_000);
+			const stopping = c.stop();
+			await jest.advanceTimersByTimeAsync(1000);
+			await stopping;
+		} finally {
+			setLogger(NoopLogger);
+			jest.restoreAllMocks();
+			jest.useRealTimers();
+		}
+
+		expect(calls.slice(0, 10)).toEqual([
+			0, 1000, 3000, 7000, 15_000, 31_000, 61_000, 91_000, 92_000, 93_000,
+		]);
+		expect(logger.error).toHaveBeenCalledTimes(2);
+		expect(logger.info).toHaveBeenCalledTimes(2);
+	});
+
 	it("should only log a failed consumer prune", async () => {
 		const { consumer: c, journal } = consumer(async () => undefined);
 		const prune = jest
@@ -535,13 +581,18 @@ describe("BusConsumer", () => {
 	});
 
 	it("should publish the backlog of the topics it consumes only, not of a group of a dropped topic (issue #2479)", async () => {
-		const { consumer: c, journal, streams } = consumer(async () => undefined);
-		const lag = { pending: 2, oldestPendingAgeMs: 60_000 };
-		jest.spyOn(journal, "lag").mockResolvedValue([
-			{ ...GROUP, ...lag },
-			{ ...GROUP, topic: "market.trade.recent.fetch" as never, ...lag },
-		]);
-		jest.spyOn(streams, "length").mockResolvedValue(0);
+		const { consumer: c, journal, redis } = consumer(async () => undefined);
+		const dropped = "market.trade.recent.fetch" as never;
+		await journal.register(GROUP);
+		await journal.register({ ...GROUP, topic: dropped });
+		const call = redis.call.bind(redis);
+		jest
+			.spyOn(redis, "call")
+			.mockImplementation((...args) =>
+				args.includes(journal.stream(dropped))
+					? Promise.reject(new Error("NOPERM"))
+					: call(...args)
+			);
 
 		await (
 			c as unknown as { _publishLag(topics: string[]): Promise<void> }

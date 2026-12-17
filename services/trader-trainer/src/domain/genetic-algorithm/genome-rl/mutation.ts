@@ -1,11 +1,10 @@
 import { sampleGaussian } from "@trading-model/model-runtime/noise";
-import { NumericRange } from "@trading-model/primitives/numeric-range";
 import type {
 	Percentage,
 	PositiveInt,
 	Probability,
 } from "@trading-model/primitives/primitives";
-import { clamp } from "../utils";
+import { clamp, orderedRange } from "../utils";
 import { mutateDecision } from "./decision";
 import { MaxBatchSize, MaxBufferSize, type RLGenome } from "./types";
 
@@ -51,14 +50,10 @@ export function mutateRL(ctx: { rl: RLGenome; rng: () => number }): RLGenome {
 		) as Percentage,
 		rewardShaping: {
 			...rewardShaping,
-			clipBounds: (() => {
-				const lo = perturb(rewardShaping.clipBounds.lo, 0.1);
-				const hi = perturb(rewardShaping.clipBounds.hi, 0.1);
-				return new NumericRange(
-					Math.min(lo, hi - 1e-6),
-					Math.max(hi, lo + 1e-6)
-				);
-			})(),
+			clipBounds: orderedRange(
+				perturb(rewardShaping.clipBounds.lo, 0.1),
+				perturb(rewardShaping.clipBounds.hi, 0.1)
+			),
 			scaleFactor: Math.max(
 				0.01,
 				perturb(rewardShaping.scaleFactor, 0.1)

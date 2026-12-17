@@ -155,7 +155,7 @@ groups:
       # A run of a flux failed (S3, pod, binlog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|checkpoints"} == 0'
+        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|checkpoints|risk"} == 0'
         for: 5m
         labels:
           severity: warning
@@ -188,7 +188,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints",run=""}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints",run=""}) or absent(backup_last_success_timestamp{component="risk",run=""})'
         for: 26h
         labels:
           severity: warning
@@ -377,6 +377,15 @@ groups:
           summary: 'decision-consumer decision pass failed in the last hour'
           description: 'A decision pass or a promoted model failed (decision_skipped_total{reason="error"}): no intent is decided while it keeps failing, so paper trading is stopped.'
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionpassfailing'
+
+      - alert: DecisionHighWaterLost
+        expr: 'sum by (job) (increase(decision_skipped_total{reason="high-water-lost"}[1h])) > 0'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'decision-consumer lost the drawdown peak of the promoted allocator'
+          description: 'Redis no longer holds the high-water mark of a started allocator version (decision_skipped_total{reason="high-water-lost"}): the hierarchy decides nothing, with no fallback on a lower peak.'
+          runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/operations/runbooks/runbook-risk-execution.md#decisionhighwaterlost'
 
       # -- Authentication failures and ACL denials -------------------
 

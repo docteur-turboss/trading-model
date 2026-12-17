@@ -101,8 +101,10 @@ class TransitionWriter {
  *
  * The episode covers `maxEpisodeLength` bars from a seeded random offset, so
  * successive episodes see the whole training segment.
+ *
+ * Yields after each decision, so episodes of several symbols can alternate.
  */
-export function trainPhase(ctx: TrainPhaseContext): void {
+export function* trainSteps(ctx: TrainPhaseContext): Generator<void, void> {
 	const { backend, genome, rng } = ctx;
 	const { horizon, gamma } = genome.rl;
 	const shaper = new RewardShaper(
@@ -115,7 +117,7 @@ export function trainPhase(ctx: TrainPhaseContext): void {
 	const start = rng ? Math.floor(rng() * (ctx.trainData.length - maxT + 1)) : 0;
 	// bar indexes below are relative to this slice
 	const trainData = ctx.trainData.slice(start, start + maxT);
-	const bars = decisionBars(trainData, horizon);
+	const bars = decisionBars(trainData, horizon, genome.network.inputMask);
 	const pending: PendingDecision[] = [];
 
 	for (const [rank, index] of bars.entries()) {
@@ -140,7 +142,15 @@ export function trainPhase(ctx: TrainPhaseContext): void {
 			});
 		}
 		pending.push({ state, action, clock });
+		yield;
 	}
 
 	writer.close(genome.rl.rewardShaping.sparse ? shaper.episodeBonus() : null);
+}
+
+/** {@link trainSteps} run in one go. */
+export function trainPhase(ctx: TrainPhaseContext): void {
+	for (const _ of trainSteps(ctx)) {
+		// Nothing to do between two decisions.
+	}
 }

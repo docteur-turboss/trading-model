@@ -5,10 +5,12 @@ import { isExpectedPublisher } from "@trading-model/contracts/event-routes";
 import { getLogger } from "@trading-model/contracts/logger-registry";
 import type { Message } from "@trading-model/contracts/message-types";
 import { withTimeout } from "@trading-model/contracts/retry";
+import { computeExponentialBackoffWithJitter } from "@trading-model/primitives/backoff-config";
 import type {
 	SequenceNumber,
 	Topic,
 } from "@trading-model/primitives/primitives";
+import { DurationMs } from "@trading-model/primitives/primitives";
 import { sleep } from "@trading-model/primitives/sleep";
 import { runInMessageTraceContext } from "../shared/trace-context";
 import {
@@ -39,6 +41,8 @@ const DEFAULT_CONCURRENCY = 100;
 /** A blocking read ends after this long without entry, so the loop sees a stop. */
 const BLOCK_MS = 1000;
 const CLAIM_EVERY_MS = 2000;
+/** Ceiling of the wait between two retries after a failed loop turn (Redis down). */
+const ERROR_BACKOFF_MAX_MS = 30_000;
 /** A consumer with nothing pending and silent this long is a dead replica: removed from the group. */
 const CONSUMER_IDLE_MS = 10 * 60_000;
 /** Between two reads of the backlog and prunes of dead consumers: a few Redis calls per topic, never per message. */
@@ -73,6 +77,8 @@ export class BusConsumer {
 	private readonly _consumer: string;
 	private readonly _loops: Promise<void>[] = [];
 	private _stopped = true;
+	/** Aborted by stop(): ends the wait between two retries. */
+	private _wake = new AbortController();
 	private _lagTimer?: NodeJS.Timeout;
 
 	constructor(private readonly _options: BusConsumerOptions) {
@@ -82,6 +88,7 @@ export class BusConsumer {
 	/** Creates the groups (messages wait for a service that is down), then starts one loop per topic. */
 	async start(topics: readonly string[]): Promise<void> {
 		this._stopped = false;
+		this._wake = new AbortController();
 		const groups = topics.map((topic) => ({
 			topic: topic as Topic,
 			service: this._options.service,
@@ -99,6 +106,7 @@ export class BusConsumer {
 
 	async stop(): Promise<void> {
 		this._stopped = true;
+		this._wake.abort();
 		clearInterval(this._lagTimer);
 		this._options.journal.close();
 		await Promise.all(this._loops);
@@ -113,11 +121,8 @@ export class BusConsumer {
 		JOURNAL_PENDING_ENTRIES.reset();
 		JOURNAL_OLDEST_PENDING_AGE_SECONDS.reset();
 		try {
-			for (const lag of await journal.lag(service)) {
-				// Only the topics this service consumes: a group of a topic it dropped is never read again (issue #2479).
-				if (!topics.includes(lag.topic)) {
-					continue;
-				}
+			// Only the consumed topics: a dropped one keeps its group (issue #2479) but may have left the ACL.
+			for (const lag of await journal.lag(service, topics)) {
 				const labels = { topic: lag.topic, service };
 				JOURNAL_PENDING_ENTRIES.set(labels, lag.pending);
 				JOURNAL_OLDEST_PENDING_AGE_SECONDS.set(
@@ -167,6 +172,7 @@ export class BusConsumer {
 		const inFlight = new Set<Promise<void>>();
 		// Entries whose handler still runs: a claim must not start them twice.
 		const handling = new Set<string>();
+		let failures = 0;
 		try {
 			while (!this._stopped) {
 				try {
@@ -201,15 +207,30 @@ export class BusConsumer {
 						});
 						inFlight.add(task);
 					}
+					if (failures > 0) {
+						getLogger().info("Bus consumer loop recovered", {
+							context: { topic: group.topic, service: group.service },
+						});
+						failures = 0;
+					}
 				} catch (err) {
 					if (this._stopped) {
 						return;
 					}
-					getLogger().error("Bus consumer loop failed", {
-						context: { topic: group.topic, service: group.service },
-						error: normalizeError(err),
-					});
-					await new Promise((resolve) => setTimeout(resolve, BLOCK_MS));
+					// One error line per outage: the retries stay silent until a read succeeds.
+					if (failures === 0) {
+						getLogger().error("Bus consumer loop failed", {
+							context: { topic: group.topic, service: group.service },
+							error: normalizeError(err),
+						});
+					}
+					await sleep(
+						computeExponentialBackoffWithJitter(failures++, {
+							baseDelayMs: DurationMs.of(BLOCK_MS),
+							maxDelayMs: DurationMs.of(ERROR_BACKOFF_MAX_MS),
+						}),
+						this._wake.signal
+					);
 				}
 			}
 		} finally {

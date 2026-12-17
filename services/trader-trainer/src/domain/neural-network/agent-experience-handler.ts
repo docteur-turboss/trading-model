@@ -20,10 +20,14 @@ function _trainReplayed(
 	nn: NeuralNetwork,
 	exp: Experience,
 	discount: number,
-	weight: number
+	weight: number,
+	wearHead?: (symbol: string) => void
 ): number {
 	if (exp.kind !== ExperienceKind.QLearning) {
 		throw agentError("Only Q-learning transitions can be replayed.");
+	}
+	if (exp.symbol !== undefined) {
+		wearHead?.(exp.symbol);
 	}
 	const { target, tdError, context } = computeReplayTarget(
 		nn,
@@ -67,7 +71,12 @@ export class AgentExperienceHandler {
 	 * otherwise) and trains on each. Nothing happens until the pool holds a
 	 * full batch. Returns the number of transitions trained on.
 	 */
-	replay(nn: NeuralNetwork, batchSize: number, discount: number): number {
+	replay(
+		nn: NeuralNetwork,
+		batchSize: number,
+		discount: number,
+		wearHead?: (symbol: string) => void
+	): number {
 		if (batchSize < 1 || this._pool.getPoolSize() < batchSize) {
 			return 0;
 		}
@@ -75,14 +84,14 @@ export class AgentExperienceHandler {
 			const pool = this._pool as PrioritizedExperiencePoolPort;
 			const sample = pool.sampleWithWeights(batchSize);
 			const tdErrors = sample.experiences.map((exp, idx) =>
-				_trainReplayed(nn, exp, discount, sample.weights[idx])
+				_trainReplayed(nn, exp, discount, sample.weights[idx], wearHead)
 			);
 			pool.updatePriorities(sample.ids, tdErrors);
 			return tdErrors.length;
 		}
 		const batch = this._pool.samplePool(batchSize);
 		for (const exp of batch) {
-			_trainReplayed(nn, exp, discount, 1);
+			_trainReplayed(nn, exp, discount, 1, wearHead);
 		}
 		return batch.length;
 	}

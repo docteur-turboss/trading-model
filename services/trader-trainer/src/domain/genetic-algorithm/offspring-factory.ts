@@ -4,7 +4,7 @@ import { crossoverWeights, mutateWeights } from "./evolution-engine";
 import type { GAControlGenome, LamarckGenome, PopMember } from "./genome";
 import { mutateGenome } from "./mutation/mutate";
 import { selectParent } from "./selection";
-import { type DeepReadonly, deepFreeze, withGenome } from "./shared-types";
+import { type DeepReadonly, deepFreeze } from "./shared-types";
 import { makeGenomeId } from "./utils";
 
 function eliteCount(ctrl: DeepReadonly<GAControlGenome>): number {
@@ -19,10 +19,12 @@ export function selectElites(
 	newCtrl: DeepReadonly<GAControlGenome>
 ): DeepReadonly<LamarckGenome>[] {
 	const nElite = eliteCount(newCtrl);
-	return ranked.slice(0, nElite).map((member) =>
-		withGenome(member.genome, {
-			gaControl: newCtrl,
-		} as Partial<LamarckGenome>)
+	return ranked.slice(0, nElite).map(
+		(member) =>
+			deepFreeze({
+				...member.genome,
+				gaControl: newCtrl,
+			}) as DeepReadonly<LamarckGenome>
 	);
 }
 

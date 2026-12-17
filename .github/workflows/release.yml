@@ -26,6 +26,8 @@ permissions:
   contents: read
 
 # One release at a time: two close tags must not race for :latest.
+defaults: { run: { shell: bash } }
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -52,7 +54,6 @@ jobs:
 
       - name: Resolve version and latest
         id: version
-        shell: bash
         env:
           IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
           OWNER: ${{ github.repository_owner }}
@@ -90,7 +91,6 @@ jobs:
       # Same tree = same release-candidate.yml: a run of an edited copy cannot match the tag.
       - name: Find the scanned digests of this tree
         id: candidate
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -173,7 +173,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Promote the scanned digest and sign it
-        shell: bash
         env:
           REF: ${{ needs.version.outputs.registry }}/${{ matrix.image }}
           TAG: ${{ needs.version.outputs.tag }}
@@ -208,9 +207,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Same loop as deploy.yml "Resolve image digests".
+      # Same loop as deploy.yml "Resolve and verify image digests".
       - name: Resolve image digests
-        shell: bash
         env:
           REGISTRY: ${{ needs.version.outputs.registry }}
           TAG: ${{ needs.version.outputs.tag }}
@@ -250,7 +248,6 @@ jobs:
           persist-credentials: false
 
       - name: Publish the release notes
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

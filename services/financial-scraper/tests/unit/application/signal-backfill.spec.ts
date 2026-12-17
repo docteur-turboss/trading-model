@@ -15,7 +15,6 @@ jest.mock("@trading-model/contracts/logger-registry", () => ({
 
 const SOURCE = {
 	id: "s",
-	protocol: "rest_api",
 	adapter: "a",
 	schedule: "0 22 * * *",
 	reliabilityScore: 0.5,
@@ -62,14 +61,12 @@ function setup(source: Source, dated = true, failOn?: string) {
 		],
 	};
 	const collector = new SignalCollector({
-		workers: {
-			rest_api: async (request: { url: string }) => {
-				if (failOn && request.url.includes(failOn)) {
-					throw new Error("boom");
-				}
-				urls.push(request.url);
-				return {};
-			},
+		worker: async (request: { url: string }) => {
+			if (failOn && request.url.includes(failOn)) {
+				throw new Error("boom");
+			}
+			urls.push(request.url);
+			return {};
 		},
 		adapters: new Map([["a", adapter]]),
 		assets: ASSETS,

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "@trading-model/runtime-http/run-cli";
 import { fillAssetHoles } from "../config/signal-registry";
+import { DAY_MS } from "../domain/cron-period";
 import { dailyRequests, type SignalRegistry } from "../domain/signals";
 import { SignalCollector, signalUserAgent } from "./signal-collector";
 
@@ -11,7 +12,6 @@ const USAGE = `Backfill the history of a signal source, run inside the financial
 Same ids as the normal collection: a replay or an overlap stores nothing twice.
 Run it again after a failure: it resumes after the last stored page.`;
 
-const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface BackfillDeps {
@@ -142,8 +142,8 @@ async function _main(): Promise<number> {
 	const { createMySqlSignalDocumentStore } = await import(
 		"../adapters/outbound/persistence/signal-document-store.js"
 	);
-	const { createProtocolWorkers } = await import(
-		"../adapters/outbound/signal-sources/protocol-workers.js"
+	const { createRestApiWorker } = await import(
+		"../adapters/outbound/signal-sources/rest-api.worker.js"
 	);
 	const { SOURCE_ADAPTERS } = await import(
 		"../adapters/outbound/signal-sources/source-adapters.js"
@@ -159,9 +159,9 @@ async function _main(): Promise<number> {
 		return await runBackfill(process.argv.slice(2), {
 			registry: SIGNAL_REGISTRY,
 			collector: new SignalCollector({
-				workers: createProtocolWorkers(
+				worker: createRestApiWorker(
 					signalUserAgent(ENV.SIGNAL_CONTACT_EMAIL),
-					SIGNAL_REGISTRY.sources
+					SIGNAL_REGISTRY.sources.flatMap((source) => source.requests).length
 				),
 				adapters: SOURCE_ADAPTERS,
 				assets: SIGNAL_REGISTRY.assets,

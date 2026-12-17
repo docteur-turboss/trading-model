@@ -203,7 +203,13 @@ export function replayModel(input: {
 	const test = candleSteps(cleanCandles(input.candles), input.testFrom);
 	const agent = greedyAgent(genome, input.weights, input.simulator);
 	const curve: number[] = [];
-	playEpisode(test, genome.rl.horizon, player(agent), curve);
+	playEpisode(
+		test,
+		genome.rl.horizon,
+		player(agent),
+		curve,
+		genome.network.inputMask
+	);
 	return {
 		...segmentRatios(new EpisodeScores(curve), barsPerYear(test) ?? 1, test),
 		...agent.wallet.getCostsPaid(),
@@ -254,7 +260,8 @@ export function decideOnLastBar(input: {
 		steps,
 		input.genome.rl.horizon,
 		player(agent),
-		[]
+		[],
+		input.genome.network.inputMask
 	);
 	return {
 		barTimestamp: last.timestamp,

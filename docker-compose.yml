@@ -232,11 +232,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
 
   # ---------------------------------------------------------------------------
   #  Trader Trainer — GA + DQN agent evolution
@@ -255,7 +250,7 @@ services:
       <<: *message-env
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: trader-trainer
-      NODE_OPTIONS: --max-old-space-size=1536
+      NODE_OPTIONS: --max-old-space-size=640
       INSTANCE_ID: trader-trainer-1
       TRAINER_SYMBOLS: ${TRAINER_SYMBOLS:-BTCUSDT,ETHUSDT}
       TRAINER_SYMBOL_ASSETS: ${TRAINER_SYMBOL_ASSETS:-}
@@ -269,6 +264,7 @@ services:
       FEATURE_SECTOR_MANAGER: ${FEATURE_SECTOR_MANAGER:-false}
       FEATURE_ALLOCATOR: ${FEATURE_ALLOCATOR:-false}
       FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
+      FEATURE_ALLOCATOR_EVENTS: ${FEATURE_ALLOCATOR_EVENTS:-false}
       TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: ${TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION:-0}
       TRAINER_INPUT_MASK_PROTECT_CANDLE: ${TRAINER_INPUT_MASK_PROTECT_CANDLE:-false}
       TRAINER_DATA_WINDOW: ${TRAINER_DATA_WINDOW:-145000}
@@ -284,24 +280,20 @@ services:
       FEATURE_RISK_ADJUSTED_FITNESS: ${FEATURE_RISK_ADJUSTED_FITNESS:-true}
       FEATURE_ACTION_SPACE_GENE: ${FEATURE_ACTION_SPACE_GENE:-false}
       FEATURE_TOPOLOGY_GENES: ${FEATURE_TOPOLOGY_GENES:-false}
+      FEATURE_SHARED_ENCODERS: ${FEATURE_SHARED_ENCODERS:-false}
       FEATURE_ANALYST_SIGNAL_VECTOR: ${FEATURE_ANALYST_SIGNAL_VECTOR:-false}
       FEATURE_EVENT_DRIVEN_DECISIONS: ${FEATURE_EVENT_DRIVEN_DECISIONS:-false}
       FEATURE_ANCHORED_EVENT_DECISIONS: ${FEATURE_ANCHORED_EVENT_DECISIONS:-false}
+      FEATURE_EXTRA_EVENT_DETECTORS: ${FEATURE_EXTRA_EVENT_DETECTORS:-false}
       TRAINER_OBSERVE_POSITION: ${TRAINER_OBSERVE_POSITION:-true}
       TRAINER_SEED_OFFSET: ${TRAINER_SEED_OFFSET:-0}
-      # Model artifacts (ADR-0022); the promoted versions are never pruned
-      TRAINER_MODEL_DIR: /data/checkpoints/models
+      # Model artifacts (ADR-0022) in the default TRAINER_MODEL_DIR; the promoted versions are never pruned
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
     volumes:
       - svid-trainer:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints
     networks:
       - backend-net
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -324,22 +316,12 @@ services:
     environment:
       <<: *core-env
       SERVICE_NAME: api-gateway
-      RATE_LIMIT_WINDOW_MS: '60000'
-      RATE_LIMIT_MAX: '100'
       # Required: in production the gateway refuses to start without API keys.
       AUTH_TOKENS: ${GATEWAY_AUTH_TOKENS:-}
-      PROXY_TIMEOUT_MS: '10000'
-      PROXY_MAX_CONCURRENT: '16'
-      PROXY_MAX_RESPONSE_BYTES: '8388608'
     volumes:
       - svid-gateway:/var/run/secrets/spiffe.io:ro
     networks:
       - backend-net
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -375,11 +357,6 @@ services:
     networks:
       - backend-net
       - data-net
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -406,17 +383,11 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: model-evaluator
       INSTANCE_ID: model-evaluator-1
-      TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
       - svid-evaluator:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -444,19 +415,12 @@ services:
       EXECUTION_MODE: paper
       DEPLOYMENT_ENV: development
       FEATURE_ALLOCATOR_LEVERAGE: ${FEATURE_ALLOCATOR_LEVERAGE:-false}
-      RISK_STATE_DIR: /data/risk-execution
-      TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
       - svid-risk:/var/run/secrets/spiffe.io:ro
       - risk-execution-data:/data/risk-execution
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -479,19 +443,14 @@ services:
       APP_VERSION: ${IMAGE_TAG:-latest}
       SERVICE_NAME: decision-consumer
       FEATURE_TRAINED_DECISION_BARS: ${FEATURE_TRAINED_DECISION_BARS:-false}
+      FEATURE_HIERARCHY_DECISIONS: ${FEATURE_HIERARCHY_DECISIONS:-false}
       INSTANCE_ID: decision-consumer-1
       PROMOTED_MODELS: ${PROMOTED_MODELS:-}
-      TRAINER_MODEL_DIR: /data/checkpoints/models
     volumes:
       - svid-decision:/var/run/secrets/spiffe.io:ro
       - trainer-checkpoints:/data/checkpoints:ro
     networks:
       - backend-net
-    healthcheck:
-      test: node /app/probe.js https://localhost:3000/health/ready
-      interval: 15s
-      timeout: 5s
-      retries: 3
     depends_on:
       certs:
         condition: service_completed_successfully

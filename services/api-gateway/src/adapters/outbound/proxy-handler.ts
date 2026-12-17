@@ -12,18 +12,27 @@ import {
 } from "../../domain/ports/gateway.port";
 import { buildProxyOptions } from "./proxy-options-builder";
 
-let inFlight = 0;
+// Per upstream, so a slow one cannot starve the others; memory stays bounded by
+// the fixed upstream set (7 services) times PROXY_MAX_CONCURRENT.
+const inFlight = new Map<string, number>();
 
 export function forwardRequest(
 	opts: ProxyRequestOptions,
 	env: Env
 ): Promise<ProxyResult> {
-	if (inFlight >= env.PROXY_MAX_CONCURRENT) {
+	const key = opts.serviceName;
+	const count = inFlight.get(key) ?? 0;
+	if (count >= env.PROXY_MAX_CONCURRENT) {
 		return Promise.reject(new ProxyOverloadedError(env.PROXY_MAX_CONCURRENT));
 	}
-	inFlight++;
+	inFlight.set(key, count + 1);
 	return _forward(opts, env).finally(() => {
-		inFlight--;
+		const left = (inFlight.get(key) ?? 1) - 1;
+		if (left > 0) {
+			inFlight.set(key, left);
+		} else {
+			inFlight.delete(key);
+		}
 	});
 }
 

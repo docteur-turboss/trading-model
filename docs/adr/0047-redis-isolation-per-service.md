@@ -1,4 +1,4 @@
-# ADR-0047: Redis Isolated Per Service — ACL Users, In-Process Address Cache, In-Memory DLQ Rate Limiter
+# ADR-0047: Redis Isolated Per Service — ACL Users
 
 **Status:** Accepted
 **Date:** 2026-11
@@ -7,22 +7,17 @@
 
 ## Context
 
-Services shared one Redis HA instance with no access control between them (issue #506). The owner chose ACL users per service plus removing the DLQ rate limiter from Redis.
+Services shared one Redis HA instance with no access control between them (issue #506). The owner chose ACL users per service.
 
 ## Decision
 
-1. **Address cache in process.** address-manager keeps its service and circuit state in memory per pod (`RedisServiceCache`, `RedisCircuitStateStore` and the scanner are gone). audit-logger, financial-scraper and trader-trainer no longer have `REDIS_*`. Their NetworkPolicy keeps egress to 6379/26379 for one release: the deploy rollback puts the N-1 pods back, which still read Redis (expand/contract, ADR-0040); remove it in the next release. Each pod sees its own view of addresses; they converge through discovery.
-2. **DLQ rate limiter in memory.** `express-rate-limit` default store: the limit holds per pod, not globally (accepted trade-off). `rate-limit-redis` is removed. dlq-service still uses Redis for its `dlq:queue` list (a re-seedable cache of the MongoDB entries, degraded mode without it), so it keeps a user.
-3. **One ACL user per remaining service**, created by `deploy/k8s/infra/redis.sh` from the Secret `trading-model-secrets`: `-@all`, the key pattern of the service only and the commands it needs (table in `databases.md`). The `default` user is off. A key outside the pattern or a command outside the list is refused (`NOPERM`).
-   - `discovery` → `trading-model:discovery:*`; `message-manager` → `trading-model:message-manager:*`; `dlq-service` → `dlq:queue`.
+1. **One ACL user per service**, created by `deploy/k8s/infra/redis.sh` from the Secret `trading-model-secrets`: `-@all`, the key pattern of the service only and the commands it needs (table in `databases.md`). The `default` user is off. A key outside the pattern or a command outside the list is refused (`NOPERM`).
    - `operator` user (`REDIS_INTERNAL_PASSWORD`, required): the operator procedures on the bus keys and the probes. *Amended by [ADR-0056](./0056-infrastructure-metrics-exporters.md): an `exporter` user (`REDIS_EXPORTER_PASSWORD`), read-only commands, no key.*
-4. **Clients** read `REDIS_URL`, `REDIS_USERNAME` (chart values) and `REDIS_PASSWORD` (their own key) through `redisConnectionFromEnv`. Compose runs a single unauthenticated Redis as before.
-5. New keys in `trading-model-secrets`: `REDIS_INTERNAL_PASSWORD`, `REDIS_DISCOVERY_PASSWORD`, `REDIS_MESSAGE_MANAGER_PASSWORD`, `REDIS_DLQ_PASSWORD`
+2. **Clients** read `REDIS_URL`, `REDIS_USERNAME` (chart values) and `REDIS_PASSWORD` (their own key) through `redisConnectionFromEnv`. Compose runs a single unauthenticated Redis as before.
 
 ## Consequences
 
-- Fewer Redis-dependent services (6 → 3); a compromised or buggy service cannot read, overwrite or flush another's data.
-- All three services still share one instance: an outage still hits discovery, bus and DLQ queue together (separate instances stay an option, new ADR).
+- A compromised or buggy service cannot read, overwrite or flush another's data.
 - Rollout: the Secret must hold the keys before the Redis pod restarts.
 - A new Redis user means a line in `redis.sh`, a row in `databases.md` and a case in `redis.db.spec.ts`.
 
@@ -30,7 +25,6 @@ Services shared one Redis HA instance with no access control between them (issue
 
 * Logical databases: no security isolation (`SELECT`, `FLUSHDB`).
 * A Redis instance per usage: a second Redis to run.
-* Keep the DLQ rate limiter shared: one more reason to stay on Redis.
 
 ## Amendment 2026-11 (issue #930): Redis TLS
 

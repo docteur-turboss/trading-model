@@ -56,14 +56,16 @@ spec: {{- toYaml (omit $spec "component" "onlyIfExists") | nindent 2 }}
 {{- end }}
 {{- end }}
 {{- range $name, $spec := .Values.networkPolicies }}
+{{- $component := $name | trimSuffix "-network-policy" }}
+{{- $selector := dict "matchLabels" (dict "app.kubernetes.io/component" $component) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ $name }}
-  labels: {{- include "tm.labels" ($name | trimSuffix "-network-policy") | nindent 4 }}
+  labels: {{- include "tm.labels" $component | nindent 4 }}
 spec:
-  {{- toYaml (omit $spec "egress" "extraEgress") | nindent 2 }}
+  {{- toYaml (merge (dict "podSelector" $selector "policyTypes" (list "Ingress" "Egress")) (omit $spec "egress" "extraEgress")) | nindent 2 }}
   {{- if $spec.egress }}
   egress:
     {{- range concat $spec.egress (default (list) $spec.extraEgress) }}

@@ -65,6 +65,8 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_ALLOCATOR: featureFlag(false),
 	/** Feature flag (ADR-0039, ADR-0076 §8): true lets the allocator learn bounded leverage and a short hedge; read only with FEATURE_ALLOCATOR. */
 	FEATURE_ALLOCATOR_LEVERAGE: featureFlag(false),
+	/** Feature flag (ADR-0039, ADR-0076 §5, #4186): true lets the allocator learn `priceMove`, `volumeMultiple` and `topK`, so only the `topK` strongest asset events change target on a bar; read only with FEATURE_ALLOCATOR. */
+	FEATURE_ALLOCATOR_EVENTS: featureFlag(false),
 	/** ADR-0076 step 1: symbols each generation trains on, in [1, number of symbols]; 0: max(1, floor(N / 3)); read only with FEATURE_SHARED_TRUNK. */
 	TRAINER_SHARED_TRUNK_SYMBOLS_PER_GENERATION: z.coerce
 		.number()
@@ -102,10 +104,14 @@ const TRAINER_ENV_SHAPE = {
 	FEATURE_ACTION_SPACE_GENE: featureFlag(false),
 	/** Feature flag (ADR-0039): true bounds the evolved depth and width (ADR-0076 §4). */
 	FEATURE_TOPOLOGY_GENES: featureFlag(false),
+	/** Feature flag (ADR-0039): true evolves one encoder per input group (vector size, depth, width; ADR-0076 step 2). */
+	FEATURE_SHARED_ENCODERS: featureFlag(false),
 	/** Feature flag (ADR-0039): true makes the agent decide on market events, not every bar (ADR-0076 §5). */
 	FEATURE_EVENT_DRIVEN_DECISIONS: featureFlag(false),
 	/** Feature flag (ADR-0039): with the previous one, event decisions read a bounded history (ADR-0076 §5). */
 	FEATURE_ANCHORED_EVENT_DECISIONS: featureFlag(false),
+	/** Feature flag (ADR-0039): with FEATURE_EVENT_DRIVEN_DECISIONS, adds the book imbalance, large trade and moving average cross detectors (genes read with FEATURE_MARKET_INPUT_GROUPS). */
+	FEATURE_EXTRA_EVENT_DETECTORS: featureFlag(false),
 	/** Show the agent its position; false to measure what it is worth (ADR-0025). */
 	TRAINER_OBSERVE_POSITION: z.stringbool().default(true),
 	/** Added to the default PRNG seeds: same value + same data = same run (A/B measures, ADR-0030). */

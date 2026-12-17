@@ -42,16 +42,8 @@ patches:
               - name: tmp
                 emptyDir:
                   sizeLimit: 1Gi
-  - target:
-      kind: StatefulSet
-      name: "^mysql$"
-    patch: |-
-      - op: replace
-        path: /spec/replicas
-        value: 1
-
-  # One replica per StatefulSet: a PDB minAvailable of 2 would block every
-  # node drain (issue #417).
+  # Staging PDBs allow one voluntary disruption (maxUnavailable 1, overriding
+  # the base 0 of ADR-0092). minAvailable 2 would block every node drain (issue #417).
   - target:
       kind: PodDisruptionBudget
     patch: |-

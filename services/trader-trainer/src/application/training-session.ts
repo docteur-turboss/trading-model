@@ -54,7 +54,7 @@ export type TrainingRunner = (
 	windowSets: WindowSet[],
 	settings: TrainingSettings,
 	telemetry?: GaTelemetry,
-	/** Aborted: the session ends after its current generation (ADR-0044). */
+	/** Aborted: the session ends after the genome being evaluated (ADR-0044). */
 	signal?: AbortSignal
 ) => Promise<TrainingSessionResult>;
 
@@ -82,7 +82,8 @@ export const runInProcess: TrainingRunner = (
 					...(settings.allocatorLeverage && ALLOCATOR_LEVERAGE_LIMITS),
 				},
 				settings,
-				signal
+				signal,
+				settings.allocatorEvents
 			)
 		: settings.sectorAnalysts
 			? runManagerSession(windowSets, settings.sectorAnalysts, settings, signal)
@@ -223,6 +224,7 @@ class TrainingSession {
 			fitnessType: this._settings.fitnessType,
 			...(this._settings.actionSpaceGene && { actionSetGene: true }),
 			...(this._settings.topologyGenes && { topologyGene: true }),
+			...(this._settings.encoderGenes && { encoderGene: true }),
 		};
 	}
 

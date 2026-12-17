@@ -1,4 +1,4 @@
-import { ExperienceKind } from "@trading-model/model-runtime/neural-network/type";
+import { barMove } from "@trading-model/model-runtime/agent/decision-events";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import {
 	managerInputDim,
@@ -7,22 +7,19 @@ import {
 	signalWidth,
 	toAssetSignal,
 } from "@trading-model/model-runtime/sector-replay";
-import {
-	type GenomeId,
-	PositiveInt,
-	Reward,
-} from "@trading-model/primitives/primitives";
+import type { GenomeId } from "@trading-model/primitives/primitives";
 import { AgentExperienceHandler } from "../neural-network/agent-experience-handler";
 import {
 	type AnalystGenome,
 	evolve,
 	network,
 	networkConfig,
+	rememberTerminal,
 	type SessionResult,
 	type SessionSettings,
+	sizedGenome,
 } from "./analyst";
 import { mutateWeights } from "./evolution-engine";
-import { createDefaultGenome } from "./factory";
 import type { WindowSet } from "./generation-types";
 import type { LamarckGenome, MarketStep } from "./genome";
 import type { DeepReadonly } from "./shared-types";
@@ -34,6 +31,9 @@ interface SectorBar {
 	/** Manager input of each asset: its own signal, then the mean of the sector's. */
 	inputs: Float32Array[];
 	returns: number[];
+	/** Per asset: `barMove` and volume ratio, what the event genes read (FEATURE_ALLOCATOR_EVENTS). */
+	moves: number[];
+	ratios: number[];
 }
 
 /** Weight noise of a child manager. */
@@ -59,29 +59,38 @@ export function sectorBars(
 				)
 			)
 	);
-	return [...byTime[0].keys()]
-		.filter((ts) => byTime.every((steps) => steps.has(ts)))
-		.map((ts) => {
-			const rows = byTime.map(
-				(steps) => steps.get(ts) as readonly MarketStep[]
-			);
-			const signals = rows.map(([step], idx) =>
-				toAssetSignal(
-					nets[idx].forward(step.features.toFloat32Array(), 0).output,
-					width,
-					(analysts[idx] as Partial<AnalystGenome>).analyst
-				)
-			);
-			const pooled = poolSignals(signals, "mean");
-			return {
-				timestamp: Number(ts),
-				signals,
-				inputs: signals.map((signal) =>
-					Float32Array.from([...signal, ...pooled])
-				),
-				returns: rows.map(([step, next]) => next.price / step.price - 1),
-			};
-		});
+	const common = [...byTime[0].keys()].filter((ts) =>
+		byTime.every((steps) => steps.has(ts))
+	);
+	// Moves over the shared bars only, as `replaySectors` reads them.
+	const prices = byTime.map((steps) =>
+		common.map((ts) => ({
+			price: (steps.get(ts) as readonly [MarketStep, MarketStep])[0].price,
+		}))
+	);
+	return common.map((ts, at) => {
+		const rows = byTime.map(
+			(steps) => steps.get(ts) as readonly [MarketStep, MarketStep]
+		);
+		const signals = rows.map(([step], idx) =>
+			toAssetSignal(
+				nets[idx].forward(step.features.toFloat32Array(), 0).output,
+				width,
+				(analysts[idx] as Partial<AnalystGenome>).analyst
+			)
+		);
+		const pooled = poolSignals(signals, "mean");
+		return {
+			timestamp: Number(ts),
+			signals,
+			inputs: signals.map((signal) =>
+				Float32Array.from([...signal, ...pooled])
+			),
+			returns: rows.map(([step, next]) => next.price / step.price - 1),
+			moves: prices.map((series) => barMove(series, at)),
+			ratios: rows.map(([step]) => Number(step.features.candle.volumeRatio)),
+		};
+	});
 }
 
 /** Sum of each weight times the return at the same index. */
@@ -129,15 +138,7 @@ export function trainManager(
 				bar.returns[idx] > mean,
 				mean > 0,
 			].entries()) {
-				pool.remember({
-					kind: ExperienceKind.QLearning,
-					input,
-					output: new Float32Array(0),
-					action,
-					reward: Reward.of(up ? 1 : -1),
-					nextState: input,
-					done: true,
-				});
+				rememberTerminal(pool, input, action, up ? 1 : -1);
 			}
 		});
 		pool.replay(nn, genome.rl.replayBuffer.batchSize, 0);
@@ -185,19 +186,8 @@ export async function runManagerSession(
 		);
 	}
 	const width = Math.max(...analysts.map(signalWidth));
-	const population = Array.from(
-		{ length: settings.populationSize },
-		(_, idx): LamarckGenome => {
-			const base = createDefaultGenome(`sector-0-${idx}`);
-			return {
-				...base,
-				network: {
-					...base.network,
-					inputDim: PositiveInt.of(managerInputDim(width, "mean")),
-					outputDim: PositiveInt.of(2),
-				},
-			};
-		}
+	const population = Array.from({ length: settings.populationSize }, (_, idx) =>
+		sizedGenome(`sector-0-${idx}`, managerInputDim(width, "mean"), 2)
 	);
 	const { best, fitness, generation } = await evolve(
 		population,

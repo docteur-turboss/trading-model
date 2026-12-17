@@ -1,5 +1,6 @@
 import type { FeatureVector } from "../feature-vector";
 import { FEATURE_DIM } from "../feature-vector-codec";
+import { MARKET_GROUP_FIELDS, MARKET_GROUPS } from "../features/market-groups";
 import { NormalizationStats } from "../features/normalization-stats";
 import { AGENT_STATE_DIM } from "./agent-state";
 
@@ -14,13 +15,20 @@ interface MarketStep {
 }
 
 /** The decision gene of a genome (ADR-0076 §5). */
-interface DecisionGenome {
+export interface DecisionGenome {
 	mode: "every_bar" | "on_event";
 	priceMove: number;
 	volumeMultiple: number;
 	minGap: number;
+	/** Allocator only: on a bar, only the `topK` strongest events across assets decide. */
+	topK?: number;
 	/** Set: detectors and `minGap` read a bounded history, whatever the series' first bar. */
 	anchorBars?: number;
+	/** FEATURE_EXTRA_EVENT_DETECTORS: each detector fires only if its gene is set. */
+	bookImbalance?: number;
+	tradeMultiple?: number;
+	maFast?: number;
+	maSlow?: number;
 }
 
 /** When the genome decides: every `frameSkip` bars, or on events. */
@@ -48,7 +56,10 @@ export function marketInputDim(horizon: HorizonGenome): number {
  * Detectors on bar `index`, from the bars closed up to and including it (the
  * decision is taken on its close): the close moved by `priceMove` over the
  * last EVENT_WINDOW bars, or the volume / its standard deviation (`volumeRatio`) reached `volumeMultiple`.
- * No order-book detector: candles carry no book imbalance (ADR-0078).
+ * Genes set by FEATURE_EXTRA_EVENT_DETECTORS add three more: the top-10 book
+ * imbalance reached `bookImbalance` in absolute value, the largest trade size over
+ * its own 24 h mean reached `tradeMultiple` (both read from the market group inputs
+ * of the step, ADR-0099), and the `maFast` and `maSlow` bar averages of the close crossed.
  * Anchored genes take the standard deviation over the last `anchorBars` bars.
  */
 function fires(
@@ -56,18 +67,107 @@ function fires(
 	index: number,
 	gene: DecisionGenome
 ): boolean {
-	const move =
-		index >= EVENT_WINDOW
-			? Math.abs(
-					Number(steps[index].price) /
-						Number(steps[index - EVENT_WINDOW].price) -
-						1
-				)
-			: 0;
+	const input = (field: string) => {
+		const { signals } = steps[index].features;
+		return Number(
+			signals[
+				signals.length -
+					MARKET_GROUP_FIELDS.length +
+					MARKET_GROUP_FIELDS.indexOf(field)
+			] ?? 0
+		);
+	};
 	return (
-		move >= gene.priceMove ||
-		volumeRatio(steps, index, gene) >= gene.volumeMultiple
+		barMove(steps, index) >= gene.priceMove ||
+		volumeRatio(steps, index, gene) >= gene.volumeMultiple ||
+		(gene.bookImbalance !== undefined &&
+			Math.abs(input("OrderBook:Imbalance10")) >= gene.bookImbalance) ||
+		(gene.tradeMultiple !== undefined &&
+			input("Trades:MaxSize") >= gene.tradeMultiple) ||
+		crossed(steps, index, gene)
 	);
+}
+
+/** The fast average of the close moved to the other side of the slow one on this bar. */
+function crossed(
+	steps: readonly MarketStep[],
+	index: number,
+	{ maFast, maSlow }: DecisionGenome
+): boolean {
+	if (maFast === undefined || maSlow === undefined || index < maSlow) {
+		return false;
+	}
+	const gap = (end: number) => {
+		const mean = (bars: number) => {
+			let sum = 0;
+			for (let at = end - bars + 1; at <= end; at++) {
+				sum += Number(steps[at].price);
+			}
+			return sum / bars;
+		};
+		return Math.sign(mean(maFast) - mean(maSlow));
+	};
+	const before = gap(index - 1);
+	const now = gap(index);
+	return now !== 0 && before !== 0 && now !== before;
+}
+
+/** Whether the input mask keeps the market group `name` (no mask: every group). */
+function groupOn(mask: readonly boolean[] | undefined, name: string): boolean {
+	return (
+		!mask ||
+		mask[
+			mask.length -
+				MARKET_GROUPS.length +
+				MARKET_GROUPS.findIndex((group) => group.name === name)
+		]
+	);
+}
+
+/** |close move| over the last EVENT_WINDOW bars up to `index`, 0 before the window is full. */
+export function barMove(
+	steps: readonly { price: number }[],
+	index: number
+): number {
+	return index >= EVENT_WINDOW
+		? Math.abs(
+				Number(steps[index].price) / Number(steps[index - EVENT_WINDOW].price) -
+					1
+			)
+		: 0;
+}
+
+/** Relative excess of the stronger detector over its threshold (ADR-0076 §5); undefined when none fires. */
+export function eventStrength(
+	move: number,
+	volumeRatio: number,
+	gene: DecisionGenome
+): number | undefined {
+	const strength = Math.max(
+		move / gene.priceMove,
+		volumeRatio / gene.volumeMultiple
+	);
+	return strength >= 1 ? strength - 1 : undefined;
+}
+
+/**
+ * Assets allowed to decide on one bar: the `topK` strongest events, a tie going
+ * to the first symbol in order. `strengths[i]` is the event of `symbols[i]`.
+ */
+export function strongestEvents(
+	strengths: readonly (number | undefined)[],
+	symbols: readonly string[],
+	topK: number
+): Set<number> {
+	const fired = strengths.flatMap((value, idx) =>
+		value === undefined ? [] : [idx]
+	);
+	fired.sort(
+		(left, right) =>
+			(strengths[right] as number) - (strengths[left] as number) ||
+			symbols[left].localeCompare(symbols[right])
+	);
+	return new Set(fired.slice(0, topK));
 }
 
 function volumeRatio(
@@ -111,15 +211,17 @@ function barNumbers(steps: readonly MarketStep[]): number[] {
  * `minGap` bars after the previous decision. With `anchorBars`, that chain
  * restarts at each absolute multiple of it, and a series decides only from the
  * first such boundary with `anchorBars` bars behind: two series sharing that
- * history decide on the same bars.
+ * history decide on the same bars. `inputMask`: the genome's, which silences
+ * the detectors of its masked-off groups.
  */
 export function decisionBars(
 	steps: readonly MarketStep[],
-	horizon: HorizonGenome
+	horizon: HorizonGenome,
+	inputMask?: readonly boolean[]
 ): number[] {
 	const bars: number[] = [];
-	const gene = horizon.decision;
-	if (!(gene && isEventDriven(horizon))) {
+	const decision = horizon.decision;
+	if (!(decision && isEventDriven(horizon))) {
 		for (const [index, bar] of barNumbers(steps).entries()) {
 			if (bar % horizon.frameSkip === 0) {
 				bars.push(index);
@@ -127,6 +229,16 @@ export function decisionBars(
 		}
 		return bars;
 	}
+	// A detector reading a masked-off group never fires.
+	const gene: DecisionGenome = {
+		...decision,
+		bookImbalance: groupOn(inputMask, "order-book")
+			? decision.bookImbalance
+			: undefined,
+		tradeMultiple: groupOn(inputMask, "trades")
+			? decision.tradeMultiple
+			: undefined,
+	};
 	const { anchorBars } = gene;
 	const numbers = anchorBars ? barNumbers(steps) : [];
 	const segmentOf = (index: number) =>
@@ -177,10 +289,11 @@ export function playEpisode<Step extends MarketStep>(
 		/** PnL of the wallet, marked to `mark`'s price when given. */
 		pnl(mark?: Step): number;
 	},
-	pnlCurve: number[]
+	pnlCurve: number[],
+	inputMask?: readonly boolean[]
 ): { pnl: number; bars: number[] } {
 	const eventDriven = isEventDriven(horizon);
-	const bars = decisionBars(steps, horizon);
+	const bars = decisionBars(steps, horizon, inputMask);
 	let rank = 0;
 	const startPnl = agent.pnl();
 	let lastPnl = startPnl;

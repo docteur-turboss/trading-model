@@ -4,7 +4,7 @@
 **Date:** 2026-11
 **Supersedes:** ADR-0023 (deleted), ADR-0045 (deleted), ADR-0071 (deleted), all by ADR-0072
 **Related:** ADR-0046 (deleted) (step 2), [ADR-0040](./0040-locked-resumable-migrations-and-expand-contract.md) (expand/contract), [ADR-0021](./0021-http-api-schemas-and-generated-openapi.md) (route registries), [ADR-0029](./0029-orphan-subsystems-retired-and-reachability-gate.md), issues #1202, #1208, #1112, #1156
-**Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/messaging-client/tests/unit/create-service-address-manager.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
+**Verified by:** `services/api-gateway/tests/unit/router.spec.ts`, `services/api-gateway/tests/unit/public-routes.spec.ts`, `packages/runtime-http/tests/unit/adapters/inbound/api-route.spec.ts`, `bun run api:check`
 
 ## Decision
 
@@ -12,20 +12,15 @@
 2. **Majors are served by the services.** A public route's registry entry carries its major as the first segment of its path (`v2` for the scraper's candles route). A service mounts one route per major it supports and answers 404 to the others. The gateway's `PUBLIC_ROUTES` lists the public routes per major (`GET /v2/financial-scraper/candles/symbols/:symbol`); a major not listed answers 404 before any proxying. The OpenAPI follows from `PUBLIC_ROUTES` (`bun run api:write`). `APP_VERSION` no longer sets the gateway prefix.
 3. **Deprecation window.** When a service ships major N+1 of a route, major N stays in its registry and in `PUBLIC_ROUTES` for one more release, then is removed.
 4. **Service-to-service routes are not versioned.** They are internal, called by code released with the target, and guarded by the contract tests (`bun run test:contract`).
-5. **Readiness** of the gateway no longer depends on the registry (SVID only). Release N kept a `discovery-registration` readiness check so a pod was not Ready before N-1 gateways could find it in the registry; N+1 removed it with discovery-server.
-
-### Two releases (ADR-0040)
-
-- **Release N (expand):** everything above. The gateway still forwards the path without `/v<major>`, and `mountRoute` also mounts each versioned public route without its major, so N-1 gateways and N-1 services keep working during the rollout. Services still register, heartbeat and gate their readiness on the registration, and discovery-server still runs, for N-1 gateways only; nothing in N reads the registry. discovery's public registry routes stayed, marked `deprecated` in the OpenAPI (deprecation window of point 3), and went in N+1.
-- **Release N+1 (contract, done, issue #1244):** the gateway forwards `/v<major><path>`; `mountRoute` mounts only the `/v<major>` path (#2048 removed the unversioned alias, #2531 put it back for v3.1.0 callers, #2587 removed it again once v3.4.1 carrying the `/v<major>` gateway became N-1); callers of a public route (trainer → scraper candles, model-evaluator → trainer manifests) use the versioned path; discovery-server, the register/heartbeat/token calls of address-manager, its manifests, SPIRE entries, compose service, alerts, dashboards and runbooks are deleted. The ACL user `discovery`, its ingress in the Redis NetworkPolicy and the Secret keys `REDIS_DISCOVERY_PASSWORD` and `SIGNING_SECRET` stayed so a rollback to v3.1.0 finds them (no rollback restores a NetworkPolicy or a Secret); N+2 removed them (issue #2494). The `redis-last` rollout order of `release.sh` stays: it also protects the bus journal.
+5. **Readiness** of the gateway no longer depends on the registry (SVID only).
 
 ## Consequences
 
 - No more 404 on healthy services when Redis restarts; the gateway's routing has no stateful dependency.
 - Two majors of a service can run side by side in the same pods, which neither the registry nor a single Service name allowed.
 - A major bump is a code change (registry paths, `PUBLIC_ROUTES`, OpenAPI), reviewed like any other; forgetting the old major's removal leaves a route the deprecation window says to delete.
-- Callers lose per-instance circuit breaking; the platform only routes new connections to ready pods, and the HTTP client's breaker still fails fast on a failing service.
-- Release N kept discovery-server running with nothing reading it; N+1 deleted it.
+- Callers lose per-instance circuit breaking; the platform only routes new connections to ready pods.
+- The `redis-last` rollout order of `release.sh` protects the bus journal.
 
 ## Alternatives Considered
 
