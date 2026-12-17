@@ -188,7 +188,7 @@ groups:
           runbook_url: 'https://github.com/docteur-turboss/trading-model/blob/main/docs/deployment/BACKUP_DR.md#monitoring'
 
       - alert: BackupComponentMissing
-        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints",run=""}) or absent(backup_last_success_timestamp{component="risk"})'
+        expr: 'absent(backup_last_success_timestamp{component="mysql"}) or absent(backup_last_success_timestamp{component="checkpoints",run=""}) or absent(backup_last_success_timestamp{component="risk",run=""})'
         for: 26h
         labels:
           severity: warning

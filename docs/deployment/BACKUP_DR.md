@@ -603,8 +603,9 @@ credentials of the cloud account (not the ones stored in the cluster);
    BACKUP_DIR=./restore BACKUP_AGE_IDENTITY=~/backup-key.txt bash scripts/restore-k8s.sh --until <instant>
    ```
 
-   Without `--pitr`, restore without `--until` nor `--timestamp`: the newer
-   checkpoints and `risk` state fetched are then taken. Then acknowledge the audit chain loss
+   Keep `--pitr` and `--until <instant of the loss>`: without `--pitr` the only
+   `risk` state fetched is the newest, which after step 5 is the empty state of
+   the new cluster. Then acknowledge the audit chain loss
    ([Restore Procedures](#restore-procedures)); never edit `audit_events` by hand.
    `restore-k8s.sh` also restores `risk` and the trainer checkpoints.
 

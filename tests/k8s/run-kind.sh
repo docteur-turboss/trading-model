@@ -1211,8 +1211,8 @@ verify_backup() {
 	drill_record fetch_offsite "$fetch_seconds"
 	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
 	# checkpoints and risk dumps of the db-backup-incremental run and its
-	# manifest (the same staged risk dump, kill switch engaged), which
-	# restore-k8s.sh selects and verifies with; then the archives replayed.
+	# manifest (the same staged risk dump, kill switch engaged; taken after
+	# the --until instant below, so restore-k8s.sh takes the daily run's).
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
 	[ "$fetched" -eq 8 ] || {
 		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"

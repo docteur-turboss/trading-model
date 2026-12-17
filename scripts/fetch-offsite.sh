@@ -228,7 +228,7 @@ done
 
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
-# No --timestamp: restore-k8s.sh would then skip the newer checkpoints.
+# No --timestamp: restore-k8s.sh would then skip the newer checkpoints and risk state.
 point=""
 ! $PITR || point="--until <instant, UTC> "
 banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \

@@ -28,8 +28,8 @@ Service unreachable, last resort: revoke the broker API key at the exchange, or 
    - `daily_loss`, `daily_loss_symbol`: the limit restarts at 00:00 UTC but the switch does not; re-arm after review.
    - `drawdown`: only the owner (`RISK_OWNER_ACTOR`) re-arms, after reviewing the strategy.
    - `stale_data`, `reconciliation`, `rejects`: see the sections below.
-   - `state_missing`: no `state.json` at start. After a volume loss, restore it first (`restore-k8s.sh --components risk`); on a first install, or with no usable backup, re-arm (the `deploy.yml` gate does not roll back on it).
-   - `state_unreadable`: the state file cannot be read and **cannot be re-armed**. Restore the newest backup (`restore-k8s.sh --components risk`), or copy `state.json` and `paper-ledger.json` out of the pod (`kubectl cp`), then either repair `state.json` from that copy, or remove both files together (state and paper ledger start flat, switch on `state_missing`), then restart the pod.
+   - `state_missing`: no `state.json` at start. After a volume loss, restore it first (`restore-k8s.sh --components risk --until <instant of the loss>`: later dumps hold the new empty state); on a first install, or with no usable backup, re-arm (the `deploy.yml` gate does not roll back on it).
+   - `state_unreadable`: the state file cannot be read and **cannot be re-armed**. Restore the last backup taken before the corruption (`restore-k8s.sh --components risk --until <instant of the corruption>`: later dumps hold the unreadable file), or copy `state.json` and `paper-ledger.json` out of the pod (`kubectl cp`), then either repair `state.json` from that copy, or remove both files together (state and paper ledger start flat, switch on `state_missing`), then restart the pod.
 
 ## ReconciliationMismatch
 
