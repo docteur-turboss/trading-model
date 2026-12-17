@@ -1,6 +1,6 @@
 # API Gateway
 
-Single external entry point: authenticates, rate-limits, caches and proxies the public routes to the internal services.
+Single external entry point: authenticates, rate-limits and proxies the public routes to the internal services.
 
 - Service doc (API, config, dependencies): [docs/services/api-gateway.md](../../docs/services/api-gateway.md)
 - Environment variables: [ENV.md](../../docs/deployment/ENV.md#api-gateway)

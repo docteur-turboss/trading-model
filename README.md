@@ -41,7 +41,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | ----------------------- | ---- | -------------------------------------------------------------- |
 | `financial-scraper`     | 8445 | Market data (Binance) and public signal ingestion              |
 | `trader-trainer`        | 8446 | GA + DQN agent evolution engine                                |
-| `api-gateway`           | 8448 | Single external entry point: auth, rate-limit, cache, proxy    |
+| `api-gateway`           | 8448 | Single external entry point: auth, rate-limit, proxy           |
 | `audit-logger`          | 8450 | Immutable event traceability (hash-chained audit trail)        |
 | `edge-proxy`            | 8449 | nginx: external HTTP entry, `/v1` → api-gateway over mTLS      |
 | `risk-execution`        | 8454 | Order flow owner of ADR-0064: pre-trade checks, kill switch, lifecycle, simulated broker (paper only, no live adapter) |
@@ -54,7 +54,7 @@ See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute h
 | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `@trading-model/primitives` | Pure domain primitives: branded types, pagination, backoff-config. Zero dependencies |
 | `@trading-model/contracts` | Shared contracts: events and their payload schemas, message types, `http-status`/`http-headers`, `LoggerPort` registry, `AppError`/`ErrorCode`, `withTimeout` |
-| `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer, risk-execution and `runtime-http` |
+| `@trading-model/model-runtime` | Network forward pass, feature codec, portfolio simulator shared by trader-trainer, model-evaluator, decision-consumer and risk-execution |
 | `@trading-model/persistence` | Redis client and readiness check, MySQL settings from the environment |
 | `@trading-model/runtime-http` | HTTP middleware (mTLS auth, response protocol), HTTP client, logging pipeline, SPIFFE identity, TLS paths, secure HTTPS server factory, TLS watcher, bootstrap and shutdown, telemetry |
 | `@trading-model/messaging-client` | Typed event messaging over the Redis Streams bus |
