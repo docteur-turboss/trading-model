@@ -155,7 +155,7 @@ groups:
       # A run of a flux failed (S3, pod, binlog read). The next run retries it,
       # so the alert resolves by itself once the archive is written.
       - alert: BackupIncrementalFailed
-        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|checkpoints"} == 0'
+        expr: 'backup_last_status{run="incremental",component=~"mysql-binlog|checkpoints|risk"} == 0'
         for: 5m
         labels:
           severity: warning

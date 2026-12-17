@@ -104,6 +104,9 @@ backup_run "$OLD" mysql,checkpoints,risk nomanifest
 backup_run "$GOOD" mysql,checkpoints,risk,pitr
 backup_run "$BROKEN" mysql,checkpoints
 backup_run "$NOMANIFEST" mysql,checkpoints,risk nomanifest
+# A run of db-backup-incremental (#4164, #4402).
+INCREMENTAL=2026-11-02_021500
+backup_run "$INCREMENTAL" checkpoints,risk
 # Binlog archives (backup-incremental-k8s.sh): one before GOOD (never
 # needed by it), two after.
 BACKUP_DIR="$WORK/local/archives"
@@ -144,10 +147,14 @@ expected="checkpoints/checkpoints_${GOOD}.tar.gz.age
 manifests/manifest_${GOOD}.json.age
 mysql/financial_scraper_${GOOD}.sql.gz.age
 risk/risk_${GOOD}.tar.gz.age"
-# The newer checkpoints of BROKEN come along, as an incremental run's would (#4164).
-newer="checkpoints/checkpoints_${BROKEN}.tar.gz.age
-manifests/manifest_${BROKEN}.json.age"
+# The newer checkpoints and risk state of the incremental run come along.
+newer="checkpoints/checkpoints_${INCREMENTAL}.tar.gz.age
+manifests/manifest_${INCREMENTAL}.json.age
+risk/risk_${INCREMENTAL}.tar.gz.age"
 expected="$(printf '%s\n' "$expected" "$newer" | sort)"
+# --pitr fetches every newer one, BROKEN's checkpoints included.
+older="checkpoints/checkpoints_${BROKEN}.tar.gz.age
+manifests/manifest_${BROKEN}.json.age"
 check "the newest complete run (${GOOD}) and its manifest are fetched, not ${BROKEN} (a dump missing) nor ${NOMANIFEST} (no manifest)" \
 	test "$(files "$DEST")" = "$expected"
 same=true
@@ -205,7 +212,7 @@ check "exit 1 with --pitr on a run without starting points (taken before ADR-003
 expected="$(printf '%s\n' "checkpoints/checkpoints_${GOOD}.tar.gz.age" \
 	"manifests/manifest_${GOOD}.json.age" \
 	"mysql/financial_scraper_${GOOD}.pitr.age" "mysql/financial_scraper_${GOOD}.sql.gz.age" \
-	"risk/risk_${GOOD}.tar.gz.age"; echo "$ARCHIVES_AFTER"; echo "$newer")"
+	"risk/risk_${GOOD}.tar.gz.age"; echo "$ARCHIVES_AFTER"; echo "$older"; echo "$newer")"
 expected="$(sort <<<"$expected" | grep .)"
 pitr_fetched() {
 	fetched "$WORK/fetched-pitr" "$expected" --pitr &&
@@ -224,10 +231,10 @@ echo "--dry-run"
 dry_run() {
 	fetch --dest "$WORK/fetched-dry" --dry-run &&
 		[ ! -e "$WORK/fetched-dry" ] &&
-		[ "$(grep -c "Would fetch" "$WORK/out")" = 6 ] &&
+		[ "$(grep -c "Would fetch" "$WORK/out")" = 7 ] &&
 		said "$GOOD"
 }
-check "lists ${GOOD} (manifest included) and the newer checkpoints, and copies nothing" dry_run
+check "lists ${GOOD} (manifest included) and the newer checkpoints/risk, and copies nothing" dry_run
 
 echo "--tier (BACKUP_OFFSITE_LAYOUT=tiered)"
 TIERED=2026-11-02_030000
