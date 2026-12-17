@@ -232,7 +232,17 @@ index_build() {
 		return 0
 	fi
 	kubectl delete job db-index-build -n "$ns" --ignore-not-found
-	sed "s#ghcr.io/trading-model/db-migrate:latest#$image#" "$ROOT/deploy/k8s/jobs/index-build-job.yaml" | kubectl apply -n "$ns" -f -
+	# Same pod as db-migrate-down (image, user, TLS) without its rollback count; 24 h: ~10 M rows
+	# outlast db-migrate (ADR-0088), and a retry or rerun skips what exists.
+	kubectl create -n "$ns" --dry-run=client -o json -f "$ROOT/deploy/k8s/jobs/migration-job-down.yaml" |
+		jq --arg image "$image" '
+			.metadata.name = "db-index-build"
+			| .metadata.annotations.description = "Builds the paged read indexes online"
+			| .spec.backoffLimit = 3 | .spec.activeDeadlineSeconds = 86400
+			| .spec.template.metadata.labels["app.kubernetes.io/component"] = "db-index-build"
+			| .spec.template.spec.containers[0] |= (.name = "index-build" | .image = $image
+				| .args = ["index-build"] | del(.env[] | select(.name == "ROLLBACK_COUNT")))' |
+		kubectl apply -n "$ns" -f -
 }
 
 apply_secrets() {

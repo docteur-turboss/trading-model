@@ -190,8 +190,8 @@ kubectl -n $NS logs job/db-index-build
 ```
 
 The build is idempotent: fix the cause (error 1205 lock wait, disk), delete the
-failed Job and rerun `bun scripts/migrate.mjs index-build` through
-`deploy/k8s/jobs/index-build-job.yaml`.
+failed Job and rerun `bun scripts/migrate.mjs index-build` with
+`deploy/k8s/scripts/release.sh index-build $NS <db-migrate image@digest>`.
 
 ## StatefulSetStuckOnOldRevision
 
