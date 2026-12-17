@@ -1,4 +1,5 @@
 #  Rolls back applied SQL migrations against the MySQL database.
+#  `release.sh index-build` derives the Job db-index-build from this one.
 #
 #  Used in the deployment rollback runbook (audit A10). Normally run through
 #  `deploy/k8s/scripts/release.sh migrate-down <namespace> [N|all]`, which does the
