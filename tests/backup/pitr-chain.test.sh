@@ -139,6 +139,35 @@ BACKUP_RUN=""
 _METRICS_TMP=""
 OUTPUTS=()
 
+echo "pruning while archiving fails (backup-incremental-k8s.sh)"
+P="$WORK/prune/mysql/binlog"
+mkdir -p "$P/old-uuid" "$P/u-1"
+: >"$P/old-uuid/mysql-bin.000009_2019-01-01_013000.gz"
+: >"$P/u-1/mysql-bin.000001_2020-01-01_013000.gz"
+: >"$P/u-1/mysql-bin.000002_2020-01-01_013000.gz"
+find "$P" -type f -exec touch -d 2020-01-01 {} +
+stub kubectl <<'STUB_EOF'
+#!/bin/sh
+[ -z "${MYSQL_DOWN:-}" ] || exit 1
+case "$*" in
+*"get service"*) echo mysql-0 ;;
+*server_uuid*) echo u-1 ;;
+*log_bin_basename*) echo /var/lib/mysql/mysql-bin ;;
+*"SHOW BINARY LOGS"*) printf 'mysql-bin.000009 1\nmysql-bin.000010 1\n' ;;
+*" cat "*) echo binlog ;;
+esac
+STUB_EOF
+incremental() {
+	PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/prune" bash "$ROOT/scripts/backup-incremental-k8s.sh" --components mysql
+}
+on_failure() { indent "$OUT"; }
+MYSQL_DOWN=1 capture incremental
+check "only the newest archive survives, older server directories emptied" \
+	test "$(files "$P")" = u-1/mysql-bin.000002_2020-01-01_013000.gz
+capture incremental
+check "the next run reports the gap" out_has "Binlogs 3 to 8 of u-1 were purged"
+rm "$WORK/bin/kubectl"
+
 echo "helpers"
 on_failure() { :; }
 check "stamp_epoch reads a backup stamp as UTC" \
