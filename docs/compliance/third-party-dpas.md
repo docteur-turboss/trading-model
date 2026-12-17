@@ -154,7 +154,7 @@ Provider terms below were read on 2026-11-23 from the providers' public privacy 
 | Mechanism | To be confirmed by the operator (GitHub's DPA and DPF certification) |
 | DPA | To be filled in by the operator |
 
-### Off-site S3 store (backups, up to 5 years)
+### Off-site S3 store (backups, up to about 10 years)
 
 | Field | Value |
 | ----- | ----- |
