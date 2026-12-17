@@ -66,19 +66,6 @@ Common causes:
   `TRAINER_EPISODES_PER_INDIVIDUAL`.
 - Bad data: fix the source; the buffer refills from new candles.
 
-## EventLoopLagHigh (trainer)
-
-The GA runs in a worker thread: a slow genome evaluation does not block the
-loop. Above 10 s, `ServiceDown` and `BusDeadLetters` follow.
-
-```bash
-kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
-  'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'
-```
-
-Causes: DQN step, GC, JSON parsing, memory pressure, CPU limit throttling the
-pod. Remediation: raise the CPU limit, lower `TRAINER_POPULATION_SIZE`.
-
 ## ModelArtifactWriteFailing
 
 A best agent could not be written to `TRAINER_MODEL_DIR` (ADR-0022): it only
@@ -149,7 +136,7 @@ Compose: `docker logs trading-trainer 2>&1 | grep ...` and
 | `Failed to store model artifact` | Volume: see [ModelArtifactWriteFailing](#modelartifactwritefailing) |
 | `Model not stored: the best genome has no trained weights` | Every session ends without trained weights (`result="skipped"`): a training regression, check the release notes of the running version |
 | `Market data is stale: training paused`, no session at all | No fresh candles: `TrainerMarketDataStale` fires too, follow [runbook-market-data-stale](runbook-market-data-stale.md) |
-| No line at all | The loop does not run: the pod is stuck (event loop, see [EventLoopLagHigh (trainer)](#eventlooplaghigh-trainer)); delete that pod |
+| No line at all | The loop does not run: the pod is stuck (event loop, see [EventLoopLagHigh](runbook-infrastructure.md#eventlooplaghigh)); delete that pod |
 
 **Resolution check:** `sum(increase(tt_model_artifacts_total{result="stored"}[9h]))`
 is above 0 again; the alert resolves at the next evaluation.

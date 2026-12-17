@@ -4,7 +4,7 @@ Community editions only: no database-level encryption. Backups are encrypted
 with age (`scripts/backup-lib.sh`, image `backup-tools`), from the moment a dump
 is written, in the cluster and off-site: a leaked bucket or a compromised
 provider reads nothing without the private key, kept off the cluster. Host disk
-encryption (LUKS2) belongs to the production host, recreated with it once
+encryption (LUKS2 + Tang, which never runs on the host it unlocks) belongs to the production host, recreated with it once
 ADR-0098 is decided; the local staging disks are not encrypted by the repository.
 
 ## Backups: age

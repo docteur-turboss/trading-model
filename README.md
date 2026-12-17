@@ -4,22 +4,9 @@ Microservices-based AI trading platform. Ingests market data, trains autonomous 
 
 ## Quick Start
 
-```bash
-git clone <repo-url> && cd trading-model
-bun install --frozen-lockfile
-cp .env.example .env   # then replace the example values, see below
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
-```
+Clone, `.env`, first start and a 10-minute walkthrough: [Quick Start](docs/getting-started/quickstart.md).
 
-Before the first `docker compose up`, replace the example secrets of `.env` with your own: the list is in [Quick Start, Step 0](docs/getting-started/quickstart.md#step-0-create-env).
-
-The Compose stack runs with `NODE_ENV=production` by default: without these values the gateway refuses to start.
-
-> **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it. See the [quickstart](docs/getting-started/quickstart.md).
-
-mTLS is automatic (SPIFFE certificates, ADR-0011) — no manual certificate generation.
-
-See [Quick Start Tutorial](docs/getting-started/quickstart.md) for a 10-minute hands-on walkthrough.
+> **Development only.** The Docker Compose stack has no scheduled backup: do not store real data in it.
 
 ## Architecture
 
@@ -81,7 +68,7 @@ bun run docs:generate        # TypeDoc HTML
 
 ## Deployment
 
-- **Docker Compose:** from sources, development only ([Quick Start](#quick-start)); no workflow deploys it
+- **Docker Compose:** from sources, development only ([Quick Start](docs/getting-started/quickstart.md)); no workflow deploys it
 - **Kubernetes:** via the `deploy.yml` workflow, see `docs/deployment/DEPLOY.md` (HPA, PDBs, NetworkPolicies, SOPS secrets)
 - **Backup:** Daily CronJob → MySQL (market data, audit trail) + checkpoints, age-encrypted, mandatory S3 off-site copy; restore drill in CI
 - **Secrets:** SOPS + age files per environment, decrypted by `deploy.yml` into a standard Secret

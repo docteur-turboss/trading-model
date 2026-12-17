@@ -177,8 +177,11 @@ service in the alert's `job` label, then its CPU throttling, GC and logs.
 kubectl -n $NS top pod -l app.kubernetes.io/component=<job>
 ```
 
-Causes: CPU limit, JSON parsing, GC, memory pressure. Trainer: see
-[runbook-trainer](runbook-trainer.md#eventlooplaghigh-trainer).
+Causes: CPU limit, JSON parsing, GC, memory pressure.
+
+Trainer: the DQN step is another cause (the GA runs in a worker thread and does not
+block the loop). Above 10 s, `ServiceDown` and `BusDeadLetters` follow. Raise the CPU
+limit, lower `TRAINER_POPULATION_SIZE`. Peak lag: `kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- 'http://localhost:9090/api/v1/query?query=max_over_time(nodejs_eventloop_lag_max_seconds{job="trader-trainer"}[1h])'`.
 
 ## DbIndexBuildFailed
 
