@@ -15,7 +15,7 @@ import { insertTicker } from "../adapters/outbound/persistence/schema/ticker24h.
 import { insertTradeBars } from "../adapters/outbound/persistence/schema/trade-bars.schema";
 import { createMySqlSignalDocumentStore } from "../adapters/outbound/persistence/signal-document-store";
 import { createMySqlSignalStore } from "../adapters/outbound/persistence/signal-store";
-import { createProtocolWorkers } from "../adapters/outbound/signal-sources/protocol-workers";
+import { createRestApiWorker } from "../adapters/outbound/signal-sources/rest-api.worker";
 import { SOURCE_ADAPTERS } from "../adapters/outbound/signal-sources/source-adapters";
 import { createMarketDataPersister } from "../application/persist-market-data";
 import {
@@ -106,9 +106,9 @@ export function createSignalScheduler(
 	});
 	const store = createMySqlSignalStore(DATABASE);
 	const collector = new SignalCollector({
-		workers: createProtocolWorkers(
+		worker: createRestApiWorker(
 			signalUserAgent(contact),
-			SIGNAL_REGISTRY.sources
+			SIGNAL_REGISTRY.sources.flatMap((source) => source.requests).length
 		),
 		adapters: SOURCE_ADAPTERS,
 		assets: SIGNAL_REGISTRY.assets,
