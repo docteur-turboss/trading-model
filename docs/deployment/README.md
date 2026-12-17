@@ -5,8 +5,8 @@
 | Topic                                  | Description                                                                               |
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [Docker](DOCKER.md)                    | Docker Compose, multi-stage Dockerfile, GHCR registry, TLS, ports, nginx  |
-| [Deployment](DEPLOY.md)                | Local `docker compose up`, rollback procedures               |
-| [CI/CD Pipeline](../ci-cd/README.md)| GitHub Actions: lint, typecheck, test, Docker image build & publish on `vX.Y.Z` tag push     |
+| [Deployment](DEPLOY.md)                | Kubernetes deploy (GitHub Actions) and rollback              |
+| [CI/CD Pipeline](../ci-cd/README.md)| GitHub Actions: CI; `vX.Y.Z` tag publishes the `release-candidate.yml` digests |
 | [Environment Variables](ENV.md)        | Exhaustive table of all variables across all services: type, default, required, description |
 | [Database](DATABASE.md)                | MySQL (financial-scraper, audit-logger), volumes, migration, reset     |
 | [Kubernetes](KUBERNETES.md)            | K8s manifests, Kustomize overlays (staging, staging-local), HPA, mTLS, observability stack    |
