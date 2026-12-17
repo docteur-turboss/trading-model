@@ -21,6 +21,8 @@ import REGISTRY_FILE from "./signal-registry.json";
 /** A source as written in the file: `requests` and/or `templates`. */
 const SourceDeclaration = Source.omit({ requests: true })
 	.extend({
+		// shortcut: N-1 registries still carry it (ADR-0036); drop after the next release.
+		protocol: z.literal("rest_api").optional(),
 		requests: z.array(SourceRequest).default([]),
 		templates: z.array(SourceTemplate).default([]),
 	})
@@ -214,7 +216,7 @@ export function parseSignalRegistry(raw: unknown): SignalRegistry {
 	];
 	const sources: Source[] = [];
 	for (const declared of file.sources) {
-		const { templates: _templates, ...rest } = declared;
+		const { templates: _templates, protocol: _protocol, ...rest } = declared;
 		const source = {
 			...rest,
 			requests: [
