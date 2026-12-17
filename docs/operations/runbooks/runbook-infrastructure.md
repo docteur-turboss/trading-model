@@ -145,7 +145,7 @@ old logs. Then grow the disk if the usage is real.
 
 `mysql_global_variables_require_secure_transport == 0` for 15 minutes: someone
 set it OFF by hand or `mysql.cnf` was not applied. Redeploy with `deploy.yml`:
-`db-migrate-user` sets `ON` on every member again.
+`db-migrate-user` sets `ON` again.
 
 ## RedisDown
 
@@ -170,7 +170,7 @@ Otherwise raise the `redis` container memory limit and `--maxmemory` (75 % of it
 
 ## EventLoopLagHigh
 
-A blocked loop delays heartbeats (15 s) and deliveries (10 s timeout). Find the
+A blocked loop delays bus deliveries (90 s timeout). Find the
 service in the alert's `job` label, then its CPU throttling, GC and logs.
 
 ```bash
