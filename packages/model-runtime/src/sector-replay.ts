@@ -6,7 +6,6 @@ import {
 	strongestEvents,
 } from "./agent/decision-events";
 import { applyInputMask } from "./agent/input-mask";
-import { attentionForward, softmax } from "./attention";
 import { MultiAssetWallet } from "./env/multi-asset-wallet";
 import { FINANCING_RATE_PER_YEAR } from "./env/wallet-config";
 import { EpisodeScores } from "./episode-scores";
@@ -29,12 +28,13 @@ import {
 const MANAGER_OUTPUT_DIM = 2;
 
 /** How the manager sees across assets: the mean, or the mean and the max of every signal field. */
-export type PoolingMode = "mean" | "mean+max" | "attention";
+export type PoolingMode = "mean" | "mean+max";
 
-/** Attention pooling (ADR-0076 step 6): heads and their weights, see `attentionForward`. */
-export interface AttentionPooling {
-	heads: number;
-	weights: ArrayLike<number>;
+function softmax(values: readonly number[]): number[] {
+	const top = Math.max(...values);
+	const exps = values.map((value) => Math.exp(value - top));
+	const total = exps.reduce((sum, value) => sum + value, 0);
+	return exps.map((value) => value / total);
 }
 
 const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
@@ -87,25 +87,14 @@ export function toAssetSignal(
 }
 
 /** Input size of the manager network: the asset's own signal plus the pooled view. */
-export const managerInputDim = (
-	width: number,
-	pooling: PoolingMode,
-	heads = 0
-): number =>
-	width * (pooling === "mean" ? 2 : pooling === "mean+max" ? 3 : 1 + heads);
+export const managerInputDim = (width: number, pooling: PoolingMode): number =>
+	width * (pooling === "mean" ? 2 : 3);
 
 /** Permutation-invariant view of the group: per field the mean (and the max). */
 export function poolSignals(
 	signals: readonly number[][],
-	pooling: PoolingMode,
-	attention?: AttentionPooling
+	pooling: PoolingMode
 ): number[] {
-	if (pooling === "attention") {
-		if (!attention || attention.heads < 1) {
-			throw new Error("attention pooling needs heads >= 1 and weights");
-		}
-		return attentionForward([...signals], attention.weights, attention.heads);
-	}
 	const perClass = (reduce: (values: number[]) => number) =>
 		signals[0].map((_, field) => reduce(signals.map((row) => row[field])));
 	const mean = perClass(
@@ -371,17 +360,13 @@ function checkNetworks(
 	sectors: readonly {
 		pooling: PoolingMode;
 		manager: SectorNetwork;
-		attention?: AttentionPooling;
 	}[],
 	widths: readonly number[],
 	allocator?: { network: SectorNetwork; limits: AllocatorLimits }
 ): void {
 	for (const [idx, sector] of sectors.entries()) {
 		const managerNet = sector.manager.genome.network;
-		if (
-			managerNet.inputDim !==
-			managerInputDim(widths[idx], sector.pooling, sector.attention?.heads)
-		) {
+		if (managerNet.inputDim !== managerInputDim(widths[idx], sector.pooling)) {
 			throw new Error("manager input size does not match the pooling mode");
 		}
 		if (managerNet.outputDim !== MANAGER_OUTPUT_DIM) {
@@ -422,8 +407,6 @@ export function replaySectors(input: {
 		}[];
 		manager: SectorNetwork;
 		pooling: PoolingMode;
-		/** Required with `pooling: "attention"`. */
-		attention?: AttentionPooling;
 	}[];
 	allocator?: { network: SectorNetwork; limits: AllocatorLimits };
 	/** Limits `limitBreaches` counts against, the allocator's by default. */
@@ -528,7 +511,7 @@ export function replaySectors(input: {
 						sector.assets[pos].analyst.genome.analyst
 					)
 				);
-			const pooled = poolSignals(own, sector.pooling, sector.attention);
+			const pooled = poolSignals(own, sector.pooling);
 			return {
 				pooled,
 				...sectorDecision(
