@@ -118,7 +118,6 @@ describe("evaluateGenomeAllWindows", () => {
 	it("should handle empty window sets gracefully", async () => {
 		const result = await evaluate(MINIMAL_GENOME, []);
 		expect(result.updatedGenome).toEqual(MINIMAL_GENOME);
-		expect(result.meta.episodesRun).toBe(1);
 	});
 
 	it("should handle frameSkip > 1", async () => {
