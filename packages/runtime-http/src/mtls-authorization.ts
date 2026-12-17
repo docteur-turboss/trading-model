@@ -4,7 +4,6 @@ import type { Request } from "express";
 import { DEFAULT_ACL } from "./acl-config";
 import { catchSync } from "./catch-error";
 import { deny } from "./mtls-auth";
-import { extractCanonicalServiceName } from "./spiffe";
 
 /** Identities allowed to read every service's metrics, and nothing else. */
 const METRICS_SCRAPERS: readonly string[] = ["prometheus"];
@@ -33,28 +32,19 @@ function forbidden(code: string, reason: string): never {
 	deny(code, HTTP_STATUS.FORBIDDEN, { error: "Forbidden", reason });
 }
 
-/** Canonical service name of the caller identified by MTLSAuthMiddleware. */
-function resolveCallerName(req: Request): ServiceId {
-	if (!req.clientIdentity) {
-		deny("unauthenticated", HTTP_STATUS.UNAUTHORIZED, {
-			error: "Unauthenticated",
-		});
-	}
-	return (
-		extractCanonicalServiceName(req.clientIdentity) ??
-		forbidden("caller_unresolved", "Could not resolve caller identity")
-	);
-}
-
 /**
  * Authorization middleware for mTLS-based service-to-service calls: the
- * caller (`req.clientIdentity`) must be listed in `DEFAULT_ACL` for the
+ * caller (`req.callerService`) must be listed in `DEFAULT_ACL` for the
  * target service.
  */
 export function MTLSAuthorizationMiddleware(targetService: ServiceId) {
 	const acl: Record<string, readonly ServiceId[] | undefined> = DEFAULT_ACL;
 	return catchSync((req: Request, _res, next) => {
-		const callerName = resolveCallerName(req);
+		const callerName =
+			req.callerService ??
+			deny("unauthenticated", HTTP_STATUS.UNAUTHORIZED, {
+				error: "Unauthenticated",
+			});
 		if (!isMetricsScrape(req, callerName, targetService)) {
 			const allowed =
 				acl[targetService] ??

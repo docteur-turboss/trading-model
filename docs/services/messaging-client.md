@@ -42,7 +42,7 @@ import BusClient from '@trading-model/messaging-client';
 
 ## Payload schemas
 
-`EVENT_VALIDATORS` (`src/messages/schemas/message-payload.schema.ts`) gathers the validators of the training, dlq and risk events, defined in `@trading-model/contracts` (`training-events`, `dlq-events`, `risk-events`). `MESSAGE_PAYLOAD_SCHEMA` applies them to each consumed message; a refused payload is dead-lettered.
+`EVENT_VALIDATORS` (`src/messages/schemas/message-payload.schema.ts`) gathers the validators of the training, dlq, risk and decision events, defined in `@trading-model/contracts` (`training-events`, `dlq-events`, `risk-events`, `decision-events`). `MESSAGE_PAYLOAD_SCHEMA` applies them to each consumed message; a refused payload is dead-lettered.
 
 ## Message envelope
 

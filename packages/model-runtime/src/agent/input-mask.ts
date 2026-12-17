@@ -41,6 +41,15 @@ function groupOf(index: number, size: number, groups: number): number {
 	return index >= WINDOW_START && index < BIAS_INDEX ? 1 : 0;
 }
 
+/** Indices of each group's inputs among `size` market inputs. */
+export function inputGroupIndices(size: number, groups: number): number[][] {
+	const indices = Array.from({ length: groups }, (): number[] => []);
+	for (let index = 0; index < size; index++) {
+		indices[groupOf(index, size, groups)].push(index);
+	}
+	return indices;
+}
+
 /** A copy of the market inputs with every masked group set to 0; `mask` absent: the inputs themselves. */
 export function applyInputMask(
 	input: Float32Array,

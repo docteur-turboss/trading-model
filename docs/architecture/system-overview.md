@@ -44,7 +44,8 @@ flowchart TB
   tt -->|"GET /candles (ADR-0078)"| fs
   tt -->|"XADD training.model.published"| redis
   re -->|"XADD risk.* events"| redis
-  redis -->|"XREADGROUP (training, dlq, risk topics)"| al
+  dc -->|"XADD decision.promotion.loaded"| redis
+  redis -->|"XREADGROUP (training, dlq, risk, decision topics)"| al
   redis -->|"XREADGROUP training.model.published"| me
   ckpt -->|"models, read-only (ADR-0089)"| me
   me -->|"candles for replay"| fs
@@ -74,7 +75,7 @@ flowchart TB
   prom -.->|"scrape /metrics"| services
 ```
 
-The bus is a library in each service, over Redis Streams (ADR-0073). MySQL holds the market data and the audit trail of audit-logger.
+The bus is a library in the 5 bus services (audit-logger, trader-trainer, model-evaluator, decision-consumer, risk-execution), over Redis Streams (ADR-0073). MySQL holds the market data and the audit trail of audit-logger.
 
 ## 3. Kubernetes deployment
 
@@ -82,21 +83,23 @@ The bus is a library in each service, over Redis Streams (ADR-0073). MySQL holds
 flowchart TB
   subgraph tm["namespace trading-model (Pod Security: restricted)"]
     ing["Ingress gateway / grafana"] --> edge["Deployment edge-proxy"]
-    edge --> svc
+    edge --> gw
     subgraph apps["Application Deployments"]
-      svc["Deployments: api-gateway<br/>(HPA, PDB, topologySpreadConstraints);<br/>audit-logger: 2 fixed replicas (PDB, topologySpreadConstraints);<br/>model-evaluator: 1 replica;<br/>financial-scraper: 1 replica, Recreate, API and crons"]
+      gw["Deployment api-gateway<br/>(HPA, PDB, topologySpreadConstraints)"]
+      al["Deployment audit-logger: 2 fixed replicas<br/>(PDB, topologySpreadConstraints)"]
+      me["Deployment model-evaluator: 1 replica"]
+      fs["Deployment financial-scraper: 1 replica,<br/>Recreate, API and crons"]
       tt["Deployment trader-trainer: 1 replica, Recreate"]
       re["Deployment risk-execution: 1 replica, own PVC"]
       dc["Deployment decision-consumer: 1 replica"]
       dc -->|"POST /intents"| re
-      dc -->|"candles"| svc
+      dc -->|"candles"| fs
     end
-    svc --> mysql["StatefulSet mysql"]
-    svc --> rd["StatefulSet redis (1 pod)"]
-    tt & re & dc --> rd
+    al & fs --> mysql["StatefulSet mysql"]
+    al & me & tt & re & dc --> rd["StatefulSet redis (1 pod)"]
     ca["Issuer spiffe-ca (cert-manager)"]
     obs["Prometheus, Alertmanager, Grafana (charts, Prometheus Operator)<br/>StatefulSet loki; Deployments jaeger, otel-collector, blackbox-exporter"]
-    jobs["CronJobs db-backup, db-backup-incremental; Job migrate"]
+    jobs["CronJobs db-backup, db-backup-incremental; Job db-migrate"]
   end
   subgraph node["namespace trading-model-node (privileged)"]
     pt["DaemonSet promtail"]

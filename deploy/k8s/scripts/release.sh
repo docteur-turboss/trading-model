@@ -197,13 +197,7 @@ app() {
 	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
 	[ ${#first[@]} -gt 0 ] || first=(--atomic)
 	[ "${first[0]}" = --take-ownership ] || strip_adopted "$ns" || return 1
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}" || return 1
-	# shortcut: the releases up to 3.6.0 ran a collector Deployment and Leases the chart
-	# no longer renders, and the scraper HPA and PDB; remove once no environment runs such a release.
-	kubectl delete -n "$ns" --ignore-not-found deployment/financial-scraper-collector service/financial-scraper-collector \
-		serviceaccount/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer \
-		role/financial-scraper-collector-lease rolebinding/financial-scraper-collector-lease role/trader-trainer-lease \
-		rolebinding/trader-trainer-lease hpa/financial-scraper-hpa pdb/financial-scraper-pdb
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}"
 }
 
 template() {
@@ -232,7 +226,17 @@ index_build() {
 		return 0
 	fi
 	kubectl delete job db-index-build -n "$ns" --ignore-not-found
-	sed "s#ghcr.io/trading-model/db-migrate:latest#$image#" "$ROOT/deploy/k8s/jobs/index-build-job.yaml" | kubectl apply -n "$ns" -f -
+	# Same pod as db-migrate-down (image, user, TLS) without its rollback count; 24 h: ~10 M rows
+	# outlast db-migrate (ADR-0088), and a retry or rerun skips what exists.
+	kubectl create -n "$ns" --dry-run=client -o json -f "$ROOT/deploy/k8s/jobs/migration-job-down.yaml" |
+		jq --arg image "$image" '
+			.metadata.name = "db-index-build"
+			| .metadata.annotations.description = "Builds the paged read indexes online"
+			| .spec.backoffLimit = 3 | .spec.activeDeadlineSeconds = 86400
+			| .spec.template.metadata.labels["app.kubernetes.io/component"] = "db-index-build"
+			| .spec.template.spec.containers[0] |= (.name = "index-build" | .image = $image
+				| .args = ["index-build"] | del(.env[] | select(.name == "ROLLBACK_COUNT")))' |
+		kubectl apply -n "$ns" -f -
 }
 
 apply_secrets() {
@@ -615,7 +619,7 @@ release_checks_once() {
   fi
 
   # VERIFY_REQUIRE_FRESH_DATA=false (staging): missing market data only warns
-  # there (ADR-0042, verify-market-data), so skip the data check and MarketDataStale.
+  # there (verify-market-data), so skip the data check and MarketDataStale.
   local ignored='%2Calertname!%3D%22Watchdog%22'
   if [[ "${VERIFY_REQUIRE_FRESH_DATA:-true}" == "false" ]]; then
     ignored+='%2Calertname!%3D%22MarketDataStale%22'

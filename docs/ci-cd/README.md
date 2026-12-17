@@ -19,9 +19,7 @@ The jobs, steps and versions live in `.github/workflows/*.yml`: read the file, n
 
 ## Docker Image Tags
 
-Tags and `:latest`: [release.md](../contributing/release.md#2-workflow-release).
-
-Registry: repository variable `IMAGE_REGISTRY`, default `ghcr.io/<owner>`. Manifests keep the logical name `ghcr.io/trading-model/<image>`; `deploy.yml` rewrites it to the registry. `release.yml` pushes with `GITHUB_TOKEN`; no personal access token is needed.
+Tags, `:latest` and registry: [release.md](../contributing/release.md#2-workflow-release).
 
 The cluster pulls the images itself: make the GHCR packages public, or give the nodes pull credentials for the registry.
 

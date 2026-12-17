@@ -9,8 +9,8 @@
 #
 #  Details: docs/deployment/BACKUP_DR.md, "Restore Procedures". Stop the writers
 #  first. Every component and archive is checked before the first write; without
-#  --timestamp all components come from ONE run, except checkpoints: the newest
-#  one (at or before --until). Exits 1 when any step fails.
+#  --timestamp all components come from ONE run, except checkpoints and risk:
+#  each the newest one (at or before --until). Exits 1 when any step fails.
 
 set -euo pipefail
 
@@ -351,6 +351,8 @@ EOF
 # volume are replaced only once the whole tar is extracted.
 restore_risk() {
   log "Starting risk-execution state restore..."
+  # The half-hourly runs count (RPO 1 h): an older state holds stale orders.
+  local RESTORE_TIMESTAMP="$REQUESTED_TIMESTAMP"
   resolve_and_verify risk || return 0
   restore_into_volume risk-execution state "$RESOLVED_FILE" 'rm -rf /data/restore.tmp; mkdir /data/restore.tmp
     tar -xzf - -C /data/restore.tmp
@@ -378,7 +380,7 @@ resolve_helper_image() {
 parse_parts restore
 REQUESTED_TIMESTAMP="$RESTORE_TIMESTAMP"
 COMMON=()
-for part in "${PARTS[@]}"; do [ "$part" = checkpoints ] || COMMON+=("$part"); done
+for part in "${PARTS[@]}"; do [[ "$part" == @(checkpoints|risk) ]] || COMMON+=("$part"); done
 if ! select_common_run ${COMMON[@]+"${COMMON[@]}"}; then
   echo "Restore REFUSED: nothing was touched"
   exit 1

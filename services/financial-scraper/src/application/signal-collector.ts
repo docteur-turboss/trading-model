@@ -26,15 +26,14 @@ import {
 	HttpStatusError,
 	InvalidPayloadError,
 	NOT_MODIFIED,
-	type ProtocolWorker,
 	type SourceAdapter,
+	type SourceWorker,
 } from "../domain/ports/signal-source.port";
 import type { SignalStorePort } from "../domain/ports/signal-store.port";
 import { retryAfterMs } from "../domain/retry-after";
 import {
 	DATE_PLACEHOLDER,
 	dailyRequests,
-	type Protocol,
 	type SignalRegistry,
 	type Source,
 	type SourceRequest,
@@ -147,7 +146,7 @@ export function recordSourceTerms(
 }
 
 export interface SignalCollectorDeps {
-	workers: Readonly<Record<Protocol, ProtocolWorker>>;
+	worker: SourceWorker;
 	adapters: ReadonlyMap<string, SourceAdapter | DocumentAdapter>;
 	/** Fills the asset holes of the `history` URL of a restated source. */
 	assets: SignalRegistry["assets"];
@@ -203,7 +202,7 @@ export function signalId(
 }
 
 /**
- * Collects the requests of a source: fetch with the worker of its protocol,
+ * Collects the requests of a source: fetch with the worker,
  * normalize with its adapter, check each payload against the canonical
  * schema of the request's dimension, store (a document adapter's records go to
  * the document store instead). A failed request is logged and
@@ -273,7 +272,7 @@ export class SignalCollector {
 	 * first collection, a backfilled value would claim today (ADR-0030).
 	 */
 	async backfillPage(source: Source, request: SourceRequest): Promise<void> {
-		const payload = await this._deps.workers[source.protocol](
+		const payload = await this._deps.worker(
 			request,
 			source.accessPolicy.auth,
 			source
@@ -297,7 +296,7 @@ export class SignalCollector {
 		let cut = false;
 		const ingestedAt = this._deps.now();
 		try {
-			const worker = this._deps.workers[source.protocol];
+			const { worker } = this._deps;
 			const url = _expandUrl(request.url, ingestedAt);
 			const payload = await worker(
 				{ ...request, url },
@@ -543,7 +542,7 @@ export class SignalCollector {
 		requests: readonly SourceRequest[],
 		signal?: AbortSignal
 	): Promise<unknown[]> {
-		const worker = this._deps.workers[source.protocol];
+		const { worker } = this._deps;
 		const payloads: unknown[] = [];
 		for (const request of requests) {
 			await this._deps.sleep(

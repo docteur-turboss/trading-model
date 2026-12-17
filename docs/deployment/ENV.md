@@ -37,8 +37,8 @@ Schema: `BusEnvSchema` in `@trading-model/messaging-client/create-bus-client`. F
 | Variable                          | Type   | Default                         | Required | Description                                      | Services       |
 | --------------------------------- | ------ | ------------------------------- | -------- | ------------------------------------------------ | -------------- |
 | `APP_VERSION`                     | string | release version                 | no       | Service version reported in telemetry (`packages/runtime-http/src/telemetry.ts`). Does not set the gateway route: the public major comes from the route registry (ADR-0072) | FS, TT, AL |
-| `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (`build_info` label)  | FS, TT, AL, GW |
-| `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL |
+| `SERVICE_NAME`                    | string | _varies_                        | **yes**  | Service identity (`build_info` label)  | FS, TT, AL, GW, ME, RX, DCN |
+| `INSTANCE_ID`                     | string | _varies_                        | **yes**  | Unique instance identifier                       | FS, TT, AL, ME, RX, DCN |
 
 ## Redis — shared connection
 
@@ -49,7 +49,7 @@ Schema: `RedisEnvSchema` in `@trading-model/persistence/redis-env`.
 | `REDIS_URL`                  | string | —          | no       | Redis URL (K8s `redis://redis-headless:6380`); the bus refuses to start without it | AL, TT, ME, RX, DCN |
 | `REDIS_USERNAME`             | string | —          | no       | ACL user of the service (K8s: one per service, ADR-0047) | AL, TT, ME, RX, DCN |
 | `REDIS_PASSWORD`             | string | —          | no       | Password of that user. K8s: key `REDIS_<SERVICE>_PASSWORD` of `trading-model-secrets` | AL, TT, ME, RX, DCN |
-| `REDIS_TLS_MODE` | `optional` | `required` | `optional` | no | `required`: TLS to Redis, needs `REDIS_TLS_CA` (ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN |
+| `REDIS_TLS_MODE` | `optional \| required` | `optional` | no | `required`: TLS to Redis, needs `REDIS_TLS_CA` (ADR-0047, `docs/deployment/REDIS_TLS.md`) | AL, TT, ME, RX, DCN |
 | `REDIS_TLS_CA` | path | — | with `required` | PEM CA of the Redis server certificates (K8s: `ca.crt` of Secret `redis-tls`) | AL, TT, ME, RX, DCN |
 | `REDIS_TLS_SERVERNAME` | string | `redis` | no | Name the Redis certificate must carry | AL, TT, ME, RX, DCN |
 
@@ -118,8 +118,8 @@ ADR-0064. Limits are validated at startup and refuse to start above their hard c
 
 | Variable | Type | Default | Required | Description | Services |
 | --- | --- | --- | --- | --- | --- |
-| `EXECUTION_MODE` | `paper | live` | `paper` | no | The service refuses `live` outside production, without live keys, and `paper` with live keys. No live adapter exists yet: `live` stops the start | RX |
-| `DEPLOYMENT_ENV` | `development | ci | staging | production` | `development` | no | The deployment (NODE_ENV is `production` everywhere in K8s); no chart values set `production` until ADR-0098 is decided | RX |
+| `EXECUTION_MODE` | `paper \| live` | `paper` | no | The service refuses `live` outside production, without live keys, and `paper` with live keys. No live adapter exists yet: `live` stops the start | RX |
+| `DEPLOYMENT_ENV` | `development \| ci \| staging \| production` | `development` | no | The deployment (NODE_ENV is `production` everywhere in K8s); no chart values set `production` until ADR-0098 is decided | RX |
 | `BROKER_API_KEY` | string | _(unset)_ | no | Live broker key, in the production Secret only; its presence in paper mode refuses the start | RX |
 | `BROKER_API_SECRET` | string | _(unset)_ | no | Live broker secret, same rule as `BROKER_API_KEY` | RX |
 | `RISK_STATE_DIR` | string | `/data/risk-execution` | no | Durable state (kill switch, orders, paper ledger); a ReadWriteOnce PVC in K8s. An unreadable state engages the global kill switch | RX |
@@ -158,12 +158,12 @@ ADR-0087. Paper only: no broker key, no kill switch, no mode choice (ADR-0064 §
 
 | Variable      | Type   | Default             | Required | Description                      | Services |
 | ------------- | ------ | ------------------- | -------- | -------------------------------- | -------- |
-| `DB_USER`     | string | `root`              | **yes**  | MySQL user                       | FS       |
-| `DB_PASSWORD` | string | `""`                | **yes**  | MySQL password                   | FS       |
-| `DB_NAME`     | string | `financial_scraper` | **yes**  | MySQL database name              | FS       |
+| `DB_USER`     | string | `root`              | in production | MySQL user; production refuses `root` | FS       |
+| `DB_PASSWORD` | string | `""`                | in production | MySQL password; production refuses an empty one | FS       |
+| `DB_NAME`     | string | `financial_scraper` | no       | MySQL database name              | FS       |
 | `DB_HOST`     | string | `127.0.0.1`         | no       | MySQL host (compose sets `mysql`) | FS       |
 | `DB_PORT`     | number | `3306`              | no       | MySQL port                       | FS       |
-| `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: Secret `mysql-tls`, ADR-0011) | FS, migrate |
+| `DB_SSL_CA`   | path   | —                   | no       | PEM CA of the MySQL server certificate: TLS with certificate and host name check (K8s: `ca.crt` of Secret `mysql-client-<user>`, ADR-0060) | FS, migrate |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | bool | `false` | no | `true` lets mysql2 fetch the server RSA key over plain TCP (compose stack without TLS only) | FS, migrate |
 | `DB_SSL_CERT` / `DB_SSL_KEY` | path | — | no | PEM client certificate and key of the MySQL user, both or none (K8s: Secret `mysql-client-<user>`, issued by cert-manager; MySQL maps it to the user with `REQUIRE ISSUER / SUBJECT`) | FS, migrate |
 
@@ -181,12 +181,12 @@ Read by `scripts/retention-mysql.sh` (K8s CronJob `db-retention`; the compose de
 
 | Variable                  | Type   | Default                | Required | Description | Services |
 | ------------------------- | ------ | ---------------------- | -------- | ----------- | -------- |
-| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which `market_candles`, `market_tickers`, `market_trade_bars` and `market_order_books` rows (column `timestamp`) are deleted | retention job |
+| `RETENTION_DAYS`          | number (≥1) | `1827` (5 years)  | no       | Age after which rows are deleted; tables: [Retention job](BACKUP_DR.md#retention-job) | retention job |
 | `RETENTION_SIGNALS_DAYS`  | number (≥1) | `RETENTION_DAYS`  | no       | Same for `signals` (column `observed_at`) | retention job |
 | `RETENTION_ORDER_BOOKS_DAYS` | number (≥1) | `RETENTION_DAYS` | no       | Same for `market_order_books` (column `timestamp`); the K8s CronJob sets 180 (ADR-0053) | retention job |
 | `RETENTION_BATCH_SIZE`    | number (≥1) | `10000`           | no       | Rows per `DELETE ... LIMIT`; at most 1000 for `market_order_books` (~5 KB a row) | retention job |
 | `RETENTION_PAUSE_SECONDS` | number (≥0) | `1`               | no       | Pause between two batches | retention job |
-| `MYSQL_RETENTION_PASSWORD` | string | —                      | **yes** in K8s | Password of MySQL user `retention` (SELECT, DELETE on the five tables). Key of Secret `trading-model-secrets`, read by `db-migrate-user` and `db-retention` | retention job |
+| `MYSQL_RETENTION_PASSWORD` | string | —                      | **yes** in K8s | Password of MySQL user `retention` (SELECT, DELETE on the [purged tables](BACKUP_DR.md#retention-job)). Key of Secret `trading-model-secrets`, read by `db-migrate-user` and `db-retention` | retention job |
 
 ## Database exporters (ADR-0056)
 

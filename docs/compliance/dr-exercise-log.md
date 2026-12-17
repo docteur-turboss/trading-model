@@ -16,8 +16,8 @@ Never edit a past entry: add a correction under it.
   people on a real or production-like environment. Durations are those of the
   exercise, compared with the RTO of the tier / data store involved.
 - **Automated drills**: the restore drill of CI (`k8s` job of `ci.yml`,
-  `tests/k8s/run-kind.sh` `verify_backup`). It runs on pull
-  requests touching databases, backups or their services and on every release;
+  `tests/k8s/run-kind.sh` `verify_backup`). It runs on every push
+  to `development` and on pull requests touching databases or backups.
   It publishes its timings itself (job summary and the artifact
   `restore-drill-timings-kind`, file
   `restore-drill-timings.json`). They are **not** logged one by one here. Log

@@ -34,7 +34,6 @@ describe("Resilience E2E", () => {
 	// The gateway resolves the Service DNS name, never the registry (ADR-0072).
 	it("routes to a healthy service while Redis is down", async () => {
 		await withRedisDown(async () => {
-			// Query unseen by the other suites: not served from the gateway cache.
 			const { status } = await apiRequest(
 				"/v2/financial-scraper/candles/symbols/BTCUSDT?limit=7"
 			);

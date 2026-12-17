@@ -31,20 +31,6 @@ Manifests: `deploy/k8s/` (Kustomize base, `overlays/<env>`, node agents in `over
 
 ## Quick Start
 
-### 1. Deploy (mTLS by default)
-
-mTLS identities come from cert-manager ([Workload Identity](#workload-identity)):
-no certificate or TLS secret to create for services.
-
-```bash
-# 1. Node agents (promtail, node-exporter), once per cluster
-kubectl kustomize deploy/k8s/overlays/staging/node-agents | kubectl apply -f -
-# 2. Databases, observability, the SPIFFE CA Issuer (jobs/ packages a script from outside its directory)
-kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/staging | kubectl apply -f -
-# 3. Services (Helm chart; its hooks run the migrations once MySQL is up)
-bash deploy/k8s/scripts/release.sh app trading-model-staging ghcr.io/trading-model <digests-file> staging
-```
-
 ### Staging secrets, PDBs and access (issue #417)
 
 - **Secrets:** `overlays/<env>/secrets.enc.yaml` (SOPS, [secrets.md](secrets.md)); `deploy.yml` refuses a file that does not decrypt or holds `CHANGE_ME`. CI deploys public test values (`tests/k8s/ci-render.mjs`).
@@ -54,7 +40,7 @@ bash deploy/k8s/scripts/release.sh app trading-model-staging ghcr.io/trading-mod
 The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-kind.sh`).
 
 > **Public API path:** the nginx ingress controller (installed outside this
-> repo) terminates TLS for the `api` host ([Set the Ingress hosts](#3-set-the-ingress-hosts))
+> repo) terminates TLS for the `api` host ([Set the Ingress hosts](#2-set-the-ingress-hosts))
 > and forwards plain HTTP to the `edge-proxy` ([ADR-0018](../adr/0018-temporary-frontend-removal.md)).
 >
 > **Controller prerequisites (personal data, register activity 6):** in
@@ -75,26 +61,26 @@ The CI `k8s` job rehearses the release upgrade from N-1 on kind (`tests/k8s/run-
 > `deploy/helm/trading-model/files/edge-proxy/default.conf` apply per edge-proxy pod; the three layers:
 > [api-gateway.md](../services/api-gateway.md).
 
-### 2. Configure secrets
+### 1. Configure secrets
 
 See [secrets.md](secrets.md) (SOPS files, keys, rotation).
 
 Secrets are rotated by hand with `scripts/rotate-secrets.sh`; no CronJob does it (issue #424).
 
-### 3. Set the Ingress hosts
+### 2. Set the Ingress hosts
 
 Each overlay sets its public host names once, in
 `deploy/k8s/overlays/<env>/ingress-hosts.yaml` (keys `api` and `grafana`).
 `deploy.yml` warns while `example.com` is left.
 DNS records, cert-manager and the ingress controller stay outside this repo.
 
-### 4. Deploy
+### 3. Deploy
 
 Staging deploys only through the `deploy.yml` workflow (digests, overlay, chart, pre-checks: see [DEPLOY.md](DEPLOY.md)).
 
 ## Scaling
 
-HPAs (min, max, CPU target) are `services.<name>.hpa` in `deploy/helm/trading-model/values.yaml` (`audit-logger` and `trader-trainer` have none: two and one fixed replicas).
+Only `api-gateway` and `edge-proxy` have an HPA (min, max, CPU target: `services.<name>.hpa` in `deploy/helm/trading-model/values.yaml`).
 
 ## Capacity and cost
 
@@ -186,12 +172,14 @@ Stores and users: [databases.md](../architecture/databases.md); topology:
 All services have NetworkPolicies that restrict ingress/egress:
 
 - Ingress: only from pods of the same namespace (`podSelector: {}`, so overlays
-  in other namespaces such as `trading-model-staging` work), except edge-proxy
+  in other namespaces such as `trading-model-staging` work), except api-gateway
+  (only edge-proxy, prometheus, blackbox-exporter and api-gateway) and edge-proxy
   (port 8080: namespace `ingress-nginx`, api-gateway for the deploy checks and
   blackbox-exporter). edge-proxy may only egress to the api-gateway
 - Default deny (`deploy/k8s/base/network-policies.yaml`): every pod gets DNS and
   OTLP only; each component's policy adds its own ports
-- External egress: only for financial-scraper (Binance API)
+- External egress of the services (public 443): only financial-scraper (exchanges,
+  signal sources) and audit-logger (S3 audit anchor)
 
 ### Service Accounts
 

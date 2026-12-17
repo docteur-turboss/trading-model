@@ -1,6 +1,5 @@
 import { EpisodeScores } from "@trading-model/model-runtime/episode-scores";
 import type { PositiveInt, Ratio } from "@trading-model/primitives/primitives";
-import { DurationMs } from "@trading-model/primitives/primitives";
 import { createDefaultGenome } from "../../src/domain/genetic-algorithm/factory";
 import type {
 	GenomeFitnessMeta,
@@ -17,10 +16,7 @@ export function makeMinimalBestGenome(): DeepReadonly<LamarckGenome> {
 
 export function makeMinimalFitnessMeta(): GenomeFitnessMeta {
 	return {
-		episodesRun: 10 as PositiveInt,
-		computeMs: DurationMs.of(5000),
 		efficiencyScore: 1.5 as Ratio,
-		variance: 0.1,
 		rawScores: new EpisodeScores([1.0, 1.2, 1.4, 1.6, 1.8]),
 	};
 }

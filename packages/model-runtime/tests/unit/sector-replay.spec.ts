@@ -364,16 +364,4 @@ describe("sector replay (ADR-0076 step 4)", () => {
 		expect(withGene(4)).toEqual(everyAsset);
 		expect(withGene(1).feesPaid).toBeLessThan(everyAsset.feesPaid);
 	});
-
-	it("sizes the attention manager input from the heads and refuses missing weights", () => {
-		expect(managerInputDim(WIDTH, "attention", 2)).toBe(15);
-		const signal = toAssetSignal([0, 0, 0, 0, 0]);
-		expect(() => poolSignals([signal], "attention")).toThrow(/heads/);
-		expect(
-			poolSignals([signal], "attention", {
-				heads: 1,
-				weights: new Float32Array(75),
-			})
-		).toHaveLength(5);
-	});
 });

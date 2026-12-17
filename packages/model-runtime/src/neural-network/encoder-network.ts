@@ -1,0 +1,76 @@
+import { agentError } from "../errors";
+import { BackpropEngine, type NnTrainingDeps } from "./backprop-engine";
+import { FeedForwardEngine } from "./feed-forward-engine";
+import { type ForwardContext, NormalisationType } from "./type";
+
+/** Encoder of one active input group: the inputs it reads and its MLP, whose output size is the vector size. */
+export interface GroupEncoder extends NnTrainingDeps {
+	inputs: readonly number[];
+}
+
+export interface EncoderContext {
+	encoders: ForwardContext[];
+	head: ForwardContext;
+	output: Float32Array;
+}
+
+/**
+ * One encoder per active input group, their vectors concatenated into the asset
+ * token, then the DQN head of the asset (ADR-0076 §1). The inputs from
+ * `marketSize` on (agent state) go to the head as they are; an input no encoder
+ * reads is ignored. A network per asset shares the encoders' layers and owns its
+ * head; `getWeights` / `setWeights` read and write each part's `layers` apart.
+ */
+export class EncoderNetwork {
+	private readonly _parts: {
+		forward: FeedForwardEngine;
+		backprop: BackpropEngine;
+	}[];
+
+	constructor(
+		private readonly _marketSize: number,
+		private readonly _encoders: readonly GroupEncoder[],
+		head: NnTrainingDeps
+	) {
+		// The head's input gradient would skip its normalisation.
+		if (head.config.normalisationType !== NormalisationType.None) {
+			throw agentError("The head of an encoder network takes no normalisation");
+		}
+		this._parts = [..._encoders, head].map((part) => ({
+			forward: new FeedForwardEngine(part.config, part.layers),
+			backprop: new BackpropEngine(part),
+		}));
+	}
+
+	forward(input: Float32Array): EncoderContext {
+		const encoders = this._encoders.map((encoder, index) =>
+			this._parts[index].forward.forward(
+				Float32Array.from(encoder.inputs, (at) => input[at])
+			)
+		);
+		const token = encoders.flatMap((context) => [...context.output]);
+		const head = this._parts[encoders.length].forward.forward(
+			Float32Array.from([...token, ...input.subarray(this._marketSize)])
+		);
+		return { encoders, head, output: head.output };
+	}
+
+	/** One SGD step of the head and every encoder towards `target`. */
+	trainFrom(context: EncoderContext, target: Float32Array): void {
+		const tokenGrad = new Float32Array(context.head.input.length);
+		this._parts[context.encoders.length].backprop.backprop(
+			context.head,
+			target,
+			tokenGrad
+		);
+		let offset = 0;
+		context.encoders.forEach((encoder, index) => {
+			const end = offset + encoder.output.length;
+			this._parts[index].backprop.backpropFrom(
+				encoder,
+				tokenGrad.subarray(offset, end)
+			);
+			offset = end;
+		});
+	}
+}

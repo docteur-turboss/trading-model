@@ -39,9 +39,7 @@ export class ParetoArchive {
 		genomes: DeepReadonly<LamarckGenome>[],
 		objectives: ObjectiveVector[],
 		scores: ArchiveScore[] = []
-	): boolean {
-		let changed = false;
-
+	): void {
 		for (let ci = 0; ci < genomes.length; ci++) {
 			const cObj = objectives[ci];
 			const covers = (aObj: ObjectiveVector) =>
@@ -67,10 +65,7 @@ export class ParetoArchive {
 				this._kept(scores[ci] ?? UNSCORED),
 			];
 			this._dropLowestPastCap();
-			changed = true;
 		}
-
-		return changed;
 	}
 
 	private _kept(score: ArchiveScore): ArchiveScore {
