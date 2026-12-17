@@ -511,8 +511,7 @@ K8S_NAMESPACE="$NS" bash scripts/verify-restore-k8s.sh
 ```
 
 It prints OK / KO per check and exits 1 on any KO: audit chain (`chain-cli.js
-report` in the running audit-logger), dead letter
-count, `market_candles`, run manifest counts.
+report` in the running audit-logger), `market_candles`, run manifest counts.
 Then the service checks:
 `bash deploy/k8s/scripts/release.sh smoke-test <namespace>`
 ([health endpoints](../operations/on-call.md#health-check-endpoints)).
@@ -640,7 +639,7 @@ the off-site bucket is intact. Cluster creation and DNS propagation add to the
 
 | Where | What |
 | ----- | ---- |
-| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, dead letters, markers and `market_candles` |
+| `ci.yml`, job `k8s` (see its "Decide the restore drill" step) | Kind restore drill with PITR and loss of the cluster (`tests/k8s/run-kind.sh`, `verify_backup`): backup, [run manifest](#run-manifest), [off-site fetch](#from-the-off-site-bucket), [point-in-time restore](#point-in-time-restore---until-adr-0031), then checks of the audit chain, markers and `market_candles` |
 | `backup-test.yml` (weekly, on changes to the scripts) | Library tests of `tests/backup/` |
 
 Drill timings (issue #329): job summary and artifact `restore-drill-timings-kind`,
@@ -667,7 +666,7 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
 ## Ownership
 
 - Backup automation: maintainer
-- Restore procedure validation: CI (every push to development, every tag, and PRs touching backups)
+- Restore procedure validation: CI (every push to development and PRs touching backups)
 - Backup keys: [Key custody](ENCRYPTION_AT_REST.md#key-custody)
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
 - DR drill coordination: maintainer (annual)
