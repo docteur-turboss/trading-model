@@ -1,6 +1,6 @@
 # audit-logger — Audit Logger
 
-Immutable traceability service for all decisions, transactions, and errors. Subscribes to the training, dlq and `risk.*` topics, persists events to MySQL, and provides queryable audit trails.
+Immutable traceability service for all decisions, transactions, and errors. Subscribes to the training, dlq, `risk.*` and `decision.*` topics, persists events to MySQL, and provides queryable audit trails.
 
 ## General Information
 
@@ -50,7 +50,7 @@ No HTTP route: the service consumes the bus in process (`BusClient.subscribe`, A
 
 Every event is appended to a hash chain in MySQL `audit_events` (`chain_sequence` primary key, `previous_hash`, `data_hash`; `message_id` unique). An instance takes the MySQL lock `audit_chain_head`, chains a batch of queued messages (up to 100) and inserts it in one statement: one writer at a time on the head ([ADR-0050](../adr/0050-audit-chain-single-writer-lease.md)). `expires_at` is set from `AUDIT_RETENTION_DAYS`; the `db-retention` CronJob deletes expired rows. A redelivered message (same `messageId`) is recorded once (`audit_events_stored_total{status="duplicate"}`).
 
-audit-logger consumes the training, dlq and `risk.*` (every `RiskEvent`) topics from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
+audit-logger consumes the topics of `EVENT_SUBSCRIBERS` ([`event-routes.ts`](../../packages/contracts/src/event-routes.ts): training, dlq, `risk.*`, `decision.*`) from startup (not market data: MySQL keeps it, ADR-0027), as consumer group `audit-logger` of the journal.
 
 ## Architecture
 
