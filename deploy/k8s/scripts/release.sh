@@ -197,13 +197,7 @@ app() {
 	helm status trading-model -n "$ns" >/dev/null 2>&1 || first=(--take-ownership)
 	[ ${#first[@]} -gt 0 ] || first=(--atomic)
 	[ "${first[0]}" = --take-ownership ] || strip_adopted "$ns" || return 1
-	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}" || return 1
-	# shortcut: the releases up to 3.6.0 ran a collector Deployment and Leases the chart
-	# no longer renders, and the scraper HPA and PDB; remove once no environment runs such a release.
-	kubectl delete -n "$ns" --ignore-not-found deployment/financial-scraper-collector service/financial-scraper-collector \
-		serviceaccount/financial-scraper-collector lease/financial-scraper-collector lease/trader-trainer \
-		role/financial-scraper-collector-lease rolebinding/financial-scraper-collector-lease role/trader-trainer-lease \
-		rolebinding/trader-trainer-lease hpa/financial-scraper-hpa pdb/financial-scraper-pdb
+	helm upgrade --install trading-model "$CHART" -n "$ns" --wait "${first[@]}" "${HELM_ARGS[@]}"
 }
 
 template() {
