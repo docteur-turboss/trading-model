@@ -63,17 +63,22 @@ pitr_archives() {
   done
 }
 
-# Checkpoints-only runs after run `$1`: the newest (none with --timestamp), or
-# with --pitr all of them, for restore-k8s.sh --until to pick from.
-newer_checkpoints() {
-  local ts
-  { [ -z "$TIMESTAMP" ] || $PITR; } && [[ " ${PARTS[*]} " == *" checkpoints "* ]] || return 0
-  while read -r ts; do
-    if [[ "$ts" > "$1" ]] && grep -qxF "$(component_files checkpoints "$ts")" <<<"$LISTING" &&
-      grep -qxF "manifests/manifest_${ts}.json.age" <<<"$LISTING"; then
-      echo "$ts"
-    fi
-  done <<<"$RUNS" | if $PITR; then cat; else tail -1; fi
+# Files of the runs after run `$1` that restore-k8s.sh takes on their own
+# (checkpoints, risk): each one's newest (none with --timestamp), or with
+# --pitr all of them, for restore-k8s.sh --until to pick from.
+newer_volume_files() {
+  local part ts file
+  { [ -z "$TIMESTAMP" ] || $PITR; } || return 0
+  for part in "${PARTS[@]}"; do
+    [[ "$part" == @(checkpoints|risk) ]] || continue
+    while read -r ts; do
+      file="$(component_files "$part" "$ts")"
+      if [[ "$ts" > "$1" ]] && grep -qxF "$file" <<<"$LISTING" &&
+        grep -qxF "manifests/manifest_${ts}.json.age" <<<"$LISTING"; then
+        echo "$file manifests/manifest_${ts}.json.age"
+      fi
+    done <<<"$RUNS" | if $PITR; then cat; else tail -1; fi
+  done | tr ' ' '\n' | sort -u
 }
 
 # Timestamps of the runs present in the listing on stdin, oldest first.
@@ -145,8 +150,8 @@ fi
 
 SELECTED=""
 while read -r ts; do
-  # Checkpoints-only runs are not candidates for the other stores.
-  [[ "${PARTS[*]}" != checkpoints ]] && ! grep -qE "^(mysql|mysql-core|risk)/[^/]*_${ts}\." <<<"$LISTING" && continue
+  # Half-hourly runs (no MySQL dump) are not candidates for a MySQL restore.
+  [[ "${PARTS[*]}" == *mysql* ]] && ! grep -qE "^(mysql|mysql-core)/[^/]*_${ts}\." <<<"$LISTING" && continue
   missing="$(missing_files "$ts")"
   if [ -z "$missing" ]; then
     log "  run ${ts}: complete"
@@ -180,11 +185,13 @@ done
 FILES+=("manifests/manifest_${SELECTED}.json.age")
 ok "Selected run ${SELECTED} (${#FILES[@]} file(s))"
 NEWER=""
-while read -r ts; do
-  NEWER="$ts"
-  FILES+=("$(component_files checkpoints "$ts")" "manifests/manifest_${ts}.json.age")
-done < <(newer_checkpoints "$SELECTED")
-[ -z "$NEWER" ] || ok "Newer checkpoints up to run ${NEWER}"
+while read -r file; do
+  [ -n "$file" ] || continue
+  FILES+=("$file")
+  # Sorted: the manifests come before risk/, the newest one last.
+  [[ "$file" != manifests/* ]] || NEWER="$(grep -oE "$TS_PATTERN" <<<"$file")"
+done < <(newer_volume_files "$SELECTED")
+[ -z "$NEWER" ] || ok "Newer checkpoints/risk state up to run ${NEWER}"
 if $PITR; then
   ARCHIVES=0
   while read -r file; do
@@ -221,7 +228,7 @@ done
 
 echo ""
 ok "Run ${SELECTED} fetched in $((SECONDS - started)) s ($(du -sh "$DEST" | cut -f1))"
-# No --timestamp: restore-k8s.sh would then skip the newer checkpoints.
+# No --timestamp: restore-k8s.sh would then skip the newer checkpoints and risk state.
 point=""
 ! $PITR || point="--until <instant, UTC> "
 banner "Restore it (writers stopped):" "BACKUP_DIR=${DEST} BACKUP_AGE_IDENTITY=<key file> \\" \

@@ -1,12 +1,12 @@
-#  MySQL binlog archives for point-in-time recovery (ADR-0031) and the trainer
-#  checkpoints staged by db-backup-volumes (RPO 1 h). Runs
+#  MySQL binlog archives for point-in-time recovery (ADR-0031), the trainer
+#  checkpoints and risk-execution state staged by db-backup-volumes (RPO 1 h). Runs
 #  backup-incremental-k8s.sh at minutes 15 and 45, away from the
 #  02:00 daily dump (db-backup), on the same volume, encryption and off-site
 #  store. Archives are kept 72 h (INCREMENTAL_RETENTION_HOURS); past that only
 #  the daily dumps remain. Restore: restore-k8s.sh --until <instant>.
 #
 #  Metrics: /backups/metrics/backup-incremental.prom, every series labelled
-#  run="incremental" (components mysql-binlog, checkpoints), served next to the daily job's by
+#  run="incremental" (components mysql-binlog, checkpoints, risk), served next to the daily job's by
 #  backup-metrics-exporter. Alerts: BackupIncrementalStale (2 h),
 #  BackupIncrementalFailed, BackupPitrGap (backup_pitr_gap: chain broken
 #  after the newest daily dump). Every run copies every local archive
@@ -18,7 +18,7 @@ metadata:
   labels:
     app.kubernetes.io/component: backup
   annotations:
-    description: "Archive of MySQL binlogs and trainer checkpoints, every 30 min"
+    description: "Archive of MySQL binlogs, trainer checkpoints and risk state, every 30 min"
 spec:
   schedule: "15,45 * * * *"
   concurrencyPolicy: Forbid
@@ -50,7 +50,7 @@ spec:
                 - |
                   set -euo pipefail
                   /scripts/backup-incremental-k8s.sh \
-                    --components mysql,checkpoints
+                    --components mysql,checkpoints,risk
               # Keys of the Secret as they are: BACKUP_S3_BUCKET, AWS_* and BACKUP_S3_SECONDARY_*.
               envFrom:
                 - secretRef:
