@@ -161,8 +161,8 @@ describe("intent contract: decision-consumer → risk-execution", () => {
 		const app = express();
 		app.use(express.json());
 		app.use((req, _res, next) => {
-			(req as unknown as { clientIdentity: string }).clientIdentity =
-				`spiffe://trading-model.local/ns/trading-model/sa/${req.header("x-caller")}`;
+			(req as unknown as { callerService?: string }).callerService =
+				req.header("x-caller");
 			next();
 		});
 		app.use(router);
