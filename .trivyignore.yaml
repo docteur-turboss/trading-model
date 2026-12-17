@@ -1,12 +1,4 @@
 # Reviewed exceptions to the release image scan (ADR-0038), read by Trivy via TRIVY_IGNOREFILE.
 # Trivy stops applying an entry after its expired_at date, so the release fails then.
 # statement = reason and owner (docteur-turboss): fixed upstream, not yet in the pinned base / binary.
-vulnerabilities:
-  - id: CVE-2026-97044
-    paths: ["usr/local/bin/kubectl"]
-    expired_at: 2027-01-15
-    statement: "backup-tools: kubectl v1.38.0 binary (x/net 0.63.0, fixed in 0.64.0, no kubectl release with it yet); runs only in the backup CronJobs against the in-cluster API; owner docteur-turboss"
-  - id: CVE-2026-97047
-    paths: ["usr/local/bin/kubectl"]
-    expired_at: 2027-01-15
-    statement: "backup-tools: kubectl v1.38.0 binary (x/net 0.63.0, fixed in 0.64.0, no kubectl release with it yet); runs only in the backup CronJobs against the in-cluster API; owner docteur-turboss"
+vulnerabilities: []
