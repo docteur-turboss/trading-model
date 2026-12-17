@@ -71,7 +71,7 @@ graph TD
 
 - **Owner:** `@trading-model/messaging-client`, a library the 5 bus services link (ADR-0073); the operator CLI `dlq-cli` lives in audit-logger
 - **Core entities:** Message, ConsumerGroup, DeliveryAttempt, DeadLetterEntry
-- **Responsibilities:** Publish (`XADD`), in-process consumption per consumer group, retry with backoff, dead-letter storage in dead streams, replay by the operator CLI. Accepted messages stay in the Redis Streams journal until delivered (ADR-0048, ADR-0073)
+- **Responsibilities:** Publish (`XADD`), in-process consumption per consumer group, retry with backoff, dead-letter storage in dead streams, replay by the operator CLI. Accepted messages stay in the Redis Streams journal until delivered (ADR-0073)
 - **Publishes (library and `dlq-cli`):** `dlq.entry.added`, `dlq.replay.completed`, `dlq.entries.deleted`
 
 ### 4. Security Context

@@ -619,7 +619,7 @@ release_checks_once() {
   fi
 
   # VERIFY_REQUIRE_FRESH_DATA=false (staging): missing market data only warns
-  # there (ADR-0042, verify-market-data), so skip the data check and MarketDataStale.
+  # there (verify-market-data), so skip the data check and MarketDataStale.
   local ignored='%2Calertname!%3D%22Watchdog%22'
   if [[ "${VERIFY_REQUIRE_FRESH_DATA:-true}" == "false" ]]; then
     ignored+='%2Calertname!%3D%22MarketDataStale%22'

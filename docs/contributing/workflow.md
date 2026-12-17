@@ -67,7 +67,7 @@ Run the steps of [`.husky/pre-push`](../../.husky/pre-push) (the hook runs them 
 git commit -m ":sparkles:(scope): subject"
 ```
 
-`.husky/commit-msg` runs commitlint (`commitlint.config.mjs`): header `<gitmoji>(<scope>): <subject>`, scope from [`scripts/gitmoji-scopes.mjs`](../../scripts/gitmoji-scopes.mjs) (the workspace touched, or `multiple`), no final period, blank line before body and footer. `!` after the scope, or `:boom:` / 💥 in the header, marks a breaking change (major bump). The gitmoji → changelog section map, and the gitmojis left out of the changelog, are in `scripts/release.mjs`. Dependency updates use the scope `deps` (`:arrow_up:(deps): ...`). One commit = one thing: no `fix bug`, no `WIP`.
+`.husky/commit-msg` runs commitlint (`commitlint.config.mjs`): header `<gitmoji>(<scope>): <subject>`, scope from [`scripts/gitmoji-scopes.mjs`](../../scripts/gitmoji-scopes.mjs) (the workspace touched, or `multiple`), no final period, blank line before body and footer. `!` after the scope, or `:boom:` / 💥 in the header, marks a breaking change (major bump). The gitmoji → release-notes section map, and the gitmojis left out of the notes, are in `scripts/release.mjs`. Dependency updates use the scope `deps` (`:arrow_up:(deps): ...`). One commit = one thing: no `fix bug`, no `WIP`.
 
 ### 6. Push
 

@@ -97,7 +97,7 @@ outside the host (issue #1148); until then the backups are lost with the host (#
 
 1. **Detection:** Complete loss of platform monitoring
 2. **Response:** Maintainer notified via out-of-band communication
-3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data (ADR-0086)
+3. **Recovery:** follow [Disaster Recovery Without a Second Region](../deployment/BACKUP_DR.md#disaster-recovery-without-a-second-region): the manifests through `deploy.yml` (secrets from the SOPS files), the databases (`restore-k8s.sh --until`), the trainer checkpoints, then services in dependency order (§5). The compose stack is disposable and holds no reference data
 
 ## 4. Backup Strategy
 
