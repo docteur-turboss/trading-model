@@ -27,7 +27,7 @@ Options were put to the project owner on issue #292; the owner chose option 1 + 
 
 ## Consequences
 
-- About 30 daily, 12 weekly and 60 monthly copies of the `mysql-core` dump off-site (30 days of full `mysql` dumps): a trade, candle or order book older than 30 days is restorable only from the live database or a re-download, never from a long tier: storage cost proportional to their size. The local volume is unchanged.
+- About 30 daily, 12 weekly and 60 monthly copies of the `mysql-core` dump off-site, up to twice as many weekly and monthly ones with the noncurrent versions (30 days of full `mysql` dumps): a trade, candle or order book older than 30 days is restorable only from the live database or a re-download, never from a long tier: storage cost proportional to their size. The local volume is unchanged.
 - Restoring a long tier goes through the bucket: the layout under each prefix is the volume's, and `fetch-offsite.sh --tier <tier>` fetches from it (issue #290). The weekly and monthly prefixes hold no full `mysql` dump, checkpoints or `risk` state.
 - Off-site expiry relies on rules set outside the repository. A missing rule keeps copies forever, it never loses one; `backup-bucket-check.sh` verifies them at deploy.
 - Consistent with ADR-0027: audit anchors keep their own Object Lock retention (`AUDIT_RETENTION_DAYS`) in a separate bucket. No error is swallowed (ADR-0017): a failed retention plan is reported and prunes nothing.
