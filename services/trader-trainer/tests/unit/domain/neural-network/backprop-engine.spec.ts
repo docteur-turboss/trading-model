@@ -1,4 +1,10 @@
 import { describe, expect, it } from "@jest/globals";
+import type { NnTrainingDeps } from "@trading-model/model-runtime/neural-network/backprop-engine";
+import {
+	BackpropEngine,
+	mseGradient,
+	mseLoss,
+} from "@trading-model/model-runtime/neural-network/backprop-engine";
 import { FeedForwardEngine } from "@trading-model/model-runtime/neural-network/feed-forward-engine";
 import {
 	ActivationType,
@@ -8,13 +14,7 @@ import {
 } from "@trading-model/model-runtime/neural-network/type";
 import { makePRNG } from "@trading-model/model-runtime/prng";
 import type { PositiveInt } from "@trading-model/primitives/primitives";
-import {
-	BackpropEngine,
-	mseGradient,
-	mseLoss,
-} from "../../../../src/domain/neural-network/backprop-engine";
 import { NeuralNetworkBuilder } from "../../../../src/domain/neural-network/neural-network-builder";
-import type { NnTrainingDeps } from "../../../../src/domain/neural-network/nn-training-deps";
 
 interface Net {
 	deps: NnTrainingDeps;
