@@ -255,10 +255,10 @@ copies. For `BACKUP_S3_BUCKET=s3://trading-backups/prod`:
 
 ```json
 {"Rules": [
-  {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 30}},
-  {"ID": "backup-binlog",  "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mysql/binlog/"},  "Expiration": {"Days": 3}},
-  {"ID": "backup-weekly",  "Status": "Enabled", "Filter": {"Prefix": "prod/weekly/"},  "Expiration": {"Days": 85}},
-  {"ID": "backup-monthly", "Status": "Enabled", "Filter": {"Prefix": "prod/monthly/"}, "Expiration": {"Days": 1830}}
+  {"ID": "backup-daily",   "Status": "Enabled", "Filter": {"Prefix": "prod/daily/"},   "Expiration": {"Days": 30}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "backup-binlog",  "Status": "Enabled", "Filter": {"Prefix": "prod/daily/mysql/binlog/"},  "Expiration": {"Days": 3}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
+  {"ID": "backup-weekly",  "Status": "Enabled", "Filter": {"Prefix": "prod/weekly/"},  "Expiration": {"Days": 85}, "NoncurrentVersionExpiration": {"NoncurrentDays": 85}},
+  {"ID": "backup-monthly", "Status": "Enabled", "Filter": {"Prefix": "prod/monthly/"}, "Expiration": {"Days": 1830}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1830}}
 ]}
 ```
 
@@ -268,10 +268,16 @@ aws s3api put-bucket-lifecycle-configuration --bucket trading-backups \
 aws s3api get-bucket-lifecycle-configuration --bucket trading-backups
 ```
 
-With versioning on (always under Object Lock), also expire noncurrent versions
-(`"NoncurrentVersionExpiration": {"NoncurrentDays": 1}` in each rule, and
-`"ExpiredObjectDeleteMarker": true` in a rule of its own), otherwise old
-versions stay forever.
+With versioning on (always under Object Lock), noncurrent versions need their
+own expiry (`NoncurrentVersionExpiration`), otherwise they stay forever; add
+`"ExpiredObjectDeleteMarker": true` in a rule of its own. `NoncurrentDays` of
+`weekly/` and `monthly/` is the tier duration: the job credentials can overwrite
+a copy (`s3:PutObject`), and the original must outlive its tier. The cost: an
+expired copy also stays that long behind its delete marker, so up to 170 days
+(`weekly/`) and 3660 days, about 10 years (`monthly/`). To read an overwritten or
+expired copy, with the admin credentials: find its version id with
+`aws s3api list-object-versions --bucket trading-backups --prefix <key>`, then
+`aws s3api get-object --bucket trading-backups --key <key> --version-id <id> <file>`.
 
 **Deployment checklist** (before the first tiered run, and after any change of
 bucket): create the bucket with Object Lock, give the job credentials without

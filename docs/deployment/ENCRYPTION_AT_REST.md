@@ -111,7 +111,7 @@ or lost, yearly at the latest):
 3. Run `verify-backup-key.sh` with the new key once the next run is
    off-site (escrow key: start the `Backup Key Check` workflow by hand).
 4. Older backups stay encrypted for the old key until they expire (30 days
-   daily, 85 days weekly, 5 years monthly, ADR-0032). Keep the old private
+   daily, 170 days weekly, about 10 years monthly, noncurrent versions included, ADR-0032, ADR-0033). Keep the old private
    key, in the same custody, until the last of them has expired. They are
    not re-encrypted: the off-site copies are under Object Lock (ADR-0033)
    and cannot be rewritten. For an **exposed** key, record the exposure and
