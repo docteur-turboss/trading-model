@@ -10,10 +10,6 @@ import {
 import { z } from "zod";
 import { parseCronField } from "./cron-period";
 
-/** §1.3: how a source is fetched. A protocol enters this list with its worker (`createProtocolWorkers`). */
-export const Protocol = z.enum(["rest_api"]);
-export type Protocol = z.infer<typeof Protocol>;
-
 /**
  * What a request is about: one asset, a whole sector when the data concerns
  * all its assets (weather for agriculture), or an economic area (euro area
@@ -134,7 +130,6 @@ const AccessPolicy = z
 
 export const Source = z.strictObject({
 	id: SourceId,
-	protocol: Protocol,
 	/** Body the worker decodes: JSON (absent), CSV (an array of records keyed by the header line) or the raw text. */
 	format: z.enum(["json", "csv", "text"]).optional(),
 	/** `csv` only: field separator, absent = comma. */

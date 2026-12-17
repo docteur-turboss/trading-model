@@ -43,7 +43,6 @@ const OBSERVED_AT = Date.parse("2026-11-04T12:00:00.000Z");
 
 const SOURCE: Source = {
 	id: "test-source",
-	protocol: "rest_api",
 	adapter: "test-adapter",
 	schedule: "*/5 * * * *",
 	reliabilityScore: 0.3,
@@ -110,7 +109,7 @@ function collector(
 	overrides: Partial<SignalCollectorDeps> = {}
 ): SignalCollector {
 	return new SignalCollector({
-		workers: { rest_api: worker },
+		worker,
 		adapters: new Map<string, SourceAdapter | DocumentAdapter>([
 			["test-adapter", { dimensions: ["social"], normalize }],
 			[
@@ -358,29 +357,27 @@ describe("SignalCollector", () => {
 			const froms: number[] = [];
 			normalize.mockImplementation((rows) => rows as Observation[]);
 			const instance = collector({
-				workers: {
-					rest_api: async ({ url }: { url: string }) => {
-						urls.push(url);
-						const [, from, to] = /from=(.*)&to=(.*)/.exec(url) ?? [];
-						if (from && down) {
-							throw new Error("down");
-						}
-						const wanted = from
-							? days.filter(
-									(day) => day >= from && day <= (to as string) && day !== lost
-								)
-							: recent;
-						return wanted.map((day) => ({
-							key: day,
-							observedAt: Date.parse(`${day}T21:00:00Z`),
-							payload: {
-								metric: "close",
-								value: Math.round(price),
-								unit: "USD",
-								period: { start: day, end: day },
-							},
-						}));
-					},
+				worker: async ({ url }: { url: string }) => {
+					urls.push(url);
+					const [, from, to] = /from=(.*)&to=(.*)/.exec(url) ?? [];
+					if (from && down) {
+						throw new Error("down");
+					}
+					const wanted = from
+						? days.filter(
+								(day) => day >= from && day <= (to as string) && day !== lost
+							)
+						: recent;
+					return wanted.map((day) => ({
+						key: day,
+						observedAt: Date.parse(`${day}T21:00:00Z`),
+						payload: {
+							metric: "close",
+							value: Math.round(price),
+							unit: "USD",
+							period: { start: day, end: day },
+						},
+					}));
 				},
 				assets: new Map([["BTC", { id: "BTC" }]]),
 				store: {
