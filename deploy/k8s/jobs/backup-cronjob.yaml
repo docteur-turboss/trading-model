@@ -204,7 +204,7 @@ metadata:
   labels: &volumes-labels
     app.kubernetes.io/component: backup
 spec:
-  # Every 30 min, 10 before db-backup-incremental: a checkpoint is off-site
+  # Every 30 min, 10 before db-backup-incremental: a dump is off-site
   # within 1 h. db-backup (02:00) adopts the staged dumps too.
   schedule: "5,35 * * * *"
   concurrencyPolicy: Forbid

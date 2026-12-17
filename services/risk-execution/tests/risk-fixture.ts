@@ -129,9 +129,7 @@ export async function started(over?: Parameters<typeof build>[0]) {
 
 /** A caller with the SVID of `service`. */
 export const caller = (service: string) =>
-	({
-		clientIdentity: `spiffe://trading-model.local/ns/trading-model/sa/${service}`,
-	}) as never;
+	({ callerService: service }) as never;
 /** Through the gateway: its SVID and the API key name in x-actor. */
 export const viaGateway = (actor?: string) =>
 	({

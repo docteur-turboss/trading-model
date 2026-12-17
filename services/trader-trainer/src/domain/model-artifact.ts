@@ -1,10 +1,7 @@
 import { actionLabels } from "@trading-model/model-runtime/agent/action-mapper";
 import { DEFAULT_MAX_EXPOSURE_FRACTION } from "@trading-model/model-runtime/env/wallet-config";
 import { WEIGHTS_FILE } from "@trading-model/model-runtime/model-artifact-reader";
-import type {
-	ManifestGenome,
-	ModelManifestData,
-} from "@trading-model/model-runtime/model-manifest";
+import type { ModelManifestData } from "@trading-model/model-runtime/model-manifest";
 import {
 	ALLOCATOR_LEVERAGE_LIMITS,
 	ALLOCATOR_RISK_LIMITS,
@@ -38,35 +35,12 @@ const CANDLE_INTERVAL_MS = 60_000;
  */
 const MODEL_METRICS_VERSION = 7;
 
-type ModelMetrics = ModelManifestData["metrics"];
+type Replay = NonNullable<ModelManifestData["replay"]>;
 
 /** Candle window a model was trained on, epoch ms. */
-export interface ModelReplayWindow {
-	/** Open time of the first candle: features are normalised from it. */
-	from: number;
-	/** Timestamp of the first step of the test segment (the newest steps). */
-	testFrom: number;
-	/** Close time of the last candle: nothing later was used. */
-	to: number;
+export type ModelReplayWindow = Pick<Replay, "from" | "testFrom" | "to"> &
 	/** Bar length when it is not one minute, and the costs of a daily asset (ADR-0083). */
-	intervalMs?: number;
-	simulator?: SimulatorParams;
-}
-
-/**
- * What a consumer needs to replay the model on stored candles (ADR-0079): the
- * window and the simulator its metrics were measured with.
- */
-interface ModelReplay extends ModelReplayWindow {
-	intervalMs: number;
-	/** Exploration of the trainer's evaluation episodes; a replay plays greedy (0). */
-	evalEpsilon: number;
-	simulator: SimulatorParams;
-}
-
-type SimulatorParams = {
-	[Key in keyof typeof SIMULATOR_PARAMS]: number | boolean;
-};
+	Partial<Pick<Replay, "intervalMs" | "simulator">>;
 
 /** A shared part of a model (ADR-0076 §7), immutable once published: content-addressed, `version` is the prefix of `sha256`. */
 export interface ModelComponent {
@@ -78,58 +52,31 @@ export interface ModelComponent {
 	sha256: string;
 }
 
-export interface ModelManifest {
-	formatVersion: typeof MODEL_FORMAT_VERSION;
-	symbol: string;
-	version: string;
-	/** ISO 8601. */
-	createdAt: string;
-	producedBy: { instanceId: string };
-	weights: {
-		file: typeof WEIGHTS_FILE;
-		dtype: "float32-le";
-		length: number;
-		sha256: string;
-	};
-	/** The best genome without its weights: topology, RL and GA genes. */
-	genome: ManifestGenome;
-	/** Layout of the input vector: `fields[i]` is the meaning of input `i`. */
-	features: { dim: number; fields: string[] };
-	/** Normalization statistics of the symbol at the end of training. */
-	normalization: Record<string, unknown>;
-	metrics: ModelMetrics;
-	/** Constraint the policy learned under (absent on older manifests: unbounded). */
-	riskLimits?: {
-		maxExposureFraction: number;
-		maxDrawdown?: number;
-		maxVar?: number;
-		maxLeverage?: number;
-		maxHedgeFraction?: number;
-	};
-	/** Ordered actions: network output `i` is `actions[i]`; absent: sell, hold, buy (ADR-0076). */
-	actions?: string[];
+/**
+ * The manifest this trainer writes: the shared contract, narrowed to what it
+ * produces, plus `actions` and `attempt`, which no reader parses.
+ */
+export type ModelManifest = Omit<
+	ModelManifestData,
+	"admission" | "components" | "role" | "pooling"
+> & {
 	/** ADR-0030 verdict on the test segment (ADR-0069); absent: not admissible. */
 	admission?: ModelAdmission;
-	/** Admission attempt rank of the symbol (ADR-0069), verdict or not; absent on older manifests and non-asset roles. */
-	attempt?: number;
-	/** Window and simulator to replay the model (ADR-0079); absent on older manifests. */
-	replay?: ModelReplay;
 	/** Shared parts the weights contain (FEATURE_SHARED_TRUNK); absent: self-contained. */
 	components?: ModelComponent[];
-	/** `analyst`: outputs are classes of future return, not actions; `sector`: a manager over its analyst `components` (ADR-0076 §7); absent: an asset model. */
 	role?: "analyst" | "sector" | "allocator";
-	/** `sector`: how the manager pools its analysts' signals. */
 	pooling?: "mean";
-}
+	/** Ordered actions: network output `i` is `actions[i]`; absent: sell, hold, buy (ADR-0076). */
+	actions?: string[];
+	/** Admission attempt rank of the symbol (ADR-0069), verdict or not; absent on older manifests and non-asset roles. */
+	attempt?: number;
+};
 
 /** What lists and API responses tell about a version, without the manifest body. */
-export interface ModelSummary {
-	symbol: string;
-	version: string;
-	createdAt: string;
-	sha256: string;
-	metrics: ModelMetrics;
-}
+export type ModelSummary = Pick<
+	ModelManifest,
+	"symbol" | "version" | "createdAt" | "metrics"
+> & { sha256: string };
 
 /** A trained agent to store; the store adds the hash and the version. */
 export interface NewModelArtifact {
@@ -137,14 +84,14 @@ export interface NewModelArtifact {
 	instanceId: string;
 	bestGenome: DeepReadonly<LamarckGenome>;
 	weights: Float32Array;
-	features: { dim: number; fields: string[] };
-	normalization: Record<string, unknown>;
+	features: ModelManifest["features"];
+	normalization: ModelManifest["normalization"];
 	summary: BestAgentSummary;
 	admission?: ModelAdmission;
 	attempt?: number;
 	window?: ModelReplayWindow;
 	components?: ModelComponent[];
-	role?: "analyst" | "sector" | "allocator";
+	role?: ModelManifest["role"];
 }
 
 export function modelVersion(createdAt: Date, sha256: string): string {

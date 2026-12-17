@@ -1182,6 +1182,7 @@ verify_backup() {
 		}
 	done
 	inspector "grep -qx 'backup_last_status{component=\"checkpoints\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
+	inspector "grep -qx 'backup_last_status{component=\"risk\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	inspector "grep -qx 'backup_last_status{component=\"offsite\",run=\"incremental\"} 1' /backups/metrics/backup-incremental.prom"
 	log "  archives encrypted and off-site"
 	# From here on, the backup-data volume counts as lost with the cluster.
@@ -1209,11 +1210,12 @@ verify_backup() {
 	fetch_seconds=$((SECONDS - started))
 	drill_record fetch_offsite "$fetch_seconds"
 	# The daily run: 3 dumps + 1 PITR starting point + the run manifest, plus the
-	# checkpoints run of db-backup-incremental and its manifest, which
-	# restore-k8s.sh selects and verifies with; then the archives replayed.
+	# checkpoints and risk dumps of the db-backup-incremental run and its
+	# manifest (the same staged risk dump, kill switch engaged; taken after
+	# the --until instant below, so restore-k8s.sh takes the daily run's).
 	fetched="$(runner "find /restore -type f \( -name 'financial_scraper_*.sql.gz.age' -o -name 'checkpoints_*.age' -o -name 'risk_*.age' -o -name '*.pitr.age' -o -name 'manifest_*.json.age' \) | wc -l")"
-	[ "$fetched" -eq 7 ] || {
-		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 7 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints run)"
+	[ "$fetched" -eq 8 ] || {
+		log "fetch-offsite.sh fetched $fetched file(s) of the run instead of 8 (3 dumps, 1 PITR starting point, run manifest, 1 newer checkpoints/risk run)"
 		return 1
 	}
 	for dir in mysql/binlog; do

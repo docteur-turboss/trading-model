@@ -13,8 +13,8 @@ interface Ledger {
 	positions: Record<string, number>;
 	orders: Record<
 		string,
-		// `at`: time of the last status change; absent from a ledger written by N-1.
-		BrokerOrderView & { side: "buy" | "sell"; symbol: string; at?: number }
+		// `at`: time of the last status change.
+		BrokerOrderView & { side: "buy" | "sell"; symbol: string; at: number }
 	>;
 }
 
@@ -50,7 +50,6 @@ export class PaperBroker implements BrokerPort {
 	private async _save(ledger: Ledger): Promise<void> {
 		const now = this._now();
 		for (const [id, order] of Object.entries(ledger.orders)) {
-			order.at ??= now;
 			if (order.status !== "open" && order.at < now - SEEN_HORIZON_MS) {
 				delete ledger.orders[id];
 			}
@@ -79,6 +78,7 @@ export class PaperBroker implements BrokerPort {
 			fee: 0,
 			side: order.side,
 			symbol: order.symbol,
+			at: this._now(),
 		};
 		if (marketable) {
 			const notional = order.quantity * fillPrice;

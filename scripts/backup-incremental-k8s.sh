@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #  Trading Model — Incremental Backup (Kubernetes): MySQL binlog archives
-#  (ADR-0031) and the staged trainer checkpoints (RPO 1 h):
+#  (ADR-0031), the staged trainer checkpoints and risk-execution state (RPO 1 h):
 #  docs/deployment/BACKUP_DR.md#point-in-time-archives-adr-0031.
-#  Usage:  bash scripts/backup-incremental-k8s.sh [--components mysql,checkpoints]
+#  Usage:  bash scripts/backup-incremental-k8s.sh [--components mysql,checkpoints,risk]
 #          BACKUP_DIR=/backups BACKUP_AGE_RECIPIENTS=age1... BACKUP_S3_BUCKET=s3://...
 #          INCREMENTAL_RETENTION_HOURS=72
 #  The state is in the archive names only (see backup-lib.sh).
@@ -12,7 +12,7 @@ set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 TIMESTAMP="$(date -u +%Y-%m-%d_%H%M%S)"
-COMPONENTS="mysql,checkpoints"
+COMPONENTS="mysql,checkpoints,risk"
 # shellcheck disable=SC2034 # read by backup-lib.sh, sourced below
 DRY_RUN=false
 INCREMENTAL_RETENTION_HOURS="${INCREMENTAL_RETENTION_HOURS:-72}"
@@ -121,7 +121,7 @@ for part in "${PARTS[@]}"; do
   case "$part" in
     mysql)                   archive_binlogs ;;
     # A run of its own in a manifest, so that resolve_backup picks it.
-    checkpoints)             adopt_dump checkpoints 1800 ;;
+    checkpoints|risk)        adopt_dump "$part" 1800 ;;
     *)                       fail "Unknown component: ${part}"; write_metric "$part" 0 ;;
   esac
 done
