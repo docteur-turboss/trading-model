@@ -234,7 +234,7 @@ index_build() {
 	kubectl delete job db-index-build -n "$ns" --ignore-not-found
 	# Same pod as db-migrate-down (image, user, TLS) without its rollback count; 24 h: ~10 M rows
 	# outlast db-migrate (ADR-0088), and a retry or rerun skips what exists.
-	kubectl create --dry-run=client -o json -f "$ROOT/deploy/k8s/jobs/migration-job-down.yaml" |
+	kubectl create -n "$ns" --dry-run=client -o json -f "$ROOT/deploy/k8s/jobs/migration-job-down.yaml" |
 		jq --arg image "$image" '
 			.metadata.name = "db-index-build"
 			| .metadata.annotations.description = "Builds the paged read indexes online"
