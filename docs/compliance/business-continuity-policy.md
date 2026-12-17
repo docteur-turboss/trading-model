@@ -116,7 +116,7 @@ Monitoring Stack ───────────────┘
 
 **Ordered recovery sequence:**
 
-1. **Databases** — MySQL, Redis (restore from backup if needed)
+1. **Databases** — MySQL (restore from backup if needed), Redis (AOF only, not backed up, ADR-0073)
 2. **cert-manager and its CSI driver** — issue the SVIDs (a new CA if it was lost)
 3. **All other services** — Parallel start (financial-scraper, trader-trainer, etc.); the message bus is a library inside each service (ADR-0073)
 4. **Monitoring Stack** — Prometheus, Grafana, Loki, Jaeger

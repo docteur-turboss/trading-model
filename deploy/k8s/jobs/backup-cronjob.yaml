@@ -11,7 +11,7 @@
 #      is not a backup.
 #
 #  MySQL is dumped with the password of the mysql container itself: the job
-#  reads no Secret. Redis is not backed up (derived state, see BACKUP_DR.md).
+#  reads no Secret. Redis is not backed up (AOF only, ADR-0073).
 apiVersion: batch/v1
 kind: CronJob
 metadata:

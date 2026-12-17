@@ -511,8 +511,7 @@ K8S_NAMESPACE="$NS" bash scripts/verify-restore-k8s.sh
 ```
 
 It prints OK / KO per check and exits 1 on any KO: audit chain (`chain-cli.js
-report` in the running audit-logger), dead letter
-count, `market_candles`, run manifest counts.
+report` in the running audit-logger), `market_candles`, run manifest counts.
 Then the service checks:
 `bash deploy/k8s/scripts/release.sh smoke-test <namespace>`
 ([health endpoints](../operations/on-call.md#health-check-endpoints)).
@@ -667,7 +666,7 @@ checked against `RESTORE_DRILL_BUDGET_SECONDS` (default 1200 s, `0` = no check;
 ## Ownership
 
 - Backup automation: maintainer
-- Restore procedure validation: CI (every push to development, every tag, and PRs touching backups)
+- Restore procedure validation: CI (every push to development and PRs touching backups)
 - Backup keys: [Key custody](ENCRYPTION_AT_REST.md#key-custody)
 - Secrets rotation: project owner, by hand; quarterly reminder issue opened by the `Secret Rotation Reminder` workflow
 - DR drill coordination: maintainer (annual)
