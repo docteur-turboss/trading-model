@@ -26,7 +26,7 @@ All access to platform resources is authenticated, authorised and audited: **zer
 | Layer | Mechanism | Implementation |
 |---|---|---|
 | **Service-level ACL** | `mtls-authorization.ts` — maps caller SPIFFE ID → permitted targets | `@trading-model/runtime-http/mtls-authorization.ts` |
-| **Rate limiting** | Rate limits on external calls | `express-rate-limit`, api-gateway only |
+| **Rate limiting** | Rate limits on external calls | `limit_req` / `limit_conn` at edge-proxy, `express-rate-limit` in api-gateway |
 | **Network policy** | K8s NetworkPolicies / Docker Compose network isolation | `deploy/` manifests, `docker-compose.yml` networks |
 
 ## 3. Service Identity Management
