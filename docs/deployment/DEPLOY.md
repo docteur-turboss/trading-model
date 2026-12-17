@@ -129,7 +129,7 @@ gh workflow run deploy.yml --ref v<N> \
   -f environment=staging -f image_tag=v<N-1> -f rollback=true
 ```
 
-By hand (also when GHCR or Sigstore is unavailable and the workflow fails at `Resolve image digests` / `Verify image signatures`; images stay cached on the nodes):
+By hand (also when GHCR or Sigstore is unavailable and the workflow fails at `Resolve and verify image digests`; images stay cached on the nodes):
 
 ```bash
 HELM_DRIVER=configmap helm history trading-model -n trading-model-staging
