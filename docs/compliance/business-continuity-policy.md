@@ -132,7 +132,7 @@ Monitoring Stack ───────────────┘
 
 | Activity | Frequency | Success Criteria |
 |---|---|---|
-| **Backup restoration test** | Every CI run (K8s) | Restored data identical to the backed-up state |
+| **Backup restoration test** | Every push to `development` and PRs touching backups (CI) | Restored data identical to the backed-up state |
 | **Certificate expiry simulation** | Quarterly | Auto-renewal completes without manual intervention |
 | **Tabletop exercise** | Annual | Maintainer executes the response within RTO |
 | **Full recovery drill** | Annual | Complete platform recovery within 4 hours |
