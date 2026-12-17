@@ -64,7 +64,7 @@ outside the host (issue #1148); until then the backups are lost with the host (#
 |---|---|---|---|
 | **Single service crash** | High | Isolated | L4 — Low |
 | **Database node failure** | Medium | High (data unavailable) | L2 — High |
-| **Redis cluster failure** | Medium | Critical (message routing) | L1 — Critical |
+| **Redis pod failure** | Medium | Critical (message routing) | L1 — Critical |
 | **SVID issuance outage** (cert-manager or its CSI driver) | Low | Critical (no new SVIDs) | L1 — Critical |
 | **Full region failure** | Low | Critical (full platform) | L1 — Critical |
 | **CI/CD pipeline compromise** | Low | High (supply chain risk) | L2 — High |
