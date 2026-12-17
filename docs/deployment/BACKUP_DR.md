@@ -224,7 +224,7 @@ off-site layout (`scripts/backup-lib.sh`):
   tier: 30 days on `backup-data` and off-site.
 - `checkpoints` and `risk` are never promoted:
   [data minimisation](../compliance/data-retention-policy.md#backups-and-data-minimisation).
-- Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`),
+- Binlog archives are kept 72 h (`INCREMENTAL_RETENTION_HOURS`; the newest one always stays),
   outside the GFS: point in time over the last 72 h, day by day before that.
 
 ### Off-site tiers
