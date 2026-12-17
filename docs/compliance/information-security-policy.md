@@ -89,10 +89,10 @@ All service-to-service HTTP requires mutual TLS 1.3 with SPIFFE SVIDs and passes
 
 ## 7. Physical & Environmental Security
 
-Production runs on a home host: physical security is the operator's. Disk encryption there and on staging: [Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md). The platform ensures:
+Production runs on a home host: physical security is the operator's. The platform ensures:
 
 - No sensitive data written to persistent host volumes
-- Database data encrypted at rest: disks planned, backups age-encrypted ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
+- Database data encrypted at rest: disks not encrypted yet (planned on the production host, not on staging), backups age-encrypted ([Encryption at Rest](../deployment/ENCRYPTION_AT_REST.md))
 - Secrets stored in git only encrypted with SOPS (age); the deploy workflow decrypts them into K8s Secrets, mounted as files or injected as environment variables
 
 ## 8. Operations Security

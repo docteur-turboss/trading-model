@@ -40,7 +40,7 @@ The trading-model platform is a microservices-based algorithmic trading research
 
 ### Risk 3: Binance Data Transfer (Cayman Islands)
 
-Negligible: market data only, no personal data. Assessment: [Third-Party DPAs](third-party-dpas.md#binance-api).
+Likelihood: Low. Impact: Low. Severity: Negligible (market data only, no personal data). Assessment: [Third-Party DPAs](third-party-dpas.md#binance-api).
 
 ## 4. Data Protection by Design Measures
 
