@@ -58,7 +58,7 @@ kubectl -n $NS exec prometheus-monitoring-0 -c prometheus -- wget -qO- \
      address on 443; check DNS and the node's outbound access.
 4. **MySQL writes failing**: cycles fail (`ScrapeCyclesFailing`), MySQL errors
    in the logs; see [runbook-database-failover](runbook-database-failover.md).
-5. **Trainer only** (`TrainerMarketDataStale` alone): the trainer logs "Stored candles unreadable";
+5. **Trainer only** (`TrainerMarketDataStale` alone): the trainer logs "Stored market data unreadable: symbol skipped";
    check the scraper candle read route and the trainer ACL.
 
 ## Resolution check
@@ -142,7 +142,7 @@ a 401 or 403 or an answer with `Retry-After`, the scraper skips the ticks
 of the source (counted `result="skipped_quarantine"`, so this alert stays on)
 until a deadline: 1 h doubling to 24 h, never before `Retry-After`. One trial
 request follows; a success closes it. Read it: gauge
-`fs_signal_source_quarantined{source}` = 1 and the "Signal source
+`fs_signal_source_quarantined{source}` = 1 and the "Source
 quarantined" log (`until`). A restart does not force a new trial (the
 deadline is kept in MySQL table `source_quarantine`). Fix the cause first, or the trial fails again.
 

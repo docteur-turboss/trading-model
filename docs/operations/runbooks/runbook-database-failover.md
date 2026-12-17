@@ -4,7 +4,7 @@ Restores always go through `scripts/restore-k8s.sh` ([Before any restore](#befor
 Never restore a plaintext dump by hand, never point a service at another
 database host.
 
-| Database | K8s topology ([ADR-0020](../../adr/0020-database-topology-as-deployed.md)) | Failover |
+| Database | K8s topology ([ADR-0085](../../adr/0085-single-mysql-pod-accepted.md)) | Failover |
 | --- | --- | --- |
 | MySQL (market data, audit trail) | StatefulSet `mysql`, Service `mysql-primary` pinned to pod `mysql-0` | **none** |
 | Redis (bus journal) | StatefulSet `redis`, 1 pod | **none** |

@@ -68,8 +68,7 @@ A decision pass or a promoted model of decision-consumer failed (`decision pass 
 
 Redis lost `trading-model:decision-consumer:hwm:<version>` while `hwm-current` still names that version of `allocator.default`: the hierarchy decides nothing (a lower peak would loosen the drawdown limit, ADR-0076 §8).
 
-1. Find the peak: the highest equity of the allocator's intended portfolio since its promotion (log `Target not reached` and the Redis AOF/backup of the key).
-2. Restore it with `SET trading-model:decision-consumer:hwm:<version> <peak / RISK_ALLOCATED_CAPITAL>` as `operator`-level access, or promote a new allocator version (a new version starts at 1).
+Promote a new allocator version (a new version starts at 1).
 
 ## RiskMarketDataStale
 
@@ -110,7 +109,7 @@ p95 of `submitIntent` over 1 h is above 2.5 s. At 5 s decision-consumer gives up
 
 Events the bus refused wait in the outbox file (gauge `risk_outbox_pending`, `risk outbox replay stopped` log line) and replay at every tick; past 1000 the oldest is dropped.
 
-1. Find why the bus refuses: Redis down or failing over, or an ACL error (`WRONGPASS`, `NOPERM` in the `risk outbox replay stopped` error).
+1. Find why the bus refuses: Redis down, or an ACL error (`WRONGPASS`, `NOPERM` in the `risk outbox replay stopped` error).
 2. Fix the bus. The next tick replays the file and the gauge returns to 0.
 
 ## RiskOutboxDropped

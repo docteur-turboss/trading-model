@@ -10,7 +10,7 @@ Symptom to runbook index. For an `AppError` code seen in a response or log, see 
 | ------- | ------- |
 | Service down or not ready | [Service down](../operations/runbooks/runbook-service-down.md) |
 | Pod crash loop, Pending or OOMKilled; volume or node disk full | [Infrastructure](../operations/runbooks/runbook-infrastructure.md) |
-| Messages not delivered, subscriber backlog, Redis master lost | [Message bus outage](../operations/runbooks/runbook-message-bus-outage.md) |
+| Messages not delivered, subscriber backlog, Redis down | [Message bus outage](../operations/runbooks/runbook-message-bus-outage.md) |
 | Backup, off-site copy or retention job failed or stale | [Backup monitoring](../deployment/BACKUP_DR.md#monitoring) |
 | Database lost or to restore; corrupted data | [Database failover](../operations/runbooks/runbook-database-failover.md) (data corruption included) |
 | Deployment or migration failed | [DEPLOY.md, Rollback](../deployment/DEPLOY.md#rollback) |
