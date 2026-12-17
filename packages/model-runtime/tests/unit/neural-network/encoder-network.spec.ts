@@ -1,21 +1,21 @@
 import { describe, expect, it } from "@jest/globals";
 import { PositiveInt } from "@trading-model/primitives/primitives";
-import { inputGroupIndices } from "../src/agent/input-mask";
-import type { NnTrainingDeps } from "../src/neural-network/backprop-engine";
+import { inputGroupIndices } from "../../../src/agent/input-mask";
+import type { NnTrainingDeps } from "../../../src/neural-network/backprop-engine";
 import {
 	EncoderNetwork,
 	type GroupEncoder,
-} from "../src/neural-network/encoder-network";
+} from "../../../src/neural-network/encoder-network";
 import {
 	getWeights,
 	setWeights,
-} from "../src/neural-network/network-serialization";
+} from "../../../src/neural-network/network-serialization";
 import {
 	ActivationType,
 	ConnectionType,
 	mergeConfig,
-} from "../src/neural-network/type";
-import { makePRNG } from "../src/prng";
+} from "../../../src/neural-network/type";
+import { makePRNG } from "../../../src/prng";
 
 const rng = makePRNG(1);
 const random = (length: number) =>

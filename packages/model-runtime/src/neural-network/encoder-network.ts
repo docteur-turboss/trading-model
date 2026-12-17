@@ -57,9 +57,11 @@ export class EncoderNetwork {
 
 	/** One SGD step of the head and every encoder towards `target`. */
 	trainFrom(context: EncoderContext, target: Float32Array): void {
-		const tokenGrad = this._parts[context.encoders.length].backprop.backprop(
+		const tokenGrad = new Float32Array(context.head.input.length);
+		this._parts[context.encoders.length].backprop.backprop(
 			context.head,
-			target
+			target,
+			tokenGrad
 		);
 		let offset = 0;
 		context.encoders.forEach((encoder, index) => {

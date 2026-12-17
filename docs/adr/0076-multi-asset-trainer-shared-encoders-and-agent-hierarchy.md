@@ -87,7 +87,7 @@ Implementation of #1301 (owner decision, option 1): with `FEATURE_EVENT_DRIVEN_D
 
 ### 6. Feasibility in this repository
 
-The network is hand-written TypeScript (`packages/model-runtime/src/neural-network`, backpropagation in `services/trader-trainer/src/domain/neural-network`, 1 499 lines in total): dense layers, no attention, no convolution, CPU, `Float32Array`.
+The network is hand-written TypeScript (`packages/model-runtime/src/neural-network`, backpropagation included): dense layers, no attention, no convolution, CPU, `Float32Array`.
 
 | Option | Cost to write | Cost to run | Risk |
 | --- | --- | --- | --- |

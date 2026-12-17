@@ -164,14 +164,14 @@ export class BackpropEngine {
 		return deltas;
 	}
 
-	/** dL/dinput: Wᵀ of the first deltas, plus what the skip terms carry from the input. */
+	/** Adds to `grad` dL/dinput: Wᵀ of the first deltas, plus what the skip terms carry from the input. */
 	private _inputGradient(
 		lossGrad: Float32Array,
-		deltas: Float32Array[]
-	): Float32Array {
+		deltas: Float32Array[],
+		grad: Float32Array
+	): void {
 		const { layers, config } = this._deps;
 		const [first] = layers;
-		const grad = new Float32Array(first.fanIn);
 		const [delta] = deltas;
 		for (let j = 0; j < first.fanOut; j++) {
 			for (let i = 0; i < grad.length; i++) {
@@ -195,19 +195,26 @@ export class BackpropEngine {
 				grad[i] += outGrad[i];
 			}
 		}
-		return grad;
 	}
 
-	/** One SGD step towards `target` under the mean squared error; returns dL/dinput. */
-	backprop(context: ForwardContext, target: Float32Array): Float32Array {
-		return this.backpropFrom(context, mseGradient(context.output, target));
+	/** One SGD step towards `target` under the mean squared error; see {@link backpropFrom}. */
+	backprop(
+		context: ForwardContext,
+		target: Float32Array,
+		inputGrad?: Float32Array
+	): void {
+		this.backpropFrom(context, mseGradient(context.output, target), inputGrad);
 	}
 
 	/**
-	 * One SGD step from dL/doutput; returns dL/dinput, taken before the step. It
-	 * ignores the input normalisation.
+	 * One SGD step from dL/doutput. A zeroed `inputGrad` receives dL/dinput, taken
+	 * before the step and ignoring the input normalisation.
 	 */
-	backpropFrom(context: ForwardContext, lossGrad: Float32Array): Float32Array {
+	backpropFrom(
+		context: ForwardContext,
+		lossGrad: Float32Array,
+		inputGrad?: Float32Array
+	): void {
 		const outputDelta = this._computeOutputDelta(context, lossGrad);
 		const lastLayerIndex = this._deps.layers.length - 1;
 		const hiddenDeltas = this._hiddenDeltas(
@@ -216,12 +223,13 @@ export class BackpropEngine {
 			context
 		);
 		const allDeltas = [...hiddenDeltas, outputDelta];
-		const inputGrad = this._inputGradient(lossGrad, allDeltas);
+		if (inputGrad) {
+			this._inputGradient(lossGrad, allDeltas, inputGrad);
+		}
 		this._deps.layers.forEach((layer, layerIdx) => {
 			const layerInput =
 				layerIdx === 0 ? context.input : context.layerOutputs[layerIdx - 1];
 			applyLayerGradients(layer, allDeltas[layerIdx], layerInput, this._deps);
 		});
-		return inputGrad;
 	}
 }
