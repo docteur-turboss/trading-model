@@ -1,4 +1,5 @@
 import { agentError } from "@trading-model/model-runtime/errors";
+import { BackpropEngine } from "@trading-model/model-runtime/neural-network/backprop-engine";
 import { FeedForwardEngine } from "@trading-model/model-runtime/neural-network/feed-forward-engine";
 import {
 	getWeights as getWeightsFn,
@@ -10,7 +11,6 @@ import type {
 	LayerMemory,
 	NeuralNetworkConfig,
 } from "@trading-model/model-runtime/neural-network/type";
-import { BackpropEngine } from "./backprop-engine";
 import { NeuralNetworkBuilder } from "./neural-network-builder";
 
 function _validateSize(kind: string, actual: number, expected: number): void {
