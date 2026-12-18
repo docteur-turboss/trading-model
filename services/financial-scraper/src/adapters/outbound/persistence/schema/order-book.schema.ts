@@ -1,7 +1,7 @@
 import type { OrderBookLevel } from "@trading-model/contracts/market-data.types";
 import type { Pool, RowDataPacket } from "mysql2";
 import type { OrderBookData } from "../../../../domain/market-data.types";
-import { defineUpsert } from "./market-table";
+import { defineUpsert, type SeriesWindow } from "./market-table";
 
 /** `[price, quantity]` pairs, best level first (the Binance depth order). */
 function levels(side: Set<OrderBookLevel>): string {
@@ -45,18 +45,7 @@ export interface StoredOrderBook {
  */
 export async function selectOrderBooks(
 	db: Pool,
-	{
-		symbol,
-		market,
-		source,
-		from,
-		to,
-		limit,
-	}: Pick<StoredOrderBook, "symbol" | "market" | "source"> & {
-		from: number;
-		to: number;
-		limit: number;
-	}
+	{ symbol, market, source, from, to, limit }: SeriesWindow
 ): Promise<StoredOrderBook[]> {
 	const [rows] = await db.promise().query<
 		(RowDataPacket & {
